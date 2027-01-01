@@ -1,0 +1,34 @@
+name: tmp-lean
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: fast-proof-v3-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-488af209e67c781c484874f6d6dbb30f067e82c5
+          restore-keys: |
+            fast-proof-v3-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-488af209e67c781c484874f6d6dbb30f067e82c5
+            proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the changed modules
+        working-directory: proof
+        run: |
+          perl ../.github/run-check.pl lean-probe lake build Whitefoot.ObligationProblem.DerivesProof \
+            Whitefoot.StateProof.CheckedSources Whitefoot.StateProof.CheckedTyping Whitefoot.LaunchSteps Fixtures.ReferentVersions Fixtures.ForwardedPrograms 2>&1 |
+            grep -A25 'error:\|warning:\|^==' | cut -c1-600
+          exit "${PIPESTATUS[0]}"

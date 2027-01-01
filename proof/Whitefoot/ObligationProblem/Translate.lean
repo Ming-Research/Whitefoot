@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.ContractMeasures
 public import Whitefoot.ObligationProblem.Theory
 public import Whitefoot.ObligationProblem.Leaf
 public import Whitefoot.DerivationProof.Evaluate
@@ -52,14 +51,75 @@ inductive VerKey where
   | taken (x : String)
   deriving DecidableEq, Repr
 
+mutual
+/-- A row as one atom is known by: each integer it reads is the expression that
+read is translated to, so that the same row over one part of one version has
+one atom however its reads are written. What is no such integer is known by
+its spelling. -/
+inductive Spelled where
+  | term (t : Term)
+  | int (bits : Nat) (signed : Bool) (e : Affine)
+  | row (r : String) (tys : List String) (args : SpelledArgs)
+  | add (a b : Spelled)
+  | sub (a b : Spelled)
+  | mul (a b : Spelled)
+
+/-- The operands of a row. -/
+inductive SpelledArgs where
+  | nil
+  | cons (s : Spelled) (rest : SpelledArgs)
+end
+
+mutual
+def Spelled.same : Spelled → Spelled → Bool
+  | .term t, .term t' => t.beq t'
+  | .int b s e, .int b' s' e' => b == b' && s == s' && decide (e = e')
+  | .row r tys args, .row r' tys' args' => r == r' && tys == tys' && SpelledArgs.same args args'
+  | .add a b, .add a' b' | .sub a b, .sub a' b' | .mul a b, .mul a' b' => Spelled.same a a' && Spelled.same b b'
+  | _, _ => false
+
+def SpelledArgs.same : SpelledArgs → SpelledArgs → Bool
+  | .nil, .nil => true
+  | .cons s r, .cons s' r' => Spelled.same s s' && SpelledArgs.same r r'
+  | _, _ => false
+end
+
+mutual
+/-- The term with each expression the literal it is under the atoms' values. -/
+def Spelled.fill (val : Der.Atom → Int) : Spelled → Term
+  | .term t => t
+  | .int b s e => .lit b s (e.eval val)
+  | .row r tys args => .row r tys (SpelledArgs.fill val args)
+  | .add a b => .add (Spelled.fill val a) (Spelled.fill val b)
+  | .sub a b => .sub (Spelled.fill val a) (Spelled.fill val b)
+  | .mul a b => .mul (Spelled.fill val a) (Spelled.fill val b)
+
+def SpelledArgs.fill (val : Der.Atom → Int) : SpelledArgs → Terms
+  | .nil => .nil
+  | .cons s r => .cons (Spelled.fill val s) (SpelledArgs.fill val r)
+end
+
+mutual
+/-- Whether each expression names only atoms below a number. -/
+def Spelled.below (i : Nat) : Spelled → Bool
+  | .term _ => true
+  | .int _ _ e => e.atoms.all (· < i)
+  | .row _ _ args => SpelledArgs.below i args
+  | .add a b | .sub a b | .mul a b => Spelled.below i a && Spelled.below i b
+
+def SpelledArgs.below (i : Nat) : SpelledArgs → Bool
+  | .nil => true
+  | .cons s r => Spelled.below i s && SpelledArgs.below i r
+end
+
 /-- An atom: a read of a version, a term read as the integer it is, whether a
 term is an integer, as 1 or 0, the selector of a join, the selector of a conditional version, whether a node
 holds an owned value, as 1 or 0, whether a literal over the atoms before it
 holds, as 1 or 0, and whether a condition over the branches taken holds, as 1 or 0. -/
 inductive Key where
   | read (ver : Nat) (path : List Der.Step)
-  | term (t : Term)
-  | made (t : Term)
+  | term (s : Spelled)
+  | made (s : Spelled)
   | join (j : String)
   | select (x : String)
   | ex (x : String)
@@ -68,8 +128,8 @@ inductive Key where
 
 def Key.same : Key → Key → Bool
   | .read v p, .read v' p' => v == v' && p == p'
-  | .term t, .term t' => t.beq t'
-  | .made t, .made t' => t.beq t'
+  | .term s, .term s' => s.same s'
+  | .made s, .made s' => s.same s'
   | .join j, .join j' => j == j'
   | .select x, .select x' => x == x'
   | .ex x, .ex x' => x == x'
@@ -391,20 +451,6 @@ def evaluatedEach : Terms → List String
   | .cons t r => evaluated t ++ evaluatedEach r
 end
 
-mutual
-/-- The measures of names a term reads where `evaluated` has the names. -/
-def measuredIn : Term → List (String × String)
-  | .measure (.name x) m => [(x, m)]
-  | .field t _ | .payload t _ _ | .measure t _ => measuredIn t
-  | .index t i | .add t i | .sub t i | .mul t i => measuredIn t ++ measuredIn i
-  | .row _ _ args => measuredEach args
-  | .name _ | .lit .. | .flt .. | .entry _ | .deref _ => []
-
-def measuredEach : Terms → List (String × String)
-  | .nil => []
-  | .cons t r => measuredIn t ++ measuredEach r
-end
-
 /-- That an atom is 1, where the problem has it. -/
 def madeAtom : Tr σ Der.Atom → List Lit
   | .ok a => [isOne a]
@@ -415,66 +461,50 @@ def orNone {α : Type} : Tr σ (List α) → List α
   | .ok l => l
   | .error _ => []
 
-/-- The checked measures a term reads: the observation, the measure and the
-version it was checked against. -/
-def Env.checkedIn (E : Env σ) (t : Term) : List (String × String × String) :=
-  (evaluated t).filterMap fun x => match E.st.node? x with
-    | some ⟨_, .val (.checkedMeasure _ _ m), _⟩ =>
-      if E.st.scalarBase x m = x then none else some (x, m, E.st.scalarBase x m)
-    | _ => none
+/-- The width and the sign of an integer type. -/
+def intForm (σ : StateSetting) (ty : σ.Ty) : Option (Nat × Bool) :=
+  ([8, 16, 32, 64].flatMap fun b => [(b, false), (b, true)]).find? fun w => σ.sameTy (σ.int w.1 w.2) ty
 
-/-- Whether a value is a read of a place, which every node that states it has
-alike. -/
-def readsPlace : SVal → Bool
-  | .read .. | .slot .. | .projection .. => true
-  | _ => false
-
-/-- The one name of a read: a state may have a node for each time a place is
-read, and the first of the same read and type stands for them all. -/
-def Env.alike (E : Env σ) (x : String) : String :=
+/-- Whether a name is read at one version under every condition. -/
+def Env.settled (E : Env σ) (x : String) : Bool :=
   match E.st.node? x with
-  | some ⟨_, .val sv, ty⟩ =>
-    if readsPlace sv then
-      match E.st.nodes.find? fun n => decide (n.kind = .val sv) && σ.sameTy n.ty ty with
-      | some n => n.name
-      | none => x
-    else x
-  | _ => x
+  | some ⟨_, .val _, ty⟩ => E.valued [] x || (defaultHeld σ ty).isNone
+  | _ => true
 
-/-- The measures a term reads of names: the name, the measure, and the one name
-of the version or the read it is a measure of. -/
-def Env.rowReads (E : Env σ) (t : Term) : List (String × String × String) :=
-  (measuredIn t).map fun c => (c.1, c.2, E.alike (E.st.scalarBase c.1 c.2))
+/-- An operand as its row's atom is known by it, with the literals under which
+its reads have their values. -/
+abbrev Operand := Spelled × Option (List Lit)
 
-/-- A term with each measure read by one name: a checked measure of its
-version, and a measure of a place read again of the first such read. A row's
-term is one atom by its spelling, so a forwarded row and each direct one need
-one spelling. An observation may be absent where the version is not, so what a
-row needs (`opaqueNeed`) asks for the observation as well. -/
-def Env.rowKey (E : Env σ) (t : Term) : Term :=
-  ContractMeasures.number ((E.rowReads t).map fun c => ⟨.name c.1, c.2.1, c.2.2⟩) t
+/-- An operand that is no row and no arithmetic: the expression `tr` translates
+it to, where that is an integer wherever it has a value. -/
+def sharedRead (E : Env σ) (C : Ctx) (t : Term) (tr : Tr σ (Res σ)) : Tr σ Operand :=
+  if (evaluated t).all E.settled then
+    match (typeOf σ.toRelSetting (E.typeName C) t).bind (intForm σ) with
+    | some w =>
+      match tr with
+      | .ok r => if r.sure then (r.num E C).map fun e => (.int w.1 w.2 e, r.need) else .ok (.term t, some [])
+      | .error .none => .ok (.term t, some [])
+      | .error m => .error m
+    | none => .ok (.term t, some [])
+  else .ok (.term t, some [])
 
 /-- A term no part of which has another translation, as one atom; a term
 under a bound variable has none. -/
-def opaqueTerm (E : Env σ) (C : Ctx) (t : Term) : Tr σ Affine :=
-  if ((E.rowKey t).names ++ (E.checkedIn t ++ E.rowReads t).flatMap fun c => [c.1, c.2.2]).any fun x => (C.bound.lookup x).isSome then
-    .error .none
-  else (E.key (.term (E.rowKey t))).map Affine.var
+def opaqueTerm (E : Env σ) (C : Ctx) (t : Term) (s : Spelled) : Tr σ Affine :=
+  if (t.names ++ (s.fill fun _ => 0).names).any fun x => (C.bound.lookup x).isSome then .error .none
+  else (E.key (.term s)).map Affine.var
 
-/-- What such a term needs to be an integer: that it is one, by its atom, and
-that each checked observation in it is there. -/
-def opaqueNeed (E : Env σ) (C : Ctx) (t : Term) : Tr σ (Option (List Lit)) :=
-  if C.needs then do
-    let a ← E.key (.made (E.rowKey t))
-    let es ← ((E.checkedIn t).filter fun c => !E.madeChecked c.1).mapM fun c => (E.exAt c.1).map exists_
-    return some (isOne a :: es)
+/-- What a row needs to be an integer: that it is one of its operands' values,
+by its atom, and what its operands need to have them. -/
+def opaqueNeed (E : Env σ) (C : Ctx) (x : Operand) : Tr σ (Option (List Lit)) :=
+  if C.needs then (E.key (.made x.1)).map fun a => x.2.map (isOne a :: ·)
   else .ok none
 
 /-- A product: affine where a factor is a constant. -/
 def mulTr (E : Env σ) (C : Ctx) (a b : Term) (e e' : Affine) : Tr σ Affine :=
   if e.isConst then .ok (Affine.scale e.const e')
   else if e'.isConst then .ok (Affine.scale e'.const e)
-  else opaqueTerm E C (.mul a b)
+  else opaqueTerm E C (.mul a b) (.mul (.int 64 true e) (.int 64 true e'))
 
 /-- The version a supplied observation was checked against for its length, where
 the part at a path of a version is that observation. -/
@@ -532,6 +562,7 @@ def Env.measureAt (E : Env σ) (C : Ctx) (t : Term) (v : Nat) (p : List Der.Step
       E.endAt C o.1 o.2 (.measure m)
   | _ => E.endAt C v p (.measure m)
 
+mutual
 /-- The translation of a term over the state's values. -/
 def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
   | .lit _ _ z => .ok { shape := .num (Affine.ofConst z), sure := true }
@@ -608,10 +639,52 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
     let r ← mulTr E C a b e e'
     return ⟨.num r, true, true, x.needs y, x.facts ++ y.facts⟩
   | .row r tys args => do
-    let e ← opaqueTerm E C (.row r tys args)
-    let need ← opaqueNeed E C (.row r tys args)
+    let x ← spellArgs E C args
+    let e ← opaqueTerm E C (.row r tys args) (.row r tys x.1)
+    let need ← opaqueNeed E C (.row r tys x.1, x.2)
     return ⟨.num e, false, true, need, []⟩
   | .flt .. | .entry _ | .deref _ => .error .none
+
+/-- A row or arithmetic among the operands of a row; none for a read. -/
+def spellTr (E : Env σ) (C : Ctx) : Term → Option (Tr σ Operand)
+  | .row r tys args => some do
+    let x ← spellArgs E C args
+    return (.row r tys x.1, x.2)
+  | .add a b => some do
+    let x ← match spellTr E C a with
+      | some x => x
+      | none => sharedRead E C a (termTr E C a)
+    let y ← match spellTr E C b with
+      | some y => y
+      | none => sharedRead E C b (termTr E C b)
+    return (.add x.1 y.1, both x.2 y.2)
+  | .sub a b => some do
+    let x ← match spellTr E C a with
+      | some x => x
+      | none => sharedRead E C a (termTr E C a)
+    let y ← match spellTr E C b with
+      | some y => y
+      | none => sharedRead E C b (termTr E C b)
+    return (.sub x.1 y.1, both x.2 y.2)
+  | .mul a b => some do
+    let x ← match spellTr E C a with
+      | some x => x
+      | none => sharedRead E C a (termTr E C a)
+    let y ← match spellTr E C b with
+      | some y => y
+      | none => sharedRead E C b (termTr E C b)
+    return (.mul x.1 y.1, both x.2 y.2)
+  | _ => none
+
+def spellArgs (E : Env σ) (C : Ctx) : Terms → Tr σ (SpelledArgs × Option (List Lit))
+  | .nil => .ok (.nil, some [])
+  | .cons t r => do
+    let x ← match spellTr E C t with
+      | some x => x
+      | none => sharedRead E C t (termTr E C t)
+    let y ← spellArgs E C r
+    return (.cons x.1 y.1, both x.2 y.2)
+end
 
 /-- A relation's translation: its literal, the literals under which it has a
 truth value, those that hold wherever its terms' versions are values of their
@@ -666,15 +739,6 @@ def rowLit : TruthRow → Lit → Lit → Tr σ Lit
   | .bor, a, b => .ok (.bor a b)
   | .bxor, a, b => .ok (.bxor a b)
   | .bnot, _, _ => .error .none
-
-/-- That the rows a term is made of are integers, for those some read of the
-problem asks it of, and that the checked observations in them are there. It
-holds wherever the term is one. -/
-def madeOf (E : Env σ) : Term → List Lit
-  | .row r tys args => ((findAt Key.same E.keys (.made (E.rowKey (.row r tys args)))).map isOne).toList ++
-    (E.checkedIn (.row r tys args)).flatMap fun c => madeAtom (E.exAt c.1)
-  | .add a b | .sub a b | .mul a b => madeOf E a ++ madeOf E b
-  | _ => []
 
 /-- What a reader knows of a value beside that a term has it: nothing, that it
 is an integer, or that it holds a variant. -/
@@ -759,6 +823,38 @@ def madeTr (E : Env σ) (C : Ctx) : MadeAs → Term → Tr σ (List Lit)
     | .num _ => return []
   | _, .lit .. | _, .flt .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []
 
+/-- What holds wherever an operand that is a read has a value: what the row's
+needs ask of it. -/
+def leafMade (E : Env σ) (C : Ctx) (t : Term) : List Lit :=
+  match sharedRead E C t (termTr E C t) with
+  | .ok (.int .., _) => orNone (madeTr E { C with needs := true } .int t)
+  | _ => []
+
+mutual
+/-- `leafMade` of each operand that a row or arithmetic reads. -/
+def madeParts (E : Env σ) (C : Ctx) : Term → List Lit
+  | .row _ _ args => madeEach E C args
+  | .add a b | .sub a b | .mul a b => madeParts E C a ++ madeParts E C b
+  | t => leafMade E C t
+
+def madeEach (E : Env σ) (C : Ctx) : Terms → List Lit
+  | .nil => []
+  | .cons t r => madeParts E C t ++ madeEach E C r
+end
+
+/-- That a row is an integer, where some read of the problem asks it. -/
+def rowMade (E : Env σ) (r : String) (tys : List String) : Tr σ (SpelledArgs × Option (List Lit)) → List Lit
+  | .ok x => ((findAt Key.same E.keys (.made (.row r tys x.1))).map isOne).toList
+  | .error _ => []
+
+/-- That the rows a term is made of are integers, for those some read of the
+problem asks it of, and what their operands say. It holds wherever the term is
+one. -/
+def madeOf (E : Env σ) (C : Ctx) : Term → List Lit
+  | .row r tys args => rowMade E r tys (spellArgs E C args) ++ madeEach E C args
+  | .add a b | .sub a b | .mul a b => madeOf E C a ++ madeOf E C b
+  | _ => []
+
 /-- `madeTr` where the problem has every atom it names. A goal needs what it
 says and states none of it. -/
 def madeHere (E : Env σ) (C : Ctx) (k : MadeAs) (t : Term) : List Lit :=
@@ -785,7 +881,7 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
       let e ← x.num E C
       let e' ← y.num E C
       return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts,
-        (if C.bound.isEmpty then madeOf E a ++ madeOf E b else []) ++
+        (if C.bound.isEmpty then madeOf E C a ++ madeOf E C b else []) ++
           (madeHere E C .int a ++ madeHere E C .int b)⟩
   | .paired a b => do
     let x ← termTr E C a
@@ -2427,13 +2523,15 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
   let E := settleEach (leftTr · ds ps) E.keys E
   settleEach (fun E k => joinTr E [] [] 0 k) E.keys E
 
-/-- Whether a read's path, or a literal, names only atoms below a number. -/
+/-- Whether a read's path, a row's operands or a literal name only atoms below a
+number. -/
 def Key.below (i : Nat) : Key → Bool
   | .read _ p => (Der.pathAtoms p).all (· < i)
+  | .term s | .made s => s.below i
   | .holds l => l.atoms.all (· < i)
   | _ => true
 
-/-- Whether each read's path and each literal names only atoms before it. -/
+/-- Whether each key names only atoms before it. -/
 def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
 
 /-- What ties the computed truth values to the relations they state. -/

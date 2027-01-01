@@ -604,43 +604,6 @@ theorem Under.unbound_int {f g : RelFrame σ.toRelSetting} {M : List (String × 
   unfold evalInt
   rw [h2, h5]
 
-/-- The one name of a read is its own or that of a node of the same read. -/
-theorem alike_cases (x : String) : E.alike x = x ∨ ∃ sv ty ty',
-    (⟨x, .val sv, ty⟩ : SNode σ) ∈ E.st.nodes ∧ (⟨E.alike x, .val sv, ty'⟩ : SNode σ) ∈ E.st.nodes ∧
-      σ.sameTy ty' ty = true ∧ readsPlace sv = true := by
-  unfold Env.alike
-  split
-  · next nm sv ty hnode =>
-    obtain ⟨mem, eq⟩ := node?_mem hnode
-    change nm = x at eq
-    subst eq
-    split
-    · next reads =>
-      split
-      · next n found =>
-        have h := List.find?_some found
-        rw [Bool.and_eq_true, decide_eq_true_eq] at h
-        have mem' := List.mem_of_find?_eq_some found
-        obtain ⟨name, kind, ty'⟩ := n
-        obtain ⟨hk, like⟩ := h
-        cases hk
-        exact .inr ⟨sv, ty, ty', mem, mem', like, reads⟩
-      · exact .inl rfl
-    · exact .inl rfl
-  · exact .inl rfl
-
-/-- Nodes of one read and one type are bound to one content. -/
-theorem Base.read_alike (B : Base E v entry now hist) {x y : String} {sv : SVal} {ty : σ.Ty}
-    (hx : (⟨x, .val sv, ty⟩ : SNode σ) ∈ E.st.nodes) (hy : (⟨y, .val sv, ty⟩ : SNode σ) ∈ E.st.nodes)
-    (reads : readsPlace sv = true) :
-    frameHeld σ (evalAll σ v E.st) ⟨y, .val sv, ty⟩ = frameHeld σ (evalAll σ v E.st) ⟨x, .val sv, ty⟩ := by
-  have same : contentIn (evalAll σ v E.st) y = contentIn (evalAll σ v E.st) x := by
-    refine (Growing.node_content B.wf v hy).trans (Eq.trans ?_ (Growing.node_content B.wf v hx).symm)
-    cases sv <;> first | rfl | cases reads
-  unfold frameHeld
-  dsimp only
-  rw [same]
-
 /-- The interpretation reads terms and relations at their values. -/
 theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp}
     (U : Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C g J) :
@@ -682,79 +645,6 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
         rfl
       rw [← B.origin_mem U.toBelow _ _ o ho q]
       exact B.mem_named hv ht q
-  chosen := by
-    intro x m ne
-    obtain ⟨actual, t, mem, hd, sel⟩ := (Growing.scalarBase_cases E.st x m).resolve_left ne
-    refine ⟨B.no_const mem, fun e w hx hs he hw => ?_⟩
-    have hframe := B.frame_node mem rfl
-    dsimp only at hframe
-    rw [lookup_bound U.frame, hframe] at he
-    obtain ⟨hd0, hh, rfl⟩ := rel_map_some he
-    dsimp only at hw
-    subst hw
-    have hc : contentIn (evalAll σ v E.st) x = some (.owned w) := by
-      unfold frameHeld at hh
-      split at hh
-      · next h' hc =>
-        cases hh
-        exact hc
-      · rw [hd] at hh
-        cases hh
-    obtain ⟨a, u, t', b, eq, _, hv, ht, ha, hu⟩ := Growing.checkedMeasure_agrees B.wf (v := v) mem hc
-    cases eq
-    obtain ⟨ty, hty, like⟩ := Growing.scalarBase_type ne
-    rw [tyOf_of_mem B.names mem] at hty
-    cases hty
-    rw [ht] at like
-    have sameTy : t = t' := B.laws.same_ty _ _ like
-    subst sameTy
-    have look : ∀ {y : String} {W : Owned}, contentValue (evalAll σ v E.st) y = some W → E.st.tyOf y = some t →
-        E.st.isVal y = true → g.bound.lookup y = none →
-        evalVal σ.toRelSetting g (.measure (.name y) m) = (σ.measure t m W).map Val.int ∧
-          typeOf σ.toRelSetting g.tyOf (.name y) = some t := by
-      intro y W content typed val free
-      obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem val
-      rw [tyOf_of_mem B.names hn] at typed
-      have found : g.lookup n.name = some ⟨n.name, .binding ([], 0) n.name, .owned W, n.ty⟩ := by
-        rw [lookup_bound U.frame, B.frame_node hn hk]
-        unfold frameHeld
-        rw [Growing.contentValue_some content]
-        rfl
-      cases typed
-      constructor
-      · simp only [evalVal, readAt, free, found]
-        simp only [Cursor.measure, Cursor.value?, Option.bind_some]
-      · simp only [typeOf, RelFrame.tyOf, free, found]
-    have here := look (Growing.contentValue_of hc) (tyOf_of_mem B.names mem) (isVal_of_node B.names mem rfl) hx
-    have there := look hv ht sel hs
-    refine ⟨by rw [here.1, there.1, ha, hu], ?_⟩
-    rw [ReadMapProof.typeOf_measure, ReadMapProof.typeOf_measure, here.2, there.2]
-  alike := by
-    intro x m hx hy
-    rcases alike_cases (E := E) x with eq | ⟨sv, ty, ty', mem, mem', like, reads⟩
-    · rw [eq]
-      exact ⟨rfl, rfl⟩
-    have eq : ty' = ty := B.laws.same_ty _ _ like
-    subst eq
-    have lx := (lookup_bound U.frame x).trans (B.frame_node mem rfl)
-    have ly := (lookup_bound U.frame (E.alike x)).trans (B.frame_node mem' rfl)
-    have cx := B.no_const mem
-    have cy := B.no_const mem'
-    dsimp only at lx ly cx cy
-    rw [B.read_alike mem mem' reads] at ly
-    rw [ReadMapProof.typeOf_measure, ReadMapProof.typeOf_measure]
-    cases held : frameHeld σ (evalAll σ v E.st) ⟨x, .val sv, ty'⟩ with
-    | none =>
-      rw [held] at lx ly
-      constructor
-      · simp only [evalVal, readAt, hx, hy, lx, ly, Option.map_none, constRead, cx, cy]
-      · simp only [typeOf, RelFrame.tyOf, hx, hy, lx, ly, Option.map_none, cx, cy]
-    | some h =>
-      rw [held] at lx ly
-      constructor
-      · simp only [evalVal, readAt, hx, hy, lx, ly, Option.map_some]
-        cases h <;> rfl
-      · simp only [typeOf, RelFrame.tyOf, hx, hy, lx, ly, Option.map_some]
   shared := by
     intro v' p y o n found ho hn
     obtain ⟨c, hc, found⟩ := List.exists_of_findSome?_eq_some found

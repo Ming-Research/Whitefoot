@@ -3,8 +3,7 @@ module
 public import Whitefoot.ObligationProblem.CursorSteps
 public import Whitefoot.ObligationProblem.Translate
 public import Whitefoot.ObligationProblem.LeafProof
-public import Whitefoot.ObligationProblem.Evaluated
-public import Whitefoot.StateProof.CheckedClauses
+public import Whitefoot.ObligationProblem.TermTypes
 public import Whitefoot.ObligationProblem.TheoryProof
 public import Whitefoot.RelSubstitution
 
@@ -190,25 +189,15 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
     readAt σ.toRelSetting f false (.name x) = some (c, ty, e) → c.value? = some w →
     (∀ a, E.exAt x = .ok a → I.val a = 1) ∧ ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
     ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
-  chosen : ∀ {x m}, E.st.scalarBase x m ≠ x → σ.constant x = none ∧
-    ∀ e w, f.bound.lookup x = none → f.bound.lookup (E.st.scalarBase x m) = none →
-      f.lookup x = some e → e.held = .owned w →
-        evalVal σ.toRelSetting f (.measure (.name (E.st.scalarBase x m)) m) =
-            evalVal σ.toRelSetting f (.measure (.name x) m) ∧
-          typeOf σ.toRelSetting f.tyOf (.measure (.name (E.st.scalarBase x m)) m) =
-            typeOf σ.toRelSetting f.tyOf (.measure (.name x) m)
-  alike : ∀ {x m}, f.bound.lookup x = none → f.bound.lookup (E.alike x) = none →
-    evalVal σ.toRelSetting f (.measure (.name (E.alike x)) m) = evalVal σ.toRelSetting f (.measure (.name x) m) ∧
-      typeOf σ.toRelSetting f.tyOf (.measure (.name (E.alike x)) m) =
-        typeOf σ.toRelSetting f.tyOf (.measure (.name x) m)
   shared : ∀ {v p y o n}, E.lengthOf v p = some y → E.nameVer (.node y) = .ok o →
     labelAt E.labels (.measure "len") = some n →
       I.mem o.1 (o.2.map (Der.Step.val I.val) ++ [.sel n]) = I.mem v (p.map (Der.Step.val I.val) ++ [.sel n])
   bound : ∀ x, f.bound.lookup x = (C.bound.lookup x).map I.val
-  term : ∀ {t a}, E.key (.term t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
-    ∀ z, evalInt σ.toRelSetting f t = some z → I.val a = z
-  made : ∀ {t a}, E.key (.made t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
-    (I.val a = 1 ↔ (evalInt σ.toRelSetting f t).isSome = true)
+  agree : ∀ x a b, f.tyOf x = some a → E.typeName C x = some b → a = b
+  term : ∀ {s a}, E.key (.term s) = .ok a → ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false →
+    ∀ z, evalInt σ.toRelSetting f (s.fill I.val) = some z → I.val a = z
+  made : ∀ {s a}, E.key (.made s) = .ok a → ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false →
+    (I.val a = 1 ↔ (evalInt σ.toRelSetting f (s.fill I.val)).isSome = true)
   name : ∀ {x k ty typed}, C.bound.lookup x = none → E.nameAt C x = some (k, ty, typed) →
     σ.constant x = none ∧ ∀ e, f.lookup x = some e → e.ty = ty ∧ ∀ w, e.held = .owned w →
       inTypeRange σ (.owned w) ty = true ∧ (typed = true → σ.typed w ty = true) ∧
@@ -668,203 +657,174 @@ theorem add_den {a b : Term} {x y : Res σ} {e e' : Affine} (X : NumDen C f I x 
       exact ⟨g m n, by rw [ht, hm, hn']; rfl⟩
     · cases hds
 
-/-! ### The one spelling of a row -/
-
-theorem checkedIn_spec {t : Term} {c : String × String × String} (h : c ∈ E.checkedIn t) :
-    c.2.2 = E.st.scalarBase c.1 c.2.1 ∧ E.st.scalarBase c.1 c.2.1 ≠ c.1 ∧ c.1 ∈ evaluated t ∧
-      ∃ k ty typed, E.nameAt C c.1 = some (k, ty, typed) := by
-  obtain ⟨x, hx, h⟩ := List.mem_filterMap.1 h
-  split at h
-  · next nm y s m ty node =>
-    split at h
-    · cases h
-    · next ne =>
-      cases h
-      refine ⟨rfl, ne, hx, ?_⟩
-      unfold Env.nameAt
-      rw [node]
-      exact ⟨_, _, _, rfl⟩
-  · cases h
-
-/-- Where a row has a value, each checked observation it reads is there. -/
-theorem Reading.checked_there (R : Reading E C f I) {t : Term} {v : Val}
-    (free : ∀ c ∈ E.checkedIn t, C.bound.lookup c.1 = none) (h : evalVal σ.toRelSetting f t = some v) :
-    ∀ c ∈ E.checkedIn t, ∃ e w, f.lookup c.1 = some e ∧ e.held = .owned w := by
-  intro c hc
-  obtain ⟨_, ne, used, _⟩ := checkedIn_spec (C := C) hc
-  exact val_has t v h c.1 used (R.chosen ne).1 (by rw [R.bound, free c hc]; rfl)
+/-! ### A row's operands -/
 
 mutual
-theorem measured_evaluated : ∀ (t : Term) {c : String × String}, c ∈ measuredIn t → c.1 ∈ evaluated t
-  | .measure (.name x) m, c, h => by
-    simp only [measuredIn, List.mem_singleton] at h
-    subst h
-    simp only [evaluated, List.mem_singleton]
-  | .measure (.field t f) _, _, h => measured_evaluated (.field t f) h
-  | .measure (.payload t v f) _, _, h => measured_evaluated (.payload t v f) h
-  | .measure (.measure t m) _, _, h => measured_evaluated (.measure t m) h
-  | .measure (.index a b) _, _, h => measured_evaluated (.index a b) h
-  | .measure (.add a b) _, _, h => measured_evaluated (.add a b) h
-  | .measure (.sub a b) _, _, h => measured_evaluated (.sub a b) h
-  | .measure (.mul a b) _, _, h => measured_evaluated (.mul a b) h
-  | .measure (.row q tys args) _, _, h => measured_evaluated (.row q tys args) h
-  | .measure (.lit ..) _, _, h | .measure (.flt ..) _, _, h | .measure (.entry _) _, _, h
-  | .measure (.deref _) _, _, h => by simp [measuredIn] at h
-  | .field t _, _, h => by
-    simp only [measuredIn] at h
-    simpa only [evaluated] using measured_evaluated t h
-  | .payload t _ _, _, h => by
-    simp only [measuredIn] at h
-    simpa only [evaluated] using measured_evaluated t h
-  | .index a b, _, h | .add a b, _, h | .sub a b, _, h | .mul a b, _, h => by
-    simp only [measuredIn, List.mem_append] at h
-    simp only [evaluated, List.mem_append]
-    exact h.imp (measured_evaluated a) (measured_evaluated b)
-  | .row _ _ args, _, h => by
-    simp only [measuredIn] at h
-    simpa only [evaluated] using measuredEach_evaluated args h
-  | .name _, _, h | .lit .., _, h | .flt .., _, h | .entry _, _, h | .deref _, _, h => by
-    simp [measuredIn] at h
+theorem Spelled.fill_reads (val val' : Der.Atom → Int) :
+    ∀ s : Spelled, ((s.fill val).normAt false).formedReads = ((s.fill val').normAt false).formedReads
+  | .term _ => by simp only [Spelled.fill]
+  | .int .. => by simp only [Spelled.fill, Term.normAt, Term.formedReads]
+  | .row _ _ args => by
+    simp only [Spelled.fill, Term.normAt, Term.formedReads, SpelledArgs.fill_reads val val' args]
+  | .add a b | .sub a b | .mul a b => by
+    simp only [Spelled.fill, Term.normAt, Term.formedReads, Spelled.fill_reads val val' a,
+      Spelled.fill_reads val val' b]
 
-theorem measuredEach_evaluated : ∀ (ts : Terms) {c : String × String}, c ∈ measuredEach ts → c.1 ∈ evaluatedEach ts
-  | .nil, _, h => by simp [measuredEach] at h
-  | .cons t r, _, h => by
-    simp only [measuredEach, List.mem_append] at h
-    simp only [evaluatedEach, List.mem_append]
-    exact h.imp (measured_evaluated t) (measuredEach_evaluated r)
+theorem SpelledArgs.fill_reads (val val' : Der.Atom → Int) :
+    ∀ s : SpelledArgs, (Terms.normAt (s.fill val)).formedReads = (Terms.normAt (s.fill val')).formedReads
+  | .nil => by simp only [SpelledArgs.fill]
+  | .cons s r => by
+    simp only [SpelledArgs.fill, Terms.normAt, Terms.formedReads, Spelled.fill_reads val val' s,
+      SpelledArgs.fill_reads val val' r]
 end
 
-/-- A measure read of another name than its own is of a checked observation. -/
-theorem checkedIn_of {t : Term} {x m : String} (used : x ∈ evaluated t) (ne : E.st.scalarBase x m ≠ x) :
-    (x, m, E.st.scalarBase x m) ∈ E.checkedIn t := by
-  refine List.mem_filterMap.2 ⟨x, used, ?_⟩
-  have ne' := ne
-  unfold State.scalarBase at ne'
-  split at ne'
-  · next node =>
-    split at ne'
-    · next checks =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at checks
-      obtain ⟨⟨⟨rfl, _⟩, _⟩, _⟩ := checks
-      rw [node]
-      exact ite_eq_right ne
-    · exact absurd rfl ne'
-  · exact absurd rfl ne'
+/-- The names of a filled term are those its spelling has. -/
+theorem Spelled.fill_names (val val' : Der.Atom → Int) (s : Spelled) : (s.fill val).names = (s.fill val').names :=
+  congrArg (fun ts => (ts.filterMap Term.root?).eraseDups) (Spelled.fill_reads val val' s)
 
-/-- Each checked measure is that of its version then, and each read of a place
-that of the first such read, so the one spelling has the row's value. -/
-theorem Reading.rowKey_value (R : Reading E C f I) {t : Term}
-    (free : ∀ c ∈ E.checkedIn t, C.bound.lookup c.1 = none ∧ C.bound.lookup c.2.2 = none)
-    (named : ∀ c ∈ E.rowReads t, C.bound.lookup c.1 = none ∧ C.bound.lookup c.2.2 = none)
-    (there : ∀ c ∈ E.checkedIn t, ∃ e w, f.lookup c.1 = some e ∧ e.held = .owned w) :
-    evalVal σ.toRelSetting f (E.rowKey t) = evalVal σ.toRelSetting f t := by
-  refine ContractMeasures.number_agrees (fun b hb => ?_) t
-  obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hb
-  obtain ⟨f1, f2⟩ := named c hc
-  obtain ⟨⟨x, m⟩, used, rfl⟩ := List.mem_map.1 hc
-  dsimp only at f1 f2 ⊢
-  have b1 : f.bound.lookup x = none := by rw [R.bound, f1]; rfl
-  have b2 : f.bound.lookup (E.alike (E.st.scalarBase x m)) = none := by rw [R.bound, f2]; rfl
-  by_cases ne : E.st.scalarBase x m = x
-  · rw [ne] at b2 ⊢
-    have same := R.alike (m := m) b1 b2
-    exact ⟨same.1, fun _ => same.2, rfl⟩
-  · have mem := checkedIn_of (measured_evaluated t used) ne
-    obtain ⟨e, w, look, held⟩ := there _ mem
-    have b3 : f.bound.lookup (E.st.scalarBase x m) = none := by rw [R.bound, (free _ mem).2]; rfl
-    have both := (R.chosen ne).2 e w b1 b3 look held
-    have same := R.alike (m := m) b3 b2
-    exact ⟨same.1.trans both.1, fun _ => same.2.trans both.2, rfl⟩
-
-theorem Reading.checked_one (R : Reading E C f I) {t : Term} {c : String × String × String}
-    (hc : c ∈ E.checkedIn t) (free : C.bound.lookup c.1 = none) {e : RootEntry σ.toRelSetting} {w : Owned}
-    (look : f.lookup c.1 = some e) (held : e.held = .owned w) {a : Der.Atom} (h : E.exAt c.1 = .ok a) :
-    I.val a = 1 := by
-  obtain ⟨_, ne, _, _⟩ := checkedIn_spec (C := C) hc
-  have hb : f.bound.lookup c.1 = none := by rw [R.bound, free]; rfl
-  have read : readAt σ.toRelSetting f false (.name c.1) = some (.held e.root e.held, e.ty, false) := by
-    simp only [readAt, hb, look]
-  exact (R.selected ne read (w := w) (by rw [held]; rfl)).1 a h
-
-theorem opaque_free {t : Term} {e : Affine} (h : opaqueTerm E C t = .ok e) :
-    (∃ a, E.key (.term (E.rowKey t)) = .ok a ∧ Affine.var a = e) ∧
-      ((E.rowKey t).names.any fun x => (C.bound.lookup x).isSome) = false ∧
-      (∀ c ∈ E.checkedIn t, C.bound.lookup c.1 = none ∧ C.bound.lookup c.2.2 = none) ∧
-      ∀ c ∈ E.rowReads t, C.bound.lookup c.1 = none ∧ C.bound.lookup c.2.2 = none := by
+theorem opaque_free {t : Term} {s : Spelled} {e : Affine} (h : opaqueTerm E C t s = .ok e) :
+    (∃ a, E.key (.term s) = .ok a ∧ Affine.var a = e) ∧
+      ((s.fill I.val).names.any fun x => (C.bound.lookup x).isSome) = false := by
   unfold opaqueTerm at h
   split at h
   · cases h
   · next hb =>
-    have all : ∀ x ∈ (E.rowKey t).names ++ (E.checkedIn t ++ E.rowReads t).flatMap (fun c => [c.1, c.2.2]),
-        C.bound.lookup x = none := by
-      intro x hx
-      cases hl : C.bound.lookup x with
-      | none => rfl
-      | some a => exact absurd (List.any_eq_true.2 ⟨x, hx, by rw [hl]; rfl⟩) hb
-    have each : ∀ c ∈ E.checkedIn t ++ E.rowReads t, C.bound.lookup c.1 = none ∧ C.bound.lookup c.2.2 = none :=
-      fun c hc => ⟨all _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, List.mem_cons_self⟩)),
-        all _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, List.mem_cons_of_mem _ List.mem_cons_self⟩))⟩
-    refine ⟨map_ok h, ?_, fun c hc => each c (List.mem_append_left _ hc),
-      fun c hc => each c (List.mem_append_right _ hc)⟩
-    rw [List.any_eq_false]
-    intro x hx some'
-    rw [all x (List.mem_append_left _ hx)] at some'
-    cases some'
+    refine ⟨map_ok h, ?_⟩
+    rw [Spelled.fill_names I.val (fun _ => 0), List.any_eq_false]
+    intro x hx bound
+    exact hb (List.any_eq_true.2 ⟨x, List.mem_append_right _ hx, bound⟩)
 
-theorem opaque_den (R : Reading E C f I) {t : Term} {e : Affine} (h : opaqueTerm E C t = .ok e) :
-    ∀ z, evalInt σ.toRelSetting f t = some z → e.eval I.val = z := by
-  obtain ⟨⟨a, ha, rfl⟩, hb, free, named⟩ := opaque_free h
-  intro z hz
+theorem opaque_den (R : Reading E C f I) {t : Term} {s : Spelled} {e : Affine} (h : opaqueTerm E C t s = .ok e)
+    {z : Int} (hz : evalInt σ.toRelSetting f (s.fill I.val) = some z) : e.eval I.val = z := by
+  obtain ⟨⟨a, ha, rfl⟩, hb⟩ := opaque_free (I := I) h
   rw [Der.Affine.eval_var]
-  obtain ⟨v, hv, _⟩ := rel_bind_some hz
-  refine R.term ha hb z ?_
-  unfold evalInt
-  rw [R.rowKey_value free named (R.checked_there (fun c hc => (free c hc).1) hv)]
-  exact hz
+  exact R.term ha hb z hz
 
-theorem listMapM_each {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ys : List β}, xs.mapM g = .ok ys →
-    ∀ x ∈ xs, ∃ y ∈ ys, g x = .ok y
-  | [], _, _, _, hx => by cases hx
-  | x :: xs, ys, h, x', hx => by
-    rw [List.mapM_cons] at h
-    obtain ⟨y, hy, h⟩ := bind_ok h
-    obtain ⟨zs, hzs, h⟩ := bind_ok h
-    cases pure_ok h
-    rcases List.mem_cons.1 hx with rfl | hx
-    · exact ⟨y, List.mem_cons_self, hy⟩
-    · obtain ⟨z, hz, eq⟩ := listMapM_each hzs x' hx
-      exact ⟨z, List.mem_cons_of_mem _ hz, eq⟩
+/-- Two terms have one value and one type in a frame. -/
+def Agree (f : RelFrame σ.toRelSetting) (t' t : Term) : Prop :=
+  evalVal σ.toRelSetting f t' = evalVal σ.toRelSetting f t ∧
+    typeOf σ.toRelSetting f.tyOf t' = typeOf σ.toRelSetting f.tyOf t
 
-/-- What a row needs says that its one spelling is an integer and that each
-checked observation is there, which make the row that integer. -/
-theorem opaque_made (R : Reading E C f I) {t : Term} {e : Affine} {need : Option (List Lit)} {ds : List Lit}
-    (h : opaqueTerm E C t = .ok e) (hn : C.needs = true) (hneed : opaqueNeed E C t = .ok need)
-    (hds : need = some ds) (hh : ∀ d ∈ ds, d.holds I) : ∃ z, evalInt σ.toRelSetting f t = some z := by
-  obtain ⟨_, hb, free, named⟩ := opaque_free h
-  unfold opaqueNeed at hneed
-  rw [ite_eq_left hn] at hneed
-  obtain ⟨a, ha, hneed⟩ := bind_ok hneed
-  obtain ⟨es, hes, hneed⟩ := bind_ok hneed
-  cases pure_ok hneed
-  cases hds
-  obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1 ((R.made ha hb).1 (holds_isOne.1 (hh _ List.mem_cons_self)))
-  have there : ∀ c ∈ E.checkedIn t, ∃ e w, f.lookup c.1 = some e ∧ e.held = .owned w := by
-    intro c hc
-    obtain ⟨_, _, _, k, ty, typed, node⟩ := checkedIn_spec (C := C) hc
-    refine R.here (free c hc).1 node ?_
-    cases supplied : E.madeChecked c.1 with
-    | true =>
-      unfold Env.madeChecked at supplied
-      have mem := (Bool.and_eq_true_iff.1 supplied).1
-      exact .inr (.inr (.inr (.inl (by simpa using mem))))
-    | false =>
-      obtain ⟨l, hl, exists'⟩ := listMapM_each hes c (List.mem_filter.2 ⟨hc, by rw [supplied]; rfl⟩)
-      obtain ⟨b, atom, rfl⟩ := map_ok exists'
-      exact .inr (.inr (.inr (.inr ⟨b, atom, holds_exists.1 (hh _ (List.mem_cons_of_mem _ hl))⟩)))
-  refine ⟨z, ?_⟩
-  unfold evalInt at hz ⊢
-  rw [← R.rowKey_value free named there]
-  exact hz
+/-- `Agree` of each of a row's operands. -/
+def AgreeEach (f : RelFrame σ.toRelSetting) (t' t : Terms) : Prop :=
+  evalVals σ.toRelSetting f t' = evalVals σ.toRelSetting f t ∧
+    typesOf σ.toRelSetting f.tyOf t' = typesOf σ.toRelSetting f.tyOf t
+
+theorem row_agrees (q : String) (tys : List String) {ts' ts : Terms} (h : AgreeEach f ts' ts) :
+    Agree f (.row q tys ts') (.row q tys ts) :=
+  ⟨by simp only [evalVal, h.1, h.2], by simp only [typeOf, h.2]⟩
+
+theorem row_valued {q : String} {tys : List String} {args : Terms} {v : Val}
+    (h : evalVal σ.toRelSetting f (.row q tys args) = some v) : ∃ vs, evalVals σ.toRelSetting f args = some vs := by
+  simp only [evalVal] at h
+  split at h
+  · next hvs => exact ⟨_, hvs⟩
+  · cases h
+
+theorem cons_valued {t : Term} {r : Terms} {vs : List Val} (h : evalVals σ.toRelSetting f (.cons t r) = some vs) :
+    (∃ v, evalVal σ.toRelSetting f t = some v) ∧ ∃ vs', evalVals σ.toRelSetting f r = some vs' := by
+  simp only [evalVals] at h
+  split at h
+  · next h1 h2 => exact ⟨⟨_, h1⟩, _, h2⟩
+  · cases h
+
+/-- What an operand's spelling says of it: the operand's value and type, where
+the operand has a value and where what it needs holds. -/
+structure OperandDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (x : Operand) (t : Term) : Prop where
+  val : (∃ v, evalVal σ.toRelSetting f t = some v) → Agree f (x.1.fill I.val) t
+  need : C.needs = true → ∀ ds, x.2 = some ds → (∀ d ∈ ds, d.holds I) → Agree f (x.1.fill I.val) t
+
+/-- `OperandDen` of a row's operands. -/
+structure OperandsDen (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) (x : SpelledArgs × Option (List Lit))
+    (ts : Terms) : Prop where
+  val : (∃ vs, evalVals σ.toRelSetting f ts = some vs) → AgreeEach f (x.1.fill I.val) ts
+  need : C.needs = true → ∀ ds, x.2 = some ds → (∀ d ∈ ds, d.holds I) → AgreeEach f (x.1.fill I.val) ts
+
+theorem intForm_eq (laws : StateLaws σ) {ty : σ.Ty} {w : Nat × Bool} (h : intForm σ ty = some w) :
+    σ.int w.1 w.2 = ty := laws.same_ty _ _ (List.find?_some h)
+
+/-- An operand read as an expression is an integer where it has a value. -/
+theorem sharedRead_int (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {b : Nat} {s : Bool} {e : Affine} {need : Option (List Lit)}
+    (h : sharedRead E C t tr = .ok (.int b s e, need)) {v : Val} (hv : evalVal σ.toRelSetting f t = some v) :
+    ∃ z, v = .int z := by
+  have _ := laws
+  unfold sharedRead at h
+  split at h
+  · split at h
+    · split at h
+      · next r =>
+        split at h
+        · next sure =>
+          obtain ⟨e', he, _⟩ := map_ok h
+          exact (((D r rfl).num R he).val v hv).1 sure
+        · cases h
+      · cases h
+      · cases h
+    · cases h
+  · cases h
+
+theorem sharedRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {tr : Tr σ (Res σ)}
+    (D : ∀ r, tr = .ok r → Den E C f I r t) {x : Operand} (h : sharedRead E C t tr = .ok x) :
+    OperandDen C f I x t := by
+  have plain : OperandDen C f I (.term t, some []) t := ⟨fun _ => ⟨rfl, rfl⟩, fun _ _ _ _ => ⟨rfl, rfl⟩⟩
+  unfold sharedRead at h
+  split at h
+  · split at h
+    · next w hw =>
+      split at h
+      · next r =>
+        split at h
+        · next sure =>
+          obtain ⟨e, he, rfl⟩ := map_ok h
+          have N := (D r rfl).num R he
+          obtain ⟨ty, hty, form⟩ := Option.bind_eq_some_iff.1 hw
+          have val : (∃ v, evalVal σ.toRelSetting f t = some v) → Agree f (.lit w.1 w.2 (e.eval I.val)) t := by
+            rintro ⟨v, hv⟩
+            obtain ⟨h1, h2⟩ := N.val v hv
+            obtain ⟨z, rfl⟩ := h1 sure
+            refine ⟨?_, ?_⟩
+            · rw [hv, h2 z rfl]
+              simp only [evalVal]
+            · rw [val_ty R.agree t ty _ hty hv, ← intForm_eq laws form]
+              simp only [typeOf]
+          refine ⟨val, fun hn ds hds hh => val ?_⟩
+          obtain ⟨z, hz⟩ := N.need hn (Res.ints_of_sure sure) ds hds hh
+          exact ⟨_, hz⟩
+        · cases h
+          exact plain
+      · cases h
+        exact plain
+      · cases h
+    · cases h
+      exact plain
+  · cases h
+    exact plain
+
+/-- Two operands of a sum, a difference or a product. -/
+theorem pair_den {a b : Term} {x y : Operand} (X : OperandDen C f I x a) (Y : OperandDen C f I y b)
+    (op : Spelled → Spelled → Spelled) (top : Term → Term → Term) (g : Int → Int → Int)
+    (hfill : (op x.1 y.1).fill I.val = top (x.1.fill I.val) (y.1.fill I.val))
+    (hval : ∀ a b, evalVal σ.toRelSetting f (top a b) =
+      match (evalVal σ.toRelSetting f a).bind Val.asInt, (evalVal σ.toRelSetting f b).bind Val.asInt with
+      | some m, some n => some (.int (g m n))
+      | _, _ => none)
+    (hty : ∀ a b, typeOf σ.toRelSetting f.tyOf (top a b) = typeOf σ.toRelSetting f.tyOf a) :
+    OperandDen C f I (op x.1 y.1, both x.2 y.2) (top a b) := by
+  have join : Agree f (x.1.fill I.val) a → Agree f (y.1.fill I.val) b →
+      Agree f ((op x.1 y.1).fill I.val) (top a b) := fun h k =>
+    ⟨by rw [hfill, hval, hval, h.1, k.1], by rw [hfill, hty, hty, h.2]⟩
+  refine ⟨fun ⟨v, hv⟩ => ?_, fun hn ds hds hh => ?_⟩
+  · rw [hval] at hv
+    split at hv
+    · next h1 h2 =>
+      obtain ⟨u, hu, _⟩ := rel_bind_some h1
+      obtain ⟨u', hu', _⟩ := rel_bind_some h2
+      exact join (X.val ⟨u, hu⟩) (Y.val ⟨u', hu'⟩)
+    · cases hv
+  · obtain ⟨p, q, hp, hq, rfl⟩ := both_some hds
+    exact join (X.need hn p hp fun d hd => hh d (List.mem_append_left _ hd))
+      (Y.need hn q hq fun d hd => hh d (List.mem_append_right _ hd))
 
 theorem name_den (R : Reading E C f I) {x : String} {r : Res σ}
     (h : termTr E C (.name x) = .ok r) : Den E C f I r (.name x) := by
@@ -1085,6 +1045,7 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
           | none => rw [hz] at h4; cases h4
           | some z => exact ⟨z, by rw [hm c e w h2 h3, hz]; rfl⟩
 
+mutual
 /-- A term's translation has the term's value. -/
 theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
     ∀ (t : Term) (r : Res σ), termTr E C t = .ok r → Den E C f I r t
@@ -1258,25 +1219,33 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
       · next hc =>
         cases he''
         rw [Der.Affine.eval_scale, h1, ← h2, Der.TheoryProof.eval_of_isConst hc, Int.mul_comm]
-      · refine opaque_den R he'' _ ?_
-        have h3' : (evalVal σ.toRelSetting f a).bind Val.asInt = some m := h3
-        have h4' : (evalVal σ.toRelSetting f b).bind Val.asInt = some n := h4
-        simp only [evalInt, evalVal, h3', h4']
-        rfl
+      · refine opaque_den R he'' ?_
+        simp only [Spelled.fill, evalInt, evalVal, h1, h2, Option.bind_some, Val.asInt]
   | .row q tys args, r, h => by
     unfold termTr at h
+    obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨e, he, h⟩ := bind_ok h
     obtain ⟨need, hneed, h⟩ := bind_ok h
     cases pure_ok h
+    have O := spellArgs_den laws R args x hx
+    have filled : (Spelled.row q tys x.1).fill I.val = .row q tys (x.1.fill I.val) := by simp only [Spelled.fill]
     have N : NumDen C f I ⟨.num e, false, true, need, []⟩ e (.row q tys args) := by
       refine ⟨fun v hv => ⟨fun h => (by cases h), fun z hz => ?_⟩, fun hn _ ds hds hh => ?_⟩
-      · refine opaque_den R he z ?_
+      · refine opaque_den R he ?_
         rw [hz] at hv
-        simp only [evalInt, hv]
+        unfold evalInt
+        rw [filled, (row_agrees q tys (O.val (row_valued hv))).1, hv]
         rfl
-      · obtain ⟨z, hz⟩ := opaque_made R he hn hneed hds hh
-        obtain ⟨u, hu, hu'⟩ := rel_bind_some (show (evalVal σ.toRelSetting f (.row q tys args)).bind Val.asInt = some z
-          from hz)
+      · unfold opaqueNeed at hneed
+        rw [ite_eq_left hn] at hneed
+        obtain ⟨a, ha, rfl⟩ := map_ok hneed
+        obtain ⟨ds', hds', rfl⟩ := Option.map_eq_some_iff.1 hds
+        have same := (row_agrees q tys (O.need hn ds' hds' fun d hd => hh d (List.mem_cons_of_mem _ hd))).1
+        obtain ⟨z, hz⟩ := Option.isSome_iff_exists.1
+          ((R.made ha (opaque_free (I := I) he).2).1 (holds_isOne.1 (hh _ List.mem_cons_self)))
+        unfold evalInt at hz
+        rw [filled, same] at hz
+        obtain ⟨u, hu, hu'⟩ := rel_bind_some hz
         cases u with
         | int k => exact ⟨k, hu⟩
         | other _ => cases hu'
@@ -1284,16 +1253,113 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
   | .entry _, _, h => by unfold termTr at h; cases h
   | .deref _, _, h => by unfold termTr at h; cases h
 
+/-- A row or arithmetic among the operands of a row has its spelling's value. -/
+theorem spellTr_den (laws : StateLaws σ) (R : Reading E C f I) :
+    ∀ (t : Term) (x : Operand), spellTr E C t = some (.ok x) → OperandDen C f I x t
+  | .row q tys args, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    cases pure_ok h
+    have O := spellArgs_den laws R args y hy
+    have filled : (Spelled.row q tys y.1).fill I.val = .row q tys (y.1.fill I.val) := by simp only [Spelled.fill]
+    refine ⟨fun ⟨v, hv⟩ => ?_, fun hn ds hds hh => ?_⟩
+    · rw [filled]
+      exact row_agrees q tys (O.val (row_valued hv))
+    · rw [filled]
+      exact row_agrees q tys (O.need hn ds hds hh)
+  | .add a b, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y a := by
+      split at hy
+      · next s hs => exact spellTr_den laws R a y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R a r hr) hy
+    have Z : OperandDen C f I z b := by
+      split at hz
+      · next s hs => exact spellTr_den laws R b z (hs.trans (congrArg some hz))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R b r hr) hz
+    exact pair_den Y Z .add .add (· + ·) (by simp only [Spelled.fill]) (fun a b => by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun a b => by simp only [typeOf])
+  | .sub a b, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y a := by
+      split at hy
+      · next s hs => exact spellTr_den laws R a y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R a r hr) hy
+    have Z : OperandDen C f I z b := by
+      split at hz
+      · next s hs => exact spellTr_den laws R b z (hs.trans (congrArg some hz))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R b r hr) hz
+    exact pair_den Y Z .sub .sub (· - ·) (by simp only [Spelled.fill]) (fun a b => by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun a b => by simp only [typeOf])
+  | .mul a b, x, h => by
+    unfold spellTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok (Option.some.inj h)
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y a := by
+      split at hy
+      · next s hs => exact spellTr_den laws R a y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R a r hr) hy
+    have Z : OperandDen C f I z b := by
+      split at hz
+      · next s hs => exact spellTr_den laws R b z (hs.trans (congrArg some hz))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R b r hr) hz
+    exact pair_den Y Z .mul .mul (· * ·) (by simp only [Spelled.fill]) (fun a b => by
+      simp only [evalVal]
+      cases (evalVal σ.toRelSetting f a).bind Val.asInt <;>
+        cases (evalVal σ.toRelSetting f b).bind Val.asInt <;> rfl) (fun a b => by simp only [typeOf])
+  | .lit .., _, h | .flt .., _, h | .name _, _, h | .entry _, _, h | .field .., _, h | .payload .., _, h
+  | .deref _, _, h | .index .., _, h | .measure .., _, h => by unfold spellTr at h; cases h
+
+theorem spellArgs_den (laws : StateLaws σ) (R : Reading E C f I) :
+    ∀ (ts : Terms) (x : SpelledArgs × Option (List Lit)), spellArgs E C ts = .ok x → OperandsDen C f I x ts
+  | .nil, x, h => by
+    unfold spellArgs at h
+    cases h
+    have same : AgreeEach f (SpelledArgs.nil.fill I.val) (.nil : Terms) := by
+      simp only [SpelledArgs.fill]
+      exact ⟨rfl, rfl⟩
+    exact ⟨fun _ => same, fun _ _ _ _ => same⟩
+  | .cons t r, x, h => by
+    unfold spellArgs at h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have Y : OperandDen C f I y t := by
+      split at hy
+      · next s hs => exact spellTr_den laws R t y (hs.trans (congrArg some hy))
+      · exact sharedRead_den laws R (fun r hr => termTr_den laws R t r hr) hy
+    have Z := spellArgs_den laws R r z hz
+    have join : Agree f (y.1.fill I.val) t → AgreeEach f (z.1.fill I.val) r →
+        AgreeEach f ((SpelledArgs.cons y.1 z.1).fill I.val) (.cons t r) := fun h k =>
+      ⟨by simp only [SpelledArgs.fill, evalVals, h.1, k.1], by simp only [SpelledArgs.fill, typesOf, h.2, k.2]⟩
+    refine ⟨fun ⟨vs, hv⟩ => ?_, fun hn ds hds hh => ?_⟩
+    · obtain ⟨v, vs'⟩ := cons_valued hv
+      exact join (Y.val v) (Z.val vs')
+    · obtain ⟨p, q, hp, hq, rfl⟩ := both_some hds
+      exact join (Y.need hn p hp fun d hd => hh d (List.mem_append_left _ hd))
+        (Z.need hn q hq fun d hd => hh d (List.mem_append_right _ hd))
+end
+
 /-! ## What a term's value says of its parts -/
 
 /-- A reading in a context that also asks what terms need. -/
 theorem Reading.needed (R : Reading E C f I) : Reading E { C with needs := true } f I where
   read := fun h => R.read h
   selected := R.selected
-  chosen := R.chosen
-  alike := R.alike
   shared := R.shared
   bound := R.bound
+  agree := R.agree
   term := fun h hb => R.term h hb
   made := fun h hb => R.made h hb
   name := fun hb hn => R.name hb hn
