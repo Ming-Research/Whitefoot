@@ -291,7 +291,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       | some x => cases none_) (fun none_ bt type' => by
       rw [here] at type'
       cases type'
-      exact holds none_) ranged
+      exact holds none_) (fun none_ => (within none_).1) ranged
   rw [own] at own'
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))

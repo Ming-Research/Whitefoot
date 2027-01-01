@@ -506,8 +506,9 @@ def sliced : State runs := through (cut.applyAll [.lit "three" (u 3) u64,
 
 /-- `let s = &rows[i][2..5]; setSecond(q: s);`. -/
 def row (x : String) (z : Int) : Term := .index (at_ "rows" x) (lit z)
-def nestedRows (tc : TypeCells T := cells) : State (within tc) := through ((entered (tc := tc) [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
-    [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))), .rel (.cmp .ne (n "i") (n "j")),
+def nestedRows (tc : TypeCells T := cells) (apart : Bool := true) : State (within tc) := through ((entered (tc := tc) [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
+    [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))),
+     .rel (if apart then .cmp .ne (n "i") (n "j") else le (n "i") (n "j")),
      .rel (eq (len (at_ "rows" "i")) (lit 9)), .rel (eq (len (at_ "rows" "j")) (lit 9)),
      .rel (eq (row "i" 1) (lit 5)), .rel (eq (row "i" 3) (lit 5)), .rel (eq (row "j" 3) (lit 5))]).applyAll
   [.read "vi" "i" [], .lit "lo2" (u 2) u64, .lit "hi5" (u 5) u64,
@@ -517,14 +518,16 @@ def nestedRows (tc : TypeCells T := cells) : State (within tc) := through ((ente
 #guard derived nestedRows (.rel (eq (row "j" 3) (lit 5)))
 #guard derived nestedRows (.rel (eq (len (at_ "rows" "i")) (lit 9)))
 #guard !derived nestedRows (.rel (eq (row "i" 3) (lit 5)))
+#guard !derived (nestedRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
 /-- `rows` is a container whose offsets are not its slots, as a ring's are not.
-The call may then have changed the same elements of each row, so the one of
-another row is not known to stay. -/
+The borrow selected the row at the offset `i` there, and another offset of the
+same ring has another slot, so the other row stays. -/
 def ringRows : TypeCells T := { cells with
   rangeKind := fun t => match t with
     | .arr (.arr _) => none
     | t => cells.rangeKind t }
-#guard limit (nestedRows ringRows) (.rel (eq (row "j" 3) (lit 5)))
+#guard derived (nestedRows ringRows) (.rel (eq (row "j" 3) (lit 5)))
+#guard !derived (nestedRows ringRows (apart := false)) (.rel (eq (row "j" 3) (lit 5)))
 #guard derived (nestedRows ringRows) (.rel (eq (row "i" 1) (lit 5)))
 #guard !derived (nestedRows ringRows) (.rel (eq (row "i" 3) (lit 5)))
 

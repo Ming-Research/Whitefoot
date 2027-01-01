@@ -146,11 +146,11 @@ theorem hits_of_touches (hL : L.Nodup) {ty : σ.Ty} {z : Zone} {q : List PathVal
 /-- Changes at parts that lie at some places leave the integers along each path
 that leads to none of them. -/
 theorem zone_leaf (laws : StateLaws σ) (hL : L.Nodup) {ty : σ.Ty} (hs : SlotsBeside σ ty) {zs : List Zone} {o w : Owned}
-    (h : Changed (fun p => ∃ z ∈ zs, ∀ o w, Hit σ o w ty (z.steps.map (·.sem val)) (z.wordAt val) false p) o w)
+    (h : Changed (fun p => ∃ z ∈ zs, ∀ w, Hit σ o w ty (z.steps.map (·.sem val)) (z.wordAt val) false p) o w)
     {q : List PathVal} (hq : ∀ z ∈ zs, z.hits σ L val ty q = false) : leaf σ L q w ty = leaf σ L q o ty := by
   refine leaf_beside laws q o w ty _ _ h.beside hs (fun p hp => ?_) fun _ h => h.elim
   obtain ⟨z, hz, hh⟩ := hp
-  refine ⟨_, _, hh o w, fun ht => ?_⟩
+  refine ⟨_, _, hh w, fun ht => ?_⟩
   have h1 := hits_of_touches hL (z := z) ht
   rw [hq z hz] at h1
   cases h1
@@ -356,8 +356,8 @@ theorem fieldSteps_length : ∀ p : SPath, (fieldSteps p).length ≤ p.length
   | .field _ :: p => Nat.succ_le_succ (fieldSteps_length p)
   | .payload _ _ :: _ | .index _ :: _ => Nat.zero_le _
 
-theorem runSteps_length {tail : σ.Ty → List ZoneStep} {m : Nat} (ht : ∀ ty, (tail ty).length ≤ m) :
-    ∀ (path : SPath) (ty : σ.Ty), (runSteps σ tail ty path).length ≤ path.length + m
+theorem runSteps_length {led : Bool} {tail : σ.Ty → List ZoneStep} {m : Nat} (ht : ∀ ty, (tail ty).length ≤ m) :
+    ∀ (path : SPath) (ty : σ.Ty), (runSteps σ led tail ty path).length ≤ path.length + m
   | [], ty => by
     simp only [runSteps, List.length_nil, Nat.zero_add]
     exact ht ty
@@ -380,9 +380,10 @@ theorem runSteps_length {tail : σ.Ty → List ZoneStep} {m : Nat} (ht : ∀ ty,
     · exact Nat.zero_le _
 
 /-- A run's place is no deeper than the fields below its elements. -/
-theorem zone_length (u : RunAt) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) :
-    (u.zone σ ty el k more).steps.length ≤ u.path.length + (more.length + 1) := by
+theorem zone_length (u : RunAt) {led : Bool} (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) :
+    (u.zone σ led ty el k more).steps.length ≤ u.path.length + (more.length + 1) := by
   refine runSteps_length (fun cty => ?_) u.path ty
+  unfold RunAt.tail
   split
   · next e _ =>
     have h : (fieldsBelow σ e el more).length ≤ more.length := by
@@ -413,8 +414,8 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
     (hidx : ∀ x n, idx x = some n → g x [] = n) {tail : σ.Ty → List ZoneStep} {el : σ.Ty} {r : Path}
     (htail : ∀ o w, Hit σ o w el ((tail el).map (·.sem (ZBound.val L g))) none false r) (hnil : r = [] → tail el = []) :
     ∀ (path : SPath) (ty : σ.Ty) (q : Path), afterPath σ idx ty path q = some (el, r) →
-      (∀ o w, Hit σ o w ty ((runSteps σ tail ty path).map (·.sem (ZBound.val L g))) none false q) ∧
-        (q = [] → runSteps σ tail ty path = [])
+      (∀ o w, Hit σ o w ty ((runSteps σ false tail ty path).map (·.sem (ZBound.val L g))) none false q) ∧
+        (q = [] → runSteps σ false tail ty path = [])
   | [], ty, q, h => by
     simp only [afterPath, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -455,7 +456,7 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
         · next hc =>
           have ih := runSteps_hit laws hidx htail hnil rest e d h
           refine ⟨fun o w => ?_, fun h0 => by simp at h0⟩
-          simp only [runSteps, he, List.map_cons]
+          simp only [runSteps, he, List.map_cons, Bool.or_false]
           have hp : σ.slotsPath ty ++ k :: d = (σ.slotsPath ty ++ [k]) ++ d := by simp
           rw [hp]
           refine Hit.step ?_ (fun o' w' _ _ => ih.1 o' w') fun h0 => ⟨by rw [ih.2 h0]; rfl, rfl, rfl⟩
@@ -473,6 +474,67 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
           · rw [ite_eq_right ho]
             exact ⟨he, k, rfl, fun _ _ => trivial⟩
         · cases h
+
+/-- The same in a content the path leads in as where it was taken, as in any
+type two offsets that one content admits have two slots. -/
+theorem runSteps_led (laws : StateLaws σ) {g : String → Mem} {tail : σ.Ty → List ZoneStep} {el : σ.Ty} {r : Path}
+    (htail : ∀ o w, Hit σ o w el ((tail el).map (·.sem (ZBound.val L g))) none false r) (hnil : r = [] → tail el = []) :
+    ∀ (path : SPath) (a : Option Owned) (o w : Owned) (ty : σ.Ty) (t : Path),
+      Aligned σ (fun x => g x []) path a (some o) ty → leadPath σ (fun x => g x []) a ty path = some (t, el) →
+      Hit σ o w ty ((runSteps σ true tail ty path).map (·.sem (ZBound.val L g))) none false (t ++ r)
+  | [], _, o, w, _, _, _, hl => by
+    cases hl
+    exact htail o w
+  | s :: path, a, o, w, ty, _, ha, hl => by
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some hl
+    rw [List.append_assoc]
+    have hend : t2 ++ r = [] → (runSteps σ true tail el1 path).map (·.sem (ZBound.val L g)) = [] ∧
+        (none : Option ZWord) = none ∧ false = false := by
+      intro he
+      obtain ⟨h3, h4⟩ := List.append_eq_nil_iff.1 he
+      refine ⟨?_, rfl, rfl⟩
+      cases path with
+      | nil =>
+        cases h2
+        show (tail el).map _ = []
+        rw [hnil h4]
+        rfl
+      | cons s1 path => exact absurd h3 (lead_ne (List.cons_ne_nil _ _) h2)
+    cases s with
+    | field f =>
+      obtain ⟨i, hf, rfl⟩ := stepPart_lies h1
+      simp only [runSteps, hf, List.map_cons]
+      refine Hit.step (st := .field f) (field_part hf) (fun o' w' ho _ => ?_) hend
+      have h3 : Aligned σ (fun x => g x []) path (a.bind fun x => x.at? [i]) (o.at? [i]) el1 := ha i el1 hf
+      rw [ho] at h3
+      exact runSteps_led laws htail hnil path _ o' w' el1 t2 h3 h2
+    | payload u f =>
+      simp only [runSteps]
+      exact .here o w ty _
+    | index x =>
+      obtain ⟨a', rfl, h3⟩ := Option.bind_eq_some_iff.1 h1
+      obtain ⟨o', ho, hwin, hrest⟩ := ha a' rfl
+      cases ho
+      have h3 : (ObservationStep.index (g x [])).part σ a' ty = some (t1, el1) := h3
+      simp only [ObservationStep.part] at h3
+      split at h3
+      · next el' k he hk =>
+        cases h3
+        simp only [runSteps, he, Bool.or_true, ↓reduceIte, List.map_cons]
+        refine Hit.step ?_ (fun o' w' ho _ => ?_) hend
+        · refine ⟨he, k, rfl, fun z hz => ?_⟩
+          have h5 : g x [] = z :=
+            (laws.slots_aligned ty a' o (g x []) z k k hwin.tag hwin.count (hwin.support (g x [])) hk hz).1 rfl
+          have h6 : ZBound.val L g { names := [x] } = g x [] + (0 + 0) := rfl
+          have h7 : ZBound.val L g (ZBound.next { names := [x] }) = g x [] + (0 + (0 + 1)) := rfl
+          refine ⟨by rw [h6]; omega, fun b hb => ?_⟩
+          cases hb
+          rw [h7]
+          omega
+        · have h4 := hrest _ el1 h1
+          rw [ho] at h4
+          exact runSteps_led laws htail hnil path _ o' w' el1 t2 h4 h2
+      · cases h3
 
 theorem val_plus (g : String → Mem) (b : ZBound) (x : String) :
     ZBound.val L g (b.plus x) = g x [] + ZBound.val L g b := rfl
@@ -514,16 +576,23 @@ theorem fieldsBelow_hit (laws : StateLaws σ) {e : σ.Ty} {elTy : Option σ.Ty} 
 /-- A part at or below an element of a run is at the run's place. -/
 theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Option Int}
     (hidx : ∀ x n, idx x = some n → g x [] = n) {u : RunAt} {ty cty : σ.Ty} {qp r : Path} {m : Nat} {i : Int}
-    {k : Option String} {more : SPath} {elTy : Option σ.Ty}
+    {k : Option String} {more : SPath} {elTy : Option σ.Ty} {led : Bool}
     (h : afterPath σ idx ty u.path qp = some (cty, σ.slotsPath cty ++ [m]))
     (hspan : ∀ s, u.span = some s → Int.ofNat m = ZBound.val L g s.1 + i ∧ Int.ofNat m < ZBound.val L g s.2)
     (hi0 : 0 ≤ i)
     (hk : ∀ x, k = some x → i = g x [])
-    (hr : ∀ e, elTy = some e → ∀ t e', fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r) (o w : Owned) :
-    Hit σ o w ty ((u.zone σ ty elTy k more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ r) := by
+    (hr : ∀ e, elTy = some e → ∀ t e', fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r) (o w : Owned)
+    (hled : led = true → ∃ a t, leadPath σ (fun x => g x []) a ty u.path = some (t, cty) ∧
+      Aligned σ (fun x => g x []) u.path a (some o) ty ∧ qp = t ++ (σ.slotsPath cty ++ [m])) :
+    Hit σ o w ty ((u.zone σ led ty elTy k more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ r) := by
   have h1 := after_append r _ _ _ _ _ h
-  refine (runSteps_hit laws hidx ?_ ?_ u.path ty (qp ++ r) h1).1 o w
-  · intro o w
+  have hnil : (σ.slotsPath cty ++ [m]) ++ r = [] → u.tail σ elTy k more cty = [] := by
+    intro h0
+    simp at h0
+  have htail : ∀ o w, Hit σ o w cty ((u.tail σ elTy k more cty).map (·.sem (ZBound.val L g))) none false
+      ((σ.slotsPath cty ++ [m]) ++ r) := by
+    intro o w
+    unfold RunAt.tail
     cases he : σ.element cty with
     | none => exact .here o w cty _
     | some e =>
@@ -557,8 +626,12 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
             omega
       · rw [ite_eq_right ho]
         exact ⟨he, m, rfl, fun _ _ => trivial⟩
-  · intro h0
-    simp at h0
+  cases led with
+  | false => exact (runSteps_hit laws hidx htail hnil u.path ty (qp ++ r) h1).1 o w
+  | true =>
+    obtain ⟨a, t, h2, h3, rfl⟩ := hled rfl
+    rw [List.append_assoc]
+    exact runSteps_led laws htail hnil u.path a o w ty t h3 h2
 
 /-- A place a target's path leads to, by the path from the root's place. -/
 theorem past_spec {t : RefTarget} (hproj : t.projection = none) {idx : String → Option Int} {base : Option Place}

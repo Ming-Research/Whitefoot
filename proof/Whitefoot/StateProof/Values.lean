@@ -1175,16 +1175,6 @@ theorem readContent_sub (v : SValuation) {st T : State σ} (hw : st.WellFormed =
   · exact content_cases v hw hw' hsub (Or.inl hver)
   · exact content_cases v hw hw' hsub (Or.inl (hp x hx))
 
-theorem intIn_eq (memo : List (String × Option Held)) : intIn memo = contentIndex memo := by
-  funext x
-  unfold intIn contentIndex contentValue
-  cases contentIn memo x with
-  | none => rfl
-  | some h =>
-    cases h with
-    | owned w => cases w <;> rfl
-    | _ => rfl
-
 theorem placeUnder_eq (st : State σ) (v : SValuation) (root : String) (path : SPath) :
     placeUnder σ st v root path =
       match v.place root, st.rootVer root with

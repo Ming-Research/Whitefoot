@@ -1910,19 +1910,21 @@ def Env.elementsOf (E : Env σ) (c : Cond) : Nat → String → Option (List (El
     | _ => none
 
 /-- The steps of a path, `tail` those of the value it leads to. The element a
-subscript selects lies at its offset in each type a range is formed of, and is
-any in another, whose content may have moved it; and what a variant's field
-leads to is the whole value, whose variant may be another. -/
-def runSteps (σ : StateSetting) (tail : σ.Ty → List ZoneStep) : σ.Ty → SPath → List ZoneStep
+subscript selects lies at its offset in each type a range is formed of. In
+another, as in a ring, it does where the path leads where it led when it was
+taken (`led`), since two offsets one content admits have two slots; and it is
+any where the content may have moved it. What a variant's field leads to is the
+whole value, whose variant may be another. -/
+def runSteps (σ : StateSetting) (led : Bool) (tail : σ.Ty → List ZoneStep) : σ.Ty → SPath → List ZoneStep
   | ty, [] => tail ty
   | ty, .field f :: rest =>
     match σ.field ty f with
-    | some e => .field f :: runSteps σ tail e.2 rest
+    | some e => .field f :: runSteps σ led tail e.2 rest
     | none => []
   | _, .payload _ _ :: _ => []
   | ty, .index x :: rest =>
     match σ.element ty with
-    | some el => (if slotIsOffset σ ty then ZoneStep.exactly { names := [x] } else .any) :: runSteps σ tail el rest
+    | some el => (if slotIsOffset σ ty || led then ZoneStep.exactly { names := [x] } else .any) :: runSteps σ led tail el rest
     | none => []
 
 /-- The fields `more` starts with, below a value of type `ty`, where that is
@@ -1930,19 +1932,31 @@ the type `r` they are read at. -/
 def fieldsBelow (σ : StateSetting) (ty : σ.Ty) (r : Option σ.Ty) (more : SPath) : List ZoneStep :=
   if r.any (fun t => σ.sameTy t ty) && (fieldsAt σ ty (fieldSteps more)).isSome then (fieldSteps more).map .field else []
 
-/-- The part of a run at the offset `k`, or all of it, and the fields below. It
-is any element of the container where the offsets are not said. -/
-def RunAt.zone (u : RunAt) (σ : StateSetting) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) : Zone :=
-  { steps := runSteps σ (fun cty =>
-      match σ.element cty with
-      | some e =>
-        (match if slotIsOffset σ cty then u.span else none with
-        | some (lo, hi) =>
-          match k with
-          | some x => ZoneStep.exactly (lo.plus x)
-          | none => .span lo (some hi)
-        | none => .any) :: fieldsBelow σ e el more
-      | none => []) ty u.path }
+/-- The part of a run at the offset `k`, or all of it, and the fields below, in
+its container, of type `cty`. It is any element of the container where the
+offsets are not said. -/
+def RunAt.tail (u : RunAt) (σ : StateSetting) (el : Option σ.Ty) (k : Option String) (more : SPath) (cty : σ.Ty) :
+    List ZoneStep :=
+  match σ.element cty with
+  | some e =>
+    (match if slotIsOffset σ cty then u.span else none with
+    | some (lo, hi) =>
+      match k with
+      | some x => ZoneStep.exactly (lo.plus x)
+      | none => .span lo (some hi)
+    | none => .any) :: fieldsBelow σ e el more
+  | none => []
+
+/-- The same from the root. -/
+def RunAt.zone (u : RunAt) (σ : StateSetting) (led : Bool) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String)
+    (more : SPath) : Zone :=
+  { steps := runSteps σ led (u.tail σ el k more) ty u.path }
+
+/-- Whether the path to a run's container leads, in the version `old`, where it
+led when the run was taken, as `Env.keptPath` asks of a plain reference. A path
+with one place in every content needs no such version. -/
+def Env.ledTo (E : Env σ) (c : Cond) (ty : σ.Ty) (u : RunAt) (old : String) : Bool :=
+  !steady σ ty u.path && (E.leads c ty u.path u.ver).contains old
 
 /-- The version a write or a call through a range makes its own from, the
 reference, the offset in the run where the step names one, and the path below
@@ -1963,7 +1977,7 @@ def Env.runZones (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × List
       (E.runsOf c E.st.nodes.length w.2.1.ref).bind fun us =>
         if us.all fun u => u.root == w.2.1.root && (E.st.tyOf u.ver).any (σ.sameTy n.ty) then
           some (w.1, us.map fun u =>
-            u.zone σ n.ty (((E.st.tyOf w.2.1.ref).bind σ.referent).bind σ.element) w.2.2.1 w.2.2.2)
+            u.zone σ (E.ledTo c n.ty u w.1) n.ty (((E.st.tyOf w.2.1.ref).bind σ.referent).bind σ.element) w.2.2.1 w.2.2.2)
         else none
     else none
 
@@ -2049,7 +2063,7 @@ def Env.headTarget (E : Env σ) (c : Cond) (ch : TargetChoice) : Nat → String 
 of type `r`, any element there for a run, and otherwise all at and below it. -/
 def _root_.Kernel.RefTarget.headZone (t : RefTarget) (σ : StateSetting) (ty : σ.Ty) (r : Option σ.Ty) (more : SPath) :
     Zone :=
-  { steps := runSteps σ (fun e =>
+  { steps := runSteps σ false (fun e =>
       if t.capture == .plain then fieldsBelow σ e r more
       else if t.capture.isRun && (σ.element e).isSome then [.any] else []) ty t.path }
 
@@ -2089,7 +2103,7 @@ def Env.elementZones (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × 
         ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
       (E.elementsOf c E.st.nodes.length w.2.1.ref).bind fun es =>
         if es.all fun e => e.run.root == w.2.1.root && (E.st.tyOf e.run.ver).any (σ.sameTy n.ty) then
-          some (w.1, es.map fun e => e.run.zone σ n.ty e.ty (some e.index)
+          some (w.1, es.map fun e => e.run.zone σ (E.ledTo c n.ty e.run w.1) n.ty e.ty (some e.index)
             (e.below ++ e.fields ((E.st.tyOf w.2.1.ref).bind σ.referent) w.2.2))
         else none
     else none

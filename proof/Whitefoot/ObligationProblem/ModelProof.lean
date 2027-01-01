@@ -3667,13 +3667,63 @@ theorem Base.zone_touches (B : Base E v entry now hist) {f : RelFrame σ.toRelSe
         exact ⟨h4, h3⟩
 
 /-- The elements `es` lie at the run `u`, in order from its first offset where
-that is said. -/
+that is said, and below the place the run's path leads to in its version. -/
 def RunHeld (E : Env σ) (v : SValuation) (u : RunAt) (es : List Place) : Prop :=
   ∀ (i : Nat) (p : Place), es[i]? = some p → ∃ b ty qp cty m, v.place u.root = some b ∧ E.st.tyOf u.ver = some ty ∧
     p = ⟨b.root, b.path ++ qp⟩ ∧
     afterPath σ (contentIndex (evalAll σ v E.st)) ty u.path qp = some (cty, σ.slotsPath cty ++ [m]) ∧
-    ∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
-      Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st))
+    (∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
+      Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st))) ∧
+    (u.path = [] ∨ ∃ w q, contentValue (evalAll σ v E.st) u.ver = some w ∧
+      walkPath σ (contentIndex (evalAll σ v E.st)) w ty u.path = some (q, cty) ∧ qp = q ++ (σ.slotsPath cty ++ [m]))
+
+/-- What `RefTarget.led` says of a place along the target's path. -/
+theorem led_spec (laws : StateLaws σ) {t : RefTarget} (hproj : t.projection = none) {idx : String → Option Int}
+    {b : Place} {tt cty : σ.Ty} {w : Option Owned} {qp s : Path}
+    (h : t.led σ idx (some b) w (some tt) ⟨b.root, b.path ++ qp⟩ = true)
+    (hafter : afterPath σ idx tt t.path qp = some (cty, s)) :
+    t.path = [] ∨ ∃ w0 q, w = some w0 ∧ walkPath σ idx w0 tt t.path = some (q, cty) ∧ qp = q ++ s := by
+  unfold RefTarget.led at h
+  rw [hproj] at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · rcases Bool.or_eq_true_iff.1 h with h | h
+    · exact .inl (List.isEmpty_iff.1 h)
+    · exact Bool.noConfusion (show false = true from h)
+  · cases w with
+    | none => exact Bool.noConfusion (show false = true from h)
+    | some w0 =>
+      obtain ⟨⟨q, el⟩, hw, hcov⟩ := opt_any (show ((walkPath σ idx w0 tt t.path).any fun r =>
+        Place.covers ⟨b.root, b.path ++ r.1⟩ ⟨b.root, b.path ++ qp⟩) = true from h)
+      obtain ⟨d, hd⟩ := covers_split hcov
+      have h1 : qp = q ++ d := by
+        have h2 : b.path ++ qp = (b.path ++ q) ++ d := congrArg Place.path hd
+        rw [List.append_assoc] at h2
+        exact List.append_cancel_left h2
+      subst h1
+      rw [(afterPath_walk laws t.path w0 tt q el hw).2 d] at hafter
+      cases hafter
+      exact .inr ⟨w0, q, rfl, hw, rfl⟩
+
+/-- Where the path to a run leads in an older version as it led where the run
+was taken (`Env.ledTo`), it is found there by what it was found by. -/
+theorem Base.run_led (B : Base E v entry now hist) {c : Cond} (hc : v.holds c = true) {ty cty : σ.Ty} {u : RunAt}
+    {old : String} {o : Owned} {qp s : Path} (hty : E.st.tyOf u.ver = some ty)
+    (ho : contentValue (evalAll σ v E.st) old = some o)
+    (hled : u.path = [] ∨ ∃ w q, contentValue (evalAll σ v E.st) u.ver = some w ∧
+      walkPath σ (contentIndex (evalAll σ v E.st)) w ty u.path = some (q, cty) ∧ qp = q ++ s)
+    (h : E.ledTo c ty u old = true) :
+    ∃ a t, leadPath σ (E.subs v) a ty u.path = some (t, cty) ∧ Aligned σ (E.subs v) u.path a (some o) ty ∧
+      qp = t ++ s := by
+  unfold Env.ledTo at h
+  rw [Bool.and_eq_true, Bool.not_eq_true'] at h
+  have hall : ¬ u.path.all isField = true := fun h1 => by
+    rw [steady_fields _ _ h1] at h
+    cases h.1
+  rcases hled with h1 | ⟨w, q, hw, hwalk, hq⟩
+  · rw [h1] at hall
+    exact absurd rfl hall
+  · exact ⟨some w, q, walk_lead (fun _ _ hy => B.index hy) u.path w ty cty q hwalk,
+      (B.leads_sound hc hty hw hall old (by simpa using h.2)).2 o ho, hq⟩
 
 /-- What gives a value only under a condition gives it where the condition
 holds. -/
@@ -3812,16 +3862,20 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
             [(⟨t.root, t.ver, t.path, none⟩ : RunAt)] ∈ uss →
             (∀ b es ks, t.fits σ v (evalAll σ v E.st) E.st.tyOf (.range b es ks) =
               es.all fun p => (t.slotAt σ (contentIndex (evalAll σ v E.st)) (v.place t.root)
-                (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p).isSome) →
+                (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p).isSome &&
+                t.led σ (contentIndex (evalAll σ v E.st)) (v.place t.root) (contentValue (evalAll σ v E.st) t.ver)
+                  (E.st.tyOf t.ver) p) →
             ∃ b es ks, cap = .range b es ks ∧ ∃ u ∈ uss.flatten, RunHeld E v u es := by
           intro hrun hproj hm hfits
           obtain ⟨b, es, ks, he, hf⟩ := key hrun
           refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, fun i p hp => ?_⟩
           rw [hfits] at hf
-          obtain ⟨m, hm'⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 hf p (List.mem_of_getElem? hp))
+          obtain ⟨h6, hl⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 hf p (List.mem_of_getElem? hp))
+          obtain ⟨m, hm'⟩ := Option.isSome_iff_exists.1 h6
           obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj hm'
+          rw [hb, ht'] at hl
           exact ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => by
-            cases (show (none : Option (ZBound × ZBound)) = some s from hs)⟩
+            cases (show (none : Option (ZBound × ZBound)) = some s from hs), led_spec B.laws hproj hl hafter⟩
         split at h2
         · next mode l u hcapt hproj =>
           cases h2
@@ -3830,16 +3884,19 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
           intro i p hp
           simp only [RefTarget.fits, hcapt] at hf
           split at hf
-          · next l' u' hl hu =>
+          · next l' u' hlo hu =>
+            obtain ⟨hf, hall⟩ := Bool.and_eq_true_iff.1 hf
+            have hl := List.all_eq_true.1 hall p (List.mem_of_getElem? hp)
             obtain ⟨h6, h7, h8⟩ := of_decide_eq_true hf
             have h9 := congrArg (fun xs => xs[i]?) h8
             simp only [List.getElem?_map, hp, Option.map_some] at h9
             obtain ⟨m, hm', h10⟩ := Option.map_eq_some_iff.1 h9.symm
             obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj h10.symm
             obtain ⟨h11, h12⟩ := offsets_at hm'
-            refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => ?_⟩
+            rw [hb, ht'] at hl
+            refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => ?_, led_spec B.laws hproj hl hafter⟩
             obtain rfl := Option.some.inj hs
-            exact B.interval_span hl hu h6 h7 h11 h12
+            exact B.interval_span hlo hu h6 h7 h11 h12
           · cases hf
         · next mode l u r hcapt hproj =>
           split at h2
@@ -3858,8 +3915,8 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
               split at hp
               · next hi =>
                 rw [List.getElem?_drop] at hp
-                obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13⟩ := hheld _ p hp
-                refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_⟩
+                obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13, hlead⟩ := hheld _ p hp
+                refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_, hlead⟩
                 obtain ⟨⟨lo, top⟩, hspan, rfl⟩ := Option.map_eq_some_iff.1 hs
                 have h13 := (h13 _ hspan).1
                 dsimp only at h13
@@ -3896,7 +3953,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
               cases he1
             · next p ms l' u' hr hl hu =>
               obtain ⟨_, h6, h7, h8⟩ := of_decide_eq_true hf
-              obtain ⟨t0, ht0, b0, w, tt, q, el, ks0, hb, htt, _, hw, he1⟩ := B.bases_held hc n r hbs hr
+              obtain ⟨t0, ht0, b0, w, tt, q, el, ks0, hb, htt, hcon, hw, he1⟩ := B.bases_held hc n r hbs hr
               obtain ⟨hpt, hafter⟩ := afterPath_walk B.laws t0.path w tt q el hw
               obtain ⟨u0, hu0, h9⟩ := opt_mapM_of h2 t0 ht0
               obtain ⟨hslots, h9⟩ := of_ite_some h9
@@ -3908,7 +3965,7 @@ theorem Base.runs_held (B : Base E v entry now hist) {c : Cond} (hc : v.holds c 
               obtain ⟨m, hm', rfl⟩ := Option.map_eq_some_iff.1 hx
               obtain ⟨h11, h12⟩ := offsets_at hm'
               cases he1
-              refine ⟨b0, tt, q ++ [Layout.slots, m], el, m, hb, htt, ?_, ?_, fun s hs => ?_⟩
+              refine ⟨b0, tt, q ++ [Layout.slots, m], el, m, hb, htt, ?_, ?_, fun s hs => ?_, .inr ⟨w, q, hcon, hw, by simp [hslots]⟩⟩
               · show (⟨b0.root, b0.path ++ q ++ [Layout.slots, m]⟩ : Place) = _
                 rw [List.append_assoc]
               · rw [hafter, hslots]
@@ -3955,7 +4012,7 @@ theorem runWrite_region {name old before : String} {src : RangeSource} {row : Ro
 parts replaced that lie at the places found for the step. -/
 theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : Cond}
     (hc : v.holds c = true) {k : String × List Zone} (hk : E.runZones c n = some k) {w : Owned} (hw : contentValue (evalAll σ v E.st) n.name = some w) :
-    ∃ o, contentValue (evalAll σ v E.st) k.1 = some o ∧ Changed (fun p => ∃ z ∈ k.2, ∀ o w,
+    ∃ o, contentValue (evalAll σ v E.st) k.1 = some o ∧ Changed (fun p => ∃ z ∈ k.2, ∀ w,
       Hit σ o w n.ty (z.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
         (z.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false p) o w := by
   unfold Env.runZones at hk
@@ -3976,19 +4033,20 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
           (∀ e, ((E.st.tyOf wr.2.1.ref).bind σ.referent).bind σ.element = some e → ∀ t e',
             fieldsAt σ e (fieldSteps wr.2.2.2) = some (t, e') → t <+: r) →
           ∃ b qp, v.place wr.2.1.root = some b ∧ p = ⟨b.root, b.path ++ qp⟩ ∧
-            ∃ z ∈ us.map (fun u => u.zone σ n.ty (((E.st.tyOf wr.2.1.ref).bind σ.referent).bind σ.element)
-              wr.2.2.1 wr.2.2.2), ∀ o w,
+            ∃ z ∈ us.map (fun u => u.zone σ (E.ledTo c n.ty u wr.1) n.ty
+              (((E.st.tyOf wr.2.1.ref).bind σ.referent).bind σ.element) wr.2.2.1 wr.2.2.2), ∀ o w,
+              contentValue (evalAll σ v E.st) wr.1 = some o →
               Hit σ o w n.ty (z.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
                 (z.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false (qp ++ r) := by
         intro es u hu hheld i p r hp hoff hr
-        obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hspan⟩ := hheld i p hp
+        obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hspan, hled⟩ := hheld i p hp
         have h1 := List.all_eq_true.1 hall u hu
         rw [Bool.and_eq_true, beq_iff_eq] at h1
         have hty' := named_ty B.laws h1.2
         rw [hty] at hty'
         cases hty'
-        refine ⟨b, qp, by rw [← h1.1]; exact hb, he, _, List.mem_map.2 ⟨u, hu, rfl⟩, fun o w => ?_⟩
-        exact run_hit B.laws hidx hafter hspan (Int.natCast_nonneg i) hoff hr o w
+        refine ⟨b, qp, by rw [← h1.1]; exact hb, he, _, List.mem_map.2 ⟨u, hu, rfl⟩, fun o w ho => ?_⟩
+        exact run_hit B.laws hidx hafter hspan (Int.natCast_nonneg i) hoff hr o w (B.run_led hc hty ho hled)
       obtain ⟨name, kind, ty⟩ := n
       cases kind with
       | val _ => cases hwrite
@@ -4089,7 +4147,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                   refine key _ _ hpt fun z hz => ?_
                   exact lookup_mapped (g := contentIndex (evalAll σ v E.st)) hz
               obtain ⟨b, qp, hb, hpe, z, hz, hhit⟩ := part hru hheld r hp hat.1 hat.2
-              refine ⟨qp ++ r, ?_, z, hz, hhit⟩
+              refine ⟨qp ++ r, ?_, z, hz, fun w => hhit o w ho⟩
               have hxe : x0 = ⟨b.root, b.path ++ (qp ++ r)⟩ := by
                 rw [← hx', hpe]
                 show (⟨b.root, b.path ++ qp ++ r⟩ : Place) = _
@@ -4158,7 +4216,7 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
                 obtain ⟨out, hout, he⟩ := rel_map_some h3
                 cases he
                 replace hout := (writeAt_some hout).2
-                exact .set ⟨z', hz', hhit⟩ hne hout (.refl _)
+                exact .set ⟨z', hz', fun w => hhit o w ho⟩ hne hout (.refl _)
         | _ => cases hwrite
     · cases hk
   · cases hk
@@ -4506,10 +4564,11 @@ theorem Base.place_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m 
       ∀ s : Path, ((∃ p ks, cap = .ref p ks) → ∀ e, (E.st.tyOf wr.2.1.ref).bind σ.referent = some e →
           ∀ u e', fieldsAt σ e (fieldSteps wr.2.2) = some (u, e') → u <+: s) →
         ∃ b qp, v.place wr.2.1.root = some b ∧ p = ⟨b.root, b.path ++ qp⟩ ∧ ∃ z' ∈ zs, ∀ o w,
+          contentValue (evalAll σ v E.st) wr.1 = some o →
           Hit σ o w m.ty (z'.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
             (z'.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false (qp ++ s))
     {w : Owned} (hw : contentValue (evalAll σ v E.st) m.name = some w) :
-    ∃ o, contentValue (evalAll σ v E.st) wr.1 = some o ∧ Changed (fun p => ∃ z' ∈ zs, ∀ o w,
+    ∃ o, contentValue (evalAll σ v E.st) wr.1 = some o ∧ Changed (fun p => ∃ z' ∈ zs, ∀ w,
       Hit σ o w m.ty (z'.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
         (z'.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false p) o w := by
   obtain ⟨name, kind, ty⟩ := m
@@ -4574,7 +4633,7 @@ theorem Base.place_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m 
               cases he
         obtain ⟨p, s, hp, hxe, hs⟩ := hplace
         obtain ⟨b, qp, hb, hpe, z', hz', hhit⟩ := part hcap hp s hs
-        refine ⟨qp ++ s, ?_, z', hz', hhit⟩
+        refine ⟨qp ++ s, ?_, z', hz', fun w => hhit o w ho⟩
         rw [hxe, hpe, hb]
         show src.versionPath (some b) _ ⟨b.root, b.path ++ qp ++ s⟩ = _
         rw [List.append_assoc]
@@ -4588,7 +4647,7 @@ theorem Base.place_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m 
       obtain ⟨⟨pl, q⟩, hq, h3⟩ := rel_bind_some h3
       dsimp only at h3
       refine ⟨o, ho, ?_⟩
-      have hat : ∃ z' ∈ zs, ∀ o w,
+      have hat : ∃ z' ∈ zs, ∀ w,
           Hit σ o w ty (z'.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
             (z'.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false q := by
         have run : ∀ {cap : Held}, contentIn (evalAll σ v E.st) src.ref = some cap →
@@ -4656,7 +4715,7 @@ theorem Base.place_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m 
             rw [hb, hpe, versionPath_plain hproj] at hq1
             exact Option.some.inj hq1
           subst h9
-          exact ⟨z', hz', hhit⟩
+          exact ⟨z', hz', fun w => hhit o w ho⟩
       by_cases hne : q = []
       · subst hne
         exact .whole hat (.refl _)
@@ -4675,7 +4734,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
     {other : String} {z : Zone} (hk : E.headKept c ch m.name other = some z) :
     SlotsBeside σ m.ty ∧ (∃ x, headWrite m = some x ∧ x.1 = other) ∧
       ∀ {w : Owned}, contentValue (evalAll σ v E.st) m.name = some w →
-        ∃ o, contentValue (evalAll σ v E.st) other = some o ∧ Changed (fun p => ∃ z' ∈ [z], ∀ o w,
+        ∃ o, contentValue (evalAll σ v E.st) other = some o ∧ Changed (fun p => ∃ z' ∈ [z], ∀ w,
           Hit σ o w m.ty (z'.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
             (z'.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false p) o w := by
   unfold Env.headKept at hk
@@ -4706,14 +4765,14 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
         p ∈ heldPlaces cap → ∀ s : Path, (t.capture = .plain → ∀ e, (E.st.tyOf wr.2.1.ref).bind σ.referent = some e →
           ∀ u e', fieldsAt σ e (fieldSteps wr.2.2) = some (u, e') → u <+: s) →
         ∃ b qp, v.place wr.2.1.root = some b ∧ p = ⟨b.root, b.path ++ qp⟩ ∧
-          ∃ z' ∈ [t.headZone σ m.ty ((E.st.tyOf wr.2.1.ref).bind σ.referent) wr.2.2], ∀ o w,
+          ∃ z' ∈ [t.headZone σ m.ty ((E.st.tyOf wr.2.1.ref).bind σ.referent) wr.2.2], ∀ o w, contentValue (evalAll σ v E.st) wr.1 = some o →
             Hit σ o w m.ty (z'.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
               (z'.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false (qp ++ s) := by
       intro cap hcap p hp s hs
       obtain ⟨b, ty, qp, el, r, hb, hty', he, hafter, hplain, hrun⟩ := (B.head_held hc hch _ _ htarget hcap).2 p hp
       rw [hty] at hty'
       cases hty'
-      exact ⟨b, qp, by rw [← hroot]; exact hb, he, _, List.mem_singleton_self _, fun o w =>
+      exact ⟨b, qp, by rw [← hroot]; exact hb, he, _, List.mem_singleton_self _, fun o w _ =>
         head_hit B.laws hidx hafter hplain hrun hs o w⟩
     exact B.place_changed hn hwrite hproj (fun {cap} hcap {p} hp s hs => part hcap hp s fun hpl =>
       hs ((B.head_held hc hch _ _ htarget hcap).1 hpl)) hw
@@ -4728,7 +4787,7 @@ def MadeFrom (E : Env σ) (v : SValuation) (n : SNode σ) (old : String) : Prop 
 /-- Where the content a version has is an older one's but at some places. -/
 def ChangedAt (E : Env σ) (v : SValuation) (n : SNode σ) (old : String) (zs : List Zone) : Prop :=
   ∀ {w : Owned}, contentValue (evalAll σ v E.st) n.name = some w →
-    ∃ o, contentValue (evalAll σ v E.st) old = some o ∧ Changed (fun p => ∃ z ∈ zs, ∀ o w,
+    ∃ o, contentValue (evalAll σ v E.st) old = some o ∧ Changed (fun p => ∃ z ∈ zs, ∀ w,
       Hit σ o w n.ty (z.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
         (z.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false p) o w
 
@@ -4938,18 +4997,19 @@ theorem Base.element_changed (B : Base E v entry now hist) {n : SNode σ} (hn : 
       refine B.place_changed hn hwrite hsrc.1.1 (fun {cap} hcap {p} hp s hs => ?_) hw
       obtain ⟨e, he, es, i, p0, r, ks, el, child, t, hheld, hp0, hi, hel, hwalk, rfl⟩ := B.elements_held hc _ _ hus hcap
       cases List.mem_singleton.1 (show p ∈ [(⟨p0.root, p0.path ++ r⟩ : Place)] from hp)
-      obtain ⟨b, ty, qp, cty, m, hb, hty, rfl, hafter, hspan⟩ := hheld i p0 hp0
+      obtain ⟨b, ty, qp, cty, m, hb, hty, rfl, hafter, hspan, hled⟩ := hheld i p0 hp0
       have h1 := List.all_eq_true.1 hall e he
       rw [Bool.and_eq_true, beq_iff_eq] at h1
       have hty' := named_ty B.laws h1.2
       rw [hty] at hty'
       cases hty'
-      refine ⟨b, qp ++ r, by rw [← h1.1]; exact hb, ?_, _, List.mem_map.2 ⟨e, he, rfl⟩, fun o w => ?_⟩
+      refine ⟨b, qp ++ r, by rw [← h1.1]; exact hb, ?_, _, List.mem_map.2 ⟨e, he, rfl⟩, fun o w ho => ?_⟩
       · show (⟨b.root, b.path ++ qp ++ r⟩ : Place) = _
         rw [List.append_assoc]
       · rw [List.append_assoc]
         exact run_hit B.laws (fun _ _ h => B.index h) hafter hspan (Int.natCast_nonneg i)
           (fun x hx => by cases hx; exact hi) (element_fields B.laws hel hwalk (hs ⟨_, _, rfl⟩)) o w
+          (B.run_led hc hty ho hled)
     · cases hk
   · cases hk
 
