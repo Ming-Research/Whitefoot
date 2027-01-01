@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.SafetyProof.HeaderFrames
+public import Whitefoot.SafetyProof.Ordered
 public import Whitefoot.SafetyProof.SequentialArrivals
 
 /-! # The two reads at the projected counted header -/
@@ -999,3 +1000,21 @@ theorem savedHeaderAtCut {K : Type} {x : SourceTypes T}
 #print axioms savedHeaderAtCut
 
 end Kernel.MemberEntry
+
+namespace Kernel.SafetyAssembly.Input
+
+/-- Supply the initial store bound for savedHeaderAtCut from the same
+reading that supplies the entry node and the actual arguments. -/
+theorem Initial.processBounds {R : Reader} {i : Input R} {d : Reading R}
+    (init : i.Initial d) {b : Body R.BodyTy} {inputs : R.BodyTy}
+    (first : (R.bodies i.src)[0]? = some b)
+    (shape : b.params = [] ∨ ∃ x, b.params = [(x, inputs, BindMode.own)]) :
+    DescribeProof.StoreCounts (Machine.start i.code).store ∧
+      ∀ arg ∈ i.start.args, arg.2.counted := by
+  letI := R.bodyTypes i.src
+  have counts := MemberEntry.processCounts (init.received.realized init.program init.stack) first shape
+  exact ⟨counts, MemberEntry.entryArgumentCounts counts⟩
+
+#print axioms Initial.processBounds
+
+end Kernel.SafetyAssembly.Input

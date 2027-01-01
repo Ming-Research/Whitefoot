@@ -287,10 +287,43 @@ theorem entryArgumentCounts {code : Started SiteCode}
 #print axioms entryRangeBounds
 #print axioms entryArgumentCounts
 
+/-- The selected process entry receives no reference. Only arguments
+can install a range at startup, even when the caller retains storage. -/
+theorem entryCountsOfSupport {code : Started SiteCode}
+    (support : ∀ x h, (x, h) ∈ (Code.entryStart code).args → h.targets = none) :
+    DescribeProof.StoreCounts (Machine.start code).store := by
+  apply DescribeProof.StoreCounts.of_roots
+  intro r h hit
+  cases h with
+  | owned _ | ref _ _ => trivial
+  | range base es keys =>
+    obtain ⟨x, _, mem⟩ := Machine.start_reference (c := code) (record := true)
+      (EntryStart.mem_of_lookup hit) (ts := es) rfl
+    cases support x _ mem
+
 section StartRanges
 
 variable {T : Type} [DecidableEq T] {code : Started SiteCode}
   {tc : TypeCells T} {prog : OwnProgram T} {nodes : NodeMap SourcePt T} {body : Body T}
+
+/-- Use the body selected at index zero. Its process signature rules
+out both a direct reference argument and a saved entry copy. -/
+theorem processCounts (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+    {inputs : T} (shape : body.params = [] ∨ ∃ x, body.params = [(x, inputs, BindMode.own)]) :
+    DescribeProof.StoreCounts (Machine.start code).store := by
+  apply entryCountsOfSupport
+  intro x h mem
+  cases targets : h.targets with
+  | none => rfl
+  | some ps =>
+    obtain ⟨y, t, param, _⟩ := real.referenceParameter first mem (by rw [targets]; rfl)
+    rcases shape with empty | ⟨name, one⟩
+    · rw [empty] at param
+      cases param
+    · simp [one] at param
+
+#print axioms entryCountsOfSupport
+#print axioms processCounts
 
 private theorem entryRootFit (real : EntryRealized code tc prog nodes)
     (constants : constantsHeld tc prog (Machine.start code).store = true)
