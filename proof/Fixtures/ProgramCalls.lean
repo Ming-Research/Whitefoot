@@ -1247,24 +1247,33 @@ private def offsetCases : List (String × String × Nat × List (Nat × CodePath
 
 -- Grammar and record reading only. A borrowed offset has its own
 -- suffixes even before checking whether the container accepts its type.
-private def nestedReadOrder (text : String) : Option (List (String × Nat) × List (String × Nat)) := do
-  let a ← Kernel.Modules.Fixtures.Forms.treeFrom "atom" text
+private def nestedReadOrder (text : String) : Except String (List (String × Nat) × List (String × Nat)) := do
+  let before := "fn main() -> result: u64 pure { let x = "
+  let src := before ++ text ++ "; return 0_u64; }"
+  let ts ← (formSegment 0 (bytesOf src)).mapError (fun e => reprStr e)
+  let tree ← (derive "program" ts).mapError (fun e => reprStr e)
+  let some a := (Tree.all tree.size tree).find? fun t =>
+    t.prod == "atom" && String.join (t.tokens.map (·.text)) == text
+    | throw "missing argument atom"
   let w : ReadRecords.Where := { file := Kernel.Modules.Fixtures.Forms.file }
-  let (some arg, met) := ReadRecords.readAtom w a | none
-  guard met.unread.isEmpty
+  let (some arg, met) := ReadRecords.readAtom w a | throw "unread atom"
+  unless met.unread.isEmpty do throw "unread child"
   let written ← (borrowReads [a]).mapM fun (_, t) => do
-    let head ← t.tokens.head?
-    return (String.join (t.tokens.map (·.text)), head.start)
+    let some head := t.tokens.head? | throw "empty offset"
+    return (String.join (t.tokens.map (·.text)), head.start - before.length)
   let recorded := (ReadRecords.borrowAtoms arg).flatMap atomPlaces
-  return (written, recorded.map (fun p => (p.base, p.site.start)))
+  return (written, recorded.map (fun p => (p.base, p.site.start - before.length)))
 
 #eval Kernel.Modules.Fixtures.Forms.demand <|
   [("&v[k[i..i]]", "k[i..i]", 3, 5, 8), ("&v[&k[i..i]]", "&k[i..i]", 4, 6, 9)].flatMap
     fun (text, name, base, lo, hi) =>
       let got := nestedReadOrder text
       let ends := [("i", lo), ("i", hi)]
-      if got == some (ends ++ [(name, 3)], ends ++ [("k", base)]) then []
-      else [s!"{text}, syntax and record order: {reprStr got}"]
+      match got with
+      | .error reason => [s!"{text}: {reason}"]
+      | .ok pair =>
+        if pair == (ends ++ [(name, 3)], ends ++ [("k", base)]) then []
+        else [s!"{text}, syntax and record order: {reprStr pair}"]
 
 -- The offset of an offset's own place is read before it.
 #eval Kernel.Modules.Fixtures.Forms.demand <|
