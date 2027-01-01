@@ -389,7 +389,9 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
       split
       · split
         · exact steps _ _ _ (ref_plain (binding_open (hs.lookup (by assumption)))) hk
-        · exact cl.outside _
+        · split
+          · exact steps _ _ _ (ref_plain ⟨fun _ _ h => nomatch h⟩) hk
+          · exact cl.outside _
       · exact cl.outside _
     · intro p ss k hp hk
       cases ss with

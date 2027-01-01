@@ -302,7 +302,9 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
       split
       · split
         · exact steps _ _ _
-        · rfl
+        · split
+          · exact steps _ _ _
+          · rfl
       · rfl
     · intro p ss g
       cases ss with

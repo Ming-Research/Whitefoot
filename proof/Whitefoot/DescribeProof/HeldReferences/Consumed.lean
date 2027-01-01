@@ -492,7 +492,9 @@ theorem HitPlace.takes {t : Tree} (h : c.HitPlace t) (m : Nat) (k : KeyedPlace �
       cases kids.symm.trans eq
       split
       · exact takes.steps.run _ _ _
-      · exact .outside _
+      · split
+        · exact takes.steps.run _ _ _
+        · exact .outside _
     · exact .outside _
 
 theorem Way.hit {t} (h : c.Way t) : c.HitPlace t := by

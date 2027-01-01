@@ -1761,7 +1761,10 @@ def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
     | .node "pbase" [.leaf x] :: steps =>
       match List.lookup x.text scope with
       | some r => withSteps prm src act scope fuel { place := Place.binding act r } steps k
-      | none => .outside s!"the name {x.text} is not in scope"
+      | none =>
+        match prm.constant src x.text with
+        | some _ => withSteps prm src act scope fuel { place := ⟨.constant x.text, []⟩ } steps k
+        | none => .outside s!"the name {x.text} is not in scope"
     | _ => .outside "an entry place waits for part L4"
 
 -- spec TABLE.construct 02cd03a848056953

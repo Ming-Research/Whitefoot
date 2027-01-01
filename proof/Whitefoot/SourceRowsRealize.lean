@@ -203,7 +203,9 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       split
       · split
         · exact steps _ _ _ hk
-        · exact .outside _ (noName _)
+        · split
+          · exact steps _ _ _ hk
+          · exact .outside _ (noName _)
       · exact .outside _ (by unfold L6Stuck; decide)
     · intro p ss k hk
       cases ss with

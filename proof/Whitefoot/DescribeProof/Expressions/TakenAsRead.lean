@@ -253,8 +253,9 @@ theorem measured_stops (measures : ∀ s how, prm.measure src s = some how → p
     rw [withPlace]
     split
     · next x steps kids =>
-      split
-      · obtain ⟨⟨b, how⟩, found⟩ := Option.ne_none_iff_exists'.mp some_
+      have stop : ∀ q, NoEnd (withSteps prm src act scope fuel q steps k) := by
+        intro q
+        obtain ⟨⟨b, how⟩, found⟩ := Option.ne_none_iff_exists'.mp some_
         unfold measured? at found
         obtain ⟨⟨b', s⟩, named, found⟩ := Option.bind_eq_some_iff.mp found
         obtain ⟨how', cell, _⟩ := Option.map_eq_some_iff.mp found
@@ -274,7 +275,7 @@ theorem measured_stops (measures : ∀ s how, prm.measure src s = some how → p
             | cons s2 more => rwa [List.getLast?_cons_cons] at last
           · cases named
         · cases named
-      · exact .outside _
+      repeat' first | exact stop _ | exact .outside _ | split
     · exact .outside _
 
 end Measured

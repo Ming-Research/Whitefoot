@@ -395,10 +395,14 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
         · apply steps
           intro h
           simpa only [placeKeepsStore, kids, List.tail_cons] using safe h
-        · apply outside
-          change ("the name " ++ x.text ++ " is not in scope").toList.take 5 ≠ _
-          rw [String.append_assoc, String.toList_append, List.take_append_of_le_length (by decide)]
-          decide
+        · split
+          · apply steps
+            intro h
+            simpa only [placeKeepsStore, kids, List.tail_cons] using safe h
+          · apply outside
+            change ("the name " ++ x.text ++ " is not in scope").toList.take 5 ≠ _
+            rw [String.append_assoc, String.toList_append, List.take_append_of_le_length (by decide)]
+            decide
       · apply outside; decide
     · intro p ss k l safe
       cases ss with

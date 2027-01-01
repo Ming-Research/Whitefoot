@@ -193,15 +193,11 @@ structure Around where
 def clauseProductions : List String :=
   ["contract_block", "type_invariant", "header_invariant", "invariant_stmt", "apart_clause", "effects"]
 
-/-- A constant's name where it stands. The rows read a place at a binding, so
-one they would read a constant at is reported. -/
-def constantOut (e : Setting) (a : Around) (read : Bool) (t : Tok) : Out :=
+/-- Keep the resolved name for a constant used as a place or label. -/
+def constantOut (e : Setting) (a : Around) (_read : Bool) (t : Tok) : Out :=
   if a.bound.contains t.text then { toks := [t] } else
     match constantAt e t with
-    | some c =>
-      let out := inPlace [t] [(.lower, constantName c)]
-      if read && !a.clause then { out with unread := [{ site := ReadRecords.tokSpan e.scope.f t, form := .constantPlace }] }
-      else out
+    | some c => inPlace [t] [(.lower, constantName c)]
     | none => { toks := [t] }
 
 /-- The name an atom reads whole. -/

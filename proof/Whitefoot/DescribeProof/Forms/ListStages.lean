@@ -230,11 +230,14 @@ theorem next_begins {R : Reader} {program : SourceProgram} {ph : Nat}
     rw [stmt, now]
     have clean := SourceNames.scopeAt (reads_unhashed reads hf) pt.pos
     refine begins_list ?_ ?_
-    · intro x r get eq
+    · refine ⟨?_, fun _ h => nomatch h⟩
+      intro x r get eq
       cases eq
       rw [scope] at get
       exact hidden_hashed "result" pt.pos (clean.lookup get)
-    · intro _ e item m moved x r get eq
+    · intro _ e item m moved
+      refine ⟨?_, fun _ h => nomatch h⟩
+      intro x r get eq
       cases eq
       rw [scope] at get moved
       obtain ⟨b, mem, same⟩ := SourceNames.lookup_mem get

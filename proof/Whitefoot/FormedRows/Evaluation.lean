@@ -355,7 +355,9 @@ theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (ac
         simp only [withPlace, Tree.kids]
         split
         · exact ih.steps steps (by omega) hk
-        · exact .outside _ (out_of_scope _)
+        · split
+          · exact ih.steps steps (by omega) hk
+          · exact .outside _ (out_of_scope _)
     · intro r n h le k hk
       rw [withRunOf]
       have := h.base_lt

@@ -234,9 +234,9 @@ private theorem begins_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P}
   | nil => exact hk []
   | cons p ps => exact hp p List.mem_cons_self
 
-/-- Each binding a scope gives is, of the activation `act`, at a root of `N`. -/
+/-- The scope's bindings at `act` and the program's constant roots belong to `N`. -/
 def ScopeAt (N : Root → Prop) (act : ActId) (scope : List (String × String)) : Prop :=
-  ∀ x r, List.lookup x scope = some r → N (.binding act r)
+  (∀ x r, List.lookup x scope = some r → N (.binding act r)) ∧ ∀ x, N (.constant x)
 
 private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {scope : List (String × String)}
     (hs : ScopeAt N act scope) (fuel : Nat) :
@@ -297,8 +297,10 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       rw [withPlace]
       split
       · split
-        · exact steps _ _ _ (ref_at (hs _ _ (by assumption))) hk
-        · exact begins_outside _
+        · exact steps _ _ _ (ref_at (hs.1 _ _ (by assumption))) hk
+        · split
+          · exact steps _ _ _ (ref_at (hs.2 _)) hk
+          · exact begins_outside _
       · exact begins_outside _
     · intro p ss k hp hk
       cases ss with
@@ -396,6 +398,7 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
     · rename_i pi found
       obtain ⟨f, hf, info⟩ := Option.bind_eq_some_iff.mp found
       have scope : ScopeAt (fun r => r ≠ .binding caller (hiddenName x pos)) caller pi.scope := by
+        refine ⟨?_, fun _ h => nomatch h⟩
         intro y r found_ same
         cases same
         unfold posInfo at info
@@ -863,6 +866,7 @@ theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns
       have counter := counter_apart (pt := pt) own hi act
       obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp hi
       have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
+        refine ⟨?_, fun _ h => nomatch h⟩
         intro y r found_ same
         cases same
         rw [← eq] at found_
@@ -987,7 +991,9 @@ theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns 
         exact SourceNames.scopeAt own pt.pos
       have apart : ∀ {scope : List (String × String)}, ScopePlain scope →
           ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act scope := by
-        intro scope open_ y r found_ same
+        intro scope open_
+        refine ⟨?_, fun _ h => nomatch h⟩
+        intro y r found_ same
         cases same
         exact hidden (ScopeOf.lookup open_ found_)
       have counter : ∀ {s : Tree}, s.Clean →
@@ -1079,6 +1085,7 @@ theorem listed_begins {prm : RowParams} {src : Source} {pt : SourcePt} {f : Sour
   · simp only [sourceRowWith, plain, found, info, stage]
     refine begins_list ?_ (fun bad => nomatch bad)
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp info
+    refine ⟨?_, fun _ h => nomatch h⟩
     intro y r lookup same
     cases same
     rw [← eq] at lookup

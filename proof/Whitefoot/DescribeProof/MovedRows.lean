@@ -447,7 +447,9 @@ theorem place_taken {p : Tree} (h : Reaches prm src names root p) (act : ActId) 
     · rename_i x steps kids
       split
       · exact (steps_taken act fuel).1 _ _ _ (h x steps kids)
-      · exact .outside _
+      · split
+        · exact (steps_taken act fuel).1 _ _ _ (h x steps kids)
+        · exact .outside _
     · exact .outside _
 
 /-- A place without its last step, which evaluates nothing, moves what it did. -/
@@ -610,7 +612,14 @@ theorem borrow_stops {pl : Place} {o p : Tree} (place : ∃ x steps, p.kids = .n
           rw [withSteps]
           simp only [kids0]
           exact .outside _
-      · exact .outside _
+      · split
+        · cases fuel with
+          | zero => rw [withSteps]; exact .outside _
+          | succ fuel =>
+            rw [withSteps]
+            simp only [kids0]
+            exact .outside _
+        · exact .outside _
     · exact .outside _
 
 /-- Where a place's steps consume the binding, so does each atom of the place: a
