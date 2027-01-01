@@ -317,6 +317,11 @@ def copied (initial : Nat) : Option (Nat × Nat × Bool) := do
   guard (x == z && standsAt y "main" [1,0,1] u)
   let target ← offsetAt y "main" u (.value r [1,0,1])
   let temp ← offsetAt y "main" u (.value t [1,0,1])
+  let current ← u.strand? y
+  -- Equal contents at initial zero still leave distinct target addresses.
+  guard (current.reached (memberBinding g r) != memberBinding g r)
+  guard (current.reached (memberBinding g t) == memberBinding g t)
+  guard ((current.reach.redirect.find? (fun (cell, _) => cell.covers (memberBinding g t))).isNone)
   return (target, temp, b.store.get? (s.reached (memberBinding before r)) == some (.owned (.int 64 false 0)))
 
 #guard copied 10 == some (10, 0, true)
