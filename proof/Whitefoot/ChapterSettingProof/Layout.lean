@@ -939,14 +939,17 @@ theorem entry_layout (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
   | owned t =>
     rw [entry] at h
     split at h
-    · obtain ⟨_, _, mode⟩ := Option.bind_eq_some_iff.mp h
-      refine ⟨rfl, ?_, ?_⟩
+    · next keyed =>
+      obtain ⟨_, _, mode⟩ := Option.bind_eq_some_iff.mp h
+      have slots := keyed_slots (I := I) (t := t) keyed
+      refine ⟨slots, ?_, ?_⟩
       · show (if el.isRun then [] else [Layout.slots]) ≠ []
         rw [(partMode_some mode).2]
         exact List.cons_ne_nil _ _
       · intro a k z d hd
         have member : d ∈ I.lookupPaths (.owned t) (.lookup z k) := hd
         obtain ⟨i, rfl, ne⟩ := lookupPaths_words member
+        rw [slots]
         exact pathsApart_ne (Ne.symm ne) _ _
     · cases h
   | _ => cases h

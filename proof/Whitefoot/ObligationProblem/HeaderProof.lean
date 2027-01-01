@@ -988,6 +988,7 @@ theorem named_hit (laws : StateLaws σ) {c : ChangedPlace} {o z : Owned} {ty : �
     rw [ha] at name
     obtain ⟨T, _, _, _, pre, own, eq⟩ := name
     refine ⟨T, ?_⟩
+    change Hit σ o z ty ((R ++ (T ++ c.path)).map SStep.wide) (c.word.map wideWord) false p
     rw [← List.append_assoc]
     exact tagged_place_hit laws hs pre own eq
 

@@ -274,6 +274,56 @@ theorem names_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w 
     · rw [tags_isEmpty, ← e2]
       exact own
 
+/-- A selected place ends exactly one slot below the named map's
+table. Only the path to the map is enumerated, so a first insertion
+has the same evidence as a write to a stored key. -/
+theorem namesEntry_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned}
+    {ty el : σ.Ty} {q : Path} (h : l.namesEntry σ projected w ty el q = true) :
+    ∃ p map i s tc, q = p ++ [Layout.slots, i] ∧
+      w.at? (p ++ [Layout.slots]) = some (.keyed s) ∧
+      σ.rangeCells = some tc ∧ tc.keyed map = true ∧ tc.elem map = some el ∧
+      LocSteps σ l [] projected ty (tagsTo (some w) p) map := by
+  unfold HeaderLoc.namesEntry at h
+  obtain ⟨_, found⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨⟨p, map⟩, path, test⟩ := List.any_eq_true.mp found
+  simp only [Bool.and_eq_true] at test
+  obtain ⟨⟨⟨typed, pre⟩, len⟩, table⟩ := test
+  obtain ⟨tc, cells, key⟩ := any_some typed
+  obtain ⟨keyed, elem⟩ := Bool.and_eq_true_iff.mp key
+  obtain ⟨u, hu, same⟩ := any_some elem
+  have equal : u = el := laws.same_ty _ _ same
+  subst u
+  obtain ⟨rest, eq⟩ := List.isPrefixOf_iff_prefix.mp pre
+  have length : q.length = p.length + 2 := beq_iff_eq.mp len
+  have size : rest.length = 1 := by
+    have n := congrArg List.length eq
+    simp only [List.length_append, List.length_cons, List.length_nil] at n
+    omega
+  obtain ⟨i, rfl⟩ := List.length_eq_one_iff.mp size
+  obtain ⟨s, slots⟩ : ∃ s, w.at? (p ++ [Layout.slots]) = some (.keyed s) := by
+    split at table
+    · exact ⟨_, by assumption⟩
+    · cases table
+  rw [List.append_assoc, List.singleton_append] at eq
+  refine ⟨p, map, i, s, tc, eq.symm, slots, cells, keyed, hu, ?_⟩
+  unfold LocSteps
+  cases cover : l.cover with
+  | false =>
+    rw [cover, ite_eq_right Bool.false_ne_true] at path
+    rw [ite_eq_right Bool.false_ne_true, List.append_nil]
+    exact wildParts_tags _ _ _ _ (p, map) path
+  | true =>
+    rw [cover, ite_eq_left rfl] at path
+    rw [ite_eq_left rfl]
+    obtain ⟨y, hy, mem⟩ := List.mem_flatMap.mp path
+    obtain ⟨z, hz, eq⟩ := List.mem_map.mp mem
+    obtain ⟨held, T, steps⟩ := valuesBelow_tags hy
+    cases eq
+    refine ⟨T, tagsTo (some w) y.1, tagsTo (some y.2.1) z.1, y.2.2, ?_, steps, ?_⟩
+    · rw [tagsTo_append, Option.bind_some, held]
+    · rw [tags_isEmpty, List.append_nil]
+      exact wildParts_tags _ _ _ _ z hz
+
 /-- What an entry's own place names of the value a location names, or of the
 run it names an element of. -/
 def OwnNames (σ : StateSetting) (l : HeaderLoc) (row : RowRegion) (at_ : σ.Ty) (r : Tagged) : Prop :=
