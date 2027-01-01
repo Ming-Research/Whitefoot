@@ -717,7 +717,7 @@ theorem coveredAfterNone {u : Machine P} {src : StepSource}
   intro i e a y key found kind _ mem taken below
   have new : (y, key) ∉ u.members := by
     intro old
-    have := (none _ old).symm.trans taken
+    have := (none.2 _ old).symm.trans taken
     cases this
   obtain ⟨b, launch, _, start, starts⟩ := bornAt reach step y key mem new taken
   exact (noAccessAtLaunch launch starts (i := i) (by rw [start]; exact found) kind below).elim

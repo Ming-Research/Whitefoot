@@ -20,7 +20,7 @@ structure RaceInputs {Q : Type} (c : C) (env : Env) (J : Judges Q) (V : Views Q)
   sound : SeparationSound J V den
   choice : PermittedChoice J V env
   values : StartArgsAreValues c
-  covered : CoveredIn V den m
+  covered : CoveredThrough c env V den m
   positions : PositionReadsApart J V den
   sites : SitesFaithfulIn c J V den env m
   localRows : RowsStayLocalIn c env m

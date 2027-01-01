@@ -85,7 +85,7 @@ theorem raceInputsFromLaunches {src : StepSource}
     (rows : RowsStayLocalIn c env m)
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (free : ¬ Race u.trace) (past : Before c env (AtLaunch c env J r) m)
-    (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m) :
+    (covered : CoveredThrough c env (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m) :
     JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
   have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
   have positions := launchWordsApartAt (m := m) (r := r)
@@ -100,7 +100,7 @@ theorem raceInputsFromLaunches {src : StepSource}
 theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
-    (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
+    (covered : CoveredThrough c env (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
   have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
     (h.cells u m src reach previous.1 edge) (h.waits u m src reach previous.1 edge counts)
@@ -115,6 +115,18 @@ structure Prior (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchRea
   ordered : Ordered m
   launch : AtLaunch c env J r m
 
+/-- Before the first overlap no strict predecessor has a taken
+member. At the edge itself the newly launched members have yet to run. -/
+theorem coveredAtFirstEdge {V : Views Q} {den : Denotes Q} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (past : Before c env NoneTaken m) : CoveredThrough c env V den m := by
+  have now : CoveredIn V den m :=
+    LaunchAccesses.coveredAfterNone reach edge (past u m src reach edge (.refl _))
+  refine ⟨now, Before.inclusive (K := CoveredIn V den) ?_ now⟩
+  intro a b s start step path i e x y k _ _ _ mem yes _
+  have no := (past a b s start step path).2 (y, k) mem
+  exact Bool.noConfusion (no.symm.trans yes)
+
 /-- Assemble the race inputs for the actual edge. The predecessor has
 not taken permission. Its destination may have done so. -/
 theorem raceInputsAtEdge {src : StepSource}
@@ -127,10 +139,9 @@ theorem raceInputsAtEdge {src : StepSource}
     (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
     (rows : RowsStayLocalIn c env m) :
     JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
-  have old := past u m src reach edge (.refl _)
-  exact raceInputsFromLaunches choice formed views names plain cells waits rows reach edge old.ordered.1
+  exact raceInputsFromLaunches choice formed views names plain cells waits rows reach edge (past u m src reach edge (.refl _)).ordered.1
     (fun _ _ _ a b d => (past _ _ _ a b d).launch)
-    (LaunchAccesses.coveredAfterNone reach edge old.none)
+    (coveredAtFirstEdge reach edge fun _ _ _ a b d => (past _ _ _ a b d).none)
 
 /-- The reader instance of the joint race stage. Project only race
 freedom and launch grounds at strict predecessors. Counts and handle
@@ -158,10 +169,10 @@ theorem readerRaceInputs {R : Reader} {src : SourceProgram} {permits : HostPermi
     obtain ⟨_, prev⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: xs) := ex
     obtain ⟨ms, run, eq, _⟩ := indexed prev
     have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
-    have earlier : NoneTaken u := fun x mem => none x (members_of_reaches reach (.step u m m source step (.refl m)) mem)
     exact raceInputsFromLaunches (r := w.launchReading src) (permittedLaunches_started base.choice)
       formed views names typed.callerPlain cells waits rows reach step (past u m source reach step (.refl _)).1
-      (fun _ _ _ a b d => (past _ _ _ a b d).2) (LaunchAccesses.coveredAfterNone reach step earlier)
+      (fun _ _ _ a b d => (past _ _ _ a b d).2) (coveredAtFirstEdge reach step fun a b s hr hs rest =>
+        none.before hr (.step a b m s hs rest))
 
 /-- Order the incoming edge from an untaken prefix and exclude a waiting
 member at its destination, even when this edge first takes permission. -/
@@ -262,7 +273,7 @@ theorem readerInOrder {R : Reader} {w : Witness R} {src : SourceProgram} {start 
     refine prefixes (fun a _ => ∀ b t, stepAt (R.started src start received) env a t = some b →
       Reaches (R.started src start received) env b m →
       Prior (R.started src start received) env (R.judges src) (w.launchReading src) a) ?_ toU
-      (fun x mem => none x (members_of_reaches reach (.step u v m s edge rest) mem)) v s edge rest
+      (none.before reach (.step u v m s edge rest)) v s edge rest
     intro z zs ex inOrder earlier b t next onward
     obtain ⟨ms, path, eq, _⟩ := indexed ex
     have reached : Reaches (R.started src start received) env (Machine.start (R.started src start received)) z :=

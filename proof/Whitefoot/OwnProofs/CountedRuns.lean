@@ -49,7 +49,7 @@ theorem Realized.answersBefore {C P Ty : Type} [Code C P] [PointReading P] {R : 
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) (ordered : NoneTaken m) :
     ∀ u, StrictlyBefore R.code R.env m u → ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val u := by
   rintro u ⟨reach, v, src, step, rest⟩
-  exact holds u fun x hx => ordered x (members_of_reaches reach (.step u v m src step rest) hx)
+  exact holds u (ordered.before reach (.step u v m src step rest))
 
 namespace CountedRuns
 

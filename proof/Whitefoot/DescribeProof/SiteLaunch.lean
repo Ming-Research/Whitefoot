@@ -399,7 +399,7 @@ theorem launched_at {b : Started SiteCode} {last : Machine SourcePt} (known : So
     ∃ x f0 callers site fn ms cells next,
       LaunchStep b.code env a n arr.strand x f0 callers site fn ms cells next := by
   have reach' := reach.tail step
-  have noneBefore : NoneTaken a := fun w hw => none_ w (members_of_reaches reach ((Reaches.refl a).tail step) hw)
+  have noneBefore : NoneTaken a := none_.before reach ((Reaches.refl a).tail step)
   have was := good known reach (.step a n last src step onward) noneBefore
   have now := good known reach' onward none_
   obtain ⟨act, called⟩ := Option.isSome_iff_exists.mp member

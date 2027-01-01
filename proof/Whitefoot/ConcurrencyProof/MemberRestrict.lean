@@ -41,7 +41,7 @@ def Keeps (m n : Machine P) : Prop :=
 
 structure Progress (m n : Machine P) : Prop where
   trace : m.trace.toList <+: n.trace.toList
-  members : m.members ⊆ n.members
+  ordered : NoneTaken n → NoneTaken m
   keeps : Keeps m n
   queued : ∀ st ∈ n.strands, Queued n st.pending
   ended : ∀ e ∈ n.trace.toList, ∀ o r, e.kind = .endOfLife o r → Ended n o
@@ -68,30 +68,30 @@ theorem Queued.append {ps qs : List Pending} (hp : Queued m ps) (hq : Queued m q
   exact (List.mem_append.mp h).elim (hp o r) (hq o r)
 
 theorem Progress.current (h : Progress a m) : Progress m m :=
-  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, h.queued, h.ended⟩
+  ⟨⟨[], by simp⟩, id, .refl _, h.queued, h.ended⟩
 
 theorem Progress.trans (h : Progress a m) (g : Progress m n) : Progress a n :=
-  ⟨h.trace.trans g.trace, fun _ hx => g.members (h.members hx), h.keeps.trans g.keeps,
+  ⟨h.trace.trans g.trace, fun clean => h.ordered (g.ordered clean), h.keeps.trans g.keeps,
     g.queued, g.ended⟩
 
 theorem Progress.store (h : Progress a m) (t : Store) : Progress a { m with store := t } :=
-  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
 
 theorem Progress.dropActivation (h : Progress a m) (act : ActId) :
     Progress a (m.dropActivation act) :=
-  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
 
 theorem Progress.counts (h : Progress a m) (y : StrandId) (c : Counts) :
     Progress a (m.setCounts y c) :=
-  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
 
 theorem Progress.finish (h : Progress a m) (v : List Held) :
     Progress a { m with ended := some v } :=
-  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
 
 theorem Progress.install (h : Progress a m) {st : Strand P} (q : Queued m st.pending) :
     Progress a (m.setStrand st) := by
-  refine ⟨h.trace, h.members, h.keeps, ?_, h.ended⟩
+  refine ⟨h.trace, h.ordered, h.keeps, ?_, h.ended⟩
   intro x hx
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
   split
@@ -105,7 +105,7 @@ theorem Progress.empty (h : Progress a m) {st : Strand P} (hp : st.pending = [])
 
 theorem Progress.more (h : Progress a m) {st : Strand P} (hp : st.pending = []) :
     Progress a { m with strands := m.strands ++ [st] } := by
-  refine ⟨h.trace, h.members, h.keeps, ?_, h.ended⟩
+  refine ⟨h.trace, h.ordered, h.keeps, ?_, h.ended⟩
   intro x hx
   rcases List.mem_append.mp hx with hx | hx
   · exact h.queued x hx
@@ -114,7 +114,7 @@ theorem Progress.more (h : Progress a m) {st : Strand P} (hp : st.pending = []) 
 
 theorem Progress.member (h : Progress a m) (p : StrandId × MemberKey) :
     Progress a { m with members := m.members ++ [p] } :=
-  ⟨h.trace, fun _ hx => List.mem_append_left _ (h.members hx), h.keeps, h.queued, h.ended⟩
+  ⟨h.trace, fun clean => h.ordered ⟨clean.1, fun x hx => clean.2 x (List.mem_append_left _ hx)⟩, h.keeps, h.queued, h.ended⟩
 
 /-! ## Emitted events -/
 
@@ -127,7 +127,7 @@ theorem Progress.emitOf (h : Progress a m) (s : StrandId) (ks : List EvKind)
     Progress a (m.emit s ks) := by
   unfold Machine.emit
   split
-  · refine ⟨h.trace.trans ?_, h.members, h.keeps, h.queued, ?_⟩
+  · refine ⟨h.trace.trans ?_, h.ordered, h.keeps, h.queued, ?_⟩
     · simp only [Array.toList_append]
       exact ⟨_, rfl⟩
     · intro e he o r eq
@@ -136,7 +136,7 @@ theorem Progress.emitOf (h : Progress a m) (s : StrandId) (ks : List EvKind)
       · exact h.ended e old o r eq
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
         exact life k hk o r eq
-  · exact ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  · exact ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
 
 theorem Progress.emit (h : Progress a m) (s : StrandId) (ks : List EvKind)
     (quiet : ∀ k ∈ ks, Quiet k) : Progress a (m.emit s ks) := by
@@ -175,8 +175,8 @@ private theorem lookupSet {q : ObjId} (ho : m.obj? o = some ob) (v : Obj) :
 
 theorem Progress.objects (h : Progress a m) (k : Keeps m n)
     (trace : n.trace = m.trace) (strands : n.strands = m.strands)
-    (members : n.members = m.members) : Progress a n := by
-  refine ⟨by rw [trace]; exact h.trace, by rw [members]; exact h.members, h.keeps.trans k, ?_, ?_⟩
+    (members : n.members = m.members) (retired : n.retiredOverlap = m.retiredOverlap) : Progress a n := by
+  refine ⟨by rw [trace]; exact h.trace, by unfold NoneTaken; rw [members, retired]; exact h.ordered, h.keeps.trans k, ?_, ?_⟩
   · intro st hs
     rw [strands] at hs
     exact k.queued (h.queued st hs)
@@ -190,7 +190,7 @@ theorem Progress.update (h : Progress a m) (ho : m.obj? o = some ob) (v : Obj)
     (keep : ob.handles = 0 → v.handles = 0 ∧
       (ob.live = false → v.live = false ∧ v.kind = ob.kind)) :
     Progress a (m.setObj o v) := by
-  refine h.objects ?_ rfl rfl rfl
+  refine h.objects ?_ rfl rfl rfl rfl
   intro q x hx hz
   refine ⟨_, lookupSet hx v, ?_⟩
   by_cases same : q = o
@@ -249,7 +249,7 @@ theorem Progress.create (h : Progress a m) {hs : List ObjId} {k : ObjKind}
     { m with store := t, objects := m.objects ++ [(o, { kind := k, handles := 1 })],
              walks := m.walks ++ [(o, w)] }
   have hb : Progress a b := by
-    refine h.objects ?_ rfl rfl rfl
+    refine h.objects ?_ rfl rfl rfl rfl
     intro q x hx hz
     refine ⟨x, ?_, hz, fun d => ⟨d, rfl⟩⟩
     unfold Machine.obj? at hx ⊢
@@ -526,7 +526,7 @@ theorem Progress.set (h : Progress a m) {st : Strand P} (owes : NoLifeOwed st.pe
 theorem Progress.mark (h : Progress a m) : Progress a (m.markHost a.trace.size) := by
   obtain ⟨events, eq⟩ := h.trace
   have tr := Machine.markHost_append eq.symm
-  refine ⟨⟨_, tr.symm⟩, h.members, h.keeps, h.queued, ?_⟩
+  refine ⟨⟨_, tr.symm⟩, h.ordered, h.keeps, h.queued, ?_⟩
   intro e he o r life
   rw [tr] at he
   rcases List.mem_append.mp he with old | new
@@ -538,7 +538,7 @@ theorem Progress.termination (h : Progress a m) (v : Held) :
     Progress a { m with ended := some [v], endedByHost := true,
                         trace := if m.record then m.trace.push
                           { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace } := by
-  refine ⟨?_, h.members, h.keeps, h.queued, ?_⟩
+  refine ⟨?_, h.ordered, h.keeps, h.queued, ?_⟩
   · show a.trace.toList <+: (if m.record then m.trace.push _ else m.trace).toList
     split
     · rw [Array.toList_push]
@@ -553,6 +553,63 @@ theorem Progress.termination (h : Progress a m) (v : Held) :
       · obtain rfl := List.mem_singleton.mp new
         cases life
     · exact h.ended e he o r life
+
+/-- Retiring private records cannot erase a choice to overlap. -/
+theorem Progress.retire (h : Progress a m) (g : GuardAttempt P) : Progress a (g.retire m) := by
+  refine ⟨h.trace, ?_, h.keeps, ?_, h.ended⟩
+  · intro clean
+    have flags : (m.retiredOverlap || m.members.any (fun x => g.child x.1 && x.2.taken)) = false :=
+      clean.1
+    simp only [Bool.or_eq_false_iff] at flags
+    refine h.ordered ⟨flags.1, ?_⟩
+    intro x hx
+    cases hit : g.child x.1 with
+    | false =>
+      apply clean.2 x
+      change x ∈ m.members.filter (fun y => !g.child y.1)
+      exact List.mem_filter.mpr ⟨hx, by simp [hit]⟩
+    | true =>
+      cases taken : x.2.taken with
+      | false => rfl
+      | true =>
+        have yes : m.members.any (fun y => g.child y.1 && y.2.taken) = true :=
+          List.any_eq_true.mpr ⟨x, hx, by simp [hit, taken]⟩
+        exact absurd yes (by simp [flags.2])
+  · intro z hz
+    change z ∈ m.strands.filter (fun y => !g.child y.id) at hz
+    exact h.queued z (List.mem_filter.mp hz).1
+
+theorem Progress.guardReturn (h : Progress a m) {st : Strand P} {g : GuardAttempt P}
+    {order : List StrandId} {eff es : List Effect} (empty : st.pending = [])
+    (ok : finishGuard order eff m st g = .next n es) : Progress a n := by
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads test
+    have cleared := (h.store (m.store.setRoot g.result none)).emit st.id (g.resultEvents reads) (by
+      intro k hk
+      rcases List.mem_append.mp hk with read | endResult
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+        trivial
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at endResult
+        rcases endResult with rfl | rfl <;> trivial)
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      refine Progress.empty ?_ empty
+      apply cleared.emit
+      intro k hk
+      obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+      trivial
+    · let v := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
+        (g.resultEvents reads)
+      by_cases ready : g.canRetire v st.id = true
+      · rw [ite_eq_left ready] at ok
+        cases ok
+        refine Progress.empty (cleared.retire g) ?_
+        exact empty
+      · rw [ite_eq_right ready] at ok
+        cases ok
 
 variable {C : Type} [Code C P] {c : C} {env : Env}
 
@@ -571,6 +628,9 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   ended := fun h => h.finish _
   drop := fun h _ _ => h.dropActivation _
   write := fun h ok _ => h.write ok
+  guardReturn := by
+    intro a m n x st g f eff es h _ _ _ _ _ empty _ _ _ _ _ _ _ ok
+    exact h.guardReturn empty ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
@@ -598,8 +658,8 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     exact g.install (by rw [hp]; exact q)
   reduce := fun h ok _ => h.reduceAll ok
   results := fun h ok _ => h.results ok
-  commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
-  note := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  commit := fun h => ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
+  note := fun h => ⟨h.trace, h.ordered, h.keeps, h.queued, h.ended⟩
 
 /-- `Progress` is closed under what the host's steps compose. -/
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where
@@ -624,7 +684,7 @@ theorem Progress.path (h : Progress a m) (path : Reaches c env m n) :
   | step _ _ _ _ first _ ih => exact ih (h.source first)
 
 private theorem initial (c : C) : Progress (Machine.start c) (Machine.start c) :=
-  ⟨⟨[], by simp⟩, fun _ hx => hx, .refl _, by simp [Machine.start, Machine.startAt, Queued],
+  ⟨⟨[], by simp⟩, id, .refl _, by simp [Machine.start, Machine.startAt, Queued],
     fun _ he o r k => absurd k (Machine.start_event_keeps he o r)⟩
 
 /-! ## Earlier accesses keep their classification -/
@@ -682,16 +742,6 @@ theorem Progress.access (here : Progress m m) (later : Progress m n)
 
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
 
-private theorem covered (path : PassesThrough c env m u) (cover : CoveredIn V den m) :
-    CoveredIn V den u := by
-  have here := ((initial c).path path.1).current
-  have later := here.path path.2
-  intro i e x y k idx kind ordinary member chosen pre
-  obtain ⟨idx', ordinary'⟩ := Progress.access here later idx kind ordinary
-  rcases cover i e x y k idx' kind ordinary' (later.members member) chosen pre with own | ⟨apart, witness⟩
-  · exact .inl own
-  · exact .inr ⟨fun z l hz => apart z l (later.members hz), witness⟩
-
 /-! ## Premises quantified over paths -/
 
 private theorem appendPath (left : Reaches c env a u) (right : Reaches c env u m) :
@@ -728,7 +778,7 @@ theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
 through. -/
 theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
-  covered := covered path h.covered
+  coverage := ⟨h.coverage.2 u path, fun n hp => h.coverage.2 n (through path.2 hp)⟩
   positions := h.positions
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
       h.sites.1 n x f fs t evs entries cells pt (through path.2 hp),
@@ -758,17 +808,12 @@ theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Mac
   (((initial c).path start).current.path path).trace
 
 open MemberRestriction in
-/-- A machine keeps the members its execution began. -/
-theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
-    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
-  (((initial c).path start).current.path path).members
-
 /-- If no site was taken up to a machine, none was taken up to any
 earlier machine of that execution. -/
 theorem NoneTaken.before {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (h : NoneTaken n) (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
     NoneTaken m :=
-  fun x hx => h x (members_of_reaches start path hx)
+  (((initial c).path start).current.path path).ordered h
 
 open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by

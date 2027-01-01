@@ -233,7 +233,7 @@ theorem callsOnPrefixes (B : CallBasis prog c r e tc pr vm nodeOf val)
     intro le
     have before := fun q (lt : q < j) => ih q lt (Nat.le_trans (Nat.le_of_lt lt) le)
     exact callsStep B (path.cut le).run
-      (fun y hy => ordered y (members_of_reaches (path.cut le).reaches (path.run.reaches le (Nat.le_refl _)) hy))
+      (ordered.before (path.cut le).reaches (path.run.reaches le (Nat.le_refl _)))
       before (arrive j le before)
 
 /-- A newly framed activation identifies the selected source, even when

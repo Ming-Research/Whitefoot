@@ -34,7 +34,7 @@ theorem readerPrior {σ : StateSetting} {D : Parts SourcePt σ}
   intro a b src reach edge rest
   obtain ⟨ys, run⟩ := execution_of_reaches reach
   have old := past a b src reach edge rest ys run
-  exact ⟨fun x mem => none x (members_of_reaches reach (.step a b m src edge rest) mem),
+  exact ⟨none.before reach (.step a b m src edge rest),
     old.counted, ⟨old.free, old.order⟩, launches a b src reach edge rest⟩
 
 /-- Read the predecessor's race result on the exact supplied history.

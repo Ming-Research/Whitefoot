@@ -341,6 +341,12 @@ def CoveredIn {P Q : Type} (V : Views Q) (den : Denotes Q) (m : Machine P) : Pro
     m.trace[i]? = some e → e.kind = .access a → m.objectReleaseAt i = false →
     (y, k) ∈ m.members → k.taken = true → y <+: e.origin → AccessCovered V den m y k a
 
+/-- Each cut uses its own live members. A failed attempt can retire a
+member whose access still needs a cover in the prefix where it ran. -/
+def CoveredThrough {C P Q : Type} [Code C P] (c : C) (env : Env)
+    (V : Views Q) (den : Denotes Q) (m : Machine P) : Prop :=
+  CoveredIn V den m ∧ ∀ u, PassesThrough c env m u → CoveredIn V den u
+
 -- spec WAIT-1 360530962e9b0764
 /-- Whether a control is a waiting step: a waiting host call, the beginning
 of an atomic statement, a close, `shared_close` being a waiting call, a
@@ -1039,13 +1045,18 @@ machine it passed through, tail transfers of a member's first frame only where
 its view may leave, and no step that names a member's copy of a cell. -/
 structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine P) : Prop where
-  covered : CoveredIn V den m
+  coverage : CoveredThrough c env V den m
   positions : PositionReadsApart J V den
   sites : SitesFaithfulIn c J V den env m
   stayLocal : RowsStayLocalIn c env m
   counted : ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
   firstFrame : FirstFrameTailsIn c V env m
   names : CopiesUnnamedIn c env m
+
+theorem StepsFaithful.covered {C P Q : Type} [Code C P] {c : C} {env : Env}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {m : Machine P}
+    (h : StepsFaithful c env J V den m) : CoveredIn V den m :=
+  h.coverage.1
 
 /-- Index the value domain by the part listed at the launch. The same address
 can have different families in different executions. The original part stays

@@ -42,7 +42,7 @@ theorem Realized.orderStep (h : R.run.Arrival u) (past : CountSteps.EvidenceBefo
     (step : stepAt R.code R.env u src = some m) (arrived : R.run.Arrived m) (captures : R.run.Carries u src m)
     (entries : R.run.EntryNodes m) (free : ¬ Race u.trace) (order : HandlesInOrder u)
     (sound : SeparationSound J V den) (choice : PermittedChoice J V R.env) (values : StartArgsAreValues R.code)
-    (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
+    (covered : CoveredThrough R.code R.env V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn R.code J V den R.env m) (localRows : RowsStayLocalIn R.code R.env m)
     (tails : FirstFrameTailsIn R.code V R.env m) (names : CopiesUnnamedIn R.code R.env m) :
     R.run.Arrival m ∧ ¬ Race m.trace ∧ HandlesInOrder m :=
@@ -59,7 +59,7 @@ theorem SequentialArrivals.orderStep {D B : Type} [Code D B]
     (reach : Reaches R.code R.env (Machine.start R.code) u) (step : stepAt R.code R.env u src = some m)
     (free : ¬ Race u.trace) (order : HandlesInOrder u)
     (sound : SeparationSound J V den) (choice : PermittedChoice J V R.env) (values : StartArgsAreValues R.code)
-    (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
+    (covered : CoveredThrough R.code R.env V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn R.code J V den R.env m) (localRows : RowsStayLocalIn R.code R.env m)
     (tails : FirstFrameTailsIn R.code V R.env m) (names : CopiesUnnamedIn R.code R.env m) :
     ¬ Race m.trace ∧ HandlesInOrder m :=
