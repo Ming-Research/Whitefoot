@@ -1,0 +1,96 @@
+module
+
+public import Whitefoot.ReadProgram.MemberContracts
+
+/-!
+# What a constant owes the invariants of its type (INV-2, REL-3, REL-6)
+
+A constant's value is a construction, so it owes what a construction in a body
+owes. Its value is known in full. The state built here makes each struct or
+variant of it from its parts, as a body's construction does, and asks each
+declared invariant of each part at that part. An inner value is judged at its
+own type, so an outer one owes only what its own type declares.
+-/
+
+@[expose] public section
+
+namespace Kernel.ReadProgram
+
+/-- The parts of a struct's or a variant's value, each with the step that
+selects it and its type. Storage is no such value. -/
+def constructedParts (I : ChapterInput) (ty : MT) : Owned → Option (Nat × List ((SStep × MT) × Owned))
+  | .agg false tag ps => do
+    guard ((I.element ty).isNone && (I.entry ty).isNone)
+    let steps := (I.partSteps ty).filter fun (s, _) => match s with
+      | .field _ => true
+      | .payload vn _ => ((I.variants ty).bind (·[tag]?)) == some vn
+      | _ => false
+    let vs ← ps.toList.mapM id
+    guard (steps.length == vs.length)
+    return (tag, steps.zip vs)
+  | _ => none
+
+/-- The elements of an array's value, in order. -/
+def arrayElements (I : ChapterInput) (ty : MT) (v : Owned) : List (MT × Owned) :=
+  ((I.element ty).bind fun el => v.arraySlots.map fun ps => (ps.toList.filterMap id).map (el, ·)).getD []
+
+/-- The acts that make a constant's value under a name, each part under one of
+its own. -/
+def constantActs (I : ChapterInput) : Nat → String → MT → Owned → List (Act I.chapterSetting)
+  | 0, name, ty, v => [.lit name v ty]
+  | n + 1, name, ty, v =>
+    match constructedParts I ty v with
+    | none | some (_, []) => [.lit name v ty]
+    | some (tag, ps) =>
+      (ps.zipIdx.flatMap fun (((_, t), w), i) => constantActs I n s!"{name} operand {i}" t w) ++
+        [.construct name tag (ps.zipIdx.map fun (((s, _), _), i) => (s, s!"{name} operand {i}")) ty]
+
+/-- Whether the state names every value an invariant of a type can read: the
+value holds no array, and the invariant names no constant but an integer. -/
+def constantRead (I : ChapterInput) : Nat → MT → Owned → Bool
+  | 0, _, _ => false
+  | n + 1, ty, v =>
+    match constructedParts I ty v with
+    | some (_, ps) => ps.all fun ((_, t), w) => constantRead I n t w
+    | none => match v with
+      | .agg .. => false
+      | _ => true
+
+/-- The invariants a constant's value does not meet, at the value and at each
+part of it. One that reads a value the state does not name has no answer where
+it is not derived, and the program then has no verdict. -/
+def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (derives : State I.chapterSetting → Obligation → Bool) (name : String) :
+    Nat → MT → Owned → Option (List Failure)
+  | 0, _, _ => none
+  | n + 1, ty, v => do
+    let declared := own ty
+    let here ← if declared.isEmpty then some [] else
+      let st := State.applyAll {} (constantActs I (n + 1) "the constant" ty v)
+      let (_, t) := st.bindOperand "the value" "the value's version" "the constant"
+      (declared.zipIdx.mapM fun ((binder, clause), i) =>
+        if (statedFailure I.chapterSetting.toRelSetting
+            { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).isSome then
+          some [declarationFailure .typeInvariant "REL-5" name]
+        else if derives st (.holds .typeInvariant i (clause.substMany [(binder, t)]) none) then some []
+        else if constantRead I (n + 1) ty v &&
+            clause.names.all fun x => x == binder || (I.consts x).all (·.2.isSome) then
+          some [declarationFailure .typeInvariant "REL-6" name]
+        else none).map List.flatten
+    let inner := ((constructedParts I ty v).map fun (_, ps) => ps.map fun ((_, t), w) => (t, w)).getD
+      (arrayElements I ty v)
+    let below ← inner.mapM fun (t, w) => constantFaults I own derives name n t w
+    return here ++ below.flatten
+
+/-- The invariants a type declares itself, of those it carries. -/
+def Parallel.declaredInvariants (r : Parallel) (ty : MT) : List (String × Stated) :=
+  (show List (Lifted MT) from r.input.carries ty).filterMap fun k => if k.path.isEmpty then some k.clause else none
+
+/-- What the program's constants fail, named as the source names them. No
+value has more parts below one another than the declarations of the types have
+tokens (`partDepth`). -/
+def Parallel.constantFailures (r : Parallel) : Option (List Failure) :=
+  (r.built.constants.mapM fun c =>
+    constantFaults r.input r.declaredInvariants (localDerives r.built r.outer r.code.base.params r.input)
+      (constantName c.id) (r.input.partDepth + 1) (.owned c.type) c.value).map List.flatten
+
+end Kernel.ReadProgram

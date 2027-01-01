@@ -324,10 +324,26 @@ theorem members_checked (h : (reader g std).Accepts p) :
   unfold complete at pass
   rw [(projected h).1] at pass
   have available : (project g p).memberFailures.isSome = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2).1
   have clear : ((project g p).memberFailures.getD []) = [] :=
-    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2).1
   cases eq : (project g p).memberFailures with
+  | none => rw [eq] at available; contradiction
+  | some xs => rw [eq] at clear; exact congrArg some (show xs = [] from clear)
+
+/-- Each part of each constant's value meets what its type declares. -/
+theorem constants_checked (h : (reader g std).Accepts p) :
+    (project g p).constantFailures = some [] := by
+  have base : (decide (p.stdRoot = std) && complete g p) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
+  rw [(projected h).1] at pass
+  have available : (project g p).constantFailures.isSome = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2).2
+  have clear : ((project g p).constantFailures.getD []) = [] :=
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2).2
+  cases eq : (project g p).constantFailures with
   | none => rw [eq] at available; contradiction
   | some xs => rw [eq] at clear; exact congrArg some (show xs = [] from clear)
 

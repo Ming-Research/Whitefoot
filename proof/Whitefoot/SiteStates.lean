@@ -4,6 +4,7 @@ public import Whitefoot.EffectEntries
 public import Whitefoot.OperandIntervals
 public import Whitefoot.SiteTypes
 public import Whitefoot.Prelude.Boundary
+public import Whitefoot.Prelude.Storage
 public import Whitefoot.StateReading
 public import Whitefoot.StateJudgments
 public import Whitefoot.Certificate
@@ -64,14 +65,29 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
+/-- The construction a declaration is of, at the arguments and the result of
+its application [OP-13], or none for a declaration of another function. -/
+def siteConstruction (tc : TypeCells Ty) (d : LinkedDecl) : Option (String × List Ty × List CArg × Ty) := do
+  let name ← d.operation
+  let (ts, cs) ← d.actuals
+  let result ← d.results.head?
+  guard (Prelude.construction (P := Unit) tc name ts cs result).isSome
+  return (name, ts, cs, result)
+
 /-- Read the relation and the state from the same inventory, including
-prelude payloads when the function has no explicit type signature table. -/
+prelude payloads when the function has no explicit type signature table. A
+construction keeps the name of its instance, and its value is the one at that
+instance's arguments. Every other supplied call keeps its table row's name. -/
 def siteInput (src : Source) : ChapterInput :=
   let d := SiteTypes.read src
   { d.cellsOf with
     carries := d.byInstance
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
-    rowOp := fun fn => (src.linked.lookup fn).bind (·.operation)
+    rowOp := fun fn => (src.linked.lookup fn).bind fun decl =>
+      if (siteConstruction d.cellsOf.cells decl).isSome then some fn else decl.operation
+    constructed := fun op os => do
+      let (name, ts, cs, result) ← (src.linked.lookup op).bind (siteConstruction d.cellsOf.cells)
+      Prelude.constructionResult d.cellsOf.cells name ts cs result (os.map (·.2))
     rowRefs := fun fn => ((src.linked.lookup fn).map fun decl =>
       decl.params.zipIdx.filterMap fun ((x, mode, _), i) => if mode == .owned then none else some (x, i)).getD []
     rowPaths := fun fn x =>

@@ -98,6 +98,8 @@ structure LinkedDecl where
   operation : Option String
   hostName : Option String := none
   consts : List String := []
+  /-- The type and const arguments of a supplied application. -/
+  actuals : Option (List Ty × List CArg) := none
 
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their

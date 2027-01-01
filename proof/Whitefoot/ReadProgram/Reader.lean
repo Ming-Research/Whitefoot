@@ -6,6 +6,7 @@ public import Whitefoot.TypeProof.Expansion
 public import Whitefoot.TypeProof.Sources
 public import Whitefoot.TypeProof.Execution
 public import Whitefoot.ReadProgram.HostChecks
+public import Whitefoot.ReadProgram.ConstantChecks
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.TypeProof.EntryRequests
 public import Whitefoot.TypeProof.EntryRows
@@ -67,7 +68,7 @@ at its concrete instances [FN-2]. Its body under symbolic bounds and the
 calls through its function parameters [FN-5] are left to #2267, so a generic
 function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
-  (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
+  (readParallel g p).toOption.any fun r => r.unread.isEmpty && (r.memberFailures.isSome && r.constantFailures.isSome) &&
     certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit && (r.repeatableAbsent && r.hostCallsFit)))
 
 /-- Total projections for the Reader interface. The domain check reads the
@@ -217,7 +218,7 @@ def reader (g : Given) (std : Modules.DirId) : Reader where
   readable p := decide (p.stdRoot = std) && complete g p && hostRecords p && selectedComposition g p
   invariantFailures p :=
     let r := project g p
-    r.built.invariantFailures ++ (r.memberFailures.getD []) ++ r.contractFailures
+    r.built.invariantFailures ++ (r.memberFailures.getD [] ++ r.constantFailures.getD []) ++ r.contractFailures
   source p := (project g p).code.base.source
   params p := (project g p).code.base.params
   sites p := (project g p).code.sites

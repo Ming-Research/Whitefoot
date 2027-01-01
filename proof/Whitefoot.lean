@@ -3773,6 +3773,7 @@ public import Whitefoot.ReadProgram.Parallel.Entry
 public import Whitefoot.ReadProgram.IndexNames
 public import Whitefoot.ReadProgram.MemberCalls
 public import Whitefoot.ReadProgram.MemberContracts
+public import Whitefoot.ReadProgram.ConstantChecks
 public import Whitefoot.SafetyProof.MemberTable
 public import Whitefoot.SafetyProof.MemberActions
 public import Whitefoot.SafetyProof.MemberIntervals

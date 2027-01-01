@@ -50,10 +50,12 @@ def encodedDecl (d : LinkedDecl) : LinkedDecl :=
   { d with params := d.params.map fun p => (p.1, p.2.1, encodedTy p.2.2)
            results := d.results.map encodedTy }
 
-/-- The declaration of an application of a prelude function. -/
+/-- The declaration of an application of a prelude function, with the
+arguments it is applied to, which its value depends on. -/
 def suppliedLink (app : Prelude.Application × Prelude.Specialization) : Option LinkedDecl :=
   (Prelude.linkedDecl app.2.fn app.2.contract (some app.1.name)
-    (app.1.consts.flatMap fun a => (Prelude.constTerm a).names)).map encodedDecl
+    (app.1.consts.flatMap fun a => (Prelude.constTerm a).names)).map fun d =>
+      { encodedDecl d with actuals := some (encodedTys app.1.types, app.1.consts) }
 
 /-- The declaration of a host function, with the contract its interface
 writes. -/
