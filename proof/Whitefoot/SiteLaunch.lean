@@ -714,6 +714,29 @@ theorem routedSibling {src : Source} (rules : SiteRules src) (prm : RowParams) (
     rw [samePoint] at before
     exact no (before pre post cut)
 
+/-- Each redirected statement follows the first in the original function.
+Iterations need no extra entrance condition, even with withheld facts. -/
+theorem routedOrder (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) (w : Withheld) :
+    let c := siteSym prm src f
+    SymCode.Ordered c →
+    (∀ first here, SoloMember.statement first here ∈ path → first ≠ here →
+      let p : SPt := { fn := f.name, pos := first }
+      (∃ s, SiteSteps.siteAt c (siteDerivationFor src c) p = some s) ∧
+      Relation.TransGen (fun a b : SPt => a ∈ (SymCode.into c b).incoming) p
+        { fn := f.name, pos := here }) →
+    SymCode.Ordered (withheldCode prm src f path w) := by
+  intro c ordered routes
+  apply SoloTable.ordered_path prm src f path w ordered
+  intro m mem
+  cases m with
+  | iteration _ => exact True.intro
+  | statement first here =>
+    intro ne
+    obtain ⟨⟨s, look⟩, way⟩ := routes first here mem ne
+    exact alongIncoming ordered (SoloTable.stated_at c (siteDerivationFor src c) ordered.1 look).1 way
+
+#print axioms routedOrder
+
 #print axioms routedSibling
 #print axioms checkedSibling
 #print axioms siblingPoint

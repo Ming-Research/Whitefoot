@@ -100,6 +100,66 @@ theorem siteOrdered {prm : RowParams} {source : Source} {bound : List (String ×
     obtain ⟨inside, lookup⟩ := facts.2 i mem d dep
     exact ⟨inside, fun j hit u used => ((atDeps d lookup).2 j hit u used).1⟩
 
+/-- Only dependency positions are compared with the accepted program.
+No equality of states or derivations is needed. -/
+theorem acceptedOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let c := siteSym (R.params src) (R.source src) fn
+    (∀ x ∈ c.table, ∀ d ∈ x.2.deps, d ∈ c.table.map (·.1) ∧
+      ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c := by
+  intro c matchesDep
+  obtain ⟨sig, entry, _⟩ := sites.entry fn listed
+  let sp := siteStateParams (R.source src) (R.params src)
+  have found : sp.entry fn = some sig := entry
+  obtain ⟨settled, table, _⟩ := settledFn_built (R.params src) sp (R.source src) (stepBound fn) fn
+  change c.table = (buildFn (R.params src) sp (R.source src) fn settled).table at table
+  have keys : (c.table.map (·.1)).Nodup := by
+    rw [table]
+    exact (fn_nodup (R.params src) sp (R.source src) fn settled found).1
+  have maximal : Maximal c.order c.table := (topo_spec c.table keys).2.2.2
+  let full := R.symbolic src
+  have old := DescribeProof.Formed.ordered R src accepts read
+  have unique := table_nodup R src read
+  let kept := fun p : SPt => p ∈ c.table.map (·.1) → p ∈ c.order
+  have walk : ∀ rest pre : List SPt, full.order = pre ++ rest →
+      (∀ p ∈ pre, kept p) → ∀ p ∈ rest, kept p := by
+    intro rest
+    induction rest with
+    | nil => simp
+    | cons q tail ih =>
+      intro pre cut prior
+      have now : kept q := by
+        intro mem
+        obtain ⟨⟨r, i⟩, row, eq⟩ := List.mem_map.mp mem
+        change r = q at eq
+        subst r
+        apply maximal (q, i) row
+        intro d dep
+        obtain ⟨localKey, j, hit, used⟩ := matchesDep (q, i) row d dep
+        refine prior d ?_ localKey
+        apply old.2.1 pre q tail cut d
+        change d ∈ (SymCode.into full q).deps
+        rw [into_entry (c := full) unique hit]
+        exact used
+      intro p mem
+      rcases List.mem_cons.mp mem with same | later
+      · rw [same]
+        exact now
+      refine ih (pre ++ [q]) (by simp [cut]) ?_ p later
+      intro r seen
+      rcases List.mem_append.mp seen with earlier | last
+      · exact prior r earlier
+      · rw [List.mem_singleton.mp last]
+        exact now
+  apply ordered_of (c := c) rfl keys
+  intro x row d dep
+  obtain ⟨localKey, i, hit, used⟩ := matchesDep x row d dep
+  exact walk full.order [] rfl (by simp) d (table_fed R src accepts read (x.1, i) hit d used) localKey
+
+#print axioms acceptedOrder
+
 #print axioms siteOrdered
 
 end Kernel.SiteSteps
