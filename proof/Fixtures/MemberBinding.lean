@@ -485,8 +485,10 @@ def nestedReads : Option (List SPos × List (Bool × List (List (Option Nat)))) 
   let first ← stepBy c nestedEnv m []
   let (y, _) ← first.members.find? fun x => x.2.taken && x.2.index == 0
   let ps := ((c.launchView frame.point).member 0).accesses.filterMap (·.place)
-  return (sites.map (·.first), (ps.filter (·.ranged)).map fun p =>
-    (p.path == [.iteration [2], .iteration [2, 0, 0]], readsAt c y p 60 first))
+  let here := [2, 0, 0, 0, 0]
+  let j := binderName "j" [2, 0, 0, 0]
+  return (sites.map (·.first), (ps.filter fun p => p.offsets.contains (.value j here)).map fun p =>
+    (p.here == here && p.path == [.iteration [2], .iteration [2, 0, 0]], readsAt c y p 60 first))
 
 #eval show IO Unit from do
   let result := nestedReads
