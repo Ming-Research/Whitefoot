@@ -417,11 +417,8 @@ theorem usedRefs_unhashed {f : SourceFn} (own : FnNamesOf Unhashed f) {ps : List
   cases ps with
   | nil => cases mem
   | cons p ps =>
-    have mem := List.mem_eraseDups.1 (List.mem_filter.1 mem).1
-    obtain ⟨t, _, found⟩ := List.mem_filterMap.1 mem
-    split at found
-    · exact (SourceNames.scopeAt own p).lookup found
-    · cases found
+    obtain ⟨e, he, rfl⟩ := usedRefs_in_scope mem
+    exact SourceNames.scopeAt own p e he
 
 /-- The row that launches a site begins at a reference variable its members are
 given, or makes no access. -/

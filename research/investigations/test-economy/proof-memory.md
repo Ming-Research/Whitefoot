@@ -311,3 +311,25 @@ changed tree the heaviest single processes are `Fixtures/SecondCaseWalk.lean` (4
 `FirstCaseWalk` (3,429), `FirstCaseDivisionWalk` (2,762), `FirstCaseProof/DivisionClosure` (2,717) and
 `FirstCaseProof/FactsClosure` (2,664). Four of these running at once would come near the limit; in this build the
 largest sum was 6,448 MiB.
+
+## One module stopped in divided builds (2026-12-31)
+
+In run 53091766607 (`1ff13c92e3`) four parts of the full check ended with exit code 137 for
+`Fixtures.SecondCaseJoint`, and only one of them also reports reaching its limit, of 13,934 MiB. `.github/proof-share.pl` gives a machine the exit status of the machine that built the
+module, so the other three repeat that one stop.
+
+Run 53095030502 compiled the module alone on a hosted runner, over the build of each commit, and read the process's
+peak RSS with `/usr/bin/time`. The RSS counts the mapped files of the imports.
+
+| What is compiled | `8a940baf8d` (main) | `1ff13c92e3` |
+|---|---|---|
+| the module as it was | 9,257 MiB | 8,750 MiB |
+| its imports and definitions, without a walk | 3,472 MiB | 3,309 MiB |
+| the walk with both kinds of evidence | 9,218 MiB | 9,086 MiB |
+| the walk with the evidence of the rows alone | 6,096 MiB | 5,955 MiB |
+| the walk with the evidence of the history alone | 7,745 MiB | 7,604 MiB |
+
+The walk is now checked in two modules, `Fixtures/SecondCaseNodes.lean` for the rows and `Fixtures/SecondCaseJoint.lean`
+for the history, and `walk_join` gives the whole walk. The second imports the first, so the two do not run at the same
+time. Above the imports, the largest need of one process falls from about 5.6 GiB to about 4.2 GiB. Each figure is one
+compilation. This lowers what the module adds to a build; it does not bound what Lake runs beside it.

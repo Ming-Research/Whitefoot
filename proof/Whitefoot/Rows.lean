@@ -410,13 +410,12 @@ inductive TargetValue where
   | held (walk : Owned → List ObjId)
   | vacant
 
-/-- How a measure of a place is read [OP-15]: it is a constant of the place's
-type; it is the number of elements of the run the place's last step reaches;
-it is the number of selected entries of a map the place's last step reaches,
-which the map keeps (`Layout.lengths`); or it is the word at a path below the
-place. -/
+/-- How a measure of a place is read [OP-15]: it is the number of elements of
+the run the place's last step reaches; it is the number of selected entries of
+a map the place's last step reaches, which the map keeps (`Layout.lengths`); or
+it is the word at a path below the place, also where the place's type fixes the
+word's value. -/
 inductive MeasureRead where
-  | constant (n : Nat)
   | elements
   | entries
   | word (path : List Nat)
@@ -1694,7 +1693,6 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
             | none => withPlace prm src act scope fuel p fun q => k q.borrowed
     | [p] =>
       match measured? prm src p with
-      | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
       | some (b, .word path) => withPlace prm src act scope fuel b fun q => .read (q.below path).place k
       | some (b, .elements) =>
         match runBorrow? b with

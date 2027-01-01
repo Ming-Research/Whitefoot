@@ -102,7 +102,7 @@ theorem return_accesses {vs : List Owned} (step : applyControl env m st f fs (.r
   split at step
   · cases step
     refine Adds.emit (h.finish _) fun k hk => ?_
-    exact still k (ReplaySides.still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
+    exact still k (ReplaySides.still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
@@ -163,7 +163,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     refine Adds.set (Adds.emit (Adds.counts ?_ _ _) fun k hk => ?_) _
     · exact Adds.same h rfl
     rcases List.mem_cons.mp hk with rfl | hk
-    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · exact binds _ _ k hk
   | join next =>
     simp only [applyControl] at step
@@ -292,7 +292,7 @@ theorem control_accesses (step : applyControl env m st f fs ctl accs eff = .next
     · cases step
       refine Adds.counts (Adds.emit (h.finish _) fun k hk => ?_) _ _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-      rcases hk with rfl | rfl <;> exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+      rcases hk with rfl | rfl <;> exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 end
 

@@ -105,6 +105,7 @@ import Fixtures.SecondCasePath
 import Fixtures.SecondCaseStarts
 import Fixtures.SecondCaseQuiet
 import Fixtures.SecondCaseJoint
+import Fixtures.SecondCaseNodes
 import Fixtures.SecondCaseControls
 import Fixtures.SecondCaseSource
 import Fixtures.InvariantEdge
@@ -132,13 +133,15 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
+import Fixtures.DerivedReferenceRuns
 import Fixtures.MemberRunKept
-import Fixtures.HandBackNone
 import Fixtures.LentAccess
 import Fixtures.MemberNodes
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
+import Fixtures.FrozenOrder
+import Fixtures.FrozenLayers
 import Fixtures.AccumulatedForms
 import Fixtures.CopyValues
 import Fixtures.StateReach
@@ -809,6 +812,8 @@ import Fixtures.ArgumentCuts
 import Fixtures.ReturnedWriteCuts
 import Fixtures.MeasureOnlyReturn
 import Fixtures.PrefixDescription
+import Fixtures.OuterMember
+import Fixtures.TailRetained
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits

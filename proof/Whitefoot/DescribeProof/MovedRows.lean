@@ -713,8 +713,6 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
       subst same
       have there := h.reaches
       split
-      · rename_i b n measure
-        exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b path measure
         exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b measure

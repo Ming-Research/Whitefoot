@@ -177,28 +177,6 @@ theorem HandBackSource.of_retained {prog : Prog T K} {c : C} {r : Realization T 
   exact handBack_separate refs lt first et
     (retained n s x a j z st g A begins ordinary made layer below passed)
 
-/-- Only when the receiving reference no longer survives the step
-do we need separate evidence about the layer's first store. -/
-def ReturnSeparation (c : C) (r : Realization T P) (env : Env)
-    (ms : Nat → Machine P) (p t : Nat) : Prop :=
-  ∀ n s x a j z st g A e, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
-    ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
-    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    FirstRuns c env ms j A e → e ≤ t → (ms (t + 1)).store.holdsReference a.place.root ≠ true →
-    ¬ RefersTo (ms e).store A a.place.root
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-theorem HandBackSource.of_separation {prog : Prog T K} {c : C} {r : Realization T P}
-    {env : Env} {ms : Nat → Machine P} {p t : Nat}
-    (sources : HandBackSources c r env ms t) (refs : ReferencesKept c env prog r ms p)
-    (lt : t < p) (separation : ReturnSeparation c r env ms p t) :
-    HandBackSource c r env ms p t := by
-  refine ⟨sources, ?_⟩
-  intro n s x a j z st g A e begins ordinary made layer below passed first et
-  by_cases held : (ms (t + 1)).store.holdsReference a.place.root = true
-  · exact handBack_separate refs lt first et held
-  · exact separation n s x a j z st g A e begins ordinary made layer below passed first et held
-
 /-- The node of the frame that launched, in the step after turn `q`, contributes
 a path that covers the access, read as that step left the store. -/
 def LaunchPath (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (q : Nat) (g : Frame P) (a : Access) :
