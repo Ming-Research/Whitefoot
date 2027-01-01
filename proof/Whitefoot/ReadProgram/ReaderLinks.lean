@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.Modules.CompositionProof
+public import Whitefoot.EntryBindings
+public import Whitefoot.ViewsProof.Program
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.TypeProof.ModuleReports
 public import Whitefoot.TypeProof.BoundaryConsts
@@ -322,9 +324,6 @@ theorem selected_headers {α : Type} {g : Given} {src : SourceProgram} {r : Decl
   have same := (L3.definitionRecord found).1
   subst n
   obtain ⟨k, h, atDecl, headers⟩ := checkedHeader forms clean found
-  have pair := Option.some.inj (decl.symm.trans atDecl)
-  simp only [Prod.mk.injEq] at pair
-  obtain ⟨rfl, rfl, rfl⟩ := pair
   have rawMember : m ∈ (ReadRecords.readProgram src).unitModules := by
     obtain ⟨v, rawBound⟩ := L3.typedUnitOk pass.raw.bound
     rw [← back] at rawBound ⊢
@@ -337,6 +336,9 @@ theorem selected_headers {α : Type} {g : Given} {src : SourceProgram} {r : Decl
   obtain ⟨_, file, inFile, _, func, _⟩ := L3.definitionRecord found
   have listed : (f, d) ∈ moduleDecls (ReadRecords.readProgram src) m :=
     List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp file).1, List.mem_map.mpr ⟨d, inFile, rfl⟩⟩
+  have pair := Option.some.inj (decl.symm.trans atDecl)
+  simp only [Prod.mk.injEq] at pair
+  obtain ⟨rfl, rfl, rfl⟩ := pair
   exact ⟨_, _, _, _, _, call, atDecl, L3.side_of pass rawMember listed func, fit, headers⟩
 
 private theorem normalizedValue {pr : Modules.Params} {p : Modules.Program} {m : ModId}
@@ -609,5 +611,63 @@ theorem selected_boundary {α : Type} {g : Given} {src : SourceProgram} {r : Dec
   exact ⟨key.2.2.2.1, exact_boundary (b := partsOf g src) side fit headers made boundary⟩
 
 #print axioms selected_boundary
+
+/-- A bodied first callable contributes the first function. The
+two view checks then locate ownership body zero and transfer the full
+parameter and result lists, without assuming a lookup in that body list. -/
+theorem selected_body {α : Type} {g : Given} {src : SourceProgram} {r : DeclRef}
+    {sel : Modules.Select} {u : Modules.BoundUnit}
+    {checks : Modules.InstanceChecks α} {supplied : DeclRef → Bool}
+    {c : Callable} {cs : List Callable} {bd : Boundary Ty RelClause}
+    {o : Outer} {sites : List SourceSite} {calls : CallReading} {vm : ViewMap}
+    (pass : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (checked : Modules.check g.modules g.fuel sel (chapter6Judgments g.modules g.types)
+      checks supplied (typedProgram g src) g.entry = .accept)
+    (selected : entryOf g (typedProgram g src) = some r)
+    (head : (builtOf g src).callables = c :: cs) (name : c.name = "main")
+    (defined : c.bodied = true) (boundary : (builtOf g src).boundary? c = some bd)
+    (read : readCallsChecked (builtOf g src) o sites = .ok calls)
+    (index : vm.name 0 = "main")
+    (functions : functionsAgree calls.points.bodies.prog calls.functions vm = true)
+    (signatures : signaturesAgree calls.points.bodies.prog calls.functions vm = true) :
+    let raw := ReadRecords.readProgram src
+    c.inst = ⟨r, [], []⟩ ∧
+    ∃ fn b, calls.functions.fn? (vm.name 0) = some fn ∧ fn.boundary = bd ∧
+      calls.points.bodies.prog[0]? = some b ∧
+      EntryBindings.processParams (processType raw "Inputs") b.params ∧
+      b.results = [processType raw "ExitStatus"] := by
+  have found : (builtOf g src).callable? "main" = some c := by
+    unfold Built.callable?
+    rw [head, List.find?_cons]
+    simp [name]
+  obtain ⟨inst, args, _, _, result⟩ := selected_boundary pass checked selected found boundary
+  have first : ∃ fn, calls.functions.fn? (vm.name 0) = some fn ∧ fn.boundary = bd := by
+    rw [(callFunctions read).1]
+    simp only [functionsOf, head, List.filterMap_cons, defined, ite_true, boundary,
+      Option.map_some, List.cons_append, Prog.fn?, List.find?_cons, name, index]
+    exact ⟨_, rfl, rfl⟩
+  obtain ⟨fn, get, eq⟩ := first
+  have all := (Bool.and_eq_true_iff.mp functions).2
+  obtain ⟨k, inside, _⟩ := List.any_eq_true.mp
+    (List.all_eq_true.mp all fn (ViewsProof.fn_name get).1)
+  have positive := Nat.zero_lt_of_lt (List.mem_range.mp inside)
+  let b := calls.points.bodies.prog[0]
+  have atZero : calls.points.bodies.prog[0]? = some b := List.getElem?_eq_getElem positive
+  have sig := ViewsProof.functionsAll_at signatures atZero get
+  try dsimp only at sig
+  have params : b.params = fn.boundary.bodyParams :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
+  have results : fn.boundary.results = b.results :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp sig).2
+  rw [eq] at params results
+  refine ⟨inst, fn, b, get, eq, atZero, ?_, results.symm.trans result⟩
+  rw [params]
+  rcases args with empty | ⟨x, one⟩
+  · left
+    simp [Boundary.bodyParams, empty]
+  · right
+    exact ⟨x, by simp [Boundary.bodyParams, one]⟩
+
+#print axioms selected_body
 
 end Kernel.ReadProgram.Declarations
