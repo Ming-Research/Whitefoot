@@ -1640,6 +1640,11 @@ example {R : Reader} {src : SourceProgram} (read : R.Reads src)
       a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 :=
   SiteSteps.entryDependencies read sites listed positions
 
+/-- The actual function entry walk supplies all local statement positions. -/
+example (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (entryWith fn).2) :
+    ∃ t, (p, t) ∈ statementsOf fn :=
+  SiteSteps.entryPosition fn p mem
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
