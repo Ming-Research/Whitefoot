@@ -1,5 +1,6 @@
 import Fixtures.Examples
 import Whitefoot.Arrivals
+import Whitefoot.WalkClosure
 
 /-!
 # Reusing the numbers of a guard that released its reservation
@@ -201,5 +202,20 @@ private def choices (record taken : Bool) : Option Bool := do
 
 #guard [false, true].all fun record => [false, true].all fun taken =>
   choices record taken == some true
+
+/-- No walk or header is compared here. A change to just the saved
+wait condition or the history of overlap must distinguish machines. -/
+private def differentKeys : Option Bool := do
+  let c := program 0
+  let m ← drive c { inputs := {} } (Machine.start c) [[], [], []]
+  let st ← m.strand? []
+  let same := Machine.compareWith (P := Pt)
+    (Strand.compareWith (fun _ => Mode.sameB) Pending.sameB (fun x y => x.isNone && y.isNone))
+    (fun xs ys => decide (xs.map Prod.fst = ys.map Prod.fst))
+  return same m m && !same m (m.setStrand { st with waitTurn := some 0 }) &&
+    !same m (m.setStrand { st with waitStates := some [some (.owned (u8 0))] }) &&
+    !same m { m with retiredOverlap := true }
+
+#guard differentKeys == some true
 
 end Probe.GuardSchedules
