@@ -16,14 +16,13 @@ theorem indexedEntry {g : Given} {p : SourceProgram} {r : Parallel}
     (h : MemberEntry.Indexed r.code pt s k f m) :
     ∃ a z, r.params.entry f = some a ∧
       (siteStateParams r.code.base.source r.code.base.params).entry f = some z ∧
-      (a.params : List (String × MT × Bool)) = z.params ∧ a.fn = z.fn ∧
-      (a.ctx.params : List (String × MT)) = z.ctx.params := by
+      (a.params : List (String × MT × Bool)).map (fun p => (p.1, encodedMT p.2.1, p.2.2)) = z.params ∧ a.fn = z.fn ∧
+      (a.ctx.params : List (String × MT)).map (fun p => (p.1, encodedMT p.2)) = z.ctx.params := by
   have ok := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (indexedChecks read complete h)).1).2
   change entriesMatch r.built r.outer r.code.base.params f = true at ok
   have src : r.code.base.source = r.built.source := by
     obtain ⟨b,_,s,_,_,_⟩ := parallelSource read
     rw [b,s]
-    rfl
   rw [src]
   unfold entriesMatch at ok
   dsimp only at ok

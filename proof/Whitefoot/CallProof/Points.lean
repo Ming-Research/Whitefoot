@@ -27,12 +27,12 @@ namespace CallProof
 variable {T K C P : Type}
 
 /-- Point `pt` belongs to function `fn`: it is at a node the entry of the
-function's body reaches, where a member of the function ends, or in its
-supplied definition. -/
+function's body reaches, where a member of the function ends, which only a
+function with a body has, or in its supplied definition. -/
 inductive At (prog : Prog T K) (r : Realization T P) (pt : P) (fn : String) : Prop where
   | node {f : Fn T K} {b : BodyView T} {i : Nat} : prog.fn? fn = some f → f.body = some b →
       r.site pt = some (fn, i) → i ∈ reachableVertices b → At prog r pt fn
-  | ended : r.memberEnd pt = some fn → At prog r pt fn
+  | ended : r.memberEnd pt = some fn → (∃ f b, prog.fn? fn = some f ∧ f.body = some b) → At prog r pt fn
   | supplied {f : Fn T K} : prog.fn? fn = some f → f.body = none → f.host = false → r.supplied pt = some fn →
       At prog r pt fn
 
@@ -172,12 +172,23 @@ theorem Laid.ends (h : Laid prog c r) {fn : String} {f : Fn T K} {b : BodyView T
   rw [e] at ok
   exact forwards_one ok
 
+omit [DecidableEq T] [TypeSys T] in
+theorem path_reachable {b : BodyView T} {i j : Nat} (num : b.numbered = true)
+    (path : EntryPath b i j) (start : i ∈ reachableVertices b) : j ∈ reachableVertices b := by
+  induction path with
+  | here => exact start
+  | step _ _ edge _ ih =>
+    apply ih
+    exact reachable_succ num start (by rw [edge]; exact List.mem_singleton_self _)
+
 /-- The entry of a function of the program that no host module declares is a
 point of it. -/
 theorem Laid.entry (h : Laid prog c r) {fn : String} {f : Fn T K} {e : P} (hf : prog.fn? fn = some f)
     (host : f.host = false) (he : r.entry fn = some e) : At prog r e fn := by
   cases body : f.body with
-  | some b => exact .node hf body (h.structural.2.1 fn f b e hf body he) (entry_reachable b)
+  | some b =>
+    obtain ⟨j, site, path⟩ := h.structural.2.1 fn f b e hf body he
+    exact .node hf body site (path_reachable (h.structural.2.2.2 _ _ _ hf body) path (entry_reachable b))
   | none => exact .supplied hf body host ((h.supplied.2 fn f hf body host).1 e he)
 
 theorem Laid.goes (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control P} (at_ : At prog r f.point fn)
@@ -189,14 +200,14 @@ theorem Laid.goes (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control
     have numbered := h.structural.2.2.2 fn fd b hf hb
     have on : ∀ n ∈ ctl.continuations, At prog r n fn := by
       intro n hn
-      rcases next n hn with ⟨j, site, edge⟩ | ended
-      · exact .node hf hb site (reachable_succ numbered hi edge)
-      · exact .ended ended
+      rcases next n hn with ⟨j, site, k, edge, path⟩ | ended
+      · exact .node hf hb site (path_reachable numbered path (reachable_succ numbered hi edge))
+      · exact .ended ended ⟨_, _, hf, hb⟩
     have member : ∀ n ∈ ctl.memberEntries, At prog r n fn := by
       intro n hn
       rcases member n hn with ⟨j, site, reached⟩ | ended
       · exact .node hf hb site reached
-      · exact .ended ended
+      · exact .ended ended ⟨_, _, hf, hb⟩
     obtain ⟨_, ok⟩ := h.node hf hb hi
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, node, found, calls⟩ |
         ⟨site, x, e, args, rel, node, rfl, entry⟩ | ⟨vs, rfl, _⟩ | ⟨other, _⟩
@@ -233,14 +244,14 @@ theorem Laid.goes (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control
       injection eq with eq
       subst eq
       rw [fn_name hf] at entry
-      exact .node hf hb (h.structural.2.1 fn fd b e hf hb entry) (entry_reachable b)
+      obtain ⟨j, site, path⟩ := h.structural.2.1 fn fd b e hf hb entry
+      exact .node hf hb site (path_reachable numbered path (entry_reachable b))
     · exact .quiet on member (.inr ⟨vs, rfl⟩)
     · exact .quiet on member (.inl other)
   | ended e =>
     have row := (h.members.1 f.point fn e).2.2.2 f.act
-    rw [row] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs ctl := ran
-    cases ran
+    have returned := row.ends.exec ran
+    cases returned
     exact .quiet (fun _ hn => by cases hn) (fun _ hn => by cases hn) (.inr ⟨_, rfl⟩)
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, none_, on⟩ | ⟨vs, rfl, _⟩
@@ -311,8 +322,8 @@ theorem Laid.chained (h : Laid prog c r) {m : Machine P} (reach : Reaches c env 
   refine reaches_invariant (fun m => ∀ st ∈ m.strands, Chained prog r st.mode st.frames) ?_ ?_ reach
   · intro st mem
     obtain rfl := List.mem_singleton.mp mem
-    obtain ⟨fn, f, b, hf, hb, _, site⟩ := h.structural.1
-    exact chained_run (.node hf hb site (entry_reachable b)) trivial
+    obtain ⟨fn, f, b, hf, hb, _, j, site, path⟩ := h.structural.1
+    exact chained_run (.node hf hb site (path_reachable (h.structural.2.2.2 _ _ _ hf hb) path (entry_reachable b))) trivial
   · intro m n src _ old step y mem
     rcases step_moves step y mem with same | ⟨x, hx, ⟨move, _⟩ | born⟩
     · exact old y same

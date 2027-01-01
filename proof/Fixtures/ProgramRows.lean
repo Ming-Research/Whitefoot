@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.LinkedSource
 import Fixtures.ProgramSource
 import Whitefoot.Interpreter
 import Whitefoot.ReadProgram.RowInputs

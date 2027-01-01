@@ -80,8 +80,10 @@ theorem noNode {pt : SourcePt} {name : String} (ended : r.memberEnd pt = some na
 
 end Parallel
 
-def equalParams (a z : List (String × MT × Bool)) := decide (a = z)
-def equalContext (a z : List (String × MT)) := decide (a = z)
+/-- The program's parameters are those of the assembled source, each type
+taking its name there. -/
+def equalParams (a z : List (String × MT × Bool)) := decide (a.map (fun p => (p.1, encodedMT p.2.1, p.2.2)) = z)
+def equalContext (a z : List (String × MT)) := decide (a.map (fun p => (p.1, encodedMT p.2)) = z)
 
 def entriesMatch (b : Built) (o : Outer) (prm : RowParams) (f : SourceFn) : Bool :=
   let sp := stateParams b o prm (chapterInput b o prm)
@@ -102,7 +104,7 @@ def memberAccounted (b : Built) (o : Outer) (calls : CallReading) :
   let alone := path.foldl (fun acc member => member.code s.fn acc) code
   let site := soloCode prm c.base.source f path
   (accountsFor calls (MemberEntry.context c s f m) && entriesMatch b o prm f) &&
-    decide (memberTransfers id s.fn m alone = memberTransfers id s.fn m site)
+    decide (memberTransfers encodedMT s.fn m alone = memberTransfers id s.fn m site)
 
 def siteAccounted (b : Built) (o : Outer) (calls : CallReading) : SourceSite → Bool :=
   let check := memberAccounted b o calls
@@ -119,7 +121,7 @@ def unreadMembers (b : Built) (o : Outer) (calls : CallReading) : List ReadRecor
       some { site := ((b.callable? s.fn).map (·.site)).getD (programSite b.parts.raw)
              form := .node s!"parallel accesses or transfers at {s.first}" }
 
-/-- Body and signature failures keep their original record diagnostics.
+/-- Body and signature failures, and calls without a declaration, keep their record diagnostics.
 The unread list must be empty before taking a verdict. -/
 def readParallel (g : Given) (p : SourceProgram) : Except (List ReadBodies.UnreadForm) Parallel := do
   let b := builtOf g p
@@ -133,7 +135,7 @@ def readParallel (g : Given) (p : SourceProgram) : Except (List ReadBodies.Unrea
     if entriesMatch b o prm l.f then none else
       some ({ site := ((b.callable? l.f.name).map (·.site)).getD (programSite b.parts.raw)
               form := .node "parallel entry signature" } : ReadRecords.Unread)
-  let extra := if changed || prm.boundaries.isNone then
+  let extra := b.unlinked o ++ if changed || prm.boundaries.isNone then
       [({ site := programSite b.parts.raw, form := .node "parallel site numbering" } : ReadRecords.Unread)]
     else missing
   return ⟨b, o, calls, loops, unreadSource g p ++ b.unread o (selectedOf b) ++ loops.unread ++ (extra ++ unreadMembers b o calls)⟩

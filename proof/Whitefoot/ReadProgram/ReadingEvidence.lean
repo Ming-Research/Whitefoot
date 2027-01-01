@@ -29,7 +29,6 @@ theorem readerTexts (read : readParallel g program = .ok r)
     Kernel.ReaderTexts prm r.code.base.source := by
   have same : r.code.base.source = src := by
     rw [(parallelSource read).2.2.1,(parallelSource read).1]
-    rfl
   rw [same]
   obtain ⟨op,callee,outcome⟩ := diagnostics read
   exact ⟨op,callee,outcome,supplied,host⟩

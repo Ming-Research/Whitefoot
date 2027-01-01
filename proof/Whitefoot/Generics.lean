@@ -732,7 +732,16 @@ def rowByPosition (ps : List Param) (row : List STok) : List STok :=
     match t with
     | .binder n => (at? n).getD t
     | .path q => ((q.single?).bind at?).getD t
-    | _ => t
+    | .lit s =>
+      -- EFF-1 index and range endpoints denote value parameters.
+      -- Field and payload names retain their written spelling.
+      if s.startsWith "[" && s.endsWith "]" then
+        let endpoint := fun x => match ps.findIdx? (·.name == x) with
+          | some k => s!"#{k}"
+          | none => x
+        let names := (String.ofList (s.toList.drop 1).dropLast).splitOn ".."
+        .lit ("[" ++ String.intercalate ".." (names.map endpoint) ++ "]")
+      else t
 
 -- spec FN-4 b3ff7fd79ce4bafb
 -- spec FN-4 994cf3bfe244bbc4

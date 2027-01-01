@@ -463,7 +463,7 @@ def entryCall : EntryCall FTy where
   passed := fun _ => loc "a"
 
 theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := by
-  intro fn f b at_
+  intro fn f b j at_
   have first : ∀ x ∈ layout, x.1 = (0, 0) → x.2.1 = "main" := by decide +kernel
   obtain ⟨mem, ⟨_, rfl, rfl⟩ | ⟨e, _, _⟩⟩ := node_at at_
   · have none_ : ∀ {w : Bool} {cv : CodePath}, (w, cv) ∈ comparedCovers mainFn.boundary → False :=
@@ -840,7 +840,7 @@ theorem positions_kept (twice : Bool) (n : Machine Pt) : CoverPositionsKeptAt (c
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us begins _ at₀ node
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
-  · intro _ w cv x ts us _ res res'
+  · intro _ j _ w cv x ts us _ res res'
     cases (show some (Loc.path ⟨.refParam x, ts⟩) = some (.path ⟨.refParam x, us⟩) from res.symm.trans res')
     rfl
 

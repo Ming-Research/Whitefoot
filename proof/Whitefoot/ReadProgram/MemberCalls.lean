@@ -155,8 +155,8 @@ theorem solo {g : Given} {source : SourceProgram}
     (pred : SPt.of x.pt = SPt.of e.src) (inside : m.holds s.fn (SPt.of e.src) = true) :
     ∃ xs c ys, (e.callPoint, Into.continuation (SPt.of e.src) xs c ys) ∈
         (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])).table ∧
-      xs.map (action id) = x.before.map (action id) ∧ arguments id c = arguments id x.info ∧
-      ys.map (action id) = x.after.map (action id) := by
+      xs.map (action id) = x.before.map (action encodedMT) ∧ arguments id c = arguments encodedMT x.info ∧
+      ys.map (action id) = x.after.map (action encodedMT) := by
   apply programCall read complete indexed inside
   have row := x.member
   rw [pred] at row

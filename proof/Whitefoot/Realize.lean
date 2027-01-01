@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.HandBack
 public import Whitefoot.Judge
 public import Whitefoot.Host
 public import Whitefoot.Realizes
@@ -609,12 +610,47 @@ def Control.memberEntries : Control P → List P
   | .overlap members _ _ => members.map (·.1)
   | _ => []
 
+/-- Follow the block entry and any leading invariants up to the first
+executable node. No choice of branch or execution step is allowed. -/
+inductive EntryPath (b : BodyView T) : Nat → Nat → Prop where
+  | here {j} : j < b.nodes.length → EntryPath b j j
+  | step {v w j} : b.nodes.length ≤ v → v < b.vertices → b.succ v = [w] →
+      EntryPath b w j → EntryPath b v j
+
+def firstExecution (b : BodyView T) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | n+1, v =>
+    if v < b.nodes.length then some v
+    else if v < b.vertices then
+      match b.succ v with
+      | [w] => firstExecution b n w
+      | _ => none
+    else none
+
+theorem entryPath {b : BodyView T} {j : Nat}
+    (found : firstExecution b b.vertices b.entry = some j) : EntryPath b b.entry j := by
+  suffices ∀ n v, firstExecution b n v = some j → EntryPath b v j from this _ _ found
+  intro n
+  induction n with
+  | zero => intro v h; cases h
+  | succ n ih =>
+    intro v h
+    rw [firstExecution] at h
+    split at h
+    · cases h
+      exact .here (by assumption)
+    · split at h
+      · split at h
+        · exact .step (by omega) (by assumption) (by assumption) (ih _ h)
+        · cases h
+      · cases h
+
 /-- Owed by part L2 [GRAM-13, FN-11]: the code's control follows the body's
 structural graph. The code's entry is the entry point of a function of the
-program with a body; each such function's entry point is at its body's
-entry; every point a row at a node's point goes on at is at one of that
-node's successors in the same function, or where a member of the function
-ends; and every member entry of an overlapped run is at a node of the same
+program with a body. Each function starts at the first executable node
+from its structural entry. Each continuation starts at the first executable
+node from one of the current node's successors in that function or at a
+member end. Each member entry of an overlapped run is at a node of the same
 function that the body's entry reaches, since a member is a statement of a run
 or an iteration of a counted loop of the body [WAIT-2, PAR-1, PAR-2], which
 the body executes in order too, or where such a member ends, since a
@@ -631,14 +667,14 @@ vertices its entry reaches closes within `vertices` rounds (`reachableVertices`)
 count is the structural graph's, which the reading of a body (#762) gives. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   (∃ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f ∧ f.body = some b ∧
-    r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
+    r.entry fn = some (Code.entry c) ∧ ∃ j, r.site (Code.entry c) = some (fn, j) ∧ EntryPath b b.entry j) ∧
   (∀ (fn : String) (f : Fn T K) (b : BodyView T) (e : P),
-    prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
+    prog.fn? fn = some f → f.body = some b → r.entry fn = some e → ∃ j, r.site e = some (fn, j) ∧ EntryPath b b.entry j) ∧
   (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     RowEnds (fun ctl =>
         (∀ n ∈ ctl.continuations,
-          (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
+          (∃ j, r.site n = some (fn, j) ∧ ∃ k ∈ b.succ i, EntryPath b k j) ∨ r.memberEnd n = some fn) ∧
         ∀ n ∈ ctl.memberEntries,
           (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn)
       (fun _ => True) (Code.rowAt c pt act)) ∧
@@ -657,6 +693,27 @@ def Control.leaves : Control P → Bool
 def Realization.memberPoint (r : Realization T P) (fn : String) (pt : P) : Prop :=
   r.inMember pt = some fn ∨ r.memberEnd pt = some fn
 
+/-- A member may read and hand back its references before returning.
+The empty list is the immediate return of an ordinary call member. -/
+def MemberEndRow (act : ActId) (row : Row P) : Prop :=
+  ∃ owner names, row = Row.handBackEach act owner names
+
+theorem MemberEndRow.empty {act : ActId} {row : Row P} (eq : row = .finish (.ret [])) :
+    MemberEndRow act row :=
+  ⟨fun _ => act, [], eq⟩
+
+theorem MemberEndRow.ends {act : ActId} {row : Row P} (h : MemberEndRow act row) :
+    RowEnds (fun ctl => ctl = .ret []) (fun _ => False) row := by
+  obtain ⟨owner, names, rfl⟩ := h
+  induction names with
+  | nil => exact .finish _ rfl
+  | cons n ns ih =>
+    unfold Row.handBackEach
+    refine .read _ _ fun v => ?_
+    split
+    · exact ih
+    · exact .write _ _ _ ih
+
 /-- Owed by part L2 [WAIT-2, GRAM-13]: the members of an overlapped run stay
 at their own points and end where the layout says. A member is a statement of
 a run or an iteration of a counted loop, in a new activation of the
@@ -664,7 +721,7 @@ starter's function whether the run is overlapped or executed in order, so it
 ends by a return that gives no value, which no node of the body is.
 
 - A member's end is at no node, in no supplied definition and no point a
-  member goes on from, and its row returns nothing and does nothing else.
+  member goes on from. Its row hands back the surviving references and returns no results.
 - A point members execute at is a node's of the same function. Its rows go on
   only at such points or at a member's end, and none leaves the activation: a
   statement that can leave its run is no member of one [PAR-1].
@@ -677,7 +734,7 @@ ends by a return that gives no value, which no node of the body is.
 def MembersRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
   (∀ (pt : P) (fn : String), r.memberEnd pt = some fn →
     r.site pt = none ∧ r.supplied pt = none ∧ r.inMember pt = none ∧
-      ∀ act : ActId, Code.rowAt c pt act = .finish (.ret [])) ∧
+      ∀ act : ActId, MemberEndRow act (Code.rowAt c pt act)) ∧
   (∀ (pt : P) (fn : String), r.inMember pt = some fn → ∃ i, r.site pt = some (fn, i)) ∧
   (∀ (fn : String) (e : P), r.entry fn = some e → r.inMember e = none ∧ r.memberEnd e = none) ∧
   ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
@@ -1000,7 +1057,7 @@ def constWritesOf (prog : Prog T K) : List String :=
 /-- The points of the code of the functions a call of `callee` may run
 (`fnReach`): those the layout places at a node of one, and those of one whose
 definition the build supplies (`Realization.supplied`). A member's end is
-none: its row returns nothing and does nothing else (`MembersRealized`). -/
+none: its row hands back references and returns no results (`MembersRealized`). -/
 def CalleePoint (prog : Prog T K) (r : Realization T P) (callee : String) (pt : P) : Prop :=
   ∃ g ∈ fnReach prog callee, (∃ i, r.site pt = some (g, i)) ∨ r.supplied pt = some g
 

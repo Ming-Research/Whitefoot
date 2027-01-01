@@ -1071,7 +1071,7 @@ def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
   (callContinuation stSetting F4.afterH F4.fInfo).WellFormed
 #guard extendsB S2.onE S2.joined "J" 0 && extendsB S2.offE S2.joined "J" 1
 #guard
-  let inv : LocalInvariant := ⟨"limit", .cmp .le (n "x") (lit 10), none⟩
+  let inv : LocalInvariant := ⟨"limit", .cmp .le (n "x") (lit 10), none, 0⟩
   let t := J1.joined.localInvariant derives inv "local limit"
   extendsB J1.joined t && t.WellFormed && t.facts.any (·.id == "local limit")
 -- An ordinary transfer cannot drop the form that J1's join carried.

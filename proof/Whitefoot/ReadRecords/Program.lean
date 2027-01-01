@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.StandardInterfaces
 public import Whitefoot.ReadRecords.Graphs
 public import Whitefoot.ReadRecords.Items
 public import Whitefoot.Safety
@@ -18,6 +19,45 @@ gives nothing here, and its own judgment refuses it.
 namespace Kernel.ReadRecords
 
 open Modules (FileId ModId)
+
+/-- Cache the syntax of the standard interfaces by exact byte identity.
+The cache knows nothing about the identity or authority of a module. -/
+def interfaceTrees (names : List String) : List (Bytes × Thunk (Option Tree)) :=
+  names.filterMap fun name => do
+    let (face,_) ← ReadProgram.hostInterface [name]
+    let bs := bytesOf face
+    return (bs, Thunk.mk fun _ => treeOf .source bs)
+
+def cachedTree (table : List (Bytes × Thunk (Option Tree))) (kind : RecordKind) (bs : Bytes) : Option Tree :=
+  match kind with
+  | .source => match (table.find? (·.1 == bs)).map (·.2) with
+    | some t => t.get
+    | none => treeOf .source bs
+  | _ => treeOf kind bs
+
+private theorem cached_eq (names : List String) : treeOf = cachedTree (interfaceTrees names) := by
+  funext kind bs
+  unfold cachedTree
+  cases kind <;> try rfl
+  dsimp only
+  split
+  · rename_i t h
+    have mem := EntryStart.mem_of_lookup (l := interfaceTrees names) (k := bs) h
+    unfold interfaceTrees at mem
+    obtain ⟨n,_,hit⟩ := List.mem_filterMap.mp mem
+    cases e : ReadProgram.hostInterface [n] with
+    | none => simp [e] at hit
+    | some pair =>
+      rcases pair with ⟨face,deps⟩
+      simp [e] at hit
+      obtain ⟨rfl,rfl⟩ := hit
+      rfl
+  · rfl
+
+def standardTable := interfaceTrees ["time","io","text","fs","net","process"]
+def standardTrees := cachedTree standardTable
+
+@[csimp] theorem treeOf_cached : treeOf = standardTrees := cached_eq _
 
 /-- The records of one kind that derive, with their trees. -/
 def treesOf (src : SourceProgram) (kind : RecordKind) : List (FileId × Tree) :=

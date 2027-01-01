@@ -4,7 +4,7 @@ public import Whitefoot.Judge
 public import Whitefoot.Release
 public import Whitefoot.StateAnswers
 public import Whitefoot.ObligationProblem.Derives
-public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadRecords.Values
 
 /-!
@@ -684,7 +684,12 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
     for a in e.atoms do
       match a with
       | .lit .. => pure ()
-      | .borrow p => out := out ++ (← sc.borrowReads p)
+      | .borrow p =>
+        out := out ++ (← sc.borrowReads p)
+        -- Dispatch reads the tag even when the scrutinee is borrowed.
+        -- An ordinary borrow still contributes only formation reads.
+        if s.kind matches .matchS (.atom (.borrow _)) _ then
+          out := out ++ readsOf (← sc.read p).paths
       | .read p | .move p =>
         if kind == .operation then
           let (_, m, _) ← sc.binding p.base

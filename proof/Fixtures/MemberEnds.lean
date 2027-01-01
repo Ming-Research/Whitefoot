@@ -63,7 +63,7 @@ theorem members_of {c : Rows} {prog : Prog FTy Clause} {l : List (Pt × String �
     have hg : classIn fn ends pt = some g := hg
     obtain ⟨hm, _⟩ := classIn_mem hg
     obtain ⟨hs, hi, hr⟩ := hends pt hm
-    exact ⟨hs, rfl, hi, hr⟩
+    exact ⟨hs, rfl, hi, fun act => MemberEndRow.empty (hr act)⟩
   · intro pt g hg
     have hg : classIn fn inside pt = some g := hg
     obtain ⟨hm, he⟩ := classIn_mem hg
@@ -121,13 +121,13 @@ theorem memberCtl_in {r : Realization FTy Pt} {fn : String} {pt : Pt} {ctl : Con
 /-- A run's step follows the structural graph. -/
 theorem structural_run {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat} {ctl : Control Pt}
     (es : List Pt) (n : Pt) (j : Nat) (hm : ctl.memberEntries = es) (hc : ctl.continuations = [n])
-    (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i)
+    (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i ∧ j < b.nodes.length)
     (he : ∀ x ∈ es, (∃ k, r.site x = some (fn, k) ∧ k ∈ reachableVertices b) ∨ r.memberEnd x = some fn) :
     StructuralCtl r fn b i ctl := by
   refine ⟨fun x hx => ?_, by rw [hm]; exact he⟩
   rw [hc, List.mem_singleton] at hx
   rw [hx]
-  exact .inl ⟨j, hs, hj⟩
+  exact .inl ⟨j, hs, j, hj.1, .here hj.2⟩
 
 /-- A step to a member's end follows the structural graph. -/
 theorem structural_toEnd {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat}
@@ -465,9 +465,10 @@ example (env : Env) : ¬ RealizesCalls (callsG [fun _ => .finish (.ret [])]) env
 /-- A member that returns a value. -/
 example : ¬ MembersRealized (oneMember [u8 0]) progU (realMembers layoutU [("main", (0, 0))] "main" [] [(0, 1)]) := by
   intro h
-  have row : (Row.finish (.ret [u8 0]) : Row Pt) = .finish (.ret []) :=
+  have row : MemberEndRow ([], 0) (Row.finish (.ret [u8 0]) : Row Pt) :=
     (h.1 (0, 1) "main" (by layout_fact)).2.2.2 ([], 0)
-  cases row
+  obtain ⟨owner, names, eq⟩ := row
+  cases names <;> cases eq
 
 /-- `g` goes on, after its statement, at a point marked as a member's end. -/
 def intoEnd : Rows := callsG [fun _ => .finish (.goto (1, 1)), fun _ => .finish (.ret [])]

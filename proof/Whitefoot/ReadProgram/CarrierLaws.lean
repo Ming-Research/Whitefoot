@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.Unread
 public import Whitefoot.ReadRecords.GraphsProof
 public import Whitefoot.ChapterSettingProof.Parts

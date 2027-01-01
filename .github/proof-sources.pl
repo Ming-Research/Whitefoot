@@ -297,7 +297,7 @@ sub read_sources {
         open my $file, '<:raw', $path or die "read $path: $!\n";
         my $digest = Digest::SHA->new(1)->addfile($file)->hexdigest;
         for my $reader (@readers) {
-            my $source = "Fixtures/$reader.lean";
+            my $source = $reader =~ m{/} ? "$reader.lean" : "Fixtures/$reader.lean";
             next unless exists $sha{$source};
             $sha{$source} = Digest::SHA::sha1_hex("$sha{$source}\0$path\0$digest");
         }

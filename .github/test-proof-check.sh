@@ -237,8 +237,8 @@ stages = re.findall(r'^    "(proof-[a-z]+|\$build_label) lake (?:exe|build)', Pa
 if [stage.replace('$build_label', 'proof-build') for stage in stages] != list(junit['LEAN_STAGES']):
     raise SystemExit(f"junit.py: LEAN_STAGES are not the stages of proof-check.sh: {stages}")
 PY
-for fixture in lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
-    scope="$work/proof-scope-${fixture##*/}"
+for fixture in lib/std/modules.wfg lib/std/time/module.wfm lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
+    scope="$work/proof-scope-${fixture//\//-}"
     mkdir "$scope"
     (
         cd "$scope"
@@ -3165,6 +3165,16 @@ for estimate in 1768.619 3000; do
     else
         within "$limit" $((90 * 60 - 53)) || fail "formal build cutoff after preparation gave $limit s"
     fi
+done
+# A part that starts from nothing has at least 3600 s. One that starts from a
+# kept build has its budget and 300 s, and its budget is the same.
+for sample in ' 3600' 'restored 3160'; do
+    cache=${sample% *}
+    WHITEFOOT_PROOF_CACHE=$cache BUDGET_TABLE=$work/slow-part WHITEFOOT_PROOF_TARGETS='+H' \
+        WHITEFOOT_PROOF_ESTIMATE=1137.090 run_model "part-from-${cache:-nothing}"
+    limit=$(limit_of "$work/part-from-${cache:-nothing}.txt" proof-build-part)
+    [ "$limit" = "${sample##* }" ] || fail "a part from ${cache:-nothing} was allowed $limit s"
+    expect_budget "part-from-${cache:-nothing}" proof-build-part 2860
 done
 job_minutes() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^    timeout-minutes: //p" "$workflow"

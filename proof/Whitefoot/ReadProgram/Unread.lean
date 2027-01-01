@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.ClauseAccess
 public import Whitefoot.ReadProgram.StateInputs
 
