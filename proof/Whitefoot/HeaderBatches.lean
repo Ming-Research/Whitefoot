@@ -167,11 +167,10 @@ theorem base_into {derives : SiteState src → Obligation → Bool} {states : Li
       | false =>
         refine Classical.byContradiction fun bad => none_ (p, k) ?_
         refine List.mem_filter.mpr ⟨List.mem_map.mpr ⟨(inv, k), List.mem_filter.mpr ⟨mem, ?_⟩, rfl⟩, by
-          rw [gone]; rfl⟩
+          simp only [gone, Bool.not_false]⟩
         simp only [Function.comp_apply, gone, Bool.not_false, Bool.true_and] at bad ⊢
         rw [Bool.not_eq_true] at bad
-        rw [bad]
-        rfl
+        simp only [bad, Bool.not_false]
   | _ => rfl
 
 /-! ## The two derivations -/
