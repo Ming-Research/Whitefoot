@@ -220,7 +220,7 @@ example (c : FirstCut w src start received env m b y k row)
       Measured (siteActs st pre) { finish with store := c.t } out z ∧
       RowsTyped (siteActs st pre) z ∧ KeepsInputs st v z ∧ held z ∧
       CoversUnder _ (st.applyAll pre) { finish with store := c.t } z :=
-  c.measuredPrefix reads rules hf starts formed edge initial typed taken ran results
+  c.measuredPrefix (finish := finish) reads rules hf starts formed edge initial typed taken ran results
 
 example (c : FirstCut w src start received env m b y k row)
     {ordinary : SiteState ctx.src} {acts : List (Act (siteStateSetting ctx.src))}
@@ -243,6 +243,6 @@ example (c : FirstCut w src start received env m b y k row)
       SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t } ∧
       Measured (siteActs st pre) { finish with store := c.t } out z ∧ held z ∧
       CoversUnder _ ordinary { finish with store := c.t } z :=
-  c.measuredAt reads rules hf starts formed results atCut
+  c.measuredAt (finish := finish) reads rules hf starts formed results atCut
 
 end Kernel.MemberEntry
