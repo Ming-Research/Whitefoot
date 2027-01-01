@@ -93,7 +93,7 @@ pack|convert)
             mv "$index" "$saved"
         fi
     fi
-    date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/packed-at"
+    date -u +%Y-%m-%dT%H:%M:%S > "$RUNNER_TEMP/packed-at"
     echo "Keeping $KEY from $path"
     printf 'key=%s\npath=%s\n' "$KEY" "$path" >> "$GITHUB_OUTPUT"
     ;;
@@ -102,9 +102,12 @@ record-name)
     # once. The number GitHub gives an entry is one build's alone, and asking
     # for it says that the entry is still there. Without a name, the reader
     # restores the build and the writer keeps no record.
+    # Two checks that save at once can still swap records, where both left the
+    # same seconds of the same sources unfinished. Only the division follows a
+    # record; Lake decides what is built.
     number() {
         gh api --method GET "repos/$GITHUB_REPOSITORY/actions/caches" -f key="$1" -f per_page=100 \
-            --jq ".actions_caches[] | select(.key == \"$1\" and .created_at >= \"$2\") | .id"
+            --jq ".actions_caches[] | select(.key == \"$1\" and .created_at[:19] >= \"$2\" and (.ref == \"$GITHUB_REF\" or .ref == \"refs/heads/main\")) | .id"
     }
     since=
     if [ "${2:-}" = saved ]; then since=$(cat "$RUNNER_TEMP/packed-at"); fi

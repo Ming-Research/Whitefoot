@@ -292,17 +292,21 @@ END
 chmod +x stub/gh
 named() {
     : > out
-    PATH=$PWD/stub:$PATH GITHUB_REPOSITORY=o/r KEY=work ANCHOR=whole bash "$lake" record-name "$@" > /dev/null
+    PATH=$PWD/stub:$PATH GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try KEY=work ANCHOR=whole bash "$lake" record-name "$@" > /dev/null
     cat out
 }
-entry() { echo "{\"id\":$1,\"key\":\"$2\",\"created_at\":\"2027-01-01T0$3:00:00.5Z\"}"; }
+entry() { echo "{\"id\":$1,\"key\":\"$2\",\"created_at\":\"2027-01-01T0$3:00:00.5Z\",\"ref\":\"refs/heads/${4:-main}\"}"; }
 list() { printf '%s\n' "$@" | jq -s '{actions_caches: .}' > entries; }
 list "$(entry 7 work 2)" "$(entry 8 work-partial 2)" "$(entry 9 whole 1)"
 [ "$(named)" = record=lean-record-7 ]
-echo 2027-01-01T01:30:00Z > packed-at
+echo 2027-01-01T02:00:00 > packed-at
 [ "$(named saved)" = record=lean-record-7 ]
-echo 2027-01-01T02:30:00Z > packed-at
+echo 2027-01-01T02:30:00 > packed-at
 [ -z "$(named saved)" ]
+list "$(entry 7 work 2 try)" "$(entry 9 whole 1)"
+[ "$(named)" = record=lean-record-7 ]
+list "$(entry 7 work 2)" "$(entry 9 whole 1 other)"
+[ -z "$(named)" ]
 list "$(entry 7 work 2)"
 [ -z "$(named)" ]
 list "$(entry 9 whole 1)"
