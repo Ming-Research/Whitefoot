@@ -258,4 +258,11 @@ theorem listed_binding_lookup (item : ListedItem) (pos : SPos) (m : PartMove)
         rw [numbered j z hj, numbered k x atK] at eq
         exact Nat.ne_of_lt lt (held_number eq)
 
+/-- The exit takes exactly the prefix added by the rewrite, in reverse
+declaration order, even when the same statement binds a new result. -/
+theorem operandEnds_prefix {info : PosLookup} {f : SourceFn} {pos : SPos} {pi : PosInfo}
+    (found : info f pos = some pi) (saved : List (String × String)) :
+    operandEnds info f pos (saved ++ pi.scope) = (saved.map Prod.snd).reverse := by
+  simp only [operandEnds, found, List.length_append, Nat.add_sub_cancel, List.take_left]
+
 end Kernel.DescribeProof.RootTypes

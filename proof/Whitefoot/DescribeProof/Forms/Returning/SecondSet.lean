@@ -67,6 +67,7 @@ theorem Here.second_assignment (h : Here R src m prior s f strand fn s0 st0 inpu
       refine rooted_by none (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf typed)
         S.atoms (fun _ free => nameTy_scope free) ?_ S.names S.refers
       intro x a ha ver ty hv _
+      simp only [saveIndex, h.stands, Option.bind_some, ← h.named, none_, Option.map_none] at gone
       rw [gone (x, a) (StateProof.mem_of_lookup _ ha)] at hv
       cases hv
     have base := S.place_typed (prm := R.params src) (src := R.source src) fit

@@ -810,6 +810,7 @@ theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.s
     refine rooted_by none (words h.reads here.mem) inside (roots_typed h.reads here.mem map.toMapGiven well kept)
       read.atoms (fun _ free => nameTy_scope free) ?_ read.names read.refers
     intro x atom named ver ty lookup _
+    rw [save_index here.stands listed, Option.map_none] at gone
     rw [gone (x, atom) (StateProof.mem_of_lookup _ named)] at lookup
     cases lookup
   have fit : Each Fit p := ((typed_fit h.reads here.mem _ there).kid (k := .node "atom" [p])

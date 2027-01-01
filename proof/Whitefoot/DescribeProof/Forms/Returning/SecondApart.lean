@@ -87,6 +87,7 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
     refine rooted_by none (words reads h.mem) here (roots_typed reads h.mem map.toMapGiven wf wanted)
       names.atoms (fun _ free => nameTy_scope free) ?_ (fun _ => rfl) rfl
     intro x a ha ver ty hv _
+    simp only [saveIndex, SPt.of_plain h.caller, h.stands, Option.bind_some, ← h.named, none_, Option.map_none] at gone
     rw [gone (x, a) (StateProof.mem_of_lookup _ ha)] at hv
     cases hv
   have named : nameTy (R.stateParams src) fn f.point.pos move rootTy y.text = some t := by

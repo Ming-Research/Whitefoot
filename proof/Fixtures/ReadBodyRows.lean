@@ -121,6 +121,24 @@ private def nestedCaptures : Option (List Sym × List (List Sym) × Bool) := do
 #eval expectEq "a part moved in one arm leaves the same scope at the join"
   (verdictOf heldInBranch) []
 
+/-- Remove the sole saved operand from its exit, keeping every source
+binding and the original control graph. The other arm has no such save. -/
+private def missingOperandEnd : Option (Nat × Bool) := do
+  let inp ← inputsOf heldInBranch
+  let r ← (readBodies inp).toOption
+  let held := fun (x : String) => x.startsWith "#held"
+  let names := r.prog.flatMap fun b => b.nodes.flatMap fun n => n.evs.flatMap fun
+    | .scopeExit ss => ss.flatten.filter held
+    | _ => []
+  let changed := r.prog.map fun b => { b with nodes := b.nodes.map fun n =>
+    { n with evs := n.evs.map fun
+      | .scopeExit ss => .scopeExit (ss.filter fun xs => !xs.any held)
+      | ev => ev } }
+  return (names.length, scopesClosed inp.tc (fun _ _ _ => true) changed)
+
+#eval expectEq "omitting the saved operand exit breaks the branch join"
+  missingOperandEnd (some (1, false))
+
 private def moveParts (body : String) := withMain
   ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++ body)
   ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
