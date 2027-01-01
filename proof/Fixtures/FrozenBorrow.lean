@@ -933,7 +933,7 @@ theorem omittedMiddle :
       ([], 2) := by
   intro crossed
   obtain ⟨tail, eq⟩ := crossed.earlier
-  change [.access first none] = [.access first none] ++ .access middle none :: tail at eq
+  change [RowEvent.access first none] = [RowEvent.access first none] ++ [RowEvent.access middle none] ++ tail at eq
   cases eq
 
 #print axioms skippedContainer
