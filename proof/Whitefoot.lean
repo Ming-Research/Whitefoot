@@ -240,6 +240,7 @@ public import Whitefoot.StateProof.JoinMeasures
 public import Whitefoot.StateProof.CarriedMeasures
 public import Whitefoot.StateProof.MeasuredArrival
 public import Whitefoot.StateProof.MeasuredHeader
+public import Whitefoot.StateProof.MeasuredState
 public import Whitefoot.DescribeProof.MeasuredPoint
 public import Whitefoot.DescribeProof.MeasuredTrace
 public import Whitefoot.DescribeProof.MeasuredOccurrences

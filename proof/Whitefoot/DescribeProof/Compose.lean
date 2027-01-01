@@ -44,17 +44,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-! ## The way to an arrival is a run -/
 
-/-- Each edge on the way to an arrival of the newest machine, from a walk that
-ends where it begins, reaches an arrival that the state there covers
-(`Reader.Seen`). The transfers alone take the edge (the run that keeps
-nothing). `EdgeFacts.seen` proves it from what the single edges give. -/
-def EdgesSeen (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → Reader.Arrives (m :: prior) s f →
-    ∀ (p q : SPt) (a b : ArrivalAt (R.setting src)) (before after : SValuation → Prop),
-      R.Walked src s f.readAct (m :: prior) p a before → SymStep (R.symbolic src) (R.derives src) p a before q b after →
-      R.OnTheWay src m prior s f p a before q b after →
-      SymRun (R.setting src) (R.symbolic src) (R.derives src) (fun _ _ _ => True) q b after → R.Seen src q b after
-
 /-- A transfer on the way to an arrival is one of a run: what a run asks of a
 header and of an invariant statement is what the pieces say of the way, and
 `has`, what the run keeps there. The header's last visit ends a run of the
@@ -617,8 +606,8 @@ end DescribeProof
 open DescribeProof in
 /-- The pieces give what part L8 owes of the executions that take no parallel
 group's permission. -/
-theorem piecesDescribe (seen : EveryDescribed fun R src _ _ m prior => EdgesSeen R src m prior) : PiecesDescribe := by
-  intro covered formed typed rows objects reads defined enters joins others started parts sites names launched looped inner
+theorem piecesDescribe : PiecesDescribe := by
+  intro seen covered formed typed rows objects reads defined enters joins others started parts sites names launched looped inner
     R w permits src env start received h
   have formed_ := formed R src h.accepts h.reads
   have known := codeKnown covered formed started h.static
