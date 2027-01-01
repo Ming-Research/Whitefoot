@@ -22,6 +22,7 @@ public import Whitefoot.ReadProgram.ScalarReading
 public import Whitefoot.ReadProgram.SelectionReading
 public import Whitefoot.ReadProgram.SlotReading
 public import Whitefoot.ReadProgram.OperationSpellings
+public import Whitefoot.ReadProgram.SiteUndeclared
 public import Whitefoot.ReadProgram.DescriptorCells
 public import Whitefoot.ChapterSettingProof.OwnSteps
 public import Whitefoot.ChapterSettingProof.Occupied

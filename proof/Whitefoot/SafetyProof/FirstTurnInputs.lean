@@ -9,7 +9,7 @@ public import Whitefoot.SafetyProof.EntryPaths
 public import Whitefoot.SafetyProof.MemberAttempt
 public import Whitefoot.SafetyProof.FirstStop
 public import Whitefoot.SafetyProof.SiteSource
-public import Whitefoot.SafetyProof.BlockResults
+public import Whitefoot.SafetyProof.EdgeResults
 
 @[expose] public section
 
@@ -453,11 +453,13 @@ theorem valuesFromCuts (P : ∀ row, FirstCut w src start received env m b y k r
 
 #print axioms valuesFromCuts
 
-/-- Only the executed prefix needs result types. Its edge already
-provides the shape of each action, including those that write. -/
+/-- The edge gives the executed prefix the type of each operation and the
+shape of each action, including those that write. -/
 theorem FirstCut.measuredPrefix (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
     {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    (undeclared : ∀ path row, ctx.prm.callee ctx.src path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared ctx.src row = none)
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
     (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
@@ -467,8 +469,7 @@ theorem FirstCut.measuredPrefix (c : FirstCut w src start received env m b y k r
     (initial : Measured st a prior v)
     (typed : ∀ u, prior u → CoversUnder _ st a u → RowsTyped st u)
     (taken : ActsTaken _ st pre a { finish with store := c.t } prior held)
-    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u)
-    (results : ResultsTyped st pre) :
+    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u) :
     Published (siteActs st pre).facts ∧
     ∃ out z, Performs st pre a { finish with store := c.t } prior out ∧
       SiteBeside held out (st.applyAll pre) (siteActs st pre) { finish with store := c.t } ∧
@@ -479,7 +480,8 @@ theorem FirstCut.measuredPrefix (c : FirstCut w src start received env m b y k r
   have batch := fun act (mem : act ∈ pre) => edge.batch act (List.mem_append_left _ mem)
   obtain ⟨out, performed, beside⟩ := performs_taken rules.laws taken
     (SiteBeside.start wf edge.free typed (fun _ => initial.stores))
-    (SiteEdges.EdgeFormed.first edge.steps) batch ran results
+    (SiteEdges.EdgeFormed.first edge.steps) batch ran
+    (ResultsTyped.first (site_results undeclared reads rules.laws hf starts formed edge))
   obtain ⟨z, measured, rows, keep, _⟩ := performs_measured rules.laws rules.cells performed
     (fun act mem => (batch act mem).edge) initial (typed v initial.input initial.covered)
   exact ⟨edge.published reads rules.laws hf starts formed, out, z, performed, beside,
@@ -492,13 +494,13 @@ theorem FirstCut.measuredAt (c : FirstCut w src start received env m b y k row)
     {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
     {whereRow : List RowEvent → List (Act (siteStateSetting ctx.src)) → SiteState ctx.src →
       ArrivalAt (siteStateSetting ctx.src) → (SValuation → Prop) → Prop}
+    (undeclared : ∀ path row, ctx.prm.callee ctx.src path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared ctx.src row = none)
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
     (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
     (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
       (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
-    (results : ∀ st xs, SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st xs →
-      ResultsTyped st xs)
     (atCut : (siteSource ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt
       (fun st start inputs => ∃ u, Measured st start inputs u) whereRow).At
         acts ordinary { finish with store := c.t } held) :
@@ -515,155 +517,11 @@ theorem FirstCut.measuredAt (c : FirstCut w src start received env m b y k row)
     exact edge
   obtain ⟨_, _, typed, u, initial⟩ := begins
   obtain ⟨pub, out, z, _, beside, measured, _, _, input, cover⟩ :=
-    c.measuredPrefix (finish := finish) reads rules hf starts formed whole initial typed taken
-      (ran trivial) (ResultsTyped.first (results _ _ whole))
+    c.measuredPrefix (finish := finish) undeclared reads rules hf starts formed whole initial typed taken
+      (ran trivial)
   exact ⟨st, pre, post, out, z, whole, rfl, pub, beside, measured, input, cover⟩
 
 #print axioms FirstCut.measuredPrefix
 #print axioms FirstCut.measuredAt
-
-/-- For an integer result the value fixes both width and signedness.
-Checked rows can return an error with no payload of the result type. -/
-theorem _root_.Kernel.SiteEdges.ResultsTyped.ofRan {u : SValuation} {source : Source} {st : SiteState source} {acts : List (Act (siteStateSetting source))}
-    (laws : StateLaws (siteStateSetting source)) (wf : st.WellFormed = true)
-    (formed : st.actsFormed acts = true) (ran : RowsRan st acts u)
-    (typed : ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
-      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
-    (checked : ∀ xs name r args ty ys occ selected rt,
-      acts = xs ++ .row name r args ty :: ys →
-      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
-      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
-      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts := by
-  intro xs name r args ty ys occ selected rt eq read pick loud
-  by_cases check : occ.op.isChecked = true
-  · exact checked xs name r args ty ys occ selected rt eq read pick check
-  have integer : ∃ bits signed, rt = Ty.int bits signed := by
-    have plain := Bool.eq_false_iff.mpr check
-    cases rt <;> simp [silent, plain] at loud
-    exact ⟨_, _, rfl⟩
-  obtain ⟨bits, signed, rfl⟩ := integer
-  have numeric := (OperationFacts.loud_types pick (.inr (by intro h; cases h))).1
-  obtain ⟨ws, z, count, holds, applied, content⟩ :=
-    ran xs _ ys eq name r args ty rfl
-  have operands := SiteSteps.operands_typed read numeric count holds
-  obtain ⟨spelled, targs, _⟩ := readOccurrence_spec read
-  have table : (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption = some z := applied
-  have result := resultsInResultType [] _ _ _ _ _ _ _ pick operands
-    (apply_selected pick (table_family table spelled targs))
-  have formed' := formed
-  rw [eq, FormsProof.actsFormed_append] at formed'
-  simp only [State.actsFormed, Bool.and_eq_true] at formed'
-  have before := (Identities.acts_ok laws xs st wf formed'.1).2
-  have given := typed xs name r args ty ys eq (.owned z) ty content
-    (applyRow_type laws before formed'.2.1)
-  cases result with
-  | int => exact ChapterInput.int_type (I := siteInput source) (typedHeld_owned given)
-  | handle _ _ bad =>
-    have release : (rowOf (Inventory.of []) (.int bits signed)).release = .no := by
-      unfold rowOf
-      split <;> first | contradiction | rfl
-    rw [release] at bad
-    cases bad
-
-/-- The ordinary execution supplies the witness before any use of
-result typing to transfer the prefix to the member's states. -/
-theorem _root_.Kernel.SiteEdges.ResultsTyped.ofTaken {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
-    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
-    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
-    (laws : StateLaws (siteStateSetting source))
-    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
-    (initial : Measured st first prior v)
-    (taken : ActsTaken _ st acts first last prior out)
-    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
-    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
-      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
-      ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name)
-    (checked : ∀ xs name r args ty ys occ selected rt,
-      acts = xs ++ .row name r args ty :: ys →
-      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
-      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
-      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts := by
-  have formed := (edge_differ (SiteEdges.EdgeFormed.first edge.steps)
-    (fun act mem => edge.batch act (List.mem_append_left _ mem)) (.refl _)).1
-  have wf := initial.wf.wellFormed
-  obtain ⟨u, input, cover, _⟩ := acts_on laws taken wf formed v initial.input initial.covered
-  exact SiteEdges.ResultsTyped.ofRan laws wf formed (ran u input cover) (typed u input cover) checked
-
-#print axioms SiteEdges.ResultsTyped.ofRan
-#print axioms SiteEdges.ResultsTyped.ofTaken
-
-/-- Read a newly allocated result at its producing action. Only a reused
-row needs evidence about the earlier state's contents. -/
-theorem rowValueAt {σ : StateSetting} {st : State σ} {acts xs ys : List (Act σ)}
-    {first last : ArrivalAt σ} {prior out : SValuation → Prop} {u : SValuation}
-    {name r : String} {args : List String} {ty : σ.Ty}
-    (laws : StateLaws σ) (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (taken : ActsTaken σ st acts first last prior out) (held : out u)
-    (eq : acts = xs ++ .row name r args ty :: ys)
-    (old : ∀ n ∈ (st.applyAll xs).nodes, ∀ zs, n.kind = .val (.row r zs) → n.ty = ty →
-      ∀ h, contentIn (evalAll σ u (st.applyAll xs)) n.name = some h → typedHeld σ h n.ty = true) :
-    ValueTyped ((st.applyAll xs).perform (.row name r args ty)) u name := by
-  subst acts
-  obtain ⟨_, _, _, right⟩ := FormsProof.taken_split xs taken
-  obtain ⟨_, _, fromAct, tail⟩ := FormsProof.taken_cons right
-  rw [FormsProof.actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
-  have wf := (Identities.acts_ok laws xs st well formed.1).2
-  obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.2.1
-  obtain ⟨w, admitted, past⟩ := Identities.acts_keep laws tail next formed.2.2 u held
-  let s := st.applyAll xs
-  let t := s.perform (.row name r args ty)
-  have parts : (s.fresh name && args.all s.readsVal && s.operandTypes r (args.map s.canon)) = true :=
-    formed.2.1
-  simp only [Bool.and_eq_true] at parts
-  obtain ⟨n, zs, found⟩ := applyRow_found laws wf parts.1.1 r args ty
-  have mem : n ∈ t.nodes := found.mem
-  have called : n.name = t.canon name := found.called
-  have unique := (wf_parts next).1
-  intro h T content type
-  change contentIn (evalAll σ u t) (t.canon name) = some h at content
-  change t.tyOf (t.canon name) = some T at type
-  rw [← called] at content type
-  rw [tyOf_of_mem unique mem] at type
-  cases type
-  cases present : s.has n.name with
-  | true =>
-    obtain ⟨m, earlier, same⟩ := node_of_has present
-    have lookup := node?_of_mem unique (sub m earlier)
-    rw [same, node?_of_mem unique mem] at lookup
-    have reused : n ∈ s.nodes := (Option.some.inj lookup).symm ▸ earlier
-    exact old n reused zs found.kind found.type h
-      ((content_sub u wf next sub n reused).symm.trans content)
-  | false =>
-    obtain ⟨v, batch, _, _, _, took, _, output⟩ := fromAct w admitted
-    have fresh : NewNodesTaken σ s (v.supply batch) (.row name r args ty) := took.2
-    have val := isVal_of_node unique mem found.kind
-    exact (fresh n mem present).2 h ((output _ val).trans ((past n mem).trans content))
-
-theorem _root_.Kernel.SiteEdges.ResultsTyped.ofReused {source : Source} {prm : RowParams} {fn : SourceFn} {members : List SoloMember} {pt : SPt}
-    {st : SiteState source} {acts rest : List (Act (siteStateSetting source))}
-    {first last : ArrivalAt (siteStateSetting source)} {out : SValuation → Prop}
-    (laws : StateLaws (siteStateSetting source))
-    (edge : SiteEdges.SiteEdge prm source fn members D pt st (acts ++ rest))
-    (initial : Measured st first prior v)
-    (taken : ActsTaken _ st acts first last prior out)
-    (ran : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u → RowsRan st acts u)
-    (typed : ∀ u, out u → CoversUnder _ (st.applyAll acts) last u →
-      ∀ xs name r args ty ys, acts = xs ++ .row name r args ty :: ys →
-      ∀ n ∈ (st.applyAll xs).nodes, ∀ zs, n.kind = .val (.row r zs) → n.ty = ty →
-      ∀ h, contentIn (evalAll (siteStateSetting source) u (st.applyAll xs)) n.name = some h → typedHeld (siteStateSetting source) h n.ty = true)
-    (checked : ∀ xs name r args ty ys occ selected rt,
-      acts = xs ++ .row name r args ty :: ys →
-      readOccurrence (σ := siteStateSetting source) MT.ownedTy? (st.applyAll xs) r args = some occ →
-      occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (selected, rt) →
-      occ.op.isChecked = true → ty = MT.owned rt) : ResultsTyped st acts := by
-  have formed := (edge_differ (SiteEdges.EdgeFormed.first edge.steps)
-    (fun act mem => edge.batch act (List.mem_append_left _ mem)) (.refl _)).1
-  refine SiteEdges.ResultsTyped.ofTaken laws edge initial taken ran ?_ checked
-  intro u held cover xs name r args ty ys eq
-  exact rowValueAt laws initial.wf.wellFormed formed taken held eq
-    (typed u held cover xs name r args ty ys eq)
-
-#print axioms rowValueAt
-#print axioms SiteEdges.ResultsTyped.ofReused
 
 end Kernel.MemberEntry
