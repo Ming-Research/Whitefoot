@@ -20,6 +20,13 @@ open StateProof ReferentVersions FormalsApart
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   {r ver : String} {d : FormalReads}
 
+/-- A path continuing below a range element may use a read of the
+element itself or of the entire range to recover its current type.
+The index is relative to the parameter's original capture. -/
+def ElementObserved (st : State σ) (root : String) (path : SPath) : Prop :=
+  ∀ i rest, path = .index i :: rest →
+    rest = [] ∨ st.versionRead root [] = true ∨ st.versionRead root [.index i] = true
+
 /-- The version and its occupied slots are about the same formal. -/
 structure SliceVersion (st : State σ) (v : SValuation) (r : String) (d : FormalReads) : Prop where
   content : ReferentContent st v r

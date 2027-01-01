@@ -269,8 +269,9 @@ theorem SliceAt.observed {σ : StateSetting} (laws : StateLaws σ) {S : State σ
 /-- For an empty target path the copy supplies the storage directly.
 For a longer path a whole observation identifies the enclosing value
 with its typed version. For a single index into a range parameter the
-selected storage supplies the type of that element. None of these
-arguments uses the current binding. -/
+selected storage supplies the type of that element. A longer path
+can also start from a read of just the original element. None of
+these arguments uses the current binding. -/
 theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (well : S.WellFormed = true) {c : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ S c v)
     {b el : σ.Ty} (A : SliceAt S c v ref p ks b) {t : RefTarget}
@@ -350,20 +351,10 @@ theorem SliceAt.whole_slots {σ : StateSetting} (laws : StateLaws σ) {S : State
     simp only [formal, current, Option.bind_some, typed, captured, content, Option.bind_eq_bind, fixed]
     exact fromParent
   have there : ReferentThere σ c.store baseTy h ∨
-      (d.mode.isSome = true ∧ (∃ y, t.path.canonical S.canon = [.index y]) ∧ σ.typed w b = true) := by
+      (d.mode.isSome = true ∧ ElementObserved S t.root (t.path.canonical S.canon) ∧ σ.typed w b = true) := by
     split at scope
     · rename_i projected
-      rcases scope with empty | single
-      · rw [empty] at fromParent
-        cases mode' : d.mode with
-        | none => rw [mode'] at projected; cases projected
-        | some m =>
-          rw [mode'] at entry
-          cases h with
-          | owned => cases entry
-          | ref => simp [captureTyped] at entry
-          | range => cases fromParent
-      exact .inr ⟨projected, by rw [fixed]; exact single, storage.typed⟩
+      exact .inr ⟨projected, by rw [fixed]; exact scope, storage.typed⟩
     left
     rename_i unprojected
     have mode' : d.mode = none := by

@@ -268,10 +268,11 @@ def RunTargets : Prop :=
 
 /-- A direct target needs only the selected storage. For a path below it,
 a whole observation also gives the type of the enclosing value at this cut.
-A single index into a range parameter selects the storage itself. -/
+For a range parameter it suffices to observe the enclosing element
+when the path continues past the first index. -/
 def PlainSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (t : RefTarget) (d : FormalReads) : Prop :=
-  t.capture = .plain ∧ (if d.mode.isSome then t.path = [] ∨ ∃ i, t.path = [.index i]
+  t.capture = .plain ∧ (if d.mode.isSome then ElementObserved st t.root t.path
     else t.path = [] ∨ [] ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false)
 
 /-- For an empty result no target needs a slot in the version. -/

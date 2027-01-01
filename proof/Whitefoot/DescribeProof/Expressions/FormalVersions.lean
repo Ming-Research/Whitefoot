@@ -94,7 +94,7 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     {u : Owned}
     (there : ∀ h, contentIn (evalAll σ v st) d.capture = some h →
       ReferentThere σ a.store base h ∨
-        (d.mode.isSome = true ∧ (∃ y, path.canonical st.canon = [.index y]) ∧ σ.typed u t = true))
+        (d.mode.isSome = true ∧ ElementObserved st root (path.canonical st.canon) ∧ σ.typed u t = true))
     (subs : path.subscripts.all st.readsVal = true) {q : Place} (under : placeUnder σ st v root path = some q)
     (place : formalPlace σ st v a root path = some q) (got : ownedAt a.store q = some u) :
     ∃ V W x k, VersionPart st a v root ver path q t V W x u k := by
@@ -250,23 +250,6 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       rw [isPath] at pathType
       simpa only [pathTy, element, Option.bind_some] using pathType
     obtain rfl := Option.some.inj ((Writes.walk_type walkC).symm.trans restType)
-    -- A direct index into the captured range needs only the selected
-    -- element in the current store. Other slots may no longer be there.
-    have typedC : σ.typed c el = true := by
-      rcases there _ content with ⟨_, _, _, _, el', element', each⟩ | ⟨_, ⟨i, single⟩, typed⟩
-      · obtain rfl := Option.some.inj (element.symm.trans element')
-        obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)
-        obtain rfl := Option.some.inj (atC.symm.trans atC0)
-        exact typedHeld_owned typedC
-      · have tail : rest = [] := (List.cons.inj (isPath.symm.trans single)).2
-        subst rest
-        simp only [pathTy, Option.some.injEq] at restType
-        rw [← restType] at typed
-        have nilPath : r0 = [] := (Prod.mk.inj (Option.some.inj walkC)).1.symm
-        subst r0
-        simp only [Owned.at?, Option.some.injEq] at partC
-        cases partC
-        exact typed
     obtain ⟨tagV, slots⟩ := slices.filled ver at_ _ content _ es ks rfl V version
     obtain ⟨c', hereV⟩ := Option.isSome_iff_exists.1 (slots z.toNat q0 slot)
     have typedC' : σ.typed c' el = true := by
@@ -276,6 +259,43 @@ theorem version_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       obtain rfl := Option.some.inj (element.symm.trans element3)
       obtain rfl := Option.some.inj same
       exact each _ _ hereV
+    -- Only the enclosing element is needed in the current store.
+    -- A read of that element identifies it at its original ordinal.
+    have typedC : σ.typed c el = true := by
+      rcases there _ content with ⟨_, _, _, _, el', element', each⟩ | ⟨_, observed, typed⟩
+      · obtain rfl := Option.some.inj (element.symm.trans element')
+        obtain ⟨c0, atC0, typedC⟩ := each q0 (List.mem_of_getElem? slot)
+        obtain rfl := Option.some.inj (atC.symm.trans atC0)
+        exact typedHeld_owned typedC
+      rcases observed y rest isPath with tail | allRead | oneRead
+      · subst rest
+        simp only [pathTy, Option.some.injEq] at restType
+        rw [← restType] at typed
+        have nilPath : r0 = [] := (Prod.mk.inj (Option.some.inj walkC)).1.symm
+        subst r0
+        simp only [Owned.at?, Option.some.injEq] at partC
+        cases partC
+        exact typed
+      · have same := whole_slots (t := st) holds typeVer formal isSome_ rfl (.inr allRead)
+          content version z.toNat q0 slot
+        cases Option.some.inj (hereV.symm.trans (same.trans atC))
+        exact typedC'
+      · have selectedSlot : selectedPlace σ a.store (contentIndex (evalAll σ v st)) base
+            (.range ⟨p, keyed⟩ es ks) [.index y] = some q0 := by
+          simp [selectedPlace, index, positive, element, guard, derefStep, slot]
+        obtain ⟨U, k0, valueU, addressU, partU⟩ := version_slot (t := st) (ref := d.capture)
+          (base := v.place root) well holds typeVer formal isSome_ rfl (.inr oneRead)
+          (fun i mem => ⟨fixed i (by
+            rw [isPath]
+            have same : i = y := List.mem_singleton.mp (show i ∈ [y] from mem)
+            subst i
+            exact List.mem_cons_self), rfl⟩) content refers selectedSlot atC
+        obtain rfl := Option.some.inj (version.symm.trans valueU)
+        obtain ⟨r, _, walk, rfl, _⟩ := address_filled rfl apart refers element index positive slot hereV addressU
+        have empty : r = [] := (Prod.mk.inj (Option.some.inj walk)).1.symm
+        subst r
+        cases Option.some.inj (hereV.symm.trans partU)
+        exact typedC'
     rw [some_] at under
     dsimp only at under
     obtain ⟨⟨q', k⟩, address, same⟩ := Option.map_eq_some_iff.1 under
