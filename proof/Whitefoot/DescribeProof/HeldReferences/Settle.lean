@@ -211,7 +211,7 @@ theorem tracked_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cove
   obtain ⟨tg, one, settled⟩ := was h t' ty content typed ref known
   exact ⟨tg, one, target_shared cover same settled.at_ settled.fixed.noLength, fun x m => placed x (settled.places x m),
     fun x m word => settled.word x m (wordlike_shared same.symm inside word),
-    fun ne p ver b par hp hr hty hb y hy over => placed y (settled.base ne p ver b par hp hr hty hb y hy over),
+    fun p ver b par hp hr hty hb y hy over => placed y (settled.base p ver b par hp hr hty hb y hy over),
     fun par way sourceTy g hc hrt hg y hy over => placed y (settled.source par way sourceTy g hc hrt hg y hy over),
     settled.fixed⟩
 

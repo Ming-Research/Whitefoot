@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.SpotsRuns
-public import Whitefoot.DescribeProof.HeldReferences.WriteCut
+public import Whitefoot.DescribeProof.HeldReferences.CallCut
 
 /-! # Written parameter contents before the next act -/
 
@@ -52,7 +52,7 @@ theorem origin_spots (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns
     subst other
     obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := some_
     have listed := (call_transfer h.accepts h.reads into state).1
-    exact spots_prefix (rest := []) h row (begins S state) hg name (by rw [List.append_nil]; exact listed)
+    exact spots_prefix (b := a1) (rest := []) h row (begins S state) hg name (by rw [List.append_nil]; exact listed)
       taken (fills_at (filled m prior so) h.accepts h.reads h.laws hg name
         (.standing s f.readAct state stands) listed)
       (standing_spots h covered free so filled ways row hg name stands) v given cover
@@ -137,5 +137,37 @@ theorem written_at_arguments {f : Frame SourcePt} {q : SPt} {pre post : List (Ac
     (StateProof.CallWrites.call_rooted call) formal writes cap type
 
 end
+
+open DescribeProof.HeldReferences
+
+theorem writes_led_at (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (waits : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
+      ActiveCallTables R src (n :: earlier)) (plain : R.NoEntrySelections src) :
+    WritesLed R src env start m prior := by
+  intro s f ready ref path what ver st a held edge v given cover valid resolves t one g ty content typed
+  obtain ⟨there, paths, authority, _⟩ := edge_write_paths covered formed ways h free so ready
+    (waits m prior so) plain edge given cover valid resolves one content typed
+  refine ⟨there, paths, ?_⟩
+  intro d c base formal cap type
+  exact written_on_edge h covered free so (filled_at_source covered formed ways h free waits plain)
+    (ways R w permits src env start received h free m prior so) edge given cover formal (authority d formal) cap type
+
+theorem call_led_at (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (waits : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
+      ActiveCallTables R src (n :: earlier)) (plain : R.NoEntrySelections src) :
+    CallLed R src env start m prior := by
+  intro s f ready q pre info post st inputs b args at_ v given cover y region ref mem passed live t one g ty content typed
+  obtain ⟨paths, authority, _⟩ := call_write_cut covered formed ways h free so ready
+    (waits m prior so) plain at_ given cover mem passed live one content typed
+  refine ⟨paths, ?_⟩
+  intro d c base formal cap type
+  exact written_at_arguments h covered free so (filled_at_source covered formed ways h free waits plain)
+    (ways R w permits src env start received h free m prior so) at_ given cover formal (authority d formal) cap type
 
 end Kernel.ReferentVersions

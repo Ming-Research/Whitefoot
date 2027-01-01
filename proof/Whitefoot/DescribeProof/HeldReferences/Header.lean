@@ -367,9 +367,8 @@ theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.fo
     Settled σ (headerSummaries E h) w s P (h.target (headerBases E h) r l) g ty := by
   have made := headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)
   have wf := made.wf.wellFormed
-  obtain ⟨root, p1, p2, path, same, _⟩ := SavedPaths.described_path
+  obtain ⟨root, _⟩ := SavedPaths.described_path
     (i := fun _ => none) (j := fun _ => none) fits (SavedPaths.nameBase h r l.root) fun _ _ _ => rfl
-  rw [← SavedPaths.indexPath_named] at same
   refine ⟨good, old.places, ?_, ?_, ?_, fixed⟩
   · intro x mem word
     obtain ⟨d, formal, writes⟩ := old.word x mem word
@@ -377,15 +376,7 @@ theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.fo
     change (headerSummaries E h).formal? l.root = some d
     rw [root, JoinCovered.formal_same A.wI wf (made.rooted.known.trans A.known.symm)]
     exact formal
-  · intro nonempty p ver baseTy parent hp hv ht hp'
-    have before : tg.path ≠ [] := by
-      intro empty
-      rw [empty] at path
-      have nil := (List.append_eq_nil_iff.mp path.symm).1
-      apply nonempty
-      have length := SavedPaths.same_length same
-      rw [nil] at length
-      exact List.length_eq_zero_iff.mp length
+  · intro p ver baseTy parent hp hv ht hp'
     change w.place l.root = some p at hp
     change (headerSummaries E h).rootVer l.root = some ver at hv
     change parentIn _ ((headerSummaries E h).projectionOf l.root) p = some parent at hp'
@@ -394,7 +385,7 @@ theorem settled_summary (laws : StateLaws σ) (A : Arrived E I h) (formed : h.fo
     obtain ⟨ev, t, he, et, st⟩ := summary_root laws A.wE formed hv
     obtain rfl := Option.some.inj (ht.symm.trans st)
     obtain ⟨iv, hi, it⟩ := A.typed _ _ _ he et
-    refine old.base before p iv _ parent hp hi it ?_
+    refine old.base p iv _ parent hp hi it ?_
     rw [root, HeaderArrived.projection_known A.wE wf made.rooted.known] at hp'
     rw [HeaderArrived.projection_known A.wE A.wI A.known]
     cases hc : E.projectionOf tg.root with

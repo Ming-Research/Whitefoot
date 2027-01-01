@@ -54,8 +54,10 @@ theorem settled_retained (cover : CoversUnder σ S a v) {tg : RefTarget} {h : He
     exact ⟨tg.root, ver, p, mem_of_lookup _ hv, hp, (inside x (.inl hx)).symm.trans (covers_iff.1 over).1⟩
   refine ⟨was.at_, fun x hx => placed_retained (keep _ (places_held hx)) (was.places x hx),
     fun x hx word => was.word x hx ((word_retained (keep _ (places_held hx))).1 word), ?_, ?_, was.fixed⟩
-  · intro ne q k t parent place root typed at_ y hy over
-    exact placed_retained (above _ over) (was.base ne q k t parent place root typed at_ y hy over)
+  · rintro q k t parent place root typed at_ y hy ⟨x, hx, over⟩
+    exact placed_retained ⟨tg.root, ver, p, mem_of_lookup _ hv, hp,
+      (inside x hx).symm.trans (covers_iff.1 over).1⟩
+      (was.base q k t parent place root typed at_ y hy ⟨x, hx, over⟩)
   · intro par way t g cap ref hg y hy over
     exact placed_retained (above _ over) (was.source par way t g cap ref hg y hy over)
 

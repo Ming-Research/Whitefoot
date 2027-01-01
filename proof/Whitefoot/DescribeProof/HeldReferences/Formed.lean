@@ -236,28 +236,43 @@ theorem way_inside {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget}
 
 /-! ## What the root's paths start from, above what a part refers to -/
 
-/-- Of the places a target's root's paths start from, one above a place below the one the
-path names is above that one. -/
-theorem base_above {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget} {p q x : Place} {baseTy : σ.Ty}
-    {parent : Held} (stand : Stand σ st v tg.root p baseTy parent) (ne : tg.path ≠ [])
-    (known : pathPlace σ st v s tg p baseTy parent = some q) (below : q.covers x = true) {y : Place × σ.Ty}
-    (mem : y ∈ parent.typedPlaces baseTy) (above : y.1.covers x = true) : y.1.covers q = true := by
-  unfold pathPlace at known
-  rw [ite_eq_right fun h => ne (List.isEmpty_iff.1 h)] at known
-  exact source_above known below stand.apart mem above
+theorem inside_held {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget} {p : Place}
+    {baseTy ty : σ.Ty} {parent h : Held} (stand : Stand σ st v tg.root p baseTy parent)
+    (way : WayTo σ st v s tg p baseTy parent ty h) {z : Place} (mem : z ∈ heldPlaces h) :
+    Inside st tg p parent z := by
+  cases h with
+  | owned => cases mem
+  | ref =>
+    rw [List.mem_singleton.mp mem]
+    exact way_inside stand way
+  | range => exact (way.2.each z mem).2
 
-/-- A settled reference's places among those the root's paths start from, above a place that
-lies below what it refers to, are of the set. -/
+/-- A projected child and the place it came from are under the same
+parent element, including when a header retained no path steps. -/
 theorem base_placed {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg : RefTarget} {h : Held}
-    {ty : σ.Ty} (was : Settled σ st v s A tg h ty) {p q z x : Place} {ver : String} {baseTy : σ.Ty} {parent : Held}
-    (stand : Stand σ st v tg.root p baseTy parent) (hr : st.rootVer tg.root = some ver) (ne : tg.path ≠ [])
-    (known : pathPlace σ st v s tg p baseTy parent = some q) (anchor : z ∈ anchors h) (over : q.covers z = true)
-    (below : q.covers x = true) {y : Place × σ.Ty} (mem : y ∈ parent.typedPlaces baseTy)
+    {ty : σ.Ty} (was : Settled σ st v s A tg h ty) {p z x : Place} {ver : String} {baseTy : σ.Ty} {parent : Held}
+    (stand : Stand σ st v tg.root p baseTy parent) (hr : st.rootVer tg.root = some ver)
+    (way : WayTo σ st v s tg p baseTy parent ty h) (held : z ∈ heldPlaces h)
+    (below : z.covers x = true) {y : Place × σ.Ty} (mem : y ∈ parent.typedPlaces baseTy)
     (above : y.1.covers x = true) : Placed σ s A y := by
   have typed := stand.typed
   rw [hr] at typed
-  exact was.base ne p ver baseTy parent stand.place hr typed stand.from_ y mem
-    ⟨z, anchor, covers_through (base_above stand ne known below mem above) over⟩
+  refine was.base p ver baseTy parent stand.place hr typed stand.from_ y mem ⟨z, .inr held, ?_⟩
+  obtain ⟨w, hw, over⟩ := (inside_iff stand).1 (inside_held stand way held)
+  have hy := places_held mem
+  have apart := stand.apart
+  cases parent with
+  | owned => cases hw
+  | ref =>
+    rw [List.mem_singleton.mp hy, ← List.mem_singleton.mp hw]
+    exact over
+  | range b es ks =>
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 (show w ∈ es from hw)
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 (show y.1 ∈ es from hy)
+    have same := placesApart_index (apart b es ks rfl) hi hj (covers_through over below) above
+    rw [same, hj] at hi
+    rw [Option.some.inj hi]
+    exact over
 
 /-! ## The path left below a slot -/
 

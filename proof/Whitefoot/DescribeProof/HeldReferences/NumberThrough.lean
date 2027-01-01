@@ -14,23 +14,30 @@ open StateProof StateProof.Growing StateProof.Extend ReferencesSelect
 
 variable {σ : StateSetting}
 
-theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation}
+theorem number_reference_paths (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation}
     {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : AliveNumbers st v a A) {ref : String}
     (has : st.has (st.canon ref) = true) (valid : referenceValid st a v ref = true)
     (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {h : Held}
     {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) :
-    t.entriesLength = false → ∀ y ∈ h.typedPlaces ty, Reached σ a.store A y.1 y.2 ∨ (Wordlike σ a.store A y.1 ∧ ReadOnly st t.root) := by
+    t.entriesLength = false → ∀ y ∈ h.typedPlaces ty, (Reached σ a.store A y.1 y.2 ∧
+      (∀ d, st.formal? t.root = some d → st.formalsRooted = true → d.writes ≠ [] →
+        ∃ z ∈ rootPlaces st a t.root, LedFrom σ a.store z.1 z.2 y.1 y.2)) ∨ (Wordlike σ a.store A y.1 ∧ ReadOnly st t.root) := by
   have canon := canon_of_has wf has
   intro unmarked y mem
   by_cases held : st.holdersOf ref = []
   · obtain ⟨t', one', target, _, led⟩ := resolves held h tr ty content typed ref'
     obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
     obtain ⟨_, u, spot, way⟩ := led y mem
-    suffices up : A u.1 u.2 ∨ (Wordlike σ a.store A u.1 ∧ ReadOnly st t.root) by
+    suffices up : (A u.1 u.2 ∧
+        (∀ d, st.formal? t.root = some d → st.formalsRooted = true → d.writes ≠ [] →
+          ∃ z ∈ rootPlaces st a t.root, LedFrom σ a.store z.1 z.2 u.1 u.2)) ∨ (Wordlike σ a.store A u.1 ∧ ReadOnly st t.root) by
       rcases up with up | ⟨word, only⟩
-      · exact .inl ⟨u.1, u.2, up, way⟩
+      · refine .inl ⟨⟨u.1, u.2, up.1, way⟩, ?_⟩
+        intro d formal rooted writes
+        obtain ⟨z, hz, there⟩ := up.2 d formal rooted writes
+        exact ⟨z, hz, ledFrom_trans there way⟩
       · exact .inr ⟨wordlike_below word (ledFrom_covers way), only⟩
     unfold rootSpots at spot
     rcases List.mem_append.1 spot with spot | spot
@@ -46,7 +53,10 @@ theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.We
             have eq : u = (p, b) := by simpa [formal, at_, typedV] using spot
             obtain ⟨ver, hv, typedV⟩ := Option.bind_eq_some_iff.1 typedV
             rw [eq]
-            exact .inl (al.root t.root ver p b (mem_of_lookup _ hv) formal at_ typedV).2
+            refine .inl ⟨(al.root t.root ver p b (mem_of_lookup _ hv) formal at_ typedV).2, ?_⟩
+            intro d found
+            rw [formal] at found
+            cases found
     · obtain ⟨⟨r, ver⟩, root, spot⟩ := List.mem_flatMap.1 spot
       dsimp only at spot
       cases contentV : contentIn (evalAll σ v st) ver with
@@ -105,7 +115,10 @@ theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.We
                 rw [← eq]
                 exact eq_of_beq cond.2
               rcases settled.places u spot with up | word
-              · exact .inl up
+              · refine .inl ⟨up, ?_⟩
+                intro d formal rooted writes
+                rw [← same] at formal ⊢
+                exact projected_copy_paths laws cover al settled formal rooted writes u spot
               · exact .inr ⟨word.beside, by rw [← same]; exact settled.word u spot word.beside⟩
             · cases spot
   · have track := numbers_ref laws wf cover al (referenceValid_held valid held) held
@@ -116,8 +129,21 @@ theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.We
     obtain ⟨tg, one', settled⟩ := tracked_name canon tracked content typed ref' known
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans one')).1
     rcases settled.places y mem with up | word
-    · exact .inl ⟨y.1, y.2, up, ledFrom_self _ _ _⟩
+    · refine .inl ⟨⟨y.1, y.2, up, ledFrom_self _ _ _⟩, ?_⟩
+      exact fun _ formal rooted writes => projected_copy_paths laws cover al settled formal rooted writes y mem
     · exact .inr ⟨word.beside, settled.word y mem word.beside⟩
+
+theorem number_reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation}
+    {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : AliveNumbers st v a A) {ref : String}
+    (has : st.has (st.canon ref) = true) (valid : referenceValid st a v ref = true)
+    (resolves : TemporaryResolves σ st v a ref) (known : st.placesKnown ref = true) {t : RefTarget}
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {h : Held}
+    {tr ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
+    (typed : st.tyOf (st.canon ref) = some tr) (ref' : σ.referent tr = some ty) :
+    t.entriesLength = false → ∀ y ∈ h.typedPlaces ty, Reached σ a.store A y.1 y.2 ∨ (Wordlike σ a.store A y.1 ∧ ReadOnly st t.root) := by
+  intro unmarked y mem
+  exact (number_reference_paths laws wf cover al has valid resolves known one content typed ref' unmarked y mem).imp
+    And.left id
 
 theorem number_through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : AliveNumbers st v a A) {ref : String}

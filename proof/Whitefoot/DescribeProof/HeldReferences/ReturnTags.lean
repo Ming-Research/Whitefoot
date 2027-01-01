@@ -80,9 +80,9 @@ theorem settled_return {S : State σ} {v : SValuation} {tg : RefTarget} {h : Hel
     Settled σ S v t (UnchangedAbove s t A) tg h ty := by
   have keep := fun (x : Place × σ.Ty) (hx : x ∈ h.typedPlaces ty) => placed_return (held _ (places_held hx)) (was.places x hx)
   refine ⟨now, fun x hx => (keep x hx).1, fun x hx w => was.word x hx ((keep x hx).2 w), ?_, ?_, was.fixed⟩
-  · rintro ne p ver baseTy parent hp hr ht hb y hy ⟨x, mem, over⟩
-    exact (placed_return ((anchor x mem).upper over)
-      (was.base ne p ver baseTy parent hp hr ht hb y hy ⟨x, mem, over⟩)).1
+  · rintro p ver baseTy parent hp hr ht hb y hy ⟨x, mem, over⟩
+    exact (placed_return ((mem.elim (anchor x) (held x)).upper over)
+      (was.base p ver baseTy parent hp hr ht hb y hy ⟨x, mem, over⟩)).1
   · rintro par way sourceTy g hc ht hg y hy ⟨x, mem, over⟩
     exact (placed_return ((anchor x mem).upper over)
       (was.source par way sourceTy g hc ht hg y hy ⟨x, mem, over⟩)).1

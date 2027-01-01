@@ -221,6 +221,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (content : contentIn (evalAll (R.setting src) v (S.applyAll pre)) ((S.applyAll pre).canon ref) = some g)
     (typed : ((S.applyAll pre).tyOf ((S.applyAll pre).canon ref)).bind (R.setting src).referent = some ty) :
     let T := S.applyAll pre
+    (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
+    (∀ d, T.formal? t.root = some d → d.writes ≠ []) ∧
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧ ProjectedPaths T v a t g ty ∧
       ((∀ d, T.formal? t.root = some d → ¬ EmptyCapture a d →
         (formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
@@ -271,7 +273,15 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have authority : ∀ d, (S.applyAll pre).formal? t.root = some d → d.writes ≠ [] := fun _ formal =>
     Returns.call_authority_at h node at_ actual canonical formal (mem_of_lookup _ hr) ht
   have projected := projected_at_cut h.laws cover al settled rooted entry was authority
-  refine ⟨entry, was, ordinary, projected, ?_⟩
+  refine ⟨?_, authority, entry, was, ordinary, projected, ?_⟩
+  · cases formal : (S.applyAll pre).formal? t.root with
+    | some d => exact projected_copy_paths h.laws cover al settled formal rooted (authority d formal)
+    | none =>
+      refine ordinary_from_target h.laws cover al settled.at_ ?_ formal ordinary
+      intro x hx
+      rcases settled.places x hx with place | word
+      · exact .inl (reached_mem place)
+      · exact .inr ⟨word.beside, settled.word x hx word.beside⟩
   intro casesAt
   refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary rooted ?_
   · intro x hx

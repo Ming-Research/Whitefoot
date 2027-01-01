@@ -78,6 +78,8 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     obtain rfl := Option.some.inj (h2.symm.trans hr')
     obtain rfl := Option.some.inj (h3.symm.trans hty)
     exact ⟨rfl, rfl, rfl, Option.some.inj (h4.symm.trans hb')⟩
+  have bases : ∀ y ∈ parent.typedPlaces baseTy, y.1.covers q = true → Placed σ s (Reached σ s A) y :=
+    fun _ mem above => placed_same (base_placed was stand hr way List.mem_cons_self over mem above)
   rcases longer with ⟨plain, plain', path⟩ | ⟨par, below, cap, cap', path⟩
   · -- A longer path of the root.
     have way := way
@@ -96,20 +98,11 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
       exact typed
     refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 (.inl ⟨plain', by rw [fullTy]; exact selfTy, full⟩), places, words, ?_, ?_,
       ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted.append counts, noLength⟩⟩
-    · intro _ p' v' baseTy' parent' h1 h2 h3 h4 y mem above
+    · intro p' v' baseTy' parent' h1 h2 h3 h4 y mem above
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same h1 h2 h3 h4
       obtain ⟨x, one, above⟩ := above
-      rw [List.mem_singleton.1 one] at above
-      refine placed_same ?_
-      by_cases e : tg.path = []
-      · rw [e] at sel0 typed0
-        rcases stand.kind with ⟨_, ks', rfl⟩ | ⟨_, b, es, ks', _, rfl, _⟩
-        · have at0 : p' = q0 := Option.some.inj sel0
-          have ty0' : baseTy' = ty0 := Option.some.inj typed0
-          rw [List.mem_singleton.1 mem, at0, ty0']
-          exact was.places (q0, ty0) List.mem_cons_self
-        · simp [selectedPlace] at sel0
-      · exact base_placed was stand hr e (path_selected stand sel0) List.mem_cons_self (covers_self _) over mem above
+      have eq : x = q := one.elim List.mem_singleton.mp List.mem_singleton.mp
+      exact bases y mem (eq ▸ above)
     · intro par way' _ _ hc
       rw [plain'] at hc
       cases hc
@@ -153,12 +146,11 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
         subst eq
         exact below_self (covers_through (run_covers (fun x h => (run.each x h).1) mem) above) over e
       · exact .inr ⟨q', ks', eq, ⟨q2, (pathPlace_alike path).trans known2, over2⟩, (inside_alike root).2 inside⟩
-    · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
+    · intro p' v' baseTy' parent' h1 h2 h3 h4 y mem above
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same h1 h2 h3 h4
       obtain ⟨x, one, above⟩ := above
-      rw [List.mem_singleton.1 one] at above
-      rw [path] at ne
-      exact placed_same (base_placed was stand hr ne known List.mem_cons_self above1 (covers_through above1 over) mem above)
+      have eq : x = q := one.elim List.mem_singleton.mp List.mem_singleton.mp
+      exact bases y mem (eq ▸ above)
     · intro par' way' sourceTy' g' hc hrt' hg' y mem above
       rw [cap'] at hc
       obtain ⟨rfl, rfl⟩ := Capture.element.inj hc
@@ -201,16 +193,6 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
   have placed := placed_led (was.places y0 mem0) led
   obtain ⟨q1, known, above1⟩ := way_above stand way
   have known' : pathPlace σ st v s tg' p baseTy parent = some q1 := (pathPlace_alike path).trans known
-  -- What the reference holds is above the part.
-  have anchor : ∃ z ∈ anchors h, z.covers q = true := by
-    cases h with
-    | owned _ => cases mem0
-    | ref q0 ks0 => exact ⟨q0, List.mem_cons_self, selected_covers sel⟩
-    | range b es ks0 =>
-      exact ⟨b.toPlace, List.mem_cons_self,
-        covers_through (run_covers (fun x h => (way.2.each x h).1) mem0) (ledFrom_covers led)⟩
-  obtain ⟨z, isAnchor, overZ⟩ := anchor
-  have over1 := above1 z isAnchor
   refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 (.inr (.inr ⟨ref, more, ty0, h, cap, hrt, hg, by rw [typed]; exact selfTy,
     sel, ?_⟩)), ?_, ?_, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted, noLength⟩⟩
   · cases h with
@@ -231,15 +213,14 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     rw [List.mem_singleton.1 mem] at word
     rw [root]
     exact was.word y0 mem0 (placed.2 word)
-  · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
+  · intro p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     obtain rfl := Option.some.inj (h1.symm.trans hp')
     obtain rfl := Option.some.inj (h2.symm.trans hr')
     obtain rfl := Option.some.inj (h3.symm.trans hty)
     obtain rfl := Option.some.inj (h4.symm.trans hb')
     obtain ⟨x, one, above⟩ := above
-    rw [List.mem_singleton.1 one] at above
-    rw [path] at ne
-    exact placed_same (base_placed was stand hr ne known isAnchor over1 (covers_through over1 overZ) mem above)
+    have eq : x = q := one.elim List.mem_singleton.mp List.mem_singleton.mp
+    exact placed_same (base_placed was stand hr way (places_held mem0) (ledFrom_covers led) mem (eq ▸ above))
   · intro par' way' sourceTy' g' hc hrt' hg' y mem _
     rw [cap] at hc
     obtain ⟨rfl, rfl⟩ := Capture.element.inj hc
@@ -304,10 +285,11 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
   · intro x mem word
     rw [root]
     exact was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word)
-  · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
-    rw [path] at ne
+  · intro p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [root] at h1 h2 h4
-    exact placed_same (was.base ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above)
+    obtain ⟨x, one, above⟩ := above
+    exact placed_same (was.base p' v' baseTy' parent' h1 h2 h3 h4 y mem
+      ⟨x, one.imp id (fun hx => some_.subset hx), above⟩)
   · intro par' way' _ _ hc
     rw [cap] at hc
     cases hc
@@ -399,10 +381,19 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
   · intro x mem word
     rw [root]
     exact was.word (b.toPlace, ty0) List.mem_cons_self ((placed_led first (led x.1 (typedPlaces x mem).1)).2 word)
-  · intro ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above
-    rw [path] at ne
+  · intro p' v' baseTy' parent' h1 h2 h3 h4 y mem above
     rw [root] at h1 h2 h4
-    exact placed_same (was.base ne p' v' baseTy' parent' h1 h2 h3 h4 y mem above)
+    obtain rfl := Option.some.inj (h1.symm.trans hp)
+    obtain rfl := Option.some.inj (h2.symm.trans hr)
+    obtain rfl := Option.some.inj (h3.symm.trans hty)
+    obtain rfl := Option.some.inj (h4.symm.trans hb)
+    obtain ⟨x, one, above⟩ := above
+    have down : b.toPlace.covers x = true := by
+      rcases one with anchor | held
+      · rw [List.mem_singleton.mp anchor]
+        exact covers_self _
+      · exact over x held
+    exact placed_same (base_placed was stand hr way List.mem_cons_self down mem above)
   · intro par' way' _ _ hc
     exact absurd hc (notPart _ _)
   · intro b' es0 ks' eq e mem same

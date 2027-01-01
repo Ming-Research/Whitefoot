@@ -183,9 +183,9 @@ structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Stor
   at_ : targetAt σ st v s tg h ty = true
   places : ∀ x ∈ h.typedPlaces ty, Placed σ s A x
   word : ∀ x ∈ h.typedPlaces ty, Wordlike σ s A x.1 → ReadOnly st tg.root
-  base : tg.path ≠ [] → ∀ p ver baseTy parent, v.place tg.root = some p → st.rootVer tg.root = some ver →
+  base : ∀ p ver baseTy parent, v.place tg.root = some p → st.rootVer tg.root = some ver →
     st.tyOf ver = some baseTy → parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent →
-    ∀ y ∈ parent.typedPlaces baseTy, (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
+    ∀ y ∈ parent.typedPlaces baseTy, (∃ x, (x ∈ anchors h ∨ x ∈ heldPlaces h) ∧ y.1.covers x = true) → Placed σ s A y
   source : ∀ par way sourceTy g, tg.capture = .element par way → (st.tyOf par).bind σ.referent = some sourceTy →
     contentIn (evalAll σ v st) par = some g → ∀ y ∈ g.typedPlaces sourceTy,
       (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
@@ -239,7 +239,7 @@ theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t 
       (word_before (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_, was.fixed⟩
   · intro p0 ver baseTy parent q0 x hp hr hty hb ne sel mem over
     refine source_kept laws al led put sel (fun _ z hz above =>
-      was.base ne p0 ver baseTy parent hp hr hty hb z hz ⟨x, mem, covers_through above over⟩)
+      was.base p0 ver baseTy parent hp hr hty hb z hz ⟨x, .inl mem, covers_through above over⟩)
       (spared_above (spares.anchor h rfl x mem) over) fun empty => Bool.eq_false_iff.2 fun c => ?_
     have := spares.out empty h rfl x (.inl mem)
     rw [covers_through c over] at this
@@ -267,10 +267,10 @@ theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t 
         cases away
     · rw [(inRange_put put (Bool.eq_false_iff.2 c) ty).1]
       exact here
-  · intro ne p0 ver baseTy parent hp hr hty hb z hz over
+  · intro p0 ver baseTy parent hp hr hty hb z hz over
     obtain ⟨x, mem, above⟩ := over
-    exact placed_put led put (was.base ne p0 ver baseTy parent hp hr hty hb z hz ⟨x, mem, above⟩)
-      (spared_above (spares.anchor h rfl x mem) above)
+    exact placed_put led put (was.base p0 ver baseTy parent hp hr hty hb z hz ⟨x, mem, above⟩)
+      (spared_above (mem.elim (spares.anchor h rfl x) (spares.held h rfl x)) above)
   · intro par way sourceTy g hc hrt hg z hz over
     obtain ⟨x, mem, above⟩ := over
     exact placed_put led put (was.source par way sourceTy g hc hrt hg z hz ⟨x, mem, above⟩)
@@ -285,12 +285,12 @@ theorem settled_move {A B : State σ} {u w : SValuation} {s : Store} {S : Place 
   refine ⟨(alike.at_ s h ty).trans was.at_, was.places, fun x mem word => ?_, ?_, ?_, was.fixed.move alike⟩
   · obtain ⟨d, formal, none_⟩ := was.word x mem word
     exact ⟨d, alike.formal.trans formal, none_⟩
-  · intro ne p ver baseTy parent hp hr hty hb
+  · intro p ver baseTy parent hp hr hty hb
     rw [hk'] at hr
     obtain rfl := Option.some.inj hr
     rw [tk'] at hty
     obtain rfl := Option.some.inj hty
-    refine was.base ne p k b parent (alike.place.symm.trans hp) hk tk ?_
+    refine was.base p k b parent (alike.place.symm.trans hp) hk tk ?_
     rw [alike.proj] at hb
     cases hc : A.projectionOf tg.root with
     | none =>
@@ -363,7 +363,7 @@ theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place �
     · exact .inr (word.map fun _ _ one y ty at_ => one y ty (up y ty at_))
   exact ⟨was.at_, fun x mem => placed x (was.places x mem),
     fun x mem word => was.word x mem fun y ty at_ => word y ty (down y ty at_),
-    fun ne p ver baseTy parent hp hr hty hb y hy over => placed y (was.base ne p ver baseTy parent hp hr hty hb y hy over),
+    fun p ver baseTy parent hp hr hty hb y hy over => placed y (was.base p ver baseTy parent hp hr hty hb y hy over),
     fun par way sourceTy g hc hrt hg y hy over => placed y (was.source par way sourceTy g hc hrt hg y hy over),
     was.fixed⟩
 

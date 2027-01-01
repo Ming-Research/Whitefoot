@@ -388,12 +388,12 @@ theorem walkPlaced_of_settled {σ : StateSetting} {st : State σ} {v : SValuatio
     WalkPlaced st v s A tg held := by
   intro base el path r origin ne anchor
   obtain ⟨baseTy, parent, full, source, start⟩ := origin
-  obtain ⟨nonempty, member⟩ := start.typed ne
+  obtain ⟨_, member⟩ := start.typed ne
   obtain ⟨x, hx, above⟩ := anchor
   have anchored := ov_covers_trans (ov_covers_below base r) above
   cases source with
   | root p ver _ _ hp hr _ ht hb =>
-    exact settled.base nonempty p ver _ _ hp hr ht hb _ member ⟨x, hx, anchored⟩
+    exact settled.base p ver _ _ hp hr ht hb _ member ⟨x, .inl hx, anchored⟩
   | element par _ _ _ hc ht hg =>
     exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
 

@@ -315,16 +315,15 @@ theorem parent_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
       rw [he]
       exact List.mem_cons_self
 
-/-- A nonempty path preserves its base in the aligned set. A word
-cannot cover a reached slot. For a range use its anchor to recover the
-base, and each element separately to derive the type paths. -/
+/-- The entry capture covers each selected place, including those
+saved at a loop header with an empty known prefix. -/
 theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (laws : StateLaws σ) (cover : CoversUnder σ S a v)
     {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
     {t : RefTarget} {h : Held} {ty : σ.Ty} (settled : Settled σ S v a.store A t h ty)
     {d : FormalReads} (formal : S.formal? t.root = some d)
     (rooted : S.formalsRooted = true)
-    (writes : d.writes ≠ []) (ne : t.path ≠ []) :
+    (writes : d.writes ≠ []) :
     ∀ x ∈ h.typedPlaces ty, ∃ y ∈ rootPlaces S a t.root, LedFrom σ a.store y.1 y.2 x.1 x.2 := by
   obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
   obtain ⟨roots, types⟩ := parent_places laws cover rooted formal hp hr ht hb
@@ -336,25 +335,12 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     obtain ⟨other, found, empty⟩ := settled.word x hx word.beside
     obtain rfl := Option.some.inj (formal.symm.trans found)
     exact False.elim (writes empty)
-  have both : ∃ y ∈ parent.typedPlaces base, (∃ z ∈ anchors h, y.1.covers z = true) ∧
-      y.1.covers x.1 = true := by
-    cases h with
-    | owned _ => cases hx
-    | ref q ks =>
-      obtain ⟨z, mem, above⟩ := (inside_iff stand).1 (way_inside stand way)
-      obtain ⟨el, typed⟩ := types z mem
-      rw [List.mem_singleton.1 hx]
-      exact ⟨(z, el), typed, ⟨q, List.mem_cons_self, above⟩, above⟩
-    | range b es ks =>
-      obtain ⟨q, selected, leads⟩ := way.2.leads
-      unfold pathPlace at selected
-      rw [ite_eq_right fun e => ne (List.isEmpty_iff.1 e)] at selected
-      obtain ⟨y, mem, over⟩ := source_covers selected
-      have above := covers_through over (leadsTo_covers leads)
-      exact ⟨y, mem, ⟨b.toPlace, List.mem_cons_self, above⟩, covers_through above (way.2.each _ (places_held hx)).1⟩
-  obtain ⟨y, mem, anchor, above⟩ := both
-  refine ⟨y, by rw [roots]; exact mem, ?_⟩
-  rcases settled.base ne p ver base parent hp hr ht hb y mem anchor with place | word
+  have inside := inside_held stand way (places_held hx)
+  obtain ⟨z, mem, above⟩ := (inside_iff stand).1 inside
+  obtain ⟨el, typed⟩ := types z mem
+  refine ⟨(z, el), by rw [roots]; exact typed, ?_⟩
+  rcases settled.base p ver base parent hp hr ht hb (z, el) typed
+      ⟨x.1, .inr (places_held hx), above⟩ with place | word
   · exact aligned_leads laws al.aligned place reached above
   exact False.elim (Bool.eq_false_iff.1 (word.beside _ _ reached) above)
 
