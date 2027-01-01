@@ -3201,12 +3201,14 @@ def inheritedFrozen (st : Store) (act : ActId) (refs : List (String × Option Se
   | _, _ => false
 
 /-- The ordered handle candidates of a written place, including the
-caller paths available to an inherited frozen selection. -/
+caller paths available to an inherited frozen selection. With no external
+caller the entry itself occupies ([], 0). Its local handles can be moved
+by a later argument, so only recorded paths may name them in that frame. -/
 def writtenHeads (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId)
     (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty) : List Place :=
   let from_ := formationStore entry now act p.root
   pathSelectors from_ act prior p ++ crossedHandle c.tc c.body val from_ now act refs p ++
-    if inheritedFrozen from_ act refs p then callerPaths now else []
+    if act ≠ ([], 0) ∧ inheritedFrozen from_ act refs p = true then callerPaths now else []
 
 /-- The types of roots a written place is judged at (`reachTy`): the declared
 ones, and those of the frozen values reached from the key sets and handles of

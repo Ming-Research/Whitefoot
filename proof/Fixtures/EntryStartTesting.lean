@@ -597,6 +597,18 @@ def givesFrozen : EntryStart := lendsFrozen []
 #guard (ran readsAfterRelease givesFrozen).ended.isNone
 #guard !startCheck frozenCells (bodyOf readsAfterRelease) givesFrozen (fun _ => "Shared") (fun _ => "u64")
 
+-- With no caller the entry itself uses activation zero. Its own h
+-- is a candidate by address alone, but cannot stand in for a caller.
+private def inheritedHeads (start : EntryStart) (val : Valuation) (recorded : List Place) : List Place :=
+  let s : Store := { roots := start.roots }
+  RowEdit.writtenHeads (ctxAt frozenCells (fun _ _ => false) (bodyOf readsAfterRelease) 0)
+    val s s start.act [] (fun _ => some recorded) (via "r")
+
+example : RowEdit.callerPaths { roots := givesFrozen.roots } = [lent "h"] := by rfl
+example (val : Valuation) : inheritedHeads givesFrozen val [] = [] := by rfl
+example (val : Valuation) : inheritedHeads givesFrozen val [lent "h"] = [lent "h"] := by rfl
+example (val : Valuation) : inheritedHeads keepsFrozen val [] = [lent "k"] := by rfl
+
 /-- Without a binding of the caller no handle is kept. -/
 theorem no_caller_keeps {s : EntryStart} (none_ : s.caller = []) {written : List Place} {o : ObjId} :
     ¬ HandleKept s written o := by

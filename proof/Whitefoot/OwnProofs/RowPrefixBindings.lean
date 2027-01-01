@@ -1898,7 +1898,7 @@ theorem RowRun.formation_heads (d : RowRun C P Ty)
     (formed : resolveFormation d.context (d.R.val d.m d.f) s d.f.act refs p = some sel) :
     ∀ priorKeys, RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store s d.f.act refs priorKeys p =
       pathSelectors s d.f.act priorKeys p ++ crossedHandle d.context.tc d.context.body (d.R.val d.m d.f) s s d.f.act refs p ++
-        (if RowEdit.inheritedFrozen s d.f.act refs p then RowEdit.callerPaths s else []) := by
+        (if d.f.act ≠ ([], 0) ∧ RowEdit.inheritedFrozen s d.f.act refs p = true then RowEdit.callerPaths s else []) := by
   intro priorKeys
   have same := d.formation_binding boundary hs formed
   rcases p with ⟨r, steps⟩

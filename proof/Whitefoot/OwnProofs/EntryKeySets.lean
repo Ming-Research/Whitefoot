@@ -2251,8 +2251,7 @@ whole-binding move cannot affect any candidate caller handle. -/
 theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (String × Held)}
     {dests : List Place} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
     (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
-    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
-    (outside : d.f.act ≠ ([], 0)) :
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb) :
     ArgumentPositions d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
   obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
   obtain ⟨_, _, _, _, cut, _⟩ := d.sharedBeforeLast last
@@ -2283,6 +2282,7 @@ theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (Str
   · have keys := actual_selectors eval law cut (call.origin actual declared arg) (arg.formed.trans sel)
     have selected : q ∈ v.selectors := by
       rw [arg.keys]
+      change q ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p
       rw [← keys]
       exact ordinary
     have stMem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
@@ -2294,6 +2294,8 @@ theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (Str
     cases hp : q.path <;> simp [Store.get?, hp, missing, selectorBacked] at backed
   · split at caller
     case isFalse => cases caller
+    rename_i inherited
+    have outside := inherited.1
     obtain ⟨⟨r, h⟩, _, atPath⟩ := List.mem_flatMap.mp caller
     have root : ∃ name, q.root = .binding ([], 0) name := by
       split at atPath
@@ -2317,19 +2319,6 @@ theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (Str
     intro missing
     unfold RowEdit.handleHead at head
     cases hp : q.path <;> simp [Store.get?, hp, missing] at head
-
-/-- A caller lending a handle occupies a distinct activation, regardless
-of the depth of the call or the entry parameter that supplied the loan. -/
-theorem lent_call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (String × Held)}
-    {dests : List Place} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
-    (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
-    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
-    (caller : (Code.entryStart (P := P) d.R.code).caller ≠ []) :
-    ArgumentPositions d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
-  obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
-  have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
-  exact call_positions (d := d) ctl last callee body fun eq =>
-    StackOrder.callerAct_apart d.reached (List.mem_of_find?_eq_some d.running.2.2.1) top ⟨eq, caller⟩
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held

@@ -40,6 +40,38 @@ namespace RowStepsAgree
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- Every ordinary call and update installs both typed bindings for each
+reference parameter. Obtain positions from the evaluation cuts and use
+the actual successor strand, including when the new machine stops. -/
+theorem call_bindings {d : RowDone C P Ty} {out : Machine P} {entry resume : P}
+    {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
+    (step : d.R.StepFrom d.m d.strand d.st out) (stack : d.st.frames = d.f :: rest)
+    (ctl : d.ctl = .call entry args dests resume) :
+    ∃ st g fa cb, out.strand? d.strand = some st ∧ st.frames = g :: { d.f with point := resume } :: rest ∧
+      g.point = entry ∧ d.R.nodeOf entry = some (fa, 0) ∧ d.R.prog[fa]? = some cb ∧
+      EntriesTyped.FrameBindings d.R.tc out.store (d.R.rootTy st.frames out.store) cb g.act (entryState cb) := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have ctrl := acts.2
+  rw [ctl] at ctrl
+  obtain ⟨_, fa, e, ws, next, _, enter, last, callee, _⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
+  obtain ⟨_, other, cb, _, _, target, body, _⟩ := rowCallArguments d ctl
+  have same : other = fa := (Prod.mk.inj (Option.some.inj (target.symm.trans enter))).1
+  subst other
+  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall ctl last callee body
+  have values := d.callValues rowEventsAgreeShared rowBoundarySelected d.history.agree ctl enter body
+  have positions := EntryKeys.call_positions (d := d) ctl last callee body
+  have ran := d.ran
+  rw [ctl] at ran
+  have pending := d.running.2.2.2.1
+  have mode := d.running.2.2.2.2.1
+  obtain ⟨_, _, _, st, found, frames⟩ := step.callControl pending mode stack ran
+  refine ⟨st, _, fa, cb, found, frames, rfl, enter, body, ?_⟩
+  rw [frames]
+  exact step.calleeBindings pending mode stack ran d.point next enter body values positions
+    ⟨(step.callFresh pending mode stack ran).2.2.1, bind.distinct, bind.names, bind.copies⟩
+
 /-- A step that goes on at a node of the same function keeps the invariant
 where the stack it leaves its strand agrees. -/
 private theorem next_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}

@@ -302,7 +302,8 @@ theorem recorded_position (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : E
     rw [keys]
     exact StateLanding.captureSelectors_supports place capture (List.mem_append.mp ordinary)
   · split at caller
-    · exact .inr ⟨by assumption, caller⟩
+    · rename_i inherited
+      exact .inr ⟨inherited.2, caller⟩
     · cases caller
 
 theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
