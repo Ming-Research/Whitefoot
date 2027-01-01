@@ -159,16 +159,9 @@ theorem acceptedOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
   obtain ⟨localKey, i, hit, used⟩ := matchesDep x row d dep
   exact walk full.order [] rfl (by simp) d (table_fed R src accepts read (x.1, i) hit d used) localKey
 
-/-- Different actions and measured clauses still give the same predecessor list. -/
-theorem passDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option LocalInvariant)
-    (base : SPt) (label : String) (ps : List Passed)
-    (same : ∀ p, Passed.invariant p ∈ ps → (left p).isSome = (right p).isSome)
-    (p : SPt) (xs : List (Act σ)) (ys : List (Act τ)) :
-    let a := passChain f left base label (p, xs) ps 0 []
-    let b := passChain f right base label (p, ys) ps 0 []
-    a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
-      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 := by
-  have walk : ∀ (rest : List Passed),
+private theorem walkDependencies {σ τ : StateSetting} (f : SourceFn)
+    (left right : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (rest : List Passed),
       (∀ q, Passed.invariant q ∈ rest → (left q).isSome = (right q).isSome) →
       ∀ (start : SPt) (as₁ : List (Act σ)) (as₂ : List (Act τ)) (j : Nat)
         (rows₁ : List (SPt × Into σ SPt)) (rows₂ : List (SPt × Into τ SPt)),
@@ -196,7 +189,39 @@ theorem passDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SPo
           apply next
           rw [List.map_append, List.map_append]
           exact congrArg (fun rows => rows ++ [({ base with tag := s!"{label} invariant {j}" }, [start])]) eq
-  exact walk ps same p xs ys 0 [] [] rfl
+
+/-- Different actions and measured clauses still give the same predecessor list. -/
+theorem passDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option LocalInvariant)
+    (base : SPt) (label : String) (ps : List Passed)
+    (same : ∀ p, Passed.invariant p ∈ ps → (left p).isSome = (right p).isSome)
+    (p : SPt) (xs : List (Act σ)) (ys : List (Act τ)) :
+    let a := passChain f left base label (p, xs) ps 0 []
+    let b := passChain f right base label (p, ys) ps 0 []
+    a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 := by
+  exact walkDependencies f left right base label ps same p xs ys 0 [] [] rfl
+
+/-- The continuation point precedes the same passed invariant points
+even when the two readings use different call information. -/
+theorem chainDependencies {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option LocalInvariant)
+    (a : SymEdge σ) (b : SymEdge τ) (source : a.src = b.src) (ordinal : a.k = b.k)
+    (passed : a.passed = b.passed) (call : a.call.isSome = b.call.isSome)
+    (same : ∀ p, Passed.invariant p ∈ a.passed → (left p).isSome = (right p).isSome) :
+    let x := chainOf f left a
+    let y := chainOf f right b
+    x.2.1.map (fun t => (t.1, t.2.deps)) = y.2.1.map (fun t => (t.1, t.2.deps)) ∧
+      x.2.2.1.1 = y.2.2.1.1 ∧ x.2.2.2 = y.2.2.2 := by
+  cases ha : a.call <;> cases hb : b.call <;> simp only [ha, hb, Option.isSome] at call
+  · simp only [chainOf, ha, hb, ← source, ← ordinal, ← passed]
+    exact passDependencies f left right (SPt.of a.src) s!"edge {a.k}" a.passed same
+      (SPt.of a.src) a.acts b.acts
+  · contradiction
+  · contradiction
+  · simp only [chainOf, ha, hb, SymEdge.callPoint, ← source, ← ordinal, ← passed]
+    apply walkDependencies f left right (SPt.of a.src) s!"edge {a.k}" a.passed same
+    rfl
+
+#print axioms chainDependencies
 
 /-- Entry reads agree on the presence of each local invariant by the
 source statement, independently of the types used to measure it. -/
