@@ -422,4 +422,33 @@ def constantOffset : Option String := Id.run do
 
 #eval expectEq "a subscript by a named constant" constantOffset none
 
+/-- A statement that moves a part holds the offset of a later borrow in a
+binding of its own. The row that carries the statement out takes the offset
+back from there first, and so does the list its node gives [WIN-3, GRAM-13]. -/
+def heldOffset : Option String := Id.run do
+  let some inp := inputsOf ("struct Pair { left: Box<u64>; right: u64; } " ++
+    "fn take(x: Box<u64>, y: &u64) -> result: u64 reads(y) { return y^; } " ++
+    "fn f(p: Pair, a: Array<u64, 2>) -> result: u64 pure { return take(x: move p.left, y: &a[p.right]); }")
+    | return some "no program"
+  let .ok r := readBodies inp | return some "no bodies"
+  let pr := fun _ _ _ => true
+  let some fn := inp.index "f" | return some "no function"
+  let some (_, j) := r.nodeAt "f" ([0], afterPartMove) | return some "no node"
+  let some (c, a, node) := nodeAt? inp.tc r.prog pr fn j | return some "no state"
+  let at_ : SourcePt := { fn := "f", pos := [0], phase := afterPartMove }
+  let taken : List (AccessKind × Root) := match sourceRowOf inp.prm inp.src inp.info at_ ([], 0) with
+    | .consume p k _ => (.consume, p.root) :: match k (.owned (.int 64 false 0)) with
+      | .consume q _ _ => [(.consume, q.root)]
+      | .read q _ => [(.read, q.root)]
+      | _ => []
+    | .read p k => (.read, p.root) :: match k (.owned (.int 64 false 0)) with
+      | .consume q _ _ => [(.consume, q.root)]
+      | .read q _ => [(.read, q.root)]
+      | _ => []
+    | _ => []
+  let listed := (nodeAccesses oneRead c a node.evs).map fun x => (x.kind, x.locs.map fun l => l.root)
+  return some (reprStr (taken, listed))
+
+#eval expectEq "a held offset" heldOffset none
+
 end Kernel.ReadBodies.Fixtures
