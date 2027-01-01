@@ -159,6 +159,7 @@ import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.InnerJoins
+import Fixtures.InnerJoinsTesting
 import Fixtures.CopyDeclarations
 import Fixtures.JoinCopies
 import Fixtures.CopyStepValues
