@@ -119,44 +119,52 @@ open StrandLocal
 variable {C P : Type} [Code C P] {c : C} {env : Env} {start m : Machine P}
   {prior : List (Machine P)} {s : StrandId} {st : Strand P} {Z : Root → Prop}
 
-/-- Between installation and a later cut either the strand is still
-ready at its entry, or its first dispatch is an actual edge of that
-history. Only other sources must preserve the indicated roots. -/
-theorem first_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+/-- A prefix before the strand runs. Each constructor retains the source
+and the exact earlier history, including when two cuts have equal stores. -/
+inductive BeforeDispatch {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
+    (st : Strand P) (m : Machine P) (prior : List (Machine P)) :
+    Machine P → List (Machine P) → Prop where
+  | here : BeforeDispatch c env s st m prior m prior
+  | other {a b earlier src} :
+      BeforeDispatch c env s st m prior a earlier →
+      (m :: prior) <:+ (a :: earlier) →
+      stepAt c env a src = some b → a.strand? s = some st →
+      src ≠ .strand s → src ≠ .host s →
+      BeforeDispatch c env s st m prior b (a :: earlier)
+
+/-- Locate the first edge even if other strands change the operands.
+The edge may run a pending action instead of a row. -/
+theorem locate_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some st)
     (mode : st.mode = .run) :
     ∀ {last : Machine P} {later : List (Machine P)},
     ExecutionFrom c env start (last :: later) → (m :: prior) <:+ (last :: later) →
-    (∀ a b earlier src,
-      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
-      stepAt c env a src = some b → a.strand? s = some st → src ≠ .strand s → src ≠ .host s →
-      SameOn Z a.store b.store) →
-    (last.strand? s = some st ∧ SameOn Z m.store last.store) ∨
+    (last.strand? s = some st ∧ BeforeDispatch c env s st m prior last later) ∨
     ∃ a b earlier, (m :: prior) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (last :: later) ∧
-      a.strand? s = some st ∧ SameOn Z m.store a.store ∧ stepBy c env a s = some b
-  | last, [], _, sub, _ => by
+      a.strand? s = some st ∧ BeforeDispatch c env s st m prior a earlier ∧
+      stepBy c env a s = some b
+  | last, [], _, sub => by
     have eq := sub.eq_of_length (by
       have le := sub.length_le
       simp only [List.length_cons, List.length_nil] at le ⊢
       omega)
     cases eq
-    exact .inl ⟨found, SameOn.refl _⟩
-  | last, prev :: tail, history, sub, keep => by
+    exact .inl ⟨found, .here⟩
+  | last, prev :: tail, history, sub => by
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · cases eq
-      exact .inl ⟨found, SameOn.refl _⟩
+      exact .inl ⟨found, .here⟩
     rw [ExecutionFrom] at history
     obtain ⟨⟨src, step⟩, earlier⟩ := history
     have more := List.suffix_cons last (prev :: tail)
-    rcases first_dispatch initial found mode earlier shorter
-        (fun a b xs y left right => keep a b xs y left (right.trans more)) with
-      ⟨look, same⟩ | ⟨a, b, xs, left, right, edge⟩
+    rcases locate_dispatch initial found mode earlier shorter with
+      ⟨look, idle⟩ | ⟨a, b, xs, left, right, edge⟩
     · by_cases own : src = .strand s
       · subst src
-        exact .inr ⟨prev, last, tail, shorter, List.suffix_refl _, look, same, step⟩
+        exact .inr ⟨prev, last, tail, shorter, List.suffix_refl _, look, idle, step⟩
       have away : src ≠ .host s := by
         rintro rfl
         simp [stepAt, produceStep, look, mode] at step
-      refine .inl ⟨?_, same.trans (keep prev last tail src shorter (List.suffix_refl _) step look own away)⟩
+      refine .inl ⟨?_, .other idle shorter step look own away⟩
       have inv := FrameStep.inv_reaches (interval earlier shorter).2 initial
       have rel := FrameStep.stepAt_rel inv step
       cases src with
@@ -171,6 +179,71 @@ theorem first_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some s
         rw [Machine.strand?, unchanged]
         exact look
     · exact .inr ⟨a, b, xs, left, right.trans more, edge⟩
+
+/-- A cut can fall in the middle of cleanup. If the head ran, keep
+its actual effects and the work inserted ahead of the old tail. A drop
+cannot complete a strand with a frame still on its stack. -/
+theorem locate_pending {last : Machine P} {later : List (Machine P)}
+    {p : Pending} {ps : List Pending}
+    (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+    (mode : st.mode = .run) (frames : st.frames ≠ []) (due : st.pending = p :: ps)
+    (history : ExecutionFrom c env start (last :: later)) (sub : (m :: prior) <:+ (last :: later)) :
+    (last.strand? s = some st ∧ BeforeDispatch c env s st m prior last later) ∨
+    ∃ a b earlier, (m :: prior) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (last :: later) ∧
+      a.strand? s = some st ∧ BeforeDispatch c env s st m prior a earlier ∧
+      stepBy c env a s = some b ∧
+      ∃ n e, ∃ added : List Pending,
+        pendingStep a { st with steps := st.steps + 1, pending := ps } p = .next n e ∧
+        b = commit n e ∧ (∀ act, Pending.drop act ∉ added) ∧
+        b.strands = Strands.setL a.strands { st with steps := st.steps + 1, pending := added ++ ps } := by
+  rcases locate_dispatch initial found mode history sub with idle |
+    ⟨a, b, xs, left, right, look, before, step⟩
+  · exact .inl idle
+  obtain ⟨n, e, ran, done⟩ := ReplaySteps.pendingNext step look due
+  refine .inr ⟨a, b, xs, left, right, look, before, step, n, e, ?_⟩
+  rw [done]
+  rcases ReplaySteps.pending_strands ran with ⟨added, nodrop, _, same⟩ | ⟨_, _, same⟩
+  · exact ⟨added, ran, rfl, nodrop, same⟩
+  · refine ⟨[], ran, rfl, by simp, ?_⟩
+    change n.strands = _
+    cases stack : st.frames with
+    | nil => exact False.elim (frames stack)
+    | cons => simpa [stack] using same
+
+/-- Apply the caller's isolation argument only to the edges preceding
+the dispatch, retaining the original cuts for each application. -/
+theorem BeforeDispatch.sameOn {last : Machine P} {later whole : List (Machine P)}
+    (idle : BeforeDispatch c env s st m prior last later)
+    (sub : (last :: later) <:+ whole)
+    (keep : ∀ a b earlier src,
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ whole →
+      stepAt c env a src = some b → a.strand? s = some st → src ≠ .strand s → src ≠ .host s →
+      SameOn Z a.store b.store) :
+    SameOn Z m.store last.store := by
+  induction idle with
+  | here => exact SameOn.refl _
+  | @other a b earlier src _ left step look other away ih =>
+    exact (ih ((List.suffix_cons b (a :: earlier)).trans sub)).trans
+      (keep a b earlier src left sub step look other away)
+
+/-- Between installation and a later cut either the strand is still
+ready at its entry, or its first dispatch is an actual edge of that
+history. Only other sources must preserve the indicated roots. -/
+theorem first_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+    (mode : st.mode = .run) {last : Machine P} {later : List (Machine P)}
+    (history : ExecutionFrom c env start (last :: later)) (sub : (m :: prior) <:+ (last :: later))
+    (keep : ∀ a b earlier src,
+      (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
+      stepAt c env a src = some b → a.strand? s = some st → src ≠ .strand s → src ≠ .host s →
+      SameOn Z a.store b.store) :
+    (last.strand? s = some st ∧ SameOn Z m.store last.store) ∨
+    ∃ a b earlier, (m :: prior) <:+ (a :: earlier) ∧ (b :: a :: earlier) <:+ (last :: later) ∧
+      a.strand? s = some st ∧ SameOn Z m.store a.store ∧ stepBy c env a s = some b := by
+  rcases locate_dispatch initial found mode history sub with
+    ⟨look, idle⟩ | ⟨a, b, xs, left, right, look, idle, edge⟩
+  · exact .inl ⟨look, idle.sameOn (List.suffix_refl _) keep⟩
+  · exact .inr ⟨a, b, xs, left, right, look,
+      idle.sameOn ((List.suffix_cons b (a :: xs)).trans right) keep, edge⟩
 
 /-- A different point of the same invocation rules out the idle case.
 In particular a pending release need not advance in a fixed number of steps. -/
