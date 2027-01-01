@@ -783,7 +783,7 @@ theorem Given.step_called {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (o
   case neg =>
     obtain ⟨held', target', x', sel', pre'⟩ := (G.changes n (Nat.lt_succ_self n)).2.1 act used j s st g gn k gf gb site
       paths (ch x) lt' begins at₀ node (argument_mem arg) (named x paths arg).1 l u' res held target sel
-      (Bool.eq_true_of_not_eq_false nf)
+      (Bool.eq_true_of_ne_false nf)
     exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   suffices kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
@@ -882,7 +882,7 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
   by_cases nf : u'.inFrozen = false
   case neg =>
     obtain ⟨held', target', x', sel', pre'⟩ := (G.changes n (Nat.lt_succ_self n)).2.2 used paths (e.passed x)
-      (argument_mem arg) (M.chosen x paths arg) l u' res held target sel (Bool.eq_true_of_not_eq_false nf)
+      (argument_mem arg) (M.chosen x paths arg) l u' res held target sel (Bool.eq_true_of_ne_false nf)
     exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   suffices kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →

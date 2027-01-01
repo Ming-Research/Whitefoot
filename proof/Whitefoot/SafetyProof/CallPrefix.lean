@@ -333,7 +333,7 @@ private theorem changesAt (same : ∀ i ≤ n, v (ms i) = r.val (ms i))
     (old : StorageChangesNamedAt c env prog r e ms n) :
     StorageChangesNamedAt c env prog { r with val := v } e ms n := by
   refine ⟨?_, fun act used j s st g gn k gf gb site paths a lt begins at_ call arg mem => ?_, old.2.2⟩
-  swap
+  rotate_left
   · have kept := old.2.1 act used j s st g gn k gf gb site paths a lt begins ⟨at_.site,at_.fn,at_.body⟩ call arg mem
     rw [← same j (Nat.le_of_lt lt)] at kept
     exact kept

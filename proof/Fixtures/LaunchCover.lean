@@ -214,7 +214,7 @@ theorem covered_iff {a : Access} :
 theorem spares_sound (h : spares tc val m f us = true) : WritesSpareWordsAt (reader tc val us) m f := by
   obtain ⟨outside, h⟩ := Bool.and_eq_true_iff.mp h
   refine ⟨?_, ?_⟩
-  swap
+  rotate_left
   · intro k q l v x lists el hv _ ex
     obtain ⟨_, u, hu, up⟩ := listed_zero lists
     cases el
