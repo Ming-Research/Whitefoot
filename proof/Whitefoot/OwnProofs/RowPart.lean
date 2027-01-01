@@ -393,13 +393,17 @@ theorem node_of (reached : R.Reached m) (run : R.Running m s st f) :
   obtain ⟨b, body, entry, atNode, _⟩ := nodeAt?_some here
   exact ⟨fn, j, b, node, a, point, body, atNode, Realized.stateAt_of body entry⟩
 
-/-- A cut of a row that attempts what its node does, whether or not it
-completes. -/
-def ofFramePrefix (reached : R.Reached m) (attempt : ∀ fn j c a node,
+/-- The attempts of this row alone, including attempts before a stop. -/
+def FrameAttempts (R : SeqRun C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) : Prop :=
+  ∀ fn j c a node,
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     (Code.rowAt R.code f.point f.act).attemptsAll st.reach
       (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
-        (rowStoreBefore R.code m st f) a node) m.store [] = true) (run : R.Running m s st f)
+        (rowStoreBefore R.code m st f) a node) m.store [] = true
+
+/-- A cut of a row that attempts what its node does, whether or not it
+completes. -/
+def ofFramePrefix (reached : R.Reached m) (attempt : FrameAttempts R m st f) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
     (path : RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc) : RowPart C P Ty where

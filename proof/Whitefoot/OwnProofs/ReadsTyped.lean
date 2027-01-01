@@ -341,11 +341,7 @@ The node and the reference kinds belong to this frame and its own row.
 No later step, including the completion of the row, is required. -/
 theorem runningRow (boundaries : PartBoundariesHold) {R : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (reached : R.Reached m) (attempts : ∀ fn j c a node,
-    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    (Code.rowAt R.code f.point f.act).attemptsAll st.reach
-      (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
-        (rowStoreBefore R.code m st f) a node) m.store [] = true)
+    (reached : R.Reached m) (attempts : RowPart.FrameAttempts R m st f)
     (running : R.Running m s st f)
     (named : programPlacesNamed R.tc R.pr R.prog = true) {runs : Nat → String → Option Bool}
     (refs : ∀ fn j b node input (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
