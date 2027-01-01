@@ -1670,7 +1670,7 @@ private theorem soloFrame {z : StrandId} {start u : Machine P}
       obtain ⟨tail, last, kept⟩ := ih (pre.trans (.step _ _ _ trivial step (.refl _))) progress.valid
       refine ⟨head ++ tail, by rw [last, first, List.append_assoc], ?_⟩
       intro clean
-      refine PlaceFrame.chain (PlaceFrame.Progress.finish progress ?_)
+      refine PlaceFrame.chain (PlaceFrame.Finished.finish progress ?_)
         (kept fun e he => clean e (List.mem_append_right _ he))
       rintro (⟨e, he, access, kind, _, over⟩ | ⟨i, name, root, diff⟩)
       · unfold stepEvents at he
