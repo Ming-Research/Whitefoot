@@ -1,0 +1,149 @@
+module
+
+public import Whitefoot.SafetyProof.MemberValues
+
+/-! # Entering successive ordered members on one strand [PAR-1, PAR-2]
+
+The code for a private iteration has no back edge to its header.
+Save the cut before the header while a nested activation runs. Each
+sibling starts there with its own index. The stack contains controls
+and arrivals, with no run or chosen valuation in the step relation. -/
+
+@[expose] public section
+
+namespace Kernel.SiteEdges
+
+open StateProof SiteSteps
+
+structure ActiveCut (src : Source) where
+  id : ActId
+  region : SPt → Prop
+  cut : EdgeCut src
+
+variable {src : Source} {prm : RowParams} {f : SourceFn} {ms : List SoloMember}
+  {derive : SiteState src → Obligation → Bool} {D : SPt → Prop} {row : List RowEntry}
+  {alive : String → Prop} {bound : List (String × Owned)} {root : Entered src}
+
+/-- The activation's own run, keeping the original member's inputs
+through any intervening nested entries. -/
+def ActiveCut.Reached (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
+    (alive : String → Prop) (bound : List (String × Owned)) (root : Entered src) (x : ActiveCut src) : Prop :=
+  ∃ e : Entered src, e.region = x.region ∧ Begun (some root) e.state e.value ∧
+    RunGround prm src f ms derive D row alive (some e) bound ∧
+    x.cut.Reached prm f ms derive D row alive x.id (some e)
+
+theorem ActiveCut.initial (G : RunGround prm src f ms derive D row alive (some root) bound) (id : ActId) :
+    ActiveCut.Reached prm f ms derive D row alive bound root ⟨id, root.region, EnteredCut root⟩ := by
+  refine ⟨root, rfl, ?_, G, MemberRun.begin_ rfl⟩
+  intro m eq
+  cases Option.some.inj eq
+  exact ⟨(G.begun root rfl).2.measured.wf.wellFormed, fun _ h => h, fun _ _ => rfl⟩
+
+private theorem through_entry {e : Entered src} {s : SiteState src} {v : SValuation}
+    (first : Begun (some root) e.state e.value) (next : Begun (some e) s v) :
+    Begun (some root) s v := by
+  obtain ⟨wf, sub, kept⟩ := next e rfl
+  exact first.onward wf sub kept
+
+theorem ActiveCut.Reached.point {x : ActiveCut src}
+    (h : x.Reached prm f ms derive D row alive bound root) {s : SiteState src}
+    (look : codeAt prm src f ms derive x.cut.point = some s) :
+    ∃ v, SitePoint row alive s x.cut.arrival x.cut.prior v ∧ Begun (some root) s v := by
+  obtain ⟨e, _, first, G, run⟩ := h
+  obtain ⟨v, point, visits⟩ := MemberRun.point G run look
+  exact ⟨v, point, through_entry first visits.begun⟩
+
+/-- Edges of one transition, allowing a switch of activation between
+two ordinary segments. Only the top cut can move. -/
+inductive CutSteps (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
+    (alive : String → Prop) : List (ActiveCut src) → List (ActiveCut src) → Prop where
+  | ordinary {id region a b rest}
+      (edges : ∀ e : Entered src, e.region = region →
+        Segment prm src f ms derive D row alive id (some e) a b) :
+      CutSteps prm src f ms derive D row alive (⟨id, region, a⟩ :: rest) (⟨id, region, b⟩ :: rest)
+  | iteration {x : ActiveCut src} {rest} {p : SPt} {st start : SiteState src}
+      {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {b out} {n : Counted}
+      {lower upper z : Int} {y : StrandId} (region : SPt → Prop)
+      (look : codeAt prm src f ms derive x.cut.point = some st)
+      (into : SymCode.into (soloCode prm src f ms) p = .header x.cut.point acts (alone info))
+      (stated : codeAt prm src f ms derive p = some start)
+      (taken : SiteSteps.SiteEdge row x.id st acts x.cut.arrival b x.cut.prior out)
+      (range : CountedRange derive (siteActs st acts) b info n lower upper)
+      (fresh : FreshPlacement (siteActs st acts) b (.binding (y,0) n.root))
+      (low : lower ≤ z) (high : z < upper) (zero : 0 ≤ z) (limit : z < 2^64) :
+      CutSteps prm src f ms derive D row alive (x :: rest)
+        (⟨(y,0), region, ⟨p, launchedAt b y n.root z, FromLaunch (siteActs st acts) b out, []⟩⟩ :: x :: rest)
+  | resume {x parent rest} :
+      CutSteps prm src f ms derive D row alive (x :: parent :: rest) (parent :: rest)
+  | append {a b c} : CutSteps prm src f ms derive D row alive a b →
+      CutSteps prm src f ms derive D row alive b c → CutSteps prm src f ms derive D row alive a c
+
+theorem CutSteps.advance {xs ys : List (ActiveCut src)}
+    (edges : CutSteps prm src f ms derive D row alive xs ys)
+    (before : ∀ x ∈ xs, ActiveCut.Reached prm f ms derive D row alive bound root x) :
+    ∀ x ∈ ys, ActiveCut.Reached prm f ms derive D row alive bound root x := by
+  induction edges with
+  | ordinary edges =>
+    intro x mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · obtain ⟨e, region, first, G, run⟩ := before _ List.mem_cons_self
+      exact ⟨e, region, first, G, (edges e region).advance G run⟩
+    · exact before _ (List.mem_cons_of_mem _ tail)
+  | iteration region look into stated taken range fresh low high zero limit =>
+    intro x mem
+    rcases List.mem_cons.mp mem with rfl | tail
+    · obtain ⟨e, _, first, G, run⟩ := before _ List.mem_cons_self
+      obtain ⟨_, _, entries⟩ := MemberRun.nested G run look into stated taken range region
+      obtain ⟨w, _, visits, ground, child⟩ := entries _ _ fresh low high zero limit
+      exact ⟨_, rfl, through_entry first visits.begun, ground, child⟩
+    · exact before _ tail
+  | resume => exact fun _ mem => before _ (List.mem_cons_of_mem _ mem)
+  | append _ _ left right => exact right (left before)
+
+#print axioms CutSteps.advance
+end Kernel.SiteEdges
+
+namespace Kernel.SiteEdges
+open StateProof SiteSteps
+
+variable {src : Source} {prm : RowParams} {f : SourceFn} {ms : List SoloMember}
+  {derive : SiteState src → Obligation → Bool} {D : SPt → Prop} {row : List RowEntry}
+  {alive : String → Prop} {bound : List (String × Owned)} {root : Entered src}
+  {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {os : List SiteOffset}
+
+/-- Local to one successful equation. The supporting actions are those
+of each ordinary segment and the edges into newly installed members. -/
+def CutStepAt (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (os : List SiteOffset)
+    (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
+    (alive : String → Prop) (localAt : Machine SourcePt → List (ActiveCut src) → Prop)
+    (u : Machine SourcePt) (xs : List (ActiveCut src)) : Prop :=
+  ∀ w, stepBy c env.solo u y = some w →
+    ∃ z rest, CutSteps prm src f ms derive D row alive xs (z :: rest) ∧
+      localAt w (z :: rest) ∧ Aligned y fn os w z.cut
+
+theorem reached_stack (G : RunGround prm src f ms derive D row alive (some root) bound)
+    {localAt : Machine SourcePt → List (ActiveCut src) → Prop}
+    (advance : ∀ u x rest, localAt u (x :: rest) → Aligned y fn os u x.cut →
+      CutStepAt c env y fn os prm f ms derive D row alive localAt u (x :: rest))
+    {start u : Machine SourcePt} {initial L : Ledger} {seen : List (Option Nat)}
+    (birth : localAt start [⟨(y,0), root.region, EnteredCut root⟩])
+    (aligned : Aligned y fn os start (EnteredCut root))
+    (path : OffsetsSeen c env y fn os start initial u seen L) :
+    ∃ z rest, (∀ x ∈ z :: rest, ActiveCut.Reached prm f ms derive D row alive bound root x) ∧
+      localAt u (z :: rest) ∧ Aligned y fn os u z.cut := by
+  induction path with
+  | start =>
+    refine ⟨⟨(y,0), root.region, EnteredCut root⟩, [], ?_, birth, aligned⟩
+    intro x mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact ActiveCut.initial G _
+  | step _ step ih =>
+    obtain ⟨x, rest, reached, source, here⟩ := ih
+    obtain ⟨z, tail, steps, next, there⟩ := advance _ x rest source here _ step
+    exact ⟨z, tail, steps.advance reached, next, there⟩
+
+#print axioms reached_stack
+end Kernel.SiteEdges

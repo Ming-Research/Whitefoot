@@ -3248,6 +3248,7 @@ public import Whitefoot.SafetyProof.MemberReads
 public import Whitefoot.SafetyProof.MemberReturns
 public import Whitefoot.SafetyProof.MemberRuns
 public import Whitefoot.SafetyProof.MemberValues
+public import Whitefoot.SafetyProof.MemberCuts
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs
