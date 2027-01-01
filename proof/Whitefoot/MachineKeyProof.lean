@@ -54,6 +54,7 @@ structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List O
   displaced : ∀ pt act w, prm.displaced src pt act = some (.held w) → w = W
   discarded : ∀ pt g ws, prm.discarded pt g = some ws → ∀ w ∈ ws, w = W
   handleWalk : prm.handleWalk = W
+  parts : ∀ pt act p, prm.parts pt act = some p → ∀ e ∈ p.covered, e.2.2 = W
 
 theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
@@ -85,13 +86,15 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
   case scopeExit =>
     intro e he
     rcases h e he with ⟨q, gone, mem⟩ | ⟨q, eq⟩ | ⟨q, g, ws, eq, mem⟩ | ⟨q, ended, rest, eq, mem⟩ |
-      ⟨caller, at_, t, given, eq⟩ | eq
+      ⟨caller, at_, t, given, eq⟩ | eq | ⟨q, p, given, mem⟩
     · exact hw.release q act gone e mem
     · exact hw.displaced q act _ eq
     · exact hw.discarded q g ws eq _ mem
     · exact hw.remaining q act ended rest eq e mem
     · exact eq.trans (hw.target caller at_ t given)
     · exact eq.trans hw.handleWalk
+    · obtain ⟨c, covered, rfl⟩ := List.mem_map.mp mem
+      exact hw.parts q act p given c covered
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderAt c.params c.source) W :=
@@ -207,7 +210,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
     RowsFixed c c.headerAt W := by
   have walks : c.marking.base.params.Walks c.marking.base.source W := by
     refine ⟨hw.create, hw.release, hw.remaining, hw.resultRelease, hw.target, fun pt act w eq => ?_, hw.discarded,
-      hw.handleWalk⟩
+      hw.handleWalk, hw.parts⟩
     have eq : (if c.marks pt.fn pt.pos then some TargetValue.vacant else c.base.params.displaced c.base.source pt act) =
         some (.held w) := eq
     split at eq

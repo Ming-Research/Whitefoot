@@ -114,7 +114,7 @@ theorem overlapCase_walks (src : Source) : overlapCaseParams.Walks src firstCase
   have h := firstCase_walks src
   { create := h.create, release := fun _ _ _ _ he => (List.not_mem_nil he).elim, remaining := h.remaining,
     resultRelease := h.resultRelease, target := h.target, displaced := h.displaced, discarded := h.discarded,
-    handleWalk := h.handleWalk }
+    handleWalk := h.handleWalk, parts := h.parts }
 
 /-- Put the release walk of the variant's code back in a kept machine. -/
 def stallFix : Machine SourcePt → Machine SourcePt :=

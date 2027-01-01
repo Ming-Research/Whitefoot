@@ -577,6 +577,11 @@ theorem rowTest_along {r r' : Row Bool} (h : Follows f r r') : TestAlong f (rowT
   | refused h => exact h.elim
   | finish h => cases h <;> first | exact .result _ | exact .outside _
 
+/-- How a point takes a value apart, its temporaries under their other names. -/
+def _root_.Kernel.TakenParts.renamed (f : Root → Root) (p : TakenParts) : TakenParts where
+  copy := p.copy
+  covered := p.covered.map fun c => (c.1, c.2.1.renamed f, c.2.2)
+
 /-- What the later parts give the rows names the activation only as the
 owner of its bindings: a change of names that takes one activation's bindings
 to another's takes the releases of the one to those of the other. -/
@@ -586,6 +591,8 @@ structure ReaderFollows (prm : RowParams) : Prop where
   remaining : ∀ {f : Root → Root} {a a' : ActId}, (∀ n, f (.binding a n) = .binding a' n) → ∀ pt gone,
     prm.remaining pt a' gone = (prm.remaining pt a gone).map (releasesRenamed f)
   displaced : ∀ src pt a a', prm.displaced src pt a' = prm.displaced src pt a
+  parts : ∀ {f : Root → Root} {a a' : ActId}, (∀ n, f (.binding a n) = .binding a' n) → ∀ pt,
+    prm.parts pt a' = (prm.parts pt a).map (TakenParts.renamed f)
 
 /-! ## The statements' rows -/
 
@@ -613,6 +620,66 @@ theorem takeHeld_along {ps ps' : List (Place × Option Bool)} {k l : List Held �
   induction ps generalizing k l with
   | nil => exact hk []
   | cons e ps ih => exact takeOne_along e.1 e.2 fun h => ih fun hs => hk (h :: hs)
+
+theorem takeParts_along (parts : Option TakenParts) (p : Place) {k l : Held → Row P}
+    (hk : ∀ h, Along f C (k h) (l (h.renamed f))) :
+    Along f C (takeParts parts p k) (takeParts (parts.map (TakenParts.renamed f)) (p.renamed f) l) := by
+  cases parts with
+  | none => exact .outside _
+  | some t => exact takeOne_along p (some t.copy) hk
+
+private theorem coveredWrites_renamed (v : Owned) (cs : List (Nat × Place × (Owned → List ObjId))) :
+    coveredWrites v (cs.map fun c => (c.1, c.2.1.renamed f, c.2.2)) =
+      (coveredWrites v cs).map fun ws => ws.map fun w => (w.1.renamed f, w.2.renamed f) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    obtain ⟨i, q, walk⟩ := c
+    simp only [List.map_cons, coveredWrites, ih]
+    cases (partsOf v)[i]?.bind id <;> cases coveredWrites v cs <;> rfl
+
+private theorem covering_renamed (parts : Option TakenParts) (left : List Nat) (v : Owned) :
+    (parts.map (TakenParts.renamed f)).bind (·.covering left v) =
+      (parts.bind (·.covering left v)).map fun e =>
+        (e.1.map fun w => (w.1.renamed f, w.2.renamed f), releasesRenamed f e.2) := by
+  cases parts with
+  | none => rfl
+  | some p =>
+    have index : (p.renamed f).covered.map (·.1) = p.covered.map (·.1) := by
+      simp only [TakenParts.renamed, List.map_map]
+      rfl
+    have owed : (p.renamed f).covered.map (·.2) = releasesRenamed f (p.covered.map (·.2)) := by
+      simp only [TakenParts.renamed, releasesRenamed, List.map_map]
+      rfl
+    have writes : coveredWrites v (p.renamed f).covered =
+        (coveredWrites v p.covered).map fun ws => ws.map fun w => (w.1.renamed f, w.2.renamed f) :=
+      coveredWrites_renamed v p.covered
+    show (p.renamed f).covering left v = (p.covering left v).map _
+    unfold TakenParts.covering
+    rw [index, owed, writes]
+    split
+    · cases coveredWrites v p.covered <;> rfl
+    · rfl
+
+private theorem parts_copy (parts : Option TakenParts) :
+    (parts.map (TakenParts.renamed f)).any (·.copy) = parts.any (·.copy) := by
+  cases parts <;> rfl
+
+theorem withCovered_along (parts : Option TakenParts) (left : List Nat) (v : Owned)
+    {k l : List (Place × Held) → List (Place × (Owned → List ObjId)) → Row P}
+    (hk : ∀ ws rel, Along f C (k ws rel)
+      (l (ws.map fun w => (w.1.renamed f, w.2.renamed f)) (releasesRenamed f rel))) :
+    Along f C (withCovered parts left v k) (withCovered (parts.map (TakenParts.renamed f)) left v l) := by
+  unfold withCovered
+  rw [covering_renamed]
+  generalize parts.bind _ = made
+  by_cases none_ : left.isEmpty = true
+  · rw [if_pos none_, if_pos none_]
+    exact hk [] []
+  · rw [if_neg none_, if_neg none_]
+    cases made with
+    | none => exact .outside _
+    | some e => exact hk e.1 e.2
 
 theorem propagate_along (outcome : Owned → Except String (Bool × Owned)) {ok ok' : Owned → Row P}
     {err err' : Held → Row P} (good : ∀ x, Along f C (ok x) (ok' x))
@@ -990,8 +1057,8 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
   have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
     intro i
     simp only [listSlot, own]
-  simp only [stmtRow, routeReturn, own, slot, rd.release names, rd.displaced src pt act act', releases_isEmpty,
-    List.length_map]
+  simp only [stmtRow, routeReturn, own, slot, rd.release names, rd.displaced src pt act act', rd.parts names,
+    parts_copy, releases_isEmpty, List.length_map]
   repeat' first
     | with_reducible exact .outside _
     | with_reducible exact .finish (.goto _)
@@ -1023,9 +1090,12 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible refine write_range _ _ _ _ ?_
     | with_reducible exact start_bound _ _ _ _ _
     | with_reducible exact start_whole _ _ _ _
+    | refine write_ref _ _ _ (.read _ fun h _ => ?_)
     | (with_reducible refine takeHeld_along ?_ fun hs => ?_
        · listed)
     | with_reducible refine takeOne_along _ _ fun h => ?_
+    | with_reducible refine takeParts_along _ _ fun h => ?_
+    | with_reducible refine withCovered_along _ _ _ fun ws rel => ?_
     | with_reducible refine take_along _ fun h => ?_
     | with_reducible refine .read _ fun h _ => ?_
     | with_reducible refine handles_along names _ fun os => ?_

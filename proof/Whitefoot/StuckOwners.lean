@@ -215,6 +215,8 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "what is left of a binding a part moves out of waits for part L4",
      .exact "whether an assignment's target holds a value waits for part L4",
      .exact "whether a held result's type has copy waits for part L3",
+     .exact "whether a chosen value's type has copy waits for part L4",
+     .exact "the fields a pattern leaves to `..` wait for part L4",
      .exact "a call statement's results with no release",
      .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",

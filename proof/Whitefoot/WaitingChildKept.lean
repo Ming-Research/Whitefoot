@@ -263,6 +263,7 @@ private theorem relay_walks (src : Source) : relayParams.Walks src firstCaseWalk
   displaced := (firstCase_walks src).displaced
   discarded := (firstCase_walks src).discarded
   handleWalk := (firstCase_walks src).handleWalk
+  parts := (firstCase_walks src).parts
 
 theorem relay_codeFixed :
     CodeFixed relayCode (atomicHeaderAt relayParams relaySource) firstCaseWalk :=

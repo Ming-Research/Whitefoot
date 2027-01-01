@@ -65,13 +65,14 @@ private theorem ownedAll_some {args : List (String × Held)} {vs : List Owned}
 /-- A release the parameters owe an activation: of a binding an edge leaves, of
 the value an assignment displaces, of a call statement's result, of what is
 left of a binding a part moves out of, of the unused result of a function with
-no source body, by the walk its instance gives, or of a handle no binding
-takes. -/
+no source body, by the walk its instance gives, of a handle no binding takes,
+or of a field that a pattern leaves to `..` [PROV-7]. -/
 def RowParams.Owes (prm : RowParams) (src : Source) (act : ActId) (e : Place × (Owned → List ObjId)) : Prop :=
   (∃ q gone, e ∈ prm.release q act gone) ∨ (∃ q, prm.displaced src q act = some (.held e.2)) ∨
     (∃ q g ws, prm.discarded q g = some ws ∧ e.2 ∈ ws) ∨
     (∃ q ended rest, prm.remaining q act ended = some rest ∧ e ∈ rest) ∨
-    (∃ caller at_ t, prm.target caller at_ = some t ∧ e.2 = t.release) ∨ e.2 = prm.handleWalk
+    (∃ caller at_ t, prm.target caller at_ = some t ∧ e.2 = t.release) ∨ e.2 = prm.handleWalk ∨
+    ∃ q p, prm.parts q act = some p ∧ e ∈ p.covered.map (·.2)
 
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program.
@@ -206,7 +207,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     RowFinishes (fun c => Control.FromStmt mk prm src pt act f pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, takeParts, withCovered, ObjectOp.apply]
   refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Follow the row constructors. At a start, splitting the ownedAll
   -- test gives its success equation. Reduce a value initializer's
@@ -224,7 +225,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
              exact Or.inr (Or.inl ⟨_, by assumption⟩)
          | exact fun _ he => by
              obtain rfl := List.mem_singleton.mp he
-             exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))
+             exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
          | (rename_i found
             obtain ⟨c, _, found⟩ := Option.bind_eq_some_iff.mp found
             obtain ⟨at_, given⟩ := instanceOf?_target found
@@ -247,6 +248,8 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
          | (obtain rfl := List.mem_singleton.mp own
             exact Or.inr (Or.inl ⟨_, by assumption⟩))
          | exact Or.inr (Or.inr (Or.inl ⟨_, _, _, by assumption, (List.of_mem_zip own).2⟩))
+         | (obtain ⟨p, given, _, rfl⟩ := TakenParts.covering_some (by assumption)
+            exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨_, p, given, own⟩))))))
        · exact Or.inl gone)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => ⟨True.intro, True.intro⟩)
         (fun _ _ _ _ _ _ => ⟨True.intro, True.intro⟩) (fun _ _ _ _ => ⟨True.intro, True.intro⟩)

@@ -31,6 +31,12 @@ theorem bodyReader_follows {T : Type} [DecidableEq T] (b : ReadBodies T) (tc : T
     ReaderFollows (b.params tc prm) where
   release names pt gone := releaseParam_follows tc b.edge names pt gone
   displaced _ _ _ _ := rfl
+  parts names pt := by
+    change b.taken tc pt _ = (b.taken tc pt _).map _
+    unfold ReadBodies.taken
+    cases b.takenAs tc pt with
+    | none => rfl
+    | some e => simp [TakenParts.renamed, Place.renamed, Place.binding, names, Function.comp_def]
   remaining := by
     intro f a a' names pt gone
     change b.remaining tc pt a' = (b.remaining tc pt a).map (releasesRenamed f)
@@ -53,6 +59,7 @@ theorem ReaderFollows.marking {c : SiteCode} (h : ReaderFollows c.base.params) :
     ReaderFollows c.marking.base.params where
   release := h.release
   remaining := h.remaining
+  parts := h.parts
   displaced src pt a a' := by
     simp only [SiteCode.marking, h.displaced src pt a a']
 

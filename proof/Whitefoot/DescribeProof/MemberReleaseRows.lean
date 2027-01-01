@@ -47,7 +47,7 @@ private theorem discarded {ns : List String} {ws : List (Owned → List ObjId)}
 set_option maxHeartbeats 4000000 in
 private theorem statement (rd : ReaderFollows prm) (pt : SourcePt) (f : SourceFn) (pi : PosInfo) :
     RowFinishes (LocalSlots a) (stmtRow (fun q _ => q) prm src posInfo pt a f pi) := by
-  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, takeParts, withCovered, ObjectOp.apply]
   refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   repeat' first
     | exact .outside _
@@ -62,6 +62,8 @@ private theorem statement (rd : ReaderFollows prm) (pt : SourcePt) (f : SourceFn
          | (cases own; done)
          | exact discarded own
          | (obtain rfl := List.mem_singleton.mp own; exact ⟨_, rfl⟩)
+         | (obtain ⟨p, given, _, rfl⟩ := TakenParts.covering_some (by assumption)
+            exact coveredRoot rd given own)
        · exact releases rd q gone e mem)
     | exact RowFinishes.of_targetRow (fun _ _ _ _ => True.intro)
         (fun _ _ _ _ _ _ => True.intro) (fun _ _ _ _ => True.intro)

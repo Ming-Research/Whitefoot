@@ -52,16 +52,19 @@ theorem firstCase_follows : ReaderFollows firstCaseParams where
   release names pt gone := releasesOf_follows firstCaseLive names pt gone
   remaining _ _ _ := rfl
   displaced _ _ _ _ := rfl
+  parts _ _ := rfl
 
 theorem secondCase_follows : ReaderFollows secondCaseParams where
   release names pt gone := bindings_follow names id (fun _ => secondCaseWalk) (gone.filter fun b => secondCaseLive.contains (pt.fn, b))
   remaining _ _ _ := rfl
   displaced _ _ _ _ := rfl
+  parts _ _ := rfl
 
 theorem overlapCase_follows : ReaderFollows overlapCaseParams where
   release _ _ _ := rfl
   remaining _ _ _ := rfl
   displaced _ _ _ _ := rfl
+  parts _ _ := rfl
 
 end RowsAlong
 end Kernel

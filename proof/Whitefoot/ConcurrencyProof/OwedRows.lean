@@ -597,6 +597,12 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
       have some_ := C.carried.right prod (List.mem_of_find?_eq_some right)
       rw [kind] at some_
       exact .inr ⟨prod, some_⟩
+  have propagating : forwards pi.stmt = true → returning := by
+    intro forwarded
+    obtain ⟨prod, some_⟩ := Bool.and_eq_true_iff.mp forwarded
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp some_
+    obtain ⟨rhs, right, _⟩ := Option.bind_eq_some_iff.mp he
+    exact .inr ⟨by simpa using prod, rhs, right⟩
   have leaves : returning → ∀ x, ¬ Owed f.body pt.pos 0 x := by
     intro h x
     rcases origin h with prod | ⟨prod, rhs⟩
@@ -666,8 +672,8 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     rintro prod c rest kids ⟨ck, call⟩
     exact C.starts_context (.inr (whole_here C.carried prod kids call))
   clear edge_ tests completing next_
-  simp only [stmtRow, routeReturn]
-  refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
+  simp only [stmtRow, routeReturn, takeParts, withCovered]
+  refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
     | with_reducible exact .outside _
@@ -691,6 +697,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
          | exact jumpNext
+         | exact jumpTest
          | exact jumpResume (by assumption)
          | exact jumpEnter
          | exact jumpGive (by assumption) (by assumption)
@@ -699,6 +706,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact jumpContinue (by assumption) (by assumption) fun _ eq => .inr (by cases eq; rfl)
          | exact toTwelve (.inl (by assumption))
          | exact toTwelve (.inr ⟨by assumption, _, by assumption⟩)
+         | exact toTwelve (propagating (by assumption))
          | (refine fromThirteen (by assumption) (by first | exact .inl (by assumption) | exact .inr (by assumption)) ?_
             by_cases starts : startsWhole f.body = true
             · exact .inl ⟨ite_eq_left starts, starts⟩
@@ -739,6 +747,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible refine .finish _ ?_
        first
          | exact own (by omega)
+         | exact own (by unfold leavePhase; omega)
          | exact chosen (by assumption)
          | exact goes (goes_enter C.at' (by assumption))
          | exact afterEnd (by assumption)
@@ -746,17 +755,21 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact C.returns five six (atEnd (.inr (.inl (by assumption)))) (.inr (.inl (by assumption)))
          | exact C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption)))
          | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
+         | exact C.returns five six (leaves (propagating (by assumption))) (.inr (.inr (by assumption)))
          | exact C.joined other (atEnd (.inr (.inr (by assumption))))
              (.inl ⟨rfl, (C.fits.whole (by assumption)).2 t C.at'⟩)
          | exact C.joined other (leaves (.inl (by assumption))) (.inr rfl)
          | exact toJoin (.inl (by assumption)) (by assumption)
          | exact toJoin (.inr ⟨by assumption, _, by assumption⟩) (by assumption)
+         | exact toJoin (propagating (by assumption)) (by assumption)
          | exact ended (atEnd (.inr (.inl (by assumption))))
              (.inl ⟨.inl rfl, C.fits.final (.inr (by assumption)) t C.at', .inr (.inl (by assumption))⟩)
          | exact ended (leaves (.inl (by assumption)))
              (.inl ⟨.inl rfl, origin (.inl (by assumption)), .inr (.inr (by assumption))⟩)
          | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩))
              (.inl ⟨.inl rfl, origin (.inr ⟨by assumption, _, by assumption⟩), .inr (.inr (by assumption))⟩)
+         | exact ended (leaves (propagating (by assumption)))
+             (.inl ⟨.inl rfl, origin (propagating (by assumption)), .inr (.inr (by assumption))⟩)
          | exact started (spawnOf_fn (by assumption)) (by first | assumption | rfl)
              (standing (by assumption) (by assumption) (spawnOf_marked (by assumption)))
              (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (spawnOf_marked (by assumption)))))

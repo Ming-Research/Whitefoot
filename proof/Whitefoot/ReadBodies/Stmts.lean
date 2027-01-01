@@ -714,7 +714,7 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
     | _, _ => none
   if leavePhase 0 ≤ at_.phase then
     let k := at_.phase - leavePhase 0
-    if (propagated? s).isSome then takeOutcome at_ k taken
+    if forwards s then takeOutcome at_ k taken
     else if selects s then takeArm at_ k taken
     else go at_ (testEdge at_.f.body at_.pos s at_.next k) taken
   else match s.prod, at_.phase with

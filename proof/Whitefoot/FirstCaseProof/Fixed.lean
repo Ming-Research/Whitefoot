@@ -61,6 +61,7 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src firstCaseWalk
       decide
     · cases walk
   handleWalk := rfl
+  parts := by simp [firstCaseParams]
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk :=

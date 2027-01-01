@@ -146,6 +146,21 @@ theorem releaseRoot {prm : RowParams} (rd : ReaderFollows prm) {pt : SourcePt} {
   change ∃ n, localRoot a d.1.root = .binding a n
   cases d.1.root <;> exact ⟨_, rfl⟩
 
+open RowsAlong in
+/-- So do the temporaries of the fields a pattern leaves to `..`. -/
+theorem coveredRoot {prm : RowParams} (rd : ReaderFollows prm) {pt : SourcePt} {a : ActId} {p : TakenParts}
+    (given : prm.parts pt a = some p) {e : Place × (Owned → List ObjId)} (mem : e ∈ p.covered.map (·.2)) :
+    ∃ n, e.1.root = .binding a n := by
+  have fixes : ∀ n, localRoot a (.binding a n) = .binding a n := fun _ => rfl
+  have mapped := rd.parts fixes pt
+  rw [given] at mapped
+  have eq : p = p.renamed (localRoot a) := Option.some.inj mapped
+  rw [eq] at mem
+  obtain ⟨c, covered, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨d, _, rfl⟩ := List.mem_map.mp covered
+  change ∃ n, localRoot a d.2.1.root = .binding a n
+  cases d.2.1.root <;> exact ⟨_, rfl⟩
+
 theorem Located.memberRelease (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
     {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs)
     {w : MemberAt} (inside : f.point.inside = some w)
@@ -161,6 +176,7 @@ theorem Located.memberRelease (h : Located c m) {s : Strand SourcePt} (hs : s �
   simp [MemberAt.place, slot, inside, homeIn]
 
 #print axioms releaseRoot
+#print axioms coveredRoot
 #print axioms Located.memberRelease
 #print axioms Located.history
 #print axioms Located.release
