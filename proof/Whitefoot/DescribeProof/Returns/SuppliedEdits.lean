@@ -107,11 +107,13 @@ theorem running_edits {w : Witness R} {permits : HostPermits} {received : start.
     have entry := points _ (List.mem_of_find?_eq_some born) _ top same.symm ⟨_, input.run.entry⟩
     rw [Option.some.inj (entry.symm.trans input.run.first)] at marked
     exact input.row_edits so since before (EntryRows.supplied_from_entry input.run ex since running same marked) row
-  · have finish : Code.rowAt (R.code src) f.point f.act = .finish (.ret []) :=
-      ((points_laid h free).members.1 _ fn last).2.2.2 f.act
-    rw [finish] at row
-    cases row
-    exact fun _ _ => .refl
+  · have reach := newest_reached ex
+    have run : (w.realized src env start received).run.Running n b.s st f :=
+      Realized.run_running.mpr ⟨reach, running.2⟩
+    obtain ⟨k, j, node, _⟩ := realizes_at (h.runsAt free reach).source.1 run
+    have absent : (R.layout src).site f.point = none :=
+      ((points_laid h free).members.1 _ fn last).1
+    cases absent.symm.trans (h.runs.site f.point k j node)
 
 /-- Stop before the machine installs the results in the caller. -/
 theorem through_return {w : Witness R} {permits : HostPermits} {received : start.Formed}

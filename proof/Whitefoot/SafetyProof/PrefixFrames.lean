@@ -68,7 +68,7 @@ theorem Done.checkedFrame
     {result : Store} {raw control : Control SourcePt}
     (sourceRun : execRow st.reach u (i.sourceStore (ms n)) [] =
       .ok result (es.map (RowEvent.renamed (viewNames (ms n).running))) raw)
-    (read : MemberControl.read c.body k d.nodes f rest ((ms n).counts f.origin).started node raw = some control)
+    (read : MemberControl.read result c.body k d.nodes f rest ((ms n).counts f.origin).started node raw = some control)
     (each : i.FrameFacts d (ms n) f k j → ∀ {row now past a added next after},
       RowPrefix st.reach (Code.rowAt i.code f.point f.act) (ms n).store row now past →
       RowAdvance st.reach row now a added next after →

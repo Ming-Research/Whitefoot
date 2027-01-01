@@ -114,17 +114,10 @@ theorem retainedScalar (b : Body Ty) (params : b.params = [])
       | zero => cases get; cases shared
       | succ => cases get
 
-/-- No choice of ownership types can change the object's kind. This
-refutes an intermediate premise, without claiming a stuck execution. -/
-theorem noScalarEntry {C P U : Type} [Code C P] [DecidableEq U] (c : C)
-    (formed : (retained false).Formed) (tc : TypeCells U) (prog : OwnProgram U) (nodes : NodeMap P U) :
-    ¬ EntryRealized (⟨c, retained false, formed⟩ : Started C) tc prog nodes := by
-  intro entry
-  let obj : StartObject := ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
-  have kind : ObjKind.frozen = .shared := (entry.objects 0 obj rfl).1
-  cases kind
-
+-- The same scalar fails the former all-shared condition and meets the
+-- kind-aware entry judgment.
 #print axioms retainedScalar
-#print axioms noScalarEntry
+#print axioms TrustedStarts.retained_not_shared
+#print axioms TrustedStarts.InitialObjects.scalar_realized
 
 end PrefixSafety
