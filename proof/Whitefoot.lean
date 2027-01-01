@@ -3537,6 +3537,7 @@ public import Whitefoot.ReadProgram.CallTokens
 public import Whitefoot.ReadProgram.CallKeys
 public import Whitefoot.ReadProgram.CallLookup
 public import Whitefoot.ReadProgram.CallIdentity
+public import Whitefoot.ReadProgram.CallRewrite
 public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.ReadProgram.ParallelLaws
