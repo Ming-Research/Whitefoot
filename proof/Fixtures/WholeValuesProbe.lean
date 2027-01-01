@@ -15,12 +15,16 @@ def refs (pres posts body : List String) : String :=
 def say (what text : String) : IO Unit :=
   IO.println s!"PROBE {what}: {Judged.problems { what, text }} {unfinished what text (paramsFor [])}"
 
-#eval say "owned 2" (rowsOf narrow "" "" 2)
-#eval say "ref 2" (rowsOf narrow "&" "^" 2)
-#eval say "ref 1 of 2" (rowsOf narrow "&" "^" 1)
-#eval say "ref invariant" (refs ["requires p^.x == r^.x"] [] ["invariant whole: p^ == r^;"])
-#eval say "ref ensures" (refs ["requires p^.x == r^.x"] ["ensures p^ == r^"] [])
-#eval say "ref copies" (refs ["requires p^.x == r^.x"] [] ["let a = p^;", "let b = r^;", "invariant whole: a == b;"])
-#eval say "ref copy" (refs [] [] ["let a = p^;", "invariant whole: a == p^;"])
+def owned (posts body : List String) (top : String := "2_u64") : String :=
+  fnProgram "same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure"
+    (((List.range 2).map fun i => s!"requires forall same{i}(k in 0_u64..2_u64): a[k].g{i} == b[k].g{i}") ++ posts)
+    (body ++ ["return 0_u64;"]) narrow
+
+#eval say "owned 2" (owned ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"] [])
+#eval say "owned 2, one field" (owned ["ensures forall whole(k in 0_u64..2_u64): a[k].g0 == b[k].g0"] [])
+#eval say "owned 2, one field, one element" (owned ["ensures a[0_u64].g0 == b[0_u64].g0"] [])
+#eval say "owned 2, one element" (owned ["ensures a[0_u64] == b[0_u64]"] [])
+#eval say "owned 2, an invariant at one element" (owned [] ["invariant whole: a[0_u64] == b[0_u64];"])
+#eval say "owned struct at the exit" (two single "Marked" ["p.x == r.x", "p.x <= 3_u64"] [] |>.replace "  requires p.x <= 3_u64;" "  ensures p == r;")
 
 end WholeValuesProbe

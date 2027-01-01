@@ -7,11 +7,14 @@ open Kernel RelProbe StateProbe DerivedObligationsTesting
 open DerivedObligations (le at_)
 
 def name (i : Nat) : String := s!"g{i}"
+def wideField (w : Nat) : T → String → Option (Nat × T)
+  | .pair, f => ((List.range w).find? fun i => name i == f).map fun i => (i, u64)
+  | t, f => tField t f
+def wideSteps (w : Nat) : T → List (SStep × T)
+  | .pair => (List.range w).map fun i => (.field (name i), u64)
+  | t => tPartSteps t
 def setting (w : Nat) : StateSetting :=
-  { stSetting with
-    toRelSetting := { RelProbe.setting with
-      field := fun t f => if t == T.pair then (((List.range w).find? fun i => name i == f).map fun i => (i, u64)) else tField t f }
-    partSteps := fun t => if t == T.pair then (List.range w).map fun i => (.field (name i), u64) else tPartSteps t }
+  { stSetting with toRelSetting := { RelProbe.setting with field := wideField w }, partSteps := wideSteps w }
 
 def start (w : Nat) (reqs : List Stated) : State (setting w) :=
   stateAtEntry (setting w)
