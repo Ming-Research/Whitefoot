@@ -1,5 +1,7 @@
 module
 
+import all Init.Data.String.Search
+import all Init.Data.Int.Repr
 import all Init.ShareCommon
 import all Init.Data.Repr
 import all Init.Data.ToString.Extra
@@ -86,17 +88,81 @@ theorem sourceTrees : ReadRecords.treesOf bundle .source = [(file, thirdCaseTree
 
 private def first : Select := fun xs => xs.head?.map (·.2)
 
-private def passes : Verdict → Bool
-  | .accept => true
-  | _ => false
+set_option maxHeartbeats 4000000
 
-set_option maxHeartbeats 4000000 in
+private def projected : Program :=
+  let frame := ReadRecords.frameOf bundle
+  let own := L3.SourceRecord.projectRecords ReadRecords.readItem
+    ([(file, thirdCaseTree)].filter fun a => ReadRecords.belongs bundle frame a.1)
+  { frame with graphs := [(std, { rows := [{ path := ⟨.pkg, ["process"]⟩, deps := [], site := default }] })],
+               records := own ++ [(process, processRecord)] }
+
+private theorem projected_eq : program = projected := by
+  simp only [program, ReadRecords.readProgram, sourceTrees, projected]
+
+private def typed := projected.typed moduleParams types
+
+private def formed : Formed BoundUnit → Option BoundUnit
+  | .ok u => some u
+  | _ => none
+
+private def unit : BoundUnit := (formed (boundUnit typed)).get (by decide +kernel)
+
+private theorem bound : boundUnit typed = .ok unit := by
+  have h : formed (boundUnit typed) = some unit := (Option.some_get _).symm
+  cases he : boundUnit typed <;> rw [he] at h
+  · exact congrArg Formed.ok (Option.some.inj h)
+  · contradiction
+  · contradiction
+
+private def entry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, site := default }
+def entryWalk := walkEntry moduleParams 64 instances typed entry
+
+/-- Operations are checked at their sites. The closure visits only the
+entry, the helper and the supplied process declaration. -/
+theorem reachable :
+    entryWalk.functions.map (fun x => x.1.fn) =
+      [.decl ⟨[], []⟩ "main", .decl ⟨[], []⟩ "total", .decl ⟨std, ["process"]⟩ "exit_status"] ∧
+    entryWalk.ended = true := by
+  decide +kernel
+
+private def reports := unitVerdicts moduleParams first (chapter6Judgments moduleParams types) typed
+
+private theorem own : reports unit.own [] = none := by
+  apply Option.isNone_iff_eq_none.mp
+  decide +kernel
+
+private theorem allModules : reports unit.modules [] = none := by
+  apply Option.isNone_iff_eq_none.mp
+  decide +kernel
+
+private theorem inspected : finishEntry moduleParams instances supplied typed unit entryWalk = [] := by
+  apply List.isEmpty_iff.mp
+  decide +kernel
+
 private theorem concrete : verdict 64 first = .accept := by
-  have h : passes (verdict 64 first) = true := by
-    simp only [verdict, program, ReadRecords.readProgram, sourceTrees]
-    decide +kernel
-  generalize verdict 64 first = v at h ⊢
-  cases v <;> first | rfl | contradiction
+  unfold verdict
+  rw [projected_eq]
+  change check moduleParams 64 first (chapter6Judgments moduleParams types) instances supplied typed = _
+  unfold check
+  rw [bound]
+  have front : ((namedEntries typed).filterMap (entryFunctionFailure typed)).map
+      (fun r => (Stage.resolution, r)) = [] := rfl
+  have names : namedEntries typed = [entry] := rfl
+  have initial := own
+  unfold reports at initial
+  simp only [front, initial]
+  rw [names]
+  change composeEntries moduleParams 64 first (chapter6Judgments moduleParams types)
+    instances supplied typed unit [entry] = _
+  unfold composeEntries
+  have quiet := allModules
+  unfold reports at quiet
+  rw [quiet]
+  have ended := reachable.2
+  have empty := inspected
+  unfold entryWalk at ended empty
+  simp [ended, empty, first]
 
 theorem modules : ThirdCaseModules := by
   refine ⟨64, fun sel valid => ?_⟩
@@ -112,7 +178,7 @@ additional instance visit. The polymorphic operations belong to the prelude. -/
 theorem recordDeclarations :
     program.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
       [[("total", false), ("main", false)], [("ExitStatus", false), ("exit_status", false)]] := by
-  simp only [program, ReadRecords.readProgram, sourceTrees]
+  rw [projected_eq]
   decide +kernel
 
 end Kernel.HeapCase
