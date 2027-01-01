@@ -207,7 +207,7 @@ theorem restore_numbers {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A 
         rw [al.clean r ver t mem (.inr (by rw [eq]; rfl)) type (by rw [ref]; rfl)] at known
         cases known
     have before := prior.known cover al mem own at_ value type ref known valid
-    rcases al.held r ver p mem at_ before with ⟨ordinary, runs⟩ | ⟨q, ks, held, num⟩
+    rcases al.held r ver p mem at_ before with ⟨ordinary, runs⟩ | ⟨q, ks, held, num⟩ | here
     · refine .inl ⟨?_, runs.change ?_⟩
       case refine_2 =>
         intro m es ks content u el typed refers knows safe
@@ -223,7 +223,7 @@ theorem restore_numbers {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A 
       refine ⟨tg, one, settled_return was (target tg one was.at_) same (anchor_tags was.at_ same ?_)⟩
       rintro base keys rfl
       exact empty r ver p base keys u el mem own at_ before valid content typed refers knows
-    · refine .inr ⟨q, ks, held, fun u el typed refers knows => ?_⟩
+    · refine .inr (.inl ⟨q, ks, held, fun u el typed refers knows => ?_⟩)
       obtain ⟨⟨tg, one, mark, other, hit⟩, counted⟩ := num u el typed refers knows
       have now := (kept r ver p _ u el mem at_ before valid held typed refers knows).1 tg one hit
       refine ⟨⟨tg, one, mark, other, now⟩, fun y among => ⟨(counted y among).1, fun z eq => ?_⟩⟩
@@ -236,6 +236,10 @@ theorem restore_numbers {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A 
       intro over
       obtain ⟨dest, tp, lead, hdest⟩ := reached_prefix (tags.upper above) way x rfl over
       cases ((counted y among).2 z eq dest tp ⟨x, tx, hx.1, lead⟩).symm.trans hdest
+    · refine .inr (.inr fun h u el content typed refers knows => ?_)
+      obtain ⟨tg, one, was⟩ := here h u el content typed refers knows
+      obtain ⟨target, _, same⟩ := kept r ver p h u el mem at_ before valid content typed refers knows
+      exact ⟨tg, one, was.returned (target tg one was.hit) same⟩
   · apply Inactive.either
     exact fun g t ty value type ref known => (ok ⟨g, t, ty, value, type, ref, known⟩).elim
 

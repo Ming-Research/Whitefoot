@@ -2317,6 +2317,7 @@ public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 public import Whitefoot.DescribeProof.ClauseReads.RootsLive
 public import Whitefoot.DescribeProof.Headers.Along
 public import Whitefoot.DescribeProof.HeldReferences.ActiveTables
+public import Whitefoot.DescribeProof.HeldReferences.LocalLengths
 public import Whitefoot.DescribeProof.HeldReferences.NumberActs
 public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
 public import Whitefoot.DescribeProof.HeldReferences.NumberArguments

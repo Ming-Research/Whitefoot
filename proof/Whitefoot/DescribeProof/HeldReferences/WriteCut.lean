@@ -215,7 +215,7 @@ theorem TracksEither.spots {σ : StateSetting} {T : State σ} {u : SValuation} {
     (refers : σ.referent t = some ty) (known : T.placesKnown x = true) :
     ∀ y ∈ h.typedPlaces ty, A y.1 y.2 ∨ Wordlike σ s A y.1 := by
   intro y hy
-  rcases track with ⟨ordinary, _⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, _⟩ | ⟨q, ks, value, number⟩ | here
   · obtain ⟨_, _, settled⟩ := ordinary h t ty content typed refers known
     rcases settled.places y hy with spot | word
     · exact .inl spot
@@ -230,6 +230,9 @@ theorem TracksEither.spots {σ : StateSetting} {T : State σ} {u : SValuation} {
     show Wordlike σ s A q
     rw [← place]
     exact wordlike_below word (StateProof.covers_iff.2 ⟨rfl, (List.prefix_append_right_inj n.map.path).2 ⟨[n.count], rfl⟩⟩)
+  · obtain ⟨_, _, length⟩ := here h t ty content typed refers known
+    obtain ⟨_, _, settled⟩ := length.saved
+    exact (settled.places y hy).imp id WordBeside.beside
 
 theorem capture_from_holder {σ : StateSetting} {T : State σ} {u : SValuation} {b : ArrivalAt σ}
     (laws : StateLaws σ) (entry : HasEntry T) (cover : CoversUnder σ T b u)

@@ -81,9 +81,12 @@ theorem typed_put (laws : StateLaws σ) {S T : State σ} (wf : S.WellFormed = tr
     obtain ⟨before, kept⟩ := valid_beside_event apart hist old off formal at_ held refers still
     have spared := spares_of_event gone kept
     refine ⟨before, fun tr el content typed ref known track there => ?_⟩
-    rcases track with ⟨ordinary, _⟩ | ⟨addr, keys, value, number⟩
+    rcases track with ⟨ordinary, _⟩ | ⟨addr, keys, value, number⟩ | here
     · obtain ⟨tg, _, settled⟩ := ordinary _ _ _ content typed ref known
       exact referent_put laws al.aligned settled.places there led put spared (part tg g el settled there spared)
+    rotate_left
+    · obtain ⟨tg, _, length⟩ := here _ _ _ content typed ref known
+      exact (length.put laws al.aligned led put gone kept).typed laws
     obtain rfl := Option.some.inj (content.symm.trans value)
     obtain ⟨sel, counted⟩ := number tr el typed ref known
     have ⟨tg, one, mark, other, hit⟩ := sel

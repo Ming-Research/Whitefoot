@@ -1,11 +1,16 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.LocalLengths
 public import Whitefoot.DescribeProof.HeldReferences.NumberFlow
 public import Whitefoot.DescribeProof.HeldReferences.Edges
 public import Whitefoot.DescribeProof.HeldReferences.NumberBase
 public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 
-/-! # Keeping both kinds of reference at a point -/
+/-! # Keeping each kind of reference at a point
+
+A reference is an ordinary one, the length of the selection a formal
+captured, or the length of a selection from a map the activation reaches
+itself. -/
 
 @[expose] public section
 
@@ -52,7 +57,7 @@ def TracksNumber (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.
         NumberRoot st v tg q ∧ ∀ z : EntriesWord, z.held = .ref q ks → Wordlike σ s A (z.map.below [Layout.lengths])
 
 def TracksEither (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) : Prop :=
-  (Tracked σ st v s A x ∧ TracksRun st v s A x) ∨ TracksNumber st v s A x
+  (Tracked σ st v s A x ∧ TracksRun st v s A x) ∨ TracksNumber st v s A x ∨ TracksLocal σ st v s A x
 
 abbrev AliveNumbers (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :=
   AliveWith σ st v a A (TracksEither st v a.store A)
@@ -66,7 +71,7 @@ theorem TracksEither.selected (track : TracksEither st v s A x) (laws : StateLaw
     SelectedSource σ st v s x h ty ∧ RunInSlots σ st v x h ∧
     ∀ tg ∈ (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)),
       CountedPath σ st v tg.path := by
-  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
   · obtain ⟨sel, slots⟩ := ordinary.selected content typed ref known
     obtain ⟨tg, one, settled⟩ := ordinary h u ty content typed ref known
     refine ⟨sel, slots, fun y mem => ?_⟩
@@ -78,6 +83,7 @@ theorem TracksEither.selected (track : TracksEither st v s A x) (laws : StateLaw
     refine ⟨(sel.facts laws).1, (fun _ _ _ eq => nomatch eq), fun tg mem => ?_⟩
     rw [(counted tg mem).1.1]
     exact fun _ h => nomatch h
+  · exact here.selected content typed ref known
 
 /-- Only an actual, marked scalar of the projected root's own selection needs a table
 comparison beyond the ordinary covered places. -/
@@ -91,13 +97,14 @@ theorem TracksEither.wait (track : TracksEither st v s A x) (laws : StateLaws σ
     {a : ArrivalAt σ} (cover : CoversUnder σ st a v) (same : Shared (coverPlaces σ st v a) s t)
     (inside : ∀ y ty, A y ty → ∃ z ∈ coverPlaces σ st v a, z.covers y = true)
     (tables : NumberTables st v s t x) : TracksEither st v t A x := by
-  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
   · exact .inl ⟨tracked_shared cover same inside ordinary, runs.change fun _ _ _ _ _ _ _ _ _ safe =>
       safe.shared same inside⟩
-  · refine .inr ⟨q, ks, value, fun u ty typed ref known => ?_⟩
+  · refine .inr (.inl ⟨q, ks, value, fun u ty typed ref known => ?_⟩)
     obtain ⟨sel, counted⟩ := number u ty typed ref known
     refine ⟨sel.wait laws cover same (tables u ty typed ref known q ks value sel), fun tg mem =>
       ⟨(counted tg mem).1, fun z eq => wordlike_shared same inside ((counted tg mem).2 z eq)⟩⟩
+  · exact .inr (.inr (here.map fun _ _ _ _ was => was.shared laws cover same inside))
 
 theorem aliveNumbers_wait (laws : StateLaws σ) {a b : ArrivalAt σ} (cover : CoversUnder σ st b v)
     (entry : b.entry = a.entry) (place : b.place = a.place) (same : Shared (coverPlaces σ st v a) a.store b.store)
@@ -124,7 +131,7 @@ theorem TracksEither.copy {y : String} (track : TracksEither st v s A y)
     (targets : st.targetsOf st.nodes.length x = st.targetsOf st.nodes.length y)
     (known : st.placesKnown x = st.placesKnown y) (types : st.tyOf x = st.tyOf y)
     (value : contentIn (evalAll σ v st) x = contentIn (evalAll σ v st) y) : TracksEither st v s A x := by
-  unfold TracksEither Tracked TracksRun TracksNumber SelectsLength at *
+  unfold TracksEither Tracked TracksRun TracksNumber TracksLocal SelectsLength at *
   rw [targets, known, types, value]
   exact track
 
@@ -133,7 +140,7 @@ theorem TracksEither.join {y j : String} {ins : List String} {i : Nat} {t : σ.T
     (took : v.took j = some i) (input : ins[i]? = some y)
     (node : (⟨x, .ver (.joined j ins), t⟩ : SNode σ) ∈ st.nodes)
     (types : st.tyOf x = st.tyOf y) : TracksEither st v s A x := by
-  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
   · refine .inl ⟨tracked_joined wf took input node types ordinary, ?_⟩
     intro m es ks u ty value typed ref known tg mem
     have same := (node_content wf v node).trans (joined_content st v (evalAll σ v st) x t took input)
@@ -141,8 +148,10 @@ theorem TracksEither.join {y j : String} {ins : List String} {i : Nat} {t : σ.T
     rw [active] at mem
     obtain ⟨old, among, rfl⟩ := List.mem_map.mp mem
     exact runs m es ks u ty (same.symm.trans value) (types.symm.trans typed) ref hy old among
+  rotate_left
+  · exact .inr (.inr (here.join wf took input node types))
   have same := (node_content wf v node).trans (joined_content st v (evalAll σ v st) x t took input)
-  refine .inr ⟨q, ks, same.trans value, fun u ty typed ref known => ?_⟩
+  refine .inr (.inl ⟨q, ks, same.trans value, fun u ty typed ref known => ?_⟩)
   obtain ⟨hy, active⟩ := joined_selected wf node input took (evalAll σ v st) known
   obtain ⟨sel, counted⟩ := number u ty (types.symm.trans typed) ref hy
   refine ⟨sel.join wf node input took known, fun tg mem => ?_⟩
@@ -158,7 +167,7 @@ theorem TracksEither.extend {T : State σ} {w : SValuation} (track : TracksEithe
     (roots : ∀ tg h ty, contentIn (evalAll σ v st) x = some h → targetAt σ st v s tg h ty = true → ∀ k b,
       st.rootVer tg.root = some k → st.tyOf k = some b → ∃ k', T.rootVer tg.root = some k' ∧ T.tyOf k' = some b) :
     TracksEither T w s A x := by
-  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
   · refine .inl ⟨tracked_move wf well sub formal keeps took place has roots ordinary, ?_⟩
     intro m es ks u ty value typed ref known y mem
     rw [tyOf_cases wf well sub (.inl has)] at typed
@@ -171,7 +180,9 @@ theorem TracksEither.extend {T : State σ} {w : SValuation} (track : TracksEithe
     subst y
     obtain ⟨key, safe⟩ := runs m es ks u ty value typed ref known tg (by rw [one]; exact List.mem_cons_self)
     exact ⟨key.move alike, safe⟩
-  refine .inr ⟨q, ks, (content_kept wf well sub keeps has).trans value, fun u ty typed ref known => ?_⟩
+  rotate_left
+  · exact .inr (.inr (here.extend wf well sub formal keeps took place has roots))
+  refine .inr (.inl ⟨q, ks, (content_kept wf well sub keeps has).trans value, fun u ty typed ref known => ?_⟩)
   rw [tyOf_cases wf well sub (.inl has)] at typed
   rw [known_in wf well sub has] at known
   obtain ⟨⟨tg, one, length, other, hit⟩, counted⟩ := number u ty typed ref known
@@ -195,7 +206,7 @@ theorem aliveNumbers_join {j : String} {fork : State σ} {inputs : List (State �
   · intro x has roots was
     have wf := take.wf S take.mem
     have formal := JoinCovered.formal_same wf take.jwf take.known
-    rcases was with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
+    rcases was with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
     · refine .inl ⟨tracked_atJoin wf take.jwf take.sub formal fresh i a has (fun tg _ _ _ _ => roots tg) ordinary, ?_⟩
       intro m es ks t ty value typed ref known tg mem
       have keeps := Identities.keeps_atJoin fresh v a i
@@ -211,8 +222,10 @@ theorem aliveNumbers_join {j : String} {fork : State σ} {inputs : List (State �
       have alike := target_alike wf wf take.jwf (fun _ h => h) take.sub (fun _ => rfl) formal keeps
         (targetsOf_ok (wellFormed_iff.mp wf) _ _ _ listed) (fun _ => rfl) (roots tg) old.at_
       exact ⟨key.move alike, safe⟩
+    rotate_left
+    · exact .inr (.inr (here.atJoin wf take.jwf take.sub formal fresh i a has roots))
     have keeps := Identities.keeps_atJoin fresh v a i
-    refine .inr ⟨q, ks, (content_kept wf take.jwf take.sub keeps has).trans value, fun t ty typed ref known => ?_⟩
+    refine .inr (.inl ⟨q, ks, (content_kept wf take.jwf take.sub keeps has).trans value, fun t ty typed ref known => ?_⟩)
     rw [tyOf_cases wf take.jwf take.sub (.inl has)] at typed
     rw [known_in wf take.jwf take.sub has] at known
     obtain ⟨sel, counted⟩ := number t ty typed ref known
@@ -260,12 +273,14 @@ theorem numberPoint_wait (know : FormalsApart.RunsKnown R src) {strand : StrandI
     cases known
   | none =>
     have earlier := prior r ver q mem own at_ still
-    rcases al.held r ver q mem at_ earlier with ⟨ordinary, runs⟩ | ⟨z, ks, value, number⟩
+    rcases al.held r ver q mem at_ earlier with ⟨ordinary, runs⟩ | ⟨z, ks, value, number⟩ | here
     · obtain ⟨_, _, target⟩ := ordinary h t ty content type ref known
       exact referent_shared (b := b) before same target.at_ target.fixed.noLength
         (typed hp r ver q h t ty mem at_ earlier content type ref known)
     · obtain rfl := Option.some.inj (content.symm.trans value)
       have sel := (number t ty type ref known).1
       exact ((sel.wait know.laws before same (keep r ver q mem at_ still t ty type ref known z ks value sel)).facts know.laws).2.2
+    · obtain ⟨tg, _, was⟩ := here h t ty content type ref known
+      exact (was.shared know.laws before same al.inside).typed know.laws
 
 end Kernel.DescribeProof.HeldReferences

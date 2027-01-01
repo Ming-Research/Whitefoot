@@ -1,0 +1,293 @@
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberFlow
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.HeldReferences.NumberBase
+public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
+public import Whitefoot.DescribeProof.HeldReferences.Apart
+public import Whitefoot.DescribeProof.HeldReferences.Named
+
+/-! # The length of a selection from a map the function itself reaches
+
+The map of such a selection lies at or below the place its target's path
+names, which the store holds and the path's steps lead to. The path is kept
+as it is kept for an ordinary reference that a header saved below a cover:
+both know only a prefix of the place. The number itself is kept by the
+check of the map's table.
+-/
+
+@[expose] public section
+
+
+namespace Kernel.DescribeProof.HeldReferences
+
+open StateProof StateProof.Growing StateProof.Extend ReferencesSelect ClauseReads Kernel.WaysKept
+
+variable {σ : StateSetting} {st : State σ} {v : SValuation} {s t : Store}
+  {A B : Place → σ.Ty → Prop} {x : String} {tg : RefTarget} {h : Held} {ty : σ.Ty}
+
+/-- The target as a header saves it below a cover that says it has lengths. -/
+def underLengths (tg : RefTarget) (l : HeaderLoc) : RefTarget :=
+  { tg with capture := .saved l, entriesLength := false, lengths := true }
+
+theorem underLengths_alike {T : State σ} {w : SValuation} (alike : TargetAlike st T v w tg) (l : HeaderLoc) :
+    TargetAlike st T v w (underLengths tg l) := by
+  refine ⟨alike.place, alike.ver, alike.formal, alike.parent, alike.path, fun y mem => ?_, alike.passed⟩
+  simp [underLengths, Capture.operands, Capture.positions, Capture.parent?] at mem
+
+/-- What is known of a length of selected entries whose map is none of the
+projection a formal captured.
+
+- `hit`: the check of the target finds the number in the map's table.
+- `outside`: the target does not start at a formal's own run.
+- `table`: no place the activation writes leads into the table.
+- `saved`: the path's steps are kept as those of a saved reference are. -/
+structure LocalLength (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop)
+    (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
+  mark : tg.entriesLength = true
+  other : tg.capture ≠ .plain
+  hit : targetAt σ st v s tg h ty = true
+  outside : tg.path = [] → st.projectionOf tg.root = none
+  recorded : tg.projection = st.projectionOf tg.root
+  table : ∀ z : EntriesWord, z.held = h → Wordlike σ s A (z.map.below [Layout.lengths])
+  saved : ∃ l : HeaderLoc, l.mode = none ∧ Settled σ st v s A (underLengths tg l) h ty
+
+theorem LocalLength.ref (was : LocalLength σ st v s A tg h ty) : ∃ q ks, h = .ref q ks := by
+  obtain ⟨l, none_, settled⟩ := was.saved
+  exact one_place settled.at_ (by simp [underLengths, Capture.isRun, Capture.mode?, none_])
+
+theorem LocalLength.counted (was : LocalLength σ st v s A tg h ty) : CountedPath σ st v tg.path := by
+  obtain ⟨_, _, settled⟩ := was.saved
+  exact settled.fixed.counted
+
+theorem LocalLength.typed (was : LocalLength σ st v s A tg h ty) (laws : StateLaws σ) : ReferentThere σ s ty h := by
+  obtain ⟨q, ks, rfl⟩ := was.ref
+  exact length_typed laws was.mark was.other was.hit
+
+/-- The length of a selection the activation formed has no captured elements
+to compare its table with. -/
+theorem LocalLength.tables (was : LocalLength σ st v s A tg h ty) : OwnTables st v s t tg h := by
+  intro c g proj _ nil _
+  rw [was.outside nil] at proj
+  cases proj
+
+theorem LocalLength.move {T : State σ} {w : SValuation} (was : LocalLength σ st v s A tg h ty)
+    (alike : TargetAlike st T v w tg) : LocalLength σ T w s A tg h ty := by
+  obtain ⟨l, none_, settled⟩ := was.saved
+  exact ⟨was.mark, was.other, (alike.at_ s h ty).trans was.hit, fun nil => alike.proj.trans (was.outside nil),
+    was.recorded.trans alike.proj.symm, was.table, l, none_, settled_move (underLengths_alike alike l) settled⟩
+
+theorem LocalLength.cond (was : LocalLength σ st v s A tg h ty) (c : Cond) :
+    LocalLength σ st v s A { tg with cond := c } h ty := by
+  obtain ⟨l, none_, settled⟩ := was.saved
+  exact ⟨was.mark, was.other, was.hit, was.outside, was.recorded, was.table, l, none_, settled_cond settled c⟩
+
+theorem LocalLength.shared (was : LocalLength σ st v s A tg h ty) (laws : StateLaws σ) {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) (same : Shared (coverPlaces σ st v a) s t)
+    (inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true) : LocalLength σ st v t A tg h ty := by
+  have tables := was.tables (t := t)
+  obtain ⟨q, ks, rfl⟩ := was.ref
+  obtain ⟨l, none_, settled⟩ := was.saved
+  exact ⟨was.mark, was.other, (length_shared laws cover same tables was.mark was.other was.hit).1, was.outside,
+    was.recorded, fun z eq => wordlike_shared same inside (was.table z eq), l, none_, settled_shared cover same inside settled⟩
+
+theorem LocalLength.more (was : LocalLength σ st v s A tg h ty) (sub : ∀ x tx, A x tx → B x tx)
+    (reach : ∀ x tx, B x tx → Reached σ s A x tx) : LocalLength σ st v s B tg h ty := by
+  obtain ⟨l, none_, settled⟩ := was.saved
+  refine ⟨was.mark, was.other, was.hit, was.outside, was.recorded, fun z eq => ?_, l, none_, settled_more sub reach settled⟩
+  rintro y ty ⟨u, tu, one, way⟩
+  obtain ⟨z', tz, two, first⟩ := reach u tu one
+  exact was.table z eq y ty ⟨z', tz, two, ledFrom_trans first way⟩
+
+/-- Fewer places, where the path's steps are kept among them, lead into no more tables. -/
+theorem LocalLength.within (was : LocalLength σ st v s A tg h ty) (sub : ∀ y ty, B y ty → A y ty)
+    (keep : ∀ l, Settled σ st v s A (underLengths tg l) h ty → Settled σ st v s B (underLengths tg l) h ty) :
+    LocalLength σ st v s B tg h ty := by
+  obtain ⟨l, none_, settled⟩ := was.saved
+  refine ⟨was.mark, was.other, was.hit, was.outside, was.recorded, fun z eq => ?_, l, none_, keep l settled⟩
+  rintro y ty ⟨u, tu, one, way⟩
+  exact was.table z eq y ty ⟨u, tu, sub _ _ one, way⟩
+
+/-- The check of a length finds it at or below the place the target's path names, so
+the target resolves as that of a saved reference does. -/
+theorem under_hit {q : Place} {ks : List Place} (outside : tg.path = [] → st.projectionOf tg.root = none)
+    (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain)
+    (hit : targetAt σ st v s tg (.ref q ks) ty = true) (l : HeaderLoc) (none_ : l.mode = none) :
+    targetAt σ st v s (underLengths tg l) (.ref q ks) ty = true := by
+  obtain ⟨p, k, b, hp, hr, hv, ht, source⟩ := sourceAt_of_targetAt (v' := v)
+    (memo := evalAll σ v st) (tyOf := st.tyOf) hit (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  rcases source with ⟨plain, _⟩ | ⟨_, _, no, _⟩ | ⟨_, _, _, _, parent, hb, check⟩ | ⟨_, _, _, _, _, no, _⟩
+  · exact absurd plain other
+  · cases mark.symm.trans no
+  rotate_left
+  · cases mark.symm.trans no
+  obtain ⟨m, named, number⟩ := (Option.any_eq_true _ _).mp check
+  have over : m.covers q = true := by
+    unfold numberAt at number
+    exact (Bool.and_eq_true_iff.mp number).1
+  have inside : Inside st (underLengths tg l) p parent q := by
+    change ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome = true
+    unfold State.rangeSource RangeSource.versionPath
+    cases proj : st.projectionOf tg.root with
+    | none =>
+      have above : p.covers q = true := by
+        by_cases nil : tg.path = []
+        · rw [ite_eq_left (List.isEmpty_iff.2 nil)] at named
+          rw [Option.some.inj named]
+          exact over
+        · rw [ite_eq_right fun e => nil (List.isEmpty_iff.1 e)] at named
+          obtain ⟨y, hy, upper⟩ := source_covers named
+          rw [proj] at hb
+          have eq := Option.some.inj hb
+          have mem := places_held hy
+          rw [← eq] at mem
+          rw [← List.mem_singleton.1 mem]
+          exact covers_through upper over
+      simp [above, guard]
+    | some c =>
+      have nonempty : tg.path.isEmpty = false := by
+        refine Bool.eq_false_iff.2 fun empty => ?_
+        rw [outside (List.isEmpty_iff.1 empty)] at proj
+        cases proj
+      rw [proj, nonempty] at number
+      obtain ⟨_, es, _, rfl, covered⟩ := Held.holds_range (numberAt_inside number)
+      obtain ⟨y, hy, upper⟩ := List.any_eq_true.mp covered
+      dsimp only
+      cases found : es.find? fun y : Place => y.covers q with
+      | none => exact absurd upper (List.find?_eq_none.mp found y hy)
+      | some y => simp
+  exact (targetAt_iff (tg := underLengths tg l) hp hr hv ht hb rfl).2
+    (.inr (.inl ⟨rfl, by simp [underLengths, Capture.isRun, Capture.mode?, none_], ⟨m, named, over⟩, inside⟩))
+
+/-- The target of a length selects one place. -/
+theorem LocalLength.single (was : LocalLength σ st v s A tg h ty) : tg.capture.mode? = none := by
+  obtain ⟨q, ks, eq⟩ := was.ref
+  have hit := was.hit
+  rw [eq] at hit
+  obtain ⟨_, _, _, _, _, _, _, source⟩ := sourceAt_of_targetAt (v' := v)
+    (memo := evalAll σ v st) (tyOf := st.tyOf) hit (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  have run := source.ref_kind
+  unfold Capture.isRun at run
+  cases kind : tg.capture.mode? with
+  | none => rfl
+  | some m =>
+    rw [kind] at run
+    cases run
+
+/-- A call that keeps the number's check, and the tags above its place, keeps the length. -/
+theorem LocalLength.returned (was : LocalLength σ st v s A tg h ty) (now : targetAt σ st v t tg h ty = true)
+    (tags : ∀ x ∈ heldPlaces h, TagsAbove s t x) : LocalLength σ st v t (UnchangedAbove s t A) tg h ty := by
+  obtain ⟨q, ks, rfl⟩ := was.ref
+  obtain ⟨l, none_, settled⟩ := was.saved
+  refine ⟨was.mark, was.other, now, was.outside, was.recorded, fun z eq => ?_, l, none_,
+    settled_return settled (under_hit was.outside was.mark was.other now l none_) tags tags⟩
+  have above : (z.map.below [Layout.lengths]).covers q = true := by
+    rw [← (Held.ref.inj eq).1]
+    exact covers_iff.mpr ⟨rfl, [z.count], by simp [Place.below, EntriesWord.place]⟩
+  rintro d td ⟨x, tx, hx, path, rfl, way⟩
+  apply Bool.eq_false_iff.mpr
+  intro over
+  obtain ⟨dest, tp, lead, hdest⟩ := reached_prefix ((tags q List.mem_cons_self).upper above) way x rfl over
+  cases (was.table z eq dest tp ⟨x, tx, hx.1, lead⟩).symm.trans hdest
+
+/-- A length whose place lies in no store root that changes is kept. -/
+theorem LocalLength.off (was : LocalLength σ st v s A tg h ty) (laws : StateLaws σ) {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) {r : Root} (agree : AgreeOff r s t)
+    (same : ∀ x tx, x.root ≠ r → (B x tx ↔ A x tx))
+    (off : ∀ x, x ∈ anchors h ∨ x ∈ heldPlaces h → x.root ≠ r) : LocalLength σ st v t B tg h ty := by
+  have tables := was.tables (t := t)
+  obtain ⟨q, ks, rfl⟩ := was.ref
+  obtain ⟨l, none_, settled⟩ := was.saved
+  have root : q.root ≠ r := off q (.inl List.mem_cons_self)
+  have now := length_shared_root laws cover (fun y _ eq x over =>
+    agree.owned fun e => root (eq.symm.trans ((covers_iff.1 over).1.symm.trans e))) tables was.mark was.other was.hit
+  refine ⟨was.mark, was.other, now.1, was.outside, was.recorded, fun z eq => ?_, l, none_,
+    settled_off agree same off settled⟩
+  have here : z.map.root = q.root := by change z.place.root = q.root; rw [(Held.ref.inj eq).1]
+  exact wordlike_off agree (fun y ty ne => (same y ty ne).1) (fun e => root (here.symm.trans e)) (was.table z eq)
+
+/-- The name holds a length of selected entries whose map the activation
+itself reaches. -/
+def TracksLocal (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (x : String) :
+    Prop :=
+  ∀ h t ty, contentIn (evalAll σ v st) x = some h → st.tyOf x = some t → σ.referent t = some ty →
+    st.placesKnown x = true → ∃ tg,
+      (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] ∧
+        LocalLength σ st v s A tg h ty
+
+theorem TracksLocal.map (was : TracksLocal σ st v s A x)
+    (to_ : ∀ tg h ty, contentIn (evalAll σ v st) x = some h → LocalLength σ st v s A tg h ty →
+      LocalLength σ st v t B tg h ty) : TracksLocal σ st v t B x := by
+  intro h u ty content typed ref known
+  obtain ⟨tg, one, here⟩ := was h u ty content typed ref known
+  exact ⟨tg, one, to_ tg h ty content here⟩
+
+theorem TracksLocal.selected (was : TracksLocal σ st v s A x) {h : Held} {u ty : σ.Ty}
+    (content : contentIn (evalAll σ v st) x = some h) (typed : st.tyOf x = some u) (ref : σ.referent u = some ty)
+    (known : st.placesKnown x = true) :
+    SelectedSource σ st v s x h ty ∧ RunInSlots σ st v x h ∧
+    ∀ tg ∈ (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)),
+      CountedPath σ st v tg.path := by
+  obtain ⟨tg, one, here⟩ := was h u ty content typed ref known
+  obtain ⟨q, ks, rfl⟩ := here.ref
+  refine ⟨⟨tg, one, here.hit⟩, (fun _ _ _ eq => nomatch eq), fun y mem => ?_⟩
+  rw [one, List.mem_singleton] at mem
+  subst y
+  exact here.counted
+
+theorem TracksLocal.typed (was : TracksLocal σ st v s A x) (laws : StateLaws σ) : TypedName st v s x := by
+  intro h u ty content typed ref known
+  obtain ⟨tg, _, here⟩ := was h u ty content typed ref known
+  exact here.typed laws
+
+theorem TracksLocal.extend {T : State σ} {w : SValuation} (was : TracksLocal σ st v s A x)
+    (wf : st.WellFormed = true) (well : T.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ T.nodes) (formal : ∀ r, T.formal? r = st.formal? r)
+    (keeps : KeepsInputs st v w) (took : w.took = v.took)
+    (place : ∀ r, (st.rootVer r).isSome = true → w.place r = v.place r) (has : st.has x = true)
+    (roots : ∀ tg h ty, contentIn (evalAll σ v st) x = some h → targetAt σ st v s tg h ty = true → ∀ k b,
+      st.rootVer tg.root = some k → st.tyOf k = some b → ∃ k', T.rootVer tg.root = some k' ∧ T.tyOf k' = some b) :
+    TracksLocal σ T w s A x := by
+  intro h u ty content typed ref known
+  rw [content_kept wf well sub keeps has] at content
+  rw [tyOf_cases wf well sub (.inl has)] at typed
+  rw [known_in wf well sub has] at known
+  obtain ⟨tg, one, here⟩ := was h u ty content typed ref known
+  obtain ⟨next, alike⟩ := target_move wf wf well (fun _ h => h) sub (fun _ => rfl) formal keeps took
+    (place tg.root) has (roots tg _ _ content here.hit) one here.hit
+  exact ⟨tg, next, here.move alike⟩
+
+theorem TracksLocal.join {y j : String} {ins : List String} {i : Nat} {t : σ.Ty}
+    (was : TracksLocal σ st v s A y) (wf : st.WellFormed = true)
+    (took : v.took j = some i) (input : ins[i]? = some y)
+    (node : (⟨x, .ver (.joined j ins), t⟩ : SNode σ) ∈ st.nodes)
+    (types : st.tyOf x = st.tyOf y) : TracksLocal σ st v s A x := by
+  intro h u ty content typed ref known
+  have same := (node_content wf v node).trans (joined_content st v (evalAll σ v st) x t took input)
+  obtain ⟨hy, active⟩ := joined_selected wf node input took (evalAll σ v st) known
+  obtain ⟨tg, one, here⟩ := was h u ty (same.symm.trans content) (types.symm.trans typed) ref hy
+  refine ⟨_, ?_, here.cond (⟨j, i⟩ :: tg.cond)⟩
+  rw [active, one]
+  rfl
+
+theorem TracksLocal.atJoin {S J : State σ} (wS : S.WellFormed = true) (wJ : J.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ J.nodes) (formal : ∀ r, J.formal? r = S.formal? r)
+    {j : String} (fresh : S.namesJoin j = false) (i : Nat) {v : SValuation} (a : ArrivalAt σ)
+    {x : String} (has : S.has x = true) {A : Place → σ.Ty → Prop}
+    (roots : ∀ tg : RefTarget, ∀ k b, S.rootVer tg.root = some k → S.tyOf k = some b →
+      ∃ k', J.rootVer tg.root = some k' ∧ J.tyOf k' = some b)
+    (was : TracksLocal σ S v a.store A x) : TracksLocal σ J (v.atJoin S a j i) a.store A x := by
+  intro h t ty content typed ref known
+  have keeps := Identities.keeps_atJoin fresh v a i
+  rw [content_kept wS wJ sub keeps has] at content
+  rw [tyOf_cases wS wJ sub (.inl has)] at typed
+  rw [known_in wS wJ sub has] at known
+  obtain ⟨tg, one, here⟩ := was h t ty content typed ref known
+  have mem : tg ∈ S.targetsOf S.nodes.length x :=
+    (List.mem_filter.1 (show tg ∈ (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S))
+      by rw [one]; exact List.mem_cons_self)).1
+  have alike := target_alike wS wS wJ (fun _ h => h) sub (fun _ => rfl) formal keeps
+    (targetsOf_ok (wellFormed_iff.1 wS) _ _ tg mem) (fun _ => rfl) (roots tg) here.hit
+  exact ⟨tg, (selected_atJoin wS wJ sub fresh i v a has).trans one, here.move alike⟩
+
+end Kernel.DescribeProof.HeldReferences

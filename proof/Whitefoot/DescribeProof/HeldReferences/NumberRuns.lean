@@ -98,10 +98,14 @@ theorem made_runs (laws : StateLaws σ) (wf : S.WellFormed = true)
 
 theorem TracksEither.run {x : String} (old : TracksEither S u a.store A x) :
     TracksRun S u a.store A x := by
-  rcases old with ⟨_, runs⟩ | ⟨_, _, value, _⟩
+  rcases old with ⟨_, runs⟩ | ⟨_, _, value, _⟩ | here
   · exact runs
-  intro _ _ _ _ _ held
-  cases Option.some.inj (value.symm.trans held)
+  · intro _ _ _ _ _ held
+    cases Option.some.inj (value.symm.trans held)
+  · intro _ _ _ t ty held typed ref known
+    obtain ⟨_, _, was⟩ := here _ t ty held typed ref known
+    obtain ⟨_, _, eq⟩ := was.ref
+    cases eq
 
 theorem slice_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len ref lo hi : String}
     {mode : RangeMode} {e : Term} (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)

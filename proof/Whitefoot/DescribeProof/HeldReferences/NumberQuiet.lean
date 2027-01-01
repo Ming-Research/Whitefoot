@@ -58,10 +58,17 @@ theorem number_no_slice {tc : TypeCells σ.Ty} {s : Store} {ty : Option σ.Ty} {
 theorem number_slice (laws : StateLaws σ) {ref name lo hi : String} {mode : RangeMode}
     {t : σ.Ty} {e : Term} (sliced : sliceAt σ S u a name ref mode lo hi t e = true)
     (track : TracksEither S u a.store A (S.canon ref)) : Tracked σ S u a.store A (S.canon ref) := by
-  rcases track with ⟨ordinary, _⟩ | ⟨q, ks, value, number⟩
+  rcases track with ⟨ordinary, _⟩ | number
   · exact ordinary
-  intro h tr ty _ typed refers known
-  obtain ⟨⟨tg, _, mark, other, hit⟩, _⟩ := number tr ty typed refers known
+  intro h tr ty content typed refers known
+  obtain ⟨q, ks, tg, value, mark, other, hit⟩ : ∃ q ks tg, contentIn (evalAll σ u S) (S.canon ref) = some (.ref q ks) ∧
+      tg.entriesLength = true ∧ tg.capture ≠ .plain ∧ targetAt σ S u a.store tg (.ref q ks) ty = true := by
+    rcases number with ⟨q, ks, value, number⟩ | here
+    · obtain ⟨⟨tg, _, mark, other, hit⟩, _⟩ := number tr ty typed refers known
+      exact ⟨q, ks, tg, value, mark, other, hit⟩
+    · obtain ⟨tg, _, was⟩ := here h tr ty content typed refers known
+      obtain ⟨q, ks, rfl⟩ := was.ref
+      exact ⟨q, ks, tg, content, was.mark, was.other, was.hit⟩
   obtain ⟨_, z, eq, _, table⟩ := length_word laws mark other hit
   unfold sliceAt at sliced
   dsimp only at sliced
@@ -193,9 +200,14 @@ theorem number_atomic (laws : StateLaws σ) {root ver site : String} {ty : σ.Ty
 theorem leave_numbers : LeaveMove (σ := σ) TracksEither := by
   intro S T u w s A B x wf well sub formals keeps took places has roots smaller changeSet old
   have now : TracksEither S u s B x := by
-    rcases old with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩
-    · exact .inl ⟨changeSet ordinary, runs.change fun _ _ _ _ _ _ _ _ _ safe => safe.sub smaller⟩
-    refine .inr ⟨q, ks, value, fun t ty ht hr hk => ?_⟩
+    rcases old with ⟨ordinary, runs⟩ | ⟨q, ks, value, number⟩ | here
+    · refine .inl ⟨fun h t ty content typed ref known => ?_, runs.change fun _ _ _ _ _ _ _ _ _ safe => safe.sub smaller⟩
+      obtain ⟨tg, one, settled⟩ := ordinary h t ty content typed ref known
+      exact ⟨tg, one, changeSet tg h ty content settled⟩
+    rotate_left
+    · exact .inr (.inr (here.map fun tg h ty content was => was.within smaller fun l =>
+        changeSet (underLengths tg l) h ty content))
+    refine .inr (.inl ⟨q, ks, value, fun t ty ht hr hk => ?_⟩)
     obtain ⟨sel, info⟩ := number t ty ht hr hk
     refine ⟨sel, fun tg mem => ⟨(info tg mem).1, fun z eq => ?_⟩⟩
     rintro y ty ⟨p, tp, here, way⟩
