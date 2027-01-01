@@ -584,16 +584,21 @@ theorem ArgumentValues.bindWith {prior next : String → Held → Prop}
     obtain ⟨hw, e, he, hs⟩ := hr
     exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
 
-theorem ArgumentValues.bind {lent : ObjId → Bool} (h : ArgumentValues tc store rt b args (LiveSupport lent store))
-    (ha : act ∉ store.acts) (fresh : ∀ x v, (Root.binding act x, v) ∉ store.roots)
-    (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
-    ArgumentValues tc (bindArgs store act args) rt' b args (LiveSupport lent (bindArgs store act args)) := by
-  refine h.bindWith ha ht ?_
-  intro x _ _ v hv live
+omit [DecidableEq Ty] in
+theorem bindArgs_live {lent : ObjId → Bool} {v : Held} (args : List (String × Held))
+    (fresh : ∀ x w, (Root.binding act x, w) ∉ store.roots)
+    (live : selectorRootsLive lent store v = true) :
+    selectorRootsLive lent (bindArgs store act args) v = true := by
   refine Anchors.live_kept (fun q hq => ?_)
     (.of_all fun x => bindArgs_other store act args (.frozen x) (by simp)) live
   obtain ⟨w, hw⟩ := key_held live hq
   exact bindArgs_get store act args (held_outside fresh hw)
+
+theorem ArgumentValues.bind {lent : ObjId → Bool} (h : ArgumentValues tc store rt b args (LiveSupport lent store))
+    (ha : act ∉ store.acts) (fresh : ∀ x v, (Root.binding act x, v) ∉ store.roots)
+    (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
+    ArgumentValues tc (bindArgs store act args) rt' b args (LiveSupport lent (bindArgs store act args)) := by
+  exact h.bindWith ha ht fun _ _ _ _ _ live => bindArgs_live args fresh live
 
 /-- What an argument selects before it is bound, from what it selects after. -/
 theorem TargetAt.unbind {q : Place} (h : TargetAt tc (bindArgs store act args) rt t q)

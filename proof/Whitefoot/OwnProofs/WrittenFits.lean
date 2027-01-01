@@ -51,6 +51,7 @@ theorem written_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
   obtain ⟨pos, begun, checked, clear, _⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body
   have fits := begun.fits checked path reach run res ours param passed ht
+    (begun.supported checked param passed (.inl (.inl (CallWrites.call_depth stack))))
     fun c hc q hq => not_proper (checked.written_apart passed ht written (begun.plain checked) c hc q hq)
   exact ⟨clear x t param v ts passed ht, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
 
@@ -116,7 +117,9 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
     rw [there]
     rfl
   rcases older with frozen | older
-  · have kept := (begun.frozen path reach run res passed ht (checked.selectors param passed)).1 q
+  · have kept := (begun.frozen path reach run res passed ht
+      (begun.supported checked param passed (.inl (.inl (CallWrites.call_depth stack))))
+      (checked.selectors param passed)).1 q
       (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) frozen
     have same : store.root? z.root = store₀.root? z.root := by
       rw [← (ov_covers_iff.mp above).1, kept, begun.stored]

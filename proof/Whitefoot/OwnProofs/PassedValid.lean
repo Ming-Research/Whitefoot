@@ -329,16 +329,6 @@ theorem Begun.root {w : Ongoing R} {before : Store} {args : List (String × Held
   rw [h.stored]
   exact bindArgs_lookup _ _ _ h.distinct mem
 
-/-- Each reference among them is live. -/
-theorem Begun.live {w : Ongoing R} {before : Store} {args : List (String × Held)} (h : Begun w m₁ before args)
-    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts) :
-    selectorRootsLive R.lent m₁.store v = true := by
-  obtain ⟨y, g, run, act⟩ := h.running
-  obtain ⟨callers, stack⟩ := run.2.2.2.2.2
-  exact FrozenFrames.argument_live h.reached (allAgree_of_agreeing returnAgrees R m₁ h.reached) run.2.1
-    (List.mem_of_find?_eq_some run.2.2.1) (g := g) (by rw [stack]; exact List.mem_cons_self)
-    (by rw [act]; exact h.root passed) ht
-
 /-- **The frozen values a reference the activation was passed names stay to its
 return**, and no event names one, where no place its written paths select covers
 a key set or handle the reference depends on. -/
@@ -347,6 +337,7 @@ theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String
     (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (live : selectorRootsLive R.lent m₁.store v = true)
     (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) :
     (∀ q ∈ v.named, q.root.isFrozen = true → store.root? q.root = m₁.store.root? q.root) ∧
       ∃ new : List Event, (n.afterRow w.call.strand store evs).trace = m₁.trace ++ new.toArray ∧
@@ -356,7 +347,7 @@ theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String
   obtain ⟨_, kept, new, grows, calm⟩ := frozen_through
     (fun q hq nf => (places q (List.mem_append_right _ hq)).resolve_left (by rw [nf]; decide))
     support h.under h.reached.2.2.1 path reach
-    (fun _ => run.2.1) (h.live passed ht)
+    (fun _ => run.2.1) live
   obtain ⟨same, more, longer, quiet⟩ := row_calm reach res w.call.strand
   refine ⟨fun q hq inside => Eq.trans ?_ (kept q hq inside), new ++ more, by rw [longer, grows]; simp, fun e he => ?_⟩
   · cases eq : q.root with
@@ -373,6 +364,7 @@ theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String �
     (path : RunDirectPath R w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (live : selectorRootsLive R.lent m₁.store v = true)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
     (support : ∀ c, w.chosen c → ∀ q ∈ v.support.places, c.covers q = false) :
     (∃ i, lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
@@ -382,7 +374,7 @@ theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String �
   obtain ⟨_, _, run₁, act⟩ := h.running
   obtain ⟨roots, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht
-  obtain ⟨_, events', whole', calm⟩ := h.frozen path reach run res passed ht
+  obtain ⟨_, events', whole', calm⟩ := h.frozen path reach run res passed ht live
     (fun c hc q hq => support c hc q (List.mem_append_right _ hq))
   obtain rfl : events' = events := by
     have eq := congrArg Array.toList (whole'.symm.trans whole)
@@ -460,7 +452,12 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
   have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
   obtain ⟨pos, begun⟩ := call_begun made after pending mode stack row point caller node last called body
-  exact begun.kept path reach run res passed ht targets support
+  refine begun.kept path reach run res passed ht ?_ targets support
+  obtain ⟨y, g, entered, act⟩ := begun.running
+  obtain ⟨_, stack'⟩ := entered.2.2.2.2.2
+  exact FrozenFrames.argument_live after (allAgree_of_agreeing returnAgrees R m₁ after) entered.2.1
+    (List.mem_of_find?_eq_some entered.2.2.1) (g := g) (by rw [stack']; exact List.mem_cons_self)
+    (by rw [act]; exact begun.root passed) ht
 
 end CallWrites
 end Kernel

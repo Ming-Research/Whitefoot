@@ -179,6 +179,10 @@ theorem call_parts (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
 
 variable {R : SeqRun C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 
+omit [Code C P] [DecidableEq Ty] in
+theorem call_depth {frames callers : List (Frame P)} {g : Frame P} (stack : frames = g :: callers) :
+    0 < frames.length := by rw [stack]; simp
+
 /-- Only an unused external argument may rely on a source that the
 entry itself can overwrite. Ordinary calls have positive depth. -/
 def Ongoing.argumentSupport (w : Ongoing R) (before : Store) (x : String) (v : Held) : Prop :=
@@ -210,6 +214,24 @@ theorem Checked.live {w : Ongoing R} {before : Store} {args : List (String × He
   · exact False.elim ((Nat.ne_of_gt called) entry)
   · rw [unused] at read
     cases read
+
+/-- A saved argument can be used through return when it was protected
+by the call or the entry row. An ordinary reference needs only the
+selector backing checked even for unused parameters. -/
+theorem Begun.supported {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : Begun w m₁ before args) (checked : Checked w before args rt) {x : String} {t : Ty} {v : Held}
+    (param : (x, t, BindMode.ref) ∈ w.body.params) (copy : (entryName x, v) ∈ args)
+    (use : (0 < w.call.depth ∨ w.body.inRow x = true) ∨ ∀ q ∈ v.named, q.root.isFrozen = false) :
+    selectorRootsLive R.lent m₁.store v = true := by
+  obtain ⟨u, direct, saved, _⟩ := entry_pair checked.bind.names checked.bind.copies param
+  obtain rfl : u = v := Option.some.inj ((h.root saved).symm.trans (h.root copy))
+  rw [h.stored]
+  apply bindArgs_live args checked.bind.fresh
+  rcases use with used | ordinary
+  · exact checked.live param direct used
+  rcases checked.values.selectors x t param _ direct with live | ⟨_, _, src⟩
+  · exact live
+  exact Anchors.live_iff.mpr ⟨src.1, Anchors.anchored_plain ordinary⟩
 
 /-- No place the activation writes at lies strictly above a target of a
 reference whose parameter its row writes. -/
@@ -455,6 +477,7 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (live : selectorRootsLive R.lent m₁.store v = true)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false) :
     selFitsExcept R.tc before [] t v.sel? = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
   -- What an argument is as its entry copy is what it is as its parameter.
@@ -478,7 +501,7 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
       exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq]; exact consts c)) fit
     have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
     by_cases inside : q.root.isFrozen = true
-    · have kept := (h.frozen path reach run res passed ht (checked.selectors param passed)).1 q
+    · have kept := (h.frozen path reach run res passed ht live (checked.selectors param passed)).1 q
         (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) inside
       refine FitEdit.fit_of_same (FrameStep.get?_of_root (kept.trans ?_)) fit
       rw [h.stored]
@@ -526,6 +549,7 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
     (run : R.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ w.body.params)
     (held : m₁.store.root? (.binding w.call.act x) = some v)
+    (use : (0 < w.call.depth ∨ w.body.inRow x = true) ∨ ∀ q ∈ v.named, q.root.isFrozen = false)
     (apart : ∀ u ts, (entryName x, u) ∈ args → u.targets = some ts → ∀ c, w.chosen c →
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ u.support.places, c.covers q = false) :
     refValid (n.afterRow w.call.strand store evs).trace (.binding f.act (entryName x)) = true ∧
@@ -534,10 +558,11 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
   obtain rfl : u = v := Option.some.inj ((h.root one).symm.trans held)
   obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.mp refers
   have clear := apart u ts two ht
+  have live := h.supported checked param two use
   refine ⟨?_, fun q ks eq => ?_⟩
   · rw [ours]
-    exact (h.kept path reach run res two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
-  obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht (fun c hc => (clear c hc).1)
+    exact (h.kept path reach run res two ht live (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
+  obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht live (fun c hc => (clear c hc).1)
   obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
   have older := (h.under.passed_old h.reached run₁ act₁ (h.root two) ht).1
   subst eq
@@ -691,7 +716,8 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
   obtain ⟨pos, begun, checked, clear⟩ := call_checked made after pending mode stack row point caller node last called body
   obtain ⟨taken, targets⟩ := clear param passed ht read
   have fits := begun.fits checked path reach run res ours (List.mem_of_getElem? param) passed ht
-    fun c hc => (targets c hc).1
+    (begun.supported checked (List.mem_of_getElem? param) passed
+      (.inl (.inl (CallWrites.call_depth stack)))) fun c hc => (targets c hc).1
   exact ⟨⟨_, begun.root passed⟩, taken, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
 
 end CallWrites

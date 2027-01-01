@@ -140,9 +140,10 @@ theorem _root_.Kernel.CallWrites.Begun.frozen_kept {w : Ongoing R.run} {m₁ n :
     (path : RunDirectPath R.run w.call.strand w.call.depth m₁ n) (reach : R.run.Reached n)
     (run : R.run.Running n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) {x : String} {t : Ty}
     {v : Held} {ts : List Place} (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args)
-    (ht : v.targets = some ts) {q : Place} (hq : q ∈ ts) (frozen : q.root.isFrozen = true) :
+    (ht : v.targets = some ts) (called : 0 < w.call.depth) {q : Place} (hq : q ∈ ts) (frozen : q.root.isFrozen = true) :
     store.root? q.root = before.root? q.root := by
-  rw [(h.frozen path reach run res passed ht (checked.selectors param passed)).1 q
+  rw [(h.frozen path reach run res passed ht (h.supported checked param passed (.inl (.inl called)))
+    (checked.selectors param passed)).1 q
     (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) frozen, h.stored]
   refine bindArgs_other _ _ _ _ fun y eq => ?_
   rw [eq] at frozen
@@ -226,7 +227,7 @@ theorem occupied_under {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} 
     (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.run.Reached n)
     (run : R.run.Running n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
-    (ours : f.act = w.call.act) {name : String} {v : Held} {us : List Place}
+    (ours : f.act = w.call.act) (called : 0 < w.call.depth) {name : String} {v : Held} {us : List Place}
     (given : (name, v) ∈ args) (ht : v.targets = some us) {p q : Place} (target : p ∈ us)
     (over : p.covers q = true) (present : before.holds q = true)
     {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
@@ -237,7 +238,7 @@ theorem occupied_under {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} 
   obtain ⟨x, t, param, direct, copy⟩ := passed_reference h checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := h.running
   rcases (h.under.passed_old h.reached run₁ act₁ (h.root copy) ht).1 p target with frozen | older
-  · have same := h.frozen_kept checked (path.onRun R) reach run res param copy ht target frozen
+  · have same := h.frozen_kept checked (path.onRun R) reach run res param copy ht called target frozen
     rw [← (ov_covers_iff.mp over).1] at same
     rw [get?_of_root (q := q) same]
     unfold Store.holds at present

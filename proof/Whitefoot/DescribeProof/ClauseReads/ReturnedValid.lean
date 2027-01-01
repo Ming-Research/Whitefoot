@@ -124,7 +124,21 @@ private theorem returned_of (h : StaticPremises w permits src env start received
     simp [eq] at byRef
   rw [byRef] at inBody
   obtain ⟨rd, hrd, at_root, physical⟩ := target_read_named h.static code hf entered of_f need hp mode pname
-  exact begun.returned checked path reach running res ours inBody root
+  have supported : (0 < W.call.depth ∨ W.body.inRow x = true) ∨
+      ∀ q ∈ held.named, q.root.isFrozen = false := by
+    by_cases called : 0 < W.call.depth
+    · exact .inl (.inl called)
+    -- Only the external entry can lack call-site protection for a
+    -- parameter that the contract reads but the effect row omits.
+    right
+    have plain := (h.frozenUnread n₁ (Realized.run_at.mp begun.reached.2.2.1)).1 _ held root
+    have same : held.named = held.places := by
+      unfold Held.named
+      rw [List.append_assoc]
+      cases held <;> rfl
+    rw [same]
+    exact plain
+  exact begun.returned checked path reach running res ours inBody root supported
     fun u ts given targets => reads boundary of_name i p hi mode rd hrd (at_root.trans pname.symm) physical u ts
       (by rw [pname]; exact given) targets
 

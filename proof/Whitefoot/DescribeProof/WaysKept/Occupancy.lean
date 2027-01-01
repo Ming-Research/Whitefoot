@@ -85,7 +85,8 @@ theorem body_occupied (h : DescribePremises w permits src env start received)
   have grew : made.trace.size ≤ n₁.trace.size := by simpa using first.trace.length_le
   rw [Machine.afterRow_store]
   exact occupied_under begun checked path ownedₙ
-    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began given ht target over present₀
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began
+    (CallWrites.call_depth stack) given ht target over present₀
     valid ((quiet root).trans recorded) (Nat.lt_of_lt_of_le (OtherSteps.last_below recorded) grew) mem
 
 /-- A covered target takes its value from the callee's store. At an
