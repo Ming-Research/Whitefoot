@@ -24,14 +24,14 @@ open CallLanding CallEdges FormsProof _root_.Kernel.DescribeProof.Formed
 theorem first_of_sublist {α : Type} {x y : α} {first rest ys : List α} (sub : (first ++ x :: rest).Sublist (y :: ys))
     (no : x ∉ ys) : first = [] ∧ x = y := by
   have inside : x ∈ first ++ x :: rest := List.mem_append_right _ List.mem_cons_self
-  rcases List.sublist_cons_iff.1 sub with sub | ⟨r, eq, sub⟩
-  · exact absurd (sub.subset inside) no
+  rcases List.sublist_cons_iff.1 sub with all | ⟨r, eq, tail⟩
+  · exact absurd (all.subset inside) no
   · cases first with
     | nil => exact ⟨rfl, (List.cons.inj eq).1⟩
     | cons z zs =>
       have eq : zs ++ x :: rest = r := (List.cons.inj eq).2
       have later : x ∈ r := eq ▸ List.mem_append_right zs List.mem_cons_self
-      exact absurd (sub.subset later) no
+      exact absurd (tail.subset later) no
 
 section Edge
 

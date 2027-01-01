@@ -14,7 +14,7 @@ jobs:
         run: |
           write() {
             printf '%s\n' \
-              "fn extend(window: &Slots<u64, 4>) -> result: u64 writes(window.next), writes(window.len) contract {" \
+              "fn extend(window: &Slots<u64, 4>) -> result: u64 writes(window.len), writes(window.next) contract {" \
               "  requires window^.len < window^.cap;" \
               "  ensures window^.len == entry(window)^.len + 1_u64;" \
               "} {" \
@@ -37,7 +37,7 @@ jobs:
           call='set w^[n] = extend(window: w);'
           apart=$'let x = extend(window: w);\n  set w^[n] = x;'
           write 'writes(w)' "$call" > "$RUNNER_TEMP/whole-row.wf"
-          write 'writes(w.next), writes(w.len)' "$call" > "$RUNNER_TEMP/next-row.wf"
+          write 'writes(w.len), writes(w.next)' "$call" > "$RUNNER_TEMP/next-row.wf"
           write 'writes(w)' "$apart" > "$RUNNER_TEMP/apart.wf"
           write 'writes(w)' 'set w^[n] = 9_u64;' > "$RUNNER_TEMP/without-the-call.wf"
           for name in whole-row next-row apart without-the-call; do

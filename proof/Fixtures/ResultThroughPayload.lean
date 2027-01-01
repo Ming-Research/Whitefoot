@@ -48,7 +48,7 @@ theorem first_step {now : Store} {y : Sel} (step : selStep cells positions now (
 
 theorem held : Stands (st 1) := by
   refine ⟨by decide +kernel, ⟨by decide +kernel, rfl⟩, ⟨⟨value 1, by decide +kernel, rfl⟩, fun y step => ?_⟩,
-    fun q b a _ base => by cases base, fun _ y step => ?_⟩
+    ⟨fun q b a _ base => by cases base, fun _ y step => ?_⟩⟩
   · cases first_step step
     exact ⟨trivial, fun _ _ => trivial⟩
   · cases first_step step
