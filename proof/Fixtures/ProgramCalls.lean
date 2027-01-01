@@ -1173,6 +1173,85 @@ private def incomingAccesses (keys : Prelude.KeySet) : Except String Unit := do
     | .ok _ => none
     | .error why => some s!"{ks.keys.length} keys: {why}"
 
+/-- At the same statement position, either bind the result or update
+the first argument. Both selections use the same map and set through
+different reference bindings. No call from main is assumed. -/
+private def repeatedEntries (update : Bool) := bundle
+  ("fn choose(n: u64, x: &Entries<u8>, y: &Entries<u8>) -> result: u64 reads(x), reads(y) {\n" ++
+   "  return n;\n}\n" ++
+   "fn run(n: u64, m: &ConcurrentHashMap<u8>, keys: &KeySet, alias: &KeySet) -> result: u64 " ++
+   "reads(m), reads(keys), reads(alias) {\n  " ++
+   (if update then "set n" else "let out") ++
+   " = choose(n: n, x: &m^[keys^], y: &m^[alias^]);\n  return " ++
+   (if update then "n" else "out") ++ ";\n}\n" ++
+   "fn main() -> result: unit pure { return unit; }\n")
+
+private def repeatedAccesses (update : Bool) (keys : Prelude.KeySet) : Except String Unit := do
+  let src := repeatedEntries update
+  let b := builtOf given src
+  let some data := readCalls b (outerOf b) [] | throw s!"missing calls: {reprStr (unreadIn src)}"
+  let some f := b.callables.find? (·.inst.fn.name == "run") | throw "missing caller"
+  let pt : SourcePt := { fn := f.name, pos := [0] }
+  let ps := data.points
+  let some (fn, j) := ps.code.nodeOf ps.bodies pt | throw "missing call point"
+  let some (c, input, node) := nodeAt? data.cells ps.bodies.prog (fun _ _ _ => false) fn j |
+    throw "missing ownership node"
+  match node.evs.getLast? with
+  | some (.update ..) => unless update do throw "ordinary call became an update"
+  | some (.call _ _ _ _ false) => if update then throw "update became an ordinary call"
+  | _ => throw "no call event"
+  let caller : ActId := ([], 0)
+  let act : ActId := ([], 1)
+  let table := Place.binding caller "table"
+  let set := Place.binding caller "set"
+  let number := Held.owned (.int 64 false 7)
+  let refs := boundArgs ["m", "keys", "alias"]
+    [("m", .ref table), ("keys", .ref set), ("alias", .ref set)]
+  let absent : Store := { acts := [act, caller], roots :=
+    [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)] ++
+      refs.map (fun (x, h) => (Root.binding act x, h)) }
+  let n := Place.binding act "n"
+  let start := { absent with roots := (n.root, number) :: absent.roots }
+  let row := Code.rowAt ps.code pt act
+  let .read first _ := row | throw "expected a read before either selection"
+  unless first == n do throw "selection before first argument"
+  let .stuck _ := execRow {} row absent [] | throw "passed a missing first operand"
+  let .ok final events (.call entry passed dests resume) := execRow {} row start [] |
+    throw "did not enter choose"
+  let val : Valuation := fun _ => keys.capture
+  let want := nodeAccesses (keyWidths val) c input node.evs
+  let got := RowEvent.accesses events
+  let expected := [n.root, Root.binding act "m", Root.binding act "keys", set.root,
+    Root.binding act "m", Root.binding act "alias", set.root]
+  unless want.length == expected.length && got.map (·.place.root) == expected do
+    throw s!"expected seven reads, node {reprStr (want.map (·.kind))}, row {reprStr (got.map (·.place.root))}"
+  let before := fun i => Row.storeBefore {} pt row start i
+  let matches := fun xs => accessesMatch data.cells val start before act dests xs want
+  if matches (got.drop 1 ++ got.take 1) || matches (got.take 4 ++ got) ||
+      matches (got.take 3 ++ got.drop 4) then
+    throw "accepted reordered, repeated or missing accesses"
+  for i in List.range (expected.length + 1) do
+    let .ok _ es _ := execRow {} (Row.beforeAccess pt i row) start [] | throw s!"stopped at {i}"
+    let reads := RowEvent.accesses es
+    unless reads.map (·.place.root) == expected.take i && reads.all (·.kind == .read) &&
+        accessesMatch data.cells val start before act dests reads (want.take i) do
+      throw s!"prefix mismatch at {i}"
+  let selected := (Sel.entries table keys).capture [set]
+  let args := fun x y => boundArgs ["x", "y"] [("n", number), ("x", x), ("y", y)]
+  let agrees := fun vs => callArgsMatch c ps.bodies.prog val final act input node.evs events
+    (Control.call entry vs dests resume)
+  let missing := (Sel.entries table keys).capture []
+  unless passed == args selected selected && agrees passed &&
+      !agrees (args missing selected) && !agrees (args selected missing) do
+    throw s!"argument or dependency mismatch: {reprStr passed}"
+
+#eval Kernel.Modules.Fixtures.Forms.demand <|
+  [false, true].flatMap fun update =>
+    ([{}, { keys := [[], [0, 255]] }] : List Prelude.KeySet).filterMap fun ks =>
+      match repeatedAccesses update ks with
+      | .ok _ => none
+      | .error why => some s!"update {update}, {ks.keys.length} keys: {why}"
+
 end
 
 end Kernel.ReadProgram.Fixtures
