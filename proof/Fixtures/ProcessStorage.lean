@@ -92,7 +92,7 @@ theorem states (I : ChapterInput) (tc : TypeCells Ty) (hidden : Bool)
   | 1 => cases hidden <;> cases get; cases kind
   | _ + 2 => cases hidden <;> cases get
 
-def observe (g : Given) (p : SourceProgram) (hidden : Bool) :=
+def observe (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) :=
   let a := reader g p.stdRoot
   let r := project g p
   let tc := r.calls.cells
@@ -107,7 +107,27 @@ def observe (g : Given) (p : SourceProgram) (hidden : Bool) :=
 
 /-- The checks refer to one projection. This implication does not use
 compiled evaluation as a proof of either the checks or acceptance. -/
-theorem trusted_iff (g : Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
+theorem original_start (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
+    (historyOK : permits [])
+    (ok : observe g p hidden = (true, true, true, true, true)) :
+    EntryExhaustion.Original (reader g p.stdRoot) permits p
+      (retainedWith (project g p).calls.cells hidden) := by
+  let r := project g p
+  let a := reader g p.stdRoot
+  have initial : permits (Kernel.history (a.startOf p (retainedWith r.calls.cells hidden)).trace) := by
+    cases hidden <;> exact historyOK
+  let m := a.startOf p (retainedWith r.calls.cells hidden)
+  simp only [observe, Prod.mk.injEq, Bool.and_eq_true] at ok
+  obtain ⟨⟨storage, state⟩, bound, entry, ordinary, row⟩ := ok
+  refine EntryExhaustion.original entry ?_
+    initial (confined r bound) (Option.isNone_iff_eq_none.mp ordinary) row
+  obtain ⟨b, get, check⟩ := (Option.any_eq_true _ _).mp storage
+  have body : ((reader g p.stdRoot).bodies p)[0]? = some b := get
+  rw [body]
+  exact formed (Bool.and_eq_true_iff.mp check).2
+    (states r.input r.calls.cells hidden (a.history p m.trace) m.store state)
+
+theorem trusted_iff (g : ReadProgram.Given) (p : SourceProgram) (hidden : Bool) (permits : HostPermits)
     (historyOK : permits [])
     (ok : observe g p hidden = (true, true, true, true, true)) :
     (reader g p.stdRoot).TrustedBase permits p EntryExhaustion.env
@@ -117,19 +137,21 @@ theorem trusted_iff (g : Given) (p : SourceProgram) (hidden : Bool) (permits : H
   · intro base
     exact (contents r.calls.cells hidden).mp base.frozen
   intro scalar
-  let a := reader g p.stdRoot
-  have initial : permits (Kernel.history (a.startOf p (retainedWith r.calls.cells hidden)).trace) := by
-    cases hidden <;> exact historyOK
-  let m := a.startOf p (retainedWith r.calls.cells hidden)
-  simp only [observe, Prod.mk.injEq, Bool.and_eq_true] at ok
-  obtain ⟨⟨storage, state⟩, bound, entry, ordinary, row⟩ := ok
-  refine EntryExhaustion.trusted entry ?_ ((contents r.calls.cells hidden).mpr scalar)
-    initial (confined r bound) (Option.isNone_iff_eq_none.mp ordinary) row
-  obtain ⟨b, get, check⟩ := (Option.any_eq_true _ _).mp storage
-  have body : ((reader g p.stdRoot).bodies p)[0]? = some b := get
-  rw [body]
-  exact formed (Bool.and_eq_true_iff.mp check).2
-    (states r.input r.calls.cells hidden (a.history p m.trace) m.store state)
+  exact (original_start g p hidden permits historyOK ok).trusted ((contents r.calls.cells hidden).mpr scalar)
+
+/-- This is a conditional result about initial storage, independent of
+source acceptance. It makes no claim about executions after the first step. -/
+theorem hidden_initial (g : ReadProgram.Given) (p : SourceProgram) (permits : HostPermits)
+    (historyOK : permits [])
+    (ok : observe g p true = (true, true, true, true, true)) :
+    let a := reader g p.stdRoot
+    let start := retainedWith (project g p).calls.cells true
+    EntryExhaustion.Original a permits p start ∧
+      ¬ FrozenHoldsNoShared (a.startOf p start) := by
+  refine ⟨original_start g p true permits historyOK ok, ?_⟩
+  intro safe
+  have bad := safe (.frozen ([], 1)) (.owned (.handle ([], 0))) rfl ⟨([], 1), Or.inl rfl⟩
+  exact Bool.false_ne_true bad.symm
 
 -- The second entry initializes a local before calling exit_status.
 def observations (name : String) (hidden : Bool) :=
@@ -143,6 +165,8 @@ def observations (name : String) (hidden : Bool) :=
     unless storage && confinedOK && entry && ordinary && actual == (true, true, true, true, true) do
       throw <| IO.userError s!"hidden={hidden}, (storage, confinement, entry, unsupplied, local row), first={reprStr direct}, second={reprStr actual}"
 
+#print axioms hidden_initial
+#print axioms original_start
 #print axioms trusted_iff
 #print axioms confined
 #print axioms formed

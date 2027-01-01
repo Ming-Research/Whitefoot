@@ -41,21 +41,39 @@ def localRow (R : Reader) (src : SourceProgram) (start : EntryStart) : Bool :=
   | .ok .. => true
   | _ => false
 
+/-- The five startup obligations before the exclusion of shared handles
+inside frozen contents. Keep them testable even for the excluded start. -/
+structure Original (R : Reader) (permits : HostPermits) (src : SourceProgram) (start : EntryStart) : Prop where
+  entry : (∃ sig, R.entrySig src = some sig ∧ Receives sig.params start.args ∧
+      EntryMeets (R.setting src) sig (arrivalOf R src start) ∧
+      WritesNoFrozen (R.setting src) sig (arrivalOf R src start)) ∧
+    StartFormed (R.cells src) (R.bodies src)[0]? start
+      (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src)))
+  host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
+    (R.inputTy src) (R.code src) env (R.startOf src start)
+  supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
+  definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
+    (R.startOf src start)
+  choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
+
+theorem Original.trusted {permits : HostPermits} (old : Original R permits src start)
+    (frozen : HandleOrigin.FrozenContents start) : R.TrustedBase permits src env start :=
+  ⟨old.entry, old.host, old.supplied, old.definitions, old.choice, frozen⟩
+
 /-- Each premise is checked on this reader's own code and this start.
 Acceptance remains a separate judgment on the source. -/
-theorem trusted {permits : HostPermits}
+theorem original {permits : HostPermits}
     (checked : entryChecked R src start = true)
     (formed : StartFormed (R.cells src) (R.bodies src)[0]? start
       (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
         (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src))))
-    (frozen : HandleOrigin.FrozenContents start)
     (historyOK : permits (Kernel.history (R.startOf src start).trace))
     (confined : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
     (ordinary : (R.layout src).supplied (R.entryFrame src start).point = none)
     (row : localRow R src start = true) :
-    R.TrustedBase permits src env start where
+    Original R permits src start where
   entry := ⟨entry_of_checked checked, formed⟩
-  frozen := frozen
   host := {
     histories := fun _ reach => (only_start reach).symm ▸ historyOK
     outcomes := by
@@ -81,5 +99,20 @@ theorem trusted {permits : HostPermits}
   choice := by
     intro m st f members cells next _ _ overlap
     cases overlap
+
+/-- Each premise is checked on this reader's own code and this start.
+Acceptance remains a separate judgment on the source. -/
+theorem trusted {permits : HostPermits}
+    (checked : entryChecked R src start = true)
+    (formed : StartFormed (R.cells src) (R.bodies src)[0]? start
+      (StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+        (R.startOf src start).store start) ((R.bodies src).constants (Code.consts (R.code src))))
+    (frozen : HandleOrigin.FrozenContents start)
+    (historyOK : permits (Kernel.history (R.startOf src start).trace))
+    (confined : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
+    (ordinary : (R.layout src).supplied (R.entryFrame src start).point = none)
+    (row : localRow R src start = true) :
+    R.TrustedBase permits src env start :=
+  (original checked formed historyOK confined ordinary row).trusted frozen
 
 end EntryExhaustion
