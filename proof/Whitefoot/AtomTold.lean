@@ -279,8 +279,10 @@ theorem atom_visits {a q : Tree} (atom : AtomShape a) {m : Nat} (sub : ∀ u ∈
       cases of with
       | moved kids => cases kids
       | borrowed kids =>
-        cases place
-        cases kids
+        cases place with
+        | base y ss =>
+          have no : ("place" : String) = "borrow_expr" := (Tree.node.inj (List.cons.inj kids).1).1
+          exact absurd no (by decide +kernel)
       | read kids => exact .inr (.inr (here _ (List.cons.inj kids).1.symm))
     | @move o q' place =>
       cases of with
