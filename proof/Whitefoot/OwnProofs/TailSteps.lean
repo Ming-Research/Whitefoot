@@ -476,11 +476,40 @@ private theorem replacement_values (stack : d.st.frames = d.f :: callers)
     argument_types (d.tailValues rowBoundarySelected ctl).1 fun _ _ mem _ targets q hq =>
       passed_type stack ctl mem targets (.inl ⟨q, hq, rfl⟩)
 
+/-- Removing the top frame retains the declaration of each head that
+supports a frozen argument. A selector cannot name a statement state
+of the departing frame, and a caller binding is outside it. -/
+theorem replacement_positions (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail entry bindings rel) :
+    ArgumentPositions d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings := by
+  intro x t param v mem z pick frozen
+  obtain ⟨y, selected, _, support⟩ := (d.tailEvidence rowBoundarySelected ctl).2 x t param v mem
+  obtain rfl : y = z := Option.some.inj (selected.symm.trans pick)
+  obtain ⟨q, k, a, pos, origin⟩ := support frozen
+  refine ⟨q, k, a, pos.kept_root (.of_all fun _ => rfl) rfl ?_⟩
+  rw [RowShares.boundary_types d.toRowContext.toInput (quiet ctl) d.finalBoundary, row_types stack fun _ hx => hx]
+  by_cases word : ∃ o, q.root = .word o
+  · obtain ⟨o, eq⟩ := word
+    rw [eq]
+    rfl
+  apply callers_type stack
+  refine ⟨?_, fun o eq => word ⟨o, eq⟩, ?_⟩
+  · rcases origin with sel | ⟨name, binding, distinct⟩
+    · exact d.tailSelectors ctl mem pick q sel
+    · intro n eq
+      exact distinct (Root.binding.inj (eq.symm.trans binding)).1
+  · intro n binder o ks bound root
+    rcases origin with sel | ⟨_, binding, _⟩
+    · have leaves := StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran
+      have named := leaves.tails entry bindings rel ctl o
+        ⟨x, v, _, mem, OuterEntry.sel_targets pick, .inr ⟨q, sel, root⟩⟩
+      exact OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
+        ⟨_, _, bound, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ named
+    · cases binding.symm.trans root
+
 /-- A tail transfer removes the old top before typing the new frame.
 A handle of the discarded activation cannot supply a surviving route. -/
 theorem replacement_bindings (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
-    (ctl : d.ctl = .tail entry bindings rel)
-    (positions : ArgumentPositions d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings) :
+    (ctl : d.ctl = .tail entry bindings rel) :
     EntriesTyped.FrameBindings d.R.tc m'.store (d.R.rootTy (next d entry :: callers) m'.store)
       d.b (fresh d) (entryState d.b) := by
   have ran := d.ran
@@ -490,7 +519,7 @@ theorem replacement_bindings (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.
   have low : ∀ w ∈ callers, d.R.order.rank w.act < d.R.order.rank (fresh d) := fun w hw =>
     lower h stack w (List.mem_cons_of_mem _ hw)
   rw [stored]
-  exact bind.frameBindings (replacement_values stack ctl) positions
+  exact bind.frameBindings (replacement_values stack ctl) (replacement_positions stack ctl)
     (fun r out => entered_types rfl rfl (enters ctl) bind low out)
 
 /-- The new frame agrees with the entry state of its function. -/

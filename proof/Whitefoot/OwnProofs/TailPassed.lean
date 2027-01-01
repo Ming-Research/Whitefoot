@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.TailArguments
+public import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # What the parameters of a self-tail transfer receive
@@ -346,11 +347,9 @@ private theorem prefix_back {xs front rest : List (StepR Ty)} {x : Sel} (nd : .d
     (agree : Agree d.b d.f.act u d.store)
     (steps : stepsFrom d.R.tc (d.R.val d.m d.f) d.store x xs = some z)
     (cross : ∀ n, xs[n]? = some .content → ∀ m, stepsFrom d.R.tc (d.R.val d.m d.f) d.store x (xs.take n) = some m →
-      ∀ y, (anchor m).root ≠ .binding d.f.act y) (cut : xs = front ++ .content :: rest) {q : Place}
-    (raw : front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep d.R.tc (d.R.val d.m d.f) d.store w a)
-      (some x) = some (.one q)) :
-    front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep d.R.tc (d.R.val d.m d.f) u w a)
-      (some x) = some (.one q) := by
+      ∀ y, (anchor m).root ≠ .binding d.f.act y) (cut : xs = front ++ .content :: rest) :
+    front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep d.R.tc (d.R.val d.m d.f) u w a) (some x) =
+    front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep d.R.tc (d.R.val d.m d.f) d.store w a) (some x) := by
   subst cut
   have here : (front ++ .content :: rest)[front.length]? = some .content := by simp
   have whole : (front ++ .content :: rest).take front.length = front := by simp
@@ -360,9 +359,8 @@ private theorem prefix_back {xs front rest : List (StepR Ty)} {x : Sel} (nd : .d
     rw [List.foldl_append, there, foldl_none (formationStep d.R.tc (d.R.val d.m d.f) d.store)] at steps
     cases steps
   | some m =>
-    obtain rfl : m = .one q := Option.some.inj ((RowBinding.formation_raw _ _ there).symm.trans raw)
-    have same : stepsFrom d.R.tc (d.R.val d.m d.f) u x front = some (.one q) := by
-      refine fold_congr front x (.one q) (fun h => nd (List.mem_append_left _ h)) there (fun k at_ md reach => ?_)
+    have same : stepsFrom d.R.tc (d.R.val d.m d.f) u x front = some m := by
+      refine fold_congr front x m (fun h => nd (List.mem_append_left _ h)) there (fun k at_ md reach => ?_)
         (agree _ fun y _ => cross _ here _ (by rw [whole]; exact there) y).symm
       have lt := (List.getElem?_eq_some_iff.mp at_).1
       refine (agree _ fun y _ => cross k ?_ md ?_ y).symm
@@ -370,7 +368,7 @@ private theorem prefix_back {xs front rest : List (StepR Ty)} {x : Sel} (nd : .d
         exact at_
       · rw [List.take_append_of_le_length (Nat.le_of_lt lt)]
         exact reach
-    exact RowBinding.formation_raw _ _ same
+    exact (RowBinding.formation_raw front (some x) same).trans (RowBinding.formation_raw front (some x) there).symm
 
 /-- Where the stores agree, the reference records the same key sets and
 handles. -/
@@ -393,9 +391,9 @@ theorem OuterStart.keysAt (start : OuterStart d sa p) {u : Store} (agree : Agree
       cases own
     · exact List.mem_append_right _ (crossed_back (c := d.context) (x := .one ⟨.constant x, []⟩)
         (by rw [written]; exact nd) start there
-        (fun front rest q cut raw => prefix_back nd agree formed
+        (fun front rest _ cut raw => (prefix_back nd agree formed
           (fun _ here _ reach => crossed_away cross written nd start (R := .constant x) rfl formed here reach)
-          (written.symm.trans cut) raw) crossed)
+          (written.symm.trans cut)).trans raw) crossed)
   | holder g t xs _ _ decl nd =>
     obtain ⟨v, x, held, picked, steps, written, start, own, _⟩ := holderStart decl nd formed
     have hr : d.context.body.isRef g.name = true := isRef_of_decl decl
@@ -412,9 +410,74 @@ theorem OuterStart.keysAt (start : OuterStart d sa p) {u : Store} (agree : Agree
       rw [reference_kept agree decl]
       exact inherited
     · exact List.mem_append_right _ (crossed_back (c := d.context) (x := x) (by rw [written]; exact nd) start there
-        (fun front rest q cut raw => prefix_back nd agree steps
+        (fun front rest _ cut raw => (prefix_back nd agree steps
           (fun _ here _ reach => crossed_away cross written nd start own steps here reach)
-          (written.symm.trans cut) raw) crossed)
+          (written.symm.trans cut)).trans raw) crossed)
+
+/-- A self-tail argument records every ordinary candidate for its frozen
+head, including selectors captured earlier in the same row. -/
+theorem OuterStart.selectorsAt (start : OuterStart d sa p) {pre : List (Ev Ty)} {s now : Store}
+    {prior : List RowEvent} (cut : d.boundary pre s prior)
+    (early : Agree d.b d.f.act s d.store) (late : Agree d.b d.f.act now d.store)
+    (formed : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some z)
+    (cross : CrossesOutside d p) :
+    let u := formationStore d.m.store now d.f.act p.root
+    pathSelectors u d.f.act (d.captures pre).selectors p ++
+      crossedHandle d.R.tc d.b (d.R.val d.m d.f) u now d.f.act (d.captures pre).refs p =
+      formedSelectors d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p := by
+  cases start with
+  | constant x xs nd =>
+    unfold resolveFormation at formed
+    rw [RowBinding.direct_resolution (p := ⟨.constant x, xs⟩) nd] at formed
+    obtain ⟨written, start⟩ := direct_start (d := d) (r := .constant x) nd
+    simp only [formationStore, formedSelectors, pathSelectors, crossedHandle]
+    cases h : beforeContent xs with
+    | none => rfl
+    | some front =>
+      obtain ⟨_, split⟩ := beforeContent_split h
+      have plain : StepR.deref ∉ front := by
+        rw [split] at nd
+        exact fun mem => nd (List.mem_append_left _ mem)
+      have eq := prefix_back (x := .one ⟨.constant x, []⟩) nd late formed
+        (fun _ here _ reach => crossed_away cross written nd start (R := .constant x) rfl formed here reach) split
+      simp only [Option.bind_some, RowBinding.direct_resolution (p := ⟨.constant x, front⟩) plain, rootSel, eq]
+  | holder g t xs _ _ decl nd =>
+    obtain ⟨v, x, get, sel, steps, written, start, own, _⟩ := holderStart decl nd formed
+    have hr : d.context.body.isRef g.name = true := isRef_of_decl decl
+    have at_ {u : Store} (agree : Agree d.b d.f.act u d.store) :
+        (u.root? (.binding d.f.act g.name)).bind Held.sel? = some x := by
+      rw [reference_kept agree decl, get]
+      exact sel
+    have he := at_ (u := d.store) (fun _ _ => rfl)
+    have mid := at_ late
+    have middle := (reference_kept late decl).trans get
+    have old := (reference_kept early decl).trans get
+    have keys : pathSelectors now d.f.act (d.captures pre).selectors
+        (⟨.binding g.name, .deref :: xs⟩ : RPlace Ty) = v.selectors := by
+      simp only [pathSelectors, CaptureState.selectors, middle]
+      cases newest : (d.captures pre).rev.find? (·.name == g.name) with
+      | none => rfl
+      | some b =>
+        exact (RowFormedStep.captured_selectors d.toRowContext.toInput _ pre rfl cut newest old
+          (OuterEntry.sel_targets sel)).symm
+    have hr' : d.b.isRef g.name = true := hr
+    simp only [formationStore, formedSelectors, keys]
+    have atEnd : pathSelectors d.store d.f.act (fun _ => none)
+        (⟨.binding g.name, .deref :: xs⟩ : RPlace Ty) = v.selectors := by simp [pathSelectors, get]
+    rw [atEnd]
+    apply congrArg (List.append v.selectors)
+    simp only [crossedHandle, beforeContent]
+    cases h : beforeContent xs with
+    | none => rfl
+    | some front =>
+      obtain ⟨_, split⟩ := beforeContent_split h
+      have eq := prefix_back nd late steps
+        (fun _ here _ reach => crossed_away cross written nd start own steps here reach) split
+      rcases RowBinding.boundary_lookup (d := d.toRowContext.toInput) cut (at_ early) with absent | captured
+      · simp only [Option.map_some, Option.bind_some, resolvePlaceWith, hr', ↓reduceIte, absent, mid,
+          List.lookup, he, eq]
+      · simp only [Option.map_some, Option.bind_some, resolvePlaceWith, hr', ↓reduceIte, captured,
+          List.lookup, he, eq]
 
 end Formation
 
@@ -573,16 +636,23 @@ theorem RowDone.tailFormed (d : RowDone C P Ty) {entry : P} {bindings : List (St
   · rw [arg.keys] at hq
     exact outer.keysAt early formed cross hq
 
+/-- The supporting head is either a recorded selector or a caller
+binding outside the activation that the tail transfer discards. -/
+def RowDone.TailHead (d : RowDone C P Ty) (v : Held) (t : Ty) (z : Sel) : Prop :=
+  z.inFrozen = true → ∃ q k a,
+    EntriesTyped.PositionAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) q k a t z ∧
+      (q ∈ v.selectors ∨ ∃ name, q.root = .binding ([], 0) name ∧ d.f.act ≠ ([], 0))
+
 /-- What each parameter of a self-tail transfer receives, where the row ends:
 an owned value of its type's shape, or a reference that selects what the
 parameter may receive, holding a fitting value, with its key sets live. -/
-theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
+theorem RowDone.tailEvidence (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
     {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     (ctl : d.ctl = .tail entry bindings rel) :
     ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings
         (LiveSupport d.R.lent d.store) ∧
       ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings → ∃ z, v.sel? = some z ∧
-        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
+        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true ∧ d.TailHead v t z := by
   obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
@@ -599,7 +669,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
   have known : ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings →
       ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
       (v.base.isNone || (d.R.tc.rangeElem? t).isSome) = true ∧ ∃ z, v.sel? = some z ∧
-        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
+        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true ∧ d.TailHead v t z := by
     intro x t param v hv
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
     obtain ⟨w, hw, i, p, eq, actual, typed, arg, kind⟩ := call.atParam bind hk
@@ -632,6 +702,42 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     obtain ⟨y, fresh, source⟩ := any_witness typedNow
     have placed := placed_of_source source
     obtain ⟨rfl, checked, freshBefore⟩ := outer.checkedAt cut early late fresh formed away cross
+    have supported : d.TailHead w t y := by
+      intro frozen
+      change y.storage.root.isFrozen = true at frozen
+      obtain ⟨o, root⟩ : ∃ o, y.storage.root = .frozen o := by
+        cases hr : y.storage.root <;> simp [hr, Root.isFrozen] at frozen
+        exact ⟨_, rfl⟩
+      let c := d.captures pre
+      obtain ⟨q, member, j, a, head, replay⟩ := RowFormedStep.replay_position
+        (hs := RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store now d.f.act c.refs c.selectors p)
+        (RowDone.contentsAt (d := d) atNow limit) placed root
+      have origin : q ∈ w.selectors ∨ ∃ name, q.root = .binding ([], 0) name ∧ d.f.act ≠ ([], 0) := by
+        unfold RowEdit.writtenHeads at member
+        rcases List.mem_append.mp member with ordinary | caller
+        · left
+          rw [arg.keys]
+          change q ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p
+          rw [← outer.selectorsAt cut early late formed cross]
+          exact ordinary
+        · right
+          split at caller
+          case isFalse => cases caller
+          rename_i inherited
+          obtain ⟨⟨r, h⟩, _, atPath⟩ := List.mem_flatMap.mp caller
+          split at atPath
+          · obtain ⟨path, _, rfl⟩ := List.mem_map.mp atPath
+            exact ⟨_, rfl, inherited.1⟩
+          · cases atPath
+      have outside : ∀ n, q.root ≠ .binding d.f.act n := by
+        rcases origin with sel | ⟨name, binding, distinct⟩
+        · exact d.tailSelectors ctl hw picked q sel
+        · intro n eq
+          exact distinct (Root.binding.inj (eq.symm.trans binding)).1
+      have pos : EntriesTyped.PositionAt d.R.tc now (d.R.rootTy d.st.frames now) q j a t y := ⟨head, replay⟩
+      refine ⟨q, j, a, pos.kept_root (.of_all fun _ => (late _ fun _ _ no => by cases no).symm)
+        (late _ fun n _ => outside n).symm ?_, origin⟩
+      rw [RowOperands.rootTy_agree d.toRowContext.toInput late]
     -- the reference it forms, in that store
     obtain ⟨u, taken, row, count, path, _⟩ := d.toRowRun.cut _ limit
     obtain rfl : u = now := by
@@ -661,7 +767,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     cases side : y.inFrozen with
     | true =>
       -- what it selects in a frozen value has the type the value was created at
-      refine ⟨?_, kind, y, picked, Bool.or_eq_true_iff.mpr (.inl side)⟩
+      refine ⟨?_, kind, y, picked, Bool.or_eq_true_iff.mpr (.inl side), supported⟩
       have ref : ReferenceAt d.R.tc s (d.R.rootTy d.st.frames s) t w := by
         refine frozen_reference (d := d) picked freshBefore (fun o T top => ?_) ?_ side cut (call.formation actual).1
           (fun _ start => (call.origin actual typed arg).starts start) fun g hg hv => ?_
@@ -720,7 +826,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
         exact side
     have ref : ReferenceAt d.R.tc u (d.R.rootTy d.st.frames u) t w := ref
     have under := lies ref
-    refine ⟨?_, kind, y, picked, ?_⟩
+    refine ⟨?_, kind, y, picked, ?_, supported⟩
     · rw [← typesEnd]
       exact ref.sameRoot picked under boundEnd (late _ fun n _ => away n).symm
     -- a written parameter receives no descriptor word
@@ -757,7 +863,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     obtain ⟨w, sel, _, _, live, _⟩ := (selected C P Ty d _ _ _ cut).2 g hg valid
     exact ⟨w, sel, live⟩
   · intro x t param written q ks hv
-    obtain ⟨ref, _, z, picked, placed⟩ := known x t param _ hv
+    obtain ⟨ref, _, z, picked, placed, _⟩ := known x t param _ hv
     rcases ref with part | word
     · exact part
     by_cases const : ∃ c, q.root = .constant c
@@ -770,5 +876,20 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     have none := RowEdit.wordPos_untyped
       (RowHeldFit.wordPos_of_typed (fun c root => const ⟨c, root⟩) word.word)
     simp [argPlaced, argSelection, Sel.storage, side, written, RowEdit.selectionTyped, none] at placed
+
+/-- What each parameter of a self-tail transfer receives, where the row ends:
+an owned value of its type's shape, or a reference that selects what the
+parameter may receive, holding a fitting value, with its key sets live. -/
+theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
+    {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (ctl : d.ctl = .tail entry bindings rel) :
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings
+        (LiveSupport d.R.lent d.store) ∧
+      ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings → ∃ z, v.sel? = some z ∧
+        argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
+  obtain ⟨values, evidence⟩ := d.tailEvidence selected ctl
+  refine ⟨values, fun x t param v hv => ?_⟩
+  obtain ⟨z, pick, placed, _⟩ := evidence x t param v hv
+  exact ⟨z, pick, placed⟩
 
 end Kernel
