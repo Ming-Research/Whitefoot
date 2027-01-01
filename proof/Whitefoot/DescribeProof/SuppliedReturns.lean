@@ -50,15 +50,19 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
     BeforeReads fun R src _ _ _ prior => PassedAtReturn R src (fun _ _ => True) prior := by
   intro passes apart covered formed typed others rows ways references R w permits src env start received h free m prior so
     s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
-    params v into _ state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
+    params v into _ state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel physical e he name refers
   have code := formed R src h.accepts h.reads
   have lands := h.lands free so.execution
   by_cases inside : R.InSource src entry
-  · exact passed_at_return lands code so.execution (direct_before lands covered so)
+  · exact passed_at_return lands code so.execution
       s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
-      params v into (.inl inside) state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
+      params v into (.inl inside) state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel physical e he name refers
   obtain ⟨under, n, later, below, callers, returns, lt, frames, waits⟩ := ends.returns
-  obtain ⟨next, f, sub, ready, rfl, eq, fresh, bound, stays⟩ := returned_entry h free covered so row returns lt frames waits
+  obtain ⟨next, f, sub, ready, rfl, eq, initial, fresh, bound, _⟩ := returned_entry h free inside so row returns lt frames waits
+  have finalAct := eq.symm.trans initial
+  have entryHistory := history next (sub.trans returns.before)
+  rw [contractHistory, ite_eq_left finalAct] at entryHistory
+  rw [← finalAct] at atEntry
   have madeSo := soFar_before so row.before
   have nextSo := soFar_before so (sub.trans returns.before)
   have lastSo := soFar_before so returns.before
@@ -68,10 +72,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads into five
   have enters : Entering (.call f.point passed dests resume) f.point passed := .inl ⟨_, _, rfl⟩
   obtain ⟨pt, at_, names, _⟩ := owed_row h.accepts h.reads plain state owed row.row enters.passes
-  have point : f.point = pt := by
-    rcases at_ with ⟨_, _, samePt⟩ | ⟨_, _, _, bad⟩
-    · exact (Control.call.inj samePt).1
-    · cases bad
+  have point : f.point = pt := enters.unique at_
   subst pt
   rw [← row.own] at traced
   have gives := passes covered formed typed others rows R w permits src env start received h free made earlier madeSo
@@ -91,7 +92,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   have flagEq : ((R.setting src).referent e.ty).isSome = flag := ((params_apart signed.entered.formed).2.2 _ mem).2
   rw [← flagEq, refers] at mem
   obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
-  have reads : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, by rw [sel]; rfl⟩
+  have reads : info.readsThrough e.name := ⟨c, tag, hs, u, hu, name.symm, (by rw [sel]; rfl), physical⟩
   have ref := (parameter_held (continuation_formed code into state) ret he).2 refers
   obtain ⟨params', ret', passed'⟩ := handed.arguments hv cov
   obtain ⟨e', he', name', held⟩ := parameter_same ret ret' he ref fun e₂ he₂ eq =>
@@ -119,11 +120,15 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   obtain ⟨_, live, _, _, _, rest, stack⟩ := run.began
   have own := (ExitHistory.frame_ids owned live (List.mem_of_find?_eq_some found) f
     (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
+  have running : RunningFrom (R.code src) env (R.startOf src start) n s under k := by
+    refine ⟨reaches_started.1 (newest_reached lastSo.execution), returns.ready.1, returns.running, ?_⟩
+    obtain ⟨_, _, at_, _, pending, mode, stack⟩ := returns.ready
+    cases at_.symm.trans returns.running
+    exact ⟨pending, mode, stack⟩
+  have installation := FrameSlot.ordinary_installation lastSo.execution sub found run.began.2.2.2.1
+    run.began.2.2.2.2.2 returns.running running.2.2.2.1 running.2.2.2.2.2 eq.symm fresh
   obtain ⟨_, valid, final⟩ := SuppliedReferences.kept_at_return h free lastSo.execution returns
-    ⟨reaches_started.1 (newest_reached lastSo.execution), returns.ready.1, returns.running, by
-      obtain ⟨_, _, at_, _, pending, mode, stack⟩ := returns.ready
-      cases at_.symm.trans returns.running
-      exact ⟨pending, mode, stack⟩⟩ eq.symm own sub stays bound arg copy targets keeps
+    running installation.same own bound arg copy targets keeps
   obtain ⟨_, each⟩ := EntryFrame.given (owed_formed h.accepts owed state) ret
   obtain ⟨y, one⟩ := each e he
   rcases one.kind with ⟨no, _⟩ | ⟨_, refs, _⟩
@@ -132,7 +137,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   obtain ⟨_, typedAt, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
   obtain ⟨p, capture⟩ := typedAt sig signed.signature
   refine passed_of_capture (mode := sig.ranges.lookup e.name) (q := p) h.laws h.reads.counts
-    (by rw [history, atEntry e he ref]; exact valid) referent ?_ counted
+    (by rw [entryHistory, atEntry e he ref]; exact valid) referent ?_ counted
   cases early with
   | true => exact EntryFrame.captured_agree (fun x hx => (kept x hx).symm) capture
   | false =>

@@ -4,7 +4,7 @@ public import Whitefoot.ArgumentPaths
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.ConcurrencyProof.StrandSteps
 public import Whitefoot.ConcurrencyProof.RaceFree
-public import Whitefoot.ConcurrencyProof.HolderOrder
+public import Whitefoot.ConcurrencyProof.HandlesOrdered
 public import Whitefoot.ConcurrencyProof.StateAccesses
 public import Whitefoot.ConcurrencyProof.StrandOrder
 
@@ -125,12 +125,55 @@ theorem orderStep {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     (sound : SeparationSound J V den) (choice : PermittedChoice J V env) (values : StartArgsAreValues c)
     (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn c J V den env m) (localRows : RowsStayLocalIn c env m)
+    (layered : RowsKeptBy (FrozenBorrow.Order.Supported c env V den m) c env m)
     (tails : FirstFrameTailsIn c V env m) (names : CopiesUnnamedIn c env m)
     (past : Before c env HandlesCountedIn m)
     (now : HandlesCountedIn m) : ¬ Race m.trace ∧ HandlesInOrder m := by
   have faith : StepsFaithful c env J V den m :=
-    ⟨covered, positions, sites, localRows, past.inclusive now, tails, names⟩
+    ⟨covered, positions, sites, localRows, layered, past.inclusive now, tails, names⟩
   exact raceFreeAndOrdered_step bindingsOrdered statesOrdered HolderOrder.handlesOrdered
     HolderOrder.frozenWordsOrdered sound choice values reach step faith free order
 
+/-- An earlier machine of a sequence, with its own past, ends a suffix of the
+history of a later one. -/
+theorem prior_suffix (ms : Nat → Machine P) {k : Nat} :
+    ∀ {n : Nat}, k ≤ n → (ms k :: prior ms k) <:+ (ms n :: prior ms n)
+  | 0, le => by
+    obtain rfl := Nat.le_zero.mp le
+    exact List.suffix_refl _
+  | n + 1, le => by
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · exact (prior_suffix ms (Nat.le_of_lt_succ lt)).trans (List.suffix_cons (ms (n + 1)) (ms n :: prior ms n))
+    · exact List.suffix_refl _
+
 end Kernel.PrefixInduction
+
+namespace Kernel
+open PrefixInduction
+
+namespace SelectedPrefix
+
+variable {P : Type} {ms : Nat → Machine P} {m : Machine P} {xs : List (Machine P)} {n : Nat}
+
+theorem strictSuffix (sub : (m :: xs) <:+ prior ms n) :
+    ∃ i < n, m = ms i ∧ xs = prior ms i := by
+  induction n with
+  | zero => have := sub.length_le; simp [prior] at this
+  | succ n ih =>
+    rw [prior] at sub
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · obtain ⟨a,b⟩ := List.cons.inj eq
+      exact ⟨n, Nat.lt_succ_self _, a, b⟩
+    · obtain ⟨i,lt,a,b⟩ := ih shorter
+      exact ⟨i, Nat.lt_succ_of_lt lt, a, b⟩
+
+theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
+    ∃ i ≤ n, m = ms i ∧ xs = prior ms i := by
+  rcases List.suffix_cons_iff.mp sub with eq | shorter
+  · exact ⟨n, Nat.le_refl _, List.cons.inj eq⟩
+  · obtain ⟨i,lt,a,b⟩ := strictSuffix shorter
+    exact ⟨i, Nat.le_of_lt lt, a, b⟩
+
+end SelectedPrefix
+
+end Kernel

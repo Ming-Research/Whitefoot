@@ -32,13 +32,31 @@ def Constructs (prm : RowParams) (src : Source) (e : Tree) (k : Nat) : Prop :=
   ∃ ck fields, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .construction k fields
 
 theorem Constructs.unnamed {k : Nat} (h : Constructs prm src e k) :
-    declaredCall? prm sp src f.name e = none ∧ objectOf prm src e = none := by
+    declaredCall? prm sp src f.name e = none ∧ objectOf prm src e = none ∧ tailArgs prm src f e = none := by
   obtain ⟨ck, fields, kids, resolved⟩ := h
-  simp [declaredCall?, callOf, instanceOf?, objectOf, kids, resolved]
+  simp [declaredCall?, callOf, instanceOf?, objectOf, tailArgs, kids, resolved]
+
+/-- An expression whose value the acts of its row make transfers to no body. -/
+theorem evaluated_stays {rd : ActReads σ} {truth : σ.Ty} {fuel : Nat} {name : String} {x : List (Act σ) × String}
+    (eval : exprActs prm sp src rd truth fuel name e = some x) : tailArgs prm src f e = none := by
+  cases passed : tailArgs prm src f e with
+  | none => rfl
+  | some as =>
+    exfalso
+    unfold tailArgs at passed
+    split at passed
+    · next ck kids =>
+      split at passed
+      · split at passed
+        · next resolved => simp [exprActs, kids, resolved] at eval
+        · cases passed
+      · cases passed
+    · cases passed
 
 theorem single_exit (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (record : statementExit prm sp src f pos s = some ex) :
-    ex.value = (if (declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome then
+    ex.value = (if (declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome ||
+        (tailArgs prm src f e).isSome then
       (exitName pos "result") else (exitName pos "value")) ∧
     ∀ ns, ex.info.mayHold = some ns → ∃ k ∈ ns, Constructs prm src e k := by
   simp only [statementExit, kind, beq_self_eq_true, ↓reduceIte, one, Option.some.injEq] at record
@@ -58,15 +76,16 @@ theorem single_exit (kind : s.prod = "return_stmt") (one : s.kids.filter (·.pro
 
 theorem named_exit (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (record : statementExit prm sp src f pos s = some ex)
-    (named : ((declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome) = true)
+    (named : ((declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome ||
+      (tailArgs prm src f e).isSome) = true)
     (made : Produced st prior (exitName pos "result") ty) : ExitValue st prior ex ty := by
   obtain ⟨name, tags⟩ := single_exit kind one record
   rw [ite_eq_left named] at name
   refine ⟨by rw [name]; exact made, ?_⟩
   intro ns selected
   obtain ⟨k, _, tag⟩ := tags ns selected
-  obtain ⟨noCall, noObj⟩ := tag.unnamed (sp := sp) (f := f)
-  rw [noCall, noObj] at named
+  obtain ⟨noCall, noObj, noTail⟩ := tag.unnamed (sp := sp) (f := f)
+  rw [noCall, noObj, noTail] at named
   cases named
 
 theorem expression_exit (reads : StateReading src prm sp bound) (laws : StateLaws σ)
@@ -81,7 +100,7 @@ theorem expression_exit (reads : StateReading src prm sp bound) (laws : StateLaw
     (taken : ActsTaken σ st (acts ++ rest) a b prior out) :
     ExitValue (st.applyAll (acts ++ rest)) out ex ty := by
   obtain ⟨name, tags⟩ := single_exit kind one record
-  simp only [plain, ordinary, Option.isSome_none, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at name
+  simp only [plain, ordinary, evaluated_stays (f := f) eval, Option.isSome_none, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at name
   obtain ⟨first, last⟩ := formed_append formed
   obtain ⟨_, _, evaluated, tail⟩ := taken_split acts taken
   rw [State.applyAll_append]

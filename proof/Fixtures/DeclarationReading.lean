@@ -1,7 +1,7 @@
 import Fixtures.ProgramStates
 import Fixtures.ProgramCallables
 import Whitefoot.StateReadingProof
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 
 namespace Kernel.ReadProgram.Fixtures.Declarations
 

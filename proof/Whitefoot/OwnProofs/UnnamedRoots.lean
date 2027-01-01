@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
@@ -197,13 +198,13 @@ theorem step_fewer (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand
             exact List.mem_cons_self
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
           refine (row_same reach run running hfr res above).trans ?_
           rw [← hM1t]
           have self : ∀ z, Root.binding f.act z ≠ .binding a x := above.ne mem top
@@ -236,7 +237,7 @@ theorem step_fewer (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand
             exact above.off mem top near
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | close handle dest n =>
-            obtain ⟨z, place, _⟩ := rf.closes _ _ _ rfl
+            obtain ⟨z, place⟩ := Hold.closed_own reach running res
             refine close_ctl_same hss red (.other fun root => self z ?_)
             rw [← root, place]
             rfl
@@ -251,7 +252,7 @@ theorem step_fewer (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand
             exact above.off mem top near
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | tail entry args rel => exact ControlSame.tail_same hss later
-          | overlap => exact False.elim rf.edge
+          | overlap => exact (Bool.false_ne_true (admitted_control reach.1 running res)).elim
     · have waitedHome := hjoin.home reach.2.2.1
       have top : g ∈ st.frames := by
         rw [hfr]
@@ -300,7 +301,7 @@ theorem host_same {m' : Machine P} (reach : R.Reached m) (step : stepAt R.code R
 /-- The first activations of the run's in-order members hold only references. -/
 def Refs (R : SeqRun C P Ty) (m : Machine P) : Prop :=
   ∀ (a : ActId) (x : String) (v : Held), a.2 = 0 → R.order.home a.1 ≠ a.1 →
-    m.store.root? (.binding a x) = some v → ∃ q ks, v = .ref q ks
+    m.store.root? (.binding a x) = some v → v.targets.isSome = true
 
 /-- They hold only references at every machine of an agreed run, where each
 ranks above the frames of a machine that the machine's own step leaves. -/
@@ -317,7 +318,7 @@ theorem refs_along (tops : ∀ (u u' : Machine P) (src : StepSource), R.At u →
     have here : R.Reached m := reach.before (reaches_of_agreed run) goes
     have old := old here
     intro a x v zero member found
-    have keep : Fewer (.binding a x) m.store m'.store → ∃ q ks, v = .ref q ks :=
+    have keep : Fewer (.binding a x) m.store m'.store → v.targets.isSome = true :=
       fun fewer => old a x v zero member (fewer v found)
     cases here.2.2.1.steps goes with
     | shift sh =>
@@ -332,9 +333,9 @@ theorem refs_along (tops : ∀ (u u' : Machine P) (src : StepSource), R.At u →
               rw [Option.isSome_map, List.find?_isSome]
               exact ⟨_, before, by simp⟩)
             exact absurd rfl (sh.fresh (here.2.2.1.inv.acts _ live))
-          · obtain ⟨y, eq⟩ := refs _ arg
-            have value : v = w := congrArg Prod.snd same
-            exact ⟨_, _, value.trans eq⟩
+          · have value : v = w := congrArg Prod.snd same
+            rw [value]
+            exact (refs _ arg).reference
         · refine keep (.of_same ?_)
           show m'.store.root? _ = m.store.root? _
           rw [store]
@@ -373,8 +374,10 @@ theorem Refs.quiet (h : Refs R m) (keys : (m.store.roots.map (·.1)).Nodup) (zer
     · rename_i same
       obtain rfl := beq_iff_eq.mp same
       obtain rfl := Option.some.inj eq
-      obtain ⟨q, ks, rfl⟩ := h b x w zero member (Store.root?_of_mem keys listed)
-      exact Bool.false_ne_true
+      have ref := h b x w zero member (Store.root?_of_mem keys listed)
+      cases w with
+      | owned => cases ref
+      | ref | range => exact Bool.false_ne_true
     · cases eq
   | _ => cases eq
 

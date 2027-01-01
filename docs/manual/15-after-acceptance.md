@@ -18,7 +18,7 @@
 
 两种停止不在语言的结果之内：
 
-- 等待：所有上下文都在等，没有宿主操作在途，程序就不再前进。运行时可能给一份报告停下，那不是程序的结果。
+- 等待：[并发](12-concurrency.md)的所有上下文都在等，没有宿主操作在途，程序就不再前进。运行时可能给一份报告停下，那不是程序的结果。
 - 耗尽：栈或堆用完，程序停在固定记录上，不产生值，也不保证执行释放。
 
 | 要查什么 | 途径 | 看什么 |
@@ -28,7 +28,7 @@
 | 栈 | `whitefootc --stack-ledger program.wf -o program` | 每个函数的帧字节；每个递归环每层的字节数和能递归的层数；内联进调用者的函数没有单独一行 |
 | 分发 | `whitefootc --dispatch-ledger program.wf -o program` | 每个包着 `match` 的循环，是否拆成每个分支一个函数；没拆时，第一个未满足的条件 |
 | 锁 | `whitefootc --lock-ledger program.wf -o program` | 每个原子语句要拿的锁组，以及它在哪些路径上、在守卫之前还是之后拿到 |
-| 并行 | `whitefootc --par-ledger program.wf` | 每个并行决定及其理由；加 `--par` 后，看实际分出去的任务 |
+| 并行 | `whitefootc --par-ledger program.wf` | [并行](13-parallel.md)的每个决定及其理由；加 `--par` 后，看实际分出去的任务 |
 | 内存 | 程序内调用 `std::process::heap_in_use(&meter)` 和 `std::process::resident_bytes(&meter)`，两者都要传 `MemoryMeter` 的引用 | `heap_in_use` 读取程序的堆占用，按运行时授予的大小计入正在使用的等待调用帧块。空块留作备用时扣除，再次存放帧时计回。`resident_bytes` 读取宿主报告的驻留内存，宿主不报告时为无。 |
 
 没有任何一个账本证明会停。

@@ -1,5 +1,6 @@
 import Fixtures.DerivedSites
 import Whitefoot.SiteLaunches
+import Whitefoot.LaunchObservations
 
 /-! # Offsets that are one value have one number
 
@@ -91,6 +92,25 @@ def paired (c : SiteCode) : Bool :=
 #guard readBy (codeOf "lo") 0 == some [some 2, some 5, some 0]
 #guard readBy (codeOf "lo") 1 == some [some 2, some 5, some 1]
 #guard paired (codeOf "lo")
+
+-- Check the actual numbers, including the computed read of lo + 1.
+-- Replacing a common endpoint, dropping it, or pairing private binders
+-- must fail on the very same two observations.
+def jointReads : Option Bool := do
+  let c := codeOf "lo"
+  let p ← element c
+  let left ← readBy c 0
+  let right ← readBy c 1
+  let pairedAt ← same c
+  let (xs, ys) := LaunchFrame.numbers (memberReads c.base.params c.base.source) p p
+  let some (some n) := xs[0]? | return false
+  let some o := p.offsets[0]? | return false
+  return o.isRead && ys[0]? == some (some n) &&
+    xs[2]? == some none && ys[2]? == some none &&
+    agree pairedAt left right && !agree pairedAt left (right.set 0 (some 3)) &&
+    !agree pairedAt left (right.set 0 none) && !agree (pairedAt.set 2 (some 2)) left right
+
+#guard jointReads == some true
 
 -- A start that is each iteration's own is paired with none.
 #guard same (codeOf "i") == some [none, some 1, none]

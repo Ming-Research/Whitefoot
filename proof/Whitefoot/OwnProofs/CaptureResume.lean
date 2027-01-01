@@ -86,7 +86,7 @@ theorem WaitingOn.keep_caller {g : Frame P} {rest : List (Frame P)} (wait : Wait
   have both := Paths.account (R := d.R) (m := ms i) (old := vs i g.act) (reads := []) arrived
     free after look member site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
   rw [silent]
-  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary (.kept (.inl rfl) (.halted (R := d.R) free after look waitNow.halted member)), .same _ _⟩
 
 /-- At entry the two indices coincide. At every intervening turn this
 returns the same equations for the following cut, including guard resets.
@@ -104,13 +104,16 @@ theorem WaitingOn.keep (wait : WaitingOn d p ms ss start (i+1) y)
       (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1))) :
     TurnLanding d.R.toRealized ms ss i d.f.act (vs i d.f.act) (tracks i d.f.act)
       (reads (i+1) d.f.act) (vs i d.f.act) (tracks i d.f.act) := by
-  obtain ⟨lt, atStart, _⟩ := wait.current
+  obtain ⟨lt, atStart, _, look, waitNow⟩ := wait.current
+  obtain ⟨f, _, frames, act, _, _⟩ := waitNow.stack
+  have idle : Idle (ms i) (ms (i+1)) (ss i) d.f.act :=
+    act ▸ Idle.halted (R := d.R) free after look waitNow.halted (by rw [frames]; exact List.mem_cons_self : f ∈ y.frames)
   have initial := prefixRun.accounts start (Nat.le_of_lt_succ lt) d.f.act
   rw [atStart, ← source, sameOrigin] at initial
   have current := (wait.accounts initial free before after past).2
   rw [source, sameValue] at current
   rw [silent]
-  refine ⟨current, ?_, fun _ _ => rfl, .ordinary .kept⟩
+  refine ⟨current, ?_, fun _ _ => rfl, .ordinary (.kept (.inl rfl) idle), .same _ _⟩
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   exact .inl rfl
 
@@ -197,7 +200,7 @@ theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
     exact same r acc held
   have both := Paths.account (R := d.R) (m := ms i) (old := v) (reads := []) result free
     (now.tail step) found dest pos body state (by simp) (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary (.kept (.inl rfl) (.below (R := d.R) now look stack below)), .same _ _⟩
 
 theorem WaitingOn.resume_stack (wait : WaitingOn d p ms ss start i y)
     (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)
@@ -295,12 +298,12 @@ theorem WaitingOn.extend {keep : ActId → Prop} (wait : WaitingOn d p ms ss sta
         ∀ a v, (a, v) ∈ reads (i+1) h.act → CaptureFresh.freshAt b j a = true)
     (fixed : ∀ a, keep a → TurnLanding d.R.toRealized ms ss i a (vs i a) (tracks i a)
       (reads (i+1) a) (vs i a) (tracks i a))
-    (history : ∀ j < i, ∀ a, TurnOrigin d.R.toRealized ms ss j a (vs j a) (vs (j+1) a)
+    (history : ∀ j < i, ∀ a, TurnTaken d.R.toRealized ms ss reads j a (vs j a) (vs (j+1) a)
       (tracks j a) (tracks (j+1) a)) :
     ∃ origins ws, Chosen d.R.toRealized ms ss origins reads (i+1) ws ∧
       (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
       (∀ a, keep a → ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
-      ∀ j < i+1, ∀ a, TurnOrigin d.R.toRealized ms ss j a (ws j a) (ws (j+1) a)
+      ∀ j < i+1, ∀ a, TurnTaken d.R.toRealized ms ss reads j a (ws j a) (ws (j+1) a)
         (origins j a) (origins (j+1) a) := by
   obtain ⟨_, _, _, look, paused⟩ := wait.current
   have taken : stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)) := by

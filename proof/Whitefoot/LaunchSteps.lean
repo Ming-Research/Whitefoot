@@ -100,22 +100,25 @@ structure StepInputs (l : CertifiedAt) (prm : RowParams) (r : SoloReads src)
   scale : ∀ m e k, s.scaled = some (m, e, k) →
     FoldInputs (l.settingWith prm src r) st f m e ∧ ScaleInputs (l.scope prm src) f s m
 
-private theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
+theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
     {step : α → β → Option (ForInStep β)} (P : β → Prop)
     (run : forIn xs init step = some out) (start : P init)
-    (kept : ∀ x y z, P y → step x y = some z → match z with
+    (kept : ∀ x ∈ xs, ∀ y z, P y → step x y = some z → match z with
       | .yield t | .done t => P t) : P out := by
+  revert run start kept
   induction xs generalizing init with
   | nil =>
+    intro run start _
     cases run
     exact start
   | cons x xs ih =>
+    intro run start kept
     rw [List.forIn_cons] at run
     obtain ⟨z, hz, rest⟩ := Option.bind_eq_some_iff.mp run
-    have next := kept x init z start hz
+    have next := kept x List.mem_cons_self init z start hz
     cases z with
     | done t => cases rest; exact next
-    | yield t => exact ih rest next
+    | yield t => exact ih rest next fun a ha => kept a (List.mem_cons_of_mem _ ha)
 
 /-- Selecting quotient instances changes only the facts. In particular the
 frame still reads the same roots and the same reference targets. -/
@@ -129,19 +132,18 @@ theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
   unfold selectedFamilies at selected
   dsimp only at selected
   obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
-  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨_, run, last⟩ := Option.bind_eq_some_iff.mp selected
   cases last
   let P := fun u : State σ => ∃ fs, u = { s with facts := fs }
   refine loop_keeps P run ⟨_, rfl⟩ ?_
-  rintro ⟨fact, clause, var, a, js⟩ y z start step
+  rintro ⟨fact, clause, var, a, js⟩ _ y z start step
   obtain ⟨_, _, step⟩ := Option.bind_eq_some_iff.mp step
   obtain ⟨_, inner, last⟩ := Option.bind_eq_some_iff.mp step
   cases last
   refine loop_keeps P inner start ?_
-  rintro j _ z ⟨fs, rfl⟩ given
+  rintro j _ _ z ⟨fs, rfl⟩ given
   cases given
   dsimp only [P, State.addFact]
   split <;> exact ⟨_, rfl⟩
@@ -168,6 +170,27 @@ theorem sources_facts {σ : StateSetting} {s : State σ} {v : SValuation}
   unfold SelectedSource
   simp only [targets]
   exact selected
+
+/-- Question selection preserves the same frame and valuation. Only
+the truth of the selected facts can require new semantic evidence. -/
+theorem selectedModel {σ : StateSetting} {s t : State σ} {o : Obligation}
+    {fr : RelFrame σ.toRelSetting} {sv : SValuation}
+    (selected : rowProblem s o = some t) (model : ModelsUnder σ s fr sv)
+    (changed : t ≠ s → FactsHold σ t sv fr.entry fr.now fr.history) :
+    ModelsUnder σ t fr sv := by
+  by_cases same : t = s
+  · exact same.symm ▸ model
+  have valid := changed same
+  obtain ⟨fs, rfl⟩ := selected_facts selected
+  obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
+  exact ⟨choices, bound, names, typed, roots, agree, valid⟩
+
+theorem selectedSources {σ : StateSetting} {s t : State σ} {o : Obligation}
+    {fr : RelFrame σ.toRelSetting} {sv : SValuation} {us : List ReadUse}
+    (selected : rowProblem s o = some t) (sources : FrameSources σ s sv fr us) :
+    FrameSources σ t sv fr us := by
+  obtain ⟨fs, rfl⟩ := selected_facts selected
+  exact sources_facts fs sources
 
 theorem stepAt (laws : StateLaws (siteStateSetting src))
     (ints : (siteStateSetting src).toRelSetting.IntsHaveNoParts)
@@ -200,14 +223,9 @@ theorem stepAt (laws : StateLaws (siteStateSetting src))
     | none => simp [selected] at proved
     | some t =>
       rw [selected] at proved
-      by_cases same : t = st
-      · subst t
-        exact ObligationProblem.derives_sound laws st o f w proved model reads sources constants
-      have valid := facts missing t selected same
-      obtain ⟨fs, rfl⟩ := selected_facts selected
-      obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
-      exact ObligationProblem.derives_sound laws { st with facts := fs } o f w proved
-        ⟨choices, bound, names, typed, roots, agree, valid⟩ reads (sources_facts fs sources) constants
+      exact ObligationProblem.derives_sound laws t o f w proved
+        (selectedModel selected model (facts missing t selected)) reads
+        (selectedSources selected sources) constants
 
 theorem stepsAtEntry {R : SoloReader src} {j : StepJudge} {b : Bool}
     {steps : List ProofUse} {rels : List Stated}

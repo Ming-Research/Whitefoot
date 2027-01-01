@@ -35,8 +35,8 @@ def OperationReturns (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
       ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events ctl a1 args →
       ∃ a2 params result atEnd,
         StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll before) info a1 args a2 params result
-          atEnd ∧
-        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+          atEnd a2.history ∧
+        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result a2.history
 
 open RootTypes in
 /-- The type equation for a condition and the expression map refer to
@@ -45,7 +45,7 @@ theorem test_type {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
     {source : Source} {bound : List (String × Owned)} (reads : StateReading source prm sp bound)
     {fn : SourceFn} (hf : fn ∈ source.fns) {pos : SPos} (here : pos ∈ fnPositions fn)
     {s0 cond : Tree} {dc : DeclaredCall σ} (stands : stmtAt fn.body pos = some s0)
-    (form : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true)
+    (form : (s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) ∨ s0.stmt.prod = "value_if")
     (kind : testKind? s0.stmt = some "if_stmt")
     (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? prm sp source fn.name cond = some dc) : dc.decl.resultTy = σ.truth := by
@@ -55,11 +55,13 @@ theorem test_type {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
   have mem : (pos, cond) ∈ typedExprs fn := by
     cases value : valueForm? s0.stmt with
     | none =>
-      have is := form.resolve_right (by simp [value])
+      have direct : s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "value_if" :=
+        form.imp_left fun usual => usual.resolve_right (by simp [value])
       simp only [value, Option.getD_none] at expr
-      have own := (Own.self (t := s0.stmt) (by rw [is]; decide)).kid root
+      have own := (Own.self (t := s0.stmt) (by rcases direct with is | is <;> rw [is] <;> decide)).kid root
         (List.mem_of_find?_eq_some expr) (by rw [prod]; decide)
-      exact own_expr reads hf here stands (by rw [is]; decide) (by rw [is]; decide) own prod
+      refine own_expr reads hf here stands ?_ ?_ own prod
+      all_goals rcases direct with is | is <;> rw [is] <;> decide
     | some v =>
       obtain ⟨is, kid, right⟩ := value_right value
       simp only [value, Option.getD_some] at expr
@@ -87,7 +89,7 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
     (caller : pt.caller = none) (named : source.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (phase : pt.phase = 0)
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none)
-    (form : s0.stmt.prod = "if_stmt" ∨
+    (form : (s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "value_if") ∨
       (formOf s0.stmt = none ∧ ∃ v, valueForm? s0.stmt = some v ∧ v.prod = "value_if"))
     (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? prm sp source fn.name cond = some dc) (inside : dc.endsRow = false) (act : ActId) :
@@ -97,7 +99,8 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
         withExpr prm source act (scopeAt fn pt.pos) fuel cond
           (branchRow pt (testArm fn pt.pos s0.stmt 0) (testArm fn pt.pos s0.stmt 1)) := by
   have notReturn : s0.stmt.prod ≠ "return_stmt" := by
-    rcases form with is | ⟨_, _, value, _⟩
+    rcases form with (is | is) | ⟨_, _, value, _⟩
+    · simp [is]
     · simp [is]
     · simp [(RootTypes.value_right value).1]
   have listed : listStage? prm source pt.fn s0.stmt pt.phase = none := by simp [listStage?, notReturn]
@@ -114,10 +117,11 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
   simp only [caller, named, info, stmt, scope, listed, moved]
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
-  rcases form with is | ⟨bound, v, value, test⟩
-  · have none_ : valueForm? s0.stmt = none := by simp [valueForm?, is]
+  rcases form with direct | ⟨bound, v, value, test⟩
+  · have none_ : valueForm? s0.stmt = none := by rcases direct with is | is <;> simp [valueForm?, is]
     simp only [none_, Option.getD_none] at expr
-    simp only [stmtRow, early0, stmt, is, expr, call, object, library, next, scope, fuels,
+    rcases direct with is | is <;>
+      simp only [stmtRow, early0, stmt, is, expr, call, object, library, next, scope, fuels,
       BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
   · have is := (RootTypes.value_right value).1
     simp only [value, Option.getD_some] at expr
@@ -162,9 +166,88 @@ theorem test_syntax {s cond : Tree} (root : RootTypes.Root s)
     · rw [shape]
       simp [formOf, low, paren]
 
+theorem test_returns_at {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    {fn : SourceFn} {s0 cond : Tree}
+    {dc : DeclaredCall (R.setting src)} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (phase : g.point.phase = 0)
+    (test : (s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "value_if") ∨
+      formOf s0.stmt = none ∧ ∃ v, valueForm? s0.stmt = some v ∧ v.prod = "value_if")
+    (passed : propagated? s0.stmt = none) (item : (rowExprs s0.stmt).head? = some cond)
+    (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
+    (inside : dc.endsRow = false)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = none)
+    (ordinaryJump : ∀ q, ctl = .goto q → q.caller = none) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  have facts : ((s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) ∨ s0.stmt.prod = "value_if") ∧
+      testKind? s0.stmt = some "if_stmt" := by
+    rcases test with (is | is) | ⟨_, v, value, is⟩
+    · exact ⟨.inl (.inl is), by simp [testKind?, valueForm?, is]⟩
+    · exact ⟨.inr is, by simp [testKind?, valueForm?, is]⟩
+    · exact ⟨.inl (.inr (by rw [value]; rfl)), by simp [testKind?, value, is]⟩
+  obtain ⟨form, kind⟩ := facts
+  obtain ⟨_, depth, edges, read, shape⟩ := test_row here.caller here.fn_ here.stands phase moved test expr decl inside g.act
+  have sourceRow := (here.row row.row ordinaryJump).resolve_right (by simp [phase])
+  rw [← sourceRow] at shape
+  have shape' : Code.rowAt (R.code src) g.point g.act = withExpr (R.params src) (R.source src) g.readAct
+    (scopeAt fn g.point.pos) depth cond (branchRow g.point (testArm fn g.point.pos s0.stmt 0)
+      (testArm fn g.point.pos s0.stmt 1)) := by rw [here.own]; exact shape
+  have type := test_type h.reads here.mem (here.listed h.accepts h.reads).2.2 here.stands form kind expr decl
+  obtain ⟨truth, q, target, rfl, selected⟩ := test_walk row here.fn_ read item shape'
+  obtain ⟨e, live, source, dst, c, called, ty, ⟨site, branch⟩, into⟩ :=
+    live_test h.accepts h.reads here phase edges form kind expr decl inside target
+  have ordinary : s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "value_if" ∨ s0.stmt.prod = "let_stmt" := by
+    rcases test with (is | is) | ⟨_, _, value, _⟩
+    · exact .inl is
+    · exact .inr (.inl is)
+    · exact .inr (.inr (RootTypes.value_right value).1)
+  have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
+    rw [(SourcePt.reading_plain here.caller).2.1]
+    apply Opening.opens_away h.reads here.mem here.named
+    intro atomic _
+    simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
+    rcases ordinary with eq | eq | eq <;> simp [eq] at atomic
+  have landed : Landed fn g.point e := by
+    rw [Landed, dst]
+    refine ⟨rfl, rfl, ?_⟩
+    cases truth
+    · apply target_lands here.stands phase (established := []) (s := s0.stmt) (k := 1) (a := q)
+      rw [phase]
+      exact target
+    · apply target_lands here.stands phase (established := []) (s := s0.stmt) (k := 0) (a := q)
+      rw [phase]
+      exact target
+  have caller : ({ fn := g.point.fn, pos := q.1.1, phase := q.1.2 } : SourcePt).caller = g.point.caller :=
+    here.caller.symm
+  have frame := (ListCalls.goto_arrival h free so.execution ready arrives row caller).1
+  have same : e.dst = f.point := by rw [frame]; exact dst
+  have notReturn : s0.stmt.prod ≠ "return_stmt" := by
+    rcases ordinary with eq | eq | eq <;> simp [eq]
+  have empty := plain_slots h.reads here.mem here.fn_ here.stands
+    (fun _ => ⟨notReturn, passed, moved⟩) landed f.act
+  have plain := landed.2.1
+  rw [same] at empty plain
+  have own : f.readAct = f.act := (SourcePt.reading_plain plain).1 _
+  refine ⟨rfl, _, _, _, _, into, ?_⟩
+  intro state values a args at_ initial _ given
+  exact operation_goes_on h covered formed free known parts so reads ready arrives row
+    (fun _ _ _ _ eq => by cases eq) (fun _ _ eq => by cases eq) (fun _ _ _ _ _ _ eq => by cases eq)
+    closed here.mem live source same called at_ initial given
+    (receives_test h free so.execution ready arrives row caller at_ branch (ty.trans type) selected
+      (by rw [own]; exact empty))
+
 theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -184,62 +267,7 @@ theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨passed, item, test⟩ :=
     test_syntax (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) syntax_ expr
-  have facts : (s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) ∧
-      testKind? s0.stmt = some "if_stmt" := by
-    rcases test with is | ⟨_, v, value, is⟩
-    · exact ⟨.inl is, by simp [testKind?, valueForm?, is]⟩
-    · exact ⟨.inr (by rw [value]; rfl), by simp [testKind?, value, is]⟩
-  obtain ⟨form, kind⟩ := facts
-  obtain ⟨_, depth, edges, read, shape⟩ := test_row here.caller here.fn_ here.stands phase moved test expr decl inside g.act
-  have sourceRow := (here.row row.row ordinaryJump).resolve_right (by simp [phase])
-  rw [← sourceRow] at shape
-  have shape' : Code.rowAt (R.code src) g.point g.act = withExpr (R.params src) (R.source src) g.readAct
-    (scopeAt fn g.point.pos) depth cond (branchRow g.point (testArm fn g.point.pos s0.stmt 0)
-      (testArm fn g.point.pos s0.stmt 1)) := by rw [here.own]; exact shape
-  have type := test_type h.reads here.mem (here.listed h.accepts h.reads).2.2 here.stands form kind expr decl
-  obtain ⟨truth, q, target, rfl, selected⟩ := test_walk row here.fn_ read item shape'
-  obtain ⟨e, live, source, dst, c, called, ty, ⟨site, branch⟩, into⟩ :=
-    live_test h.accepts h.reads here phase edges form kind expr decl inside target
-  have ordinary : s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "let_stmt" := by
-    rcases form with test | value
-    · exact .inl test
-    right
-    by_cases eq : s0.stmt.prod = "let_stmt"
-    · exact eq
-    · simp [valueForm?, eq] at value
-  have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
-    rw [(SourcePt.reading_plain here.caller).2.1]
-    apply Opening.opens_away h.reads here.mem here.named
-    intro atomic _
-    simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
-    rcases ordinary with eq | eq <;> simp [eq] at atomic
-  have landed : Landed fn g.point e := by
-    rw [Landed, dst]
-    refine ⟨rfl, rfl, ?_⟩
-    cases truth
-    · apply target_lands here.stands phase (established := []) (s := s0.stmt) (k := 1) (a := q)
-      rw [phase]
-      exact target
-    · apply target_lands here.stands phase (established := []) (s := s0.stmt) (k := 0) (a := q)
-      rw [phase]
-      exact target
-  have caller : ({ fn := g.point.fn, pos := q.1.1, phase := q.1.2 } : SourcePt).caller = g.point.caller :=
-    here.caller.symm
-  have frame := (ListCalls.goto_arrival h free so.execution ready arrives row caller).1
-  have same : e.dst = f.point := by rw [frame]; exact dst
-  have notReturn : s0.stmt.prod ≠ "return_stmt" := by
-    rcases ordinary with eq | eq <;> simp [eq]
-  have empty := plain_slots h.reads here.mem here.fn_ here.stands
-    (fun _ => ⟨notReturn, passed, moved⟩) landed f.act
-  have plain := landed.2.1
-  rw [same] at empty plain
-  have own : f.readAct = f.act := (SourcePt.reading_plain plain).1 _
-  refine ⟨rfl, _, _, _, _, into, ?_⟩
-  intro state values a args at_ initial _ given
-  exact operation_goes_on h covered formed free known parts so reads ready arrives row
-    (fun _ _ _ _ eq => by cases eq) (fun _ _ eq => by cases eq) (fun _ _ _ _ _ _ eq => by cases eq)
-    closed here.mem live source same called at_ initial given
-    (receives_test h free so.execution ready arrives row caller at_ branch (ty.trans type) selected
-      (by rw [own]; exact empty))
+  exact test_returns_at h covered formed free known parts so reads ready arrives row here phase
+    (test.imp_left Or.inl) passed item expr decl inside moved ordinaryJump
 
 end Kernel.DescribeProof.InPlaceCalls

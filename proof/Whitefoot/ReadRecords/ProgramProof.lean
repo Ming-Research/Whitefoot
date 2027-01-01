@@ -28,10 +28,9 @@ theorem readProgram_format (src : SourceProgram) : L3.SourceFormat (readProgram 
     exact ⟨bs, toks, e⟩
   · cases hb
 
-/-- What a source record's tree leaves unread is an `atomic` statement, a
-`spawn` call or the entry former. -/
+/-- What a source record's tree leaves unread is the entry former. -/
 theorem source_unread {bs : Bytes} {t : Tree} (h : treeOf .source bs = some t) (f : FileId) :
-    ∀ u ∈ t.kids.flatMap (unreadIn f), u.form = .atomicStmt ∨ u.form = .spawnCall ∨ u.form = .entryPlace := by
+    ∀ u ∈ t.kids.flatMap (unreadIn f), u.form = .entryPlace := by
   unfold treeOf at h
   split at h
   · rename_i t' toks e

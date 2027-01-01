@@ -34,7 +34,7 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     (root : r.root = l.known.root) (pathPrefix : r.steps <+: l.known.steps)
     (selected : concretize tc val (formationStore entry now act r.root) act r = some outer) :
     (∀ q ∈ x.places, outer.holds q = true) ∧
-      (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true) := by
+      (∀ b ∈ x.base?, (∃ z ∈ outer.base?, z.toPlace = b.toPlace ∧ z.keyed = b.keyed) ∨ outer.holds b = true) := by
   obtain ⟨rest, steps⟩ := pathPrefix
   have withoutDeref : ∀ step ∈ rest, step ≠ .deref := by
     intro step mem eq
@@ -62,10 +62,10 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
   rw [selected] at outerEncloses
   refine ⟨fun q hq => ?_, fun b hb => ?_⟩
   · exact ov_holds_iff.mpr (outerEncloses.1 q hq)
-  · rcases outerEncloses.2 b hb with h | ⟨es, h⟩
+  · rcases outerEncloses.2 b hb with h | ⟨z, es, h, hp, hk⟩
     · exact .inr (ov_holds_iff.mpr h)
     · cases h
-      exact .inl rfl
+      exact .inl ⟨z, rfl, hp, hk⟩
 
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}
@@ -732,16 +732,7 @@ theorem RowRun.grounded (d : RowRun C P Ty) (p q : RPlace Ty)
     (answer : d.context.proves (.apart p q) = true) :
     apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
-  have allSteps := d.reached.1
-  unfold SeqRun.RealizesOn at allSteps
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
-  obtain ⟨fn, j, point, _, _, ground⟩ := step d.m (Or.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  obtain ⟨body, lookup, answer'⟩ := ground p q answer
-  rw [d.body] at lookup
-  cases lookup
-  exact answer'
+  exact source_ground_at d.reached.1 d.running d.point d.body (fun _ => .inr ⟨trivial, rfl⟩) p q answer
 
 theorem rowPrefixWindowsFromInput :
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),

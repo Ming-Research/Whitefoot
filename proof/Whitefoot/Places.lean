@@ -993,22 +993,22 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
   | .elems _ es, .index _ i => es[val i]?.map Sel.one
   | .one q, .range t lo hi =>
     (descriptor st q).map fun (_, h, c) =>
-      .elems q.run (slotPlaces (tc.subscript t) q h c (offsets (val lo) (val hi)))
+      .elems (q.run.advance (val lo)) (slotPlaces (tc.subscript t) q h c (offsets (val lo) (val hi)))
   | .elems b es, .range _ lo hi =>
-    if b.keyed then none else some (.elems b ((es.drop (val lo)).take (val hi - val lo)))
+    if b.keyed then none else some (.elems (b.advance (val lo)) ((es.drop (val lo)).take (val hi - val lo)))
   | .elems b es, .measure m =>
     if m == Layout.len && b.keyed then some (.one (b.below [Layout.lengths, es.length])) else none
   | .one q, .page t k =>
     (descriptor st q).map fun (n, h, c) =>
       let b := tc.pageSize t
-      .elems q.run (slotPlaces (tc.subscript t) q h c (offsets (val k * b) (min ((val k + 1) * b) n)))
+      .elems (q.run.advance (val k * b)) (slotPlaces (tc.subscript t) q h c (offsets (val k * b) (min ((val k + 1) * b) n)))
   | .one q, .segAll t =>
     (descriptor st q).map fun (_, h, c) => .elems q.run (slotPlaces (tc.subscript t) q h c (offsets 0 c))
   | .one q, .segment t i =>
     match st.get? q, descriptor st q with
     | some (.owned v), some (_, h, c) =>
       (tc.segmentExtent t v (val i)).map fun (a, b) =>
-        .elems q.run (slotPlaces (tc.subscript t) q h c (offsets a b))
+        .elems (q.run.advance a) (slotPlaces (tc.subscript t) q h c (offsets a b))
     | _, _ => none
   | .one q, .part t w =>
     (descriptor st q).map fun (n, h, c) => .elems q.run (slotPlaces (tc.subscript t) q h c (partOffsets w n c))
@@ -1074,10 +1074,10 @@ theorem selStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : S
         case range t lo hi =>
           simp only [selStep, keyed, Bool.false_eq_true, ite_false, Option.some.injEq] at hs
           subst y
-          refine ⟨.elems p ((ys.drop (val lo)).take (val hi - val lo)), ?_, rfl,
+          refine ⟨.elems (p.advance (val lo)) ((ys.drop (val lo)).take (val hi - val lo)), ?_, rfl,
             take_prefix _ (drop_prefix _ pref), fun k => ?_⟩
           · simp only [selStep, keyed, Bool.false_eq_true, ite_false]
-          · rw [keyed] at k
+          · rw [RunBase.advance_keyed, keyed] at k
             contradiction
 
 /-- What a resolved place selects in a store, for activation `act`, under the

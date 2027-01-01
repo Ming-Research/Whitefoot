@@ -497,8 +497,11 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
         | stuck why => simp [hfr, res] at next
         | ok store es ctl =>
           simp only [hfr, res] at next
+          rw [← Machine.afterStampedRow_eq m st.id store es] at next
           by_cases closes : ∃ hd d k, ctl = .close hd d k
           · obtain ⟨hd, d, k, rfl⟩ := closes
+            change applyControl R.env (m.afterRow st.id store es)
+              { st with steps := st.steps + 1, frames := f :: callers } f callers (.close hd d k) _ _ = _ at next
             obtain ⟨mc, pend, closed, _, same⟩ := ctlClose_strands next
             have quiet : ({ st with steps := st.steps + 1, frames := f :: callers } : Strand P).redirect = [] :=
               shape.redirect
@@ -522,14 +525,11 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
               have old : y ∈ (m.afterRow st.id store es).strands := old
               rw [Machine.afterRow_strands] at old
               exact ⟨old, fun same => ne (same.trans sid.symm)⟩
-          · obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-            rw [res] at hz
-            obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-            simp only [stepActs, Bool.and_eq_true] at acts
+          · have admitted := admitted_control reach.1 run res
             refine two fun y hy => ?_
-            have left : y ∈ (m.afterRow st.id store es).strands ∨ Plain y.pending := control_step (st := { st with steps := st.steps + 1, frames := f :: callers }) hp
-              (controlMatches_realizable acts.2) (fun hd d k eq => closes ⟨hd, d, k, eq⟩) next y hy
-            rw [Machine.afterRow_strands] at left
+            have left := control_step (by exact hp)
+              admitted (fun hd d k eq => closes ⟨hd, d, k, eq⟩) next y hy
+            rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands] at left
             exact left
     · obtain ⟨X, same, _, empty, _⟩ := Hold.joining_out live found going fuel hp mode hfr next
       refine two ?_

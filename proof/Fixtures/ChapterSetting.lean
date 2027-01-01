@@ -42,27 +42,69 @@ def input : ChapterInput where
 
 def σ : StateSetting := input.chapterSetting
 
-/-- The premises of the laws hold of this program. -/
-theorem input_lawful : input.Lawful := by
-  have every : input.inv.decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
-      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true := by decide +kernel
-  have found (id : DeclId) (d : Decl) (h : input.inv.find? id = some d) : (d.variants.map (·.name)).Nodup ∧
+private theorem lawfulOfNames (ds : List (String × Decl))
+    (plain : (Inventory.of ds).decls.all (fun (_, d) => !(decide (d.kind = .struct)) || d.variants.isEmpty) = true)
+    (every : (Inventory.of ds).decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
+      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true) :
+    ChapterInput.Lawful { input with inv := Inventory.of ds } := by
+  have found (id : DeclId) (d : Decl) (h : (Inventory.of ds).find? id = some d) : (d.variants.map (·.name)).Nodup ∧
       (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup := by
     obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
-  refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
+  refine ⟨⟨ds.map fun (n, d) => (bundleModule, n, d), by rw [List.map_map]; rfl⟩, ?_, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
+  · intro id d h kind
+    obtain ⟨⟨_, _⟩, he, rfl⟩ := Option.map_eq_some_iff.1 h
+    have ok := List.all_eq_true.1 plain _ (List.mem_of_find?_eq_some he)
+    simp at ok
+    exact ok.resolve_left (fun other => other kind)
   by_cases name : x = "limit"
   · subst name
     decide +kernel
   · simp [input, name] at h
 
+/-- The premises of the laws hold of this program. -/
+theorem input_lawful : input.Lawful := lawfulOfNames own (by decide +kernel) (by decide +kernel)
+
 def ownTy (n : String) : Ty := .named (.program bundleModule n) [] [] []
 def byte (n : Int) : Owned := .int 8 false n
 def full (ns : List Int) : List (Option Owned) := ns.map fun n => some (byte n)
+
+/-- A declaration the source reader cannot produce. The field lookup reads
+the struct fields, but the fit reads the variant at the held tag. -/
+private def mixedDecls : List (String × Decl) :=
+  [("Mixed", {
+    fields := [{ name := "x", ty := Ty.u8 }]
+    variants := [{ name := "A" }, { name := "B", fields := [{ name := "y", ty := .int 16 false }] }] })]
+
+private def mixed := { input with inv := Inventory.of mixedDecls }
+private def mixedTy := MT.owned (ownTy "Mixed")
+private def payload (x : Owned) := Owned.agg false 1 (.full x .nil)
+
+theorem mixed_excluded : ¬ mixed.Lawful := by
+  intro h
+  have bad := h.plain (.program bundleModule "Mixed") (mixedDecls.head (by decide)).2 rfl rfl
+  cases bad
+
+/-- Without the declaration condition, a field can be missing, mistyped,
+or admit a replacement which breaks the whole value's fit. -/
+theorem mixed_refutes :
+    let s := mixed.chapterSetting
+    let a := payload (.int 16 false 256)
+    let b := Owned.agg false 0 .nil
+    s.typed b mixedTy = true ∧
+    ObservationStep.part s b mixedTy (.field "x") = some ([0], MT.owned Ty.u8) ∧
+    b.at? [0] = none ∧ s.typed a mixedTy = true ∧
+    walkPath s (fun _ => none) a mixedTy [.field "x"] = some ([0], MT.owned Ty.u8) ∧
+    a.at? [0] = some (.int 16 false 256) ∧ s.typed (.int 16 false 256) (.owned Ty.u8) = false ∧
+    TypeLeads s (tagsIn a) mixedTy [0] (.owned Ty.u8) ∧ s.typed (byte 1) (.owned Ty.u8) = true ∧
+    a.setAt [0] (some (byte 1)) = some (payload (byte 1)) ∧ s.typed (payload (byte 1)) mixedTy = false := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl⟩
+  exact TypeLeads.cons (σ := mixed.chapterSetting) (ty := mixedTy) (tags := tagsIn (payload (.int 16 false 256)))
+    [0] [] (MT.owned Ty.u8) (MT.owned Ty.u8) (.field "x" 0 _ rfl) (.nil _ _)
 
 /-- A storage value of the machine's layout, `slots` its slots. -/
 def storage (len cap head : Int) (slots : List (Option Owned)) : Owned :=
@@ -293,7 +335,130 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 #guard !fitsTy input.cells.overModes (.owned Ty.u8) (.int 16 false 5)
 #guard !fitsTy input.cells.overModes (.ref (.one Ty.u8)) (byte 5)
 
+/-! ## Occupied physical paths -/
+
+private def tableT := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def entryPath := σ.toRelSetting.slotPath (.owned tableT) (Sparse.index [])
+private def someByte (n : Int) := Owned.agg false 1 (.full (byte n) .nil)
+
+-- An unwritten key reads None. Writing Some and replacing its payload
+-- leave the separate table of selection lengths alone.
+#guard typed tableT (.emptyMap 0) && (σ.entry (.owned tableT)).isSome &&
+  (σ.element (.owned tableT)).isNone &&
+  ((Owned.emptyMap 0).at? entryPath == some (.agg false 0 .nil))
+#guard ((Owned.emptyMap 0).setAt entryPath (some (someByte 7))).any fun a =>
+  typed tableT a && a.at? entryPath == some (someByte 7) &&
+  (a.setAt (entryPath ++ [0]) (some (byte 9))).any fun b =>
+    typed tableT b && b.at? entryPath == some (someByte 9) &&
+    b.at? [Layout.lengths, 2] == some (.int 64 false 2)
+#guard ((Owned.emptyMap 0).setAt entryPath (some (someByte 256))).any fun a => !typed tableT a
+#guard (σ.slot (.owned segmentsT) segments 0).isNone &&
+  (segments.setAt (Layout.slotPath 0) (some (byte 9))).any fun w => typed segmentsT w
+#guard rows (.run false Ty.u8) (payload (byte 7)) .all == some [0] &&
+  rows (.run false Ty.u8) (payload (byte 8)) .all == some [0]
+#guard (ring.setAt [Layout.slots, 0] (some (byte 10))).any fun w => typed ringT w && inside ringT w
+#guard (shape.setAt [1] (some (byte 5))).any fun w => typed shapeT w && !eqValue shape w
+#guard !eqValue shape (.agg false 0 .nil) && eqValue shape shape
+#guard typed (.int 8 true) (.int 8 true (-128)) && typed (.int 8 true) (.int 8 true 127) &&
+  !typed (.int 8 true) (.int 8 true 128) && !typed Ty.u8 (.int 8 true 1)
+#guard typed slotsT (storage 0 0 0 []) && inside slotsT (storage 0 0 0 [])
+#guard σ.hasMeasure (.owned keySetTy) "bytes" && σ.hasMeasure (.owned arrayT) "len" &&
+  σ.hasMeasure (.owned pagedT) "pages.len"
+
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
+
+/-- A type outside the domain of the summary table. Box takes no const
+argument. Its layout still holds a float, which fails value equality even
+against itself. -/
+def extraConstBox := Ty.prelude "Box" [.float 32] [.lit 1]
+def boxedFloat : Owned := .agg true 0 (.full (.float 32 0x3F800000) .nil)
+
+#guard typed extraConstBox boxedFloat && σ.isEquality (.owned extraConstBox) &&
+  !eqValue boxedFloat boxedFloat
+
+private theorem closedAlongPath {P : MT → Prop}
+    (closed : ∀ t, P t → σ.element t = none ∧ ∀ e ∈ σ.partSteps t, P e.2)
+    (q : SPath) (t u : MT) (root : P t) (path : pathTy σ t q = some u) : P u := by
+  induction q generalizing t with
+  | nil =>
+    change some t = some u at path
+    exact Option.some.inj path ▸ root
+  | cons s q ih =>
+    obtain ⟨noEl, step⟩ := closed t root
+    cases s with
+    | field f =>
+      change (σ.field t f).bind (fun x => pathTy σ x.2 q) = some u at path
+      obtain ⟨⟨i, v⟩, h, rest⟩ := Option.bind_eq_some_iff.1 path
+      exact ih v (step _ (ChapterInput.steps_fields (I := input) t f i v h)) rest
+    | payload vn f =>
+      change (σ.payloadField t vn f).bind (fun x => pathTy σ x.2 q) = some u at path
+      obtain ⟨⟨i, v⟩, h, rest⟩ := Option.bind_eq_some_iff.1 path
+      exact ih v (step _ (ChapterInput.steps_payloads (I := input) t vn f i v h)) rest
+    | index i =>
+      change (σ.element t).bind (fun v => pathTy σ v q) = some u at path
+      rw [noEl] at path
+      cases path
+
+/-- Even the universal path premises hold. No subscript is possible and
+each observation of a value agrees with itself. -/
+theorem extraConstBox_refutes :
+    (∀ (q : SPath) (u : MT), q.subscripts = [] → pathTy σ (.owned extraConstBox) q = some u →
+      σ.element u = none) ∧ EqualityReads σ (.owned extraConstBox) boxedFloat boxedFloat ∧
+    ¬ EqualityDomain σ (.owned extraConstBox) := by
+  have closed : ∀ t : MT, (t = .owned extraConstBox ∨ t = .owned (.float 32)) →
+      σ.element t = none ∧ ∀ e ∈ σ.partSteps t, e.2 = .owned extraConstBox ∨ e.2 = .owned (.float 32) := by
+    rintro _ (rfl | rfl)
+    · refine ⟨rfl, ?_⟩
+      change ∀ e ∈ [(SStep.field "inner", MT.owned (.float 32))], _
+      intro e h
+      obtain rfl := List.mem_singleton.1 h
+      exact Or.inr rfl
+    · exact ⟨rfl, fun _ h => nomatch (show _ ∈ ([] : List (SStep × MT)) from h)⟩
+  refine ⟨fun q u _ h => (closed u (closedAlongPath closed q _ u (Or.inl rfl) h)).1, ?_, ?_⟩
+  · intro q p u x y _ _ hx hy
+    obtain rfl := Option.some.inj (hx.symm.trans hy)
+    exact ⟨fun _ => rfl, fun _ => rfl⟩
+  · intro dom
+    exact absurd (dom [] _ rfl rfl) (by decide +kernel)
+
+/-- Checking the same summary at every reached type would still miss a
+handle. The only path here is the empty one. -/
+def extraConstFrozen := MT.owned (Ty.prelude "Frozen" [Ty.u8] [.lit 1])
+
+theorem handle_unseen :
+    (∀ q u, pathTy σ extraConstFrozen q = some u → σ.element u = none ∧ σ.isEquality u = true) ∧
+    σ.typed (.handle ([], 0)) extraConstFrozen = true ∧ σ.typed (.handle ([], 1)) extraConstFrozen = true ∧
+    eqValue (.handle ([], 0)) (.handle ([], 1)) = false := by
+  refine ⟨?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  intro q u h
+  have closed : ∀ t : MT, t = extraConstFrozen →
+      σ.element t = none ∧ ∀ e ∈ σ.partSteps t, e.2 = extraConstFrozen := by
+    rintro _ rfl
+    exact ⟨rfl, fun _ m => nomatch (show _ ∈ ([] : List (SStep × MT)) from m)⟩
+  have hu := closedAlongPath closed q _ u rfl h
+  subst u
+  exact ⟨rfl, by decide +kernel⟩
+
+/-- The row alone would advertise a length on an empty aggregate with no slot type. -/
+theorem missingElement_excluded :
+    let t := MT.owned (Ty.prelude "Array" [])
+    let a := Owned.agg false 0 .nil
+    (input.measureCell t "len").isSome = true ∧ σ.typed a t = true ∧
+      σ.measure t "len" a = none ∧ σ.hasMeasure t "len" = false := by
+  decide +kernel
+
+-- Probe the existing type information at every step, including leaves.
+private def complete (s : StateSetting) : Nat → s.Ty → Bool
+  | depth, t =>
+    s.equalityNode t &&
+      match depth with
+      | 0 => (s.partSteps t).isEmpty
+      | k + 1 => (s.partSteps t).all fun e => complete s k e.2
+
+#guard complete σ 1 (.owned shapeT) && complete σ 0 σ.truth && complete σ 0 (.owned .unit)
+#guard !complete σ 0 (.owned shapeT) && !complete σ 1 (.owned pairT)
+#guard !complete σ 1 (.owned extraConstBox) && !complete σ 0 extraConstFrozen
+#guard !complete σ 0 (.owned (.float 32)) && !complete σ 0 (.owned keySetTy)
 
 /-- Without its premise that the type is an equality type the law fails at a
 float: `1.0` is no value equal to itself there. -/
@@ -416,6 +581,35 @@ def indexedWork : Bool :=
       visits.length == 6 && reached outer && reached (.deref (.name "p"))
 
 #guard indexedWork
+
+/-- A constant read alone cannot enqueue a measure absent from the row.
+The only work here is the seed, even though the raw length reads as one. -/
+theorem missingElement_work :
+    let ty := MT.owned (Ty.prelude "Array" [] [.lit 1])
+    let cfg := ({ input with consts := fun _ => some (ty, none) } : ChapterInput).chapterSetting
+    let x := Term.name "w"
+    let todo := [(x, "len")]
+    let env : Env cfg := { st := {}, typed := [] }
+    let facts := cfg.readFacts false ty "len" x (.measure x "len")
+    let visit : MeasureVisit cfg := ⟨none, facts⟩
+    cfg.measure ty "len" (.agg false 0 .nil) = some 1 ∧ cfg.hasMeasure ty "len" = false ∧
+      facts = [] ∧ cfg.readFacts true ty "len" x (.measure x "len") = [] ∧ cfg.partMeasures ty = [] ∧
+      measureWork cfg (typeOf cfg.toRelSetting (env.typeName {})) todo = 1 ∧
+      allMeasures env {} todo = .ok [((x, "len"), visit)] ∧ visit.next = [] := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+-- The element argument enables both the constant fact and the window link.
+example :
+    let x := Term.name "w"
+    let y := Term.measure x "len"
+    let arr := MT.owned (Ty.prelude "Array" [Ty.u8] [.lit 1])
+    let missing := MT.owned (Ty.prelude "Slots" [])
+    σ.partMeasures arr = ["len"] ∧
+      σ.readFacts false arr "len" x y = [.cmp .eq y (.lit 64 false 1)] ∧
+      σ.partMeasures missing = [] ∧ σ.readFacts true missing "len" x y = [] ∧
+      σ.partMeasures (.owned slotsT) = ["len", "cap"] ∧
+      σ.readFacts true (.owned slotsT) "len" x y = [.cmp .le y (.measure x "cap")] := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 -- A missing version must be requested. Revisiting the same read does not
 -- duplicate its relations. A made-only base does not enqueue capacity.

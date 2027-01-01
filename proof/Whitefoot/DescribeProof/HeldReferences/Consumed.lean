@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescriptorShape
 public import Whitefoot.RowWalks
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.DescribeProof.Expressions.AtomForms
 public import Whitefoot.DescribeProof.Forms.Evaluating
 
@@ -706,7 +706,6 @@ theorem bare (kids : n.kids = [t]) (leaf : ∀ x, t ≠ .leaf x) (borrow : ∀ w
           c.Way b := fun found other =>
         (measure _ _ found).elim (fun ⟨_, _, _, is⟩ => absurd is other) fun h => h.1
       split
-      · next b x found => exact (way found (by simp)).takes _ _
       · next b x found => exact (way found (by simp)).takes _ _
       · next b found =>
         have h := measure _ _ found

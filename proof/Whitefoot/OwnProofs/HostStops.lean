@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.HostLands
 public import Whitefoot.OwnProofs.Stops
 public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # No strand is stuck where a value of the host's goes (part L4)
@@ -43,11 +44,23 @@ theorem control_excluded (headers : R.HeadersMatchTheirStatements)
     Strand.reached_nil red
   cases ctl
   case input dest n =>
-    obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
-    obtain ⟨x, t, last, rfl, _⟩ := controlMatches_input at'.control
-    have fit := HostCalls.values_fit reach.1 run live res at'.point at'.body at'.atNode
-    simp only [controlValuesFit, last] at fit
-    obtain ⟨v, value, _⟩ := HostCalls.ownedFits_owned fit
+    obtain ⟨x, v, rfl, value⟩ : ∃ x v, dest = Place.binding f.act x ∧
+        R.env.inputs.inputValue f.origin (m.counts f.origin).inputs = .owned v := by
+      rcases running_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+      · obtain ⟨b, node, a, out, at'⟩ := SharesKept.at_of_node reach run res point
+        obtain ⟨x, t, last, rfl, _⟩ := controlMatches_input at'.control
+        have fit := HostCalls.values_fit reach.1 run live res at'.point at'.body at'.atNode
+        simp only [controlValuesFit, last] at fit
+        obtain ⟨v, value, _⟩ := HostCalls.ownedFits_owned fit
+        exact ⟨x, v, rfl, value⟩
+      · obtain ⟨x, own⟩ := library.dests res dest List.mem_cons_self
+        have free := library.input _ _ _ _ res
+        cases value : R.env.inputs.inputValue f.origin (m.counts f.origin).inputs with
+        | owned v => exact ⟨x, v, own, rfl⟩
+        | ref p ks =>
+          simp [value, Held.targets] at free
+        | range base elems ks =>
+          simp [value, Held.targets] at free
     have alive : f.act ∈ (m.afterRow s store evs).store.acts := by
       rw [Machine.afterRow_store]
       rw [RowFormedStep.row_acts res]
@@ -166,6 +179,7 @@ theorem SeqRun.hostStopsExcluded : SeqRun.HostStopsExcluded := by
           unfold rowStep at step
           rw [reach_] at step
           simp only [frames, ran] at step
+          replace step := reach.plain running frames step
           exact control_excluded headers readOnly reach running open_ frames ran step owner hsite group
     · simp only [due, mode, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite

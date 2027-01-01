@@ -163,10 +163,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
     (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun) :
     RootKept.Same r m.store u := by
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-  have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-  obtain ⟨h1, h2⟩ := pair
-  rw [← h1, ← h2] at hz
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

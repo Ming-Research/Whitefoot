@@ -14,9 +14,10 @@ an argument does go through is valid in the trace while the argument's accesses
 are made (`update_valid`).
 
 The judgment compares locations. What it says of two locations holds of what
-they select (`compared_under`), so the place taken is at or above no place the
-reference selects, no base of its range and no key set that a dependency
-selects (`target_misses`). A key set the reference has from an argument of the
+they select (`compared_under`), so the place taken is above no place the
+reference selects, and at or above no base of its range and no key set that a
+dependency selects (`target_misses`). It may be one element of the run a
+reference names, which leaves the reference valid [REF-2]. A key set the reference has from an argument of the
 activation is compared with what the row may write (`entry_missed`).
 -/
 
@@ -34,29 +35,30 @@ section State
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty}
 
 /-- The locations `ls` taken keep what the analysis's state says of bindings,
-and a reference valid after them is one they may not be at or above, nor any
-key set it depends on. -/
+and a reference valid after them is one none of the takes ends. -/
 theorem taken_state (why : String) : ∀ (ls : List (Loc Ty)) (a : AState Ty), RowOwners.RInv c a → a.live.Nodup →
     LiveSelectors.SelectorsLive a →
-      RowOwners.RInv c (ls.foldl (fun s l => s.invalidate c (.consume l) why) a) ∧
-      (ls.foldl (fun s l => s.invalidate c (.consume l) why) a).live.Nodup ∧
-      LiveSelectors.SelectorsLive (ls.foldl (fun s l => s.invalidate c (.consume l) why) a) ∧
-      ∀ g ∈ (ls.foldl (fun s l => s.invalidate c (.consume l) why) a).holders, g.invalid = none →
-        g ∈ a.holders ∧ ∀ l ∈ ls, (∀ t ∈ g.targets, mayPrefixOrSelf c.tc c.proves l t = false) ∧
-          ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves l k.selector = false
+      RowOwners.RInv c (ls.foldl (fun s l => s.takeTarget c l why) a) ∧
+      (ls.foldl (fun s l => s.takeTarget c l why) a).live.Nodup ∧
+      LiveSelectors.SelectorsLive (ls.foldl (fun s l => s.takeTarget c l why) a) ∧
+      ∀ g ∈ (ls.foldl (fun s l => s.takeTarget c l why) a).holders, g.invalid = none →
+        g ∈ a.holders ∧ ∀ l ∈ ls, g.endedByTake c l = false
   | [], _, inv, nodup, live => ⟨inv, nodup, live, fun _ mem _ => ⟨mem, fun _ h => by cases h⟩⟩
   | l :: ls, a, inv, nodup, live => by
-    have next : RowOwners.RInv c (a.invalidate c (.consume l) why) :=
-      ⟨fun h mem valid m hm => inv.targets h (RowEditAccess.invalidate_survives c a _ why h valid mem).1 valid m hm,
-        inv.own, inv.declared.restrict ((FirstEvent.Restricts.refl a).invalidate c _ why)⟩
+    have next : RowOwners.RInv c (a.takeTarget c l why) :=
+      ⟨fun h mem valid m hm => inv.targets h (RowEditAccess.takeTarget_survives c a l why h valid mem).1 valid m hm,
+        inv.own, inv.declared.restrict ((FirstEvent.Restricts.refl a).takeTarget c l why)⟩
+    have selectors : LiveSelectors.SelectorsLive (a.takeTarget c l why) := by
+      intro h mem valid k hk
+      exact live h (RowEditAccess.takeTarget_survives c a l why h valid mem).1 valid k hk
     obtain ⟨inv', nodup', live', kept⟩ :=
-      taken_state why ls (a.invalidate c (.consume l) why) next nodup (live.invalidate c _ why)
+      taken_state why ls (a.takeTarget c l why) next nodup selectors
     refine ⟨inv', nodup', live', fun g mem valid => ?_⟩
     obtain ⟨before, apart⟩ := kept g mem valid
-    obtain ⟨first, targets⟩ := RowEditAccess.invalidate_survives c a _ why g valid before
+    obtain ⟨first, outlives⟩ := RowEditAccess.takeTarget_survives c a l why g valid before
     refine ⟨first, fun m hm => ?_⟩
     rcases List.mem_cons.mp hm with rfl | hm
-    · exact ⟨targets, RowEditAccess.invalidate_keys c a _ why g valid before⟩
+    · exact outlives
     · exact apart m hm
 
 end State
@@ -121,8 +123,9 @@ theorem locs_plain (I : Inside d pre post e) {q : RPlace Ty} (hq : q ∈ e.place
 section Update
 variable {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
 
-/-- The place an update takes is at or above no place that a reference valid
-after the take selects, or that its validity rests on. -/
+/-- The place an update takes is above no place that a reference valid after the
+take selects, though it may be one element of a run, and is at or above no place
+that the reference's validity rests on. -/
 theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targetConsumed d.context p = true)
     {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) {a : Access}
@@ -131,11 +134,10 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a (targetAccess d.context (d.after pre) p) = true)
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a
       (targetAccess d.context (d.after pre) p) = true) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
-    (apart : ∀ l ∈ resolve (d.after pre) p,
-      (∀ t ∈ g.targets, mayPrefixOrSelf d.context.tc d.context.proves l t = false) ∧
-        ∀ k ∈ g.dependencies, mayPrefixOrSelf d.context.tc d.context.proves l k.selector = false) {h : Held}
+    (apart : ∀ l ∈ resolve (d.after pre) p, g.endedByTake d.context l = false) {h : Held}
     {ts : List Place} (stored : I.s₁.root? (.binding d.f.act g.name) = some h) (targets : h.targets = some ts)
-    {z : Place} (hz : z ∈ ts ∨ z ∈ h.support.places) : a.place.covers z = false := by
+    {z : Place} : (z ∈ ts → machineRel.properPrefix a.place z = false) ∧
+      (z ∈ h.support.places → a.place.covers z = false) := by
   have target : targetAccess d.context (d.after pre) p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
     simp only [targetAccess, take, ↓reduceIte]
   rw [target] at matched held
@@ -174,24 +176,27 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   obtain ⟨old, ks, kept, _, selected, _⟩ := RowShares.holder_selected good mem hw
   have here : I.s₁.root? (.binding d.f.act g.name) = some (old.capture ks) := kept
   obtain rfl : old.capture ks = h := Option.some.inj (here.symm.trans stored)
-  have beside := (chosen_compared I sx selected).2.1 ((apart l hl).1 w.loc hw.1.2.2.1)
-  have parts : z ∈ old.places ∨ (∃ b ∈ old.base?, z = b.toPlace) ∨ z ∈ ks := by
+  have outlives := RowEditAccess.outlives_take (apart l hl)
+  have beside : RowComparison.NoProper y old := by
+    rcases outlives.1 w.loc hw.1.2.2.1 with none_ | ⟨_, none_⟩
+    · have no := (chosen_compared I sx selected).2.1 none_
+      exact ⟨fun w hw z hz => RowEditClass.proper_of_covers (no.1 w hw z hz), no.2⟩
+    · exact (chosen_compared I sx selected).1 none_
+  suffices key : z ∈ ks → a.place.covers z = false by
     cases old with
     | one q =>
       obtain rfl : [q] = ts := Option.some.inj targets
-      rcases hz with hz | hz
-      · exact .inl hz
-      · exact .inr (.inr (by simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz))
+      exact ⟨fun hz => beside.1 _ hT z hz, fun hz => key (by
+        simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz)⟩
     | elems b es =>
       obtain rfl : es = ts := Option.some.inj targets
-      rcases hz with hz | hz
-      · exact .inl hz
-      · have hz : z = b.toPlace ∨ z ∈ ks := by
-          simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz
-        exact .inr (hz.imp (fun eq => ⟨b, rfl, eq⟩) id)
-  rcases parts with there | ⟨b, hb, rfl⟩ | key
-  · exact beside.1 _ hT z there
-  · exact beside.2 _ hT b hb
+      refine ⟨fun hz => beside.1 _ hT z hz, fun hz => ?_⟩
+      have hz : z = b.toPlace ∨ z ∈ ks := by
+        simpa [Sel.capture, Held.support, Held.base, Held.selectors, RefSupport.places] using hz
+      rcases hz with rfl | hz
+      · exact beside.2 _ hT b rfl
+      · exact key hz
+  intro key
   -- a key set
   have quiet : ∀ e ∈ I.S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e he n p guard rfl
@@ -204,23 +209,24 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     rcases namedp.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at eq <;> cases eq
   · have mine := RowKeyEdits.selected_plain (locs_plain I memq l hl) vals z sx
     have at_ := RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp sel))
-    exact ((compared_under I vals mine at_).2.1 ((apart l hl).2 k hk)).1 _ hT z (by simp [Sel.places])
+    exact ((compared_under I vals mine at_).2.1 (outlives.2 k hk)).1 _ hT z (by simp [Sel.places])
 
 omit [DecidableEq Ty] in
-/-- The take of an update's target keeps a reference that it is at or above
-nothing of. -/
+/-- The take of an update's target keeps a reference where it is above nothing
+the reference selects and at or above nothing its validity rests on. -/
 theorem marked_kept {a : Access} {w : RowSelection Ty} {strand origin : StrandId} (kind : a.kind = .consume)
-    (mark : a.updateTarget = true) (miss : ∀ q, q ∈ w.targets ∨ q ∈ w.held.support.places → a.place.covers q = false) :
+    (mark : a.updateTarget = true) (below : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
+    (miss : ∀ q ∈ w.held.support.places, a.place.covers q = false) :
     keepsTests strand origin a w = true := by
   unfold keepsTests
   simp only [invEvOf, kind, mark, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true']
   constructor
   · refine List.any_eq_false.mpr fun q hq => ?_
     rw [Bool.not_eq_true]
-    exact RowEditClass.proper_of_covers (miss q (.inl hq))
+    exact below q hq
   · show w.held.support.places.any (rangePathEnds (.write a.place)) = false
     refine List.any_eq_false.mpr fun q hq => ?_
-    simp [rangePathEnds, invalidates, rangePathRel, miss q (.inr hq)]
+    simp [rangePathEnds, invalidates, rangePathRel, miss q hq]
 
 /-- Each reference that an argument of an in-place update goes through is valid
 in the trace while the argument's accesses are made. -/
@@ -231,7 +237,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {y : String}
-    (through : Through d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
+    (through : UsesHolder d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
   obtain ⟨_, clean, rooted⟩ := update_judged I.judged
   obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
   have rooted : ∀ y ∈ l, Rooted y := fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)
@@ -254,7 +260,8 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
   by_cases take : targetConsumed d.context p = true
   · have later : laterArgumentRejections d.context (d.after pre) (.update p f args ws) = [] :=
       laterArguments_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
-    simp only [laterArgumentRejections, take, ↓reduceIte, callStep] at later
+    replace later := (later_clean take later).1
+    unfold callStep at later
     have clean := (List.append_eq_nil_iff.mp later).1
     rw [hx] at clean
     obtain ⟨inv, nodup, keys, kept⟩ := taken_state (c := d.context)
@@ -267,8 +274,9 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
       (fun path a s low high index matched held kind mark nonread => ?_) d.path le (Nat.le_refl _)).2
     rcases since _ s low high index (kind ▸ nonread) with ⟨size, rfl⟩ | ⟨takes_, plain, y, hy, q, locs, rooted, direct⟩
     · have consumes : a.kind = .consume := kind.trans (by simp [take])
-      exact ⟨by rw [consumes]; simp, marked_kept consumes (mark.trans take) fun z hz =>
-        target_misses I take path size matched held mem ok missed root places hz⟩
+      exact ⟨by rw [consumes]; simp, marked_kept consumes (mark.trans take)
+        (fun z hz => (target_misses I take path size matched held mem ok missed root places (z := z)).1 hz)
+        fun z hz => (target_misses I take path size matched held mem ok missed root places (z := z)).2 hz⟩
     · have kind := kind.trans takes_
       refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct)
         fun z hz at_ => ?_⟩

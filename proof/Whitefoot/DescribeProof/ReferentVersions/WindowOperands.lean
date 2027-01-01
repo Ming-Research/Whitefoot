@@ -160,6 +160,26 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {inputs args : SValuation → Prop} {before after : List (Act (R.setting src))}
   {info : CallInfo (R.setting src)}
 
+/-- Each reference operand retains its selected capture at this valuation,
+including arguments of a call without an operation table entry. -/
+theorem run_call_operands
+    (h : StaticPremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+    (run : R.Run src p a inputs) (name : p.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    (v : SValuation) (admitted : args v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
+    ∀ x ref, (x, ref) ∈ info.refs →
+      (st.applyAll before).has ((st.applyAll before).canon ref) = true ∧
+      OperandAt (st.applyAll before) v ((st.applyAll before).canon ref) := by
+  obtain ⟨listed, formed, call⟩ := call_transfer h.accepts h.reads into state
+  have wf := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+  have was := run_operands h hg run name st state
+  have produced := (transfer_operands h hg name listed taken was v admitted cover.1 cover.2.1 cover.2.2.1).2
+  obtain ⟨evals, given⟩ := WaysKept.call_evaluated h.reads into
+  intro x r mem
+  obtain ⟨_, _, typed, refers, known⟩ := reference_type h.laws call mem
+  exact evaluated_operand h.laws (wellFormed_iff.mp wf) formed evals (given x r mem) typed refers known produced
+
 /-- The historical argument required by EarlierTargets, before this call returns. -/
 theorem FnRow.run_windowCuts (row : FnRow R w src g body)
     (h : StaticPremises w permits src env start received) (hg : g ∈ (R.source src).fns)
@@ -168,15 +188,8 @@ theorem FnRow.run_windowCuts (row : FnRow R w src g body)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
     (v : SValuation) (admitted : args v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
     WindowCuts body.row (st.applyAll before) info v a1 := by
-  obtain ⟨listed, formed, call⟩ := call_transfer h.accepts h.reads into state
-  have wf := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
-  have was := run_operands h hg run name st state
-  have produced := (transfer_operands h hg name listed taken was v admitted cover.1 cover.2.1 cover.2.2.1).2
-  obtain ⟨evals, given⟩ := WaysKept.call_evaluated h.reads into
-  refine row.cuts_of_operands h hg name into state cover ?_
-  intro x r mem
-  obtain ⟨_, _, typed, refers, known⟩ := reference_type h.laws call mem
-  exact evaluated_operand h.laws (wellFormed_iff.mp wf) formed evals (given x r mem) typed refers known produced
+  exact row.cuts_of_operands h hg name into state cover
+    (run_call_operands h hg run name into state taken v admitted cover)
 
 theorem FnRow.windowCuts {s : StrandId} {id : ActId} {ms : List (Machine SourcePt)}
     (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
@@ -186,6 +199,29 @@ theorem FnRow.windowCuts {s : StrandId} {id : ActId} {ms : List (Machine SourceP
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       WindowCuts body.row (st.applyAll before) info v a1 :=
   row.run_windowCuts h hg (traced_run trace) name into state taken
+
+/-- The safety application supplies universal version facts separately
+from the trace. Apply both at the same function row and valuation. -/
+theorem FnRow.windows_agree {s : StrandId} {id : ActId} {ms : List (Machine SourcePt)}
+    (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (trace : R.Traced src s id ms p a inputs) (name : p.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    (values : ValuesAt body.row (fun _ => False) (R.symbolic src) (R.derives src) p a inputs)
+    (support : ActsSupport body.row id st before a inputs) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ op, (R.setting src).rowOp info.callee = some op →
+      ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ z path,
+        t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (z, path) →
+        (contentValue (evalAll (R.setting src) v (st.applyAll before)) t.before).bind (·.at? path) =
+          ownedAt a1.store z := by
+  obtain ⟨_, formed, call⟩ := call_transfer h.accepts h.reads into state
+  have wf := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+  have held := support.apply h.laws wf formed taken (values st state)
+  intro v given cover op table
+  have cuts := row.windowCuts h hg trace name into state taken v given cover
+  exact windows_before h.laws (CallWrites.call_rooted call) cover (held v given cover)
+    (fun _ _ _ _ _ value => value.agrees) cuts table
 
 #print axioms FnRow.run_windowCuts
 #print axioms FnRow.windowCuts

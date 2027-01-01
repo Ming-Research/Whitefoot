@@ -46,6 +46,7 @@ structure NFnSig where
   results : List NParam
   row : List NTok
   waits : Bool
+  repeatable : Bool
   clauses : List NClause
   deriving Repr, BEq, DecidableEq
 
@@ -64,6 +65,7 @@ structure NSig where
   generics : List NGeneric
   row : List NTok
   waits : Bool
+  repeatable : Bool
   clauses : List NClause
   deriving Repr, BEq, DecidableEq
 
@@ -273,7 +275,7 @@ def Generic.nsig (res : Path → String) (gens : List String) (tyN : List STok �
   g.fnSig.map fun s =>
     let param (x : Param) : NParam := { name := x.name, kind := x.kind, ty := tyN (x.ty.toks gens) }
     { params := s.params.map param, results := s.results.map param,
-      row := s.row.map (ntok res { gens, named := [], locals := [] }), waits := s.waits,
+      row := s.row.map (ntok res { gens, named := [], locals := [] }), waits := s.waits, repeatable := s.repeatable,
       clauses := nclauses res gens ((s.params ++ s.results).map (·.name)) s.clauses }
 
 -- spec MOD-15 220eabc357183582
@@ -315,6 +317,7 @@ def normalize (res : Path → String) (s : Sig) : NSig :=
       { kind := g.kind, bounds := g.ntoks gens tys, sig := g.nsig res gens tys }),
     row := tys s.row,
     waits := s.waits,
+    repeatable := s.repeatable,
     clauses := nclauses res gens ((s.params ++ s.results).map (·.name)) s.clauses }
 
 /-- A definition corresponds to its interface declaration when their
@@ -329,13 +332,14 @@ def firstDiff {α : Type} [DecidableEq α] (what : String) (a b : List α) : Opt
 
 -- spec MOD-15 220eabc357183582
 /-- The first difference of two normalized signatures for MOD-15.
-The callable boundary places `waits` after the effect row and before
-the contract clauses [FN-1, WAIT-1]. -/
+The callable boundary places `waits` or `repeatable` after the effect row and
+before the contract clauses [FN-1, WAIT-1, REP-1]. -/
 def firstDifference (a b : NSig) : Option String :=
   firstDiff "parameter" a.params b.params <|> firstDiff "result" a.results b.results <|>
     firstDiff "generic" a.generics b.generics <|>
     (if a.row == b.row then none else some "the effect row") <|>
     (if a.waits == b.waits then none else some "waits") <|>
+    (if a.repeatable == b.repeatable then none else some "repeatable") <|>
     firstDiff "contract clause" a.clauses b.clauses
 
 -- spec MOD-15 bca768c1af74c0ae

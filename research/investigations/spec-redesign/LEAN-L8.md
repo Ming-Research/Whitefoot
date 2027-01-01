@@ -177,6 +177,11 @@ obligation's reads when deriving it, and every listed read to reach a value
 in every frame described by the pair. Restriction to a sublist gives the
 read premise of `DerivesSound`.
 
+At an exit L8 asks for `DerivesCountedSound σ derives`, which gives
+`DerivesSound`. There a direct count of a range parameter is read from the
+argument and needs no element. `exitDerivationSound` proves it of the same
+derivation ([#2412](S5-PREMISES/2412.md)).
+
 ### Hand-offs
 
 - **Parts L2 and L5: the symbolic code.** The construct table's rows (part
@@ -187,9 +192,9 @@ read premise of `DerivesSound`.
   state from it. `ArrivalsDescribedIn` (`ReadyArrivals.lean`) states that a
   symbolic code is faithful to the machine in one execution: at every machine
   of it, every strand that executes a row next is reached by a `SymRun` at its
-  point. `DescribedRunsCovered` turns it, with `StepStaysCovered`, into
-  `ArrivalsCoveredIn` of that execution, `Describes` and `CoveredRuns` say the
-  two of every execution of a code, and `StateLaws` has no field for it. The construct table's
+  point. A recorded run of an accepted program is covered at each arrival
+  (`RunsCovered`, proved), which gives `ArrivalsCoveredIn` of that execution.
+  `CoveredRuns` says it of every execution of a code, and `StateLaws` has no field for it. The construct table's
   parts give only its steps: each machine row taken from an arrival is its
   symbolic step's acts. L8 gives the `SymCode` of L2's `Source`
   (`srcCode`, `StateSourceCode.lean`): its edges are those `sourceRowWith`
@@ -204,14 +209,14 @@ read premise of `DerivesSound`.
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
   [That of #1913](LEAN-L8/1913.md) says the same of `JoinsAndHeaders`.
   [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
-- **SAFE-2's assembly (L14 by the skeleton): `ArrivalsDescribedIn` of each
-  execution that overlaps no members, and the contract premises.** SAFE-2
-  speaks of no other execution, and the assembly takes the premise as
-  `StatePremises.inOrder` (`DescribedInOrder`). A `SymRun`'s entry takes the callee's requirements as holding
+- **SAFE-2's assembly (L14 by the skeleton): the edges that led to each
+  arrival of an execution that overlaps no members, and the contract premises.** SAFE-2
+  speaks of no other execution, and the assembly takes the premise
+  `ArrivalPaths` (`SafetyProof/ArrivalPaths.lean`). A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
   (`PostconditionsAtReturn`), so the premise also says that they hold at
   every real entry and return of such an execution. `piecesDescribe`
-  (`DescribeProof/Compose.lean`) concludes `DescribedInOrder` by
+  (`SafetyProof/Pieces.lean`) concludes it and `OperationsInOrder` by
   induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
   [its part of #2000](S5-PREMISES/2000.md) for the rows' acts and
@@ -447,15 +452,12 @@ read premise of `DerivesSound`.
 
 `StateStatements.lean` states these closed `Prop`s:
 
-- the twelve statements of the part's sentences,
+- the eleven statements of the part's sentences,
   `UninhabitedBodyDerivesAll`, `WriteKeepsCovered`, `EntryCovered`,
   `SourceFactsHold`, `LocalInvariantHolds`, `JoinKeepsCovered`,
   `JoinBoundsHold`, `HeaderCoversEveryIteration`,
-  `CallContinuationCovered`, `ExitDerivedGivesReturn`, `StepStaysCovered`
+  `CallContinuationCovered`, `ExitDerivedGivesReturn`
   and `Call6RejectsContradictoryRoute`, with `ContradictoryHasNoArrival`;
-- `DescribedRunsCovered`, which takes `StepStaysCovered` to every ready
-  strand of an execution, and `JoinBoundsAtArrivals`, which says what that
-  gives of the joins' bounds and carried forms;
 - the nine the pieces take of one another, `TransfersExtend`,
   `ReadMapMeans`, `ValuesForCovered`, `ValueActsCovered`,
   `StoreChangeKeepsCovered`, `EdgeActsCovered`, `CallWritesCovered`,
@@ -471,8 +473,7 @@ Proved are `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
 (`StateProof/Exit.lean`), `ReadMapMeans` (`StateProof/ReadMap.lean`),
 `ValuesForCovered` (`StateProof/ValuesFor.lean`),
-`DescribedRunsCovered` and `JoinBoundsAtArrivals`
-(`StateProof/Described.lean`), `StoreChangeKeepsCovered`
+`StoreChangeKeepsCovered`
 (`StateProof/Edges.lean`), `WriteKeepsCovered`
 (`StateProof/Writes.lean`), `CallWritesCovered`
 (`StateProof/CallWrites.lean`), `UntouchedKeepsCovered`
@@ -488,8 +489,9 @@ and `StateProof/Components.lean` proves `ValueActsCovered`,
 `EdgeActsCovered`, `EntryCovered`, `JoinBoundsHold`, `JoinKeepsCovered`,
 `HeaderCoversEveryIteration`, `CallReadMapAgrees`,
 `CallContinuationCovered`, `LocalInvariantHolds` and
-`UninhabitedBodyDerivesAll`. Of these statements only `StepStaysCovered`
-is still registered as open.
+`UninhabitedBodyDerivesAll`. None of these statements is open. Their
+composition along a run is `StatePath.record`, and `RunsCovered` in
+`DescribeStatements/Common.lean` ([2415.md](LEAN-L8/2415.md#what-replaced-the-statement)).
 
 The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -512,12 +514,11 @@ Their premises on the derivation, statement by statement:
   using the parameter versions saved at entry.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
-  `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
-  and `JoinBoundsAtArrivals` (these four also that the header's obligations are
+  `HeaderCoversEveryIteration` and `StatePath.record` (these two also that the header's obligations are
   derived, `headerRejection … = none` for the first and `HeadersAccepted` for
-  the others), and `ExitDerivedGivesReturn` (also that each
-  obligation of `owedAtExit c ex false variantOf` is derived in the state
-  `exitState` gives it).
+  the others). `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants` take
+  `DerivesCountedSound`, and that each obligation the exit owes is derived in the
+  state `exitState` gives it.
 - `JoinKeepsCovered` and `JoinBoundsHold`: none, the join asking only the
   theory step, which `StateLaws` makes sound. Both take that the input's
   state holds the fork's facts and carried forms, and that the forms it
@@ -559,7 +560,9 @@ Three assumptions that these statements share are stronger since #1205:
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
   `invariantRootsLive` (#2028) gives it of what the invariants read, and
-  `returnsReadThere` (#2030) of a return's clauses.
+  `returnsReadThere` (#2030) of a return's clauses. `CallReadSources` admits a
+  direct count of a range parameter without it, where the argument holds the
+  count ([#2412](S5-PREMISES/2412.md)).
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
@@ -624,7 +627,7 @@ none of the corrections, the `proof` check failed at each of them (run
 | `HeaderCoversEveryIteration` | `Summary`, `Binder`, `OuterChoice` | The statement took the header's summaries and its next-header inputs as given: a summary need not name the path the root holds, an input need not be a step from the header, and a later arrival need not keep the inputs the joins before the loop took. |
 | `CallContinuationCovered` | `ResultRange`, `RoutedElsewhere` | The result's entry of the return frame had any type and value. A routed postcondition entered as a disjunction, which has no truth value where the result holds another variant, and the conclusion did not name the valuation that gives the result its returned value. |
 | `ExitDerivedGivesReturn` | `RouteNumber` | `variantOf` could give a route no variant number, and then nothing was owed for a postcondition the conclusion still asked. |
-| `StepStaysCovered` | `Order` | A code's order could leave out a point that has a symbolic run. It also inherited each instance above through `SymRun`. |
+| `StepStaysCovered` (since replaced, [2415.md](LEAN-L8/2415.md)) | `Order` | A code's order could leave out a point that has a symbolic run. It also inherited each instance above through `SymRun`. |
 | `LocalInvariantHolds` | none | No instance refuted it. |
 | `Call6RejectsContradictoryRoute` | none | It held as written: `call6Rejection` is a `findSome?` whose witness is the conclusion. It is proved. |
 
@@ -789,7 +792,7 @@ holds of every state and step the transfers make.
    `SymCode.formedAt`, `CodeFormed`, `Order` and `PartialOrder`). An order
    starts from all entries and closes under each individual incoming edge.
    Each listed point occurs once, after all dependencies of its state.
-   `StepStaysCovered` uses this order with lawful lookup and the formation
+   `StatePath.record` uses this order with lawful lookup and the formation
    of each transfer. Back edges need the completed state table to check
    their acts. They introduce no cyclic dependency in state construction.
 10. **Bounds over joined values** (`StateJoin.lean`). `inputSup` substitutes
@@ -847,7 +850,7 @@ the nearest good instance.
 | `Act.formedIn`: a binding declares no root the state has | `SourceFactsHold` | `RootRedeclared` |
 | `Act.formedIn` checks the current version node and path type with `State.capturePath` for plain, range and payload references | `TransfersExtend` | `EqualExtents` |
 | `joinFormed`: two inputs give a shared root versions of one type | `JoinKeepsCovered` | `JoinType` |
-| `joinFormed`: no input names the join | `StepStaysCovered` | `JoinNamesItself` |
+| `joinFormed`: no input names the join | `StepStaysCovered`, since replaced | `JoinNamesItself` |
 | `joinFormed`: no input has a node of a name the join gives | `JoinKeepsCovered` | `JoinNameTaken` |
 | `joinFormed`: no input has a fact or a carried form of a name the join gives | `JoinBoundsHold` | `UnclaimedBound` |
 | `joinFormed`: each measure an input names is a `u64` | `JoinKeepsCovered`, `JoinBoundsHold` | `WideMeasure` |
@@ -858,7 +861,7 @@ the nearest good instance.
 | `StateLaws.theory_sound` and `sup_holds` ask only of frames with `ConstantsRead` | the laws themselves | `FoldedConst` |
 | `CallInfo.formedIn`: the result is new and no node has a name the continuation gives | `CallContinuationCovered` | `ResultTaken` |
 | `HeaderInfo.formedIn`: no node of the entering state has a name the header gives | `HeaderCoversEveryIteration` | `HeaderNameTaken` |
-| `Into.formedIn` (`HeaderInfo.keptByNexts`): each next-header input has the entering state's nodes, and its version of each formal's referent the loop does not write; and the entering state has each formal's referent root | `SiteStepsTaken` over a loop's back edge | `HeaderInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `Into.formedIn` (`HeaderInfo.keptByNexts`): each next-header input has the entering state's nodes, and its version of each formal's referent the loop does not write; each part the header lists of a formal's referent, short of the whole, is at or below a place the row declares to write (`HeaderInfo.partsDeclared`); and the entering state has each formal's referent root | `SiteStepsTaken` over a loop's back edge | `HeaderInputs` (`Fixtures/HeaderInputsTesting.lean`) |
 | `Into.formedIn` (`State.knownRooted`): each input of a join has each formal's referent root | `SiteStepsTaken` into a join | `JoinInputs` (`Fixtures/HeaderInputsTesting.lean`) |
 | `SymStep.join` and `SymRun.join` admit only a valuation that covers the arrival in the input's state, as a header's do | `SiteStepsTaken` into a join | none: the versions of an input's state follow the store under such a valuation alone |
 | `HeaderInfo.formedIn` requires the entering type at each root of each next-header input | `HeaderCoversEveryIteration` | `HeaderType` keeps the integer entry version and gives only the current version the pair type. Giving both versions that type failed the entry store check before the header in run 48962817370. |
@@ -2574,15 +2577,15 @@ Since item 1754 that proof is of `joinWhole`, `wholeBoundsHold_of`, and
 `StateProof/JoinParts.lean` proves the last stage and both statements of the
 whole join, `joinBoundsHold_of` and `joinKeepsCovered_of`. A bound under a
 variant is true only where the value holds the variant, so `JoinBoundsHold`
-takes that the fact's route is selected, as `JoinBoundsAtArrivals` does, and
+takes that the fact's route is selected, as `measured_bounds` does, and
 `State.WellFormed` admits a route on a fact of the join's source.
 
-`JoinBoundsAtArrivals` says what this gives of whole executions: at each
-ready strand of an execution the symbolic code describes, every bound of a
-join whose condition holds is true and every carried form is true. It is proved from
-`StepStaysCovered`, as `DescribedRunsCovered` is, and takes the same
-premises. Three of them are open where it is used: `StepStaysCovered`, which
-the composition proves; `DerivesSound`, which speaks of every frame the
+`measured_bounds` (`DescribeProof/MeasuredOccurrences.lean`) says what this
+gives of whole executions: at each ready strand of an execution whose arrivals
+have measured evidence, every bound of a
+join whose condition holds is true and every carried form is true. It reads
+the evidence of each occurrence (`readerOccurrences`). Two premises of that
+evidence need care where it is used: `DerivesSound`, which speaks of every frame the
 state describes, one whose stores hold another value for a const among them,
 so that a derivation that folds consts does not meet it (`FoldedConst`
 derives `falsum` in a state that covers such an arrival); and the constants
@@ -2948,11 +2951,12 @@ binding.
 the same address (EFF-5) and distinct roots (STATE-6). In `SameAddress`
 the incoming binding changes from `p^` to `q^` without moving. So
 `withSummaries` reads `targetsOf` on the entering state or the actual back
-edge, before the header's own inputs change, and takes the root of the one
-selected target. A holder has one location for each root [REF-1], so
-`choiceName` names the header, the holder and the root. The choice of that
-root holds the reference the incoming state gives the holder. All other
-choices are cleared, a choice of the preceding visit included.
+edge, before the header's own inputs change. For the selected target,
+`choiceName` names the header, holder, root and whether the target is the
+parameter's own entry count. The symbolic state can keep that count beside
+the cover of the root's other places. Both can match the same ownership
+cover [REF-1]. Only the selected choice holds the incoming reference.
+All other choices are cleared, including one from the preceding visit.
 
 **Two forms of a target at a header.** `HeaderLoc` is what a header says of
 one root: a static shape, or a known prefix with every place at or below it
@@ -3127,14 +3131,12 @@ any machine after it (O4721).
 - `Describes` now quantifies the strands `readyArrivals` reads, with
   `CoveredRuns`'s parameters, and has no free list.
 - `UntouchedKeepsCovered` (proved by item 1649, `StateProof/Untouched.lean`)
-  states `others`'s case of `StepStaysCovered`: the valuation that covered
+  states the case of another strand's step: the valuation that covered
   the arrival before the step covers it after, and the carried forms still
   hold.
-- `DescribedRunsCovered` (proved) gives `ArrivalsCoveredIn` from
-  `ArrivalsDescribedIn`, `StepStaysCovered` and its premises, execution by
-  execution, and so `CoveredRuns` from `Describes`. `FirstCaseFactsOfDescribed`
-  (proved) gives the first case's `FirstCaseFacts` by that route. The
-  kernel's walk still proves `FirstCaseFacts` on its own.
+- `RunsCovered` (proved) covers each arrival that a recorded run reaches,
+  execution by execution. The kernel's walk proves the first case's
+  `FirstCaseFacts` on its own.
 
 **The host's steps.** With the new `Execution`, the proofs over it were
 redone through one lemma, `stepAt_strand_of`: where the host produces no
@@ -3564,8 +3566,8 @@ The statements with other conclusions:
 | | a join of contradictory inputs is contradictory | `TransfersExtend` (the join extends each input for the valuations that took it, every input being contradictory or none left out), `factsHold_of_extends`, `choosesIn_of_extends`, prem `joinFormed` (an input exists), prem: each input well formed and contradictory |
 | `JoinBoundsHold` (7) | each bound the join records and each form it carries holds | a transition, interval or arm form: law `sup_holds` (with `ConstantsRead` from prem `ConstantsInStore` and `WellFormed`) over the input's facts with no condition (prem `CoversUnder`, `CarriedHold` for a carried source), `typeFacts_hold` over all connected values, including an untaken input's, `holds_sub` under `TransfersExtend` into the join's frame; a state form: its source (prem `fork.facts ⊆ st.facts`, `fork.carried ⊆ st.carried`, `CarriedHold`) and the bounds of its places' moves. Only unconditional facts and carried forms supply state forms |
 | | each form the join carries holds | prem `CarriedHold` and `fork.carried ⊆ st.carried` for a form every input carries; a new carried form: its source and the bounds of its places' moves, as above |
-| `ExitDerivedGivesReturn` (10) | each written postcondition holds in the return frame | prem: each owed obligation derived in `exitState`; prem `DerivesSound`, `CoversUnder`, `EntryKept`, `ExitReturnFrame` and reads in the corresponding frame, with the prefix of `EarlierBinder` for a later bound. A route needs `variantOf`, `mayHold`, distinct roots (`ExitRootRoles`), selected typed fields and the simultaneous substitution `RelSubst.holds_subst` for `Ensures.atResult` |
-| `StepStaysCovered` (composition) | the point has a state | `SymCode.Ordered` puts every reached point in the order by induction on the run using `incoming`. Induct on prefixes for the total construction of states there. All dependencies are earlier. Use distinctness and `LawfulBEq` to preserve earlier lookups, `SymCode.formedAt` for each transfer and `TransfersExtend` for well-formedness, including the other arms and next-header inputs. |
+| `ExitDerivedGivesReturn` (10) | each written postcondition holds in the return frame | prem: each owed obligation accepted in `exitState`; prem `DerivesCountedSound`, `CoversUnder`, `EntryKept`, `ExitReturnFrame` and reads in the corresponding frame, a direct count of a range parameter from its argument, with the prefix of `EarlierBinder` for a later bound. A route needs `variantOf`, `mayHold`, distinct roots (`ExitRootRoles`), selected typed fields and the simultaneous substitution `RelSubst.holds_subst` for `Ensures.atResult` |
+| `StatePath.record` (composition, [2415.md](LEAN-L8/2415.md#what-replaced-the-statement)) | the point has a state | `SymCode.Ordered` puts every reached point in the order by induction on the run using `incoming`. Induct on prefixes for the total construction of states there. All dependencies are earlier. Use distinctness and `LawfulBEq` to preserve earlier lookups, `SymCode.formedAt` for each transfer and `TransfersExtend` for well-formedness, including the other arms and next-header inputs. |
 | | one witness satisfies `inputs`, `CoversUnder` and `CarriedHold` | Use the induction below, starting from `EntryCovered`, unconstrained entry inputs and no carried forms. |
 | `ContradictoryHasNoArrival` (proved) | no covered arrival | `covers_models` from prem `Covers`, prem `DerivesSound` applied to `Obligation.falsum`, which reads nothing |
 | `Call6RejectsContradictoryRoute` (proved) | the requirements are not contradictory, and the route's state is | `List.exists_of_findSome?_eq_some` over `call6Rejection` |
@@ -3680,9 +3682,9 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 4b | 1689 | `ValuesFor.lean`, over `PointReads.lean`, `FrozenValue.lean`, `Frozen.lean` and `ReadKey.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | none |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
 | 6 | 899 | `Join.lean`, and `JoinParts.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
-| 7 | 900 | `Bounds.lean`, over `Bounds/`, and `JoinParts.lean` | `JoinBoundsHold` (`joinBoundsHold_of`); `JoinBoundsAtArrivals`, proved outright in `Described.lean` | `TransfersExtend` |
+| 7 | 900 | `Bounds.lean`, over `Bounds/`, and `JoinParts.lean` | `JoinBoundsHold` (`joinBoundsHold_of`) | `TransfersExtend` |
 | 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration`, composed in `Header.lean` from the parts "Piece 8 split (item 901)" gives | `HeaderExtends`, `ReadMapMeans`, `ValuesForCovered`; each part names its own |
-| 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
+| 9 | 902 | `Call.lean`, `MeasureInputs.lean` | `CallContinuationCovered`, proved outright (`callContinuationCovered`) | none: it takes the proved `ReadMapMeans`, `CallWritesCovered` and `CallReadMapAgrees` directly |
 | 9a | 1680 | `CallWrites.lean`, over `CallWrites/` | `CallWritesCovered`, proved outright (`callWritesCovered`): the state after a call's writes, with a table row's values in it (`callValued`), covers the returned arrival, over piece 2b's `writeThrough_contents` | none |
 | 9b | 1681 | `CallReads.lean` (`callReadMapAgrees_of`) | `CallReadMapAgrees`: the state of the continuation's reads covers the returned arrival, and each clause it adds reads in the frame of its values what it reads in the frame of the return | `TransfersExtend`, `TableReads` (proved by `tableReads` in `Extend/Call.lean`) |
 | 10 | 903 | `Exit.lean`, over `ExitView.lean` | `ExitDerivedGivesReturn`, proved outright (`exitDerivedGivesReturn`) | none: it uses `RelSubst.holds_subst` of part L7's `RelSubstitution.lean` directly |
@@ -3690,7 +3692,11 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | source facts | 2328 | `Compose.lean` | `SourceFactsHold` (`sourceFactsHold`) | the statements of pieces 1 and 2a, applied to their proofs |
 | components | 893 | `Components.lean` | the ten implications above applied to proofs of their premises: `ValueActsCovered`, `EdgeActsCovered`, `EntryCovered`, `JoinBoundsHold`, `JoinKeepsCovered`, `HeaderCoversEveryIteration`, `CallReadMapAgrees`, `CallContinuationCovered`, `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | none |
-| composition | a separate work under #551 | none yet | `StepStaysCovered`, still open, and the final composition of the state theorem | every statement above, `UntouchedKeepsCovered` among them |
+| composition | 2450 | `SafetyProof/StatePath.lean`, `SafetyProof/RunCovered.lean`, outside `StateProof/` | `StatePath.record` and `RunsCovered` (`runsCovered`) | every statement above, `UntouchedKeepsCovered` among them |
+
+A statement that every step of an arbitrary symbolic code keeps coverage is
+false. The counterexample, which no source reading gives, and the composition
+used instead are in [2415.md](LEAN-L8/2415.md).
 
 Piece 2 is proved in two parts, the architect's answer for the owner to
 item 895's question `split2`. Piece 2a proves the frame of a store change
@@ -3803,7 +3809,8 @@ Piece 9 is proved in three parts, the owner's answer to item 902's
 question `split9`: 9a and 9b prove the writes and the reads of a call's
 continuation, and piece 9 proves `CallContinuationCovered` from their
 statements and `ReadMapMeans`, the facts the continuation adds holding by
-`coversUnder_callContinuation`. Piece 9b's proof takes piece 3's statement
+`return_facts_hold` and `ContractMeasures.batch_posts`, which also covers the
+private operands of the returned measures (#2292). Piece 9b's proof takes piece 3's statement
 as its premise, and `Kernel.provedCallReadMapAgrees` in `Components.lean`
 applies it to the proof. `CallWritesCovered` is proved with no premise.
 
@@ -4607,7 +4614,7 @@ prints how many cases the monitor ran beside the run and accept cases run,
 and fails where they differ.
 
 It also decides, at every point of each case's symbolic code, the premises
-`StepStaysCovered` takes: the code's order (`SymCode.orderedOn` over the
+that coverage along a run takes: the code's order (`SymCode.orderedOn` over the
 code's points), the formation of each point's transfer in the states before
 it (`SymCode.formedAt` checks acts on the next-header edges,
 `SymCode.temporariesKept` checks that no edge binds or divides a reference its acts

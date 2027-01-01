@@ -89,18 +89,12 @@ theorem run_and_values :
     own (.owned runTy) = some runTy ∧ I.placeTy (.owned runTy) = none ∧
     StepsCover I.chapterSetting I.cells I.placeTy ∧
     ∀ t u s, own t = some s → I.placeTy u = some s → t = u := by
-  refine ⟨rfl, rfl, ?_, ChapterInput.stepsCover ChapterSettingCases.input_lawful ?_,
+  refine ⟨rfl, rfl, ?_, ChapterInput.stepsCover ChapterSettingCases.input_lawful,
     ChapterInput.placeTy_one ?_⟩
   · have no : ¬ I.Placeable runTy := fun h => by
       have bad : (none : Option MT) = some (.owned runTy) := h _ (.here runTy)
       cases bad
     simp [ChapterInput.placeTy, no]
-  · have all : I.inv.decls.all (fun e => decide (e.2.kind = .struct) == false || e.2.variants.isEmpty) = true :=
-      by decide +kernel
-    intro id d found struct_
-    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 found
-    have plain := List.all_eq_true.1 all e (List.mem_of_find?_eq_some he)
-    simpa [struct_] using plain
   · intro m t h _
     cases m <;> simp [own] at h
     rw [h]

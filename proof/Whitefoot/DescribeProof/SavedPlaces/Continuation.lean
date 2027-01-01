@@ -57,7 +57,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned entry _ _ rest views =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -89,19 +89,19 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     have above : ReturnedHeads (S.applyAll pre) v a1 a2 := by
       intro r x z g root formal own place before still content
       obtain rfl := Option.some.inj (place.symm.trans (binding r own))
-      exact (ways.returns s act p q a a1 a2 inputs args trace ended pre info post S into at_ taken params result
+      exact (ways.returns s act p q a a1 a2 inputs args trace ended pre info post S into at_ taken params result view
         returned v hv cv r x g root place ((ordinary_held cv root formal place).1.trans content) before still content).2.2
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, captured_call laws grown call keeps saved.captured callBack.1.1 callBack.1.2.1,
       typed_call laws grown call keeps (WithNumbers.survives_typed kept cv al callBack.1.2.1 valid trivial), ?_⟩
     · have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-        params result v u A hv callBack given entry cv al keeps hu cu
-      have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+        params result view v u A hv callBack given entry cv al keeps hu cu
+      have restored := restore_numbers (b := a2) grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
         (fun r x z g root formal own place before still content y hy d over ne =>
           (above r x z g root formal own place before still content y hy d over ne).tag)
       exact ⟨_, aliveNumbers_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
         (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
-    · exact named.call laws grown call cv callBack cu keeps hu.2.2 al valid kept trivial above
+    · exact named.call laws grown call cv callBack views cu keeps hu.2.2 al valid kept trivial above
 
 /-- A previously visited header has coverage. Recover the live input
 from the transfer ending there and use the actual summary choices. -/
@@ -152,16 +152,16 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 
 /-- Supply both visits with the invariant at the end of the actual
 transfer, before choosing any valuation for the new header. -/
-theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+theorem runs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (sources : ArgumentsHeld R src (m :: prior))
     (plain : R.NoEntrySelections src)
     (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) :
-    NamedInputs R src m prior := by
-  have keep := actsKeep_of know accepts plain types live step
-  refine namedInputs_of keep fun s act =>
-    run_named know keep (live s act) (header_names know accepts plain types live) ?_
+    ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => PlacesNamed) := by
+  intro s act
+  refine run_named know (actsKeep_of know accepts plain types live step) (live s act)
+    (header_names know accepts plain types live) ?_
   exact return_named know accepts ways sources plain types step validity resume (live s act)
 
 end Kernel.DescribeProof.SavedPlaces

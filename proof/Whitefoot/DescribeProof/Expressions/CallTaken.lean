@@ -225,13 +225,17 @@ theorem stores_same (t : Store) (events : List RowEvent) (c : Control SourcePt) 
     | exact fun _ _ => rfl
     | exact ⟨fun _ _ => rfl, rfl, fun _ _ => rfl⟩
 
+theorem single_destination {q : Place} {t store : Store} (same : SameOff q t store) :
+    BodyStoresAgree t store [q] :=
+  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
+    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
+
 /-- Reading an update's old value leaves it in the symbolic store, while
 a move empties the row's destination. -/
 theorem agrees_of_take {q : Place} {t store : Store} (same : SameOff q t store) {events : List RowEvent}
     {entry resume : SourcePt} {args : List (String × Held)} :
     ArgumentStoresAgree t store events (.call entry args [q] resume) :=
-  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
-    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
+  single_destination same
 
 /-- How a row that evaluates the arguments `as` first ends: each had a value, the
 acts before the call are taken to an arrival with a store agreeing where required, and
@@ -288,6 +292,7 @@ theorem present_of_end (H : Known w permits src env start received m prior) (rea
 at an undefined site of the edge. The reading may be the statement's own or
 the one of a stage of a result list. -/
 theorem arguments_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
@@ -313,7 +318,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+  refine arguments_done ordinary rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own
@@ -329,6 +334,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
 stops: for a reason of an operation's only where the edge has an undefined site
 among the acts of an argument. -/
 theorem arguments_row (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
@@ -344,7 +350,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
   · have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-    exact arguments_read H ready found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
+    exact arguments_read H ready ordinary found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
       (fun n hn => call_origins ((at_.origin e ck call kids).origin at_.listed) kids n (sub n hn))
       read row rest (present fuel' fin row rest)
   · rw [row]
@@ -363,7 +369,8 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     (ends : Ends R src m prior s f st inputs rd before info as Q store events c)
     (enters : ∀ args, Q args c →
       ((∃ entry dests resume, c = .call entry (boundArgs g.refParams args) dests resume) ∨
-        ∃ entry dest next walk, c = .start entry args dest next walk) ∧
+        (∃ entry dest next walk, c = .start entry args dest next walk) ∨
+        ∃ entry rel extra, c = .tail entry (args ++ extra) rel) ∧
       ((∀ b ∈ args, machineName b.1 = false) →
       (∀ b ∈ args, b.2.targets.isSome = true → g.refParams.contains b.1 = true) ∧
         ∀ b ∈ args, b.2.targets.isSome = false → (b.1 ∈ info.refs.map (·.1)) → g.refParams.contains b.1 = false)) :
@@ -422,11 +429,14 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     obtain ⟨params', ret, all⟩ := done.passes H.base.laws made values refs
       (EntryRows.listed_formed H.base.accepts listed state) flags kinds v holds covers
     exact ⟨params', ret, all⟩
-  rcases shape with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
+  rcases shape with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
   · intro v holds covers
     obtain ⟨params', ret, all⟩ := pass v holds covers
     exact ⟨params', ret, fun e he => List.mem_append_left _ (all e he)⟩
   · exact pass
+  · intro v holds covers
+    obtain ⟨params', ret, all⟩ := pass v holds covers
+    exact ⟨params', ret, fun e he => List.mem_append_left _ (all e he)⟩
 
 /-! ## Calls and starts of the source's functions -/
 
@@ -534,26 +544,11 @@ private theorem fits_borrowed {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : T
   obtain ⟨u, held, _⟩ := ClauseReads.fits_value fit
   exact (PlaceFrame.borrowed_iff s q).mpr ⟨there, fun _ => by simp [Store.ownsValue, held]⟩
 
-/-- The caller can evaluate a row even where exhaustion would prevent the
-machine from pushing the new frame. Use the completed row itself. -/
-theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P Ty}
-    {m : Machine P} {s : StrandId} {strand : Strand P} {f : Frame P}
-    (reach : A.Reached m) (history : A.AgreedRun m) (run : A.Running m s strand f)
-    {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
-    (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
+/-- A direct borrow passed by a call or a transfer selects existing storage. -/
+theorem bound_targets {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty}
+    {cb : Body Ty} {a : ActId} {args : List (String × Held)}
+    (bind : EntryBindings cb store a args) (values : ArgumentValues tc store rt cb args) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
-  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
-  obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
-    callEdge (R := A) (m := m) (f := f) here.atNode here.control
-  obtain ⟨_, stack⟩ := run.2.2.2.2.2
-  let d := SharesKept.contextOf reach history run stack res here
-  obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
-  have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
-  rw [same] at body
-  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (bindings := args)
-    (dests := dests) rfl last calls body
-  have values := d.callValues rowEventsAgreeShared rowBoundarySelected history.agree (entry := entry)
-    (resume := resume) (args := args) (dests := dests) rfl enter body
   intro x p keys mem
   have named : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩
   rcases bound_name_cases named with ⟨t, param⟩ | ⟨y, t, param, name⟩
@@ -565,6 +560,28 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P
     rcases (values.reference y t param _ one).1 with part | word
     · exact fits_borrowed part.present part.fits
     · exact fits_borrowed word.present word.fits
+
+/-- The caller can evaluate a row even where exhaustion would prevent the
+machine from pushing the new frame. Use the completed row itself. -/
+theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P Ty}
+    {m : Machine P} {s : StrandId} {strand : Strand P} {f : Frame P}
+    (reach : A.Reached m) (history : A.AgreedRun m) (run : A.Running m s strand f)
+    {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
+    ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
+  obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
+    callEdge (R := A) (m := m) (f := f) here.atNode here.control
+  obtain ⟨_, stack⟩ := run.2.2.2.2.2
+  let d := SharesKept.contextOf reach history run stack res here
+  obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
+  have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
+  rw [same] at body
+  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (bindings := args)
+    (dests := dests) rfl last calls body
+  have values := d.callValues rowEventsAgreeShared rowBoundarySelected history.agree (entry := entry)
+    (resume := resume) (args := args) (dests := dests) rfl enter body
+  exact bound_targets bind values
 
 /-- The row's actual parameters have the modes required by the function,
 whether the first argument was an update target or an ordinary atom. -/
@@ -626,7 +643,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   have leads := call_leads H ready found at_ (siteless ran evaluates) call is plain
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := entered_present H ready found ran
-  have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
+  have ends := (arguments_row H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed call kids sub read leads present).ok ran
   exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans same.1) ran ends
 
 /-! ## The statements -/

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ElementsKnown
+public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 
@@ -36,7 +37,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
   own := fun cut direct r root use v holds covers kp reached w here =>
     own_base given (measures_of_reading given) P.settles cut direct r root use v holds covers kp reached w here
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
-    ref_base given (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
+    ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
     number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
   formal := by
@@ -51,7 +52,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         cases goes'
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
-      ref_base given (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
+      ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
         have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
         rw [root] at none_
         cases none_) reached content
@@ -87,53 +88,23 @@ theorem measure_based (parameters : ParametersHeld R src m prior s f rd)
     exact read_version_typed covers fun _ formal => targets (cut.through goes use) ⟨act, List.mem_cons_self, goes_to⟩ v holds
       covers t one (by rw [formal]; rfl)
 
-/-- The base of a constant measure is there. -/
-theorem constant_present (given : OperandPremises env start received m prior s f K fn rd q written)
-    (P : PlacesPremises R src m prior s f fn rd q written) {p b : Tree} {z : Nat} {at_ : PlaceAt}
-    {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
-    {out : SValuation → Prop} (measure : measured? (R.params src) (R.source src) p = some (b, .constant z))
-    (mem : (q, written (placeExpr p)) ∈ typedExprs fn)
-    (cut : FoundCut R src m prior s f fn rd q written b at_ later st c out) (use : at_.InUse st later) {v : SValuation}
-    (holds : out v) (covers : CoversUnder (R.setting src) st c v) {kp : KeyedPlace}
-    (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (b.kids.drop 1)) st c v kp) :
-    ∃ u, c.store.get? kp.place = some (.owned u) := by
+/-- The operand walk supplies the count independently of the other
+premises of the place step, including validity and the entries word. -/
+theorem OperandPremises.lengths (given : OperandPremises env start received m prior s f K fn rd q written) :
+    LengthsCounted R src m prior s f := by
   obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨u, here⟩ : ∃ u, ownedAt c.store kp.place = some u := by
-    have by_ref : ∀ ref h, at_.through = some ref →
-        contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
-        ((∃ p ks, h = .ref p ks ∧ StepsSay (R.params src) (R.source src) { place := p, keys := ks }
-            (reachedSteps (b.kids.drop 1)) at_.path st c v kp) ∨
-          ∃ b' es ks, h = .range b' es ks ∧ ElementSays (R.params src) (R.source src) es ks
-            (reachedSteps (b.kids.drop 1)) at_.path st c v kp) → ∃ u, ownedAt c.store kp.place = some u := by
-      intro ref h goes content says
-      by_cases number : at_.path = [] ∧ ∃ w, NumberRef (R.setting src) st v c.store ref w
-      · obtain ⟨empty, w, n⟩ := number
-        exact ⟨w.value, by rw [(reached.number goes empty n).1]; exact number_stored n.table⟩
-      obtain ⟨_, _, base⟩ :=
-        ref_base given (measures_of_reading given) P.settles P.through cut goes use holds covers
-          (fun empty w n => number ⟨empty, w, n⟩) reached content
-      exact (base.found prem.laws says).2
-    rcases reached with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b', es, ks, content, says⟩⟩
-    · obtain ⟨w, here⟩ := P.there measure mem cut none_ root use v holds covers
-      obtain ⟨_, _, own⟩ := own_base given (measures_of_reading given) P.settles cut none_ r root use v holds covers kp
-        (.inl ⟨r, none_, root, says⟩) w here
-      exact (steps_select prem.laws (ks := []) says own.here own.typed own.selects own.leads own.holds).2
-    · exact by_ref ref _ goes content (.inl ⟨p, ks, rfl, says⟩)
-    · exact by_ref ref _ goes content (.inr ⟨b', es, ks, rfl, says⟩)
-  exact ⟨u, ownedAt_get here⟩
+  exact lengths_counted (FormalsApart.runsKnown given.covered given.formed prem) prem.accepts given.storeCounts
 
 /-- What the walks of measures take at their cuts. -/
 theorem measure_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) : MeasureFacts R src m prior s f fn rd q written where
-  present := fun measure mem cut use _ holds covers _ reached =>
-    constant_present given P measure mem cut use holds covers reached
   based := fun cut measuring use _ holds covers =>
     measure_based P.through.parameters P.through.targets cut measuring use holds covers
   counted := by
     intro recorded name ref later st c out row v holds covers rb es ks content
     obtain ⟨_, _, prem⟩ := given.premises
     refine ⟨P.valid row v holds covers rb es ks content, prem.laws.count_words.whole _ ?_, fun p base u got => ?_⟩
-    · have few : es.length < 2 ^ 64 := P.counted row v holds covers rb es ks content
+    · have few : es.length < 2 ^ 64 := given.lengths row v holds covers rb es ks content
       have within : (0 : Int) ≤ (es.length : Int) ∧ (es.length : Int) < (2 : Int) ^ 64 := by omega
       simp only [inRange, Bool.false_eq_true, ite_false, decide_eq_true_eq]
       exact within

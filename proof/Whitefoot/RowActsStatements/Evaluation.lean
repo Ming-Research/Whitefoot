@@ -33,7 +33,7 @@ def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
     ∀ st a held acc, InRow R src m prior s f acc acts st a held →
     TypedAfter rd st acts e x ∧
-    ((∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+    ((R.code src).preparationNames f.point = none → (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
         (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
       ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin → BorrowAtEnd e fin →
@@ -94,7 +94,7 @@ def HandleValueTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
     ∀ name acts q, placeActs rd name fuel p = some (acts, q) →
     ∀ act : Act (R.setting src), q.reading name = some act →
     ∀ st a held acc, InRow R src m prior s f acc (acts ++ [act]) st a held →
-    (Ready m s f ∧ ∃ k : Held → Row SourcePt, RowPrefix strand.reach
+    ((R.code src).preparationNames f.point = none ∧ Ready m s f ∧ ∃ k : Held → Row SourcePt, RowPrefix strand.reach
       (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun z => .read z.place k) a.store acc) ∨
     (acc = [] ∧ m.ended = none ∧ strand.pending = [] ∧ ∃ callers o header seen next x,
@@ -146,7 +146,7 @@ site.
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   values : ValuesTake R src env start m prior
-  places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
+  places : ∀ s f strand, (R.code src).preparationNames f.point = none → Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
@@ -247,7 +247,7 @@ def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
 type where a parameter leads, and from `ReferentsKnown` that a parameter whose referent
 an act names has there what it was passed. -/
 def ReferentsLedAlike : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → EveryDescribed LeadsAlike
 
 /-! ## The key sets of a reference whose root the source knows -/
@@ -281,7 +281,7 @@ def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) 
 
 /-- #2201 proves the equality at both origins using the known referents of #2193. -/
 def RootKeysKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsKnown → EveryDescribed KeepsRootKeys
 
 /-- An expression that moves a binding or exchanges two places writes, and one
@@ -292,7 +292,7 @@ store has there (`ReferentsTyped`). A subscript below a parameter's referent lea
 one slot in the version and in the store (`ReferentsLedAlike`). A reference formed below
 one whose root the source knows has the key sets of that one (`KeepsRootKeys`). -/
 def ExpressionsTakeActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       OthersAndAtomic → EveryDescribed ExpressionsTake
 

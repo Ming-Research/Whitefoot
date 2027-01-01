@@ -117,7 +117,7 @@ def Root.rename (r : Renaming) : Root → Root
 def Place.rename (r : Renaming) (p : Place) : Place := ⟨p.root.rename r, p.path⟩
 
 /-- A base keeps whether its elements are entries of a map. -/
-def RunBase.rename (r : Renaming) (b : RunBase) : RunBase := ⟨b.toPlace.rename r, b.keyed⟩
+def RunBase.rename (r : Renaming) (b : RunBase) : RunBase := ⟨b.toPlace.rename r, b.start⟩
 
 def Held.rename (r : Renaming) : Held → Held
   | .owned v => .owned (v.rename r)

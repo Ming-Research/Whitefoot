@@ -628,7 +628,9 @@ theorem references : ReferencesKept code takeAll prog real ms 5 where
     CallProof.roots_imp (referent_root (facts (reached hq)).refs hu) fun _ e => by
       rw [e]
       exact (facts (reached hq')).bare
-  members j s st g act gn k gf gb x u begins lt at₀ node hu := by
+  members j s st g act gn k gf gb owner x u begins lt at₀ node owns hu := by
+    obtain ⟨_, _, f, _, mine, saved⟩ := owns
+    obtain rfl : act = owner := mine.symm.trans saved
     rcases begins_at begins with ⟨_, pt, _⟩ | ⟨a, pt, e⟩ | ⟨_, pt, _⟩
     · obtain ⟨_, rfl, _, rfl⟩ := at_main at₀ pt
       cases node
@@ -639,7 +641,8 @@ theorem references : ReferencesKept code takeAll prog real ms 5 where
         List.all_eq_true.mp (List.all_eq_true.mp (three j lt) y hy) h hh
       rw [e', a, bne_self_eq_false, Bool.false_or] at one
       rcases refers (facts (reached (by omega : j + 1 ≤ 5))).refs hu with ⟨_, rfl, rfl⟩ | ⟨e'', _, _⟩
-      · rw [a]
+      · show rootSel (ms j).store g.act _ = _
+        rw [a]
         exact Entry.one_of one
       · rcases e with e | e <;> exact absurd (e.symm.trans e'') (by decide)
     · obtain ⟨_, rfl, _, rfl⟩ := at_call at₀ pt
@@ -1039,14 +1042,15 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   run := run_to
   rows := stay_local _
   refs := references
-  launched _ _ g _ _ _ _ _ _ _ := permits g.point
-  runs := runs_read
+  launched _ _ _ g _ _ _ _ _ _ _ := permits g.point
+  runs _ := runs_read
   passed := CallProof.passedOn run_to (passed_stand _)
   states := states_held
   changes := changes
   formed := frames_held
   nodes _ le := ⟨CallProof.positionsOn run_to le (positions_kept _), states_missed _, states_apart _⟩
   answers n _ := CallProof.callsJudgedTruly (answers (ms n))
+  names := .own
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given
 
@@ -1057,8 +1061,12 @@ theorem beforeLaunch : RowRangesApartHoldsAt code takeAll prog real (ms 2) := by
     intro x hx
     rw [empty] at hx
     cases hx
-  exact ((given.before (q := 2) (by decide)).nextRows
-    (given.before (q := 1) (by decide)).kept ordered).2.ranges
+  -- A pending launch needs no evidence about the members it has yet to start.
+  have pending : CallProof.Given prog code real judge launchReading takeAll entryCall ms 2 :=
+    { given.before (q := 2) (by decide) with
+      launched := fun taken => (taken ordered).elim
+      runs := fun taken => (taken ordered).elim }
+  exact (pending.nextRows (pending.before (q := 1) (by decide)).kept ordered).2.ranges
 
 /-- What the statement says here: the append of member `[1]` keeps the path
 passed for `f`, which runs under member `[0]`. -/

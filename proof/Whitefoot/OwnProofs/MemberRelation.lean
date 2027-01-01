@@ -45,8 +45,8 @@ theorem checked_of_read (code : C) (stand : Standing n prog s (f :: rest))
   cases res with
   | stuck why => rfl
   | ok store evs ctl =>
-    change (MemberControl.read c.body fn n f rest k node ctl).map _ = some seen at saw
-    cases read : MemberControl.read c.body fn n f rest k node ctl with
+    change (MemberControl.read store c.body fn n f rest k node ctl).map _ = some seen at saw
+    cases read : MemberControl.read store c.body fn n f rest k node ctl with
     | none =>
       rw [read] at saw
       cases saw
@@ -81,23 +81,89 @@ end
 
 variable {R : Realized C P Ty}
 
-/-- A machine's rows as the relation reads them are as the simulation asks. -/
-theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
-    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
+omit [PointReading P] [DecidableEq Ty] in
+/-- While no site has been taken, an execution whose rows are in no call of a
+supplied window operation holds no window record. -/
+theorem bare_of_read {last m : Machine P}
+    (named : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u →
+      ∀ s st f rest, RunningFrame R.code R.env u s st f → st.frames = f :: rest →
+        appliesNoWindow R.code f rest = true)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (finish : Reaches R.code R.env m last)
+    (limit : NoneTaken m) : m.unrecorded = m := by
+  refine reaches_invariant (c := R.code) (env := R.env)
+    (fun m : Machine P => Reaches R.code R.env m last → NoneTaken m → m.unrecorded = m) ?_ ?_ reach finish limit
+  · intro _ _
+    exact Machine.start_unrecorded R.code
+  · intro u v src path ih step finish limit
+    have more : Reaches R.code R.env u last := .step _ _ _ _ step finish
+    have before : NoneTaken u := limit.before path (.step _ _ _ _ step (.refl _))
+    have bare := ih more before
+    cases src with
+    | strand s =>
+      exact stepBy_holds_none bare (fun st live found pending mode f rest frames =>
+        named u path more before s st f rest ⟨path, live, found, pending, mode, rest, frames⟩ frames) step
+    | host s => exact stepAt_holds_none bare (fun _ same => by cases same) step
+    | terminate => exact stepAt_holds_none bare (fun _ same => by cases same) step
+
+/-- The member simulation needs a checked source statement, a handover
+or the control facts of the executing definition. All three refer to the
+same top frame and the same stack below it. No row is in a call of a
+supplied window operation (`appliesNoWindow`): such a row records what it
+changed, and the run in order has no point of the operation to record it at. -/
+def TurnsAt (R : Realized C P Ty) (u : Machine P) : Prop :=
+  ∀ s st f rest, RunningFrame R.code R.env u s st f → st.frames = f :: rest → appliesNoWindow R.code f rest = true ∧
+      ((∃ fn j, R.nodeOf f.point = some (fn, j) ∧
+        frameRealizes R.tc (R.val u f) R.prog R.nodeOf R.pr fn j u.store (rowStoreBefore R.code u st f)
+          f rest (u.counts f.origin).started (R.result u st f) = true) ∨
+      (∃ below tail, rest = below :: tail ∧
+        MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) ∨
+      SuppliedTurn R u st f)
+
+theorem rows_of_turns {u : Machine P} (bare : u.unrecorded = u) (stood : Stood R.nodeOf R.prog u)
+    (turns : TurnsAt R u) : RowsAt R u := by
   intro s st f rest running frames
-  rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
+  refine ⟨⟨Machine.bare_members bare, Machine.bare_strand bare running.2.2.1,
+    (turns s st f rest running frames).1⟩, ?_⟩
+  rcases (turns s st f rest running frames).2 with ⟨fn, j, at_, ok⟩ | other
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have stand := (stood st (List.mem_of_find?_eq_some running.2.2.1)).1
     rw [frames] at stand
     exact .inl ⟨fn, j, c, a, node, at_, inBody, checked_of_read R.code stand inBody ok⟩
-  · exact .inr ends
+  · exact .inr other
+
+theorem turns_of_read {u : Machine P}
+    (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : TurnsAt R u := by
+  intro s st f rest running frames
+  refine ⟨(rows s st f rest running frames).1.2, ?_⟩
+  rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
+  · exact .inl ⟨fn, j, at_, ok⟩
+  · exact .inr (.inl ends)
 
 theorem points_of_read {u : Machine P}
     (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
   intro s st f rest running frames store events ctl ran
-  have stay := (rows s st f rest running frames).1
+  have stay := (rows s st f rest running frames).1.1
   rw [show execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store events ctl from ran] at stay
   exact stay
+
+/-- Establish standing on each prefix before using it to read the next
+turn. Private turns need no source-node witness in this induction. -/
+theorem ordered_of_turns {sizes : Extra} {last : Machine P}
+    (path : StepPath (Timed R.code R.env sizes) (Machine.start R.code) last) (limit : NoneTaken last)
+    (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
+    (read : ∀ u, UpTo R.code R.env last u → NoneTaken u → TurnsAt R u ∧ PointsRead R u) :
+    Ordered R sizes last := by
+  have rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last →
+      NoneTaken u → Stood R.nodeOf R.prog u → RowsAt R u :=
+    fun u reach finish free stood => rows_of_turns
+      (bare_of_read (fun u reach finish free s st f rest running frames =>
+        ((read u (.of_path reach finish) free).1 s st f rest running frames).1) reach finish free)
+      stood (read u (.of_path reach finish) free).1
+  have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last →
+      NoneTaken u → PointsRead R u :=
+    fun u reach finish free => (read u (.of_path reach finish) free).2
+  exact ⟨path, limit, entry, fun u reach finish free =>
+    rows u reach finish free (stood_of entry rows points reach finish free), points⟩
 
 /-- An execution whose rows realize the program is one a run of the induction
 reads. -/
@@ -106,14 +172,10 @@ theorem ordered_of_read {sizes : Extra} {last : Machine P}
     (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
     (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) :
     Ordered R sizes last := by
-  have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → PointsRead R u :=
-    fun u reach finish none_ => points_of_read ((rows u (.of_path reach finish)).1 none_)
-  have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → Stood R.nodeOf R.prog u :=
-    fun u reach finish none_ => stood_of entry
-      (fun u reach finish none_ stood => rows_of_read stood ((rows u (.of_path reach finish)).1 none_)) points
-      reach finish none_
-  exact ⟨path, limit, entry, fun u reach finish none_ =>
-    rows_of_read (stands u reach finish none_) ((rows u (.of_path reach finish)).1 none_), points⟩
+  apply ordered_of_turns path limit entry
+  intro u passed free
+  have realized := (rows u passed).1 free
+  exact ⟨turns_of_read realized, points_of_read realized⟩
 
 /-! ## The rows of the run -/
 
@@ -159,6 +221,91 @@ theorem Faces.joins (k : Faces R sizes u s t g gs st f rest)
 
 end
 
+/-- A site-less executing frame in the projection comes from the same
+private turn. A member handover cannot appear as a running row. -/
+theorem Ordered.supplied_source (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none) :
+    ∃ u st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest ∧
+      SuppliedTurn R u st f ∧ g = own f ∧
+      (S).nodeOf.supplied g.point = R.nodeOf.supplied f.point := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+  rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames).2 with
+    ⟨fn, j, _, _, _, at_, _⟩ | ⟨below, tail, eq, ends⟩ | turn
+  · have no : R.nodeOf f.point = none := k.node.symm.trans absent
+    rw [at_] at no
+    cases no
+  · subst eq
+    exact (ends_silent k.top ends).elim
+  · exact ⟨u, st, f, rest, gs, rfl, p, k, turn, k.own_ turn.own, k.supplied⟩
+
+/-- Read a private turn before inspecting its outcome. In particular a
+stuck row keeps its reason and its stores before individual accesses. -/
+theorem Ordered.supplied_row (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none) :
+    ∃ u st f a, v = view u ∧ Passed R sizes last u ∧
+      OrderedFrame R.code R.env u s st f ∧ g = own f ∧ SuppliedTurn R u st f ∧
+      (S).nodeOf.supplied g.point = some a ∧ R.nodeOf.supplied f.point = some a ∧
+      (S).val v g = R.val u f ∧ rowStoreBefore (S).code v t g = rowStoreBefore R.code u st f ∧
+      (S).result v t g = InOrder.result (control f.point none) (R.result u st f) ∧
+      (joinsTakeUnboundStarts u f (R.result u st f) = true →
+        joinsTakeUnboundStarts v g ((S).result v t g) = true) := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k, turn, frame, same⟩ := h.supplied_source running absent
+  obtain ⟨a, marked⟩ := turn.marked
+  refine ⟨u, st, f, a, rfl, p, ⟨k.running, h.untaken p⟩, frame, turn, same.trans marked, marked,
+    k.val_eq, k.before_eq, ?_, k.joins (fun _ _ _ _ => turn.own)⟩
+  rw [k.result_eq, show saved R.nodeOf f rest = none by simp [saved, turn.own]]
+
+/-- Recover the executed row with its exact event list and output store.
+The ordinary activation has no saved member continuation. -/
+theorem Ordered.supplied_result (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {out : Store} {events : List RowEvent} {ctl : Control (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none)
+    (ran : (S).result v t g = .ok out events ctl) :
+    ∃ u st f a originalCtl, v = view u ∧ Passed R sizes last u ∧
+      RunningFrame R.code R.env u s st f ∧ g = own f ∧
+      (S).nodeOf.supplied g.point = some a ∧ R.nodeOf.supplied f.point = some a ∧
+      R.result u st f = .ok out events originalCtl ∧ ctl = control f.point none originalCtl ∧
+      (ownedByNoKind originalCtl ∨ ∃ values, originalCtl = .ret values) ∧
+      ∀ ms cells next, originalCtl ≠ .overlap ms cells next := by
+  obtain ⟨u, st, f, a, eq, p, ordered, frame, turn, projected, marked, _, _, resultEq, _⟩ :=
+    h.supplied_row running absent
+  rw [resultEq] at ran
+  cases row : R.result u st f with
+  | stuck => rw [row] at ran; cases ran
+  | ok store es originalCtl =>
+    rw [row] at ran
+    cases ran
+    exact ⟨u, st, f, a, originalCtl, eq, p, ordered.1, frame, projected, marked,
+      row, rfl, turn.ends row⟩
+
+omit [PointReading P] [Code C P] in
+private theorem carried_of_no_group {ctl : Control P} (pt : P) (resume : Option (ActId × List (Frame P)))
+    (noGroup : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
+    (control pt resume ctl).carriedHandles = ctl.carriedHandles := by
+  cases ctl with
+  | overlap ms cells next => exact (noGroup ms cells next rfl).elim
+  | _ => rfl
+
+/-- Conservation for a supplied turn must be provided for the actual
+row. Projecting that row changes neither the argument handles nor the
+handles in a creation or return, even in the absence of a source node. -/
+theorem Ordered.supplied_handles (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    {out : Store} {events : List RowEvent} {ctl : Control (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none)
+    (ran : (S).result v t g = .ok out events ctl)
+    (keep : ∀ u st f a raw, Passed R sizes last u → OrderedFrame R.code R.env u s st f →
+      R.nodeOf.supplied f.point = some a → R.result u st f = .ok out events raw →
+      (storeHandles out ++ raw.carriedHandles).Perm (storeHandles u.store)) :
+    (storeHandles out ++ ctl.carriedHandles).Perm (storeHandles v.store) := by
+  obtain ⟨u, st, f, a, raw, rfl, p, run, _, _, marked, row, rfl, _, noGroup⟩ :=
+    h.supplied_result running absent ran
+  rw [carried_of_no_group f.point none noGroup]
+  exact keep u st f a raw p ⟨run, h.untaken p⟩ marked row
+
 /-- Each frame the run executes realizes its node. -/
 theorem Ordered.rows_realize (h : Ordered R sizes last)
     (rows : ∀ u, UpTo R.code R.env last u → RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val u)
@@ -168,14 +315,15 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       stepRealizes R.tc ((S).val v g) R.prog (S).nodeOf R.pr fn j v.store g.act (rowStoreBefore (S).code v t g)
         t.frames ((S).result v t g) = true ∧
       joinsTakeUnboundStarts v g ((S).result v t g) = true ∧
+      appliesNoWindow (S).code g t.frames.tail = true ∧
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
         apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  rcases ((rows u p.upTo).1 (h.untaken p) s st f rest k.running k.frames).2 with
-    ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, eq, ends⟩
+  rcases RowsRealizeAt.turn (rows u p.upTo) ⟨k.running, h.untaken p⟩ k.frames with
+    ⟨fn, j, at_, ok, joins, grounds⟩ | ⟨below, tail, eq, ends⟩
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have check := checked_of_read R.code k.stand inBody ok
-    refine ⟨fn, j, k.node.trans at_, ?_, k.joins ?_ joins, ?_⟩
+    refine ⟨fn, j, k.node.trans at_, ?_, k.joins ?_ joins, appliesNoWindow_free _ _ _, ?_⟩
     · obtain ⟨g', gs', shape, _, _, _, real⟩ :=
         projected_row (ofExtra sizes) R u st f rest fn j c a node k.frames k.top inBody check
       have reads := k.reads
@@ -192,7 +340,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
     · intro x y apart
       rw [k.val_eq, k.act]
-      exact (rows u p.upTo).2 s st f fn j ⟨k.running, h.untaken p⟩ at_ x y apart
+      exact grounds x y apart
   · subst eq
     exact (ends_silent k.top ends).elim
 
@@ -200,6 +348,7 @@ omit [PointReading P] in
 /-- What the entry's caller gives does not depend on the points. -/
 theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     EntryRealized (Program.mk R.code) R.tc R.prog (nodes R.nodeOf) where
+  stack := e.stack
   typed := e.typed
   caller := e.caller
   named := e.named
@@ -222,13 +371,7 @@ theorem Ordered.creations (h : Ordered R sizes last)
   obtain ⟨q', rfl⟩ := control_create eq
   obtain ⟨ty, origin, facts⟩ :=
     walks u p.upTo s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
-  obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
-  refine ⟨ty, ?_, facts⟩
-  change (nodes R.nodeOf).creationType R.prog g.point kind = some ty
-  unfold NodeMap.creationType at origin ⊢
-  rw [k.node, at_]
-  rw [at_] at origin
-  exact origin
+  exact ⟨ty, (k.creation_type kind).trans origin, facts⟩
 
 omit [DecidableEq Ty] in
 /-- What the environment gives a step depends on the origin of its frame. -/
@@ -330,11 +473,41 @@ omit [PointReading P] [Code C P] in
 theorem claimed_row (k : Control P → Control (Point P)) (r : StrandReach) (s : Store) (x : Row P) :
     (row k x).claimed r s = x.claimed r s := by cases x <;> rfl
 
+/-- A private access check observes the redirected attempt, the value
+of a claim, the store then and the events already emitted. -/
+def checkAttempts {Q : Type} (reach : StrandReach)
+    (check : Attempt → Option Held → Store → List RowEvent → Bool) (r : Row Q) :=
+  r.attemptsAll reach fun x now acc => check (x.attempt reach) (x.claimed reach now) now acc
+
+omit [PointReading P] [Code C P] in
+theorem checkAttempts_row (k : Control P → Control (Point P)) (reach : StrandReach)
+    (check : Attempt → Option Held → Store → List RowEvent → Bool)
+    (r : Row P) (store : Store) (acc : List RowEvent) :
+    checkAttempts reach check (row k r) store acc = checkAttempts reach check r store acc := by
+  unfold checkAttempts
+  refine attemptsAll_row k reach (fun x now _ => ?_) r store acc
+  rw [attempt_row, claimed_row]
+
+/-- Preserve the checks at every access, including the one where
+execution stops. The checker and the original row use the same prefix. -/
+theorem Ordered.supplied_attempts (h : Ordered R sizes last)
+    {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)}
+    (running : (S).Running v s t g) (absent : (S).nodeOf g.point = none) :
+    ∃ u st f, v = view u ∧ Passed R sizes last u ∧ OrderedFrame R.code R.env u s st f ∧
+      SuppliedTurn R u st f ∧ g = own f ∧
+      ∀ check, checkAttempts t.reach check (Code.rowAt (S).code g.point g.act) v.store [] =
+        checkAttempts st.reach check (Code.rowAt R.code f.point f.act) u.store [] := by
+  obtain ⟨u, st, f, rest, gs, rfl, p, k, turn, frame, _⟩ := h.supplied_source running absent
+  refine ⟨u, st, f, rfl, p, ⟨k.running, h.untaken p⟩, turn, frame, fun check => ?_⟩
+  change checkAttempts t.reach check (Code.rowAt (Program.mk R.code) g.point g.act) u.store [] = _
+  rw [k.code, show t.reach = st.reach by rw [k.same]; rfl]
+  exact checkAttempts_row _ _ _ _ _ _
+
 theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirNode R) :
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  have ok := attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody
+  have ok := (attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody).1
   change (Code.rowAt (Program.mk R.code) g.point g.act).attemptsAll t.reach _ u.store [] = true
   rw [k.code, ← ok, show t.reach = st.reach by rw [k.same]; rfl]
   refine attemptsAll_row _ _ (fun x store acc => ?_) _ _ _
@@ -347,13 +520,13 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirN
 
 theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles R) :
     (S).RowsKeepHandles := by
-  intro v s t g fn j store evs ctl running at_ ran
+  intro v s t g store evs ctl running ran
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, rfl⟩ := k.ran ran
-  have both := keep u s st f fn j store evs ctl ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) row
+  have both := keep u s st f store evs ctl ⟨k.running, h.untaken p⟩ row
   have same : (control f.point (saved R.nodeOf f rest) ctl).carriedHandles = ctl.carriedHandles := by
-    rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
-      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+    rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames).2 with
+      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok
       cases ctl with
@@ -374,14 +547,14 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
             intro z hz
             obtain ⟨e, mem, arg⟩ := List.mem_flatMap.mp hz
             obtain ⟨a, ha, rfl⟩ := List.mem_map.mp arg
-            obtain ⟨y, ref⟩ := (MemberControl.bindings (refs e mem)).2 a ha
-            rw [ref]
-            rfl
+            have ref := ((MemberControl.bindings (refs e mem)).2 a ha).reference
+            cases eq : a.2 <;> simp [eq, Held.targets, Held.handleList] at ref ⊢
           · contradiction
       | _ => rfl
     · exact (ends_silent k.top ends).elim
+    · exact carried_of_no_group _ _ (lib.ends row).2
   rw [same, k.act]
-  exact both
+  exact ⟨both.1, fun fn j at_ => both.2 fn j (k.node.symm.trans at_)⟩
 
 theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : RowsKeepHandleTypes R) :
     (S).RowsKeepHandleTypes := by
@@ -420,14 +593,15 @@ theorem Ordered.copies (h : Ordered R sizes last) (copies : ReturnedCopiesOwnNot
   obtain rfl := control_ret eq
   have at' := k.node.symm.trans at_
   have here : f.readAct = f.act := by
-    rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
-      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+    rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames).2 with
+      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok
       apply Classical.byContradiction
       intro diff
       simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
     · exact (ends_silent k.top ends).elim
+    · exact lib.own
   rw [k.act, here] at held
   exact copies u s st f fn j b store evs rs ⟨k.running, h.untaken p⟩ at' body row x ty value decl held
 

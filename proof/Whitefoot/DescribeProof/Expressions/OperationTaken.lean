@@ -55,6 +55,7 @@ private theorem completed {r : StrandReach} {row : Row SourcePt} {initial : Stor
 operands for every valuation, before the row goes on with the result. The
 reading may be the statement's own or the one of a stage of a result list. -/
 theorem operation_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
@@ -76,7 +77,8 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
     (ends : (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
       (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
       (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
-      (∀ fn args status dest, c ≠ .endExecution fn args status dest))
+      (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
+      (∀ entry args rel, c ≠ .tail entry args rel))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨_, _, operands, _⟩ := H.base.reads.rows.inPlace fn mem f.point stmt rd.names fuel' e dc ck
@@ -100,7 +102,7 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
   have origins := call_origins origin kids
   rw [← operands.operands] at typed origins
   refine completed (site := R.SiteReached src) ran ?_
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+  refine arguments_done ordinary rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge argRow ?_
     fun b out own args done => ?_
   · refine arguments_present (fun walk => walk) dc.args ok ?_
@@ -142,7 +144,8 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
       | exact absurd rfl (ends.1 _ _ _ _)
       | exact absurd rfl (ends.2.1 _ _ _ _ _)
       | exact absurd rfl (ends.2.2.1 _ _ _ _ _ _)
-      | exact absurd rfl (ends.2.2.2 _ _ _ _)
+      | exact absurd rfl (ends.2.2.2.1 _ _ _ _)
+      | exact absurd rfl (ends.2.2.2.2 _ _ _)
       | exact ⟨same, own, r, callTargs ck, ws, here, done.valid, result, each⟩
 
 /-- The first row of a statement that makes a call of an operation. -/
@@ -173,7 +176,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     rw [stop] at ended
     cases ended)
   rw [scope] at expr
-  exact operation_read H ready found at_.mem at_.found at_.listed state stands listed stmt first
+  exact operation_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_.mem at_.found at_.listed state stands listed stmt first
     (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared runs kids resolved read (row.trans expr) ends ran
 
 end Kernel.DescribeProof.CallTaken

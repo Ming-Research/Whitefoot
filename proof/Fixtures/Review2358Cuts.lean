@@ -80,6 +80,6 @@ example (i : Bool) : ∀ why, stepStrand (program i) takeAll.solo (startAt i) (w
 #print axioms Kernel.MemberEntry.sourceFirstFromCuts
 end Probe.Review2358
 
-/-- info: 'Probe.MemberEntryCase.vacantMark' depends on axioms: [propext] -/
+/-- info: 'Probe.MemberEntryCase.vacantMark' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Probe.MemberEntryCase.vacantMark

@@ -218,10 +218,10 @@ private theorem condition_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
   · exact fun _ h => by cases h
 
 private theorem condition_leaves {e : SymEdge σ} {s : Tree} {x : String} (h : FromCondition prm sp src fn s x e)
-    (leaves : List (Act σ)) (p : SourcePt) :
+    (leaves alone : List (Act σ)) (p : SourcePt) :
     FromCondition prm sp src fn s x (match e.call with
       | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
-      | none => { e with src := p, acts := e.acts ++ leaves }) := by
+      | none => { e with src := p, acts := e.acts ++ alone }) := by
   obtain ⟨passed, c, dc, k, found, declared, called, name, ty⟩ := h
   rw [called]
   exact ⟨passed, c, dc, _, found, declared, rfl, name, ty⟩
@@ -267,7 +267,8 @@ theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt)
     have before : e0.exit = none ∧ e0.dst.pos = pt.pos ∧ e0.dst.phase = 1 := by
       cases called : e0.call <;> rw [called] at live same one <;> exact ⟨live, same, one⟩
     exact condition_leaves (condition_sends (pt := { pt with phase := 0 }) _ _ hs rfl test still
-      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r) pt
+      e0 mem before.1 before.2.1 before.2.2) ((m.names pt.pos).map fun (_, r) => .leave r)
+      ((if e0.dst.phase == 16 then [] else m.names pt.pos).map fun (_, r) => .leave r) pt
 
 end SlotOrigin
 

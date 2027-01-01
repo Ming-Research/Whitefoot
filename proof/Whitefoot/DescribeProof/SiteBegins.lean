@@ -69,6 +69,7 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
     (stays : PointReading.statement arr.frame.point = PointReading.statement r.last)
     (closed : (R.symbolic src).opens (PointReading.statement r.last) = [])
+    (marked : arr.frame.point.caller ≠ none)
     (apart : (R.symbolic src).joinOf arr.frame.point = none) :
     ∃ r', recordOf R src (m :: m0 :: before) arr.strand arr.frame.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.took = r.took ∧ r'.opened = r.opened := by
@@ -84,7 +85,11 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
   · have here : joinPoint r.last arr.frame.point = arr.frame.point := by
       unfold joinPoint
       exact ite_eq_left (beq_iff_eq.2 stays)
-    simp only [here, apart]
+    have plain : (R.symbolic src).joinOf.itinerary (PointReading.statement r.last) arr.frame.point = none := by
+      cases h : arr.frame.point.caller with
+      | none => exact absurd h marked
+      | some caller => simp [SrcCode.joinOf, h]
+    simp only [here, JoinMap.record, plain, apart]
   · simp only [closed, openedAfter, List.foldl_nil]
 
 /-- An arrival by a step is one of the step's. -/
@@ -210,7 +215,8 @@ theorem launches {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
   have last := newest_last earlier ready0 record
   obtain ⟨r', record', entry, took, opened⟩ := arrival_record (strandIds_nodup reach) mem (r := r) (by rw [← same]; exact record)
     (by rw [last]; exact stays)
-    (by rw [last]; exact closed) (SiteEdges.joinOf_member reads member)
+    (by rw [last]; exact closed) (fun h => by simp [SourcePt.callAct?, h] at member)
+    (SiteEdges.joinOf_member reads member)
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened
   refine ⟨m0, before, f0, rfl, ready0, same, spt, fun inputs _ => ?_⟩
   obtain ⟨settles, _, follow⟩ := kept_reading (Z := AboveOrigin f0.origin) (c := R.symbolic src)

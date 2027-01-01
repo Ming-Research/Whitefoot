@@ -16,20 +16,20 @@ base says that the definition, or the host, does what the declaration
 `Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). These facts stand
 between the two, and none is part of the trusted base:
 
-- `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
+- `DeclarationsAgree` and `HostArgumentsAgree` (#2173): the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
-- `TableRowsFollowed` (#2303): a library function that is a row of the operation
+- `TableRowsFollowed` (#2452): a library function that is a row of the operation
   table does what the row's cells say.
-- `ClosesHandBackState` (#2303): a close of the last handle gives the value the
+- `ClosesHandBackState` (#2452): a close of the last handle gives the value the
   object's state held while no strand held the object.
-- `SuppliedKeepsParameters` (#2302): a library function leaves the references it
+- `SuppliedKeepsParameters` (#2452): a library function leaves the references it
   was passed as they were, and values of their types behind them.
-- `SuppliedGuardsDefined` (#2302): a guard a library function waits at is
+- `SuppliedGuardsDefined` (#2452): a guard a library function waits at is
   defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #2301), so the last four speak of no step of a program today.
+(`whyUnlinked`, #2452), so the last four speak of no step of a program today.
 -/
 
 @[expose] public section
@@ -123,7 +123,7 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
     (R.setting src).rowOp t.name = none
 
 /-- Each instance that a call of the source names has both declarations, and
-they agree (`DeclarationAgrees`). #2169 proves it. -/
+they agree (`DeclarationAgrees`). #2173 proves it. -/
 def DeclarationsAgree : Prop :=
   ∀ caller offset t, (R.params src).target caller offset = some t →
     ∃ sig ty written d, R.declaration src t.name = some (sig, ty, written) ∧
@@ -166,7 +166,7 @@ theorem hostPostsAgree_empty {σ : StateSetting} {sig : EntrySig σ} (empty : si
   intro after history v h
   exact ⟨h.1, h.2.1, fun e he => by rw [empty] at he; cases he⟩
 
-/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2169
+/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2173
 owes both halves. The postconditions read the same (including the start and end
 of an I/O call), and the parameters the row writes through select the same
 places, of the same types (`hostTargets?`), so what the trusted base says of each
@@ -200,7 +200,7 @@ cells say [OP-17]: where a call entered with its conditions met returns, the
 windows its parameters name hold what the row gives at the operands they had,
 and the result is the row's (`rowExecuted`). Its postconditions speak of the
 windows' lengths alone, so this says more than the trusted base does. It holds
-of a function that is no row without a premise. #2303 proves it of the
+of a function that is no row without a premise. #2452 proves it of the
 definitions it links. -/
 def TableRowsFollowed : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
@@ -226,7 +226,8 @@ def CloseReturns (received : start.Formed)
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
     ∀ made earlier later, DescribeProof.Began (R.started src start received) made m₀ s₀ f₀ →
-      Execution (R.started src start received) env (m :: later) → (m₀ :: made :: earlier) <:+ (m :: later) →
+      Execution (R.started src start received) env (m :: later) →
+      FrameSlot.Same (m₀ :: made :: earlier) (m :: later) s₀ s st₀ st f₀ f →
     ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
     ∀ vs tag i state, (R.setting src).variants ty = some vs → (packResults rs).tag? = some tag →
       indexIn "Some" vs = some tag → (R.setting src).payloadField ty "Some" "value" = some (i, state) →
@@ -243,16 +244,18 @@ structure HandedBack (σ : RelSetting) (args : List (RootEntry σ)) (first last 
   value : ∃ v, closedState? σ ty result = some v ∧ n.store.get? { root := .state o, path := [] } = some (.owned v)
 
 /-- Every selected Some route gives a handback, including the existence of
-its payload. The invariant follows separately from ObjectStatesHold. #2303
+its payload. The invariant follows separately from ObjectStatesHold. #2452
 proves this of the definition it links. -/
 def ClosesHandBackState (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty _ =>
     ∃ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior
 
 /-- A clause that a call's continuation adds reads through the reference the
-parameter named `x` holds, at the return or as it was at the call. -/
+parameter named `x` holds, at the return or as it was at the call.
+A direct count alone requires only the argument value. -/
 def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
-  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true ∧
+    info.capturedCount u = false
 
 /-- Facts about the individual events of a supplied step. The binding
 condition (`PreservesRef.binds`) is separate from scope and atomic completion
@@ -272,12 +275,18 @@ strand `s`, leaves of the reference `h` that its parameter `x` was passed.
 - `atEnd`: the row that returns keeps the second, up to the end of the
   activation's bindings; and what the reference selects holds values of its
   referent's type then, as at the entry. -/
-structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId) (act : ActId) (x : String)
-    (ty : (R.setting src).Ty) (h : Held) : Prop where
-  kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
-    stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
+structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId)
+    (depth : Nat) (act : ActId) (x : String) (ty : (R.setting src).Ty) (h : Held) : Prop where
+  kept : ∀ m m' by_ before prior,
+    ExecutionFrom (R.code src) env (R.startOf src start) (m' :: m :: prior) →
+    (m₀ :: before) <:+ (m :: prior) →
+    (FrameSlot.mk s depth act).Through (m₀ :: before) (m' :: m :: prior) →
+    by_ = .strand s ∨ by_ = .host s → stepAt (R.code src) env m by_ = some m' →
     ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) h
-  atEnd : ∀ m st f store evs rs, Reaches (R.code src) env m₀ m →
+  atEnd : ∀ m (st : Strand SourcePt) f store evs rs before prior,
+    ExecutionFrom (R.code src) env (R.startOf src start) (m :: prior) →
+    (FrameSlot.mk s depth act).Through (m₀ :: before) (m :: prior) →
+    st.frames.tail.length = depth →
     RunningFrom (R.code src) env (R.startOf src start) m s st f → f.act = act →
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
       ParameterEvents m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) h ∧
@@ -292,26 +301,31 @@ of no binding of its own and allows it to take what it may write, and a
 postcondition need not say what a written place holds. A reference no clause
 reads through is left out, since a write through another parameter may end it.
 It speaks of the definition's own steps alone: that no other strand ends such a
-reference is proved (`DescribeProof/SuppliedReferences.lean`). #2302 proves it of
+reference is proved (`DescribeProof/SuppliedReferences.lean`). #2452 proves it of
 the definitions it links, entered with their conditions met. -/
 def SuppliedKeepsParameters : Prop :=
   ∀ m₀ s₀ st₀ f₀ fn sig ty written,
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m₀ s₀ st₀ f₀ fn sig ty written →
     ∀ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after → info.callee = fn →
     ∀ x pty h, (x, pty, true) ∈ sig.params → info.readsThrough x → m₀.store.root? (.binding f₀.act x) = some h →
-      ParameterKept R src env start sig m₀ s₀ f₀.act x pty h
+      ParameterKept R src env start sig m₀ s₀ st₀.frames.tail.length f₀.act x pty h
 
 /-- The guard of an atomic statement that a definition waits at is not
 undefined for a reason of an operation's. `SuppliedConfined` says it for
 chapter 9's reasons alone, and `SuppliedMeets` speaks of a strand at a row. A
 definition that begins no atomic statement gives nothing to prove. -/
-def SuppliedGuardsDefined : Prop :=
+def SuppliedGuardsDefinedFor {C : Type} [Code C SourcePt] (code : C)
+    (layout : PointLayout SourcePt) (env : Env) (start : EntryStart) : Prop :=
   ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (rest : List (Frame SourcePt))
     (fn : String) (o : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : SourcePt),
-    Reaches (R.code src) env (R.startOf src start) m → m.strand? s = some st → st.frames = f :: rest →
-      (R.layout src).supplied f.point = some fn → st.mode = .atomic o header seen next →
+    Reaches code env (startWith code start) m → m.strand? s = some st → st.frames = f :: rest →
+      layout.supplied f.point = some fn → st.mode = .atomic o header seen next →
       ∀ why, evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why →
         stuckOwner why ≠ some .operations
+
+/-- The safety premise uses exactly the code and point lookup of this reader. -/
+def SuppliedGuardsDefined : Prop :=
+  SuppliedGuardsDefinedFor (R.code src) (R.layout src) env start
 
 /-! ## What the host gives -/
 

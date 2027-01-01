@@ -23,10 +23,12 @@ of an execution are covered, so is every arrival `arrivalsOf` reads of it.
 `ArrivalsDescribedIn` states, over the same ready strands, that a symbolic code
 is faithful to the machine: each
 is reached by a symbolic run of its activation, whose steps by other sources
-leave what its state reads untouched (`SymRun.others`). With part L8's
-`StepStaysCovered` it gives `ArrivalsCoveredIn` (`DescribedRunsCovered`).
-`CoveredRuns` and `Describes` say the two of every execution of a code. They
-are for a code with no overlap site: a member that overlaps an earlier one may
+leave what its state reads untouched (`SymRun.others`). It does not give
+`ArrivalsCoveredIn`: a symbolic run of any code may take an arm its values never
+took, and then name a measure no value there has (`Fixtures/MeasureLiteral.lean`).
+Coverage comes from the edges the execution took (`ArrivalPaths`).
+`CoveredRuns` says it of every execution of a code. It
+is for a code with no overlap site: a member that overlaps an earlier one may
 arrive before the earlier one has written what the state says it wrote
 (`Fixtures/OverlapFacts.lean`).
 
@@ -64,7 +66,7 @@ def readyOf {P : Type} (m : Machine P) : List (StrandId × Frame P) :=
 from its start, as an arrival at its frame's point, read as `arrivalsOf`
 reads an arrival, from the records after that machine's step. -/
 def readyArrivals {P : Type} [BEq P] [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
-    (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
+    (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
     (l : List (Machine P)) : List (P × ArrivalAt σ) :=
   let records := arrivalRecords joinOf preds opens l
   (List.range l.length).flatMap fun i =>
@@ -78,7 +80,7 @@ derives there, `pointOf` naming the symbolic point of a machine point; a point
 with no state covers nothing [STATE-1]. A point of a definition the build
 supplies is no point of the source, so no state is derived there. -/
 def ArrivalsCoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
-    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
+    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : JoinMap P')
     (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
     (own : P' → Prop) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
@@ -88,7 +90,7 @@ def ArrivalsCoveredIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P �
 symbolic code having every point. -/
 def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
+    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
   ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf
     (fun _ => True) ms
@@ -98,29 +100,20 @@ def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] 
 each strand that executes a row next at a point of the code's `own`, read as an
 arrival, is reached by a symbolic run at the point `pointOf` names: the arrival's activation, its store,
 the iteration of each enclosing loop and the edges it took are what the run
-gives. STATE-1 asks it of the executions that overlap no members, which
-SAFE-2's composition takes as a premise (`StatePremises.inOrder`,
-`SafetyPremises.lean`). An execution takes the steps of every source
+gives. STATE-1 asks it of the executions that overlap no members, of which
+SAFE-2's composition takes the path of edges to each arrival (`ArrivalPaths`).
+The path also has what each edge read. An execution takes the steps of every source
 (`Execution`), so another strand's step and the host's production of an outcome
 reach a run only by `SymRun.others`, which leaves what the state at the run's
 point reads as it was. A run's entry takes its requirements as holding and a
 run's continuation its callee's postconditions, so this is a conclusion of its
 own, by induction on the execution. -/
 def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P'] (sym : C)
-    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : P' → Option String)
+    (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History) (joinOf : JoinMap P')
     (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
     (own : P' → Prop) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
-    ∃ inputs, SymRun σ sym derives (pointOf x.1) x.2 inputs
-
-/-- A symbolic code describes a program's code when it describes every
-execution of `code` under `env` (`ArrivalsDescribedIn`). -/
-def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
-    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P) : Prop :=
-  ∀ ms, Execution code env ms → ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf
-    (fun _ => True) ms
+    ∃ inputs, SymRun σ sym derives (fun _ _ _ => True) (pointOf x.1) x.2 inputs
 
 /-- Each arrival of an execution is a ready strand of the machine it arrives
 in, at the frame it arrives in. -/
@@ -142,7 +135,7 @@ covered, so is every arrival there that `arrivalsOf` reads of it. -/
 def ArrivalsCovered : Prop :=
   ∀ (C P C' P' : Type) (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P'] (sym : C)
     (code : C') (env : Env) (derives : State σ → Obligation → Bool) (hist : Array Event → σ.History)
-    (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String)
+    (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String)
     (pointOf : P' → P) (own : P' → Prop),
     ∀ ms, Execution code env ms → ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms →
       ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms), own x.1 →

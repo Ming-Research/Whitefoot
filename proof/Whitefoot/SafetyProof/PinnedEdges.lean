@@ -373,7 +373,7 @@ theorem Alike.returned {info : CallInfo σ} {a b : ArrivalAt σ} {params : List 
     rw [h.same]
   have reads : ∀ f, CallReadSources σ st info v f = CallReadSources σ st info w f := by
     intro f
-    unfold CallReadSources ReturnSelectionSource
+    unfold CallReadSources ReturnReadSource ReturnSelectionSource
     simp only [h.source]
   unfold CallReturned at back ⊢
   simp only [h.compared, h.selected, h.same, h.rowPlaces, h.callPlaces, shown, reads, h.agrees]
@@ -393,7 +393,6 @@ theorem Alike.headerCuts {alive : String → Prop} {row : List RowEntry} {enter 
   stored := by
     rw [two.same]
     exact cuts.stored
-  partly := cuts.partly
   cuts := by
     rw [one.same]
     exact cuts.cuts

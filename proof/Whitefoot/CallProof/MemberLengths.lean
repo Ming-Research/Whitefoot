@@ -38,6 +38,67 @@ theorem changed_act {m m' : Machine SourcePt} {src : StepSource}
     exact own
   · exact ov_prefix_trans own ⟨[i], rfl⟩
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- The value and three descriptor words suffice even for a segment,
+whose extent is computed from the value itself. -/
+theorem storage_unchanged {tc : TypeCells T} {S S' : Store} {w : Place}
+    (value : S'.get? w = S.get? w)
+    (len : S'.get? (w.below [Layout.len]) = S.get? (w.below [Layout.len]))
+    (head : S'.get? (w.below [Layout.head]) = S.get? (w.below [Layout.head]))
+    (cap : S'.get? (w.below [Layout.cap]) = S.get? (w.below [Layout.cap])) :
+    Store.KeepsStorage tc S S' w := by
+  have same : descriptor S' w = descriptor S w := by
+    unfold descriptor wordAt
+    rw [len, head, cap]
+  refine ⟨fun n h c before => ⟨n, same.trans before, Nat.le_refl _, id⟩,
+    fun k t ps before => ⟨k, t, ps, value.trans before⟩, ?_⟩
+  intro t i v v' before after
+  rw [value, before] at after
+  cases after
+  rfl
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- The event that changed the storage may be a consumption or a
+descriptor write. It need not be the contribution that names it.
+A membership change instead places the root below the acting member. -/
+theorem MemberLaunch.changed_storage {tc : TypeCells T} {w : Place}
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) {src : StepSource} (step : stepAt c env (ms t) src = some (ms (t + 1)))
+    {actor : Strand SourcePt} (look : (ms t).strand? src.concerns = some actor)
+    (under : y <+: src.concerns)
+    (changed : ¬ Store.KeepsStorage tc (ms t).store (ms (t + 1)).store w) :
+    (∃ d name, w.root = .binding d name ∧ y <+: d.1) ∨
+    (¬ Race (ms j).trace ∧ ∃ n x a q, MadeAt ms t n src.concerns x a ∧ a.writes = true ∧
+      q ∈ [w, w.below [Layout.len], w.below [Layout.head], w.below [Layout.cap]] ∧
+      a.place.overlaps q = true) := by
+  have reach := run.started (Nat.le_of_lt lt)
+  have touched : ∃ q ∈ [w, w.below [Layout.len], w.below [Layout.head], w.below [Layout.cap]],
+      (ms (t + 1)).store.get? q ≠ (ms t).store.get? q := by
+    apply Classical.byContradiction
+    intro none
+    have same : ∀ q ∈ [w, w.below [Layout.len], w.below [Layout.head], w.below [Layout.cap]],
+        (ms (t + 1)).store.get? q = (ms t).store.get? q :=
+      fun q mem => Classical.byContradiction fun diff => none ⟨q, mem, diff⟩
+    exact changed (storage_unchanged (same _ (by simp)) (same _ (by simp))
+      (same _ (by simp)) (same _ (by simp)))
+  obtain ⟨q, mem, diff⟩ := touched
+  rcases frameWrites _ _ c env _ _ src q reach step diff with
+    ⟨e, event, a, kind, write, overlap⟩ | ⟨d, name, root, acts⟩
+  · obtain ⟨n, listed⟩ := event_access event kind
+    obtain ⟨eq, live, _⟩ := cause reach step listed
+    obtain ⟨_, _, move⟩ := StrandTrace.moves reach step live
+    obtain ⟨x, hx⟩ := active_actor reach look (move.adds.active _ _ rfl look)
+    rw [← eq] at listed
+    have made : MadeAt ms t n src.concerns x a := ⟨listed, actor, look, hx⟩
+    exact .inr ⟨L.free_of_descendant run cut lt made under, n, x, a, q, made, write, mem, overlap⟩
+  · have same : q.root = w.root := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl | rfl <;> rfl
+    exact .inl ⟨d, name, same.symm.trans root, ov_prefix_trans under (changed_act reach step look acts)⟩
+
+#print axioms MemberLaunch.changed_storage
+
 /-- The slot write locates the sibling. A different access of that same
 step may have written the length. Use its own history entry and its own
 physical write witness against the companion length path. -/
@@ -67,7 +128,7 @@ theorem MemberInputs.length_kept (I : MemberInputs c env r J view ms p)
     have same := Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm)
     rw [same] at V
     exact ne (congrArg MemberKey.index (L.same run V).2.2.2.2.2.2.symm)
-  have pre := cut.before_other run lt less made prior distinct (Nat.le_refl u)
+  have pre := cut.before_other run lt less (acts_of_made made) prior distinct (Nat.le_refl u)
   have bound := Nat.lt_trans less lt
   obtain ⟨src, step⟩ := run.2 u bound
   have reach := run.started (Nat.le_of_lt bound)

@@ -129,6 +129,11 @@ JUnit; this script reads what libtest and cargo print and writes it.
     of the records name, a deadline's first, and nothing where there are none.
     A full workflow's job gives the line to the job that writes its results.
 
+  junit.py lean-files --files FILE --logs DIR --out FILE
+
+    One case per requested Lake source, with diagnostics from its imports.
+    FILE holds, as JSON, what each needs and whether this run built it.
+
   junit.py lean-part --job NAME --proof DIR --out FILE --log FILE...
 
     The result of one machine's part of a divided Lean build (proof.yml).
@@ -373,6 +378,39 @@ def lean_unplaced(lines):
         elif going_on and line.strip():
             said[module].append(line)
     return {name: rest for name, rest in said.items() if name is None or name not in placed}
+
+
+def lean_file_cases(files, directory):
+    """A failed import can explain several cases. A second copy of its log
+    from another machine should never repeat the message in the same case."""
+    diagnostics = {}
+    paths = glob.glob(os.path.join(directory, "proof-logs", "proof-build*.log"))
+    paths += glob.glob(os.path.join(directory, "parts", "*", "logs", "proof-build*.log"))
+    for log in sorted(paths):
+        lines = list(lines_of([log], False))
+        for kind, path, row, column, message in lean_diagnostics(lines):
+            path = os.path.normpath(path).split("/proof/")[-1].removeprefix("proof/")
+            said = "\n".join(message).rstrip()
+            diagnostics.setdefault(path, {})[f"{kind}: {path}:{row}:{column}: {said}"] = None
+        for module, said in lean_unplaced(lines).items():
+            path = module.split(":")[0].replace("«", "").replace("»", "").replace(".", "/") + ".lean" if module else ""
+            diagnostics.setdefault(path, {})["\n".join(said) or f"Lake failed to build {module}"] = None
+
+    # A passing Lake invocation also verifies unchanged files. For a failed
+    # build only trust progress recorded by this run, never a restored record
+    # alone (the driver might have failed before reaching Lake).
+    stages = lines_of([os.path.join(directory, "proof-logs", "stages")], False)
+    status = next((line.split()[1] for line in stages if line.startswith("proof-build")), None)
+    recorded = os.path.isfile(os.path.join(directory, "proof-logs", "finished"))
+    cases = []
+    for path, info in files.items():
+        errors = [text for dep in info["needs"] for text in diagnostics.get(dep, {})]
+        if status != "0" and (errors or not recorded or not info["built"]):
+            errors.extend(diagnostics.get("", {}))
+            cases.append(("proof/" + path, "failed", "\n".join(errors) or f"Lake did not finish {path}."))
+        else:
+            cases.append(("proof/" + path, "passed", ""))
+    return cases
 
 
 def lean_parts_report(proof, parts, directory, left):
@@ -976,6 +1014,9 @@ def main(argv):
     again.add_argument("--record", action="append", default=[])
     stopped = commands.add_parser("stops")
     stopped.add_argument("--record", action="append", default=[], required=True)
+    files = commands.add_parser("lean-files")
+    for option in ("--files", "--logs", "--out"):
+        files.add_argument(option, required=True)
     part = commands.add_parser("lean-part")
     part.add_argument("--job", required=True)
     part.add_argument("--proof", required=True)
@@ -1037,6 +1078,11 @@ def main(argv):
         if stops:
             print(f"note={stopped_text(stops)}")
         return 0
+    if args.command == "lean-files":
+        with open(args.files, encoding="utf-8") as handle:
+            cases = lean_file_cases(json.load(handle), args.logs)
+        write(args.out, [suite("lean-files", cases)])
+        return int(any(outcome == "failed" for _, outcome, _ in cases))
     if args.command == "lean-part":
         lines = list(lines_of(args.log, False))
         write(args.out, lean_part_suites(args.job, lines, args.proof))
@@ -1184,6 +1230,8 @@ def results_job_steps(text, name="Test results"):
 
     Reads only the layout the repository's workflows use (jobs at two spaces,
     their keys at four, steps at six), with no YAML library."""
+    # A shared step can put its YAML anchor before the step name.
+    text = re.sub(r"^      - &[\w-]+\n        name:", "      - name:", text, flags=re.M)
     jobs, current = [], None
     for line in text.split("\n"):
         if re.match(r"  [A-Za-z0-9_-]+:\s*$", line):
@@ -2600,6 +2648,154 @@ class Tests(unittest.TestCase):
         self.assertIn("\nModules not built: 1. Lake did not say which are out of date: lake ended with 127;"
                       " this list goes by the files' times and may name modules that are current\n", text)
 
+    @staticmethod
+    def workflow_job(workflow, job):
+        """The lines of the job with the given ID, up to the next one."""
+        with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+            text = handle.read()
+        return re.search(rf"^  {re.escape(job)}:\n(?:(?:    .*|  *#.*|)\n)*", text, re.M).group(0).split("\n")
+
+    @staticmethod
+    def condition(lines, indent, cancelled=False, **values):
+        """What the one `if:` at the indentation gives."""
+        [asked] = [line.strip() for line in lines if line.startswith(" " * indent + "if: ")]
+        asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
+        asked = asked.replace("fromJSON(inputs.checks || '[]')", "checks").replace("!cancelled()", str(not cancelled))
+        asked = asked.replace("&&", " and ").replace("||", " or ").replace("!contains(", "not contains(")
+        asked = re.sub(r"\b(?:inputs|needs|steps)\.[\w.-]+", lambda found: repr(values[found.group(0)]), asked)
+        return eval(asked, {"__builtins__": {}}, {
+            "checks": json.loads(values.get("checks", "[]")), "join": lambda items, by: by.join(items),
+            "contains": lambda items, item: item in items})
+
+    def test_fast_check_of_the_proof_alone_publishes_its_own_results(self):
+        proof, results = self.workflow_job("fast.yml", "proof"), self.workflow_job("fast.yml", "results")
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "proof")
+        [publish] = [step for step in steps if "        id: publish" in step]
+        [kept] = [step for step in steps if "          name: junit-proof" in step]
+        # The same files under the same names as the job `results` unpacks from
+        # `junit-proof`, and a run that wrote none is not taken as published.
+        self.assertEqual(steps[-1], publish)
+        self.assertIn("          name: test-results", publish)
+        self.assertIn("          path: ${{ runner.temp }}/junit", publish)
+        self.assertIn("          path: ${{ runner.temp }}/junit", kept)
+        self.assertIn("          if-no-files-found: error", publish)
+        self.assertIn("        continue-on-error: true", publish)
+        for tests, checks, alone in (("", '["proof"]', True), ("", '["proof","static"]', False),
+                                     ("", '["static"]', False), ("a::b\n", '["proof"]', False), ("", "[]", False)):
+            self.assertEqual(self.condition(publish, 8, checks=checks, **{"inputs.tests": tests}), alone, (tests, checks))
+        # Only the upload's own success says that the results are there: a job
+        # that never came to it, or whose upload failed, leaves them to `results`.
+        [output] = [line.strip() for line in proof if line.startswith("      published: ")]
+        self.assertEqual(output, "published: ${{ steps.publish.outcome == 'success' && 'true' || '' }}")
+        unpublished = {"needs.proof.outputs.published": "", "needs.lean-files.outputs.published": ""}
+        for job in unpublished:
+            self.assertFalse(self.condition(results, 4, **{**unpublished, job: "true"}))
+        self.assertTrue(self.condition(results, 4, **unpublished))
+        # A cancelled run publishes nothing.
+        self.assertFalse(self.condition(publish, 8, True, checks='["proof"]', **{"inputs.tests": ""}))
+        self.assertFalse(self.condition(results, 4, True, **unpublished))
+
+    def test_fast_routes_lean_files_apart_from_rust_and_the_whole_proof(self):
+        start = self.workflow_job("fast.yml", "proof-start")
+        named = self.workflow_job("fast.yml", "lean-files")
+        proof = self.workflow_job("fast.yml", "proof")
+        rust = self.workflow_job("fast.yml", "tests")
+        self.assertFalse(any(line.startswith("    needs:") for line in rust + start))
+        for tests, checks, files, expected in (
+                ("a::b", "[]", "", (False, False, False)),
+                ("proof/Unknown.lean", "[]", "", (True, False, False)),
+                ("a::b\nproof/A.lean", "[]", "A.lean", (True, True, False)),
+                ("proof/A.lean", '["proof"]', "A.lean", (True, False, True)),
+                ("", '["proof"]', "", (True, False, True))):
+            values = {"inputs.tests": tests, "checks": checks, "needs.proof-start.outputs.files": files,
+                      "needs.proof-start.result": "success"}
+            self.assertEqual(tuple(self.condition(job, 4, **values) for job in (start, named, proof)), expected)
+        self.assertIn("      - *file-results", named)
+        self.assertIn("      - *join-parts", named)
+        self.assertEqual(named.count("        if: ${{ needs.proof-start.outputs.parts == '[]' }}"), 2)
+
+    def test_named_lean_files_report_each_import_error_only_where_it_matters(self):
+        files = {"A.lean": {"needs": ["A.lean", "Base.lean", "More.lean"], "built": 0},
+                 "B.lean": {"needs": ["B.lean", "Base.lean"], "built": 0},
+                 "C.lean": {"needs": ["C.lean"], "built": 1}}
+        with tempfile.TemporaryDirectory() as directory:
+            def put(name, text):
+                path = os.path.join(directory, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                return path
+
+            requested = put("files.json", json.dumps(files))
+            out = os.path.join(directory, "files.xml")
+
+            def report(code):
+                self.assertEqual(main(["lean-files", "--files", requested, "--logs", directory, "--out", out]), code)
+                return {case.get("name"): case.findtext("failure") for case in ET.parse(out).iter("testcase")}
+
+            both = "error: ././Base.lean:2:1: first\n  more\nerror: proof/Base.lean:3:2: second\n"
+            put("parts/0/logs/proof-build-part.log", both + "error: More.lean:4:1: third\n")
+            put("parts/1/logs/proof-build-part.log", both)
+            put("proof-logs/stages", "proof-build-parts 1\n")
+            put("proof-logs/finished", "1\n")
+            cases = report(1)
+            self.assertEqual(set(cases), {"proof/" + path for path in files})
+            self.assertIsNone(cases["proof/C.lean"])
+            for name in ("proof/A.lean", "proof/B.lean"):
+                self.assertEqual(cases[name].count("first\n  more"), 1)
+                self.assertIn("Base.lean:3:2: second", cases[name])
+            self.assertIn("third", cases["proof/A.lean"])
+            self.assertNotIn("third", cases["proof/B.lean"])
+            shutil.rmtree(os.path.join(directory, "parts"))
+            put("proof-logs/stages", "proof-build-part 1\n")
+            put("proof-logs/proof-build-part.log", "✖ [1/2] Building Base\nerror: cannot read input\n")
+            self.assertIn("cannot read input", report(1)["proof/B.lean"])
+            put("proof-logs/stages", "proof-build-part 0\n")
+            put("proof-logs/proof-build-part.log", "")
+            self.assertTrue(all(value is None for value in report(0).values()))
+
+    def test_fast_has_one_job_named_proof(self):
+        # The engine sorts a run's jobs by name and keeps the first of each name.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        jobs = re.findall(r"^  ([\w-]+):$", text[text.index("\njobs:\n"):], re.M)
+        names = []
+        for job in jobs:
+            named = [line.strip().removeprefix("name: ") for line in self.workflow_job("fast.yml", job)
+                     if line.startswith("    name: ")]
+            names.append(named[0] if named else job)
+        self.assertEqual(names.count("proof"), 1, names)
+        self.assertEqual(len(set(names)), len(names), names)
+        for name in names:
+            self.assertRegex(name, r"^[^$]*$|^Lean part \(\$\{\{ matrix\.part \}\}\)$")
+
+    def test_superseded_lean_builds_are_deleted_by_the_workflows_own_script(self):
+        job = self.workflow_job("fast.yml", "supersede")
+        values = {"needs.proof-start.outputs.parts": '[0,1,2]', "needs.proof.outputs.kept": "a key"}
+        self.assertTrue(self.condition(job, 4, **values))
+        self.assertFalse(self.condition(job, 4, **{**values, "needs.proof-start.outputs.parts": "[]"}))
+        self.assertFalse(self.condition(job, 4, **{**values, "needs.proof.outputs.kept": ""}))
+        for workflow in ("fast.yml", "fast-state.yml"):
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertEqual(text.count("actions: write"), 1, workflow)
+            holder = self.workflow_job(workflow, "supersede")
+            self.assertIn("      actions: write", holder)
+            self.assertFalse([line for line in holder if re.match(r" +ref:", line)], workflow)
+            self.assertIn("          fetch-depth: 0", holder)
+            [script] = [line.strip() for line in holder if " sweep" in line and "perl " in line]
+            self.assertRegex(script, r"^(run: )?perl \.github/[a-z-]+\.pl sweep( |$)", workflow)
+
+    def test_a_fetch_for_the_workflows_own_scripts_takes_no_other_file(self):
+        # Without the filter the step took 9 s on each machine of a divided check.
+        for workflow, count in (("fast.yml", 7), ("proof.yml", 4)):
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+                fetches = [line for line in handle if re.search(r'git fetch .*origin "\$GITHUB_SHA"', line)]
+            self.assertEqual(len(fetches), count, workflow)
+            for line in fetches:
+                self.assertIn(" --filter=blob:none ", line, workflow)
+
     def test_fast_proof_builds_nothing_after_a_part_that_did_not_pass(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             [steps] = results_job_steps(handle.read(), "proof")
@@ -2648,7 +2844,7 @@ class Tests(unittest.TestCase):
         # The scripts the step takes, by its own list.
         taking = step_run(steps["Take the check's scripts"])
         [driver] = re.findall(r"^ *for script in (\S+\.sh) ", taking, re.M)
-        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py)\b", taking)))
+        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py|lean)\b", taking)))
                    if os.path.exists(os.path.join(ours, name))]
         for name in ("proof/Whitefoot.lean", *(".github/" + script for script in scripts)):
             with open(os.path.join(checkout, name), "w", encoding="utf-8") as handle:
@@ -3519,11 +3715,13 @@ class Tests(unittest.TestCase):
         self.assertNotIn("continue-on-error", "\n".join(failing))
         self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
         # `proof` answers for the two jobs before it, which keep no results.
-        jobs = ["tests", "static", "runtime", "proof", "proof-start", "proof-part"]
-        self.assertIn("    needs: [tests, static, runtime, proof-start, proof-part, proof]\n",
+        jobs = ["tests", "static", "runtime", "proof", "proof-start", "proof-part", "lean-files"]
+        self.assertIn("    needs: [tests, static, runtime, proof-start, proof-part, proof, lean-files]\n",
                       workflow[workflow.index("  results:\n"):])
         cases = (
             ("everything", ["success"] * 6, jobs[:4]),
+            ("Rust and named Lean files", ["success", "skipped", "skipped", "skipped", "success", "success", "success"],
+             ["tests", "lean-files"]),
             ("a Lean check of one machine", ["success"] * 5 + ["skipped"], jobs[:4]),
             ("a Lean part that failed", ["success"] * 3 + ["failure", "success", "failure"], jobs[:3]),
             ("a skipped job", ["success", "success", "skipped", "success", "success", "skipped"],

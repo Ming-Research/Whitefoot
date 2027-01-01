@@ -11,12 +11,9 @@ Chapter 7 judges a function by its body: nodes that hold events over written
 places. This file reads the operands of those events off the parse tree in the
 order the rows evaluate them (`withAtom`, `withPlace`, `withExpr`).
 
-An event lists the bindings its place's offsets are captured from, and reads
-each when it reaches that step. An offset that is itself read from a place with
-steps, or from a measure, has no such binding: it is read by an event before
-the one that uses it. That states the rows' order only where the event that
-uses the offset has made no access yet. Every other order is unread
-(`Unread.order`): no event is written for it, and the body has no reading.
+Each offset has its own capture. An operand with steps is recorded after
+its children, so the selector can evaluate it between the base and the
+selected element, even inside an argument.
 -/
 
 @[expose] public section
@@ -29,13 +26,8 @@ inductive Unread where
   /-- The declaration's record gives no type to a binding, a place or an
   expression written here. -/
   | untyped (what : String)
-  /-- An offset that is read after another access of the event using it. -/
-  | order
   /-- A call in the guard of an atomic statement. -/
   | guardCall
-  /-- The length of an array, borrowed, read through a reference or below a
-  subscript. -/
-  | arrayLength
   /-- The length of a run of elements that is written in place. -/
   | runLength
   /-- A key of a map that no reference variable names. -/
@@ -63,12 +55,12 @@ structure Inputs (Ty : Type) where
   tc : TypeCells Ty
   types : String → Option (BodyTypes Ty)
   sigs : List (String × Body Ty)
+  /-- Declaring modules of the instantiated function and its target state,
+  keyed by the written ordinal before the target is selected [SHARE-2]. -/
+  atomicModules : String → SPos → Nat → Option (Modules.ModId × Modules.ModId) := fun _ _ _ => none
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
-  /-- Whether a function is an instance of a generic one. How its body spells a
-  consumption was judged once, at the parameters' bounds [FN-2, OWN-16]. -/
-  concrete : String → Bool := fun _ => false
   info : PosLookup := posInfo
 
 /-- The number of a function in the program. -/
@@ -107,17 +99,15 @@ structure Draft (Ty : Type) where
   direct : Option (List (Ev Ty)) := none
 
 /-- What a reading has made: the events of the node in progress, the finished
-nodes of the point, and what the body declares for them. `accessed` tells
-whether the event in progress has made an access. -/
+nodes of the point, and what the body declares for them. -/
 structure Made (Ty : Type) where
   /-- During reachability, points are read in isolation for their edges.
   Only the ordered pass has the declarations made at earlier points. -/
   edgesOnly : Bool := false
   evs : List (Ev Ty) := []
-  accessed : Bool := false
   done : List (Draft Ty) := []
   rowCall : Bool := false
-  nextSym : Nat := 0
+  offsets : Array (Option (RPlace Ty × Spell)) := #[]
   /-- The binding each captured offset is read from, where it is one. -/
   syms : List (Sym × String) := []
   /-- The atom each symbol captures, with the point that captures it. -/
@@ -139,23 +129,36 @@ def need {α : Type} (o : Option α) (e : Unread) : Rd Ty α :=
   | none => throw e
 
 /-- Add an event, which completes the one in progress. -/
-def emit (e : Ev Ty) : Rd Ty Unit := modify fun m => { m with evs := m.evs ++ [e], accessed := false }
-
-/-- The event in progress makes an access. -/
-def access : Rd Ty Unit := modify fun m => { m with accessed := true }
+def emit (e : Ev Ty) : Rd Ty Unit := modify fun m => { m with evs := m.evs ++ [e] }
 
 /-- The body declares a binding, once. -/
 def declare (x : String) (t : Ty) (mode : BindMode) : Rd Ty Unit := modify fun m =>
   if m.locals.any (·.1 == x) then m else { m with locals := m.locals ++ [(x, t, mode)] }
 
-/-- A new symbol for the offset an atom gives, with the binding it is read
-from, if it is one. -/
-def capture (at_ : At Ty) (a : Tree) (x : Option String) : Rd Ty Sym := do
+/-- Record the occurrence and its operand at the same index. -/
+def Made.record (m : Made Ty) (pos : SPos) (phase : Nat) (a : Tree) (x : Option String)
+    (src : Option (RPlace Ty × Spell)) : Made Ty :=
+  let i := Sym.at m.offsets.size
+  { m with offsets := m.offsets.push src, captures := m.captures ++ [(i, pos, phase, a)],
+           syms := m.syms ++ (x.map (i, ·)).toList }
+
+theorem Made.record_new (m : Made Ty) (pos : SPos) (phase : Nat) (a : Tree) (x : Option String)
+    (src : Option (RPlace Ty × Spell)) :
+    let r := m.record pos phase a x src
+    r.offsets[m.offsets.size]? = some src ∧
+    r.captures.getLast? = some (.at m.offsets.size, pos, phase, a) := by
+  simp [record]
+
+theorem Made.record_keeps (m : Made Ty) (pos : SPos) (phase : Nat) (a : Tree) (x : Option String)
+    (src : Option (RPlace Ty × Spell)) (j : Nat) (lt : j < m.offsets.size) :
+    (m.record pos phase a x src).offsets[j]? = m.offsets[j]? := by
+  simp [record, Array.getElem?_push, lt, Nat.ne_of_lt lt]
+
+def capture (at_ : At Ty) (a : Tree) (x : Option String)
+    (src : Option (RPlace Ty × Spell) := none) : Rd Ty Sym := do
   let m ← get
-  let i := Sym.at m.nextSym
-  set { m with nextSym := m.nextSym + 1, captures := m.captures ++ [(i, at_.pos, at_.phase, a)],
-               syms := m.syms ++ (x.map (i, ·)).toList }
-  return i
+  set (m.record at_.pos at_.phase a x src)
+  return .at m.offsets.size
 
 /-- An operand: a value, or a reference, by the place it is formed to; a
 reference variable's bare name stands for its referent [REF-1]. -/
@@ -176,42 +179,6 @@ def At.wholeMode (at_ : At Ty) (p : Tree) : Rd Ty BindMode :=
   if p.tokens.head?.any (·.text.startsWith "#") then return .own
   else do return (← at_.placeTy p 0).2
 
-/-- A written `move` of the place `p`, read as `q`. At an instance whose
-argument has copy it denotes a copy [FN-2], so it is read as one. Anywhere
-else it is a consumption, whose spelling [OWN-16] judges. -/
-def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
-  if !at_.inp.concrete at_.f.name then return .move
-  let m ← get
-  let hidden : Option Ty := match q with
-    | ⟨.binding x, []⟩ => (m.locals.find? (·.1 == x)).map (·.2.1)
-    | _ => none
-  let t ← match hidden with
-    | some t => pure t
-    | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
-  return if at_.inp.tc.copy t then .bare else .move
-
-/-- The place of the length of an array `q` in a binding or its fields. The
-type gives its value [OP-15], but naming the array uses the binding, which has
-to be live [OWN-17]. -/
-def ownLength (q : RPlace Ty) : Rd Ty (RPlace Ty) :=
-  if q.steps.all fun | .field _ | .payload .. => true | _ => false then return q.extend [.measure Layout.len]
-  else throw .arrayLength
-
-/-- The type supplies a fixed capacity's value. Its ownership path still
-uses the capacity step, also through a reference [TYPE-12, OWN-17]. -/
-def At.ownershipMeasure (at_ : At Ty) (t : Ty) (name : String) : Option MeasureRead :=
-  match at_.types.measure t name with
-  | some (.constant n) => if name == "cap" then some (.word [Layout.cap]) else some (.constant n)
-  | other => other
-
-/-- How a place's last step reads a measure, if it names one. -/
-def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
-  match p.kids.getLast? with
-  | some (.node _ [.leaf _, .leaf m]) =>
-    (at_.types.place at_.pos (at_.source p) (p.kids.length - 2)).bind fun (t, _) =>
-      if (at_.types.field t m.text).isSome then none else at_.ownershipMeasure t m.text
-  | _ => none
-
 mutual
 /-- The operand an atom gives (`withAtom`). -/
 def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
@@ -224,31 +191,19 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       | .error why => throw (.form why)
     | [.leaf _, p] => do
       let q ← placeOf at_ fuel p
-      if let some (.constant _) := at_.measureAt p then
-        let l ← ownLength q
-        access
-        return .val (.use l (if at_.inp.concrete at_.f.name then .bare else .move))
-      access
-      return .val (.use q (← at_.moveOf p q))
-    | [.node "borrow_expr" [_, p]] => do
-      if let some (.constant _) := at_.measureAt p then throw .arrayLength
-      return .ref (← placeOf at_ fuel p)
+      -- The instance already spells copies as reads [FN-2]. Like `withAtom`,
+      -- consume the whole temporary when a part move takes its operand back.
+      return .val (.use q .move)
+    | [.node "borrow_expr" [_, p]] => return .ref (← placeOf at_ fuel p)
     | [p] => do
-      match at_.measureAt p with
-      | some (.constant _) =>
-        let l ← ownLength (← placeOf at_ fuel p)
-        access
-        return .val (.use l .bare)
-      | _ =>
-        let q ← placeOf at_ fuel p
-        let whole := q.steps.isEmpty
-        access
-        if whole then
-          match q.root with
-          | .binding _ =>
-            if (← at_.wholeMode p) == .ref then return .ref { q with steps := [.deref] }
-          | _ => pure ()
-        return .val (.use q .bare)
+      let q ← placeOf at_ fuel p
+      let whole := q.steps.isEmpty
+      if whole then
+        match q.root with
+        | .binding _ =>
+          if (← at_.wholeMode p) == .ref then return .ref { q with steps := [.deref] }
+        | _ => pure ()
+      return .val (.use q .bare)
     | _ => throw (.form "an atom of no form")
 
 /-- The place a `place` node names (`withPlace`). A name that is no binding in
@@ -274,21 +229,17 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
     let go := fun (e : StepR Ty) => stepsOf at_ fuel whole (n + 1) (p.extend [e]) rest
     match s.kids with
     | [.leaf _] => do
-      access
       go .deref
     | [.leaf _, .leaf x] => do
       let (t, _) ← at_.placeTy whole n
-      match at_.types.field t x.text, at_.ownershipMeasure t x.text with
+      match at_.types.field t x.text, at_.types.measure t x.text with
       | some i, _ => go (.field i)
       | none, some (.word [w]) => go (.measure w)
       | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
       | none, some .entries => go (.measure Layout.len)
-      -- The type gives this length: the atom that names it is a value.
-      | none, some (.constant _) => if rest.isEmpty then return p else throw (.form "a step below a length")
       | none, some (.word _) => throw (.form "a measure below a word")
       | none, none =>
         if x.text == "all" && at_.inp.tc.segmented t then
-          access
           go (.segAll t)
         else if x.text == "pages" && at_.inp.tc.pageSize t != 0 then
           match rest with
@@ -296,7 +247,6 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
             match s'.kids with
             | [.leaf _, a, .leaf _] =>
               let i ← offsetOf at_ fuel a
-              access
               stepsOf at_ fuel whole (n + 2) (p.extend [.page t i]) more
             | _ => throw .pages
           | [] => throw .pages
@@ -311,7 +261,6 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       | some (.node _ [_, b]) =>
         let lo ← offsetOf at_ fuel a
         let hi ← offsetOf at_ fuel b
-        if (at_.inp.tc.subscript t).reads then access
         go (.range t lo hi)
       | some _ => throw (.form "a range of no endpoint")
       | none =>
@@ -327,7 +276,6 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
                 if at_.inp.tc.keySet k then pure q else throw .key
               | _, _ => throw .key
             | .val _ => throw .key
-          access
           if at_.inp.tc.keySet k then
             let i ← capture at_ a none
             modify fun m => { m with selections := m.selections ++ [(i, q)] }
@@ -339,16 +287,14 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
         else
           let i ← offsetOf at_ fuel a
           if at_.inp.tc.segmented t then
-            access
             go (.segment t i)
           else
-            if (at_.inp.tc.subscript t).reads then access
             go (.index t i)
     | _ => throw (.form "a place step of no form")
 
 /-- The symbol of an offset: a literal's or a constant's, which no step reads;
 a binding's, which the step that captures it reads; or that of any other
-operand, read by an event of its own before the event in progress. -/
+operand, recorded with its spelling at the selector. -/
 def offsetOf (at_ : At Ty) : Nat → Tree → Rd Ty Sym
   | 0, _ => throw (.form "an offset nested deeper than its tokens")
   | fuel + 1, a =>
@@ -357,17 +303,13 @@ def offsetOf (at_ : At Ty) : Nat → Tree → Rd Ty Sym
     | [.node "place" [.node "pbase" [.leaf x]]] =>
       match at_.scope.lookup x.text with
       | some r => do
-        access
         capture at_ a (some r)
       | none => capture at_ a none
     | _ => do
-      if (← get).accessed then throw .order
       match ← atomOf at_ fuel a with
-      | .val (.lit _) => pure ()
-      | .val (.use p .bare) => emit (.read p)
-      | .val (.use p .move) => emit (.destructure (.use p .move) [] [])
+      | .val (.lit _) => capture at_ a none
+      | .val (.use p sp) => capture at_ a none (some (p, sp))
       | .ref _ => throw (.form "an offset that is a reference")
-      capture at_ a none
 end
 
 /-- The fuel a tree's reading needs. -/

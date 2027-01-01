@@ -284,24 +284,45 @@ def ExitSources (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : Str
     ModelsUnder σ (exitState sig st r o) g w →
     ((exitRoute sig.contract o = none ∧ g = ret) ∨
       ∃ i rt, exitRoute sig.contract o = some (i, rt) ∧ payloadFrame σ ret sig.contract.result rt = some g) →
-    FrameSources σ (exitState sig st r o) w g o.readUses
+    ExitFrameSources σ sig.contract (exitState sig st r o) w g o.readUses
+
+/-- What an obligation of an exit says of the return `f`: it holds there, or,
+where its postcondition has a route, in the frame of the route's fields wherever
+the returned value holds the variant. The history `h` has the arguments whose
+counts the contract may read valid (`CountHistory`), so a count, and the
+reference it is read through, have there what the argument kept [REF-4]. -/
+def ExitObligationHolds (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (h : σ.History)
+    (o : Obligation) : Prop :=
+  match exitRoute c o with
+  | none => ObligationHolds σ.toRelSetting { f with history := h } o
+  | some (_, rt) => evalRel σ.toRelSetting f (.isV (.name c.result) false rt.variant) = some true →
+      ∃ g, payloadFrame σ { f with history := h } c.result rt = some g ∧ ObligationHolds σ.toRelSetting g o
 
 /-- CALL-6's written postconditions at a return, for a function whose body
 the program gives, which `CallContinuationCovered` takes as holding: where a
-sound derivation derives each obligation an exit owes [REL-6] in the state
+sound derivation derives what an exit owes [REL-6], each obligation in the state
 `exitState` gives it (the exit's state with the result binder reading the
 returned value `r` and each parameter its value at entry [REL-3], a routed
 postcondition's with `r` on its route), the exit's state covers the
 arrival at the exit under a valuation that keeps the activation's entry,
-`variantOf` numbers every route of the contract, each route's variant number
-is its variant's in the result's type, the reads of roots each owed
-obligation makes reach what the frame of the return holds, the references it
-reads through point where that state records (`ExitSources`), the stores hold
+the contract is formed, `variantOf` numbers every route of it, each route's
+variant number is its variant's in the result's type, the stores hold
 the named constants as folded, and the returned value holds a
 variant the exit admits, every written postcondition holds in the frame of
 the return read at that exit, between the activation's entry store and its
-store at the exit; a routed one the exit does not select holds because the
-returned value does not hold its variant. The type invariants REL-3 gives as
+store at the exit, with the counts the arguments captured in place
+(`returnClause`); a routed one the exit does not select holds because the
+returned value does not hold its variant. So does every obligation the exit
+owes, the definedness of each read included (`ExitObligationHolds`).
+
+Of the reads of each clause it takes that they reach what the frame of the
+return holds and that the references they go through point where the exit's state
+records (`ExitSources`), and that each read of the clause over the result has a
+source at the return: a valid reference or, for a direct count, the argument
+(`ReadUse.ContractSource`). Nothing is taken of the definedness obligations'
+reads: a clause that holds gives them.
+
+The type invariants REL-3 gives as
 postconditions are `ExitDerivedGivesInvariants`'s. Carrying that frame to the caller's
 stores, which differ only in the callee's own bindings, is the assembly's. A
 function whose definition the build supplies owes nothing at its exits
@@ -310,24 +331,27 @@ def ExitDerivedGivesReturn : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
     (ex : ExitInfo) (variantOf : Route → Option Nat) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
-    DerivesSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
-    info.contract = sig.contract →
+    DerivesCountedSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
+    info.contract = sig.contract → info.clausesFormed = true →
     sig.contract.params = sig.params.map (·.1) →
     (sig.contract.result :: sig.contract.params).Nodup →
-    (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt →
-      routeFailure σ.toRelSetting sig.ctx rt = none ∧
-      statedFailure σ.toRelSetting (routedCtx σ.toRelSetting sig.ctx rt) .postcondition e.body = none) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf, derives (exitState sig st r o) o = true) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf,
-      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
-    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf ++ invariantsOwedAtExit info,
+      derives (exitState sig st r o) o = true) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf, o.definedRead? = none →
+      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true ∧
+      ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    (∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses,
+      u.ContractSource σ sig.contract (returnFrame σ params result a.entry a.store a.history) True True) →
     StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
     (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt → (variantOf rt).isSome = true) →
     (∀ rt n, variantOf rt = some n → ∃ vs, σ.variants result.ty = some vs ∧ indexIn rt.variant vs = some n) →
     (∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns) →
-    PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
+    PostconditionsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧
+      ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
+        ∀ o ∈ owedAtExit sig.contract ex false variantOf,
+          ExitObligationHolds σ sig.contract (returnFrame σ params result a.entry a.store a.history) h o
 
 /-- REL-6's type invariants at a call, which `EntryCovered` takes as holding
 in the callee's entry frame (`InvariantsAtEntry`): where a sound derivation
@@ -348,23 +372,28 @@ def CallDerivedGivesInvariants : Prop :=
 as holding in the frame of the return (`InvariantsAtReturn`): where a sound
 derivation derives each one the exit owes (`invariantsOwedAtExit`) in the
 state `exitState` gives it, each holds in the frame of the return read at
-that exit. The premises are those of `ExitDerivedGivesReturn` for an unrouted
-postcondition; none says that a carried invariant holds. -/
+that exit, with the counts the arguments captured in place, and so does each
+obligation (`ExitObligationHolds`). The premises are those of
+`ExitDerivedGivesReturn` for an unrouted postcondition; none says that a carried
+invariant holds. -/
 def ExitDerivedGivesInvariants : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (sig : EntrySig σ) (info : CallInfo σ)
     (st : State σ) (r : String) (a : ArrivalAt σ) (v : SValuation) (params : List (RootEntry σ.toRelSetting))
     (result : RootEntry σ.toRelSetting),
-    DerivesSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
+    DerivesCountedSound σ derives → StateLaws σ → st.WellFormed = true → st.readsVal r = true →
+    info.contract = sig.contract → info.clausesFormed = true →
     sig.contract.params = sig.params.map (·.1) →
     (sig.contract.result :: sig.contract.params).Nodup →
     (∀ o ∈ invariantsOwedAtExit info, derives (exitState sig st r o) o = true) →
     (∀ o ∈ invariantsOwedAtExit info,
-      exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
-    (∀ o ∈ invariantsOwedAtExit info, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+      ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
     StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
-    InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
+    InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history) ∧
+      ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
+        ∀ o ∈ invariantsOwedAtExit info,
+          ExitObligationHolds σ sig.contract (returnFrame σ params result a.entry a.store a.history) h o
 
 /-- A symbolic code's obligations at its loop headers are derived: the
 judgment of each header's batches rejects nothing. That the invariants are
@@ -374,55 +403,6 @@ def HeadersAccepted {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c
   ∀ q e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
     headerRejection derives h (est.applyAll eacts)
       ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts)) = none
-
-/-- The skeleton's statement that a step stays covered by the symbolic state:
-every arrival a symbolic run reaches is covered by the state its point
-holds, for a sound derivation whose header obligations are derived, over a
-formed symbolic code (`CodeFormed`). Its two instances are
-`HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`ArrivalsDescribedIn`, every ready strand of an execution is covered, part L8's
-share of SAFE-2 (`DescribedRunsCovered`). -/
-def StepStaysCovered : Prop :=
-  ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
-    StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
-    CodeFormed σ c derives → SymRun σ c derives p a inputs →
-    ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
-      CarriedHold σ st v a.entry a.store a.history
-
-/-- A symbolic code that describes an execution (`ArrivalsDescribedIn`) covers
-every ready strand of it (`ArrivalsCoveredIn`), where a step
-stays covered (`StepStaysCovered`) and the code meets that statement's
-premises. Proved in `StateProof/Described.lean`. -/
-def DescribedRunsCovered : Prop :=
-  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
-    (sym : C) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
-    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
-    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms
-
-/-- What a join says at an execution's arrivals: under the premises of
-`DescribedRunsCovered`, each ready strand of the execution is covered by
-the state at its point under a valuation that makes true each bound a join
-recorded there, where the bound's condition holds, and each form the joins
-carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
-covered; this is of every join an execution reaches, whose inputs' cover
-`StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
-def JoinBoundsAtArrivals : Prop :=
-  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
-    (sym : C) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
-    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
-    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
-      ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
-        (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
-          fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
-          Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) fact.stated) ∧
-        CarriedHold σ st v x.2.entry x.2.store x.2.history
 
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
@@ -576,8 +556,8 @@ def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
       parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
 
 /-- A range has its captured length and a private vector for indexed
-selections, and each of its element places holds an owned value or nothing,
-as the vector reads them. The projection type has the logical slot map of
+selections, for which each of its element places holds an owned value or
+nothing, as the vector reads them. The length asks nothing of the store. The projection type has the logical slot map of
 `StateLaws.projection_slots`. A plain selection reads its own type.
 Only the selected store is used, even in the presence of both maps. -/
 def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
@@ -590,12 +570,12 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
   | .range _ es _ =>
-    es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
     (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>
       target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
     | _ =>
+      es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
       u.term.belowSlot = true ∧ target.ty = σ.projectionTy ty ∧
       ∃ ps : Parts, target.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
         u.sameObservation σ ty f (projectRange s es) (.agg false 0 ps) true
@@ -792,13 +772,15 @@ def CallWritesCovered : Prop :=
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
 result holds that variant and the map rewrites the clause, it reads the same
-in the frame of the state's values as in the frame of the return. A clause
-the map leaves a read of without a value, such as the referent of a
+in the frame of the state's values as in the frame of the return, whose
+history has the arguments of its captured counts valid (`CountHistory`). The
+stores and what each root holds stay those of the return. A clause the map leaves a read of without a value, such as the referent of a
 reference of several paths, adds no fact, so nothing is asked of it. -/
 def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
-    (result : String) (c : Stated × Option String) : Prop :=
-  (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name result) false variant) = some true) →
-    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ReadMapAgrees σ m c.1 f g
+    (contract : Contract) (c : Stated × Option String) : Prop :=
+  (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name contract.result) false variant) = some true) →
+    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ∀ h, CountHistory σ contract f h →
+      ReadMapAgrees σ m c.1 { f with history := h } g
 
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of
@@ -825,14 +807,14 @@ def CallReadMapAgrees : Prop :=
       (∀ n ∈ (callValued σ st info).nodes, w'.own n.name = w.own n.name) ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
-      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract c
 
 /-- A step of another source keeps a covered arrival covered: where it leaves
 the activation's entry, its roots' places and the edges its joins took as
 they were, and leaves untouched what the state reads (`Untouched`), the
 valuation that covered the arrival before it covers it after it, and the
 forms the state carries still hold. This is `SymRun.others`'s case of
-`StepStaysCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
+`RunsCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
 def UntouchedKeepsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation),
     StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →

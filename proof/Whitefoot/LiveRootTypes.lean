@@ -26,14 +26,15 @@ def Root.inLifetime (m : Machine P) : Root → Prop
 
 /-- The whole-machine reader gives every live declaration its type. The
 declaration relation includes paused frames, the caller, and the creator
-of an object. The caller of this interface supplies that reading (#2118). -/
+of an object. The caller of this interface supplies that reading (#2118). A
+silent step makes no event but window records (`unrecorded`). -/
 structure LiveRootTypes (c : C) (env : Env) (rootTy : Machine P → Root → Option T)
     (declared : Machine P → Root → T → Prop) : Prop where
   reads : ∀ m, Reached c env m → ∀ r t, r.inLifetime m → (rootTy m r = some t ↔ declared m r t)
   survives : ∀ m n s, Reached c env m → stepAt c env.unordered m s = some n →
     ∀ r, r.inLifetime m → r.inLifetime n → ∀ t, declared m r t → declared n r t
-  silent : ∀ m n s, Reached c env m → stepAt c env.unordered m s = some n → stepEvents m n = [] →
-    ∀ r, (∀ a ∈ m.stepActs n s.concerns, ∀ x, r ≠ .binding a x) → r.inLifetime m →
+  silent : ∀ m n s, Reached c env m → stepAt c env.unordered m s = some n →
+    unrecorded (stepEvents m n) = [] → ∀ r, (∀ a ∈ m.stepActs n s.concerns, ∀ x, r ≠ .binding a x) → r.inLifetime m →
       ∀ t, declared n r t → declared m r t
   alike : ∀ m n, Reached c env m → Reached c env n → Machine.Alike m n →
     ∀ r, r.inLifetime m → ∀ t, declared m r t ↔ declared n r t

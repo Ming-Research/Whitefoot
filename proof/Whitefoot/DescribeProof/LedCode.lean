@@ -123,6 +123,20 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
   have chain := fun e (he : e ∈ liveEdges prm sp src f) =>
     have at_ := live_at prm sp src f he
     chainOf_sources f (sp.localInvariant f) (of_fn at_.2.1 at_.2.2) (W e (.inl he))
+  have retained : ∀ e ∈ liveEdges prm sp src f,
+      (edgeEnd prm sp src f e).1.fn = f.name ∧ PathSources f (edgeEnd prm sp src f e).2 := by
+    intro e he
+    obtain ⟨u, hu, _, eq⟩ := end_origin entry he
+    rw [eq]
+    exact (chain u hu).2
+  have staged : ∀ a ∈ fnReads prm sp src f,
+      let x := EdgeLayout.readInput (fnReads prm sp src f) a
+      x.1.fn = f.name ∧ PathSources f x.2 := by
+    intro a ha
+    obtain ⟨b, hb, raw⟩ := read_input_origin entry ha
+    obtain ⟨e, he, _, _, _, row⟩ := read_origin prm sp src f hb
+    rw [raw]
+    exact (chain e he).1 _ row
   refine ⟨fun t ht => ?_, fun n hn x hx => ?_, fun s hs => ?_⟩
   · rw [buildFn_table prm sp src f settled entry] at ht
     rcases List.mem_append.1 ht with ht | ht
@@ -139,9 +153,27 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
         · exact walked.1 _ ht
       · cases List.mem_singleton.1 ht
         exact walked.2
-    · obtain ⟨ch, hc, ht⟩ := List.mem_flatMap.1 ht
-      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-      exact (chain e he).1 t ht
+    · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
+      · exact (chain e he).1 t raw
+      obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
+      · rw [direct] at row
+        rw [List.mem_singleton.mp row]
+        exact staged a ha
+      obtain ⟨p, j, fk, ins, _, shape, _, _, inputs⟩ := joined
+      rw [shape] at row
+      rcases List.mem_cons.mp row with eq | row
+      · rw [eq]
+        intro x hx
+        obtain ⟨b, hb, rfl⟩ := inputs x hx
+        exact staged b hb
+      · rw [List.mem_singleton.mp row]
+        have mem : (p, Into.join j fk ins) ∈ fnPointsOnEdges prm sp src f :=
+          stage_listed prm sp src f (fn_tables prm sp src f [] entry).1 _
+            (List.mem_flatMap.mpr ⟨s, hs, by rw [shape]; exact List.mem_cons_self⟩)
+        obtain ⟨e, he, tag, eq, _⟩ := point_slot prm sp src f mem
+        change p = _ at eq
+        have at_ := live_at prm sp src f he
+        exact ⟨by rw [eq]; exact of_fn at_.2.1 at_.2.2, .nil⟩
     · obtain ⟨part, hp, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
       obtain ⟨e, he, _, _, rest, _, _, shape, _⟩ := RootTypes.headerPart_shape prm sp src f settled found
@@ -161,11 +193,11 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
       subst eq
       rcases RootTypes.joined_shape prm sp src f is with ⟨e, he, _, _, one⟩ | ⟨j, fk, ins, one, each, _⟩
       · rw [one]
-        exact (chain e he).2
+        exact retained e he
       · rw [one]
         intro x hx
         obtain ⟨e, he, _, _, rfl⟩ := each x hx
-        exact (chain e he).2
+        exact retained e he
     · obtain ⟨r, hr, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
       obtain ⟨efn, caller⟩ := exit_at he
@@ -191,8 +223,10 @@ theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = s
     obtain ⟨part, hp, rfl⟩ := List.mem_map.1 hn
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, _, _, each⟩ := RootTypes.headerPart_shape prm sp src f settled found
-    obtain ⟨e, he, rfl⟩ := each x hx
-    exact (chain e he).2
+    obtain ⟨y, hy, eq⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 x hx
+    obtain ⟨e, he, rfl⟩ := each y hy
+    rw [eq]
+    exact retained e he
   · have starts : (buildFn prm sp src f settled).starts =
         (liveEdges prm sp src f).filterMap fun e => e.start.map (SPt.of e.src, ·) := by
       unfold buildFn

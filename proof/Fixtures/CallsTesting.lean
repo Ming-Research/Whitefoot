@@ -299,6 +299,7 @@ inductive SignedTy where
   deriving DecidableEq
 
 instance : TypeSys SignedTy where
+  rangeReferent _ := false
   intRange _ := some (-128, 127)
   variants _ := none
   resultParts _ := none
@@ -553,7 +554,7 @@ example : Passes (P := Pt) (fun k => k (errorValue 7)) {} {} (errorValue 7) :=
 -- Check the consuming handoff for any store with the operand present.
 -- The guard above fixes that value to error 9 in the changed execution.
 example (store : Store) (h : Held) (p : Place)
-    (read : store.get? p = some h) (allowed : (Access.mk .consume p false false).defined store [] = true)
+    (read : store.get? p = some h) (allowed : (Access.mk .consume p false false []).defined store [] = true)
     (after : Store) (taken : store.put p none = some after) :
     Passes (P := Pt) (fun k => .consume p k) {} store h := by
   refine ⟨after, [.access { kind := .consume, place := p } none], fun k => ?_⟩

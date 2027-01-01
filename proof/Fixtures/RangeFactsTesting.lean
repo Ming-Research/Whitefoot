@@ -6,8 +6,7 @@ import Fixtures.HeaderFactsTesting
 `KeptFactsTesting.lean` takes one range of an array, one call and one element
 type. Here two ranges meet at a join, endpoints are values, a range is taken of
 another or through a reference to the array, the elements have fields, and a step
-is made twice. What each obligation should be is read from the specification
-specification: REF-4 says which elements a range has, STATE-3 that a step keeps
+is made twice. REF-4 says which elements a range has, STATE-3 that a step keeps
 every place it does not write and that a write through a reference of several
 targets changes the one selected, STATE-5 what a header keeps, and OWN-1 and
 WIN-3 that no element of a range is without a value. `limit` marks one that
@@ -241,8 +240,13 @@ def element : Runs := looped { root := "ws", steps := [.place (.index "*")] } []
 #guard derived element every && derived element length
 /-- `bump(p: r);`, twice, and once more through the reference bound again. -/
 def bumped (st : Runs) (ref site : String) : Runs := call st "bump" "p" ref .pair site
-def again : Runs := bumped ((bumped (bumped element "vr" "one") "vr" "two").applyAll
+def twice : Runs := bumped (bumped element "vr" "one") "vr" "two"
+#guard derived twice every && derived twice length
+#guard derived twice (.rel (le (hi (at_ "ws" "i")) (lit 5)))
+#guard !derived twice (.rel (le (hi (at_ "ws" "i")) (lit 4)))
+def again : Runs := bumped (twice.applyAll
   [.read "vm" "m" [], .form "rm" "ws" [.index "vm"] (.ref .pair) none]) "rm" "three"
+#guard derived again every
 #guard derived again (.rel (le (hi (at_ "ws" "i")) (lit 5))) && derived again length
 #guard !derived again (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #guard !derived (call element "setSecond" "q" "vr" .pair) every

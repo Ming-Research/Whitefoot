@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.FirstLaunch
 public import Whitefoot.OwnProofs.AtomicEnds
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 
 @[expose] public section
 
@@ -241,11 +241,13 @@ private theorem statement (prm : RowParams) (src : Source) (pt : SourcePt) (act 
     | dsimp only
     | split
 
-private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
+/-- The source's row at a statement of a member returns only from the two
+stages that end a return, at which no member stands. -/
+theorem plainRaw {c : SiteCode} {pt : SourcePt} {w : MemberAt}
     (stay : MembersStayInRegion c) (inside : c.InMember w pt)
-    (phase : InitialPhase pt.phase) (act : ActId) :
-    RowFinishes Continues (w.row act (c.marking.plainRow { pt with caller := none } act)) := by
-  refine w.row_finishes act (Q := Continues) (fun ctl h => by cases ctl <;> exact h) ?_
+    (phase : ∀ f t, c.base.source.fn? pt.fn = some f → stmtAt f.body pt.pos = some t →
+      pt.phase ≠ 4 ∧ pt.phase ≠ 9) (act : ActId) :
+    RowFinishes Continues (c.marking.plainRow { pt with caller := none } act) := by
   refine c.marking.plainRow_finishes _ _ ?_ (fun _ => trivial) (fun _ _ _ _ => trivial)
   obtain ⟨member, near, within⟩ := inside
   let p : SourcePt := { pt with caller := none }
@@ -261,6 +263,7 @@ private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
       simp only [caller, info]
       unfold posInfo at info
       obtain ⟨t, at_, rfl⟩ := Option.map_eq_some_iff.mp info
+      have phase := phase f t fn at_
       have no := WaitCalls.no_member_return stay member (near.symm.trans fn) within at_
       have quiet : ∀ {scope s}, SourceStarts.Carries scope t.stmt s → ¬ DescribeProof.CanReturn s := by
         intro scope s carries can
@@ -276,7 +279,7 @@ private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
       · rename_i stage
         exact (no (.inl (OwedRows.listStage_return stage).1)).elim
       · split
-        · exact statement _ _ _ _ _ _ phase.2.2 (quiet (scope := []) (.inl rfl))
+        · exact statement _ _ _ _ _ _ phase (quiet (scope := []) (.inl rfl))
         · rename_i m moved
           split
           · exact DescribeProof.holdRow_scope fun _ => True.intro
@@ -285,7 +288,14 @@ private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
               (if p.phase = afterPartMove then 0 else p.phase) ≠ 9
             split
             · decide
-            · exact phase.2.2
+            · exact phase
+
+private theorem plainMember {c : SiteCode} {pt : SourcePt} {w : MemberAt}
+    (stay : MembersStayInRegion c) (inside : c.InMember w pt)
+    (phase : InitialPhase pt.phase) (act : ActId) :
+    RowFinishes Continues (w.row act (c.marking.plainRow { pt with caller := none } act)) :=
+  w.row_finishes act (Q := Continues) (fun ctl h => by cases ctl <;> exact h)
+    (plainRaw stay inside (fun _ _ _ _ => phase.2.2) act)
 
 end FirstReturn
 

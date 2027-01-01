@@ -1,5 +1,6 @@
 import Fixtures.ElementCells
 import Whitefoot.ConcurrencyProof.VariedParts
+import Whitefoot.Rows
 
 /-! # Select the old value and the write target through the same reference -/
 

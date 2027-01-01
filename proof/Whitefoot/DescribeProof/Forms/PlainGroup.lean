@@ -82,8 +82,8 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       unfold leavePhase at phases
       unfold runLeavePhase
       omega
-    rcases h.source_or_blocked ph jumps with source | stops
-    · exact plain_takes h premises.static (binding_rows runs tries ready at_ h.reach_plain) expressions writes source
+    rcases h.source_or_blocked ph jumps with ⟨ordinary, source⟩ | stops
+    · exact plain_takes h ordinary premises.static (binding_rows runs tries ready at_ h.reach_plain) expressions writes source
         group (fun _ => spare_of premises.static plain) (slots_apart h premises.accepts premises.reads premises.laws)
     · exact stops _ _
   exact {
@@ -95,7 +95,7 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       have away : Formed.prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun kind first => by
         have is : Formed.prodAt fn.body f.point.pos = some s0.stmt.prod := by simp [Formed.prodAt, h.stands]
         exact (first_plain h.caller h.fn_ h.stands group first).2.1 (Option.some.inj (is.symm.trans kind))
-      have took := went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row
+      have took := went_taken premises.validity recording (reached_bare reach) h.ready h.at_ h.reach_plain h.own row
         ((stepBy_started (R.started src entryStart received) env m s).trans step) h.fn_ edge_ noCall noExit
         noState h.started going
         (edge_closes h runs plain others writes row edge_ noCall noExit away slots going)

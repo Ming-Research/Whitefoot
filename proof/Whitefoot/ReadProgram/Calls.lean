@@ -778,6 +778,9 @@ def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
   | .cont l =>
     let (j, t) ← loopOf ss s l
     return [← nextIteration j t]
+  -- The accesses of the handles and of the guard are not read here, so a body
+  -- with an atomic statement gives no control and stays unread [SHARE-2].
+  | .atomicS .. | .guardS _ => none
   | _ => return [next]
 
 /-- Empty blocks keep their exit, including the self-edge of an empty

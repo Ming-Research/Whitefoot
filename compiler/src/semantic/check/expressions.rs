@@ -8,8 +8,8 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
+use crate::semantic::type_display::{TypeDisplay, WRITTEN_ARGUMENTS, argument_description};
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::syntax::NodeId;
@@ -32,9 +32,25 @@ use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
 
-/// The most bytes the arguments of a function argument take where the name of
-/// a type or an instance writes them out: longer ones are described in words.
-const WRITTEN_ARGUMENTS: usize = 1_000;
+/// A target layout names declarations across module boundaries. Its
+/// qualified spellings must never enter a source diagnostic's memo.
+#[derive(Default)]
+pub(super) struct DisplayMemo {
+    qualified: bool,
+    names: HashMap<CheckedType, TypeDisplay>,
+    /// Qualified function arguments. The bare ones are kept in
+    /// [`super::behavior`] for source diagnostics.
+    functions: HashMap<super::behavior::FunctionReferenceId, String>,
+}
+
+impl DisplayMemo {
+    pub(super) fn target_layout() -> Self {
+        Self {
+            qualified: true,
+            ..Self::default()
+        }
+    }
+}
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
@@ -2225,7 +2241,34 @@ impl<'unit> TypeContext<'unit> {
     }
 
     pub(super) fn checked_type_name(&self, ty: CheckedType) -> Result<String, CheckStop> {
-        Ok(match ty {
+        Ok(self.type_display(ty, &mut DisplayMemo::default())?.text())
+    }
+
+    // Limit the memo to one request. A pending function reference can gain
+    // an instance between requests during formation.
+    pub(super) fn type_display(
+        &self,
+        ty: CheckedType,
+        memo: &mut DisplayMemo,
+    ) -> Result<TypeDisplay, CheckStop> {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.diagnostic += 1);
+        if let Some(display) = memo.names.get(&ty) {
+            return Ok(display.clone());
+        }
+        let display = self.render_type(ty, memo)?;
+        memo.names.insert(ty, display.clone());
+        Ok(display)
+    }
+
+    fn render_type(
+        &self,
+        ty: CheckedType,
+        memo: &mut DisplayMemo,
+    ) -> Result<TypeDisplay, CheckStop> {
+        use super::PreludeType;
+        use TypeDisplay as Display;
+        Ok(Display::written(match ty {
             CheckedType::Unit => "unit".to_owned(),
             CheckedType::Bool => "Bool".to_owned(),
             CheckedType::Integer(integer) => match integer {
@@ -2259,104 +2302,107 @@ impl<'unit> TypeContext<'unit> {
             // that list, so the two sides of a [TYPE-5] mismatch between
             // `BlockPool<'a>` and `BlockPool<'b>` are not the same word twice.
             CheckedType::Nominal(id) => {
-                if let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind {
+                let nominal = self.nominal(id)?;
+                if let CheckedNominalKind::Box { content, .. } = nominal.kind {
                     let name = if content.is_frozen() { "Frozen" } else { "Box" };
-                    return Ok(format!(
-                        "{name}<{}>",
-                        self.checked_type_name(content.read())?
+                    return Ok(Display::applied(
+                        name,
+                        vec![self.type_display(content.read(), memo)?],
                     ));
                 }
-                let written = match self.source_nominal_instance_entry(id)? {
-                    Some((template, substitution)) if substitution.len() > 0 => {
-                        match self.nominal_templates.get(template) {
-                            Some(template) => self
-                                .generic_argument_spellings(
-                                    &template.generic_parameters,
-                                    substitution,
-                                )?
-                                .map(|arguments| (template.name.clone(), arguments)),
-                            None => None,
-                        }
+                match self.prelude_type(id) {
+                    Some(PreludeType::Option(value)) => {
+                        return Ok(Display::applied(
+                            "Option",
+                            vec![self.type_display(value, memo)?],
+                        ));
                     }
-                    _ => None,
-                };
-                let (name, mut arguments) = match written {
-                    Some(written) => written,
-                    None => (self.nominal(id)?.name.clone(), Vec::new()),
-                };
+                    Some(PreludeType::Result(ok, error)) => {
+                        return Ok(Display::applied(
+                            "Result",
+                            vec![
+                                self.type_display(ok, memo)?,
+                                self.type_display(error, memo)?,
+                            ],
+                        ));
+                    }
+                    _ => {}
+                }
+                let mut name = std::borrow::Cow::Borrowed(nominal.name.as_str());
+                let mut arguments = Vec::new();
+                if let Some((index, substitution)) = self.source_nominal_instance_entry(id)?
+                    && let Some(template) = self.nominal_templates.get(index)
+                {
+                    if memo.qualified {
+                        name = std::borrow::Cow::Owned(
+                            self.declarations
+                                .module_symbol_base(template.declaration, &template.name),
+                        );
+                    }
+                    if substitution.len() > 0
+                        && let Some(written) = self.generic_argument_spellings(
+                            &template.generic_parameters,
+                            substitution,
+                            memo,
+                        )?
+                    {
+                        if !memo.qualified {
+                            name = std::borrow::Cow::Borrowed(template.name.as_str());
+                        }
+                        arguments = written;
+                    }
+                }
                 if let Some(axis) = self.nominal_region_axis(id)? {
                     let regions = axis
                         .iter()
                         .map(|(_, actual)| self.declarations.region_spelling(*actual))
                         .filter(|spelling| !spelling.is_empty());
-                    arguments = regions.chain(arguments).collect();
+                    arguments = regions.map(Display::written).chain(arguments).collect();
                 }
-                if arguments.is_empty() {
-                    name
-                } else {
-                    format!("{name}<{}>", arguments.join(", "))
-                }
+                return Ok(Display::applied(name, arguments));
             }
-            // [TYPE-9]'s own spellings: the constant-capacity placement
-            // writes its capacity and the runtime-capacity one writes only
-            // its element.
             CheckedType::Array { element, length } => {
-                let length = self.checked_const_name(length)?;
-                format!(
-                    "Array<{}, {length}>",
-                    self.checked_type_name(self.element_type(element)?)?
-                )
+                return Ok(Display::applied(
+                    "Array",
+                    vec![
+                        self.type_display(self.element_type(element)?, memo)?,
+                        Display::written(self.checked_const_name(length)?),
+                    ],
+                ));
             }
             CheckedType::KeySet => "KeySet".to_owned(),
             // [PRE-1] `Entries<V>` is written with the value type, and
             // its element is the `Option<V>` each entry is [SHARE-2].
             CheckedType::Entries { element } => {
-                let entry = self.element_type(element)?;
-                let value = match entry {
-                    CheckedType::Nominal(id) => match &self.nominal(id)?.kind {
-                        CheckedNominalKind::Enum { variants } => {
-                            variants
-                                .iter()
-                                .find_map(|variant| match variant.fields.as_slice() {
-                                    [field] => Some(field.ty),
-                                    _ => None,
-                                })
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                }
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                format!("Entries<{}>", self.checked_type_name(value)?)
+                let value = self.entries_value(element)?;
+                return Ok(Display::applied(
+                    "Entries",
+                    vec![self.type_display(value, memo)?],
+                ));
             }
-            CheckedType::Buffer { element } => {
-                format!(
-                    "Array<{}>",
-                    self.checked_type_name(self.element_type(element)?)?
-                )
-            }
-            CheckedType::Segments { element } => {
-                format!(
-                    "Segments<{}>",
-                    self.checked_type_name(self.element_type(element)?)?
-                )
+            CheckedType::Buffer { element } | CheckedType::Segments { element } => {
+                let name = if matches!(ty, CheckedType::Buffer { .. }) {
+                    "Array"
+                } else {
+                    "Segments"
+                };
+                return Ok(Display::applied(
+                    name,
+                    vec![self.type_display(self.element_type(element)?, memo)?],
+                ));
             }
             CheckedType::Window {
                 shape,
                 element,
                 capacity,
             } => {
-                let element = self.checked_type_name(self.element_type(element)?)?;
-                let shape = shape.spelling();
-                match capacity {
-                    Some(capacity) => {
-                        let capacity = self.checked_const_name(capacity)?;
-                        format!("{shape}<{element}, {capacity}>")
-                    }
-                    None => format!("{shape}<{element}>"),
+                let mut args = vec![self.type_display(self.element_type(element)?, memo)?];
+                if let Some(capacity) = capacity {
+                    args.push(Display::written(self.checked_const_name(capacity)?));
                 }
+                return Ok(Display::applied(shape.spelling(), args));
             }
-        })
+        }))
     }
     pub(super) fn checked_const_name(&self, value: CheckedConst) -> Result<String, CheckStop> {
         Ok(match value {
@@ -2384,7 +2430,8 @@ impl<'unit> TypeContext<'unit> {
         &self,
         parameters: &[super::generics::GenericParameter],
         substitution: &super::generics::GenericSubstitution,
-    ) -> Result<Option<Vec<String>>, CheckStop> {
+        memo: &mut DisplayMemo,
+    ) -> Result<Option<Vec<TypeDisplay>>, CheckStop> {
         let mut spellings = Vec::with_capacity(parameters.len());
         for parameter in parameters {
             let key = parameter.key();
@@ -2396,11 +2443,13 @@ impl<'unit> TypeContext<'unit> {
                 return Ok(None);
             };
             spellings.push(match *argument {
-                super::generics::GenericArgument::Type(ty) => self.checked_type_name(ty)?,
-                super::generics::GenericArgument::Const(value) => self.checked_const_name(value)?,
-                super::generics::GenericArgument::Function(function) => {
-                    format!("fn {}", self.function_argument_spelling(function)?)
+                super::generics::GenericArgument::Type(ty) => self.type_display(ty, memo)?,
+                super::generics::GenericArgument::Const(value) => {
+                    TypeDisplay::written(self.checked_const_name(value)?)
                 }
+                super::generics::GenericArgument::Function(function) => TypeDisplay::written(
+                    format!("fn {}", self.function_argument_spelling(function, memo)?),
+                ),
             });
         }
         Ok(Some(spellings))
@@ -2415,14 +2464,20 @@ impl<'unit> TypeContext<'unit> {
     fn function_argument_spelling(
         &self,
         function: super::behavior::FunctionArgument,
+        memo: &mut DisplayMemo,
     ) -> Result<String, CheckStop> {
         let reference = match function {
             super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
             super::behavior::FunctionArgument::Parameter(_) => None,
         };
-        if let Some(known) =
-            reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned())
-        {
+        let known = reference.and_then(|id| {
+            if memo.qualified {
+                memo.functions.get(&id).cloned()
+            } else {
+                self.behavior.spellings.borrow().get(&id).cloned()
+            }
+        });
+        if let Some(known) = known {
             return Ok(known);
         }
         if let Some(signature) = self
@@ -2431,27 +2486,32 @@ impl<'unit> TypeContext<'unit> {
             .and_then(|instance| self.signatures.get(instance.0 as usize))
         {
             let unnamed = self.behavior.unnamed.get();
-            let mut spelling = self.render_function_instance(signature)?;
-            if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
+            let (name, mut spelling) = if memo.qualified {
+                let name = self
+                    .declarations
+                    .module_symbol_base(signature.declaration, &signature.name);
+                let spelling = self.render_function_instance_with_name(signature, &name, memo)?;
+                (name, spelling)
+            } else {
+                let spelling = self.render_function_instance(signature)?;
+                (signature.name.clone(), spelling)
+            };
+            if spelling.len() > name.len() + WRITTEN_ARGUMENTS {
                 let digest = crate::spec::sha256::digest(spelling.as_bytes());
-                let mut words = "arguments too long to write out, digest ".to_owned();
-                for byte in &digest[..8] {
-                    let _ = write!(words, "{byte:02x}");
-                }
-                spelling = format!(
-                    "{}::<{}>",
-                    signature.name,
-                    crate::diagnostic_repairs::described(&words)
-                );
+                spelling = format!("{name}::<{}>", argument_description(&digest));
             }
             // Below a function that has no instance yet the text may change.
             if let Some(id) = reference
                 && self.behavior.unnamed.get() == unnamed
             {
-                self.behavior
-                    .spellings
-                    .borrow_mut()
-                    .insert(id, spelling.clone());
+                if memo.qualified {
+                    memo.functions.insert(id, spelling.clone());
+                } else {
+                    self.behavior
+                        .spellings
+                        .borrow_mut()
+                        .insert(id, spelling.clone());
+                }
             }
             return Ok(spelling);
         }
@@ -2460,6 +2520,14 @@ impl<'unit> TypeContext<'unit> {
                 let reference = self.function_reference(reference)?;
                 if reference.substitution.len() > 0 {
                     self.behavior.unnamed.set(self.behavior.unnamed.get() + 1);
+                }
+                if memo.qualified {
+                    let name = self
+                        .declarations
+                        .declaration_spelling(reference.declaration)?;
+                    return Ok(self
+                        .declarations
+                        .module_symbol_base(reference.declaration, &name));
                 }
                 reference.declaration
             }
@@ -2483,7 +2551,11 @@ impl<'unit> TypeContext<'unit> {
         &self,
         signature: &FunctionSignature,
     ) -> Result<String, CheckStop> {
-        self.render_function_instance_with_name(signature, &signature.name)
+        self.render_function_instance_with_name(
+            signature,
+            &signature.name,
+            &mut DisplayMemo::default(),
+        )
     }
     /// The call's written path retains its module alias or package root;
     /// the checked substitution supplies the concrete instance arguments.
@@ -2498,12 +2570,13 @@ impl<'unit> TypeContext<'unit> {
             .first_child_with(call, Production::Callee)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let name = self.declarations.tree.source_spelling(callee)?;
-        self.render_function_instance_with_name(signature, &name)
+        self.render_function_instance_with_name(signature, &name, &mut DisplayMemo::default())
     }
     fn render_function_instance_with_name(
         &self,
         signature: &FunctionSignature,
         name: &str,
+        memo: &mut DisplayMemo,
     ) -> Result<String, CheckStop> {
         let Some(template) = self
             .templates_by_declaration
@@ -2522,10 +2595,20 @@ impl<'unit> TypeContext<'unit> {
             return Ok(name.to_owned());
         }
         Ok(
-            match self
-                .generic_argument_spellings(&template.generic_parameters, &signature.substitution)?
-            {
-                Some(arguments) => format!("{}::<{}>", name, arguments.join(", ")),
+            match self.generic_argument_spellings(
+                &template.generic_parameters,
+                &signature.substitution,
+                memo,
+            )? {
+                Some(arguments) => format!(
+                    "{}::<{}>",
+                    name,
+                    arguments
+                        .iter()
+                        .map(TypeDisplay::text)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
                 None => name.to_owned(),
             },
         )

@@ -103,6 +103,7 @@ def arrayCells : TypeCells Whitefoot.Ty where
   fields _ := []
   variants _ := []
   elem := elementTy
+  run ty := (runElement ty).isSome
   window _ := false
   subscript _ := directSubscript
   rangeKind ty := (elementTy ty).map fun _ => .contiguous
@@ -252,7 +253,11 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     localInvariant := fun f pos => localInv (relsOf f) pos,
     separation := fun f pos => (rels.lookup f.name).bind fun (fi, _) => separationOf fi pos d,
     rowReading := fun st r args =>
+      let tys := args.map fun x => st.tyOf (st.canon x)
+      -- `==` and `!=` of two values of one declared equality type are always defined [OP-16].
+      let declared := tys.all fun ty => ty == tys.head?.join && ty.any fun t => (kernelTy? t).isNone && d.equality 16 t
       if (rowKeyParts r).1 == "array_filled" then some .always
+      else if ((rowKeyParts r).1 == "==" || (rowKeyParts r).1 == "!=") && declared then some .always
       else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/

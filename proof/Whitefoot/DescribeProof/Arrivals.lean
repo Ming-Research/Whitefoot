@@ -518,12 +518,12 @@ theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand
 /-! ## How a row leaves its strand -/
 
 /-- After a row that goes on at once the strand runs in the activation. -/
-theorem runs_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}
-    {control : Control P} (ready : Ready n s g) (running : n.strand? s = some st)
+theorem runs_after [RecordFree C P] {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}
+    {control : Control P} (bare : n.unrecorded = n) (ready : Ready n s g) (running : n.strand? s = some st)
     (row : execRow st.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
     (step : stepBy c env n s = some n1) (once : GoesAtOnce control) :
     ∃ st1 g1 callers, n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = g1 :: callers ∧ g1.act = g.act ∧ CleanupOnly st1.pending := by
-  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  obtain ⟨sid, mode, pending, callers, eff, N, es, _, raw, rfl⟩ := bare_step bare ready running row step
   have plain : CleanupOnly st.pending := by rw [pending]; exact fun _ mem => by cases mem
   have kept : (n.afterRow s store events).strands = n.strands := Machine.afterRow_strands n s store events
   have self : ∀ {xs : List (Strand P)} {X : Strand P}, N.strands = Strands.setL xs X → Strands.strandAt xs s = some st →
@@ -599,7 +599,7 @@ theorem joinsAll_on {Q : SeqRun C P Ty} {g : Frame P} (reach : Q.Reached m)
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨fn, j, b, node, a, out, at'⟩ :=
-    SharesKept.at_of reach ⟨⟨reach.2.2.1, active, calm⟩, live, running, pending, mode, callers, frames⟩ row
+    SharesKept.at_of_outside reach ⟨⟨reach.2.2.1, active, calm⟩, live, running, pending, mode, callers, frames⟩ row
   have last : node.evs.getLast? = some Ev.join := by
     have control := at'.control
     unfold controlMatches at control

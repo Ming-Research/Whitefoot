@@ -321,7 +321,7 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
   obtain ⟨fin, walk, _⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel p a.store
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
-    (row.expressions.places s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads fuel
+    (row.expressions.places s f strand row.ordinary row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads fuel
       (Nat.le_refl _) p place inside origin tag acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) past.valid.validWith (by rw [← List.append_assoc]; exact edge))
       ⟨k, s0, past.path, past.emptied.keeps⟩ fin walk)

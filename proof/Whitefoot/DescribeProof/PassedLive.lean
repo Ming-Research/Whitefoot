@@ -267,13 +267,15 @@ theorem move_rootVer (st : State σ) {root r ver : String} (ne : r ≠ root) :
       obtain ⟨k, eq, _⟩ := Writes.write_shape at_ ty _ _
       rw [eq, setRoot_rootVer_ne _ _ ne, addNode_rootVer]
 
-/-- What a place holds after the acts of an evaluation it held before them: a
-binding they move holds nothing after. -/
-theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
-    {prior out : SValuation → Prop}, ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out →
+/-- Replay an observation backwards through argument evaluation. Only
+a consumption needs a store-specific argument. -/
+theorem operands_before (P : Store → Prop)
+    (back : ∀ {s u : Store} {p : Place}, s.put p none = some u → p.path = [] → P u → P s) :
+    ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
+      ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out →
       (∃ v, out v) →
         (∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.path = []) →
-          b.store.get? q = some h → a.store.get? q = some h
+          P b.store → P a.store
   | [], _, _, _, _, _, _, _, taken, _, _, stored => by
     cases taken
     exact stored
@@ -283,24 +285,36 @@ theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : 
     obtain ⟨v, batch, _, covers, _, took⟩ := one_covered head (taken_from later some_)
     have same : v.place = a.place := covers.2.1
     have places := operand_act_place (evals act List.mem_cons_self) one took same
-    have stored := operands_back (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_
+    have stored := operands_before P back (fun x mem => evals x (List.mem_cons_of_mem _ mem)) rest later some_
       (fun root ver p mem at_ => whole root ver p (List.mem_cons_of_mem _ mem) (by rw [← places]; exact at_)) stored
     rcases argument_act_cases (evals act List.mem_cons_self) with ⟨moved, ver, rfl⟩ | ⟨_, keeps⟩
     · obtain ⟨p, there, put, _⟩ := move_taken one took same
-      by_cases eq : p.root = q.root
-      · exfalso
-        obtain ⟨r, path⟩ := p
-        obtain rfl : path = [] := whole moved ver _ List.mem_cons_self there
-        have after : a.store.setRoot r none = a'.store := Option.some.inj put
-        have eq : r = q.root := eq
-        have gone : a'.store.root? q.root = none := by
-          rw [← after, ← eq]
-          exact Store.root?_setRoot_self _ _ _
-        rw [FrameStep.get?_of_root?_none gone] at stored
-        cases stored
-      · exact (get?_put_apart put (ov_overlaps_of_root eq)).symm.trans stored
+      exact back put (whole moved ver _ List.mem_cons_self there) stored
     · rw [← (keeps st _ a a').2 took]
       exact stored
+
+/-- What a place holds after the acts of an evaluation it held before them: a
+binding they move holds nothing after. -/
+theorem operands_back {q : Place} {h : Held} : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop}, ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out →
+      (∃ v, out v) →
+        (∀ root ver p, Act.write root [] .consumed ver ∈ acts → a.place root = some p → p.path = []) →
+          b.store.get? q = some h → a.store.get? q = some h := by
+  intro acts st a b prior out evals formed taken some_ full
+  refine operands_before (fun s => s.get? q = some h) ?_ evals formed taken some_ full
+  intro s u p put whole stored
+  by_cases eq : p.root = q.root
+  · exfalso
+    obtain ⟨r, path⟩ := p
+    obtain rfl : path = [] := whole
+    have after : s.setRoot r none = u := Option.some.inj put
+    have eq : r = q.root := eq
+    have gone : u.root? q.root = none := by
+      rw [← after, ← eq]
+      exact Store.root?_setRoot_self _ _ _
+    rw [FrameStep.get?_of_root?_none gone] at stored
+    cases stored
+  · exact (get?_put_apart put (ov_overlaps_of_root eq)).symm.trans stored
 
 /-- A binding that holds a reference keeps it, valid, while the acts of an
 evaluation move only bindings that the reference has nothing in, and not it. -/

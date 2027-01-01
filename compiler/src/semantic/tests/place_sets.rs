@@ -167,10 +167,7 @@ fn references(random: &mut Lcg, sets: &Arc<PlaceSets>) -> [(Reference, usize); 2
         let root = |random: &mut Lcg| {
             let at = if several { random.below(3) } else { 0 };
             let root = u32::try_from(at).expect("a small number");
-            let mut place = ResolvedPlace::binding(BindingId(root));
-            if root == 1 {
-                place.atomic_aliases = vec![BindingId(0)];
-            }
+            let place = ResolvedPlace::binding(BindingId(root));
             Reference {
                 set: sets.one(&place),
                 lacking: sets.one(&place),
@@ -759,7 +756,6 @@ fn identifying_all_preserves_the_other_selectors() {
     let place = |formation, all, index| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
         path: vec![run(formation, all), PlaceStep::Index(index)],
-        atomic_aliases: Vec::new(),
     };
     let zero = CapturedValue::new(CaptureId::source(7), CapturedTerm::Literal(0));
     for (all, index, expected) in [
@@ -919,13 +915,6 @@ fn every_change_of_a_set_is_that_of_its_places() {
             each(&|place| place.path.iter_mut().for_each(|at| *at = step(*at))),
             "case {case}"
         );
-        assert_eq!(
-            one.set
-                .with_aliases(&[BindingId(5)])
-                .list(Listing::Rejection),
-            each(&|place| place.atomic_aliases = vec![BindingId(5)]),
-            "case {case}"
-        );
         // A cut may bring a later place's result before an earlier one's.
         let cut = one
             .set
@@ -1081,9 +1070,7 @@ fn every_change_of_a_set_is_that_of_its_places() {
         for described in one.set.described() {
             let below = |places: &[ResolvedPlace]| {
                 let root = &described.path;
-                let same = |place: &&ResolvedPlace| {
-                    place.root == root.root && place.atomic_aliases == root.atomic_aliases
-                };
+                let same = |place: &&ResolvedPlace| place.root == root.root;
                 edges(&places.iter().filter(same).cloned().collect::<Vec<_>>())
             };
             let expected = below(&one.list);

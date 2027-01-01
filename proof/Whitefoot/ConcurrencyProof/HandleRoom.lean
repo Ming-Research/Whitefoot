@@ -197,7 +197,7 @@ theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandI
           · rcases cs with ⟨p, q, next, rfl⟩ | ⟨_, _, count⟩
             · obtain ⟨m', pend, _, strands⟩ := ReplaySteps.close_strands raw
               refine .inr ⟨?_, _, strands.trans (congrArg (fun l => Strands.setL l _)
-                (ReplaySteps.rowMachine_strands u x.id t evs)), ⟨rfl, rfl, rfl, rfl, fun v => ?_⟩⟩
+                ((Machine.noteClaims_strands _ _).trans (Machine.emit_strands _ _ _))), ⟨rfl, rfl, rfl, rfl, fun v => ?_⟩⟩
               · simp only [applyControl] at raw
                 split at raw
                 · rename_i closed
@@ -554,41 +554,32 @@ theorem row_events {s : StrandId} (reach : Reaches c env (Machine.start c) u) (s
     {x : Strand P} {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P}
     (look : u.strand? s = some x) (empty : x.pending = []) (mode : x.mode = .run) (frames : x.frames = f :: fs)
     (run : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok t evs ctl) {y : Access}
-    (hy : y ∈ RowEvent.accesses evs) : ∃ e ∈ stepEvents u u', e.kind = .access y := by
+    (hy : y ∈ RowEvent.accesses evs) : ∃ e ∈ stepEvents u u', e.kind = .access ((rowStamp c u t x f fs ctl).access y) := by
+  let stamp := rowStamp c u t x f fs ctl
+  let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
   have record := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨k, es, act, rfl⟩ := ReplaySteps.rowNextOf step look empty mode frames run
-  have base := Guards.emit_kinds ({ u with store := t } : Machine P) x.id (evs.map RowEvent.toEvKind) record
+  have base := Guards.emit_kinds ({ u with store := t } : Machine P) x.id (stamp.kinds evs) record
   have noted := Guards.noted (RowEvent.accesses evs)
-    (({ u with store := t } : Machine P).emit x.id (evs.map RowEvent.toEvKind))
-  have row : Guards.kinds (ReplaySteps.rowMachine u x.id t evs) =
-      Guards.kinds u ++ evs.map RowEvent.toEvKind := by
+    (({ u with store := t } : Machine P).emit x.id (stamp.kinds evs))
+  have row : Guards.kinds (u.afterStampedRow x.id t evs stamp) =
+      Guards.kinds u ++ stamp.kinds evs := by
+    rw [Machine.afterStampedRow_eq]
     refine Eq.trans ?_ base
     exact congrArg (fun l : Array Event => l.toList.map (·.kind)) noted.1
-  have recorded : (ReplaySteps.rowMachine u x.id t evs).record = true :=
-    noted.2.1.trans ((Guards.Log.emit_record _ _ _).trans record)
-  obtain ⟨ks, d, _⟩ := Guards.controlLog (st := { x with steps := x.steps + 1 }) mode
+  have recorded : (u.afterStampedRow x.id t evs stamp).record = true := by
+    rw [Machine.afterStampedRow_eq]
+    exact noted.2.1.trans ((Guards.Log.emit_record _ _ _).trans record)
+  obtain ⟨ks, d, _⟩ := Guards.controlLog (st := running) mode
     (Guards.fine_reaches reach x (List.mem_of_find?_eq_some look)).held frames act
-  have all : Guards.kinds (commit k es) = Guards.kinds u ++ (evs.map RowEvent.toEvKind ++ ks) := by
+  have all : Guards.kinds (commit k es) = Guards.kinds u ++ (stamp.kinds evs ++ ks) := by
     rw [← List.append_assoc, ← row]
     exact d.log recorded
-  have kind : EvKind.access y ∈ (stepEvents u (commit k es)).map (·.kind) := by
+  have kind : EvKind.access (stamp.access y) ∈ (stepEvents u (commit k es)).map (·.kind) := by
     rw [Guards.step_kinds all]
-    refine List.mem_append_left _ ?_
-    obtain ⟨e, he, k⟩ := List.mem_filterMap.mp hy
-    cases e with
-    | access x v =>
-      cases k
-      exact List.mem_map.mpr ⟨_, he, rfl⟩
-    | refBind => cases k
+    exact List.mem_append_left _ (stamp.mem.mpr ⟨y, hy, rfl⟩)
   obtain ⟨e, he, k⟩ := List.mem_map.mp kind
   exact ⟨e, he, k⟩
-
-/-- A frame selects a handle at a place it reads. -/
-theorem selected_read {s : Store} {st : Strand P} {f : Frame P} {source : Place → Prop}
-    (h : SelectsHandle s st f source o) : ∃ q w, source q ∧ s.get? q = some w ∧ o ∈ w.handleList := by
-  cases h with
-  | selected read _ get has _ => exact ⟨_, _, read, get, has⟩
-  | frozen _ read _ get has => exact ⟨_, _, read, get, has⟩
 
 theorem use_cases {k : EvKind} {v : Bool} (use : k.objectUse = some (o, v)) :
     Guards.loud k = true ∨ k = .create o ∨ (∃ b, k = .endOfLife o b) ∨ k = .handleEnd o ∨
@@ -637,7 +628,7 @@ theorem use_source (premises : HandlePremises c env) (reach : Reaches c env.unor
     have id : x.id = s := ReplaySteps.foundId look
     have sources := (premises.sourced u' (reach.tail step)).1 u x f fs t evs ctl
       ⟨reach, u', by rw [id]; exact by_, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
-    have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
+    have selects : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x f (ReadIn (RowEvent.accesses evs)) o := by
       have chosen := sources.2.2.2.1
       rcases adds with ⟨i, _, _, rfl, k⟩ | ⟨_, _, _, rfl, i, named, k⟩
       · rw [k] at use
@@ -646,7 +637,7 @@ theorem use_source (premises : HandlePremises c env) (reach : Reaches c env.unor
       · rw [k] at use
         cases use
         exact (chosen _ named).1
-    obtain ⟨q, w, read, get, has⟩ := selected_read selects
+    obtain ⟨q, w, read, get, has⟩ := selects.read
     obtain ⟨e', he', k'⟩ := row_events reach step look empty mode frames run read
     exact ⟨q, w, get, has, e', he', _, k', ov_covers_refl q⟩
   · right

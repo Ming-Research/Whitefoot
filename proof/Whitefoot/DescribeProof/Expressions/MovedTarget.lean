@@ -400,6 +400,11 @@ theorem takes_apart (h : RunsAt w permits src env start received m)
     (found : m.strand? s = some strand) (q : Place) :
     ApartFrom strand.reach (Code.rowAt (R.code src) f.point f.act) m.store q := by
   rintro row u acc a value path ⟨b, mem, kind, mark, rfl⟩ starts
+  by_cases preparing : ∃ names, (R.code src).preparationNames f.point = some names
+  · obtain ⟨_, prep⟩ := preparing
+    have read := preparation_reads prep path b mem
+    rw [kind] at read
+    cases read
   obtain ⟨good, run⟩ := row_runs h ready found
   obtain ⟨fn, j, b', node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   exact EventCut.marked_apart (RowPart.ofPrefix good tries.attempts run point body atNode state path)

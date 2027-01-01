@@ -75,6 +75,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::clause_requirements::CLAUSE_REQUIREMENTS)
         .chain(super::writer_operations::WRITER_OPERATIONS)
         .chain(super::writer_ownership::WRITER_OWNERSHIP)
+        .chain(std::iter::once(super::writer_ownership::long_join()))
         .chain(super::writer_references::WRITER_REFERENCES)
         .chain(super::postcondition_places::POSTCONDITION_PLACES)
         .chain(super::common_syntax::COMMON_SYNTAX)
@@ -84,6 +85,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
             &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
         ))
         .chain(super::shared_state::SHARED_STATE)
+        .chain(super::repeatable::REPEATABLE)
         .chain(super::relations::RELATIONS)
         .chain(super::oversized::OVERSIZED)
         .chain(super::sources::SOURCES)
@@ -617,4 +619,24 @@ fn a_reason_is_reached_only_with_its_rule_and_condition() {
     assert!(!unreached_reasons(&[printed("REL-5", 5)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-5", 1)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-1", 5)]).contains(&"ManyBinders"));
+}
+
+/// [SHARE-2] The full repair walk checks every listed program, but
+/// cannot detect an alternative missing from the list.
+#[test]
+fn cancellation_write_lists_both_repairs() {
+    let pair = all_pairs()
+        .find(|pair| pair.name == "cancel-state-write.wf")
+        .expect("the external cancellation write");
+    assert_eq!(pair.repaired.len(), 2);
+    for operation in ["s^.fired", "std::time::cancel_fire("] {
+        assert!(
+            pair.repaired.iter().any(|source| {
+                std::str::from_utf8(source)
+                    .expect("repair source")
+                    .contains(operation)
+            }),
+            "missing cancellation repair using {operation}"
+        );
+    }
 }

@@ -1,6 +1,6 @@
 import Fixtures.CallValues
 import Fixtures.SourceStates
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Headers
 
 /-!
 # A loop that grows a parameter's window, where the row gives nothing

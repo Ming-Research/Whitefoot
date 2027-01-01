@@ -396,31 +396,29 @@ theorem done_typed (d : RowDone C P Ty) (plain : literalsWithoutHandles d.R.prog
 variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
-/-- The store a row leaves and the values its control carries hold only
+/-- The store a source row leaves and the values its control carries hold only
 handles of the list, at their types. -/
 theorem row_typed (rows : R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
     (run : R.AgreedRun m) (registry : HandleMoves.Registry m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
-    (running : R.Running m s st f) (res : R.result m st f = .ok store evs ctl) :
+    (running : R.Running m s st f) (res : R.result m st f = .ok store evs ctl)
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) :
     (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
-      ∀ fn j b node e, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-        e ∈ node.evs → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H := by
+      ∀ e ∈ node.evs, ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H := by
   have real := reach.1
-  obtain ⟨fn, j, point, hz⟩ := realizes_at real running
+  have hz := realizes_at_node real running point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
-  obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
+  obtain ⟨c, a, foundNode, at_, _, _⟩ := stepRealizes_ok hz
+  obtain ⟨foundBody, lookup, input, index, context⟩ := nodeAt?_some at_
+  have sameBody := Option.some.inj (lookup.symm.trans body)
+  subst foundBody
+  have sameNode := Option.some.inj (index.symm.trans atNode)
+  subst foundNode
   have kept := rows s st f fn j c a node store evs ctl running point at_ res
-  obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
-  suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
-      ∀ e ∈ node.evs, ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H from
-    ⟨main.1, fun fn' j' b' node' e point' body' atNode' there => by
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-      obtain rfl := Option.some.inj (body.symm.trans body')
-      obtain rfl := Option.some.inj (atNode.symm.trans atNode')
-      exact main.2 e there⟩
   obtain ⟨callers, stack⟩ := running.2.2.2.2.2
   obtain ⟨⟨fn', j', b', a', point', body', state', agree⟩, _⟩ := OpenStates.running_agrees run running stack
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
@@ -455,15 +453,14 @@ theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
       ∀ y p, (y, p) ∈ g.named x h → ∃ i t, after.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩) ∧
         b.decl? y = some (t, .ref) ∧ (b.placeTy R.tc p).bind R.tc.state = some t ∧ (i, .shared, t) ∈ H := by
   have res : R.result m st f = .ok after evs (.atomicBegin o hd n) := ran
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 running
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+  have hz := realizes_at_node reach.1 running point
   rw [ran] at hz
   obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
   have kept := rows s st f fn j c a node' after evs _ running point at_ res
   obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')
-  obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts reach running res
+  obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts_outside reach running res
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans rf.point))
   obtain rfl := Option.some.inj (body.symm.trans rf.body)
   obtain rfl := Option.some.inj (atNode.symm.trans rf.hn)
@@ -512,7 +509,7 @@ theorem begin_typed (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
     · cases cap
   have running : R.Running m st.id st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, calm⟩, live, found, owed, mode, callers, frames⟩
   have res : R.result m st f = .ok after evs (.atomicBegin target hd n) := ran
-  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
+  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts_outside reach running res
   have point := rf.point
   have body := rf.body
   obtain ⟨x, h, g, only, names, each⟩ := begin_names rows reach registry once typed running ran point body rf.hn

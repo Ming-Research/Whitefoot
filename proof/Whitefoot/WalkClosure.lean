@@ -76,7 +76,8 @@ def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mod
     decide (x.member = y.member) && decide (x.starter = y.starter) &&
     listSameB redirectSameB x.redirect y.redirect && decide (x.within = y.within) &&
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
-    decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps)
+    decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps) &&
+    decide (x.windows = y.windows)
 
 /-- Compare all machine fields, specifying how to compare the two that can hold functions. -/
 def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool)
@@ -88,7 +89,7 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.endedByHost = n.endedByHost) && decide (m.shared = n.shared) &&
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
     decide (m.origins = n.origins) && decide (m.members = n.members) &&
-    decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches)
+    decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches) && decide (m.memberWindows = n.memberWindows)
 
 private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
     (hf : ∀ {x y}, f x y = true → x = y) {xs ys : List α}

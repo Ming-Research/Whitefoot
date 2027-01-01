@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.References
 public import Whitefoot.DescribeProof.WaysKept.Heads
 public import Whitefoot.StateProof.Selections
 public import Whitefoot.OwnProofs.Overlap

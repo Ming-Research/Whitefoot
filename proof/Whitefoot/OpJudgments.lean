@@ -689,10 +689,10 @@ theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
     (hb : s.get? (q.redirectBy r.redirect) = some b)
     (hp : s.put (p.redirectBy r.redirect) (some b) = some mid)
     (hq : mid.put (q.redirectBy r.redirect) (some a) = some after)
-    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false⟩ s r.holding = true)
-    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false⟩ s r.holding = true)
-    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false⟩ s r.writeHolding = true)
-    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false⟩ mid r.writeHolding = true) :
+    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false, []⟩ s r.holding = true)
+    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false, []⟩ s r.holding = true)
+    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false, []⟩ s r.writeHolding = true)
+    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false, []⟩ mid r.writeHolding = true) :
     exchange s (p.redirectBy r.redirect) (q.redirectBy r.redirect) = some after ∧
     ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es := by
   constructor

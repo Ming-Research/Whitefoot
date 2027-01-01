@@ -155,7 +155,7 @@ theorem keepsNames_readInto (st : State σ) {name : String} (free : st.aliases.l
       · exact .refl st
   · exact .refl st
 
-theorem keepsNames_measureRead (st : State σ) (name x m : String) (linked := true) : KeepsNames st (st.measureRead name x m linked) := by
+theorem keepsNames_measureRead (st : State σ) (name x m : String) (linked := true) (base : String := st.canon x) : KeepsNames st (st.measureRead name x m linked base) := by
   unfold State.measureRead
   dsimp only
   split
@@ -323,7 +323,7 @@ theorem keepsNames_measuresRead : ∀ (n : Nat) (todo : List (String × String))
     unfold State.measuresRead
     dsimp only
     split
-    · exact (keepsNames_measureRead _ _ _ _).trans (keepsNames_measuresRead n _ _)
+    · exact (keepsNames_measureRead _ _ _ _ true (st.scalarBase y m)).trans (keepsNames_measuresRead n _ _)
     · exact keepsNames_measuresRead n _ _
 
 theorem keepsNames_measuresRestated (st : State σ) : KeepsNames st st.measuresRestated := by
@@ -504,15 +504,39 @@ theorem keepsNames_callReadMap (st : State σ) (info : CallInfo σ) : KeepsNames
     · exact keepsNames_mapSelections _ _ _ _ _ _ _ _
     · exact keepsNames_mapAlternatives _ _ _ _ _
 
-theorem keepsNames_call (st : State σ) (info : CallInfo σ) : KeepsNames st (callContinuation σ st info) := by
-  unfold callContinuation
+theorem keepsNames_addPost (st : State σ) (bs : List ContractMeasures.Binding) (id : String) (s : Stated)
+    (m : ReadMap) (route : Option (String × String)) : KeepsNames st (ContractMeasures.addPost st bs id s m route) := by
+  unfold ContractMeasures.addPost
+  split
+  · exact keepsNames_addRead _ _ _ _ _ _
+  · exact .refl st
+
+theorem keepsNames_posts (st : State σ) (info : CallInfo σ) (m : ReadMap) (bs : List ContractMeasures.Binding) :
+    KeepsNames st (ContractMeasures.posts st info m bs) := by
+  unfold ContractMeasures.posts
   dsimp only
-  refine (keepsNames_callReadMap st info).trans (KeepsNames.trans (keepsNames_foldl (fun s a => ?_) _ _)
-    (keepsNames_foldl (fun s a => ?_) _ _))
+  refine KeepsNames.trans (keepsNames_foldl (fun s a => ?_) _ _) (keepsNames_foldl (fun s a => ?_) _ _)
   · obtain ⟨e, k⟩ := a
-    exact keepsNames_addMapped _ _ _ _ _ _
+    exact keepsNames_addPost _ _ _ _ _ _
   · obtain ⟨c, k⟩ := a
-    exact keepsNames_addMapped _ _ _ _ _ _
+    exact keepsNames_addPost _ _ _ _ _ _
+
+theorem keepsNames_prepare (st : State σ) (m : ReadMap) (versions : String → Option String) (uses : List ReadUse) :
+    KeepsNames st (ContractMeasures.prepare st m versions uses).1 := by
+  refine Extend.prepare_rel (R := KeepsNames) KeepsNames.refl KeepsNames.trans (fun s hint kind ty _ => ?_) st m versions uses
+  unfold State.privateNode
+  split
+  · exact .refl s
+  · exact keepsNames_addNode _ _ _ _
+
+/-- The clauses keep what the names of the state they are read in stand for. -/
+theorem keepsNames_clauses (st : State σ) (info : CallInfo σ) :
+    KeepsNames (callReadMap σ st info).1 (callContinuation σ st info) :=
+  (keepsNames_prepare (callReadMap σ st info).1 (callReadMap σ st info).2 st.rootVer
+    (info.returnClauses.flatMap fun p => p.1.readUses)).trans (keepsNames_posts _ info (callReadMap σ st info).2 _)
+
+theorem keepsNames_call (st : State σ) (info : CallInfo σ) : KeepsNames st (callContinuation σ st info) :=
+  (keepsNames_callReadMap st info).trans (keepsNames_clauses st info)
 
 /-! ## A join -/
 
@@ -608,7 +632,7 @@ theorem keepsNames_joinBase (laws : StateLaws σ) {j : String} {fork : State σ}
     List.mem_of_getElem? (JoinStages.mem_liveInputs mem)
   have wf' : ∀ t ∈ inputs, Extend.WF t := fun t mem => Extend.wellFormed_iff.1 (wf t mem)
   have grown := Extend.base_extends (Bounds.formed_of laws formed) (Extend.inputs_of laws formed wf') wf'
-    (member from_) from_ (member live) live
+    from_ (member live) live
   refine ⟨fun _ node => has_of_sub grown.1 node, fun y known => ?_⟩
   have agree : ∀ t ∈ inputs, ∀ p ∈ t.aliases, s.has p.1 = false ∧ ∀ z, s.aliases.lookup p.1 = some z → z = p.2 := by
     intro t mem p other

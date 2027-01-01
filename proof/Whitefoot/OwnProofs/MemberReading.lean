@@ -173,7 +173,7 @@ theorem control_shape (pt : P) (k : Option (ActId × List (Frame P))) (ctl : Con
 /-- So does the source's own. -/
 theorem read_shape [PointReading P] {b : Body Ty} {fn k : Nat} {n : NodeMap P Ty} {f : Frame P}
     {rest : List (Frame P)} {node : Node Ty} {ctl seen : Control P}
-    (ok : MemberControl.read b fn n f rest k node ctl = some seen) : seen.shape = ctl.shape := by
+    {checkedStore : Store} (ok : MemberControl.read checkedStore b fn n f rest k node ctl = some seen) : seen.shape = ctl.shape := by
   by_cases here : f.readAct = f.act
   · cases ctl with
     | overlap ms cells next =>

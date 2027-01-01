@@ -65,7 +65,7 @@ def Modules.StmtW.calls (s : StmtW) : List CallW :=
   | .letE _ e | .letProp _ e | .give e | .assign _ e _ => ofExpr e
   | .letList _ c | .call c => [c]
   | .ret es => es.flatMap ofExpr
-  | .ifS e _ _ | .matchS e _ => ofExpr e
+  | .guardS e | .ifS e _ _ | .matchS e _ => ofExpr e
   | _ => []
 
 /-- The calls a declaration's body writes, each with the statement it is in. -/
@@ -83,9 +83,10 @@ def Modules.ExprW.atoms : ExprW → List AtomW
 /-- The expressions a statement writes. -/
 def Modules.StmtW.exprs (s : StmtW) : List ExprW :=
   match s.kind with
-  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .ifS e _ _ | .matchS e _ => [e]
+  | .letE _ e | .letProp _ e | .give e | .assign _ e _ | .guardS e | .ifS e _ _ | .matchS e _ => [e]
   | .call c | .letList _ c => [.call c]
   | .ret es => es
+  | .atomicS hs _ => hs.map fun h => .atom (.borrow h.source)
   | .forLoop _ _ lo hi _ => [.atom lo, .atom hi]
   | _ => []
 

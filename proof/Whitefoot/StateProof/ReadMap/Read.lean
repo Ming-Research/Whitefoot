@@ -837,7 +837,7 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
       exact hobs'
   | range b es ks =>
     rw [hh] at hsel hr
-    obtain ⟨-, hown, hel, hlen, hrest⟩ := hsel
+    obtain ⟨hel, hlen, hrest⟩ := hsel
     have hr1 : readAt σ.toRelSetting (fr F fb) false (selTerm x a) = some (.through S (.range b es ks), ty, a) := by
       rw [hr]
       simp [derefHeld, hrf, derefStep, relFlag]
@@ -863,7 +863,8 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
       rfl
     · have hb1 : whole.belowSlot = true ∧ y = d := hc.resolve_left (fun h1 => hw h1.1)
       obtain ⟨hbelow, rfl⟩ := hb1
-      have hrest' : whole.belowSlot = true ∧ e'.ty = σ.projectionTy ty ∧
+      have hrest' : es.Nodup ∧ (∀ p ∈ es, (S.get? p).isSome = (ownedAt S p).isSome) ∧
+          whole.belowSlot = true ∧ e'.ty = σ.projectionTy ty ∧
           ∃ ps : Parts, e'.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
             ReadUse.sameObservation σ ⟨bs, x, whole, some a⟩ ty F (projectRange S es) (.agg false 0 ps) true := by
         revert hrest
@@ -872,7 +873,7 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
         · rename_i t
           exact absurd ⟨t, rfl⟩ hw
         · exact id
-      obtain ⟨-, ht1, ps, hps, hpl, hsame⟩ := hrest'
+      obtain ⟨-, hown, -, ht1, ps, hps, hpl, hsame⟩ := hrest'
       have hobs' : observePath σ (fun _ => none) (whole.observation (posOf (fr F fb))) [] ty
           (some (projectRange S es)) true =
           observePath σ (fun _ => none) (whole.observation (posOf (fr F fb))) [] ty

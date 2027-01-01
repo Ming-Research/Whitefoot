@@ -27,49 +27,57 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 
 private theorem until_next_row (lands : LandsAt w permits src env start received now)
     (ex : Execution (R.started src start received) env (now :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → Direct (R.started src start received) env k)
     (during : W.At made)
     (row : CallRow R src prior W.call.strand W.call.act made earlier f strand store events ctl)
-    (other : ∀ rs, ctl ≠ .ret rs) :
+    (other : ∀ rs, ctl ≠ .ret rs) (keeps : ∀ entry args rel, ctl ≠ .tail entry args rel) :
     ∀ (later : List (Machine SourcePt)) (n : Machine SourcePt), (n :: later) <:+ prior →
       (made :: earlier) <:+ (n :: later) →
-      DirectPath (R.started src start received) env W.call.strand W.call.depth made n := by
+      ReachesAbove (R.started src start received) env W.call.strand W.call.depth made n ∧ W.At n := by
   intro later
   induction later with
   | nil =>
     intro n _ sub
     rcases List.suffix_cons_iff.mp sub with eq | smaller
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
-      exact .refl _
+      exact ⟨.refl _, during⟩
     exact absurd (List.suffix_nil.mp smaller) (List.cons_ne_nil _ _)
   | cons m before ih =>
     intro n sub older
     rcases List.suffix_cons_iff.mp older with eq | smaller
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
-      exact .refl _
+      exact ⟨.refl _, during⟩
     have priorM := (List.suffix_cons _ _).trans sub
-    have path := ih m priorM smaller
+    obtain ⟨path, atM⟩ := ih m priorM smaller
     have prev := lands.earlier ex priorM
     have next := lands.earlier ex sub
     have run := execution_suffix _ n _ ex (sub.trans (List.suffix_cons _ _))
     obtain ⟨⟨source, step⟩, _⟩ := execution_tail run
-    have atM := (during.steps (lands.earlier ex row.before).source.2.2.1
-      (path.onRun (w.realized src env start received)) prev.source
-      (fun _ => Kernel.live_of_step step)).1
-    have straight := direct _ _ priorM
+    -- A row of this activation at `m` is the call's own.
+    have own : ∀ {st : Strand SourcePt} {g : Frame SourcePt}, m.strand? W.call.strand = some st → st.pending = [] →
+        st.mode = .run → st.frames = g :: W.below → g.act = W.call.act → ∀ {u evs c},
+        (w.realized src env start received).result m st g = .ok u evs c → ctl = c := by
+      intro st g found pending mode stack act u evs c res
+      rcases List.suffix_cons_iff.mp smaller with eq | between
+      · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+        obtain rfl := Option.some.inj (row.running.symm.trans found)
+        obtain ⟨_, y, lookup, _, _, _, _, frames⟩ := row.ready
+        obtain rfl := Option.some.inj (row.running.symm.trans lookup)
+        obtain rfl := (List.cons.inj (frames.symm.trans stack)).1
+        exact (RowResult.ok.inj (row.row.symm.trans res)).2.2
+      have ready := ClauseReads.ready_of_running (c := R.started src start received) (env := env)
+        (m := m) (st := st) (s := W.call.strand) (f := g)
+        ⟨prev.reaches, Kernel.live_of_step step, found, pending, mode, _, stack⟩
+      exact (row.last m before priorM between.length_le g
+        ((Others.read_ready prev.toLandsAt ready).trans act) ready).elim
     have edge := next.source.edge prev.source.2.2.1 step
-    rcases call_goes prev.source atM edge step straight with deep |
+    rcases call_goes prev.source atM edge step with deep |
         ⟨st, g, u, evs, out, from_, pending, mode, stack, ret⟩
-    · exact above_snoc path step straight deep
+    · refine ⟨above_append path step deep, ?_⟩
+      rcases atM.advance prev.source edge step deep with kept | ⟨_, _, _, _, _, _, transfer, _⟩
+      · exact kept
+      obtain ⟨_, rfl, g, _, _, _, _, _, stack, act, run, tail⟩ := transfer
+      exact (keeps _ _ _ (own run.2.2.1 run.2.2.2.1 run.2.2.2.2.1 stack act tail)).elim
     have found := from_.2.2.1
-    rcases List.suffix_cons_iff.mp smaller with eq | between
-    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-      obtain rfl := Option.some.inj (row.running.symm.trans found)
-      obtain ⟨_, y, lookup, _, _, _, _, frames⟩ := row.ready
-      obtain rfl := Option.some.inj (row.running.symm.trans lookup)
-      obtain rfl := (List.cons.inj (frames.symm.trans stack)).1
-      have same := row.row.symm.trans ret
-      exact (other out (RowResult.ok.inj same).2.2).elim
     obtain ⟨above, k, shape, act, _⟩ := atM.parts found
     have len := congrArg List.length (stack.symm.trans shape)
     simp only [List.length_cons, List.length_append] at len
@@ -77,16 +85,11 @@ private theorem until_next_row (lands : LandsAt w permits src env start received
     subst above
     have eq : g = k := (List.cons.inj (stack.symm.trans shape)).1
     subst k
-    have ready := ClauseReads.ready_of_running (c := R.started src start received) (env := env)
-      (m := m) (st := st) (s := W.call.strand) (f := g)
-      ⟨prev.reaches, Kernel.live_of_step step, found, pending, mode, _, stack⟩
-    exact (row.last m before priorM between.length_le g
-      ((Others.read_ready prev.toLandsAt ready).trans act) ready).elim
+    exact (other out (own found pending mode stack act ret)).elim
 
 theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd : Machine SourcePt}
     (lands : LandsAt w permits src env start received now)
     (ex : Execution (R.started src start received) env (now :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → Direct (R.started src start received) env k)
     (origin : ObservationOrigin W first made base) (h : SupportWindow W c j b)
     (fixed : ∀ x, c.root ≠ .constant x)
     (addr : RowEdit.addressTy (R.cells src) first.store
@@ -113,12 +116,13 @@ theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd :
   obtain ⟨_, _, _, step⟩ := next_machine _ atEnd _ ex (sub.trans (List.suffix_cons _ _)) longer
   have live := Kernel.live_of_step step
   obtain ⟨_, _, initial, here⟩ := origin.running
-  have during := (origin.during.steps (Realized.run_at.mpr initial.1)
-    (origin.path.onRun (w.realized src env start received)) atCall.source (fun _ => row.ready.1)).1
-  have segment := until_next_row lands ex direct during row (fun _ eq => by cases eq) _ _ sub within
+  have ours := (Others.read_ready atCall.toLandsAt row.ready).symm.trans row.own
+  obtain ⟨during, _⟩ := origin.ready atCall.source row.ready ours
+  have segment := (until_next_row lands ex during row (fun _ eq => by cases eq)
+    (fun _ _ _ eq => by cases eq) _ _ sub within).1
   have total := append_path origin.path segment
-  have a := h.from_entry origin.during initial here origin.chosen fixed origin.path atCall.source (fun _ => row.ready.1) addr
-  have z := h.from_entry origin.during initial here origin.chosen fixed total last.source (fun _ => live) addr
+  have a := h.from_entry origin.during initial here origin.first origin.chosen fixed origin.path atCall.source (fun _ => row.ready.1) addr
+  have z := h.from_entry origin.during initial here origin.first origin.chosen fixed total last.source (fun _ => live) addr
   exact z.2.trans a.2.symm
 
 private theorem now_pairs {s : StrandId} {seen atEnd : Machine SourcePt}
@@ -165,7 +169,7 @@ theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd
   have run := (Realized.run_running (R := w.realized src env start received)).mpr run
   have res : (w.realized src env start received).result made strand f =
       .ok store events (.host fn args false dest writes next) := row.row
-  obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of atCall.source run res
+  obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of_outside atCall.source run res
   let d := SharesKept.contextOf atCall.source atCall.toLandsAt.run run stack res here
   have control : d.ctl = .host fn args false dest writes next := rfl
   obtain ⟨call⟩ := HostPlaces.host_call d control
@@ -174,7 +178,7 @@ theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd
   have allowed := host_allowed d W stack (above := []) (g := f) ⟨rfl, ours, point⟩
     during.body during.live.1 control
   obtain ⟨_, _, initial, act⟩ := origin.running
-  have before := h.from_entry origin.during initial act origin.chosen fixed origin.path atCall.source (fun _ => live) addr
+  have before := h.from_entry origin.during initial act origin.first origin.chosen fixed origin.path atCall.source (fun _ => live) addr
   obtain ⟨_, same, window, _⟩ := SupportWindow.row d h during rfl stack before.1
   rw [← HostSites.all_types stack call] at window
   simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote

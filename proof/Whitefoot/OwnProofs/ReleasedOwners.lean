@@ -47,7 +47,10 @@ theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List Ob
   · have same := (List.cons.inj eq).1
     subst same
     have before : NamesAt R m.store f := WaitingAbove.at_top (nameTracking R) reach run frames
-    obtain ⟨fn', b', node, hb', names, k, point⟩ := row_names reach run res before
+    rcases row_names reach run res before with ⟨fn', b', node, hb', names, k, point⟩ | library
+    rotate_left
+    · have off := (library.stays _ _ _ res n (by simp [Control.continuations])).1
+      exact absurd (off.symm.trans pt) (by simp)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
     obtain rfl := Option.some.inj (hb.symm.trans hb')
     cases ht : h.targets with

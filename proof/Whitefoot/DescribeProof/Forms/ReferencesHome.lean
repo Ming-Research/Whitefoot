@@ -47,8 +47,10 @@ private theorem whole_reference {t : Store} {q : Place} {h : Held} (got : t.get?
       cases refers
     · cases got
 
-/-- A place left empty adds none. -/
-private theorem emptied_references {s t : Store} {p : Place} (put : s.put p none = some t) {q : Place} {held : Held}
+/-- Clearing a place or writing an owned value adds no reference. -/
+theorem put_no_reference {s t : Store} {p : Place} {value : Option Held}
+    (put : s.put p value = some t) (plain : ∀ v, value = some v → v.targets.isNone = true)
+    {q : Place} {held : Held}
     (got : t.get? q = some held) (refers : held.targets.isNone = false) : s.get? q = some held := by
   have whole := whole_reference got refers
   have away : p.root ≠ q.root := by
@@ -58,9 +60,9 @@ private theorem emptied_references {s t : Store} {p : Place} (put : s.put p none
     subst same
     cases path with
     | nil =>
-      have gone : t.root? q.root = none := by simpa [Store.get?] using StateProof.get?_put_self put
-      rw [whole] at gone
-      cases gone
+      have gone : t.root? q.root = value := by simpa [Store.get?] using StateProof.get?_put_self put
+      rw [plain held (gone.symm.trans whole)] at refers
+      cases refers
     | cons i rest =>
       obtain ⟨_, _, v, _, _, _, eq⟩ := StateProof.put_part put
       rw [eq, Store.root?_setRoot_self] at whole
@@ -85,7 +87,7 @@ theorem act_references {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {ac
       | consumed =>
         obtain ⟨p, h, _, _, gives, put, _⟩ := taken
         obtain rfl : h = none := gives
-        exact emptied_references put got refers
+        exact put_no_reference put (fun _ eq => nomatch eq) got refers
       | value | effect => cases path <;> cases eaten
     | through => cases eaten
     | declare => cases eaten

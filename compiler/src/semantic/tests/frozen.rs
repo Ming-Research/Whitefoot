@@ -394,3 +394,20 @@ fn prelude_opaque_handle_repairs_name_their_forming_functions() {
         }
     }
 }
+
+/// [SHARE-1] the path names the first forbidden part alone: the steps of the
+/// legal parts walked before it, some of them deeper, leave nothing in it.
+#[test]
+fn the_forbidden_path_holds_no_step_of_an_earlier_legal_part() {
+    let source = b"struct Leaf {\n  byte: u8;\n}\n\nstruct Deep {\n  first: Box<Option<Leaf>>;\n  runs: Box<Array<Leaf>>;\n}\n\nstruct Nested {\n  legal: Deep;\n  state: Shared<u8>;\n}\n\nstruct Holder {\n  deep: Deep;\n  other: Result<Deep, Array<Nested, 2>>;\n  later: Shared<u8>;\n}\n\nfn denied(value: Holder) -> result: Frozen<Holder> pure {\n  return frozen_new::<Holder>(value: move value);\n}\n";
+    with_semantics(source, |outcome| {
+        let SemanticOutcome::SourceIssue { issue } = outcome else {
+            panic!("the content is refused: {outcome:?}");
+        };
+        assert_eq!(issue.rule_id(), "SHARE-1");
+        let SemanticIssueKind::FrozenForbiddenPart { part, .. } = issue.kind() else {
+            panic!("eligibility diagnostic: {issue:?}");
+        };
+        assert_eq!(part, "Holder.other.Err.error[element].state");
+    });
+}

@@ -169,6 +169,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     simp only [evAccesses]
     exact .append (.append (rooted_resolve _ _ _) (rooted_resolve _ _ _))
       (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
+  | prepareRef _ => exact .reads (by intro sa h; obtain rfl := List.mem_singleton.mp h; rfl)
   | read p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.reads fun _ h => valueRead_read h)

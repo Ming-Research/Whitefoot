@@ -1045,34 +1045,34 @@ theorem log_row (evs : List RowEvent) (x : Access) :
 
 /-- The machines two paired rows leave before their controls. -/
 theorem Stage.row (S : Stage c env b z v q current u w u w) {s s₂ : StrandId} {store store₂ : Store}
-    {evs evs₂ : List RowEvent}
-    (stores : Paired (settingOf c env b v q current u w) b z (RowEvent.accesses evs) store store₂)
+    {evs evs₂ : List RowEvent} (stamp other : WindowStamp)
+    (stores : Paired (settingOf c env b v q current u w) b z ((RowEvent.accesses evs).map stamp.access) store store₂)
     (accesses : RowEvent.accesses evs₂ = (RowEvent.accesses evs).map (onto (b.onStack z)))
     (words : ∀ x ∈ RowEvent.accesses evs, ∀ o, (b.onStack z x.place).root = .word o ↔
       x.place.root = .word o) :
-    Stage c env b z v q current u w (ReplaySteps.rowMachine u s store evs)
-      (ReplaySteps.rowMachine w s₂ store₂ evs₂) := by
-  refine ⟨?_, ⟨(evs.map RowEvent.toEvKind).map fun k =>
+    Stage c env b z v q current u w (u.afterStampedRow s store evs stamp)
+      (w.afterStampedRow s₂ store₂ evs₂ other) := by
+  refine ⟨?_, ⟨(stamp.kinds evs).map fun k =>
     ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event),
-    RowEvent.accesses evs, ?_, ?_, ?_⟩, ?_⟩
-  · unfold ReplaySteps.rowMachine
+    (RowEvent.accesses evs).map stamp.access, ?_, ?_, ?_⟩, ?_⟩
+  · simp only [Machine.afterStampedRow_eq]
     rw [Machine.noteClaims_record, Machine.emit_record]
     exact S.record
-  · unfold ReplaySteps.rowMachine
+  · simp only [Machine.afterStampedRow_eq]
     rw [PlaceFrame.trace_note]
-    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) S.record
+    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (stamp.kinds evs) S.record
   · intro x
-    rw [log_row]
+    rw [List.mem_map, ← stamp.mem]
     constructor
     · exact fun h => ⟨_, List.mem_map.mpr ⟨_, h, rfl⟩, rfl⟩
     · rintro ⟨e, he, kind⟩
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       rw [← show k = .access x from kind]
       exact hk
-  · rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_store]
+  · rw [ReplaySteps.stamped_store, ReplaySteps.stamped_store]
     exact stores
   · intro k hk
-    unfold ReplaySteps.rowMachine
+    simp only [Machine.afterStampedRow_eq]
     rw [accesses]
     constructor
     · refine claims_same (Z := fun k => z <+: k.1) _ _ _ ?_ words k hk
@@ -1084,11 +1084,11 @@ theorem Stage.row (S : Stage c env b z v q current u w u w) {s s₂ : StrandId} 
       exact (S.fresh k hk).2
 
 /-- A row ends no object's life. -/
-theorem row_life (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    OtherStep.Life x (ReplaySteps.rowMachine x s store evs) := by
+theorem row_life (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) (stamp : WindowStamp) :
+    OtherStep.Life x (x.afterStampedRow s store evs stamp) := by
   intro k
   refine progress_of ?_
-  unfold ReplaySteps.rowMachine
+  simp only [Machine.afterStampedRow_eq]
   rw [claims_life, ReplayOwed.emit_obj]
   rfl
 

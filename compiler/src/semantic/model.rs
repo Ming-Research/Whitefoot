@@ -1467,7 +1467,6 @@ fn proof_place_below(
     let mut place = match base {
         Some(base) => base.clone(),
         None => super::places::ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root,
             path: Vec::new(),
         },
@@ -2836,6 +2835,9 @@ pub(crate) struct CheckedFunction {
     /// [WAIT-1, WAIT-3] whether this function waits, which of its calls
     /// wait, and which of its statements spawn.
     pub(crate) waiting: CheckedWaiting,
+    /// [REP-1] whether the declaration writes `repeatable`: the body writes
+    /// no whole entry of a map, so a reference to one it forms makes none.
+    pub(crate) repeatable: bool,
     /// Every mandatory obligation of the completed function, which the
     /// analysis answers one by one and acceptance requires discharged.
     /// Formed once the call requirements are installed; empty before.
@@ -2883,6 +2885,7 @@ impl CheckedFunction {
             call_separations: Vec::new(),
             separations: Vec::new(),
             waiting: CheckedWaiting::default(),
+            repeatable: false,
             obligations: Vec::new(),
         }
     }
@@ -3065,6 +3068,8 @@ pub(crate) struct CheckedProgramData {
     /// link-visible type by it, so a type keeps its name in every build that
     /// has it, whatever other types that build has.
     pub(crate) nominal_spellings: Vec<Option<String>>,
+    /// Source presentations for executable nominal types only [DIAG-1].
+    pub(crate) nominal_displays: Vec<Option<super::type_display::TypeDisplay>>,
     /// Each constant's module-qualified name, for the same purpose.
     pub(crate) constant_spellings: Vec<String>,
     /// Immutable structural table for every symbolic const expression named

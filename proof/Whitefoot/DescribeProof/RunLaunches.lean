@@ -141,7 +141,7 @@ private theorem launched_own {b : Started SiteCode} {env : Env} {a n : Machine S
   rename_i store evs ctl row
   replace h : ∃ (M : Machine SourcePt) (Z : Strand SourcePt) (accs : List Access) (eff : List Effect),
       applyControl env M Z g callers ctl accs eff = .next n e ∧ M.strands = a.strands ∧ Z.id = s :=
-    ⟨_, _, _, _, h, by rw [Machine.noteClaims_strands, Machine.emit_strands], id⟩
+    ⟨_, _, _, _, h, by (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl, id⟩
   obtain ⟨M, Z, accs, eff, h, strands, idz⟩ := h
   have row_ : (Code.rowAt b g.point g.act : Row SourcePt) =
       siteRow b.code.base.params b.code.base.source site g.point g.act := rowAt_site at_ g.act
@@ -450,7 +450,7 @@ theorem described_on (formed : ∀ p st, R.stateAt src p = some st → st.WellFo
       PointReading.statement r.last = PointReading.statement g.point)
     (act : f.readAct = g.readAct) (stays : PointReading.statement f.point = PointReading.statement g.point)
     (spt : SPt.of f.point = SPt.of g.point) (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
-    (apart : (R.symbolic src).joinOf f.point = none)
+    (marked : f.point.caller ≠ none) (apart : (R.symbolic src).joinOf f.point = none)
     (constants : ConstantsKept (R.setting src).toRelSetting m0.store m.store)
     (kept : R.NamesKept src m m0 before s g)
     (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
@@ -463,7 +463,7 @@ theorem described_on (formed : ∀ p st, R.stateAt src p = some st → st.WellFo
   obtain ⟨arr, mem, rfl, rfl⟩ := arrives
   obtain ⟨r, record, last⟩ := recorded
   obtain ⟨r', record', entry, took, opened⟩ := SiteSteps.arrival_record nd mem (r := r)
-    (by rw [act]; exact record) (stays.trans last.symm) (by rw [last]; exact closed) apart
+    (by rw [act]; exact record) (stays.trans last.symm) (by rw [last]; exact closed) marked apart
   obtain ⟨entry, place, took⟩ := SiteSteps.reading_kept record record' act.symm entry took opened
   obtain ⟨settles, _, keeps⟩ := kept_reading (Z := R.ReadsRoot src m0 before arr.strand g) (c := R.symbolic src)
     (derives := R.derives src) (q := SPt.of g.point) (a := R.reading src m0 before arr.strand g)
@@ -610,7 +610,7 @@ theorem runLaunchesTaken : RunLaunchesTaken := by
   refine described_on (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) h.validity
     (viewed_nodup so.execution) ready viewed0 (viewed_arrives some_ so.execution ready changed)
     (viewed_record some_ earlier viewed0) ?_ (stays1.trans (stays.trans stays0.symm))
-    (spt1.trans (spt.trans spt0.symm)) ?_ (SiteEdges.joinOf_marked h.reads role1)
+    (spt1.trans (spt.trans spt0.symm)) ?_ role1 (SiteEdges.joinOf_marked h.reads role1)
     (constants_viewed (b := R.started src start received) some_ (newest_reached earlier) (newest_reached so.execution))
     (names accepted R w permits src env start received h free m _ so m0 before s _ rfl viewed0 run0 changed)
     ?_ (fun r s0 s1 es entry args dest next rel ran => ?_)

@@ -874,7 +874,6 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedPlace {
                 root: place.root.root,
                 path: place.place_path(),
-                atomic_aliases: Vec::new(),
             }
         } else if let Some(named) = super::super::super::places::named_place(expression) {
             let mut path = named.steps;
@@ -882,7 +881,6 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedPlace {
                 root: named.root,
                 path,
-                atomic_aliases: Vec::new(),
             }
         } else {
             let (binding, path, _) = self
@@ -892,7 +890,6 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedPlace {
                 root: PlaceRoot::Binding(binding),
                 path: path.iter().map(CheckedPlaceStep::place_step).collect(),
-                atomic_aliases: Vec::new(),
             }
         };
         if let PlaceRoot::Binding(binding) = written.root

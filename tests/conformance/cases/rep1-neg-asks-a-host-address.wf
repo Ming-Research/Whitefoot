@@ -1,0 +1,13 @@
+fn web(address: &std::net::SocketAddress) -> result: Bool reads(address) repeatable {
+  let port = std::net::socket_address_port(address: address);
+  return port == 80_u16;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let address = std::net::socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: 80_u16);
+  let state = shared_new::<u64>(value: 7_u64);
+  atomic count = &state when web(address: &address) {
+    set count^ = 0_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}

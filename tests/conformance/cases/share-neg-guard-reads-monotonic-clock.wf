@@ -13,7 +13,7 @@ fn reached(clock: &std::time::Clock, deadline: Instant) -> result: Bool reads(cl
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "A guard that waits for the monotonic clock through a helper whose row only reads the clock reads a self-changing host handle.";
+  doc "A guard that waits for the monotonic clock through a helper whose row only reads the clock asks the host.";
   let std::process::Inputs(cwd: directory, handles: factory, clock: clock, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
   std::fs::close_directory_write(factory: &factory, directory: move directory_write);

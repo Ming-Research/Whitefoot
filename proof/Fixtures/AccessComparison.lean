@@ -25,7 +25,7 @@ example {C P : Type} [Code C P] {c : C} {env : Env} {u v : Machine P} {i : Nat}
     let j := before.trace.size
     !before.objectReleaseAt j && after.objectReleaseAt j &&
     before.trace.toList.zipIdx.any fun (e, i) =>
-      e.kind == .access ⟨.consume, v ([], 0) "h", false, false⟩ &&
+      e.kind == .access ⟨.consume, v ([], 0) "h", false, false, []⟩ &&
       !before.objectReleaseAt i && !after.objectReleaseAt i
 
 end Probe.AccessComparison

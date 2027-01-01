@@ -1186,12 +1186,13 @@ theorem rowFrame {r : StrandReach} {start : Row P} {es : List RowEvent} {ctl : C
     | some _ =>
       exact ⟨put_acts hp, fun _ away => put_observe hp (away _ List.mem_cons_self rfl)⟩
 
-theorem Progress.row (h : Progress m m) {r : StrandReach} {code : Row P} {evs : List RowEvent}
+theorem Progress.row {stamp : WindowStamp} (h : Progress m m) {r : StrandReach} {code : Row P} {evs : List RowEvent}
     {ctl : Control P} (y : StrandId) (exec : execRow r code m.store [] = .ok t evs ctl) :
-    Progress m ((({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+    Progress m ((({ m with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
       (RowEvent.accesses evs)) := by
   obtain ⟨acts, frame⟩ := rowFrame exec
-  exact (h.written y _ (h.roots.row exec) acts frame).claims _
+  exact (h.written y _ (h.roots.row exec) acts fun p away =>
+    frame p fun a ha => away (stamp.access a) (stamp.of_raw ha)).claims _
 
 /-! ## Beginning and ending activations -/
 

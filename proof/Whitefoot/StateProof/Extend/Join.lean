@@ -9,8 +9,7 @@ public import Whitefoot.StateProof.Extend.JoinForms
 formed and, for the valuations that took an input the basis does not leave
 out, extends that input. It follows the stages of `join` (`StateJoin.lean`):
 
-- **What the inputs give** (`joinBase`). Two inputs give one name one node, one
-  fact and one recorded join (`Inputs`), so their nodes together are distinct
+- **What the inputs give** (`joinBase`). Two inputs give one name one node (`Inputs`), so their nodes together are distinct
   and each still follows the older ones it reads (`union_shape`), and what an
   input's state may hold the join may hold (`base_wf`). A fact or a join that
   one input alone has is kept under that input's literal, which holds for
@@ -50,8 +49,6 @@ structure Inputs (j : String) (fork : State σ) (inputs : List (State σ)) : Pro
   forkFacts : ∀ s ∈ inputs, ∀ f ∈ fork.facts, f ∈ s.facts
   forkCarried : ∀ s ∈ inputs, ∀ c ∈ fork.carried, ∃ d ∈ s.carried, d.rel = c.rel
   node : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ n ∈ s.nodes, ∀ m ∈ t.nodes, n.name = m.name → n = m
-  fact : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ f ∈ s.facts, t.facts.any (·.id == f.id) = true → f ∈ t.facts
-  join : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ e ∈ s.joins, t.joins.any (·.2.1 == e.2.1) = true → e ∈ t.joins
 
 theorem plain_of_made {x : String} (hs : ' ' ∈ x.toList) (h : State.madeByTransfer x = false) :
     Plain x.toList := by
@@ -78,9 +75,7 @@ theorem inputs_of (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
       jAlias := fun s hs a ha => by simpa using (h2 s hs).2 a ha
       forkFacts := fun s hs f hf => ?_
       forkCarried := fun s hs c hc => ?_
-      node := fun s hs t ht n hn m hm e => ?_
-      fact := fun s hs t ht f hf ha => ?_
-      join := fun s hs t ht e he ha => ?_ }
+      node := fun s hs t ht n hn m hm e => ?_ }
   · rw [String.toList_append]
     exact List.mem_append_right _ (by decide)
   · obtain ⟨g, hg, e⟩ := List.any_eq_true.1 ((h3 s hs).1.1 f hf)
@@ -99,8 +94,6 @@ theorem inputs_of (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
       have h1 := node?_of_mem (hw t ht).nodup (hsub t ht n hn)
       rw [e, hm'] at h1
       exact (Option.some.inj h1).symm
-  · exact find_same ((h5 s hs t ht).1.1.1.1.2 f hf) ha fun g hg => (fact_same_eq f g hg).symm
-  · exact find_same ((h5 s hs t ht).1.1.1.2 e he) ha fun g hg => beq_iff_eq.1 hg
 
 /-! ## The inputs the join is made from -/
 
@@ -267,7 +260,7 @@ theorem base_wf {j : String} {fork : State σ} {inputs : List (State σ)} (F : B
 /-- What the join takes from its inputs extends each input it is made from,
 for the valuations that took that input. -/
 theorem base_extends {j : String} {fork : State σ} {inputs : List (State σ)} (F : Bounds.Formed j fork inputs)
-    (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {first : State σ} (hf : first ∈ inputs)
+    (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {first : State σ}
     {live : List (Nat × State σ)} {i0 : Nat} (hfl : (i0, first) ∈ live) {i : Nat} {s : State σ}
     (hs : s ∈ inputs) (hsl : (i, s) ∈ live) :
     State.ExtendsWhere (fun v => v.took j = some i) s (joinBase j fork inputs (joinRemaining σ inputs) live first) := by
@@ -279,28 +272,28 @@ theorem base_extends {j : String} {fork : State σ} {inputs : List (State σ)} (
     rw [hc, Bool.and_true]
     exact beq_iff_eq.2 hv
   refine ⟨hnodes s hs, fun f h => ?_, fun e h => ?_⟩
-  · cases hc : live.all fun (_, st) => st.facts.any (·.id == f.id) with
+  · cases hc : live.all fun (_, st) => st.facts.any (Fact.same f) with
     | true =>
       have h1 := List.all_eq_true.1 hc (i0, first) hfl
-      refine ⟨f, List.mem_append_left _ (List.mem_filter.2 ⟨I.fact s hs first hf f h h1, hc⟩), rfl, rfl, rfl,
+      refine ⟨f, List.mem_append_left _ (List.mem_filter.2 ⟨JoinStages.mem_same_fact h1, hc⟩), rfl, rfl, rfl,
         fun _ _ h => h⟩
     | false =>
       refine ⟨{ f with cond := { join := j, input := i } :: f.cond }, List.mem_append_right _
         (List.mem_flatMap.2 ⟨(i, s), hsl, List.mem_map.2 ⟨f, List.mem_filter.2 ⟨h, ?_⟩, rfl⟩⟩), rfl, rfl, rfl,
         fun v hv hh => hlit v _ hv hh⟩
-      show (!(live.all fun (_, st) => st.facts.any (·.id == f.id))) = true
+      show (!(live.all fun (_, st) => st.facts.any (Fact.same f))) = true
       rw [hc]
       rfl
-  · cases hc : live.all fun (_, st) => st.joins.any (·.2.1 == e.2.1) with
+  · cases hc : live.all fun (_, st) => st.joins.contains e with
     | true =>
       have h1 := List.all_eq_true.1 hc (i0, first) hfl
       exact ⟨e, List.mem_append_left _ (List.mem_cons_of_mem _
-        (List.mem_filter.2 ⟨I.join s hs first hf e h h1, hc⟩)), rfl, fun _ _ h => h⟩
+        (List.mem_filter.2 ⟨List.contains_iff_mem.1 h1, hc⟩)), rfl, fun _ _ h => h⟩
     | false =>
       refine ⟨({ join := j, input := i } :: e.1, e.2), List.mem_append_right _
         (List.mem_flatMap.2 ⟨(i, s), hsl, List.mem_map.2 ⟨e, List.mem_filter.2 ⟨h, ?_⟩, rfl⟩⟩), rfl,
         fun v hv hh => hlit v _ hv hh⟩
-      show (!(live.all fun (_, st) => st.joins.any (·.2.1 == e.2.1))) = true
+      show (!(live.all fun (_, st) => st.joins.contains e)) = true
       rw [hc]
       rfl
 
@@ -713,7 +706,7 @@ theorem StateProof.Extend.wholeExtends (σ : StateSetting) : StateProof.WholeExt
   obtain ⟨ha, w⟩ := whole_adds hl F I hw hlive
   refine ⟨w.wellFormed, fun i s hs hb => ?_⟩
   exact extendsWhere_trans
-    (base_extends F I hw (List.mem_of_getElem? (StateProof.JoinStages.mem_liveInputs hfl)) hfl
+    (base_extends F I hw hfl
       (List.mem_of_getElem? hs) (mem_live hs hb))
     (extendsWhere_all ha.extends)
 

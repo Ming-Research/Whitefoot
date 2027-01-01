@@ -25,7 +25,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {dest : Place} {next : SourcePt}
 
 theorem join_arguments (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.joinOne dest next)) :
     (R.symbolic src).opens (PointReading.statement g.point) = [] ∧ store = made.store ∧ events = [] ∧

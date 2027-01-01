@@ -274,6 +274,8 @@ impl FunctionEmitter<'_, '_> {
             let entry = format!("{prefix}.entry");
             let head = format!("{prefix}.combine.head");
             let body = format!("{prefix}.combine.body");
+            let fold = format!("{prefix}.combine.fold");
+            let next = format!("{prefix}.combine.next");
             let done = format!("{prefix}.free");
             if let IrIndexedFamilyKind::Mark { constant } = spec.kind {
                 self.emit_indexed_mark_finish(split, root, spec, &prefix, constant)?;
@@ -290,10 +292,17 @@ impl FunctionEmitter<'_, '_> {
             // never enter the body, so the remainder always has nonzero cells.
             writeln!(
                 self.output,
-                "  %{prefix}.i = phi i64 [ 0, %{entry} ], [ %{prefix}.next, %{body} ]\n  %{prefix}.more = icmp ult i64 %{prefix}.i, {}\n  br i1 %{prefix}.more, label %{body}, label %{done}",
+                "  %{prefix}.i = phi i64 [ 0, %{entry} ], [ %{prefix}.next, %{next} ]\n  %{prefix}.more = icmp ult i64 %{prefix}.i, {}\n  br i1 %{prefix}.more, label %{body}, label %{done}",
                 root.total
             )?;
             self.output.open_block(body);
+            let identity = constant_operand(spec.private_identity(), spec.private_type())?;
+            writeln!(
+                self.output,
+                "  %{prefix}.from = getelementptr inbounds {ty}, ptr {}, i64 %{prefix}.i\n  %{prefix}.right = load {ty}, ptr %{prefix}.from\n  %{prefix}.untouched = icmp eq {ty} %{prefix}.right, {identity}\n  br i1 %{prefix}.untouched, label %{next}, label %{fold}",
+                root.pointer
+            )?;
+            self.output.open_block(fold);
             writeln!(
                 self.output,
                 "  %{prefix}.index = urem i64 %{prefix}.i, {}",
@@ -313,13 +322,17 @@ impl FunctionEmitter<'_, '_> {
             )?;
             writeln!(
                 self.output,
-                "  %{prefix}.from = getelementptr inbounds {ty}, ptr {}, i64 %{prefix}.i\n  %{prefix}.left = load {ty}, ptr {destination}\n  %{prefix}.right = load {ty}, ptr %{prefix}.from",
-                root.pointer
+                "  %{prefix}.left = load {ty}, ptr {destination}"
             )?;
             self.emit_indexed_combine_value(spec, &prefix, &ty)?;
             writeln!(
                 self.output,
-                "  store {ty} %{prefix}.value, ptr {destination}\n  %{prefix}.next = add i64 %{prefix}.i, 1\n  br label %{head}"
+                "  store {ty} %{prefix}.value, ptr {destination}\n  br label %{next}"
+            )?;
+            self.output.open_block(next);
+            writeln!(
+                self.output,
+                "  %{prefix}.next = add i64 %{prefix}.i, 1\n  br label %{head}"
             )?;
             self.output.open_block(done);
             self.output.symbol("wf__heap_give");

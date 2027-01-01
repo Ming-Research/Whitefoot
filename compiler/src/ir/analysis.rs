@@ -670,7 +670,7 @@ pub enum IrAtomicStep {
     },
     /// The release of each target object the statement counted a handle of.
     Drops { targets: Vec<IrRootId> },
-    /// A map target's table, read from the state its hold gave its root, and
+    /// A map unit's table, read from the state its hold gave its root, and
     /// how the statement takes it.
     Table {
         unit: IrAtomicUnit,
@@ -678,7 +678,7 @@ pub enum IrAtomicStep {
     },
 }
 
-/// How an atomic statement takes a map target [SHARE-2].
+/// How an atomic statement takes a map unit [SHARE-3].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IrTableTake {
     /// The one entry of `key`, locked directly. `read` when the statement only reads it,
@@ -695,9 +695,8 @@ pub enum IrTableTake {
     Hold { record: crate::IrRecord, read: bool },
 }
 
-/// What one lock of an atomic statement covers [SHARE-2, SHARE-3]: a
-/// target's object, or, for a map target, its map; or, where a state's maps
-/// have locks of their own, one of them.
+/// What one lock of an atomic statement covers [SHARE-2, SHARE-3]: a map
+/// at a struct field path or the remainder of the state.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct IrAtomicUnit {
     /// The root whose hold gave the state.

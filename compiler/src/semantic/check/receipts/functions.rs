@@ -183,7 +183,7 @@ impl Checker<'_, '_> {
             .reach
             .filter(|_| lowered)
             .and_then(|reach| self.permission_text(tables, reach, index, proved, &mut text))
-            .map(|()| record_key("permission 2", &digest(text.text.as_bytes())));
+            .map(|()| record_key("permission 3", &digest(text.text.as_bytes())));
         FunctionKeys {
             proof: Some(proof),
             body: Some(body),
@@ -198,7 +198,17 @@ impl Checker<'_, '_> {
             binding_names,
         } = tables.functions.get(index)?;
         text.label("function");
-        self.push_goal(tables, &analyzed_rendering(function), text)?;
+        let rendering = analyzed_rendering(function);
+        #[cfg(test)]
+        if function.body.iter().flatten().any(|statement| {
+            matches!(
+                statement,
+                crate::semantic::model::CheckedStatement::Atomic { .. }
+            )
+        }) {
+            crate::semantic::instance_work::add(|c| c.receipt_bytes += rendering.len());
+        }
+        self.push_goal(tables, &rendering, text)?;
         text.label("bindings");
         self.push_goal(tables, &format!("{binding_names:?}"), text)?;
         text.label("contracts");

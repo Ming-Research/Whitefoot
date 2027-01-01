@@ -86,6 +86,12 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
       Walks (Q := SourcePt) strand.reach m.store
         (withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args) (.gives u own args) ∧
       execRow strand.reach (fin args) u own = .stuck why := by
+  have ordinary : (R.code src).preparationNames f.point = none := by
+    cases role : (R.code src).preparationNames f.point with
+    | none => rfl
+    | some names =>
+      rw [DescribeProof.preparation_row role] at ran
+      exact ((FormsProof.prepares_refs f.point _ names strand.reach m.store).2 why ran owner).elim
   have stop : execRow strand.reach
       (withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args fin) m.store [] = .stuck why := by
     rw [← row]
@@ -103,7 +109,7 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
-  refine apart ((arguments_done (Post := fun _ _ _ => True) rfl given
+  refine apart ((arguments_done (Post := fun _ _ _ => True) ordinary rfl given
     (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2) (made.parts fun _ _ _ h => h) typed origins
     (H.begin_walk state stands) edge row present fun b out own args done =>
       ⟨fun _ _ _ _ => trivial, fun _ _ _ => ?_⟩).2 why ran owner)
@@ -174,6 +180,12 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     (passes : ∀ q y xs t acc, execRow strand.reach (fin q y xs) t acc = .stuck why → R.SiteReached src)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
+  have ordinary : (R.code src).preparationNames f.point = none := by
+    cases role : (R.code src).preparationNames f.point with
+    | none => rfl
+    | some names =>
+      rw [DescribeProof.preparation_row role] at ran
+      exact ((FormsProof.prepares_refs f.point _ names strand.reach m.store).2 why ran owner).elim
   have along := H.begin_walk state stands
   have transfer := EntryRows.listed_transfer H.base.reads listed state
   have placed : ∀ {acts}, EdgeOf R src m prior s f acts st (R.reading src m prior s f) inputs →
@@ -185,7 +197,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     rw [← row]
     exact ⟨⟨m.store, .entry, FormsProof.keepsComplete_refl _, fun _ => rfl⟩,
       (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st) (strand := strand)
-        (prior := prior) H.base.validity).valid.validWith⟩
+        (prior := prior) H.base.validity).valid.validWith, ordinary⟩
   have stop := ran
   rw [row] at stop
   cases measured : measured? (R.params src) (R.source src) place with
@@ -620,6 +632,41 @@ theorem applied_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTarge
 
 end Statement
 
+/-! ## A self-tail transfer -/
+
+theorem transfer_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+    (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
+    (found : m.strand? s = some strand) {e : Tree}
+    (call : Transfer R src f.point fn tree rd fuel written e dc before info)
+    (alone : (R.code src).siteAt f.point = none)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) : R.SiteReached src := by
+  obtain ⟨_, _, order, actual⟩ := CallEdges.declared_tail call.made
+  obtain ⟨ck, kids, operands⟩ := transfer_operands actual
+  have typed := call_typed H.base.reads call.mem call.listed kids
+    (transfer_inside H.base.reads call.found call.phase call.kind call.sole call.mem (fun _ => call.stands) kids)
+  have origins := call_origins ((call.origin ck kids).origin (f := f) call.listed) kids
+  rw [← operands] at typed origins
+  obtain ⟨nm, result, site, read⟩ := call.args
+  have source : ArgumentSource R src fn f.point.fn tree m.store (dc.args.map (·.2)) m.store [] :=
+    .tail (.returned call.kind call.sole) call.kind actual
+  have phase : ArgumentPhase R src fn f.point tree m.store (dc.args.map (·.2)) m.store [] := by
+    rcases call.phase with ⟨at_, _⟩ | ⟨joined, pi, _, pos, stage, _⟩
+    · exact at_phase at_ source
+    · refine ⟨pi, pos, ?_⟩
+      rw [stage]
+      exact ⟨.inr (.inr joined), source⟩
+  obtain ⟨pt, fuel', stmtRead, row⟩ :=
+    transfer_row H ready found call.found call.phase call.kind call.sole actual call.outside alone
+  rw [transfer_walk order] at row
+  rcases arguments_stuck borrows H described ready found call.found call.listed state stands listed typed origins read
+    stmtRead phase row ran owner with reached | ⟨u, own, args, _, stop⟩
+  · exact reached
+  · exact (finish_transfer (R := R) (src := src) fn _ args u own).2 why stop owner
+
 /-! ## A stage of a result list -/
 
 theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
@@ -723,12 +770,13 @@ theorem call_stops_with (borrows : ArgumentBorrowsPresent)
   obtain ⟨q, before, info, after, into⟩ := passes
   have listed := List.mem_append_left (R.symbolic src).starts (EntryRows.into_listed H.base.accepts H.base.reads into)
   rcases CallPoints.call_at H.base.reads caller into with five |
-      ⟨fn, mem, ed, stage, acts, called, is, given⟩ |
+      ⟨fn, mem, ed, stage, acts, called, is, given⟩ | ⟨fn, tree, rd, fuel, written, e, dc, call⟩ |
       ⟨fn, tree, rd, fuel, written, at_, e, dc, call, declared, read⟩
   · exact absurd five away
   · subst acts given
     obtain ⟨rd, fuel, written, e, dc, call⟩ := CallPoints.stage_call H.base.reads caller mem stage is
     exact stage_stops borrows H described ready found mem call alone state stands listed ran owner
+  · exact transfer_stops borrows H described ready found call alone state stands listed ran owner
   · rcases read with ⟨plain, nm, result, site, read⟩ | ⟨u, nm, result, site, ver, put, kind, update, read, names⟩
     · rcases declared_cases declared with ⟨g, as, _, is, _, eq⟩ | ⟨t, ts, _, _, inst, _⟩ |
           ⟨ck, op, d, as, _, _, kids, _, resolved, _, eq⟩

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.References
 public import Whitefoot.StateProof.AwayMidRow
 public import Whitefoot.StateProof.ComparedCalls
 public import Whitefoot.StateProof.RowTrail

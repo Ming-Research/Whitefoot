@@ -79,8 +79,8 @@ theorem twoEntries : Entry body two "r" (viaCaller "f") zero ∧
       rfl
 
 def event (a : Access) : Event := ⟨[], .access a, [], false⟩
-def take (x : String) : Event := event ⟨.consume, (callerLink x).place, false, false⟩
-def replace (x : String) : Event := event ⟨.write, (callerLink x).place, false, false⟩
+def take (x : String) : Event := event ⟨.consume, (callerLink x).place, false, false, []⟩
+def replace (x : String) : Event := event ⟨.write, (callerLink x).place, false, false, []⟩
 
 theorem intactOne (l : Link) (e : Event) : Intact [l] [e] ↔ l.survives e = true := by
   simp [Intact]
@@ -187,7 +187,8 @@ theorem readG : Crossing probe vr.prior gr zero :=
   ⟨⟨⟨_, .entry⟩, rfl, rfl, rfl⟩, ⟨[.access param none], rfl⟩, rfl, rfl⟩
 
 theorem oldAccepts :
-    SelectsHandle probe.machine.store probe.strand probe.frame (ReadIn (RowEvent.accesses vr.prior)) zero ∧
+    SelectsHandle (fun _ => False) probe.machine.store probe.strand probe.frame
+      (ReadIn (RowEvent.accesses vr.prior)) zero ∧
     probe.machine.liveRoot zero frozenValue.root = true := by
   exact ⟨.selected (readG.occurs.earlier readG.earlier) (localTo_of_localB (by decide +kernel))
     readG.lookup List.mem_cons_self (.inl ⟨loan.act, "g", rfl⟩), rfl⟩
@@ -363,7 +364,7 @@ theorem requireRead :
     cases eq
     exact first.selects loc (.inl ⟨loan.act, "g", rfl⟩)
   · cases h zero rfl with
-    | selected mem | frozen _ mem => cases mem
+    | selected mem | frozen _ mem | field _ mem => cases mem
 
 /- The entry may receive either a reference through both handles or
 a reference to the inner handle, which it then reads itself. -/
@@ -390,6 +391,23 @@ def fromArg (p : Place) (v : Owned) : Read :=
 def passedLoan (p : Place) (ls : List Link) : Loan :=
   ⟨ls, p, .ref p, (nested p).machine.store, 0, none, 0, []⟩
 def bothLinks := [innerLink, callerLink "k"]
+
+/-- Reconstruct the links from retention alone, before choosing the
+concrete evaluation below. The caller holds object zero, not innerId. -/
+theorem nestedEntryLinks :
+    ∃ ls, EntryChain (nestedStart inside) [] ls innerId ∧
+      ∀ l ∈ ls, l.atStore (nested inside).machine.store := by
+  have outer : HandleKept (nestedStart inside) [] zero :=
+    .caller (x := "k") (v := .handle zero) (path := []) List.mem_cons_self rfl
+      (by intro w hw; cases hw)
+  have kept : HandleKept (nestedStart inside) [] innerId :=
+    .frozen (i := 0) (z := ⟨.frozen, 1, .handle innerId, Owned.handles⟩)
+      outer rfl rfl List.mem_cons_self
+  refine EntryChain.of_kept ?_ kept
+  intro r h held
+  exact Store.root?_of_mem (s := (nested inside).machine.store) (by decide +kernel)
+    (List.mem_append_left [] (EntryStart.mem_of_holds held))
+
 def inherited : Evaluation :=
   ⟨fromArg inside (OwnFixture.u 5), .borrowed (arg inside) (passedLoan inside bothLinks) 2⟩
 

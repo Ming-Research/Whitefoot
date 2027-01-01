@@ -202,6 +202,18 @@ def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller :
       startCall prm sp src caller rd fuel e launch result site = some (acts, info)) ∧
     Starting prm src caller s info.callee
 
+/-- A transfer is evaluated at the initial statement row or after the
+join. It contributes an exit and has no physical continuation. After the
+logical return only roots leave. -/
+def TailSite (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pt : SourcePt) (rd : ActReads σ) (fuel : Nat) (s : Tree) (ed : SymEdge σ) : Prop :=
+  s.prod = "return_stmt" ∧ atomicAround f.body pt.pos = none ∧
+    pt.phase = (if startsWhole f.body then 16 else 0) ∧ ed.start = none ∧
+    ∃ e dc c nm result site, s.kids.filter (·.prod == "expr") = [e] ∧
+      declaredTail? prm sp src f e = some dc ∧ ed.call = some c ∧
+      callInfoOf rd fuel dc nm result site = some (ed.acts, c.info) ∧ ed.exit.isSome = true ∧
+      ∀ x ∈ c.after, ∃ root, x = .leave root
+
 section Statement
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {f : SourceFn} {pt : SourcePt}
@@ -524,10 +536,11 @@ set_option maxHeartbeats 4000000 in
 /-- Every edge of a statement is at its first row, or at a phase it goes on
 at. -/
 theorem stmtEdges_later {s : Tree} (some_ : stmtEdges prm sp src f pt s rd fuel ≠ []) :
-    pt.phase = 0 ∨ laterAt s.prod pt.phase = true := by
+    pt.phase = 0 ∨ pt.phase = 16 ∨ laterAt s.prod pt.phase = true := by
   refine Classical.byContradiction fun other => some_ ?_
   have notZero : pt.phase ≠ 0 := fun h => other (.inl h)
-  have early : laterAt s.prod pt.phase ≠ true := fun h => other (.inr h)
+  have notJoined : pt.phase ≠ 16 := fun h => other (.inr (.inl h))
+  have early : laterAt s.prod pt.phase ≠ true := fun h => other (.inr (.inr h))
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
@@ -544,13 +557,59 @@ theorem stmtEdges_later {s : Tree} (some_ : stmtEdges prm sp src f pt s rd fuel 
   all_goals first
     | rfl
     | exact absurd (by assumption) notZero
+    | exact absurd (by assumption) notJoined
     | exact absurd (later_any (by assumption) fun _ => rfl) early
     | exact absurd (later_kind (by assumption) (by assumption) (by decide) (by decide) (by decide)) early
+
+set_option maxHeartbeats 4000000 in
+/-- At the phase past the join of its function's calls, only a return has an
+edge: one outside an atomic statement whose sole expression is a self-tail
+transfer. -/
+theorem stmtEdges_transfer {s : Tree} (joined : pt.phase = 16) (some_ : stmtEdges prm sp src f pt s rd fuel ≠ []) :
+    s.prod = "return_stmt" ∧ atomicAround f.body pt.pos = none ∧ startsWhole f.body = true ∧
+      ∃ e dc, s.kids.filter (·.prod == "expr") = [e] ∧ declaredTail? prm sp src f e = some dc := by
+  refine Classical.byContradiction fun other => some_ ?_
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values
+  clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
+    startEdge edge apart site listed discarding alone
+  rw [ite_eq_right (show ¬ leavePhase 0 ≤ pt.phase by rw [joined]; decide)]
+  split
+  all_goals first
+    | rfl
+    | (exfalso
+       omega)
+    | (split
+       · split
+         · split
+           · exfalso
+             obtain ⟨starts, outside⟩ := Bool.and_eq_true_iff.mp
+               (show (startsWhole f.body && (atomicAround f.body pt.pos).isNone) = true by assumption)
+             exact other ⟨(kind_of (k := "return_stmt") (by assumption) (by decide) (by decide)).1,
+               Option.isNone_iff_eq_none.mp outside, starts, _, _, by assumption, by assumption⟩
+           · rfl
+         · rfl
+       · rfl)
+
+/-- A transfer at its first row has no release. -/
+theorem held_none : ∀ x ∈ ([] : List (Act σ)), ∃ root, x = .leave root := fun _ mem => by cases mem
+
+/-- The releases before a joined transfer are roots leaving. -/
+theorem held_leaves (f : SourceFn) (pos : SPos) :
+    ∀ x ∈ heldAtTransfer (σ := σ) f pos, ∃ root, x = .leave root := by
+  intro x mem
+  unfold heldAtTransfer at mem
+  obtain ⟨⟨_, root⟩, _, rfl⟩ := List.mem_map.1 mem
+  exact ⟨root, rfl⟩
 
 set_option maxHeartbeats 16000000 in
 /-- A statement's edges carry a call or a start only as `Sited` says. -/
 theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
-    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Sited prm sp src f.name rd fuel s pt.phase ed := by
+    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel,
+      Sited prm sp src f.name rd fuel s pt.phase ed ∨ TailSite prm sp src f pt rd fuel s ed := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
@@ -607,6 +666,26 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
     · refine calling_flat ?_
       rintro ⟨_, _⟩
       exact hCall _ _ _ _ making_
+  have ordinary : ∀ {es : List (SymEdge σ)},
+      (∀ ed ∈ es, Sited prm sp src f.name rd fuel s pt.phase ed) →
+      ∀ ed ∈ es, Sited prm sp src f.name rd fuel s pt.phase ed ∨ TailSite prm sp src f pt rd fuel s ed :=
+    fun h ed mem => .inl (h ed mem)
+  have transfer : ∀ {e dc} after, (∀ x ∈ after, ∃ root, x = Act.leave (σ := σ) root) →
+      (testKind? s).getD s.prod = "return_stmt" →
+      s.kids.filter (·.prod == "expr") = [e] → declaredTail? prm sp src f e = some dc →
+      atomicAround f.body pt.pos = none → pt.phase = (if startsWhole f.body then 16 else 0) →
+      ∀ ed ∈ returningCall 0 dc after,
+        Sited prm sp src f.name rd fuel s pt.phase ed ∨ TailSite prm sp src f pt rd fuel s ed := by
+    intro e dc after leaves kind sole made outside phase ed mem
+    have ends : dc.endsRow = true := declared_tail_ends made
+    simp only [returningCall, ends, Bool.true_or, ↓reduceIte] at mem
+    split at mem
+    · rename_i read
+      simp only [ending] at mem
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+      exact .inr ⟨(kind_of kind (by decide) (by decide)).1, outside, phase, rfl,
+        e, dc, _, nm, _, _, sole, made, rfl, read, rfl, leaves⟩
+    · cases mem
   have hObject : ∀ q e name holder after, Quiet (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -648,44 +727,54 @@ theorem stmtEdges_sited {s : Tree} (measure : rd.measure = measured? prm src) :
     startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
-    exact (hEdge _ _ _ _).sited
+    exact ordinary (hEdge _ _ _ _).sited
   rw [ite_eq_right leaving]
   clear leaving
   split
   all_goals
     with_reducible repeat' first
-      | exact hNil
-      | exact (hEdge _ _ _ _).sited
-      | exact (hBranches _ _).sited
-      | exact (hArms _ _ _ _).sited
-      | exact (hEnding _ _).sited
-      | exact (hReturning _ _).sited
-      | exact (hObject _ _ _ _ _).sited
-      | exact (hApart _ rfl).sited
-      | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
-      | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
-      | exact hJoins _ _ _ _ (by assumption)
-      | exact (hCall _ _ _ _ (by call_placed)).sited (by assumption)
-      | exact (hReturningCall _ _ _ (by call_placed)).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hReturningCall _ _ _ (by call_placed))).sited (by assumption)
-      | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hCall _ _ _ _ (by call_placed))).sited (by assumption)
-      | (refine Calling.sited (calling_flat ?_) (by assumption)
-         rintro ⟨⟨_, _⟩, _⟩
-         exact hWith _ _ _ _ _ (by call_placed))
-      | exact (hUpdate _ _ _ _ _ _ (make_update (nm := nm) (by assumption)
-          (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
-          (by assumption) distinct)).sited
-          (by assumption)
-      | exact hStart _ _ (by assumption)
-          (.alone (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
-          (fun is => absurd (is.symm.trans (kind_of (k := "expr_stmt") (by assumption) (by decide) (by decide)).1)
-            (by decide))
-      | (have kind := kind_of (s := s) (k := "let_stmt") (by assumption) (by decide) (by decide)
-         have pass : propagated? s = none := by
-           first | assumption | exact Option.eq_none_iff_forall_ne_some.2 (by assumption)
-         exact hStart _ _ (by assumption) (bound_start kind.1 (no_value kind.2)
-             (by first | assumption | with_unfolding_all assumption)) fun _ =>
-           ⟨no_value kind.2, pass, Bool.eq_false_iff.2 (by assumption)⟩)
+      | (apply ordinary
+         first
+         | exact hNil
+         | exact (hEdge _ _ _ _).sited
+         | exact (hBranches _ _).sited
+         | exact (hArms _ _ _ _).sited
+         | exact (hEnding _ _).sited
+         | exact (hReturning _ _).sited
+         | exact (hObject _ _ _ _ _).sited
+         | exact (hApart _ rfl).sited
+         | exact (quiet_append (hEdge _ _ _ _) (hReturning _ _)).sited
+         | exact (quiet_append (hEdge _ _ _ _) (hEdge _ _ _ _)).sited
+         | exact hJoins _ _ _ _ (by assumption)
+         | exact (hCall _ _ _ _ (by call_placed)).sited (by assumption)
+         | exact (hReturningCall _ _ _ (by call_placed)).sited (by assumption)
+         | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hReturningCall _ _ _ (by call_placed))).sited (by assumption)
+         | exact (calling_append (hCall _ _ _ _ (by call_placed)) (hCall _ _ _ _ (by call_placed))).sited (by assumption)
+         | (refine Calling.sited (calling_flat ?_) (by assumption)
+            rintro ⟨⟨_, _⟩, _⟩
+            exact hWith _ _ _ _ _ (by call_placed))
+         | exact (hUpdate _ _ _ _ _ _ (make_update (nm := nm) (by assumption)
+             (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption)
+             (by assumption) distinct)).sited
+             (by assumption)
+         | exact hStart _ _ (by assumption)
+             (.alone (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
+             (fun is => absurd (is.symm.trans (kind_of (k := "expr_stmt") (by assumption) (by decide) (by decide)).1)
+               (by decide))
+         | (have kind := kind_of (s := s) (k := "let_stmt") (by assumption) (by decide) (by decide)
+            have pass : propagated? s = none := by
+              first | assumption | exact Option.eq_none_iff_forall_ne_some.2 (by assumption)
+            exact hStart _ _ (by assumption) (bound_start kind.1 (no_value kind.2)
+                (by first | assumption | with_unfolding_all assumption)) fun _ =>
+              ⟨no_value kind.2, pass, Bool.eq_false_iff.2 (by assumption)⟩))
+      | (have both : (startsWhole f.body && (atomicAround f.body pt.pos).isNone) = true := by assumption
+         obtain ⟨join, outside⟩ := Bool.and_eq_true_iff.mp both
+         exact transfer _ (by first | exact held_none | exact held_leaves _ _)
+             (by assumption) (by assumption) (by assumption)
+           (Option.isNone_iff_eq_none.mp outside) (by rw [ite_eq_left join]; assumption))
+      | exact transfer _ (by first | exact held_none | exact held_leaves _ _)
+             (by assumption) (by assumption) (by assumption)
+          (Option.not_isSome_iff_eq_none.mp (by assumption)) (by rw [ite_eq_right (by assumption)]; assumption)
       | split
       | (dsimp only)
 
@@ -832,11 +921,74 @@ theorem NamedAt.names {s0 : Tree} {rd : ActReads σ} {written : Tree → Tree} (
   · rw [names, rowNames_whole none_]
   · rw [names, rowNames_moved some_]
 
+/-- A join can separate the statement's rewrite from the row that evaluates
+its operands. The rewrite still uses the original part move. -/
+def Rewritten (fn : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
+  partMove? (scopeAt fn pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
+    ∃ m, partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧ s = m.stmt
+
+theorem rewritten_of_row {s0 s : Tree} (h : Rowed f pt s0 s) : Rewritten f pt s0 s :=
+  Or.imp And.right And.right h
+
+theorem Rewritten.carries {s0 s : Tree} (h : Rewritten f pt s0 s) :
+    SourceStarts.Carries (scopeAt f pt.pos) s0.stmt s := by
+  rcases h with ⟨_, rfl⟩ | ⟨m, moved, rfl⟩
+  · exact .inl rfl
+  · exact .inr ⟨m, moved, rfl⟩
+
+/-- A position has one such rewrite. -/
+theorem rewritten_same {q : SourcePt} {s0 s s' : Tree} (pos : q.pos = pt.pos) (h : Rewritten f pt s0 s)
+    (h' : Rewritten f q s0 s') : s' = s := by
+  unfold Rewritten at h h'
+  rw [pos] at h'
+  rcases h with ⟨none_, rfl⟩ | ⟨m, some_, rfl⟩ <;> rcases h' with ⟨none_', rfl⟩ | ⟨m', some_', rfl⟩
+  · rfl
+  · rw [none_] at some_'
+    cases some_'
+  · rw [some_] at none_'
+    cases none_'
+  · rw [some_] at some_'
+    cases some_'
+    rfl
+
+/-- The statement whose operands a transfer's row evaluates: the statement's
+first row, or the row past the join of its function's calls. -/
+def TransferRow (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
+  Rowed f pt s0 s ∨ pt.phase = 16 ∧ Rewritten f pt s0 s
+
+theorem TransferRow.rewritten {s0 s : Tree} (h : TransferRow f pt s0 s) : Rewritten f pt s0 s :=
+  h.elim rewritten_of_row And.right
+
+/-- The point is past the join a self-tail transfer waits for, and its
+statement is that transfer. -/
+def TransferAt (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s0 : Tree) : Prop :=
+  pt.phase = 16 ∧ atomicAround f.body pt.pos = none ∧ startsWhole f.body = true ∧
+    ∃ s e as, Rewritten f pt s0 s ∧ s.prod = "return_stmt" ∧ s.kids.filter (·.prod == "expr") = [e] ∧
+      tailArgs prm src f e = some as
+
+/-- The actual operand row, retaining the naming and reading of a
+rewritten return even when a join intervenes. The edge records an exit, and
+after its call only roots leave. -/
+def TailEdge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (pt : SourcePt) (s0 : Tree) (ed : SymEdge σ) : Prop :=
+  listStage? prm src f.name s0.stmt pt.phase = none ∧
+    ∃ s, ∃ rd : ActReads σ, ∃ fuel written, TransferRow f pt s0 s ∧
+      rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src ∧
+      NamedAt f pt s0 rd written ∧
+      ((SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) ∧
+      s.prod = "return_stmt" ∧ atomicAround f.body pt.pos = none ∧
+      (pt.phase = 16 ↔ startsWhole f.body = true) ∧ ed.start = none ∧
+      ∃ e dc c nm result site, s.kids.filter (·.prod == "expr") = [e] ∧
+        declaredTail? prm sp src f e = some dc ∧ ed.call = some c ∧
+        callInfoOf rd fuel dc nm result site = some (ed.acts, c.info) ∧ ed.exit.isSome = true ∧
+        ∀ x ∈ c.after, ∃ root, x = .leave root
+
 /-- An edge with a call or a start is of the row that evaluates its arguments, a
 stage of a result list among them, but for the join that binds a start's result,
 and evaluates them by what the point's walks read names by (`rowReads`). -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
+    TailEdge prm sp src f pt s0 ed ∨
     (pt.phase = 5 ∧ ed.start = none ∧ ed.acts = []) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
       ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src) ∧
         (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
@@ -844,6 +996,9 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         ∃ x : SymEdge σ, Sited prm sp src f.name rd fuel s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts)) ∨
       ∃ es i second, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) := by
+  by_cases tail : TailEdge prm sp src f pt s0 ed
+  · exact .inl tail
+  right
   have off : ∀ {rd : ActReads σ} {fuel : Nat} {s : Tree} {ph : Nat} {x : SymEdge σ}, Sited prm sp src f.name rd fuel s ph x →
       (x.call ≠ none ∨ x.start ≠ none) →
       ph = 0 ∨ ph = 5 ∧ x.start = none ∧ x.acts = [] := by
@@ -876,7 +1031,19 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
     cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
     | none =>
       simp only [moved] at h
-      have sited := stmtEdges_sited (by exact rfl) ed h
+      have sited := (stmtEdges_sited (by exact rfl) ed h).resolve_right (by
+        rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
+        apply tail
+        refine ⟨stage, s0.stmt, _, _, id, ?_, rfl, rfl, .inl ⟨moved, rfl, rfl⟩, ?_,
+          kind, outside, ?_, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
+        · split at phase
+          · exact .inr ⟨phase, .inl ⟨moved, rfl⟩⟩
+          · exact .inl (.inl ⟨phase, moved, rfl⟩)
+        · intro _
+          unfold rowReads
+          rw [stands]
+          exact List.mem_append_left _ List.mem_cons_self
+        · cases join : startsWhole f.body <;> simp [phase, join])
       rcases off sited has with zero | five
       · rw [zero] at sited
         refine .inr (.inl ⟨rfl, give sited (.inl ⟨zero, moved, rfl⟩) ⟨rfl, rfl⟩ (.inl ⟨moved, rfl, rfl⟩) (fun _ => ?_)
@@ -896,7 +1063,32 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         split at h
         · rename_i eleven
           obtain ⟨x, hx, eq⟩ := List.mem_map.1 h
-          have sited := stmtEdges_sited (by exact rfl) x hx
+          have sited := (stmtEdges_sited (by exact rfl) x hx).resolve_right (by
+            rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
+            have join : startsWhole f.body = false := by
+              cases join : startsWhole f.body
+              · rfl
+              · simp [join] at phase
+            apply tail
+            subst ed
+            simp only [call]
+            refine ⟨stage, m.stmt, _, _, m.written,
+              .inl (.inr ⟨eq_of_beq eleven, m, moved, rfl⟩), rfl, rfl, .inr ⟨m, moved, rfl, rfl⟩,
+              ?_, kind, outside, ?_, quiet, e, dc, _, nm, result, site, sole, made, rfl, read, exit, ?_⟩
+            · intro actual
+              unfold rowReads
+              rw [stands]
+              refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
+              unfold heldMoves
+              rw [actual, stands]
+              simp only [stage, moved]
+              exact List.mem_singleton.2 rfl
+            · simp [join, eq_of_beq eleven, afterPartMove]
+            · intro y mem
+              rcases List.mem_append.1 mem with mem | mem
+              · exact leaves y mem
+              · obtain ⟨z, _, rfl⟩ := List.mem_map.1 mem
+                exact ⟨_, rfl⟩)
           refine .inr (.inl ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) ⟨rfl, rfl⟩
             (.inr ⟨m, moved, rfl, rfl⟩) (fun phase => ?_) ?_⟩)
           · unfold rowReads
@@ -910,7 +1102,23 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
           cases called : x.call with
           | none => exact ⟨rfl, rfl, fun h => absurd rfl h⟩
           | some c => exact ⟨rfl, rfl, fun _ => rfl⟩
-        · have sited := stmtEdges_sited (by exact rfl) ed h
+        · have sited := (stmtEdges_sited (by exact rfl) ed h).resolve_right (by
+            rintro ⟨kind, outside, phase, quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
+            split at phase
+            · rename_i join
+              apply tail
+              refine ⟨stage, m.stmt, _, _, m.written, .inr ⟨phase, .inr ⟨m, moved, rfl⟩⟩,
+                rfl, rfl, .inr ⟨m, moved, rfl, rfl⟩,
+                ?_, kind, outside, by simp [phase, join], quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
+              intro actual
+              unfold rowReads
+              rw [stands]
+              refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
+              unfold heldMoves
+              rw [actual, stands]
+              simp only [stage, moved]
+              exact List.mem_singleton.2 rfl
+            · exact notZero (by simp [phase]))
           rcases off sited has with zero | five
           · exact absurd (by simpa using zero) notZero
           · exact .inl five
@@ -928,26 +1136,37 @@ theorem symEdges_stage {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {es
   simp only [stands, stage] at h
   exact listEdges_called (by exact rfl) ed h
 
-/-- A point with an edge is at its statement's first row, at the row after a
-part's owner ended, at a phase the statement goes on at, or at a stage of a
+/-- A point with an edge is at its statement's first row, at the row of a
+transfer past its join, at the row after a part's owner ended, at a phase the statement goes on at, or at a stage of a
 result list. -/
 theorem symEdges_later {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (some_ : symEdgesOf prm sp src f pt ≠ [])
     (stage : listStage? prm src f.name s0.stmt pt.phase = none) :
-    pt.phase = 0 ∨ laterAt s0.stmt.prod pt.phase = true ∨
+    (pt.phase = 0 ∨ TransferAt prm src f pt s0) ∨ laterAt s0.stmt.prod pt.phase = true ∨
       pt.phase = afterPartMove ∧ (partMove? (scopeAt f pt.pos) s0.stmt).isSome = true := by
   unfold symEdgesOf at some_
   simp only [stands, stage] at some_
+  have transfer : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat}, Rewritten f pt s0 s → pt.phase = 16 →
+      stmtEdges prm sp src f pt s rd fuel ≠ [] → TransferAt prm src f pt s0 := by
+    intro s rd fuel rewritten joined some_
+    obtain ⟨kind, outside, starts, e, dc, sole, made⟩ := stmtEdges_transfer joined some_
+    exact ⟨joined, outside, starts, s, e, _, rewritten, kind, sole, (declared_tail made).2.2.2⟩
   cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
   | none =>
     simp only [moved] at some_
-    exact (stmtEdges_later some_).imp id .inl
+    rcases stmtEdges_later some_ with zero | joined | later
+    · exact .inl (.inl zero)
+    · exact .inl (.inr (transfer (.inl ⟨moved, rfl⟩) joined some_))
+    · exact .inr (.inl later)
   | some m =>
     simp only [moved] at some_
     split at some_
-    · exact .inl (by simpa using ‹(pt.phase == 0) = true›)
+    · exact .inl (.inl (by simpa using ‹(pt.phase == 0) = true›))
     · split at some_
       · exact .inr (.inr ⟨by simpa using ‹(pt.phase == afterPartMove) = true›, rfl⟩)
-      · exact (stmtEdges_later some_).imp id fun later => .inl (partMove_prod moved ▸ later)
+      · rcases stmtEdges_later some_ with zero | joined | later
+        · exact .inl (.inl zero)
+        · exact .inl (.inr (transfer (.inr ⟨m, moved, rfl⟩) joined some_))
+        · exact .inr (.inl (partMove_prod moved ▸ later))
 
 end Points
 
@@ -995,8 +1214,7 @@ theorem table_call_after {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ
               · exact absurd is (h _ _ _ _)
           · obtain rfl := List.mem_singleton.1 h
             cases is
-        · obtain ⟨chain, hc, h⟩ := List.mem_flatMap.1 h
-          obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+        · obtain ⟨e, he, h⟩ := continuation_origin entry h is
           refine ⟨e, .inl he, ?_⟩
           have h : x ∈ (chainOf f (sp.localInvariant f) e).2.1 := h
           cases called : e.call with

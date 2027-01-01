@@ -40,7 +40,7 @@ def group? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting)) (x : 
     return es.map (·, el)
   | .owned _ => none
 
-private theorem targets_groups (names : List String) :
+theorem targets_groups (names : List String) :
     hostTargets? σ params names = (names.mapM (group? σ params)).bind fun groups => some groups.flatten := rfl
 
 /-- What the parameter `x` holds, where the host may write through it: a
@@ -121,18 +121,14 @@ theorem parameter_modes {sig : EntrySig σ} (formed : sig.formed = true)
     rw [EntrySig.formed_refs formed p hp]
   rw [left, base, right]
 
-/-- What a call passes meets the host's declaration `sig` where the caller's
-context has its parameters and the row writes through its reference parameters.
-`ranges` compares a parameter's value with its declared kind, which its type
-does not tell: the row compares the two before it calls (`passArgs`). -/
-theorem passed_of {sig : EntrySig σ} {args : List Owned} {writes : List Place} (formed : sig.formed = true)
+/-- Recover the ordered destinations without using the control's write list. -/
+theorem targets_of_arguments {sig : EntrySig σ} (formed : sig.formed = true)
     (name : sig.fn = info.callee) (types : info.ctx.params = sig.params.map fun p => (p.1, p.2.1))
     (rows : ∀ w ∈ σ.rowWrites info.callee, ∃ p ∈ sig.params, p.1 = w.1 ∧ p.2.2 = true)
     (good : info.argumentsFormed st = true) (ret : ReturnArgs σ st info v params)
-    (ranges : ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome)
-    (values : HostValuesAgree params args)
-    (places : writes = (σ.rowWrites info.callee).flatMap fun w => selectedBy params w.1) :
-    ∃ targets, HostPassed σ sig args writes params targets := by
+    (ranges : ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome) :
+    ∃ targets, hostTargets? σ params ((σ.rowWrites sig.fn).map (·.1)) = some targets ∧
+      targets.map (·.1) = (σ.rowWrites info.callee).flatMap fun w => selectedBy params w.1 := by
   have kinds := (EntryFrame.given good ret).2
   have listed := parameter_modes formed types good ret
   obtain ⟨targets, found, selected⟩ := targets_selected (σ.rowWrites info.callee) (params := params) fun w hw => by
@@ -162,9 +158,22 @@ theorem passed_of {sig : EntrySig σ} {args : List Owned} {writes : List Place} 
       refine EntryRows.written_element formed inSig referent ?_
       rw [← ranges e he, held]
       rfl
-  refine ⟨targets, listed, ranges, values, ?_, selected.trans places.symm⟩
-  rw [name]
-  exact found
+  exact ⟨targets, by rw [name]; exact found, selected⟩
+
+/-- What a call passes meets the host's declaration `sig` where the caller's
+context has its parameters and the row writes through its reference parameters.
+`ranges` compares a parameter's value with its declared kind, which its type
+does not tell: the row compares the two before it calls (`passArgs`). -/
+theorem passed_of {sig : EntrySig σ} {args : List Owned} {writes : List Place} (formed : sig.formed = true)
+    (name : sig.fn = info.callee) (types : info.ctx.params = sig.params.map fun p => (p.1, p.2.1))
+    (rows : ∀ w ∈ σ.rowWrites info.callee, ∃ p ∈ sig.params, p.1 = w.1 ∧ p.2.2 = true)
+    (good : info.argumentsFormed st = true) (ret : ReturnArgs σ st info v params)
+    (ranges : ∀ e ∈ params, e.held.base.isSome = (sig.ranges.lookup e.name).isSome)
+    (values : HostValuesAgree params args)
+    (places : writes = (σ.rowWrites info.callee).flatMap fun w => selectedBy params w.1) :
+    ∃ targets, HostPassed σ sig args writes params targets := by
+  obtain ⟨targets, found, selected⟩ := targets_of_arguments formed name types rows good ret ranges
+  exact ⟨targets, parameter_modes formed types good ret, ranges, values, found, selected.trans places.symm⟩
 
 end Passed
 

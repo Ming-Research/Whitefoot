@@ -28,7 +28,7 @@ namespace Kernel.MemberTakes
 open MemberEdits (Edited)
 open MemberRowControl (Logs Shown Sides)
 open JoinWrites (Log Checks quiet bindQuiet flatQuiet endQuiet)
-open ReplaySteps (rowMachine)
+
 
 /-! ## The two steps -/
 
@@ -404,10 +404,10 @@ section
 variable {P : Type} {m n u₂ v₂ : Machine P} {s s' : StrandId} {a b : Store} {evs : List RowEvent}
   {e e₂ : List Effect}
 
-theorem row_trace (record : m.record = true) :
-    ∃ es : List Event, (rowMachine m s a evs).trace.toList = m.trace.toList ++ es ∧
-      es.map Event.kind = evs.map RowEvent.toEvKind := by
-  unfold ReplaySteps.rowMachine
+theorem row_trace (stamp : WindowStamp) (record : m.record = true) :
+    ∃ es : List Event, (m.afterStampedRow s a evs stamp).trace.toList = m.trace.toList ++ es ∧
+      es.map Event.kind = stamp.kinds evs := by
+  rw [Machine.afterStampedRow_eq]
   refine ⟨_, (congrArg Array.toList (PlaceFrame.trace_note _ _)).trans
     (PlaceFrame.emit_trace { m with store := a } s _ record), ?_⟩
   rw [List.map_map]
@@ -429,12 +429,12 @@ theorem step_events {w : Machine P} {xs ys : List Event} (row : w.trace.toList =
 
 /-- Of two steps of a row with the same events, one whose control accesses only
 places the other's control writes accesses only places the other accesses. -/
-theorem one_follows (recordM : m.record = true) (recordN : n.record = true)
-    (left : Log (Seen (rowMachine n s' b evs) v₂) (rowMachine m s a evs).trace u₂.trace)
-    (right : (rowMachine n s' b evs).trace.toList <+: v₂.trace.toList) :
+theorem one_follows {stamp other : WindowStamp} (recordM : m.record = true) (recordN : n.record = true)
+    (left : Log (Seen (n.afterStampedRow s' b evs other) v₂) (m.afterStampedRow s a evs stamp).trace u₂.trace)
+    (right : (n.afterStampedRow s' b evs other).trace.toList <+: v₂.trace.toList) :
     Follows m (commit u₂ e) n (commit v₂ e₂) := by
-  obtain ⟨xs, eqM, kM⟩ := row_trace (s := s) (a := a) (evs := evs) recordM
-  obtain ⟨xs', eqN, kN⟩ := row_trace (s := s') (a := b) (evs := evs) recordN
+  obtain ⟨xs, eqM, kM⟩ := row_trace (s := s) (a := a) (evs := evs) stamp recordM
+  obtain ⟨xs', eqN, kN⟩ := row_trace (s := s') (a := b) (evs := evs) other recordN
   obtain ⟨ys, eqL, okL⟩ := left
   obtain ⟨ys', eqR⟩ := right
   have inM := step_events (e := e) eqM eqL
@@ -442,46 +442,51 @@ theorem one_follows (recordM : m.record = true) (recordN : n.record = true)
   intro ev he x kind
   rw [inM] at he
   rcases List.mem_append.mp he with old | new
-  · have here : EvKind.access x ∈ evs.map RowEvent.toEvKind := by
+  · have here : EvKind.access x ∈ stamp.kinds evs := by
       rw [← kM]
       exact List.mem_map.mpr ⟨ev, old, kind⟩
-    rw [← kN] at here
-    obtain ⟨ev', mem, kind'⟩ := List.mem_map.mp here
-    exact ⟨ev', by rw [inN]; exact List.mem_append_left _ mem, x, kind', rfl, id⟩
+    obtain ⟨raw, mem, rfl⟩ := stamp.mem.mp here
+    have there : EvKind.access (other.access raw) ∈ other.kinds evs :=
+      other.mem.mpr ⟨raw, mem, rfl⟩
+    rw [← kN] at there
+    obtain ⟨ev', inRow, kind'⟩ := List.mem_map.mp there
+    exact ⟨ev', by rw [inN]; exact List.mem_append_left _ inRow, other.access raw, kind', rfl, id⟩
   · have ok := okL ev new
     rw [kind] at ok
-    obtain ⟨zs, eq, ev', mem, kind'⟩ : Seen (rowMachine n s' b evs) v₂ x.place := ok
+    obtain ⟨zs, eq, ev', mem, kind'⟩ : Seen (n.afterStampedRow s' b evs other) v₂ x.place := ok
     obtain rfl : zs = ys' := List.append_cancel_left (eq.symm.trans eqR.symm)
     exact ⟨ev', by rw [inN]; exact List.mem_append_right _ mem, _, kind', rfl, fun _ => rfl⟩
 
 /-- The two steps of a row with the same events, whose controls are related by
 `control_follows`. -/
-theorem row_follows (recordM : m.record = true) (recordN : n.record = true)
+theorem row_follows {stamp other : WindowStamp} (recordM : m.record = true) (recordN : n.record = true)
     (row : ∀ x ∈ RowEvent.accesses evs, PlaceAgrees u₂.store v₂.store x.place)
-    (left : Log (Seen (rowMachine n s' b evs) v₂) (rowMachine m s a evs).trace u₂.trace)
-    (right : Log (fun p => PlaceAgrees u₂.store v₂.store p ∧ Seen (rowMachine m s a evs) u₂ p)
-      (rowMachine n s' b evs).trace v₂.trace) :
+    (left : Log (Seen (n.afterStampedRow s' b evs other) v₂) (m.afterStampedRow s a evs stamp).trace u₂.trace)
+    (right : Log (fun p => PlaceAgrees u₂.store v₂.store p ∧ Seen (m.afterStampedRow s a evs stamp) u₂ p)
+      (n.afterStampedRow s' b evs other).trace v₂.trace) :
     Follows m (commit u₂ e) n (commit v₂ e₂) ∧ Leaves (commit u₂ e) n (commit v₂ e₂) ∧
       Follows n (commit v₂ e₂) m (commit u₂ e) := by
-  have grownL : (rowMachine m s a evs).trace.toList <+: u₂.trace.toList := by
+  have grownL : (m.afterStampedRow s a evs stamp).trace.toList <+: u₂.trace.toList := by
     obtain ⟨ys, eq, _⟩ := left
     exact ⟨ys, eq.symm⟩
-  have grownR : (rowMachine n s' b evs).trace.toList <+: v₂.trace.toList := by
+  have grownR : (n.afterStampedRow s' b evs other).trace.toList <+: v₂.trace.toList := by
     obtain ⟨ys, eq, _⟩ := right
     exact ⟨ys, eq.symm⟩
-  have back : Log (Seen (rowMachine m s a evs) u₂) (rowMachine n s' b evs).trace v₂.trace := by
+  have back : Log (Seen (m.afterStampedRow s a evs stamp) u₂) (n.afterStampedRow s' b evs other).trace v₂.trace := by
     obtain ⟨ys, eq, ok⟩ := right
     exact ⟨ys, eq, fun ev he => (ok ev he).mono fun _ h => h.2⟩
   refine ⟨one_follows recordM recordN left grownR, ?_, one_follows recordN recordM back grownL⟩
-  obtain ⟨xs', eqN, kN⟩ := row_trace (s := s') (a := b) (evs := evs) recordN
+  obtain ⟨xs', eqN, kN⟩ := row_trace (s := s') (a := b) (evs := evs) other recordN
   obtain ⟨ys', eqR, okR⟩ := right
   have inN := step_events (e := e₂) eqN eqR
   intro ev he x kind
   rw [inN] at he
   rcases List.mem_append.mp he with old | new
-  · refine row x (mem_accesses ?_)
-    rw [← kN]
-    exact List.mem_map.mpr ⟨ev, old, kind⟩
+  · have here : EvKind.access x ∈ other.kinds evs := by
+      rw [← kN]
+      exact List.mem_map.mpr ⟨ev, old, kind⟩
+    obtain ⟨raw, mem, rfl⟩ := other.mem.mp here
+    exact row raw mem
   · have ok := okR ev new
     rw [kind] at ok
     exact ok.1

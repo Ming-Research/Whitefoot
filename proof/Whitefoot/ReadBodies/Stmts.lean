@@ -26,7 +26,7 @@ variable {Ty : Type}
 def finish (next : List Next) (counted : Option String := none) (direct : Option (List (Ev Ty)) := none) :
     Rd Ty Unit := modify fun m =>
   { m with done := m.done ++ [{ evs := m.evs, next, counted, rowCall := m.rowCall, direct }],
-           evs := [], accessed := false, rowCall := false }
+           evs := [], rowCall := false }
 
 /-- Why a point has no edge. -/
 def noEdge : Unread := .form whyNormalExit
@@ -145,6 +145,26 @@ def ready (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
         checkUse at_ p u .bare
     spend (.val l)
   return .op t []
+
+/-- The values of a result list as its bindings save them. The rows evaluate
+every operand before they write the first binding [GRAM-13], so the first saved
+value is an operation over all the operands, and the others take none. Each use
+is judged there, and an owner it consumes needs no type of its own event. -/
+def readyAll (at_ : At Ty) (values : List (Src Ty × Ty)) : Rd Ty (List (Src Ty)) := do
+  let used := (values.flatMap (·.1.leaves)).filter fun | .lit _ => false | .use .. => true
+  let (_, sig) ← calleeOf at_ at_.f.name
+  let m ← get
+  let b := { sig with locals := m.locals, consts := m.consts }
+  for l in used do
+    if let .use p .bare := l then
+      -- A saved result can name a local of an earlier row, such as #list0.
+      -- Its spelling affects no edge and is checked in the ordered pass.
+      unless m.edgesOnly do
+        let u ← need (b.placeTy at_.inp.tc p) (.untyped "a saved operand")
+        checkUse at_ p u .bare
+  return values.zipIdx.map fun ((s, t), i) =>
+    if i == 0 && !used.isEmpty then .op t used
+    else if s.leaves.all (fun | .lit _ => true | .use .. => false) then s else .op t []
 
 /-- A call at the end of the node, its results written to `dests`. -/
 def call (at_ : At Ty) (name : String) (as : List Tree) (dests : List String) (tail : Bool := false) : Rd Ty Unit := do
@@ -382,7 +402,7 @@ def returnWith (at_ : At Ty) (values : List (Src Ty)) (established : List String
   if values.length != at_.kept.length || ts.length != values.length then
     throw (.form "a return of another number of values than its function declares")
   let before := (← get).evs
-  let written ← (values.zip ts).mapM fun (s, t) => if values.length == 1 then pure s else ready at_ t s
+  let written ← if values.length == 1 then pure values else readyAll at_ (values.zip ts)
   for ((x, t), s) in (at_.kept.zip ts).zip written do
     declare x t .own
     emit (.init x s)
@@ -465,9 +485,8 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let (i, cb) ← calleeOf at_ name
   let p ← placeOf at_ (fuelOf place) place
   let (t, _) ← at_.placeTy place (place.kids.length - 1)
-  let sp ← if moves then at_.moveOf place p else pure .bare
+  let sp : Spell := if moves then .move else .bare
   checkUse at_ p t sp
-  access
   let args ← callArguments at_ rest
   emit (.update p i args (writesOf cb args 1))
   if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
@@ -505,6 +524,14 @@ def guardReads (at_ : At Ty) (g : Tree) : Rd Ty (List (RPlace Ty)) := do
     | .val (.lit _) => none
     | .ref p => some p
 
+/-- Read authority before analyzing the body's events. This does not ask
+for the writes obtained from that analysis. -/
+def Inputs.externalSettling (inp : Inputs Ty) (pt : SourcePt) (i : Nat) : Option Bool := do
+  if ← inp.prm.readOnlyTarget inp.src pt i then return false
+  if !(← inp.prm.settles inp.src pt i) then return false
+  let (writer, owner) ← inp.atomicModules pt.fn pt.pos i
+  return writer != owner
+
 /-- An atomic statement's begin: its handles in the order written, the first
 that may write its target, and its guard, read through the bindings of its
 block [SHARE-2]. -/
@@ -515,7 +542,6 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
     | .ok r => pure r
     | .error why => throw (.untyped why)
   let blk := at_.pos ++ [0]
-  access
   let named ← targets.mapM fun (x, p) => do
     let _ ← declareSource at_ blk x
     return (binderName x blk, ← placeOf at_ (fuelOf p) p)
@@ -523,7 +549,11 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
     | some g => guardReads { at_ with scope := boundIn at_.stmt 0 blk ++ at_.scope } g
     | none => pure []
   let (x, h) ← need named[k]? (.form "an atomic statement that names no handle")
-  emit (.atomicBegin x h { guard, beside := named.eraseIdx k, before := k })
+  let restrictions ← named.zipIdx.mapM fun ((name, _), i) => do
+    let outside ← need (at_.inp.externalSettling pt i) (.untyped "atomic binding authority")
+    return if outside then some name else none
+  emit (.atomicBegin x h { guard, beside := named.eraseIdx k, before := k,
+                            externalSettling := restrictions.filterMap id })
   let ((q, ph), passed) ← need (enterWith at_.f.body at_.pos 0) noEdge
   goAt q ph passed
 
@@ -579,7 +609,7 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
       let _ ← declareSource at_ at_.pos b
       return (name b, ← need (at_.types.field t fld) (.untyped s!"the field {fld}"))
     let cov := (List.range (at_.inp.tc.fields t).length).filter fun i => !bs.any (·.2 == i)
-    let spell ← if hasLeaf s.kids "move" then at_.moveOf p q else pure .bare
+    let spell : Spell := if hasLeaf s.kids "move" then .move else .bare
     emit (.destructure (.use q spell) bs cov)
     go at_ at_.next (owes := spell == .move && !cov.isEmpty)
   | _, some v =>
@@ -737,7 +767,6 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
         evalThen at_ e (assigned at_ e)
       else
         let (l, _) ← resumed at_
-        access
         store at_ (.src (.leaf l)) taken
   | "expr_stmt", 1 => go at_ at_.next
   | "expr_stmt", 3 =>

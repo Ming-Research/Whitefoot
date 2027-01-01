@@ -34,9 +34,10 @@ pub(super) use probe::{Needle, recognize_byte_walk};
 pub(super) use runs::lower_measure;
 use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
-    accumulator_decline_detail, chunk_symbol, entered_map_decline_detail, frame_decline_detail,
-    frame_estimate, identity, keep_captures, operation, payload_family_decline_detail,
-    split_detail, split_line, splitter, undescribed_split_decline_detail, used_captures,
+    accumulator_decline_detail, chunk_symbol, early_load_decline_detail, early_read_decline_detail,
+    entered_map_decline_detail, frame_decline_detail, frame_estimate, identity, keep_captures,
+    operation, payload_family_decline_detail, sequential_call_detail, split_detail, split_line,
+    splitter, undescribed_split_decline_detail, used_captures,
 };
 pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
 
@@ -657,6 +658,11 @@ fn lower_nominals(
                 CheckedNominalKind::Opaque => IrNominalKind::Opaque,
             };
             Ok(IrNominal {
+                display: data
+                    .nominal_displays
+                    .get(source.0 as usize)
+                    .cloned()
+                    .flatten(),
                 name: nominal.name.clone(),
                 link_name,
                 stable: data
@@ -1008,6 +1014,7 @@ impl<'program> IrBuilder<'program> {
                 })
                 .collect::<Result<Vec<_>, LoweringFailure>>()?,
             overlaps,
+            sequential_calls: Vec::new(),
             counted_ranges: Vec::new(),
             synthesis,
             waits: false,

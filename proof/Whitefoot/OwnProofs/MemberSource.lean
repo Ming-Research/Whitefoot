@@ -127,19 +127,6 @@ theorem Ordered.passed_last (h : Ordered R sizes last) : Passed R sizes last las
 theorem Ordered.untaken (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) : NoneTaken u :=
   h.limit.before p.reach p.finish
 
-/-- Under the current member row classification, an empty member return cannot create. -/
-theorem Ordered.creation_node (h : Ordered R sizes last) {u : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {rest : List (Frame P)} {store : Store} {es : List RowEvent} {kind : ObjKind}
-    {w : Owned → List ObjId} {x : Owned} {d : Place} {q : P}
-    (p : Passed R sizes last u) (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
-    (row : execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store es (.create kind w x d q)) :
-    ∃ pos, R.nodeOf f.point = some pos := by
-  rcases h.rows u p.reach p.finish (h.untaken p) s st f rest running frames with
-    ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
-  · exact ⟨_, at_⟩
-  · rw [(MemberControl.handover ends).1] at row
-    cases row
-
 theorem Ordered.stood (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) :
     Stood R.nodeOf R.prog u :=
   InOrder.stood h.entry h.rows h.points p.reach p.finish (h.untaken p)
@@ -229,6 +216,22 @@ theorem Ordered.speaks_at (h : Ordered R sizes last) (p : Passed R sizes last u)
 
 end
 
+/-- A creation reads its own activation. A member can only call or hand back control. -/
+theorem Ordered.creation_own (h : Ordered R sizes last) {u : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {rest : List (Frame P)} {store : Store} {es : List RowEvent} {kind : ObjKind}
+    {w : Owned → List ObjId} {x : Owned} {d : Place} {q : P}
+    (p : Passed R sizes last u) (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
+    (row : execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store es (.create kind w x d q)) :
+    f.readAct = f.act := by
+  rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest running frames).2 with
+    ⟨_, _, _, _, _, _, _, ok⟩ | ⟨_, _, _, ends⟩ | lib
+  · rw [show R.result u st f = .ok store es (.create kind w x d q) from row] at ok
+    obtain ⟨_, read, _⟩ := checked_control ok
+    exact SingleControl.of_read read (fun _ _ _ e => by cases e)
+  · rw [(MemberControl.handover ends).1] at row
+    cases row
+  · exact lib.own
+
 /-- Each frame the run executes is one of the execution. -/
 theorem Ordered.source (h : Ordered R sizes last) {v : Machine (Point P)} {s : StrandId} {t : Strand (Point P)}
     {g : Frame (Point P)} (running : (S).Running v s t g) :
@@ -285,6 +288,26 @@ theorem reads : t.frames = g :: gs := by
   rw [k.same]
   change stack R.nodeOf st.frames = _
   rw [k.frames, k.shape]
+
+/-- Projecting a speaking frame keeps the exact supplied instance and phase.
+A synthetic point between steps cannot be the head of this stack. -/
+theorem supplied : (nodes R.nodeOf).supplied g.point = R.nodeOf.supplied f.point := by
+  have shape := k.shape
+  change push R.nodeOf f (stack R.nodeOf rest) = g :: gs at shape
+  rcases k.top with same | ⟨different, ds, cs, entry, b, bs, tail, same⟩
+  · rw [own_push R.nodeOf f _ same] at shape
+    rw [← (List.cons.inj shape).1]
+    rfl
+  · rw [tail, member_push R.nodeOf f b bs different same ds cs] at shape
+    rw [← (List.cons.inj shape).1]
+    simp only [represent, entry, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    rfl
+
+theorem creation_type (kind : ObjKind) :
+    (nodes R.nodeOf).creationType R.prog g.point kind =
+      R.nodeOf.creationType R.prog f.point kind := by
+  unfold NodeMap.creationType
+  rw [k.node, k.supplied]
 
 theorem result_eq : (S).result (view u) t g =
     InOrder.result (control f.point (saved R.nodeOf f rest)) (R.result u st f) := by

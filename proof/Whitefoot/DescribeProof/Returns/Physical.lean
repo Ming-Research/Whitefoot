@@ -181,7 +181,7 @@ def PhysicalRow (σ : StateSetting) (row : RowRegion) (idx : String → Option I
     (x.support = false → a.unmapped x.path = true ∧
       (a.at? x.path = none → (a.setAt x.path none).isSome = true))
 
-private theorem takes_part {r : Path} (clear : a.unmapped r = true)
+theorem takes_part {r : Path} (clear : a.unmapped r = true)
     (empty : a.at? r = none → (a.setAt r none).isSome = true) :
     StateProof.CallWrites.Takes a a r := by
   have room : r ≠ [] → (a.setAt r none).isSome = true := by

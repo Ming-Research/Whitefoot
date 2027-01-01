@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-!
 # What a step leaves of the state of an object no strand holds (#2011)
@@ -149,13 +150,13 @@ theorem run_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
           have row : RootKept.Same (.state o) m.store store :=
             RootKept.execRow_same _ _ hex _ fun c hc write eq => away (ExitSeparate.writeHolding_mem shape.within (by
               have adm := row_admitted hex c hc write
@@ -196,7 +197,7 @@ theorem run_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
               exact Nat.lt_irrefl _ below
             | frozen | word => cases same
           | close handle dest n =>
-            obtain ⟨x, place, _⟩ := rf.closes _ _ _ rfl
+            obtain ⟨x, place⟩ := Hold.closed_own reach running res
             exact close_ctl_same hss red (.other fun root => off f.act x (by rw [← root, place]; rfl))
           | input dest n => exact input_ctl_same hss red (own rfl dest List.mem_cons_self)
           | host name args waits d ws n =>
@@ -204,7 +205,7 @@ theorem run_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
               spared (StateHeld.host_held atomicStackHolds reach running hfr res q hq)
           | tail entry args rel => exact tail_same hss (off _)
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
-          | _ => exact False.elim rf.edge
+          | _ => exact (Bool.false_ne_true (admitted_control reach.1 running res)).elim
     · exact joining_states reach hend hs hcomp hexh hp hmode hjoin hss o
     · exact .of_eq (StackOrder.atomic_store hend hs hcomp hexh hp hmode hss)
     · exact resume_same hend hs hcomp hexh hp hmode red hss
@@ -287,11 +288,10 @@ theorem run_ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s =
         unfold rowStep at hss
         simp [hfr] at hss
       | cons f callers =>
-        obtain ⟨store, evs, ctl, hex, hss⟩ := ReplaySteps.rowRaw hss hs hp hmode hfr
+        obtain ⟨store, evs, ctl, hex, hss⟩ := reach.rowRaw hss hs hp hmode hfr
         have running : R.Running m s st f :=
           ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
         have res : R.result m st f = .ok store evs ctl := hex
-        obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
         have never : ∀ {X : Strand P}, m₂.strands = setL (ReplaySteps.rowMachine m st.id store evs).strands X →
             X.id = st.id → X.holding = st.holding → False := by
           intro X same
@@ -336,7 +336,7 @@ theorem run_ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s =
           exact (never same rfl rfl).elim
         | tail entry args rel => exact (never (Strands.tail_strands hss) rfl rfl).elim
         | endExecution name args status dest => exact (always (ctlEnd_strands hss)).elim
-        | _ => exact False.elim rf.edge
+        | _ => exact (Bool.false_ne_true (admitted_control reach.1 running res)).elim
     · have same := ReplaySteps.joining_strands hend hs hcomp hexh hp hmode hss
       exact (never same (goto_same _ _).1 (goto_same _ _).2).elim
     · rw [hh0] at held

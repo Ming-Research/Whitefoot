@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.CallWaits
 public import Whitefoot.OwnProofs.ExitOthers
 public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.StepObligations
 
 /-!
 # Part L4, block F, part 3 (#930): the stack a call or a return leaves

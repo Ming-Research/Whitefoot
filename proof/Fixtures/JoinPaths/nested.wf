@@ -1,0 +1,19 @@
+fn nested(a: u64, b: u64) -> r: u64 pure {
+  doc "Checks both assignments before x leaves scope.";
+  if a == 1_u64 {
+    let x = 0_u64;
+    if b == 1_u64 {
+      set x = 1_u64;
+    } else {
+      set x = 2_u64;
+    }
+    invariant low: 1_u64 <= x;
+  }
+  let y = a;
+  return y;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}

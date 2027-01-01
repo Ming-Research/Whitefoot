@@ -94,10 +94,13 @@ def answers (pos : SPos) (prod : String) (q : BodyTypes Ty → SPos → Tree →
   let shape : Ty := .named (.program rootMod "Shape") [] [] []
   bt.field pair "right" == some 1 && (bt.field pair "width").isNone && bt.variant shape "Rect" == some (1, ["w", "h"]) &&
     bt.payload shape "Rect" "h" == some (1, 1) && (bt.payload shape "Dot" "h").isNone && (bt.variant pair "Rect").isNone
--- a measure is a constant of the type, a word of the value or the run's own
+-- a measure is a word of the value, also where the type fixes it, or the run's own
 #guard asks "u8" fun bt =>
   let slots (cs : List CArg) : Ty := .named (.prelude "Slots") [int 64] cs []
-  (match bt.measure (slots [.lit 4]) "cap" with | some (.constant 4) => true | _ => false) &&
+  let array : Ty := .named (.prelude "Array") [int 64] [.lit 4] []
+  (match bt.measure array "len" with | some (.word [i]) => i == Layout.len | _ => false) &&
+  (bt.measure array "cap").isNone &&
+  (match bt.measure (slots [.lit 4]) "cap" with | some (.word [i]) => i == Layout.cap | _ => false) &&
   (match bt.measure (slots [.lit 4]) "len" with | some (.word [i]) => i == Layout.len | _ => false) &&
   (match bt.measure (.run false (int 8)) "len" with | some .elements => true | _ => false) &&
   (bt.measure (int 64) "len").isNone && (bt.measure (slots [.lit 4]) "left").isNone

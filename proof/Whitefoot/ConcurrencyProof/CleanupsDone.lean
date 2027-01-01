@@ -176,7 +176,7 @@ theorem Total.start (good : m.Cleanable) (sound : Sound m) :
         | some ob => exact ⟨rfl, rfl, rfl, rfl, by simp, fun _ => ⟨rfl, rfl⟩⟩
       strands := rfl
       core := rfl
-      trace := ⟨#[], by simp, by simp⟩
+      trace := ⟨#[], #[], by simp, by simp, rfl⟩
       kinds := fun _ no => absurd ⟨rfl, rfl, fun _ => rfl⟩ no }
   entry := rfl
   less := fun _ => rfl
@@ -233,7 +233,7 @@ theorem cut_strands (k : Cut q o st before x after pend M r) (nd : (q.strands.ma
       List.filter_eq_nil_iff.mpr (fun p hp => by simp [put p hp] : ∀ p ∈ pend, ¬ (!g.entry p) = true),
       List.nil_append]
   have new : MoreHandles.strip g { st with pending := before ++ (pend ++ after) } = MoreHandles.strip g st :=
-    congrArg (fun l => ({ st with steps := 0, pending := l } : Strand P)) queue
+    congrArg (fun l => ({ st with steps := 0, windows := [], pending := l } : Strand P)) queue
   rw [k.eq, MoreHandles.Fewer.strip_set, new, k.strands, List.map_map]
   refine List.map_congr_left fun t ht => ?_
   rw [Function.comp_apply]
@@ -329,7 +329,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
         obj := fun y => ?_
         strands := strands rfl
         core := cores
-        trace := ⟨#[], by simp, by simp⟩
+        trace := ⟨#[], #[], by simp, by simp, rfl⟩
         kinds := fun y no _ => by
           show g.entry _ = true
           rw [h.entry]
@@ -402,7 +402,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
         obj := fun y => ?_
         strands := strands rfl
         core := cores
-        trace := ⟨#[], by simp, by simp⟩
+        trace := ⟨#[], #[], by simp, by simp, rfl⟩
         kinds := fun y no _ => by
           show g.entry _ = true
           rw [h.entry]
@@ -772,7 +772,7 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       refine h.set ?_ rest
       rw [Machine.dropActivation_strands, Machine.emit_strands]
   row := by
-    intro a r code t evs ctl y h _ _
+    intro a r code t evs ctl y stamp h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h _ _ quiet _ admitted _ _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
@@ -894,7 +894,7 @@ theorem Total.idle_after (h : Total E m n g) (names : Names E m)
     (lined : ∀ x y, n.strand? s = some x → m.strand? s = some y → MoreHandles.Lined g x y) :
     n.cleansNext s = false := by
   unfold Machine.cleansNext
-  rcases h.fewer.lookup s with ⟨none_, _⟩ | ⟨y, k, ps, hx, hy, _⟩
+  rcases h.fewer.lookup s with ⟨none_, _⟩ | ⟨y, k, _, ps, hx, hy, _⟩
   · rw [none_]
   · rw [hx]
     rcases lined _ _ hx hy with ⟨none_, _⟩ | ⟨p, qs, _, queue, _, other, _⟩

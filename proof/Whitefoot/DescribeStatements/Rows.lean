@@ -32,19 +32,26 @@ def Control.evaluatesArguments : Control SourcePt → Bool
     | _ => true
   | _ => true
 
-/-- A start finishes in the argument store. A call into a body can take
+/-- A start or a self-tail transfer finishes in the argument store. A host or body call can take
 its destination [OP-12], preserving the shape above it and the active
 activations. A declared operation can be followed by further
 evaluation in this row, including consumptions [EXEC-3]. -/
 def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   match c with
-  | .start .. => t = store
-  | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
-      t.get? q = store.get? q
+  | .start .. | .tail .. => t = store
+  | .host _ _ _ dest _ _ => BodyStoresAgree t store [dest]
   | .call _ _ dests _ =>
       BodyStoresAgree t store dests
   | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
       t.get? q = store.get? q
+
+/-- The read comparison used by a host argument and its postconditions. -/
+theorem BodyStoresAgree.single_read {a b : Store} {dest : Place} (same : BodyStoresAgree a b [dest])
+    (p : Place) (away : b.get? dest = none → dest.overlaps p = false) : a.get? p = b.get? p := by
+  apply same.1
+  intro d hd empty
+  obtain rfl := List.mem_singleton.mp hd
+  exact away empty
 
 /-- What the evaluation of a call's arguments gives, of a row at a point that
 makes a call: from the row's arrival `a` the acts before the call are taken to
@@ -53,7 +60,7 @@ binding of the activation and no store its entry, so every root keeps its
 place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row of the frame `f` ended with in the
-machine `m`. A start keeps the whole store after the acts. An operation
+machine `m`. A start or transfer keeps the whole store after the acts. An operation
 run in place keeps it off the row's writes, which include consumptions
 while evaluating the assignment target. A call into a body or to the host agrees with it
 away from destinations left empty: an in-place update takes its target's value, which the acts read, and
@@ -78,7 +85,7 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
     a1.took = a.took ∧
     ArgumentStoresAgree a1.store store events c ∧
     match c with
-    | .call _ args _ _ | .start _ args _ _ _ =>
+    | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧ ∀ e ∈ params, (e.name, e.held) ∈ args
     | .host fn args _ _ writes _ =>
@@ -179,6 +186,6 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
 reads and give an atomic statement's state a place of its own. The state at
 each point covers the arrivals there, so what acceptance derived in it holds. -/
 def RowTakesActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
 
 end Kernel

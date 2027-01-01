@@ -5,7 +5,7 @@ struct Maps<V: copy> {
   second: ConcurrentHashMap<V>;
 }
 
-fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) repeatable {
   match map^[key] {
     Some(value: found) => {
       return found^ == value;
@@ -89,7 +89,7 @@ fn through_a_borrow(maps: Shared<Maps<u64>>, first: u64) -> result: unit pure wa
   return unit;
 }
 
-fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
+fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) repeatable {
   let count = map_count::<u64>(map: map);
   return count == 0_u64;
 }
@@ -153,7 +153,7 @@ fn take_turns(form: u64, maps: &Shared<Maps<u64>>) -> result: unit reads(maps) w
   return unit;
 }
 
-fn slot_holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
+fn slot_holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: found) => {
       return found^ == value;

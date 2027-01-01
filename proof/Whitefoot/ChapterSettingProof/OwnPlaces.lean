@@ -32,14 +32,14 @@ structure BodiesRunFree (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop wh
   constants : ∀ b ∈ prog, ∀ c ∈ b.consts, runFree c.2 = true
   caller : ∀ x t, nodeOf.caller x = some t → runFree t = true
 
-theorem placeTypes (L : I.Lawful) (plain : I.StructsPlain) (fields : FieldsRunFree I.inv)
+theorem placeTypes (L : I.Lawful) (fields : FieldsRunFree I.inv)
     {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} (roots : BodiesRunFree prog nodeOf) :
     PlaceTypes I.chapterSetting I.cells ownType I.placeTy prog nodeOf := by
   have stored : ∀ t, runFree t = true → ∃ u, I.placeTy u = some t :=
     fun _ h => ⟨_, placeTy_owned (placeable_of_runFree fields h)⟩
   exact {
-    steps := stepsCover L plain
-    within := stepsWithin plain
+    steps := stepsCover L
+    within := stepsWithin L.plain
     windows := windowSteps I
     apart := words_apart I
     word := placeTy_word I
@@ -50,9 +50,9 @@ theorem placeTypes (L : I.Lawful) (plain : I.StructsPlain) (fields : FieldsRunFr
     caller := fun x t h => stored t (roots.caller x t h) }
 
 /-- The witness for the reader's place typing premise. -/
-theorem places (L : I.Lawful) (plain : I.StructsPlain) (fields : FieldsRunFree I.inv)
+theorem places (L : I.Lawful) (fields : FieldsRunFree I.inv)
     {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} (roots : BodiesRunFree prog nodeOf) :
     ∃ placeTy, PlaceTypes I.chapterSetting I.cells ownType placeTy prog nodeOf :=
-  ⟨I.placeTy, placeTypes L plain fields roots⟩
+  ⟨I.placeTy, placeTypes L fields roots⟩
 
 end Kernel.ChapterInput

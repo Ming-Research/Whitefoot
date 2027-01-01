@@ -1,5 +1,5 @@
 import Whitefoot.ReadProgram.ParallelLaws
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Whitefoot.SafetyProof.MemberActions
 import Fixtures.SharedOffsets
 import Fixtures.ProgramSource
@@ -22,6 +22,7 @@ private def absent : Member SitePlace := { accesses := [], mayWait := true }
 private def oldSetting (src : Source) : StateSetting :=
   let d := SiteTypes.read src
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     toRelSetting := d.base
     partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps }
 
@@ -67,7 +68,7 @@ private def directLoop := bundle (withLoop "main" "")
 open CallPlaces
 private def boundary : Boundary Ty Unit :=
   ⟨[⟨"r", .ref, Ty.u64⟩, ⟨"v", .owned, Ty.u64⟩], [], [{ cat := .writes, root := "r", steps := [] }],
-    false, [], [], false⟩
+    false, [], [], false, false⟩
 private def place (x : String) : CodePath := ⟨.binding x, []⟩
 private def applied : CallSite :=
   { callee := "put", args := [.ref [place "a"], .byValue false (some (place "b")) [place "i", place "i"] "saved"]
@@ -107,9 +108,9 @@ private def summary (src : SourceProgram) : List String × List (SPos × Nat × 
 #guard summary spare == ([reprStr ReadRecords.Form.unreadClause], [], 0, [])
 #guard summary localFact == ([reprStr ReadRecords.Form.unreadClause], [([1], 1, .certified)], 0, [some 1])
 
-example {src : Source} (laws : PartLaws) (s : src.structs = []) (e : src.enums = []) (l : src.linked = []) :
+example {src : Source} (s : src.structs = []) (e : src.enums = []) (l : src.linked = []) :
     StateLaws (siteStateSetting src) :=
-  laws.site (siteInput_lawful s e l)
+  siteStateLaws (siteInput_lawful s e l)
 
 
 private def byValue := bundle

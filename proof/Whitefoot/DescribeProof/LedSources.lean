@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.LedProduced
 public import Whitefoot.DescribeProof.LedOrigins
 public import Whitefoot.DescribeProof.LedOne
+public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # Recovering the offset checks of all remaining uses (#2191)
@@ -23,10 +24,12 @@ variable {σ : StateSetting} {f : SourceFn} {st : State σ} {v : SValuation}
   {done uses rest : List (Act σ)}
 
 /-- A fact about the source actions only. The path of a run formation
-is included, but its endpoints are not steps of the path. -/
+is included, but its endpoints are not steps of the path. Retain the
+source of a bare read or formation too. The source walk excludes
+direct writes of a parameter referent separately. -/
 def PathSources (f : SourceFn) (acts : List (Act σ)) : Prop :=
   ∀ act ∈ acts, ∀ r path, act.place? = some ⟨.root r, path⟩ →
-    ∀ y ∈ f.params, r = referentName y → (path ≠ [] → ∃ x, Points f x r) ∧
+    ∀ y ∈ f.params, r = referentName y → (path ≠ [] ∨ act.writes = false → ∃ x, Points f x r) ∧
     ∀ i ∈ path.subscripts, Supplied acts i ∧ OffsetName i
 
 theorem PathInputs.of_sources (laws : StateLaws σ) (well : st.WellFormed = true)
@@ -42,7 +45,7 @@ theorem PathInputs.of_sources (laws : StateLaws σ) (well : st.WellFormed = true
   constructor
   · intro act mem r path place steps d formal
     obtain ⟨param, root⟩ := params r d formal
-    exact (sources act (inside act mem) r path place _ param root).1 steps
+    exact (sources act (inside act mem) r path place _ param root).1 (.inl steps)
   · intro future act tail split r path place d formal i sub x mem
     obtain ⟨param, root⟩ := params r d formal
     have used : act ∈ uses := by rw [split]; exact List.mem_append_right _ List.mem_cons_self

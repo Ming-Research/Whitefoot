@@ -1014,9 +1014,11 @@ theorem At.control {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState T
   simp only [stepActs, Bool.and_eq_true] at acts
   exact acts.2
 
-theorem at_of (reach : R.Reached m) (run : R.Running m s st f)
-    (res : R.result m st f = .ok store evs ctl) : ∃ fn j b node a out, At R m st f store evs ctl fn j b node a out := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+/-- The step of a row at a known node. -/
+theorem at_of_node (reach : R.Reached m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j)) :
+    ∃ b node a out, At R m st f store evs ctl fn j b node a out := by
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -1028,8 +1030,20 @@ theorem at_of (reach : R.Reached m) (run : R.Running m s st f)
   have left := (pass.atNode inside).after
   have input := Option.some.inj (Option.some.inj ((pass.atNode inside).before.symm.trans ins))
   simp only [Joins.output, input, atNode, Option.getD_some] at left
-  exact ⟨fn, j, b, node, a, _, point, body, atNode, Realized.stateAt_of (R := R) body ins,
+  exact ⟨b, node, a, _, point, body, atNode, Realized.stateAt_of (R := R) body ins,
     SeqRun.outAt_of (R := R) body left, rfl, formed, acts, leaves⟩
+
+theorem at_of (reach : R.Reached m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) : ∃ fn j b node a out, At R m st f store evs ctl fn j b node a out := by
+  obtain ⟨fn, j, point, _⟩ := realizes_at reach.1 run
+  exact ⟨fn, j, at_of_node reach run res point⟩
+
+/-- The same of a row whose control no library body has. -/
+theorem at_of_outside (reach : R.Reached m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) (outside : ctl.suppliedRow = false := by rfl) :
+    ∃ fn j b node a out, At R m st f store evs ctl fn j b node a out := by
+  obtain ⟨fn, j, point, _⟩ := source_of_control reach.1 run res outside
+  exact ⟨fn, j, at_of_node reach run res point⟩
 
 /-- A node that begins an atomic statement has no other event. -/
 theorem begin_only {c : Ctx Ty} {a : AState Ty} {node : Node Ty} (formed : nodeFormed c a node.evs = true)
@@ -1160,10 +1174,13 @@ theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : R.Running
     (ExitHistory.frame_ids reach run.2.1 mem f (by rw [hfr]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   obtain ⟨_, _, apart⟩ := atomicStackHolds C P Ty R m s st reach run.2.1 hs
-  obtain ⟨fn, j, b, _, a, _, at'⟩ := at_of reach run res
-  exact (ExitSeparate.row_apart res (ExitSeparate.exit_writes_apart reach run res
-    ⟨fn, j, b, a, at'.point, at'.body, at'.state, (agrees_top agree run hfr at'.point at'.body at'.state).1⟩
-    fid within ne (apart t o ne ho))).1
+  rcases running_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+  · obtain ⟨b, _, a, _, at'⟩ := at_of_node reach run res point
+    exact (ExitSeparate.row_apart res (ExitSeparate.exit_writes_apart reach run res
+      ⟨fn, j, b, a, at'.point, at'.body, at'.state, (agrees_top agree run hfr at'.point at'.body at'.state).1⟩
+      fid within ne (apart t o ne ho))).1
+  · exact (ExitSeparate.row_apart res
+      (ExitSeparate.library_writes_apart reach library res fid within ne (apart t o ne ho))).1
 
 /-- The strands of a machine that replaces one record. -/
 theorem strand_after {X : Strand P} (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s)

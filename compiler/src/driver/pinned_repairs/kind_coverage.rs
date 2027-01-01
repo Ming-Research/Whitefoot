@@ -1942,7 +1942,7 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [SHARE-2] a guard that reads a decision cell.
+    // [SHARE-2] a guard whose callee reads a decision cell.
     RepairPair {
         name: "decision-cell-neg-guard-read.wf",
         rejected: include_bytes!(
@@ -1950,7 +1950,7 @@ fn main() -> status: ExitStatus pure {
         ),
         rule: "SHARE-2",
         sentences: &[
-            "\n  mechanical_fix: read or claim the decision cell in the atomic body; use ordinary shared state for a waiting guard dependency\n",
+            "\n  mechanical_fix: declare `repeatable` after the callee's effect row, when its body calls only repeatable functions and makes, moves out of and releases no storage; or move the call into the atomic block and test its result there if the statement need not wait for it; or, to wait for a time, wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
         ],
         repaired: &[br##"fn is_written(cell: &DecisionCell) -> result: Bool reads(cell) {
   let seen = decision_cell_read(cell: cell);
@@ -1962,7 +1962,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let cell = decision_cell_new();
   let target = shared_new::<u8>(value: 0_u8);
   atomic byte = &target {
-    set byte^ = 1_u8;
+    if is_written(cell: &cell) {
+      set byte^ = 1_u8;
+    }
   }
   return std::process::exit_status(code: 0_u8);
 }

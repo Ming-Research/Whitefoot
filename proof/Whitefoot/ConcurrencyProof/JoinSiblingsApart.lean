@@ -93,8 +93,8 @@ theorem provedAt {b : MemberSite P} {z : StrandId} {k : MemberKey}
 /-- What the launch row and the site's view give of a direct child's key:
 the pair judgment permits the site's members, its cells are those the row
 lists, and a view access of a cell denotes places the cell stands for. -/
-theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
-    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+theorem siteFactsOfFit {b : MemberSite P} {z : StrandId} {k : MemberKey}
+    (sites : LaunchesFitIn c J V den env m) (permitted : PermittedChoice J V env)
     (launch : b.Occurs c env m) (left : b.Starts z k) :
     (V k.origin k.site).fitsLaunch true b.entries.length = true ∧
     (V k.origin k.site).permits J = true ∧
@@ -103,7 +103,7 @@ theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
       u ∈ ((V k.origin k.site).member j).accesses → u.use.cell? = some i →
       ∃ q, u.place = some q ∧ cl.NamedBy (den k.origin k.site) j q := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := launch
-  have valid := sites.1 b.before b.starter b.frame fs b.store evs b.entries
+  have valid := sites b.before b.starter b.frame fs b.store evs b.entries
     b.cells b.next ⟨path, .step _ _ _ (.strand _) step rest⟩ (List.mem_of_find?_eq_some present)
     mode pending frames row
   have fits := valid.1
@@ -111,6 +111,17 @@ theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
   have ok := permitted _ _ taken
   rw [left.2.1, left.1]
   exact ⟨fits, ok, valid.2.1, fun i cl look j u mem use => (valid.2.2 i cl look).2 j u mem use⟩
+
+theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
+    (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (launch : b.Occurs c env m) (left : b.Starts z k) :
+    (V k.origin k.site).fitsLaunch true b.entries.length = true ∧
+    (V k.origin k.site).permits J = true ∧
+    (∀ i, ((V k.origin k.site).acc J i).isSome = decide (i < b.cells.length)) ∧
+    ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → ∀ (j : Nat) (u : FootAccess Q),
+      u ∈ ((V k.origin k.site).member j).accesses → u.use.cell? = some i →
+      ∃ q, u.place = some q ∧ cl.NamedBy (den k.origin k.site) j q :=
+  siteFactsOfFit sites.1 permitted launch left
 
 /-- An access of a direct child's solo run, made by the child, is covered
 by the views of the child's site and of the sites that enclose it. -/
@@ -123,7 +134,7 @@ theorem childCover {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machin
     EnclosingCover V den u z a := by
   have sound := facts.obligations z k b.start birth
     (provedAt facts.faithful.sites facts.permitted launch starts) u run
-  exact sound.2.2.2 i e a record origin kind rel
+  exact sound.2.2.2.1 i e a record origin kind rel
 
 /-- An access of a direct child's solo run, made by the child, is covered
 by the child's own view. -/

@@ -53,6 +53,7 @@ def strand (p : P → Q) (frames : List (Frame P) → List (Frame Q)) (steps : S
   result := st.result
   resultRelease := st.resultRelease
   steps := steps st.id st.steps
+  windows := st.windows
 
 def machine (p : P → Q) (frames : List (Frame P) → List (Frame Q)) (steps : StrandId → Nat → Nat)
     (m : Machine P) : Machine Q where
@@ -70,6 +71,7 @@ def machine (p : P → Q) (frames : List (Frame P) → List (Frame Q)) (steps : 
   origins := m.origins
   members := m.members
   endedBindings := m.endedBindings
+  memberWindows := m.memberWindows
   launches := m.launches.map fun x => (x.1, p x.2)
 
 def recover (clock : Numbering) : Machine (Point P) → Machine P :=

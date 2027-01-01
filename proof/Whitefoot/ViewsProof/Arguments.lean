@@ -85,7 +85,8 @@ omit [TypeSys T] [ContractReads K] in
 theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
     (h : argumentsAt tc bodies prog states vm fn c st e = true) {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) :
-    ∃ f v n o site callee, CallAt tc bodies prog states vm fn c.node st e args off f v n o site callee := by
+    ∃ f v n o site callee, CallAt tc bodies prog states vm fn c.node st e args off f v n o site callee ∧
+      ∀ (i : Nat) a x, args[i]? = some a → site.args[i]? = some x → o.sameOffsets c.body st a x = true := by
   unfold argumentsAt at h
   rw [hm] at h
   dsimp only at h
@@ -107,7 +108,7 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
         dsimp only at h
         simp only [Bool.and_eq_true] at h
         obtain ⟨⟨⟨⟨len, same⟩, sel⟩, paths⟩, eff⟩ := h
-        refine ⟨f, v, n, o, site, callee, hv, hs, hc, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩
+        refine ⟨f, v, n, o, site, callee, ⟨hv, hs, hc, beq_iff_eq.mp len, ?_, sel, ?_, ?_⟩, ?_⟩
         · intro i a ha
           obtain ⟨hi, _⟩ := List.getElem?_eq_some_iff.mp ha
           have here := List.all_eq_true.mp same i (List.mem_range.mpr hi)
@@ -117,12 +118,17 @@ theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
           | none => rw [hx] at here; cases here
           | some x =>
             rw [hx] at here
-            exact ⟨x, rfl, here⟩
+            exact ⟨x, rfl, (Bool.and_eq_true_iff.mp here).1⟩
         · intro a ha
           exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp paths a ha)
         · intro sub ws hr
           rw [hr] at eff
           exact eff
+        · intro i a x ha hx
+          have here := List.all_eq_true.mp same i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp ha).1)
+          try dsimp only at here
+          rw [ha, hx] at here
+          exact (Bool.and_eq_true_iff.mp here).2
 
 /-- The limit at one call. -/
 theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f ∈ prog) {v : BodyView T}
@@ -384,7 +390,7 @@ theorem tailArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts
     cases tail with
     | false => rfl
     | true =>
-      obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg (g := g) (args := args) (off := 0) rfl
+      obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg (g := g) (args := args) (off := 0) rfl
       have at' := node_at va hb hn ca.view
       have node' := same_node cl.nodes hb hn he ca.view
       obtain ⟨facts, isTail⟩ : ∃ facts, v.node n = .tail site facts := by
@@ -438,7 +444,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
       | call f as w d t => exact ⟨_, _, _, rfl⟩
       | update p f as w => exact ⟨_, _, _, rfl⟩
       | _ => cases hr
-    obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
+    obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg hm
     have at' := node_at va hb hn ca.view
     have cut := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).1
     rw [← at'.answers] at cut
@@ -459,8 +465,8 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
       rw [cells] at this
       exact this
     have rowMem : ∀ x ∈ callee.cut.substRow site.args,
-        x ∈ callAccesses callee.cutRead (site.args.map (CallArg.sparing (v.written n))) :=
-      fun x hx => cutRead_accesses (row_accesses (substRow_sparing _ hx))
+        x ∈ callAccesses callee.cut (site.args.map (CallArg.sparing (v.written n))) :=
+      fun x hx => row_accesses (substRow_sparing _ hx)
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
     · -- a key set beside a write or a consumption
       unfold argSetsApart
@@ -530,7 +536,7 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
               obtain ⟨a, ha, resa⟩ := List.any_eq_true.mp named
               obtain ⟨ha, kept⟩ := List.mem_filter.mp ha
               have resa : o.resolve a = some l := beq_iff_eq.mp resa
-              obtain ⟨z, hz, argz, pathz⟩ : ∃ z ∈ callAccesses callee.cutRead
+              obtain ⟨z, hz, argz, pathz⟩ : ∃ z ∈ callAccesses callee.cut
                   (site.args.map (CallArg.sparing (v.written n))), z.arg = 0 ∧ z.access.path = a := by
                 cases mv with
                 | true =>

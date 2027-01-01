@@ -8,7 +8,7 @@ public import Whitefoot.OwnProofs.CallSteps
 /-!
 # The row steps that keep the invariant (#1514)
 
-The statements of `OwnProofs/Interface.lean` about one kind of row step each: a
+The statements of `OwnProofs/StepObligations.lean` about one kind of row step each: a
 step to the next node, a creation, a step that leaves scopes
 and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`).
 `otherStrandsAgree` gives the frames of every strand but the stepping one, and
@@ -77,10 +77,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   have hw := suspendedFramesAgree C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr frame
     callersAgree hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := frame
-  obtain ⟨g, i, hg, hz⟩ := realizes_at real run
-  rw [hj] at hg
-  obtain ⟨eg, ei⟩ := Prod.mk.inj (Option.some.inj hg)
-  subst g i
+  have hz := realizes_at_node real run hj
   have res := hres
   unfold Realized.result at res
   rw [res] at hz

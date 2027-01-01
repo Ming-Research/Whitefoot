@@ -172,23 +172,56 @@ theorem header_opens (flat : Flat f.body) {part : HeaderPart σ} {q : SPos}
       exact (chainOf_opens flat (List.mem_filter.mp mem).1).2
   · cases h
 
-theorem joined_opens (flat : Flat f.body) {x} (hx : x ∈ fnJoined prm sp src f) : OpensFrom f x.1.2 := by
-  obtain ⟨q, _, h⟩ := List.mem_filterMap.mp hx
-  unfold joinedOf at h
-  dsimp only at h
-  split at h
-  · cases h
-  · rename_i e vs last hdr eq
-    have mem : (e, vs, last, hdr) ∈ (fnChains prm sp src f).filter
-        (fun (a, _, _, pass) => a.dst == q && pass.isNone) := by rw [eq]; exact List.mem_cons_self
-    cases h
-    exact opens_step (chainOf_opens flat (List.mem_filter.mp mem).1).2
-  · split at h
-    · cases h
-      refine opens_join fun pair hp => ?_
-      obtain ⟨⟨_, _, _, _⟩, mem, rfl⟩ := List.mem_map.mp hp
-      exact (chainOf_opens flat (List.mem_filter.mp mem).1).2
-    · cases h
+/-- A shared predecessor has a visitor whose original walk ends with
+exactly the retained point and pending acts. -/
+theorem retained_opens (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) :
+    OpensAt f (edgeEnd prm sp src f e).1.pos (edgeEnd prm sp src f e).2 := by
+  obtain ⟨u, hu, _, eq⟩ := end_origin entry he
+  rw [eq]
+  have mem : chainOf f (sp.localInvariant f) u ∈ fnChains prm sp src f := List.mem_map.mpr ⟨u, hu, rfl⟩
+  exact (chainOf_opens flat mem).2
+
+theorem joined_opens (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {x} (hx : x ∈ fnJoined prm sp src f) : OpensFrom f x.1.2 := by
+  obtain ⟨_, _, h⟩ := List.mem_filterMap.mp hx
+  constructor
+  · intro pair hp
+    obtain ⟨e, he, _, _, rfl⟩ := joined_last h pair hp
+    exact retained_opens flat entry he
+  · intro p before info after eq
+    rcases joined_form h with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [is] at eq <;> cases eq
+
+theorem staged_opens (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
+    Each f (fnPointsOnEdges prm sp src f) := by
+  have raw : ∀ e ∈ liveEdges prm sp src f, Each f (chainOf f (sp.localInvariant f) e).2.1 :=
+    fun e he => (chainOf_opens flat (show chainOf f (sp.localInvariant f) e ∈ fnChains prm sp src f from
+      List.mem_map.mpr ⟨e, he, rfl⟩)).1
+  have staged : ∀ a ∈ fnReads prm sp src f,
+      let x := EdgeLayout.readInput (fnReads prm sp src f) a
+      OpensAt f x.1.pos x.2 := by
+    intro a ha
+    obtain ⟨b, hb, eq⟩ := read_input_origin entry ha
+    obtain ⟨e, he, _, _, _, row⟩ := read_origin prm sp src f hb
+    rw [eq]
+    exact (raw e he _ row).1 b.input (List.mem_singleton.mpr rfl)
+  intro y hy
+  rcases assigned_stage entry hy with ⟨e, he, row, _⟩ | ⟨a, ha, _, _, _, made, row⟩
+  · exact raw e he _ row
+  obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
+  · rw [direct] at row
+    rw [List.mem_singleton.mp row]
+    exact opens_invariant (staged a ha)
+  obtain ⟨_, _, _, _, _, shape, _, _, inputs⟩ := joined
+  rw [shape] at row
+  rcases List.mem_cons.mp row with eq | row
+  · rw [eq]
+    apply opens_join
+    intro x hx
+    obtain ⟨b, hb, rfl⟩ := inputs x hx
+    exact staged b hb
+  · rw [List.mem_singleton.mp row]
+    exact opens_invariant opensAt_nil
 
 theorem ending_opens (flat : Flat f.body) {x} (hx : x ∈ (exitEdges prm sp src f).filterMap SymEdge.exitPoints) :
     Each f x.1 := by
@@ -212,16 +245,14 @@ theorem built_opens (flat : Flat f.body) {sig : EntrySig σ} (entry : sp.entry f
     (each_cons opens_entry (each_append first (each_cons (opens_step ?_) each_nil))) ?_) ?_) ?_) ?_
   · rw [show (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1.pos = E.pos from same]
     exact last
-  · intro y hy
-    obtain ⟨⟨_, _, _, _⟩, mem, hy⟩ := List.mem_flatMap.mp hy
-    exact (chainOf_opens flat mem).1 y hy
+  · exact staged_opens flat entry
   · intro y hy
     obtain ⟨part, mem, hy⟩ := List.mem_flatMap.mp hy
     obtain ⟨_, _, h⟩ := List.mem_filterMap.mp mem
     exact (header_opens flat h).1 y hy
   · intro y hy
     obtain ⟨x, mem, rfl⟩ := List.mem_map.mp hy
-    exact joined_opens flat mem
+    exact joined_opens flat entry mem
   · intro y hy
     obtain ⟨x, mem, hy⟩ := List.mem_flatMap.mp hy
     exact ending_opens flat mem y hy
@@ -269,9 +300,17 @@ theorem source_opens (accepts : R.Accepts src) (reads : R.Reads src) {p r : SPt}
     rw [buildFn_nexts _ _ _ _ _ entry] at mem
     obtain ⟨part, there, eq⟩ := List.mem_map.mp mem
     obtain ⟨_, _, found⟩ := List.mem_filterMap.mp there
-    have ok := (header_opens (not_nested accepts.contexts hf) found).2
-    rw [eq] at ok
-    exact .inr ⟨f, hf, congrArg SPt.fn at', ok _ here⟩
+    have list : (EdgeLayout.nexts (fnReads (R.params src) (R.stateParams src) (R.source src) f)
+        part.2.1).2 = ins := congrArg Prod.snd eq
+    rw [← list] at here
+    obtain ⟨z, hz, same⟩ := back_origin
+      (fnReads (R.params src) (R.stateParams src) (R.source src) f) [] part.2.1.2 (p, acts) here
+    obtain ⟨_, _, _, _, _, _, _, _, each, _⟩ := headerPart_full found
+    obtain ⟨e, he, _, _, rfl⟩ := each z hz
+    have pair : (p, acts) = edgeEnd (R.params src) (R.stateParams src) (R.source src) f e := same
+    refine .inr ⟨f, hf, congrArg SPt.fn at', ?_⟩
+    rw [(Prod.mk.inj pair).1, (Prod.mk.inj pair).2]
+    exact retained_opens (not_nested accepts.contexts hf) entry he
   · obtain ⟨f, hf, named, one, two⟩ := table into (by intro h; cases h)
     exact .inr ⟨f, hf, named,
       opensAt_append (one (p, pre) (List.mem_singleton.2 rfl)) (two _ _ _ _ rfl)⟩
@@ -305,7 +344,7 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
     {eacts : List (Act (R.setting src))} {h : HeaderInfo} (into : SymCode.into (R.symbolic src) q = .header e eacts h)
     {st : State (R.setting src)} (state : R.stateAt src q = some st) {x : String} (root : (st.rootVer x).isSome = true)
     {p r : SPt} {acts : List (Act (R.setting src))} (edge : EdgeActs R src p acts r ∨ CallActs R src p acts r)
-    (from_ : p = q ∨ InLoop q p) (to_ : r.fn = q.fn) : Shuts acts x := by
+    (from_ : p = q ∨ InBody R src q p) (to_ : r.fn = q.fn) : Shuts acts x := by
   intro act mem z ver ty site eq same
   subst same
   rcases source_opens accepts reads edge with none_ | ⟨g, hg, named, opens⟩
@@ -319,7 +358,7 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
   have under : pos <+: p.pos := by
     rcases from_ with rfl | within
     · exact List.prefix_refl _
-    · exact within.2.1
+    · exact within.1.2.1
   have ref : referentBinding z ≠ none := by
     rw [name, referentBinding_referentName]
     exact Option.some_ne_none _
@@ -345,14 +384,14 @@ variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness
   {s : StrandId} {act : ActId}
 
 /-- A stretch inside a loop leaves each root of the header's state at its place. -/
-theorem since_places (covered : StepStaysCovered) (h : StaticPremises w permits src env start received) {q e : SPt}
+theorem since_places (covered : RunsCovered) (h : StaticPremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {info : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts info) {st : State (R.setting src)}
     (state : R.stateAt src q = some st) {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
-    (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) {x : String}
+    (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) {x : String}
     (root : (st.rootVer x).isSome = true) {z : Place} (at_ : previous.place x = some z) : a.place x = some z :=
   since_place covered h (fun _ _ _ within edge => body_shuts h.accepts h.reads h.laws into state root edge
-    (body_edge h.reads into (acts_edge edge) within) within.1) since at_
+    (body_edge h.reads into (acts_edge edge) within) within.1.1) since at_
 
 end Kernel.DescribeProof.Headers

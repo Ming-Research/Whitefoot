@@ -5,6 +5,7 @@ use super::{
 use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod accumulators;
+mod atomic_authority;
 mod call_result_repairs;
 mod call_spellings;
 mod cancellation_lock_order;
@@ -27,6 +28,7 @@ mod recursive_postconditions;
 mod redundancy_corpus;
 mod redundant_deletion;
 mod rejection_texts;
+mod repeatable;
 mod restated_requirement;
 #[cfg(unix)]
 mod spellings;
@@ -3044,6 +3046,159 @@ fn a_huge_heap_element_keeps_its_allocation_before_global_layout_qualification()
             "alignment 8 bytes",
             "address-index byte limit 9223372036854775807",
         ],
+    );
+}
+
+#[test]
+fn a_huge_generic_heap_element_reports_its_type_instead_of_its_link_identity() {
+    let mut ty = "u8".to_owned();
+    for depth in 1..=7 {
+        ty = format!("Pair<{ty}, {ty}>");
+        if !matches!(depth, 1 | 5 | 7) {
+            continue;
+        }
+        let source = format!(
+            "struct Pair<A: drop, B: drop> {{\n}}\n\nstruct Giant<T: drop> {{\n  words: Array<u64, 1152921504606846976>;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<Giant<{ty}>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let input = SourceInput::new("generic-giant.wf", source.as_bytes());
+        check(&[input], CompilerLimits::default()).expect("a source-valid allocation");
+        let failure = compile(&[input], CompilerLimits::default()).expect_err("address domain");
+        let expected = if ty.len() > 1000 {
+            "Giant<‹arguments too long to write out, digest ".to_owned()
+        } else {
+            format!("Giant<{ty}>")
+        };
+        assert_located_allocation_failure(&failure, "generic-giant.wf", 9, 15, &[&expected]);
+    }
+}
+
+#[test]
+fn target_layout_qualifies_both_the_outer_type_and_its_argument() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    let records: &[(&str, &[u8])] = &[
+        ("data/module.wfm", b"public struct Packet {\n  public byte: u8;\n}\n\npublic struct Giant<T: drop> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
+        ("module.wfm", ROOT_INTERFACE),
+        ("main.wf", b"fn main() -> status: std::process::ExitStatus pure {\n  let cells = box_slots_new::<pkg::data::Giant<pkg::data::Packet>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}\n"),
+    ];
+    let inputs = module_inputs(&graph, records);
+    let failure = super::compile_module_program(
+        &graph,
+        &inputs,
+        super::ModuleEntry::Named("app"),
+        CompilerLimits::default(),
+        crate::OverlapLowering::Off,
+    )
+    .expect_err("the selected target cannot lay out the element");
+    assert_located_allocation_failure(&failure, "main.wf", 2, 15, &["data.Giant<data.Packet>"]);
+}
+
+/// The message names an argument's declaration with its module, a function's
+/// as a type's: the root's own `same` is another function than `data`'s.
+#[test]
+fn target_layout_qualifies_a_function_argument_by_its_module() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    for (run, expected) in [
+        ("same", "data.Giant<u8,fn same>"),
+        ("pkg::data::same", "data.Giant<u8,fn data.same>"),
+        (
+            "pkg::data::mix::<pkg::data::Packet, Root>",
+            "data.Giant<u8,fn data.mix::<data.Packet,u8,fn same>>",
+        ),
+        (
+            "pkg::data::mix::<pkg::data::Packet, Data>",
+            "data.Giant<u8,fn data.mix::<data.Packet,u8,fn data.same>>",
+        ),
+    ] {
+        let main = format!(
+            "fn same(value: u8) -> result: u8 pure {{\n  return value;\n}}\n\nbinding Root : pkg::data::Work<u8> {{\n  run = same;\n}}\n\nbinding Data : pkg::data::Work<u8> {{\n  run = pkg::data::same;\n}}\n\nbinding Keep : pkg::data::Work<u8> {{\n  run = {run};\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<pkg::data::Giant<Keep>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let records: &[(&str, &[u8])] = &[
+            ("data/module.wfm", b"public interface Work<T: copy> {\n  fn run(value: T) -> result: u8 pure;\n}\n\npublic fn same(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Packet {\n  public byte: u8;\n}\n\npublic fn mix<T: drop, interface Work<A>>(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Giant<interface Work<T>> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
+            ("data/body.wf", b"fn same(value: u8) -> result: u8 pure {\n  return value;\n}\n\nfn mix<T: drop, interface Work<A>>(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
+            ("module.wfm", ROOT_INTERFACE),
+            ("main.wf", main.as_bytes()),
+        ];
+        let inputs = module_inputs(&graph, records);
+        let failure = super::compile_module_program(
+            &graph,
+            &inputs,
+            super::ModuleEntry::Named("app"),
+            CompilerLimits::default(),
+            crate::OverlapLowering::Off,
+        )
+        .expect_err("the selected target cannot lay out the element");
+        // Only the space after a comma may differ between spellings.
+        let text = failure
+            .render(super::DiagnosticFormat::Text)
+            .replace(", ", ",");
+        assert!(text.contains(expected), "missing {expected}: {text}");
+    }
+}
+
+/// [MOD-3, MOD-8] equal names of two modules stay two types below an
+/// argument long enough to be named by its digest.
+#[test]
+fn equal_names_of_two_modules_keep_two_symbols_below_a_long_argument() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::a: [];\npkg::b: [];\npkg: [pkg::a, pkg::b, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    let mut main = "struct Pair<A: drop, B: drop> {\n}\n\n".to_owned();
+    for level in 0..5 {
+        main.push_str(&format!(
+            "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n\n",
+            level + 1
+        ));
+    }
+    main.push_str("fn step5<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let one = step0::<pkg::a::Leaf>();\n  let two = step0::<pkg::b::Leaf>();\n  return std::process::exit_status(code: one);\n}\n");
+    let leaf: &[u8] = b"public struct Leaf {\n  public byte: u8;\n}\n";
+    let records: &[(&str, &[u8])] = &[
+        ("a/module.wfm", leaf),
+        ("b/module.wfm", leaf),
+        ("module.wfm", ROOT_INTERFACE),
+        ("main.wf", main.as_bytes()),
+    ];
+    let inputs = module_inputs(&graph, records);
+    let text = super::compile_module_program(
+        &graph,
+        &inputs,
+        super::ModuleEntry::Named("app"),
+        CompilerLimits::default(),
+        crate::OverlapLowering::Off,
+    )
+    .expect("the program compiles")
+    .into_string();
+    let symbols = text
+        .split("step5$instance$")
+        .skip(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect()
+        })
+        .collect::<std::collections::BTreeSet<String>>();
+    assert_eq!(symbols.len(), 2, "{symbols:?}");
+    assert!(
+        symbols.iter().all(|suffix| suffix.len() == 16),
+        "{symbols:?}"
     );
 }
 

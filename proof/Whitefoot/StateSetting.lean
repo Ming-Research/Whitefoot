@@ -157,7 +157,8 @@ inductive ShapeStep where
 (`cover`). `suffix` is the steps after a cover's unknown tail: a reference
 formed below a holder keeps them, and a header's description of a holder has
 none [REF-1]. `lengths` says of a cover that a location it was joined of is a
-length of selected entries, or a cover of one. `mode` is the kind of run the
+length of selected entries, or a cover of one. `number` says of such a length
+that it counts the entries a parameter refers to. `mode` is the kind of run the
 holder refers to, where it refers to one. -/
 structure HeaderLoc where
   root : String
@@ -166,6 +167,7 @@ structure HeaderLoc where
   suffix : List ShapeStep := []
   mode : Option RangeMode := none
   lengths : Bool := false
+  number : Bool := false
   deriving DecidableEq, Repr
 
 /-- The storage path at the start of a shape: the place itself where the shape
@@ -394,6 +396,11 @@ def HeaderLoc.entriesLength (l : HeaderLoc) : Bool :=
   !l.cover && l.mode.isNone && l.suffix.isEmpty &&
     l.steps == (l.path.map ShapeStep.place) ++ [.run .entries, .place (.field "len")]
 
+/-- Whether the location is the number of entries a parameter refers to. It is
+no place of the root's version, which has the entries alone, so a header that
+also has other locations of the root keeps this one beside their cover. -/
+def HeaderLoc.numbered (l : HeaderLoc) : Bool := l.number && l.entriesLength && l.path.isEmpty
+
 /-- Whether the location is a length's own, or a cover one may lie under. -/
 def HeaderLoc.mayLength (l : HeaderLoc) : Bool := l.entriesLength || l.lengths
 
@@ -421,6 +428,10 @@ structure RefTarget where
   (`HeaderLoc.lengths`). -/
   lengths : Bool := false
   deriving DecidableEq, Repr
+
+/-- Whether the target is the number of entries a parameter refers to, which its
+location says too (`HeaderLoc.numbered`). -/
+def RefTarget.numbered (t : RefTarget) : Bool := t.entriesLength && t.path.isEmpty && t.projection.isSome
 
 /-- Whether no place the target may name is a length of selected entries. A
 length is a readonly word, so no write reaches it [TYPE-2], and a cover does not
@@ -580,6 +591,10 @@ inductive SVal where
   | extent (ref : String)
   /-- A measure of a value [MSR-1]. -/
   | measure (of : String) (m : String)
+  /-- A private base for one contract measure. The first input holds the
+  actual observation. The second reads the selected version at the same
+  moment. Only the named measure is compared [STATE-6]. -/
+  | checkedMeasure (actual selected label : String)
   /-- A reference's value: a finite set of paths, each with its condition
   [REF-1]. -/
   | ref (targets : List RefTarget)
@@ -683,9 +698,23 @@ def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
     [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
       .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
 
+/-- The number of parts of a value. -/
+def Owned.partCount : Owned → Nat
+  | .agg _ _ ps => ps.length
+  | _ => 0
+
+/-- A position in this type's version selects the part at that offset.
+Only the element sequence is present, even in a partial version. -/
+def RelSetting.ListedLayout (σ : RelSetting) (ty : σ.Ty) : Prop :=
+  (σ.element ty).isSome = true → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+    (σ.slot ty V z).map (σ.slotPath ty) = some [z.toNat]
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
+  /-- Optional evidence for reading a captured sequence by an ordinary slot.
+  A setting without it keeps the independent observation. -/
+  listedLayout : (ty : Ty) → Option (PLift (toRelSetting.ListedLayout ty)) := fun _ => none
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
@@ -818,6 +847,12 @@ is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting
 that gives no cells has no such type. -/
 def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
   σ.rangeCells.all fun tc => !tc.segmented ty
+
+/-- Whether field and payload steps can account for this node in an equality
+proof. A layout may have hidden storage even when there is no subscript. -/
+def StateSetting.equalityNode (σ : StateSetting) (t : σ.Ty) : Bool :=
+  σ.isEquality t && (σ.element t).isNone &&
+    σ.rangeCells.all fun tc => !tc.handle t && !tc.keySet t && !tc.cell t && (tc.elem t).isNone
 
 -- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:

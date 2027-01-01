@@ -118,14 +118,7 @@ theorem answered (d : RowPart C P Ty) (runs : String → Option Bool) : (site d 
   answers := d.reached.known.answers _ _ _ _ _ d.running d.point
   grounds := by
     intro p q yes
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := d.reached.1
-    obtain ⟨fn, j, point, _, _, grounds⟩ := steps d.m (.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
-    rw [d.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    obtain ⟨b, body, ground⟩ := grounds p q yes
-    rw [d.body] at body
-    obtain rfl := Option.some.inj body
-    exact ground
+    exact source_ground_at d.reached.1 d.running d.point d.body (fun _ => .inr ⟨trivial, rfl⟩) p q yes
 
 /-- What the store of a run holds before an event is what `EventReadsTyped`
 asks of it. -/

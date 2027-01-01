@@ -87,9 +87,9 @@ def Visit.observed (a : Visit c env m f k p history) (launch : Ledger) (i : Nat)
     memberOffset c.code.base.params c.code.base.source a.last a.ledger a.strand a.seen i o
   else launchOffset launch f.act o
 
-theorem actual {v : Valuation} (h : SiteValue c env m f k p v) :
-    ∃ a : Visit c env m f k p (ledgerAt c env m), ∀ i o, p.offsets[i]? = some o →
-      a.observed (launchLedger c env m f) i o = some (v (.at i)) := by
+theorem actual {v : Valuation} {record : Machine SourcePt → Ledger} (h : SiteValue c env m f k p v record) :
+    ∃ a : Visit c env m f k p (record m), ∀ i o, p.offsets[i]? = some o →
+      a.observed (launchLedger c env m f record) i o = some (v (.at i)) := by
   obtain ⟨fixed, s, first, last, xs, birth, l, path, here, localRead⟩ := h
   refine ⟨⟨s, first, last, xs, l, birth, path, here⟩, ?_⟩
   intro i o hit

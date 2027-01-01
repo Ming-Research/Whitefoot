@@ -217,7 +217,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     simp [Place.overlaps, c] at apart
   have U : Usable I (d.after pre) [] [] [a.place] (b.extend [.measure Layout.len]) :=
     ⟨.start I.inv I.good.liveNodup, by simp, E.carries, ready_word ready, named_keys I.inv (named_word named typed),
-      named_word named typed,
+      direct_named (named_word named typed),
       parts_word parts, by
       rintro y ⟨s, hs, i, hi, z, found, rfl⟩
       refine ⟨(named_word named typed (w := Layout.len)).syms s hs i hi z found, by simp, ?_⟩

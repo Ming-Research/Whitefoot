@@ -740,6 +740,16 @@ private theorem returnsIf {c : Prop} [Decidable c] {yes no : TM α} {P : α → 
     (left : Returns yes P) (right : Returns no P) : Returns (if c then yes else no) P := by
   split <;> assumption
 
+theorem atomicPoints {cx i scope hs} : Returns (atomicTy cx i scope hs) (Points i) := by
+  induction hs with
+  | nil => rw [atomicTy]; exact returnsPure Points.nil
+  | cons h hs ih =>
+    rw [atomicTy]
+    refine returnsAfter fun _ => returnsBind ih fun rest hp => ?_
+    split
+    · exact returnsPure (Points.append Points.one hp)
+    · exact returnsPure hp
+
 set_option maxHeartbeats 1100000 in
 theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms : List ArmW} :
     Returns (matchTy cx i scope e arms) (Points i) := by
@@ -761,7 +771,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
         split
         · split
           · exact returnsAfter fun _ => returnsPure ok
-          · refine returnsYield (returnsLoop ok ?_)
+          · refine returnsAfter fun _ => returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, b⟩ _ acc valid
             try dsimp only
             split
@@ -1034,6 +1044,12 @@ theorem body {sc : NameScope} {inv : Inventory} (ls : sc.locals = localsOf sc.d)
     case letDestr q bare bs rest src moved =>
       try dsimp only
       refine returnsBind destrPoints fun out hp => ?_
+      exact returnsPure ⟨_, rfl, good.current ls' get hp
+        (fun _ _ k' => by rw [kind] at k'; cases k') (fun _ _ k' => by rw [kind] at k'; cases k')
+        (fun _ k' => by rw [kind] at k'; cases k')⟩
+    case atomicS hs inner =>
+      try dsimp only
+      refine returnsBind atomicPoints fun out hp => ?_
       exact returnsPure ⟨_, rfl, good.current ls' get hp
         (fun _ _ k' => by rw [kind] at k'; cases k') (fun _ _ k' => by rw [kind] at k'; cases k')
         (fun _ k' => by rw [kind] at k'; cases k')⟩

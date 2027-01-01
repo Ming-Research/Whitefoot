@@ -997,11 +997,23 @@ theorem theory_none {ch : TheoryChoice} {reads : List Read} {ls : List Lit}
   · rfl
   · simp_all
 
-/-- The theory step's verdict, where solving gives a solution, as the seven
-tests it makes. -/
-theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads : List Read}
-    {ls : List Lit} {sol : Sol} (hs : solve ch reads ls = some sol) :
-    theory ch reads ls = true ↔
+/-- Whether one of the theory step's tests finds the literals contradictory at
+the solutions of their equalities, as `theory` makes them after solving. -/
+def fails (ch : TheoryChoice) (sol : Sol) (ls : List Lit) : Bool :=
+  let apart := apartFrom sol ls
+  exclClash sol ls || domClash sol ls || sameClash sol ls ||
+    ls.any (fun l => match l with
+      | .ne e => sol.apply e == 0
+      | .excl e s => (sol.apply e).isConst && s.contains (sol.apply e).const
+      | .inSet e s => (sol.apply e).isConst && !s.contains (sol.apply e).const
+      | _ => false) ||
+    fm ch (ls.filterMap (fun l => match l with
+      | .le e => some (strictEnd apart (tighten (sol.apply e)))
+      | _ => none))
+
+/-- The seven tests of a solution, each by what it finds. -/
+theorem fails_iff (hfm : DerFMDecidesRational) {ch : TheoryChoice} {ls : List Lit} {sol : Sol} :
+    fails ch sol ls = true ↔
       (exclClash sol ls = true ∨ domClash sol ls = true ∨ sameClash sol ls = true ∨
         (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
         (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
@@ -1010,8 +1022,8 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
           s.contains (sol.apply e).const = false) ∨
         ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
           ∀ e, Lit.le e ∈ ls → (strictRow sol ls e).evalScaled x d ≤ 0) := by
-  unfold theory
-  simp only [hs]
+  unfold fails
+  dsimp only
   rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true]
   constructor
   · rintro ((((h | h) | h) | h) | h)
@@ -1042,6 +1054,23 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
         ⟨Lit.inSet e s, he, Bool.and_eq_true_iff.mpr ⟨h1, by rw [h2]; rfl⟩⟩))
     · exact Or.inr ((fm_rows_iff hfm ch ls sol _ (by intro e; rfl)
         (by intro l hl; cases l <;> first | rfl | exact (hl _ rfl).elim)).mpr h)
+
+/-- The theory step's verdict, where solving gives a solution, as the seven
+tests it makes. -/
+theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads : List Read}
+    {ls : List Lit} {sol : Sol} (hs : solve ch reads ls = some sol) :
+    theory ch reads ls = true ↔
+      (exclClash sol ls = true ∨ domClash sol ls = true ∨ sameClash sol ls = true ∨
+        (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
+        (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
+          s.contains (sol.apply e).const = true) ∨
+        (∃ e s, Lit.inSet e s ∈ ls ∧ (sol.apply e).isConst = true ∧
+          s.contains (sol.apply e).const = false) ∨
+        ¬ ∃ (x : Atom → Int) (d : Int), 0 < d ∧
+          ∀ e, Lit.le e ∈ ls → (strictRow sol ls e).evalScaled x d ≤ 0) := by
+  unfold theory
+  simp only [hs]
+  exact fails_iff hfm
 
 /-! ## Each test holds of more literals and reads -/
 

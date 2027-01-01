@@ -359,7 +359,7 @@ theorem window_compatible {p : Place} {pre xs ys : Path} {u v : Nat} {a b : Comp
 
 /-- What two effects of a compared pair select is apart, of a range past the
 length what it has below. -/
-private theorem chosen_apart (h : ArgumentsApart r m fr fn i site callee args) {ea eb : CallEffect}
+private theorem chosen_apart (h : ComparedPathsApart r m fr fn i site callee) {ea eb : CallEffect}
     (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
       (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
     (write : (ea.access.write || eb.access.write) = true) {x y : Sel} {p q : Place}
@@ -386,7 +386,7 @@ private theorem chosen_apart (h : ArgumentsApart r m fr fn i site callee args) {
 
 /-- What a writing effect selects covers no storage a part of the other's path
 ends at. -/
-private theorem chosen_around (h : ArgumentsApart r m fr fn i site callee args) {ea eb : CallEffect}
+private theorem chosen_around (h : ComparedPathsApart r m fr fn i site callee) {ea eb : CallEffect}
     (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
       (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
     (write : eb.access.write = true) {y z : Sel} {q : Place} {n : Nat}
@@ -403,7 +403,7 @@ private theorem chosen_around (h : ArgumentsApart r m fr fn i site callee args) 
 
 /-- The formal can stop before a traversal in the actual. In that
 case the whole selected place protects the traversal too. -/
-private theorem support_away (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
+private theorem support_away (h : ComparedPathsApart r m fr fn i site callee) {a b : ComparedPart}
     {ea eb : CallEffect} (ha : Selection r m fr fn i a ea) (hb : Selection r m fr fn i b eb)
     (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
       (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
@@ -421,7 +421,7 @@ private theorem support_away (h : ArgumentsApart r m fr fn i site callee args) {
 
 /-- Use the caller's pair only after establishing that it was compared.
 Selection may be by a wider path than the actual declaration names. -/
-theorem selected_apart (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
+theorem selected_apart (h : ComparedPathsApart r m fr fn i site callee) {a b : ComparedPart}
     {ea eb : CallEffect} (ha : Selection r m fr fn i a ea) (hb : Selection r m fr fn i b eb)
     (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
       (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
@@ -459,7 +459,7 @@ theorem selected_apart (h : ArgumentsApart r m fr fn i site callee args) {a b : 
       rw [no]
       rfl
 
-private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
+private theorem compatible_of (h : ComparedPathsApart r m fr fn i site callee) {a b : ComparedPart}
     {ea eb : CallEffect} (ha : Chosen r m fr fn i site callee a ea) (hb : Chosen r m fr fn i site callee b eb) :
     a.compatible b = true := by
   unfold ComparedPart.compatible
@@ -540,8 +540,8 @@ The proof of an activation's entry does not use this theorem:
 at the function's own first point. The fixtures use it to go from the judgment
 of one call to the states' comparison (`Fixtures/ComparedCalls.lean`,
 `Fixtures/EntryRanges.lean`). -/
-theorem comparedApart_of_apart {σ : StateSetting} {sig : EntrySig σ} {store : Store}
-    {params : List (RootEntry σ.toRelSetting)} (h : ArgumentsApart r m fr fn i site callee args)
+theorem comparedApart_of_paths {σ : StateSetting} {sig : EntrySig σ} {store : Store}
+    {params : List (RootEntry σ.toRelSetting)} (h : ComparedPathsApart r m fr fn i site callee)
     (all : (comparisonParts σ sig store params).any (chosen r m fr fn i site callee) = true) :
     comparedApart σ sig store params = true := by
   unfold comparedApart
@@ -566,6 +566,12 @@ theorem comparedApart_of_apart {σ : StateSetting} {sig : EntrySig σ} {store : 
       · obtain ⟨ea, _, ha'⟩ := List.any_eq_true.mp ha'
         obtain ⟨eb, _, hb'⟩ := List.any_eq_true.mp hb'
         exact compatible_of h (chosen_of ha') (chosen_of hb')
+
+theorem comparedApart_of_apart {σ : StateSetting} {sig : EntrySig σ} {store : Store}
+    {params : List (RootEntry σ.toRelSetting)} (h : ArgumentsApart r m fr fn i site callee args)
+    (all : (comparisonParts σ sig store params).any (chosen r m fr fn i site callee) = true) :
+    comparedApart σ sig store params = true :=
+  comparedApart_of_paths h.toComparedPathsApart all
 
 end Compared
 

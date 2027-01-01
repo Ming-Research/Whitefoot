@@ -175,6 +175,13 @@ def writtenRanges (decl : Tree) : List (String × RangeMode) :=
       else none
     else none
 
+/-- Only the two REF-4 spellings capture a count. The shared run mode
+of `writtenRanges` also represents the ordered entries selected by a key set. -/
+def writtenCapturedLength (decl : Tree) (name : String) : Bool :=
+  (writtenParams decl).any fun (x, n, kids) =>
+    x == name && hasLeaf kids "&" &&
+      (hasLeaf kids "[" || n.tokens.head?.any (·.text == "Run"))
+
 /-! ## The selection an entry writes -/
 
 /-- The part of a window a name after a dot writes [WIN-2]. -/

@@ -140,6 +140,7 @@ mod tests {
                 name: format!("type{index}"),
                 link_name: format!("type{index}"),
                 stable: None,
+                display: None,
                 id: IrNominalId(index as u32),
                 kind,
                 handler_words: 0,

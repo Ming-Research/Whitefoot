@@ -204,3 +204,58 @@ build these callers, execute sequential and parallel outputs, and check the
 exact release ledger. They run
 through canonical `make check`; there is no separate library test stage or
 Makefile. Research experiments remain explicitly invoked outside that gate.
+
+## Float and integer text
+
+[`std::float_text`](float_text/module.wfm) reads text as `f64` or as an
+[80-bit extended number](#80-bit-extended-numbers) and writes both and `i64`
+into caller-owned byte windows in Whitefoot. It uses
+no heap allocation or host calls. The interface records carry the contract of
+each operation. A write takes `destination`, `start` and `end` with
+`start <= end <= destination^.len`, writes only inside `[start, end)`, and
+returns the index after the last byte written, or `WriteTooSmall` (for the
+extended number `FixedTooSmall`) carrying the length the text needs, leaving
+the window unchanged.
+
+| Operation | Contract |
+| --- | --- |
+| `i64_write` | The shortest decimal text of the integer, with a leading `-` for a negative value; at most `integer_text_max` bytes. |
+| `digits_write` | Lays out a `FloatDigits` with `precision` (1 to 17) in the `%g` style: fixed notation when the decimal exponent is at least -4 and below the precision, otherwise `d.ddde+XX` with at least two exponent digits; trailing zeros are dropped; at most `float_text_max` bytes. |
+| `f64_read` | Reads a decimal number that fills the whole window and returns the correctly rounded `f64` (ties to even), `ReadSyntax`, or `ReadOverflow` and `ReadUnderflow` carrying the infinity or zero the value rounds to. |
+| `f64_shortest` | The fewest decimal digits that read back as the same `f64` (the nearest such digits, then the even one), or `NonFinite` for an infinity or NaN. |
+| `f64_significant` | The value correctly rounded to a given count (1 to 17) of significant digits. |
+| `extended_read` | Reads the whole window as C's `strtold` does, decimal or hexadecimal or `inf`, `infinity` or `nan` in any case, and returns the correctly rounded number (ties to even), or the same three errors as `f64_read`. A leading space and a NaN payload are `ReadSyntax`. |
+| `extended_write_fixed` | C's `%.{places}Lf` text for 0 to 16,445 places, rounded from the exact value with ties to even; at most `extended_text_max` bytes. `FixedNotFinite` reports an infinity or NaN. |
+
+Both digit selectors return `Infinite(negative: ...)` for infinities and
+`NotANumber()` for every NaN. The caller chooses their spelling. For a finite
+value, pass the selected digits to `digits_write`. Use precision 17 for the
+shortest digits or the requested precision for significant digits. The
+layout step does not round the digits again.
+
+## 80-bit extended numbers
+
+[`std::extended`](extended/module.wfm) computes in the x87 80-bit extended
+format, C's `long double` on x86-64 Linux, with integer operations alone, so
+its results are the same on every target. They have x87's bits, with one
+difference: there is one NaN, where x87's have a sign and a payload.
+
+| Operation | Contract |
+| --- | --- |
+| `extended_from_i64` | The integer's value, always exact. |
+| `extended_add`, `extended_subtract`, `extended_multiply`, `extended_divide` | The exact result rounded once to nearest, ties to even. Zeros, infinities and invalid operands give what x87 gives with its exceptions masked. |
+| `extended_ceiling` | The least integral number at or above the value; a value above -1 and below zero gives negative zero. |
+| `extended_to_i64` | The value with its fraction dropped, or `None` for NaN, an infinity and a value outside `i64`. |
+| `extended_round` | A magnitude of up to 128 bits and a note of anything below them, rounded once to the format. |
+| `significand_rounds_up` | Whether dropped bits round the kept ones up, to nearest with ties to even: the decision `extended_round` makes, for rounding to another format. |
+| `extended_zero`, `extended_infinity`, `extended_nan` | The zero or infinity of a sign, and the NaN. |
+
+Its text is in `std::float_text`. This gives whole milliseconds, rounded up,
+for a number of seconds, as `extended_to_i64`'s result:
+
+```whitefoot
+let thousand = extended_from_i64(value: 1000_i64);
+let product = extended_multiply(left: seconds, right: thousand);
+let whole = extended_ceiling(value: product);
+let milliseconds = extended_to_i64(value: whole);
+```

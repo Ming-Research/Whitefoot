@@ -1,0 +1,27 @@
+struct Row {
+  a: Array<Array<u64, 2>, 2>;
+  b: Array<Array<u64, 2>, 2>;
+}
+
+fn edit(rows: &Array<Row, 2>, n: u64, r: u64, s: u64, i: u64, j: u64) -> done: unit writes(rows) contract {
+  requires r < 2_u64;
+  requires s < 2_u64;
+  requires i < 2_u64;
+  requires j < 2_u64;
+  requires i != j;
+  requires rows^[s].a[1_u64][j] == 7_u64;
+} {
+  let x = &rows^[r].a[1_u64..2_u64];
+  for (k in 0_u64..n) {
+    set x = &rows^[r].b[1_u64..2_u64];
+  }
+  if 0_u64 < x^.len {
+    set x^[0_u64][i] = 5_u64;
+  }
+  invariant kept: rows^[s].a[1_u64][j] == 7_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

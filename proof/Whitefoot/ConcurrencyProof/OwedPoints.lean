@@ -119,6 +119,7 @@ structure Fits (body : List Tree) (pos : SPos) (phase : Nat) : Prop where
   whole : phase = 14 → startsWhole body = true ∧ ∀ t, stmtAt body pos = some t → ReturnsAt t
   leaves : phase = 12 ∨ phase = 13 → ∀ t, stmtAt body pos = some t →
     t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" → ReturnsAt t ∧ ∀ x, ¬ Owed body pos 0 x
+  final : phase = 4 ∨ phase = 9 → ∀ t, stmtAt body pos = some t → ReturnsAt t
 
 /-- A phase that says nothing of its statement but that it binds no starting
 call. -/
@@ -129,19 +130,21 @@ def Quiet (phase : Nat) : Prop :=
 theorem Fits.quiet (other : ∀ t, stmtAt body pos = some t → spawnBinding? t = none) (quiet : Quiet phase) :
     Fits body pos phase := by
   obtain ⟨h4, h5, h6, h9, h10, h12, h13, h14, _⟩ := quiet
-  refine ⟨fun t r at' start => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
+  refine ⟨fun t r at' start => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
   · rw [other t at'] at start
     cases start
   all_goals omega
 
 theorem Fits.begin (h : phase = 0 ∨ phase = afterPartMove) : Fits body pos phase := by
   have : phase = 0 ∨ phase = 11 := h
-  refine ⟨fun t r at' start => h.elim .inl fun h => .inr (.inl h), fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
+  refine ⟨fun t r at' start => h.elim .inl fun h => .inr (.inl h), fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_,
+    fun h => ?_⟩
   all_goals omega
 
 theorem Fits.join (at' : stmtAt body pos = some t) {r : String × List Tree} (start : spawnBinding? t = some r)
     (h : phase = 5 ∨ phase = 6) : Fits body pos phase := by
-  refine ⟨fun _ _ _ _ => .inr (.inr h), fun _ => ⟨t, r, at', start⟩, fun h => ?_, fun h => ?_, fun h => ?_⟩
+  refine ⟨fun _ _ _ _ => .inr (.inr h), fun _ => ⟨t, r, at', start⟩, fun h => ?_, fun h => ?_, fun h => ?_,
+    fun h => ?_⟩
   all_goals omega
 
 /-- Where a walk arrives the phase fits. -/
@@ -193,7 +196,7 @@ theorem goes_leaving (other : ∀ t, stmtAt body pos = some t → spawnBinding? 
     (ends : ∀ t, stmtAt body pos = some t → t.stmt.prod = "return_stmt" ∨ t.stmt.prod = "let_stmt" →
       ReturnsAt t ∧ ∀ x, ¬ Owed body pos 0 x) : Goes body pos (pos, phase) := by
   refine ⟨fun _ => owed_plain (by omega) (by omega), ⟨fun t r at' start => ?_, fun h => ?_, fun h => ?_, fun h => ?_,
-    fun _ => ends⟩, by show phase ≠ 4; omega, by show phase ≠ 9; omega, by show phase ≠ 10; omega,
+    fun _ => ends, fun h => ?_⟩, by show phase ≠ 4; omega, by show phase ≠ 9; omega, by show phase ≠ 10; omega,
     by show phase ≠ 16; omega⟩
   · rw [other t at'] at start
     cases start
@@ -203,6 +206,7 @@ theorem goes_leaving (other : ∀ t, stmtAt body pos = some t → spawnBinding? 
         | exact .inl h
         | exact .inr (.inl h)
         | exact .inr (.inr h)
+        | exact .inr (.inl (h.imp_right .inl))
     omega
 
 /-- An edge that stays in the atomic block around its statement, or one of a

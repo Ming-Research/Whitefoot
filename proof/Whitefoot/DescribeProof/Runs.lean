@@ -29,13 +29,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 theorem return_run {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c : C}
     {derives : State σ → Obligation → Bool} {p q : P} {a b : ArrivalAt σ} {before after : SValuation → Prop}
-    {a1 a2 : ArrivalAt σ} {args : SValuation → Prop} (run : SymRun σ c derives p a before)
+    {a1 a2 : ArrivalAt σ} {args : SValuation → Prop} {good : P → ArrivalAt σ → (SValuation → Prop) → Prop}
+    (run : SymRun σ c derives good p a before)
     (back : SymReturn c derives p a before a1 args a2 q b after) :
-    SymRun σ c derives q b after := by
-  cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ acts returned entry posts invs rest =>
-    exact .continuation q p pre post info st a a1 a2 b before args after params result into at_ run acts returned
-      entry posts invs rest
+    SymRun σ c derives good q b after :=
+  .continuation q p a a1 a2 b before args after run back
 
 theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (h : R.Traced src s act ms p a inputs) :
@@ -138,7 +136,7 @@ theorem noneTaken_before {m m0 : Machine SourcePt} {before : List (Machine Sourc
 
 section Records
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),

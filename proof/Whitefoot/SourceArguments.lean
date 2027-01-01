@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # A site's argument evaluations and those of the source [PAR-1]

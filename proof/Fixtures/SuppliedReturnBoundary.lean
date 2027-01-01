@@ -78,7 +78,8 @@ private def childPoints (l : Linked) : NodeMap SourcePt Ty where
       | .source _ => none
       | .enter i => some (i, true)
       | .resume i => some (i, false)
-    let _ ← l.code.definitions[i]?
+    let d ← l.code.definitions[i]?
+    guard (first || d.after.isSome)
     return ⟨l.src.fns.length + i, i, first, none⟩
 
 private def joined : Option Bool := do
@@ -88,26 +89,34 @@ private def joined : Option Bool := do
   let [last] := call.ends | none
   let result := (Held.owned (codeV 5)).received
   let ms := p.run l
-  let (parent, act, entry, args, toPlace, born) ← (ms.zip (ms.drop 1)).findSome? fun (m, born) =>
+  let (parent, act, entry, args, toPlace, born, childId, resume) ← (ms.zip (ms.drop 1)).findSome? fun (m, born) =>
     (readyOf m).findSome? fun (s, g) =>
       match rowOf l m s g with
-      | some (.ok _ _ (.start pt args (some dest) _ _)) => some (s, g.act, pointOf pt, args, dest, born)
+      | some (.ok _ _ (.start pt args (some dest) next none)) =>
+        let child := g.origin ++ [(m.counts g.origin).started]
+        some (s, g.act, pointOf pt, args, dest, born, child, pointOf next)
       | _ => none
   guard (!args.isEmpty)
   let .enter index := LinkedPoints.linkedAt entry | none
   let definition ← l.code.definitions[index]?
-  guard (definition.fn.name == "shared_close#1")
+  guard (definition.fn.name == "shared_close#1" && definition.entry == .enter index &&
+    (childPoints l).entryFunction entry == some (l.src.fns.length + index))
+  let after ← born.strand? parent
+  let caller ← after.frames.head?
+  guard (caller.act == act && caller.point == resume && caller.children.contains childId)
   let identifies := fun (frames : List (Frame SourcePt)) =>
     Strands.lastFn (childPoints l) frames == some (l.src.fns.length + index)
   return call.kind == "joined" && last.strands.any fun st =>
     match st.frames, st.resultTo with
     | [f], some dest =>
+      st.id == childId && f.act == (childId, 0) && (childPoints l).entryFunction f.point == none &&
       identifies st.frames && (ms.all fun m =>
         match m.strand? st.id with
         | none => true
         | some child => child.completed || identifies child.frames) &&
       dest == toPlace && (born.strand? st.id).any (fun child =>
-        identifies child.frames && child.resultTo == some dest && child.frames.any (fun h => h.point == entry && h.act == f.act) &&
+        identifies child.frames && child.resultTo == some dest && child.resultRelease.isNone &&
+          child.frames.any (fun h => h.point == entry && h.act == f.act && h.origin == childId) &&
           args.all fun (x, a) => born.store.root? (.binding f.act x) == some a) &&
       (ms.any fun m => (readyOf m).any fun (s, g) =>
         s == parent && g.act == act && g.children.contains st.id &&

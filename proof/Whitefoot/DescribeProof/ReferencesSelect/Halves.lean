@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.References
 
 /-!
 # The two halves of what a live reference selects

@@ -520,7 +520,10 @@ impl<'unit> Checker<'_, 'unit> {
         _counters: &mut super::ControlCounters<'_>,
         scope: ControlScope<'_>,
     ) -> Result<StatementResult, CheckStop> {
-        let FunctionContext { check_context, .. } = context;
+        let FunctionContext {
+            check_context,
+            function,
+        } = context;
         let [target_node] = self
             .types
             .declarations
@@ -652,6 +655,7 @@ impl<'unit> Checker<'_, 'unit> {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         }
         self.body.note_atomic_write(node, places);
+        self.check_repeatable_write(function, target_node, places, bindings)?;
         self.types.invalidate_references_with_separation(
             bindings,
             places,

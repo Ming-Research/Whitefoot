@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.CountReturns
 public import Whitefoot.OwnProofs.Receivers
 public import Whitefoot.OwnProofs.RowTyped
 public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # Every machine of a run counts its handles
@@ -869,8 +870,6 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     ∃ fn j b node, CountControls.Taken R m st f callers store evs ctl (m.afterRow st.id store evs) fn j b node
       hist hist' m₂ := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
   have strands : (m.afterRow st.id store evs).strands = m.strands := by
     simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
   have counts : ∀ o, (m.afterRow st.id store evs).counts o = m.counts o := fun o => by
@@ -878,9 +877,7 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
   have row : Hold.RowStep R m st f callers store ctl (m.afterRow st.id store evs) fn j b node :=
-    ⟨mem, frames, running.2.2.2.2.1, shape.redirect, running.2.2.2.1, rf,
-      fun a x hpr => row_roots reach (hold_inv reach) running res rf frames hpr, strands,
-      by rw [Machine.afterRow_store], counts⟩
+    ⟨row_ran reach (hold_inv reach) running res frames strands (by rw [Machine.afterRow_store]) counts, rf⟩
   have fresh_ : ∀ o ob, (o, ob) ∈ (m.afterRow st.id store evs).objects → o.2 < (m.counts o.1).creations := by
     intro o ob h
     obtain ⟨ob', h⟩ := claims_objects _ _ h
@@ -901,7 +898,8 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     rw [Machine.afterRow_store] at active
     rcases root.before grows names.1 with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
     · have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
-      exact ((row_typed rows plain reach run count.registry once (count.typed H before) running res).1 r t old).mono
+      exact ((row_typed rows plain reach run count.registry once (count.typed H before) running res
+        rf.point rf.body rf.hn).1 r t old).mono
         grows.keeps
     · refine good_root fun v here => absurd (active _ _ _ here) ?_
       have exec := res
@@ -927,8 +925,8 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     exact ⟨H, grows⟩
   · obtain ⟨rows, plain, H, before, grows⟩ := listed H' eq
     have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
-    exact grows.keeps _ ((row_typed rows plain reach run count.registry once (count.typed H before) running res).2 fn j
-      b node e rf.point rf.body rf.hn there p mem)
+    exact grows.keeps _ ((row_typed rows plain reach run count.registry once (count.typed H before) running res
+      rf.point rf.body rf.hn).2 e there p mem)
   obtain ⟨new, added, _⟩ := ExitSeparate.afterRow_new m st.id store evs (ExitHistory.recording reach)
   rw [added]
   simp
@@ -969,6 +967,7 @@ theorem step (keeps : R.RowsKeepHandlesAt m) (bare : ∀ u, R.PassesThrough m u 
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have res : R.result m st f = .ok store evs ctl := ran
           simp only [frames, ran] at hss
+          replace hss := reach.plain running frames hss
           obtain ⟨fn, j, b, node, T⟩ := row_taken keeps joins reach run count listed names running frames res
           have none_ := bare m ⟨reach.2.2.1, .refl _⟩ st.id st f store evs ctl running res
           have recording : (m.afterRow st.id store evs).record = true :=
@@ -1025,7 +1024,7 @@ theorem typed_start (checks : R.EntryChecks) :
         · cases outer
     | state o =>
       obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .shared) rfl
-      obtain ⟨j, _, eq', _, type⟩ := (mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)).2
+      obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)
       obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
       exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
     | _ => exact root.elim
@@ -1065,7 +1064,7 @@ theorem initial (checks : R.EntryChecks) (law : LawfulCells R.tc) (home : R.orde
         exact .inr (.inl ⟨_, _, rfl⟩)
     · exact .inr (.inr (Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)))
   · obtain ⟨i, x, _, get, rfl⟩ := Machine.start_walk_mem h
-    obtain ⟨_, _, _, _, walked⟩ := entry.objects i x get
+    obtain ⟨_, _, _, walked⟩ := entry.objects i x get
     rw [walked]
     exact ReleaseWalks.releaseWalk_bare none_
   · exact List.contains_iff_mem.mp (Machine.start_rootExists (EntryStart.mem_of_lookup root))
@@ -1075,7 +1074,7 @@ theorem initial (checks : R.EntryChecks) (law : LawfulCells R.tc) (home : R.orde
     simp [hands, part, mark, claimed, kids, awaited, Mode.begun, Machine.start, Machine.startAt]
   · obtain ⟨i, x, rfl, get, _, value⟩ := state h
     obtain rfl := Held.owned.inj value
-    obtain ⟨_, t, _, fits, walked⟩ := entry.objects i x get
+    obtain ⟨t, _, fits, walked⟩ := entry.objects i x get
     obtain ⟨i', x', eq, get', rfl⟩ := Machine.start_walk_mem (EntryStart.mem_of_lookup walk)
     obtain rfl : i = i' := (Prod.mk.inj eq).2
     obtain rfl := Option.some.inj (get.symm.trans get')
@@ -1177,9 +1176,10 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
   · exact ⟨[], .still objects store walks ended source, fun _ h => (nomatch h), fun a ha _ => by rwa [store]⟩
   · have fresh : sh.next ∉ m.store.acts := fun h => sh.fresh (here.inv.acts _ h) rfl
     have none_ : (args.flatMap fun x => x.2.handleList) = [] := List.flatMap_eq_nil_iff.mpr fun x hx => by
-      obtain ⟨y, eq⟩ := refs x hx
-      rw [eq]
-      rfl
+      have ref := (refs x hx).reference
+      cases eq : x.2 with
+      | owned => rw [eq] at ref; cases ref
+      | ref | range => rfl
     have kept : ∀ y ∈ m'.strands, ∀ c ∈ y.frames, ∃ z ∈ m.strands, ∃ g ∈ z.frames, g.act = c.act := by
       intro y hy c hc
       rcases sh.mem hy with rfl | ⟨before, _⟩

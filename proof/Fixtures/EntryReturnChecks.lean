@@ -204,9 +204,17 @@ theorem returnedB_sound (constants : ∀ x, σ.constant x = none) {st : State σ
     simp only [Bool.and_eq_true] at e
     exact e
   · obtain ⟨no, held⟩ := namesRead_sound uses (List.mem_flatMap.mpr ⟨(s, tag), hs, hu⟩)
-    refine ⟨held, fun atEntry some_ => ?_⟩
+    refine .inl ⟨held, fun atEntry some_ => ?_⟩
     rw [no] at some_
     cases some_
+
+/-- A clause decided true at a return holds there, whatever its route. -/
+theorem exitHolds_of_decide {τ : RelSetting} {f : RelFrame τ} {result : String} {p : Stated × Option String}
+    (h : decideStated τ f p.1 = true) : ExitHolds τ f result p := by
+  obtain ⟨s, tag⟩ := p
+  cases tag with
+  | none => exact decideStated_holds h
+  | some _ => exact fun _ => decideStated_holds h
 
 /-- The inputs of the versions a call's writes make are what the store holds. -/
 def inputsB (st : State σ) (info : CallInfo σ) (a' : ArrivalAt σ) (w : SValuation) : Bool :=

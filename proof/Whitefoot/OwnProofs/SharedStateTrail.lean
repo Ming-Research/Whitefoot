@@ -50,7 +50,9 @@ theorem fresh {s : StrandId} (reach : R.Reached m) (made : Creates R m s o (.sha
   have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
   unfold rowStep at taken
   rw [same] at taken
-  simp only [frames, res, applyControl] at taken
+  simp only [frames, res] at taken
+  replace taken := reach.plain run frames taken
+  simp only [applyControl] at taken
   split at taken
   · rename_i N created
     have created : Kernel.create (m.afterRow st.id store es) st.id
@@ -110,7 +112,7 @@ private theorem retained {src : StepSource} (trail : Trail R m H) (source : Sour
     (free : ∀ z ∈ u.strands, o ∉ z.holding) :
     holdsFitExcept R.tc u.store t ⟨.state o, []⟩ [] = true := by
   have here := trail.reaches
-  obtain ⟨ob, look, _⟩ := listed_kind source.reached.1 trail o _ listed
+  obtain ⟨ob, look, _⟩ := listed_kind trail o _ listed
   have keep : HeldLive.Alive m o → (∀ z ∈ m.strands, o ∉ z.holding) →
       RootKept.Same (.state o) m.store u.store →
       holdsFitExcept R.tc u.store t ⟨.state o, []⟩ [] = true :=

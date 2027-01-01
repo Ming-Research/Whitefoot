@@ -161,7 +161,8 @@ For roots without call-updated families, each family uses one allocation
 containing one dense cell range per leaf,
 identity-filled for reductions or false-filled for marks. The recursive
 splitter halves those ranges with its iteration range. After the join,
-reductions visit flat cell offsets in leaf order followed by cell order;
+reductions visit flat cell offsets in leaf order followed by cell order and
+pass by each cell that still holds the identity;
 marks OR each cell's masks in leaf order and conditionally store its constant.
 Both combine into the current destination projection before freeing the slab. The scalar seed/result uses
 its existing independent recombination. A sequential world or zero-budget
@@ -572,3 +573,178 @@ with the complete 1,122-loop permission ledger byte-identical to the earlier
 one (report run 37919747342, check run 37918100371, Snowghost-wf branch
 `research/par-count-exp0f`). The count measures permission only, not
 runtime overlap or speed.
+
+## The join of a nested split
+
+### Fault
+
+The join of a split read every element of the array, combined the leaf's
+private cell with it and wrote it back, also where the leaf had accumulated
+nothing there. That is right only while nothing else accesses the array. An
+enclosing split whose iterations each write elements of their own keeps no
+private cells for them, since no two iterations share one, so its leaves write
+the original storage. The join of an inner split in one iteration then
+overwrote the elements other iterations were writing. Two adjacent calls that
+each split a loop over one array met in the same way.
+
+The indexed reductions themselves brought the fault: the merge 8feeba07a2
+(PR 274) gave a wrong result in 19 of 50 runs, its first parent 453f68b110 in
+none (run 53033405282). Every release that has them is affected, wrong in this
+many of 50 runs of the same program:
+
+| Release | Wrong |
+|---|---|
+| wf-d837678c6905 | 25 |
+| wf-af7665be672d | 21 |
+| wf-63b7cbb03820 | 33 |
+| wf-fdb30312b4ce | 27 |
+| wf-127a075cb4cc | 29 |
+| wf-c012c30e51f1 | 24 |
+
+### Repair
+
+The join loads the private cell first and passes the element by where the cell
+still holds the operation's identity. The identity is two-sided for every
+admitted operation, so the value is the same; a cell that holds anything else
+was accumulated by an iteration of that leaf, whose own accesses the
+permission of the enclosing layer has judged. The join of marks already wrote
+only marked elements.
+
+Each shape ran 30 times on four workers, on hosted runners of four cores, and
+once under ThreadSanitizer. One worker was right throughout.
+
+| Shape | Wrong before | Races before | Wrong after | Races after | Run |
+|---|---|---|---|---|---|
+| Rows of one array | 14 | 110 | 0 | 0 | 53034382155 |
+| Inner update under a condition on the outer binder | 1 | 3 | 0 | 0 | 53034382155 |
+| Array in a struct field | 15 | 102 | 0 | 0 | 53034382155 |
+| Record elements | 20 | 66 | 0 | 0 | 53034382155 |
+| Inline `Slots` | 13 | 49 | 0 | 0 | 53034382155 |
+| Inner loop that calls an accumulating helper | 16 | 44 | 0 | 0 | 53034382155 |
+| Inner loop in a callee | 18 | 79 | 0 | 0 | 53035014653 |
+| Three nested loops | 0 | 205 | 0 | 0 | 53035014653 |
+| Adjacent calls | 26 | 2 | 0 | 0 | 53039312628 |
+
+`tests/programs/parallel/nested_indexed_rows.wf` holds these shapes together
+with others for the remaining operations. With the shapes above alone, on four
+workers, it was wrong in 20 of 20 runs with 83 races before the repair, and in
+none of 20 with no race after it (run 53046354833).
+
+Marks, paged storage and an outer loop that runs in order were right before.
+What the extra branch costs a dense join was not measured.
+
+## The reads a split adds
+
+### Fault
+
+Before its first iteration a split loop read storage that the source does not
+read there: the length of the array it accumulates into, which sizes the
+private cells; every measure and `Box` pointer of the owner, where a call
+makes the updates and each leaf is given a copy of the owner; and the pointers
+its captures go through. A reference formed through a `Box` likewise loads the
+pointer where it is formed, on every path. PAR-1 and PAR-2 judge the accesses
+of the source, so they rightly grant the overlap with a statement or an
+iteration that writes one of these. The race was the implementation's: no run
+gave a wrong result. That a length may also have been read through a replaced
+pointer, from a block already released, is inferred from the code.
+
+`tests/programs/parallel/added_reads.wf` holds the shapes. Each ran first as a
+program of its own, on a hosted runner of four cores: ten times on one and on
+four workers, then once under ThreadSanitizer on four.
+
+| Shape | What is read early | What writes it | Races before, run 53056735040 | After | Run |
+|---|---|---|---|---|---|
+| `append_beside_split` | the length of `w` | an adjacent `place_back` on `w` | 1 | 0 | 53062160368 |
+| `sibling_window` | the length of `s.log`, for the copy of `s` | an adjacent `place_back` on `s.log` | 1 | 0 | 53062160368 |
+| `records` | the length of every `t[i].gate`, for the copy of `t` | another outer iteration's `place_back` | 6 | 0 | 53064107412 |
+| `records_certified` | the same, with a separation certificate | the same | 16 | 0 | 53064107412 |
+| `replaced_box` | the pointer in `cells^` | the outer iteration that replaces the `Box` | 2 | 0 | 53062160368 |
+| `replaced_box_certified` | the same, with a separation certificate | the same | 2 | 0 | 53062160368 |
+| `replaced_owner` | the pointer of an owned `Box` that a scalar reduction captures | a call in the iteration that replaces it | 1 | 0 | 53062160368 |
+| `early_reference` | the pointer behind `&b.inner`, formed on every path and used on one | the iteration that replaced `b` | 1 | 0 | 53062160368 |
+| `ancestor_scalar` | nothing that a run showed: the scalar beside a `Box`, copied with its owner | one outer iteration | 0 | 0 | 53062160368 |
+| `own_windows` | the length of a window the iteration itself appended to | the same iteration | 0 | 0 | 53062160368 |
+| `callee_records` | the length of every `t[i].gate`, for a copy of `t` made in a callee | another outer iteration, in its own record | 12, run 53081865141 | 0 | 53081865141 |
+| `callee_boxes` | the pointer of every `t[i].cells`, for a copy of `t` made in a callee | another outer iteration, in its own record | 14, run 53081865141 | 0 | 53081865141 |
+| `beside_records` | the length of every `t[i].gate`, for a copy of `t` made in a callee | an adjacent call, in another record | 1, run 53081865141 | 0 | 53081865141 |
+
+`conditional_helper`, whose helper reads the length of a sibling window under
+a condition, was run in two forms: that whose helper's row names the whole
+array showed 1 race before, the other none, and neither showed one after (run
+53064107412). The program as a whole showed 50 races before and none after in
+run 53081865141.
+
+### Repair
+
+1. A copied block keeps only the words the helper's declared row names, those
+   on the way to them, and the length of each run the leaves update. One list
+   says what is copied and what is judged. This cures `records`.
+2. An inner split takes the address of an owner's slot, not its pointer, also
+   where a loop around it may replace the owner. This cures `replaced_owner`.
+3. What is still read early is compared with the writes of the other
+   iterations and statements, by the prover and in the state that judged the
+   permission, in a certified loop too. Permission itself does not change.
+   For a call, that is the length of each window a written entry of the
+   callee's row goes into, and what a copy made in the callee keeps: a copy
+   keeps a length or pointer of every element, where the row names it of one.
+   A write that accumulates reaches no measure (PAR-4) and is left out, so a
+   row as wide as `writes(flags)` takes no layer away.
+4. A conflict of a loop that turns out not to split is dropped. For the
+   others, of two nested loops the inner one runs in order; two statements are
+   not handed out together where a split inside one of them reads what the
+   other writes, and the loop still splits; a loop whose iterations form a
+   reference early runs in order, and splits again once the reference is
+   formed where it is used. `--par-ledger` names the read, the write and the
+   loop.
+
+The 215 other programs under `tests/programs` have the same `--par-ledger`
+lines on the unfixed compiler, on this one without the comparison of a
+callee's copies (run 53075292907), and with it (run 53081865141).
+
+### A split in a callee of a loop
+
+A callee's split may read two kinds of word early that the callee's row does
+not name, and the conflict is then between that split and the outer loop.
+
+What a copy keeps of every element. In `callee_records` each iteration appends
+to the window of its own record `t[i]` and calls `gated_row`, whose row reads
+`t[i].gate.len` and writes `t[i].flags`. Every iteration touches its own record,
+so the permission grants the loop. The split inside the callee gives each leaf
+a copy of `t` that keeps the length of every record's window. Comparing the
+row's own entry misses this, and an earlier state of this repair did: 16 races
+on the program alone, 15 for `callee_boxes`, where the word is a pointer, and 1
+for `beside_records`, an adjacent statement (run 53081865141). Each such word is
+now compared. It counts only where a split in the callee makes a copy that
+keeps it: a callee given its own record alone, one that names the record by a
+reference before its loop, and one that reads the length itself and copies it
+for no leaf keep the outer loop's split.
+
+For either kind of word, the outer loop splits. The conflicting call enters
+the sequential clone, even inside a guard or a nested chunk. Other calls
+of the same function can still split its loop. Lowering checks that every
+required call was found in the chunk tree. The IR validator checks that
+each marked value is a call result.
+
+Run 53097300226 compared the unfixed compiler with this choice. With four
+workers ThreadSanitizer reported 14 races in `callee_records`, 13 in
+`callee_boxes`, 17 in `callee_guarded`, 3 in `callee_nested` and 48 in the
+combined program before the repair, and zero in each after it. The combined
+program gave the expected values in five runs each on one and four workers
+on both compilers. Withholding inherited marks and bypassing the check
+brought back four reports in `callee_nested`. With the check enabled,
+withholding them failed rewriting at the missing call. Compared with
+declining the outer loop, only the combined program's ledger changed among
+216 program inputs (call grain excluded).
+
+The length of a window that a written entry goes into. No outer loop was found
+that meets this one. The row names `w[i]`, so the call must show `i < w.len`.
+Where another iteration changes that length, the proof either reads the length
+in the source, and the permission compares that read, or rests on an invariant
+of the loop, and the permission refuses a proof that rests on an earlier
+iteration. Loops with such an invariant were refused with and without a
+certificate (run 53064107412). A type invariant does not help: after the append
+it is no longer known at the loop's head (run 53065998446). An empty range of
+`w`, which needs no length, is rejected with a certificate and refused overlap
+without one; a `Box` replaced beside a row behind its pointer meets that row
+whatever the range (run 53072050542). A guard that reads the length inside the
+iteration was not run; that the permission refuses it is inferred from PAR-2.

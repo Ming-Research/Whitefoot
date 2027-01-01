@@ -774,17 +774,10 @@ theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hi
   obtain ⟨_, s0, r0, last⟩ := T.row.rf.edge
   have sh := (hold_inv T.reach).sh st T.row.hmem
   rw [T.row.hfr] at sh
-  simp only [ExitFacts.stackHolding] at sh
-  obtain ⟨fn', j', b', hn, hb, sh⟩ := sh
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans hn))
-  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans hb)
-  split at sh
-  · split at sh
-    · exact sh.elim
-    · exact sh
-    · rename_i x eq
-      exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2 s0 r0 rfl).elim
+  rcases HoldingChanges.stackHolding_node sh T.row.rf.point T.row.rf.body with ⟨_, sh⟩ | ⟨_, _, sh⟩ | ⟨x, _, eq, _⟩
   · exact sh
+  · exact sh
+  · exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2 s0 r0 rfl).elim
 
 theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m₂) (outer : st.id = [])
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)

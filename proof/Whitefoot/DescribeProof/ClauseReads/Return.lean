@@ -1,8 +1,10 @@
 module
 
+public import Whitefoot.DescribeProof.Returns.Turns
 public import Whitefoot.DescribeProof.ClauseReads.ReturnUses
 public import Whitefoot.DescribeProof.ClauseReads.Joined
 public import Whitefoot.StateProof.RunConstants
+public import Whitefoot.DescribeStatements.ClauseReads
 
 /-!
 # What a call's return reads is there (part L8)
@@ -103,6 +105,7 @@ theorem joined_available (reads : R.Reads src) (laws : StateLaws (R.setting src)
     (passed : ReturnArgs (R.setting src) st' info v params) (ended : ResultEntry (R.setting src) info result)
     (stand : ∀ x, ((R.setting src).constant x).isSome = true → (z.get? ⟨.constant x, []⟩).isSome = true) :
     ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
+      info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a z history) := by
   have none_ := joined_passes_none reads phase into row
   refine return_available_values laws plain (returnShape_of formed) formed passed ended stand fun e he => ?_
@@ -111,10 +114,9 @@ theorem joined_available (reads : R.Reads src) (laws : StateLaws (R.setting src)
   · rw [none_] at look
     cases look
 
-/-- Each reference parameter that a clause of a return reads through is there
-in the machine in which the callee's body ended (`PassedThere`): the reference
-the callee was passed is still valid, and what it names holds what its type
-says, in the store before the call and in the one after it. The predicate selects the callees under consideration. -/
+/-- Each selected reference belongs to the activation that received the
+call. Use its entry history after replacement and the physical history
+otherwise. The returned contents always come from the end of the call. -/
 def PassedAtReturn (R : Reader) (src : SourceProgram) (of : SourcePt → String → Prop) (prior : List (Machine SourcePt)) :
     Prop :=
   ∀ s act made earlier g strand store events entry passed dests resume,
@@ -129,11 +131,13 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (of : SourcePt → String 
       (.call entry passed dests resume) a1 args → args v →
     CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ReturnArgs (R.setting src) (st.applyAll before) info v params →
-    ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
-    a2.history = R.history src atEnd.trace →
+    ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd →
+    ParametersAtEntry (g.origin, (made.counts g.origin).acts) params →
+    (∀ first, (first :: made :: earlier) <:+ prior →
+      a2.history = R.history src (contractHistory (g.origin, (made.counts g.origin).acts) h.act first.trace atEnd.trace)) →
     (∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
-      ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
+      info.capturedCount u = false → ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
         PassedThere (R.setting src) a1.store a2.store a2.history atEntry e
 
 /-- A host call has no return clause that selects a referent. -/
@@ -158,7 +162,7 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     ReturnReadsOf R src of m prior := by
   refine ⟨?_⟩
   intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
-    state traced source taken given hv covers passed ended kept ends posts
+    state traced source taken given hv covers passed ended kept ends
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k h => (reads.constants x ty k h).1
   have formed := continuation_formed code into state
@@ -182,13 +186,23 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
   | joined dest next t under n later h rs child returns alone to_ entry =>
     have phase := ready_sourcePhase (calls made mem) row.ready
     exact joined_available reads laws plain phase into row.row formed passed ended stand
-  | body entry given_ dests resume h rs callee atEntry =>
+  | body entry given_ dests resume _ _ _ atEntry =>
     obtain ⟨named, _, w, held, _⟩ := ended
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
       (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
+    obtain ⟨h, rs, callee, view⟩ := history entry given_ dests resume rfl
+    have atFirst : ∀ first, (first :: made :: earlier) <:+ prior →
+        a2.history = R.history src (contractHistory (g.origin, (made.counts g.origin).acts)
+          h.act first.trace atEnd.trace) := by
+      intro first sub
+      have full := sub.trans (List.suffix_cons m prior)
+      have len : earlier.length + 1 ≤ prior.length := Nat.le_of_succ_le_succ full.length_le
+      have found : (fromStart (m :: prior))[earlier.length + 1]? = some first :=
+        (DescribeProof.Returns.turn_get m prior len).trans (congrArg some (DescribeProof.Returns.turn_eq full))
+      simp only [view, bodyHistory, found, Option.getD_some]
     exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
       inputs args params v into (select entry _ source) state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
-      atEntry history same
+      atEntry atFirst same
 
 end ClauseReads
 end Kernel

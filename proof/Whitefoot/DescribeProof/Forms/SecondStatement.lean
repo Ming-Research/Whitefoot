@@ -239,6 +239,22 @@ theorem row_kids {s e : Tree} (grown : Grown s) (form : s.prod = "let_stmt" → 
   simp only [List.mem_cons, List.not_mem_nil, or_false] at others
   rcases others with is | is | is <;> simpa [rowExprs, is] using mem
 
+/-- Recover the source operand of a second row. Only a return needs
+the number of expressions on the rewritten row. -/
+theorem moved_row_kids {s : Tree} {scope : List (String × String)} {move : PartMove}
+    (grown : Grown s) (form : s.prod = "let_stmt" → formOf s = none)
+    (moved : partMove? scope s = some move)
+    (single : s.prod = "return_stmt" → ∃ x, move.stmt.kids.filter (·.prod == "expr") = [x]) :
+    ∃ original, RowKids original s := by
+  by_cases ret : s.prod = "return_stmt"
+  · obtain ⟨_, one⟩ := single ret
+    obtain ⟨original, _, back, _⟩ := SourceStarts.moved_return moved ret one
+    refine ⟨original, row_kids grown form ?_ (fun _ => back)⟩
+    rw [SourceStarts.return_rows ret, back]
+    exact List.mem_singleton.2 rfl
+  · obtain ⟨original, inside⟩ := List.exists_mem_of_ne_nil _ (SourceStarts.moved_rows moved)
+    exact ⟨original, row_kids grown form inside (fun eq => absurd eq ret)⟩
+
 /-! ## A call with other arguments -/
 
 /-- The children of a call with the operands `ops`, as `withOperands` gives them. -/

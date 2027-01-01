@@ -528,6 +528,18 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
 #guard loopEdges "continue" == some [
   [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
+/-- An atomic statement gives no control, so its body is left unread. The
+record holds the statement, its guard and its block [SHARE-2]. -/
+def atomicEdges : Option (Nat × List Bool) := do
+  let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
+    "  atomic v = &c when v^ == 0_u64 {\n    set v^ = 1_u64;\n  }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let r ← recordBody b (← b.source.fn? "main")
+  let ss := r.scope.d.stmts
+  return (ss.length, (List.range ss.length).map fun i => (recordTargets ss i).isSome)
+
+#guard atomicEdges == some (4, [false, false, true, true])
+
 end Kernel.ReadProgram.Fixtures
 
 namespace Kernel.ReadProgram.Fixtures
@@ -700,12 +712,11 @@ def offsetUses : Option Bool := do
 #guard offsetUses == some true
 
 /-- Compare with the pre-existing chapter 9 boundaries. The declaration
-record still lists the atomic statements and starting call as unread. -/
+record holds the atomic statements and the starting call. -/
 def firstBoundaries : Bool := Id.run do
   let src := processBundle (include_str "../../tests/programs/bound_context_block_end.wf")
-  let forms := (ReadRecords.unreadProgram src).map (·.form)
   let b := builtOf given src
-  return forms.contains .atomicStmt && forms.contains .spawnCall &&
+  return (ReadRecords.unreadProgram src).isEmpty &&
     Probe.FirstCaseCalls.prog.all fun f =>
       match b.callables.find? (·.inst.fn.name == f.name) with
       | none => false

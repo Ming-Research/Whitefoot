@@ -272,7 +272,6 @@ pub(crate) fn actual_offset(
         {
             CapturedTerm::Place(
                 places.intern(super::places::ResolvedPlace {
-                    atomic_aliases: Vec::new(),
                     root: super::places::PlaceRoot::Binding(*root),
                     path: projections
                         .iter()

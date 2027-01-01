@@ -208,11 +208,8 @@ def updates (p : Prog) (saved : Place → Place := id) : List Update :=
 def nextSlot (q : Place) : Place := { q with path := q.path.dropLast ++ [1] }
 
 -- The states accept both programs and cover each machine of their runs.
-#eval report "updates beside an append" [byBinding, byReference]
--- Without the read, the callee's append is refused, and so its postcondition.
-#eval StartedArguments.expect "a row of the two writes alone"
-  (writesAlone.linked.toList.flatMap fun l => writesAlone.refusals l (writesAlone.sym l))
-  ["a requirement at [0].0 call is not derived", "push_and_bump at [1], phase 0, exit 0: refused"]
+-- A row of the two writes alone gives the length the callee forwards.
+#eval report "updates beside an append" [byBinding, byReference, writesAlone]
 #eval StartedArguments.expect "an update beside an append" (updates byBinding)
   [{ pos := [2], place := true, valid := true, typed := true, regions := true }]
 #eval StartedArguments.expect "an update through a reference beside an append" (updates byReference)

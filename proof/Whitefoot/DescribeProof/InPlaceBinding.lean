@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+public import Whitefoot.DescribeProof.Expressions.CallPoints
 public import Whitefoot.DescribeProof.InPlaceDiscard
 
 /-!
@@ -16,6 +18,67 @@ namespace Kernel.DescribeProof.InPlaceCalls
 
 open FormsProof Arrivals
 open _root_.Kernel.DescribeProof.Formed (early0)
+
+open RootTypes in
+/-- A successful operation in a local opening cannot be a tuple call
+or a destructuring of a place. This also applies to a rewritten row:
+the phase here belongs to stmtRow, not to the arriving frame. -/
+theorem operation_let_form {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {pi : PosInfo} {pos : SPos} {caller : Option SiteCaller}
+    {act : ActId} {e : Tree} {dc : DeclaredCall σ}
+    (kind : pi.stmt.prod = "let_stmt") (one : (among letParts pi.stmt.kids).length ≤ 1)
+    (called : RowCall pi.stmt e)
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (runs : ∀ why, stmtRow (fun q _ => q) prm src posInfo ⟨fn.name, pos, 0, caller⟩ act fn pi ≠ .outside why) :
+    formOf pi.stmt = none := by
+  cases form : formOf pi.stmt with
+  | none => rfl
+  | some pair =>
+    obtain ⟨k, shape⟩ := pair
+    exfalso
+    rcases CallShape.let_form kind form with rfl | rfl
+    · cases found : pi.stmt.kids.find? (·.prod == "call") with
+      | none =>
+        apply runs "a result list bound from no call"
+        simp only [stmtRow, early0, kind, form, BEq.rfl, ↓reduceIte, found]
+      | some c =>
+        have expr := EntryCalls.rowCall_same (fun _ => one)
+          (.tuple kind (by rw [form]; rfl) found) called
+        obtain ⟨body, _, target⟩ := operation_path decl inside
+        apply runs "a result list bound from no function"
+        simp only [stmtRow, early0, kind, form, BEq.rfl, ↓reduceIte, found, Option.bind_some,
+          expr, body, target]
+    · cases found : pi.stmt.kids.find? (·.prod == "place") with
+      | none =>
+        apply runs "a destructuring of no place"
+        simp only [stmtRow, early0, kind, form, ↓reduceIte, found]
+      | some p => exact CallShape.no_place kind (fun _ => one) found called
+
+/-- Identify the statement from the actual continuation and the
+expression from the operation walk before eliminating the two forms. -/
+theorem opening_let_form {R : Reader} {src : SourceProgram} {fn : SourceFn}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt}
+    {strand : Strand SourcePt} {s0 stmt : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+    {e : Tree} {dc : DeclaredCall (R.setting src)} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt}
+    (here : Here R src m prior sid f strand fn s0 st inputs)
+    (point : CallPoints.At R src f.point fn stmt rd fuel written)
+    (kind : stmt.prod = "let_stmt") (called : RowCall stmt e)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (inside : dc.endsRow = false)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none) : formOf stmt = none := by
+  obtain ⟨pi, rfl, _, _, row⟩ := point.row
+  have source := (here.row ran ordinary).resolve_right fun h => by
+    have phases := point.phase
+    unfold afterPartMove at phases
+    omega
+  rw [source, row] at ran
+  refine operation_let_form (fn := fn) (pi := pi) (pos := f.point.pos) (act := f.act) (caller := none)
+    kind (point.one kind) called decl inside fun why outside => ?_
+  rw [outside, execRow] at ran
+  cases ran
 
 /-- A direct binding continues after its own statement. A delivery
 continues after the initializer that supplies the binding. -/
@@ -118,9 +181,76 @@ variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
   {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
 
+/-- Discharge a staged return before splitting on the source statement.
+Otherwise retain the actual local reading and operation witness, also
+when the frame is at the second row of a move. -/
+theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (expressions : EveryDescribed ExpressionsTake)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (noCall : ∀ entry given dests resume, ctl ≠ .call entry given dests resume)
+    (noJoin : ∀ dest next, ctl ≠ .joinOne dest next)
+    (noHost : ∀ host args waits dest writes next, ctl ≠ .host host args waits dest writes next)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (passes : PassesCall (R.symbolic src) (SPt.of g.point))
+    (others : OthersKeep R src env made earlier) :
+    OperationReturns R src m prior s f made earlier g store events ctl ∨
+      ((∀ q, ctl = .goto q → q.caller = none) ∧
+       ∃ stmt rd fuel written e dc targs u own r,
+         CallPoints.At R src g.point fn stmt rd fuel written ∧
+         RowCall stmt e ∧ (rowExprs stmt).head? = some e ∧
+         declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc ∧
+         dc.endsRow = false ∧ CalledInPlace R src made s g dc.callee targs u own r ∧
+         (R.setting src).typed r dc.decl.resultTy = true ∧
+         (stmt.prod = "let_stmt" → formOf stmt = none)) := by
+  obtain ⟨q, before, info, after, into⟩ := passes
+  have pass : PassesCall (R.symbolic src) (SPt.of g.point) := ⟨q, before, info, after, into⟩
+  rcases CallPoints.call_at h.reads here.caller into with five | listed | transfer | opening
+  · have no := (row_in_place (h.lands free so.execution) covered so ready arrives row noJoin pass).1
+    rw [SPt.of_plain here.caller] at no
+    exact (no five).elim
+  · obtain ⟨other, mem, _, ⟨named, _, t, xs, i, second, at_, stage⟩, _⟩ := listed
+    have eq := Formed.same_of_nodup_map h.reads.functionKeys other mem fn here.mem (named.symm.trans here.named)
+    subst other
+    cases here.stands.symm.trans at_
+    exact .inl (stage_returns h covered formed free known parts expressions so reads ready arrives row
+      noCall noJoin noHost here pass others stage)
+  · -- The expression of a transfer is no operation, which this row ran.
+    obtain ⟨other, _, _, _, _, _, _, call⟩ := transfer
+    have eq := Option.some.inj (call.found.symm.trans here.fn_)
+    subst other
+    obtain ⟨_, _, _, _, _, _, _, _, _, read, first, decl, _⟩ :=
+      continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here pass
+    exact (call.no_operation read first decl).elim
+  obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
+  have eq := Option.some.inj (point.found.symm.trans here.fn_)
+  subst other
+  obtain ⟨_, _, _, read, _⟩ := point.row
+  obtain ⟨tree, scope, n, e, dc, targs, u, own, r, actual, first, decl, inside, op, typed⟩ :=
+    continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here pass
+  have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
+  change tree = stmt at same
+  subst tree
+  obtain ⟨_, kids, _⟩ := RootTypes.declared_decl decl
+  have matched := HeldReferences.row_first point.one called first kids
+  subst x
+  have reach := newest_reached (soFar_before so row.before).execution
+  obtain ⟨_, _, step, _, _⟩ := left_by (h.lands free so.execution) so.execution ready arrives row
+  have ordinary : ∀ q, ctl = .goto q → q.caller = none := fun _ eq =>
+    here.ordinary (Others.plainReady (h.runsAt free (reach.tail (s := .strand s) step))) step (eq ▸ row.row)
+  exact .inr ⟨ordinary, stmt, rd, fuel, written, e, dc, targs, u, own, r, point, called, first,
+    decl, inside, op, typed, fun kind => opening_let_form here point kind called decl inside row.row ordinary⟩
+
 theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -163,16 +293,11 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     exact RowFinishes.of_withExpr fun _ => .write _ _ _ (following_finishes here.named phase madeEdge g.readAct [])
   refine following_returns h covered formed free known parts so reads ready arrives row here phase
     (by rcases binds.kind with kind | kind <;> simp [kind])
-    (by rcases binds.kind with kind | kind <;> simp [kind]) passed moved mem call madeEdge next ?_
-  intro live domain a args at_ empty own r targs called b S vs T origin result typed held admits follow
+    (by rcases binds.kind with kind | kind <;> simp [kind]) (.inl passed) moved mem call madeEdge next ?_
+  intro live domain a args at_ _ empty own r targs called b S vs T origin result typed held admits follow
   let first : List (Act (R.setting src)) := [.declare x (binderName x dest) info.result ver]
-  have all : Formed.AllLeave (σ := R.setting src) (gone.map Act.leave) := by
-    intro act member
-    obtain ⟨y, _, eq⟩ := List.mem_map.1 member
-    exact ⟨y, eq.symm⟩
   have within_ : Formed.Within first := Formed.within_one rfl
-  obtain ⟨taken, late, split, whole⟩ := walkLeaves_split (e := ed) (first := first)
-    (fun _ member root eq => within_.leaves (root := root) (eq ▸ member)) all
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) within_ gone
   have atWrite : ArgumentsAt R src made earlier s g ed.callPoint ed.acts info (first ++ taken) st domain a args := by
     have arg : ArgumentsAt R src made earlier s g ed.callPoint ed.acts info
         (Formed.walkLeaves ed (first ++ gone.map Act.leave)).2 st domain a args := at_
@@ -194,28 +319,20 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [← phase]
     exact point.goesBy (k := 0) (target := followingWith fn.body dest) (owns := [])
       (first := []) (fun _ h => by cases h) within_ (congrFun (placed.trans at_.place)) more (.same valid [])
-  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call went
+  obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call went (fun _ no => nomatch no)
   have endEq : first ++ gone.map Act.leave = first ++ roots.map Act.leave := ends
   have leaves := whole.trans (List.append_cancel_left endEq)
   have onEdge : FormsProof.OnEdge R src g S first := ⟨taken, after_listed atWrite⟩
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws atWrite.into atWrite.state
-  have effects : ∀ act ∈ first, Formed.writesEffect act = false := by
-    intro act mem
-    rw [List.mem_singleton.1 mem]
-    rfl
-  obtain ⟨same, follows⟩ := write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow
-    going.along onEdge within_ effects (by
-      intro act mem root eq
-      rw [List.mem_singleton.1 mem] at eq
-      cases Option.some.inj eq
-      exact ⟨binder_own _ _, congrFun at_.place _⟩)
   have closed : Opening.Closed first := Opening.closed_cons (Opening.opening_binder _ _ _ _ _) Opening.closed_nil
+  obtain ⟨same, follows⟩ := write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow
+    going.along onEdge within_ closed at_.place
   have source : ed.src = g.point ∧ ed.dst.caller = none := by
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp madeEdge
     rw [← eq]
     exact ⟨rfl, rfl⟩
   rw [held] at going
-  exact operation_walk h free known so.execution ready arrives row here kept live source.1 dst
-    (by rw [dst, source.2, here.caller]) call at_ split leaves empty going closed same follows
+  exact operation_walk (extra := []) h free known so.execution ready arrives row here kept live source.1 dst
+    (by rw [dst, source.2, here.caller]) call at_ split leaves (SlotsAfterLeaves.empty empty) going closed same follows
 
 end Kernel.DescribeProof.InPlaceCalls

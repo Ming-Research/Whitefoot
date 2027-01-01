@@ -93,13 +93,17 @@ theorem supplied_result {R : Reader} {src : SourceProgram} (laws : StateLaws (R.
     (meets : ResultMeets (R.setting src) sig ty xs root before after hist result.held)
     {a1 a2 : ArrivalAt (R.setting src)} {st : State (R.setting src)} {v : SValuation}
     (args : ReturnArgs (R.setting src) st info v params)
+    (counts : ReturnCounts (R.setting src) info
+      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (same : SameArguments info xs params before after a1.store a2.store hist a2.history)
     (first : ConstantsKept (R.setting src).toRelSetting before a1.store)
     (last : ConstantsKept (R.setting src).toRelSetting after a2.store)
     (close : t.closes = true → ∀ e ∈ Prelude.closedInvariants (R.setting src) ty,
       ExitHolds (R.setting src).toRelSetting
         (returnFrame (R.setting src) params result a1.store a2.store a2.history)
-        info.contract.result (e.atResult info.contract.result)) :
+        info.contract.result (returnClause (R.setting src) info.contract
+          (returnFrame (R.setting src) params result a1.store a2.store a2.history)
+          (e.atResult info.contract.result))) :
     ResultGiven R src info a1 a2 params result := by
   have promised := contract.trans decl.contract
   have name : info.contract.result = sig.contract.result := by
@@ -121,9 +125,11 @@ theorem supplied_result {R : Reader} {src : SourceProgram} (laws : StateLaws (R.
       have outside : info.contract.result ∉ info.ctx.params.map (·.1) := by
         rw [← args.1, List.map_map]
         exact (List.nodup_cons.1 args.2.1).1
+      have retained := retained_of_counts rfl counts
       refine exitHolds_like like trivial _ (fun _ _ => trivial)
-        (read_parameter laws (fun x u k hk => (reads.constants x u k hk).1) shape outside mem) ?_
-      rw [name]
+        (remaining_parameter laws (fun x u k hk => (reads.constants x u k hk).1) shape outside retained mem) ?_
+      unfold returnClause
+      rw [← counts_like like info.contract rfl, name, promised]
       exact holds e written
     · split at extra
       · next closing => exact close closing e extra

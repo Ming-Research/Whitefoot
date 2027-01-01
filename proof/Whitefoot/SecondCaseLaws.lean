@@ -679,6 +679,15 @@ theorem measure_facts_names (ty : MT) (m : String) (x y : Term) :
   · exact .inr h
   · exact absurd h (StateProof.Bounds.names_lit _ _ _ _)
 
+private theorem lit_uses (bs : List Binder) (b : Nat) (s : Bool) (z : Int) : (Term.lit b s z).readUses bs = [] := by
+  simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn]
+
+theorem measure_facts_uses (ty : MT) (m : String) (x y : Term) :
+    ∀ rel ∈ secondCaseStateSetting.measureFacts ty m x y, ∀ bs, ∀ u ∈ rel.readUses bs, u ∈ y.readUses bs := by
+  intro rel mem bs u hu
+  obtain ⟨_, n, _, rfl⟩ := measureFacts_spec mem
+  simpa only [Rel.readUses, lit_uses, List.append_nil] using hu
+
 theorem measure_facts_stable (ty : MT) (m : String) (x y : Term) (stable : y.stable = true) :
     ∀ rel ∈ secondCaseStateSetting.measureFacts ty m x y, rel.stable = true := by
   intro rel mem
@@ -719,13 +728,13 @@ theorem referent_plain (ty u : MT) (h : secondCaseStateSetting.referent ty = som
   obtain ⟨_, _, rfl, _⟩ := referent_spec h
   exact ⟨rfl, rfl⟩
 
-theorem equal_values (ty : MT) (a b : Owned) (equality : secondCaseStateSetting.isEquality ty = true)
-    (ta : secondCaseTyped a ty = true)
-    (tb : secondCaseTyped b ty = true)
-    (same : ∀ (q : SPath) (p : Path) (u : MT) (x y : Owned), q.subscripts = [] →
-      walkPath secondCaseStateSetting (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
-      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) : eqValue a b = true := by
-  obtain ⟨tag, value⟩ := same [] [] ty a b rfl rfl (by simp [Owned.at?]) (by simp [Owned.at?])
+theorem equal_values : EqualValues secondCaseStateSetting := by
+  intro ty a b ta tb domain reads
+  have node := domain [] ty rfl rfl
+  unfold StateSetting.equalityNode at node
+  simp only [Bool.and_eq_true] at node
+  have equality : secondCaseStateSetting.isEquality ty = true := node.1.1
+  obtain ⟨tag, value⟩ := reads [] [] ty a b rfl rfl (by simp [Owned.at?]) (by simp [Owned.at?])
   have kind : (∃ b s, ty = .owned (.int b s)) ∨ ty = .owned Ty.bool := by
     cases ty with
     | owned t =>
@@ -736,12 +745,12 @@ theorem equal_values (ty : MT) (a b : Owned) (equality : secondCaseStateSetting.
   rcases kind with ⟨bits, signed, rfl⟩ | rfl
   · obtain ⟨x, rfl⟩ := mtTyped_int (w := a) ta
     obtain ⟨y, rfl⟩ := mtTyped_int (w := b) tb
-    have eq : x = y := Option.some.inj value
+    have eq : x = y := Option.some.inj (value (by cases signed <;> rfl))
     subst eq
     simp [eqValue]
   · obtain ⟨x, rfl, _⟩ := bool_value ta
     obtain ⟨y, rfl, _⟩ := bool_value tb
-    have eq : x = y := Option.some.inj tag
+    have eq : x = y := Option.some.inj (tag (by decide +kernel))
     subst eq
     simp [eqValue, eqParts]
 
@@ -926,6 +935,8 @@ theorem laws : StateLaws secondCaseStateSetting where
   row_facts_names := TableRows.exact_names
   measure_facts_names ty m x y rel mem :=
     measure_facts_names ty m x y rel (literal_fact mem)
+  measure_facts_uses ty m x y rel mem bs u hu :=
+    .inl (measure_facts_uses ty m x y rel (literal_fact mem) bs u hu)
   row_facts_stable := TableRows.exact_stable
   measure_facts_stable ty m x y _ stable rel mem :=
     measure_facts_stable ty m x y stable rel (literal_fact mem)
@@ -990,6 +1001,13 @@ theorem laws : StateLaws secondCaseStateSetting where
   count_words := count_words
   projection_row_slots := fun _ _ _ _ _ _ _ _ => rfl
   projection_slots := secondCase_projection_slots
+  validity_extends d r :=
+    ⟨⟨r, [], ⟨none, []⟩, true⟩ :: d, by
+      show ((r == r && true) || ValidityDigest.valid d r) = true
+      rw [beq_self_eq_true]
+      rfl, fun r' h => by
+      show ((r == r' && true) || ValidityDigest.valid d r') = true
+      rw [show ValidityDigest.valid d r' = true from h, Bool.or_true]⟩
   referent_no_value := referent_no_value
   entries_no_field := fun _ _ _ _ => rfl
   int_no_referent := fun _ _ => rfl
@@ -1013,7 +1031,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   row_keeps := fun _ _ _ _ _ _ _ _ _ _ _ h => nomatch h
   row_changes := fun _ _ _ _ _ _ _ _ _ _ _ h => nomatch h
   measure_present := measure_present
-  equal_values := fun ty a b equality ta tb _ same => equal_values ty a b equality ta tb same
+  equal_values := equal_values
   same_ty := secondCase_same_ty
   same_ty_refl := fun a => (MT.same_iff a a).2 rfl
   const_names := fun _ h => nomatch h

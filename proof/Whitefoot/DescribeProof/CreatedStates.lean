@@ -33,7 +33,7 @@ theorem installed {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P 
     n'.ended = none ∧
       n'.store.root? (k.root (g.origin, (n.counts g.origin).creations)) = some (.owned v) := by
   have runs := Realized.run_running.mpr run
-  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination step.1 runs row
+  obtain ⟨name, rfl⟩ := WaitingCreate.destination_own step.1 runs row
   obtain ⟨_, fr⟩ := run.2.2.2.2.2
   have created := WaitingCreate.step_of step runs fr row
   refine ⟨created.live, ?_⟩
@@ -78,7 +78,7 @@ theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.row (birth : Birth R src 
 /-- At the machine just after creation the object has the type of the value
 the state gave its name, and meets what the type carries. -/
 theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.meets (birth : Birth R src env m m' s f o) (h : LandsAt w permits src env start received m')
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (expressions : ExpressionsTake R src env start m prior)
     {acts : List (Act (R.setting src))} {x : String} {st : State (R.setting src)} {ty : (R.setting src).Ty}

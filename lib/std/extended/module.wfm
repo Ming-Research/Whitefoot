@@ -1,0 +1,37 @@
+public struct Extended {
+  doc "A number of the x87 80-bit extended format, C's long double on x86-64 Linux: its sign, its 15-bit biased exponent field and its 64-bit significand with the leading bit written out. A field from 1 to 32766 gives significand times 2^(exponent - 16446); a field of 0 gives significand times 2^-16445, a zero or a subnormal number; a field of 32767 gives an infinity when the significand is 2^63 and otherwise NaN. There is one NaN, the value extended_nan returns. Only this module makes one, so the fields are readonly. == compares the fields: it tells the two zeros apart and holds between NaNs, so it is not a floating comparison.";
+  public readonly negative: Bool;
+  public readonly exponent: u64;
+  public readonly significand: u64;
+  invariant exponent_ceiling(number): number.exponent <= 32767_u64;
+  invariant leading_bit(number): bor(number.exponent == 0_u64, 9223372036854775808_u64 <= number.significand);
+  invariant no_leading_bit(number): bor(1_u64 <= number.exponent, number.significand <= 9223372036854775807_u64);
+}
+
+public fn extended_zero(negative: Bool) -> result: Extended pure doc "The zero of a sign.";
+
+public fn extended_infinity(negative: Bool) -> result: Extended pure doc "The infinity of a sign.";
+
+public fn extended_nan() -> result: Extended pure doc "The one NaN. Its fields are a positive sign, the exponent field 32767 and the significand 3 times 2^62; x87 may give a NaN another sign or payload.";
+
+public fn extended_round(negative: Bool, exponent: i64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
+  requires -6000000000_i64 <= exponent;
+  requires exponent <= 6000000000_i64;
+  requires 9223372036854775808_u64 <= high;
+} doc "Rounds a nonzero magnitude once to the nearest number, ties to even, and gives it the sign. The magnitude is (high + low / 2^64) times 2^(exponent - 16446), plus a nonzero amount below the last bit of low when sticky is True; exponent is thus the exponent field the magnitude would have with no limit on it, 16383 for one. A magnitude that rounds to 2^16384 or more gives an infinity, a subnormal one is rounded at the spacing 2^-16445, and one that rounds below that spacing gives a zero.";
+
+public fn significand_rounds_up(kept: u64, dropped: u64, below: Bool) -> result: Bool pure doc "Whether a kept integer goes up by one when the bits under it are rounded away to nearest with ties to even: dropped is their first 64 as a fraction of 2^64, and below says whether anything nonzero follows. It is the one rounding decision of extended_round, for a caller that rounds to another format.";
+
+public fn extended_from_i64(value: i64) -> result: Extended pure doc "The number equal to value, always exact; zero is positive.";
+
+public fn extended_add(left: Extended, right: Extended) -> result: Extended pure doc "The sum rounded to nearest with ties to even. NaN for a NaN operand or infinities of opposite signs; two zeros of one sign keep it, and every other zero sum is positive.";
+
+public fn extended_subtract(left: Extended, right: Extended) -> result: Extended pure doc "The difference left minus right, as extended_add gives the sum of left and right with its sign changed.";
+
+public fn extended_multiply(left: Extended, right: Extended) -> result: Extended pure doc "The product rounded to nearest with ties to even. NaN for a NaN operand or an infinity times a zero; otherwise the sign is negative when the operands' signs differ.";
+
+public fn extended_divide(left: Extended, right: Extended) -> result: Extended pure doc "The quotient left over right rounded to nearest with ties to even. NaN for a NaN operand, for a zero over a zero and for an infinity over an infinity; any other number over a zero is an infinity. The sign is negative when the operands' signs differ.";
+
+public fn extended_ceiling(value: Extended) -> result: Extended pure doc "The least integral number at or above value. A value above -1 and below zero gives negative zero; a zero, an infinity and NaN give themselves.";
+
+public fn extended_to_i64(value: Extended) -> result: Option<i64> pure doc "The value with its fraction dropped, or None for NaN, an infinity and a value whose integral part lies outside i64. For None the caller tells the direction from value.negative.";

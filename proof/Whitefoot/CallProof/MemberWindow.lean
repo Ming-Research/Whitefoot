@@ -49,10 +49,11 @@ theorem NamesBoundary.hit {base companion : Loc T}
 the member node. No physical access or claim of coverage occurs here. -/
 def ContributionReading (view : LaunchReading SourcePt Q T) (m : Machine SourcePt)
     (g : Frame SourcePt) (index : Nat) (tc : TypeCells T) (val : Valuation)
-    (tg : Nat × String → Option Sel) (whole : Loc T) (write : Bool) : Prop :=
+    (tg : Nat × String → Option Sel) (whole : Loc T) (write : Bool)
+    (store : Store := m.store) (physical : Sel → Sel := id) : Prop :=
   ∃ u q loc v sel, ListedSelection view m g index u q loc v sel ∧
     u.use.cell? = none ∧ (write = true → u.use.writes = true) ∧
-    ReadTogether view m g tc val tg whole loc v sel
+    ReadTogether view m g tc val tg whole loc v sel store physical
 
 /-- A synthetic read used only to compare against the sibling's
 actual write. It has no event and does not extend the trace. -/

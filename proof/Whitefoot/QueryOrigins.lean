@@ -29,7 +29,7 @@ theorem ordinary (pt : AtPoint st a u) (formation : Formation b j st a act val)
     cases he : node.evs.head? with
     | none => simp [symValue, symTerm, hn, he] at name
     | some e =>
-      by_cases cap : e.capturesSymbol (.at n) = true
+      by_cases cap : e.capturesSymbol b (.at n) = true
       · obtain ⟨offset, typed⟩ := site node e hn he cap
         cases hs : b.syms.lookup (.at n) with
         | none => simp [symValue, symTerm, hn, hs] at name

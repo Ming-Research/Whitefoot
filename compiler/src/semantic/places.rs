@@ -757,21 +757,11 @@ pub(crate) trait SeparationOracle {
 pub(crate) struct ResolvedPlace {
     pub(crate) root: PlaceRoot,
     pub(crate) path: Vec<PlaceStep>,
-    /// Other state roots compared as this root by SHARE-2, pairwise.
-    pub(crate) atomic_aliases: Vec<BindingId>,
 }
 
 impl ResolvedPlace {
     pub(crate) fn roots_overlap(&self, other: &Self) -> bool {
         self.root == other.root
-            || match other.root {
-                PlaceRoot::Binding(binding) => self.atomic_aliases.contains(&binding),
-                PlaceRoot::Constant(_) => false,
-            }
-            || match self.root {
-                PlaceRoot::Binding(binding) => other.atomic_aliases.contains(&binding),
-                PlaceRoot::Constant(_) => false,
-            }
     }
 
     /// The same root and static path shape at an arbitrary loop header.
@@ -873,7 +863,6 @@ impl ResolvedPlace {
     /// The whole storage of one binding, with no selection below the root.
     pub(crate) const fn binding(binding: BindingId) -> Self {
         Self {
-            atomic_aliases: Vec::new(),
             root: PlaceRoot::Binding(binding),
             path: Vec::new(),
         }
@@ -883,7 +872,6 @@ impl ResolvedPlace {
     /// shape a bare or projected place resolves to [REF-1].
     pub(crate) fn fields(binding: BindingId, fields: Vec<u32>) -> Self {
         Self {
-            atomic_aliases: Vec::new(),
             root: PlaceRoot::Binding(binding),
             path: fields.into_iter().map(PlaceStep::Field).collect(),
         }
@@ -892,7 +880,6 @@ impl ResolvedPlace {
     /// One binding's storage with an already-resolved step path below it.
     pub(crate) const fn from_path(binding: BindingId, path: Vec<PlaceStep>) -> Self {
         Self {
-            atomic_aliases: Vec::new(),
             root: PlaceRoot::Binding(binding),
             path,
         }
@@ -919,11 +906,7 @@ impl ResolvedPlace {
             path.push(PlaceStep::Deref);
         }
         path.extend(fields.into_iter().map(PlaceStep::Field));
-        Self {
-            root,
-            path,
-            atomic_aliases: Vec::new(),
-        }
+        Self { root, path }
     }
 
     /// Whether this place's path positively selects the same storage as, or a
@@ -1367,7 +1350,6 @@ fn paths_overlap(
         // The window a [WIN-2] answer is read of is the place the two steps
         // hang below, which is the common prefix walked so far.
         let window = ResolvedPlace {
-            atomic_aliases: place.atomic_aliases.clone(),
             root: place.root,
             path: place.path[..depth].to_vec(),
         };
@@ -1417,7 +1399,6 @@ pub(crate) fn overlaps_at_every_position(left: &ResolvedPlace, right: &ResolvedP
             return false;
         }
         let window = ResolvedPlace {
-            atomic_aliases: left.atomic_aliases.clone(),
             root: left.root,
             path: left.path[..depth].to_vec(),
         };
@@ -1633,7 +1614,6 @@ impl NamedPlace {
         let mut resolved = places.resolve(self.root, &self.steps);
         if resolved.is_empty() && keep_unresolved {
             resolved.push(ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: self.root,
                 path: self.steps.clone(),
             });
@@ -1821,7 +1801,6 @@ impl PlaceMap {
     pub(crate) fn resolve(&self, root: PlaceRoot, steps: &[PlaceStep]) -> Vec<ResolvedPlace> {
         let mut resolved = match root {
             PlaceRoot::Constant(_) => vec![ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root,
                 path: Vec::new(),
             }],
@@ -2056,7 +2035,6 @@ mod tests {
 
     fn place(binding: u32, path: &[PlaceStep]) -> ResolvedPlace {
         ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root: PlaceRoot::Binding(BindingId(binding)),
             path: path.to_vec(),
         }

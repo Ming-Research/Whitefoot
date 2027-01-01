@@ -40,6 +40,26 @@ private theorem emit_write {P : Type} (m : Machine P) (s : StrandId) (p : Place)
   apply Array.ext'
   simp
 
+/-- A lifecycle write of an owned result adds exactly one access after
+the events that were disjoint from the caller. -/
+theorem lifecycle_join_write {P : Type} {m n : Machine P} {s : StrandId}
+    {holding : List ObjId} {p : Place} {h : Held} {t : History} {Z : Root → Prop}
+    (record : m.record = true)
+    (waited : ∃ new : List Event, m.trace = t ++ new.toArray ∧ ∀ x ∈ new, EvApart Z x)
+    (put : lifecycleWrite m s holding p h = .ok n) :
+    ∀ v, h = .owned v → JoinWrite Z t n.trace p := by
+  rintro v rfl
+  obtain ⟨new, trace, apart⟩ := waited
+  unfold lifecycleWrite at put
+  dsimp only at put
+  split at put <;> cases put
+  rw [emit_write]
+  · refine ⟨new, [], ⟨s, .access { kind := .write, place := p }, m.originOf s, false⟩,
+      ?_, rfl, apart, by simp⟩
+    change m.trace.push ⟨s, .access { kind := .write, place := p }, m.originOf s, false⟩ = _
+    simp [trace]
+  · exact record
+
 /-- From the row that began the wait to the machine that resumes the
 caller, including the child's retirement. -/
 theorem join_writes {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
@@ -98,6 +118,26 @@ private theorem valid_back {xs : List Event} (away : ∀ e ∈ xs, EvApart Z e) 
     (valid : refValid (t ++ xs.toArray) r = true) : refValid t r = true :=
   (valid_since xs t (fun e he q ts b kind eq => (away e he).1 q ts b kind (by rw [eq]; exact reads)) valid).1
 
+/-- The result write can invalidate a reference, but cannot change
+which binding event is last for a readable root. -/
+theorem JoinWrite.last (write : JoinWrite Z t t' p) (reads : Z r) :
+    lastBind t' r = lastBind t r := by
+  have unchanged (xs : List Event) (u : History) (apart : ∀ e ∈ xs, EvApart Z e) :
+      lastBind (u ++ xs.toArray) r = lastBind u r := by
+    induction xs generalizing u with
+    | nil => simp
+    | cons e es ih =>
+      rw [ConsumeKeeps.append_cons_toArray, ih _ (fun x hx => apart x (List.mem_cons_of_mem _ hx)),
+        Creation.last_push]
+      split
+      · rename_i q ts b kind
+        have ne : q ≠ r := fun eq => (apart e List.mem_cons_self).1 q ts b kind (eq.symm ▸ reads)
+        simp [ne]
+      · rfl
+  obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
+  have quiet : Unbinding e := fun _ _ _ eq => by rw [kind] at eq; cases eq
+  rw [unchanged after _ later, last_unbinding quiet, unchanged before _ prior]
+
 theorem JoinWrite.before (write : JoinWrite Z t t' p) (reads : Z r)
     (valid : refValid t' r = true) : refValid t r = true := by
   obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
@@ -110,14 +150,14 @@ theorem JoinWrite.valid (write : JoinWrite Z t t' p) (reads : Z r)
     refValid t' r = (refValid t r && !h.endedBy (.write p)) := by
   obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
   have quiet : Unbinding e := fun _ _ _ eq => by rw [kind] at eq; cases eq
-  have event : invEvOf (fun _ => none) e = some (.write p) := by simp [invEvOf, kind]
+  have event : ∀ binding, invEvOf (fun _ => none) e binding = some (.write p) := fun _ => by simp [invEvOf, kind]
   by_cases old : refValid t r = true
   · obtain ⟨i, bound⟩ := last old
     have targets := fun q (hq : q ∈ h.targets.getD []) => within old q (List.mem_append.mpr (.inl hq))
     have support := fun q (hq : q ∈ h.support.places) => within old q (List.mem_append.mpr (.inr hq))
     obtain ⟨bound', valid⟩ := valid_extend targets support reads before bound old prior
     have change := valid_after_change (t := t ++ before.toArray) (r := r) (held := h)
-      (fun _ => ⟨i, bound'⟩) event quiet rfl
+      (fun _ => ⟨i, bound'⟩) (event _) quiet rfl
     rw [← (valid.trans old.symm), ← change, Bool.eq_iff_iff]
     exact ⟨valid_back later reads, fun ok =>
       (valid_extend targets support reads after ((last_unbinding quiet).trans bound') ok later).2⟩
@@ -127,11 +167,13 @@ theorem JoinWrite.valid (write : JoinWrite Z t t' p) (reads : Z r)
 
 /-- The validity test of the declaration that takes the result. Its own
 value is owned, so it binds no reference. -/
-theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
+theorem JoinWrite.history_at {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
     {st : State σ} {act : ActId} {a b : ArrivalAt σ} (before : a.history = hist t) (after : b.history = hist t')
     (write : JoinWrite Z t t' p) (refs : RefsLast st act t a)
     (own : ∀ x, Z (.binding act x))
     (within : ∀ r ∈ st.roots, ∀ held, a.store.get? (Place.binding act r.1) = some held →
+      (refValid t (.binding act r.1) = true →
+        ∃ i, lastBind t (.binding act r.1) = some (i, held.targets.getD [], held.support)) →
       refValid t (.binding act r.1) = true → ∀ q ∈ held.places, Z q.root)
     (v : Owned) : historyAfter st a b p (some (.owned v)) (.write p) = true := by
   rw [historyAfter, Bool.and_eq_true, Bool.or_eq_true]
@@ -146,6 +188,15 @@ theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History
     obtain ⟨rfl, last⟩ := refs x mem q at_ held there refers
     right
     rw [before, after, (reads t _).1, (reads t' _).1]
-    exact write.valid (own x.1) last (within x mem held there)
+    exact write.valid (own x.1) last (within x mem held there last)
+
+theorem JoinWrite.history {σ : StateSetting} {hist : Array Event → σ.History} (reads : ReadsTrace σ hist)
+    {st : State σ} {act : ActId} {a b : ArrivalAt σ} (before : a.history = hist t) (after : b.history = hist t')
+    (write : JoinWrite Z t t' p) (refs : RefsLast st act t a)
+    (own : ∀ x, Z (.binding act x))
+    (within : ∀ r ∈ st.roots, ∀ held, a.store.get? (Place.binding act r.1) = some held →
+      refValid t (.binding act r.1) = true → ∀ q ∈ held.places, Z q.root)
+    (v : Owned) : historyAfter st a b p (some (.owned v)) (.write p) = true := by
+  exact write.history_at reads before after refs own (fun r mem held there _ => within r mem held there) v
 
 end Kernel.DescribeProof.Arrivals

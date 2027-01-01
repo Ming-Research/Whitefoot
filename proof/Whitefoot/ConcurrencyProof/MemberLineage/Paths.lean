@@ -44,7 +44,7 @@ theorem initial (c : C) (env : Env) (last : Machine P) : State c env last (Machi
     ?_, by simp [Machine.start, Machine.startAt], by simp [Taken, Machine.start, Machine.startAt], ?_, ?_, ?_⟩
   · intro t get
     obtain rfl := only t get
-    exact ⟨used, by simp [Result, root], by simp [Redirects, root], fun _ => ⟨rfl, rfl⟩,
+    exact ⟨used, by simp [root], by simp [Result, root], by simp [Redirects, root], fun _ => ⟨rfl, rfl⟩,
       fun _ => rfl, ⟨by simp [root], by simpa [root] using frame⟩, by simp [root],
       by simp [root], by simp [root, Queue], by simp [root], by simp [root], by simp [root]⟩
   · intro t get

@@ -52,12 +52,12 @@ theorem row_ends {K K' : Control SourcePt → Prop} {out : String → Prop} (kee
 
 /-- A member's last step returns. -/
 theorem handBack_finishes {Q : Control SourcePt → Prop} (ret : Q (.ret [])) : RowFinishes Q (w.handBack own) := by
-  have each : ∀ names, RowFinishes Q (w.handBackEach own names) := by
+  have each : ∀ names, RowFinishes Q (Row.handBackEach (P := SourcePt) own (w.owner own) names) := by
     intro names
     induction names with
     | nil => exact .finish _ ret
     | cons n names ih =>
-      unfold handBackEach
+      unfold Row.handBackEach
       refine .read _ _ fun h => ?_
       split
       · exact ih
@@ -66,12 +66,12 @@ theorem handBack_finishes {Q : Control SourcePt → Prop} (ret : Q (.ret [])) : 
 
 theorem handBack_ends {K : Control SourcePt → Prop} {out : String → Prop} (ret : K (.ret [])) :
     RowEnds K out (w.handBack own) := by
-  have each : ∀ names, RowEnds K out (w.handBackEach own names) := by
+  have each : ∀ names, RowEnds K out (Row.handBackEach (P := SourcePt) own (w.owner own) names) := by
     intro names
     induction names with
     | nil => exact .finish _ ret
     | cons n names ih =>
-      unfold handBackEach
+      unfold Row.handBackEach
       refine .read _ _ fun h => ?_
       split
       · exact ih
@@ -83,7 +83,7 @@ theorem handBack_ends {K : Control SourcePt → Prop} {out : String → Prop} (r
 /-- A member's last step names no copy: it passes over a name a copy has. -/
 theorem handBack_plain : RowPlain (w.handBack own) := by
   have each : ∀ names : List String, (∀ n ∈ names, (Place.binding own n).outsideCopies = true) →
-      RowPlain (w.handBackEach own names) := by
+      RowPlain (Row.handBackEach (P := SourcePt) own (w.owner own) names) := by
     intro names
     induction names with
     | nil => exact fun _ => .finish rfl rfl (fun _ mem => by cases mem)
@@ -91,7 +91,7 @@ theorem handBack_plain : RowPlain (w.handBack own) := by
       intro names
       have out := names n List.mem_cons_self
       have rest := ih fun x hx => names x (List.mem_cons_of_mem _ hx)
-      unfold handBackEach
+      unfold Row.handBackEach
       refine .read out fun h plain => ?_
       split
       · exact rest
@@ -145,7 +145,8 @@ private theorem target_open {n : Row SourcePt} (h : n.TargetOpen) : (w.row own n
   | finish c => cases c <;> exact True.intro
   | _ => exact True.intro
 
-private theorem held_places {h : Held} {p : Place} (hp : p ∈ (w.held own h).places) :
+/-- A place a moved value names is one the value names, moved. -/
+theorem held_places {h : Held} {p : Place} (hp : p ∈ (w.held own h).places) :
     ∃ q ∈ h.places, p = w.place own q := by
   cases h with
   | owned v =>
@@ -197,7 +198,8 @@ private theorem outside_iff (c : Control SourcePt) : c.outsideCopies = true ↔
   refine and_congr Iff.rfl (and_congr Iff.rfl ?_)
   cases c <;> simp only [NamesOutside, List.all_eq_true]
 
-private theorem places_moved (c : Control SourcePt) :
+/-- So is each place a moved control names. -/
+theorem places_moved (c : Control SourcePt) :
     ∀ p ∈ (w.control own c).places, ∃ q ∈ c.places, p = w.place own q := by
   intro p hp
   cases c with
@@ -243,7 +245,8 @@ private theorem args_moved {as : List (String × Held)} {v : Held} (h : v ∈ (w
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
   exact ⟨y.2, List.mem_map_of_mem hy, rfl⟩
 
-private theorem passes_moved (c : Control SourcePt) :
+/-- And each value it passes on is one the control passes on, moved. -/
+theorem passes_moved (c : Control SourcePt) :
     ∀ v ∈ (w.control own c).passes, ∃ u ∈ c.passes, v = w.held own u := by
   intro v hv
   cases c with

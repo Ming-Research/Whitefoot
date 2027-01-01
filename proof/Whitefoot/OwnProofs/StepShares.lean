@@ -82,7 +82,7 @@ theorem _root_.Kernel.atomicEndStepShares : AtomicEndStepShares := by
   have stored := ControlSame.atomicEnd_store step
   rw [Machine.afterRow_strands] at strands
   rw [Machine.afterRow_store] at stored
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 (running_of hfrom hp hm hfr) hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside hfrom.1 (running_of hfrom hp hm hfr) hres
   have id := ExitOthers.strand_id hfrom.2.2.1
   obtain ⟨⟨x, last⟩, k, next, edge⟩ := next_of_atomicEnd (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
   exact allShare_moved hfrom hp hm hfr hres at' stored strands id rfl next edge (fun _ _ _ eq => by cases eq)

@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ResultPath
 public import Whitefoot.DescribeProof.Expressions.InstanceGiven
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 /-!
 # The result of the update whose first operand was read

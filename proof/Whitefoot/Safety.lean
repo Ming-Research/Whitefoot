@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.FrameSlot
 public import Whitefoot.StateJudgments
 public import Whitefoot.StateStatements
 public import Whitefoot.StatementsL3
@@ -262,7 +263,7 @@ theorem startWith_empty (c : C) (none : Code.entryStart c = {}) :
 /-- What an entry receives changes no step: each reads the code's rows. -/
 theorem stepStrand_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
     stepStrand c env m s = stepStrand c.code env m s :=
-  stepStrand_of_rows (fun _ _ => rfl) env m s
+  stepStrand_of_rows (fun _ _ => rfl) rfl env m s
 
 theorem stepBy_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
     stepBy c env m s = stepBy c.code env m s := by
@@ -316,6 +317,33 @@ def RunningFrom (c : C) (env : Env) (start m : Machine P) (s : StrandId) (st : S
   Reaches c env start m ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧
     st.mode = .run ∧ ∃ rest, st.frames = f :: rest
 
+/-- Both running cuts belong to one execution, with the entry frame
+continuously present below any intervening calls. -/
+def Invocation (c : C) (env : Env) (start m n : Machine P) (s t : StrandId)
+    (x y : Strand P) (f g : Frame P) : Prop :=
+  ∃ before later, ExecutionFrom c env start (n :: later) ∧
+    FrameSlot.Same (m :: before) (n :: later) s t x y f g
+
+theorem extendExecution {c : C} {env : Env} {start m n : Machine P}
+    (path : Reaches c env m n) {before : List (Machine P)}
+    (ex : ExecutionFrom c env start (m :: before)) :
+    ∃ later, ExecutionFrom c env start (n :: later) ∧ (m :: before) <:+ (n :: later) := by
+  induction path generalizing before with
+  | refl => exact ⟨before, ex, List.suffix_refl _⟩
+  | step m u n src step _ ih =>
+    have next : ExecutionFrom c env start (u :: m :: before) := ⟨⟨src, step⟩, ex⟩
+    obtain ⟨later, ran, sub⟩ := ih next
+    exact ⟨later, ran, (List.suffix_cons _ _).trans sub⟩
+
+theorem Invocation.refl {c : C} {env : Env} {start m : Machine P} {s : StrandId}
+    {x : Strand P} {f : Frame P} (run : RunningFrom c env start m s x f) :
+    Invocation c env start m m s s x x f f := by
+  obtain ⟨path, _, look, _, _, below, stack⟩ := run
+  obtain ⟨prior, ex, _⟩ := extendExecution path (before := []) (by rfl)
+  refine ⟨prior, prior, ex, rfl, rfl, rfl, FrameSlot.Through.refl ?_⟩
+  rw [stack, List.tail_cons]
+  exact FrameSlot.at_top look stack
+
 end Start
 
 /-! ## The trusted base -/
@@ -345,10 +373,10 @@ after it. -/
 def ResultMeets (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) (params : List (RootEntry σ.toRelSetting))
     (root : Root) (before after : Store) (history : σ.History) (h : Held) : Prop :=
   (∃ w, h = .owned w) ∧ typedHeld σ h ty = true ∧
+  let f := returnFrame σ params { name := sig.contract.result, root, held := h, ty } before after history
   ∀ e ∈ sig.contract.ensures,
-    ExitHolds σ.toRelSetting
-      (returnFrame σ params { name := sig.contract.result, root, held := h, ty } before after history)
-      sig.contract.result (e.atResult sig.contract.result)
+    ExitHolds σ.toRelSetting f sig.contract.result
+      (returnClause σ sig.contract f (e.atResult sig.contract.result))
 
 /-- The store after the host has written through a call's arguments. -/
 def hostWritten (store : Store) (writes : List (Place × Held)) : Store :=
@@ -416,7 +444,8 @@ def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → �
   ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
     (sig : EntrySig σ) (ty : σ.Ty) (written : List σ.Ty),
     RunningFrom c env start m₀ s₀ st₀ f₀ → l.entry fn = some f₀.point → l.supplied f₀.point = some fn →
-    Reaches c env m₀ m → RunningFrom c env start m s st f → f.act = f₀.act → l.supplied f.point = some fn →
+    Reaches c env m₀ m → RunningFrom c env start m s st f →
+    Invocation c env start m₀ m s₀ s st₀ st f₀ f → l.supplied f.point = some fn →
     declaration fn = some (sig, ty, written) →
     EntryMeets σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀) →
     let params := (entryFrame σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀)).roots
@@ -425,7 +454,7 @@ def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → �
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
       (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
         ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
-          ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
+          ∃ p ∈ parts, p.permitsAccess a.writes a.place = true) ∧
       ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
         ResultMeets σ sig ty params (.binding f.act sig.contract.result) m₀.store store (hist m.trace) (.owned v)
 

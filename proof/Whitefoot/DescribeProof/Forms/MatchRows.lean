@@ -116,11 +116,15 @@ theorem Matches.expr (is : Matches s c) : ((valueForm? s).getD s).kids.find? (·
   · rw [form]
     exact expr
 
-theorem Matches.test (is : Matches s c) : (testKind? s).getD s.prod = "match_stmt" := by
+theorem Matches.testKind (is : Matches s c) : testKind? s = some "match_stmt" := by
   rcases is with ⟨kind, _⟩ | ⟨_, _, w, form, test, _⟩
   · have none_ : valueForm? s = none := by simp [valueForm?, kind]
     simp [testKind?, none_, kind]
   · simp [testKind?, form, test]
+
+theorem Matches.test (is : Matches s c) : (testKind? s).getD s.prod = "match_stmt" := by
+  rw [is.testKind]
+  rfl
 
 /-- A match of the source has an arm. -/
 theorem Matches.arms (is : Matches s c) (grown : Grown s) : armsOf s ≠ [] := by

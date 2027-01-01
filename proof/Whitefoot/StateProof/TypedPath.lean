@@ -465,7 +465,7 @@ theorem range_selects {st : Store} {z y : Sel} {b : T} {lo hi : Sym}
   | one c =>
     obtain ⟨⟨n, h', c'⟩, hd, _⟩ := Option.bind_eq_some_iff.1 h
     have e : selStep tc val st (.one c) (.range b lo hi) =
-        some (.elems c.run (slotPlaces (tc.subscript b) c h' c' (offsets (val lo) (val hi)))) := by
+        some (.elems (c.run.advance (val lo)) (slotPlaces (tc.subscript b) c h' c' (offsets (val lo) (val hi)))) := by
       simp only [selStep, hd, Option.map_some]
     exact ⟨_, _, e⟩
   | elems base es =>
@@ -474,7 +474,7 @@ theorem range_selects {st : Store} {z y : Sel} {b : T} {lo hi : Sym}
     · cases h
     · rename_i keyed
       have e : selStep tc val st (.elems base es) (.range b lo hi) =
-          some (.elems base ((es.drop (val lo)).take (val hi - val lo))) := by
+          some (.elems (base.advance (val lo)) ((es.drop (val lo)).take (val hi - val lo))) := by
         simp only [selStep]
         exact ite_eq_right keyed
       exact ⟨_, _, e⟩

@@ -274,20 +274,13 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
-          obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-          rw [hex] at hrz
+          have admitted := admitted_control hreal hrun hex
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = m.strands ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
                 ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
-          obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
-          obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
-          unfold stepActs at hacts
-          simp only [Bool.and_eq_true] at hacts
-          have hcm := hacts.2
-          have stays := controlMatches_stays hnd hcm
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -341,7 +334,14 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
           | atomicEnd n =>
-            obtain ⟨k, hn⟩ := stays
+            obtain ⟨fn, j, hfn, hrz⟩ := source_of_control hreal hrun hex rfl
+            rw [hex] at hrz
+            obtain ⟨cx, st0, node, hat, hacts, _⟩ := stepRealizes_ok hrz
+            obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
+            unfold stepActs at hacts
+            simp only [Bool.and_eq_true] at hacts
+            have hcm := hacts.2
+            obtain ⟨k, hn⟩ := controlMatches_stays hnd hcm
             obtain ⟨x, hl⟩ := controlMatches_atomicEnd hcm
             obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss
             rw [hM1s] at h2
@@ -361,7 +361,7 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             have h2 := tail_strands hss
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
-          | overlap => exact False.elim stays
+          | overlap => simp [Control.realizable, Control.concurrent] at admitted
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold
@@ -388,21 +388,24 @@ def NamesHeld {C P Ty : Type} (R : SeqRun C P Ty) (store : Store) (f : Frame P) 
   ∃ (fn j : Nat) (b : Body Ty), R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
     ExitFacts.NamesAll store f.act x (b.statementBinders x) objs
 
-/-- What a stack that accounts for some objects says of its top frame: in a
+/-- What a stack that accounts for some objects says of its top frame: a
+frame of a library body, at a point without a node, passes them down; in a
 body without atomic events it passes the objects down; a closed frame passes
 them down; an open frame accounts for the objects its statement's bindings
 name and leaves none for the frames below. -/
 theorem stackHolding_cons {C P Ty : Type} {R : SeqRun C P Ty} {store : Store} {f : Frame P}
     {rest : List (Frame P)} {objs : List ObjId}
     (h : ExitFacts.stackHolding R store (f :: rest) objs) :
+    (R.nodeOf f.point = none ∧ ExitFacts.stackHolding R store rest objs) ∨
     ∃ (fn j : Nat) (b : Body Ty), R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       ((b.hasAtomic = false ∧ ExitFacts.stackHolding R store rest objs) ∨
         (b.hasAtomic = true ∧ (b.opensOnEntry[j]?).bind id = some none ∧
           ExitFacts.stackHolding R store rest objs) ∨
         ∃ x : String, b.hasAtomic = true ∧ (b.opensOnEntry[j]?).bind id = some (some x) ∧
           ExitFacts.NamesAll store f.act x (b.statementBinders x) objs ∧ ExitFacts.stackHolding R store rest []) := by
-  obtain ⟨fn, j, b, hn, hb, h⟩ := h
-  refine ⟨fn, j, b, hn, hb, ?_⟩
+  rcases h with library | ⟨fn, j, b, hn, hb, h⟩
+  · exact .inl library
+  refine .inr ⟨fn, j, b, hn, hb, ?_⟩
   cases hA : b.hasAtomic with
   | false =>
     simp only [hA, Bool.false_eq_true, ↓reduceIte] at h
@@ -418,6 +421,22 @@ theorem stackHolding_cons {C P Ty : Type} {R : SeqRun C P Ty} {store : Store} {f
       | some x =>
         simp only [hA, ↓reduceIte, hl] at h
         exact .inr (.inr ⟨x, rfl, rfl, h⟩)
+
+/-- The same of a top frame at a known node. -/
+theorem stackHolding_node {C P Ty : Type} {R : SeqRun C P Ty} {store : Store} {f : Frame P}
+    {rest : List (Frame P)} {objs : List ObjId} {fn j : Nat} {b : Body Ty}
+    (h : ExitFacts.stackHolding R store (f :: rest) objs)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) :
+    (b.hasAtomic = false ∧ ExitFacts.stackHolding R store rest objs) ∨
+      (b.hasAtomic = true ∧ (b.opensOnEntry[j]?).bind id = some none ∧
+        ExitFacts.stackHolding R store rest objs) ∨
+      ∃ x : String, b.hasAtomic = true ∧ (b.opensOnEntry[j]?).bind id = some (some x) ∧
+        ExitFacts.NamesAll store f.act x (b.statementBinders x) objs ∧ ExitFacts.stackHolding R store rest [] := by
+  rcases stackHolding_cons h with ⟨absent, _⟩ | ⟨fn', j', b', hn, hb, c⟩
+  · exact nomatch absent.symm.trans point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans hn))
+  obtain rfl := Option.some.inj (body.symm.trans hb)
+  exact c
 
 omit [DecidableEq Ty] in
 /-- A statement holds an object: its target. -/
@@ -451,14 +470,11 @@ theorem stackHolding_empty {C P Ty : Type} (R : SeqRun C P Ty) {s1 s2 : Store}
   | nil => intro objs _ h; exact h
   | cons f rest ih =>
     intro objs h2 h1
-    obtain ⟨fn, j, b, hn, hb, c2⟩ := stackHolding_cons h2
-    obtain ⟨fn1, j1, b1, hn1, hb1, c1⟩ := stackHolding_cons h1
-    have hn' := hn1
-    rw [hn] at hn'
-    cases hn'
-    have hb' := hb1
-    rw [hb] at hb'
-    cases hb'
+    rcases stackHolding_cons h2 with ⟨absent, k2⟩ | ⟨fn, j, b, hn, hb, c2⟩
+    · rcases stackHolding_cons h1 with ⟨_, k1⟩ | ⟨_, _, _, hn1, _⟩
+      · exact ih objs k2 k1
+      · exact nomatch absent.symm.trans hn1
+    have c1 := stackHolding_node h1 hn hb
     rcases c2 with ⟨hA2, k2⟩ | ⟨hA2, hl2, k2⟩ | ⟨x, hA2, hl2, names, _⟩
     · rcases c1 with ⟨_, k1⟩ | ⟨hA1, _⟩ | ⟨x, hA1, _⟩
       · exact ih objs k2 k1
@@ -564,21 +580,16 @@ theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
     · exact absurd (hsame.trans h0) h1
     · rw [hfr, h0] at hA
       rw [hfr'] at hA'
-      obtain ⟨fn0, j0, b0, hn0, hb0, c0⟩ := stackHolding_cons hA
       have hrest : ExitFacts.stackHolding R m.store rest [] := by
+        rcases stackHolding_cons hA with ⟨_, k0⟩ | ⟨_, _, _, _, _, c0⟩
+        · exact k0
         rcases c0 with ⟨_, k0⟩ | ⟨_, _, k0⟩ | ⟨x0, _, _, names, _⟩
         · exact k0
         · exact k0
         · obtain ⟨_, bad, _⟩ := holds_target names
           cases bad
-      obtain ⟨fn1, j1, b1, hn1, hb1, c1⟩ := stackHolding_cons hA'
-      obtain ⟨fnw, jw, bw, nodew, hgw, hbw, hndw, ⟨kw, hnkw, _⟩, xw, hw, gdw, hlw⟩ := hwait
-      have hn1' := hn1
-      rw [hnkw] at hn1'
-      cases hn1'
-      have hb1' := hb1
-      rw [hbw] at hb1'
-      cases hb1'
+      obtain ⟨fnw, jw, bw, nodew, hgw, hb1, hndw, ⟨kw, hn1, _⟩, xw, hw, gdw, hlw⟩ := hwait
+      have c1 := stackHolding_node hA' hn1 hb1
       have hat := hasAtomic_of_begin hndw (Ev.mem_of_getLast? hlw)
       rcases c1 with ⟨hA2, _⟩ | ⟨_, _, k1⟩ | ⟨x1, hA3, hlab, names, hrest'⟩
       · rw [hat] at hA2
@@ -596,20 +607,8 @@ theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
     · rw [hfr] at hA
       rw [hfr', h1] at hA'
       have hat := hasAtomic_of_end hnd (Ev.mem_of_getLast? hl)
-      obtain ⟨fn1, j1, b1, hn1, hb1, c1⟩ := stackHolding_cons hA'
-      have hn1' := hn1
-      rw [hn'] at hn1'
-      cases hn1'
-      have hb1' := hb1
-      rw [hb] at hb1'
-      cases hb1'
-      obtain ⟨fn0, j0, b0, hn0, hb0, c0⟩ := stackHolding_cons hA
-      have hn0' := hn0
-      rw [hfn] at hn0'
-      cases hn0'
-      have hb0' := hb0
-      rw [hb] at hb0'
-      cases hb0'
+      have c1 := stackHolding_node hA' hn' hb
+      have c0 := stackHolding_node hA hfn hb
       rcases c1 with ⟨hA2, _⟩ | ⟨_, hlab, kc⟩ | ⟨x2, _, _, names2, _⟩
       · rw [hat] at hA2
         cases hA2
@@ -617,8 +616,8 @@ theorem holdingChangesAreLabelled : HoldingChangesAreLabelled := by
         · rw [hat] at hA0
           cases hA0
         · exact absurd (stackHolding_empty R callers _ kc kc0) h0
-        · exact ⟨f, callers, n, x3, hfr, hfr', ⟨_, _, _, hn0, hb0, hA0, hlab0⟩, ⟨_, _, _, hn0, hb0, names0⟩,
-            ⟨_, _, _, hn1, hb1, hat, hlab⟩⟩
+        · exact ⟨f, callers, n, x3, hfr, hfr', ⟨_, _, _, hfn, hb, hA0, hlab0⟩, ⟨_, _, _, hfn, hb, names0⟩,
+            ⟨_, _, _, hn', hb, hat, hlab⟩⟩
       · obtain ⟨_, bad, _⟩ := holds_target names2
         cases bad
 

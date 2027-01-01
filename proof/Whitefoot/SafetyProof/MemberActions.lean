@@ -220,7 +220,7 @@ theorem listedCall {sig : EntrySig σ} (entry : sp.entry f = some sig)
   rcases edge with live | ends
   · obtain ⟨after, mem⟩ := chainOf_continues f (sp.localInvariant f) called
     exact ⟨after, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨e, live, rfl⟩, mem⟩))))⟩
+      (List.mem_filterMap.mpr ⟨_, List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨e, live, rfl⟩, mem⟩, rfl⟩))))⟩
   · have ending := (List.mem_filter.mp ends).1
     rw [fnEdges_eq] at ending
     obtain ⟨y, points, mem⟩ := exitPoints_continues called (List.mem_filter.mp ending).2

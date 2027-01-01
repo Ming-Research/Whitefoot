@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.ExitHoldWait
 public import Whitefoot.OwnProofs.SharesBound
 public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.StepObligations
 
 /-!
 # The shared targets of a strand that waits
@@ -254,7 +255,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   rw [Machine.afterRow_store] at stored
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside reach run hres
   have id := ExitOthers.strand_id hfrom.2.2.1
   obtain ⟨x, p, guard, last⟩ : ∃ x p guard, node.evs.getLast? = some (.atomicBegin x p guard) := by
     have control := at'.control
@@ -622,18 +623,11 @@ theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.stran
     ExitFacts.NamesAll m.store g.act x (b.statementBinders x) X.holding := by
   obtain ⟨before, _⟩ := atomicStackHolds C P Ty R m s st reach live hs
   rw [hfr] at before
-  unfold ExitFacts.stackHolding at before
-  obtain ⟨f0, j0, b0, p0, h0, before⟩ := before
-  rw [point] at p0
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj p0)
-  rw [body] at h0
-  obtain rfl := Option.some.inj h0
-  simp only [atomic, ↓reduceIte] at before
   obtain ⟨l, label⟩ : ∃ l, ExitFacts.labelAt b j = some l := by
-    unfold ExitFacts.labelAt
-    cases eq : (b.opensOnEntry[j]?).bind id with
-    | none => simp only [eq] at before
-    | some l => exact ⟨l, rfl⟩
+    rcases HoldingChanges.stackHolding_node before point body with ⟨plain, _⟩ | ⟨_, label, _⟩ | ⟨x, _, label, _⟩
+    · exact nomatch atomic.symm.trans plain
+    · exact ⟨none, label⟩
+    · exact ⟨some x, label⟩
   have closed := StateLanding.closed_of_formed reach.1.2.1 body
   obtain ⟨l', opened⟩ := StateLanding.closed_out closed atNode label
   have now := opened
@@ -644,19 +638,12 @@ theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.stran
     edge label opened
   obtain ⟨after, _⟩ := atomicStackHolds C P Ty R m' s X reached ended own
   rw [stack] at after
-  unfold ExitFacts.stackHolding at after
-  obtain ⟨f0, j0, b0, p0, h0, after⟩ := after
-  have p0 : R.nodeOf next = some (f0, j0) := p0
-  rw [nextAt] at p0
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj p0)
-  rw [body] at h0
-  obtain rfl := Option.some.inj h0
-  simp only [atomic, ↓reduceIte] at after
-  unfold ExitFacts.labelAt at there
-  simp only [there] at after
-  have named := after.1
-  rw [stored] at named
-  exact named
+  rcases HoldingChanges.stackHolding_node after nextAt body with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨y, _, now, named, _⟩
+  · exact nomatch atomic.symm.trans plain
+  · exact nomatch shut.symm.trans there
+  · obtain rfl : y = x := Option.some.inj (Option.some.inj (now.symm.trans there))
+    rw [stored] at named
+    exact named
 
 /-- A step of a strand whose atomic statement has begun and not taken
 effect. -/

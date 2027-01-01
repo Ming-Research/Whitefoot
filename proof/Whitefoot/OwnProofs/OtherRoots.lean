@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ConstantsKept
 public import Whitefoot.OwnProofs.OpenStateShaped
 
@@ -235,13 +236,13 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           have origin : R.order.home f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
           refine (row_other reach run running hfr res hy (by rw [id]; exact ne) read).trans ?_
           rw [← hM1t]
           have own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, Spares M1.store r q := by
@@ -267,7 +268,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
               .other (other p.root (dest_readable reach hend mem top hp))
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | close handle dest n =>
-            obtain ⟨x, place, _⟩ := rf.closes _ _ _ rfl
+            obtain ⟨x, place⟩ := Hold.closed_own reach running res
             exact close_ctl_same hss red (.other fun root => off f.act x fid (by rw [← root, place]; rfl))
           | create kind w v dest n =>
             refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
@@ -284,7 +285,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
                 (StateHeld.host_held atomicStackHolds reach running hfr res q hq) ids))
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | tail entry args rel => exact ControlSame.tail_same hss fun x => off _ x origin
-          | overlap => exact False.elim rf.edge
+          | overlap => exact (Bool.false_ne_true (admitted_control reach.1 running res)).elim
     · have waitedHome := hjoin.home reach.2.2.1
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss

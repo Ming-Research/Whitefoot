@@ -1,0 +1,13 @@
+fn main(h: Shared<std::time::CancelState>, local: Bool, done: Bool) -> result: unit pure waits {
+  atomic s = &h {
+    let r = &local;
+    loop @visit {
+      set r^ = True();
+      set r = &s^.fired;
+      if done {
+        break @visit;
+      }
+    }
+  }
+  return unit;
+}

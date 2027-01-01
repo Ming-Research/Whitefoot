@@ -135,6 +135,7 @@ def nodePremises (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat �
     row.attemptsAll st.reach
         (attemptRealizes k prog nodeOf st.reach (readFrames nodeOf st.frames) v m.store f.readAct
           (rowStoreBefore c m st f) a node) m.store [] &&
+      row.attemptsAll st.reach (fun row now _ => savesPrepared f.readAct node row now) m.store [] &&
       match execRow st.reach row m.store [] with
       | .stuck _ => true
       | .ok store evs ctl =>
@@ -264,7 +265,7 @@ theorem attempted (h : Tests R v ins known steps) {m : Machine P} {s : StrandId}
   unfold nodePremises at all
   rw [h.nodeAt, found] at all
   simp only [Bool.and_eq_true] at all
-  refine ⟨all.1, fun store evs ctl ran => ?_⟩
+  refine ⟨all.1.1, fun store evs ctl ran => ?_⟩
   have rest := all.2
   rw [ran] at rest
   simpa only [Bool.and_eq_true, and_assoc] using rest
@@ -299,7 +300,11 @@ theorem raceFree (h : Tests R v ins known steps) (m : Machine P) (at_ : OrderedA
 theorem attempts (h : Tests R v ins known steps) : RowsAttemptTheirNode R := by
   intro m s st f fn j k a node run at_ found
   rw [h.valuation]
-  exact (h.attempted run at_ found).1
+  refine ⟨(h.attempted run at_ found).1, ?_⟩
+  have all := (h.frame run).2 fn j at_
+  unfold nodePremises at all
+  rw [h.nodeAt, found] at all
+  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp all).1).2
 
 theorem headers (h : Tests R v ins known steps) : HeadersMatchTheirStatements R := by
   intro m s st f callers o header seen next fn j k a node at_ _ found _ mode
@@ -308,8 +313,8 @@ theorem headers (h : Tests R v ins known steps) : HeadersMatchTheirStatements R 
   cases none_
 
 theorem handles (h : Tests R v ins known steps) : RowsKeepHandles R := by
-  intro m s st f fn j store evs ctl run at_ ran
-  refine ⟨(h.quietly run ran).2.2, fun b node a body atNode state x t mem undeclared w holds => ?_⟩
+  intro m s st f store evs ctl run ran
+  refine ⟨(h.quietly run ran).2.2, fun fn j at_ b node a body atNode state x t mem undeclared w holds => ?_⟩
   have fit := ((h.attempted run at_ (found_of body atNode state)).2 store evs ctl ran).2.2.1
   have one := List.all_eq_true.mp fit _ mem
   simp only [bindingLoc, ctxAt, undeclared, Option.isSome_none, Bool.false_or, holds] at one

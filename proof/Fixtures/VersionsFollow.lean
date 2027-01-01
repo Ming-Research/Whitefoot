@@ -1,6 +1,6 @@
 import Fixtures.CallPremises
 import Fixtures.StateCounterexamples
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Common
 
 /-!
 # Where the version of a parameter's referent may differ from the store

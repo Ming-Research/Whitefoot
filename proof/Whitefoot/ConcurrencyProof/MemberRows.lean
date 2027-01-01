@@ -49,11 +49,12 @@ section
 variable {P : Type} {m : Machine P} {s : StrandId} {store : Store} {evs : List RowEvent}
 
 /-- A row keeps each object's life and its handles. -/
-theorem rowObject {o : ObjId} {ob : Obj} (look : m.obj? o = some ob) :
-    ∃ ob', (rowMachine m s store evs).obj? o = some ob' ∧ ob'.live = ob.live ∧
+theorem rowObject (stamp : WindowStamp) {o : ObjId} {ob : Obj} (look : m.obj? o = some ob) :
+    ∃ ob', (m.afterStampedRow s store evs stamp).obj? o = some ob' ∧ ob'.live = ob.live ∧
       ob'.handles = ob.handles := by
+  rw [Machine.afterStampedRow_eq]
   have h := ReplayKeep.claims_life (RowEvent.accesses evs)
-    (({ m with store } : Machine P).emit s (evs.map RowEvent.toEvKind)) o
+    (({ m with store } : Machine P).emit s (stamp.kinds evs)) o
   rw [HeldLive.obj?_emit] at h
   have here : ({ m with store } : Machine P).obj? o = some ob := look
   rw [here] at h
@@ -61,8 +62,8 @@ theorem rowObject {o : ObjId} {ob : Obj} (look : m.obj? o = some ob) :
   simp only [Prod.mk.injEq] at eq
   exact ⟨ob', found, eq.2.2, eq.2.1⟩
 
-theorem rowLogs (record : m.record = true) : Logs m (rowMachine m s store evs) := by
-  unfold ReplaySteps.rowMachine
+theorem rowLogs {stamp : WindowStamp} (record : m.record = true) : Logs m (m.afterStampedRow s store evs stamp) := by
+  rw [Machine.afterStampedRow_eq]
   refine ⟨by rw [Machine.noteClaims_record, Machine.emit_record], ?_⟩
   exact ⟨_, (congrArg Array.toList (PlaceFrame.trace_note _ _)).trans
     (PlaceFrame.emit_trace { m with store } s _ record)⟩
@@ -161,9 +162,11 @@ theorem advanced (facts : MemberFacts c env J V den T m)
 theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (pos : MemberPosition c env m y k st start n) (inv : OtherStep.Inv n)
     (both : Both c m n y st t f fs a' b' evs ctl) {accs : List Access} {eff : List Effect}
-    (ctlS : applyControl env.solo (rowMachine m st.id a' evs) { st with steps := st.steps + 1 } f fs ctl
+    (ctlS : applyControl env.solo (m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl))
+      (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c m.store a' st f fs ctl)) f fs ctl
       accs eff = .next u₂ e)
-    (ctlT : applyControl env.solo (rowMachine n t.id b' evs) { t with steps := t.steps + 1 } f fs ctl
+    (ctlT : applyControl env.solo (n.afterStampedRow t.id b' evs (rowStamp c n b' t f fs ctl))
+      (windowStrand { t with steps := t.steps + 1 } fs ctl (windowBoundary c n.store b' t f fs ctl)) f fs ctl
       accs eff = .next v₂ e₂)
     (stepM : stepBy c env m y = some (commit u₂ e))
     (stepN : stepBy c env.solo n y = some (commit v₂ e₂))
@@ -172,9 +175,9 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   have reach : st.reach = t.reach := both.control.2.2.1
   have doneS : st.completed = t.completed := both.control.2.1
   have countsRow : ∀ o, y <+: o →
-      (rowMachine m st.id a' evs).counts o = (rowMachine n t.id b' evs).counts o := by
+      (m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl)).counts o = (n.afterStampedRow t.id b' evs (rowStamp c n b' t f fs ctl)).counts o := by
     intro o under
-    rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+    rw [ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
     exact both.counts o under
   by_cases isRet : ∃ r, ctl = .ret r
   · obtain ⟨r, rfl⟩ := isRet
@@ -182,8 +185,9 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     | cons g gs =>
       obtain ⟨_, strandsS, countsS, _⟩ := ReplayEffects.ret_cons ctlS rfl
       obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl
-      have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
-      have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
+      rw [ReplaySteps.stamped_strands] at strandsS strandsT
+      have lookS := ReplayAdvance.foundAt e strandsS both.lookS rfl
+      have lookT := ReplayAdvance.foundAt e₂ strandsT both.lookT rfl
       refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
       · exact controlAfter both.control rfl doneS rfl rfl (both.emptyS.trans both.emptyT.symm)
           (fun p hp => by
@@ -198,16 +202,16 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
         rw [countsS o, countsT o]
         exact countsRow o under
     | nil =>
-      have namedS : ({ st with steps := st.steps + 1 } : Strand P).id.isEmpty = false := by
-        show st.id.isEmpty = false
+      have namedS : st.id.isEmpty = false := by
         rw [both.control.2.2.2.2.2.2.2.1]
         exact both.named
       obtain ⟨⟨_, strandsS⟩, countsS, _⟩ :=
         ReplayEffects.ret_last ctlS both.control.2.2.2.2.2.2.2.2.1 namedS
       obtain ⟨⟨_, strandsT⟩, countsT, _⟩ :=
         ReplayEffects.ret_last ctlT both.control.2.2.2.2.2.2.2.2.2.1 both.named
-      have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
-      have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
+      rw [ReplaySteps.stamped_strands] at strandsS strandsT
+      have lookS := ReplayAdvance.foundAt e strandsS both.lookS rfl
+      have lookT := ReplayAdvance.foundAt e₂ strandsT both.lookT rfl
       refine ⟨_, advanced facts pos inv both.lookT stepM stepN lookS lookT ?_ rfl ?_ edited⟩
       · exact controlAfter both.control rfl rfl rfl rfl (both.emptyS.trans both.emptyT.symm)
           (fun p hp => by
@@ -222,8 +226,8 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
         rw [countsS o, countsT o]
         exact countsRow o under
   · obtain ⟨E, shapeS⟩ := ReplayEffects.controlEffect_some f
-      ((rowMachine m st.id a' evs).counts f.origin) both.now both.notEnd (fun r h => isRet ⟨r, h⟩)
-    have shapeT : ReplayEffects.controlEffect f ((rowMachine n t.id b' evs).counts f.origin) ctl =
+      ((m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl)).counts f.origin) both.now both.notEnd (fun r h => isRet ⟨r, h⟩)
+    have shapeT : ReplayEffects.controlEffect f ((n.afterStampedRow t.id b' evs (rowStamp c n b' t f fs ctl)).counts f.origin) ctl =
         some E := by
       rw [← countsRow f.origin both.under]
       exact shapeS
@@ -231,20 +235,21 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) shapeS ctlS
     obtain ⟨strandsT, countsT, _, _, _⟩ :=
       ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) shapeT ctlT
-    have lookS := ReplayAdvance.foundRow e strandsS both.lookS rfl
-    have lookT := ReplayAdvance.foundRow e₂ strandsT both.lookT rfl
-    have liveS : ∀ x ∈ E.rel, ∀ o ∈ ({ st with steps := st.steps + 1 } : Strand P).writes,
+    rw [ReplaySteps.stamped_strands] at strandsS strandsT
+    have lookS := ReplayAdvance.foundAt e strandsS both.lookS rfl
+    have lookT := ReplayAdvance.foundAt e₂ strandsT both.lookT rfl
+    have liveS : ∀ x ∈ E.rel, ∀ o ∈ st.writes,
         ∃ ob, (commit u₂ e).obj? o = some ob ∧ ob.live = true := by
       intro x hx o held
       have path := Ordinary.onPath facts (Ordinary.advances facts live)
       obtain ⟨ob, found, alive⟩ := (path.point m ⟨facts.reached, .refl _⟩).live st
         (List.mem_of_find?_eq_some both.lookS) both.active o (ReplayPlaces.writesHeld held)
-      obtain ⟨ob', found', same, _⟩ := rowObject (s := st.id) (store := a') (evs := evs) found
+      obtain ⟨ob', found', same, _⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m a' st f fs ctl) found
       refine ⟨ob', ?_, same.trans alive⟩
       show (u₂.objects.find? (·.1 == o)).map (·.2) = some ob'
       rw [objects (List.ne_nil_of_mem hx)]
       exact found'
-    have liveT : ∀ o ∈ ({ t with steps := t.steps + 1 } : Strand P).writes,
+    have liveT : ∀ o ∈ t.writes,
         ∃ ob, (commit v₂ e₂).obj? o = some ob ∧ ob.live = true := by
       intro o held
       exact soloHeldObjectsLive C P Q c env J V den T m facts live y k start pos.birth _
@@ -353,12 +358,13 @@ theorem rowThen (live : m.ended = none) (look : m.strand? y = some st) (active :
     (room : m.exhausted env = false) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok a' evs ctl) :
-    stepStrand c env m y = applyControl env (rowMachine m st.id a' evs) { st with steps := st.steps + 1 }
+    stepStrand c env m y = applyControl env (m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl))
+      (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c m.store a' st f fs ctl))
       f fs ctl (RowEvent.accesses evs)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   rw [stepStrand_row live look active room empty mode]
   simp only [rowStep, frames, Strand.reach] at row ⊢
-  rw [row] <;> rfl
+  rw [Machine.afterStampedRow_eq, row] <;> rfl
 
 theorem originAt {f : Frame P} {fs : List (Frame P)} (look : m.strand? y = some st)
     (frames : st.frames = f :: fs) : m.originOf y = f.origin := by
@@ -434,21 +440,28 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
     obtain ⟨b, ids', waits⟩ := launched facts running pos both choice stepM look'
     exact ⟨_, .inr ⟨b, ids', waits⟩⟩
   -- The two sides of the control.
-  have storeS := ReplaySteps.rowMachine_store m st.id a' evs
-  have storeT := ReplaySteps.rowMachine_store n t.id b' evs
+  let stampS := rowStamp c m a' st f fs ctl
+  let stampT := rowStamp c n b' t f fs ctl
+  have storeS := ReplaySteps.stamped_store m st.id a' evs stampS
+  have storeT := ReplaySteps.stamped_store n t.id b' evs stampT
   have invM := FrameStep.inv_reaches facts.reached (FrameStep.inv_start c)
-  have edits : Edited m.store n.store (rowMachine m st.id a' evs).store
-      (rowMachine n t.id b' evs).store := by
+  have edits : Edited m.store n.store (m.afterStampedRow st.id a' evs stampS).store
+      (n.afterStampedRow t.id b' evs stampT).store := by
     rw [storeS, storeT]
     exact rowEdits
-  have rowEdits' : ∀ x ∈ RowEvent.accesses evs, PlaceAgrees (rowMachine m st.id a' evs).store
-      (rowMachine n t.id b' evs).store x.place :=
+  have rowEdits' : ∀ x ∈ RowEvent.accesses evs, PlaceAgrees (m.afterStampedRow st.id a' evs stampS).store
+      (n.afterStampedRow t.id b' evs stampT).store x.place :=
     fun x hx => edits.place _ (agree _ (needs x hx)).1
-  have sides : Sides m n (rowMachine m st.id a' evs) (rowMachine n t.id b' evs) y
-      { st with steps := st.steps + 1 } { t with steps := t.steps + 1 } f := by
+  have sides : Sides m n (m.afterStampedRow st.id a' evs stampS) (n.afterStampedRow t.id b' evs stampT) y
+      (windowStrand { st with steps := st.steps + 1 } fs ctl stampS.localBoundary)
+      (windowStrand { t with steps := t.steps + 1 } fs ctl stampT.localBoundary) f := by
     refine
-      { relU := FrameStep.Rel.row (FrameStep.Rel.refl invM) rowS
-        relV := FrameStep.Rel.row (FrameStep.Rel.refl solo.frame) run.row
+      { relU := by
+          rw [Machine.afterStampedRow_eq]
+          exact FrameStep.Rel.row (stamp := stampS) (FrameStep.Rel.refl invM) rowS
+        relV := by
+          rw [Machine.afterStampedRow_eq]
+          exact FrameStep.Rel.row (stamp := stampT) (FrameStep.Rel.refl solo.frame) run.row
         originA := originAt pos.strand framesS
         originB := originAt lookT framesT
         foundA := ⟨_, pos.strand⟩
@@ -463,23 +476,24 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
         named := named
         unique := ?_
         bind := ?_ }
-    · rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+    · rw [ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
       exact pos.counts _ under
     · rw [storeS]
       exact (Reachability.Clean.row _ (Reachability.reached facts.reached).1 rowS).1
     · intro name
       exact edits.place _ (place _ ⟨t, lookT, trivial, .inl ⟨f, fs, name, framesT, rfl⟩⟩)
   have shares : ∀ o dest next, ctl = .share o dest next →
-      ∃ ob, (rowMachine m st.id a' evs).obj? o = some ob ∧ 0 < ob.handles := by
+      ∃ ob, (m.afterStampedRow st.id a' evs stampS).obj? o = some ob ∧ 0 < ob.handles := by
     rintro o dest next rfl
+    have borrowed := ObjectPlaces.soloRoutes facts hist pos lookT framesT emptyT run.row
     obtain ⟨ob, found, _, counted⟩ := ObjectPlaces.coverReads (ObjectPlaces.stepLaw c) facts hist pos
-      (fun p need _ => place p need) lookT sources.2.2.1 (fun p read _ => needs _ read)
-      (fun _ h => h) sources.2.2.2.1
-    obtain ⟨ob', found', _, same⟩ := rowObject (s := st.id) (store := a') (evs := evs) found
+      (fun p need _ => place p need) lookT borrowed.1 (fun p read _ => needs _ read)
+      (fun _ h => h) (.inl borrowed.2)
+    obtain ⟨ob', found', _, same⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m a' st f fs (.share o dest next)) found
     exact ⟨ob', found', by rw [same]; exact counted⟩
   have shown : ∀ p,
-      Shown (rowMachine n t.id b' evs) v₂ ({ t with steps := t.steps + 1 } : Strand P).writes p →
-      StorePut.Agrees (rowMachine m st.id a' evs).store (rowMachine n t.id b' evs).store p := by
+      Shown (n.afterStampedRow t.id b' evs stampT) v₂ t.writes p →
+      StorePut.Agrees (m.afterStampedRow st.id a' evs stampS).store (n.afterStampedRow t.id b' evs stampT).store p := by
     intro p h
     refine edits.entry p (agree p ?_)
     obtain ⟨admits, es, trace, ev, mem, kind⟩ :=
@@ -490,12 +504,12 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
     exact mem
   obtain ⟨u₂, e, ctlS, edited⟩ := MemberRowControl.controlRuns sides (fun _ _ => rfl) now notEnd shares
     shown ctlT
-  have here := MemberRowControl.asOrdered (env := env) (u := rowMachine m st.id a' evs)
-    (s := { st with steps := st.steps + 1 }) (f := f) (fs := fs) (ctl := ctl)
+  have here := MemberRowControl.asOrdered (env := env) (u := m.afterStampedRow st.id a' evs stampS)
+    (s := (windowStrand { st with steps := st.steps + 1 } fs ctl stampS.localBoundary)) (f := f) (fs := fs) (ctl := ctl)
     (accs := RowEvent.accesses evs)
     (eff := ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
     (fun members cells next eq => by
-      rw [ReplaySteps.rowMachine_counts]
+      rw [ReplaySteps.stamped_counts]
       cases choice : env.overlap f.origin (m.counts f.origin).sites with
       | false => rfl
       | true => exact (site ⟨members, cells, next, eq, choice⟩).elim)

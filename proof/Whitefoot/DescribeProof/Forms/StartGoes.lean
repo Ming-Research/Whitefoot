@@ -335,6 +335,7 @@ theorem start_only {w : Witness R} {permits : HostPermits} (h : DescribePremises
 /-- A statement that starts a call took its edge. -/
 theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (source : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
     {e e' : Tree} {target : Option Arrival} {dest : ActId → Option Place}
@@ -346,7 +347,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       leavingRootsBy posInfo fn f.point.pos 0 q.1.1 q.1.2 [] = [] ∧
       hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
-        { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [])
+        { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [] ∧ q.1.2 ≠ 16)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (ex : Execution (R.started src entryStart received) env (m :: prior)) (others : OthersKeep R src env m prior)
     (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior) :
@@ -372,7 +373,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       rw [there] at some_
       exact absurd rfl some_
     | some q =>
-      obtain ⟨stays, quiet, slots⟩ := goes q there
+      obtain ⟨stays, quiet, slots, off⟩ := goes q there
       have started := spawn
       rw [H.named] at started
       obtain ⟨ps, argued, rfl, values⟩ := start_argued made started
@@ -381,7 +382,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
           [leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)] :=
         open_.edges _ edges fun e mem => by
           rw [List.mem_singleton.1 mem]
-          rfl
+          exact ⟨rfl, fun _ => off⟩
       have edge_ : leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info) ∈
           symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
         rw [only]
@@ -411,7 +412,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         obtain ⟨_, _, t, typed, same⟩ := argument_value args into param refers
         obtain rfl := h.laws.same_ty _ _ same
         exact ⟨_, typed, by simpa using refers⟩
-      have row := H.evaluates h.laws expressions open_.reads
+      have row := H.evaluates ordinary h.laws expressions open_.reads
       have begun := H.opened h.validity source open_
       obtain ⟨orig, pos, site⟩ := open_.start_site H.stands launches.starts
       obtain ⟨k, finish, shape⟩ := launches.row f.readAct callee as q spawn
@@ -474,7 +475,7 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (ex : Execution (R.started src entryStart received) env (m :: prior)) (others : OthersKeep R src env m prior)
     (expressions : ExpressionsTake R src env entryStart m prior) (writes : WritesTake R src env entryStart m prior) :
     SharingRow R src env m prior s f strand := by
-  rcases open_.classify H with source | prep
+  rcases open_.classify H with ⟨ordinary, source⟩ | prep
   case inr => exact sharing_prepares h free (newest_reached ex) H prep
   have at_ := opening_at H
   have inside : e ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_singleton.2 rfl
@@ -505,8 +506,9 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
       (by rw [shape']; rfl) (rhs := .node "ordinary_let_rhs" [.node "expr" [.node "call" ck'], .leaf k])
       (by simp [Tree.prod]) (e := e') (by rw [same.call]; simp [Tree.prod, Tree.kids]) H.named spawn
     rw [← at_] at launches
-    refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
-    refine ⟨Formed.stays H.stands (.inl next), started_quiet h.reads H.mem H.stands binds next, ?_⟩
+    refine launch_goes h H ordinary source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
+    refine ⟨Formed.stays H.stands (.inl next), started_quiet h.reads H.mem H.stands binds next, ?_,
+      following_unjoined next⟩
     rw [H.own]
     exact plain_slots h.reads H.mem H.fn_ H.stands
       (fun zero => ⟨by rw [kind]; decide, passed, (open_.first zero).2⟩)
@@ -534,9 +536,10 @@ theorem start_goes {w : Witness R} {permits : HostPermits} (h : DescribePremises
     have launches := expr_launches (sp := R.stateParams src) (name := f.point.fn) (pi := pi) (rd := rd) (fuel := fuel)
       kind' open_.next (c := c0) (rest := [.leaf b]) (by rw [stmt]; rfl) H.named spawn
     rw [← at_] at launches
-    refine launch_goes h H source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
+    refine launch_goes h H ordinary source open_ launches kids mem spawn (fun q next => ?_) free ex others expressions writes
     obtain ⟨t', on', rfl⟩ := Option.map_eq_some_iff.1 next
-    refine ⟨SiteResume.continuation_stays H.stands on' 0, continuation_quiet t', ?_⟩
+    refine ⟨SiteResume.continuation_stays H.stands on' 0, continuation_quiet t', ?_,
+      continuation_unjoined (following_unjoined on')⟩
     refine continuation_slots h.reads H (by rw [kind]; decide) (fun zero => ⟨passed, (open_.first zero).2⟩)
       (following_came on') (second_row H open_ f.act fun pi' same' => ?_)
     simp only [stmtRow, early1, same', kind', ↓reduceIte]

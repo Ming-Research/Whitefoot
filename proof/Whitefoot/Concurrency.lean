@@ -323,7 +323,7 @@ strand's pending steps. Its next event consumes the object's root. Other
 strands may run between the two events [EXEC-2, EXEC-4, STOR-8]. -/
 def Machine.objectReleaseAt {P : Type} (m : Machine P) (i : Nat) : Bool :=
   match m.trace[i]? with
-  | some ⟨s, .access ⟨.consume, p, false, false⟩, origin, false⟩ =>
+  | some ⟨s, .access ⟨.consume, p, false, false, []⟩, origin, false⟩ =>
     (m.cleanupObject? p).any fun o =>
       ((m.trace.toList.take i).reverse.find? (·.strand == s)) ==
         some ⟨s, .endOfLife o false, origin, false⟩
@@ -667,16 +667,106 @@ def RowEvent.validOrigin (s : Store) (act : ActId) : RowEvent → Bool
     | .word _, some (.owned v) => v.handles.isEmpty
     | _, _ => false
 
+namespace Ordinary
+
+/-- No context of the machine has one of the two identifiers below it and not
+the other. -/
+def Same {P : Type} (m : Machine P) (y z : StrandId) : Prop :=
+  ∀ x, IsContext m x → (x <+: y ↔ x <+: z)
+
+/-- A binding place is one of an activation in the same context as `y`. -/
+def Local {P : Type} (m : Machine P) (y : StrandId) (p : Place) : Prop :=
+  ∀ act name, p.root = .binding act name → Same m y act.1
+
+end Ordinary
+
+/-- Whether object `o` exists and its life has not ended. -/
+def Machine.liveAt {P : Type} (m : Machine P) (o : ObjId) : Bool :=
+  (m.obj? o).any (·.live)
+
+namespace FrozenBorrow
+
+/-- A handle occurrence, including the identity reached at this crossing. -/
+structure Link where
+  place : Place
+  obj : ObjId
+  deriving DecidableEq
+
+def Link.atStore (l : Link) (s : Store) : Prop :=
+  s.get? l.place = some (.owned (.handle l.obj))
+
+/-- Innermost first. Every intermediate occurrence has its own path. -/
+inductive Chain : List Link → ObjId → Prop where
+  | first (l : Link) (base : (∃ a n, l.place.root = .binding a n) ∨
+      ∃ o, l.place.root = .state o) : Chain [l] l.obj
+  | inner {ls i} (l : Link) : Chain ls i → l.place.root = .frozen i → Chain (l :: ls) l.obj
+
+theorem Chain.last {ls : List Link} {o : ObjId} (h : Chain ls o) : ∃ l ∈ ls, l.obj = o := by
+  cases h <;> exact ⟨_, List.mem_cons_self, rfl⟩
+
+/-- Every handle of the route is at its place and names a live object, from
+the binding or state outside down to `o`. -/
+structure Anchored {P : Type} (m : Machine P) (ls : List Link) (o : ObjId) : Prop where
+  chain : Chain ls o
+  links : ∀ l ∈ ls, l.atStore m.store ∧ m.liveAt l.obj = true
+
+/-- The binding that holds the first handle is one of an activation in the
+actor's context that began at the actor's origin or above it. So the
+activation does not end while the actor is at work. -/
+structure BindingOrigin {P : Type} (m : Machine P) (actor : StrandId) (p : Place) : Prop where
+  localRoot : Ordinary.Local m actor p
+  near : ∀ a name, p.root = .binding a name → a.1 <+: m.originOf actor
+
+namespace Order
+
+/-- One route by which strand `actor` keeps `o` alive at `m` without reading a
+handle: its actual handles, the states the actor holds, and the ancestry of
+the bindings [SHARE-1, SHARE-2]. None of these speaks of a later event. -/
+structure Retaining {P : Type} (m : Machine P) (actor : StrandId) (ls : List Link) (o : ObjId) : Prop where
+  path : Anchored m ls o
+  holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
+    ∃ x, m.strand? actor = some x ∧ x.completed = false ∧ u ∈ x.reach.holding
+  origin : ∀ l ∈ ls, BindingOrigin m actor l.place
+
+/-- Some route keeps `o` alive for the strand. -/
+def Keeps {P : Type} (m : Machine P) (actor : StrandId) (o : ObjId) : Prop :=
+  ∃ ls, Retaining m actor ls o
+
+end Order
+
+end FrozenBorrow
+
 /-- A handle's sources in the frame [REF-1, SHARE-1]. For a use in a row,
-each link must be a concrete read, including the handle reached through
-a parameter and any intermediate frozen field. -/
-inductive SelectsHandle {P : Type} (s : Store) (st : Strand P) (f : Frame P)
+the last link must be a concrete read, including the handle reached through
+a parameter. A frozen value that holds the handle is reached by reads too, or
+is one that `kept` says the frame keeps alive by a borrow: a caller can retain
+the handle and lend the value [EXEC-4]. -/
+inductive SelectsHandle {P : Type} (kept : ObjId → Prop) (s : Store) (st : Strand P) (f : Frame P)
     (source : Place → Prop) : ObjId → Prop where
   | selected {p h o} : source p → LocalTo [s] f.act st.reach.redirect p → s.get? p = some h →
       o ∈ h.handleList → ((∃ a n, p.root = .binding a n) ∨
-        ∃ t, p.root = .state t ∧ t ∈ st.reach.holding) → SelectsHandle s st f source o
-  | frozen {t p h o} : SelectsHandle s st f source t → source p → p.root = .frozen t →
-      s.get? p = some h → o ∈ h.handleList → SelectsHandle s st f source o
+        ∃ t, p.root = .state t ∧ t ∈ st.reach.holding) → SelectsHandle kept s st f source o
+  | frozen {t p h o} : SelectsHandle kept s st f source t → source p → p.root = .frozen t →
+      s.get? p = some h → o ∈ h.handleList → SelectsHandle kept s st f source o
+  | field {t p h o} : kept t → source p → p.root = .frozen t →
+      s.get? p = some h → o ∈ h.handleList → SelectsHandle kept s st f source o
+
+/-- More reads and more kept values select no less. -/
+theorem SelectsHandle.mono {P : Type} {kept kept' : ObjId → Prop} {s : Store} {st : Strand P} {f : Frame P}
+    {src src' : Place → Prop} (hk : ∀ o, kept o → kept' o) (hs : ∀ p, src p → src' p) {o : ObjId}
+    (h : SelectsHandle kept s st f src o) : SelectsHandle kept' s st f src' o := by
+  induction h with
+  | selected from_ loc get has root => exact .selected (hs _ from_) loc get has root
+  | frozen _ from_ root get has ih => exact .frozen ih (hs _ from_) root get has
+  | field here from_ root get has => exact .field (hk _ here) (hs _ from_) root get has
+
+/-- The last link of a selection is a read of a place that holds the handle. -/
+theorem SelectsHandle.read {P : Type} {kept : ObjId → Prop} {s : Store} {st : Strand P} {f : Frame P}
+    {source : Place → Prop} {o : ObjId} (h : SelectsHandle kept s st f source o) :
+    ∃ p v, source p ∧ s.get? p = some v ∧ o ∈ v.handleList := by
+  cases h with
+  | selected from_ _ get has _ => exact ⟨_, _, from_, get, has⟩
+  | frozen _ from_ _ get has | field _ from_ _ get has => exact ⟨_, _, from_, get, has⟩
 
 /-- A concrete read of a source place, subject to the same cover as the
 rest of the row, also in the successful isolated extension. -/
@@ -688,13 +778,36 @@ def Machine.liveRoot {P : Type} (m : Machine P) (o : ObjId) (r : Root) : Bool :=
 
 /-- A frozen value or word can remain in the store while its release is
 pending. A program reaches it through a live handle [EXEC-2, SHARE-1,
-SHARE-3], even outside an overlap site. -/
-def HandleSource {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
+SHARE-3], even outside an overlap site. A frozen value can also be reached
+through a reference while `kept` holds of its object. A word has no such case:
+its handle is read. -/
+def HandleSource {P : Type} (kept : ObjId → Prop) (m : Machine P) (st : Strand P) (f : Frame P)
     (prior : List Access) (p : Place) : Prop :=
   match p.root with
-  | .frozen o | .word o =>
-    SelectsHandle m.store st f (ReadIn prior) o ∧ m.liveRoot o p.root = true
+  | .frozen o =>
+    (SelectsHandle kept m.store st f (ReadIn prior) o ∨ kept o) ∧ m.liveRoot o p.root = true
+  | .word o => SelectsHandle kept m.store st f (ReadIn prior) o ∧ m.liveRoot o p.root = true
   | _ => True
+
+theorem HandleSource.mono {P : Type} {kept kept' : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P}
+    {prior : List Access} {p : Place} (hk : ∀ o, kept o → kept' o) (h : HandleSource kept m st f prior p) :
+    HandleSource kept' m st f prior p := by
+  unfold HandleSource at h ⊢
+  cases root : p.root with
+  | frozen o =>
+    simp only [root] at h ⊢
+    exact ⟨h.1.imp (.mono hk fun _ => id) (hk o), h.2⟩
+  | word o =>
+    simp only [root] at h ⊢
+    exact ⟨h.1.mono hk fun _ => id, h.2⟩
+  | _ => trivial
+
+/-- A place reached through a handle is one of a live object. -/
+theorem HandleSource.live {P : Type} {kept : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P}
+    {prior : List Access} {p : Place} {o : ObjId} (h : HandleSource kept m st f prior p)
+    (root : p.root = .frozen o ∨ p.root = .word o) : m.liveRoot o p.root = true := by
+  unfold HandleSource at h
+  rcases root with root | root <;> (simp only [root] at h ⊢; exact h.2)
 
 /-- The header selects the guard's words before the machine reads them
 in separate steps. The guard's test has its own list of accesses. -/
@@ -702,11 +815,16 @@ def Control.guardWords {P : Type} : Control P → List Place
   | .atomicBegin _ h _ => h.words
   | _ => []
 
-def HandleSources {P : Type} (m : Machine P) (st : Strand P) (f : Frame P)
+def HandleSources {P : Type} (kept : ObjId → Prop) (m : Machine P) (st : Strand P) (f : Frame P)
     (accesses : List Access) (words : List Place := []) : Prop :=
   (∀ (prior : List Access) (a : Access) rest, accesses = prior ++ a :: rest →
-    HandleSource m st f prior a.place) ∧
-  ∀ p ∈ words, HandleSource m st f accesses p
+    HandleSource kept m st f prior a.place) ∧
+  ∀ p ∈ words, HandleSource kept m st f accesses p
+
+theorem HandleSources.mono {P : Type} {kept kept' : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P}
+    {accesses : List Access} {words : List Place} (hk : ∀ o, kept o → kept' o)
+    (h : HandleSources kept m st f accesses words) : HandleSources kept' m st f accesses words :=
+  ⟨fun prior a rest eq => (h.1 prior a rest eq).mono hk, fun p mem => (h.2 p mem).mono hk⟩
 
 /-- The header's word identity is used again on each guard attempt.
 Before the atomic point the frame can still select a handle in a
@@ -732,6 +850,25 @@ def Control.handleSelected {P : Type} (m : Machine P) (selected : ObjId → Prop
   | .share o _ _ => selected o
   | .atomicBegin o h _ => ∀ i ∈ h.held o, selected i ∧ m.liveRoot i (.state i) = true
   | _ => True
+
+theorem Control.handleSelected_mono {P : Type} {m : Machine P} {selected selected' : ObjId → Prop}
+    (hs : ∀ o, selected o → selected' o) {ctl : Control P} (h : ctl.handleSelected m selected) :
+    ctl.handleSelected m selected' := by
+  cases ctl with
+  | share o _ _ => exact hs o h
+  | atomicBegin o _ _ => exact fun i mem => ⟨hs i (h i mem).1, (h i mem).2⟩
+  | _ => trivial
+
+/-- The part of `RowSources` that rests on what the frame keeps by a borrow. -/
+def RowHandles {P : Type} (kept : ObjId → Prop) (m : Machine P) (st : Strand P) (f : Frame P)
+    (evs : List RowEvent) (ctl : Control P) : Prop :=
+  HandleSources kept m st f (RowEvent.accesses evs) ctl.guardWords ∧
+  ctl.handleSelected m (SelectsHandle kept m.store st f (ReadIn (RowEvent.accesses evs)))
+
+theorem RowHandles.mono {P : Type} {kept kept' : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P}
+    {evs : List RowEvent} {ctl : Control P} (hk : ∀ o, kept o → kept' o) (h : RowHandles kept m st f evs ctl) :
+    RowHandles kept' m st f evs ctl :=
+  ⟨h.1.mono hk, Control.handleSelected_mono (fun _ sel => sel.mono hk fun _ => id) h.2⟩
 
 /-- A member's entry can forward a reference read from the binding
 given to it. Its first activation has the member's identity under both
@@ -759,12 +896,15 @@ def Held.sources (s : Store) (reads : List Access) (v : Held) : List Place :=
 
 /-- Trace each selected place back to the frame before the row. A
 reference forwarded within the row still names a place under an original
-selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
+selection. Its own write cannot justify that selection [REF-1, WAIT-3]. A
+frozen value lent by a caller is read with no handle: some route keeps it
+alive at the machine before the row (`FrozenBorrow.Order.Keeps`). -/
 def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Prop :=
   ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin m.store f.act) = true ∧
-  HandleSources m st f (RowEvent.accesses evs) ctl.guardWords ∧
-  ctl.handleSelected m (SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs))) ∧
+  HandleSources (FrozenBorrow.Order.Keeps m st.id) m st f (RowEvent.accesses evs) ctl.guardWords ∧
+  ctl.handleSelected m
+    (SelectsHandle (FrozenBorrow.Order.Keeps m st.id) m.store st f (ReadIn (RowEvent.accesses evs))) ∧
   ∀ p ∈ RowEvent.places evs ++ ctl.places ++
       ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs)),
     LocalTo [m.store] f.act st.reach.redirect p
@@ -803,7 +943,8 @@ def RowsStayLocalIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .atomic o h seen next →
     st.frames = f :: callers → seen.length = h.words.length →
     evalTest (h.held o) (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
-    (StepTaken c env m m₀ st.id → HandleSources m₀ { st with holding := h.held o } f reads) ∧
+    (StepTaken c env m m₀ st.id →
+      HandleSources (FrozenBorrow.Order.Keeps m₀ st.id) m₀ { st with holding := h.held o } f reads) ∧
     ∀ r ∈ reads, LocalTo [m₀.store] f.act st.reach.redirect r.place)
 
 /-- Whether a strand's mode is a join of strand `s`. -/
@@ -1031,10 +1172,105 @@ cell (`copyListed`, `Fixtures/ConcurrencyCounterexamples.lean`). -/
 def CopiesUnnamedIn {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ n y, StepTaken c env m n y → CopyNamesApart c n y
 
+/-- A site as presented by the construct row. In particular `store` is
+after the row and before the child activations are bound. -/
+structure MemberSite (P : Type) where
+  before : Machine P
+  starter : Strand P
+  frame : Frame P
+  entries : List (P × List (String × Held))
+  cells : List Cell
+  next : P
+  store : Store
+  start : Machine P
+
+section
+variable {C P Q : Type} [Code C P]
+
+/-- A taken launch on the path in question, even under a later member. -/
+def MemberSite.Occurs (b : MemberSite P) (c : C) (env : Env) (m : Machine P) : Prop :=
+  Reaches c env (Machine.start c) b.before ∧
+  b.before.strand? b.starter.id = some b.starter ∧ b.starter.mode = .run ∧
+  b.starter.pending = [] ∧ (∃ fs, b.starter.frames = b.frame :: fs) ∧
+  (∃ evs, execRow b.starter.reach (Code.rowAt c b.frame.point b.frame.act) b.before.store [] =
+    .ok b.store evs (.overlap b.entries b.cells b.next)) ∧
+  env.overlap b.frame.origin (b.before.counts b.frame.origin).sites = true ∧
+  stepBy c env b.before b.starter.id = some b.start ∧ Reaches c env b.start m
+
+/-- A direct child and its index at the launch, even when the launching
+frame itself runs in order on another origin's strand. -/
+def MemberSite.Starts (b : MemberSite P) (z : StrandId) (k : MemberKey) : Prop :=
+  k.origin = b.frame.origin ∧ k.site = (b.before.counts k.origin).sites ∧
+  k.taken = true ∧ k.index < b.entries.length ∧
+  z = k.origin ++ [(b.before.counts k.origin).started + k.index] ∧
+  (z, k) ∉ b.before.members ∧ (z, k) ∈ b.start.members
+
+/-- What the view of member `(w, l)` leaves alone in a caller's storage: the
+place is not the member's own, and each write the view declares has a place,
+every reading of which is apart from it [EFF-2, PAR-1]. A write with an
+unresolved place can be anywhere, so it is not allowed. Nothing here speaks of
+the accesses the member makes. -/
+structure Ordinary.CallerLayer (V : Views Q) (den : Denotes Q) (w : StrandId) (l : MemberKey)
+    (p : Place) : Prop where
+  externalRoot : ¬ OwnRoot w p.root
+  apart : ∀ u ∈ ((V l.origin l.site).member l.index).accesses, u.own = false → u.use.writes = true →
+    ∃ q, u.place = some q ∧ ∀ x, den l.origin l.site l.index q x → x.overlaps p = false
+
+/-- What protects a holder's place at each launch around the strand that uses
+it: the strand's own side lists a place that covers it, or it is the side's
+own storage, or the other member's view leaves it alone. Each is chosen
+separately at each launch. -/
+def FrozenBorrow.Order.Layers (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (m : Machine P) (origin : StrandId) (p : Place) : Prop :=
+  ∀ (b : MemberSite P) y z k l, b.Occurs c env m → b.Starts y k → b.Starts z l →
+    k.index ≠ l.index → (y, k) ∈ m.members → (z, l) ∈ m.members → y <+: origin →
+    (∃ a, AccessCovered V den m y k a ∧ a.place.covers p = true) ∨
+      OwnRoot y p.root ∨ Ordinary.CallerLayer V den z l p
+
+/-- One route by which the strand reaches `o` at `m` without reading a handle
+in the step, with the layers of its ordinary holders at the horizon `n`. Every
+layer speaks of this one route. -/
+def FrozenBorrow.Order.Supported (c : C) (env : Env) (V : Views Q) (den : Denotes Q) (n m : Machine P)
+    (actor : StrandId) (o : ObjId) : Prop :=
+  ∃ ls, Retaining m actor ls o ∧
+    ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
+      Layers c env V den n (m.originOf actor) l.place
+
+theorem FrozenBorrow.Order.Supported.keeps {c : C} {env : Env} {V : Views Q} {den : Denotes Q}
+    {n m : Machine P} {actor : StrandId} {o : ObjId} (h : Supported c env V den n m actor o) :
+    Keeps m actor o :=
+  h.imp fun _ => And.left
+
+/-- Each row and each guard test the execution ran took the frozen values it
+read under by reads of the handles or by a route that `kept` gives. -/
+def RowsKeptBy (kept : Machine P → StrandId → ObjId → Prop) (c : C) (env : Env) (m : Machine P) : Prop :=
+  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+      (evs : List RowEvent) (ctl : Control P),
+    StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' evs ctl →
+    RowHandles (kept m₀ st.id) m₀ st f evs ctl) ∧
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic)
+      (seen : List (Held × Nat)) (next : P) (b : Bool) (reads : List Access),
+    StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .atomic o h seen next →
+    st.frames = f :: callers → seen.length = h.words.length →
+    evalTest (h.held o) (h.test (seen.map (·.1))) m₀.store [] = .ok (b, reads) →
+    HandleSources (kept m₀ st.id) m₀ { st with holding := h.held o } f reads
+
+theorem RowsKeptBy.mono {kept kept' : Machine P → StrandId → ObjId → Prop} {c : C} {env : Env} {m : Machine P}
+    (hk : ∀ m₀ y o, kept m₀ y o → kept' m₀ y o) (h : RowsKeptBy kept c env m) : RowsKeptBy kept' c env m :=
+  ⟨fun m₀ st f callers s' evs ctl t mem run idle frames row =>
+      (h.1 m₀ st f callers s' evs ctl t mem run idle frames row).mono (hk _ _),
+    fun m₀ st f callers o hd seen next b reads t mem mode frames len eq =>
+      (h.2 m₀ st f callers o hd seen next b reads t mem mode frames len eq).mono (hk _ _)⟩
+
+end
+
 /-- What the execution under `env` reaching `m` gives chapter 12's
 statements, each a fact of its own steps: the effect cover of its trace, that
 the words its members read to find a place are written by no other member's
-view, the sites it passed, the places its steps named, the count of handles at every
+view, the sites it passed, the places its steps named, the layers of each route that
+keeps a frozen value alive with no read of its handle, the count of handles at every
 machine it passed through, tail transfers of a member's first frame only where
 its view may leave, and no step that names a member's copy of a cell. -/
 structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
@@ -1043,6 +1279,7 @@ structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   positions : PositionReadsApart J V den
   sites : SitesFaithfulIn c J V den env m
   stayLocal : RowsStayLocalIn c env m
+  layered : RowsKeptBy (FrozenBorrow.Order.Supported c env V den m) c env m
   counted : ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
   firstFrame : FirstFrameTailsIn c V env m
   names : CopiesUnnamedIn c env m
@@ -1113,6 +1350,42 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     (∀ a ∈ RowEvent.accesses evs, a.shared = true → m.privateWord y a.place.root = true) ∧
     ∀ next, ctl ≠ .atomicEnd next
 
+/-- Storage that is not a frozen value's or a word's. -/
+def OrdinaryRoot : Root → Prop
+  | .binding .. | .constant _ | .state _ => True
+  | .frozen _ | .word _ => False
+
+/-- `FrozenBorrow.Order.Layers` for a member run alone to `n` from its launch
+`start` in the execution reaching `m`: the reason for retaining a physical
+place may differ at every enclosing launch. The left cover can be a prefix of
+the holder. It need not occur in the trace. -/
+structure Ordinary.HolderLayers {C P Q : Type} [Code C P] (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (start m n : Machine P) (y : StrandId) (st : Strand P) (p : Place) : Prop where
+  localRoot : Local m y p
+  ordinary : OrdinaryRoot p.root
+  held : ∀ o, p.root = .state o → o ∈ st.reach.holding
+  layer : ∀ (b : MemberSite P) z w k l, b.Occurs c env m → Reaches c env b.start start →
+    b.Starts z k → b.Starts w l → k.index ≠ l.index →
+    (z, k) ∈ start.members → (w, l) ∈ start.members → z <+: y →
+    (∃ a : Access, a.place.covers p = true ∧ (w, l) ∈ n.members ∧ AccessCovered V den n z k a ∧
+      ((∃ q, a.place.covers (st.reached q) = true) ∨ OwnRoot y a.place.root)) ∨
+      OwnRoot z p.root ∨ CallerLayer V den w l p
+
+/-- One route by which the member run alone keeps `o`, with the layers of that
+same route's ordinary holders. -/
+def Ordinary.SoloSupported {C P Q : Type} [Code C P] (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (start m n : Machine P) (y : StrandId) (st : Strand P) (o : ObjId) : Prop :=
+  ∃ ls, FrozenBorrow.Order.Retaining n y ls o ∧
+    ∀ l ∈ ls, OrdinaryRoot l.place.root → HolderLayers c env V den start m n y st l.place
+
+/-- The counterpart of `StepsFaithful.layered` for a member run alone. -/
+def SoloLayers {C P Q : Type} [Code C P] (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
+    (start m n : Machine P) (y : StrandId) : Prop :=
+  ∀ st f fs store evs ctl, n.strand? y = some st → st.mode = .run → st.pending = [] →
+    st.frames = f :: fs →
+    execRow st.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl →
+    RowHandles (Ordinary.SoloSupported c env V den start m n y st) n st f evs ctl
+
 theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {y : StrandId}
     (h : SoloRow c env m y) : EndsNoStatement c m y :=
   fun st f fs store evs ctl look mode idle frames row =>
@@ -1127,7 +1400,8 @@ of a member with no fact a member before it establishes [PAR-1], or of an
 iteration with no fact another iteration establishes [PAR-2], that member,
 executed alone with all orders open and overlapping nothing from the machine the site's step
 started it in, takes no step that is not defined and makes only program
-accesses its view, and that of each taken site around it, covers, whichever
+accesses its view, and that of each taken site around it, covers, and a frozen
+value it reads by a borrow has a route whose layers those views declare, whichever
 members before one of those have run. The obligations are the domains of the member's partial
 operations and its calls' requirements, derived from the facts of the state
 before the first member, which is that machine's, and those the member itself
@@ -1144,8 +1418,9 @@ def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views
     ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
       (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧
       SoloRow c env n y ∧ CopyNamesApart c n y ∧
-      ∀ (i : Nat) (e : Event) (a : Access), n.trace[i]? = some e → y <+: e.origin →
-        e.kind = .access a → n.objectReleaseAt i = false → EnclosingCover V den n y a
+      (∀ (i : Nat) (e : Event) (a : Access), n.trace[i]? = some e → y <+: e.origin →
+        e.kind = .access a → n.objectReleaseAt i = false → EnclosingCover V den n y a) ∧
+      SoloLayers c env V den start m n y
 
 /-- The record installed at offset k of the new members, before any
 later launch can extend the list. -/
@@ -1285,30 +1560,8 @@ def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : CellDomain) (env : Env)
 
 /-! ## The cells of an actual launch -/
 
-/-- A site as presented by the construct row. In particular `store` is
-after the row and before the child activations are bound. -/
-structure MemberSite (P : Type) where
-  before : Machine P
-  starter : Strand P
-  frame : Frame P
-  entries : List (P × List (String × Held))
-  cells : List Cell
-  next : P
-  store : Store
-  start : Machine P
-
 section
 variable {C P Q : Type} [Code C P]
-
-/-- A taken launch on the path in question, even under a later member. -/
-def MemberSite.Occurs (b : MemberSite P) (c : C) (env : Env) (m : Machine P) : Prop :=
-  Reaches c env (Machine.start c) b.before ∧
-  b.before.strand? b.starter.id = some b.starter ∧ b.starter.mode = .run ∧
-  b.starter.pending = [] ∧ (∃ fs, b.starter.frames = b.frame :: fs) ∧
-  (∃ evs, execRow b.starter.reach (Code.rowAt c b.frame.point b.frame.act) b.before.store [] =
-    .ok b.store evs (.overlap b.entries b.cells b.next)) ∧
-  env.overlap b.frame.origin (b.before.counts b.frame.origin).sites = true ∧
-  stepBy c env b.before b.starter.id = some b.start ∧ Reaches c env b.start m
 
 /-- Each entry that the machine starts has a view whose obligations were
 proved. An empty or shorter run view cannot supply the default member. -/
@@ -2010,7 +2263,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic target h seen next ∧ o ∈ h.held target ∧
       seen.length = h.words.length ∧ evalTest (h.held target) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 5a52cd7654cdbef6
+-- spec SHARE-3 bb0f1dcaf25123ca
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -2038,7 +2291,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- [SHARE-1, SHARE-2]: a strand executing a statement, or a member of a site
 in the statement's block, makes no step that writes, replaces, exchanges or
 consumes the state of an object the statement holds beside its target, whatever

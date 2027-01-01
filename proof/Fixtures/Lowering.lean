@@ -318,7 +318,8 @@ def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counte
 /-- A point: a function and a node. -/
 abbrev Pt := Nat × Nat
 
-/-- The lowering launches no parallel group, so no point of it is a member's. -/
+/-- The lowering launches no parallel group, so no point of it is a member's.
+The points of one code that save references are read by `Lowered.reading`. -/
 instance : PointReading Pt := {}
 
 /-- A program with the derivation's answers, which the lowering reads, the
@@ -345,8 +346,14 @@ structure Lowered where
   (`walk`), does not analyze its body again at each step; a function listed
   nowhere is analyzed. `Lowered.insAgree` checks the list. -/
   ins : List (Nat × List (Option (AState T))) := []
+  /-- The references saved at the points a node of preparations goes to. A
+  point is a number here, so the code states them for its one run. -/
+  saved : List (Pt × List (String × Held)) := []
   consts_static : consts.all (fun x => !x.2.releaseWork) = true := by decide
   consts_names : (consts.map (·.1)).Nodup := by decide
+
+/-- The points of a code, with the references it states they save. -/
+@[reducible] def Lowered.reading (L : Lowered) : PointReading Pt := { saved := fun q => L.saved.lookup q }
 
 /-- A row with each value it writes changed by `f`, given the place it
 writes, and the control it ends with changed by `g`. -/
@@ -407,17 +414,17 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
       | none => .outside "a subscript past the elements of a range"
   | .one q, .range t lo hi =>
     withSym b act lo fun l => withSym b act hi fun h' =>
-      withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets l h')))
+      withShape t q fun h c => k (.elems (q.run.advance l) (slotsAt t q h c (offsets l h')))
   | .elems base es, .range _ lo hi =>
     if base.keyed then .outside "a range of selected entries" else
-    withSym b act lo fun l => withSym b act hi fun h' => k (.elems base ((es.drop l).take (h' - l)))
+    withSym b act lo fun l => withSym b act hi fun h' => k (.elems (base.advance l) ((es.drop l).take (h' - l)))
   | .elems base es, .measure m =>
     if m == Layout.len && base.keyed then k (.one (base.below [Layout.lengths, es.length]))
     else .outside "a measure of a range that no place holds"
   | .one q, .page t p =>
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
-      withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+      withShape t q fun h c => k (.elems (q.run.advance (n * bsz)) (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
   | .one q, .key i =>
     match b.syms.find? (·.1 == i) with
     | some (_, x) =>
@@ -601,6 +608,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
       resolveRow b act q fun right => onePlace right fun y =>
         .read x fun a => .read y fun d => .write x d (.write y a next)
   | .read p => readRow b act p fun _ => next
+  | .prepareRef x => .read (Place.binding act x) fun _ => next
   | .formRef r p => captureRow b act p fun ks sel => .write (Place.binding act r) (sel.capture ks) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with

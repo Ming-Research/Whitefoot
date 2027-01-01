@@ -65,7 +65,7 @@ the loop. -/
 theorem body_keeps (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {q e : SPt}
     {eacts : List (Act (R.setting src))} {h : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) (stateE : R.stateAt src e = some est) {p r : SPt}
-    (from_ : p = q ∨ InLoop q p) (to_ : r = q ∨ InLoop q r) (wfE : (est.applyAll eacts).WellFormed = true)
+    (from_ : p = q ∨ InBody R src q p) (to_ : r = q ∨ InBody R src q r) (wfE : (est.applyAll eacts).WellFormed = true)
     {u w : SValuation} (keeps : StepKeeps R src p r u w) : KeepsInputs (est.applyAll eacts) u w := by
   refine keeps _ wfE (fun st state => (body_grows accepts reads laws into stateE state from_).nodes)
     fun e' eacts' h' est' into' stateE' => ?_
@@ -81,8 +81,8 @@ theorem body_keeps (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
 theorem since_inside (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.setting src))} {h : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
-    (since : R.Since src s act (· ≠ q) q visited previous earlier ms p a inputs) (within : p = q ∨ InLoop q p) :
-    R.Since src s act (InLoop q) q visited previous earlier ms p a inputs := by
+    (since : R.Since src s act (· ≠ q) q visited previous earlier ms p a inputs) (within : p = q ∨ InBody R src q p) :
+    R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs := by
   induction since with
   | visit traced => exact .visit traced
   | along ms p r a b before after _ step run ne ih =>
@@ -101,7 +101,7 @@ theorem since_inside (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.set
 theorem since_exists (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.setting src))} {h : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (traced : R.Traced src s act ms p a inputs)
-    (within : InLoop q p) :
+    (within : InBody R src q p) :
     ∃ visited previous earlier, R.Since src s act (· ≠ q) q visited previous earlier ms p a inputs := by
   induction traced with
   | entry ms p sig a enters => exact absurd within (entry_outside reads into enters)
@@ -132,7 +132,7 @@ the loop. -/
 def Visits (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActId)
     (E : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → SValuation → Prop) (ms : List (Machine SourcePt))
     (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) (v : SValuation) : Prop :=
-  ∀ q e eacts h est, SymCode.into (R.symbolic src) q = .header e eacts h → R.stateAt src e = some est → InLoop q p →
+  ∀ q e eacts h est, SymCode.into (R.symbolic src) q = .header e eacts h → R.stateAt src e = some est → InBody R src q p →
     ∃ visited previous earlier u, R.Since src s act (· ≠ q) q visited previous earlier ms p a inputs ∧
       E q previous earlier u ∧ KeepsInputs (est.applyAll eacts) u v
 

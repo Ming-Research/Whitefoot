@@ -123,19 +123,37 @@ theorem measureAnswer {t : Ty} {m : String} {how : MeasureRead}
   refine ⟨Option.not_isSome_iff_eq_none.mp no,?_⟩
   split at answer
   · split at answer <;> cases answer; trivial
+  by_cases ready : (I).measureReady t = true
+  case neg => simp [ready] at answer
+  rw [ite_eq_left ready] at answer
   obtain ⟨c,cell,h⟩ := Option.bind_eq_some_iff.mp answer
   have present : (σ).hasMeasure (.owned t) m = true := by
-    change ((I).measureCell (.owned t) m).isSome = true
-    rw [cell]; rfl
+    change (((I).measureCell (.owned t) m).isSome && (I).measureReady t) = true
+    rw [cell, ready]; rfl
   have measured (w : Owned) : (σ).measure (.owned t) m w =
       (c.read (measuresOf (I).inv t) (constCapacityOf t) ((I).measurePage t) w).map Int.ofNat := by
     change ((I).measureNat (.owned t) m w).map Int.ofNat = _
     simp [ChapterInput.measureNat,cell]
-  cases c <;> simp only [MeasureCell.part,Option.map_some] at h <;> try contradiction
-  all_goals first
-    | (obtain ⟨n,cap,rfl⟩ := Option.map_eq_some_iff.mp h
-       exact ⟨present,fun w _ => by rw [measured]; simp [MeasureCell.read,cap]⟩)
-    | cases h
+  -- An array's length and a window's constant capacity are the constant of the
+  -- type and a word of the value.
+  by_cases fixed : c = .lenConstant ∨ c = .capConstant
+  · rcases fixed with rfl | rfl
+    all_goals
+      obtain ⟨n,cap,eq⟩ := Option.map_eq_some_iff.mp h
+      subst eq
+      refine ⟨by simp,present,fun w typed => ?_⟩
+      have ok := (words _ rfl).admitted r cell w typed
+      simp only [MeasureCell.admits,MeasureCell.part,Option.all_some] at ok
+      obtain ⟨k,word,bound⟩ := (Option.any_eq_true _ _).mp ok
+      have size : n = k := by simpa [MeasureCell.bounded,cap] using bound
+      refine ⟨k,Owned.at_of_wordAt word,?_⟩
+      rw [measured]
+      simp [MeasureCell.read,cap,size]
+  cases c <;> (first
+    | exact absurd (.inl rfl) fixed
+    | exact absurd (.inr rfl) fixed
+    | simp only [MeasureCell.part,Option.map_some] at h) <;> try contradiction
+  all_goals cases h
   all_goals try trivial
   all_goals
     refine ⟨by simp,present,?_⟩

@@ -15,8 +15,8 @@ record of the same declaration. `BodyTypes.ofRecords` answers for the tree
 from the record, whose statement for a node is the one with the node's span,
 and gives every type at the actuals of one instance.
 
-A question without an answer is `none`: no type is made up for it. The record
-keeps nothing of an `atomic` statement, so nothing inside one has a type here.
+A question without an answer is `none`: no type is made up for it. An atomic
+guard uses the point inside the binding scope, its handles the outer point.
 -/
 
 @[expose] public section
@@ -58,18 +58,23 @@ def held : MT → Option (Ty × BindMode)
   | .unread _ => none
 
 /-- How a measure is read: the entries a selection reaches are counted by
-their map, a run's elements are its length, and a constant is the type's. The
+their map, a run's elements are its length, and an array's fixed length or a
+window's fixed capacity is a readonly word though the type determines its value
+[TYPE-12]. The
 page count is no word of the value, and no row reads it. A name that is a
-field of the type is no measure here: its place is the field's [MSR-1]. -/
+field of the type is no measure here: its place is the field's [MSR-1]. Nor is
+a storage's measure where its element type is missing. -/
 def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
   if (I.field (.owned t) m).isSome then none
   else if (I.cells.entryView t).isSome then if m == "len" then some .entries else none
-  else (I.measureCell (.owned t) m).bind fun c =>
+  else if I.measureReady t then (I.measureCell (.owned t) m).bind fun c =>
     match c with
     | .runLen => some .elements
-    | .lenConstant | .capConstant => (constCapacityOf t).map .constant
+    | .lenConstant => (constCapacityOf t).map fun _ => .word [Layout.len]
+    | .capConstant => (constCapacityOf t).map fun _ => .word [Layout.cap]
     | .pageCount | .noMeasure => none
     | _ => c.part.map fun i => .word [i]
+  else none
 
 /-- The point and the statement of a declaration's record that a node of its
 body is. -/
@@ -93,6 +98,8 @@ def localKey (f : FileId) (d : DeclView) (body : List Tree) (pos : SPos) (x : St
         (recordOf f d (evaluatedNode s)).bind fun (i, r) =>
           match r.kind with
           | .forLoop .. => some (x, some i, .loopHeader i)
+          | .atomicS hs inner =>
+            if k == 0 && hs.any (·.name == x) then some (x, some i, .block (r.scope ++ [inner])) else none
           | .matchS _ arms => (arms[k]?).map fun a => (x, some i, .block (r.scope ++ [a.inner]))
           | _ => none
 
@@ -101,17 +108,25 @@ declaration's record is `d` of the file `f`. -/
 def BodyTypes.of (I : ChapterInput) (cx : TCtx) (at_ : MT → MT) (f : FileId) (d : DeclView) (body : List Tree) :
     BodyTypes Ty :=
   let w : ReadRecords.Where := { file := f }
-  let point := fun (pos : SPos) => (stmtAt body pos).bind fun s => (recordOf f d (evaluatedNode s)).map (·.1)
+  let point := fun (pos : SPos) (node : Tree) => (stmtAt body pos).bind fun s =>
+    let outer := evaluatedNode s
+    let atNode := match atomicGuard? outer with
+      | some g =>
+        let span := ReadRecords.nodeSpan f g
+        let part := ReadRecords.nodeSpan f node
+        if span.start ≤ part.start && part.stop ≤ span.stop then g else outer
+      | none => outer
+    (recordOf f d atNode).map (·.1)
   let give := fun (t : MT) => held (at_ t)
   { binding := fun pos x => ((localKey f d body pos x).bind fun k => cx.locals.lookup k).bind fun t => give t.mt
-    place := fun pos p n => (point pos).bind fun i =>
+    place := fun pos p n => (point pos p).bind fun i =>
       let whole := (ReadRecords.readPlace w p).1
       let use := useBefore (whole.steps.drop n) .borrowPlace
       (Id.run ((placeTy cx (some i) { whole with steps := whole.steps.take n } { subscript := use }).run {})).1.bind
         fun t => give t.mt
-    atom := fun pos a => (point pos).bind fun i => (ReadRecords.readAtom w a).1.bind fun a =>
+    atom := fun pos a => (point pos a).bind fun i => (ReadRecords.readAtom w a).1.bind fun a =>
       (exprMT cx (some i) (.atom a)).bind give
-    expr := fun pos e => (point pos).bind fun i => (ReadRecords.readExpr w e).1.bind fun e =>
+    expr := fun pos e => (point pos e).bind fun i => (ReadRecords.readExpr w e).1.bind fun e =>
       (exprMT cx (some i) e).bind give
     field := fun t x => (I.field (.owned t) x).map (·.1)
     variant := fun t v => (I.tagged (.owned t)).bind fun vs => (indexIn v (vs.map (·.name))).bind fun k =>
@@ -132,14 +147,16 @@ def BodyTypes.ofRecords (pr : Modules.Params) (l3 : L3Params) (p : Modules.Progr
 /-- The same answers for the nodes of a source whose trees were moved and
 renamed: `origin` gives the span a node's text was written at, and the
 question goes to the node of `body`, the body as its record was read. A node
-with no origin there has no type. Statements keep their positions and bindings
-their names. -/
+with no origin there has no type. A node that began with a `move` which denotes
+a copy has the span of the rest of it [FN-2]. Statements keep their positions
+and bindings their names. -/
 def BodyTypes.through {Ty : Type} (bt : BodyTypes Ty) (f : FileId) (body : List Tree)
     (origin : Nat → Nat → Option Modules.Site) : BodyTypes Ty :=
   let nodes := body.flatMap Tree.subtrees
   let written := fun (n : Tree) =>
     let s := ReadRecords.nodeSpan f n
-    (origin s.start s.stop).bind fun at_ => nodes.find? fun m => m.prod == n.prod && ReadRecords.nodeSpan f m == at_
+    (origin s.start s.stop).bind fun at_ => nodes.find? fun m => m.prod == n.prod &&
+      (ReadRecords.nodeSpan f m == at_ || ReadRecords.spanOf f (m.tokens.dropWhile (·.text == "move")) == at_)
   { bt with
     place := fun pos p n => (written p).bind fun p => bt.place pos p n
     atom := fun pos a => (written a).bind (bt.atom pos)

@@ -57,7 +57,25 @@ private theorem frame_roots {c : Contract} {f g : RelFrame σ.toRelSetting}
       have off := List.find?_eq_none.1 found fe (List.mem_append_left _ mem)
       simp [name] at off
 
-theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
+/-- A parameter that only counts are read of keeps its argument's count in the
+frame of a route's fields. The version comes from the read itself. -/
+theorem Mentions.counted {f g : RelFrame σ.toRelSetting} {u : ReadUse}
+    (mention : Mentions info u.root) (absent : ¬ info.readsThrough u.root) (counts : ReturnCounts σ info f)
+    (keep : ∀ x e, f.lookup x = some e → g.lookup x = some e)
+    {early : Bool} (sel : u.selection = some early) (direct : u.term.directLength? = some (u.root, early)) :
+    u.root ∈ info.contract.params ∧ u.CountAvailable σ g := by
+  obtain ⟨s, tag, hc, v, hv, root, selected⟩ := mention
+  have yes : info.capturedCount v = true := by
+    cases h : info.capturedCount v with
+    | true => rfl
+    | false => exact False.elim (absent ⟨s, tag, hc, v, hv, root, selected, h⟩)
+  obtain ⟨param, _, e, ty, base, es, ks, _, _, look, rest⟩ := counts s tag hc v hv yes
+  rw [root] at param look
+  exact ⟨param, early, e, ty, base, es, ks, sel, direct, keep _ _ look, rest⟩
+
+/-- Each read of an exit's clause has its source at the return: an available
+value or place, or for a count the argument. -/
+theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o) (counted : OwedCounts info o)
     (names : params.map (fun e => (e.name, e.ty)) = info.ctx.params)
     (unique : (info.contract.result :: params.map (·.name)).Nodup)
     (named : result.name = info.contract.result) (value : ∃ w, result.held = .owned w)
@@ -65,11 +83,15 @@ theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
     (values : ∀ e ∈ params, σ.referent e.ty = none → ∃ w, e.held = .owned w)
     (there : ∀ e ∈ params, info.readsThrough e.name → (σ.referent e.ty).isSome = true →
       ∀ early, PassedThere σ a.entry a.store a.history early e)
+    {source : RelFrame σ.toRelSetting} (counts : ReturnCounts σ info source)
+    (held : ∀ x e, source.lookup x = some e →
+      (returnFrame σ params result a.entry a.store a.history).lookup x = some e)
     (g : RelFrame σ.toRelSetting)
     (which : (exitRoute info.contract o = none ∧ g = returnFrame σ params result a.entry a.store a.history) ∨
       ∃ i rt, exitRoute info.contract o = some (i, rt) ∧
         payloadFrame σ (returnFrame σ params result a.entry a.store a.history) info.contract.result rt = some g)
-    (u : ReadUse) (hu : u ∈ o.readUses) : u.available σ g := by
+    (u : ReadUse) (hu : u ∈ o.readUses) :
+    u.ContractSource σ info.contract g True True := by
   obtain ⟨entry, now, history, bound, keep, roots, binder⟩ := frame_roots (σ := σ) which
   have distinct : ((result :: params).map (·.name)).Nodup := by rwa [List.map_cons, named]
   have found : ∀ e ∈ result :: params, g.lookup e.name = some e :=
@@ -82,6 +104,7 @@ theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
   obtain ⟨begins, through⟩ := owed.uses u hu
   cases sel : u.selection with
   | none =>
+    refine Or.inl ⟨?_, trivial⟩
     unfold ReadUse.available
     rw [sel]
     refine ⟨holds_root (σ := σ) bound ?_, fun e he plain => ?_⟩
@@ -101,7 +124,13 @@ theorem OwedReads.available (laws : StateLaws σ) (owed : OwedReads info o)
         · exact values e hp plain
       · exact owned
   | some early =>
-    obtain ⟨⟨ty, hp, refers⟩, reads⟩ := through (by rw [sel]; rfl)
+    obtain ⟨⟨ty, hp, refers⟩, mention⟩ := through (by rw [sel]; rfl)
+    by_cases reads : info.readsThrough u.root
+    case neg =>
+      obtain ⟨direct, fresh⟩ := counted.counts u hu early sel reads
+      obtain ⟨param, count⟩ := mention.counted reads counts (fun x e h => keep x e (held x e h)) sel direct
+      exact Or.inr ⟨param, by rw [bound]; rfl, fresh, count, trivial⟩
+    refine Or.inl ⟨?_, trivial⟩
     obtain ⟨e, he, eq, rfl⟩ := param _ _ hp
     have look := found e (List.mem_cons_of_mem _ he)
     rw [eq] at look

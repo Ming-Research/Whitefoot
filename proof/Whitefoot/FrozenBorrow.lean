@@ -2,9 +2,11 @@ module
 
 public import Whitefoot.RowPlaceParts
 public import Whitefoot.ConcurrencyProof.HandleCells
+public import Whitefoot.ConcurrencyProof.HandlePlaces
 public import Whitefoot.OwnProofs.Common
 public import Whitefoot.OwnProofs.RowSteps
 public import Whitefoot.StartTyped
+public import Whitefoot.EntryHandleTypes
 public import Whitefoot.SafetyProof.SourceBirth
 
 /-! # Frozen reads at an access prefix
@@ -20,21 +22,6 @@ data below are proof inputs only. They add no access to the machine.
 namespace Kernel.FrozenBorrow
 
 variable {P : Type} {m : Machine P}
-
-/-- A handle occurrence, including the identity reached at this crossing. -/
-structure Link where
-  place : Place
-  obj : ObjId
-  deriving DecidableEq
-
-def Link.atStore (l : Link) (s : Store) : Prop :=
-  s.get? l.place = some (.owned (.handle l.obj))
-
-/-- Innermost first. Every intermediate occurrence has its own path. -/
-inductive Chain : List Link → ObjId → Prop where
-  | first (l : Link) (base : (∃ a n, l.place.root = .binding a n) ∨
-      ∃ o, l.place.root = .state o) : Chain [l] l.obj
-  | inner {ls i} (l : Link) : Chain ls i → l.place.root = .frozen i → Chain (l :: ls) l.obj
 
 /-- Entry formation fixes the exact occurrences, even when another path
 would also witness the object-level retention condition. -/
@@ -55,6 +42,39 @@ theorem EntryChain.chain {s ws ls o} (h : EntryChain s ws ls o) : Chain ls o := 
   induction h with
   | caller => exact .first _ (.inl ⟨_, _, rfl⟩)
   | inner _ _ _ _ _ ih => exact .inner _ ih rfl
+
+private theorem link_at {s : Store} {r : Root} {v : Owned} {path : Path} {o : ObjId}
+    (held : s.root? r = some (.owned v)) (get : v.at? path = some (.handle o)) :
+    Link.atStore ⟨⟨r, path⟩, o⟩ s := by
+  cases path with
+  | nil =>
+    change some v = some (.handle o) at get
+    rw [Option.some.inj get] at held
+    exact held
+  | cons i rest => simp only [Link.atStore, Store.get?, held, get, Option.map_some]
+
+/-- A retained handle supplies a chain at entry. The caller path is fixed
+by the retention proof. Inside each frozen value choose an occurrence and
+keep its exact path for subsequent checks. -/
+theorem EntryChain.of_kept {start : EntryStart} {ws : List Place} {o : ObjId} {s : Store}
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h) (kept : HandleKept start ws o) :
+    ∃ ls, EntryChain start ws ls o ∧ ∀ l ∈ ls, l.atStore s := by
+  induction kept with
+  | caller mem get free =>
+    refine ⟨_, .caller mem get free, ?_⟩
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact link_at (roots _ _ (.caller mem)) get
+  | @frozen i z o _ obj kind mem ih =>
+    obtain ⟨ls, chain, lookup⟩ := ih
+    obtain ⟨path, get⟩ := HandlePlaces.owned_path z.value mem
+    refine ⟨_, .inner chain obj kind get mem, ?_⟩
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | tail
+    · have held := roots _ _ (.object obj)
+      rw [kind] at held
+      exact link_at held get
+    · exact lookup l tail
 
 /-- The strand that opened a state can differ from the member using
 its reference. The index identifies the particular statement. -/
@@ -179,18 +199,64 @@ structure Resources (m : Machine P) : Prop where
   stored : StoredHandlesLive m
   counted : HandlesCountedIn m
 
-theorem Resources.live (res : Resources m) {l : Link} (at_ : l.atStore m.store)
-    (kind : Kind m l.obj .frozen) : m.liveRoot l.obj (.frozen l.obj) = true := by
-  have has : l.obj ∈ (Held.owned (.handle l.obj)).handleList := List.mem_cons_self
+/-- An object whose handle a place holds lives, and the root its kind gives is
+live. -/
+theorem Resources.liveRoot (res : Resources m) {p : Place} {o : ObjId} {k : ObjKind}
+    (at_ : m.store.get? p = some (.owned (.handle o))) (kind : Kind m o k) : m.liveRoot o (k.root o) = true := by
+  have has : o ∈ (Held.owned (.handle o)).handleList := List.mem_cons_self
   obtain ⟨w, mem, there⟩ := Store.handleAtRoot at_ has
   obtain ⟨ob, get, live⟩ := res.stored _ mem _ there
-  have count : 0 < (m.store.roots.flatMap fun x => x.2.handleList).count l.obj :=
+  have count : 0 < (m.store.roots.flatMap fun x => x.2.handleList).count o :=
     HandleCells.count_pos at_ has
   have pos : 0 < ob.handles := by
     rw [res.counted _ _ get live]
     unfold handlesHeld
     omega
-  simp [Machine.liveRoot, get, kind ob get, ObjKind.root, live, pos]
+  simp [Machine.liveRoot, get, kind ob get, live, pos]
+
+theorem Resources.live (res : Resources m) {l : Link} (at_ : l.atStore m.store)
+    (kind : Kind m l.obj .frozen) : m.liveRoot l.obj (.frozen l.obj) = true :=
+  res.liveRoot (k := .frozen) at_ kind
+
+theorem Chain.headLink {ls : List Link} {o : ObjId} (chain : Chain ls o) :
+    ∃ l ∈ ls, l.obj = o := by
+  cases chain with
+  | first l _ => exact ⟨l, List.mem_cons_self, rfl⟩
+  | inner l _ _ => exact ⟨l, List.mem_cons_self, rfl⟩
+
+/-- Follow the chosen entry occurrences through an execution prefix.
+The caller place is protected by the used formal's writes. Each nested
+lookup uses the frozen value only after proving its parent live. -/
+theorem EntryChain.prefix {C T : Type} [Code C P] [DecidableEq T] {R : SeqRun C P T}
+    {b : Body T} {ls : List Link} {o : ObjId} {rt : Root → Option T}
+    (chain : EntryChain (Code.entryStart R.code) (startWrites b (Code.entryStart R.code)) ls o)
+    (body : R.prog[0]? = some b) (reach : R.Reached m) (running : m.ended = none)
+    (path : R.PassesAbove [] 0 (Machine.start R.code) m)
+    (address : ∀ l ∈ ls, ∀ a x, l.place.root = .binding a x →
+      ∃ e, RowEdit.addressTy R.tc (Machine.start R.code : Machine P).store rt l.place = some e)
+    (resources : Resources m) (kinds : ∀ l ∈ ls, Kind m l.obj .frozen)
+    (stable : ∀ i z, (Code.entryStart (P := P) R.code).objects[i]? = some z → z.kind = .frozen →
+      m.liveRoot ([], i) (.frozen ([], i)) = true → m.store.root? (.frozen ([], i)) = some (.owned z.value)) :
+    ∀ l ∈ ls, l.atStore m.store ∧ m.liveRoot l.obj (.frozen l.obj) = true := by
+  induction chain with
+  | @caller x v q k mem get free =>
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    obtain ⟨e, typed⟩ := address _ List.mem_cons_self ([], 0) x rfl
+    have here := (HandleOrigin.caller_prefix (q := ⟨.binding ([], 0) x, q⟩)
+      body reach running path mem rfl free get typed).1
+    exact ⟨here, resources.live here (kinds _ List.mem_cons_self)⟩
+  | @inner tail i z q k outer obj frozen get _ ih =>
+    have prior := ih (fun l hl => address l (List.mem_cons_of_mem _ hl))
+      (fun l hl => kinds l (List.mem_cons_of_mem _ hl))
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl | rest
+    · obtain ⟨parent, mem, eq⟩ := outer.chain.headLink
+      have live := (prior parent mem).2
+      rw [eq] at live
+      have here := link_at (stable i z obj frozen live) get
+      exact ⟨here, resources.live here (kinds _ List.mem_cons_self)⟩
+    · exact prior l rest
 
 /-- All the other targets, range bases and selecting sets have to
 survive together with the path being used [PRE-1, SHARE-2]. -/
@@ -327,11 +393,11 @@ inductive Source (c : Context P) : List RowEvent → Store → Place → Route �
       Source c es s p (.nested parent i r) o
 
 /-- The direct case still supplies the original concrete selection. -/
-theorem Crossing.selects {es r o} (read : Crossing c es r o)
+theorem Crossing.selects {kept : ObjId → Prop} {es r o} (read : Crossing c es r o)
     (local_ : LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect r.access.place)
     (root : (∃ a n, r.access.place.root = .binding a n) ∨
         ∃ t, r.access.place.root = .state t ∧ t ∈ c.strand.reach.holding) :
-    SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)) o :=
+    SelectsHandle kept c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)) o :=
   .selected (read.occurs.earlier read.earlier) local_ read.lookup List.mem_cons_self root
 
 theorem Crossing.extend {es r o} (h : Crossing c es r o) (tail : List RowEvent) :
@@ -344,9 +410,6 @@ whole-execution locality or safety premise. -/
 structure Checked (c : Context P) (ev : Evaluation) (o : ObjId) : Prop where
   use : Occurs c ev.use
   source : Source c ev.use.prior ev.use.store ev.use.access.place ev.route o
-
-theorem Chain.last {ls o} (h : Chain ls o) : ∃ l ∈ ls, l.obj = o := by
-  cases h <;> exact ⟨_, List.mem_cons_self, rfl⟩
 
 theorem Source.root {es s p route o} (h : Source c es s p route o) : p.root = .frozen o := by
   cases h with
@@ -443,7 +506,8 @@ variable {es : List RowEvent} {ctl : Control P} {env : Env} {ops : Operands}
 
 theorem oldRow (h : RowPlaces.RowFacts c.machine c.strand c.frame env es ctl) :
     Rest c env es ctl (ctl.handleSelected c.machine
-      (SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)))) := by
+      (SelectsHandle (Order.Keeps c.machine c.strand.id) c.machine.store c.strand c.frame
+        (ReadIn (RowEvent.accesses es)))) := by
   refine ⟨h.supplied, h.origins, ⟨?_, ?_⟩, h.words, h.selected, h.events, h.control, h.arguments⟩
   · intro pre a rest eq o root
     simpa [RowPlaces.Live, root] using h.live.1 pre a rest eq
