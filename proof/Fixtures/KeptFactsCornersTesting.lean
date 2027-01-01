@@ -1398,6 +1398,10 @@ def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (ac
 #guard derived (thru 2 (eitherI 5)) (viaRi 5)
 #guard formedRefusal (beside 2 (base [inside])) back
 #guard formedRefusal (copyOf "ws" "t" (beside 2 (base [inside]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+#guard derived (beside 1 (base [inside, inverse])) inverse
+#guard derived (beside 1 (base [inside, inverse])) back
+#guard derived (copyOf "ws" "t" (beside 1 (base [inside, inverse]))) (mixed "t" "t")
+#guard derived (copyOf "ws" "t" (beside 1 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
 end Ranges
 
 end KeptFactsCornersTesting
