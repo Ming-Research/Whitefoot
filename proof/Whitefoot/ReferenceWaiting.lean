@@ -265,31 +265,93 @@ theorem Waiting.writerId (h : Waiting m a d u) (reach : Reaches c env (Machine.s
     (List.mem_of_find?_eq_some get) top has
   exact (congrArg Strand.id eq).trans (Lineage.foundId get)
 
-/-- Controls that carry the executing activation to its continuation,
-possibly after releases or a nested group. -/
-abbrev Continues (ctl : Control SourcePt) : Prop :=
-  (∃ p, ctl = .goto p) ∨ (∃ es cells p, ctl = .overlap es cells p) ∨
-    ∃ ends rel p, ctl = .scopeExit ends rel p
+/-- Controls after which the executing activation goes on: all but a
+return, a transfer by a self-tail call and the end of the machine. -/
+def Continues : Control SourcePt → Prop
+  | .ret _ | .tail .. | .endExecution .. => False
+  | _ => True
 
-/-- The activation stays on its strand, even when leaving a scope
-queues releases or a nested launch has no entries. -/
+/-- The activation stays on its strand, under the frame it calls, beside
+the strands it starts, or while it waits. -/
 theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
     (run : Launch.Running c env m st f fs store evs ctl)
     (step : stepBy c env m st.id = some n)
     (goes : ReferenceDelivery.Continues ctl) :
     ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
-  rcases goes with ⟨p, rfl⟩ | ⟨es, cells, p, rfl⟩ | ⟨ends, rel, p, rfl⟩
-  · let next := { Launch.tick st with frames := { f with point := p } :: fs }
-    let ready := m.afterRow st.id store evs
-    have result := run.result (u := ready.setStrand next) step rfl
-    have present : ready.strand? st.id = some st := by
-      unfold Machine.strand? ready
-      rw [Machine.afterRow_strands]
-      exact run.lookup
-    rw [result]
-    exact ⟨next, FrameStep.strand?_setStrand_self ready (st := next) rfl present, List.mem_cons_self⟩
-  · have mem := List.mem_of_find?_eq_some run.lookup
+  obtain ⟨u, e, raw⟩ := stepBy_next step
+  obtain ⟨_, _, _, row, control⟩ :=
+    ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+  cases run.row.symm.trans row
+  have commits := ReplaySteps.commitOf step raw
+  have put : ∀ after : Strand SourcePt, after.id = st.id → u.strands = Strands.setL m.strands after →
+      f.act ∈ Stack after → ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
+    intro after id strands stays
+    rw [commits]
+    exact ⟨after, ReplaySteps.found (n := u) run.lookup id strands, stays⟩
+  cases ctl with
+  | ret | tail | endExecution => exact goes.elim
+  | goto p =>
+    have strands := Strands.goto_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | call entry args dests p =>
+    have strands := Strands.call_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands (List.mem_cons_of_mem _ List.mem_cons_self)
+  | start entry args dest p walk =>
+    obtain ⟨S, strands, _⟩ := Strands.start_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    rw [commits]
+    refine ⟨_, ?_, List.mem_cons_self⟩
+    show Strands.strandAt u.strands st.id = some _
+    rw [strands]
+    exact Strands.strandAt_setL_self (Strands.strandAt_append_some run.lookup) rfl
+  | join p =>
+    have strands := Strands.join_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | joinOne dest p =>
+    obtain ⟨_, _, _, _, _, strands⟩ := Strands.joinOne_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | create kind walk value dest p =>
+    have strands := Strands.ctlCreate_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | share o dest p =>
+    have strands := Strands.ctlShare_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | close handle dest p =>
+    obtain ⟨_, _, _, _, strands⟩ := Strands.ctlClose_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | scopeExit ends rel p =>
+    have strands := ReplaySteps.scopeExit_exact control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | atomicBegin o how p =>
+    have strands := (Strands.ctlAtomicBegin_strands control).2
+    rw [ReplaySteps.rowMachine_strands] at strands
+    refine put _ rfl strands ?_
+    change f.act ∈ Stack st
+    simp only [Stack, FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+    exact List.mem_cons_self
+  | atomicEnd p =>
+    obtain ⟨_, strands⟩ := Strands.ctlAtomicEnd_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | input dest p =>
+    have strands := Strands.ctlInput_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | host name args waits dest writes p =>
+    obtain ⟨_, strands, _⟩ := Strands.ctlHost_strands control
+    rw [ReplaySteps.rowMachine_strands] at strands
+    exact put _ rfl strands List.mem_cons_self
+  | overlap es cells p =>
+    have mem := List.mem_of_find?_eq_some run.lookup
     cases choice : env.overlap f.origin (m.counts f.origin).sites with
     | true =>
       refine ⟨_, (Launch.takenExact run choice step).parentAt mem rfl, ?_⟩
@@ -300,14 +362,6 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
       refine ⟨_, (Launch.orderedExact run choice step).parentAt mem rfl, ?_⟩
       simp only [Stack, FrameReach.keys, List.map_append, List.map_cons, FrameReach.key]
       exact List.mem_append_right _ List.mem_cons_self
-  · obtain ⟨u, e, raw⟩ := stepBy_next step
-    obtain ⟨_, _, _, row, control⟩ :=
-      ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
-    cases run.row.symm.trans row
-    have strands := ReplaySteps.scopeExit_exact control
-    rw [ReplaySteps.rowMachine_strands] at strands
-    rw [ReplaySteps.commitOf step raw]
-    exact ⟨_, ReplaySteps.found (n := u) run.lookup (by rfl) strands, List.mem_cons_self⟩
 
 #print axioms staysOnStack
 

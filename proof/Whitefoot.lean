@@ -1902,6 +1902,7 @@ public import Whitefoot.ReferenceLedgerProof
 public import Whitefoot.ReferenceDeliveryProof
 public import Whitefoot.ReferenceLaunchProof
 public import Whitefoot.ReferenceWaiting
+public import Whitefoot.ReferencePoints
 public import Whitefoot.ReferencePending
 public import Whitefoot.ReferenceOutputs
 public import Whitefoot.ReferenceListing

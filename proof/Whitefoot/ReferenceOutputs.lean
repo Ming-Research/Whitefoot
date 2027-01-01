@@ -197,7 +197,7 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
     (ok : c.agreesOnOutputs (.statement first p) = true) {pi : PosInfo} (info : posInfo c.f p = some pi)
     (fn : String) (inside : Option MemberAt) (starter own : ActId) (given : List String)
     {r : String} (out : r ∈ c.outputs (.statement first p))
-    (parent : ∀ v, inside = some v → r ∈ v.bound) :
+    (parent : ∀ v, inside = some v → v.home starter r = starter) :
     let v := runMember fn c.f inside starter p pi given
     v.owner own r = starter ∧ r ∈ v.bound ∧ (Place.binding own r).outsideCopies = true := by
   obtain ⟨names, valid⟩ := FnReads.agreesOnOutputs.run ok info fn inside starter given
@@ -209,8 +209,7 @@ theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
   cases inside with
   | none => rfl
   | some v =>
-    have keeps : v.keeps r = true := by simp [MemberAt.keeps, parent v rfl]
-    simp [homeIn, MemberAt.home, keeps]
+    simp [homeIn, parent v rfl]
 
 namespace FnReads
 
@@ -238,42 +237,38 @@ theorem possibleForms.lookup {c : FnReads} {p : SPos} {names : List String}
 the group of names that a nested preparatory row passes to readRefs.
 At the entry of a run member, siteAt excludes the enclosing run itself. -/
 def untouched (c : FnReads) (sites : List SourceSite) (m : SoloMember) (r : String) : Bool :=
-  !(c.memberUses m).contains r && !(c.outputs m).contains r &&
-    (m.positions c.f).all fun p =>
+  (!(c.memberUses m).contains r && !(c.outputs m).contains r) &&
+    ((m.positions c.f).all (fun p =>
       !(usedRefs c.f [p]).contains r &&
-      ((c.possibleForms p).all fun e => e.2.base?.bind (through? c.f p) != some r) &&
-      sites.all fun s => s.first != p || (s.form == .run && m.region == p) ||
-        !(usedRefs c.f s.positions).contains r
+      (c.possibleForms p).all fun e => e.2.base?.bind (through? c.f p) != some r) &&
+    sites.all fun s => s.fn != c.f.name || !m.region.isPrefixOf s.first ||
+      (s.form == .run && m.region == s.first) || !(usedRefs c.f s.positions).contains r)
 
 theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloMember}
     {r : String} (safe : c.untouched sites m r = true) {p : SPos} (pos : p ∈ m.positions c.f) :
     r ∉ usedRefs c.f [p] ∧
-    (∀ names phase dest t, (c.stepAt names (p, phase)).forms.lookup dest = some t →
-      t.base?.bind (through? c.f p) ≠ some r) ∧
-    (∀ s ∈ sites, s.first = p → (s.form = .run → m.region ≠ p) → r ∉ usedRefs c.f s.positions) := by
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp safe).2 p pos
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  refine ⟨fun mem => Bool.false_ne_true (h.1.1.symm.trans (List.contains_iff_mem.mpr mem)), ?_, ?_⟩
+    ∀ names phase dest t, (c.stepAt names (p, phase)).forms.lookup dest = some t →
+      t.base?.bind (through? c.f p) ≠ some r := by
+  have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp safe).2).1
+  have h := Bool.and_eq_true_iff.mp (List.all_eq_true.mp all p pos)
+  refine ⟨fun mem => ?_, ?_⟩
+  · have no := h.1
+    rw [List.contains_iff_mem.mpr mem] at no
+    exact Bool.false_ne_true no
   · intro names phase dest t found
-    exact bne_iff_ne.mp (List.all_eq_true.mp h.1.2 _ (possibleForms.lookup found))
-  · intro s mem first nested
-    have check := List.all_eq_true.mp h.2 s mem
-    by_cases run : s.form = .run
-    · simpa [first, run, nested run] using check
-    · simpa [first, run] using check
+    exact bne_iff_ne.mp (List.all_eq_true.mp h.2 _ (possibleForms.lookup found))
 
-theorem untouched.preparation {c : FnReads} {code : SiteCode} {m : SoloMember}
-    {r : String} (safe : c.untouched code.sites m r = true) {pt : SourcePt}
-    (pos : pt.pos ∈ m.positions c.f) {v : MemberAt} (role : pt.caller = some (.member v))
-    (region : v.region = m.region) {s : SourceSite} (site : code.siteAt pt = some s) :
+/-- A group inside the member does not hand this name to its members. -/
+theorem untouched.site {c : FnReads} {sites : List SourceSite} {m : SoloMember}
+    {r : String} (safe : c.untouched sites m r = true) {s : SourceSite} (mem : s ∈ sites)
+    (name : s.fn = c.f.name) (within : m.region <+: s.first) (nested : s.form = .run → m.region ≠ s.first) :
     r ∉ usedRefs c.f s.positions := by
-  have data := List.find?_some site
-  simp only [Bool.and_eq_true, beq_iff_eq] at data
-  apply (untouched.at_position safe pos).2.2 s (List.mem_of_find?_eq_some site) data.1.2
-  intro run
-  have enabled := data.2
-  simp only [run, role, Bool.and_eq_true, bne_iff_ne, region, data.1.2] at enabled
-  exact enabled.2
+  have check := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp safe).2).2 s mem
+  have own : (s.form == .run && m.region == s.first) = false := by
+    cases form : s.form == .run with
+    | false => rfl
+    | true => exact beq_eq_false_iff_ne.mpr (nested (eq_of_beq form))
+  simpa [name, List.isPrefixOf_iff_prefix.mpr within, own] using check
 
 theorem untouched.in_member {c : FnReads} {sites : List SourceSite} {first p : SPos}
     {r : String} (safe : c.untouched sites (.statement first p) r = true)
@@ -313,7 +308,7 @@ def SiteCode.siblingCopies (c : SiteCode) : Bool :=
 
 #print axioms FnReads.agreesOnOutputs.direct
 #print axioms FnReads.untouched.at_position
-#print axioms FnReads.untouched.preparation
+#print axioms FnReads.untouched.site
 #print axioms FnReads.untouched.in_member
 #print axioms FnReads.siblingCopies.unused
 
@@ -461,107 +456,100 @@ end Kernel
 
 namespace Kernel
 
-/-- All exit phases beyond the last block take the same default
-edge. The sum bounds each row's block count, including part moves. -/
-def blockBound (ss : List Tree) : Nat :=
-  (ss.map fun s => (blocksOf s).length).sum
-
-private theorem blockBound.le {s : Tree} {ss : List Tree} (mem : s ∈ ss) :
-    (blocksOf s).length ≤ blockBound ss := by
-  induction ss with
-  | nil => cases mem
-  | cons a rest ih =>
-    have add : blockBound (a :: rest) = (blocksOf a).length + blockBound rest := by
-      simp [blockBound]
-    rw [add]
-    rcases List.mem_cons.mp mem with rfl | tail
-    · exact Nat.le_add_right _ _
-    · exact Nat.le_trans (ih tail) (Nat.le_add_left _ _)
-
-theorem FnReads.lastEdges {c : FnReads} {p : SPos} {t : Tree} {k : Nat}
-    (found : stmtAt c.f.body p = some t)
-    (late : leavePhase (blockBound (rowStmts c.f p t.stmt)) ≤ k) :
-    c.flowEdges (p, k) = c.flowEdges (p, leavePhase (blockBound (rowStmts c.f p t.stmt))) := by
-  let ss := rowStmts c.f p t.stmt
-  let next := followingWith c.f.body p
-  have eq : ss.map (fun s => testEdge c.f.body p s next (k - leavePhase 0)) =
-      ss.map (fun s => testEdge c.f.body p s next (leavePhase (blockBound ss) - leavePhase 0)) := by
-    apply List.map_congr_left
-    intro s mem
-    have bound := blockBound.le mem
-    change leavePhase (blockBound ss) ≤ k at late
-    unfold leavePhase at late ⊢
-    unfold testEdge
-    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-  have first : leavePhase 0 ≤ leavePhase (blockBound ss) := by unfold leavePhase; omega
-  have second : leavePhase 0 ≤ k := Nat.le_trans first late
-  unfold ss next at eq
-  unfold ss at first
-  simp only [flowEdges, found, first, second, ↓reduceIte, eq]
-
-/-- If the member starts at this position, every edge staying in its
-region stays at the same statement. Check all phases up to and including
-the first common default exit. -/
-def FnReads.staysAt (c : FnReads) (p : SPos) : Bool :=
-  (stmtAt c.f.body p).any fun t =>
-    (List.range (leavePhase (blockBound (rowStmts c.f p t.stmt)) + 1)).all fun k =>
-      (c.flowEdges (p, k)).all fun q => !p.isPrefixOf q.1 || p == q.1
-
-theorem FnReads.staysAt.edge {c : FnReads} {p : SPos} {k : Nat} {q : FlowNode}
-    (ok : c.staysAt p = true) (edge : q ∈ c.flowEdges (p, k))
-    (inside : p.isPrefixOf q.1 = true) : q.1 = p := by
-  unfold staysAt at ok
-  cases found : stmtAt c.f.body p with
-  | none => simp [found] at ok
-  | some t =>
-    rw [found, Option.any_some] at ok
-    let last := leavePhase (blockBound (rowStmts c.f p t.stmt))
-    have atPhase : ∀ i ≤ last, q ∈ c.flowEdges (p, i) → q.1 = p := by
-      intro i le mem
-      have h := List.all_eq_true.mp (List.all_eq_true.mp ok i
-        (List.mem_range.mpr (Nat.lt_succ_of_le le))) q mem
-      exact (show p = q.1 by simpa [inside] using h).symm
-    rcases Nat.le_total k last with early | late
-    · exact atPhase k early edge
-    · rw [lastEdges found late] at edge
-      exact atPhase last (Nat.le_refl _) edge
-
-#print axioms FnReads.staysAt.edge
-
 /-- The raw record of an unused sibling copy is kept across these
-positions. Neither a binding of that name nor a header changes it. -/
+positions. No binding of that name changes it, and no loop whose header
+one of them passes carries the name. -/
 def FnReads.copyStable (c : FnReads) (m : SoloMember) (r : String) : Bool :=
   (m.positions c.f).all fun p =>
-    c.staysAt p && ((c.possibleForms p).all fun e => e.1 != r) &&
-    (c.headerAt (p, 0)).isNone && (c.headerAt (p, 1)).isNone
+    ((c.possibleForms p).all fun e => e.1 != r) &&
+      ((c.headerAt (p, 0)).all (fun q => !(c.carried q).contains r) &&
+        (c.headerAt (p, 1)).all fun q => !(c.carried q).contains r)
 
 theorem FnReads.copyStable.step {c : FnReads} {m : SoloMember} {r : String}
     (stable : c.copyStable m r = true) {p : SPos} (mem : p ∈ m.positions c.f)
     (names : List String) (ph : Nat) :
     (∀ value, (c.stepAt names (p, ph)).forms.lookup r ≠ some value) ∧
-    (c.stepAt names (p, ph)).header = none := by
-  have checked := List.all_eq_true.mp stable p mem
-  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at checked
-  obtain ⟨⟨⟨_, other⟩, zero⟩, later⟩ := checked
+    ∀ all x, (c.stepAt names (p, ph)).passed r all x = x := by
+  have checked := Bool.and_eq_true_iff.mp (List.all_eq_true.mp stable p mem)
+  obtain ⟨zero, later⟩ := Bool.and_eq_true_iff.mp checked.2
   constructor
   · intro value eq
-    have ne : r ≠ r := bne_iff_ne.mp (List.all_eq_true.mp other _ (possibleForms.lookup eq))
+    have ne : r ≠ r := bne_iff_ne.mp (List.all_eq_true.mp checked.1 _ (possibleForms.lookup eq))
     exact ne rfl
-  · have empty : c.headerAt (p, ph) = none := by
+  · have quiet : ∀ q, c.headerAt (p, ph) = some q → r ∉ c.carried q := by
+      intro q head
       by_cases first : ph = 0
-      · subst ph; exact zero
+      · subst ph
+        rw [head] at zero
+        simpa using zero
       by_cases last : ph = 4
-      · subst ph; rfl
-      simpa [headerAt, first, last] using later
-    simp [stepAt, empty]
+      · subst ph
+        simp [headerAt] at head
+      · have same : c.headerAt (p, ph) = c.headerAt (p, 1) := by simp [headerAt, first, last]
+        rw [← same, head] at later
+        simpa using later
+    intro all x
+    unfold FlowStep.passed stepAt
+    cases head : c.headerAt (p, ph) with
+    | none => rfl
+    | some q => simp [quiet q head]
+
+/-! ## A member of a group nested in a member -/
+
+theorem SoloMember.positions_mono {m inner : SoloMember} {f : SourceFn}
+    (sub : m.region <+: inner.region) {p : SPos} (mem : p ∈ inner.positions f) : p ∈ m.positions f := by
+  obtain ⟨here, within⟩ := List.mem_filter.mp mem
+  exact List.mem_filter.mpr ⟨here,
+    List.isPrefixOf_iff_prefix.mpr (sub.trans (List.isPrefixOf_iff_prefix.mp within))⟩
+
+theorem FnReads.copyStable.nested {c : FnReads} {m inner : SoloMember} {r : String}
+    (stable : c.copyStable m r = true) (sub : m.region <+: inner.region) : c.copyStable inner r = true :=
+  List.all_eq_true.mpr fun p mem => List.all_eq_true.mp stable p (SoloMember.positions_mono sub mem)
+
+theorem FnReads.untouched.nested {c : FnReads} {sites : List SourceSite} {m inner : SoloMember} {r : String}
+    (safe : c.untouched sites m r = true) (stable : c.copyStable m r = true)
+    (sub : m.region <+: inner.region) (uses : r ∉ c.memberUses inner) : c.untouched sites inner r = true := by
+  have quiet : r ∉ c.outputs inner := by
+    intro mem
+    obtain ⟨p, pos, made⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp mem)
+    have check := List.all_eq_true.mp
+      (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stable p (SoloMember.positions_mono sub pos))).1
+    cases forms : c.formsAt p with
+    | none => simp [forms] at made
+    | some pair =>
+      obtain ⟨x, t⟩ := pair
+      simp only [forms, Option.bind_some] at made
+      split at made
+      · cases Option.some.inj made
+        have ne := check (x, .ordinary t) (List.mem_append_left _ (by simp [forms]))
+        simp at ne
+      · cases made
+  obtain ⟨places, groups⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp safe).2
+  refine Bool.and_eq_true_iff.mpr ⟨by simp [uses, quiet], Bool.and_eq_true_iff.mpr
+    ⟨List.all_eq_true.mpr fun p mem => List.all_eq_true.mp places p (SoloMember.positions_mono sub mem),
+      List.all_eq_true.mpr fun s mem => ?_⟩⟩
+  by_cases name : s.fn = c.f.name
+  · by_cases within : inner.region <+: s.first
+    · by_cases own : s.form = .run ∧ inner.region = s.first
+      · simp [own.1, own.2]
+      · have apart := untouched.site safe mem name (sub.trans within) (by
+          intro form same
+          exact own ⟨form, List.IsPrefix.eq_of_length_le within (by rw [← same]; exact sub.length_le)⟩)
+        simp [apart]
+    · have no : inner.region.isPrefixOf s.first = false := by
+        cases h : inner.region.isPrefixOf s.first with
+        | false => rfl
+        | true => exact (within (List.isPrefixOf_iff_prefix.mp h)).elim
+      simp [no]
+  · simp [name]
 
 /-- Classify every name at each entry, including those with no use there.
 A name that cannot pass the entry table must be unused throughout this
-member. The position check gives the domain of that exclusion proof. -/
+member. -/
 def RefFlow.entryCopies (w : RefFlow) (sites : List SourceSite) (s : SourceSite) : Bool :=
   s.solo.all fun m => (w.memberEntry m).any fun entry =>
     w.names.all fun r => w.passesTo s.launchNode entry r ||
-      ((m.positions w.reads.f).contains entry.1 && (w.reads.untouched sites m r && w.reads.copyStable m r))
+      (w.reads.untouched sites m r && w.reads.copyStable m r)
 
 def SiteCode.entryCopies (c : SiteCode) : Bool :=
   c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
@@ -573,8 +561,7 @@ theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
     (mem : member ∈ s.solo) (start : w.memberEntry member = some entry)
     (here : (now name).target ∈ w.at_ s.launchNode name) :
     (w.leaves s.launchNode now name).target ∈ w.at_ entry name ∨
-      entry.1 ∈ member.positions w.reads.f ∧ w.reads.untouched sites member name = true ∧
-      w.reads.copyStable member name = true := by
+      w.reads.untouched sites member name = true ∧ w.reads.copyStable member name = true := by
   cases named : w.names.contains name with
   | false =>
     left
@@ -589,8 +576,10 @@ theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
     rcases one with pass | unused
     · exact .inl (passesTo.leaves pass here)
     · right
-      simpa only [Bool.and_eq_true, List.contains_iff_mem] using unused
+      exact Bool.and_eq_true_iff.mp unused
 
+#print axioms FnReads.copyStable.step
+#print axioms FnReads.untouched.nested
 #print axioms RefFlow.entryCopies.classify
 
 end Kernel
