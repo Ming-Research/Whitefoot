@@ -112,18 +112,17 @@ open StateProof
 open ReferentVersions
 
 /-- Each nonempty capture witnesses a write in the caller's row.
-For an empty argument no element can supply that witness. The slots of a parameter
-that is a range are there without one. -/
+For an empty range no element can supply that witness. -/
 theorem tracked_of_places {rows : List RowEntry} {alive : String → Prop} {root : String}
     {d : FormalReads} {h arg : Held}
-    (empty : heldPlaces arg = [] → d.mode.isSome = true ∨ Tracked rows alive root d)
+    (empty : heldPlaces arg = [] → Tracked rows alive root d)
     (cuts : ∀ q ∈ heldPlaces arg, ∃ path, BelowCut rows d h q path) :
-    d.mode.isSome = true ∨ Tracked rows alive root d := by
+    Tracked rows alive root d := by
   cases places : heldPlaces arg with
   | nil => exact empty places
   | cons q qs =>
     obtain ⟨_, e, mem, cat, param, _⟩ := cuts q (by rw [places]; exact List.mem_cons_self)
-    exact tracked_or_range mem cat param
+    exact tracked_row mem cat param
 
 /-- Version evidence ends at the machine that starts the host row. -/
 structure HostVersionInputs (w : Witness R) (src : SourceProgram) (made : Machine SourcePt)
@@ -184,7 +183,7 @@ def HostWriteSources (st : State (R.setting src)) (pre : List (Act (R.setting sr
     (heldPlaces e.held ≠ [] → HostNameStart st pre a inputs) ∧
     ∀ d, state.formal? t.root = some d →
       ∃ rows alive, AtFormals state v (ValueAt (R.setting src) rows alive a1.store) ∧
-        (heldPlaces e.held = [] → d.mode.isSome = true ∨ Tracked rows alive t.root d) ∧
+        (heldPlaces e.held = [] → Tracked rows alive t.root d) ∧
         ∀ h, a1.capture d = some h → ∀ q ∈ heldPlaces e.held,
           (∃ path, CallWrites.pathOf state v t.root x.1 q = some path) → ∃ path, BelowCut rows d h q path
 

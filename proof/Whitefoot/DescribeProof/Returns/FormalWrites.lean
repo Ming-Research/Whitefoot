@@ -453,7 +453,7 @@ theorem ValueAt.range_write_parts {σ : StateSetting} {st : State σ} {u : SValu
     {ty arg : σ.Ty} {h : Held} {b p : Place} {base : RunBase} {es ks ps : List Place}
     {stored : Owned} {x : String × RowRegion} {t : RefTarget} {ver : String} {mode : Option RangeMode}
     (value : ValueAt σ row alive s t.root d ty h (contentValue (evalAll σ u st) ver))
-    (tracked : d.mode.isSome = true ∨ Tracked row alive t.root d) (formal : st.formal? t.root = some d)
+    (tracked : Tracked row alive t.root d) (formal : st.formal? t.root = some d)
     (root : st.rootVer t.root = some ver) (loc : u.place t.root = some b)
     (cap : contentIn (evalAll σ u st) d.capture = some h)
     {entry : Store} (typed : captureTyped σ ty d.mode entry b h = true)
@@ -470,7 +470,7 @@ theorem ValueAt.range_write_parts {σ : StateSetting} {st : State σ} {u : SValu
     (each : ∀ q ∈ es, ∃ r, BelowCut row d h q r) :
     DescribeProof.Returns.WriteParts st u s x t (.range base es ks) arg (projectRange s es) := by
   obtain ⟨store, paths⟩ := formal_coordinates (s := s) formal loc cap typed x.1
-  obtain ⟨w, version⟩ := Option.isSome_iff_exists.mp (value.there tracked)
+  obtain ⟨w, version⟩ := Option.isSome_iff_exists.mp (value.present tracked)
   have lands : ∀ q r, BelowCut row d h q r → placeOf h r = some q := by
     rintro q r ⟨_, _, _, _, _, _, tail, path, rfl, rfl⟩
     exact placeOf_append path.place tail

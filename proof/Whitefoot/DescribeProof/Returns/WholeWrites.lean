@@ -93,7 +93,7 @@ theorem whole_formal {rows : List RowEntry} {alive : String → Prop} {d : Forma
     (original : captureTyped σ rootTy d.mode entry b h = true)
     (contents : captureContents a.store h = some stored)
     (value : ValueAt σ rows alive a.store t.root d rootTy h (contentValue (evalAll σ v st) ver))
-    (tracked : d.mode.isSome = true ∨ Tracked rows alive t.root d)
+    (tracked : Tracked rows alive t.root d)
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some arg)
     (typed : captureTyped σ ty mode a.store p arg = true)
     (here : captureContents a.store arg = some actual)

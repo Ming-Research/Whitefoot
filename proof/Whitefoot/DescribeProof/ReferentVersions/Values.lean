@@ -54,15 +54,6 @@ theorem ValueAt.agrees {s : Store} (value : ValueAt σ row alive s root d ty h x
     (e : RowEntry) (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter) :
     AgreesAt s e h x := (value.compared e mem cat param).values
 
-theorem ValueAt.there {s : Store} (value : ValueAt σ row alive s root d ty h x)
-    (either : d.mode.isSome = true ∨ Tracked row alive root d) : x.isSome = true :=
-  either.elim value.counted value.present
-
-/-- A write of a row is under a parameter followed, or under a range. -/
-theorem tracked_or_range {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes)
-    (param : e.path.param = d.parameter) : d.mode.isSome = true ∨ Tracked row alive root d :=
-  .inr (tracked_row mem cat param)
-
 /-- Of a parameter that is not followed only the slots of a range are asked. -/
 theorem ValueAt.untracked {s : Store} {r : String} (no : ¬ Tracked row alive r d)
     (counted : d.mode.isSome = true → x.isSome = true) : ValueAt σ row alive s r d ty h x :=

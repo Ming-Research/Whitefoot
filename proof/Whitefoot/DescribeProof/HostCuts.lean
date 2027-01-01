@@ -368,7 +368,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
       HostCallerCoverage w src made g d arg ∨
       (∀ p ∈ heldPlaces arg, attributedWrite st a root p = true)) :
     ∃ rows alive, AtFormals st v (ValueAt (R.setting src) rows alive a.store) ∧
-      (heldPlaces arg = [] → d.mode.isSome = true ∨ Tracked rows alive root d) ∧
+      (heldPlaces arg = [] → Tracked rows alive root d) ∧
       ∀ c, a.capture d = some c → ∀ p ∈ heldPlaces arg,
         (∃ path, CallWrites.pathOf st v root ref p = some path) → ∃ path, BelowCut rows d c p path := by
   have so := soFar_before history sub
@@ -403,7 +403,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
   · intro none
     obtain ⟨region, mem⟩ := empty none
     obtain ⟨e, he, write, param, _⟩ := rows region mem
-    exact tracked_or_range he write param
+    exact tracked_row he write param
   intro other held p hp named
   have eq := Option.some.inj (held.symm.trans cap)
   subst other

@@ -218,7 +218,7 @@ example {rows : List RowEntry} {e : RowEntry} {d : FormalReads} {h : Held}
 example {rows : List RowEntry} {d : FormalReads} {h : Held} {q : Place}
     {root : String} {ks : List Place}
     (cuts : ∀ p ∈ heldPlaces (.ref q ks), ∃ path, ReferentVersions.BelowCut rows d h p path) :
-    d.mode.isSome = true ∨ ReferentVersions.Tracked rows (fun _ => False) root d :=
+    ReferentVersions.Tracked rows (fun _ => False) root d :=
   HostCalls.tracked_of_places (arg := .ref q ks) (by simp [heldPlaces]) cuts
 
 -- A saved location still contributes one prefix. An empty prefix

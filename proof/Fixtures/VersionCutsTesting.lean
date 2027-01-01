@@ -126,14 +126,17 @@ theorem whole_listed (row : List RowEntry) (alive : String → Prop) (a : Arriva
     obtain ⟨rfl, rfl⟩ := only rfl found
     cases part
 
-example : HeaderCuts [] (fun _ => True) projected projected listing [] atRead (valuation filled) := by
-  refine whole_listed _ _ _ fun _ => ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
+theorem there : ReferentThere stSetting atRead.store (T.projection .pair) capture := by
+  refine ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
   · intro p mem
     obtain rfl := List.mem_singleton.mp mem
     rfl
   · intro p mem
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨pairV 1 2 3, rfl, rfl⟩
+
+example : HeaderCuts [] (fun _ => True) projected projected listing [] atRead (valuation filled) :=
+  whole_listed _ _ _ fun _ => there
 
 theorem not_followed : ¬ Tracked [] (fun _ => False) "s" formal := by
   rintro (no | ⟨_, mem, _⟩)
@@ -164,6 +167,43 @@ example : ¬ HeaderCuts [] (fun _ => True) projected projected listing [] mistyp
   cases element
   cases at_
   exact absurd typed (by decide)
+
+/-- The header lists the elements of the range. -/
+def partly : HeaderInfo := { listing with writes := [("s", { path := [.index "i"] })] }
+
+/-- What the element holds before the loop, which the store does not hold. -/
+def older : Owned := .agg false 0 (.full (pairV 4 5 6) .nil)
+
+-- The listed elements differ from the version before the loop, and no entry of the
+-- row writes the parameter.
+example : ¬ HeaderCuts [] (fun _ => True) projected projected partly [] atRead (valuation older) := by
+  intro facts
+  have changed : HeaderChange (StateProof.HeaderPlaces.namedAt stSetting (partly.placesOf "s") true (T.projection .pair))
+      (StateProof.HeaderPlaces.roomsAt stSetting (partly.placesOf "s") true (T.projection .pair)) older
+      (headerOverlay stSetting true older filled (T.projection .pair) (partly.placesOf "s")) [] := by
+    refine Or.inl ⟨⟨{ path := [.index "i"] }, List.mem_cons_self, [], [], rfl, ?_⟩, by decide +kernel⟩
+    exact StateProof.HeaderPlaces.TagNames.slots (s := []) (b := []) (x := "i") rfl rfl (.here _ _) rfl rfl
+  rcases facts.cuts "s" formal rfl (by decide) rfl "now" (T.projection .pair) capture older filled
+    rfl rfl rfl rfl rfl with ⟨_, _, mem, _⟩ | all
+  · cases mem
+  · obtain ⟨_, ⟨⟨_, mem, _⟩, _⟩, _⟩ := all [] changed
+    cases mem
+
+-- With an entry that writes the parameter the same header meets what is asked.
+example : HeaderCuts [⟨.writes, ⟨"p", []⟩⟩] (fun _ => True) projected projected partly [] atRead
+    (valuation older) where
+  stored := by
+    intro r d found _ ty c type cap _
+    obtain ⟨rfl, rfl⟩ := only rfl found
+    change some (T.projection .pair) = some ty at type
+    cases type
+    change some capture = some c at cap
+    cases cap
+    exact there
+  cuts := by
+    intro r d found _ _ _ _ _ _ _ _ _ _ _ _
+    obtain ⟨rfl, rfl⟩ := only rfl found
+    exact Or.inl ⟨rfl, ⟨.writes, ⟨"p", []⟩⟩, List.mem_cons_self, rfl, rfl, rfl⟩
 
 /-! ## What a call wrote is under a cut of the row (`CallWritesUnderCuts`) -/
 
