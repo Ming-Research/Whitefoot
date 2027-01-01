@@ -215,6 +215,17 @@ example :
 table contains a new entry, a removal or a consumed slot. -/
 example : (at97 7).overlay (at97 41) (Sparse.payloadFrom []) = some (at97 41) := by rfl
 
+/-- The call comparison still rejects a sparse parent even when both
+sides hold the same entry. The underlying update can take its payload. -/
+example :
+    let before := cellsAt97 7
+    let after := cellsAt97 41
+    let path := [Sparse.index [97], 0]
+    writesAlike before before path = false ∧
+    after.takePart path before = some after ∧
+    takeShared after before path = before := by
+  exact ⟨rfl, rfl, rfl⟩
+
 private def emptySlots : Sparse := .nil false
 private def consumed : Sparse := .cell (Sparse.index [97]) .nil emptySlots
 

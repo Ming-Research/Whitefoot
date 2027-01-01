@@ -368,15 +368,42 @@ section Later
 
 variable {S T : State σ} {v w : SValuation}
 
+private theorem version_later (h : Later S T v w) (root : String) :
+    (T.rootVer root).bind (contentValue (evalAll σ w T)) =
+      (S.rootVer root).bind (contentValue (evalAll σ v S)) := by
+  rw [h.quiet.rootVer]
+  cases at_ : S.rootVer root with
+  | none => rfl
+  | some ver => exact h.value (h.version at_)
+
+/-- The sparse slot check reads only the leading subscript. -/
+private theorem entryPart_later (h : Later S T v w) (src : RangeSource)
+    (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty) (path : SPath)
+    (known : ∀ y ∈ path.subscripts, S.has y = true) :
+    src.entryPart σ (contentIndex (evalAll σ w T)) base parent capture ty path =
+      src.entryPart σ (contentIndex (evalAll σ v S)) base parent capture ty path := by
+  cases path with
+  | nil => cases capture with
+    | none => rfl
+    | some g => cases g <;> rfl
+  | cons step rest =>
+    cases capture with
+    | none => rfl
+    | some g =>
+      cases g with
+      | range b es ks =>
+        cases step with
+        | index x =>
+          change ∀ y ∈ x :: SPath.subscripts rest, S.has y = true at known
+          cases ht : ty.bind σ.referent with
+          | none => simp [RangeSource.entryPart, ht]
+          | some view => simp only [RangeSource.entryPart, ht, h.index (known x List.mem_cons_self)]
+        | _ => rfl
+      | _ => rfl
+
 theorem rangeAddress_later (h : Later S T v w) {src : RangeSource} {path : SPath}
     (projection : src.projection = S.projectionOf src.root) (ref : S.has src.ref = true)
     (path_ : ∀ y ∈ path.subscripts, S.has y = true) : rangeAddress σ T w src path = rangeAddress σ S v src path := by
-  have version : (T.rootVer src.root).bind (contentValue (evalAll σ w T)) =
-      (S.rootVer src.root).bind (contentValue (evalAll σ v S)) := by
-    rw [h.quiet.rootVer]
-    cases at_ : S.rootVer src.root with
-    | none => rfl
-    | some ver => exact h.value (h.version at_)
   have parent : src.projection.bind (contentIn (evalAll σ w T)) = src.projection.bind (contentIn (evalAll σ v S)) := by
     rw [projection]
     cases here : S.projectionOf src.root with
@@ -384,7 +411,8 @@ theorem rangeAddress_later (h : Later S T v w) {src : RangeSource} {path : SPath
     | some c => exact h.content (h.capture here)
   unfold rangeAddress
   dsimp only
-  rw [version, parent, h.content ref, h.type ref, h.place,
+  rw [version_later h src.root, parent, h.content ref, h.type ref, h.place,
+    entryPart_later h src _ _ _ _ path path_,
     address_congr src _ _ _ _ _ path fun y inside => h.index (path_ y inside)]
 
 theorem placeAtPath_later (h : Later S T v w) {root : String} {path : SPath}
@@ -667,7 +695,7 @@ theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : R
     rw [same, rangeAddress_later h (src := S.rangeSource t.root (t.capture.source (S.canon ref))) rfl (by
       show S.has (S.canon (t.capture.source (S.canon ref))) = true
       rw [canon_of_has h.before source]
-      exact source) (targetPath _ below), heldWithin_later h source]
+      exact source) (targetPath _ below), heldWithin_later h source, version_later h t.root]
     exact place
 
 /-! ## A reference in the later state -/

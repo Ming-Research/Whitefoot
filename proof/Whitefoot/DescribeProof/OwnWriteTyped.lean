@@ -453,7 +453,8 @@ theorem formal_written (laws : StateLaws σ) {st : State σ} {a a1 : ArrivalAt �
     have among : u ∈ (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el) := among
     rw [he] at among
     obtain ⟨el', hel, held⟩ := List.mem_flatMap.1 among
-    obtain rfl := List.mem_singleton.1 hel
+    have sameEl : el' = el := List.mem_singleton.1 hel
+    subst el'
     obtain ⟨e, he', rfl⟩ := List.mem_map.1 held
     have apart := apart b es ks rfl
     obtain ⟨j, hj⟩ := List.getElem?_of_mem he'
