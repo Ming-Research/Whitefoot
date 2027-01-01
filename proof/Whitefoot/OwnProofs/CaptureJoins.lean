@@ -17,7 +17,7 @@ variable {Ty : Type} {xs ys : List (Holder Ty)} {i : Sym} {Q : String → Prop} 
 theorem All.weaken {R : String → Prop} (h : All i Q xs) (sub : ∀ x, R x → Q x) : All i R xs :=
   fun x hx q => h x hx (sub _ q)
 
-theorem Free.anchor {l : Loc Ty} (hl : Free i l) {p : RPlace Ty} {t : Nat × String} {m : Bool}
+theorem Free.anchor {l : Loc Ty} (hl : Free i l) {p : RPlace Ty} {t : Nat × String} {m : PathCrossings}
     (pre : p.steps <+: l.known.steps) : Free i (.cover p t [] m) := by
   intro hi
   apply hl

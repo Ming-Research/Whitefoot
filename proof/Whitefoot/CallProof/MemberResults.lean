@@ -55,7 +55,7 @@ theorem RowPremises.join_entry (R : RowPremises prog c r env ms p) (lt : t < p) 
   obtain ⟨w, look, act⟩ := made.actor
   obtain ⟨q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ :=
     R.joins t lt s w x A a.place look act red within function no passed
-  refine R.recalled_entry qt tp run at_ he ?_
+  refine R.recalled_entry qt tp run at_ he passed.unfrozen ?_
   exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
     (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm)
     (covers_less (fun _ => rfl) (ov_covers_refl _) cov)
@@ -117,7 +117,7 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
         obtain ⟨q, s₃, st₃, h, k, en, before₂, run₂, own, node₂, he, _, entry⟩ :=
           R.within_entry le (Nat.le_trans et tp) run within node bound mem root has
             (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
-        have current := R.recalled_entry (Nat.le_trans before₂ le) (Nat.le_trans et tp) run₂ node₂ he entry
+        have current := R.recalled_entry (Nat.le_trans before₂ le) (Nat.le_trans et tp) run₂ node₂ he passed.unfrozen entry
         rw [own] at current
         obtain ⟨z, hz, h', hh, same⟩ := has
         exact ⟨e, g.act, et, before, up, function, ⟨z, hz, h', hh, by rw [same]; exact .self⟩, proper, current⟩
@@ -128,7 +128,7 @@ theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
           rootStore (ms j).store (ms (j + 1)).store g.act ⟨.refParam en.root, en.steps⟩ :=
         congrArg (formationStore (ms j).store (ms (j + 1)).store g.act) same
       rw [saved] at entry
-      have current := R.recalled_entry (Nat.le_succ j) jp begins.running node he entry
+      have current := R.recalled_entry (Nat.le_succ j) jp begins.running node he passed.unfrozen entry
       obtain ⟨z, hz, h, hh, begun⟩ := begins.begun
       exact ⟨j + 1, g.act, jt, before, up, function,
         ⟨z, hz, h, hh, by rw [begun]; exact .step .self begins (Nat.lt_succ_self j)⟩, proper, current⟩

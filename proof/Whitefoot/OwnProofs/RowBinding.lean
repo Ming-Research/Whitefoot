@@ -1334,7 +1334,7 @@ theorem chosen_outside {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : A
       | refParam name => exact (root name hr).elim
       | _ => rfl
     rw [shape] at fresh
-    have walk := RowEdit.fresh_fold _ _ fresh
+    have walk := formation_raw _ _ (RowEdit.fresh_fold _ _ fresh)
     cases start : rootSel s act p.root with
     | none =>
       rw [start, RowEdit.freshFold_none] at fresh
@@ -1366,7 +1366,7 @@ theorem chosen_outside {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : A
     rw [named] at stored
     obtain ⟨steps, rfl, ref⟩ := holder_shape hh
     have no : .deref ∉ steps := by simpa [writtenSteps, hh] using nd
-    have walk := RowEdit.fresh_fold _ _ (holder_walk ref stored (lookup _ _ _ rfl stored) fresh)
+    have walk := formation_raw _ _ (RowEdit.fresh_fold _ _ (holder_walk ref stored (lookup _ _ _ rfl stored) fresh))
     exact (ov_fold_side wf (stored_sibs wf stored) no (fun h => direct (List.mem_cons_of_mem _ h)) walk).trans out
 
 /-- What a holder read through a written place holds. A range's places are the

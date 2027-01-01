@@ -240,7 +240,7 @@ theorem RowPremises.guard_path (R : RowPremises prog c r env ms p) (tp : t < p)
   rw [← reads] at reaches
   have has : (ms t).hasFrame f.act := ⟨y, hy, f, hh, rfl⟩
   refine ⟨q, st, f, fn, i, f', b, le', run, rfl, at_, ?_, ⟨y, _, _, _, _, look, mode⟩, has,
-    R.node_reached (Nat.le_refl t) (by omega) tp has (.inl ⟨rfl, rfl⟩) run at_ reaches ?_⟩
+    R.node_reached (Nat.le_refl t) (by omega) tp has (.inl ⟨rfl, rfl⟩) run at_ reaches passed.unfrozen ?_⟩
   · rcases Nat.lt_or_ge q t with less | ge
     · exact .inr ⟨less, .inr ⟨rfl, idle⟩⟩
     · exact .inl (Nat.le_antisymm le' ge)
