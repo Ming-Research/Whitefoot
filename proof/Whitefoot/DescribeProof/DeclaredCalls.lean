@@ -101,18 +101,6 @@ theorem formalOf_empty (none_ : ∀ caller start, sp.formal caller start = none)
     | some t => rw [Option.bind_some, none_, Option.bind_none]
   · rfl
 
-/-- Without a formal a call is read by the function it names. -/
-theorem calledDecl_direct (none_ : ∀ caller start, sp.formal caller start = none) (caller : String) (call : Tree) :
-    calledDecl prm sp src caller call = namedDecl prm sp src caller call := by
-  have empty : sp.formalAt caller call = none := by
-    unfold SourceStateParams.formalAt
-    cases (call.kids.find? (·.prod == "callee")).bind fun c => c.tokens.head? with
-    | none => rfl
-    | some t => rw [Option.bind_some, none_, Option.bind_none]
-  unfold calledDecl
-  rw [empty]
-  cases namedDecl prm sp src caller call <;> rfl
-
 theorem formal_declared {name : String} {d : DeclaredFn σ} (h : sp.formalOf caller e = some (name, d)) :
     sp.declared name = some d := by
   unfold SourceStateParams.formalOf at h

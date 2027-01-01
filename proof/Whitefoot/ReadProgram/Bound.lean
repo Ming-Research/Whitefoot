@@ -11,8 +11,9 @@ A function is bound to a formal at three kinds of place: an entry of a binding
 declaration, whether or not anything uses the binding; a function argument of a
 call; and a function argument inside a written type or inside another function
 argument. `bindingsWritten` lists them all, each once for each concrete
-instance of the function or the type that writes it. A generic declaration
-without such an instance binds nothing here (#2449).
+instance of the function or the type that writes it. A binding names such an
+instance as a call does, whether or not anything runs it. A generic declaration
+without an instance binds nothing here (#2449).
 
 A function argument that a group gives stands for an entry of a binding
 declaration, or for the formals of an introduction that is passed on, and the
@@ -271,15 +272,15 @@ def functionWriter (b : Parts) (i : Inst) : Option BindingWriter := do
   let args : ClosedArgs := { types, consts, fns := ← instanceFns b.inv i.fns }
   return { scope, args, own := (formalsOf scope i.fn args).getD [] }
 
-/-- The declarations that write arguments: each function with a body at each
-instance of it, and each other declaration without parameters. -/
-def writersOf (b : Built) : List BindingWriter :=
+/-- The declarations that write arguments: each function with a body at each of
+some instances, and each other declaration without parameters. -/
+def writersOf (b : Built) (is : List Inst) : List BindingWriter :=
   let others := match Modules.boundUnit b.parts.raw with
     | .ok u => u.modules.flatMap fun m => (moduleDecls b.parts.raw m).filterMap fun (f, d) =>
         if d.kind == .func || d.generic then none
         else some { scope := .of b.parts.given.modules b.parts.given.types b.parts.raw m f d }
     | _ => []
-  b.parts.instances.filterMap (functionWriter b.parts) ++ others
+  is.filterMap (functionWriter b.parts) ++ others
 
 /-! ## Generic types at the instances a program reaches [FN-2]
 
@@ -335,13 +336,39 @@ def typeWriters (b : Parts) (ws : List BindingWriter) : List BindingWriter × Bo
         return { scope, args, own := (formalsOf scope (.decl m d.name) args).getD [] }
       | _ => none, all)
 
-/-- Every binding of the program. Where the types of a program do not end, one
-that does not read stands for the rest. -/
-def bindingsWritten (b : Built) : List BoundAt :=
-  let plain := writersOf b
+/-- The bindings written at some instances and at the types they lead to, and
+whether all those types were reached. -/
+def bindingsAt (b : Built) (is : List Inst) : List BoundAt × Bool :=
+  let plain := writersOf b is
   let (generic, all) := typeWriters b.parts plain
-  ((plain ++ generic).flatMap fun w => entriesBound w.scope ++ w.all) ++
-    if all then [] else [{ site := programSite b.parts.raw, pair := none }]
+  ((plain ++ generic).flatMap fun w => entriesBound w.scope ++ w.all, all)
+
+/-- The instances of the program's functions that some bindings bind. -/
+def functionsBound (bs : List BoundAt) : List Inst :=
+  bs.filterMap fun x =>
+    match x.pair with
+    | some (_, .declared i) => some i
+    | _ => none
+
+/-- The bindings written at some instances, at those that their bindings name
+and at those that these call, until a round names no other; and whether all
+were reached within the rounds. -/
+def bindingsReached (b : Built) : Nat → List Inst → List BoundAt × Bool
+  | 0, is => ((bindingsAt b is).1, false)
+  | n + 1, is =>
+    let (bs, types) := bindingsAt b is
+    let new := (Modules.dedup (functionsBound bs)).filter (!is.contains ·)
+    if new.isEmpty then (bs, types) else
+      let (more, calls) := Modules.closureLoop b.parts.given.modules b.parts.typed b.parts.given.fuel
+        ((List.range new.length).map (· + is.length)) ((is ++ new).map (·, none))
+      let (all, rest) := bindingsReached b n (more.map (·.1))
+      (all, calls && rest)
+
+/-- Every binding of the program. Where its instances or their types do not
+end, one that does not read stands for the rest. -/
+def bindingsWritten (b : Built) : List BoundAt :=
+  let (bs, all) := bindingsReached b b.parts.given.fuel b.parts.instances
+  bs ++ if all then [] else [{ site := programSite b.parts.raw, pair := none }]
 
 /-! ## Calls through a formal [FN-5]
 
@@ -446,13 +473,6 @@ def formalsBound (bs : List BoundAt) : List FormalAt :=
     | some (f, .formal y) => [f, y]
     | some (f, _) => [f]
     | none => []
-
-/-- The instances of the program's functions that some bindings bind. -/
-def functionsBound (bs : List BoundAt) : List Inst :=
-  bs.filterMap fun x =>
-    match x.pair with
-    | some (_, .declared i) => some i
-    | _ => none
 
 /-- The functions of the prelude that some bindings bind. -/
 def suppliedBound (bs : List BoundAt) : List (String × ClosedArgs) :=

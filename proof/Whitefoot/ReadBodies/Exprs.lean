@@ -61,9 +61,6 @@ structure Inputs (Ty : Type) where
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
-  /-- Whether a function is an instance of a generic one. How its body spells a
-  consumption was judged once, at the parameters' bounds [FN-2, OWN-16]. -/
-  concrete : String → Bool := fun _ => false
   /-- The function formal a call of a function goes through, by the offset of its
   callee: the call writes what the formal's row says [FN-5]. -/
   formal : String → Nat → Option String := fun _ _ => none
