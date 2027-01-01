@@ -161,7 +161,7 @@ theorem steps_cons (gives : stepsActs rd name (fuel + 1) j (s :: rest) = some (a
         hasNode more "range_tail" = false ∧ rd.key s = none ∧
         atomActs rd s!"{name} offset {j}" fuel (.node "atom" ak) = some (as, i) ∧
         stepsActs rd name fuel (j + 1) rest = some (bs, tail) ∧ acts = as ++ bs ∧ path = .index i :: tail) ∨
-      ∃ step tail, wildStep s = some step ∧ (∀ i, step ≠ .index i) ∧
+      ∃ step tail, rd.throughFrozen s = false ∧ wildStep s = some step ∧ (∀ i, step ≠ .index i) ∧
         stepsActs rd name fuel (j + 1) rest = some (acts, tail) ∧ path = step :: tail := by
   unfold stepsActs at gives
   split at gives
@@ -187,7 +187,8 @@ theorem steps_cons (gives : stepsActs rd name (fuel + 1) j (s :: rest) = some (a
       · next step no wild =>
         obtain ⟨⟨as, tail⟩, more, e⟩ := Option.map_eq_some_iff.1 gives
         cases e
-        exact .inr ⟨step, tail, wild, no, more, rfl⟩
+        obtain ⟨localStep, shape⟩ := ActReads.partStep_some wild
+        exact .inr ⟨step, tail, localStep, shape, no, more, rfl⟩
   · cases gives
 
 variable {Q : Type} {prm : RowParams} {source : Source} {act : ActId} {names : List (String × String)}
@@ -214,7 +215,7 @@ theorem withSteps_offset {o : Tok} {ak more : List Tree} (kids : s.kids = .leaf 
 
 /-- The row takes a field, or a payload field, where its parameters give the part. -/
 theorem withSteps_part {step : SStep} (wild : wildStep s = some step) (plain : ∀ i, step ≠ .index i)
-    (base : KeyedPlace) :
+    (localStep : prm.throughFrozen source s = false) (base : KeyedPlace) :
     (∃ i, prm.step source s = some i ∧ ∀ k : KeyedPlace → Row Q, withSteps prm source act names (fuel + 1) base (s :: rest) k =
         withSteps prm source act names fuel (base.below [i]) rest k) ∨
       ∃ why, stuckOwner why ≠ some .operations ∧
@@ -223,14 +224,10 @@ theorem withSteps_part {step : SStep} (wild : wildStep s = some step) (plain : �
   · cases part : prm.step source s with
     | some i =>
       refine .inl ⟨i, rfl, fun k => ?_⟩
-      rw [withSteps, kids]
-      dsimp only
-      rw [part]
+      simp only [withSteps, kids, withField, localStep, Bool.false_eq_true, ↓reduceIte, part]
     | none =>
       refine .inr ⟨"a field place waits for part L4", by decide +kernel, fun k => ?_⟩
-      rw [withSteps, kids]
-      dsimp only
-      rw [part]
+      simp only [withSteps, kids, withField, localStep, Bool.false_eq_true, ↓reduceIte, part]
   · cases part : prm.step source s with
     | some i =>
       refine .inl ⟨i, rfl, fun k => ?_⟩
@@ -349,7 +346,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
     have others : ∀ s ∈ rest, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) :=
       fun s hs => offsets s (List.mem_cons_of_mem _ hs)
     rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, bracket, plain, key, one, two, rfl, rfl⟩ |
-        ⟨step, tail, wild, noOffset, more, rfl⟩
+        ⟨step, tail, localStep, wild, noOffset, more, rfl⟩
     · -- a subscript
       obtain ⟨_, _, listedKey⟩ := given.reads
       rw [reading_key listedKey] at key
@@ -448,8 +445,10 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
         rw [out_]
         exact .outside (by decide +kernel)
     · -- a field or a payload field
+      obtain ⟨_, _, listedField⟩ := given.reads
+      rw [reading_frozen listedField] at localStep
       rcases withSteps_part (Q := Q) (prm := R.params src) (source := R.source src) (act := f.readAct) (names := rd.names)
-          (fuel := fuel) (rest := rest) wild noOffset base with ⟨p, part, walk⟩ | ⟨why, owner, walk⟩
+          (fuel := fuel) (rest := rest) wild noOffset localStep base with ⟨p, part, walk⟩ | ⟨why, owner, walk⟩
       · rw [funext walk]
         rw [walk] at stands
         refine (ih (by omega) rest others (base.below [p]) name (j + 1) fuel' acts tail more later st b held acc k target

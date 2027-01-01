@@ -47,6 +47,7 @@ def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : 
     ActReads σ :=
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := selectedReferent (prm.storage src) fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
+    throughFrozen := prm.throughFrozen src,
     fixed := knownReference fn }
 
 /-- A point whose row is its own statement's: no stage of a returned list, and

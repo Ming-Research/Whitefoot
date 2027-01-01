@@ -161,6 +161,7 @@ structure ActReads (σ : StateSetting) where
   exprTy : Tree → Option σ.Ty
   measure : Tree → Option (Tree × MeasureRead) := fun _ => none
   key : Tree → Option KeyOffset := fun _ => none
+  throughFrozen : Tree → Bool := fun _ => false
   storage : Tree → Option SelectorCells := fun _ => none
   fixed : String → Bool := fun _ => false
 
@@ -257,6 +258,16 @@ def wildStep (s : Tree) : Option SStep :=
     if o.text == "." && o'.text == "." then some (.payload v.text f.text) else none
   | .leaf o :: _ => if o.text == "[" then some (.index "*") else none
   | _ => none
+
+/-- The part of a path that stays under its original root. A frozen
+projection must read the handle before starting a new path. -/
+def ActReads.partStep {σ : StateSetting} (rd : ActReads σ) (s : Tree) : Option SStep :=
+  if rd.throughFrozen s then none else wildStep s
+
+theorem ActReads.partStep_some {σ : StateSetting} {rd : ActReads σ} {s : Tree} {st : SStep}
+    (h : rd.partStep s = some st) : rd.throughFrozen s = false ∧ wildStep s = some st := by
+  cases e : rd.throughFrozen s <;> simp [ActReads.partStep, e] at h ⊢
+  exact h
 
 /-- The steps of a place below its base as a symbolic path with each
 subscript standing for any offset [STATE-5], or nothing where a step is a
@@ -477,7 +488,7 @@ def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → N
           | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
           | _, _ => none
       else
-        match wildStep s with
+        match rd.partStep s with
         | some (.index _) | none => none
         | some step => (stepsActs rd name fuel (j + 1) rest).map fun (as, path) => (as, step :: path)
     | _ => none

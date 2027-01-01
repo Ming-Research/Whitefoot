@@ -439,7 +439,7 @@ theorem steps_first {rd : ActReads σ} {name : String} {fuel j : Nat} {steps : L
       cases gives
       exact .nil _
     | cons s rest =>
-      rcases steps_cons gives with ⟨_, _, _, as, i, bs, tail, _, _, _, _, one, _, rfl, rfl⟩ | ⟨step, tail, _, no, _, rfl⟩
+      rcases steps_cons gives with ⟨_, _, _, as, i, bs, tail, _, _, _, _, one, _, rfl, rfl⟩ | ⟨step, tail, _, _, no, _, rfl⟩
       · intro n mem
         have mem : n ∈ [i] := mem
         rw [List.mem_singleton.1 mem]
@@ -462,7 +462,7 @@ theorem steps_made {rd : ActReads σ} {name : String} : ∀ {steps : List Tree} 
     intro n mem
     cases mem
   | s :: rest, fuel + 1, _, _, _, gives => by
-    rcases steps_cons gives with ⟨_, _, _, as, i, bs, tail, _, _, _, _, one, more, rfl, rfl⟩ | ⟨step, tail, _, no, more, rfl⟩
+    rcases steps_cons gives with ⟨_, _, _, as, i, bs, tail, _, _, _, _, one, more, rfl, rfl⟩ | ⟨step, tail, _, _, no, more, rfl⟩
     · intro n mem
       have mem : n ∈ i :: SPath.subscripts tail := mem
       rcases List.mem_cons.1 mem with rfl | mem
@@ -515,7 +515,7 @@ theorem steps_none {rd : ActReads σ} {name : String} {steps : List Tree} {fuel 
       cases gives
       exact ⟨rfl, rfl⟩
     | cons s rest =>
-      rcases steps_cons gives with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, is⟩ | ⟨_, _, _, _, _, is⟩
+      rcases steps_cons gives with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, is⟩ | ⟨_, _, _, _, _, _, is⟩
       · cases is
       · cases is
 

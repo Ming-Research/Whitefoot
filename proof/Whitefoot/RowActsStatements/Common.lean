@@ -185,6 +185,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     let rd : ActReads σ :=
       { names := scopeAt f pt.pos, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos,
         litTy := sp.litTy, exprTy := sp.exprTy f pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
+        throughFrozen := prm.throughFrozen src,
         fixed := knownReference f }
     (s, rd, fuel, pt.pos, id) ::
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
@@ -465,26 +466,49 @@ section Tokens
 
 variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ} {fn : SourceFn}
 
-/-- The acts and the rows of a statement read alike how a subscript selects of a
-map. -/
-theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
+/-- Held moves and guards keep the row's selector classification. -/
+private theorem reading_selectors {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
     {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
-    rd.key = prm.key source := by
+    rd.key = prm.key source ∧ rd.throughFrozen = prm.throughFrozen source := by
   unfold rowReads at listed
   split at listed
   · cases listed
   · dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      rfl
+      ⟨rfl, rfl⟩
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
         cases is
-        rfl
+        ⟨rfl, rfl⟩
       · split at listed
         · cases List.mem_singleton.1 listed
-          rfl
+          ⟨rfl, rfl⟩
         · cases listed
+
+theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
+    {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
+    rd.key = prm.key source :=
+  (reading_selectors listed).1
+
+theorem reading_frozen {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
+    {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
+    rd.throughFrozen = prm.throughFrozen source :=
+  (reading_selectors listed).2
+
+theorem withSteps_frozen {Q : Type} {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat}
+    {q : SPos} {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt)
+    {s : Tree} {dot name : Tok} (shape : s.kids = [.leaf dot, .leaf name])
+    (cell : rd.throughFrozen s = true) (act : ActId) (n : Nat) (p : KeyedPlace) (rest : List Tree)
+    (k : KeyedPlace → Row Q) :
+    withSteps prm source act rd.names (n + 1) p (s :: rest) k =
+      .read p.place fun h => match h with
+        | .owned (.handle o) => withSteps prm source act rd.names n ⟨⟨.frozen o, []⟩, p.keys⟩ rest k
+        | _ => .outside "a frozen projection requires a handle" := by
+  rw [reading_frozen listed] at cell
+  simp only [withSteps, shape, withField, cell, ↓reduceIte]
+
+#print axioms withSteps_frozen
 
 end Tokens
 

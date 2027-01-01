@@ -55,7 +55,7 @@ theorem steps_shapes {σ : StateSetting} {rd : ActReads σ} {name : String} : �
     cases gives
   | _ :: _, _ + 1, _, _, _, gives, t, mem => by
     rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, _, plain, _, _, two, _, _⟩ |
-        ⟨step, tail, wild, no, more, _⟩
+        ⟨step, tail, _, wild, no, more, _⟩
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact .inl ⟨o, ak, more, kids, plain⟩
       · exact steps_shapes two t mem

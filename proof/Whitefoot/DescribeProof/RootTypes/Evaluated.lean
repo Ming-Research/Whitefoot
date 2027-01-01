@@ -292,6 +292,7 @@ theorem steps_as {rd : ActReads σ} {name : String} : ∀ (fuel j : Nat) (ss : L
           obtain ⟨⟨as', path'⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
           cases h
           have named : ∀ i, st ≠ .index i := fun i e => notIndex i e
+          have hw := (ActReads.partStep_some hw).2
           obtain ⟨h1, h2⟩ := wild_name hw named
           refine ⟨⟨h1, h2, ?_⟩, steps_as fuel _ _ _ _ hs⟩
           cases st with
