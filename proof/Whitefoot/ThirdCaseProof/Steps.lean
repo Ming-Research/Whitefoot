@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ThirdCaseProof.Controls
+public import Whitefoot.ThirdCaseProof.Windows
 public import Whitefoot.Determinism
 
 /-! Check which part of the store the root step uses, then replay that
@@ -20,8 +20,11 @@ def localRow (base : Nat) (l : Linked) (m : M) (st : Strand Point) : Bool :=
     match execRow st.reach (Code.rowAt l.code f.point f.act) m.store [] with
     | .stuck _ => false
     | .ok store evs ctl =>
-      let after := ({ m with store } : M).emit st.id (evs.map RowEvent.toEvKind)
-      evs.all (localEvent base) && localControl base after st f stack ctl
+      let boundary := windowBoundary l.code m.store store st f stack ctl
+      let kinds := (rowStamp l.code m store st f stack ctl).kinds evs
+      let after := ({ m with store } : M).emit st.id kinds
+      evs.all (localEvent base) && localWindows base l m st f stack &&
+        localControl base after (windowStrand st stack ctl boundary) f stack ctl
 
 def localPending (base : Nat) (m : M) : Pending → Bool
   | .release p walk =>
@@ -70,9 +73,10 @@ theorem extend_rowStep (args : start.args = [])
     | stuck => simp [localRow, frames, ran] at valid
     | ok t evs ctl =>
       simp only [localRow, frames, ran, Bool.and_eq_true] at valid
-      have replay := (retain_row args ran valid.1).2
+      have replay := (retain_row args ran valid.1.1).2
+      obtain ⟨boundary, stamp⟩ := extend_windows args valid.1.2 t ctl
       simp only [rowStep, frames, ran, show (extend start m).store = retain start m.store from rfl,
-        replay, noClaims valid.1, extend_store, extend_emit] at step ⊢
+        replay, boundary, stamp, noClaims valid.1.1, extend_store, extend_emit] at step ⊢
       exact extend_control args valid.2 step
 
 theorem extend_pending (args : start.args = []) {p : Pending}

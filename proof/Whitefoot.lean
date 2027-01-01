@@ -440,6 +440,7 @@ public import Whitefoot.ThirdCaseProof.Status
 public import Whitefoot.ThirdCaseProof.Steps
 public import Whitefoot.ThirdCaseProof.Trace
 public import Whitefoot.ThirdCaseProof.Turns
+public import Whitefoot.ThirdCaseProof.Windows
 public import Whitefoot.ThirdCaseStateProof
 public import Whitefoot.Prelude.LinkedPoints
 public import Whitefoot.Prelude.LinkedSites
