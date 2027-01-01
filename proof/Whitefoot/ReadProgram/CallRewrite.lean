@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.ReadProgram.CallRecords
+public import Whitefoot.ReadProgram.InvariantChildren
+public import Whitefoot.ReadProgram.BindingNames
 public import Whitefoot.DescribeProof.Forms.Params
 
 /-! # The first callee token through rewriting -/
@@ -271,6 +273,99 @@ theorem rewrite_contains_call {d : Tree} {ck : List Tree} {e : Setting} {a : Aro
         obtain ⟨b, pre, post, clean, eq⟩ := child_rewrite good mem valid ne inside rfl quiet
         obtain ⟨c, depth, xs, ys, gc, ok, out⟩ := ih valid inside clean
         exact ⟨c, depth, pre ++ xs, ys ++ post, gc, ok, by rw [eq, out]; simp⟩
+
+open DeliveryProof
+
+/-- The generic header may contain contract calls, but it has no body
+expressions. A call selected through a return expression survives filtering. -/
+private theorem body_expression {root x : Tree} (sub : Desc x root) (kind : x.prod = "expr")
+    (good : ReadRecords.Good root) : root.prod ∉ Declarations.Transfer.group := by
+  intro member
+  induction sub with
+  | refl =>
+    rw [kind] at member
+    exact absurd member (by decide)
+  | @kid m k p ks mem inside ih =>
+    obtain ⟨rule, found, shape⟩ := good.derived
+    rcases ReadRecords.kid_of shape k mem with ⟨t, _, rfl, _⟩ | ⟨q, ls, rfl, hq, _⟩
+    · rw [inside.leaf_inv] at kind
+      exact absurd kind (by change "" ≠ "expr"; decide)
+    have edge := (Declarations.Transfer.edge member found hq).1
+    have nonempty : (Tree.node q ls).prod ≠ "" := by
+      change q ≠ ""
+      intro eq
+      subst q
+      exact absurd edge (by decide)
+    exact ih kind (good.kid mem nonempty) edge
+
+private theorem fn_prefix {ks : List Tree} (good : ReadRecords.Good (.node "fn_decl" ks)) :
+    ∃ a b rest, ks = .leaf a :: .leaf b :: rest ∧ satisfies a .ident = false ∧
+      satisfies b .ident = true := by
+  obtain ⟨a,b,_,_,_,_,_,_,_,_,rfl,ha,hb,_⟩ := Declarations.Header.openFn good.shapes
+  refine ⟨a, b, _, rfl, ?_, hb⟩
+  have eq : a.text = "fn" := eq_of_beq ha
+  have kw : reservedWords.contains "fn" = true := by decide +kernel
+  simp only [satisfies, eq, kw, Bool.not_true, Bool.and_false]
+
+/-- A call in a body expression starts at its emitted prefix length
+plus the marker length. The prefix includes the new function name and
+omits any generic list removed by the instance rewriter. -/
+theorem named_call {root x : Tree} {ck : List Tree} {e : Setting} {name : String}
+    (good : ReadRecords.Good root) (fn : root.prod = "fn_decl")
+    (sub : Desc x root) (kind : x.prod = "expr")
+    (child : ReadRecords.child? x "call" = some (.node "call" ck))
+    (quiet : (named e root .ident (.lower, name)).unread = []) :
+    ∃ pre : List Tok, ∃ a b : Tok, ∃ tail, CalleeAt (.node "call" ck) a ∧
+      (named e root .ident (.lower, name)).toks =
+        pre ++ (ck.takeWhile (·.prod != "callee")).flatMap Tree.tokens ++ b :: tail ∧
+      b.start = a.start := by
+  obtain ⟨ks, rfl⟩ := FormsProof.node_of_prod (by decide) fn
+  obtain ⟨a, b, rest, rfl, skip, take⟩ := fn_prefix good
+  rcases sub.node_inv with rfl | ⟨k, mem, inside⟩
+  · exact absurd kind (by change "fn_decl" ≠ "expr"; decide)
+  have invalid : ∀ t : Tok, x ≠ .leaf t := by
+    intro t eq
+    rw [eq] at kind
+    exact absurd kind (by change "" ≠ "expr"; decide)
+  have valid : ReadRecords.Good k := by
+    rcases good.below mem with ⟨t, rfl⟩ | ok
+    · exact False.elim (invalid t inside.leaf_inv)
+    exact ok
+  have kept : k.prod ≠ "generics" := by
+    intro eq
+    exact body_expression inside kind valid (by rw [eq]; decide)
+  let remaining := if e.inst.isSome then rest.filter (·.prod != "generics") else rest
+  have here : k ∈ remaining := by
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact False.elim (invalid a inside.leaf_inv)
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact False.elim (invalid b inside.leaf_inv)
+    unfold remaining
+    split
+    · exact List.mem_filter.mpr ⟨mem, by simpa using kept⟩
+    exact mem
+  let root := Tree.node "fn_decl" (.leaf a :: .leaf b :: rest)
+  let go := rewrite e (ReadRecords.steps root) {}
+  let header : Out := { toks := [a] }
+  have eq : named e root .ident (.lower, name) =
+      header ++ inPlace [b] [(.lower, name)] ++ Out.join (remaining.map go) := by
+    simp only [root, named, Tree.kids, List.takeWhile_cons, skip, take, Bool.not_false,
+      Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.length_cons, List.length_nil,
+      List.drop_succ_cons, List.drop_zero]
+    rfl
+  rw [eq] at quiet ⊢
+  rw [app_unread] at quiet
+  have clean : (Out.join (remaining.map go)).unread = [] := (List.append_eq_nil_iff.mp quiet).2
+  obtain ⟨ok, before, after, joined⟩ := join_child here clean
+  obtain ⟨around, depth, xs, ys, syntaxOk, clear, block⟩ :=
+    rewrite_contains_call valid (ReadRecords.child_desc inside (List.mem_of_find?_eq_some child)) ok
+  obtain ⟨first, word, tail, token, out, start⟩ := rewrite_call_start syntaxOk clear
+  refine ⟨(header ++ inPlace [b] [(.lower, name)]).toks ++ before ++ xs,
+    first, word, tail ++ ys ++ after, token, ?_, start⟩
+  rw [app_toks, joined]
+  unfold go
+  rw [block, out]
+  simp
 
 private theorem kid_token {n k : Tree} {a : Tok} (kid : k ∈ n.kids)
     (mem : a ∈ k.tokens) : a ∈ n.tokens := by
