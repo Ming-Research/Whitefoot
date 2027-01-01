@@ -1246,7 +1246,7 @@ private theorem stateWrites (S : Names T act N) {pos : SPos} (at_ : PointNames N
 
 /-- The guard of an atomic statement reads in the scope of the statement's
 block. -/
-private theorem header_reach (S : Names T act N) {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
+theorem header_reach (S : Names T act N) {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
     (hc : pi.stmt.Clean) (hs : ScopeOf N pi.scope) {readOnly : Bool} (vs : List Held) :
     TestReach T ((atomicHeader prm src pt act pi readOnly).test vs) := by
   have bound : ScopeOf N (boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope) := by

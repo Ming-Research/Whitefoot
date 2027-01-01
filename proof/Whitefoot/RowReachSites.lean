@@ -262,9 +262,13 @@ private theorem loopEnd_reach (S : Names T act N) {f : SourceFn} {pt : SourcePt}
     · exact .write (S.own (loop_binder at_ clean)) (owned_within _) (finishQuiet rfl rfl rfl trivial trivial)
     · exact .outside _
 
-/-- A statement of a run stands in its function. -/
-theorem run_stands {c : SiteCode} (formed : SitesFormed c) {name : String} {f : SourceFn} {p : SPos}
-    (found : c.base.source.fn? name = some f) (run : c.inRun name p = true) : ∃ pi, posInfo f p = some pi := by
+/-- Each statement of a run stands in its function. -/
+def RunsStand (c : SiteCode) : Prop :=
+  ∀ (name : String) (f : SourceFn) (p : SPos), c.base.source.fn? name = some f → c.inRun name p = true →
+    ∃ pi, posInfo f p = some pi
+
+theorem run_stands {c : SiteCode} (formed : SitesFormed c) : RunsStand c := by
+  intro name f p found run
   obtain ⟨s, hs, ok⟩ := List.any_eq_true.mp run
   simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at ok
   obtain ⟨⟨fn, form⟩, at_⟩ := ok
@@ -278,7 +282,7 @@ theorem run_stands {c : SiteCode} (formed : SitesFormed c) {name : String} {f : 
 
 /-- **A row at a point outside any member names places that lead from the names
 at that point.** -/
-theorem plainRow_reach {c : SiteCode} (formed : SitesFormed c) (S : Names T act N) (rd : ReleasesNamed c.base.params)
+theorem plainRow_reach {c : SiteCode} (stands : RunsStand c) (S : Names T act N) (rd : ReleasesNamed c.base.params)
     (fns : SourceNames.Fns c.base.source) (pt : SourcePt)
     (at_ : ∀ f pi, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos) :
     RowReach T Got true (c.plainRow pt act) := by
@@ -297,7 +301,7 @@ theorem plainRow_reach {c : SiteCode} (formed : SitesFormed c) (S : Names T act 
       · split
         · rename_i leave
           obtain ⟨_, run⟩ := Bool.and_eq_true_iff.mp leave
-          obtain ⟨pi, info⟩ := run_stands formed found run
+          obtain ⟨pi, info⟩ := stands _ _ _ found run
           exact reach_edge S rd (names pi info).1 (fun _ no => by cases no) fun _ no => by cases no
         · exact source
 

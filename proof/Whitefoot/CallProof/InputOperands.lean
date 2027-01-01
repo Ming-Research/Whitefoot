@@ -113,7 +113,7 @@ theorem reads_unplaced {σ : StateSetting} {src : Source} {prm : RowParams} {sp 
     have head : some '%' = some '@' := head
     exact absurd (Option.some.inj head) (by decide)
 
-private theorem used_unplaced {f : SourceFn} (own : FnNamesOf Unplaced f) {ps : List SPos} :
+theorem used_unplaced {f : SourceFn} (own : FnNamesOf Unplaced f) {ps : List SPos} :
     ∀ n ∈ usedRefs f ps, Unplaced n := by
   intro n mem
   cases ps with
