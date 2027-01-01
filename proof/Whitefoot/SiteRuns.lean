@@ -473,14 +473,16 @@ theorem Performs.choices {s : SiteState src} {acts : List (Act (siteStateSetting
     obtain ⟨u, _, input, _, _, acted, _⟩ := fromAct
     exact ⟨same.trans (act_keepsTook acted), u, input⟩
 
-/-- A join outside the member keeps its launch choice. Only joins in
-the region can replace a choice, including on later loop visits. -/
+/-- Every node present at entry survives to the input of each join.
+A join can therefore never overwrite a choice that node reads. -/
 theorem RunFrom.choice {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
     (run : RunFrom c derive row alive id base p a prior loops)
     (done : ∃ v, prior v) (m : Entered src) (atEntry : base = some m) (x : String)
-    (outside : ∀ q ∈ c.order, m.region q → ∀ fork inputs,
-      SymCode.into c q ≠ .join x fork inputs) :
+    (named : ∃ node ∈ m.state.nodes, node.namesJoin x = true)
+    (rules : SiteRules src) (once : c.order.Nodup) (checks : RunChecks c derive)
+    (begun : ∀ e, base = some e → siteAt c derive e.point = some e.state ∧
+      SitePoint row alive e.state e.at_ e.prior e.value) :
     a.took x = m.at_.took x := by
   induction run with
   | entry _ _ _ _ _ _ whole => simp [whole] at atEntry
@@ -491,13 +493,17 @@ theorem RunFrom.choice {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     obtain ⟨same, prev⟩ := edge.run.choices done
     rw [same]
     exact ih prev
-  | join q j fork _ inputs i _ _ _ _ b _ _ _ listed into _ _ _ _ _ _ _ _ within _ edge ih =>
+  | join _ j _ _ _ _ i _ _ st _ b _ _ _ _ _ _ _ _ _ _ _ look fresh _ before edge ih =>
     obtain ⟨_, v, input, _⟩ := done
     obtain ⟨same, prev⟩ := edge.run.choices ⟨v, input⟩
     have ne : x ≠ j := by
       intro eq
       subst j
-      exact outside q listed (within m atEntry) fork inputs into
+      obtain ⟨node, mem, used⟩ := named
+      obtain ⟨_, point, visits⟩ := run_covered_at rules once checks before begun st look
+      have sub := (visits.begun m atEntry).2.1
+      have present := performs_nodes rules.laws edge.run point.measured.wf.wellFormed node (sub node mem)
+      exact Bool.false_ne_true (((namesJoin_parts fresh).2.2 node present).symm.trans used)
     change (if x == j then some i else b.took x) = _
     rw [beq_eq_false_iff_ne.mpr ne, same]
     exact ih prev

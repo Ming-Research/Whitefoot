@@ -109,6 +109,19 @@ theorem point (look : codeAt prm src f ms derive p = some st) : ∃ v, SitePoint
     Visited (soloCode prm src f ms) derive row alive base loops st v :=
   run_covered_at G.rules G.formed.listed.once G.checks h.run G.begun st look
 
+/-- Compare the selected valuation with the entry valuation without
+choosing another witness at this point. -/
+theorem choice {m : Entered src} (start : base = some m) {v : SValuation}
+    (atPoint : SitePoint row alive st a prior v)
+    (x : String) (named : ∃ node ∈ m.state.nodes, node.namesJoin x = true) :
+    v.took x = m.value.took x := by
+  have same := h.run.choice ⟨v, atPoint.measured.input⟩ m start x named
+    G.rules G.formed.listed.once G.checks G.begun
+  rw [atPoint.measured.covered.1, (G.begun m start).2.measured.covered.1]
+  exact same
+
+#print axioms choice
+
 /-- A step of the code. -/
 theorem step (inside : r ∈ (soloCode prm src f ms).order)
     (into : SymCode.into (soloCode prm src f ms) r = .step p acts) (look : codeAt prm src f ms derive p = some st)
