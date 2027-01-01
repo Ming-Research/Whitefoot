@@ -112,6 +112,13 @@ def launchedAt {σ : StateSetting} (a : ArrivalAt σ) (y : StrandId) (root : Str
     store := a.store.setRoot (.binding (y,0) root) (some (.owned (.int 64 false z)))
     place := fun x => if x = root then some (.binding (y,0) root) else a.place x }
 
+/-- Use the common valuation for every name except the private
+counter, with the placement of this particular launch. -/
+def launchedValue {σ : StateSetting} (v : SValuation) (a : ArrivalAt σ) (y : StrandId)
+    (b : Counted) (z : Int) : SValuation :=
+  ({ v with place := (launchedAt a y b.root z).place } : SValuation).supply
+    [(b.value, some (.owned (.int 64 false z)))]
+
 /-- The valuations of an iteration's entry extend one of the entering state. -/
 def FromLaunch (enter : SiteState src) (a : ArrivalAt (siteStateSetting src)) (prior : SValuation → Prop)
     (w : SValuation) : Prop := ∃ v, prior v ∧ CoversUnder _ enter a v ∧ KeepsInputs enter v w
@@ -139,13 +146,14 @@ private theorem has_mem {s : SiteState src} {n : SNode (siteStateSetting src)} {
 open StateProof.HeaderBinder StateProof.Growing StateProof.ValueActs in
 /-- Every index of the range has an entry the member's own header covers. The
 entering valuation is given, and keeps its values at every index. -/
-theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
+theorem SitePoint.launched_value (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
     {enter : SiteState src} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
     (h : SitePoint row alive enter a prior v) {derive : SiteState src → Obligation → Bool} {info : HeaderInfo}
     {b : Counted} {lower upper : Int} (range : CountedRange derive enter a info b lower upper) {y : StrandId} {z : Int}
     (fresh : FreshPlacement enter a (.binding (y,0) b.root)) (low : lower ≤ z) (high : z < upper) (zero : 0 ≤ z)
     (bound : z < 2^64) :
-    ∃ w, SitePoint row alive (header _ derive enter (alone info)).readMeasures (launchedAt a y b.root z)
+    let w := launchedValue v a y b z
+    SitePoint row alive (header _ derive enter (alone info)).readMeasures (launchedAt a y b.root z)
         (FromLaunch enter a prior) w ∧ KeepsInputs enter v w ∧
       ∀ n ∈ enter.nodes, n ∈ (header _ derive enter (alone info)).readMeasures.nodes := by
   obtain ⟨formed, counter, ⟨rl, ru, pl, pu, nameL, nameU, lowerTy, placeL, placeU, getL, getU⟩, noEntry, free⟩ := range
@@ -245,12 +253,64 @@ theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive 
     exact RelSubst.lookup_filter_ne ne enter.roots
   have point : SitePoint row alive (header _ derive enter (alone info)) model (FromLaunch enter a prior) w :=
     ⟨final, (h.typed.took rfl).of_rows (RowsFrom.header derive enter (alone info)) wf.wellFormed inside, values⟩
-  exact ⟨w, point.close rules, keeps,
+  exact ⟨point.close rules, keeps,
     fun n hn => (readMeasures_more laws final.wf).quiet.adds.nodes n (inside n hn)⟩
+
+/-- Forget the particular choice of valuation. -/
+theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
+    {enter : SiteState src} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    (h : SitePoint row alive enter a prior v) {derive : SiteState src → Obligation → Bool} {info : HeaderInfo}
+    {b : Counted} {lower upper : Int} (range : CountedRange derive enter a info b lower upper) {y : StrandId} {z : Int}
+    (fresh : FreshPlacement enter a (.binding (y,0) b.root)) (low : lower ≤ z) (high : z < upper) (zero : 0 ≤ z)
+    (bound : z < 2^64) :
+    ∃ w, SitePoint row alive (header _ derive enter (alone info)).readMeasures (launchedAt a y b.root z)
+        (FromLaunch enter a prior) w ∧ KeepsInputs enter v w ∧
+      ∀ n ∈ enter.nodes, n ∈ (header _ derive enter (alone info)).readMeasures.nodes := by
+  exact ⟨launchedValue v a y b z, h.launched_value rules range fresh low high zero bound⟩
+
+#print axioms SitePoint.launched_value
 
 /-- One valuation covers the arrival at a counted loop, and each index of its
 range enters its iteration under a valuation that keeps every value of it. The
 code is the member's own, whose header has no edge from an earlier iteration. -/
+theorem iteration_entries_from_value (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
+    {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
+    (checks : RunChecks code derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
+    {p e : SPt} {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {st : SiteState src}
+    {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop} {loops : List (OpenLoop src)}
+    {start : SiteState src} (stated : siteAt code derive p = some start)
+    (into : SymCode.into code p = .header e acts (alone info))
+    (look : siteAt code derive e = some st) {base : Option (Entered src)}
+    (run : RunFrom code derive row alive id base e a prior loops)
+    (begun : ∀ m, base = some m → siteAt code derive m.point = some m.state ∧
+      SitePoint row alive m.state m.at_ m.prior m.value)
+    (taken : SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
+    (range : CountedRange derive (siteActs st acts) b info n lower upper) :
+    ∃ v, (siteActs st acts).WellFormed = true ∧
+      CoversUnder _ (siteActs st acts) b v ∧
+      Visited code derive row alive base loops (siteActs st acts) v ∧
+      ∀ (y : StrandId) (z : Int), FreshPlacement (siteActs st acts) b (.binding (y,0) n.root) →
+        lower ≤ z → z < upper → 0 ≤ z → z < 2^64 →
+        let w := launchedValue v b y n z
+        CoversUnder (siteStateSetting src) start (launchedAt b y n.root z) w ∧
+          StoresFold (launchedAt b y n.root z) ∧ KeepsInputs (siteActs st acts) v w ∧
+          SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w ∧
+          ∀ n ∈ (siteActs st acts).nodes, n ∈ start.nodes := by
+  obtain ⟨u, point, visits⟩ := run_covered_at rules once checks run begun st look
+  obtain ⟨v, entering, kept, sub⟩ := point.acts rules taken
+  obtain rfl := made_at once stated into (raw := header _ derive (siteActs st acts) (alone info)) (by
+    change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
+    rw [look]
+    rfl)
+  refine ⟨v, entering.measured.wf.wellFormed, entering.measured.covered,
+    visits.onward point.measured.wf.wellFormed sub kept, fun y z fresh low high zero bound => ?_⟩
+  obtain ⟨done, keeps, sub⟩ := entering.launched_value rules range fresh low high zero bound
+  exact ⟨done.measured.covered, done.measured.stores, keeps, done, sub⟩
+
+#print axioms iteration_entries_from_value
+
+/-- The existential interface for clients that only need preservation
+of the entering nodes. -/
 theorem iteration_entries_from (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
     {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
     (checks : RunChecks code derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
@@ -273,16 +333,10 @@ theorem iteration_entries_from (rules : SiteRules src) {code : SrcCode (siteStat
           StoresFold (launchedAt b y n.root z) ∧ KeepsInputs (siteActs st acts) v w ∧
           SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w ∧
           ∀ n ∈ (siteActs st acts).nodes, n ∈ start.nodes := by
-  obtain ⟨u, point, visits⟩ := run_covered_at rules once checks run begun st look
-  obtain ⟨v, entering, kept, sub⟩ := point.acts rules taken
-  obtain rfl := made_at once stated into (raw := header _ derive (siteActs st acts) (alone info)) (by
-    change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
-    rw [look]
-    rfl)
-  refine ⟨v, entering.measured.wf.wellFormed, entering.measured.covered,
-    visits.onward point.measured.wf.wellFormed sub kept, fun y z fresh low high zero bound => ?_⟩
-  obtain ⟨w, done, keeps, sub⟩ := entering.launched rules range fresh low high zero bound
-  exact ⟨w, done.measured.covered, done.measured.stores, keeps, done, sub⟩
+  obtain ⟨v, wf, cover, visits, each⟩ :=
+    iteration_entries_from_value rules once checks stated into look run begun taken range
+  exact ⟨v, wf, cover, visits, fun y z fresh low high zero bound =>
+    ⟨launchedValue v b y n z, each y z fresh low high zero bound⟩⟩
 
 /-- Launch from a run that began at the function entry. -/
 theorem iteration_entries (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
