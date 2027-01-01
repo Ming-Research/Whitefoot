@@ -76,16 +76,6 @@ theorem placed_of_named (laws : StateLaws σ) (ok : HeaderFormed h E nexts)
 variable {locs : List HeaderLoc} {root : String} {projection : Option String} {base : Option Place}
   {parent : Option Held} {ty refTy : Option σ.Ty} {g : Held} {cs : List (Option Owned)}
 
-/-- Copies and joins may add alternatives, and only some of the contents
-may still be needed. Both operations preserve the witnesses. -/
-theorem NamesHeld.weaken {more : List HeaderLoc} {ds : List (Option Owned)}
-    (n : NamesHeld σ locs root projection base parent ty refTy g cs)
-    (inc : locs ⊆ more) (sub : ds ⊆ cs) :
-    NamesHeld σ more root projection base parent ty refTy g ds := by
-  intro p hp
-  obtain ⟨d, hd, e, mode, q, T, t, el, path, ht, he, tags, all⟩ := n p hp
-  exact ⟨d, inc hd, e, mode, q, T, t, el, path, ht, he, tags.mono sub, fun c hc => all c (sub hc)⟩
-
 /-- The same location names the held places after combining two contents.
 Keep the originals for use at a later write or another header. -/
 theorem NamesHeld.mixed {x y z : Option Owned}
