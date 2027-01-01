@@ -91,15 +91,13 @@ theorem started_of {l : List (ObjId × ObjKind × T)}
   exact ⟨0, _, rfl, rfl, rfl, rfl⟩
 
 theorem received : EntryRealized (P := Pt) code frozenCells lowered.prog types where
-  stack := by
-    intro x h arg _ p part o
-    have all : start.args.all (fun a =>
-        (a.2.targets.getD [] ++ a.2.support.places).all fun q => decide (q = lent "n")) = true := by
-      decide +kernel
-    have hp := of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp all _ arg) p (List.mem_append.mpr part))
-    rw [hp]
-    intro eq
-    cases eq
+  frozen := by
+    intro b body x t h z param arg sel inside
+    obtain rfl := Option.some.inj body
+    obtain ⟨rfl, rfl, _⟩ := param_of param
+    obtain rfl := arg_of arg
+    obtain rfl := Option.some.inj sel
+    cases inside
   typed := by
     intro x t h
     have h : (if x == "n" then some "u64" else if x == "h" then some "Shared" else none) = some t := h
@@ -152,7 +150,7 @@ theorem received : EntryRealized (P := Pt) code frozenCells lowered.prog types w
   args := by
     intro b body
     obtain rfl := Option.some.inj body
-    refine ⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel, ?_, ?_, ?_⟩
+    refine ⟨⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩, ?_, ?_, ?_⟩
     · intro x t param v arg
       obtain ⟨rfl, rfl, _⟩ := param_of param
       obtain rfl := arg_of arg
@@ -166,7 +164,7 @@ theorem received : EntryRealized (P := Pt) code frozenCells lowered.prog types w
     · intro x t param v arg
       obtain ⟨rfl, rfl, _⟩ := param_of param
       obtain rfl := arg_of arg
-      rfl
+      decide +kernel
     · intro x t param _ q ks arg
       obtain ⟨rfl, rfl, _⟩ := param_of param
       obtain ⟨rfl, _⟩ := Held.ref.inj (arg_of arg)

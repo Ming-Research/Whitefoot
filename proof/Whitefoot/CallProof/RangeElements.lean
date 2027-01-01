@@ -216,9 +216,9 @@ private theorem clip_encloses (b : RunBase) (i j : Nat) (es : List Place) (u : S
     (h : Encloses (some u) es (some (b.advance i))) :
     Encloses (some u) es (some (b.advance j)) := by
   refine ⟨h.1, ?_⟩
-  intro q eq
+  intro q eq nf
   cases eq
-  rcases h.2 _ rfl with low | ⟨z, xs, hz, hp, hk⟩
+  rcases h.2 _ rfl nf with low | ⟨z, xs, hz, hp, hk⟩
   · exact .inl low
   · exact .inr ⟨z, xs, hz, hp, by simpa using hk⟩
 
@@ -407,7 +407,8 @@ theorem clipped {l r : Loc T} {x : Sel}
     have h := LocEnded.extend (t := t) (lo := lo) (hi := hi) (k := k) (low := low) l.front
     rwa [← eq] at h
   refine ⟨w, l.front.extend [.range t low k], y, fun i h => (off i (new i h)).symm,
-    (stands.same fun i h => (off i (newL i (inFront i h))).symm).snoc (by simp) (formed w low k lowVal at_), enc y (encloses_self y), ?_⟩
+    (stands.same fun i h => (off i (newL i (inFront i h))).symm).snoc (by simp) (formed w low k lowVal at_),
+    enc y (encloses_self (st := {}) y).outside, ?_⟩
   rcases judged with h | h
   · exact .inl (judgeLoc_ended K W silent ended (.refl r) (.inr rfl) newL newR h)
   · exact .inr (judgeLoc_ended K W silent (.refl r) ended (.inl rfl) newR newL h)
@@ -613,7 +614,7 @@ theorem below_selection (cells : LawfulCells tc) (held : heldWellFormed st act =
           · exact ViewsProof.locationsApart facts h stands.held hy.held stands.target hy.target stands.select hy.select
           · exact (ViewsProof.locationsApart facts h hy.held stands.held hy.target stands.target hy.select
               stands.select).swap
-        exact apart_under apart leftEnc (encloses_self y)
+        exact apart_under apart leftEnc (encloses_self (st := {}) y).outside
       · obtain ⟨w', r', right, same', other, rightEnc, judged⟩ := clipped (val := w) (pr := truth tc w entry act)
           (fun q _ h => (Bool.and_eq_true_iff.mp h).2) (fun _ _ => rfl) judged.symm (below_same hy sameR)
         have stands := stands.same fun i h => same' i (List.mem_append_right _ h)

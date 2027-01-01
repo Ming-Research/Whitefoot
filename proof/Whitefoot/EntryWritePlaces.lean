@@ -55,20 +55,19 @@ theorem no_saved (plain : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args 
     cases eq
   | object => exact ObjKind.root_ne_binding _ _ _ _ eq.symm
 
-/-- The process signature discharges the stack and argument checks for
-any root map. It places no restriction on objects the caller retains. -/
+/-- The process signature discharges the argument checks for
+any root map and any condition on the selectors of a reference. It places no restriction on objects the caller retains. -/
 theorem arguments [DecidableEq T] {tc : TypeCells T} {ct : String → T} {ot : Nat → T}
     {constants : List (String × T × Owned)} {ps : List (String × U × Bool)}
-    {inputs : T} {prog : OwnProgram T} (rt : Root → Option T)
+    {inputs : T} {prog : OwnProgram T} (rt : Root → Option T) (support : String → Held → Prop)
     (typed : StartTyped tc (some b) constants (Code.entryStart (P := P) c) ct ot)
     (shape : processParams inputs b.params) (modes : sameModes ps b.params)
     (received : Receives ps (Code.entryStart c).args)
     (plain : ∀ x t, (x, t, BindMode.own) ∈ b.params → machineName x = false)
     (rows : rowsOnRefParams prog = true) (member : b ∈ prog) :
-    EntryStackRoots (Code.entryStart (P := P) c) ∧
     writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act = [] ∧
     EntryArguments tc (Machine.start c : Machine P).store rt b (Code.entryStart c).act
-      (Code.entryStart c).args := by
+      (Code.entryStart c).args support := by
   have row := process_row shape rows member
   have empty : writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act = [] := by
     simp [writeEntryPlaces, row]
@@ -85,10 +84,7 @@ theorem arguments [DecidableEq T] {tc : TypeCells T} {ct : String → T} {ot : N
       cases List.mem_singleton.mp mem
       exact ⟨plain _ inputs (by simp [params]), v, rfl⟩
   obtain ⟨names, copies, _⟩ := of_received modes received typed
-  refine ⟨?_, empty, names, copies, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
-  · intro x h mem ref
-    obtain ⟨v, rfl⟩ := (owned x h mem).2
-    cases ref
+  refine ⟨empty, ⟨names, copies, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_⟩, ?_, ?_, ?_⟩
   · exact fun x t h => (noRef x t h).elim
   · intro x t hp
     obtain ⟨v, arg, check⟩ := typed.args b rfl x t hp

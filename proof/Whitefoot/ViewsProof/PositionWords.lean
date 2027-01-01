@@ -215,7 +215,7 @@ theorem after_position [DecidableEq T] {ss : List (StepR T)} {o : Option Sel} {k
         · exact .inl e
         · obtain ⟨i, rfl⟩ := slots p mem
           exact .inr (.inl ⟨Layout.slots, [i], e⟩)
-        · exact .inr (.inr ⟨key, es', e, fun p hp => slots p (sub.subset hp)⟩)
+        · exact .inr (.inr ⟨_, es', e, fun p hp => slots p (sub.subset hp)⟩)
         · exact .inr (.inl ⟨Layout.lengths, [es.length], e⟩)
 
 /-- A word read along a walk of steps, each cut of which stands over what the

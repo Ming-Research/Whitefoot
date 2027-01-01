@@ -186,7 +186,7 @@ theorem selected_at_cut {p : RPlace T} {x : Sel} (h : Cut tc val st act p x) :
     cases x with
     | one q => exact impossible q (enc.1 q (List.mem_singleton.mpr rfl))
     | elems b es =>
-      rcases enc.2 b rfl with h | ⟨_, eq⟩
+      rcases enc.2 b rfl with h | ⟨_, _, eq, _⟩
       · exact impossible b h
       · cases eq
 

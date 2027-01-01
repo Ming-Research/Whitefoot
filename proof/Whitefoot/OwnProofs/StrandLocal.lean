@@ -659,11 +659,13 @@ theorem EvApart.or {Y Z : Root → Prop} {e : Event} (one : EvApart Y e) (two : 
   ⟨fun q ts b k at_ => at_.elim (one.1 q ts b k) (two.1 q ts b k),
     fun a k nr at_ => at_.elim (one.2.1 a k nr) (two.2.1 a k nr),
     fun rs k x hx at_ => at_.elim (one.2.2.1 rs k x hx) (two.2.2.1 rs k x hx),
-    fun o k at_ => at_.elim (one.2.2.2 o k) (two.2.2.2 o k)⟩
+    fun o k at_ => at_.elim (one.2.2.2.1 o k) (two.2.2.2.1 o k),
+    fun b k r hr at_ => at_.elim (one.2.2.2.2 b k r hr) (two.2.2.2.2 b k r hr)⟩
 
 theorem EvApart.mono {Y Z : Root → Prop} {e : Event} (apart : EvApart Z e) (sub : ∀ r, Y r → Z r) : EvApart Y e :=
   ⟨fun q ts b k at_ => apart.1 q ts b k (sub _ at_), fun a k nr at_ => apart.2.1 a k nr (sub _ at_),
-    fun rs k x hx at_ => apart.2.2.1 rs k x hx (sub _ at_), fun o k at_ => apart.2.2.2 o k (sub _ at_)⟩
+    fun rs k x hx at_ => apart.2.2.1 rs k x hx (sub _ at_), fun o k at_ => apart.2.2.2.1 o k (sub _ at_),
+    fun b k r hr at_ => apart.2.2.2.2 b k r hr (sub _ at_)⟩
 
 /-- The frozen values the handles in store `s` name. -/
 def Handled (s : Store) (r : Root) : Prop := ∃ o p, r = .frozen o ∧ HandleIn s p o
