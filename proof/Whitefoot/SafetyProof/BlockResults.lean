@@ -17,7 +17,7 @@ type and gives that type, which is the literal's (`counted_results`).
 namespace Kernel.SiteEdges
 
 open StateProof StateProof.Extend DescribeProof DescribeProof.RootTypes
-open RowBlocks (Laid Counted)
+open RowBlocks (Laid)
 
 variable {prm : RowParams} {src : Source} {st : SiteState src}
 
@@ -58,7 +58,7 @@ theorem ResultsTyped.laid {E : List (Act (siteStateSetting src)) → Prop} {acts
     exact one
 
 theorem counted_results (laws : StateLaws (siteStateSetting src)) {xs : List (Act (siteStateSetting src))}
-    (h : Counted (siteSourceParams src prm) xs) (wf : WF st) (formed : st.actsFormed xs = true) :
+    (h : RowBlocks.Counted (siteSourceParams src prm) xs) (wf : WF st) (formed : st.actsFormed xs = true) :
     ResultsTyped st xs := by
   obtain ⟨root, a, one, next, ty, _, rfl⟩ := h
   intro pre name r args ty' post occ row rt eq read selected _

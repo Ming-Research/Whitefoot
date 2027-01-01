@@ -110,7 +110,7 @@ theorem passChain_whole (f' : SourceFn) (inv : SPos → Option LocalInvariant) (
 theorem edge_whole {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f)) :
     Whole prm sp src f (SPt.of e.src, e.acts) := by
   obtain ⟨here, fn, caller, _⟩ := edge_at prm sp src f mem
-  exact .inr ⟨e, here, fn, caller, rfl, fun _ => true, fun _ h => by cases h,
+  exact .inr ⟨e, here, fn, caller, rfl, fun _ => true, fun _ h => (by cases h),
     (List.filter_eq_self.2 fun _ _ => rfl).symm⟩
 
 theorem after_free {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f)) {c : SymCall σ}

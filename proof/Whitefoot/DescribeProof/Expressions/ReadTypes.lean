@@ -134,7 +134,7 @@ theorem stmt_typed (b : Back s0 m s) (h : StmtReads sp f pos s rd rd' e) :
   | @scrutinee c is expr =>
     refine .inl ⟨rfl, ?_⟩
     have expr : (matched s).kids.find? (·.prod == "expr") = some c := expr
-    obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (matched_kind is)
+    obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (RootTypes.matched_kind is)
     have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
       rw [kids, find_back b.atoms, expr] <;> rfl
     obtain ⟨own, only⟩ := only _ expr0
@@ -173,7 +173,7 @@ theorem guard_walks (hs : stmtAt f.body pos = some s0) (is : s0.stmt.prod = "ato
     cases h
 
 /-- A second row that evaluates an expression is of a statement that destructures no place. -/
-theorem second_apart {scope : List (String × String)} (R : Root s0.stmt) (atoms : HeldAtoms m.held)
+theorem second_apart {scope : List (String × String)} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms m.held)
     (moves : partMove? scope s0.stmt = some m) (h : StmtReads sp f pos m.stmt rd rd' e) :
     s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place" := by
   intro is0 p mem place
@@ -183,9 +183,9 @@ theorem second_apart {scope : List (String × String)} (R : Root s0.stmt) (atoms
     rw [kids] at hr
     obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hr
     by_cases one : (k.prod == "place") = true
-    · rw [if_pos one, isPlace] at right
+    · rw [ite_eq_left one, isPlace] at right
       exact absurd right (by decide)
-    · rw [if_neg one] at right
+    · rw [ite_eq_right one] at right
       obtain ⟨_, _, _, shape, _⟩ := let_right R.derived.self is0 hk right
       rw [shape] at mem
       simp only [Tree.kids, List.mem_cons, List.not_mem_nil, or_false] at mem
@@ -263,7 +263,7 @@ theorem point_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
       have hm : m ∈ heldMoves prm src f pt.pos pt.phase := by
         rw [stage_held hs stage, there, Option.bind_some, moved]
         exact List.mem_cons_self
-      have w : Written e0 := row_written R (by
+      have w : RootTypes.Written e0 := row_written R (by
         rw [SourceStarts.return_rows kind]
         exact List.mem_filter.2 ⟨child, prod⟩)
       refine second m hm (held_read reads hf map here hm (parts ((stage_leaving hs stage).trans isLate) m hm)) _ ?_
