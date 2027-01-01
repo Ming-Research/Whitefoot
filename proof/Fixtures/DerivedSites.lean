@@ -423,6 +423,25 @@ def transfers (src : Source) (i : Nat) : Bool :=
 #guard !transfers (mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    let t = 3_u64;",
   "    set r = &t;", "  }", "  let k = 4_u64;"])) 3
 
+/-- Skipping the assignment hands back the state reference. Moving the
+same pair past the end of the atomic block would renew an expired reference. -/
+def stateHandBack (inside : Bool) : Source :=
+  let pair := ["  if flip {", "    set r = &x;", "  }", "  let k = 1_u64;"]
+  programOf (["fn paint(h: &Shared<u64>, x: u64, flip: Bool) -> result: unit reads(h) waits {",
+    "  let r = &x;", "  atomic a = &h^ {", "    set r = a;"] ++
+    (if inside then pair ++ ["  }"] else ["  }"] ++ pair) ++ ["  return unit;", "}"])
+
+#eval show IO Unit from do
+  for inside in [true, false] do
+    let src := stateHandBack inside
+    let some f := src.fn? "paint" | throw <| IO.userError "missing paint"
+    let p := if inside then [1, 0, 1] else [2]
+    let s : SourceSite := { fn := "paint", first := p, count := 2 }
+    let c := MemberCtx.of params src f [] (.statement p p)
+    let got := (c.alwaysValid (binderName "r" [0]), s.keepsHandBacks params src f, derived src)
+    let want := (inside, inside, if inside then [(p, 2, SiteForm.run)] else [])
+    unless got == want do throw <| IO.userError s!"state hand-back at {p}: {reprStr got}"
+
 /-- A reference to `place`, formed beside an independent binding. -/
 def formedBeside (param place : String) : Source :=
   programOf [s!"fn form({param}) -> result: unit pure \{", s!"  let r = &{place};", "  let k = 1_u64;",
