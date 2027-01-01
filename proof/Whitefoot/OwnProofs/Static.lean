@@ -873,7 +873,7 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | decide | test | storeRef | branch | join => exact ha
+  | read | prepareRef | decide | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p (vn List.mem_cons_self) (vr List.mem_cons_self)
   | formEntries x p keys i =>
@@ -1494,7 +1494,7 @@ def occupied (x : Holder Ty) := x.targets.length + 2 * x.dependencies.length
 
 def holderScore (k : Nat) (x : Holder Ty) :=
   total (locScore k) x.targets + total (depScore k) x.dependencies + (if x.invalid.isSome then 2 else 1) +
-    (if x.capturedRange then 0 else 1)
+    (if x.capturedRange then 0 else 1) + (if x.bound then 0 else 1)
 
 def Stored (b : Body Ty) (j n : Nat) (x : Holder Ty) :=
   x.name ∈ vars b ∧ Slots b (j, x.name) n x.targets ∧ DepSlots b (j, x.name) n x.dependencies
@@ -1525,18 +1525,19 @@ theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
     · have ne : y.name ≠ x.name := fun e => fresh (e.symm ▸ List.mem_map_of_mem hx)
       simp [ne, ih hx tail]
 
-/-- Invalidity keeps its reason, and the captured-range guarantee can only
-be lost. Both changes, as the targets' and dependencies' growth, advance the
+/-- Invalidity keeps its reason, and the guarantees of a captured range and of
+a binding on every way can only be lost. These changes, as the targets' and dependencies' growth, advance the
 summary's score. This is needed for equality of the lists compared by `settle`. -/
 theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : Option String}
-    {capturedRange : Bool}
+    {capturedRange bound : Bool}
     (h : Stored b j n x)
     (p : Progress List.length (total (locScore k)) (Slots b (j, x.name)) n x.targets ls)
     (q : Progress List.length (total (depScore k)) (DepSlots b (j, x.name)) n x.dependencies ds)
     (keep : ∀ w, x.invalid = some w → why = some w)
-    (keepRange : capturedRange = true → x.capturedRange = true) :
+    (keepRange : capturedRange = true → x.capturedRange = true)
+    (keepBound : bound = true → x.bound = true) :
     Progress occupied (holderScore k) (Stored b j) n x
-      {x with targets := ls, dependencies := ds, invalid := why, capturedRange} := by
+      {x with targets := ls, dependencies := ds, invalid := why, capturedRange, bound} := by
   have pl := p.more
   have ql := q.more
   refine ⟨by simp only [occupied]; omega, ?_, ⟨h.1, p.valid, q.valid⟩, ?_⟩
@@ -1548,9 +1549,12 @@ theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : 
     have rangeFlag : x.capturedRange = capturedRange ∨
         (if x.capturedRange then 0 else 1 : Nat) < (if capturedRange then 0 else 1 : Nat) := by
       cases hx : x.capturedRange <;> cases hr : capturedRange <;> simp_all
+    have boundFlag : x.bound = bound ∨
+        (if x.bound then 0 else 1 : Nat) < (if bound then 0 else 1 : Nat) := by
+      cases hx : x.bound <;> cases hr : bound <;> simp_all
     simp only [holderScore]
     rcases p.strict with rfl | pt <;> rcases q.strict with rfl | qt <;> rcases flag with rfl | wt <;>
-      rcases rangeFlag with rfl | rt
+      rcases rangeFlag with rfl | rt <;> rcases boundFlag with rfl | bt
     · exact .inl rfl
     all_goals right; omega
   · intro eq d hd
@@ -1587,6 +1591,8 @@ theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name
     exact dep_progress hk hu (hy' d (List.mem_filter.mp hd).1)
   · intro w hw
     simp [hw]
+  · intro kept
+    exact (Bool.and_eq_true_iff.mp kept).1
   · intro kept
     exact (Bool.and_eq_true_iff.mp kept).1
 
@@ -1688,7 +1694,7 @@ def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 def ceiling (b : Body Ty) := grow b * (slots b + 1)
 
 def limit (b : Body Ty) :=
-  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 3)
+  4 * b.nodes.length * (vars b).length + slots b * (ceiling b + 3)
 
 def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
 
@@ -1763,7 +1769,7 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := width b * (ceiling b + 3) + 3
+  let cap := width b * (ceiling b + 3) + 4
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
@@ -1786,7 +1792,7 @@ theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
         rw [Nat.two_mul]
         exact Nat.add_le_add (unit d.target) (unit d.selector)))
     unfold holderScore cap
-    split <;> split <;> omega
+    split <;> split <;> split <;> omega
   have he : b.nodes.length * ((vars b).length * cap) = limit b := by
     unfold limit slots cap
     rw [← Nat.mul_assoc, Nat.mul_add, ← Nat.mul_assoc, Nat.add_comm]

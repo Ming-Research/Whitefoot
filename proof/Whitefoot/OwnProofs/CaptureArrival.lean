@@ -385,7 +385,8 @@ theorem formed_choice_at_boundary (d : RowContext C P Ty)
 binders project from the same choices at the preceding cut. -/
 inductive EventOrigin (d : RowDone C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     (prior : Holder Ty → Loc Ty → Prop) (h : Holder Ty) : Loc Ty → Prop where
-  | kept {l} : h ∈ (d.captures pre).input.holders → prior h l → EventOrigin d pre e prior h l
+  | kept {l} : h ∈ (d.captures pre).input.holders → h.name ∉ e.boundRefs → h.name ∉ e.begun → prior h l →
+      EventOrigin d pre e prior h l
   | atomic : h.name ∈ e.begun → EventOrigin d pre e prior h (.path ⟨.state h.name, []⟩)
   | formed {l p i ts support} (x : RowAccess d.toRowRun) :
       e.boundRefs[i]? = some h.name → x.sourceAt pre e i h.name ts support →
@@ -459,18 +460,20 @@ theorem event_selections (d : RowDone C P Ty)
   · intro tail records free
     have before := RowBoundary.holder_before d.toRowContext.toInput split cut after mem valid records free
     obtain ⟨w, tr⟩ := start h before valid
-    refine ⟨w, selection_at_boundary d.toRowContext path after mem valid records free tr.1,
-      .kept before tr.2.1, ?_⟩
+    have selected := selection_at_boundary d.toRowContext path after mem valid records free tr.1
     by_cases opens : h.name ∈ e.begun
-    · obtain ⟨n, p, g, _, rfl, _⟩ := Ev.begin_of_begun opens
+    · have started := opens
+      obtain ⟨n, p, g, _, rfl, _⟩ := Ev.begin_of_begun opens
       obtain ⟨rfl, rfl, _⟩ := RowShares.begin_alone (d := d.toRowRun) split
       rw [(d.capturePositions ([] ++ [Ev.atomicBegin n p g])).2.2.1] at mem
       have targets := (RowBegins.begin_holder d.context d.input n p g).1 h mem opens
       have member := tr.1.member
       rw [targets] at member
+      refine ⟨w, selected, ?_⟩
       rw [List.mem_singleton.mp member]
-      rfl
+      exact ⟨.atomic started, rfl⟩
     have unbound := not_bound d split cut after records free
+    refine ⟨w, selected, .kept before unbound opens tr.2.1, ?_⟩
     have all : RowShares.Witnessed d.toRowContext.toInput G s (d.captures pre).input := by
       intro g gm gv
       obtain ⟨v, pick⟩ := start g gm gv

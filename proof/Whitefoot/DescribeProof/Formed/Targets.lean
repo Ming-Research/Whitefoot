@@ -72,12 +72,14 @@ theorem past_later {q pos : SPos} {phase : Nat} (h : Past q pos phase) (h' : Lat
   · exact h'.2.1 e
   · exact h'.2.2 e
 
-/-- One level of a walk: it arrives at a statement of the block, or, past the
-block's last statement to run, goes where the statement the block belongs to
-says. -/
-theorem resume_step {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i : Nat} {a : Arrival}
+/-- One level of a walk: it arrives at the join point of a starting call of the
+block, at the first statement to run, or, past the last one, goes where the
+statement the block belongs to says. -/
+theorem resume_cases {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i : Nat} {a : Arrival}
     {ss : List Tree} (block : blockAt body b = some ss) (h : resumeCore body (fuel + 1) here b i = some a) :
-    (∃ j, a.1.1 = b ++ [j] ∧ (a.1.2 = 0 ∨ a.1.2 = 5)) ∨
+    (∃ s ∈ joinsAt body b ss (firstRunnable (ss.drop i) i), a.1 = (b ++ [s], 5)) ∨
+      (∃ j, firstRunnable (ss.drop i) i = some j ∧ a.1 = (b ++ [j], 0) ∧
+        (here = true → joinsAt body b ss (some j) = [])) ∨
       (firstRunnable (ss.drop i) i = none ∧ ∃ k, b = b.dropLast ++ [k] ∧
         ((prodAt body b.dropLast = some "loop_stmt" ∧ a.1 = (b.dropLast, 1)) ∨
           (prodAt body b.dropLast = some "loop_stmt" ∧ firstRunnable ss 0 ≠ none ∧
@@ -92,28 +94,32 @@ theorem resume_step {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i 
         match joinsAt body b ss k with
         | s :: _ => some ((b ++ [s], 5), hd)
         | [] => r
-      else r) = some a → (∃ j, a.1.1 = b ++ [j] ∧ (a.1.2 = 0 ∨ a.1.2 = 5)) ∨ r = some a := by
+      else r) = some a → (∃ s ∈ joinsAt body b ss k, a.1 = (b ++ [s], 5)) ∨
+        r = some a ∧ (here = true → joinsAt body b ss k = []) := by
     intro k hd r h
     split at h
     · split at h
-      · cases h
-        exact .inl ⟨_, rfl, .inr rfl⟩
-      · exact .inr h
-    · exact .inr h
+      · rename_i s _ joins
+        cases h
+        exact .inl ⟨s, by rw [joins]; exact List.mem_cons_self, rfl⟩
+      · rename_i joins
+        exact .inr ⟨h, fun _ => joins⟩
+    · rename_i no
+      exact .inr ⟨h, fun yes => absurd yes no⟩
   rw [resumeCore] at h
   simp only [block] at h
   cases key : firstRunnable (ss.drop i) i with
   | some j =>
     simp only [key] at h
-    rcases joined (some j) _ _ h with h | h
+    rcases joined (some j) _ _ h with h | ⟨h, quiet⟩
     · exact .inl h
     · cases h
-      exact .inl ⟨j, rfl, .inl rfl⟩
+      exact .inr (.inl ⟨j, rfl, rfl, quiet⟩)
   | none =>
     simp only [key] at h
-    rcases joined none _ _ h with h | h
+    rcases joined none _ _ h with h | ⟨h, _⟩
     · exact .inl h
-    · refine .inr ⟨rfl, ?_⟩
+    · refine .inr (.inr ⟨rfl, ?_⟩)
       cases last : b.getLast? with
       | none => simp [last] at h
       | some k =>
@@ -151,6 +157,26 @@ theorem resume_step {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i 
             obtain ⟨⟨t, more⟩, inner, eq⟩ := Option.map_eq_some_iff.1 h
             subst eq
             exact .inr (.inr (.inr (.inr ⟨two, (t, more), inner, rfl⟩)))
+
+/-- One level of a walk: it arrives at a statement of the block, or, past the
+block's last statement to run, goes where the statement the block belongs to
+says. -/
+theorem resume_step {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i : Nat} {a : Arrival}
+    {ss : List Tree} (block : blockAt body b = some ss) (h : resumeCore body (fuel + 1) here b i = some a) :
+    (∃ j, a.1.1 = b ++ [j] ∧ (a.1.2 = 0 ∨ a.1.2 = 5)) ∨
+      (firstRunnable (ss.drop i) i = none ∧ ∃ k, b = b.dropLast ++ [k] ∧
+        ((prodAt body b.dropLast = some "loop_stmt" ∧ a.1 = (b.dropLast, 1)) ∨
+          (prodAt body b.dropLast = some "loop_stmt" ∧ firstRunnable ss 0 ≠ none ∧
+            ∃ r, resumeCore body fuel true b 0 = some r ∧ r.1 = a.1) ∨
+          (prodAt body b.dropLast = some "for_stmt" ∧ a.1 = (b.dropLast, 3)) ∨
+          (prodAt body b.dropLast = some "atomic_stmt" ∧ a.1 = (b.dropLast, 7)) ∨
+          ((prodAt body b.dropLast = some "if_stmt" ∨ prodAt body b.dropLast = some "match_stmt") ∧
+            ∃ r, resumeCore body fuel true b.dropLast.dropLast (b.dropLast.getLast?.getD 0 + 1) = some r ∧
+              r.1 = a.1))) := by
+  rcases resume_cases block h with ⟨s, _, eq⟩ | ⟨j, _, eq, _⟩ | climb
+  · exact .inl ⟨s, by rw [eq], .inr (by rw [eq])⟩
+  · exact .inl ⟨j, by rw [eq], .inl (by rw [eq])⟩
+  · exact .inr climb
 
 /-- A walk resumed in a block arrives at one of its statements or further
 out. -/

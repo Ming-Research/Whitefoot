@@ -86,7 +86,7 @@ theorem taken_binder (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed =
   have facts := PointValues.values_of (t := (st.valuesFor [x, upper] (fun _ => none) (some [])).1)
     (m := (st.valuesFor [x, upper] (fun _ => none) (some [])).2) laws wf (ev := fun _ => none) (us := [])
     (fun _ _ h => by cases h) frame present
-    (frameSources_of_covers covers fun _ h => by cases h) (fun no => absurd rfl no) rfl (fun y h found => by
+    (frameSources_of_covers (us := []) covers fun _ h => by cases h).counted (fun no => absurd rfl no) rfl (fun y h found => by
       unfold ReadMap.batch at found
       rw [quiet.inputs] at found
       cases found)
