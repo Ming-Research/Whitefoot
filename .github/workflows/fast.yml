@@ -14,7 +14,8 @@
 # to merge.
 #
 # A test named proof/<path>.lean asks only for that Lake module. The job
-# lean-files runs the build or collects the parts, and keeps a partial build.
+# lean-files runs the build or collects the parts, and keeps a partial build
+# unless it was small.
 # An explicit proof check covers these names too and reports them from its logs.
 # A Rust test is named by the name libtest gives it in `cargo test`'s output, the
 # name its JUnit result gives it: its module path and function joined by
@@ -1051,19 +1052,19 @@ jobs:
           restore-keys: ${{ needs.proof-start.outputs.parts == '[]' && needs.proof-start.outputs.restore_keys || '' }}
 
       - &main-keys
-        name: Find main builds after a join cache miss
+        name: Choose again where no chosen build is left
         id: fallback
-        if: ${{ needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.key != '' && steps.lake-cache.outputs.cache-matched-key == '' }}
+        if: ${{ needs.proof-start.outputs.key != '' && steps.lake-cache.outputs.cache-matched-key == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           SELECTED: ${{ needs.proof-start.outputs.key }}
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
         run: |
-          echo "Join cache miss for $SELECTED. Looking for a build in main history."
-          perl "$RUNNER_TEMP/proof-start.pl" main-keys "$CONFIG"
+          echo "The cache no longer holds $SELECTED. Choosing again."
+          perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
 
       - &main-build
-        name: Restore the latest available main build
+        name: Restore the build chosen again
         id: main-cache
         if: ${{ steps.fallback.outputs.key != '' }}
         uses: actions/cache/restore@v6
@@ -1084,7 +1085,7 @@ jobs:
             echo "Restored $MATCHED"
             echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
           elif [ "$FALLBACK" = success ]; then
-            echo "No main build restored. Joining the parts without a cached base."
+            echo "No kept build restored. The build starts from nothing but what parts made."
           fi
 
       - &join-parts
@@ -1161,11 +1162,12 @@ jobs:
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ needs.proof-start.outputs.kept }}
-          FALLBACK: ${{ steps.fallback.outcome }}
+          CHOSEN: ${{ needs.proof-start.outputs.key }}
           MATCHED: ${{ steps.base.outputs.matched }}
         run: |
-          # After a miss only the actual match can establish a kept build.
-          if [ "$FALLBACK" = success ]; then KEPT=none; fi
+          # Where the chosen build was gone, what was known of the kept ones is
+          # old: only the one restored can tell of these sources.
+          if [ "$MATCHED" != "$CHOSEN" ]; then KEPT=none; fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 

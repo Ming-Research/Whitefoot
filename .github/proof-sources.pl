@@ -63,7 +63,6 @@
 #                       `blocked PATH BY` where it imports the failed module BY,
 #                       `library PATH BY` where it waits for the library, which BY
 #                       kept from being built, or `unreached PATH`.
-#   main-keys CONFIG    Formal builds in main history order for a fast join.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
 #                       from and writes `key`, `restore_keys`, `kept` and `cost`
 #                       to $GITHUB_OUTPUT. `kept` says whether the cache holds a
@@ -271,13 +270,13 @@ use Time::HiRes ();
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
 my %arguments = (record => 0, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, files => 0, assign => 3, 'main-keys' => 1, estimate => 1);
+    keep => 5, files => 0, assign => 3, estimate => 1);
 my $mode = shift @ARGV // '';
 $mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @ARGV >= 1 ||
     defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
     or die "usage: proof-sources.pl record | classify PLAN [FILE...] | cold PLAN [FILE...] | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
+        . " | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
 # over at most so many machines, the first number that finds room. The workflows
@@ -878,26 +877,6 @@ sub check_use {
     $use eq 'formal' || $use eq 'fast' or die "a check is formal or fast, not '$use'\n";
 }
 
-# A formal build saved on the main ref can still be awaiting merge.
-sub main_keys {
-    my ($config) = @_;
-    my @keys;
-    eval {
-        fetch_history();
-        git_lines('rev-parse', '--verify', 'refs/remotes/origin/main');
-        my ($trees) = history('refs/remotes/origin/main');
-        my ($entries, $failure) = list_entries($config, 'formal', 'refs/heads/main');
-        die "$failure\n" if defined $failure;
-        my %available = map { $_->{tree} => $_->{key} } @$entries;
-        @keys = @available{grep { exists $available{$_} } @$trees};
-        1;
-    } or print "Could not establish main builds: $@";
-    # actions/cache accepts ten keys in total, including the primary.
-    splice @keys, 10 if @keys > 10;
-    my $first = shift @keys // '';
-    write_outputs(key => $first, restore_keys => join("\n", @keys));
-}
-
 # The entries that a check of $revision, whose sources are $tree, may start from,
 # the one with the least work first, and the revision whose history has them. Each
 # gets its `commit`, the modules to make (`rebuilt`), their number and the `cost`
@@ -1423,7 +1402,7 @@ sub keep {
     my $class = $read->('build-class') // (($label // '') eq 'proof-build-cached' ? 'narrow' : 'wide');
     chomp $class;
     # Even if every requested target passed, only a whole build can pass.
-    $passed = 0 if $class =~ /\Afiles/;
+    $passed = 0 if $class eq 'files' || $class eq 'files-narrow';
     $class = 'narrow' if $class eq 'files-narrow';
     # A driver older than the partial record leaves no such file.
     my $unfinished = $read->('unfinished') // '';
@@ -1955,8 +1934,6 @@ if ($mode eq 'record') {
     failed(@ARGV);
 } elsif ($mode eq 'estimate') {
     estimate_check(@ARGV);
-} elsif ($mode eq 'main-keys') {
-    main_keys(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {

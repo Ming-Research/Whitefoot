@@ -426,7 +426,7 @@ A fast Lean build estimated at 600 s or more that waited under 300 s tries eight
 - replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision fast-checks-build-named-lean-files
-A named Lean test builds its module and missing imports, reports errors per file and keeps a partial build even on success.
+A named Lean test builds its module and missing imports, reports errors per file and keeps a build estimated over 125 s, partial even on success.
 - replaced: Offering Lean only as the whole check was on main; the owner changed it, because an agent checking a few files waited for their importers and for the stages that judge the whole model.
 
 ### decision a-lone-fast-proof-check-publishes-its-own-results
