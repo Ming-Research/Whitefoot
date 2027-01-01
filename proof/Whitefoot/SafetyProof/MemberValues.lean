@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.MemberRuns
 public import Whitefoot.SoloOffsets
+public import Whitefoot.SiteLaunch
 
 /-!
 # The value an offset is observed with [STATE-1, PAR-1, PAR-2]
@@ -67,19 +68,16 @@ theorem ReadsMachine.of_lookup {a : ArrivalAt (siteStateSetting src)} {u : Machi
 
 #print axioms ReadsMachine.of_lookup
 
-/-- **What the machine observes of a binding is the content of the value the
-judgment names there.** -/
-theorem observed_value (G : RunGround prm src f ms derive D row alive base bound)
-    (run : MemberRun prm src f ms derive D row alive id base p a prior loops) {u : Machine SourcePt} {y : StrandId}
-    {fn r x : String} {here : SPos} {n : Nat} {st : SiteState src} (point : p = { fn, pos := here })
-    (look : codeAt prm src f ms derive p = some st) (own : st.formal? r = none)
+/-- Each observation at one arrival uses the same interpretation of
+the state, even when several subscripts are read there. -/
+theorem read_under {v : SValuation} {st : SiteState src} {u : Machine SourcePt} {y : StrandId}
+    {fn r x : String} {here : SPos} {n : Nat} (laws : StateLaws (siteStateSetting src))
+    (covered : SitePoint row alive st a prior v)
+    (look : codeAt prm src f ms derive { fn, pos := here } = some st) (own : st.formal? r = none)
     (reads : ∀ s g rest, u.strand? y = some s → s.frames = g :: rest → ReadsMachine a u g r)
     (named : (SiteOffset.value r here).value? fn (siteStatesOf (soloCode prm src f ms) derive) = some x)
     (seen : offsetAt y fn u (.value r here) = some n) :
-    ∃ v z, SitePoint row alive st a prior v ∧ Visited (soloCode prm src f ms) derive row alive base loops st v ∧
-      contentIn (evalAll _ v st) x = some (.owned (.int 64 false z)) ∧ z.toNat = n := by
-  subst point
-  obtain ⟨v, covered, visited⟩ := run.point G look
+    ∃ z, contentIn (evalAll _ v st) x = some (.owned (.int 64 false z)) ∧ z.toNat = n := by
   obtain ⟨t, there, named⟩ := Option.bind_eq_some_iff.1 named
   obtain rfl := Option.some.inj (there.symm.trans look)
   obtain ⟨ver, root, value⟩ := Option.bind_eq_some_iff.1 named
@@ -93,11 +91,27 @@ theorem observed_value (G : RunGround prm src f ms derive D row alive base bound
       unfold countIn at got
       split at got
       · rename_i z stored
-        refine ⟨v, z, covered, visited, ?_, Option.some.inj got⟩
-        exact root_value G.rules.laws covered.measured.wf.wellFormed covered.measured.covered root own value
+        refine ⟨z, ?_, Option.some.inj got⟩
+        exact root_value laws covered.measured.wf.wellFormed covered.measured.covered root own value
           place (store.trans stored)
       · cases got
     · cases got
+
+/-- **What the machine observes of a binding is the content of the value the
+judgment names there.** -/
+theorem observed_value (G : RunGround prm src f ms derive D row alive base bound)
+    (run : MemberRun prm src f ms derive D row alive id base p a prior loops) {u : Machine SourcePt} {y : StrandId}
+    {fn r x : String} {here : SPos} {n : Nat} {st : SiteState src} (point : p = { fn, pos := here })
+    (look : codeAt prm src f ms derive p = some st) (own : st.formal? r = none)
+    (reads : ∀ s g rest, u.strand? y = some s → s.frames = g :: rest → ReadsMachine a u g r)
+    (named : (SiteOffset.value r here).value? fn (siteStatesOf (soloCode prm src f ms) derive) = some x)
+    (seen : offsetAt y fn u (.value r here) = some n) :
+    ∃ v z, SitePoint row alive st a prior v ∧ Visited (soloCode prm src f ms) derive row alive base loops st v ∧
+      contentIn (evalAll _ v st) x = some (.owned (.int 64 false z)) ∧ z.toNat = n := by
+  subst point
+  obtain ⟨v, covered, visited⟩ := run.point G look
+  obtain ⟨z, content, number⟩ := read_under G.rules.laws covered look own reads named seen
+  exact ⟨v, z, covered, visited, content, number⟩
 
 /-- **The value kept of an offset was the content of the value the judgment names**, at
 the last prefix that observed it. `stands` gives the member's run there. -/
@@ -265,6 +279,51 @@ theorem visit_read (G : RunGround prm src f ms derive D row alive (some e) bound
     obtain ⟨a, prior, loops, run, reads⟩ := visible_run G advance birth aligned path (visible_read found)
     exact ⟨a, prior, loops, run, reads r i n hit found⟩
 
+/-- All successful direct observations at a visible point, with a
+single valuation extending the one chosen before the member began.
+Earlier observations at other points use their own prefixes. -/
+theorem visible_values (G : RunGround prm src f ms derive D row alive (some e) bound)
+    {localAt : Machine SourcePt → EdgeCut src → Prop}
+    (advance : Advances c env y fn os prm f ms derive D row alive id e localAt)
+    {start : Machine SourcePt} {initial L : Ledger} {seen : List (Option Nat)}
+    (birth : localAt start (EnteredCut e)) (aligned : Aligned y fn os start (EnteredCut e))
+    (path : OffsetsSeen c env y fn os start initial u seen L) (visible : Visible u y fn here)
+    {st : SiteState src} (look : codeAt prm src f ms derive { fn, pos := here } = some st) :
+    ∃ a prior loops v,
+      MemberRun prm src f ms derive D row alive id (some e) { fn, pos := here } a prior loops ∧
+      SitePoint row alive st a prior v ∧ Visited (soloCode prm src f ms) derive row alive (some e) loops st v ∧
+      ∀ r x (i n : Nat), os[i]? = some (.value r here) → st.formal? r = none →
+        (SiteOffset.value r here).value? fn (siteStatesOf (soloCode prm src f ms) derive) = some x →
+        offsetAt y fn u (.value r here) = some n →
+        ∃ z, contentIn (evalAll _ v st) x = some (.owned (.int 64 false z)) ∧ z.toNat = n := by
+  obtain ⟨a, prior, loops, run, reads⟩ := visible_run G advance birth aligned path visible
+  obtain ⟨v, covered, visits⟩ := run.point G look
+  refine ⟨a, prior, loops, v, run, covered, visits, ?_⟩
+  intro r x i n hit own named found
+  exact read_under G.rules.laws covered look own (reads r i n hit found) named found
+
+/-- Compare the valuations already selected for the two observations.
+The codes, private binders and active loops may differ. -/
+theorem shared_values {enter left right : SiteState src} {common v w : SValuation}
+    {e₁ e₂ : Entered src} {a₁ a₂ : ArrivalAt (siteStateSetting src)}
+    {prior₁ prior₂ : SValuation → Prop} {loops₁ loops₂ : List (OpenLoop src)}
+    {c₁ c₂ : SrcCode (siteStateSetting src)} {d₁ d₂ : SiteState src → Obligation → Bool}
+    {row₁ row₂ : List RowEntry} {alive₁ alive₂ : String → Prop}
+    (wf : enter.WellFormed = true)
+    (in₁ : ∀ n ∈ enter.nodes, n ∈ e₁.state.nodes) (in₂ : ∀ n ∈ enter.nodes, n ∈ e₂.state.nodes)
+    (from₁ : KeepsInputs enter common e₁.value) (from₂ : KeepsInputs enter common e₂.value)
+    (point₁ : SitePoint row₁ alive₁ left a₁ prior₁ v) (point₂ : SitePoint row₂ alive₂ right a₂ prior₂ w)
+    (visits₁ : Visited c₁ d₁ row₁ alive₁ (some e₁) loops₁ left v)
+    (visits₂ : Visited c₂ d₂ row₂ alive₂ (some e₂) loops₂ right w) :
+    ∀ n ∈ enter.nodes, contentIn (evalAll _ v left) n.name = contentIn (evalAll _ w right) n.name := by
+  obtain ⟨wf₁, sub₁, kept₁⟩ := visits₁.begun e₁ rfl
+  obtain ⟨wf₂, sub₂, kept₂⟩ := visits₂.begun e₂ rfl
+  exact members_share (m₁ := e₁) (m₂ := e₂) wf wf₁ wf₂ point₁.measured.wf.wellFormed
+    point₂.measured.wf.wellFormed in₁ in₂ from₁ from₂ sub₁ sub₂ kept₁ kept₂
+
+#print axioms shared_values
+#print axioms visible_values
+#print axioms read_under
 #print axioms visit_read
 #print axioms reached_cut
 #print axioms visible_run
