@@ -2097,6 +2097,7 @@ public import Whitefoot.OperandAtLaunch
 public import Whitefoot.OperandNames
 public import Whitefoot.RowRuns
 public import Whitefoot.RowFollows
+public import Whitefoot.AtomTold
 public import Whitefoot.OperandOrdered
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges

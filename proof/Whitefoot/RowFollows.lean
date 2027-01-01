@@ -22,91 +22,90 @@ admit is each `move` among its offsets (`MovesTold`, `all_reads`).
 
 namespace Kernel.RowRuns
 
-open PlaceWalk (Goes Seen)
+open PlaceWalk (Seen)
 
 section Follows
 
-variable {Q : Type} {N : Place → Place} {V : Held → Held} {P : Act → Prop}
+variable {Q : Type} {I : Store → Prop} {N : Place → Place} {V : Held → Held} {P : Act → Prop}
 
-/-- Where the row goes on to its control, it reaches `R` by accesses `P`
-admits. -/
-def Follows (N : Place → Place) (V : Held → Held) (P : Act → Prop) (row : Row Q) (s : Store)
+/-- From a store where `I` holds, a row that goes on to its control reaches `R`
+by accesses `P` admits. -/
+def Follows (I : Store → Prop) (N : Place → Place) (V : Held → Held) (P : Act → Prop) (row : Row Q) (s : Store)
     (R : Row Q → Store → Prop) : Prop :=
-  Ends N V row s → ∃ l r t, Runs N V row s l r t ∧ (∀ x ∈ l, P x) ∧ R r t
+  I s → Ends N V row s → ∃ l r t, Runs N V row s l r t ∧ (∀ x ∈ l, P x) ∧ R r t
 
 variable {R : Row Q → Store → Prop} {s : Store}
 
-theorem Follows.stop {why : String} : Follows N V P (.outside why) s R := fun h => h.stop
+theorem Follows.stop {why : String} : Follows I N V P (.outside why) s R := fun _ h => h.stop
 
-theorem Follows.done {row : Row Q} (is : R row s) : Follows N V P row s R :=
-  fun _ => ⟨[], row, s, .refl _ _, (fun _ no => nomatch no), is⟩
+theorem Follows.done {row : Row Q} (is : R row s) : Follows I N V P row s R :=
+  fun _ _ => ⟨[], row, s, .refl _ _, (fun _ no => nomatch no), is⟩
+
+theorem Follows.given {row : Row Q} (h : I s → Follows I N V P row s R) : Follows I N V P row s R :=
+  fun holds => h holds holds
+
+/-- What is followed from any store is from one where `I` holds. -/
+theorem Follows.free {row : Row Q} (h : Follows (fun _ => True) N V P row s R) : Follows I N V P row s R :=
+  fun _ => h trivial
 
 theorem Follows.read {p : Place} {k : Held → Row Q} (told : P ⟨false, p, s⟩)
-    (next : ∀ h, s.get? (N p) = some h → Follows N V P (k h) s R) : Follows N V P (.read p k) s R := by
-  intro h
+    (next : ∀ h, s.get? (N p) = some h → Follows I N V P (k h) s R) : Follows I N V P (.read p k) s R := by
+  intro holds h
   obtain ⟨_, _, _, run⟩ := h
   cases run with
   | read got rest =>
-    obtain ⟨l, r, t, run, each, is⟩ := next _ got ⟨_, _, _, rest⟩
+    obtain ⟨l, r, t, run, each, is⟩ := next _ got holds ⟨_, _, _, rest⟩
     exact ⟨_, r, t, .read got run, List.forall_mem_cons.mpr ⟨told, each⟩, is⟩
 
 theorem Follows.consume {p : Place} {k : Held → Row Q} {mark : Bool} (told : P ⟨true, p, s⟩)
-    (next : ∀ h t, s.get? (N p) = some h → s.put (N p) none = some t → Follows N V P (k h) t R) :
-    Follows N V P (.consume p k mark) s R := by
-  intro h
+    (kept : ∀ t, I s → s.put (N p) none = some t → I t)
+    (next : ∀ h t, s.get? (N p) = some h → s.put (N p) none = some t → Follows I N V P (k h) t R) :
+    Follows I N V P (.consume p k mark) s R := by
+  intro holds h
   obtain ⟨_, _, _, run⟩ := h
   cases run with
   | consume got put rest =>
-    obtain ⟨l, r, t, run, each, is⟩ := next _ _ got put ⟨_, _, _, rest⟩
+    obtain ⟨l, r, t, run, each, is⟩ := next _ _ got put (kept _ holds put) ⟨_, _, _, rest⟩
     exact ⟨_, r, t, .consume got put run, List.forall_mem_cons.mpr ⟨told, each⟩, is⟩
 
 theorem Follows.write {p : Place} {v : Held} {k : Row Q} (told : P ⟨true, p, s⟩)
-    (next : ∀ t, s.put (N p) (some (V v)) = some t → Follows N V P k t R) : Follows N V P (.write p v k) s R := by
-  intro h
+    (kept : ∀ t, I s → s.put (N p) (some (V v)) = some t → I t)
+    (next : ∀ t, s.put (N p) (some (V v)) = some t → Follows I N V P k t R) :
+    Follows I N V P (.write p v k) s R := by
+  intro holds h
   obtain ⟨_, _, _, run⟩ := h
   cases run with
   | write put rest =>
-    obtain ⟨l, r, t, run, each, is⟩ := next _ put ⟨_, _, _, rest⟩
+    obtain ⟨l, r, t, run, each, is⟩ := next _ put (kept _ holds put) ⟨_, _, _, rest⟩
     exact ⟨_, r, t, .write put run, List.forall_mem_cons.mpr ⟨told, each⟩, is⟩
 
-theorem Follows.goes {row : Row Q} (h : Goes (fun p => s.get? (N p)) row → Follows N V P row s R) :
-    Follows N V P row s R := fun ends => h ends.goes ends
+theorem Follows.goes {row : Row Q} (h : PlaceWalk.Goes (fun p => s.get? (N p)) row → Follows I N V P row s R) :
+    Follows I N V P row s R := fun holds ends => h ends.goes holds ends
 
 /-- After some of its reads the row follows as what is left of it does. -/
 theorem Follows.seen {row next : Row Q} {ps : List Place} (seen : Seen (fun p => s.get? (N p)) row ps next)
-    (told : ∀ p ∈ ps, P ⟨false, p, s⟩) (rest : Follows N V P next s R) : Follows N V P row s R := by
-  intro h
+    (told : ∀ p ∈ ps, P ⟨false, p, s⟩) (rest : Follows I N V P next s R) : Follows I N V P row s R := by
+  intro holds h
   have first : Runs N V row s (ps.map fun p => ⟨false, p, s⟩) next s := seen_runs seen
-  obtain ⟨l, r, t, run, each, is⟩ := rest (h.rest first)
+  obtain ⟨l, r, t, run, each, is⟩ := rest holds (h.rest first)
   refine ⟨_, r, t, first.trans run, fun x mem => ?_, is⟩
   rcases List.mem_append.mp mem with mem | mem
   · obtain ⟨p, from_, rfl⟩ := List.mem_map.mp mem
     exact told p from_
   · exact each x mem
 
-/-- One part after another. -/
-theorem Follows.bind {row : Row Q} {R' : Row Q → Store → Prop} (first : Follows N V P row s R')
-    (next : ∀ r t, R' r t → Follows N V P r t R) : Follows N V P row s R := by
-  intro h
-  obtain ⟨l, r, t, run, each, is⟩ := first h
-  obtain ⟨l', r', t', run', each', is'⟩ := next r t is (h.rest run)
-  refine ⟨_, r', t', run.trans run', fun x mem => ?_, is'⟩
-  rcases List.mem_append.mp mem with mem | mem
-  · exact each x mem
-  · exact each' x mem
-
-theorem Follows.mono {row : Row Q} {P' : Act → Prop} (h : Follows N V P row s R) (sub : ∀ x, P x → P' x) :
-    Follows N V P' row s R := by
-  intro ends
-  obtain ⟨l, r, t, run, each, is⟩ := h ends
+theorem Follows.mono {row : Row Q} {P' : Act → Prop} (h : Follows I N V P row s R) (sub : ∀ x, P x → P' x) :
+    Follows I N V P' row s R := by
+  intro holds ends
+  obtain ⟨l, r, t, run, each, is⟩ := h holds ends
   exact ⟨l, r, t, run, fun x mem => sub x (each x mem), is⟩
 
 /-- **Every access of an executed row is admitted**, where the row is followed
 to its control. -/
 theorem Follows.all {row : Row Q} {t : Store} {m : List Act} {c : Control Q}
-    (h : Follows N V P row s fun r _ => ∃ d, r = .finish d) (all : Runs N V row s m (.finish c) t) :
-    ∀ x ∈ m, P x := by
-  obtain ⟨l, r, u, run, each, d, rfl⟩ := h ⟨_, _, _, all⟩
+    (h : Follows I N V P row s fun r _ => ∃ d, r = .finish d) (holds : I s)
+    (all : Runs N V row s m (.finish c) t) : ∀ x ∈ m, P x := by
+  obtain ⟨l, r, u, run, each, d, rfl⟩ := h holds ⟨_, _, _, all⟩
   obtain ⟨more, rfl, rest⟩ := run.split all
   cases rest
   rw [List.append_nil]
@@ -181,8 +180,8 @@ theorem run_trees {p : Tree} {run : RunBorrow} (is : runBorrow? p = some run) :
       · intro s mem
         dsimp only at mem
         split at mem
-        · exact List.mem_of_mem_dropLast (List.mem_of_mem_dropLast mem)
-        · exact List.mem_of_mem_dropLast mem
+        · exact List.dropLast_subset _ (List.dropLast_subset _ mem)
+        · exact List.dropLast_subset _ mem
       · unfold rangeEnds?
         rw [kids]
         dsimp only
@@ -195,7 +194,7 @@ theorem named_trees {p b s : Tree} (is : namedLast? p = some (b, s)) : ∀ s ∈
   split at is
   · split at is
     · cases is
-      exact fun _ mem => List.mem_of_mem_dropLast mem
+      exact fun _ mem => List.dropLast_subset _ mem
     · cases is
   · cases is
 
@@ -211,7 +210,7 @@ theorem holder_trees {p b : Tree} (is : referentHolder? p = some b) : ∀ s ∈ 
   unfold referentHolder? at is
   split at is
   · cases is
-    exact fun _ mem => List.mem_of_mem_dropLast mem
+    exact fun _ mem => List.dropLast_subset _ mem
   · cases is
 
 theorem entries_trees {key : Tree → Option KeyOffset} {p m set : Tree} (is : entriesBorrow? key p = some (m, set)) :
@@ -227,7 +226,7 @@ theorem entries_trees {key : Tree → Option KeyOffset} {p m set : Tree} (is : e
       split at placed
       · rename_i kids
         cases placed
-        exact ⟨fun _ mem => List.mem_of_mem_dropLast mem, _, List.mem_of_getLast? at_, _, .index kids, .read rfl⟩
+        exact ⟨fun _ mem => List.dropLast_subset _ mem, _, List.mem_of_getLast? at_, _, .index kids, .read rfl⟩
       · cases placed
     · cases placed
   · cases is
@@ -251,12 +250,12 @@ theorem descriptor_trees {cells : Tree → Option SelectorCells} {p : Tree} {d :
     obtain ⟨_, _, chosen⟩ := Option.bind_eq_some_iff.mp chosen
     have chosen := guard_bind chosen
     cases chosen
-    exact ⟨fun _ mem => List.mem_of_mem_dropLast mem, fun _ no => nomatch no⟩
+    exact ⟨fun _ mem => List.dropLast_subset _ mem, fun _ no => nomatch no⟩
   · rename_i kids
     have chosen := guard_bind chosen
     split at chosen
     · cases chosen
-      exact ⟨fun _ mem => List.mem_of_mem_dropLast mem,
+      exact ⟨fun _ mem => List.dropLast_subset _ mem,
         fun _ is => ⟨last, List.mem_of_getLast? at_, by cases is; exact .index kids⟩⟩
     · obtain ⟨pages, above, chosen⟩ := Option.bind_eq_some_iff.mp chosen
       split at chosen
@@ -264,7 +263,7 @@ theorem descriptor_trees {cells : Tree → Option SelectorCells} {p : Tree} {d :
         obtain ⟨_, _, chosen⟩ := Option.bind_eq_some_iff.mp chosen
         have chosen := guard_bind chosen
         cases chosen
-        exact ⟨fun _ mem => List.mem_of_mem_dropLast (List.mem_of_mem_dropLast mem),
+        exact ⟨fun _ mem => List.dropLast_subset _ (List.dropLast_subset _ mem),
           fun _ is => ⟨last, List.mem_of_getLast? at_, by cases is; exact .index kids⟩⟩
       · cases chosen
   · cases chosen
@@ -275,13 +274,14 @@ end Trees
 
 section Reads
 
-variable {Q : Type} {N : Place → Place} {V : Held → Held} {P : Act → Prop} {R : Row Q → Store → Prop} {s : Store}
+variable {Q : Type} {I : Store → Prop} {N : Place → Place} {V : Held → Held} {P : Act → Prop}
+  {R : Row Q → Store → Prop} {s : Store}
   (reads : ∀ d s, P ⟨false, d, s⟩)
 
 include reads
 
 theorem follows_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row Q}
-    (next : ∀ h, Follows N V P (k h) s R) : Follows N V P (withRun sub? base lo hi k) s R := by
+    (next : ∀ h, Follows I N V P (k h) s R) : Follows I N V P (withRun sub? base lo hi k) s R := by
   unfold withRun
   repeat' first
     | exact .stop
@@ -290,7 +290,7 @@ theorem follows_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → 
     | split
 
 theorem follows_slot {sub : Subscript} {p : Place} {i : Nat} {k : Place → Row Q}
-    (next : ∀ q, Follows N V P (k q) s R) : Follows N V P (withSlot sub p i k) s R := by
+    (next : ∀ q, Follows I N V P (k q) s R) : Follows I N V P (withSlot sub p i k) s R := by
   unfold withSlot
   repeat' first
     | exact .stop
@@ -299,30 +299,30 @@ theorem follows_slot {sub : Subscript} {p : Place} {i : Nat} {k : Place → Row 
     | split
 
 omit reads in
-theorem follows_count {k : Held → Row Q} (next : ∀ h, Follows N V P (k h) s R) (h : Held) :
-    Follows N V P (withCount k h) s R := by
+theorem follows_count {k : Held → Row Q} (next : ∀ h, Follows I N V P (k h) s R) (h : Held) :
+    Follows I N V P (withCount k h) s R := by
   unfold withCount
   split
   · exact next _
   · exact .stop
 
 omit reads in
-theorem follows_length {k : Place → List Place → Row Q} (next : ∀ p ks, Follows N V P (k p ks) s R) (h : Held) :
-    Follows N V P (withEntriesLength k h) s R := by
+theorem follows_length {k : Place → List Place → Row Q} (next : ∀ p ks, Follows I N V P (k p ks) s R) (h : Held) :
+    Follows I N V P (withEntriesLength k h) s R := by
   unfold withEntriesLength
   split
   · exact next _ _
   · exact .stop
 
-theorem follows_base {held : Bool} {p : KeyedPlace} {k : Held → Row Q} (next : ∀ h, Follows N V P (k h) s R) :
-    Follows N V P (withRunBase held p k) s R := by
+theorem follows_base {held : Bool} {p : KeyedPlace} {k : Held → Row Q} (next : ∀ h, Follows I N V P (k h) s R) :
+    Follows I N V P (withRunBase held p k) s R := by
   unfold withRunBase
   split
   · exact .read (reads _ _) fun _ _ => next _
   · exact next _
 
 theorem follows_descriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held} {k : Held → Row Q}
-    (next : ∀ h, Follows N V P (k h) s R) : Follows N V P (withDescriptor d q i k) s R := by
+    (next : ∀ h, Follows I N V P (k h) s R) : Follows I N V P (withDescriptor d q i k) s R := by
   unfold withDescriptor
   split
   · exact .stop
@@ -331,8 +331,8 @@ theorem follows_descriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held} {k
     · exact .stop
     · exact follows_run reads next
 
-theorem follows_key {ps : List Place} {k : Prelude.MapKey → Row Q} (next : ∀ key, Follows N V P (k key) s R) :
-    Follows N V P (Row.readKeyBytes ps k) s R := by
+theorem follows_key {ps : List Place} {k : Prelude.MapKey → Row Q} (next : ∀ key, Follows I N V P (k key) s R) :
+    Follows I N V P (Row.readKeyBytes ps k) s R := by
   induction ps generalizing k with
   | nil => exact next _
   | cons p ps ih =>
@@ -344,8 +344,8 @@ theorem follows_key {ps : List Place} {k : Prelude.MapKey → Row Q} (next : ∀
       · exact .stop
     · exact .stop
 
-theorem follows_entries {m set : Held} {k : Held → Row Q} (next : ∀ h, Follows N V P (k h) s R) :
-    Follows N V P (Row.mapEntries m set k) s R := by
+theorem follows_entries {m set : Held} {k : Held → Row Q} (next : ∀ h, Follows I N V P (k h) s R) :
+    Follows I N V P (Row.mapEntries m set k) s R := by
   unfold Row.mapEntries Row.readKeySet
   split
   · refine .read (reads _ _) fun _ _ => ?_
@@ -362,36 +362,36 @@ end Reads
 
 section Walk
 
-variable (N : Place → Place) (V : Held → Held) (P : Act → Prop) (prm : RowParams) (src : Source) (act : ActId)
-  (scope : List (String × String))
+variable (I : Store → Prop) (N : Place → Place) (V : Held → Held) (P : Act → Prop) (prm : RowParams) (src : Source)
+  (act : ActId) (scope : List (String × String))
 
 /-- What is claimed of each function that builds the row of an atom or a place,
 at one depth. -/
 structure AllReads (Q : Type) (n : Nat) : Prop where
   atom : ∀ {a : Tree} {k : Held → Row Q} {s : Store} {R : Row Q → Store → Prop}, AtomTold P act scope a →
-    (∀ h t, Follows N V P (k h) t R) → Follows N V P (withAtom prm src act scope n a k) s R
+    (∀ h t, Follows I N V P (k h) t R) → Follows I N V P (withAtom prm src act scope n a k) s R
   run : ∀ {b : RunBorrow} {k : Held → Row Q} {s : Store} {R : Row Q → Store → Prop},
     OffsetsTold P act scope (b.holder.getD b.base) → AtomTold P act scope b.lo → AtomTold P act scope b.hi →
-    (∀ h t, Follows N V P (k h) t R) → Follows N V P (withRunOf prm src act scope n b k) s R
+    (∀ h t, Follows I N V P (k h) t R) → Follows I N V P (withRunOf prm src act scope n b k) s R
   place : ∀ {q : Tree} {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop}, OffsetsTold P act scope q →
-    (∀ h t, Follows N V P (k h) t R) → Follows N V P (withPlace prm src act scope n q k) s R
+    (∀ h t, Follows I N V P (k h) t R) → Follows I N V P (withPlace prm src act scope n q k) s R
   steps : ∀ {p : KeyedPlace} {ss : List Tree} {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop},
     (∀ e ∈ ss, ∀ a, Evaluates e a → AtomTold P act scope a) →
-    (∀ h t, Follows N V P (k h) t R) → Follows N V P (withSteps prm src act scope n p ss k) s R
+    (∀ h t, Follows I N V P (k h) t R) → Follows I N V P (withSteps prm src act scope n p ss k) s R
   range : ∀ {b : Held} {e : Tree} {ss : List Tree} {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop},
     (∀ e' ∈ e :: ss, ∀ a, Evaluates e' a → AtomTold P act scope a) →
-    (∀ h t, Follows N V P (k h) t R) → Follows N V P (withRangeStep prm src act scope n b e ss k) s R
+    (∀ h t, Follows I N V P (k h) t R) → Follows I N V P (withRangeStep prm src act scope n b e ss k) s R
   element : ∀ {b : Held} {ss : List Tree} {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop},
     (∀ e ∈ ss, ∀ a, Evaluates e a → AtomTold P act scope a) →
-    (∀ h t, Follows N V P (k h) t R) → Follows N V P (withElement prm src act scope n b ss k) s R
+    (∀ h t, Follows I N V P (k h) t R) → Follows I N V P (withElement prm src act scope n b ss k) s R
 
-variable {N V P prm src act scope} {Q : Type}
+variable {I N V P prm src act scope} {Q : Type}
 
 /-- The place of a whole binding evaluates nothing. -/
 theorem follows_whole {q : Tree} {y : Tok} {r : String} (kids : q.kids = [.node "pbase" [.leaf y]])
     (found : List.lookup y.text scope = some r) {n : Nat} {k : KeyedPlace → Row Q} {s : Store}
-    {R : Row Q → Store → Prop} (next : Follows N V P (k { place := Place.binding act r }) s R) :
-    Follows N V P (withPlace prm src act scope n q k) s R := by
+    {R : Row Q → Store → Prop} (next : Follows I N V P (k { place := Place.binding act r }) s R) :
+    Follows I N V P (withPlace prm src act scope n q k) s R := by
   cases n with
   | zero =>
     rw [withPlace]
@@ -407,13 +407,14 @@ theorem follows_whole {q : Tree} {y : Tok} {r : String} (kids : q.kids = [.node 
       rw [withSteps]
       exact next
 
-variable (reads : ∀ d s, P ⟨false, d, s⟩)
+variable (reads : ∀ d s, P ⟨false, d, s⟩) (keep : ∀ s p t, I s → s.put (N p) none = some t → I t)
 
 include reads
 
-private theorem atom_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) {a : Tree} {k : Held → Row Q}
+include keep in
+private theorem atom_succ {n : Nat} (ih : AllReads I N V P prm src act scope Q n) {a : Tree} {k : Held → Row Q}
     {s : Store} {R : Row Q → Store → Prop} (ok : AtomTold P act scope a)
-    (next : ∀ h t, Follows N V P (k h) t R) : Follows N V P (withAtom prm src act scope (n + 1) a k) s R := by
+    (next : ∀ h t, Follows I N V P (k h) t R) : Follows I N V P (withAtom prm src act scope (n + 1) a k) s R := by
   rw [withAtom]
   split
   · split
@@ -421,8 +422,9 @@ private theorem atom_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) 
     · exact .stop
   · rename_i o q kids
     rcases ok.own o q kids with any | ⟨y, r, whole, found, told⟩
-    · exact ih.place (ok.place q (.moved kids)) fun _ _ => .consume (any _ _) fun _ _ _ _ => next _ _
-    · exact follows_whole whole found (.consume (told _) fun _ _ _ _ => next _ _)
+    · exact ih.place (ok.place q (.moved kids)) fun _ _ => 
+        .consume (any _ _) (fun _ => keep _ _ _) fun _ _ _ _ => next _ _
+    · exact follows_whole whole found (.consume (told _) (fun _ => keep _ _ _) fun _ _ _ _ => next _ _)
   · rename_i b q kids
     have all := ok.place q (.borrowed kids)
     split
@@ -480,18 +482,18 @@ private theorem atom_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) 
     · exact ih.place all fun _ _ => .read (reads _ _) fun _ _ => next _ _
   · exact .stop
 
-private theorem run_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) {b : RunBorrow} {k : Held → Row Q}
+private theorem run_succ {n : Nat} (ih : AllReads I N V P prm src act scope Q n) {b : RunBorrow} {k : Held → Row Q}
     {s : Store} {R : Row Q → Store → Prop} (base : OffsetsTold P act scope (b.holder.getD b.base))
-    (lo : AtomTold P act scope b.lo) (hi : AtomTold P act scope b.hi) (next : ∀ h t, Follows N V P (k h) t R) :
-    Follows N V P (withRunOf prm src act scope (n + 1) b k) s R := by
+    (lo : AtomTold P act scope b.lo) (hi : AtomTold P act scope b.hi) (next : ∀ h t, Follows I N V P (k h) t R) :
+    Follows I N V P (withRunOf prm src act scope (n + 1) b k) s R := by
   rw [withRunOf]
   exact ih.place base fun _ _ => follows_base reads fun _ => ih.atom lo fun _ _ => ih.atom hi fun _ _ =>
     follows_run reads fun _ => next _ _
 
 omit reads in
-private theorem place_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) {q : Tree} {k : KeyedPlace → Row Q}
+private theorem place_succ {n : Nat} (ih : AllReads I N V P prm src act scope Q n) {q : Tree} {k : KeyedPlace → Row Q}
     {s : Store} {R : Row Q → Store → Prop} (ok : OffsetsTold P act scope q)
-    (next : ∀ h t, Follows N V P (k h) t R) : Follows N V P (withPlace prm src act scope (n + 1) q k) s R := by
+    (next : ∀ h t, Follows I N V P (k h) t R) : Follows I N V P (withPlace prm src act scope (n + 1) q k) s R := by
   rw [withPlace]
   split
   · rename_i y steps kids
@@ -500,10 +502,10 @@ private theorem place_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n)
     · exact .stop
   · exact .stop
 
-private theorem steps_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) {p : KeyedPlace} {ss : List Tree}
+private theorem steps_succ {n : Nat} (ih : AllReads I N V P prm src act scope Q n) {p : KeyedPlace} {ss : List Tree}
     {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop}
-    (ok : ∀ e ∈ ss, ∀ a, Evaluates e a → AtomTold P act scope a) (next : ∀ h t, Follows N V P (k h) t R) :
-    Follows N V P (withSteps prm src act scope (n + 1) p ss k) s R := by
+    (ok : ∀ e ∈ ss, ∀ a, Evaluates e a → AtomTold P act scope a) (next : ∀ h t, Follows I N V P (k h) t R) :
+    Follows I N V P (withSteps prm src act scope (n + 1) p ss k) s R := by
   cases ss with
   | nil =>
     rw [withSteps]
@@ -529,7 +531,7 @@ private theorem steps_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n)
         · exact ih.element later next
       · exact .stop
       · exact .stop
-    · rename_i o a more _ _ _ kids
+    · rename_i o a more _ _ kids
       split
       · exact ih.range ok next
       · have atom := ok e List.mem_cons_self a (.index kids)
@@ -547,10 +549,10 @@ private theorem steps_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n)
         · exact .stop
     · exact .stop
 
-private theorem range_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) {b : Held} {e : Tree}
+private theorem range_succ {n : Nat} (ih : AllReads I N V P prm src act scope Q n) {b : Held} {e : Tree}
     {ss : List Tree} {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop}
-    (ok : ∀ e' ∈ e :: ss, ∀ a, Evaluates e' a → AtomTold P act scope a) (next : ∀ h t, Follows N V P (k h) t R) :
-    Follows N V P (withRangeStep prm src act scope (n + 1) b e ss k) s R := by
+    (ok : ∀ e' ∈ e :: ss, ∀ a, Evaluates e' a → AtomTold P act scope a) (next : ∀ h t, Follows I N V P (k h) t R) :
+    Follows I N V P (withRangeStep prm src act scope (n + 1) b e ss k) s R := by
   rw [withRangeStep]
   split
   · rename_i lo hi ends
@@ -560,10 +562,10 @@ private theorem range_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n)
   · exact .stop
 
 omit reads in
-private theorem element_succ {n : Nat} (ih : AllReads N V P prm src act scope Q n) {b : Held} {ss : List Tree}
+private theorem element_succ {n : Nat} (ih : AllReads I N V P prm src act scope Q n) {b : Held} {ss : List Tree}
     {k : KeyedPlace → Row Q} {s : Store} {R : Row Q → Store → Prop}
-    (ok : ∀ e ∈ ss, ∀ a, Evaluates e a → AtomTold P act scope a) (next : ∀ h t, Follows N V P (k h) t R) :
-    Follows N V P (withElement prm src act scope (n + 1) b ss k) s R := by
+    (ok : ∀ e ∈ ss, ∀ a, Evaluates e a → AtomTold P act scope a) (next : ∀ h t, Follows I N V P (k h) t R) :
+    Follows I N V P (withElement prm src act scope (n + 1) b ss k) s R := by
   cases ss with
   | nil =>
     rw [withElement]
@@ -584,9 +586,10 @@ private theorem element_succ {n : Nat} (ih : AllReads N V P prm src act scope Q 
           · exact .stop
     · exact .stop
 
+include keep in
 /-- **Where every read is admitted, so is every access of an atom and of a
 place**, if what each `move` among them consumes is. -/
-theorem all_reads (n : Nat) : AllReads N V P prm src act scope Q n := by
+theorem all_reads (n : Nat) : AllReads I N V P prm src act scope Q n := by
   induction n with
   | zero =>
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -609,7 +612,7 @@ theorem all_reads (n : Nat) : AllReads N V P prm src act scope Q n := by
       rw [withElement]
       exact .stop
   | succ n ih =>
-    exact ⟨atom_succ reads ih, run_succ reads ih, place_succ ih, steps_succ reads ih, range_succ reads ih,
+    exact ⟨atom_succ reads keep ih, run_succ reads ih, place_succ ih, steps_succ reads ih, range_succ reads ih,
       element_succ ih⟩
 
 end Walk
