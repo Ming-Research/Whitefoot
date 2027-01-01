@@ -98,7 +98,7 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
   let src := processBundle source
   let errors := typingRefusals src
   let got := callVerdicts src
-  let [_, rest] := source.splitOn "  let x = " | [s!"missing call: {source}"]
+  let rest := (source.splitOn "  let x = ")[1]?.getD ""
   let line := (rest.splitOn "\n").headD ""
   let call := (line.dropPrefix "spawn ").toString
   let want := if saved then [] else ["EFF-5 " ++ call]

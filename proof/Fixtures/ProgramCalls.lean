@@ -1016,14 +1016,24 @@ private def joinedExpansion (twice : Bool) : Option Bool :=
     let holder : Arg Ty := .ref ⟨.binding (binderName "r" [4]), [.deref]⟩
     letI : DecidableEq Ty := Ty.decEq
     let paths := (site.borrowOffsets.take 2).map Prod.snd
-    unless node.sameArg st holder (.ref paths) && paths.contains i && paths.contains j do return false
     let expected := paths.map (0, ·)
-    unless site.borrowOffsets == (if twice then expected ++ expected else expected) do return false
-    return resolvedReads (fun _ _ => some i) args == some site.borrowOffsets
+    return node.sameArg st holder (.ref paths) && paths.contains i && paths.contains j &&
+      site.borrowOffsets == (if twice then expected ++ expected else expected) &&
+      (borrowReads args).length == (if twice then 2 else 1)
 
 #eval Kernel.Modules.Fixtures.Forms.demand <| [false, true].flatMap fun twice =>
   let got := joinedExpansion twice
   if got == some true then [] else [s!"joined offset, repeated {twice}: {repr got}"]
+
+-- The paths contributed by every single occurrence must reproduce the recorded list.
+#eval Kernel.Modules.Fixtures.Forms.demand <| [false, true].flatMap fun twice =>
+  let got := atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ _ site _ _ => Id.run do
+    let some f := b.source.fns.find? (·.params == ["pick", "token"]) | return false
+    let some s := stmtAt f.body [6] | return false
+    let [e] := rowExprs s.stmt | return false
+    let paths := (site.borrowOffsets.take 2).map Prod.snd
+    return resolvedReads (fun _ _ => paths.head?) (operandsOf e) == some site.borrowOffsets
+  if got == some true then [] else [s!"source expansion, repeated {twice}: {repr got}"]
 
 /-- The joined selector case from eff5-neg-key-set-of-one-joined-entries-reference-written.
 Only the callee boundary is needed here, so omit the unrelated global array slice. -/

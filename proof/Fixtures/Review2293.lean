@@ -115,8 +115,8 @@ private def inFields : Claimed where
 /-- Both claims are in the same program. Each negative changes exactly one result. -/
 def fieldClaims : Prog :=
   let p := inFields.prog
-  { p with text := p.text.replace (exits "y")
-      ("  invariant first: x == 7_u8;\n  invariant second: y == 9_u8;\n" ++ exits "y") }
+  let claims := "  invariant first: x == 7_u8;\n  invariant second: y == 9_u8;\n"
+  { p with text := p.text.replace (exits "y") (claims ++ exits "y") }
 
 def fieldErrors : List (String × String × Nat) :=
   [("x == 7_u8", "x == 9_u8", 0), ("y == 9_u8", "y == 7_u8", 1)]
