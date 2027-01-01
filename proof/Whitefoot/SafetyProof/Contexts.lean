@@ -63,7 +63,7 @@ theorem ContextFacts.faithful (h : ContextFacts w src env start received) (plain
     have D := h.redirectInputs plain accepts texts choice
     have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
     have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
-      h.places h.counted tails (siteCode_startArgsAreValues (R.code src)) h.facts h.own7
+      h.places h.layered h.counted tails (siteCode_startArgsAreValues (R.code src)) h.facts h.own7
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch))
       h.spared h.members
@@ -73,7 +73,7 @@ theorem ContextFacts.faithful (h : ContextFacts w src env start received) (plain
     have cells : CellsStandForThemselves (R.started src start received) env (R.views src) den :=
       fun m n s past free step => CallProof.physical_cells (h.cells m n s past free step)
     exact .of_parts covered words (siteCode_launchesFit h.sites h.views den cells words)
-      D.waits h.places h.counted tails D.copies
+      D.waits h.places h.layered h.counted tails D.copies
 
 #print axioms ContextFacts.faithful
 
@@ -97,9 +97,10 @@ theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plai
   have endpoint := D.endpoint m n source turn.before noRace turn.step
   have cut := CallProof.traceCut turn.before noRace turn.step
   have facts := h.faithful plain accepts texts choice m n source turn.before noRace turn.step
+  have layered := h.layered m n source turn.before noRace turn.step
   refine turn.layer (prog := R.functions src) (r := w.realization src) free ?_ mem kind root
   intro ms t run _ end_
-  rw [← end_] at endpoint cut facts
+  rw [← end_] at endpoint cut facts layered
   have L := h.members ms (t+1) run endpoint _ _ cut
   have I : CallProof.MemberInputs (R.started src start received) env (w.realization src)
       (R.judges src) (w.launchReading src) ms (t+1) :=
@@ -107,7 +108,7 @@ theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plai
       fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch),
       h.spared, L.joint⟩
-  exact I.result h.facts h.own7 L.mixed L.row cut endpoint facts.firstFrame
+  exact I.result (.of_layered layered run) h.facts h.own7 L.mixed L.row cut endpoint facts.firstFrame
     (I.copy_step L.row endpoint.rows L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
 
 #print axioms ContextFacts.copyLayer

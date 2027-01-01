@@ -2238,7 +2238,7 @@ def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget �
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
             if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none, lengths := l.lengths || t.entriesLength }
-            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
+            else { l with steps := l.steps ++ path.shape, mode := none, number := t.numbered }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)

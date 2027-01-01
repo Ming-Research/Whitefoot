@@ -581,13 +581,6 @@ theorem row_events {s : StrandId} (reach : Reaches c env (Machine.start c) u) (s
   obtain ⟨e, he, k⟩ := List.mem_map.mp kind
   exact ⟨e, he, k⟩
 
-/-- A frame selects a handle at a place it reads. -/
-theorem selected_read {s : Store} {st : Strand P} {f : Frame P} {source : Place → Prop}
-    (h : SelectsHandle s st f source o) : ∃ q w, source q ∧ s.get? q = some w ∧ o ∈ w.handleList := by
-  cases h with
-  | selected read _ get has _ => exact ⟨_, _, read, get, has⟩
-  | frozen _ read _ get has => exact ⟨_, _, read, get, has⟩
-
 theorem use_cases {k : EvKind} {v : Bool} (use : k.objectUse = some (o, v)) :
     Guards.loud k = true ∨ k = .create o ∨ (∃ b, k = .endOfLife o b) ∨ k = .handleEnd o ∨
       k = .close o ∨ k = .atomicEnd o := by
@@ -635,7 +628,7 @@ theorem use_source (premises : HandlePremises c env) (reach : Reaches c env.unor
     have id : x.id = s := ReplaySteps.foundId look
     have sources := (premises.sourced u' (reach.tail step)).1 u x f fs t evs ctl
       ⟨reach, u', by rw [id]; exact by_, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
-    have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
+    have selects : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x f (ReadIn (RowEvent.accesses evs)) o := by
       have chosen := sources.2.2.2.1
       rcases adds with ⟨i, _, _, rfl, k⟩ | ⟨_, _, _, rfl, i, named, k⟩
       · rw [k] at use
@@ -644,7 +637,7 @@ theorem use_source (premises : HandlePremises c env) (reach : Reaches c env.unor
       · rw [k] at use
         cases use
         exact (chosen _ named).1
-    obtain ⟨q, w, read, get, has⟩ := selected_read selects
+    obtain ⟨q, w, read, get, has⟩ := selects.read
     obtain ⟨e', he', k'⟩ := row_events reach step look empty mode frames run read
     exact ⟨q, w, get, has, e', he', _, k', ov_covers_refl q⟩
   · right

@@ -504,17 +504,10 @@ private theorem rowFacts {r : StrandReach} {row : Row P} {a b : Store}
     | write _ hd _ => exact .inr (Bool.and_eq_true_iff.mp hd).2
     | claim _ hd _ _ _ => exact .inr (Bool.and_eq_true_iff.mp hd).2
 
-private theorem selected {t : Strand P} {f : Frame P} {source : Place → Prop} {w : ObjId}
-    (h : SelectsHandle n.store t f source w) :
-    SelectsHandle n.store t f (fun _ => True) w := by
-  induction h with
-  | selected _ localTo get mem kind => exact .selected trivial localTo get mem kind
-  | frozen _ _ root get mem ih => exact .frozen ih trivial root get mem
-
 private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List RowEvent}
     {row : Row P} {ctl : Control P} {store : Store} {a : Access}
     (run : execRow t.reach row n.store [] = .ok store evs ctl)
-    (frame : f ∈ t.frames) (sources : RowSources env n t f evs ctl)
+    (sources : RowSources env n t f evs ctl)
     (words : ∀ x ∈ RowEvent.accesses evs, x.shared = true → n.privateWord t.id x.place.root = true)
     (mem : a ∈ RowEvent.accesses evs) : MemberStorage n t a.place := by
   have allowed := (rowFacts run).2 a mem
@@ -530,7 +523,10 @@ private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List 
       exact List.mem_of_mem_take write
   | frozen w =>
     simp only [HandleSource, root] at source
-    exact ⟨f, frame, selected source.1⟩
+    rcases source.1 with sel | keeps
+    · obtain ⟨p, h, _, get, has⟩ := sel.read
+      exact ⟨p, h, get, has⟩
+    · exact keeps.stored
   | word w =>
     have shared : a.shared = true := by
       simp [Access.shared, root]
@@ -1673,7 +1669,7 @@ theorem soloStep (ok : Valid n) (live : n.ended = none)
       empty, mode, frames, row⟩, move, ?_⟩
     intro a mem
     obtain ⟨_, sources, words, _⟩ := rows _ _ _ _ _ _ lookup mode empty frames row
-    have storage := rowStorage row (by rw [frames]; simp) sources
+    have storage := rowStorage row sources
       (by rw [id]; exact words) mem
     obtain ⟨ev, he, kind⟩ := rowEvents ok row (ok.strands t (List.mem_of_find?_eq_some lookup))
       frames (raw.symm.trans step) mem
