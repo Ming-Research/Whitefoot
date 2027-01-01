@@ -120,7 +120,9 @@ theorem bindsArguments {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : M
     intro a no z
     refine PlaceFrame.missing (RootsExist.row roots ran) ?_
     simp [Store.rootExists, (PlaceFrame.rowFrame ran).1, no]
-  obtain ⟨m₂, e, raw, done⟩ := ReplaySteps.rowNextOf edge.step look owes mode frames ran
+  have plain : ctl.endsWindow = false := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
+  obtain ⟨m₂, e, raw, done⟩ := ReplaySteps.rowNextOfPlain edge.step look owes mode frames ran plain
   have mem₂ : y ∈ m₂.strands := by rw [done] at mem; exact mem
   have stores : n.store = m₂.store :=
     (congrArg Machine.store done).trans rfl

@@ -3,6 +3,7 @@ module
 public import Whitefoot.SafetyProof.SupplySite
 public import Whitefoot.SafetyProof.EntryTransfer
 public import Whitefoot.CallProof.RowNodes
+public import Whitefoot.DescribeProof.OrdinaryFrames
 public import Whitefoot.DescribeProof.SuppliedEntry
 public import Whitefoot.SafetyPremises.Calls
 
@@ -128,7 +129,6 @@ control is constrained. Reference validity requires recording. The new frame nee
 theorem installed {m n : Machine P} {s t : StrandId} {x y : Strand P}
     {g f : Frame P} {ctl : Control P}
     (edge : BeginsAt c env m s x g n act) (row : RowAt c env m s x g ctl)
-    (tail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (site : ∀ members cells next, ctl ≠ .overlap members cells next)
     (now : RunningFrame c env n t y f) (same : f.act = act) :
     DescribeProof.Began c m n t f ∧ Ready n t f ∧
@@ -143,9 +143,9 @@ theorem installed {m n : Machine P} {s t : StrandId} {x y : Strand P}
     rfl
   obtain ⟨_, live, found, idle, mode, rest, frames⟩ := now
   have from_ := DescribeProof.own_frames_at
-    (fun ran => tail _ _ _ (unique ran)) (fun ran => site _ _ _ (unique ran))
+    (fun ran => site _ _ _ (unique ran))
     edge.step y (List.mem_of_find?_eq_some found)
-  rcases from_ with ⟨old, mem, _, kept⟩ | ⟨h, below, top, active, _, _, began, _⟩
+  rcases from_ with ⟨old, mem, ⟨_, kept⟩, _⟩ | ⟨h, below, top, active, _, ⟨_, began⟩ | replaced, _⟩
   · have head_ : f ∈ y.frames := by rw [frames]; exact List.mem_cons_self
     obtain ⟨k, hk, eq⟩ := kept f head_
     exact (edge.fresh old mem k hk (eq.trans same)).elim
@@ -157,6 +157,7 @@ theorem installed {m n : Machine P} {s t : StrandId} {x y : Strand P}
     intro unchanged
     have old : y ∈ m.strands := List.mem_of_find?_eq_some (unchanged.symm.trans found)
     exact edge.fresh y old f (by rw [frames]; exact List.mem_cons_self) same
+  · exact absurd idle replaced.pending
 
 /-- An entry established at the issuing turn suffices at a later attempt.
 The original run supplies the suffix, and the activation identifies the
@@ -212,10 +213,14 @@ theorem through {R : Reader} {w : Witness R} {src : SourceProgram}
         exact tag.trans (congrArg some eq)
   intro why
   rw [stepStrand_started]
+  have first : RunningFrom (R.code src) env (R.startOf src start) (history (j + 1)) s₀ st₀ f₀ :=
+    ⟨reaches_started.1 began.1, began.2⟩
+  have path := reaches_started.1 (run.reaches (i := j + 1) (j := p) lt (Nat.le_refl _))
+  have last : RunningFrom (R.code src) env (R.startOf src start) (history p) s st f :=
+    ⟨reaches_started.1 now.1, now.2⟩
   exact (base.definitions (history (j + 1)) (history p) s₀ s st₀ st f₀ f fn sig ty written
-    ⟨reaches_started.1 began.1, began.2⟩ entry marked
-    (reaches_started.1 (run.reaches (i := j + 1) (j := p) lt (Nat.le_refl _)))
-    ⟨reaches_started.1 now.1, now.2⟩ same.symm here declared meets).1 why
+    first entry marked
+    path last ((Invocation.of_paths (c := R.started src start received) first path last).mpr same.symm) here declared meets).1 why
 
 /-- The declaration and binding names belong to the issue whose
 arguments and call information the local transfer uses. -/
@@ -283,7 +288,7 @@ theorem excluded {R : Reader} {w : Witness R} {src : SourceProgram}
   obtain ⟨s₀, st₀, f₀, began, same⟩ := initial.runs
   obtain ⟨decls, i, transfer⟩ :=
     install j y z g ctl s₀ st₀ f₀ lt edge row tail site began same
-      (installed edge row tail site began same)
+      (installed edge row site began same)
   obtain ⟨sig, _, _, declared, entry, marked, signed⟩ :=
     DescribeProof.EntryRows.supplied_signed decls i.given i.site.lookup i.site.kind i.site.named
   obtain ⟨state, a, caller, inputs, values, v, _, taken, hv, cov, observed⟩ := transfer sig signed

@@ -452,7 +452,7 @@ theorem solo_arrives {start u : Machine SourcePt} {j n : Nat} (starts : MemberSt
   obtain ⟨seen, L, path⟩ := solo_seen n
     (OffsetsSeen.start (c := c) (env := env) (y := y) (fn := (ctx.joinPlace σ r).fn)
       (os := (ctx.joinPlace σ r).offsets) (start := start)
-      (initial := (ledgerAt c env m₀).step c.code m₀ (.strand g.act.1) start)) run
+      (initial := (ledgerAt c env m₀).handoff c.code m₀ g start)) run
   exact ⟨fun _ => 0, fun i o at_ => (none_ at_).elim,
     y, start, u, seen, starts, L, path, stands, fun i o at_ => (none_ at_).elim⟩
 

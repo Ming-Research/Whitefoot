@@ -129,10 +129,8 @@ theorem return_without_posts {σ : StateSetting} {st : State σ} {info : CallInf
     ∃ w, CoversUnder σ (callContinuation σ st info.withoutPosts) b w ∧ KeepsInputs st v w ∧
       contentIn (evalAll σ w (callContinuation σ st info.withoutPosts)) info.result = some result.held ∧
       CallInputs st info b w := by
-  refine StateProof.callContinuationCovered_of readMapMeans callWritesCovered
-    (StateProof.callReadMapAgrees_of transfersExtend tableReads)
-    σ st info.withoutPosts a b v args result laws wf (projected_formed formed) cover returned
-    passed typed ?_ ?_
+  refine StateProof.callContinuationCovered σ st info.withoutPosts a b v args result laws wf
+    (projected_formed formed) cover returned passed typed ?_ ?_
   · intro e member
     change e ∈ ([] : List Ensures) at member
     cases member

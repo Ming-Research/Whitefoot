@@ -779,6 +779,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact batch_map fun _ => ⟨rfl, hU _, trivial⟩
       | exact batch_map fun _ => ⟨rfl, hU0 _, trivial⟩
       | exact batch_map fun _ => ⟨rfl, trivial, trivial⟩
+      | (unfold heldAtTransfer; exact batch_map fun _ => ⟨rfl, trivial, trivial⟩)
       | refine batch_cons ⟨rfl, hU _, trivial⟩ ?_
       | refine batch_cons ⟨rfl, trivial, trivial⟩ ?_
       | refine batch_cons ⟨rfl, trivial, hTrue⟩ ?_

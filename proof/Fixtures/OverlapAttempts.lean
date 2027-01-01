@@ -451,12 +451,11 @@ open Kernel Kernel.CallProof
 example {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     {s t : StrandId} {x y : Strand P} {g f : Frame P} {ctl : Control P}
     (edge : BeginsAt c env m s x g n f.act) (row : RowAt c env m s x g ctl)
-    (tail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (site : ∀ members cells next, ctl ≠ .overlap members cells next)
     (now : RunningFrame c env n t y f) :
     DescribeProof.Began c m n t f ∧ Ready n t f ∧
       ∃ a ∈ stepArrivals m n, a.strand = t ∧ a.frame = f :=
-  SuppliedOrigin.installed edge row tail site now rfl
+  SuppliedOrigin.installed edge row site now rfl
 
 -- The binding follows from the row alone, for a call and for a start, with
 -- no premise on the arrival or on what any other strand runs.

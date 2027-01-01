@@ -285,28 +285,45 @@ end Holders
 
 /-! ## A row's record and an argument's -/
 
-/-- The events of a row are the first its step adds. -/
-theorem rowTrace {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {t : Strand P} {f : Frame P}
+/-- The record of a binding a row makes stands in the trace after its step at
+its place among the row's events. An application's record that ends with the
+step comes after them, and the mark it puts on accesses leaves it unchanged. -/
+theorem rowRecord {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {t : Strand P} {f : Frame P}
     {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P} (inv : FrameStep.Inv m)
     (step : stepBy c env m s = some n) (look : m.strand? s = some t) (active : t.completed = false)
     (idle : t.pending = []) (mode : t.mode = .run) (frames : t.frames = f :: fs)
-    (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
-    (m.afterRow t.id store evs).trace.toList <+: n.trace.toList := by
-  obtain ⟨m₂, e, control, eq⟩ := ReplaySteps.rowNextOf step look idle mode frames row
-  have rel : FrameStep.Rel s m (ReplaySteps.rowMachine m t.id store evs) :=
-    FrameStep.Rel.row (FrameStep.Rel.refl inv) row
+    (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
+    {i : Nat} {root : Root} {ts : List Place} {b : RefSupport} (le : m.trace.size ≤ i)
+    (at_ : evs[i - m.trace.size]? = some (.refBind root ts b)) :
+    n.trace[i]? = some ⟨t.id, .refBind root ts b, m.originOf t.id, false⟩ := by
+  obtain ⟨stamp, windows, m₂, e, control, eq⟩ := ReplaySteps.rowNextOfWith step look idle mode frames row
+  have rel : FrameStep.Rel s m (m.afterStampedRow t.id store evs stamp) := by
+    rw [Machine.afterStampedRow_eq]
+    exact FrameStep.Rel.row (FrameStep.Rel.refl inv) row
   have tid : t.id = s := ReplaySteps.foundId look
-  have there : (ReplaySteps.rowMachine m t.id store evs).strand? s = some t :=
-    (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands m t.id store evs) s).trans look
-  have origin : (ReplaySteps.rowMachine m t.id store evs).originOf s = f.origin := by
+  have there : (m.afterStampedRow t.id store evs stamp).strand? s = some t :=
+    (ReplayControl.strand?_congr (Machine.afterStampedRow_strands m t.id store evs stamp) s).trans look
+  have origin : (m.afterStampedRow t.id store evs stamp).originOf s = f.origin := by
     rw [ChildWrites.found_origin there]
     unfold Strand.origin
     rw [frames]
   have grown := (FrameStep.frameWalk c env s).controls (FrameStep.Rel.refl rel.now) there frames control tid
     idle rfl origin rfl mode rfl (fun _ hall => own_execRow_finishes _ hall row) active rfl rfl
     (fun _ => rfl) idle mode rfl
+  have trace : (m.afterStampedRow t.id store evs stamp).trace =
+      Creation.appendEvents m.trace t.id (m.originOf t.id) (stamp.kinds evs) := by
+    rw [Machine.afterStampedRow_eq, ExitSeparate.noteClaims_trace, Machine.emit, ite_eq_left inv.record]
+    rfl
+  have kind : (stamp.kinds evs)[i - m.trace.size]? = some (.refBind root ts b) := by
+    unfold WindowStamp.kinds
+    rw [List.getElem?_append_left (by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp at_).1),
+      List.getElem?_map, at_]
+    rfl
   rw [eq]
-  exact grown.trace
+  refine ReplayMatch.trace_prefix grown.trace ?_
+  rw [trace, ← Array.getElem?_toList, Creation.appendEvents, Array.toList_append,
+    List.getElem?_append_right (by simpa using le)]
+  simp [kind]
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {ms : Nat → Machine SourcePt} {j : Nat}
@@ -368,13 +385,9 @@ private theorem rowSource {n : Nat} (here : RunsAt w permits src env start recei
     have ins := Realized.ins_of_stateAt at_.body at_.state
     exact congrArg (·.bind id) ins
   have below := OtherSteps.last_below last
-  have grown := rowTrace (FrameStep.inv_reaches here.reaches (FrameStep.inv_start _)) step look active idle mode frames res
   have event : (ms (n+1)).trace[i]? =
-      some ⟨st.id, .refBind root ts v.support, (ms n).originOf st.id, false⟩ := by
-    refine ReplayMatch.trace_prefix grown ?_
-    rw [RowKept.trace_after _ (ExitHistory.recording reach), ← Array.getElem?_toList, Creation.appendEvents,
-      Array.toList_append, List.getElem?_append_right (by simpa using le)]
-    simp [record, RowEvent.toEvKind]
+      some ⟨st.id, .refBind root ts v.support, (ms n).originOf st.id, false⟩ :=
+    rowRecord (FrameStep.inv_reaches here.reaches (FrameStep.inv_start _)) step look active idle mode frames res le record
   rcases listedSource matched record with
     ⟨left, ev, right, e, b, h, split, index, name, found, slot, own, targets, root_⟩ | ⟨begun, h, root_, found⟩
   · refine ⟨h, (evStep (ctxAt (R.cells src) (R.answers src fn) body k)
@@ -481,7 +494,7 @@ theorem recordSource (landed : LandsAt w permits src env start received (ms j))
 #print axioms slotAt
 #print axioms captureAt
 #print axioms listedSource
-#print axioms rowTrace
+#print axioms rowRecord
 #print axioms recordSource
 
 end Kernel.MemberEntry

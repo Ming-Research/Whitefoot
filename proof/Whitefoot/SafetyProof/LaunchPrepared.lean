@@ -159,8 +159,8 @@ theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
     rfl
   · intro x v mem
     refine ⟨n, .binding (homeIn f.point.inside f.act x) x, parent, f, callers, homeIn f.point.inside f.act, names,
-      [], _, next, later, found, step, fun l above below => stays l above (Nat.le_of_lt below), frames, ?_, ran,
-      fun refs => ⟨none, f.point.inside, rfl⟩, ?_, mem⟩
+      [], _, next, later, found, step, fun l above below => stays l above (Nat.le_of_lt below), frames,
+      fun _ => rfl, ?_, ran, fun refs => ⟨none, f.point.inside, rfl⟩, ?_, mem⟩
     · change RowPrefix parent.reach (b.code.rowAt f.point f.act) (ms n).store _ (ms n).store []
       rw [row]
       exact .entry
