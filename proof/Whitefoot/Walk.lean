@@ -476,12 +476,12 @@ theorem exhausted_unordered {e : Env} {m : Machine P} : m.exhausted e.unordered 
 
 theorem applyControl_env {e₁ e₂ : Env} {m : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect}
-    (h : ctl.readsEnv = false) :
+    (order : e₁.inputs.sharedOrder = e₂.inputs.sharedOrder) (h : ctl.readsEnv = false) :
     applyControl e₁ m st f callers ctl accs eff = applyControl e₂ m st f callers ctl accs eff := by
-  cases ctl <;> first | rfl | simp [Control.readsEnv] at h
+  cases ctl <;> first | rfl | (simp [Control.readsEnv] at h; done) | simp only [applyControl, order]
 
 theorem rowStep_env {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
-    (h : rowReadsEnv c m st = false) : rowStep c e₁ m st = rowStep c e₂ m st := by
+    (order : e₁.inputs.sharedOrder = e₂.inputs.sharedOrder) (h : rowReadsEnv c m st = false) : rowStep c e₁ m st = rowStep c e₂ m st := by
   cases hf : st.frames with
   | nil => simp [rowStep, hf]
   | cons f callers =>
@@ -490,7 +490,7 @@ theorem rowStep_env {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
     | ok store evs ctl =>
       have hctl : ctl.readsEnv = false := by simpa [rowReadsEnv, hf, hr] using h
       simp only [rowStep, hf, hr]
-      exact applyControl_env hctl
+      exact applyControl_env order hctl
 
 /-- With every order open, a strand whose next step reads the environment
 beyond its orders and exhaustion in no way takes the same step under every
@@ -516,7 +516,7 @@ theorem stepStrand_unordered {env₁ env₂ : Env} {m : Machine P} {s : StrandId
               simpa [readsEnv, he, hst, hc, hp, hm] using h
             simp only [stepStrand, he, hst, hc, hp, hm, exhausted_unordered, Bool.false_eq_true,
               ite_false]
-            exact rowStep_env hrow
+            exact rowStep_env rfl hrow
           | joining _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
           | host _ _ _ _ _ => simp [readsEnv, he, hst, hc, hm] at h
           | atomic _ _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
