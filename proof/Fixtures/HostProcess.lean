@@ -65,6 +65,17 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   | "text.host_bytes_len", [] | "text.host_utf8_len", [] =>
     let value ← refId "value" "text::HostString"
     return s!"{fn} {value}"
+  | "io.error_copy_description", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "io.error_copy_class_description", [Owned.int 64 false lo, Owned.int 64 false hi] =>
+    let .agg false tag fields ← referent r "error" | throw (IO.userError "expected IoError")
+    let payload ← if tag == 12 || tag == 13 then do
+      unless fields == Parts.nil do throw (IO.userError "unexpected IoError fields")
+      pure "0 0"
+    else do
+      let .full (.int 32 false code) (.full (.int 8 false origin) .nil) := fields
+        | throw (IO.userError "missing IoError fields")
+      pure s!"{code} {origin}"
+    return s!"{fn} {tag} {payload} {lo} {hi}"
   | "text.host_copy_bytes", [Owned.int 64 false lo, Owned.int 64 false hi]
   | "text.host_copy_name_bytes", [Owned.int 64 false lo, Owned.int 64 false hi]
   | "text.host_copy_utf8", [Owned.int 64 false lo, Owned.int 64 false hi] =>

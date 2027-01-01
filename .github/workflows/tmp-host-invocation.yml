@@ -170,7 +170,7 @@ jobs:
           end
           IN
           test "$(cat rev)" = BBAA
-          test "$(cat rev)" != "$(cat combined)"
+          test "$(cat rev)" != "$(cat ../combined)"
           timeout 60 "$host" <<'IN' > descriptions
           begin x x x 1 x61
           io.error_copy_description 13 0 0 2 10
