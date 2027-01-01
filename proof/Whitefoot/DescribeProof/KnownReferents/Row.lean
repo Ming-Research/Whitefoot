@@ -89,7 +89,7 @@ theorem row_second {ph : Nat} (moves : partMove? (scopeAt f q) s0.stmt = some m)
   have R := root_of (stmt_derived reads hf hs)
   by_cases apart : s0.stmt.prod = "let_stmt" ∧ ∃ p ∈ s0.stmt.kids, p.prod = "place"
   · obtain ⟨is, p, mem, place⟩ := apart
-    obtain ⟨kind, v, kids, target, origin⟩ := RootTypes.second_place R names.atoms moves is mem place
+    obtain ⟨kind, v, kids, target, origin⟩ := RootTypes.second_place R moves is mem place
     exact row_parts reads hf hs names (.inr (RootTypes.partMove_moves moves)) is mem place kind kids target origin
   · have no : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place" :=
       fun is k hk place => apart ⟨is, k, hk, place⟩

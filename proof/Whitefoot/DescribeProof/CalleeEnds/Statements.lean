@@ -142,7 +142,7 @@ theorem moved_exit_back (derived : Each RootTypes.Derived s0.stmt)
   have root := root_of derived
   apply second_back root atoms moves
   intro kind p mem place
-  obtain ⟨bind, v, kids, isPlace, _⟩ := second_place root atoms moves kind mem place
+  obtain ⟨bind, v, kids, isPlace, _⟩ := second_place root moves kind mem place
   have none_ := (replaced_place root kind mem place kids isPlace).1
     (n := "propagate_let_rhs") (by decide) (by decide)
   simp [statementExit, bind, propagated?, none_] at record

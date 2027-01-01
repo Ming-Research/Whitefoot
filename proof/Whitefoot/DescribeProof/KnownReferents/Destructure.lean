@@ -84,12 +84,7 @@ theorem taken_apart (reads : StateReading src prm sp consts) (hf : f ∈ src.fns
         left
         rw [same]
         exact List.all_eq_true.1 checked _ (moved_operand R is mem place (move_leaf kids kind move))
-    · intro t ss shape
-      obtain ⟨start, offsets⟩ := held_path reads hf names held t ss shape
-      refine ⟨fun r hr h => ?_, offsets⟩
-      rcases start r hr h with ⟨bad, _⟩ | first
-      · cases bad
-      · exact .inr first
+    · exact held_path reads hf names held
   · intro fb hb fld k x hk
     have fields := (RootTypes.replaced_place R is mem place kids kind).2.2.2
     exact result_clear reads hf hs is mem (by rw [place]; decide) (by rw [place]; decide)

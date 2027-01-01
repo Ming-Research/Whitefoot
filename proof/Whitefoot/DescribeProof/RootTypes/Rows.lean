@@ -1072,7 +1072,7 @@ omit reads laws hf map here hs b w in
 /-- The place a destructuring reads on its second row is written back
 to the original place, or names a held value of that move. -/
 theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.stmt)
-    (atoms : HeldAtoms m.held) (moves : partMove? scope s0.stmt = some m)
+    (moves : partMove? scope s0.stmt = some m)
     (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids) (place : p.prod = "place") :
     m.stmt.prod = "let_stmt" ∧ ∃ v, m.stmt.kids = (s0.stmt.kids.map fun k => if k.prod == "place" then v else k) ∧
       v.prod = "place" ∧ PlaceOrigin m p v := by
@@ -1148,7 +1148,7 @@ theorem types_second {scope : List (String × String)} (moves : partMove? scope 
   have R := root_of (stmt_derived reads hf hs)
   by_cases apart : s0.stmt.prod = "let_stmt" ∧ ∃ p ∈ s0.stmt.kids, p.prod = "place"
   · obtain ⟨is0, p, mem, place⟩ := apart
-    obtain ⟨is, v, kids, isPlace, origin⟩ := second_place R w.atoms moves is0 mem place
+    obtain ⟨is, v, kids, isPlace, origin⟩ := second_place R moves is0 mem place
     refine types_place reads hf map here hs is0 mem place is kids isPlace ?_
     rcases origin with same | ⟨y, rfl, held, moved⟩
     · exact place_back reads laws hf map here hs w is0 mem place same
