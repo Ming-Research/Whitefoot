@@ -1,6 +1,6 @@
 import Whitefoot.ExchangeDestination
-import Whitefoot.StateProof.Writes
-import Whitefoot.DescribeProof.Forms.Taken
+import Whitefoot.StateProof.Follows
+import Whitefoot.DescribeProof.Forms.Held
 
 namespace Review2416Reconstruction
 
@@ -46,6 +46,37 @@ theorem covered_finish {σ : StateSetting} {s : ExchangeOrigin.Site σ}
   rw [run.state]
   exact after
 
+/-- No choice of the split can discard the origin or change the
+valuation predicate at the join of the two pieces. -/
+theorem covered_prefix {σ : StateSetting} {st : State σ} {xs ys : List (Act σ)}
+    {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : st.actsFormed (xs ++ ys) = true)
+    (run : ActsTaken.Edge σ st (xs ++ ys) a b prior out)
+    (input : ∃ v, prior v ∧ CoversUnder σ st a v) :
+    ∃ mid : ExchangeOrigin.Cut σ,
+      ActsTaken.At (.plain st a prior) xs mid ∧
+      ActsTaken.At mid ys (.plain (st.applyAll (xs ++ ys)) b out) ∧
+      mid.st = st.applyAll xs ∧ mid.arrival.entry = a.entry ∧
+      ∃ v, mid.admits v ∧ CoversUnder σ mid.st mid.arrival v := by
+  obtain ⟨mid, first, tail⟩ := ActsTaken.At.split xs run
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨_, covered, entry, _⟩ := cuts_covered laws first wf formed.1 input
+  exact ⟨mid, first, tail, first.state, entry, covered⟩
+
+theorem versions_finish {σ : StateSetting} {s : ExchangeOrigin.Site σ}
+    {mid : ArrivalAt σ} {out : SValuation → Prop} {last : ExchangeOrigin.Cut σ}
+    (p : ExchangeOrigin.Pending s mid out) (laws : StateLaws σ)
+    (wf : p.cut.st.WellFormed = true) (formed : s.last.formedIn p.cut.st = true)
+    (apart : StateProof.FollowsProof.Beside p.cut.st mid)
+    (run : ActsTaken.At p.cut [s.last] last)
+    (before : ∀ z, out z → CoversUnder σ p.cut.st mid z → versionsFollow σ p.cut.st z mid = true)
+    {u : SValuation} (input : last.admits u) (cover : CoversUnder σ last.st last.arrival u) :
+    versionsFollow σ last.st u last.arrival = true := by
+  rw [run.state] at cover ⊢
+  exact StateProof.FollowsProof.follows_finish p laws wf formed apart run.pending_one.2.1 before input cover
+
+#print axioms covered_prefix
+#print axioms versions_finish
 #print axioms covered_finish
 #print axioms StateProof.finish_input
 #print axioms singleton_input
