@@ -122,7 +122,8 @@ theorem toRow {m start : Machine P} {prior : List (Machine P)} {st : Strand P}
     let next := { st with steps := st.steps + 1, pending := added ++ ps }
     have lookup : b.strand? s = some next := by
       rw [Machine.strand?, strands]
-      exact FrameStep.strand?_setStrand_self a (st := next) (strand?_id look) look
+      have id : st.id = s := strand?_id look
+      exact FrameStep.strand?_setStrand_self a (st := next) id look
     have more : (m :: prior) <:+ (b :: a :: xs) := left.trans (List.suffix_cons _ _)
     have inv := FrameStep.inv_reaches (interval (interval history right).1 more).2 initial
     exact .pending before left right look step due ran done drops strands
@@ -133,6 +134,67 @@ decreasing_by
   have k := right.length_le
   simp only [List.length_cons] at h k ⊢
   omega
+
+/-- While a returning frame survives, cleanup can advance the step
+counter and change the pending queue, but cannot execute the return.
+This conclusion concerns the strand only, not the shared store. -/
+theorem ToRow.stays (scan : ToRow c env s f fs last later m prior st)
+    (inner : s ≠ [] ∨ fs ≠ [])
+    (path : (FrameSlot.mk s fs.length f.act).Through (m :: prior) (last :: later))
+    (returns : ∀ store out events ctl,
+      execRow st.reach (Code.rowAt c f.point f.act) store [] = .ok out events ctl →
+      ∃ results, ctl = .ret results) :
+    ∃ steps pending, st.steps ≤ steps ∧
+      last.strand? s = some { st with steps, pending } := by
+  induction scan with
+  | @idle _ _ current _ look => exact ⟨current.steps, current.pending, Nat.le_refl _, look⟩
+  | @row _ _ _ _ _ current _ left right turn =>
+    obtain ⟨look, empty, mode, frames, step, _⟩ := turn
+    have atRow : Returning c s current f fs := ⟨empty, mode, frames, inner, returns⟩
+    have live := path.present _ _ (left.trans (List.suffix_cons _ _)) right
+    exact False.elim ((atRow.other (env := env) (src := .strand s) look step live).1 rfl)
+  | pending _ left right _ _ _ _ _ _ _ _ ih =>
+    have sub := path.restrict (left.trans (List.suffix_cons _ _)) right (List.suffix_refl _)
+    obtain ⟨steps, pending, le, look⟩ := ih sub returns
+    exact ⟨steps, pending, Nat.le_trans (Nat.le_succ _) le, look⟩
+
+private theorem resumeReturns {inputs : Inputs} {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
+    {reach : StrandReach} {top : Frame SourcePt} {i : Nat} {name : String}
+    {row : ActId → Row SourcePt}
+    (prepared : R.codeFor src inputs = some sites)
+    (point : top.point = Prelude.resumePt i)
+    (selected : Prelude.suppliedRow? sites.definitions (Prelude.resumePt i) = some (name, row)) :
+    ∀ store out events ctl,
+      execRow reach (Code.rowAt sites top.point top.act) store [] = .ok out events ctl →
+      ∃ results, ctl = .ret results := by
+  intro store out events ctl ran
+  change execRow reach (Prelude.linkedRow sites.definitions sites.sites.rowAt
+    top.point top.act) store [] = _ at ran
+  rw [point, Prelude.linkedRow_at selected] at ran
+  obtain ⟨value, eq⟩ := Prelude.sourceResume_returns (Reader.execution_parts prepared).1 selected ran
+  exact ⟨[value], eq⟩
+
+/-- Scan the given history from installation of the resume point,
+even when there are still releases to perform at either cut. -/
+theorem resumePrefix {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
+    {first a z : Machine SourcePt} {strand : Strand SourcePt}
+    {top : Frame SourcePt} {below : List (Frame SourcePt)}
+    {past tail : List (Machine SourcePt)} {i : Nat} {name : String}
+    {row : ActId → Row SourcePt}
+    (prepared : R.codeFor src env.inputs = some sites)
+    (point : top.point = Prelude.resumePt i)
+    (selected : Prelude.suppliedRow? sites.definitions (Prelude.resumePt i) = some (name, row))
+    (initial : FrameStep.Inv a) (found : a.strand? s = some strand)
+    (mode : strand.mode = .run)
+    (stack : strand.frames = top :: below) (inner : s ≠ [] ∨ below ≠ [])
+    (history : ExecutionFrom sites env first (z :: tail))
+    (path : (FrameSlot.mk s below.length top.act).Through (a :: past) (z :: tail)) :
+    ToRow sites env s top below z tail a past strand ∧
+    ∃ steps pending, strand.steps ≤ steps ∧
+      z.strand? s = some { strand with steps, pending } := by
+  have scan := toRow history path.ordered initial found mode stack
+  refine ⟨scan, scan.stays inner path ?_⟩
+  exact resumeReturns prepared point selected
 
 /-- A supplied resume row can only return. If its activation survives
 through the cut, all intervening steps belong to other sources. This
@@ -153,18 +215,15 @@ theorem resumeIdle {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSit
     z.strand? s = some strand ∧ BeforeDispatch sites env s strand a past z tail := by
   have returns : Returning sites s strand top below := by
     refine ⟨empty, mode, stack, inner, ?_⟩
-    intro store out events ctl ran
-    change execRow strand.reach (Prelude.linkedRow sites.definitions sites.sites.rowAt
-      top.point top.act) store [] = _ at ran
-    rw [point, Prelude.linkedRow_at selected] at ran
-    obtain ⟨value, eq⟩ := Prelude.sourceResume_returns (Reader.execution_parts prepared).1 selected ran
-    exact ⟨[value], eq⟩
+    exact resumeReturns prepared point selected
   rcases locate_dispatch initial found mode history path.ordered with idle |
     ⟨x, y, xs, left, right, look, _, step⟩
   · exact idle
   have live := path.present y _ (left.trans (List.suffix_cons y _)) right
   exact False.elim ((returns.other (env := env) (src := .strand s) look step live).1 rfl)
 
+#print axioms resumePrefix
+#print axioms ToRow.stays
 #print axioms resumeIdle
 #print axioms toRow
 
