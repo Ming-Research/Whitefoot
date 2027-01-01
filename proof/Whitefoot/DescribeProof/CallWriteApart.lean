@@ -191,8 +191,9 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
   obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root laws cover hz
   have attributed : attributedWrite (st0.applyAll before) a z.1 z.2 = true := by
     cases hd : (st0.applyAll before).formal? z.1 with
-    | none => exact attributed_own
-        (Root.plain_of (K.reach.calledPlain start before info after st0 a held into state on v hv cover z hz)) hd
+    | none =>
+      have plain := Root.plain_of (K.reach.calledPlain start before info after st0 a held into state on v hv cover z hz)
+      exact attributed_own plain hd
     | some d => exact (call_written K into state on hv cover hz hd).2
   refine ⟨attributed, List.all_eq_true.2 fun ⟨r, ver⟩ mem => ?_⟩
   show (r == z.1 || match (st0.applyAll before).formal? r with

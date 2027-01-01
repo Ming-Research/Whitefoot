@@ -163,7 +163,7 @@ theorem rootTyOf_constant_self (hl : StateLaws σ) {st : State σ} (w : WF st) {
   have spec := constRoot_spec hl w.wellFormed hk hroot hnode
   have grown := constant_grows st name k
   have has : (st.constRead name k).rootTyOf (State.constRootName k) = some t :=
-    rootTyOf_some ((HeaderSummary.rootVer_of_roots grown.roots).trans spec.root)
+    rootTyOf_some ((HeaderSummary.rootVer_of_roots grown.roots _).trans spec.root)
       (tyOf_of_mem (constRead_wf hl w hfr hf).2.nodup (grown.nodes.subset spec.node))
   have own : (σ.constant k).map (·.1) = some t := by
     rw [hk]

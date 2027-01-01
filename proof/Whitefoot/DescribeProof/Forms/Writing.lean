@@ -72,11 +72,13 @@ theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : 
       have kept : st.writtenKept r = true := by
         simp only [Act.formedIn, Bool.and_eq_true] at formed
         exact formed.1.2.2
-      exact ⟨⟨goes, by simp [WriteGives, value]⟩,
-        (own through).resolve_right fun ⟨c, is_⟩ => by
-          have plain := State.writtenKept_plain kept
+      have own : referentBinding r = none := by
+        rcases own through with own | ⟨c, is_⟩
+        · exact own
+        · have plain := State.writtenKept_plain kept
           rw [is_, constantOfRoot_name] at plain
-          cases plain, by simp, typed⟩
+          cases plain
+      exact ⟨⟨goes, by simp [WriteGives, value]⟩, own, by simp, typed⟩
 
 /-- The act that writes at a place the value of an evaluated expression writes a
 value of the place's type, where the reading gives the expression that type

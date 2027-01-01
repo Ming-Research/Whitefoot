@@ -165,7 +165,7 @@ theorem alive_constant (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed =
     (taken : ActTaken σ S u a b (.constant name k)) (output : ActOutput S (.constant name k) u w)
     (coverT : CoversUnder σ (S.perform (.constant name k)) b w) :
     After σ S u a A (.constant name k) w b A :=
-  aliveWith_constant Inactive.tracked grow_ordinary laws wS formed cover al taken output coverT
+  aliveWith_constant (tr := Tracked σ) Inactive.tracked grow_ordinary laws wS formed cover al taken output coverT
 
 end HeldReferences
 end DescribeProof

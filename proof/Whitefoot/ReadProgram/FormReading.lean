@@ -354,8 +354,11 @@ theorem originAnswer {g : Given} {program : SourceProgram} (read : readParallel 
   · rename_i key held path parts
     try rw [parts] at origin
     obtain ⟨a,u,root,start,v,answer,atom⟩ := origin
-    unfold reachedTy at eq
-    rw [root,start,Option.bind_some,answer.answer r] at eq
+    have step : reachedTy pg (roots f key) held path = some v := by
+      unfold reachedTy
+      rw [root]
+      exact (congrArg (fun t => t.bind fun t => reachedPath pg t path) start).trans (answer.answer r)
+    have eq := (congrArg some step).symm.trans eq
     cases eq; exact ⟨rfl,atom.answer r⟩
   · rename_i miss
     try rw [miss] at origin

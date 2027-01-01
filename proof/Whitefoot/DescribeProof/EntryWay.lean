@@ -319,6 +319,7 @@ theorem chain_way (laws : StateLaws (R.setting src)) (accepts : R.Accepts src) (
       obtain ⟨_, _, here⟩ := formed_into (acceptedCodeFormed R src accepts reads) state
       rw [into] at here
       change ((R.stateAt src start).map (·.actsFormed last)).getD true = true at here
+      have there : R.stateAt src start = some st := there
       rw [there] at here
       exact here
     refine ⟨st, there, fun inputs like => ?_⟩
@@ -424,7 +425,7 @@ theorem entry_way (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.s
     (fun st inputs like formed' => ConstantsPlaced.constants_taken laws formed (fun c => FormsProof.reading_constant c)
       (fun k ty folded known => by
         obtain ⟨-, w, bound, typed, int⟩ := reads.constants k ty folded known
-        exact ⟨w, typedConstant typed, int, ClauseReads.constants_stand reach bound⟩)
+        exact ⟨w, StateProof.typedHeld_of_typed laws typed, int, ClauseReads.constants_stand reach bound⟩)
       (fun x => "body constant " ++ x) (usedConstantNames (R.setting src) (R.params src) (R.source src) g) st inputs
       (ConstantsPlaced.entryLike_quiet formed like) formed')
     (fun _ like => ConstantsPlaced.entryLike_measures laws like) (entryWith g).2 (entryPt g) 0 [] (fun x hx => listed x

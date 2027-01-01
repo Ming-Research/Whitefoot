@@ -558,7 +558,7 @@ structure WalkReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     sp.exprTy f q (atomExpr a) = sp.exprTy f q (atomExpr (heldAtom a))
 
 /-- A name that no part move holds a value by has the root the source gives it. -/
-theorem base_source {rd : ActReads σ} {q : SPos} {x r : String} (names : rd.names.lookup x = (scopeAt f q).lookup x)
+theorem base_scope_source {rd : ActReads σ} {q : SPos} {x r : String} (names : rd.names.lookup x = (scopeAt f q).lookup x)
     (base : rd.base x = some r) : sourceRoot f q x = r := by
   rcases ActReads.base_cases base with scope | ⟨free, _, rfl⟩
   · exact sourceRoot_scope (names.symm.trans scope)

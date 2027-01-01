@@ -817,7 +817,7 @@ theorem acts_selected_base {rd : ActReads σ} {name : String} {fuel : Nat} {p : 
     split at h
     · next x steps hk =>
       obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.1 h
-      have hb := base_source (names x steps hk) hb
+      have hb := base_scope_source (names x steps hk) hb
       dsimp only at h
       split at h
       · next s rest hd =>

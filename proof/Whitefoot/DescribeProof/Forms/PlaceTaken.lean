@@ -25,6 +25,13 @@ section Quiet
 
 variable {σ : StateSetting}
 
+/-- The root a formed write is made at is no constant's. -/
+theorem formed_write_plain {st : State σ} {root ver : String} {path : SPath} {wk : WriteKind}
+    (formed : (Act.write root path wk ver : Act σ).formedIn st = true) : constantOfRoot root = none := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨_, _, kept⟩, _⟩ := formed
+  exact State.writtenKept_plain kept
+
 /-- The read of a place adds a value and nothing else. -/
 theorem reading_quiet {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) :
     act.quiet = true := by
@@ -322,7 +329,14 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
       have is := (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).1
       rw [empty] at is
       exact whole_at covers0 plain0 is
-    have own := (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).2 direct
+    have own : referentBinding root = none := by
+      rcases (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).2 direct with own | ⟨c, is_⟩
+      · exact own
+      · have one := (along_ edge).2
+        simp only [State.actsFormed, Bool.and_eq_true] at one
+        have off := formed_write_plain one.1
+        rw [is_, constantOfRoot_name] at off
+        cases off
     refine does_consumed row along1 edge own (fun w _ covers => whole_place covers ?_ ?_ at_) stood1
       fun h c out acc' got' along2 taken2 stood2 same => ?_
     · rw [quiet.formal?]

@@ -619,7 +619,7 @@ theorem aliveWith_leave {tr : Tracking σ} (ordinary : ∀ {T w s B x}, Inactive
   have entry : b.entry = a.entry := by rw [same]
   have places : b.place = a.place := by rw [same]
   have took : b.took = a.took := by rw [same]
-  have formed : (S.rootVer root).isSome = true := formed
+  have formed : (S.rootVer root).isSome = true := (Bool.and_eq_true_iff.1 formed).1
   obtain ⟨ver, here⟩ := Option.isSome_iff_exists.1 formed
   have memS := mem_of_lookup _ here
   obtain ⟨p, at_, _⟩ := cover.2.2.2.1 (root, ver) memS

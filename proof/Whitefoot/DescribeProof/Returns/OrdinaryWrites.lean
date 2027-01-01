@@ -535,7 +535,7 @@ theorem written_ordinary (formed : info.formedIn st = true) (mem : x ∈ callWri
   rw [act, Option.any_some] at h
   obtain ⟨_, _, each⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h).2
   have writable := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 each).2 t target)).1
-  simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 writable).1
+  simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 (RefTarget.written_writable writable)).1
 
 theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Owned}
     (parts : WriteParts st v s x t h ty actual) (ordinary : t.entriesLength = false)
