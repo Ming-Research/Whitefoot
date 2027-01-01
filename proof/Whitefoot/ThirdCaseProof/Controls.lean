@@ -49,7 +49,7 @@ private theorem return_control (args : start.args = []) {vs : List Owned}
     split at step
     · cases step
     · rename_i no
-      simp only [no, ↓reduceIte, extend_ended, extend_emit]
+      simp only [no, extend_ended, extend_emit]
       cases step
       rfl
   | cons g rest =>
@@ -71,7 +71,7 @@ private theorem return_control (args : start.args = []) {vs : List Owned}
           · rename_i kept
             split at step
             · rename_i after wrote
-              simp only [joined, count, clean, kept, ↓reduceIte, extend_pairs args dest wrote]
+              simp only [joined, count, clean, kept, extend_pairs args dest wrote]
               cases step
               rfl
             · cases step
@@ -95,7 +95,7 @@ theorem extend_control (args : start.args = []) {ctl : Control Point}
     simp only [applyControl] at step ⊢
     split at step
     · rename_i ok
-      rw [if_pos ok]
+      rw [ite_eq_left ok]
       cases h : (ends.map (Root.binding f.act)).isEmpty <;>
         simp only [h, Bool.false_eq_true, ↓reduceIte, extend_emit] at step ⊢ <;> cases step <;> rfl
     · cases step
