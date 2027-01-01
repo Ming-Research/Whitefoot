@@ -174,6 +174,11 @@ def programs : List (String × String) := [
     ("enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) " ++
       "{ match s^ { Dot() => { return 1_u64; } Rect(w: k, ..) => { return k^; } } }")
     "let e = Shape::Rect(w: 2_u64, h: 3_u64); let y = f(s: &e); let d = Shape::Dot(); let x = f(s: &d);"),
+  ("a payload borrowed from a selected element", withMain
+    ("enum Instr { Jump(t: u64); Halt(); } fn f(code: &Array<Instr, 4>, pc: u64) -> result: u64 reads(code) " ++
+      "{ match code^[pc] { Jump(t: k) => { return k^; } Halt() => { return pc; } } }")
+    ("let j = Instr::Jump(t: 2_u64); let c = array_filled::<Instr, 4>(value: j); let x = f(code: &c, pc: 1_u64); " ++
+      "let h = Instr::Halt(); let d = array_filled::<Instr, 4>(value: h); let y = f(code: &d, pc: 1_u64);")),
   ("a consuming arm with a covered handle", withMain
     ("enum Held { None(); One(v: Shared<u64>, w: Shared<u64>); } fn f(s: Held) -> result: u64 pure " ++
       "{ match move s { None() => { return 1_u64; } One(v: k, ..) => { return 2_u64; } } }")

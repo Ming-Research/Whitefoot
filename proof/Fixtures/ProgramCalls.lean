@@ -647,6 +647,35 @@ def runControl (placed : Bool) : Option Bool := do
 #guard runControl false == some false
 #guard runControl true == some true
 
+/-- The nodes of a propagation with what chapter 9 judges at each and where
+each goes: a point of the source, the return sink or another vertex. -/
+def propagationControl : Option (List String) := do
+  let b := builtOf given (bundle ("fn f(r: Result<u64, u64>) -> result: Result<u64, u64> pure {\n" ++
+    "  let v = propagate r;\n  return Ok<u64, u64>(value: v);\n}\n\n" ++
+    "fn main() -> result: unit pure {\n  return unit;\n}\n"))
+  let f ← b.source.fns.find? (·.params == ["r"])
+  let data ← readCalls b (outerOf b) []
+  let view := (← data.readings.lookup f.name).view
+  let part ← (data.points.bodies.parts.lookup f.name).join
+  let label := fun j =>
+    if j == view.returnSink then "sink" else if j ≥ view.nodes.length then "vertex" else
+      match part.points.reverse.find? (·.2 ≤ j) with
+      | some ((pos, phase), n) => s!"{pos} {phase}" ++ if j == n then "" else s!" part {j - n}"
+      | none => "vertex"
+  let kind := fun
+    | .propagate .. => "propagate"
+    | .ret _ => "return"
+    | .other => "other"
+    | _ => "another kind"
+  return ((List.range view.nodes.length).filter fun j => (label j).startsWith "[0]").map fun j =>
+    s!"{label j}: {kind (view.node j)} to {(view.succ j).map label}"
+
+-- The choice alone is judged by ERR-3, and only the failure returns [FN-11].
+#eval show IO Unit from do
+  let want := ["[0] 0: propagate to [[0] 20, [0] 21]", "[0] 20: other to [[1] 0]", "[0] 21: return to [sink]"]
+  unless propagationControl == some want do
+    throw (IO.userError s!"the nodes of a propagation: {propagationControl}")
+
 end Kernel.ReadProgram.Fixtures
 
 namespace Kernel.ReadProgram.Fixtures
