@@ -273,13 +273,16 @@ theorem openUntil_sound {c : Started SiteCode} {ms : Nat → Machine SourcePt} {
   simp [completesAt, before, after, closed, completedNow_iff.mpr done] at here
 
 /-- The second member takes the struct out, sets it whole and then sets its
-field. With `early` the struct is gone before the site. -/
+field. With `early` the struct is gone before the site. A call makes the
+struct, since the site's reading types a binding by a call's result and not
+by a construction, and without a type the site has no views. -/
 def revived (early : Bool) : Program :=
   let taken := fun name => s!"let {name} = pass(old: move a);"
   { name := "a struct set whole before its field in one member"
     source := programOf (["nocopy struct Index {", "  value: u64;", "}", "",
+      "fn make(v: u64) -> made: Index pure {", "  return Index(value: v);", "}", "",
       "fn pass(old: Index) -> made: Index pure {", "  return move old;", "}", "",
-      "fn main() -> result: u64 pure {", "  let a = Index(value: 1_u64);", "  let k = 0_u64;", "  let x = 0_u64;"] ++
+      "fn main() -> result: u64 pure {", "  let a = make(v: 1_u64);", "  let k = 0_u64;", "  let x = 0_u64;"] ++
       (if early then ["  " ++ taken "b"] else ["  set k = 0_u64;"]) ++ ["  set x = 5_u64;", "  if k == 0_u64 {"] ++
       (if early then ["    let c = 7_u64;"] else ["    " ++ taken "c"]) ++
       ["    set a = Index(value: 2_u64);", "    set a.value = 3_u64;", "  }", "  return x;", "}"])
@@ -359,7 +362,7 @@ def revivedCode (early : Bool) : SiteCode :=
       let visit := fun n => (visitUntil L.c taking.unordered L.y key n (L.ms (L.j + 1)) first).isSome
       let birth := (rowFrame? (L.ms (L.j + 1)) (.strand L.y)).map fun f => (f.point.pos, f.point.phase)
       out := out ++ [s!"{early} {pos}: view {decide (v = L.ctx.view)} sizes {v.accesses.length} {L.ctx.view.accesses.length} waits {v.mayWait} {L.ctx.view.mayWait} calls {v.calls.length} {L.ctx.view.calls.length} positions {L.ctx.member.positions L.ctx.f} root {decide (q.place.root = .binding (binderName "a" [0]))} inner {L.ctx.inner} cell {(L.ctx.cellOf q).isNone} offsets {key.offsets.length} selects {selectsPlace L.c (L.ms L.j) L.g key dest} atomic {inAtomicBody L.c.code.base.source L.g.point} visit {(List.range 60).find? visit} birth {birth} k {k.index}"]
-  throw <| IO.userError ("\n".intercalate out)
+  unless out.all fun l => (l.splitOn "view false").length == 1 do throw <| IO.userError ("\n".intercalate out)
 -- END PROBE
 
 #print axioms recorded_writers
