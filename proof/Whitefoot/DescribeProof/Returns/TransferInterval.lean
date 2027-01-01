@@ -522,7 +522,8 @@ def FailedBase {T : Type} (tc : TypeCells T) (v : Valuation) (st : Store) (q d :
         (q.below (Layout.slotPath ((tc.subscript t).slot h c (v i)))).covers d = true) ∧
       ∀ lo hi, step = .range t lo hi →
         ∃ j, v lo ≤ j ∧ j < v hi ∧ n ≤ j ∧
-          (q.below (Layout.slotPath ((tc.subscript t).slot h c j))).covers d = true))
+          (q.below (Layout.slotPath ((tc.subscript t).slot h c j))).covers d = true ∧
+          ∀ i, i < n → (tc.subscript t).slot h c i = (tc.subscript t).slot h c j → i < v lo))
 
 private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation}
     {st : Store} {q d : Place} {step : StepR T} {u : Sel}
@@ -565,15 +566,21 @@ private theorem failed_base {T : Type} [DecidableEq T] {tc : TypeCells T} {v : V
       simp only [selStep, desc, Option.map_some, Option.some.injEq] at atStep
       subst u
       obtain ⟨j, low, high, cover⟩ := over_slots above
-      refine ⟨j, low, high, ?_, cover⟩
-      apply Nat.le_of_not_lt
-      intro inside
       let ps := slotPlaces (tc.subscript t) q h c (offsets (v lo) (min (v hi) n))
       have selected : (Sel.one q).rangeBelow tc st t (v lo) (v hi) =
           some (.elems (q.run.advance (v lo)) ps) := by
         simp [Sel.rangeBelow, desc, plain, bound, ps]
-      refine clipped t lo hi rfl _ selected ⟨_, ?_, cover⟩
-      exact List.mem_map.mpr ⟨j, StateProof.PlacesSeen.mem_offsets.mpr ⟨low, by omega⟩, rfl⟩
+      have excluded (i : Nat) (inside : i < n) (same : (tc.subscript t).slot h c i =
+          (tc.subscript t).slot h c j) (before : i < v hi) : i < v lo := by
+        apply Nat.lt_of_not_ge
+        intro lower
+        refine clipped t lo hi rfl _ selected ⟨_, ?_, cover⟩
+        refine List.mem_map.mpr ⟨i, StateProof.PlacesSeen.mem_offsets.mpr ⟨lower, by omega⟩, ?_⟩
+        exact congrArg (fun k => q.below (Layout.slotPath k)) same
+      have past : n ≤ j := Nat.le_of_not_lt fun inside =>
+        Nat.not_lt_of_ge low (excluded j inside rfl high)
+      exact ⟨j, low, high, past, cover, fun i inside same =>
+        excluded i inside same (Nat.lt_trans inside (Nat.lt_of_le_of_lt past high))⟩
   cases step with
   | payload variant i =>
     change some (Sel.one (q.below [i])) = some u at atStep
@@ -743,7 +750,8 @@ theorem FailedBase.offset {T : Type} {tc : TypeCells T} {v : Valuation} {initial
       p.covers x.place = true ∧
         ((x.place = p ∧ x.kind = .write ∧ x.claim = false ∧ initial.get? p = none ∧
           now.get? p = none ∧ ∃ w s, now.put p (some w) = some s) ∨
-        (c ≤ j ∧ ∃ i, i < n ∧ (tc.subscript t).slot h c i = (tc.subscript t).slot h c j)) := by
+        (c ≤ j ∧ ∃ i, i < n ∧ (tc.subscript t).slot h c i = (tc.subscript t).slot h c j ∧
+          ∀ lo hi, step = .range t lo hi → i < v lo)) := by
   have base : step.baseTy? = some t := by
     rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
   rcases failed with ⟨_, _, rfl, _⟩ | ⟨b, n, h, c, bt, desc, _, bounds⟩
@@ -751,19 +759,43 @@ theorem FailedBase.offset {T : Type} {tc : TypeCells T} {v : Valuation} {initial
   have sameType := Option.some.inj (bt.symm.trans base)
   subst t
   obtain ⟨_, _, index, range⟩ := bounds plain
-  obtain ⟨j, low, selected, cover⟩ : ∃ j, n ≤ j ∧
+  obtain ⟨j, low, selected, cover, earlier⟩ : ∃ j, n ≤ j ∧
       ((∃ i, step = .index b i ∧ j = v i) ∨ ∃ lo hi, step = .range b lo hi ∧ v lo ≤ j ∧ j < v hi) ∧
-      (q.below (Layout.slotPath ((tc.subscript b).slot h c j))).covers x.place = true := by
+      (q.below (Layout.slotPath ((tc.subscript b).slot h c j))).covers x.place = true ∧
+      ∀ i, i < n → (tc.subscript b).slot h c i = (tc.subscript b).slot h c j →
+        ∀ lo hi, step = .range b lo hi → i < v lo := by
     rcases kind with ⟨i, eq⟩ | ⟨lo, hi, eq⟩
     · obtain ⟨low, hit⟩ := index i eq
-      exact ⟨v i, low, .inl ⟨i, eq, rfl⟩, hit⟩
-    · obtain ⟨j, left, right, low, hit⟩ := range lo hi eq
-      exact ⟨j, low, .inr ⟨lo, hi, eq, left, right⟩, hit⟩
+      refine ⟨v i, low, .inl ⟨i, eq, rfl⟩, hit, ?_⟩
+      intro _ _ _ _ _ other
+      cases eq.symm.trans other
+    · obtain ⟨j, left, right, low, hit, before⟩ := range lo hi eq
+      refine ⟨j, low, .inr ⟨lo, hi, eq, left, right⟩, hit, ?_⟩
+      intro i live same lo' hi' other
+      cases eq.symm.trans other
+      exact before i live same
   refine ⟨n, h, c, j, desc, low, selected, cover, ?_⟩
   rcases slots b base plain n h c desc j low with empty | aliasing
   · obtain ⟨same, write, claim, missing, put⟩ := fills _ cover empty
     exact .inl ⟨same, write, claim, empty, missing, put⟩
-  · exact .inr aliasing
+  · obtain ⟨past, i, live, same⟩ := aliasing
+    exact .inr ⟨past, i, live, same, earlier i live same⟩
+
+/-- A slice from zero includes every live offset below its upper end.
+A write outside the clipped slice can only fill a vacant slot directly. -/
+theorem FailedBase.zero_range {T : Type} {tc : TypeCells T} {v : Valuation} {initial now : Store}
+    {q : Place} {x : Access} {lo hi : Sym} {t : T}
+    (failed : FailedBase tc v initial q x.place (.range t lo hi))
+    (slots : SlotsVacant tc initial q (.range t lo hi)) (fills : FillsVacancy initial now x)
+    (plain : tc.segmented t = false) (zero : v lo = 0) :
+    x.kind = .write ∧ x.claim = false ∧ initial.get? x.place = none ∧ now.get? x.place = none ∧
+      ∃ w s, now.put x.place (some w) = some s := by
+  obtain ⟨_, _, _, _, _, _, _, _, result⟩ := failed.offset slots fills plain (.inr ⟨lo, hi, rfl⟩)
+  rcases result with ⟨eq, kind, claim, empty, missing, put⟩ | ⟨_, i, _, _, earlier⟩
+  · rw [eq]
+    exact ⟨kind, claim, empty, missing, put⟩
+  · have lt := earlier lo hi rfl
+    omega
 
 private theorem below_of_coverage {q p : Place} (over : q.covers p = true) :
     ∃ l, p = q.below l := by
