@@ -226,7 +226,7 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
 /-- The length each page selection of `steps` reads to find its page's
 extent, wherever the selection is written [OP-4, REF-4]. -/
 def pageLengths (base : CodePath) (steps : List RStep) : List CodePath :=
-  (List.range steps.length).filterMap fun n => match steps[n]? with
+  (List.range steps.length).filterMap fun n => match (steps[n]? : Option RStep) with
     | some (.page _) => some { base with steps := base.steps ++ steps.take n ++ [.measure "len"] }
     | _ => none
 

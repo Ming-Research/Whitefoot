@@ -3,6 +3,7 @@ module
 public import Whitefoot.ReadyArrivals
 public import Whitefoot.Realize
 public import Whitefoot.ViewsAgree
+public import Whitefoot.PresentWalks
 
 /-!
 # What an activation keeps of the paths it was passed [EFF-5, REF-1]
@@ -204,18 +205,6 @@ resolves to at the point. -/
 def OverlapAt.CoverAt [TypeSys T] [ContractReads K] (o : OverlapAt T) (self : Boundary T K) (w : Bool) (x : String)
     (ts : List (StepR T)) : Prop :=
   ∃ c, (w, c) ∈ comparedCovers self ∧ c.root = .refParam x ∧ o.resolve c = some (.path ⟨.refParam x, ts⟩)
-
-/-- What a range from `lo` up to `hi` of a selection holds below the
-selection's present length, whether `hi` is at or below that length or past it.
-Where a window lost elements since the range was accepted, the range no longer
-meets its bound (`Sel.stepBound`), and these are the elements of it that are
-still there. -/
-def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
-  | .one q => (descriptor st q).bind fun (n, h, c) =>
-      if !tc.segmented t && decide (n ≤ c) then
-        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
-      else none
-  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
 
 /-- A place that ends in a range selects `x` below the present length: the
 steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`

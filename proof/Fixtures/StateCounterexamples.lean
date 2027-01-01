@@ -1,5 +1,6 @@
 import Fixtures.States
 import Whitefoot.Interface.Relations
+import Whitefoot.PresentWalks
 import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateAcceptance
 
@@ -8733,16 +8734,16 @@ private def scalarAt (i : Nat) : Place := (at' i).below [Layout.slots, 0]
 #guard selected (.reached "next") == some []
 #guard selected (.window "free") == some [at' 3]
 
-private def firstBelow (part : WinPart) : Option (List Place) := do
+private def firstBelow (call : Bool) (part : WinPart) : List Place :=
   let cells := { arrayCells with window := fun t => t == gridTy }
   let store := storeOf [("xs", .owned rows)]
-  let take := selStep cells (fun _ => 0) store
-  let base ← take (.one (pl "xs")) (.part gridTy part)
   let ty := if part == .last then T.arr u64 else gridTy
-  return (← take base (.index ty 0)).places
+  (walksAt cells (fun _ => 0) store call false (.one (pl "xs")) [.part gridTy part, .index ty 0]).flatMap Sel.places
 
-#guard firstBelow .last == some [(at' 2).below [Layout.slots, 0]]
-#guard firstBelow .filled == some [at' 0]
+#guard firstBelow false .last == [(at' 2).below [Layout.slots, 0]]
+#guard firstBelow true .last == [scalarAt 0, scalarAt 1, scalarAt 2]
+#guard firstBelow false .filled == [at' 0]
+#guard firstBelow true .filled == [at' 0]
 
 end RowStorage
 

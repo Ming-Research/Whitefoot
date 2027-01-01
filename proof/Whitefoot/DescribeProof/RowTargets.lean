@@ -405,6 +405,13 @@ theorem count_forms {k : Held → Row P} (hk : ∀ v, Forms Y R (k (.owned v))) 
   · exact hk _
   · exact .outside _
 
+theorem pages_forms {size : Nat} {k : Held → Row P} (hk : ∀ v, Forms Y R (k (.owned v))) (h : Held) :
+    Forms Y R (withPageCount size k h) := by
+  simp only [withPageCount]
+  split
+  · exact hk _
+  · exact .outside _
+
 theorem length_forms {k : Place → List Place → Row P} (hk : ∀ q ks, Only R (.ref q ks) → Forms Y R (k q ks))
     {h : Held} (hh : Only R h) : Forms Y R (withEntriesLength k h) := by
   cases h with
@@ -562,6 +569,8 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
           | exact .outside _
           | exact place _ _ fun _ hq => .read (Only.place hq).free up
           | exact place _ _ fun _ _ => .any fun h => count_forms (fun _ => up _ (owned_only _)) h
+          | exact place _ _ fun _ _ => .any fun h => pages_forms (fun _ => up _ (owned_only _)) h
+          | exact atom _ _ fun h _ => count_forms (fun _ => up _ (owned_only _)) h
           | exact place _ _ fun _ hq => .read (Only.place hq).free fun _ hh =>
               length_forms (fun _ _ only => .read (Only.place only).free up) hh
           | exact place _ _ fun _ _ => up _ (owned_only _)

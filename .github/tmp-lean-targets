@@ -1,6 +1,8 @@
 +Whitefoot.CallProof.PresentApart
++Whitefoot.StateProof.PlacesSeen
 +Whitefoot.ReadProgram.Calls
++Whitefoot.DescribeProof.RowTargets
++Fixtures.StateCounterexamples
++Fixtures.ProgramCalls
 +Fixtures.RunLengthOperands
 +Fixtures.RangeElements
-+Fixtures.ReturnedStores
-+Fixtures.CallReach

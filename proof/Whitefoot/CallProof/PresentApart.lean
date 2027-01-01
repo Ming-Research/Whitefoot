@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.PresentWalks
+public import Whitefoot.OwnProofs.PresentSteps
 public import Whitefoot.CallProof.RangeElements
 public import Whitefoot.ViewsProof.DuringCall
 
@@ -34,14 +34,6 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val w : Valuation} {entr
   {pr : Query T → Bool} {base : RPlace T} {a b : StepR T} {x y z u v : Sel} {more ma mb : Bool}
 
 /-! ## One step -/
-
-omit [DecidableEq T] in
-theorem now_plain (range : ∀ t lo hi, a ≠ .range t lo hi) (part : ∀ t p, a ≠ .part t p) :
-    StepNow tc val st more x a y ↔ formationStep tc val st x a = some y := by
-  cases a with
-  | range t lo hi => exact absurd rfl (range t lo hi)
-  | part t p => exact absurd rfl (part t p)
-  | _ => exact Iff.rfl
 
 omit [DecidableEq T] in
 theorem now_same (same : ∀ i ∈ a.syms, w i = val i) (h : StepNow tc val st more x a y) :
@@ -123,7 +115,7 @@ theorem now_formed (yes : ∀ q, pr q = true → q.isApart = false ∧ q.holds t
       · exact .inl ⟨rfl, by rw [at_]; assumption⟩
       · exact .inr rfl
     refine ⟨w, .range t low k, y, truth tc w entry act, fun i m => off i (newB i m), fun q hq => ?_,
-      formed w low k lowVal at_, fun _ e => by cases e, .inl rfl, fun inj _ => inj rfl,
+      formed w low k lowVal at_, fun _ e => (by cases e), .inl rfl, fun inj _ => inj rfl,
       fun s => stepJudge_left K W newA newB fresh s, fun s => stepJudge_right K W newA newB fresh s⟩
     obtain ⟨no, holds⟩ := Bool.and_eq_true_iff.mp hq
     exact ⟨by simpa using no, holds⟩
@@ -133,7 +125,7 @@ theorem now_formed (yes : ∀ q, pr q = true → q.isApart = false ∧ q.holds t
       else formationStep tc val st x (.part t p) = some y := h
     split at h
     · obtain ⟨z, hz, e, he, eq⟩ := h
-      exact ⟨val, .part t p.duringCall, z, pr, fun _ _ => rfl, yes, hz, fun _ e => by cases e, .inr ⟨e, he, eq⟩,
+      exact ⟨val, .part t p.duringCall, z, pr, fun _ _ => rfl, yes, hz, fun _ e => (by cases e), .inr ⟨e, he, eq⟩,
         fun inj _ => inj rfl, fun s => ViewsProof.stepJudge_left s, fun s => ViewsProof.stepJudge_right s⟩
     · exact ⟨val, .part t p, y, pr, fun _ _ => rfl, yes, h, id, .inl rfl, id, id, id⟩
   | _ =>
@@ -206,48 +198,9 @@ theorem now_base (na : a ≠ .deref) (h : StepNow tc val st more x a y) {r : Run
 /-! ## A path within its bounds -/
 
 omit [DecidableEq T] in
-/-- A step within its bounds and shape selects now what it selects, where no
-path goes on below it at a window's end. -/
-theorem now_of_formed (alone : ∀ t p, a = .part t p → (more && p.oneSlot) = false)
-    (h : formationStep tc val st x a = some y) : StepNow tc val st more x a y := by
-  cases a with
-  | part t p =>
-    show if (more && p.oneSlot) = true then
-        ∃ z, formationStep tc val st x (.part t p.duringCall) = some z ∧ ∃ e ∈ z.places, y = .one e
-      else formationStep tc val st x (.part t p) = some y
-    rw [alone t p rfl, ite_eq_right Bool.false_ne_true]
-    exact h
-  | range t lo hi =>
-    show x.rangeBelow tc st t (val lo) (val hi) = some y
-    unfold formationStep at h
-    split at h
-    · rename_i ok
-      obtain ⟨bound, shaped⟩ := Bool.and_eq_true_iff.mp ok
-      cases x with
-      | elems => exact h
-      | one q =>
-        have shape : (Sel.one q).lenShaped tc st t = true :=
-          (Bool.and_eq_true_iff.mp
-            (show ((Sel.one q).lenShaped tc st t && decide (val lo ≤ val hi)) = true from shaped)).1
-        cases hd : descriptor st q with
-        | none => simp [selStep, hd] at h
-        | some d =>
-          obtain ⟨n, head, c⟩ := d
-          have top : val hi ≤ n := by
-            have ok : (wordAt st q Layout.len).any (fun n => decide (val hi ≤ n)) = true := bound
-            rw [(ov_desc_words hd).1] at ok
-            exact of_decide_eq_true ok
-          have valid : (!tc.segmented t && decide (n ≤ c)) = true := by
-            simpa only [Sel.lenShaped, hd, Option.any_some] using shape
-          simp only [Sel.rangeBelow, hd, Option.bind_some, valid, ↓reduceIte, Nat.min_eq_left top]
-          simpa only [selStep, hd, Option.map_some] using h
-    · cases h
-  | _ => exact (now_plain (by intro _ _ _ e; cases e) (by intro _ _ e; cases e)).mpr h
-
-omit [DecidableEq T] in
 /-- Steps within their bounds and shapes select now what they select, where
 none goes on below a window's `last` or `next`. -/
-theorem walk_of_steps {ts : List (StepR T)}
+theorem walk_now_of_steps {ts : List (StepR T)}
     (alone : ∀ front t p rest, ts = front ++ .part t p :: rest → (more || !rest.isEmpty) = true → p.oneSlot = false)
     (h : stepsFrom tc val st x ts = some y) : WalkNow tc val st more x ts y := by
   induction ts generalizing x with

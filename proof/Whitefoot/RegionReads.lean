@@ -3,6 +3,7 @@ module
 public import Whitefoot.StateCallsAgree
 public import Whitefoot.StateRows
 public import Whitefoot.WriteActs
+public import Whitefoot.PresentWalks
 
 /-!
 # The regions a state reads of a parameter, as paths of chapter 9
@@ -73,11 +74,43 @@ structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned �
       σ.rowSlots t a (.segment x) idx = some ks → n ≤ z ∧ ks = [] ∨ z < n ∧ ∃ lo hi, tc.segmentExtent b a z = some (lo, hi) ∧
         lo ≤ hi ∧ hi ≤ c ∧ ks = (offsets lo hi).map ((tc.subscript b).slot h c)
 
+/-- A state's selection of slots and a step of chapter 9's name the same elements of
+a value of the state's type `t`, whose elements have the type `u`. A position has the
+value both read. -/
+inductive GroupSeen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (idx : String → Option Int)
+    (val : Valuation) (t u : σ.Ty) : SRowSelection → StepR T → Prop
+  | interval {lo hi : String} {b : T} {l h : Sym} : tc.segmented b = false →
+      idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) → SlotsAlike σ tc Fit b t u →
+      GroupSeen σ tc Fit idx val t u (.interval lo hi) (.range b l h)
+  | page {x : String} {b : T} {s : Sym} : tc.segmented b = false →
+      idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
+      GroupSeen σ tc Fit idx val t u (.page x) (.page b s)
+  | segment {x : String} {b : T} {s : Sym} : tc.segmented b = true →
+      idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
+      GroupSeen σ tc Fit idx val t u (.segment x) (.segment b s)
+  | window {b : T} {w : WinPart} : tc.segmented b = false → WindowAlike σ tc Fit b t u →
+      GroupSeen σ tc Fit idx val t u (.window (partWord w)) (.part b w)
+
+/-- The ranges `rs` a path takes of a run of elements are the first of the picks a
+state takes of it, and `rest` are the picks after them. -/
+inductive Narrows (val : Valuation) :
+    List (RunPick (Option Int)) → List (StepR T) → List (RunPick (Option Int)) → Prop
+  | nil (picks : List (RunPick (Option Int))) : Narrows val picks [] picks
+  | within {lo hi : Option Int} {b : T} {l h : Sym} {picks rest : List (RunPick (Option Int))}
+      {rs : List (StepR T)} : lo = some ((val l : Nat) : Int) → hi = some ((val h : Nat) : Int) →
+      Narrows val picks rs rest → Narrows val (.within lo hi :: picks) (.range b l h :: rs) rest
+
 /-- An observation of a value of the state's type and a path of chapter 9's
 from the same value go the same way: step by step, to where chapter 9's path
-ends. Where it ends in the elements of a group, each is observed whole or in
-part, or only those the region goes on to pick of them. A position has the value both read, or the state reads it below zero, where
-neither selects an element. -/
+ends. A position has the value both read, or the state reads it below zero, where
+neither selects an element.
+
+A selection of a run of elements goes on with what the state picks of the run.
+Chapter 9's path ends in the run, or in a range of it (`group`), and each element
+the state observes is among its elements. It goes on below one element of the run
+(`picked`), or it takes the run's length, which lies in no place (`counted`). Below a
+window's `last` or `next` both go on in each slot the path reaches by it (`each`): the
+state reads the slot of the moment, or all those a call reaches. -/
 inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Prop) (idx : String → Option Int)
     (val : Valuation) : σ.Ty → ObservationPath → List (StepR T) → Prop
   | cut (t : σ.Ty) (o : ObservationPath) : Seen σ tc Fit idx val t o []
@@ -94,21 +127,22 @@ inductive Seen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → Pro
   | measure {t : σ.Ty} {m : String} {k : Nat} {o : ObservationPath} :
       (∀ a p, σ.measurePath t a m = some p → p = [k]) → WordsBesideSlots σ t →
       Seen σ tc Fit idx val t (.measure m :: o) [.measure k]
-  | interval {t u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {picks : List (RunPick (Option Int))}
-      {o : ObservationPath} : tc.segmented b = false →
-      idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) [.range b l h]
-  | page {t u : σ.Ty} {x : String} {b : T} {s : Sym} {picks : List (RunPick (Option Int))}
-      {o : ObservationPath} : tc.segmented b = false →
-      idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.page x) picks :: o) [.page b s]
-  | segment {t u : σ.Ty} {x : String} {b : T} {s : Sym} {picks : List (RunPick (Option Int))}
-      {o : ObservationPath} : tc.segmented b = true →
-      idx x = some ((val s : Nat) : Int) → SlotsAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.segment x) picks :: o) [.segment b s]
-  | window {t u : σ.Ty} {b : T} {w : WinPart} {picks : List (RunPick (Option Int))} {o : ObservationPath} :
-      tc.segmented b = false → WindowAlike σ tc Fit b t u →
-      Seen σ tc Fit idx val t (.group (.window (partWord w)) picks :: o) [.part b w]
+  | group {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} {picks rest : List (RunPick (Option Int))}
+      {rs : List (StepR T)} {o : ObservationPath} : GroupSeen σ tc Fit idx val t u sel r →
+      (r.ordered = true ∨ rs = []) → Narrows val picks rs rest →
+      Seen σ tc Fit idx val t (.group sel picks :: o) (r :: rs)
+  | picked {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} {picks : List (RunPick (Option Int))}
+      {rs : List (StepR T)} {o : ObservationPath} {b : T} {s : Sym} {z : Int} {ts : List (StepR T)} :
+      GroupSeen σ tc Fit idx val t u sel r → r.ordered = true → Narrows val picks rs [.at (some z)] →
+      (∀ k : Nat, z = k → val s = k) → Seen σ tc Fit idx val u o ts →
+      Seen σ tc Fit idx val t (.group sel picks :: o) (r :: (rs ++ .index b s :: ts))
+  | counted {t u : σ.Ty} {sel : SRowSelection} {r : StepR T} {picks rest : List (RunPick (Option Int))}
+      {rs : List (StepR T)} {o : ObservationPath} (ts : List (StepR T)) : GroupSeen σ tc Fit idx val t u sel r →
+      Narrows val picks rs (.count :: rest) → Seen σ tc Fit idx val t (.group sel picks :: o) (r :: (rs ++ ts))
+  | each {t u : σ.Ty} {b : T} {w w' : WinPart} {o : ObservationPath} {ts : List (StepR T)} :
+      tc.segmented b = false → WindowAlike σ tc Fit b t u → w.oneSlot = true → (w' = w ∨ w' = w.duringCall) →
+      ts ≠ [] → Seen σ tc Fit idx val u o ts →
+      Seen σ tc Fit idx val t (.group (.window (partWord w')) [] :: o) (.part b w :: ts)
 
 /-- The same through a reference to a range of values of the type `t`: a
 subscript and a part by its ends count the range's own elements. The length of
@@ -120,10 +154,20 @@ inductive RunSeen (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned → 
   | index {u : σ.Ty} {b : T} {s : Sym} {z : Int} {o : ObservationPath} {ts : List (StepR T)} : σ.element t = some u →
       (∀ k : Nat, z = k → val s = k) → Seen σ tc Fit idx val u o ts →
       RunSeen σ tc Fit idx val t (.index z :: o) (.index b s :: ts)
-  | interval {u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {picks : List (RunPick (Option Int))}
-      {o : ObservationPath} : σ.element t = some u →
+  | group {u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {picks rest : List (RunPick (Option Int))}
+      {rs : List (StepR T)} {o : ObservationPath} : σ.element t = some u →
+      idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) → Narrows val picks rs rest →
+      RunSeen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) (.range b l h :: rs)
+  | picked {u : σ.Ty} {lo hi : String} {b c : T} {l h s : Sym} {z : Int} {picks : List (RunPick (Option Int))}
+      {rs ts : List (StepR T)} {o : ObservationPath} : σ.element t = some u →
       idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) →
-      RunSeen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) [.range b l h]
+      Narrows val picks rs [.at (some z)] → (∀ k : Nat, z = k → val s = k) → Seen σ tc Fit idx val u o ts →
+      RunSeen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) (.range b l h :: (rs ++ .index c s :: ts))
+  | counted {u : σ.Ty} {lo hi : String} {b : T} {l h : Sym} {picks rest : List (RunPick (Option Int))}
+      {rs : List (StepR T)} {o : ObservationPath} (ts : List (StepR T)) : σ.element t = some u →
+      idx lo = some ((val l : Nat) : Int) → idx hi = some ((val h : Nat) : Int) →
+      Narrows val picks rs (.count :: rest) →
+      RunSeen σ tc Fit idx val t (.group (.interval lo hi) picks :: o) (.range b l h :: (rs ++ ts))
 
 /-! ## Steps of the types they are taken from -/
 
@@ -155,10 +199,15 @@ def ParametersTyped [DecidableEq T] (tc : TypeCells T) (rt : Root → Option T) 
         ∀ c v val, q.covers c = true → RowEdit.addressTy tc s rt c = some v → ownedAt s c = some val →
           ∃ k, fitsF tc k v val [] = true
 
+/-- Steps that each take a range of a run of elements. -/
+def RangesOnly (rs : List (StepR T)) : Prop := ∀ s ∈ rs, ∃ b l h, s = .range b l h
+
 /-- The steps are of the types they are taken from: a field of a struct, a
 payload field of an enum's variant, and a subscript, a range, a page, a segment
-or a part of a window of the step's own type. Those that select many elements,
-and a measure, end the path. -/
+or a part of a window of the step's own type. From a run of elements a path goes
+on by ranges of the run and then below one element of it, or ends with the run's
+length. From a window's `last` or `next` it goes on below the slot. Any other
+measure ends the path. -/
 inductive PathTyped (tc : TypeCells T) : T → List (StepR T) → Prop
   | nil (b : T) : PathTyped tc b []
   | field {b u : T} {i : Nat} {ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false → tc.elem b = none →
@@ -168,23 +217,59 @@ inductive PathTyped (tc : TypeCells T) : T → List (StepR T) → Prop
       PathTyped tc b (.payload v i :: ts)
   | index {b u : T} {k : Sym} {ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false →
       tc.elem b = some u → tc.keyed b = false → PathTyped tc u ts → PathTyped tc b (.index b k :: ts)
-  | many {b u : T} {r : StepR T} : (tc.primitive b || tc.handle b) = false → tc.elem b = some u →
-      tc.keyed b = false → r.baseTy? = some b → PathTyped tc b [r]
+  | many {b u : T} {r : StepR T} {rs : List (StepR T)} : (tc.primitive b || tc.handle b) = false →
+      tc.elem b = some u → tc.keyed b = false → r.baseTy? = some b → (r.ordered = true ∨ rs = []) → RangesOnly rs →
+      PathTyped tc b (r :: rs)
+  | picked {b u c : T} {k : Sym} {r : StepR T} {rs ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false →
+      tc.elem b = some u → tc.keyed b = false → r.baseTy? = some b → r.ordered = true → RangesOnly rs →
+      PathTyped tc u ts → PathTyped tc b (r :: (rs ++ .index c k :: ts))
+  | counted {b u : T} {r : StepR T} {rs : List (StepR T)} (m : Nat) : (tc.primitive b || tc.handle b) = false →
+      tc.elem b = some u → tc.keyed b = false → r.baseTy? = some b → r.ordered = true → RangesOnly rs →
+      PathTyped tc b (r :: (rs ++ [.measure m]))
+  | slot {b u : T} {w : WinPart} {ts : List (StepR T)} : (tc.primitive b || tc.handle b) = false →
+      tc.elem b = some u → tc.keyed b = false → w.oneSlot = true → ts ≠ [] → PathTyped tc u ts →
+      PathTyped tc b (.part b w :: ts)
   | measure {b u : T} (m : Nat) : (tc.primitive b || tc.handle b) = false → tc.elem b = some u →
       PathTyped tc b [.measure m]
+
+theorem plain_of_base {r : StepR T} {b : T} (h : r.baseTy? = some b) : plainStep r = true := by
+  cases r <;> first | rfl | cases h
+
+theorem RangesOnly.plain {rs : List (StepR T)} (h : RangesOnly rs) : ∀ r ∈ rs, plainStep r = true := by
+  intro r hr
+  obtain ⟨b, l, u, rfl⟩ := h r hr
+  rfl
 
 theorem PathTyped.plain {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) : ∀ r ∈ ts, plainStep r = true := by
   induction h with
   | nil => intro r hr; cases hr
-  | field _ _ _ _ _ ih | payload _ _ _ _ _ ih | index _ _ _ _ ih =>
+  | field _ _ _ _ _ ih | payload _ _ _ _ _ ih | index _ _ _ _ ih | slot _ _ _ _ _ _ ih =>
     intro r hr
     rcases List.mem_cons.1 hr with rfl | hr
     · rfl
     · exact ih r hr
-  | @many b u r' _ _ _ hb =>
+  | many _ _ _ hb _ ranges =>
     intro r hr
-    rw [List.mem_singleton.1 hr]
-    cases r' <;> first | rfl | cases hb
+    rcases List.mem_cons.1 hr with rfl | hr
+    · exact plain_of_base hb
+    · exact ranges.plain r hr
+  | picked _ _ _ hb _ ranges _ ih =>
+    intro r hr
+    rcases List.mem_cons.1 hr with rfl | hr
+    · exact plain_of_base hb
+    · rcases List.mem_append.1 hr with hr | hr
+      · exact ranges.plain r hr
+      · rcases List.mem_cons.1 hr with rfl | hr
+        · rfl
+        · exact ih r hr
+  | counted m _ _ _ hb _ ranges =>
+    intro r hr
+    rcases List.mem_cons.1 hr with rfl | hr
+    · exact plain_of_base hb
+    · rcases List.mem_append.1 hr with hr | hr
+      · exact ranges.plain r hr
+      · rw [List.mem_singleton.1 hr]
+        rfl
   | measure =>
     intro r hr
     rw [List.mem_singleton.1 hr]
@@ -193,10 +278,10 @@ theorem PathTyped.plain {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) : 
 /-- The steps from a range of values of type `u`: a subscript or a part by its
 ends counts the range's own elements. -/
 inductive RunTyped (tc : TypeCells T) (u : T) : List (StepR T) → Prop
-  | nil : RunTyped tc u []
-  | index {b : T} {k : Sym} {ts : List (StepR T)} : PathTyped tc u ts → RunTyped tc u (.index b k :: ts)
-  | range (b : T) (lo hi : Sym) : RunTyped tc u [.range b lo hi]
-  | measure (m : Nat) : RunTyped tc u [.measure m]
+  | many {rs : List (StepR T)} : RangesOnly rs → RunTyped tc u rs
+  | picked {b : T} {k : Sym} {rs ts : List (StepR T)} : RangesOnly rs → PathTyped tc u ts →
+      RunTyped tc u (rs ++ .index b k :: ts)
+  | counted {rs : List (StepR T)} (m : Nat) : RangesOnly rs → RunTyped tc u (rs ++ [.measure m])
 
 /-- The steps are typed from what a reference holds, whose places have the type
 `u`. -/
@@ -213,14 +298,18 @@ theorem FromTyped.plain {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped t
     clear h
     intro r hr
     cases run with
-    | nil => cases hr
-    | index rest =>
-      rcases List.mem_cons.1 hr with rfl | hr
-      · rfl
-      · exact PathTyped.plain rest r hr
-    | range | measure =>
-      rw [List.mem_singleton.1 hr]
-      rfl
+    | many ranges => exact ranges.plain r hr
+    | picked ranges rest =>
+      rcases List.mem_append.1 hr with hr | hr
+      · exact ranges.plain r hr
+      · rcases List.mem_cons.1 hr with rfl | hr
+        · rfl
+        · exact PathTyped.plain rest r hr
+    | counted m ranges =>
+      rcases List.mem_append.1 hr with hr | hr
+      · exact ranges.plain r hr
+      · rw [List.mem_singleton.1 hr]
+        rfl
 
 /-! ## Positions -/
 
@@ -277,7 +366,7 @@ def Goes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String 
   match d.mode with
   | none => Seen σ tc (Shaped tc) idx val ty o ts ∧ PathTyped tc t ts
   | some _ => RunSeen σ tc (Shaped tc) idx val ty o ts ∧ (∃ u, tc.elem t = some u ∧ RunTyped tc u ts) ∧
-      ∀ b lo hi, ts = [.range b lo hi] → tc.entryView t = none
+      ∀ b lo hi rest, ts = .range b lo hi :: rest → tc.entryView t = none
 
 /-- An observation and the steps it goes the way of end together, at a place and at no
 measure, each selection with all it selects, and each subscript has the value its symbol

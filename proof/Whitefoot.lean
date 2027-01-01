@@ -975,6 +975,7 @@ public import Whitefoot.StatementHeaders
 public import Whitefoot.HandlePremises
 public import Whitefoot.HandlePremiseForms
 public import Whitefoot.SourceHandles
+public import Whitefoot.OwnProofs.PresentSteps
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.Runs
 public import Whitefoot.OwnProofs.Common
