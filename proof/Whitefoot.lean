@@ -2471,6 +2471,7 @@ public import Whitefoot.DescribeProof.SavedPlaces.Paths
 public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 public import Whitefoot.DescribeProof.SavedPlaces.Direct
 public import Whitefoot.DescribeProof.SavedPlaces.Ranges
+public import Whitefoot.DescribeProof.SavedPlaces.Entries
 public import Whitefoot.DescribeProof.SavedPlaces.Prefix
 public import Whitefoot.DescribeProof.SavedPlaces.Backedge
 public import Whitefoot.DescribeProof.SavedPlaces.Further
