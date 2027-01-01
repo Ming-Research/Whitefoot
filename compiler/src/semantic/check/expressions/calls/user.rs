@@ -1206,7 +1206,14 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             }
             if !refused.is_empty() {
-                return self.refuse_call_pair(node, target_exchange, left, &refused, &formal, bindings);
+                return self.refuse_call_pair(
+                    node,
+                    target_exchange,
+                    left,
+                    &refused,
+                    &formal,
+                    bindings,
+                );
             }
             if open.is_empty() {
                 continue;

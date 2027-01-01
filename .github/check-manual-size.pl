@@ -2,7 +2,7 @@
 # The language manual under docs/manual/ keeps three size limits, so that it
 # stays a book an agent reads whole: a `whitefoot` example holds at most
 # 20 lines, a file at most 16 KiB and the whole manual at most 192 KiB. Raising
-# a limit is the owner's decision.
+# a limit is the owner's decision; this file is the one place that states them.
 #
 # A file is every path `git ls-files docs/manual` lists, of any extension, and
 # its size is its bytes. The example limit reads Markdown files: a fence is a
@@ -129,8 +129,8 @@ sub self_test {
          { map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 12 },
          []],
         ['a manual one byte over the total fails',
-         { (map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 12),
-           'docs/manual/g.md' => padded(1, '') },
+         { (map { ("docs/manual/f$_.md" => padded($FILE_BYTES, '')) } 1 .. 11),
+           'docs/manual/g.md' => padded($FILE_BYTES - 1, ''), 'docs/manual/h.md' => padded(2, '') },
          ['docs/manual: 196609 bytes in all']],
     );
     delete @ENV{qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE)};
