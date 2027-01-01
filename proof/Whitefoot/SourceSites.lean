@@ -244,7 +244,7 @@ def memberLater (prm : RowParams) (src : Source) (f : SourceFn) (outer : List So
     match posInfo f p with
     | none => none
     | some pi =>
-      if (partMove? pi.scope pi.stmt).isSome || (c.bindsReference || pi.stmt.prod == "invariant_stmt") then none
+      if (partMove? pi.scope pi.stmt).isSome || (!c.outputsKnown || pi.stmt.prod == "invariant_stmt") then none
       else some (c.view, Thunk.mk fun _ => c.proved)
   | .iteration _ => if c.bindsReference then none else some (c.view, Thunk.mk fun _ => c.proved)
 
