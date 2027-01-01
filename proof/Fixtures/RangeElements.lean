@@ -63,7 +63,7 @@ def meets (alter : List (String × Option Whitefoot.Ty)) : Option (Bool × Bool)
   return ((typeEquations prm sp src f (given prm sp src f) fun _ => none).all fun (x, y) => x.isSome && same x y,
     (typedExprs f).all fun x => match borrowedRun x.2, sp.exprTy f x.1 x.2 with
       | some run, some ty => same ((σ.referent ty).bind σ.element) ((sp.exprTy f x.1 (placeExpr run.base)).bind σ.element) &&
-          ((σ.referent ty).bind σ.element).isSome
+          ((σ.referent ty).bind σ.element).isSome && ((σ.referent ty).bind σ.entryElement).isNone
       | _, _ => true)
 
 def element := "v[1_u64..3_u64][0_u64]"

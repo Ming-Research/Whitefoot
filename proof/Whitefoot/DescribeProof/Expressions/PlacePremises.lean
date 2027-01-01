@@ -250,8 +250,9 @@ def RunTargets : Prop :=
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
-/-- The acts that form a run name what the run is taken of and the run made, after its base
-and its endpoints (#2272). -/
+/-- The acts that form a run of storage name what the run is taken of and the run made, after
+its base and its endpoints (#2272). Of a run that a reference holds this is proved
+(`RunActsOf.of_run`). -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
@@ -264,6 +265,8 @@ def RunsNamed : Prop :=
     ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
     (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
+    (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
+    (∀ rb es ks, h ≠ .range rb es ks) →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out

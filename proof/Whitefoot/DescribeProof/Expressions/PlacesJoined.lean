@@ -106,7 +106,8 @@ structure CutFacts : Prop where
         formalPlace (R.setting src) st v c r at_.path = some kp.place ∧
           ∀ h ty, c.capture d = some h → (st.rootVer r).bind st.tyOf = some ty →
             ReferentThere (R.setting src) c.store ty h
-  /-- The acts that form a run name it, after its base and its endpoints. -/
+  /-- The acts that form a run name it, after its base and its endpoints, where some
+  valuation stands there. -/
   runs : ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
     (q, written e) ∈ typedExprs fn → RowOrigin R src f fn rd q written e → e.prod = "expr" →
@@ -118,6 +119,7 @@ structure CutFacts : Prop where
     ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out →
     (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
+    (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
@@ -313,7 +315,7 @@ theorem runCut_of (given : OperandPremises env start received m prior s f K fn r
   -- a covered input the walk needs no identification of a parent.
   by_cases input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v
   · obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ says taken
-      (given.inRow edge2 stands) stand
+      (given.inRow edge2 stands) stand input
     exact asks_of_named given is borrowed mem parts.lower parts.upper edge stand named formed
   · exact parts.forms.uncovered input _ h z u
 
@@ -516,7 +518,7 @@ theorem runs_found (given : OperandPremises env start received m prior s f K fn 
   refine Evaluated.map (g := fun h => h) (g' := fun h => h) ran ?_ fun x y same => ?_
   · rintro st1 _ v h ⟨⟨rb, es, ks, rfl⟩, content⟩
     refine ⟨content, fun t type => ?_⟩
-    obtain ⟨target, refers⟩ := run_referent prem.reads hf held_ is borrowed mem' ((types e).symm.trans type)
+    obtain ⟨_, _, refers, _⟩ := run_referent prem.reads hf held_ is borrowed mem' ((types e).symm.trans type)
     exact range_typed prem.laws refers rb es ks
   · rw [same]
     exact .refl _

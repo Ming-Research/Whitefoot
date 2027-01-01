@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.ElementsKnown
 public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
+public import Whitefoot.DescribeProof.Expressions.RunRanges
 
 /-!
 # The step for places from its named premises (part L8, #2200)
@@ -57,7 +58,17 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         rw [root] at none_
         cases none_) reached content
     exact formal_base P.through prem.laws cut goes use holds covers reached content base root formal to
-  runs := P.runs
+  runs := by
+    intro name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u
+      parts borrowed mem origin is edge placed base of_ says ends row stand input
+    cases h with
+    | range rb es ks =>
+      exact parts.of_run given P.held P.through.live P.through.captures P.through.parameters is borrowed mem origin edge
+        placed base of_ says ends row stand input
+    | owned w =>
+      exact P.runs parts borrowed mem origin is edge placed base of_ says ends row stand input fun _ _ _ bad => by cases bad
+    | ref p ks =>
+      exact P.runs parts borrowed mem origin is edge placed base of_ says ends row stand input fun _ _ _ bad => by cases bad
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content
 
