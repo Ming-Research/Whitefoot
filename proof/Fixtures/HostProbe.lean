@@ -175,6 +175,10 @@ def drive (c obs : LinkedCode SourcePt) (b : Built) (argv : List String) :
           let some z' := reply false argv name vs' | return "projection"
           y := z'
           idx := (m.counts st.origin).hostCalls
+    if let .host k _ _ _ none := st.mode then
+      idx := k
+      x := .owned (pack [.unit] okTag)
+      y := x
     let env (v : Held) : Env := { inputs := { hostOutcome := fun o k => if o == [] && k == idx then v else .owned .unit } }
     let some next := Kernel.pick c (env x) m | return s!"stop {reprStr (stopsOf c (env x) m)} after {observed}"
     let some again := Kernel.pick c (env y) r | return "erased stop"
