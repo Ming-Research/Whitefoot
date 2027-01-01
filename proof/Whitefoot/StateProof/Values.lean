@@ -508,10 +508,16 @@ private theorem fixedFactor_value (hl : StateLaws σ) {st : State σ} {a : Arriv
       cases h : Val.ofOwned w with
       | other obj => rw [evalRel, val, h] at up; cases up
       | int k =>
+        have negative : evalVal σ.toRelSetting fr (.sub (.lit 128 true 0) (.name n.name)) =
+            some (.int (0 - k)) := by
+          rw [evalVal, val, h]
+          rfl
         rw [evalRel, val, h] at up
-        rw [evalRel, evalVal, val, h] at lo
-        simp [evalVal, Cmp.eval] at up
-        simp [evalVal, Cmp.eval, Val.asInt] at lo
+        rw [evalRel, negative] at lo
+        change some (decide (k ≤ z)) = some true at up
+        change some (decide (0 - k ≤ neg)) = some true at lo
+        have upperBound := of_decide_eq_true (Option.some.inj up)
+        have lowerBound := of_decide_eq_true (Option.some.inj lo)
         congr 1
         omega
     · cases fixed
