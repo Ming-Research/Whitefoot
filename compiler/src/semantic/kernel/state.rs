@@ -47,6 +47,7 @@ mod unread;
 #[cfg(test)]
 mod validate;
 pub(crate) mod values;
+pub(crate) mod words;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

@@ -1131,7 +1131,7 @@ impl State<'_> {
         let mut arguments = Vec::with_capacity(written.len());
         for (position, naming) in written {
             let namings = vec![naming];
-            let nodes = match self.row_entries(call, position)? {
+            let nodes = match self.row_entries(call, position, Entries::Writes)? {
                 Some(entries) => self
                     .written_nodes(root, &namings, &entries)?
                     .map(|nodes| (nodes, entries)),

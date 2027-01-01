@@ -20,15 +20,20 @@ use super::model::{
 use super::places::{PlaceMap, ResolvedPlace};
 use crate::NodePath;
 
+pub(crate) mod added;
 pub(in crate::semantic) mod recognize;
 pub(in crate::semantic) mod split;
 pub(in crate::semantic) mod storage;
 #[cfg(test)]
 pub(crate) mod table;
 
+pub(crate) use added::{
+    AddedConflict, AddedPair, AddedRead, AddedRefusal, KeptEnd, KeptPath, KeptStep, RefusedPair,
+};
 pub(crate) use recognize::{ConditionalCall, conditional_call};
 pub(crate) use storage::CallStoragePair;
 
+use added::Readers;
 use recognize::{call_projection, nested_bodies};
 use split::Splits;
 use storage::CalleeBoundary;
@@ -49,6 +54,9 @@ pub(crate) struct FunctionOverlap {
     pub(crate) storage: Vec<CallStoragePair>,
     /// The counted loops whose iterations may overlap.
     pub(crate) loops: Vec<LoopOverlap>,
+    /// The statements of a run or pair a split inside one of them keeps in
+    /// order.
+    pub(crate) added: Vec<RefusedPair>,
 }
 
 /// One statement that may be a member of an overlapped group.
@@ -75,6 +83,9 @@ pub(crate) struct LoopOverlap {
     pub(crate) split: Split,
     /// As [`PermittedLoop::entered`] has them.
     pub(crate) entered: Vec<NodePath>,
+    /// The reads of splits inside an iteration, and of references it forms,
+    /// that another iteration may write; none where this loop does not split.
+    pub(crate) added: Vec<AddedRefusal>,
 }
 
 /// How the iterations of a permitted loop are divided.
@@ -129,6 +140,8 @@ pub(crate) struct IndexedReduction {
     pub(crate) fields: Vec<u32>,
     pub(crate) value_type: CheckedType,
     pub(crate) kind: IndexedFamilyKind,
+    /// Every write that updates this family.
+    pub(crate) updates: Vec<SharedWrite>,
     /// Calls updating this family; phase 2 uses their referent substitutions.
     pub(crate) calls: Vec<IndexedCall>,
 }
@@ -144,6 +157,8 @@ pub(crate) struct IndexedCall {
     /// callee root path yields the enclosing IndexedReduction's root; its
     /// fields are the unchanged callee-to-caller cell projection.
     pub(crate) actual: ResolvedPlace,
+    /// What a leaf's copy of the block keeps for the callee, below `actual`.
+    pub(crate) kept: Vec<KeptPath>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -197,6 +212,7 @@ pub(crate) struct Permitted {
     pub(crate) runs: Vec<Vec<NodePath>>,
     pub(crate) storage: Vec<CallStoragePair>,
     pub(crate) loops: Vec<PermittedLoop>,
+    pub(crate) added: Vec<AddedPair>,
 }
 
 /// One write of a cell that two iterations may both write: a `set`, or what a
@@ -223,6 +239,10 @@ pub(crate) struct PermittedLoop {
     /// a map another iteration may access too: selecting one to write may move
     /// the others.
     pub(crate) entered: Vec<NodePath>,
+    /// The reads that splits inside an iteration would add, and those of the
+    /// references it forms, that are not apart from another iteration's
+    /// writes.
+    pub(crate) added: Vec<AddedConflict>,
 }
 
 impl ProgramOverlap {
@@ -231,17 +251,66 @@ impl ProgramOverlap {
     pub(crate) fn of(
         functions: &[CheckedFunction],
         boundaries: &[CalleeBoundary],
-        permitted: Vec<Permitted>,
+        mut permitted: Vec<Permitted>,
     ) -> Self {
         let splits = Splits::new(functions);
-        Self {
-            functions: functions
-                .iter()
-                .zip(permitted)
-                .map(|(function, permitted)| {
-                    FunctionOverlap::of(function, boundaries, &splits, permitted)
+        let added = permitted
+            .iter_mut()
+            .map(|permitted| {
+                let loops = permitted
+                    .loops
+                    .iter_mut()
+                    .map(|counted| std::mem::take(&mut counted.added))
+                    .collect::<Vec<_>>();
+                (loops, std::mem::take(&mut permitted.added))
+            })
+            .collect::<Vec<_>>();
+        let mut overlaps = functions
+            .iter()
+            .zip(permitted)
+            .map(|(function, permitted)| {
+                FunctionOverlap::of(function, boundaries, &splits, permitted)
+            })
+            .collect::<Vec<_>>();
+        // Which loops split decides which reads are made.
+        let mut readers = Readers::new(functions, boundaries, &overlaps);
+        let mut refused = Vec::with_capacity(added.len());
+        for (index, (loops, pairs)) in added.into_iter().enumerate() {
+            let loops = loops
+                .into_iter()
+                .zip(&overlaps[index].loops)
+                .map(|(conflicts, counted)| {
+                    if !matches!(counted.split, Split::Described { .. }) {
+                        return Vec::new();
+                    }
+                    conflicts
+                        .into_iter()
+                        .filter_map(|conflict| {
+                            readers.refusal(index, Some(&counted.statement), conflict)
+                        })
+                        .collect::<Vec<_>>()
                 })
-                .collect(),
+                .collect::<Vec<_>>();
+            let pairs = pairs
+                .into_iter()
+                .filter_map(|pair| {
+                    Some(RefusedPair {
+                        first: pair.first,
+                        second: pair.second,
+                        refusal: readers.refusal(index, None, pair.conflict)?,
+                    })
+                })
+                .collect::<Vec<_>>();
+            refused.push((loops, pairs));
+        }
+        for (overlap, (loops, pairs)) in overlaps.iter_mut().zip(refused) {
+            for (counted, added) in overlap.loops.iter_mut().zip(loops) {
+                counted.added = added;
+            }
+            overlap.added = pairs;
+        }
+        Self {
+            functions: overlaps,
         }
     }
 
@@ -309,6 +378,7 @@ impl FunctionOverlap {
                         statement: permitted.statement,
                         split,
                         entered: permitted.entered,
+                        added: Vec::new(),
                     }
                 })
                 .collect()
@@ -318,6 +388,7 @@ impl FunctionOverlap {
             runs,
             storage: permitted.storage,
             loops,
+            added: Vec::new(),
         }
     }
 }

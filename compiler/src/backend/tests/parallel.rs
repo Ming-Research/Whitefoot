@@ -1485,7 +1485,7 @@ fn the_sequential_clone_is_the_sequential_lowering() {
     }
 }
 
-/// Under the default policy the two worlds never call each other, and which
+/// With no marked calls or optional controls the worlds stay separate. Which
 /// one runs is decided once. Optional refusal/frontier controls have their own
 /// cases for entering sequential clones without a new runtime demand query.
 ///
