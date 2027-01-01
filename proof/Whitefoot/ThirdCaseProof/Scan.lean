@@ -51,8 +51,9 @@ def comparison (l : Linked) (env : Env) (start : EntryStart) :=
 /-- Expose the constructor of the reply at the one input named by
 InputsAllowed, keeping the byte itself a variable. -/
 def responding (env : Env) (z : Int) : Env :=
-  { env with inputs := { env.inputs with hostOutcome := fun s k =>
-      if s.isEmpty && k == 0 then .owned (exitStatusValue z) else env.inputs.hostOutcome s k } }
+  let reply : StrandId → Nat → Held := fun s k =>
+    if s.isEmpty && k == 0 then .owned (exitStatusValue z) else env.inputs.hostOutcome s k
+  { env with inputs := { env.inputs with hostOutcome := reply } }
 
 theorem responding_eq (env : Env) (z : Int)
     (h : env.inputs.hostOutcome [] 0 = .owned (exitStatusValue z)) : responding env z = env := by
