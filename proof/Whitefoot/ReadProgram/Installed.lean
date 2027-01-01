@@ -136,7 +136,7 @@ theorem originalTarget (prepared : R.codeFor src env.inputs = some c)
     obtain ⟨_, _, _, _, _, _, _, named, same, _, _, _, atEntry, marked, _⟩ :=
       execution_entry prepared lookup k actual
     have eq : pt = entry := TargetKind.supplied.inj (k.symm.trans (same.symm.trans kind))
-    subst pt
+    rw [eq] at k atEntry marked
     exact ⟨old, lookup, k, named, atEntry, marked⟩
 
 #print axioms originalTarget
@@ -169,10 +169,7 @@ theorem tokenAtReturn {c : SiteCode} {saved q : SourcePt} {fn : SourceFn}
   refine List.mem_flatMap.mpr ⟨raw, by simp [placed], ?_⟩
   refine List.mem_filterMap.mpr ⟨(e, i), expr, ?_⟩
   simp [kids, called, head, selected, library, resume, guard]
-  split
-  · rfl
-  · rename_i mismatch
-    exact (mismatch point).elim
+  cases inside : saved.inside <;> rw [inside] at point <;> rw [if_pos point] <;> rfl
 
 #print axioms tokenAtReturn
 
