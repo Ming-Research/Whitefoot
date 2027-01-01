@@ -607,11 +607,11 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro hgiven xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := route.toList ++ gs.map (·.lit), concls, reads := ls, cond })
+        have hJ := below_tuple (s := { vars, guards := route.toList, concls := factConcls gs concls, reads := ls, cond })
           (xs := xs) hI hvars hbase
         have hv : v.holds fact.cond = true := (B.cond_iff hI hcond).1 hgiven
         have ht := hf hv (B.selected hJ hv hroute fun p hp =>
-          hguards p (List.mem_append_left _ hp))
+          hguards p hp)
         rw [hs] at ht
         obtain ⟨g', U', hconc⟩ := B.fact_binders c.binders 0 _ C' vars (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb
           { hJ with
@@ -636,14 +636,21 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         have R := reading_of B (U'.asks true)
         have hgs' : c.guards.mapM (relTr E { C' with needs := true }) = .ok gs := hgs
         have hds' : gs.mapM needOf = .ok ds := hds
+        have hcl' : cl ∈ factConcls gs concls := hcl
+        rcases List.mem_append.1 hcl' with h | h
+        · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
+          obtain ⟨y, hy, hl⟩ := List.mem_flatMap.1 hl
+          obtain ⟨g0, _, hy'⟩ := tr_mapM_mem hgs' hy
+          exact (relTr_den B.laws R g0 y hy').facts l hl
+        obtain ⟨cl', hcl', rfl⟩ := List.mem_map.1 h
         obtain ⟨r, hr, hc1⟩ := skipAll_mem (show skipAll (conclTr E C' false ds.flatten) c.concl = .ok concls
-          from hconcl) cl hcl
+          from hconcl) cl' hcl'
         unfold conclTr at hc1
         obtain ⟨x, hx, hc1⟩ := bind_ok hc1
         split at hc1
         · next ds1 hn =>
-          have hcl' : cl = (x.lit, ds.flatten ++ ds1) := (pure_ok hc1).symm
-          subst hcl'
+          have heq : cl' = (Der.bandAll (x.lit :: x.facts), ds.flatten ++ ds1) := (pure_ok hc1).symm
+          subst cl'
           have hgv : ∀ g0 ∈ c.guards, evalRel σ.toRelSetting g' g0 = some true := by
             intro g0 hg0
             obtain ⟨y, hy, hy'⟩ := tr_mapM_of hgs' hg0
@@ -657,19 +664,23 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
               · cases hd'
             have D := relTr_den B.laws R g0 y hy'
             have hmet : ∀ l ∈ d, l.holds _ := fun l hl =>
-              hcs l (List.mem_append_left _ (List.mem_flatten.2 ⟨d, hd, hl⟩))
+              hcs l (List.mem_append_right _ (List.mem_append_left _ (List.mem_flatten.2 ⟨d, hd, hl⟩)))
             obtain ⟨b, hb⟩ := D.need rfl d hyn hmet
-            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hguards y.lit (List.mem_append_right _ (List.mem_map_of_mem hy)))
+            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hcs y.lit (List.mem_append_left _ (List.mem_map_of_mem hy)))
             rw [hb, h1]
           have D := relTr_den B.laws R r x hx
-          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ hl)
+          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ (List.mem_append_right _ hl))
           obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet
           have ht := hconc r hr (fun t ht => by
             rcases List.mem_append.1 ht with ht | ht
             · obtain ⟨g0, hg0, ht⟩ := List.mem_flatMap.1 ht
               exact rel_valued g0 true (hgv g0 hg0) t ht
             · exact rel_valued r b hb t ht) hgv
-          exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
+          apply holds_and.2
+          intro l hl
+          rcases List.mem_cons.1 hl with rfl | hl
+          · exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
+          · exact D.facts l hl
         · cases hc1
       · cases h
   · cases h
@@ -1075,7 +1086,8 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), ds.flatten ++ x.facts) := (pure_ok hc1).symm
       subst hcl'
       have D := relTr_den B.laws R r x hx
-      have hguard : ∀ l ∈ ds.flatten, l.holds _ := by
+      have hguard : ∀ l ∈ ds.flatten, l.holds
+          (({ vars, guards := [] ++ gs.map (·.lit), concls, reads := ls } : Schema).atTuple I xs) := by
         intro l hl
         obtain ⟨d, hd, hl⟩ := List.mem_flatten.1 hl
         obtain ⟨g0, _, hg0⟩ := skipAll_mem

@@ -121,18 +121,13 @@ def equalRows : List String := ["ensures forall whole(k in 0_u64..a.len): a[k] =
 #eval check "elements with one variant" (elements eachX equalRows [])
 #eval check "elements with one variant, a field unknown" (elements [] equalRows []) { exit := 1 }
 
-/-! A limit (`LEAN-L9/1205.md`): a clause known to hold says nothing of the range
-of an element it reads under its variable, so a guard or a conclusion that rests
-on such a range does not settle. This is so of integers too. The goal's own
-reads have their ranges. -/
-
 def firstX : List String := ["requires a[0_u64].x == r.x"]
 def lowFirst : List String := ["invariant first: band(r.x >= 0_u64, a[0_u64].x <= 3_u64);"]
 def whenEqual : List String := ["requires forall low(k in 0_u64..a.len) when a[k] == r: a[k].x <= 3_u64"]
-#eval check "a guard over each element" (elements (firstX ++ whenEqual) [] lowFirst) { invariant := 1 }
+#eval check "a guard over each element" (elements (firstX ++ whenEqual) [] lowFirst)
 #eval check "a guard over each element, a field unknown" (elements whenEqual [] lowFirst) { invariant := 1 }
 def unlessDifferent : List String := ["requires forall low(k in 0_u64..a.len): bor(a[k] != r, a[k].x <= 3_u64)"]
-#eval check "a conclusion over each element" (elements (firstX ++ unlessDifferent) [] lowFirst) { invariant := 1 }
+#eval check "a conclusion over each element" (elements (firstX ++ unlessDifferent) [] lowFirst)
 #eval check "a conclusion over each element, a field unknown" (elements unlessDifferent [] lowFirst) { invariant := 1 }
 def whenDifferent : List String := ["ensures forall low(k in 0_u64..a.len) when a[k] != b[k]: a[k].x <= 3_u64"]
 #eval check "a goal's guard that never holds" (elements eachX whenDifferent [])
@@ -146,7 +141,6 @@ def fullFirst : List String := ["requires r.a >= 255_u8", "requires a[0_u64].b =
   "requires forall low(k in 0_u64..a.len) when a[k] == r: a[k].b <= 3_u8"]
 def lowByte : List String := ["invariant first: band(r.b >= 0_u8, a[0_u64].b <= 3_u8);"]
 #eval check "a guard over full bytes" (elements ("requires a[0_u64].a >= 255_u8" :: fullFirst) [] lowByte bytes "Bytes")
-  { invariant := 1 }
 #eval check "a guard over bytes, one not full" (elements fullFirst [] lowByte bytes "Bytes") { invariant := 1 }
 
 /-! A limit (`LEAN-L9/1205.md`): the clauses equate `a` and `c` through `b`, which

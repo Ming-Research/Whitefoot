@@ -1033,7 +1033,7 @@ goal's is shown with its reads defined, where what `guards` says holds too. -/
 def conclTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (r : Rel) : Tr σ (Lit × List Lit) := do
   let x ← relTr E { C with needs := true } r
   match x.need with
-  | some ds => return if goal then (Der.bandAll (ds ++ [x.lit]), guards ++ x.facts) else (x.lit, guards ++ ds)
+  | some ds => return if goal then (Der.bandAll (ds ++ [x.lit]), guards ++ x.facts) else (Der.bandAll (x.lit :: x.facts), guards ++ ds)
   | none => .error .none
 
 def needOf (r : RelRes) : Tr σ (List Lit) :=
@@ -1066,6 +1066,11 @@ def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List
     Tr σ (List (Lit × List Lit)) :=
   if goal then rs.mapM (conclTr E C goal guards) else skipAll (conclTr E C goal guards) rs
 
+/-- Each instance gives the ranges of its guards' reads even before the
+guards are settled. Only the original conclusions require the guards. -/
+def factConcls (gs : List RelRes) (cs : List (Lit × List Lit)) : List (Lit × List Lit) :=
+  (gs.flatMap (·.facts)).map (·, []) ++ cs.map fun c => (c.1, gs.map (·.lit) ++ c.2)
+
 /-- A range clause under the condition `cond`, over the clause's own reads
 `locals`. `shown` says that a goal's ranges are known to have values. -/
 def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit) (c : RangeClause) (locals : List Der.Read) :
@@ -1077,7 +1082,8 @@ def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit)
   let gs ← c.guards.mapM (relTr E { C with needs := !goal })
   let ds ← guardNeeds E C goal c.guards gs
   let concls ← conclsTr E C goal ds.flatten c.concl
-  return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
+  return if goal then { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
+    else { vars, guards := route, concls := factConcls gs concls, reads := locals }
 
 /-- A translation of a clause of `k` binders, the clause's own reads added one
 by one as they are met. -/
@@ -2069,27 +2075,19 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var b)]
   | none => .ok []
 
-/-- Whether no arrival takes the inputs of both conditions: they name two inputs
-of one join. -/
-def condsApart (c d : Cond) : Bool := c.any fun t => d.any fun u => t.join == u.join && t.input != u.input
-
-/-- The length read through a reference that joins gave one of several ranges is
-the reference's element count where one of those ranges is the one taken, that
-is under the condition of each of them that holds beside no other. -/
+/-- Where a guarded length holds a value, its reference has a selected
+target, so the value is the reference's element count. -/
 def guardedTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
   match n.kind with
-  | .val (.guarded ts (some y)) =>
+  | .val (.guarded _ (some y)) =>
     match E.st.node? y with
     | some ⟨x, .val (.extent r), ty⟩ =>
-      if σ.sameTy n.ty ty && (defaultHeld σ n.ty).isSome then
-        (ts.filter fun t => t.choice.isNone && (ts.filter fun u => !condsApart t.cond u.cond).length == 1).mapM
-          fun t => do
-            let ls ← condTr E t.cond
-            let v ← E.ver (E.countKey n)
-            let w ← E.ver (E.countKey ⟨x, .val (.extent r), ty⟩)
-            let a ← E.key (.read v [])
-            let b ← E.key (.read w [])
-            return (ls, .eq (Affine.var a - Affine.var b))
+      if σ.sameTy n.ty ty && (defaultHeld σ n.ty).isSome && E.valued [] n.name then do
+        let v ← E.ver (E.countKey n)
+        let w ← E.ver (E.countKey ⟨x, .val (.extent r), ty⟩)
+        let a ← E.key (.read v [])
+        let b ← E.key (.read w [])
+        return [([], .eq (Affine.var a - Affine.var b))]
       else .ok []
     | _ => .ok []
   | _ => .ok []
