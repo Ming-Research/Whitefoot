@@ -873,7 +873,12 @@ impl State<'_> {
     ) -> Result<(Cow<'p, [Step]>, Overlap), StateFailure> {
         let read = self.read_beside(path, written)?;
         let mut overlap = compare(&read, written);
-        if overlap == Overlap::Possible && written.iter().any(|step| matches!(step, Step::Tail(_)))
+        // An earlier pair of subscripts can make the overlap conditional
+        // before comparison stops at the tail.
+        if matches!(
+            overlap,
+            Overlap::Possible | Overlap::Meet { meet: Meet::Stop, .. }
+        ) && written.iter().any(|step| matches!(step, Step::Tail(_)))
         {
             let place = self.places.path(root, written);
             for form in self.read_forms(path)? {
@@ -1736,8 +1741,8 @@ impl State<'_> {
                 let Some(old) = previous.filter(|_| window_root == root) else {
                     return Ok(None);
                 };
-                let read = self.read_beside(path, &window)?;
-                let looked = match compare(&read, &window) {
+                let (read, overlap) = self.beside(root, path, &window)?;
+                let looked = match overlap {
                     Overlap::Disjoint => Looked::Through(old),
                     Overlap::Possible => Looked::Value(self.fresh(content, path)?),
                     // What a row over no part of the path shifts is not read.
@@ -1956,7 +1961,7 @@ impl State<'_> {
 
     /// Whether no place of `written`, whose unknown steps stand for every
     /// path from the known ones to a place of the type they end at, may
-    /// change what `path` below `root` finds [STATE-5].
+    /// change what `path` below `root` finds [STATE-3, STATE-5].
     fn kept_by(
         &mut self,
         root: IrRootId,

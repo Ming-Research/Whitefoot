@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-31 Preserve reads beside a write through an unknown path
+
+Rules: changed STATE-3, STATE-5
+
+Summary: STATE-3 now interprets an unknown tail of a changed place as any path to its retained referent type. Previously only STATE-5 specified this at a loop header. STATE-5 now inherits the comparison from STATE-3. The owner chose one interpretation inside and outside loops in #2445 so that writing through a saved run preserves an unrelated field and the enclosing variant. A location the write can reach still takes the write into account. OWN-7 is unchanged.
+
 ## 2026-12-31 Atomic guards call only functions that declare `repeatable`
 
 Rules: added REP-1; changed GRAM-2, FN-1, FN-4, FN-5, SHARE-2, SHARE-3, TYPE-12, PRE-1, PRE-2

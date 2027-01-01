@@ -7,9 +7,6 @@
 能过：
 
 ```whitefoot
-alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
 fn probe(targets: &Array<u64, 4>, table: &Array<u64, 4>, i: u64) -> result: unit reads(targets), reads(table) contract {
   requires i < 4_u64;
   requires forall valid(j in 0_u64..4_u64): targets^[j] < 4_u64;
@@ -21,18 +18,11 @@ fn probe(targets: &Array<u64, 4>, table: &Array<u64, 4>, i: u64) -> result: unit
   let v = table^[t];
   return unit;
 }
-
-fn main() -> status: ExitStatus pure {
-  return exit_status(code: 0_u8);
-}
 ```
 
 被拒：事实只声明一个下标，步骤却给了两个。
 
 ```whitefoot reject PRF-2
-alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
 fn probe(targets: &Array<u64, 4>, table: &Array<u64, 4>, i: u64) -> result: unit reads(targets), reads(table) contract {
   requires i < 4_u64;
   requires forall valid(j in 0_u64..4_u64): targets^[j] < 4_u64;
@@ -44,10 +34,6 @@ fn probe(targets: &Array<u64, 4>, table: &Array<u64, 4>, i: u64) -> result: unit
   let v = table^[t];
   return unit;
 }
-
-fn main() -> status: ExitStatus pure {
-  return exit_status(code: 0_u8);
-}
 ```
 
 ## 自动事实已经证明的目标不用写证书
@@ -57,27 +43,17 @@ fn main() -> status: ExitStatus pure {
 能过：
 
 ```whitefoot
-alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
 fn retain(value: u64, limit: u64) -> result: unit pure contract {
   requires value <= limit;
 } {
   invariant upper_bound: value <= limit;
   return unit;
 }
-
-fn main() -> status: ExitStatus pure {
-  return exit_status(code: 0_u8);
-}
 ```
 
 被拒：把入口已有的关系又写进了证书。
 
 ```whitefoot reject PRF-1
-alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
 fn retain(value: u64, limit: u64) -> result: unit pure contract {
   requires value <= limit;
 } {
@@ -85,10 +61,6 @@ fn retain(value: u64, limit: u64) -> result: unit pure contract {
     use (value <= limit);
   }
   return unit;
-}
-
-fn main() -> status: ExitStatus pure {
-  return exit_status(code: 0_u8);
 }
 ```
 
@@ -123,6 +95,56 @@ fn count(limit: u64) -> result: u64 pure {
     set count = count +wrap 2_u64;
   }
   return count;
+}
+```
+
+## 经引用写入后，写不到的位置仍保留原来的事实
+
+`x` 指向 `a` 或 `b`，写入不会改变 `mark`。
+
+能过：
+
+```whitefoot
+struct Row {
+  a: u64;
+  b: u64;
+  mark: u32;
+}
+
+fn edit(r: &Row, n: u64) -> done: unit writes(r) contract {
+  requires r^.mark == 7_u32;
+  requires r^.a == 2_u64;
+} {
+  let x = &r^.a;
+  for (i in 0_u64..n) {
+    set x = &r^.b;
+  }
+  set x^ = 5_u64;
+  invariant kept: r^.mark == 7_u32;
+  return unit;
+}
+```
+
+被拒：循环可能一次也没执行，这时写到的就是 `a`。
+
+```whitefoot reject REL-6
+struct Row {
+  a: u64;
+  b: u64;
+  mark: u32;
+}
+
+fn edit(r: &Row, n: u64) -> done: unit writes(r) contract {
+  requires r^.mark == 7_u32;
+  requires r^.a == 2_u64;
+} {
+  let x = &r^.a;
+  for (i in 0_u64..n) {
+    set x = &r^.b;
+  }
+  set x^ = 5_u64;
+  invariant kept: r^.a == 2_u64;
+  return unit;
 }
 ```
 
