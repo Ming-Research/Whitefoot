@@ -717,6 +717,7 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     · exact ha
     · exact hb
   have neat := neat_of clean
+  unfold GuardFits at guard
   simp only [stmtRow, routeReturn]
   refine pick edge_forms ?_
   -- As in `SourceCopies.lean`, each alternative first matches the row's head

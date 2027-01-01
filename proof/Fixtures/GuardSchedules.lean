@@ -126,7 +126,7 @@ private def schedule (record taken early : Bool) : Option Bool := do
     guard (failed.machine.shared == 1 && (failed.machine.counts []).acts == 7 &&
       (failed.machine.counts []).started == 5)
     let back ← failed.step c env (.strand [])
-    guard (same back.machine begun.machine && sources back == sources begun && back.machine.atStatement [])
+    guard (same back.machine begun.machine && sources back == sources begun && back.machine.atAtomic [])
     -- It evaluates the guard again only once the state has changed.
     guard ((back.step c env (.strand [])).isNone)
     pure back
@@ -173,7 +173,7 @@ private def besideOthers (record taken : Bool) : Option Bool := do
   let failed ← drive c env met (deliveries taken ++ [[], [], []])
   let back ← drive c env failed [[]]
   let straight ← drive c env begun [[2]]
-  return back.machine.atStatement [2] && same back.machine straight.machine && sources back == sources straight
+  return back.machine.atAtomic [2] && same back.machine straight.machine && sources back == sources straight
 
 #guard [false, true].all fun record => [false, true].all fun taken => besideOthers record taken == some true
 

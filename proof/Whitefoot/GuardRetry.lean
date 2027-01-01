@@ -45,7 +45,7 @@ def Running.advance (c : C) (env : Env) (w : Running P) (src : StepSource) : Opt
   (stepAt c env w.machine src).map fun m => { w with machine := m, past := (src, w.machine) :: w.past }
 
 /-- Whether strand `s` waits at an atomic statement. -/
-def Machine.atStatement (m : Machine P) (s : StrandId) : Bool :=
+def Machine.atAtomic (m : Machine P) (s : StrandId) : Bool :=
   (m.strand? s).any fun st => match st.mode with
     | .atomic .. => true
     | _ => false
@@ -73,7 +73,7 @@ def ofEvaluation (m : Machine P) (s : StrandId) : StepSource → Bool
 which is its point, that step's machine, and the steps after it, oldest first. -/
 def Running.sincePoint (w : Running P) (s : StrandId) :
     Option (List (StepSource × Machine P) × Machine P × List StepSource) := do
-  let i ← w.past.findIdx? fun (src, m) => src == .strand s && m.atStatement s
+  let i ← w.past.findIdx? fun (src, m) => src == .strand s && m.atAtomic s
   let (_, m) ← w.past[i]?
   return (w.past.drop (i + 1), m, (w.past.take i).reverse.map (·.1))
 
@@ -88,7 +88,7 @@ def Running.takeBack (c : C) (env : Env) (w : Running P) (s : StrandId) : Option
 /-- Whether strand `s` waits for a change of the states its guard was false
 of. -/
 def Running.waits (w : Running P) (s : StrandId) : Bool :=
-  w.machine.atStatement s && w.waiting.lookup s == some (w.machine.namedStates s)
+  w.machine.atAtomic s && w.waiting.lookup s == some (w.machine.namedStates s)
 
 /-- Whether strand `s` stands at a guard whose call returned false. -/
 def Machine.atFalseGuard (c : C) (env : Env) (m : Machine P) (s : StrandId) : Bool :=
@@ -160,12 +160,12 @@ theorem Running.Sound.all : ∀ {l : List StepSource} {w u : Running P}, w.Sound
 /-- What a strand's step at a false guard gives: the steps before its
 statement's point, then every later one that is not the evaluation's. -/
 theorem Running.takeBack_cases {s : StrandId} (back : w.takeBack c env s = some u) :
-    ∃ i n v, w.past[i]? = some (.strand s, n) ∧ n.atStatement s = true ∧
+    ∃ i n v, w.past[i]? = some (.strand s, n) ∧ n.atAtomic s = true ∧
       (((w.past.take i).reverse.map (·.1)).filter fun src => !ofEvaluation n s src).foldlM (Running.advance c env)
         { machine := n, past := w.past.drop (i + 1) } = some v ∧
       u.machine = v.machine ∧ u.past = v.past := by
   unfold Running.takeBack Running.sincePoint at back
-  cases found : w.past.findIdx? fun (src, m) => src == .strand s && m.atStatement s with
+  cases found : w.past.findIdx? fun (src, m) => src == .strand s && m.atAtomic s with
   | none => simp [found] at back
   | some i =>
     obtain ⟨lt, yes, _⟩ := List.findIdx?_eq_some_iff_getElem.mp found

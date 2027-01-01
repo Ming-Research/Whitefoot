@@ -741,6 +741,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     | (with_reducible refine .finish _ ?_
        first
          | exact own (by omega)
+         | exact own (ph := 2) (by omega)
          | exact chosen (by assumption)
          | exact goes (goes_enter C.at' (by assumption))
          | exact afterEnd (by assumption)
