@@ -30,14 +30,14 @@ variable {σ : StateSetting}
 /-! ## The state after the call is the formal's -/
 
 /-- What a binding fixes: each parameter of the formal stays. -/
-def fixed (sig : EntrySig σ) : Fixes :=
+def fixed (sig : EntrySig σ) : DescribeProof.KnownReferents.Fixes :=
   { refers := fun _ _ => False, version := fun _ _ => False, passed := fun _ => False
     stays := fun r => r ∈ sig.params.map (·.1), known := (entryRoots σ sig).known }
 
 theorem fixed_sound (sig : EntrySig σ) : (fixed sig).Sound :=
   ⟨fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ => fun ⟨_, h⟩ => h, fun _ _ _ h => False.elim h⟩
 
-theorem fixed_enters (sig : EntrySig σ) : Enters (fixed sig) sig :=
+theorem fixed_enters (sig : EntrySig σ) : DescribeProof.KnownReferents.Enters (fixed sig) sig :=
   ⟨rfl, fun _ _ _ h => False.elim h, fun _ h => False.elim h, fun _ _ _ => fun ⟨_, h⟩ => h⟩
 
 theorem acts_walk (b : BoundActual σ) : Walks (fixed b.formal) b.acts :=
