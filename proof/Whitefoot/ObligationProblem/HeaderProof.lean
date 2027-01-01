@@ -39,6 +39,8 @@ theorem topOf_int (a : Owned) : intLeaf (topOf a) = intLeaf a := by cases a <;> 
 
 theorem topOf_tag (a : Owned) : (topOf a).tag? = a.tag? := by cases a <;> rfl
 
+theorem topOf_floatAt (a : Owned) (k : Nat) : floatAt k (topOf a) = floatAt k a := by cases a <;> rfl
+
 theorem topOf_range (a : Owned) (ty : σ.Ty) :
     inTypeRange σ (.owned (topOf a)) ty = inTypeRange σ (.owned a) ty := by
   unfold inTypeRange
@@ -538,6 +540,7 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
             · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
             · rw [htag]
             · rw [← topOf_range z, ← topOf_range o, htop]
+            · rw [← topOf_floatAt z, ← topOf_floatAt o, htop]
             · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
             · rfl
         simp only [leaf, hst, hend]

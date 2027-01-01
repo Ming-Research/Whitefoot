@@ -48,12 +48,30 @@ def localValue (x : String) : Act σ := .declare x x x (x ++ " version")
 
 def isTrue (x : String) (holds : String := "True") : Rel := .isV (n x) false holds
 
+open ObligationProblem
+
+/-- Inspect the problem before the derivation. A result read must be linked
+to its application even if the requested relation names only the local. -/
+def translated (st : State σ) (g : Rel) : Option (Env σ × Der.Problem) := do
+  let c ← prepareClauses st [] [] (.rel g)
+  let E := envOf c.state c.typed c.made c.state.facts [] false c.goal
+  let p ← problemOf c.state c.typed [] false c.goal [] c.made
+  return (E, p)
+
+def linked (E : Env σ) (x : String) : Bool :=
+  E.reached.any fun m => m.name == x && (rowTr E m).toOption.any fun ls => !ls.isEmpty
+
 /-! ## One row -/
 
 /-- `let one = v[1]; let made = fge(one, 0.0);`. -/
 def made (reqs : List Stated) : State σ :=
   (entry reqs).applyAll (readOne ++ [.row "made" "fge" ["one", "zero"] (.owned Ty.bool), localValue "made"])
 
+def compared := translated (made [all 1 4 (atLeast (elem "v" (n "k")))]) (isTrue "made")
+#guard compared.any fun (E, _) => E.typed.contains "one" && E.typed.contains "zero"
+#guard compared.any fun (_, p) => p.schemas.length == 1 && p.rows.length == 1
+#guard compared.any fun (E, _) => linked E "made"
+#guard compared.any fun (_, p) => !(Der.complete p .negated).1.formed.isEmpty
 #guard derived (made [all 1 4 (atLeast (elem "v" (n "k")))]) (isTrue "made")
 -- Without the clause, where the element lies outside its range, where it is of
 -- another window, and where it says the other.
@@ -147,6 +165,10 @@ def called (field : String) (st : State σ) : State σ :=
   (st.addNode "p1" (.ver (.region p0 p0 ⟨"p", "rp", none, []⟩ { path := [.field field] })) (.owned pairT)).setRoot "p" "p1"
 def same : Rel := .cmp .eq (n "first") (n "last")
 
+def repeated := translated (twice "ixor" ["x", "k"] ["y", "k"] (put "head" "vh")) same
+#guard repeated.any fun (E, _) => E.typed.contains "x" && E.typed.contains "y"
+#guard repeated.any fun (E, _) => linked E "first" && linked E "last"
+#guard repeated.any fun (_, p) => p.rows.length == 1 && decide p.WellFormed
 #guard [put "head" "vh", called "head"].all fun step =>
   let st := twice "ixor" ["x", "k"] ["y", "k"] step
   st.canon "x" != st.canon "y" && derived st same

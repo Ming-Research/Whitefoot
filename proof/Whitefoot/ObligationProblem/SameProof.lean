@@ -241,6 +241,7 @@ theorem leaf_same (val : Der.Atom → Int) : ∀ (q : List Der.Step) (w w' : Own
       | present => simp only [List.map_cons, Der.Step.val, leaf, partStep, hl, endLeaf, same_range h ty]
       | measure m => cases hn
       | measured m => cases hn
+      | floatAt _ => cases hn
 
 /-! ## Relations -/
 

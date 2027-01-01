@@ -587,7 +587,7 @@ theorem Base.row_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E 
   obtain ⟨h3, h4⟩ := operandValues_some (E.rowArgs name r args) ws h1
   have hvals := fun a (ha : a ∈ E.rowArgs name r args) => B.row_vals hn a (rowArgs_mem ha)
   obtain ⟨h5, h6⟩ := operands_value (f := frameOf σ E.st (evalAll σ v E.st) entry now hist)
-    (E.operandTerm (E.rowDepth - 1)) (E.rowArgs name r args) ws (mapM_length h3) fun p hp =>
+    (E.operandTerm E.rowDepth) (E.rowArgs name r args) ws (mapM_length h3) fun p hp =>
       B.operandTerm_value R.agree _ p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
   have hu := B.laws.row_value r q tys ws w _ _ hkey h2 h5 h6
   have D := rowResult_den R ha (rowOperands_den B.laws R _ x hx fun l hl => hh l (List.mem_append_right _ hl))
@@ -1234,13 +1234,11 @@ theorem Base.typed_copies (B : Base E v entry now hist) {J : Interp}
       split at h1
       · cases h1
         cases hl
-      · obtain ⟨a, ha, rfl⟩ := map_ok h1
-        obtain ⟨n, hn, rfl, hk⟩ := isVal_mem hval
+      · obtain ⟨n, hn, rfl, hk⟩ := isVal_mem hval
         obtain ⟨w, hw, ht⟩ := B.typed n.name hx n (node?_of_mem B.names hn) hk
         have R := (B.reading hJ (c := []) rfl false).toReading
-        rw [List.mem_singleton.1 hl, holds_isOne,
-          R.present ha (B.named_sub hJ hn (Growing.contentValue_some hw) ho), inTypeRange_of_typed B.laws ht]
-        rfl
+        rw [tyOf_of_mem B.names hn] at h1
+        exact presentFacts_hold B.laws R h1 ht (B.named_sub hJ hn (Growing.contentValue_some hw) ho) l hl
     · cases h1
       cases hl
   · cases pure_ok h

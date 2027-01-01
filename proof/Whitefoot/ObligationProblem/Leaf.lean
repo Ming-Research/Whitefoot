@@ -31,6 +31,7 @@ inductive Label where
   | measure (m : String)
   | tag
   | present
+  | floatAt (width : Nat)
   | measured (m : String)
   deriving DecidableEq, Repr
 
@@ -53,6 +54,12 @@ def intLeaf : Owned → Int
   | .float _ b => b
   | _ => 0
 
+/-- A partially observed part need not have the whole base's type. Check
+the representation of the operand at the part itself. -/
+def floatAt (n : Nat) : Owned → Int
+  | .float k _ => if k = n then 1 else 0
+  | _ => 0
+
 /-- The integer a measure, a tag or a question gives at the end of a path, or
 0. -/
 def endLeaf (σ : StateSetting) (L : Labels) (w : Owned) (ty : σ.Ty) : PathVal → Int
@@ -62,6 +69,7 @@ def endLeaf (σ : StateSetting) (L : Labels) (w : Owned) (ty : σ.Ty) : PathVal 
     | some (.measure m) => (σ.measure ty m w).getD 0
     | some .tag => ((w.tag?.getD 0 : Nat) : Int)
     | some .present => if inTypeRange σ (.owned w) ty then 1 else 0
+    | some (.floatAt k) => floatAt k w
     | some (.measured m) => if (σ.measure ty m w).isSome then 1 else 0
     | _ => 0
 

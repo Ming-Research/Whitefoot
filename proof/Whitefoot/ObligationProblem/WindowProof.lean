@@ -677,6 +677,7 @@ theorem window_leaf (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
           · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
           · rw [K.tag]
           · rw [← topOf_range b, ← topOf_range a, htop]
+          · rw [← topOf_floatAt b, ← topOf_floatAt a, htop]
           · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
           · rfl
       simp only [leaf, hst, hend]

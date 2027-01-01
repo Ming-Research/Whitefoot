@@ -580,14 +580,16 @@ theorem operandRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {
       · next v p ty hs =>
         split at h
         · next n hn =>
-          split at h
-          · next hty =>
-            cases pure_ok h
+          have finish : (∀ l ∈ ds, l.holds I) →
+              (∀ w, Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty →
+                (r.typed = true → σ.typed w ty = true) → ∃ b, w = .float n b) →
+              evalVal σ.toRelSetting f t = some (operandVal (some n) (e.eval I.val)) := by
+            intro given represents
             have A := D.part hs
-            obtain ⟨c, e', w, h1, h2, _⟩ := A.need rfl ds hd hh
+            obtain ⟨c, e', w, h1, h2, _⟩ := A.need rfl ds hd given
             obtain ⟨_, _, h3⟩ := A.read _ _ _ h1
             obtain ⟨h4, _, h5⟩ := h3 w h2
-            obtain ⟨b, rfl⟩ := laws.float_values w ty n (h5 hty) hn
+            obtain ⟨b, rfl⟩ := represents w h4 h5
             unfold Res.num at he
             rw [hs] at he
             obtain ⟨a, ha, rfl⟩ := map_ok he
@@ -599,7 +601,19 @@ theorem operandRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {
             rw [A.val, h1, valueOf_of h2]
             show some (Val.other (.float n b)) = some (Val.other (.float n ((Affine.var a).eval I.val).toNat))
             rw [Der.Affine.eval_var, h7, Int.toNat_natCast]
-          · cases h
+          split at h
+          · next hty =>
+            cases pure_ok h
+            exact finish hh fun w _ fits => laws.float_values w ty n (fits hty) hn
+          · obtain ⟨a, ha, h⟩ := bind_ok h
+            cases pure_ok h
+            apply finish (fun l hl => hh l (List.mem_cons_of_mem _ hl))
+            intro w sub _
+            have yes := holds_isOne.1 (hh _ List.mem_cons_self)
+            rw [R.needed.floatAt_val ha sub] at yes
+            cases w <;> simp [floatAt] at yes
+            subst_vars
+            exact ⟨_, rfl⟩
         · cases h
       · cases h
 

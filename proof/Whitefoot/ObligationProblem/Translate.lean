@@ -419,15 +419,23 @@ def rangeFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty)
   | none, none => .ok []
 
 /-- That a part is present, where some read of the problem asks it. -/
-def presentFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) : Tr σ (List Lit) :=
-  if (labelAt E.labels .present).isSome then (E.endAt C v p .present).map fun a => [isOne a] else .ok []
+def presentFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) : Tr σ (List Lit) :=
+  if (labelAt E.labels .present).isSome then do
+    let a ← E.endAt C v p .present
+    match σ.floatOf ty with
+    | some n =>
+      if (labelAt E.labels (.floatAt n)).isSome then
+        return [isOne a, isOne (← E.endAt C v p (.floatAt n))]
+      else return [isOne a]
+    | none => return [isOne a]
+  else .ok []
 
 /-- What holds of a part that needs `need` to hold a value of its type. -/
 def partFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) :
     Option (List Lit) → Tr σ (List Lit)
   | some ds => do
     let rs ← rangeFacts E C v p ty
-    let ps ← presentFacts E C v p
+    let ps ← presentFacts E C v p ty
     return (rs ++ ps).map (under ds)
   | none => .ok []
 
@@ -898,8 +906,10 @@ def operandRead (E : Env σ) (C : Ctx) (t : Term) : Tr σ RowOperand := do
     let e ← r.num E { C with needs := true }
     if r.sure then return (e, none, ds)
     else match r.shape with
-      | .at _ _ ty => match σ.floatOf ty with
-        | some n => if r.typed then return (e, some n, ds) else .error .none
+      | .at v p ty => match σ.floatOf ty with
+        | some n =>
+          if r.typed then return (e, some n, ds)
+          else return (e, some n, isOne (← E.endAt C v p (.floatAt n)) :: ds)
         | none => .error .none
       | .num _ => .error .none
 
@@ -2832,7 +2842,7 @@ def rowTr (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
     | some (q, tys) =>
       if E.readsRow q || E.repeats n.name r args then do
         let C : Ctx := { needs := true }
-        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (E.operandTerm (E.rowDepth - 1) a) acc) .nil
+        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (E.operandTerm E.rowDepth a) acc) .nil
         let x ← rowOperands E C ts
         let a ← rowResult E C q tys ts x
         let typed := E.typed.contains n.name
@@ -2948,7 +2958,11 @@ def typedCopies (E : Env σ) : Tr σ (List Lit) :=
   if (labelAt E.labels .present).isSome then do
     let ls ← (E.typed.filter E.st.isVal).mapM fun x =>
       match E.nameVer (.node x) with
-      | .ok o => if o.2.isEmpty then .ok [] else (E.endAt {} o.1 o.2 .present).map fun a => [isOne a]
+      | .ok o =>
+        if o.2.isEmpty then .ok []
+        else match E.st.tyOf x with
+          | some ty => presentFacts E {} o.1 o.2 ty
+          | none => .ok []
       | .error _ => .ok []
     return ls.flatten
   else return []
@@ -3075,8 +3089,11 @@ def Env.reached (E : Env σ) : List (SNode σ) :=
         | _ => none
       | _ => none
     | .app _ => none
+  -- Origin lookup can replace a typed operand by a path before the read
+  -- itself is visited. Its existence still witnesses that of its base.
+  let roots := if E.asksEx then E.typed ++ seeds else seeds
   (E.st.nodes.foldl (fun (acc : List String × List (SNode σ)) n =>
-    if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (seeds, [])).2
+    if acc.1.contains n.name then (acc.1 ++ n.reads, acc.2 ++ [n]) else acc) (roots, [])).2
 
 /-! ### Parts that versions leave as they were
 

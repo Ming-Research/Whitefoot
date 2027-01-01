@@ -301,6 +301,15 @@ theorem Reading.present (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
   rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
+theorem Reading.floatAt_val (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {k : Nat}
+    (h : E.endAt C v p (.floatAt k) = .ok a) {w : Owned} {ty : σ.Ty}
+    (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) :
+    I.val a = floatAt k w := by
+  obtain ⟨n, hn, ha⟩ := R.endAt h hs
+  have hl := labelAt_spec hn
+  rw [ha, leaf_end n (by simp only [partStep, hl])]
+  simp only [endLeaf, hl]
+
 /-! ## What a translation says of a term -/
 
 /-- What a translated term that reads a version along a path says of it. -/
@@ -456,14 +465,29 @@ theorem rangeFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p
     cases hl
 
 theorem presentFacts_hold (laws : StateLaws σ) (R : Reading E C f I) {v : Nat} {p : List Der.Step} {ty : σ.Ty}
-    {ls : List Lit} (h : presentFacts E C v p = .ok ls) {w : Owned} (ht : σ.typed w ty = true)
+    {ls : List Lit} (h : presentFacts E C v p ty = .ok ls) {w : Owned} (ht : σ.typed w ty = true)
     (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : ∀ l ∈ ls, l.holds I := by
   unfold presentFacts at h
   split at h
-  · obtain ⟨a, ha, rfl⟩ := map_ok h
-    intro l hl
-    rw [List.mem_singleton.1 hl, holds_isOne, R.present ha hs, inTypeRange_of_typed laws ht]
-    rfl
+  · obtain ⟨a, ha, h⟩ := bind_ok h
+    have one : (isOne a).holds I := by
+      rw [holds_isOne, R.present ha hs, inTypeRange_of_typed laws ht]
+      rfl
+    split at h
+    · next n hn =>
+      split at h
+      · obtain ⟨b, hb, h⟩ := bind_ok h
+        cases pure_ok h
+        intro l hl
+        rcases List.mem_cons.1 hl with rfl | hl
+        · exact one
+        obtain ⟨bits, rfl⟩ := laws.float_values w ty n ht hn
+        rw [List.mem_singleton.1 hl, holds_isOne, R.floatAt_val hb hs]
+        simp [floatAt]
+      · cases pure_ok h
+        simpa using one
+    · cases pure_ok h
+      simpa using one
   · cases h
     intro l hl
     cases hl

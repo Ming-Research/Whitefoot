@@ -510,6 +510,17 @@ theorem Base.named_sub (B : Base E v entry now hist) {f : RelFrame σ.toRelSetti
   intro q
   rw [← B.origin_mem hJ _ _ o ho q, B.mem_content hm (Growing.contentValue_of (hc.trans hw)), ht]
 
+/-- A checked measure may name the same projection as another read. -/
+theorem Base.named_value_sub (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {x : String} {w : Owned} {t : σ.Ty}
+    (hw : contentValue (evalAll σ v E.st) x = some w) (ht : E.st.tyOf x = some t)
+    {o : Nat × List Der.Step} (ho : E.nameVer (.node x) = .ok o) :
+    Sub σ E.labels J o.1 (o.2.map (Der.Step.val J.val)) w t := by
+  obtain ⟨n, hn, rfl⟩ := node_of_content (Growing.contentValue_some hw)
+  rw [tyOf_of_mem B.names hn] at ht
+  cases ht
+  exact B.named_sub hJ hn (Growing.contentValue_some hw) ho
+
 /-! ## Which nodes hold a value -/
 
 /-- A node that has another's content whole. -/
@@ -768,8 +779,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       refine ⟨fun a he => ?_, b, ha, fun o ho => ⟨u, t', fun q => ?_, hu⟩⟩
       · rw [B.ex_val U.toBelow he, Growing.contentValue_of hc]
         rfl
-      rw [← B.origin_mem U.toBelow _ _ o ho q]
-      exact B.mem_named hv ht q
+      exact B.named_value_sub U.toBelow hv ht ho q
   alike := by
     intro x _ _
     rcases alike_cases (E := E) x with eq | ⟨sv, ty, ty', mem, mem', like, reads⟩
@@ -813,8 +823,8 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
               rw [ht] at like
               have eq : s = ty' := (B.laws.same_ty _ _ like).symm
               rw [eq] at ht
-              rw [← B.origin_mem U.toBelow _ _ o ho, ← B.origin_mem U.toBelow _ _ o' hx,
-                B.mem_named hyv hty, B.mem_named hxv ht]
+              rw [B.named_value_sub U.toBelow hyv hty ho [.sel n],
+                B.named_value_sub U.toBelow hxv ht hx [.sel n]]
               have hl := labelAt_spec hn
               rw [leaf_end n (by simp only [partStep, hl]), leaf_end n (by simp only [partStep, hl])]
               simp only [endLeaf, hl, ez, eu]
