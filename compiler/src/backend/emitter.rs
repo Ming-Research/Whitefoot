@@ -1999,6 +1999,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
 
     /// The symbol one call names, and the budget operand it carries.
     ///
+    /// A marked call enters the sequential clone without a budget.
     /// In the clone world a call to a function that also has a clone names the
     /// clone, which is what keeps a clone's whole dynamic extent inside the
     /// sequential world. Inside a budgeted world a call that stays in the
@@ -2029,28 +2030,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             Some(BUDGET_PARAMETER)
         };
         (symbol, budget)
-    }
-
-    pub(super) fn callee_symbol(&self, ordinal: u32, name: &str, site: IrValueId) -> String {
-        self.callee_entry(ordinal, name, site).0
-    }
-
-    /// The symbol one call names, and whether it stays inside this function's
-    /// budgeted component and so carries a budget. A call the lowering marks
-    /// enters the callee's clone from every world; a callee with none hands
-    /// nothing out and has one copy.
-    fn callee_entry(&self, ordinal: u32, name: &str, site: IrValueId) -> (String, bool) {
-        if self.entered_clones.contains(&ordinal) && self.function.sequential_calls.contains(&site)
-        {
-            return (sequential_clone_symbol(name), false);
-        }
-        match (self.sequential_clones, self.grain) {
-            (Some(clones), _) if clones.contains(&ordinal) => {
-                (sequential_clone_symbol(name), false)
-            }
-            (None, Some(grain)) => self.frontiers.callee(ordinal, name, grain),
-            _ => (source_symbol(name), false),
-        }
     }
 
     /// The budget-carrying variant's entry: test the levels this activation
