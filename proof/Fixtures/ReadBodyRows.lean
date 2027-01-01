@@ -421,3 +421,20 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
   "f [0, 0, 0] 0: [controlMatches]"
 
 end Kernel.ReadBodies.Fixtures
+
+namespace Kernel.ReadBodies.Fixtures
+
+private def capRow (kind : String) : String :=
+  let ty : Ty := .named (.prelude kind) [int 64] [.lit 3] []
+  let how := measureOf (cellsOf (Modules.Fixtures.Forms.programOf "")) ty "cap"
+  let prm := { params with measure := fun _ _ => how }
+  let a := Tree.node "atom" [.node "place" [.node "pbase" [wordLeaf "s"], .node "pstep" [wordLeaf ".", wordLeaf "cap"]]]
+  let row : Row Unit := withAtom prm default ([], 0) [("s", "s")] 20 a fun h => .write (.binding ([], 0) "n") h (.finish (.goto ()))
+  match row with
+  | .read p _ => if p == (Place.binding ([], 0) "s").below [Layout.cap] then "read cap" else "another read"
+  | .write _ (.owned (.int 64 false 3)) _ => "constant 3 without a read"
+  | _ => "another row"
+
+#eval OwnFixture.expectEq "fixed Slots and Ring capacity rows" (["Slots", "Ring"].map capRow) ["read cap", "read cap"]
+
+end Kernel.ReadBodies.Fixtures

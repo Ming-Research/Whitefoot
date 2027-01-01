@@ -471,9 +471,27 @@ private def readTwo (x : String) (use : List String) : List String :=
 #eval OwnFixture.expectEq "a parameter's length and a payload in one name"
   (["nums", "bare"].map fun x => judged [x] (readTwo x [])) [("8", []), ("0", [])]
 
--- No write goes through the name after the loop, where it may be the number. The payload alone is written.
+/-- The first unformed act must be the write, with the parameter's own
+number among the targets that rule it out. -/
+private def refusesNumber (st : State σ) : List (Act σ) → Bool
+  | [] => false
+  | a :: rest =>
+    if a.formedIn st then refusesNumber (st.perform a) rest else
+    match a with
+    | .through ref [] _ _ => (st.targetsOf st.nodes.length ref).any fun t => t.numbered && !t.writable
+    | _ => false
+
+private def refusedWrite (x : String) : Bool := Id.run do
+  let some src := sourceOf [x] (readTwo x ["set r^ = 3_u64;"]) | return false
+  let F := spec src
+  let states := Kernel.statesOf F.sym F.derives
+  return F.sym.table.any fun (_, edge) => match edge with
+    | .step p acts => p.fn == "main" && p.pos == [3] && (states.lookup p).any fun st => refusesNumber st acts
+    | _ => false
+
 #eval OwnFixture.expectEq "a write through a name that may be the number of entries"
-  (["nums", "bare"].map fun x => (lacks [x] (readTwo x ["set r^ = 3_u64;"])).isEmpty) [false, false]
+  (["nums", "bare"].map refusedWrite) [true, true]
+#eval OwnFixture.expectEq "diagnose write" (["nums", "bare"].map fun x => lacks [x] (readTwo x ["set r^ = 3_u64;"])) []
 #eval OwnFixture.expectEq "a write through a saved payload"
   (judged ["nums"] (within "&nums^[0_u64]" "v" ["let r = v;", "for @each (k in 0_u64..2_u64) {", "  set r = v;", "}",
     "set r^ = 3_u64;", "return r^;"] ++ ["return 9_u64;"])) ("3", [])
