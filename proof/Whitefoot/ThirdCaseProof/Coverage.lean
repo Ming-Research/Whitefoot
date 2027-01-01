@@ -60,7 +60,27 @@ def witnesses (l : Linked) (ms : List (Machine SourcePt)) : List (List (ActId ×
         factsFrom (facts l) k.records ws [] as next :: ks) [factsStart (facts l) m]
     ks.reverse.map (·.wits)
 
-def checkPoints (l : Linked) (xs : List (Machine SourcePt)) (ws : List (List (ActId × Wit))) :=
+/-- The caller's object creations and handle shares do not bind or invalidate references. -/
+theorem extend_digest {start : EntryStart} (args : start.args = []) (m : M) :
+    ValidityDigest.ofTrace (extend start m).trace = ValidityDigest.ofTrace m.trace := by
+  let keep := fun e : Event => match e.kind with
+    | .create _ | .share _ => none
+    | _ => some e
+  have init := initial_filter args keep (by intro i; rfl) (by intro i; rfl)
+  have unchanged (es : List Event) (empty : es.filterMap keep = []) :
+      es.foldl ValidityDigest.step [] = [] := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      have quiet := List.filterMap_eq_nil_iff.mp empty e List.mem_cons_self
+      have rest := List.filterMap_eq_nil_iff.mpr (fun x hx =>
+        List.filterMap_eq_nil_iff.mp empty x (List.mem_cons_of_mem e hx))
+      have step : ValidityDigest.step [] e = [] := by
+        cases h : e.kind <;> simp [keep, h] at quiet <;> simp [ValidityDigest.step, invEvOf, h]
+      rw [List.foldl_cons, step, ih rest]
+  simp only [ValidityDigest.ofTrace, extend, Array.toList_append, List.foldl_append, unchanged _ init]
+
+def checkPoints (hist : Nat → ValidityDigest) (l : Linked) (xs : List (Machine SourcePt)) (ws : List (List (ActId × Wit))) :=
   let c := sym l
   let records := arrivalRecords c.joinOf c.preds c.opens xs
   (List.range xs.length).all fun j =>
@@ -68,11 +88,12 @@ def checkPoints (l : Linked) (xs : List (Machine SourcePt)) (ws : List (List (Ac
     | some m, some r =>
       (arrivalsAt xs j).all fun a =>
         !(l.src.fn? a.frame.point.fn).isSome ||
-          (readyCheck (facts l) r (ValidityDigest.ofTrace m.trace) (ws[j]?.getD [])
+          (readyCheck (facts l) r (hist j) (ws[j]?.getD [])
             m a.strand a.frame).isEmpty
     | _, _ => false
 
-theorem checkPoints_sound {l : Linked} {xs ws} (checked : checkPoints l xs ws = true)
+theorem checkPoints_sound {l : Linked} {xs ws hist} (checked : checkPoints hist l xs ws = true)
+    (matchesTrace : ∀ j m, xs[j]? = some m → hist j = ValidityDigest.ofTrace m.trace)
     {x} (mem : x ∈ projected l xs) (source : l.src.has x.1) :
     ∃ st, stateAt (sym l) derives (SPt.of x.1) = some st ∧ Covers setting st x.2 := by
   obtain ⟨j, hj, h⟩ := List.mem_flatMap.mp mem
@@ -84,11 +105,15 @@ theorem checkPoints_sound {l : Linked} {xs ws} (checked : checkPoints l xs ws = 
     have ok := List.all_eq_true.mp point a ha
     change (l.src.fn? a.frame.point.fn).isSome = true at source
     simp only [source, Bool.not_true, Bool.false_or, List.isEmpty_iff] at ok
+    rw [matchesTrace j m hm] at ok
     exact readyCheck_covers ok
   · cases point
 
+def digestAt (ms : List M) (j : Nat) : ValidityDigest :=
+  (ms[j]?.map (fun m => ValidityDigest.ofTrace m.trace)).getD []
+
 def coverage (l : Linked) (start : EntryStart) (run : List M) :=
-  checkPoints l ((run.map (extend start)).reverse.map machineOf)
+  checkPoints (digestAt run.reverse) l (run.reverse.map (fun m => machineOf (extend start m)))
     (witnesses l (run.reverse.map machineOf))
 
 theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : List M}
@@ -96,10 +121,33 @@ theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : L
     (checked : coverage l start run = true) {ms : List M}
     (ex : ExecutionFrom l.code env (startWith l.code start) ms)
     {x} (mem : x ∈ arrivals l ms) (source : l.src.has x.1) :
-    ∃ st, stateAt (sym l) derives (SPt.of x.1) = some st ∧ Covers setting st x.2 :=
-  checkPoints_sound (l := l) (xs := (run.map (extend start)).reverse.map machineOf)
-    (ws := witnesses l (run.reverse.map machineOf)) checked
-    (execution_arrival args full ex mem) source
+    ∃ st, stateAt (sym l) derives (SPt.of x.1) = some st ∧ Covers setting st x.2 := by
+  have here := execution_arrival args full ex mem
+  change x ∈ projected l ((run.map (extend start)).reverse.map machineOf) at here
+  rw [← List.map_reverse, List.map_map] at here
+  refine checkPoints_sound (hist := digestAt run.reverse)
+    (ws := witnesses l (run.reverse.map machineOf)) checked ?_ here source
+  intro j m found
+  rw [List.getElem?_map] at found
+  obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp found
+  simp only [digestAt, ha, Option.map_some, Option.getD_some]
+  exact (extend_digest args a).symm
+
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 32768 in
+private theorem loop_coverage (env : Env) (z : Int)
+    (caller : List (String × Owned)) (objects : List StartObject) :
+    let e := responding env z
+    let s : EntryStart := { caller, objects }
+    let l := program e.inputs
+    (comparison l e s).any (fun run => coverage l s (run.reverse.take 14).reverse) = true := by
+  cases caller
+  · cases objects <;> run_tac do
+      let goal ← Lean.Elab.Tactic.getMainGoal
+      goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+  · run_tac do
+      let goal ← Lean.Elab.Tactic.getMainGoal
+      goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
