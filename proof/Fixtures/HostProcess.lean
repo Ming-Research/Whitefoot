@@ -96,6 +96,12 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn
+  | "time.clock_share", [] =>
+    let _ ← refId "clock" "time::Clock"
+    return fn
+  | "process.meter_share", [] =>
+    let _ ← refId "meter" "process::MemoryMeter"
+    return fn
   | "process.exit_share", [] =>
     let _ ← refId "exit" "process::ProcessExit"
     return fn
@@ -126,10 +132,18 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     let address ← refId "address" "net::SocketAddress"
     return s!"{fn} {serial} {address}"
   | "net.tcp_accept", [limit] | "net.tcp_connect", [limit] =>
-    let some (_, false) := r.cancellation | throw (IO.userError "unsupported TCP cancellation")
+    let some (_, fired) := r.cancellation | throw (IO.userError "missing connection watch")
     let endpoint ← if name == "tcp_accept" then refId "listener" "net::TcpListener"
       else refId "address" "net::SocketAddress"
-    return s!"{fn} {serial} {endpoint} {← deadline limit}"
+    return s!"{fn} {serial} {endpoint} {← deadline limit} {if fired then 1 else 0}"
+  | "net.receive_next", [Owned.int 64 false lo, Owned.int 64 false hi, limit] =>
+    let some (_, fired) := r.cancellation | throw (IO.userError "missing receive watch")
+    let receiver ← refId "receive" "net::TcpReceive"
+    return s!"{fn} {serial} {receiver} {lo} {hi} {← deadline limit} {if fired then 1 else 0}"
+  | "net.send_once", [Owned.int 64 false lo, Owned.int 64 false hi, limit] =>
+    let some (_, fired) := r.cancellation | throw (IO.userError "missing send watch")
+    let sender ← refId "send" "net::TcpSend"
+    return s!"{fn} {serial} {sender} {← byteArgument r "source"} {lo} {hi} {← deadline limit} {if fired then 1 else 0}"
   | "net.close_receive", [v] | "net.close_send", [v] =>
     let item ← resource ids v (if name == "close_send" then "net::TcpSend" else "net::TcpReceive")
     return s!"{fn} {item.id}"
@@ -369,6 +383,8 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
   | ["limits", soft, hard] =>
     let limits := pack [.int 64 false (← readNat soft), .int 64 false (← readNat hard)]
     return make (pack [limits] okTag) []
+  | ["clock"] => return make (pack []) [item [] "std::time::Clock" (.resource serial)]
+  | ["meter"] => return make (pack []) [item [] "std::process::MemoryMeter" (.resource serial)]
   | ["wall-clock"] => return make (pack []) [item [] "std::time::WallClock" (.resource serial)]
   | ["calendar", n] => return make (← signed64 n) []
   | ["no-offset"] => return make (pack []) []
@@ -403,7 +419,7 @@ private def beginInvocation (inv : Invocation) (cwd executable : String)
   IO.ofExcept (processEntry inv (← readNat drivers) (← readNat pid))
 
 def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
-  let code ← IO.ofExcept (inv.prepare {})
+  let code ← IO.ofExcept (inv.prepare inv.inputs)
   IO.FS.withTempDir fun dir => do
     let cwd ← IO.FS.realPath dir
     let child ← IO.Process.spawn {
@@ -434,7 +450,8 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
           let reply ← exchange (← command inv (← objects.get) id r)
           if reply == ["waiting"] then
             watched.modify ((id, r) :: ·)
-            serial.modify (· + 1)
+            -- An accepted connection introduces three identities when it arrives.
+            serial.modify (· + 3)
           else
             let a ← answer (← objects.get) r id reply
             objects.modify (a.result.identities ++ ·)
@@ -465,7 +482,7 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
           let found := (← responses.get).find? matchesKey
           responses.modify (fun xs => xs.filter fun a => !matchesKey a)
           return found }
-      let result ← executePrepared inv code entry (.generate provider) limit {}
+      let result ← executePrepared inv code entry (.generate provider) limit inv.inputs
       send "end"
       let rc ← child.wait
       unless rc == 0 do throw (IO.userError s!"{inv.id}: host exited {rc}")

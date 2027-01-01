@@ -1,5 +1,6 @@
 import Std.Data.HashSet
 import Fixtures.HostIdentities
+import Fixtures.HostStorage
 import Whitefoot.Prelude.ReaderCode
 import Cases
 
@@ -13,6 +14,11 @@ structure Invocation where
   built : Built
   prepare : Inputs → Except String LinkedSites
   arrange : Conformance.Arrangement
+  storage : StorageSetting := {}
+
+/-- Linking and every step use the same map inputs. -/
+def Invocation.inputs (inv : Invocation) (order : List StrandId := []) : Inputs :=
+  { maps := inv.storage.maps, hostOrder := order }
 
 structure InputValue where
   value : Owned
@@ -44,9 +50,11 @@ structure Frozen where
   id : String
   reading : Modules.Program
   arrange : Conformance.Arrangement
+  storage : StorageSetting
   entry : List (String × InputValue)
   schedule : Array StepSource
   answers : Array Answer
+  counted : Array Counted
   order : List StrandId
   observed : Observed SourcePt
   exit : UInt8
@@ -164,7 +172,8 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String �
   let id := inv.id
   let b := inv.built
   if let .replay f := mode then
-    unless f.id == id && f.reading == b.parts.raw && f.arrange == inv.arrange do
+    unless f.id == id && f.reading == b.parts.raw && f.arrange == inv.arrange &&
+        f.storage == inv.storage do
       throw (IO.userError s!"{id}: invocation mismatch")
   let base := c.sites.base
   let probe := { c with sites := { c.sites with base := { base with params := captureParams base.params } } }
@@ -177,6 +186,9 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String �
   let mut calls : Array (Request SourcePt) := #[]
   let mut replies : Array Reply := #[]
   let mut pending : List (Request SourcePt) := []
+  let mut taken : Array Counted := #[]
+  let accounts := readsStorage b
+  let mut objects : List (ObjId × Ty) := []
   let saved := match mode with | .generate _ => none | .replay f => some f
   for i in [:limit] do
     if t.actual.ended.isSome then break
@@ -220,7 +232,11 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String �
           if actual != expected then
             throw (IO.userError s!"{context}, sources actual {actual}, recorded {expected}")
           throw (IO.userError context)
-      | .generate p => if !r.ends then p.submit r
+      | .generate p =>
+        unless r.ends do
+          match ← checked id (storageReading b c tc inv.storage t.actual objects r.fn) with
+          | none => p.submit r
+          | some _ => pure ()
       calls := calls.push r
       if !r.ends then pending := r :: pending
     let mut values := []
@@ -228,25 +244,38 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String �
       let key := fun (r : Request SourcePt) => r.origin == d.origin && r.call == d.call
       let some r := pending.find? key | throw (IO.userError s!"{id}: no request at {i}")
       unless d.targets == r.targets do throw (IO.userError s!"{id}: write targets at {i}")
-      let answer ← match mode with
-        | .replay f => pure f.answers[answers.size]?
-        | .generate p => if r.waits then pure response else p.receive r true
+      let reading ← checked id (storageReading b c tc inv.storage t.actual objects r.fn)
+      let answer ← match mode, reading with
+        | .replay f, _ => pure f.answers[answers.size]?
+        | .generate _, some n => pure (some ⟨r.origin, r.call, ⟨.int 64 false n, []⟩, []⟩)
+        | .generate p, none => if r.waits then pure response else p.receive r true
       let context := s!"{id} {r.origin} call {r.call} at {reprStr r.point}"
       let some a := answer | throw (IO.userError s!"{context}: missing reply")
+      if let some n := reading then
+        unless a.result.value == .int 64 false n do
+          throw (IO.userError s!"{context}: storage reading mismatch, actual {n}")
       let (v, next) ← checked context (decode b tc ids r a)
       ids := next
       values := [v]
       replies := replies.push v
       answers := answers.push a
       pending := pending.filter (fun r => !key r)
+    if let some n ← checked id (counted c inputs.maps inv.storage t.actual source) then
+      if let .replay f := mode then
+        unless f.counted[taken.size]? == some n do
+          throw (IO.userError s!"{id}: counted input mismatch at {i}, actual {n.value}")
+      taken := taken.push n
+    let inputs := { inputs with inputValue := countedValue taken }
     let plain := values.map Reply.erase
     t ← checked id (t.advance c source (environment inputs plain) (environment inputs values) (plain != values))
+    if accounts then objects := noteObjects b c tc inv.storage t.actual objects
     schedule := schedule.push source
   let some result := t.current.ended | throw (IO.userError s!"{id}: unfinished after {t.steps} steps")
   let order := (history t.actual.trace).map (·.origin)
   let obs : Observed SourcePt := ⟨calls.toList, result, t.current.endedByHost⟩
   if let some f := saved then
     unless order == f.order && schedule == f.schedule && answers.size == f.answers.size &&
+        taken.size == f.counted.size &&
         calls.size == f.observed.calls.length do throw (IO.userError s!"{id}: unconsumed history")
     unless obs.byHost == f.observed.byHost do throw (IO.userError s!"{id}: end mismatch")
     unless obs.returned == f.observed.returned do
@@ -260,15 +289,16 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String �
     unless f.steps == t.steps && f.repeated == t.repeated do
       throw (IO.userError s!"{id}: tracking counts")
     unless code == f.exit do throw (IO.userError s!"{id}: reported exit mismatch")
-  return ⟨id, b.parts.raw, inv.arrange, entry, schedule, answers, order, obs, code, t.steps, t.repeated⟩
+  return ⟨id, b.parts.raw, inv.arrange, inv.storage, entry, schedule, answers, taken, order, obs, code, t.steps, t.repeated⟩
 
 def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mode)
-    (limit : Nat) (inputs : Inputs := {}) : IO Frozen := do
+    (limit : Nat) (order : List StrandId := []) : IO Frozen := do
+  let inputs := inv.inputs order
   let c ← checked inv.id (inv.prepare inputs)
   executePrepared inv c entry mode limit inputs
 
 def verify (inv : Invocation) (record : Frozen) : IO Frozen :=
-  execute inv record.entry (.replay record) record.steps { hostOrder := record.order }
+  execute inv record.entry (.replay record) record.steps record.order
 
 /-- Only the final comparison takes a verdict. -/
 def compareExit (id : String) (expected : Int) (result : Frozen) : Except String Unit := do

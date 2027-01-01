@@ -196,81 +196,22 @@ int wf__body_stop_next_start(wf_stop_result *, wf_value *, wf_value *, const wf_
 void wf__body_stop_next_finish(wf_stop_result *, wf_value *, wf_value *, const wf_deadline *,
                                const wf_cancel_handle *, struct wf_host_operation *);
 
-struct watched_wait {
-    wf_context context;
-    uint64_t id;
-    wf_instant deadline;
-    wf_cancel_handle watch;
-    wf_sleep_result result;
-    wf_value *listener, *factory;
-    wf_deadline bound;
-    wf_stop_result stop;
-    struct watched_wait *next;
-};
-static struct watched_wait *watched_waits;
-
-static void fire_wait(struct watched_wait *s) {
-    if (!wf__shared_try_take(s->watch.state, 1)) fail("cancel state busy");
-    wf__cancel_fire_held(s->watch.state);
-}
-
-static void submit_wait(int stop) {
-    if (!wf__running_context()) wf__context_root_begin();
-    struct watched_wait *s = calloc(1, sizeof(*s));
-    if (!s) fail("wait storage");
-    s->id = number();
-    if (stop) {
-        s->factory = active_factory;
-        s->listener = &lookup(STOP_LISTENER)->value;
-        s->bound = bound();
-    } else s->deadline.ticks = number();
-    s->watch.state = wf__cancel_new();
-    if (number()) fire_wait(s);
-    s->next = watched_waits;
-    watched_waits = s;
-    s->context.driver = &wf_driver_root;
-    wf_context_current = &s->context;
-    struct wf_host_operation *op = wf__context_operation();
-    int state = stop
-        ? wf__body_stop_next_start(&s->stop, s->factory, s->listener, &s->bound, &s->watch, op)
-        : wf__body_sleep_until_start(&s->result, &s->deadline, &s->watch, op);
-    if (state == 2) wf__context_wait(op, s);
-    wf_context_current = &wf_context_root;
-    if (s->context.record) wf_context_adopt_wait(&wf_driver_root, &s->context);
-    else wf_context_ready(&s->context);
-    fputs("waiting", answers);
-}
-
-static void take_wait(void) {
-    if (!watched_waits) fail("no pending wait");
-    wf_context_current = NULL;
-    wf_context *ready;
-    for (;;) {
-        uint64_t epoch = wf_completion_wake_epoch(wf_driver_root.runtime);
-        wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
-        ready = wf_run_take(&wf_driver_root);
-        if (ready) break;
-        wf_bridge_park(epoch, wf_timer_wait_ms(&wf_driver_root));
-    }
-    struct watched_wait **link = &watched_waits;
-    while (*link && &(*link)->context != ready) link = &(*link)->next;
-    if (!*link) fail("unknown wait");
-    struct watched_wait *s = *link;
-    *link = s->next;
-    wf_context_current = ready;
-    fprintf(answers, "%" PRIu64 " ", s->id);
-    if (s->listener) {
-        wf__body_stop_next_finish(&s->stop, s->factory, s->listener, &s->bound, &s->watch, wf__context_operation());
-        if (s->stop.tag) io_error(s->stop.err.error);
-        else fprintf(answers, "stop %u", s->stop.ok.value);
-    } else {
-        wf__body_sleep_until_finish(&s->result, &s->deadline, &s->watch, wf__context_operation());
-        fputs(s->result.tag ? "cancelled" : "unit", answers);
-    }
-    wf_context_current = &wf_context_root;
-    wf__body_close_cancel_watch(&s->watch);
-    free(s);
-}
+int wf__body_tcp_accept_start(wf_accept_result *, wf_value *, wf_value *, const wf_deadline *,
+                              const wf_cancel_handle *, struct wf_host_operation *);
+void wf__body_tcp_accept_finish(wf_accept_result *, wf_value *, wf_value *, const wf_deadline *,
+                                const wf_cancel_handle *, struct wf_host_operation *);
+int wf__body_tcp_connect_start(wf_connect_result *, wf_value *, const wf_value *, const wf_deadline *,
+                               const wf_cancel_handle *, struct wf_host_operation *);
+void wf__body_tcp_connect_finish(wf_connect_result *, wf_value *, const wf_value *, const wf_deadline *,
+                                 const wf_cancel_handle *, struct wf_host_operation *);
+int wf__body_receive_next_start(wf_read_result *, wf_value *, wf_view *, uint64_t, uint64_t,
+                                const wf_deadline *, const wf_cancel_handle *, struct wf_host_operation *);
+void wf__body_receive_next_finish(wf_read_result *, wf_value *, wf_view *, uint64_t, uint64_t,
+                                  const wf_deadline *, const wf_cancel_handle *, struct wf_host_operation *);
+int wf__body_send_once_start(wf_write_result *, wf_value *, const wf_view *, uint64_t, uint64_t,
+                             const wf_deadline *, const wf_cancel_handle *, struct wf_host_operation *);
+void wf__body_send_once_finish(wf_write_result *, wf_value *, const wf_view *, uint64_t, uint64_t,
+                               const wf_deadline *, const wf_cancel_handle *, struct wf_host_operation *);
 
 /* Match the leaf order of TcpConnection and AcceptedConnection. */
 static void connection(uint64_t id, wf_connection pair) {
@@ -303,6 +244,164 @@ static struct slice slice(void) {
     uint64_t end = number();
     if (start > end || end > n) fail("bad byte range");
     return (struct slice){{buf, n}, start, end};
+}
+
+/* The bytes read into a window, from its start to the endpoint reported. */
+static void read_answer(const wf_read_result *r, const wf_view *to, uint64_t start, uint64_t end) {
+    if (!r->tag) {
+        if (r->ok.value < start || r->ok.value > end) fail("read endpoint");
+        fprintf(answers, "read %" PRIu64 " ", r->ok.value);
+        send_bytes((const unsigned char *)to->data + start, r->ok.value - start);
+    } else if (r->err.error.tag) io_error(r->err.error.error);
+    else fputs("eof", answers);
+}
+
+enum wait_kind { SLEEP, STOP, ACCEPT, CONNECT, RECEIVE_BYTES, SEND_BYTES };
+struct watched_wait {
+    wf_context context;
+    uint64_t id;
+    enum wait_kind kind;
+    int started; /* what the start returned: zero when it gave the result */
+    wf_instant deadline;
+    wf_cancel_handle watch;
+    wf_value *object, *factory;
+    wf_deadline bound;
+    struct slice bytes;
+    union {
+        wf_sleep_result sleep;
+        wf_stop_result stop;
+        wf_accept_result accept;
+        wf_connect_result connect;
+        wf_read_result read;
+        wf_write_result write;
+    } result;
+    struct watched_wait *next;
+};
+static struct watched_wait *watched_waits;
+
+static void fire_wait(struct watched_wait *s) {
+    if (!wf__shared_try_take(s->watch.state, 1)) fail("cancel state busy");
+    wf__cancel_fire_held(s->watch.state);
+}
+
+static int start_wait(struct watched_wait *s, struct wf_host_operation *op) {
+    struct slice *b = &s->bytes;
+    switch (s->kind) {
+    case SLEEP: return wf__body_sleep_until_start(&s->result.sleep, &s->deadline, &s->watch, op);
+    case STOP: return wf__body_stop_next_start(&s->result.stop, s->factory, s->object, &s->bound, &s->watch, op);
+    case ACCEPT: return wf__body_tcp_accept_start(&s->result.accept, s->factory, s->object, &s->bound, &s->watch, op);
+    case CONNECT: return wf__body_tcp_connect_start(&s->result.connect, s->factory, s->object, &s->bound, &s->watch, op);
+    case RECEIVE_BYTES: return wf__body_receive_next_start(&s->result.read, s->object, &b->view, b->start, b->end, &s->bound, &s->watch, op);
+    case SEND_BYTES: return wf__body_send_once_start(&s->result.write, s->object, &b->view, b->start, b->end, &s->bound, &s->watch, op);
+    }
+    fail("unknown wait");
+    return 0;
+}
+
+static void finish_wait(struct watched_wait *s, struct wf_host_operation *op) {
+    struct slice *b = &s->bytes;
+    switch (s->kind) {
+    case SLEEP: wf__body_sleep_until_finish(&s->result.sleep, &s->deadline, &s->watch, op); break;
+    case STOP: wf__body_stop_next_finish(&s->result.stop, s->factory, s->object, &s->bound, &s->watch, op); break;
+    case ACCEPT: wf__body_tcp_accept_finish(&s->result.accept, s->factory, s->object, &s->bound, &s->watch, op); break;
+    case CONNECT: wf__body_tcp_connect_finish(&s->result.connect, s->factory, s->object, &s->bound, &s->watch, op); break;
+    case RECEIVE_BYTES: wf__body_receive_next_finish(&s->result.read, s->object, &b->view, b->start, b->end, &s->bound, &s->watch, op); break;
+    case SEND_BYTES: wf__body_send_once_finish(&s->result.write, s->object, &b->view, b->start, b->end, &s->bound, &s->watch, op); break;
+    }
+}
+
+static void wait_answer(struct watched_wait *s) {
+    switch (s->kind) {
+    case SLEEP:
+        fputs(s->result.sleep.tag ? "cancelled" : "unit", answers);
+        break;
+    case STOP:
+        if (s->result.stop.tag) io_error(s->result.stop.err.error);
+        else fprintf(answers, "stop %u", s->result.stop.ok.value);
+        break;
+    case ACCEPT:
+        if (s->result.accept.tag) io_error(s->result.accept.err.error);
+        else {
+            connection(s->id, s->result.accept.ok.value.connection);
+            retain(s->id + 2, ADDRESS, s->result.accept.ok.value.peer);
+            fputs(" peer", answers);
+        }
+        break;
+    case CONNECT:
+        if (s->result.connect.tag) io_error(s->result.connect.err.error);
+        else connection(s->id, s->result.connect.ok.value);
+        break;
+    case RECEIVE_BYTES:
+        read_answer(&s->result.read, &s->bytes.view, s->bytes.start, s->bytes.end);
+        break;
+    case SEND_BYTES:
+        if (s->result.write.tag) io_error(s->result.write.err.error);
+        else fprintf(answers, "progress %" PRIu64, s->result.write.ok.value);
+        break;
+    }
+}
+
+static void submit_wait(enum wait_kind kind) {
+    if (!wf__running_context()) wf__context_root_begin();
+    struct watched_wait *s = calloc(1, sizeof(*s));
+    if (!s) fail("wait storage");
+    s->id = number();
+    s->kind = kind;
+    s->factory = active_factory;
+    if (kind == SLEEP) s->deadline.ticks = number();
+    else {
+        static const enum kind owner[] = {CLOSED, STOP_LISTENER, LISTENER, ADDRESS, RECEIVE, SEND};
+        s->object = &lookup(owner[kind])->value;
+        if (kind == SEND_BYTES) s->bytes = slice();
+        if (kind == RECEIVE_BYTES) {
+            uint64_t start = number();
+            uint64_t end = number();
+            if (start > end || end == SIZE_MAX) fail("read window");
+            void *data = calloc(end + 1, 1);
+            if (!data) fail("read allocation");
+            s->bytes = (struct slice){{data, end}, start, end};
+        }
+        s->bound = bound();
+    }
+    s->watch.state = wf__cancel_new();
+    if (number()) fire_wait(s);
+    s->next = watched_waits;
+    watched_waits = s;
+    s->context.driver = &wf_driver_root;
+    wf_context_current = &s->context;
+    struct wf_host_operation *op = wf__context_operation();
+    s->started = start_wait(s, op);
+    if (s->started == 2) wf__context_wait(op, s);
+    wf_context_current = &wf_context_root;
+    if (s->context.record) wf_context_adopt_wait(&wf_driver_root, &s->context);
+    else wf_context_ready(&s->context);
+    fputs("waiting", answers);
+}
+
+static void take_wait(void) {
+    if (!watched_waits) fail("no pending wait");
+    wf_context_current = NULL;
+    wf_context *ready;
+    for (;;) {
+        uint64_t epoch = wf_completion_wake_epoch(wf_driver_root.runtime);
+        wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
+        ready = wf_run_take(&wf_driver_root);
+        if (ready) break;
+        wf_bridge_park(epoch, wf_timer_wait_ms(&wf_driver_root));
+    }
+    struct watched_wait **link = &watched_waits;
+    while (*link && &(*link)->context != ready) link = &(*link)->next;
+    if (!*link) fail("unknown wait");
+    struct watched_wait *s = *link;
+    *link = s->next;
+    wf_context_current = ready;
+    fprintf(answers, "%" PRIu64 " ", s->id);
+    if (s->started) finish_wait(s, wf__context_operation());
+    wait_answer(s);
+    wf_context_current = &wf_context_root;
+    wf__body_close_cancel_watch(&s->watch);
+    free(s->bytes.view.data);
+    free(s);
 }
 
 static void host_path(const char *fn) {
@@ -511,33 +610,11 @@ static void dispatch_native(const char *fn) {
             retain(id, ADDRESS, r.ok.value);
             fputs("endpoint", answers);
         }
-    } else if (!strcmp(fn, "net.tcp_connect")) {
-        uint64_t id = number();
-        wf_value *address = &lookup(ADDRESS)->value;
-        wf_deadline deadline = bound();
-        wf_cancel_handle watch;
-        wf__body_cancel_never(&watch);
-        wf_connect_result r;
-        wf__body_tcp_connect(&r, active_factory, address, &deadline, &watch);
-        wf__body_close_cancel_watch(&watch);
-        if (r.tag) io_error(r.err.error);
-        else connection(id, r.ok.value);
-    } else if (!strcmp(fn, "net.tcp_accept")) {
-        uint64_t id = number();
-        wf_value *listener = &lookup(LISTENER)->value;
-        wf_deadline deadline = bound();
-        wf_cancel_handle watch;
-        wf__body_cancel_never(&watch);
-        wf_accept_result r;
-        wf__body_tcp_accept(&r, active_factory, listener, &deadline, &watch);
-        wf__body_close_cancel_watch(&watch);
-        if (r.tag) io_error(r.err.error);
-        else {
-            connection(id, r.ok.value.connection);
-            retain(id + 2, ADDRESS, r.ok.value.peer);
-            fputs(" peer", answers);
-        }
-    } else if (!strcmp(fn, "net.close_listener") || !strcmp(fn, "net.close_send") ||
+    } else if (!strcmp(fn, "net.tcp_connect")) submit_wait(CONNECT);
+    else if (!strcmp(fn, "net.tcp_accept")) submit_wait(ACCEPT);
+    else if (!strcmp(fn, "net.receive_next")) submit_wait(RECEIVE_BYTES);
+    else if (!strcmp(fn, "net.send_once")) submit_wait(SEND_BYTES);
+    else if (!strcmp(fn, "net.close_listener") || !strcmp(fn, "net.close_send") ||
                !strcmp(fn, "net.close_receive")) {
         enum kind kind = !strcmp(fn, "net.close_listener") ? LISTENER :
                          !strcmp(fn, "net.close_send") ? SEND : RECEIVE;
@@ -636,12 +713,7 @@ static void dispatch_native(const char *fn) {
         } else {
             wf__body_read_at(&r, active_factory, file, &destination, offset, start, end);
         }
-        if (!r.tag) {
-            if (r.ok.value < start || r.ok.value > end) fail("read endpoint");
-            fprintf(answers, "read %" PRIu64 " ", r.ok.value);
-            send_bytes(data + start, r.ok.value - start);
-        } else if (r.err.error.tag) io_error(r.err.error.error);
-        else fputs("eof", answers);
+        read_answer(&r, &destination, start, end);
         free(data);
     } else if (!strcmp(fn, "io.write_once")) {
         uint64_t stream = number();
@@ -737,9 +809,9 @@ static void dispatch(const char *fn) {
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
     } else if (!strcmp(fn, "time.sleep_until")) {
-        submit_wait(0);
+        submit_wait(SLEEP);
     } else if (!strcmp(fn, "process.stop_next")) {
-        submit_wait(1);
+        submit_wait(STOP);
     } else if (!strcmp(fn, "process.stop_listen")) {
         uint64_t id = number();
         wf_open_result r;
@@ -770,6 +842,12 @@ static void dispatch(const char *fn) {
         if (!s) fail("no such wait");
         fire_wait(s);
         fputs("fired", answers);
+    } else if (!strcmp(fn, "time.clock_share") || !strcmp(fn, "process.meter_share")) {
+        /* Each copy reads the same process clock or memory. */
+        wf_value shared;
+        if (!strcmp(fn, "time.clock_share")) wf__body_clock_share(&shared, &inputs.clock);
+        else wf__body_meter_share(&shared, &inputs.memory_meter);
+        fputs(fn[0] == 't' ? "clock" : "meter", answers);
     } else if (!strcmp(fn, "time.now")) {
         wf_instant value;
         wf__body_now(&value, &inputs.clock);

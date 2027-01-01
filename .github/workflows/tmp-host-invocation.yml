@@ -69,7 +69,8 @@ jobs:
           fs.close_read 12
           net.socket_address_v4 1 127 0 0 1 0
           net.tcp_listen 2 1
-          net.tcp_accept 3 2 1 1
+          net.tcp_accept 3 2 1 1 0
+          wait.take
           net.close_listener 2
           end
           IN
@@ -77,7 +78,7 @@ jobs:
           test "$(cat combined)" = AABB
           test -L c
           cmp c <(printf '\xff\x00')
-          tail -n 12 streams | diff -u - <(printf '%s\n' 'read 3 xff00' 'progress 2' 'progress 2' 'string x636f6d62696e6564' path opened 'read 4 x41414242' unit address opened 'io 12 0 0' unit)
+          tail -n 13 streams | diff -u - <(printf '%s\n' 'read 3 xff00' 'progress 2' 'progress 2' 'string x636f6d62696e6564' path opened 'read 4 x41414242' unit address opened waiting '3 io 12 0 0' unit)
           timeout 60 "$host" <<'IN' > split
           begin x6f7574 x657272 x 1 x61
           io.write_once 1 x4242 0 2 0 0
@@ -91,8 +92,17 @@ jobs:
           net.socket_address_v4 1 127 0 0 1 0
           net.tcp_listen 2 1
           net.listener_address 3 2
-          net.tcp_connect 4 3 0 0
-          net.tcp_accept 6 2 0 0
+          net.tcp_accept 6 2 0 0 0
+          net.tcp_connect 4 3 0 0 0
+          wait.take
+          wait.take
+          net.receive_next 20 6 1 5 0 0 0
+          net.send_once 21 5 x006162 1 3 0 0 0
+          wait.take
+          wait.take
+          net.tcp_accept 23 2 0 0 0
+          wait.fire 23
+          wait.take
           net.local_address 9 4
           net.local_address 10 6
           net.socket_address_ip 8
@@ -108,6 +118,13 @@ jobs:
           end
           IN
           cat endpoints
+          test "$(grep -c '^waiting$' endpoints)" = 5
+          grep -qx '4 connection' endpoints
+          grep -qx '6 connection peer' endpoints
+          grep -qx '20 read 3 x6162' endpoints
+          grep -qx '21 progress 3' endpoints
+          grep -qx '23 io 13 0 0' endpoints
+          sed -i '/^waiting$/d;/^fired$/d;/^20 /d;/^21 /d;/^23 /d' endpoints
           awk 'NR == 9 && $0 != "ipv4 127 0 0 1" {exit 1}
                NR >= 10 && NR <= 13 {if ($1 != "port" || $2 <= 0) exit 1; port[NR]=$2}
                NR > 13 && $0 != "unit" {exit 1}

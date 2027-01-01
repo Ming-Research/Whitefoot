@@ -891,6 +891,7 @@ import Fixtures.HostTransport
 import Fixtures.HostTracking
 import Fixtures.HostTrackingSteps
 import Fixtures.HostIdentities
+import Fixtures.HostStorage
 import Fixtures.HostInvocation
 import Fixtures.HostArguments
 import Fixtures.HostProcess
@@ -914,3 +915,4 @@ import Fixtures.HostCalendarTesting
 import Fixtures.HostIdentityTesting
 import Fixtures.HostTcpTesting
 import Fixtures.HostConnectionTesting
+import Fixtures.HostStorageTesting
