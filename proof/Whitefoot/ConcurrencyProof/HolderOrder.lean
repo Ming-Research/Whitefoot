@@ -126,8 +126,8 @@ theorem frozen_access (t : Turn c env J V den m m' src) (low : m.trace.size ≤ 
   | idle h =>
     rw [h u] at uses
     cases uses
-  | row ran split _ =>
-    have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) a
+  | row deferred ran split _ =>
+    have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred }
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
     simp only [Access.admitted, root, beq_iff_eq] at adm
     simp [Access.writes, adm] at writes

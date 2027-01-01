@@ -3,6 +3,7 @@ module
 public import Whitefoot.ViewsAgree
 public import Whitefoot.OwnProofs.MemberControls
 public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.Unrecorded
 
 /-!
 # Origins at self-tail calls
@@ -56,16 +57,17 @@ theorem SuppliedTurn.of_confined {R : Realized C P Ty} {m : Machine P} {st : Str
     | cons => cases members
   · exact ⟨.inr ⟨values, rfl⟩, fun _ _ _ eq => by cases eq⟩
 
-/-- A source statement, a silent member return or a private library row. -/
+/-- A source statement, a silent member return or a private library row, whose
+row changes no window record. -/
 def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
   ∀ s st f rest, RunningFrame R.code R.env m s st f → st.frames = f :: rest →
-    (∃ fn j c a node, R.nodeOf f.point = some (fn, j) ∧
+    RowUnapplied R.code m st f rest ∧ ((∃ fn j c a node, R.nodeOf f.point = some (fn, j) ∧
       nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) ∧
       checkedRow c fn R.prog R.nodeOf (R.val m f) a node m.store (rowStoreBefore R.code m st f)
         f rest (m.counts f.origin).started (R.result m st f) = true) ∨
     (∃ below tail, rest = below :: tail ∧
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) ∨
-    SuppliedTurn R m st f
+    SuppliedTurn R m st f)
 
 omit [PointReading P] in
 private theorem tail_source {pt : P} {k : Option (ActId × List (Frame P))} {res : RowResult P}
@@ -89,7 +91,7 @@ variable [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 theorem RowsAt.tail {s st f rest u es p args rel} (rows : RowsAt R m)
     (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: rest)
     (ran : R.result m st f = .ok u es (.tail p args rel)) : f.readAct = f.act := by
-  rcases rows s st f rest running frames with ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, _, _, ends⟩ | lib
+  rcases (rows s st f rest running frames).2 with ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, _, _, ends⟩ | lib
   · rw [ran] at ok
     obtain ⟨_, read, _⟩ := checked_control ok
     apply Classical.byContradiction

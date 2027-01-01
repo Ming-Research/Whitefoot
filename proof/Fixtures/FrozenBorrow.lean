@@ -79,8 +79,8 @@ theorem twoEntries : Entry body two "r" (viaCaller "f") zero ∧
       rfl
 
 def event (a : Access) : Event := ⟨[], .access a, [], false⟩
-def take (x : String) : Event := event ⟨.consume, (callerLink x).place, false, false⟩
-def replace (x : String) : Event := event ⟨.write, (callerLink x).place, false, false⟩
+def take (x : String) : Event := event ⟨.consume, (callerLink x).place, false, false, []⟩
+def replace (x : String) : Event := event ⟨.write, (callerLink x).place, false, false, []⟩
 
 theorem intactOne (l : Link) (e : Event) : Intact [l] [e] ↔ l.survives e = true := by
   simp [Intact]

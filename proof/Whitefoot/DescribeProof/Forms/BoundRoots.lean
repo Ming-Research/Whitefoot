@@ -357,9 +357,17 @@ theorem spent_done (d : RowDone C P Ty) (noBegin : ∀ e ∈ d.node.evs, ∀ n p
   have ran : execRow d.st.reach d.start d.m.store [] = .ok d.store d.events d.ctl := d.result
   have empty : u.root? (.binding d.f.act y) = none :=
     emptied_stays path away ⟨a, z, by rw [split]; exact List.mem_append_right _ List.mem_cons_self, taken, whole⟩
+  have immediate : a.deferred = [] := by
+    obtain ⟨_, _, _, c, added, _, _, _, step, mem⟩ := record_access path
+      (show RowEvent.access a z ∈ acc by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
+    have inside : a ∈ RowEvent.accesses added := List.mem_filterMap.2 ⟨_, mem, rfl⟩
+    rw [step.one_access, List.mem_singleton] at inside
+    subst a
+    cases step with
+    | read ha _ _ | consume ha _ _ _ | write ha _ _ | claim ha _ _ _ _ => rw [ha]
   have consumed : Unselected (d.m.emit d.strand ((pre ++ [RowEvent.access a z]).map RowEvent.toEvKind)).trace
       (.binding d.f.act y) :=
-    unselected_emit (ExitHistory.recording d.reached) taken unmarked whole fun _ mem => absurd mem List.not_mem_nil
+    unselected_emit (ExitHistory.recording d.reached) taken unmarked immediate whole fun _ mem => absurd mem List.not_mem_nil
   have same : d.events = (pre ++ [RowEvent.access a z]) ++
       (more ++ RowEvent.ofWrite { kind := .write, place := q } q v) := by
     rw [events, split]

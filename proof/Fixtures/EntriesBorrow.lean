@@ -611,7 +611,7 @@ private def form : Act setting := .refPart "length" "base" [.field "len"] scalar
 private def ready (ks ls : Prelude.KeySet) (x : String) (ls' : Prelude.KeySet) (keys : Place) : Bool :=
   (before x).WellFormed && form.formedIn (before x) &&
     decide (contentIn (evalAll setting (values ks ls) (before x)) ((before x).canon "base") =
-      some (.range ⟨m, true⟩ (places ls') [keys])) &&
+      some (.range ⟨m, none⟩ (places ls') [keys])) &&
     NumberChecks.facts (before x) (arrival ks ls []) (values ks ls) "base" m (places ls') [keys]
 
 /-- The borrow proof on these selections: the act is taken from the facts of the state

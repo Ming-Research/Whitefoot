@@ -62,7 +62,7 @@ private theorem lookup_append {extra : List (Strand P)} (found : m.strand? y = s
 
 def Initial (m : Machine P) (y : StrandId) : Prop :=
   ∃ st, m.strand? y = some st ∧ st.id = y ∧ st.completed = false ∧
-    st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none ∧ st.holding = [] ∧
+    st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none ∧ st.holding = [] ∧ st.windows = [] ∧
     ∃ g : Frame P, st.frames = [g] ∧ g.origin = y ∧ g.act.1 = y
 
 /-- From the machine `a` a step starts at to a machine `m` the step has
@@ -232,7 +232,7 @@ its initial record, and its key. -/
 theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : MemberKey)
     (store : Store) (id : t.id = o ++ [(m.counts o).started])
     (running : t.completed = false ∧ t.pending = [] ∧ t.mode = .run ∧
-      t.member = true ∧ t.resultTo = none ∧ t.holding = [] ∧
+      t.member = true ∧ t.resultTo = none ∧ t.holding = [] ∧ t.windows = [] ∧
       ∃ g : Frame P, t.frames = [g] ∧ g.origin = t.id ∧ g.act.1 = t.id) :
     Kept a (({ m with store, strands := m.strands ++ [t],
                       members := m.members ++ [(t.id, key)] } : Machine P).setCounts o
@@ -267,7 +267,7 @@ theorem Kept.taken (h : Kept a m) (s o : StrandId) (site : Nat) (cells : List Ce
   apply Kept.emit
   refine h.member o _ _ _ ?_ ?_
   · rfl
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, rfl, rfl⟩
 
 theorem Kept.ordered (h : Kept a m) (o : StrandId) (site i : Nat)
     (args : List (String × Held)) : Kept a (inOrderNext m o site i args) := by
@@ -572,7 +572,8 @@ private theorem rowStep_shape {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     (hr : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
     ∃ (v : Machine P) (accs : List Access) (eff' : List Effect),
       (∀ o, v.counts o = m.counts o) ∧ v.members = m.members ∧
-        applyControl env v t f fs ctl accs eff' = .next w eff := by
+        applyControl env v (windowStrand t fs ctl (windowBoundary c m.store store t f fs ctl))
+          f fs ctl accs eff' = .next w eff := by
   simp only [rowStep, hf, hr] at ok
   refine ⟨_, _, _, ?_, ?_, ok⟩
   · exact row_counts m store t.id _ _
@@ -692,6 +693,21 @@ theorem Birth.bornIdle {C P : Type} [Code C P] {c : C} {env : Env} {m next : Mac
   exact ⟨st, lookup, pending⟩
 
 open Birth in
+/-- A taken member that a step of a reachable machine adds has no pending
+window changes of its own, even when the starter does. -/
+theorem Birth.bornWindows {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    ∃ st : Strand P, next.strand? y = some st ∧ st.mode = .run ∧ st.member = true ∧ st.windows = [] := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  obtain ⟨_, st, lookup, _, _, _, mode, member, _, _, windows, _⟩ := (source bound e).added y k mem new taken
+  exact ⟨st, lookup, mode, member, windows⟩
+
+open Birth in
 /-- A taken member that a step of a reachable machine adds begins unfinished,
 running, owing no step and holding no object: an atomic statement of its own
 has not begun. -/
@@ -747,7 +763,7 @@ theorem Birth.bornFrame {C P : Type} [Code C P] {c : C} {env : Env} {m next : Ma
     intro w hw
     obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
     exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
-  obtain ⟨_, st, lookup, _, _, pending, _, member, _, _, frame⟩ :=
+  obtain ⟨_, st, lookup, _, _, pending, _, member, _, _, _, frame⟩ :=
     (source bound e).added y k mem new taken
   exact ⟨st, lookup, member, pending, frame⟩
 

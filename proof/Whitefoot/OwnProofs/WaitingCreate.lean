@@ -159,7 +159,7 @@ theorem state_apart {home : StrandId → StrandId} {k : ObjKind} {o : ObjId} {ho
       EvApart (Readable home id holding) e := by
   intro e he
   rcases List.mem_cons.mp he with rfl | he
-  · refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
+  · refine ⟨?_, ?_, ?_, fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq
@@ -167,7 +167,7 @@ theorem state_apart {home : StrandId → StrandId} {k : ObjKind} {o : ObjId} {ho
     · intro _ eq
       cases eq
   · obtain rfl := List.mem_singleton.mp he
-    refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
+    refine ⟨?_, ?_, ?_, fun _ eq => (by cases eq), fun _ eq => (by cases eq)⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq _

@@ -75,8 +75,8 @@ private theorem issuedHead {E : Env → Prop} {y s : StrandId} {a : ActId} {v : 
     exact ⟨g, _, frames, act⟩
   | atomic _ _ _ is _ _ =>
     refine ⟨i.head, i.rest, ?_, rfl⟩
-    obtain ⟨n, eff, ok, done⟩ := ReplaySteps.rowNextOf i.step i.look i.ran.owes i.ran.mode
-      i.ran.frames i.ran.row
+    obtain ⟨n, eff, ok, done⟩ := ReplaySteps.rowNextOfPlain i.step i.look i.ran.owes i.ran.mode
+      i.ran.frames i.ran.row (by rw [is]; rfl)
     rw [is] at ok
     have out := i.result
     rw [done] at out

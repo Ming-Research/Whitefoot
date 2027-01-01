@@ -140,8 +140,10 @@ theorem step_waits {R : SeqRun C P Ty}
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-                ctl accs eff = .next m₂ e :=
+              applyControl R.env M1
+                (windowStrand { st with frames := f :: callers, steps := st.steps + 1 } callers ctl
+                  (windowBoundary R.code m.store store st f callers ctl))
+                f callers ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl, hss⟩
           have keep : ∀ z ∈ M1.strands, z.atHost → z ∈ m.strands := by

@@ -610,7 +610,7 @@ theorem soleWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
       refine old.set ?_ fun o d h => .inl (rest o d h)
       rw [Machine.dropActivation_strands, Machine.emit_strands]
   row := by
-    intro a r code t evs ctl y h _ _
+    intro a r code t evs ctl y stamp h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ _ none _ _ _ _ _

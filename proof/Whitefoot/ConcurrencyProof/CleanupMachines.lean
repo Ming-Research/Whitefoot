@@ -540,8 +540,8 @@ theorem setStrand_twice (m : Machine P) {v w : Strand P} (h : v.id = w.id) :
   rw [strands]
   rfl
 
-/-- Two records of a strand that differ in the count of its steps alone make
-equivalent machines. -/
+/-- Two records of a strand that differ in the count of its steps and the
+window changes it carries alone make equivalent machines. -/
 theorem alike_setStrand (m : Machine P) {v w : Strand P} (h : v.untimed = w.untimed) :
     Machine.AlikeButCleanup (m.setStrand v) (m.setStrand w) := by
   have id : v.id = w.id := congrArg Strand.id (a₁ := v.untimed) (a₂ := w.untimed) h
@@ -553,14 +553,14 @@ theorem alike_setStrand (m : Machine P) {v w : Strand P} (h : v.untimed = w.unti
     cases m.strand? s with
     | none => rfl
     | some a => by_cases hs : s = v.id <;> simp [hs, h]
-  · show EventsAlike ((m.setStrand v).splitCleanup none (strandEvents m.trace s)).1
-      ((m.setStrand w).splitCleanup none (strandEvents m.trace s)).1
+  · show EventsAlike ((m.setStrand v).splitCleanup none (unrecorded (strandEvents m.trace s))).1
+      ((m.setStrand w).splitCleanup none (unrecorded (strandEvents m.trace s))).1
     rw [split]
     exact EventsAlike.refl _
   · show List.count k (((m.trace.toList.map (·.strand)).eraseDups).flatMap fun s =>
-        ((m.setStrand v).splitCleanup none (strandEvents m.trace s)).2) =
+        ((m.setStrand v).splitCleanup none (unrecorded (strandEvents m.trace s))).2) =
       List.count k (((m.trace.toList.map (·.strand)).eraseDups).flatMap fun s =>
-        ((m.setStrand w).splitCleanup none (strandEvents m.trace s)).2)
+        ((m.setStrand w).splitCleanup none (unrecorded (strandEvents m.trace s))).2)
     simp only [split]
 
 /-! ## A cleanup step of an execution -/

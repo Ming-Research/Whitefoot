@@ -252,7 +252,7 @@ private theorem plain_run (cl : WalkClosed G) {sub? : Option Subscript} {base lo
     simp only [withRun]
     repeat' first
       | exact cl.outside _
-      | exact hk _ (slots_plain hb _ _ _ _)
+      | exact hk _ (slots_plain hb _ _ _ _ _)
       | (refine cl.read (Place.open_of_root (p := q) rfl hq) ?_; intro _ _)
       | split
 
@@ -272,8 +272,8 @@ private theorem plain_entries (cl : WalkClosed G) {k : Place → List Place → 
   | range b es ks =>
     obtain ⟨m, keyed⟩ := b
     cases keyed with
-    | false => exact cl.outside _
-    | true =>
+    | some _ => exact cl.outside _
+    | none =>
       exact hk _ _ (Place.open_of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl)))))
         fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 

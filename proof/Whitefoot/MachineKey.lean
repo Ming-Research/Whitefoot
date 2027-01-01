@@ -115,7 +115,7 @@ private theorem strand_same {x y : Strand P}
   cases x
   cases y
   simp only [Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, hr, rfl, rfl, rfl, rfl, hw, rfl⟩ := h
+  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, hr, rfl, rfl, rfl, rfl, hw, rfl, rfl⟩ := h
   obtain rfl := redirect_eq_of_sameB hr
   simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp,
     resultRelease_same W hw]
@@ -125,7 +125,7 @@ theorem fixUp_of_sameKeyB {m n : Machine P} (h : m.sameKeyB n = true) :
   cases m
   cases n
   simp only [Machine.sameKeyB, Machine.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl, rfl, rfl⟩ := h
+  obtain ⟨rfl, rfl, hs, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl, rfl, rfl, rfl, rfl⟩ := h
   have he := congrArg (List.map fun o : ObjId => (o, W)) hw
   simp only [List.map_map, Function.comp_def] at he
   simp only [Machine.fixUp, map_same (cmp := Strand.compareWith sameMode samePending sameResultRelease)

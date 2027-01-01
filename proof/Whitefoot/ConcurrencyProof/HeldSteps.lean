@@ -289,9 +289,9 @@ theorem Kept.gather {V : Root → Bool} (is : differs cells temps' = V)
     holds.kept fun i r at_ => (each i).choose_spec.2.2 r at_⟩
 
 /-- A step of the base is one step of every run. -/
-theorem held_step (h : Kept cells temps start m n) {base : ι} (here : n base = m) (laws : cells.Lawful)
+theorem held_step [RecordFree C P] (h : Kept cells temps start m n) {base : ι} (here : n base = m) (laws : cells.Lawful)
     (plain : cells.Plain) (roots : ∀ r, differs cells temps r = true → ∃ act x, r = .binding act x)
-    (one : HandleCount.Unique m.store) (raw : stepStrand c env m s = .next m' es)
+    (one : HandleCount.Unique m.store) (raw : stepStrand c env m s = .next m' es) (bare : m.unrecorded = m)
     (kind : HeldStep c cells temps s m m' temps') (inv : Inv m) (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps' start m' n' := by
   cases kind with
@@ -303,13 +303,13 @@ theorem held_step (h : Kept cells temps start m n) {base : ι} (here : n base = 
       cases cell : cells (.binding f.act x) with
       | none => exact .inr (h.plain laws plain here one al mem cell)
       | some _ => exact .inl (beside.copies st f found frames x (by rw [cell]; rfl))
-    obtain ⟨n₁, e₁, al₁⟩ := stepAlikeLoose al raw inv roots beside.began beside.guards loose beside.still beside.live
+    obtain ⟨n₁, e₁, al₁⟩ := stepAlikeLoose al raw bare inv roots beside.began beside.guards loose beside.still beside.live
       inOrder
     exact ⟨n₁, e₁, ⟨_, _, al₁⟩, fun r at_ => kept_right al.store al₁.store at_⟩
   | fresh found run idle frames yields ends goes at_ free =>
     obtain ⟨s₁, evs, ctl, row⟩ := row_of_step raw found run idle frames
     obtain ⟨v, gives, value⟩ := yields.gives h laws here row
-    obtain ⟨n', steps, kept, _⟩ := h.toTemp raw found run idle frames goes at_ free row (gives.congr ends) value
+    obtain ⟨n', steps, kept, _⟩ := h.toTemp raw bare found run idle frames goes at_ free row (gives.congr ends) value
     exact ⟨n', steps, kept⟩
   | again found run idle frames yields ends owned goes at_ old free apart =>
     rename_i st f fs k T O hold C' act own x y kind
@@ -319,7 +319,7 @@ theorem held_step (h : Kept cells temps start m n) {base : ι} (here : n base = 
     cases temp : temps (.binding act x) with
     | some before =>
       obtain ⟨n', steps, kept, _⟩ :=
-        h.toTempOver laws here raw found run idle frames goes owned at_ old temp apart row gives value
+        h.toTempOver laws here raw bare found run idle frames goes owned at_ old temp apart row gives value
       exact ⟨n', steps, kept⟩
     | none =>
       have same : temps.put (.binding own y) none = temps := by
@@ -332,17 +332,17 @@ theorem held_step (h : Kept cells temps start m n) {base : ι} (here : n base = 
           exact (Option.isNone_iff_eq_none.mp (by simpa using apart.2)).symm
         · rfl
       rw [same]
-      obtain ⟨n', steps, kept, _⟩ := h.toTemp raw found run idle frames goes at_ free row
+      obtain ⟨n', steps, kept, _⟩ := h.toTemp raw bare found run idle frames goes at_ free row
         (gives.beside at_ old (by simp [differs, free, temp]) apart) value
       exact ⟨n', steps, kept⟩
   | cell found run idle frames yields ends owned goes at_ old cell free =>
     obtain ⟨s₁, evs, ctl, row⟩ := row_of_step raw found run idle frames
     obtain ⟨v, gives, value⟩ := yields.gives h laws here row
     obtain ⟨n', steps, kept, _⟩ :=
-      h.toCell laws here raw found run idle frames goes owned at_ old cell free row (gives.congr ends) value
+      h.toCell laws here raw bare found run idle frames goes owned at_ old cell free row (gives.congr ends) value
     exact ⟨n', steps, kept⟩
   | mark found run idle frames row goes at_ cell =>
-    exact h.toMark base raw found run idle frames row goes at_ cell
+    exact h.toMark base raw bare found run idle frames row goes at_ cell
   | release temp found owed flat =>
     obtain ⟨identity, combine, T, cell, typed⟩ := h.holds.tempTyped laws temp
     exact h.release here raw temp found owed fun i => by
@@ -359,7 +359,7 @@ theorem held_step (h : Kept cells temps start m n) {base : ι} (here : n base = 
     refine Kept.gather (differs_leave none_) (fun i => ?_) holds
     obtain ⟨ks, ls, al⟩ := h.alike i
     have away : Away cells.varied act := fun x => by simp [CellMap.varied, none_ x]
-    exact endsAlike al raw away inv ending still fun x v mem => h.plain laws plain here one al mem (none_ x)
+    exact endsAlike al raw bare away inv ending still fun x v mem => h.plain laws plain here one al mem (none_ x)
 
 end Step
 
@@ -375,7 +375,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {cells : CellMap} {temps : 
 and every other machine run under that same input order, and at the end they
 differ at the cells and the temporaries there are then. `free` says of the base's
 run that no step is stuck or waits at a guard, and `kind` what each step of it is. -/
-theorem follow_held {At : Temps → Machine P → Prop} {a : Machine P} (laws : cells.Lawful) (plain : cells.Plain)
+theorem follow_held [RecordFree C P] {At : Temps → Machine P → Prop} {a : Machine P} (first : a.unrecorded = a)
+    (laws : cells.Lawful) (plain : cells.Plain)
     (inOrder : ∀ o k, env.overlap o k = false)
     (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
     (free : ∀ x, StepsAlone c env s inside a x → inside x → (Inv x ∧ HandleCount.Unique x.store) ∧
@@ -397,7 +398,8 @@ theorem follow_held {At : Temps → Machine P → Prop} {a : Machine P} (laws : 
     (fun _ _ es ⟨temps, holds, kept⟩ => ⟨temps, commits _ _ es holds, kept.commit es⟩)
     (fun x _ _ _ path atX ⟨temps, holds, kept⟩ here raw => by
       obtain ⟨temps', step, holds'⟩ := kind temps x _ _ path atX holds raw
-      obtain ⟨k', steps, kept'⟩ := held_step kept here laws plain (roots temps x holds) (free x path atX).1.2 raw step
+      obtain ⟨k', steps, kept'⟩ := held_step kept here laws plain (roots temps x holds) (free x path atX).1.2 raw
+        (path.bare first) step
         (free x path atX).1.1 inOrder
       exact ⟨k', steps, temps', holds', kept'⟩)
     reached ⟨temps, at_, h⟩ here j from_ run

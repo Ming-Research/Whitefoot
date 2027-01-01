@@ -411,10 +411,10 @@ theorem length_forms {k : Place → List Place → Row P} (hk : ∀ q ks, Only R
   | owned v => exact .outside _
   | ref q ks => exact .outside _
   | range b es ks =>
-    obtain ⟨m, keyed⟩ := b
-    cases keyed with
-    | false => exact .outside _
-    | true =>
+    obtain ⟨m, start⟩ := b
+    cases start with
+    | some => exact .outside _
+    | none =>
       refine hk _ _ (ref_only (RootOk.of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl))))) ?_)
       exact fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 

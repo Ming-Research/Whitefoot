@@ -115,24 +115,26 @@ def Machine.splitCleanup (m : Machine P) : Option (ObjId × Bool) → List Event
       (e :: r.1, r.2)
 
 /-- The events of strand `s` but those of the cleanup of frozen and one-word
-objects. -/
+objects, its window records left out (`unrecorded`). -/
 def Machine.ownEvents (m : Machine P) (s : StrandId) : List Event :=
-  (m.splitCleanup none (strandEvents m.trace s)).1
+  (m.splitCleanup none (Kernel.unrecorded (strandEvents m.trace s))).1
 
 /-- The kinds of the events of the cleanup of frozen and one-word objects, of
 every strand. -/
 def Machine.cleanupEvents (m : Machine P) : List EvKind :=
   ((m.trace.toList.map (·.strand)).eraseDups).flatMap fun s =>
-    (m.splitCleanup none (strandEvents m.trace s)).2
+    (m.splitCleanup none (Kernel.unrecorded (strandEvents m.trace s))).2
 
-/-- A strand's record without its count of steps. -/
-def Strand.untimed (st : Strand P) : Strand P := { st with steps := 0 }
+/-- A strand's record without its count of steps and the window changes it
+carries to a return. -/
+def Strand.untimed (st : Strand P) : Strand P := { st with steps := 0, windows := [] }
 
 /-- Two machines hold the same state (`Machine.Alike`) but for the cleanup of
 frozen and one-word objects: which strand's step, of which origin, made each
 of its events, where they stand among a strand's events, and how many steps
 each strand took. The events themselves are the same. The record of launches
-(`Machine.launches`) is left out, as in `Machine.Alike`. -/
+(`Machine.launches`) and the window records are left out, as in
+`Machine.Alike`. -/
 structure Machine.AlikeButCleanup (m n : Machine P) : Prop where
   store : SameStore m.store n.store
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
@@ -232,33 +234,47 @@ one. -/
 def DrainedLabel.MayExchange (x y : DrainedLabel) : Prop :=
   x.Apart y ∧ y.Spares x.toStepLabel ∧ x.Spares y.toStepLabel
 
+theorem Event.Alike.countsHandles {e e' : Event} (h : e.Alike e') :
+    e.kind.countsHandles = e'.kind.countsHandles := by
+  have clear : ∀ k : EvKind, k.clear.countsHandles = k.countsHandles := fun k => by cases k <;> rfl
+  rcases h with same | ⟨rs, rs', h, h', _⟩
+  · rw [← clear e.kind, ← clear e'.kind]
+    exact congrArg (fun x : Event => x.kind.countsHandles) same.symm
+  · rw [h, h']
+    rfl
+
+theorem Event.Alike.boundsLife {e e' : Event} (h : e.Alike e') : e.kind.boundsLife = e'.kind.boundsLife := by
+  have clear : ∀ k : EvKind, k.clear.boundsLife = k.boundsLife := fun k => by cases k <;> rfl
+  rcases h with same | ⟨rs, rs', h, h', _⟩
+  · rw [← clear e.kind, ← clear e'.kind]
+    exact congrArg (fun x : Event => x.kind.boundsLife) same.symm
+  · rw [h, h']
+    rfl
+
 theorem DrainedLabel.MayExchange.congr {x x' y y' : DrainedLabel} (hx : x.Alike x') (hy : y.Alike y')
     (h : x.MayExchange y) : x'.MayExchange y' := by
   obtain ⟨⟨hs, ha, ho, hw⟩, hyx, hxy⟩ := h
   refine ⟨⟨by rw [← hx.1.1, ← hy.1.1]; exact hs, ?_, ?_, ?_⟩, hyx.congr hx.1 hy.1, hxy.congr hy.1 hx.1⟩
   · intro e' he' f' hf' a b ka kb
-    obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he'
-    obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf'
-    exact ha e he f hf a b (ale.kind ka (by simp)) (alf.kind kb (by simp))
+    obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he' (congrArg EvKind.records ka)
+    obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf' (congrArg EvKind.records kb)
+    obtain ⟨_, ka⟩ := ale.access ka
+    obtain ⟨_, kb⟩ := alf.access kb
+    have out := ha e he f hf _ _ ka kb
+    exact out
   · intro e' he' f' hf' o b b' ub ub'
-    obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he'
-    obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf'
-    have use : ∀ {g g' : Event} {u : ObjId × Bool}, g.Alike g' → g'.kind.objectUse = some u →
-        g'.kind = g.kind := by
-      intro g g' u al hu
-      rcases al with rfl | ⟨_, _, _, t', _⟩
-      · rfl
-      · simp [t', EvKind.objectUse] at hu
-    have same := use ale ub
-    have same' := use alf ub'
-    rw [same] at ub ⊢
-    rw [same'] at ub' ⊢
-    rw [← hx.2, ← hy.2]
-    exact ho e he f hf o b b' ub ub'
+    obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he' (EvKind.records_of_use ub)
+    obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf' (EvKind.records_of_use ub')
+    have apart := ho e he f hf o b b' (ale.objectUse.trans ub) (alf.objectUse.trans ub')
+    rw [EvKind.useApart, ← ale.countsHandles, ← alf.countsHandles, ← ale.boundsLife, ← alf.boundsLife, ← hx.2, ← hy.2]
+    exact apart
   · intro e' he' f' hf' a b w ka kb
-    obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he'
-    obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf'
-    exact hw e he f hf a b w (ale.kind ka (by simp)) (alf.kind kb (by simp))
+    obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he' (congrArg EvKind.records ka)
+    obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf' (congrArg EvKind.records kb)
+    obtain ⟨_, ka⟩ := ale.access ka
+    obtain ⟨_, kb⟩ := alf.access kb
+    have out := hw e he f hf _ _ w ka kb
+    exact out
 
 /-- The label without the event that ends the execution, which uses no place,
 no object and no binding. -/
@@ -285,27 +301,14 @@ theorem DrainedLabel.mayExchange_iff {x y : DrainedLabel} :
     unfold MayPass at h
     rwa [same ends] at h
 
-theorem EventsAlike.beforeEnd : ∀ {l l' : List Event}, EventsAlike l l' →
-    EventsAlike (l.filter fun e => !e.ending) (l'.filter fun e => !e.ending)
-  | [], [], h => h
-  | [], _ :: _, h => by simp [EventsAlike] at h
-  | _ :: _, [], h => by simp [EventsAlike] at h
-  | e :: l, e' :: l', h => by
-    obtain ⟨keys, roots⟩ := h
-    simp only [List.map_cons, List.cons.injEq] at keys
-    have tail : EventsAlike l l' := ⟨keys.2, fun i r => by simpa using roots (i + 1) r⟩
-    have rest := tail.beforeEnd
-    have ending : e'.ending = e.ending := by
-      rcases Event.key_cases keys.1 with same | ⟨rs, rs', k, k'⟩
-      · rw [same]
-      · simp [Event.ending, k, k']
-    rw [List.filter_cons, List.filter_cons, ending]
-    split
-    · refine ⟨by simp [keys.1, rest.1], fun i r => ?_⟩
-      cases i with
-      | zero => simpa using roots 0 r
-      | succ i => simpa using rest.2 i r
-    · exact rest
+theorem EventsAlike.beforeEnd {l l' : List Event} (h : EventsAlike l l') :
+    EventsAlike (l.filter fun e => !e.ending) (l'.filter fun e => !e.ending) := by
+  have clear : ∀ e : Event, (!e.clear.ending) = !e.ending := fun e => by rw [Event.ending_clear]
+  have key : ∀ e : Event, (!e.key.ending) = !e.ending := by
+    rintro ⟨_, k, _, _⟩
+    cases k <;> rfl
+  rw [eventsAlike_iff, shapes_filter (fun e => !e.ending) clear key, shapes_filter (fun e => !e.ending) clear key,
+    eventsAlike_iff.mp h]
 
 theorem DrainedLabel.MayPass.congr {x x' y y' : DrainedLabel} (hx : x.Alike x') (hy : y.Alike y')
     (h : x.MayPass y) : x'.MayPass y' :=

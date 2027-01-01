@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-!
 # What a step leaves of the state of an object no strand holds (#2011)
@@ -149,6 +150,7 @@ theorem run_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
@@ -286,7 +288,7 @@ theorem run_ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s =
         unfold rowStep at hss
         simp [hfr] at hss
       | cons f callers =>
-        obtain ⟨store, evs, ctl, hex, hss⟩ := ReplaySteps.rowRaw hss hs hp hmode hfr
+        obtain ⟨store, evs, ctl, hex, hss⟩ := reach.rowRaw hss hs hp hmode hfr
         have running : R.Running m s st f :=
           ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
         have res : R.result m st f = .ok store evs ctl := hex

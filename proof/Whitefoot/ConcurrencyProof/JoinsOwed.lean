@@ -646,13 +646,13 @@ private theorem own (rows : w.Kept c G) (settled : m.SettledIn G) {s : StrandId}
         · cases h
         · rename_i row
           have point : G f.point := points.1 f (by rw [eq]; exact List.mem_cons_self)
-          have strands : ∀ (evs : List RowEvent) (store : Store) (accs : List Access),
-              ((({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims accs).strands =
+          have strands : ∀ (ks : List EvKind) (store : Store) (accs : List Access),
+              ((({ m with store } : Machine P).emit st.id ks).noteClaims accs).strands =
                 m.strands := by
-            intro evs store accs
+            intro ks store accs
             rw [Machine.noteClaims_strands, Machine.emit_strands]
-          have looks := fun (evs : List RowEvent) (store : Store) (accs : List Access) (i : StrandId) =>
-            StrandOrigins.strand?_same (strands evs store accs) i
+          have looks := fun (ks : List EvKind) (store : Store) (accs : List Access) (i : StrandId) =>
+            StrandOrigins.strand?_same (strands ks store accs) i
           refine control h (keep hm (strands _ _ _)) mode eq rfl (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg)) ⟨st, ?_⟩ (fun i z hz => old i z ?_) new ?_
             (fun i hi => ?_) (own_execRow_finishes st.reach (rows.rows _ _ point) row)

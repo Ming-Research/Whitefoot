@@ -301,11 +301,11 @@ theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
       simp only [Stack, FrameReach.keys, List.map_append, List.map_cons, FrameReach.key]
       exact List.mem_append_right _ List.mem_cons_self
   · obtain ⟨u, e, raw⟩ := stepBy_next step
-    obtain ⟨_, _, _, row, control⟩ :=
-      ReplaySteps.rowRaw raw run.lookup run.empty run.mode run.frames
+    obtain ⟨_, _, _, _, _, row, control⟩ :=
+      ReplaySteps.rowRawWith raw run.lookup run.empty run.mode run.frames
     cases run.row.symm.trans row
     have strands := ReplaySteps.scopeExit_exact control
-    rw [ReplaySteps.rowMachine_strands] at strands
+    rw [ReplaySteps.stamped_strands] at strands
     rw [ReplaySteps.commitOf step raw]
     exact ⟨_, ReplaySteps.found (n := u) run.lookup (by rfl) strands, List.mem_cons_self⟩
 

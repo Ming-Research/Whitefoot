@@ -383,7 +383,7 @@ theorem entries_formed (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     {prior : SValuation → Prop} {name ref : String} {path : SPath} {ty : σ.Ty}
     (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) {m : Place} {es ks : List Place}
     (each : ∀ v, prior v → CoversUnder σ st a v → path = [.field "len"] ∧
-      contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks) ∧ EntriesFacts st a v ref m es ks) :
+      contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks) ∧ EntriesFacts st a v ref m es ks) :
     ∃ last, ActsTaken σ st [.refPart name ref path ty] a a prior last ∧
       ∀ w, last w → contentIn (evalAll σ w (st.perform (.refPart name ref path ty)))
         ((st.perform (.refPart name ref path ty)).canon name) =
