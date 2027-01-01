@@ -307,6 +307,21 @@ private def atCopy := instanceText "u64" "let x = 3_u64;" "x"
 -- the written spelling consumes what the instance copies
 #guard (comparedInstance atCopy (Modules.Fixtures.prim "u64") (written := true)).any (·.contains "OWN-16")
 
+/-- A part move holds both a copied field and a handle until the next row. -/
+private def mixedHeld (signature body call : String) : String := withMain
+  ("struct Pair { n: u64; h: Shared<u64>; } fn f" ++ signature ++ " pure { " ++ body ++ " }")
+  ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+   "let p = Pair(n: 3_u64, h: move a); let q = Pair(n: 4_u64, h: move b); " ++ call)
+
+#eval expectNone "a held copy beside a moved field" (compared (mixedHeld
+  "(p: Pair, q: Pair) -> result: Pair" "return Pair(n: q.n, h: move p.h);"
+  "let r = f(p: move p, q: move q);"))
+
+#eval expectNone "a held copy and a moved field in an instance" (comparedInstance (mixedHeld
+  "<T: drop>(p: Pair, q: Pair, v: T) -> (n: u64, h: Shared<u64>, x: T)"
+  "return q.n, move p.h, move v;"
+  "let (n, h, x) = f::<u64>(p: move p, q: move q, v: 5_u64);") (Modules.Fixtures.prim "u64"))
+
 /-! ## Joins before a later statement
 
 The records hold no starting call, so the types of this program are written by
