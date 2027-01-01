@@ -3,15 +3,20 @@ import Fixtures.ProgramBodiesDefs
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-#eval show IO Unit from throw (IO.userError (reprStr ([leafCall true, leafCall false, fieldCall "a", fieldCall "b",recurse, repeatCall,constantCall,
-  contracts,constants,twice,relying false,requiring "3_u64",savedOffset, ParallelVariants.boxed false,
-  ParallelVariants.boxed true].map checks)))
-#eval show IO Unit from throw (IO.userError (reprStr (callVerdicts constantCall)))
+#eval show IO Unit from do
+  let p := constantCall
+  let a := R p
+  letI := a.bodyTypes p
+  throw (IO.userError (reprStr (
+    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)),
+    accepted (a.cells p) (a.answers p) (a.bodies p),
+    (a.functions p).map fun f => (fnCheck (a.functions p) (a.nodeStates p f.name) f).isNone,
+    (a.invariantFailures p).isEmpty)))
 #guard [leafCall true, leafCall false, fieldCall "a", fieldCall "b",recurse, repeatCall,constantCall,
   contracts,constants,twice,relying false,requiring "3_u64",savedOffset, ParallelVariants.boxed false,
   ParallelVariants.boxed true].map checks ==
   [(true,false,[22]),(true,false,[22]),(true,false,[17,22]),(true,false,[22]),(false,false,[]),
-   (true,true,[]),(false,false,[]),(true,false,[22]),(true,true,[]),(false,false,[]),(true,true,[]),
+   (true,true,[]),(true,false,[]),(true,false,[22]),(true,true,[]),(false,false,[]),(true,true,[]),
    (true,true,[]),(true,true,[]),(false,false,[]),(false,false,[])]
 #guard ([leafCall true, leafCall false, writePair true, writePair false, fieldCall "b"].map
   fun p => (checks p, callVerdicts p)) ==

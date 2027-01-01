@@ -239,11 +239,11 @@ private theorem both_list {off : Sym → List (SAccess Ty)} :
       | slice _ _ _ _ _ _ _ _ _ _ tail => exact more rfl ends (.inr tail)
       | key _ _ _ _ _ _ _ tail => exact more rfl ends (.inl tail)
       | @deref b _ _ _ es _ ref _ tail =>
-        have whole := ih.1 (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+        have whole := (ih (p := ⟨.binding b, [.deref]⟩) (es := es)).1 tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
         rw [resolveWith_deref ref] at whole
         exact whole
       | @run b _ _ _ es _ ref _ tail =>
-        have whole := ih.2 (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+        have whole := (ih (p := ⟨.binding b, [.deref]⟩) (es := es)).2 tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
         rw [resolveWith_deref ref] at whole
         exact whole
     · cases h with
@@ -271,8 +271,8 @@ private theorem both_ends : (NamesSteps N p steps es → Ends p → Ends (p.exte
       | slice _ _ _ _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih.2 tail
       | key _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
       | @deref b _ _ _ es _ _ _ tail =>
-        exact ih.1 (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
-      | @run b _ _ _ es _ _ _ tail => exact ih.2 (p := ⟨.binding b, [.deref]⟩) (es := es) tail
+        exact (ih (p := ⟨.binding b, [.deref]⟩) (es := es)).1 tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+      | @run b _ _ _ es _ _ _ tail => exact (ih (p := ⟨.binding b, [.deref]⟩) (es := es)).2 tail
     · cases h with
       | element _ _ _ _ tail => exact extend_cons ▸ ih.1 tail (ends_snoc (.inl rfl))
       | slice _ _ _ _ _ tail => exact extend_cons ▸ ih.2 tail
@@ -604,7 +604,7 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         refine (wholes name ks b ⟨b, i, none⟩ _ plain place).append (L' := _) fun row' now at_ => ?_
         obtain ⟨rfl, v, got, rfl⟩ := at_
         obtain ⟨from_, els, keys, rfl, count, along, entry_⟩ := sup.bytes _ _ _ _ bytes got
-        refine (Follows.bytes (K := fun row now => now = s ∧ ∃ key, HoldsBytes s els key ∧
+        refine (Follows.bytes (K := fun row t => t = now ∧ ∃ key, HoldsBytes now els key ∧
             row = withSteps N.prm N.src act N.scope fuel { q with place := q.place.entry key } rest k)
           straight (by simp [count]) (fun n p' sa at_ listed => ?_) fun key holds => ⟨rfl, key, holds, rfl⟩).append
           fun row' now at_ => ?_
@@ -623,7 +623,6 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         simp only [Bool.false_eq_true, ↓reduceIte, List.append_nil]
         refine (offsets _ _ _ offset).append fun row' now at_ => ?_
         obtain ⟨rfl, n, num, rfl⟩ := at_
-        dsimp only
         cases hit : els[n.toNat]? with
         | none =>
           simp only [derefStep, hit, Option.map_none]
@@ -643,7 +642,9 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
             · next single =>
               have name : head_.prod = "atom" := by simpa using atom_
               rw [kids] at ranged
-              exact absurd (by simpa [hasNode, Tree.prod, name] using ranged) single
+              unfold hasNode at ranged single
+              rw [List.any_cons, List.any_cons, name] at ranged
+              exact single ranged
         · exact .stop
     · rw [withRangeStep, ends]
       dsimp only
@@ -664,10 +665,12 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
       | @run from_ els keys plain silent here =>
         rw [silent]
         simp only [Bool.false_eq_true, ↓reduceIte]
-        refine (Follows.rerun (K := fun row now => now = s ∧ ∃ b es, row = withElement N.prm N.src act N.scope fuel
-            (.range b es keys) steps k ∧ Along N.c.tc N.val entry s act N.st (p.extend [.range t i j]) (.elems b es))
+        refine (Follows.rerun (K := fun row t => t = now ∧ ∃ b es, row = withElement N.prm N.src act N.scope fuel
+            (.range b es keys) steps k ∧ Along N.c.tc N.val entry now act N.st (p.extend [.range t i j]) (.elems b es))
           fun order bound => ?_).append fun row' now at_ => ?_
-        · rw [numLo, numHi] at order bound ⊢
+        · rw [numLo, numHi] at order
+          rw [numHi] at bound
+          rw [numLo, numHi]
           exact ⟨rfl, _, _, rfl, here.slice plain order bound⟩
         · obtain ⟨rfl, from_, els, rfl, next⟩ := at_
           exact elements _ _ _ _ _ _ k tail next

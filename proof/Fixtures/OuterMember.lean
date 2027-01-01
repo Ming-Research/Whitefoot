@@ -471,6 +471,10 @@ theorem supplies (z : Machine SourcePt) : LocalRows.Supplies program {} z where
     intro u st f reads test
     obtain ⟨x, h, seen, next, _, mode, _⟩ := test.evaluates
     exact absurd mode (((nodes test.taken.1).2.1 st test.mem).1 x h seen next)
+  rowFrozen := fun _ _ _ _ _ row _ a _ split o root _ =>
+    absurd root ((row_good row).2.2.2.1 a (by rw [split]; simp) o)
+  testFrozen := fun _ st _ _ test o h seen next mode =>
+    absurd mode (((nodes test.taken.1).2.1 st test.mem).1 o h seen next)
   outer :=
     { member := fun _ _ _ _ _ row _ _ _ _ took other found some_ =>
         (alike_spec ((row_good row).2.2.2.2 _ took) other found).elim (fun no => absurd no some_) (·.2)
