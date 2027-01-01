@@ -54,6 +54,24 @@ def full : List String := ["p.a >= 255_u8", "r.a >= 255_u8"]
 #eval check "full bytes" (two bytes "Bytes" (full ++ ["p.b == r.b"]) whole)
 #eval check "full bytes, one not" (two bytes "Bytes" (full.drop 1 ++ ["p.b == r.b"]) whole) { invariant := 1 }
 
+/-! The same tag compared in a range clause, by a guard or a conclusion that
+does not name the bound variable. -/
+
+def beside (pres posts body : List String) : String :=
+  fnProgram "same(p: Marked, r: Marked, a: Array<u64, 2>) -> made: u64 pure"
+    ("requires 1_u64 <= a.len" :: pres ++ posts) (body ++ ["return 0_u64;"]) single
+def first : List String := ["invariant first: a[0_u64] <= 3_u64;"]
+def guarded : String := "requires forall low(k in 0_u64..a.len) when p == r: a[k] <= 3_u64"
+def joined : String := "requires forall low(k in 0_u64..a.len): bor(p != r, a[k] <= 3_u64)"
+def never : List String := ["ensures forall low(k in 0_u64..a.len) when p != r: a[k] <= 3_u64"]
+
+#eval check "a known guard" (beside ["requires p.x == r.x", guarded] [] first)
+#eval check "an unknown guard" (beside [guarded] [] first) { invariant := 1 }
+#eval check "a known conclusion" (beside ["requires p.x == r.x", joined] [] first)
+#eval check "an unknown conclusion" (beside [joined] [] first) { invariant := 1 }
+#eval check "a guard that never holds" (beside ["requires p.x == r.x"] never [])
+#eval check "a guard that may hold" (beside [] never []) { exit := 1 }
+
 /-! A clause over the elements of two arrays, of a struct with 40 fields. Its
 conclusion reads 80 integers of its own. -/
 
