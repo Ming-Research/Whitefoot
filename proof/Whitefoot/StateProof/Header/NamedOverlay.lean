@@ -37,7 +37,7 @@ theorem kind_keyed {w : Owned} {k : EntryDefault} (h : w.kind? = some (.table k)
   | keyed s => exact ⟨s, rfl, PartsKind.table.inj (Option.some.inj h)⟩
   | _ => cases h
 
-private theorem Matched.cons {z x w u : Owned} {i : Nat} {p : Path} (first : MatchedStep z x [] i)
+private theorem matched_cons {z x w u : Owned} {i : Nat} {p : Path} (first : MatchedStep z x [] i)
     (hw : z.at? [i] = some w) (hu : x.at? [i] = some u) (r : Matched w u p) : Matched z x (i :: p) := by
   intro q j pre
   cases q with
@@ -57,7 +57,7 @@ private theorem takes_child {z x w u : Owned} {i : Nat} (h : MatchedTakes N z x)
   intro p n r above
   have path : tagsTo (some z) (i :: p) = (z.tag?, i) :: tagsTo (some w) p := by
     rw [tagsTo_cons, Option.bind_some, Option.bind_some, hw]
-  have one := h (i :: p) (by rw [path]; exact n) (Matched.cons first hw hu r) (above.cons hu)
+  have one := h (i :: p) (by rw [path]; exact n) (matched_cons first hw hu r) (above.cons hu)
   rw [at_cons, hw, at_cons, hu] at one
   exact one
 
@@ -66,25 +66,11 @@ private theorem roomy_child {z x w u : Owned} {i : Nat} (h : MatchedRoomy R z x)
   intro p h1 h2 t ps qs n r found actual
   have path : tagsTo (some z) (i :: p) = (z.tag?, i) :: tagsTo (some w) p := by
     rw [tagsTo_cons, Option.bind_some, Option.bind_some, hw]
-  refine h (i :: p) h1 h2 t ps qs (by rw [path]; exact n) (Matched.cons first hw hu r) ?_ ?_
+  refine h (i :: p) h1 h2 t ps qs (by rw [path]; exact n) (matched_cons first hw hu r) ?_ ?_
   · rw [at_cons, hw]
     exact found
   · rw [at_cons, hu]
     exact actual
-
-private theorem from_keyed {ps : Sparse} {b : Owned} (h : DiffersAt N R (.keyed ps) b) :
-    N [] ∨ ∃ qs, b = .keyed qs ∧ ps.numbers = qs.numbers ∧
-      (∀ i, ¬ N [(none, i)] → (ps.get i = none ↔ qs.get i = none)) ∧
-      ∀ i u v, ps.get i = some u → qs.get i = some v →
-        DiffersAt (placesBelow N [(none, i)]) (placesBelow R [(none, i)]) u v := by
-  cases h with
-  | named here => exact .inl here
-  | same =>
-    refine .inr ⟨ps, rfl, rfl, fun _ _ => Iff.rfl, fun i u v hu hv => ?_⟩
-    rw [hu] at hv
-    cases hv
-    exact .same u
-  | keyed layout one kids => exact .inr ⟨_, rfl, layout, one, kids⟩
 
 private theorem part_inside {ps : Parts} {i : Nat} {w : Owned} (h : (ps.get? i).join = some w) : i < ps.length := by
   cases e : ps.get? i with
@@ -172,7 +158,7 @@ theorem overlay_kinds : ∀ (ks : KindPath) {N R : PlaceSet} {o y z x : Owned},
       obtain ⟨ys, rfl, ny⟩ := kind_keyed ky
       obtain ⟨xs, rfl, nx⟩ := kind_keyed kx
       obtain ⟨os, rfl, len, one, kids⟩ := ends.to_keyed.resolve_left here
-      obtain ⟨zs, rfl, grows, one', kids'⟩ := (from_keyed laid).resolve_left here
+      obtain ⟨zs, rfl, grows, one', kids'⟩ := laid.from_keyed.resolve_left here
       have nz : zs.numbers = d := grows.symm.trans (len.trans ny)
       refine has_cons.2 ⟨congrArg (fun n => some (PartsKind.table n)) nz, ?_⟩
       cases ks with

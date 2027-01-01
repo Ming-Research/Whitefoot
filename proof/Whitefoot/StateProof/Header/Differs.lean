@@ -252,6 +252,21 @@ theorem DiffersAt.to_agg {hp : Bool} {t : Nat} {qs : Parts} {a : Owned} (h : Dif
     exact .same u
   | parts room one kids => exact .inr ⟨_, rfl, room, one, kids⟩
 
+/-- What differs from a table is one, with the same rule for absent keys. -/
+theorem DiffersAt.from_keyed {ps : Sparse} {b : Owned} (h : DiffersAt N R (.keyed ps) b) :
+    N [] ∨ ∃ qs, b = .keyed qs ∧ ps.numbers = qs.numbers ∧
+      (∀ i, ¬ N [(none, i)] → (ps.get i = none ↔ qs.get i = none)) ∧
+      ∀ i u v, ps.get i = some u → qs.get i = some v →
+        DiffersAt (placesBelow N [(none, i)]) (placesBelow R [(none, i)]) u v := by
+  cases h with
+  | named here => exact .inl here
+  | same =>
+    refine .inr ⟨ps, rfl, rfl, fun _ _ => Iff.rfl, fun i u v hu hv => ?_⟩
+    rw [hu] at hv
+    cases hv
+    exact .same u
+  | keyed layout one kids => exact .inr ⟨_, rfl, layout, one, kids⟩
+
 theorem DiffersAt.to_keyed {qs : Sparse} {a : Owned} (h : DiffersAt N R a (.keyed qs)) :
     N [] ∨ ∃ ps, a = .keyed ps ∧ ps.numbers = qs.numbers ∧
       (∀ i, ¬ N [(none, i)] → ((ps.get i) = none ↔ (qs.get i) = none)) ∧
@@ -868,21 +883,6 @@ theorem DiffersAt.map_at {a b : Owned} (d : DiffersAt N R a b) (closed : ∀ r s
     | same => exact Iff.rfl
     | parts => simp
     | keyed => simp
-
-/-- A row selects its places before the first write and may update the same
-root several times. At a part outside the list, the current content cannot
-have lost a map the content before the call had above that part. -/
-theorem DiffersAt.unmapped_before {o w a : Owned} {q : Path} (closed : ∀ r s, N r → N (r ++ s))
-    (before : DiffersAt N R o w) (current : DiffersAt N R o a)
-    (out : ¬ N (tagsTo (some o) q)) (clear : a.unmapped q = true) : w.unmapped q = true := by
-  refine unmapped_iff.2 fun x r eq ne m hm => ?_
-  have away : ¬ N (tagsTo (some o) x) := by
-    intro here
-    apply out
-    rw [eq, tagsTo_append]
-    exact closed _ _ here
-  obtain ⟨s, hs⟩ := (current.map_at closed x away).1 ((before.map_at closed x away).2 ⟨m, hm⟩)
-  exact unmapped_iff.1 clear x r eq ne s hs
 
 /-- A row takes only a listed path, including through a sparse parent. -/
 theorem DiffersAt.takeShared {o a post : Owned} {q : Path} (current : DiffersAt N R o a)

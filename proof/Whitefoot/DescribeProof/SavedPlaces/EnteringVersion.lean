@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.StateProof.Header.BaseVersions
-public import Whitefoot.StateProof.Header.SavedNames
+public import Whitefoot.StateProof.Header.HeldLocations
 public import Whitefoot.StateProof.Writes.Contents
 
 /-! # The version a header makes of an entering root [STATE-5] -/

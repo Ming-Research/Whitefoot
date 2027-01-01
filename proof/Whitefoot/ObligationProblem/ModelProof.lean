@@ -2397,6 +2397,7 @@ structure GrowthOf (E : Env σ) (T : σ.Ty) (old : String) (call : TableCall) (k
   always : t.target.cond = [] ∧ t.target.choice = none
   whole : ∃ ws, windowWrites σ call k t = some ws ∧ ∃ row ∈ ws, writesPart row = false
   fields : ∀ c ∈ g.2.2, c.above = none ∧ c.path.all isField = true
+  below : ∀ c ∈ g.2.2, c.path ≠ []
   changes : g.2.2 = σ.changesOf call.callee x
 
 theorem growth_spec (laws : StateLaws σ) {name old : String} {call : TableCall} {k : Nat} {t : TableTarget} {ty : σ.Ty}
@@ -2419,8 +2420,12 @@ theorem growth_spec (laws : StateLaws σ) {name old : String} {call : TableCall}
       ⟨List.isEmpty_iff.1 h10, Option.isNone_iff_eq_none.1 h11⟩, ⟨ws, h14, row, h16, by simpa using h17⟩,
       fun c hc => by
         have h18 := List.all_eq_true.1 h13 c hc
-        rw [Bool.and_eq_true] at h18
-        exact ⟨Option.isNone_iff_eq_none.1 h18.1, h18.2⟩, rfl⟩
+        rw [Bool.and_eq_true, Bool.and_eq_true] at h18
+        exact ⟨Option.isNone_iff_eq_none.1 h18.1.1, h18.2⟩,
+      fun c hc => by
+        have h18 := List.all_eq_true.1 h13 c hc
+        rw [Bool.and_eq_true, Bool.and_eq_true] at h18
+        exact fun he => by simp [he] at h18, rfl⟩
   · cases h
 
 /-- A window whose parts the entries of its call write is none the call makes
@@ -5890,6 +5895,31 @@ theorem windowWrites_spec {call : TableCall} {k : Nat} {t : TableTarget} {rows :
     exact ⟨x, i, h1, hc.1, hc.2, rfl⟩
   · cases h
 
+/-- What the row gives at the operands, where its reference operand is the one
+target's window. -/
+theorem given_row {call : TableCall} {t : TableTarget} {T el : σ.Ty} {P : SPath}
+    {w0 a : Owned} {p : Path} {ws : List Owned} {res : Owned}
+    (hw0 : contentValue (evalAll σ v E.st) t.before = some w0) (W : WindowAt E v t.src T P w0 p el a) {i : Nat}
+    (hat : call.operands[i]? = some (.ref [t])) {b : Place}
+    (hpl : t.place v (evalAll σ v E.st) = some (b, p))
+    (hgives : call.gives σ v (evalAll σ v E.st) E.st.tyOf = some (ws, res)) :
+    ∃ os, σ.rowStored call.op os = some (ws, res) ∧ os[i]? = some (el, a) := by
+  unfold TableCall.gives at hgives
+  obtain ⟨os, hos, hst⟩ := Option.bind_eq_some_iff.1 hgives
+  obtain ⟨oi, hoi, hop⟩ := mapM_at hos hat
+  have hop : TableTarget.operand σ v (evalAll σ v E.st) E.st.tyOf t = some oi := by
+    have h1 : List.findSome? (TableTarget.operand σ v (evalAll σ v E.st) E.st.tyOf) [t] = some oi := hop
+    rw [List.findSome?_cons] at h1
+    split at h1
+    · next h2 => exact h2.trans h1
+    · cases h1
+  unfold TableTarget.operand at hop
+  rw [hpl, W.typed, hw0] at hop
+  obtain ⟨a', ha, he⟩ := Option.map_eq_some_iff.1 hop
+  cases W.holds.symm.trans ha
+  cases he
+  exact ⟨os, hst, hoi⟩
+
 /-- An operation table row's window holds what the row leaves of the one before
 the call, or the row gives none and the version is the older one. A row that
 changes less than its effect row writes gives one wherever the version has a
@@ -5900,7 +5930,8 @@ theorem Base.stored_row (B : Base E v entry now hist) {name old : String} {call 
     (hw0 : contentValue (evalAll σ v E.st) t.before = some w0) (W : WindowAt E v t.src T P w0 p el a) {i : Nat}
     (hat : call.operands[i]? = some (.ref [t])) : ∃ o, contentValue (evalAll σ v E.st) old = some o ∧
       ((o = w ∧ (σ.changesLess call.callee = true → t.target.selected v (evalAll σ v E.st) = true →
-          (t.src.locs.isEmpty = false → w0.unmapped p = true) ∧ ∃ b : Owned, b.putPart p o = none)) ∨
+          ∃ os ws res b, σ.rowStored call.op os = some (ws, res) ∧ os[i]? = some (el, a) ∧ ws[k]? = some b ∧
+            b.putPart p o = none)) ∨
         ∃ os ws res b, σ.rowStored call.op os = some (ws, res) ∧ os[i]? = some (el, a) ∧ ws[k]? = some b ∧
           b.putPart p o = some w) := by
   obtain ⟨b0, ks, hb0, hcap⟩ := W.refer
@@ -5934,20 +5965,7 @@ theorem Base.stored_row (B : Base E v entry now hist) {name old : String} {call 
         · cases hplace
       rw [hpl hs] at hplace
       cases hplace
-      unfold TableCall.gives at hgives
-      obtain ⟨os, hos, hst⟩ := Option.bind_eq_some_iff.1 hgives
-      obtain ⟨oi, hoi, hop⟩ := mapM_at hos hat
-      have hop : TableTarget.operand σ v (evalAll σ v E.st) E.st.tyOf t = some oi := by
-        have h1 : List.findSome? (TableTarget.operand σ v (evalAll σ v E.st) E.st.tyOf) [t] = some oi := hop
-        rw [List.findSome?_cons] at h1
-        split at h1
-        · next h2 => exact h2.trans h1
-        · cases h1
-      unfold TableTarget.operand at hop
-      rw [hpl hs, W.typed, hw0] at hop
-      obtain ⟨a', ha, he⟩ := Option.map_eq_some_iff.1 hop
-      cases W.holds.symm.trans ha
-      cases he
+      obtain ⟨os, hst, hoi⟩ := given_row hw0 W hat (hpl hs) hgives
       exact ⟨os, ws, res, b, hst, hoi, hb, hput⟩
     · cases hput
   · next hnone =>
@@ -5957,30 +5975,19 @@ theorem Base.stored_row (B : Base E v entry now hist) {name old : String} {call 
     have hnone : call.puts σ v (evalAll σ v E.st) E.st.tyOf k t w = none := hnone
     unfold TableCall.lacks at hlack
     rw [hs, hless, Bool.true_and, Bool.true_and, Bool.or_eq_true, Bool.or_eq_true] at hlack
-    have h2 : t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v E.st)))
-        (contentIn (evalAll σ v E.st) t.src.ref) (E.st.tyOf t.src.ref) (E.st.tyOf t.before)
-        (contentValue (evalAll σ v E.st) t.before) = true :=
-      Bool.of_not_eq_false fun h => hlack (.inl (.inr (congrArg Bool.not h)))
     have h3 : ((t.place v (evalAll σ v E.st)).isSome &&
         (call.gives σ v (evalAll σ v E.st) E.st.tyOf).any fun g => (g.1[k]?).isSome) = true :=
       Bool.of_not_eq_false fun h => hlack (.inr (congrArg Bool.not h))
-    refine ⟨fun hlocs => ?_, ?_⟩
-    · unfold RangeSource.within at h2
-      rw [hlocs, Bool.false_or, hcap] at h2
-      simp only [Option.any_some, heldPlaces, List.all_cons, List.all_nil, Bool.and_true, Bool.false_eq_true, if_false,
-        Bool.and_eq_true] at h2
-      have h4 := h2.2
-      rw [hb0, versionPath_plain W.plain b0 _ p, hw0] at h4
-      exact h4
-    · obtain ⟨⟨ws, res⟩, hg, hb⟩ := opt_any (Bool.and_eq_true_iff.1 h3).2
-      have hb : (ws[k]?).isSome = true := hb
-      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 hb
-      have hb : ws[k]? = some b := hb
-      unfold TableCall.puts at hnone
-      rw [hpl hs, hg] at hnone
-      dsimp only at hnone
-      rw [hb] at hnone
-      exact ⟨b, hnone⟩
+    obtain ⟨⟨ws, res⟩, hg, hb⟩ := opt_any (Bool.and_eq_true_iff.1 h3).2
+    have hb : (ws[k]?).isSome = true := hb
+    obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 hb
+    have hb : ws[k]? = some b := hb
+    unfold TableCall.puts at hnone
+    rw [hpl hs, hg] at hnone
+    dsimp only at hnone
+    rw [hb] at hnone
+    obtain ⟨os, hst, hoi⟩ := given_row hw0 W hat (hpl hs) hg
+    exact ⟨os, ws, res, b, hst, hoi, hb, hnone⟩
 
 theorem sub_bounds {L : Labels} (g : String → Mem) (x : String) : ZBound.val L g { names := [x] } = g x [] ∧
     ZBound.val L g (ZBound.next { names := [x] }) = g x [] + 1 := by
@@ -6065,8 +6072,16 @@ theorem Base.growth_mem (B : Base E v entry now hist) {name old : String} {call 
           unfold RefTarget.selected
           rw [G.always.1, G.always.2]
           rfl
-        obtain ⟨hm, b, hb⟩ := hput G.less hsel
-        exact absurd hb (put_room W.holds (hm G.located) hch)
+        obtain ⟨os, ws, res, b, hst, hoi, hb, hput⟩ := hput G.less hsel
+        have law := B.laws.row_changes call.callee call.op x os ws res a b k i el hop hst G.refs hoi hb
+        refine absurd hput (put_room W.holds (fun q' j s he hs => ?_) hch)
+        have read := W.holds
+        rw [he, rel_at?_append, hs, Option.bind_some, StateProof.at_keyed] at read
+        obtain ⟨a0, hl⟩ := W.lead
+        refine (StateProof.HeaderPlaces.overlay_fits law (lead_slots B.laws g.2.1 hl (by rw [he]; simp)) read).resolve_left
+          (no_whole fun c hc => ?_)
+        rw [← G.changes] at hc
+        exact ⟨(G.fields c hc).1, (G.fields c hc).2, G.below c hc⟩
       · obtain ⟨hz, hch2⟩ := putPart_spec hput
         have law := B.laws.row_changes call.callee call.op x os ws res a b k i el hop hst G.refs hoi hb
         rw [← G.changes] at law

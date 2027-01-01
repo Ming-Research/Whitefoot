@@ -735,15 +735,13 @@ theorem location_changed {src : RangeSource} {row : RowRegion} {cs : List Change
     exact ⟨root, c', List.mem_of_getElem? hc, h1⟩
   · cases eq
 
-/-- A place a reference holds is one a location of the reference names, whose
-changed place is among the reference's. -/
-theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option Held} {refTy : Option σ.Ty}
-    {ty at_ : σ.Ty} {w : Owned} {row : RowRegion} {cs : List ChangedPlace} {p : Place} {ks : List Place}
+/-- A place a reference holds is one a location of the reference names. -/
+theorem within_names {src : RangeSource} {base : Option Place} {parent : Option Held} {refTy : Option σ.Ty}
+    {ty at_ : σ.Ty} {w : Owned} {p : Place} {ks : List Place}
     (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
-    (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
-    (kind : refTy.bind σ.referent = some at_) {q : Path} (path : src.versionPath base parent p = some q) :
-    ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = false ∧ l.changed row = some (root, c) ∧
-      l.names σ src.projection.isSome w ty at_ q = true := by
+    (some_ : src.locs.isEmpty = false) (kind : refTy.bind σ.referent = some at_) {q : Path}
+    (path : src.versionPath base parent p = some q) :
+    ∃ l ∈ src.locs, l.mode.isSome = false ∧ l.names σ src.projection.isSome w ty at_ q = true := by
   rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
   have one := List.all_eq_true.mp within p List.mem_cons_self
   change (src.locs.any fun l => l.mode.isSome == false &&
@@ -753,8 +751,44 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
   obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
   unfold RangeSource.placed at placed
   rw [path] at placed
+  exact ⟨l, hl, beq_iff_eq.1 mode, placed⟩
+
+/-- So where the place is below the root, its value keeps its slots beside its
+descriptor. -/
+theorem within_slots (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
+    {refTy : Option σ.Ty} {ty at_ : σ.Ty} {w : Owned} {p : Place} {ks : List Place}
+    (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
+    (some_ : src.locs.isEmpty = false) (kind : refTy.bind σ.referent = some at_) {q : Path}
+    (path : src.versionPath base parent p = some q) (ne : q ≠ []) (wild : (σ.wildElement at_).isSome = true) :
+    σ.slotsPath at_ ≠ [] := by
+  obtain ⟨l, _, _, names⟩ := within_names within some_ kind path
+  have steps := names_steps laws names
+  have below : tagsTo (some w) q ≠ [] := by
+    intro nil
+    have numbers := tagsTo_numbers q (some w)
+    rw [nil] at numbers
+    exact ne numbers.symm
+  unfold LocSteps at steps
+  by_cases cover : l.cover = true
+  · rw [ite_eq_left cover] at steps
+    obtain ⟨_, _, _, _, eq, first, rest⟩ := steps
+    rw [eq] at below
+    exact (first.append rest).slots laws below wild
+  · rw [ite_eq_right cover] at steps
+    exact steps.slots laws below wild
+
+/-- A place a reference holds is one a location of the reference names, whose
+changed place is among the reference's. -/
+theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option Held} {refTy : Option σ.Ty}
+    {ty at_ : σ.Ty} {w : Owned} {row : RowRegion} {cs : List ChangedPlace} {p : Place} {ks : List Place}
+    (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
+    (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
+    (kind : refTy.bind σ.referent = some at_) {q : Path} (path : src.versionPath base parent p = some q) :
+    ∃ l : HeaderLoc, ∃ root c, c ∈ cs ∧ l.mode.isSome = false ∧ l.changed row = some (root, c) ∧
+      l.names σ src.projection.isSome w ty at_ q = true := by
+  obtain ⟨l, hl, mode, placed⟩ := within_names within some_ kind path
   obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
-  exact ⟨l, root, c, hc, beq_iff_eq.1 mode, changed, placed⟩
+  exact ⟨l, root, c, hc, mode, changed, placed⟩
 
 /-- An element a run holds, a slot or an entry of a map, is one a location of the
 run names. -/

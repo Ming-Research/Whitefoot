@@ -101,13 +101,13 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     rw [rootLoc_one _ (by rw [plain]; rfl), plain] at loc
     rw [hm]
     refine NamesHeld.direct (t := paramTarget σ sig x) (q := []) (el := ty) loc ref
-      (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ (.nil _) ?_
+      (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ List.mem_cons_self (.here _ _) (NamedPlaces.PartsAbove.nil _)
+      fun c hc => ?_
+    obtain rfl := List.mem_singleton.1 hc
+    refine ⟨?_, NamedPlaces.KindsKept.refl _ _⟩
     cases hw : ownedAt a.store q with
     | none => rw [hw] at value; cases value
-    | some w =>
-      intro z hz
-      have same : z = some w := by simpa [captureContents, hw] using hz
-      exact ⟨w, same, List.mem_cons_self, NamedPlaces.stands_nil _⟩
+    | some w => simp [captureContents, hw]
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at captured
     obtain ⟨⟨⟨⟨some_, _⟩, apart⟩, _⟩, elems⟩ := captured

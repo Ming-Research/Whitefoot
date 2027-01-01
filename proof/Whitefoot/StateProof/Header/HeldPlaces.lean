@@ -281,7 +281,7 @@ theorem slot_named {d : HeaderLoc} {p : Place} {kinds : KindPath} {s : Path} {bt
     (named : StepsAlong σ d projection.isSome bt T u kinds s)
     (one : d.mode = none) (element : σ.wildElement u = some el) (steps : List RangeStep) (mode : RangeMode) :
     StepsAlong σ (runLoc d steps (some mode)) projection.isSome bt T el kinds (s ++ (σ.slotsPath u ++ [k])) := by
-  refine named.append (trail_taken one steps mode T) fun t ht => slot_steps element "*" t ?_
+  refine named.append (trail_taken one steps mode T) fun t ht => slot_steps (k := k) element "*" t ?_
   rw [lands_ordinary lands]
   exact ht
 

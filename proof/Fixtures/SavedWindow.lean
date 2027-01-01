@@ -16,6 +16,8 @@ open StateCounter.CallPremises
 
 def first : HeaderLoc := { root := "p^", steps := [.run .range], mode := some .contiguous }
 
+/-- The version the call leaves, and whether the run names its first slot there and a
+part of the word of its length. -/
 def checked (op : String) (old before post out : Owned) : Option (Owned × Bool × Bool) := do
   let tests := judged op old before post out
   guard (tests.premises && tests.agrees && tests.covers)
@@ -25,7 +27,7 @@ def checked (op : String) (old before post out : Owned) : Option (Owned × Bool 
   let w ← contentValue (evalAll formals v st) ver
   let names := fun z k => first.names formals false z list u64 [Layout.slots, k]
   guard (names old 0 && names before 0 && names post 0)
-  return (w, names w 0, names w 4)
+  return (w, names w 0, first.names formals false w list u64 [Layout.len, 0])
 
 -- The table computes its result from the version's first slot.
 #guard checked "place_back" (slots [5, 8] 4) (slots [7, 8] 4) (slots [7, 8, 4] 4) .unit ==

@@ -30,6 +30,43 @@ theorem TagSteps.length_le {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Ta
     simp only [List.length_append, List.length_cons]
     omega
 
+/-- No steps lead nowhere else. -/
+theorem steps_nil {projected : Bool} {ty t : σ.Ty} {P : SPath} (h : TagSteps σ projected ty P [] t) : t = ty := by
+  have empty := h.empty
+  cases P with
+  | nil =>
+    cases h
+    rfl
+  | cons => simp at empty
+
+/-- A value the steps of types lead to below another keeps its slots beside its
+descriptor. -/
+theorem TagSteps.slots (laws : StateLaws σ) {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged}
+    (h : TagSteps σ projected ty P s t) : s ≠ [] → (σ.wildElement t).isSome = true → σ.slotsPath t ≠ [] := by
+  induction h with
+  | here => exact fun ne => absurd rfl ne
+  | @field _ _ _ _ f _ i _ s hf steps ih =>
+    intro _ wild
+    by_cases nil : s = []
+    · subst nil
+      obtain rfl := steps_nil steps
+      exact laws.wild_part_slots _ _ (.inl ⟨f, i, hf⟩) wild
+    · exact ih nil wild
+  | @payload _ _ _ _ vn f _ _ i _ s _ hf _ steps ih =>
+    intro _ wild
+    by_cases nil : s = []
+    · subst nil
+      obtain rfl := steps_nil steps
+      exact laws.wild_part_slots _ _ (.inr (.inl ⟨vn, f, i, hf⟩)) wild
+    · exact ih nil wild
+  | @index _ _ _ _ _ _ _ _ s he _ steps ih =>
+    intro _ wild
+    by_cases nil : s = []
+    · subst nil
+      obtain rfl := steps_nil steps
+      exact laws.wild_part_slots _ _ (.inr (.inr he)) wild
+    · exact ih nil wild
+
 /-- The walk finds the steps it took, with what is left of the path. -/
 theorem stepsAfter_steps : ∀ (P : SPath) {projected : Bool} {ty : σ.Ty} {s : Tagged} {x : Bool × σ.Ty × Tagged},
     stepsAfter σ projected ty P s = some x →
@@ -51,13 +88,14 @@ theorem stepsAfter_steps : ∀ (P : SPath) {projected : Bool} {ty : σ.Ty} {s : 
       | nil => cases h
       | cons e s =>
         obtain ⟨g, j⟩ := e
-        have h : (if j = i then stepsAfter σ false el rest s else none) = some x := h
-        split at h
+        have walk : (if j = i then stepsAfter σ false el rest s else none) = some x := h
+        clear h
+        split at walk
         · next eq =>
           subst eq
-          obtain ⟨s1, rfl, steps, flag⟩ := stepsAfter_steps rest h
+          obtain ⟨s1, rfl, steps, flag⟩ := stepsAfter_steps rest walk
           exact ⟨(g, j) :: s1, rfl, .field hf steps, by simpa using flag⟩
-        · cases h
+        · cases walk
   | .payload vn f :: rest, projected, ty, s, x, h => by
     rw [stepsAfter] at h
     cases hv : σ.variants ty with
@@ -77,15 +115,16 @@ theorem stepsAfter_steps : ∀ (P : SPath) {projected : Bool} {ty : σ.Ty} {s : 
         | nil => cases h
         | cons e s =>
           obtain ⟨g, j⟩ := e
-          have h : (if j = i ∧ g.isSome = true ∧ indexIn vn vs = g then stepsAfter σ false el rest s else none) =
+          have walk : (if j = i ∧ g.isSome = true ∧ indexIn vn vs = g then stepsAfter σ false el rest s else none) =
             some x := h
-          split at h
+          clear h
+          split at walk
           · next eq =>
             obtain ⟨rfl, some_, tag⟩ := eq
             obtain ⟨n, rfl⟩ := Option.isSome_iff_exists.1 some_
-            obtain ⟨s1, rfl, steps, flag⟩ := stepsAfter_steps rest h
+            obtain ⟨s1, rfl, steps, flag⟩ := stepsAfter_steps rest walk
             exact ⟨(some n, j) :: s1, rfl, .payload hv hf tag steps, by simpa using flag⟩
-          · cases h
+          · cases walk
   | .index y :: rest, projected, ty, s, x, h => by
     rw [stepsAfter] at h
     cases he : σ.wildElement ty with
@@ -105,8 +144,9 @@ theorem stepsAfter_steps : ∀ (P : SPath) {projected : Bool} {ty : σ.Ty} {s : 
         split at h
         · next front =>
           obtain ⟨s1, eq, steps, flag⟩ := stepsAfter_steps rest h
-          refine ⟨s.take (slotsBelow σ projected ty).length ++ e :: s1, ?_, .index he front steps, by simpa using flag⟩
-          rw [List.append_assoc, List.cons_append, ← eq, ← hd, List.take_append_drop]
+          refine ⟨s.take (slotsBelow σ projected ty).length ++ e :: s1, ?_, .index he front steps, ?_⟩
+          · rw [List.append_assoc, List.cons_append, ← eq, ← hd, List.take_append_drop]
+          · rw [flag, empty_append, List.isEmpty_cons, Bool.and_false, Bool.and_false, Bool.false_and]
         · cases h
 
 /-- Steps along the start of a path are walked, whatever follows. -/
@@ -124,8 +164,8 @@ theorem stepsAfter_of {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged}
     simp
   | @payload projected ty el t vn f vs n i rest s hv hf hn _ ih =>
     intro r
-    rw [List.cons_append, stepsAfter, hv]
-    simp only [hf]
+    rw [List.cons_append, stepsAfter, hv, hf]
+    show (if i = i ∧ (some n).isSome = true ∧ indexIn vn vs = some n then stepsAfter σ false el rest (s ++ r) else none) = _
     rw [ite_eq_left ⟨rfl, rfl, hn⟩, ih]
     simp
   | @index projected ty el t x b e rest s he hb _ ih =>

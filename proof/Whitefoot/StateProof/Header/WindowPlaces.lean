@@ -55,9 +55,14 @@ theorem leads_on {st : State σ} {v : SValuation} {a' : ArrivalAt σ} {z p : Pla
   rw [eq, List.take_left] at here
   have hk : (old.bind (·.at? c)).bind Owned.kind? = some k := hk
   have hl : (new.bind (·.at? c)).bind Owned.kind? = some l := hl
-  rw [hk, hl] at here
-  simp only [Option.isNone_some, Bool.false_or, Bool.or_eq_true, decide_eq_true_eq] at here
-  exact here
+  simp only [Bool.or_eq_true, Option.isNone_iff_eq_none, decide_eq_true_eq] at here
+  rcases here with ((none_ | none_) | e) | e
+  · rw [hk] at none_
+    cases none_
+  · rw [hl] at none_
+    cases none_
+  · exact .inl (e.trans hk)
+  · exact .inr (e.trans hl)
 
 /-- A window put into a content gives the values below its place. Every other value keeps its kind. -/
 theorem kinds_put {m m' w' : Owned} {q : Path} (put : w'.putPart q m = some m') (r : Path) :

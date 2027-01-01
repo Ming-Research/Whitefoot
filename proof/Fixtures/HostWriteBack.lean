@@ -261,7 +261,7 @@ example {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     rowPlaces σ st v a.store x.1 t x.2 = some [] := by
   apply HostCalls.resolve_whole laws formed bare mem cover only target held type typed
   intro actual here whole _
-  exact Returns.whole_ordinary laws cover whole ordinary target held typed here
+  exact Returns.whole_ordinary cover whole ordinary target held typed here
     (fun _ _ mem => nomatch mem)
     (fun _ => HostCalls.within_empty (Returns.written_ordinary formed mem only) target held rfl)
 

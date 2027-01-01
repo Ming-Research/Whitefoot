@@ -363,7 +363,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
       cases member
     cases formal : state.formal? target.root with
     | none =>
-      refine Returns.whole_ordinary h.laws cov bareRow formal selected content cap here ?_ within
+      refine Returns.whole_ordinary cov bareRow formal selected content cap here ?_ within
       exact fun _ => locs
     | some d =>
       obtain ⟨rows, alive, atFormals, tracked, cuts⟩ := formalCuts d formal

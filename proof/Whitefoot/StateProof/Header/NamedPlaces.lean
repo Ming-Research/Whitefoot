@@ -195,8 +195,8 @@ theorem has_cons {c : Option Owned} {k : PartsKind} {i : Nat} {ks : KindPath} :
       cases eq
       exact (kindAt_nil c).trans here
     | cons x r =>
-      obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      have below := rest r k' j s eq
+      obtain ⟨rfl, tail⟩ := List.cons.inj eq
+      have below := rest r k' j s tail
       rw [← kindAt_append] at below
       exact below
 
@@ -296,25 +296,38 @@ theorem kindAt_of_node {a b : Option Owned} {r : Path}
     (h : (a.bind fun w => w.at? r).map Owned.node = (b.bind fun w => w.at? r).map Owned.node) :
     kindAt a r = kindAt b r := by
   unfold kindAt
-  cases ha : (a.bind fun w => w.at? r) <;> cases hb : (b.bind fun w => w.at? r) <;> rw [ha, hb] at h
-  · rfl
-  · cases h
-  · cases h
-  · exact kind_of_node (Option.some.inj h)
+  generalize (a.bind fun w => w.at? r) = x at h ⊢
+  generalize (b.bind fun w => w.at? r) = y at h ⊢
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some _ => cases h
+  | some x =>
+    cases y with
+    | none => cases h
+    | some y => exact kind_of_node (Option.some.inj h)
 
 /-- A call keeps the kind of a value where it keeps how the value is stored. -/
 theorem kindAt_of_layout {a b : Option Owned} {r : Path} (h : writeShapeAt a r = writeShapeAt b r) :
     kindAt a r = kindAt b r := by
   unfold writeShapeAt at h
   unfold kindAt
-  cases ha : (a.bind fun w => w.at? r) <;> cases hb : (b.bind fun w => w.at? r) <;> rw [ha, hb] at h
-  · rfl
-  · cases h
-  · cases h
-  · rename_i x y
-    have h : x.writeShape = y.writeShape := Option.some.inj h
-    show x.kind? = y.kind?
-    cases x <;> cases y <;> simp_all [Owned.writeShape, Owned.kind?]
+  generalize (a.bind fun w => w.at? r) = x at h ⊢
+  generalize (b.bind fun w => w.at? r) = y at h ⊢
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some _ => cases h
+  | some x =>
+    cases y with
+    | none => cases h
+    | some y =>
+      have same : x.writeShape = y.writeShape := Option.some.inj h
+      show x.kind? = y.kind?
+      clear h
+      cases x <;> cases y <;> simp_all [Owned.writeShape, Owned.kind?]
 
 /-- A part that is set changes the kind of no value above a place it is not itself above. -/
 theorem kinds_set {a b : Owned} {q u r s : Path} {i : Nat} {y : Option Owned} (set : a.setAt q y = some b)

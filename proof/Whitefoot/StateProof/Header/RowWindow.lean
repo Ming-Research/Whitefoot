@@ -105,6 +105,26 @@ theorem empty_window_changes (rows : ListedRows σ fn x src cs) (empty : src.loc
     · next proj => simp [RangeSource.versionPath, beq_iff_eq.1 proj, cap] at path
     · cases changes
 
+/-- What the row changes of its window the root's list has, at the window. -/
+theorem row_listed (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = false)
+    (rows : ListedRows σ fn x src cs) (locs : src.locs.isEmpty = false)
+    {base : Option Place} {parent : Option Held} {refTy : Option σ.Ty}
+    (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
+    (ref : refTy.bind σ.referent = some arr) (path : src.versionPath base parent p = some q)
+    {s : Tagged} (named : namedAt σ (σ.changesOf fn x) false arr s) :
+    namedAt σ cs src.projection.isSome ty (tagsTo (some w) q ++ s) := by
+  obtain ⟨c0, mem, first, rest, split, n⟩ := named
+  obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
+  obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes ref path
+  unfold FromEach at n
+  rw [changed_above h0] at n
+  have own : OwnNames σ l row arr s := by
+    intro c1 same
+    rw [h0] at same
+    cases same
+    exact .inl ⟨mode, first, rest, split, n⟩
+  exact listed_named ok listed ⟨c, hc, loc_named laws (versionPath_flag path) names changed own⟩
+
 /-- Compare the window with the corresponding part on entering the
 loop. The operand may include changes made earlier in this iteration. -/
 theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = false)
@@ -129,19 +149,7 @@ theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = fa
   rw [eq]
   have localDiff := overlay_differs false a b arr (σ.changesOf fn x)
   rw [overlay] at localDiff
-  refine localDiff.mono ?_ ?_
-  · rintro s ⟨c0, mem, first, rest, split, n⟩
-    obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
-    obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
-      ref path
-    unfold FromEach at n
-    rw [changed_above h0] at n
-    have own : OwnNames σ l row arr s := by
-      intro c1 same
-      rw [h0] at same
-      cases same
-      exact .inl ⟨mode, first, rest, split, n⟩
-    exact listed_named ok listed ⟨c, hc, loc_named laws (versionPath_flag path) names changed own⟩
+  refine localDiff.mono (fun s n => row_listed laws ok rows locs within ref path n) ?_
   · rintro s ⟨c0, mem, room⟩
     obtain ⟨row, places, h0, changes, listed⟩ := listed_change rows mem
     obtain ⟨l, root, c, hc, mode, changed, names⟩ := within_loc within locs changes
@@ -151,6 +159,107 @@ theorem row_part (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = fa
     rcases loc_rooms laws (versionPath_flag path) names changed mode h0 room with room' | n
     · exact listed_rooms listed ⟨c, hc, room'⟩
     · exact .inr (listed_named ok listed ⟨c, hc, n⟩)
+
+/-- A list names no growth of a value's own sequence where the value keeps its
+slots beside its descriptor. -/
+theorem no_room_here {c : ChangedPlace} (beside : (σ.wildElement arr).isSome = true → σ.slotsPath arr ≠ []) :
+    ¬ FromEach σ (TagRooms σ c) c false arr [] := by
+  have own : ∀ {t : σ.Ty} {s : Tagged}, t = arr → s = [] → ¬ TagRooms σ c false t s := by
+    intro t s same nil h
+    cases h with
+    | @room r b u m w q _ _ steps element _ slots =>
+      obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 nil
+      have eq : u = arr := (steps_nil steps).trans same
+      subst eq
+      exact beside (StateSetting.wild_some element) slots.symm
+  intro h
+  unfold FromEach at h
+  split at h
+  · exact own rfl rfl h
+  · obtain ⟨T, s1, t, r, steps, room, eq⟩ := h
+    obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 eq.symm
+    exact own (steps_nil steps) rfl room
+
+/-- What a row leaves of a map's entry is an entry still, unless the row writes
+all of it: a part of an entry is below its payload. -/
+theorem overlay_fits {ds : List ChangedPlace} (overlay : headerOverlay σ false a b arr ds = b)
+    (beside : (σ.wildElement arr).isSome = true → σ.slotsPath arr ≠ []) {s : Sparse} {j : Nat}
+    (read : s.get j = some a) : namedAt σ ds false arr [] ∨ (Sparse.pack s.numbers j (some b)).isSome = true := by
+  have differs := overlay_differs false a b arr ds
+  rw [overlay] at differs
+  have kept : (Sparse.pack s.numbers j (s.get j)).isSome = true := by
+    rw [Sparse.get, Sparse.pack_unpack]
+    rfl
+  cases differs with
+  | named here => exact .inl here
+  | same =>
+    rw [read] at kept
+    exact .inr kept
+  | keyed => exact (sparse_unkeyed read).elim
+  | @parts _ _ hp t ps qs room _ _ =>
+    have len : ps.length = qs.length := by
+      rcases room with eq | ⟨⟨c, _, grown⟩, _⟩
+      · exact eq
+      · exact absurd grown (no_room_here beside)
+    right
+    obtain ⟨rfl, full⟩ := sparse_aggregate read
+    by_cases empty : ps = .nil
+    · subst empty
+      have same : qs = .nil := by
+        cases qs with
+        | nil => rfl
+        | _ => simp [Parts.length] at len
+      subst same
+      rw [read] at kept
+      exact kept
+    · obtain rfl := full.resolve_right empty
+      have more : qs ≠ .nil := by
+        intro same
+        subst same
+        cases ps with
+        | nil => exact empty rfl
+        | _ => simp [Parts.length] at len
+      rw [Sparse.pack_some more]
+      rfl
+
+/-- The window a row gives can be put where a map's entry is: the table takes it,
+unless the list has all of the entry. -/
+theorem row_fits (laws : StateLaws σ) (ok : cs.any ChangedPlace.everyValue = false)
+    (rows : ListedRows σ fn x src cs) (locs : src.locs.isEmpty = false)
+    {base : Option Place} {parent : Option Held} {refTy : Option σ.Ty}
+    (within : src.within σ base parent (some (.ref p ks)) refTy (some ty) (some w) = true)
+    (ref : refTy.bind σ.referent = some arr) (path : src.versionPath base parent p = some q)
+    (before : DiffersAt (namedAt σ cs src.projection.isSome ty) (roomsAt σ cs src.projection.isSome ty) o w)
+    (read : w.at? q = some a) (overlay : headerOverlay σ false a b arr (σ.changesOf fn x) = b)
+    {y : Path} {j : Nat} {s : Sparse} (eq : q = y ++ [j]) (table : o.at? y = some (.keyed s)) :
+    namedAt σ cs src.projection.isSome ty (tagsTo (some o) q) ∨
+      (Sparse.pack s.numbers j (some b)).isSome = true := by
+  have closed := named_closed cs src.projection.isSome ty
+  have below : placesBelow (namedAt σ cs src.projection.isSome ty) (tagsTo (some o) y) [] →
+      namedAt σ cs src.projection.isSome ty (tagsTo (some o) q) := by
+    intro n
+    rw [eq, tagsTo_append]
+    exact closed _ _ (by simpa [placesBelow] using n)
+  rcases before.tags closed q with n | tags
+  · exact .inl n
+  rcases before.at_ closed y with n | ⟨absent, _⟩ | ⟨u, z, hu, hz, d⟩
+  · exact .inl (below n)
+  · rw [table] at absent
+    cases absent
+  rw [table] at hu
+  cases hu
+  rcases d.from_keyed with n | ⟨m, rfl, numbers, _⟩
+  · exact .inl (below n)
+  have slots := within_slots laws within locs ref path (by rw [eq]; simp)
+  rw [eq, rel_at?_append, hz, Option.bind_some, at_keyed] at read
+  rcases overlay_fits overlay slots read with n | fits
+  · left
+    have up := row_listed laws ok rows locs within ref path n
+    rw [List.append_nil] at up
+    rw [tags]
+    exact up
+  · rw [numbers]
+    exact .inr fits
 
 end HeaderPlaces
 end StateProof

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ObligationProblem.ZoneProof
+public import Whitefoot.StateProof.Header.RowWindow
 
 /-!
 # What a call keeps of the windows it changes
@@ -1412,10 +1413,11 @@ theorem len_along (laws : StateLaws σ) {g : String → Mem} : ∀ (P : SPath) (
 
 end Steady
 
-/-- Changes at and below a part leave the value it is a part of with as many
-parts. -/
-theorem room_kept {q : Path} {i : Nat} {o w : Owned} (h : Changed (fun x => ∃ r, x = (q ++ [i]) ++ r) o w) :
-    (∃ c, o.at? q = some c ∧ i < c.partCount) → ∃ c, w.at? q = some c ∧ i < c.partCount := by
+/-- A part that could be set can be set after changes at and below it: the value
+it is a part of keeps its number of parts, or its rule for absent keys. -/
+theorem room_kept {q : Path} {i : Nat} {y : Option Owned} {o w : Owned}
+    (h : Changed (fun x => ∃ r, x = (q ++ [i]) ++ r) o w) :
+    (∃ c, o.at? q = some c ∧ (c.setAt [i] y).isSome = true) → ∃ c, w.at? q = some c ∧ (c.setAt [i] y).isSome = true := by
   induction h with
   | refl => exact id
   | set hr _ hw _ ih =>
@@ -1425,14 +1427,36 @@ theorem room_kept {q : Path} {i : Nat} {o w : Owned} (h : Changed (fun x => ∃ 
     obtain ⟨c', d, h1, h2, h3⟩ := StateProof.setAt_above q i r _ _ _ hw
     rw [hc] at h1
     cases h1
-    exact ih ⟨d, h2, by rw [← (StateProof.setAt_shape h3).2]; exact hi⟩
+    refine ih ⟨d, h2, ?_⟩
+    have same := CallWrites.setAt_writeShape h3
+    cases c with
+    | agg hp t ps =>
+      cases d with
+      | agg hp' t' qs =>
+        have len : ps.length = qs.length := (WriteShape.agg.inj (Option.some.inj same)).2.2
+        have bound : i < ps.length := by simpa [Owned.setAt, set?_isSome] using hi
+        exact StateProof.setAt_lt (c := .agg hp' t' qs) (show i < qs.length from len ▸ bound) y
+      | _ => simp [Owned.writeShape] at same
+    | keyed s =>
+      cases d with
+      | keyed s' =>
+        have numbers : s.numbers = s'.numbers := WriteShape.keyed.inj (Option.some.inj same)
+        have hi : (s.set? i y).isSome = true := hi
+        show (s'.set? i y).isSome = true
+        unfold Sparse.set? at hi ⊢
+        rw [Option.isSome_map] at hi ⊢
+        rw [← numbers]
+        exact hi
+      | _ => simp [Owned.writeShape] at same
+    | _ => simp [Owned.setAt] at hi
   | whole hr _ _ =>
     obtain ⟨r, hr⟩ := hr
     simp at hr
 
-/-- A part that holds a value, which no map has, can be given another after
-changes below it. -/
-theorem put_room {w0 o a b : Owned} {t : Path} (ha : w0.at? t = some a) (hm : w0.unmapped t = true)
+/-- A part that holds a value can be given another after changes below it. A map
+asks of an entry that the value is one of an entry. -/
+theorem put_room {w0 o a b : Owned} {t : Path} (ha : w0.at? t = some a)
+    (fits : ∀ q i s, t = q ++ [i] → w0.at? q = some (.keyed s) → (Sparse.pack s.numbers i (some b)).isSome = true)
     (h : Changed (fun x => ∃ r, x = t ++ r) w0 o) : b.putPart t o ≠ none := by
   unfold Owned.putPart
   split
@@ -1441,21 +1465,60 @@ theorem put_room {w0 o a b : Owned} {t : Path} (ha : w0.at? t = some a) (hm : w0
     · exact fun h => by cases h
     · next hemp =>
       have hne : t ≠ [] := fun he => hemp (by rw [he]; rfl)
-      have hset := StateProof.setAt_of_at hne ha
+      have hset := StateProof.setAt_fits (StateProof.setAt_of_at hne ha) fits
       obtain ⟨q, i, rfl⟩ := StateProof.snoc_of_ne hne
-      have room : ∃ c, w0.at? q = some c ∧ i < c.partCount := by
-        obtain ⟨c, hc, hs⟩ := (StateProof.setAt_isSome q w0 i none).1 hset
-        refine ⟨c, hc, ?_⟩
-        have h1 := List.all_eq_true.1 hm q.length (List.mem_range.2 (by simp))
-        rw [List.take_left' rfl, hc] at h1
-        cases c
-        case agg hh tg ps => simpa [Owned.setAt, Owned.partCount, set?_isSome] using hs
-        case keyed s => cases h1
-        all_goals simp [Owned.setAt] at hs
-      obtain ⟨c, hc, hi⟩ := room_kept h room
+      obtain ⟨c, hc, hi⟩ := room_kept h ((StateProof.setAt_isSome q w0 i (some b)).1 hset)
       intro hnone
-      have h1 := (StateProof.setAt_isSome q o i (some b)).2 ⟨c, hc, StateProof.setAt_lt hi _⟩
+      have h1 := (StateProof.setAt_isSome q o i (some b)).2 ⟨c, hc, hi⟩
       rw [hnone] at h1
       cases h1
+
+/-- The value a path of steps leads to below another keeps its slots beside its
+descriptor. -/
+theorem lead_slots (laws : StateLaws σ) {val : String → Int} : ∀ (P : SPath) {a : Option Owned} {ty el : σ.Ty} {t : Path},
+    leadPath σ val a ty P = some (t, el) → t ≠ [] → (σ.wildElement el).isSome = true → σ.slotsPath el ≠ []
+  | [], _, _, _, _, h, ne, _ => by
+    cases h
+    exact absurd rfl ne
+  | s :: rest, a, ty, el, t, h, _, wild => by
+    obtain ⟨t1, el1, t2, first, more, _⟩ := lead_some h
+    by_cases nil : t2 = []
+    · cases rest with
+      | nil =>
+        cases more
+        have lies := stepPart_lies first
+        cases s with
+        | field f =>
+          obtain ⟨i, hf, _⟩ := lies
+          exact laws.wild_part_slots _ _ (.inl ⟨f, i, hf⟩) wild
+        | payload u f =>
+          obtain ⟨i, hf, _⟩ := lies
+          exact laws.wild_part_slots _ _ (.inr (.inl ⟨u, f, i, hf⟩)) wild
+        | index x =>
+          obtain ⟨he, _⟩ := lies
+          exact laws.wild_part_slots _ _ (.inr (.inr he)) wild
+      | cons => exact absurd nil (lead_ne (List.cons_ne_nil _ _) more)
+    · exact lead_slots laws rest more nil wild
+
+/-- Changes below fields of a value change no whole value. -/
+theorem no_whole {ds : List ChangedPlace} {el : σ.Ty}
+    (h : ∀ c ∈ ds, c.above = none ∧ c.path.all isField = true ∧ c.path ≠ []) :
+    ¬ StateProof.HeaderPlaces.namedAt σ ds false el [] := by
+  rintro ⟨c, hc, s1, s2, eq, n⟩
+  obtain ⟨rfl, _⟩ := List.append_eq_nil_iff.1 eq.symm
+  obtain ⟨above, fields, ne⟩ := h c hc
+  have own : ∀ s, s = [] → StateProof.HeaderPlaces.TagNames σ c false el s → False := by
+    intro s nil n
+    cases n with
+    | part _ _ steps =>
+      subst nil
+      exact ne (List.isEmpty_iff.1 steps.empty.symm)
+    | slots _ last _ _ _ => cases List.all_eq_true.1 fields _ (List.mem_of_getLast? last)
+    | word _ _ steps _ =>
+      obtain ⟨rfl, _⟩ := List.append_eq_nil_iff.1 nil
+      exact ne (List.isEmpty_iff.1 steps.empty.symm)
+  unfold StateProof.HeaderPlaces.FromEach at n
+  rw [above] at n
+  exact own _ rfl n
 
 end Kernel.ObligationProblem

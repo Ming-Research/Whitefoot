@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.State
+public import Whitefoot.StateCall
 
 /-! # Locations of reference arguments at one call valuation [STATE-5] -/
 

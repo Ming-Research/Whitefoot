@@ -117,10 +117,9 @@ theorem resolve_whole {x : String × RowRegion} {a : ArrivalAt σ} {t : RefTarge
     · obtain ⟨q, ks, rfl, ordinary, plain, empty⟩ := direct
       unfold Returns.ResolveParts
       rw [ordinary, plain]
-      exact ⟨fun _ => Returns.plain_unmapped laws cover ordinary plain target here,
-        fun ne => (ne empty).elim, fun ne => (ne whole).elim⟩
+      exact ⟨fun ne => (ne empty).elim, fun ne => (ne whole).elim⟩
     exact parts actual here whole direct
-  have written := resolvedParts.written laws held cover target typed here
+  have written := resolvedParts.written laws cover target typed here
   obtain ⟨ps, resolved⟩ := written.resolve (Returns.written_ordinary formed mem only) only held type here
   have physical := Returns.physical_places resolved held type
   rw [whole] at physical

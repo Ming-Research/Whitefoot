@@ -185,16 +185,14 @@ def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRe
     ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
       ∀ y : Path, y <+: q → y ≠ q → writeShapeAt (some w) y = writeShapeAt (some stored) y
 
-/-- For ordinary direct references, check the argument's ancestors
-and the physical row separately. Projected and saved captures still
+/-- For ordinary direct references, check the location and the physical row
+separately. Projected and saved captures still
 need their version coordinates. -/
 def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
     (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
   match h, st.formal? t.root, t.capture with
-  | .ref q _, none, .plain =>
+  | .ref _ _, none, .plain =>
     let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
-    ((st.writeSource (st.locationsOf t) t.root x.1).locs = [] → t.path ≠ [] →
-      ∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ → w.unmapped r = true) ∧
     ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
     (x.2 ≠ { path := [] } → PhysicalRow σ x.2 idx ty actual)
   | _, _, _ => WriteParts st v s x t h ty actual

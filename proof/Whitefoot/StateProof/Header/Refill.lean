@@ -32,11 +32,13 @@ theorem outside_window (wide : ∀ s, M s → N s ∨ tagsTo (some o) q <+: s)
   exact ne (List.length_eq_zero_iff.1 (by omega))
 
 /-- A nonempty path with a value in the entering version still ends in
-a slot after the effects. The last step may now reach a vacant part. -/
+a slot after the effects. The last step may now reach a vacant part. Where it
+leads to a map's entry, the table has to take the value put there. -/
 theorem window_slot (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r → M (r ++ s))
     (current : DiffersAt M R o a) (wide : ∀ s, M s → N s ∨ tagsTo (some o) q <+: s)
-    (plain : ∀ x r m, q = x ++ r → r ≠ [] → o.at? x = some (.keyed m) → N (tagsTo (some o) x))
-    (ne : q ≠ []) (out : ¬ N (tagsTo (some o) q)) {u : Owned} (old : o.at? q = some u) (b : Owned) :
+    (fits : ∀ x i m, q = x ++ [i] → o.at? x = some (.keyed m) →
+      N (tagsTo (some o) q) ∨ (Sparse.pack m.numbers i (some b)).isSome = true)
+    (ne : q ≠ []) (out : ¬ N (tagsTo (some o) q)) {u : Owned} (old : o.at? q = some u) :
     (a.setAt q (some b)).isSome = true := by
   obtain ⟨x, i, rfl⟩ := snoc_of_ne ne
   have away : ¬ N (tagsTo (some o) x) := fun n => out (by rw [tagsTo_append]; exact closed _ _ n)
@@ -51,7 +53,14 @@ theorem window_slot (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r 
   · rw [hc] at hv
     cases hv
     cases child
-    case keyed m => exact absurd (plain x [i] m rfl (List.cons_ne_nil _ _) hc) away
+    case keyed m =>
+      rcases d.from_keyed with h | ⟨s, rfl, numbers, _⟩
+      · exact absurd h no
+      refine (setAt_isSome x a i _).2 ⟨_, hw, ?_⟩
+      show (s.set? i (some b)).isSome = true
+      unfold Sparse.set?
+      rw [Option.isSome_map, ← numbers]
+      exact (fits x i m rfl hc).resolve_left out
     case agg hp t ps =>
       rw [at_part] at hu
       cases hg : ps.get? i with
@@ -69,7 +78,8 @@ theorem window_slot (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r 
 If its slot no longer exists, the window itself must be listed. -/
 theorem put_window (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r → M (r ++ s))
     (current : DiffersAt M R o a) (wide : ∀ s, M s → N s ∨ tagsTo (some o) q <+: s)
-    (plain : ∀ x r m, q = x ++ r → r ≠ [] → o.at? x = some (.keyed m) → N (tagsTo (some o) x))
+    (fits : ∀ x i m, q = x ++ [i] → o.at? x = some (.keyed m) →
+      N (tagsTo (some o) q) ∨ (Sparse.pack m.numbers i (some b)).isSome = true)
     (inner : SlotDiffers (placesBelow N (tagsTo (some o) q)) (placesBelow R (tagsTo (some o) q))
       (o.at? q) (some b)) :
     DiffersAt N R o ((b.putPart q a).getD a) := by
@@ -104,7 +114,7 @@ theorem put_window (closed : ∀ r s, N r → N (r ++ s)) (more : ∀ r s, M r �
         · rcases inner with h | ⟨_, h⟩ | ⟨u, _, hu, _⟩
           · exact absurd (by simpa [placesBelow] using h) n
           · cases h
-          · have has := window_slot closed more current wide plain (List.cons_ne_nil _ _) n hu b
+          · have has := window_slot closed more current wide fits (List.cons_ne_nil _ _) n hu
             rw [hs] at has
             cases has
 
