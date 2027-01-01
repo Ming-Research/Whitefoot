@@ -125,15 +125,73 @@ range. The entry selects the element in the range. -/
 #eval check "range parameter" (processBundle (include_str "DeclaredHeaderWrites/range-parameter.wf"))
   [("w", slot)] [⟨"w", slot, len⟩]
 
+private def rangeField := processBundle "struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn store(target: &u64, value: u64) -> result: unit writes(target) {
+  set target^ = value;
+  return unit;
+}
+
+fn f(w: &Slots<Pair, 4>, lo: u64, hi: u64, j: u64) -> result: unit writes(w[lo..hi][j].left) contract {
+  requires lo <= hi;
+  requires hi <= w^.len;
+  requires j < hi - lo;
+} {
+  for (i in 0_u64..2_u64) {
+    let run = &w^[lo..hi];
+    store(target: &run^[j].left, value: i);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+private def parameterField := processBundle "struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn f(w: &[Pair], j: u64) -> result: unit writes(w[j].left) contract {
+  requires j < w^.len;
+} {
+  for (i in 0_u64..2_u64) {
+    set w^[j].left = i;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+private def filledSlots := processBundle "fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len) {
+  for (i in 0_u64..2_u64) {
+    clear(window: w);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
 /- The entry and the written place go on with a field below the element. -/
 private def slotLeft : ChangedPlace := { path := [.index "*", .field "left"] }
 
-#eval check "field of an element of a range" (processBundle (include_str "DeclaredHeaderWrites/range-field.wf"))
+#eval check "field of an element of a range" rangeField
   [("w", slotLeft)] [⟨"w", slotLeft, { path := [.index "j", .field "right"] }⟩]
 #eval check "field of an element of a range parameter"
-  (processBundle (include_str "DeclaredHeaderWrites/parameter-field.wf"))
+  parameterField
   [("w", slotLeft)] [⟨"w", slotLeft, { path := [.index "j", .field "right"] }⟩]
-#eval check "filled and length" (processBundle (include_str "DeclaredHeaderWrites/filled.wf"))
+#eval check "filled and length" filledSlots
   [("w", slot), ("w", length)] [⟨"w", slot, cap⟩, ⟨"w", length, cap⟩]
 
 private def count : ChangedPlace := { path := [.payload "Held" "count"] }
