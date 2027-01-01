@@ -409,18 +409,22 @@ private def heldSelection : Store :=
 
 private def selected : Held := .range base.keyedBase [atKey [], atKey [0, 255]] [first]
 private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
-private def callerStore : Store :=
-  { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0))] }
-private def callerRoots := stackRootTy [viewBody]
+private def sparseArg (es : List Place) := Held.range localMap.keyedBase es []
+private def sparseStart (es : List Place) : EntryStart :=
+  { args := [("view", sparseArg es), (entryName "view", sparseArg es)]
+    caller := [("table", .emptyMap 0)] }
+private def callerStore (es : List Place) : Store :=
+  { acts := (sparseStart es).acts, roots := (sparseStart es).roots }
+private def callerRoots (es : List Place) : Root → Option Ty := stackRootTy [viewBody]
   { node := fun (_ : Unit) => none, caller := fun x => if x == "table" then some (mapOf Ty.u8) else none }
-  [] callerStore
+  [] (callerStore es)
 
 -- Sparse defaults make arbitrarily many distinct slots readable. These
 -- local checks alone give no bound on the size of a caller's selection.
 private theorem sparseSlots (n : Nat) :
     ∃ es : List Place, es.length = n ∧
       rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true ∧
-      ∀ p ∈ es, callerStore.placeExists p = true ∧ callerStore.get? p = some (.owned missing) := by
+      ∀ p ∈ es, (callerStore es).placeExists p = true ∧ (callerStore es).get? p = some (.owned missing) := by
   refine ⟨(List.range n).map (fun i => localMap.below [Layout.slots, i]), by simp, ?_, ?_⟩
   · apply Bool.and_eq_true_iff.mpr
     constructor
@@ -437,18 +441,14 @@ private theorem sparseSlots (n : Nat) :
     obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
     exact ⟨rfl, rfl⟩
 
--- The caller's declared map and the element type check too. No
--- captured key set witnesses this selection.
+-- Both the argument and its entry copy pass the argument checks,
+-- even though their length cannot be represented in a word.
 example : ∃ es : List Place,
-    argPlaced tc callerStore callerRoots viewBody "view" viewTy (.elems localMap.keyedBase es) = true ∧
-    ReferenceAt tc callerStore callerRoots viewTy (.range localMap.keyedBase es []) ∧
-    ¬ (Held.range localMap.keyedBase es []).counted := by
+    EntryArguments tc (callerStore es) (callerRoots es) viewBody
+      (sparseStart es).act (sparseStart es).args ∧ ¬ (sparseArg es).counted := by
   obtain ⟨es, size, ok, reads⟩ := sparseSlots (2 ^ 64)
-  refine ⟨es, ?_, ?_, Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
-  · apply Bool.or_eq_true_iff.mpr
-    left
-    exact Bool.and_eq_true_iff.mpr ⟨by decide, ok⟩
-  · refine ⟨ok, item, by decide, ?_⟩
+  have ref : ReferenceAt tc (callerStore es) (callerRoots es) viewTy (sparseArg es) := by
+    refine ⟨ok, item, by decide, ?_⟩
     intro p mem
     obtain ⟨presentAt, value⟩ := reads p mem
     refine ⟨presentAt, ?_, ?_⟩
@@ -458,6 +458,34 @@ example : ∃ es : List Place,
       decide
     · obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 p mem
       rfl
+  have arg : ∀ x t, (x, t, BindMode.ref) ∈ viewBody.params →
+      ∀ v, (x, v) ∈ (sparseStart es).args → t = viewTy ∧ v = sparseArg es := by
+    intro x t param v mem
+    obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
+    exact ⟨rfl, by simpa [sparseStart, entryName] using mem⟩
+  refine ⟨⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩, Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
+  · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
+  · intro x t param v mem
+    obtain ⟨rfl, rfl⟩ := arg x t param v mem
+    exact ⟨.elems localMap.keyedBase es, rfl, Bool.or_eq_true_iff.mpr (.inl ok)⟩
+  · simp [viewBody]
+  · intro x t param v mem
+    obtain ⟨rfl, rfl⟩ := arg x t param v mem
+    exact ⟨ref, rfl⟩
+  · intro x t param v mem
+    obtain ⟨rfl, rfl⟩ := arg x t param v mem
+    rfl
+  · intro x t _ writes
+    cases writes
+  · rintro q ⟨x, param, h, get, mem⟩
+    obtain rfl := List.mem_singleton.mp param
+    have eq : some (sparseArg es) = some h := get
+    cases Option.some.inj eq
+    cases mem
+  · intro q mem
+    cases mem
+  · intro q mem
+    cases mem
 
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
 private def viewStore : Store :=
