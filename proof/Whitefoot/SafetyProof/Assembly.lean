@@ -152,19 +152,18 @@ theorem Static.stays (s : i.Static d)
 /-- Keep the exact prior list for source arrivals. The incoming race
 evidence also excludes a member wait before any next turn is chosen. -/
 theorem atHistory (i : Input R) (d : Reading R) (basis : i.Basis d) (h : i.Local d i.sourceStore)
-    (covered : StepStaysCovered)
     (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     {m xs} (ex : Execution i.code i.env (m :: xs)) (none : NoneTaken m) :
     i.Done d i.sourceStore m xs ∧ Finished i.code i.env (R.judges i.src) (i.view d) m ∧ ∀ s, ¬ MemberWaits i.code m s :=
-  orderedHistoryWithWaits sites (h.rules basis covered sites.formed) ex none
+  orderedHistoryWithWaits sites (h.rules basis sites.formed) ex none
 
 /-- Prefix API for the same witness and started code, without a premise
 about later launches or the rest of the execution. -/
-theorem atMachine (basis : i.Basis d) (h : i.Local d i.sourceStore) (covered : StepStaysCovered)
+theorem atMachine (basis : i.Basis d) (h : i.Local d i.sourceStore)
     (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore))
     (m : Machine SourcePt) (reach : Reaches i.code i.env (Machine.start i.code) m) (none : NoneTaken m) :
     Histories i.code i.env (i.Done d i.sourceStore) m ∧ HandlesCountedIn m ∧ ¬ Race m.trace ∧ HandlesInOrder m := by
-  obtain ⟨hist, now⟩ := h.reached basis covered sites m reach none
+  obtain ⟨hist, now⟩ := h.reached basis sites m reach none
   exact ⟨hist, now.count, now.order⟩
 
 variable (i d)
@@ -318,12 +317,12 @@ structure RowInputs : Prop where
 
 variable {i d}
 
-theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.sourceStore)
+theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
     (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
   have sites := s.siteInputs h.texts
-  have rules := h.rules s.basis covered s.sites
+  have rules := h.rules s.basis s.sites
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
     (orderedHistory (sites.orderedSites s.grounds) rules run none).1
   have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
@@ -426,10 +425,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
     states := {
       laws := h.laws
       sound := h.sound
-      ordered := h.ordered
-      inOrder := {
-        describes := fun _ m xs ex none => (ordered m xs ex none).describes
-        stops := fun _ m xs ex none _ => t.source m xs ex none (ordered m xs ex none) }
+      inOrder := ⟨fun _ m xs ex none _ => t.source m xs ex none (ordered m xs ex none)⟩
       supplied := fun _ m xs ex none => t.supplied m xs ex none (ordered m xs ex none)
       overlapped := t.overlapped }
     contexts := {
@@ -483,6 +479,22 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       names := s.names
       reduces := b.reduces }
     rows := ⟨r.formed, r.typed, r.references, r.parameters, t.modeled, h.texts, h.once⟩ }
+
+/-- The edges that led to each arrival of an execution that overlaps no members:
+each machine of its history has the evidence of its own edges (`Done.edges`),
+and the walk that describes an arrival passes over them. -/
+theorem arrivalPaths (s : i.Static d) (h : i.Local d i.sourceStore) :
+    ArrivalPaths R i.src i.env i.start i.base.entry.2.formed where
+  reads := h.reads
+  paths := by
+    intro _ m xs ex none strand f ready source
+    have sites := s.siteInputs h.texts
+    have done := (orderedHistory (sites.orderedSites s.grounds) (h.rules s.basis s.sites) ex none).1
+    obtain ⟨_, each⟩ := done.edges
+    obtain ⟨inputs, walk, _⟩ := done.viewed.1 strand f ready source
+    obtain ⟨inside, path⟩ := StateProof.EdgeFacts.pathOn (Machine.asStatements (R.code i.src))
+      ⟨i.accepts, h.reads, h.laws⟩ ex none each walk
+    exact ⟨_, _, inside, inputs, path⟩
 
 end Input
 
@@ -641,7 +653,6 @@ theorem afterOverlap (p : LaunchParts true) : OverlappedGroupsGiveFacts :=
     p.combine ⟨src, permits, env, start, base, accepts⟩ w
 
 structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
-  covered : StepStaysCovered
   typed : TypedRowsEnd
   ordered : OrderedLaunchParts
   taken : LaunchParts true
@@ -657,11 +668,11 @@ variable {R : Reader} {read : Input R → Reading R}
 
 theorem safetyAt (p : Pieces R read) (i : Input R) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
-  have chapters := Input.chapters p.covered (p.static i) (p.history i) (p.formation i)
+  have chapters := Input.chapters (p.static i) (p.history i) (p.formation i)
     (p.effects i) (p.members i) (p.stops i) (p.rows i)
-  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress p.covered HolderOrder.chapterTwelveRaceFree
+  exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress HolderOrder.chapterTwelveRaceFree
     p.typed (inOrder (p.ordered.parts p.typed)) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
-    i.accepts ⟨(read i).witness, chapters⟩
+    i.accepts ⟨(read i).witness, chapters⟩ (Input.arrivalPaths (p.static i) (p.history i))
 
 theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).1

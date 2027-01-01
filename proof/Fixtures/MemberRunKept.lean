@@ -30,7 +30,7 @@ structure Source (R : Reader) (src : SourceProgram) (start : EntryStart) (receiv
   reads : R.Reads src
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
-  covered : StepStaysCovered
+  covered : RunsCovered
   typed : sourceRejections (R.code src).base.params (R.code src).base.source ty = []
   formed : SitesFormed (R.code src)
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
