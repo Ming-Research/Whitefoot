@@ -3134,7 +3134,8 @@ def MemberFactsRestrict : Prop :=
     (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ u, PassesThrough c env m u → MemberFacts c env J V den T u
 
-/-- #1134. Each step of an unended prefix keeps old entries. Host production adds none.
+/-- #1134. Old entries persist through the step up to any private retirement.
+Host production adds none.
 New taken members start at the successor itself. Only a taken launch
 requires all its new entries to be taken, since in-order frames also
 have member keys. -/
@@ -3143,7 +3144,7 @@ def MemberBirths : Prop :=
     (T : CellDomain) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
     m.ended = none → next.ended = none → stepAt c env m src = some next →
-      (∀ pair ∈ m.members, pair ∈ next.members) ∧
+      StepRecords m next src.concerns ∧
       (∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true →
         m.strand? y = none ∧ ∃ st : Strand P, st.completed = false ∧
           MemberPosition c env next y k st next next) ∧

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyLemmas
-public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.Reachability
 
 /-! # The birth of a taken member
@@ -10,7 +10,7 @@ An origin reserves the next number for each context or member it starts,
 including a member executed in order, so the next number is no strand's
 yet (`ReachableWellFormed`). Only a taken site adds both a member key and
 a strand. The walk over every kind of step (`StepWalk`) carries the old
-keys, and the freshness and initial record of each new taken member, to
+keys up to retirement, and the freshness and initial record of each new taken member, to
 the committed successor, where its solo comparison starts with no step
 taken. The host's steps add no key, and the step at a taken launch adds
 only taken keys.
@@ -479,10 +479,57 @@ theorem Kept.pending (h : Kept a m) {st : Strand P} {p : Pending} {es : List Eff
 variable [Code C P] {c : C} {env : Env}
 
 /-- `Kept` is closed under every operation a strand's step composes. -/
-private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept (P := P)) where
-  pending := fun h hs ok hid _ _ _ _ _ => h.pending (by rw [hid]; exact present hs) ok
+/-- Only the members in the successor need a strand there. A retry
+filters keys and strands by the same origin predicate. -/
+structure Finished (a m : Machine P) : Prop where
+  grow : ∀ y k, (y, k) ∈ m.members → y ∈ ids a → y ∈ ids m
+  added : ∀ y k, (y, k) ∈ m.members → (y, k) ∉ a.members → k.taken = true →
+    y ∉ ids a ∧ Initial m y
+
+theorem Kept.finish (h : Kept a m) : Finished a m :=
+  ⟨fun y _ _ => h.grow y, h.added⟩
+
+theorem Kept.retry (h : Kept a m) (g : GuardAttempt P) (t : Strand P)
+    (here : t.id ∈ ids a) : Finished a ((g.retire m).setStrand t) := by
+  have retained : ∀ y k, (y, k) ∈ ((g.retire m).setStrand t).members →
+      (y, k) ∈ m.members ∧ g.child y = false := by
+    intro y k mem
+    change (y, k) ∈ m.members.filter (fun e => !g.child e.1) at mem
+    simpa using mem
+  constructor
+  · intro y k mem old
+    rw [ids_set]
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp (h.grow y old)
+    have outside := (retained _ _ mem).2
+    exact List.mem_map.mpr ⟨z, List.mem_filter.mpr ⟨hz, by simp [outside]⟩, rfl⟩
+  · intro y k mem new taken
+    obtain ⟨prev, outside⟩ := retained _ _ mem
+    obtain ⟨miss, z, get, rest⟩ := h.added y k prev new taken
+    refine ⟨miss, z, ?_, rest⟩
+    rw [set_other _ _ (fun eq => miss (by rw [eq]; exact here)), StepWalk.strand_retire, outside]
+    exact get
+
+theorem Kept.guard (h : Kept a m) {st : Strand P} {g : GuardAttempt P}
+    {order : List StrandId} {eff es : List Effect} (here : st.id ∈ ids a)
+    (ok : finishGuard order eff m st g = .next n es) : Finished a n := by
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads evaluated
+    have cut := (h.store (m.store.setRoot g.result none)).emit st.id (g.resultEvents reads)
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      exact ((cut.emit st.id (g.header.effects g.target)).set here).finish
+    · split at ok
+      · cases ok
+        exact cut.retry g _ here
+      · cases ok
+
+private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept (P := P)) Finished where
+  pending := fun h hs ok hid _ _ _ _ _ => (h.pending (by rw [hid]; exact present hs) ok).finish
   row := fun h _ _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
-  set := fun h hs hid _ _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
+  set := fun h hs hid _ _ _ _ _ _ => (h.set (by rw [hid]; exact present hs)).finish
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same (by rfl)
   drop := fun h _ _ => h.same (by rfl)
@@ -496,13 +543,16 @@ private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept
   create := fun h _ ok _ _ _ => (h.same (create_index ok)).counts _ _
     (by rw [StepWalk.create_counts ok]; exact Nat.le_refl _)
   share := fun h ok _ _ => h.same (share_index ok)
-  close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.same (close_index ok)).set (by rw [hid]; exact present hs)
+  close := fun h ok hs hid _ _ _ _ _ _ _ _ => ((h.same (close_index ok)).set (by rw [hid]; exact present hs)).finish
   begin := fun h ok _ => h.same (begin_index ok)
   complete := fun h ok hs hid _ _ _ _ _ _ =>
-    (h.same (complete_index ok)).set (by rw [hid]; exact present hs)
+    ((h.same (complete_index ok)).set (by rw [hid]; exact present hs)).finish
   reduce := fun h ok _ => h.same (reductions_index ok)
   results := fun h ok _ => h.same (results_index ok)
-  commit := fun h => h.same (by rfl)
+  guardReturn := fun h hs hid _ _ _ _ _ _ _ _ _ _ _ ok =>
+    h.guard (by rw [hid]; exact present hs) ok
+  commit := fun h => ⟨h.grow, h.added⟩
+  finish := fun h => h.finish
   note := fun h => h.same (by rfl)
 
 /-- `Kept` is closed under what the host's steps compose. -/
@@ -513,7 +563,7 @@ private theorem hostWalk (s : StrandId) : HostWalk s (Kept (P := P)) where
   hostEnded := fun h => h.same (by rfl)
 
 private theorem source {src : StepSource} (h : Bounded m) (ok : stepAt c env m src = some n) :
-    Kept m n :=
+    Finished m n :=
   StepWalk.source (walk c env src.concerns) (hostWalk src.concerns) (Kept.refl h) ok
 
 /-- The host's production adds no key. -/
@@ -659,7 +709,7 @@ theorem memberBirths : MemberBirths := by
     obtain ⟨st, mem, rfl⟩ := List.mem_map.mp hy
     exact (reachableWellFormed C P c env m facts.reached).2.2.2.1 st mem
   have result := source bound e
-  refine ⟨result.old, ?_, ?_⟩
+  refine ⟨frameRecords _ _ c env m next src facts.reached e, ?_, ?_⟩
   · intro y k mem new taken
     obtain ⟨miss, st, lookup, id, running, pending, mode, member, dest, _⟩ :=
       result.added y k mem new taken
@@ -742,7 +792,7 @@ theorem Birth.listed {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
     have result := source bound step
     by_cases old : (y, k) ∈ a.members
     · obtain ⟨st, look⟩ := ih y k old taken
-      have here := result.grow y (present look)
+      have here := result.grow y k mem (present look)
       cases found : b.strand? y with
       | some x => exact ⟨x, rfl⟩
       | none =>

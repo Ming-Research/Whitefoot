@@ -673,6 +673,44 @@ private theorem bind_quiet (act : ActId) (args : List (String × Held)) :
 
 private theorem set_ok (hm : ReleaseTrace m) (st : Strand P) : ReleaseTrace (m.setStrand st) := hm
 
+/-- Reading and consuming the temporary guard result does not end a
+handle. Retiring the private numbering leaves the object table and
+the entire release trace in place. -/
+private theorem resume_ok (hm : ReleaseTrace m) {st : Strand P} {order : List StrandId}
+    {eff e : List Effect} {ds : List Place}
+    (h : resumeCaller order eff m st ds = .next m' e) : ReleaseTrace m' := by
+  unfold resumeCaller at h
+  split at h
+  · rename_i a active
+    split at h
+    · unfold finishGuard at h
+      split at h
+      · cases h
+      · rename_i answer reads evaluated
+        let cleared := { m with store := m.store.setRoot a.result none }
+        have cut := emit_quiet (m := cleared) hm st.id (a.resultEvents reads) (by
+          intro k hk
+          rcases List.mem_append.mp hk with access | cleanup
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp access
+            trivial
+          · simp only [List.mem_cons, List.not_mem_nil, or_false] at cleanup
+            rcases cleanup with rfl | rfl <;> trivial)
+        simp only [settleGuard] at h
+        split at h
+        · cases h
+          exact set_ok (emit_quiet cut st.id (a.header.effects a.target) (by
+            intro k hk
+            obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+            trivial)) _
+        · split at h
+          · cases h
+            exact cut
+          · cases h
+    · cases h
+      exact hm
+  · cases h
+    exact hm
+
 /-- A step a realized row ends with, concurrent or not, keeps the balance. -/
 private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
@@ -716,7 +754,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
          · exact ht)
       | (cases h; apply emit_quiet; exact hm; simp [quiet])
       | (rename_i hw; have hwr := write_ok hm hw; cases h; exact hwr)
-      | (rename_i _ hw; have hwr := writes_ok (by exact ht) hw; cases h; exact hwr)
+      | (rename_i _ hw; have hwr := writes_ok (by exact ht) hw; exact resume_ok hwr h)
   case scopeExit ends rel n =>
     simp only [applyControl] at h
     repeat' split at h
@@ -866,19 +904,26 @@ private theorem atomic_ok (hm : ReleaseTrace m) {st : Strand P} {o : ObjId} {hd 
   · split at h
     · cases h
     · split at h
-      · cases h
-      · cases h
-        refine set_ok (emit_quiet hm _ _ ?_) _
-        intro k hk
-        rcases List.mem_append.mp hk with hk | hk
-        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
-          trivial
-        · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
-          trivial
       · split at h
         · cases h
-          exact hm
+        · split at h
+          · cases h
+          · cases h
+            exact hm
+      · split at h
         · cases h
+        · cases h
+          refine set_ok (emit_quiet hm _ _ ?_) _
+          intro k hk
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+            trivial
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            trivial
+        · split at h
+          · cases h
+            exact hm
+          · cases h
 
 private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) (store : Store)
     (evs : List RowEvent) (w : WindowStamp) :
