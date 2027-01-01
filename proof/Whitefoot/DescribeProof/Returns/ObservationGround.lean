@@ -2,6 +2,8 @@ module
 
 public import Whitefoot.DescribeProof.Returns.LookupGround
 public import Whitefoot.DescribeProof.Returns.ObservationSelectors
+public import Whitefoot.DescribeProof.Returns.ObservationSubtree
+public import Whitefoot.DescribeProof.Returns.ObservationWindow
 public import Whitefoot.StateProof.RowTrail
 
 /-! # Ground comparison for observations first made after a call -/
@@ -173,6 +175,55 @@ def WrittenSupports (st : State σ) (a b : ArrivalAt σ) (ws : List (String × P
   ∃ old ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store (.ref base ks)),
     placeOf (.ref base ks) old.path = some (base.below part.path) ∧ EarlierRead old part
 
+/-- A typed call destination may descend through a slot, or it may
+be a length word. Neither can reach the auxiliary layout word once
+the comparison has excluded ancestors of the measured word. -/
+theorem support_apart_of_window {s : Store} {rt : Root → Option T} {base : Place}
+    {pre rest : Path} {i j : Nat} {t u : T}
+    (addr : RowEdit.addressTy tc s rt (base.below pre) = some t)
+    (elem : tc.elem t = some u) (writable : CallWritable tc rt s w)
+    (path : part.path = pre ++ (j :: rest)) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len)
+    (sep : (base.below (pre ++ [i])).overlaps w = false) :
+    PartApart w (base.below part.path) part := by
+  rw [← PlacesAgree.below_twice] at sep
+  rw [path, ← PlacesAgree.below_twice]
+  apply part_of_disjoint
+  rw [overlaps_comm]
+  rcases writable with typed | ⟨c, _, _, window, has, rfl⟩
+  · have off : w.covers (base.below pre) = false := by
+      apply Bool.eq_false_iff.mpr
+      intro above
+      have hit := ov_covers_trans above (ov_covers_below (base.below pre) [i])
+      rw [Place.overlaps, hit, Bool.or_true] at sep
+      contradiction
+    obtain ⟨_, found⟩ := Option.isSome_iff_exists.mp typed
+    have spare := typed_spares_support addr elem slot off found
+    exact ov_apart_of_covers spare (ov_covers_refl _)
+      (below_prefix (base := base.below pre) (xs := [j]) (ys := j :: rest) ⟨rest, rfl⟩)
+  · exact Bool.eq_false_iff.mpr fun hit =>
+      len (UnderRow.words_meet addr elem window has slot (by decide) hit).2.symm
+
+/-- For the residual measure case it suffices to recover a typed
+window in the same store that types the actual call destination. -/
+theorem written_supports_of_windows {st : State σ} {a b : ArrivalAt σ} {ws : List (String × Place)}
+    {s : Store} {rt : Root → Option T}
+    (written : ∀ w ∈ ws, CallWritable tc rt s w.2)
+    (windows : ∀ r ver d base ks ty, (r, ver) ∈ st.roots →
+      st.formal? r = some d → a.capture d = some (.ref base ks) → st.tyOf ver = some ty →
+      (∃ y ∈ ws, y.1 = r) → captureContents b.store (.ref base ks) ≠ captureContents a.store (.ref base ks) →
+      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store (.ref base ks)),
+      (∀ y ∈ ws, y.1 = r → y.2.covers (base.below part.path) ≠ true) →
+      ∀ steps, MeasureSupportAt σ part [] (captureContents b.store (.ref base ks)) steps →
+      ∀ pre i, steps.map RowStep.part = pre ++ [i] →
+      ∃ t u, RowEdit.addressTy tc s rt (base.below pre) = some t ∧ tc.elem t = some u) :
+    WrittenSupports st a b ws := by
+  intro r ver d base ks ty mem hd cap ht mine changed part hp own w hw _ conflict steps aux sep
+  obtain ⟨pre, i, j, rest, word, path, slot, len, _⟩ := aux.paths
+  rw [List.nil_append] at word
+  obtain ⟨_, _, addr, elem⟩ := windows r ver d base ks ty mem hd cap ht mine changed part hp own steps aux pre i word
+  rw [word] at sep
+  exact (conflict (support_apart_of_window addr elem (written w hw) path slot len sep)).elim
+
 open RootsMade FormalsApart OwnWriteApart StateProof.UnderRow CallWriteApart
 
 theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits : HostPermits}
@@ -194,6 +245,7 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
     · exact hit off
   obtain ⟨outside, on, i, j, body, fn, b, n, o, rt, K⟩ :=
     facts_at_arguments h frames reach covered formed free so c.ready c.at_
+  unfold ArgumentsMade.state at hd
   have cover := cov
   have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads c.at_.into c.at_.state).1
   obtain ⟨wf, _, sep, t, _, _, trail⟩ := trail_on K outside on ⟨v, hv⟩
@@ -204,7 +256,7 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
   have sameTy : ty' = ty := Option.some.inj (ht'.symm.trans ht)
   subst ty'
   have physical := (physical_placeOf capRef part).trans loc
-  cases hd0 : c.state.formal? z.1 with
+  cases hd0 : (c.st.applyAll c.before).formal? z.1 with
   | none =>
     obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
     have hq : c.a1.place r = some q := hq
