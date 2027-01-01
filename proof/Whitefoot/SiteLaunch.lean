@@ -1322,4 +1322,124 @@ theorem guardHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {rec
 
 #print axioms guardHeader
 
+private theorem ownedRoot {entry : Store} {p : Place} {test : Owned → Bool}
+    (held : (ownedAt entry p).any test = true) : (entry.root? p.root).isSome = true := by
+  cases root : entry.root? p.root with
+  | none =>
+    have missing : entry.get? p = none := FrameStep.get?_of_root?_none root
+    simp [ownedAt, missing] at held
+  | some => rfl
+
+/-- An empty range has no element whose read can witness its root. -/
+theorem formalEntryRoot {σ : StateSetting} {s : State σ} {d : FormalReads} {memo : List (String × Option Held)}
+    {entry now : Store} {root ver : String} {p : Place}
+    (agrees : formalAgreement s d memo entry now root ver p = true) :
+    (entry.root? p.root).isSome = true ∨
+    ∃ base keys, contentIn memo d.capture = some (.range base [] keys) ∧ p = base.toPlace := by
+  unfold formalAgreement at agrees
+  cases capture : contentIn memo d.capture with
+  | none => rw [capture] at agrees; cases agrees
+  | some c =>
+    cases ht : s.tyOf (entryVerName root) with
+    | none => simp [capture, ht] at agrees
+    | some ty =>
+      cases hv : s.tyOf ver with
+      | none => simp [capture, ht, hv] at agrees
+      | some current =>
+        simp only [capture, ht, hv, Bool.and_eq_true] at agrees
+        have typed := agrees.1.1.1.1.2
+        cases c with
+        | owned => cases typed
+        | ref =>
+          simp only [captureTyped, Bool.and_eq_true] at typed
+          exact .inl (ownedRoot typed.2)
+        | range base es keys =>
+          simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
+          have placed : p = base.toPlace := typed.1.1.1.2
+          cases es with
+          | nil => exact .inr ⟨base, keys, capture, placed⟩
+          | cons q qs =>
+            have all := typed.2
+            cases el : σ.element ty with
+            | none => rw [el] at all; cases all
+            | some t =>
+              rw [el] at all
+              have one := List.all_eq_true.mp (show (q :: qs).all (fun z => base.covers z &&
+                (ownedAt entry z).any (fun w => typedHeld σ (.owned w) t)) = true from all)
+                q List.mem_cons_self
+              obtain ⟨under, word⟩ := Bool.and_eq_true_iff.mp one
+              have same : q.root = base.toPlace.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp under).1
+              rw [placed, ← same]
+              exact .inl (ownedRoot word)
+
+/-- Check only the remaining binding placements at the guard. -/
+theorem guardPlacements {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    (point : SitePoint row alive s b prior v) (store : b.store = (ms i.val).store)
+    {t : Nat} (earlier : t ≤ i.val) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ p, b.place r.1 = some p →
+      ∀ act name, p.root = .binding act name → b.store.root? p.root = none →
+      ∃ x, p.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root)
+    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
+      contentIn (evalAll _ v s) d.capture = some (.range base [] keys) →
+      ∀ act name, base.root = .binding act name →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ r ∈ s.roots, ∀ p, b.place r.1 = some p →
+      ∃ l ≤ j, (ms l).store.rootExists p.root = true :=
+  MemberEntry.guardPlacements inputs run L atSite loop found lookup counter caller here changed stable
+    point store earlier entry ordinary empty
+
+end LaunchRu
+    {src : Source} {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {b : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    (point : SitePoint row alive s b prior v) (store : b.store = (ms i.val).store)
+    {t : Nat} (earlier : t ≤ i.val) (entry : b.entry = (ms t).store)
+    (ordinary : ∀ r ∈ s.roots, s.formal? r.1 = none → ∀ p, b.place r.1 = some p →
+      ∀ act name, p.root = .binding act name → b.store.root? p.root = none →
+      ∃ x, p.root = (parent.reached (Place.binding (homeIn inside g.act x) x)).root)
+    (empty : ∀ r ∈ s.roots, ∀ d, s.formal? r.1 = some d → ∀ base keys,
+      contentIn (evalAll _ v s) d.capture = some (.range base [] keys) →
+      ∀ act name, base.root = .binding act name →
+      ∃ l ≤ t, ∃ x, ((ms l).store.root? (.binding act x)).isSome = true) :
+    ∀ r ∈ s.roots, ∀ p, b.place r.1 = some p →
+      ∃ l ≤ j, (ms l).store.rootExists p.root = true := by
+  intro r mem p placed
+  apply guardPast inputs run L atSite loop found lookup counter caller here changed stable p
+  intro act name root
+  cases formal : s.formal? r.1 with
+  | none =>
+    cases word : b.store.root? p.root with
+    | none => exact .inl (ordinary r mem formal p placed act name root word)
+    | some =>
+      right
+      refine ⟨i.val, Nat.le_refl _, name, ?_⟩
+      rw [← store, ← root, word]
+      rfl
+  | some d =>
+    obtain ⟨q, loc, agree⟩ := point.measured.covered.2.2.2.1 r mem
+    obtain rfl := Option.some.inj (loc.symm.trans placed)
+    simp only [RootAgreement, formal] at agree
+    right
+    rcases formalEntryRoot agree with held | ⟨base, keys, cap, eq⟩
+    · exact ⟨t, earlier, name, by rw [← entry, ← root]; exact held⟩
+    · obtain ⟨l, le, x, word⟩ := empty r mem d formal base keys cap act name (by rw [eq] at root; exact root)
+      exact ⟨l, Nat.le_trans le earlier, x, word⟩
+
+#print axioms formalEntryRoot
+#print axioms guardPlacements
+
 end Kernel.MemberEntry
