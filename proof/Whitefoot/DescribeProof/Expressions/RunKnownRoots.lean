@@ -277,8 +277,10 @@ theorem RunActsOf.of_known (given : OperandPremises env start received m prior s
     unfold KeyedPlace.borrowed
     rw [place_, keys]
     exact ⟨p0, ver, ty1, t, w, part, more, A⟩
-  exact parts.of_storage given is borrowed mem origin kids as_ edgeT placedT
-    (fun _ _ _ rooted version type => (rooted _ _ scope).2 _ refers _ (rootTyOf_some version type)) words input at_ exprTy
-      cells kind
+  obtain ⟨_, _, listed⟩ := given.reads
+  exact parts.of_storage given is borrowed mem edgeT placedT words input at_
+    (fun _ _ _ version type leads => edgeT.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed
+      mem origin kids as_ (fun _ rooted => (rooted _ _ scope).2 _ refers _ (rootTyOf_some version type)) leads exprTy
+      cells kind) cells kind
 
 end Kernel.DescribeProof

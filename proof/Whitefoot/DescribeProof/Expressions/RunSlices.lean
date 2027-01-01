@@ -1344,6 +1344,74 @@ theorem RunActsOf.bare_cell (given : OperandPremises env start received m prior 
     rfl expr cells kind
   exact cell
 
+/-- An act that forms a run at a place below a root divides no run where the base is a
+reference that holds one place: what it divides is what a reference names, all of whose
+targets are runs, and such a reference selects one that is none. -/
+theorem RunActsOf.undivided (given : OperandPremises env start received m prior s f K fn rd q written)
+    (live : ReferencesLive R src m prior s f fn rd q written) {h : Held} {fuel : Nat}
+    {run : RunBorrow} {e : Tree} {bs ls us form : List (Act (R.setting src))} {at1 : PlaceAt} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {b c0 c : ArrivalAt (R.setting src)} {held out0 : SValuation → Prop}
+    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (base : ActsTaken (R.setting src) st bs b c0 held out0) {above : List Tree}
+    (says : ∀ v, out0 v → CoversUnder (R.setting src) (st.applyAll bs) c0 v →
+      BaseSays (R.params src) (R.source src) f.readAct at1 above (st.applyAll bs) c0 v h)
+    (ends : ActsTaken (R.setting src) (st.applyAll bs) (ls ++ us) c0 c out0 out)
+    (row : ∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out)
+    (input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v)
+    (single : ∀ rb es ks, h ≠ .range rb es ks) {named : String × SPath} (place : made.place = some named) :
+    made.parent = none := by
+  cases from_ : made.parent with
+  | none => rfl
+  | some ref =>
+  exfalso
+  obtain ⟨_, _, prem⟩ := given.premises
+  have empty : at1.path = [] := by
+    obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
+    rcases ways with ⟨_, nil, _⟩ | ⟨_, ⟨_, _, _, none_⟩ | ⟨_, none_, _⟩ | ⟨_, absent, _⟩⟩
+    · exact nil
+    · cases none_.symm.trans from_
+    · cases none_.symm.trans from_
+    · cases absent.symm.trans place
+  have cut := parts.through_ends given is borrowed mem origin edge placed base ends row from_
+  have content := parts.bare_at_ends given live is borrowed mem origin edge placed base says ends row from_ empty
+  obtain ⟨v, hv, cv⟩ := input
+  obtain ⟨tr, type⟩ := cut.typed given
+  obtain ⟨t, refers⟩ := live.refers cut empty v hv cv _ _ (content v hv cv) type
+  obtain ⟨p0, keys, rfl⟩ : ∃ p0 keys, h = .ref p0 keys := by
+    obtain ⟨_, _, there⟩ := live.typed cut v hv cv _ _ _ (content v hv cv) type refers
+    cases h with
+    | ref p0 keys => exact ⟨p0, keys, rfl⟩
+    | owned _ => exact there.elim
+    | range rb es keys => exact absurd rfl (single rb es keys)
+  obtain ⟨tg, only, off⟩ := cut.target given live hv cv (content v hv cv) type refers
+  let T := (st.applyAll bs).applyAll (ls ++ us)
+  have chosen : tg ∈ (T.targetsOf T.nodes.length ref).filter
+      (RefTarget.selected v (evalAll (R.setting src) v T)) := by
+    unfold T
+    rw [only]
+    exact List.mem_singleton_self _
+  have among := (List.mem_filter.1 chosen).1
+  have formed := (RootTypes.formed_append
+    ((onEdge_after (onEdge_after edge base) ends).formed prem.accepts prem.reads prem.laws).2).1
+  have forms := parts.forms
+  cases forms with
+  | known root path _ =>
+    rw [from_] at formed
+    have one := (RootTypes.formed_cons formed).1
+    simp only [Act.formedIn, Bool.and_eq_true] at one
+    have each := List.all_eq_true.1 one.2.2.2 tg among
+    simp only [Bool.and_eq_true, beq_iff_eq] at each
+    have no := off _ _ rfl
+    unfold Capture.isRun at no
+    rw [each.1.1.2] at no
+    cases no
+  | part _ absent _ _ => cases absent.symm.trans place
+  | below _ _ absent _ _ _ => cases absent.symm.trans place
+
 /-- A slice directly after a reference read is taken, and forms the run the row makes. -/
 theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s f K fn rd q written)
     (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)

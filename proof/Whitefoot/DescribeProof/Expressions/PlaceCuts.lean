@@ -389,27 +389,57 @@ theorem own_judged (given : OperandPremises env start received m prior s f K fn 
   · rw [versionRead_none front own1] at unread
     cases unread
 
+/-- The ways an act goes to a place, each with the steps its path has before the place's own.
+An act names the place below its root or through its reference with no such step. Where the
+source fixes the reference to one place below a root, which no subscript leads to, an act can
+also go there from that root. -/
+inductive ActsAt (at_ : PlaceAt) : PathBase → SPath → Prop
+  | own {base : PathBase} (among : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) : ActsAt at_ base []
+  | spot {rp : ReferentPlace} (nowhere : at_.root = none) (known : at_.referent = some rp) (one : rp.run = false)
+      (fixed : SPath.subscripts rp.path = []) : ActsAt at_ (.root rp.root) rp.path
+
+theorem ActsAt.fixed {at_ : PlaceAt} {base : PathBase} {pre : SPath} (way : ActsAt at_ base pre) :
+    SPath.subscripts pre = [] := by
+  cases way with
+  | own _ => rfl
+  | spot _ _ _ fixed => exact fixed
+
+theorem ActsAt.through {at_ : PlaceAt} {base : PathBase} {pre : SPath} (way : ActsAt at_ base pre) {ref : String}
+    (goes : base = .through ref) : at_.through = some ref := by
+  cases way with
+  | own among => exact (paths_path among).2.2 ref goes
+  | spot _ _ _ _ => cases goes
+
+/-- The subscripts up to a step of the place, on a way to it, are the place's own. -/
+theorem ActsAt.among {at_ : PlaceAt} {base : PathBase} {pre front before tail : SPath} (way : ActsAt at_ base pre)
+    (split_ : at_.path = front ++ tail) (is : before = pre ++ front) :
+    ∀ y ∈ SPath.subscripts before, y ∈ SPath.subscripts at_.path := by
+  intro y mem
+  rw [is, subscripts_append, way.fixed, List.nil_append] at mem
+  rw [split_, subscripts_append]
+  exact List.mem_append_left _ mem
+
 /-- The offset of a subscript of a place is below the length of the value it selects in,
-where the judgment reads that value. -/
+where the judgment reads that value. The act goes by `way` to the place, and by `front` to
+the value. -/
 theorem step_index (given : OperandPremises env start received m prior s f K fn rd q written)
     {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
-    {base : PathBase} (reach : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) {st0 T : State (R.setting src)}
+    {base : PathBase} {pre own front tail : SPath} (way : ActsAt at_ base pre) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out)
-    (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) {v : SValuation}
+    (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩) {v : SValuation}
     (offsets : ∀ y ∈ SPath.subscripts at_.path, OffsetTyped T v y)
-    {front tail : SPath} {i : String} (split_ : at_.path = front ++ .index i :: tail) {t : (R.setting src).Ty}
+    {i : String} (split_ : at_.path = own ++ .index i :: tail) (isFront : front = pre ++ own) {t : (R.setting src).Ty}
     {U : Owned} (typedU : (R.setting src).typed U t = true)
     (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.index i) := by
   obtain ⟨wit, permits, h⟩ := given.premises
-  have whole : at_.path = (front ++ [.index i]) ++ tail := by rw [split_, List.append_assoc] <;> rfl
-  have among : ∀ y ∈ SPath.subscripts (front ++ [.index i]), y ∈ SPath.subscripts at_.path := fun y mem => by
-    rw [whole, subscripts_append]
-    exact List.mem_append_left _ mem
+  have whole : at_.path = (own ++ [.index i]) ++ tail := by rw [split_, List.append_assoc] <;> rfl
+  have among : ∀ y ∈ SPath.subscripts (front ++ [.index i]), y ∈ SPath.subscripts at_.path :=
+    way.among whole (by rw [isFront, List.append_assoc])
   have last : i ∈ SPath.subscripts (front ++ [.index i]) := by
     rw [subscripts_append]
     exact List.mem_append_right _ List.mem_cons_self
@@ -426,7 +456,8 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
   obtain ⟨act, mem, more, place⟩ := use
   obtain ⟨l1, l2, rfl⟩ := List.append_of_mem mem
   have place : act.place? = some ⟨base, front ++ .index i :: (tail ++ more)⟩ := by
-    rw [place, split_, List.append_assoc] <;> rfl
+    rw [place, split_, isFront]
+    simp only [List.append_assoc, List.cons_append]
   obtain ⟨wf0, formed⟩ := edge.formed h.accepts h.reads h.laws
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at formed
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel).place _ _ _ found
@@ -446,7 +477,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
       | root _ => exact absurd is_ref List.not_mem_nil
       | through ref =>
         obtain rfl := List.mem_singleton.1 is_ref
-        exact (place_made found).2 _ ((paths_path reach).2.2 _ rfl)
+        exact (place_made found).2 _ (way.through rfl)
     · exact (place_made found).1 y (among y is_offset)
   have lastName := List.mem_append_right (baseNames base) last
   have edge' := edge
@@ -509,15 +540,17 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
 variable (R src f rd) in
 /-- Where an act goes to a place with a payload step after the place's own acts, the acts
 from the last that can say which variant the enum has [REF-1] to the end of the place's are
-those of operands: none writes a part of a root or gives one a new value. -/
+those of operands: none writes a part of a root or gives one a new value. It holds on each way an
+act goes to the place (`ActsAt`), for the payload steps of the place itself. -/
 def PayloadsSettled : Prop :=
   ∀ {name fuel p acts at_ before later after st00}, placeActs rd name fuel p = some (acts, at_) →
     (SPt.of f.point, some st00, before ++ (acts ++ later) ++ after) ∈ (R.symbolic src).transfers (R.derives src) →
-      ∀ {base front u g tail}, (⟨base, at_.path⟩ : ActPath) ∈ at_.paths → at_.path = front ++ .payload u g :: tail →
-        (∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) →
-          ∃ l1 act l2 more done rest, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, at_.path ++ more⟩ ∧
+      ∀ {base pre front u g tail}, ActsAt at_ base pre → at_.path = front ++ .payload u g :: tail →
+        (∃ act ∈ later, ∃ more, act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩) →
+          ∃ l1 act l2 more done rest, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩ ∧
             before ++ acts = done ++ rest ∧
-              (⟨base, at_.path ++ more⟩ : ActPath).settled front.length (before ++ (acts ++ l1)) = done ∧
+              (⟨base, (pre ++ at_.path) ++ more⟩ : ActPath).settled (pre ++ front).length (before ++ (acts ++ l1)) =
+                done ∧
                 EmptiesAll rd.names rest
 
 /-- A payload step of a place names the variant the enum has, where the judgment reads the
@@ -525,12 +558,12 @@ enum. -/
 theorem step_payload (given : OperandPremises env start received m prior s f K fn rd q written)
     (settles : PayloadsSettled R src f rd) {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
-    {base : PathBase} (reach : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) {st0 T : State (R.setting src)}
+    {base : PathBase} {pre own front tail : SPath} (way : ActsAt at_ base pre) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
     (edge : OnEdge R src m prior s f (acts ++ later) st0 b held) (is : T = st0.applyAll acts)
     (taken : ActsTaken (R.setting src) st0 acts b c held out)
-    (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, at_.path ++ more⟩) {v : SValuation}
-    {front tail : SPath} {u g : String} (split_ : at_.path = front ++ .payload u g :: tail)
+    (use : ∃ act ∈ later, ∃ more, act.place? = some ⟨base, (pre ++ at_.path) ++ more⟩) {v : SValuation}
+    {u g : String} (split_ : at_.path = own ++ .payload u g :: tail) (isFront : front = pre ++ own)
     {t : (R.setting src).Ty} {U : Owned} (typedU : (R.setting src).typed U t = true)
     (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
@@ -538,10 +571,12 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
   obtain ⟨wit, permits, h⟩ := given.premises
   obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first⟩ := edge
   subst start_
-  obtain ⟨l1, act, l2, more, done, rest, rfl, place, cut, cutIs, empties⟩ := settles found transfer reach split_ use
-  have pathIs : at_.path ++ more = front ++ .payload u g :: (tail ++ more) := by
-    rw [split_, List.append_assoc] <;> rfl
+  obtain ⟨l1, act, l2, more, done, rest, rfl, place, cut, cutIs, empties⟩ := settles found transfer way split_ use
+  have pathIs : (pre ++ at_.path) ++ more = front ++ .payload u g :: (tail ++ more) := by
+    rw [split_, isFront]
+    simp only [List.append_assoc, List.cons_append]
   rw [pathIs] at place cutIs
+  rw [← isFront] at cutIs
   have edge0 : OnEdge R src m prior s f (acts ++ (l1 ++ act :: l2)) (st00.applyAll before) b held :=
     ⟨st00, a0, before, after, inputs, transfer, rfl, origin, first⟩
   obtain ⟨wf0, formed⟩ := edge0.formed h.accepts h.reads h.laws
@@ -575,9 +610,8 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
   have known : ∀ y ∈ SPath.subscripts front,
       ∃ ty, (st00.applyAll done).tyOf ((st00.applyAll done).canon y) = some ty := by
     intro y hy
-    obtain ⟨own, doneIs, actsIs, makes⟩ := within y (List.mem_append_right _ hy) ((place_made found).1 y (by
-      rw [split_, subscripts_append]
-      exact List.mem_append_left _ hy))
+    obtain ⟨own, doneIs, actsIs, makes⟩ := within y (List.mem_append_right _ hy) ((place_made found).1 y
+      (way.among split_ isFront y hy))
     rw [doneIs, State.applyAll_append]
     have formedOwn := formed.1
     rw [actsIs, FormsProof.actsFormed_append, Bool.and_eq_true] at formedOwn
@@ -640,7 +674,7 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
     own := fun ref goes => by
       subst goes
       obtain ⟨own, doneIs, actsIs, makes⟩ := within ref (List.mem_append_left _ (List.mem_singleton_self _))
-        ((place_made found).2 _ ((paths_path reach).2.2 _ rfl))
+        ((place_made found).2 _ (way.through rfl))
       exact ⟨own, actsIs, makes, by rw [doneIs, State.applyAll_append], owns own doneIs actsIs⟩
     use := ⟨l1, act, l2, .payload u g :: (tail ++ more), rfl, place⟩ }
   obtain ⟨v1, _, _, folds, _, based, _⟩ := judges cut1
@@ -677,10 +711,12 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
   cases step with
   | field g => trivial
   | payload u g =>
-    exact step_payload given settles found reach edge is taken use split_ typedU fun cut =>
+    exact step_payload given settles found (front := front) (.own reach) edge is taken use split_
+      (List.nil_append _).symm typedU fun cut =>
       own_judged given cut placed own holds covers at_place here at_ver type walk there
   | index i =>
-    exact step_index given found reach edge is taken use offsets split_ typedU fun cut =>
+    exact step_index given found (front := front) (.own reach) edge is taken use offsets split_
+      (List.nil_append _).symm typedU fun cut =>
       own_judged given cut placed own holds covers at_place here at_ver type walk there
 
 /-- Where a later act uses a place found with no reference, one goes to it by its root. -/

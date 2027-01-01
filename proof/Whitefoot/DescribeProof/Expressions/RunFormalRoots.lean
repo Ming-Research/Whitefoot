@@ -280,6 +280,176 @@ theorem FormalAt.lengths (given : OperandPremises env start received m prior s f
     rfl
   · exact .inl (by simp)
 
+/-- The storage that the path from what a parameter captured leads to at a cut is there after
+the acts of operands, where the act after them goes to it. -/
+theorem formal_kept (given : OperandPremises env start received m prior s f K fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written) {act : Act (R.setting src)}
+    {rest later : List (Act (R.setting src))} {S : State (R.setting src)} {c0 c : ArrivalAt (R.setting src)}
+    {mid out : SValuation → Prop} (edge : Kernel.OnEdge R src m prior s f (rest ++ act :: later) S c0 mid)
+    (taken : ActsTaken (R.setting src) S rest c0 c mid out) (empties : EmptiesAll rd.names rest)
+    (placed : NamesPlaced rd.names f.readAct (S.applyAll rest) c out)
+    (row : ∃ recorded, InRow R src m prior s f recorded (act :: later) (S.applyAll rest) c out) {root : String}
+    {path : SPath} (uses : act.place? = some ⟨.root root, path⟩) {d : FormalReads}
+    (formal : (S.applyAll rest).formal? root = some d) {t : (R.setting src).Ty}
+    (type : (S.applyAll rest).versionType root path = some t) {h : Held}
+    (before : ∀ u, mid u → CoversUnder (R.setting src) S c0 u → ∃ e,
+      formalPlace (R.setting src) S u c0 root path = some e ∧ (∀ source, c0.capture d = some source → h = .ref e source.selectors) ∧
+        ∀ y ∈ SPath.subscripts path, OffsetTyped S u y)
+    {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) (S.applyAll rest) c v) :
+    ∃ e source ver base part, FormalAt root path d (S.applyAll rest) c v h e source ver base t part := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  have edgeT := onEdge_after edge taken
+  have wellT := (edgeT.formed prem.accepts prem.reads prem.laws).1
+  obtain ⟨_, rowT⟩ := row
+  have here_ : StandCut R src m prior s f rd [] (act :: later) (S.applyAll rest) c out :=
+    ⟨edgeT, EmptiesAll.nil, c, out, _, .nil _ _ _, rowT⟩
+  obtain ⟨_, _, _, formals, captures, u, hu, cu, _, after⟩ := operands_after given edge taken empties placed holds covers
+  have formal0 : S.formal? root = some d := (formals root).symm.trans formal
+  obtain ⟨e, leads0, found, offsets0⟩ := before u hu cu
+  -- What the parameter captured, from which the path leads to the place.
+  unfold formalPlace at leads0
+  obtain ⟨d', same, leads0⟩ := Option.bind_eq_some_iff.1 leads0
+  obtain rfl := Option.some.inj (formal0.symm.trans same)
+  obtain ⟨base1, typeR, leads0⟩ := Option.bind_eq_some_iff.1 leads0
+  obtain ⟨source, capture0, selected0⟩ := Option.bind_eq_some_iff.1 leads0
+  obtain ⟨ver, version0, type0⟩ := Option.bind_eq_some_iff.1 typeR
+  have versionT : (S.applyAll rest).rootVer root = some ver := by
+    rcases after.roots root with same | ⟨_, own, _⟩
+    · exact same.trans version0
+    · rw [formal0] at own
+      cases own
+  have typeT : (S.applyAll rest).tyOf ver = some base1 :=
+    (after.carried.type (after.carried.version version0)).trans type0
+  have captureT : c.capture d = some source := (captures d).trans capture0
+  have thereT : ReferentThere (R.setting src) c.store base1 source :=
+    P.live.passed here_ List.mem_cons_self uses formal v holds covers source base1 captureT (by
+      rw [versionT, Option.bind_some]
+      exact typeT)
+  have selectedT := selected_kept after (fun y mem => by
+    obtain ⟨_, content, _⟩ := offsets0 y mem
+    exact tyOf_of_node (node_of_content content)) thereT selected0
+  obtain ⟨part, hereT⟩ := selected_present prem.laws thereT selectedT
+  have offsetsT := fun y mem => offset_kept after (offsets0 y mem)
+  have leadsT : formalPlace (R.setting src) (S.applyAll rest) v c root path = some e := by
+    unfold formalPlace
+    simp only [formal, versionT, typeT, captureT, Option.bind_eq_bind, Option.bind_some]
+    exact selectedT
+  obtain ⟨validT, basedT⟩ := P.parameters here_ List.mem_cons_self uses (by rw [formal]; rfl) v holds covers
+  exact ⟨e, source, ver, base1, part, {
+    found := found source capture0
+    formal
+    valid := validT
+    capture := captureT
+    captured := P.captures here_ v holds covers root d (by rw [versionT]; rfl) formal
+    version := versionT
+    type := typeT
+    based := basedT
+    there := thereT
+    selected := selectedT
+    under := P.alike.root (front := path) (more := []) here_ List.mem_cons_self (by rw [List.append_nil]; exact uses)
+      formal v holds covers offsetsT e part leadsT hereT
+    here := hereT
+    pathType := (versionType_at wellT versionT typeT path).symm.trans type
+    offsets := offsetsT }⟩
+
+/-- The act that forms a run of the storage at the end of `path` below a parameter's referent
+is taken, and forms the run the row makes, where the cut before it has that storage
+(`FormalAt`), of the type the source gives the run's base (`based`). -/
+theorem RunActsOf.of_captured (given : OperandPremises env start received m prior s f K fn rd q written)
+    (versions : VersionsHeld R src m prior s f) {h : Held}
+    {name lo hi root : String} {fuel : Nat} {run : RunBorrow} {e : Tree} {mode : RangeMode}
+    {bs ls us later : List (Act (R.setting src))} {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource} {path : SPath}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made [.formRange name (name ++ " length") root path ty
+      (.interval mode lo hi none) (.sub (.name hi) (.name lo))])
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn)
+    {T : State (R.setting src)} {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (edgeT : Kernel.OnEdge R src m prior s f ([.formRange name (name ++ " length") root path ty
+      (.interval mode lo hi none) (.sub (.name hi) (.name lo))] ++ later) T c out)
+    {z u : Int} {tl tu : (R.setting src).Ty} (words : RunEnds T c out lo hi z u tl tu)
+    (input : ∃ v, out v ∧ CoversUnder (R.setting src) T c v) {d : FormalReads} {t : (R.setting src).Ty}
+    (type : T.versionType root path = some t)
+    (at_ : ∀ v, out v → CoversUnder (R.setting src) T c v →
+      ∃ e source ver base part, FormalAt root path d T c v h e source ver base t part)
+    {baseTy : (R.setting src).Ty} {tc : TypeCells (R.setting src).Ty}
+    (based : ∀ ver base t, T.rootVer root = some ver → T.tyOf ver = some base →
+      pathTy (R.setting src) base path = some t →
+        baseTy = t ∧ ∀ sub, (R.params src).subscript (R.source src) run.step = some sub → tc.subscript t = sub)
+    (cells : (R.setting src).rangeCells = some tc) (kind : tc.rangeKind baseTy = some mode) :
+    NamedOf T [.formRange name (name ++ " length") root path ty (.interval mode lo hi none)
+        (.sub (.name hi) (.name lo))] lo hi c out h ∧
+      ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
+        RunFormed T [.formRange name (name ++ " length") root path ty (.interval mode lo hi none)
+          (.sub (.name hi) (.name lo))] name r c out := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨wellT, formedT⟩ := edgeT.formed prem.accepts prem.reads prem.laws
+  have one := (RootTypes.formed_cons formedT).1
+  obtain ⟨v0, holds0, covers0⟩ := input
+  obtain ⟨e0, source, ver, base0, part, A⟩ := at_ v0 holds0 covers0
+  refine ⟨⟨[], _, none, c, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _, fun rb es keys bad =>
+    by cases A.found.symm.trans bad⟩, fun result order step => ?_⟩
+  -- The types.
+  obtain ⟨mv, atoms, back, types, _⟩ := reading_written prem.reads hf listed
+  obtain ⟨target, el, refersRun, elements, ordinary⟩ := run_referent prem.reads hf atoms is borrowed
+    (by rw [← back]; exact mem) ((types e).symm.trans parts.type)
+  obtain ⟨t', type', element⟩ := formed_elements prem.laws one refersRun elements
+  obtain rfl := Option.some.inj (type.symm.trans type')
+  obtain ⟨sameTy, cell⟩ := based ver base0 t A.version A.type A.pathType
+  subst sameTy
+  -- The storage, with its length.
+  obtain ⟨least, ordered, counted⟩ := words.count prem.reads prem.laws ⟨v0, holds0, covers0⟩ order step
+  have judged := root_interval_judged prem.accepts edgeT
+  have folds : ∀ v, out v → StoresFold c := fun v holds =>
+    edgeT.folds given.covered prem.accepts prem.reads prem.laws prem.sound ⟨v, holds⟩
+  have upper : ∀ v, out v → CoversUnder (R.setting src) T c v →
+      OperandHolds (R.setting src) T v hi (.owned (.int 64 false u)) :=
+    fun v holds covers => ⟨(words.values v holds covers).2.1, tu, words.upper, (words.values v holds covers).2.2⟩
+  obtain ⟨_, whole0, typed0, long0⟩ := A.lengths given edgeT rfl covers0
+  have storage : Storage tc c.store e0 baseTy el mode u part :=
+    Storage.of_judged prem.laws prem.sound (folds v0 holds0) judged (upper v0 holds0 covers0) kind element
+      (ownedAt_get A.here) typed0 rfl whole0 long0
+  obtain ⟨p, placeC, _⟩ := A.place prem.laws covers0
+  have from_ : rootSource T c root = some source :=
+    (BindingKeys.source_at A.formal A.valid).trans A.capture
+  have made' : RunMade (some (tc.subscript baseTy)) c.store z u (.ref e0 source.selectors) result := by
+    rw [A.found] at step
+    obtain ⟨sub, h', c', isSub, rest⟩ := step
+    obtain rfl := cell sub isSub
+    exact ⟨_, h', c', rfl, rest⟩
+  -- Every valuation that covers the arrival has the same storage.
+  have every : ∀ v, out v → CoversUnder (R.setting src) T c v →
+      ∃ ver base1 part1, FormalAt root path d T c v h e0 source ver base1 baseTy
+        part1 := by
+    intro v holds covers
+    obtain ⟨e1, source1, ver1, base1, part1, B⟩ := at_ v holds covers
+    obtain rfl := Option.some.inj (A.capture.symm.trans B.capture)
+    have same := A.found.symm.trans B.found
+    injection same with same _
+    subst same
+    exact ⟨ver1, base1, part1, B⟩
+  exact RunForm.finish parts.forms (pre := []) rfl (.nil _ _ _)
+    (root_run prem.laws wellT cells one refersRun elements ordinary type storage placeC from_ least ordered made' counted
+      (fun v holds covers => by
+        obtain ⟨_, _, _, B⟩ := every v holds covers
+        exact counted_offsets prem.laws prem.reads.lengths B.offsets)
+      (fun v holds covers => by
+        obtain ⟨ver1, base1, part1, B⟩ := every v holds covers
+        obtain ⟨subs, whole, _, long⟩ := B.lengths given edgeT rfl covers
+        obtain ⟨V, W, x1, k, C⟩ := version_part prem.laws wellT covers B.formal B.version B.type B.pathType
+          (versions edgeT v holds covers root d B.formal) B.captured (fun h' content' => by
+            obtain rfl := Option.some.inj ((B.capture.symm.trans B.captured).trans content')
+            exact .inl B.there) subs B.under B.leads B.here
+        refine ⟨?_, C.run prem.laws covers B.version cells (by rw [kind]; exact fun no => by cases no) element made'
+          (Int.le_trans least ordered) fun n measured => upper_within prem.laws prem.sound (folds v holds) judged
+            (upper v holds covers) rfl whole
+              (C.length prem.laws wellT covers B.version B.type B.pathType element subs long measured)⟩
+        unfold leadsAlike
+        rw [B.under, B.leads, beq_self_eq_true, Bool.or_true])
+      fun v holds covers => by
+        obtain ⟨_, _, _, B⟩ := every v holds covers
+        exact ⟨⟨(words.values v holds covers).1.1, (words.values v holds covers).2.1⟩, B.run_base prem.laws covers placeC⟩)
+
 /-- The acts that form a run of a place through a reference to a parameter's referent they
 know are taken, and form the run the row makes. -/
 theorem RunActsOf.of_formal (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -311,7 +481,6 @@ theorem RunActsOf.of_formal (given : OperandPremises env start received m prior 
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨_, _, listed⟩ := given.reads
-  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   have empties : EmptiesAll rd.names (ls ++ us) := fun act inside => (List.mem_append.1 inside).elim
     ((operands_empty rd fuel).atom _ _ _ parts.lower act) ((operands_empty rd fuel).atom _ _ _ parts.upper act)
   obtain ⟨x, r, s0, rest, baseTy, tc, mode, kids, scope, as_, steps, belowWhole, belowOwn, refers, exprTy, cells, kind,
@@ -330,20 +499,18 @@ theorem RunActsOf.of_formal (given : OperandPremises env start received m prior 
   have placed0 := placed.after base rootless0
   have placedT := placed0.after ends fun act mem => (empties act mem).1
   obtain ⟨tl, tu, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
-  obtain ⟨wellT, formedT⟩ := edgeT.formed prem.accepts prem.reads prem.laws
-  have one := (RootTypes.formed_cons formedT).1
+  have one := (RootTypes.formed_cons (edgeT.formed prem.accepts prem.reads prem.laws).2).1
   obtain ⟨t, type⟩ := Option.isSome_iff_exists.1 (place_captured rfl one).1
-  obtain ⟨_, rowT⟩ := row
-  have here_ : StandCut R src m prior s f rd [] ([.formRange name (name ++ " length") root at1.path ty
-      (.interval mode lo hi none) (.sub (.name hi) (.name lo))] ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out :=
-    ⟨edgeT, EmptiesAll.nil, c, out, _, .nil _ _ _, rowT⟩
-  -- The storage at the cut after the endpoints.
-  have at_ : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v →
-      ∃ e source ver base part, FormalAt root at1.path d ((st.applyAll bs).applyAll (ls ++ us)) c v h e source ver base t
-        part := by
-    intro v holds covers
-    obtain ⟨_, _, _, formals, captures, u, hu, cu, _, after⟩ := operands_after given edge0 ends empties placedT holds covers
-    have formal0 : (st.applyAll bs).formal? root = some d := (formals root).symm.trans formal
+  have formal0 : (st.applyAll bs).formal? root = some d := by
+    have formed := (RootTypes.formed_append (edge0.formed prem.accepts prem.reads prem.laws).2).1
+    exact (BindingKeys.formal_after prem.laws root (edge0.formed prem.accepts prem.reads prem.laws).1 formed
+      fun act mem => (empties act mem).1).symm.trans formal
+  -- The path leads to the base from what the parameter captured, at the base's own cut.
+  have before : ∀ u, out0 u → CoversUnder (R.setting src) (st.applyAll bs) c0 u → ∃ e,
+      formalPlace (R.setting src) (st.applyAll bs) u c0 root at1.path = some e ∧
+        (∀ source, c0.capture d = some source → h = .ref e source.selectors) ∧
+          ∀ y ∈ SPath.subscripts at1.path, OffsetTyped (st.applyAll bs) u y := by
+    intro u hu cu
     obtain ⟨kp, h1, is, reached, content⟩ := base_reached goes below (fun empty content => by
       obtain ⟨refTy, type⟩ := thr.typed given
       obtain ⟨ty1, refers1⟩ := P.live.refers thr empty u hu cu h refTy content type
@@ -359,36 +526,7 @@ theorem RunActsOf.of_formal (given : OperandPremises env start received m prior 
       cases unknown) reached content
     obtain ⟨valid0, _, leads0, _⟩ := DescribeProof.formal_base P prem.laws cut goes use hu cu reached content B known formal0
       ⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩
-    -- What the parameter captured, from which the path leads to the place.
-    unfold formalPlace at leads0
-    obtain ⟨d', same, leads0⟩ := Option.bind_eq_some_iff.1 leads0
-    obtain rfl := Option.some.inj (formal0.symm.trans same)
-    obtain ⟨base1, typeR, leads0⟩ := Option.bind_eq_some_iff.1 leads0
-    obtain ⟨source, capture0, selected0⟩ := Option.bind_eq_some_iff.1 leads0
-    obtain ⟨ver, version0, type0⟩ := Option.bind_eq_some_iff.1 typeR
-    have versionT : ((st.applyAll bs).applyAll (ls ++ us)).rootVer root = some ver := by
-      rcases after.roots root with same | ⟨_, own, _⟩
-      · exact same.trans version0
-      · rw [formal0] at own
-        cases own
-    have typeT : ((st.applyAll bs).applyAll (ls ++ us)).tyOf ver = some base1 :=
-      (after.carried.type (after.carried.version version0)).trans type0
-    have captureT : c.capture d = some source := (captures d).trans capture0
-    have thereT : ReferentThere (R.setting src) c.store base1 source :=
-      P.live.passed here_ List.mem_cons_self rfl formal v holds covers source base1 captureT (by
-        rw [versionT, Option.bind_some]
-        exact typeT)
-    have offsets0 := reached.offsets
-    have selectedT := selected_kept after (fun y mem => by
-      obtain ⟨_, content, _⟩ := offsets0 y mem
-      exact tyOf_of_node (node_of_content content)) thereT selected0
-    obtain ⟨part, hereT⟩ := selected_present prem.laws thereT selectedT
-    have offsetsT := fun y mem => offset_kept after (offsets0 y mem)
-    have leadsT : formalPlace (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) v c root at1.path = some kp.place := by
-      unfold formalPlace
-      simp only [formal, versionT, typeT, captureT, Option.bind_eq_bind, Option.bind_some]
-      exact selectedT
-    obtain ⟨validT, basedT⟩ := P.parameters here_ List.mem_cons_self rfl (by rw [formal]; rfl) v holds covers
+    refine ⟨kp.place, leads0, fun source capture0 => ?_, reached.offsets⟩
     -- The key sets of the reference are those of what the parameter was passed.
     have keys : source.selectors = kp.keys := by
       obtain ⟨wf, formed⟩ := edge.next.formed prem.accepts prem.reads prem.laws
@@ -435,86 +573,12 @@ theorem RunActsOf.of_formal (given : OperandPremises env start received m prior 
       unfold rootKeys
       rw [BindingKeys.source_at formal0 valid0, capture0]
       rfl
-    refine ⟨kp.place, source, ver, base1, part, {
-      found := by rw [keys]; exact is
-      formal
-      valid := validT
-      capture := captureT
-      captured := P.captures here_ v holds covers root d (by rw [versionT]; rfl) formal
-      version := versionT
-      type := typeT
-      based := basedT
-      there := thereT
-      selected := selectedT
-      under := P.alike.root (front := at1.path) (more := []) here_ List.mem_cons_self (by rw [List.append_nil]; rfl) formal v
-        holds covers offsetsT kp.place part leadsT hereT
-      here := hereT
-      pathType := (versionType_at wellT versionT typeT at1.path).symm.trans type
-      offsets := offsetsT }⟩
-  obtain ⟨v0, holds0, covers0⟩ := input
-  obtain ⟨e0, source, ver, base0, part, A⟩ := at_ v0 holds0 covers0
-  refine ⟨⟨[], _, none, c, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _, fun rb es keys bad =>
-    absurd bad (single rb es keys)⟩, fun result order step => ?_⟩
-  -- The types.
-  obtain ⟨mv, atoms, back, types, _⟩ := reading_written prem.reads hf listed
-  obtain ⟨target, el, refersRun, elements, ordinary⟩ := run_referent prem.reads hf atoms is borrowed
-    (by rw [← back]; exact mem) ((types e).symm.trans parts.type)
-  obtain ⟨t', type', element⟩ := formed_elements prem.laws one refersRun elements
-  obtain rfl := Option.some.inj (type.symm.trans type')
-  obtain ⟨sameTy, cell⟩ := edgeT.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed mem origin
-    kids as_ (fun B rooted => (rooted _ _ scope).2 _ refers _ (rootTyOf_some A.version A.type)) A.pathType exprTy cells kind
-  subst sameTy
-  -- The storage, with its length.
-  obtain ⟨least, ordered, counted⟩ := words.count prem.reads prem.laws ⟨v0, holds0, covers0⟩ order step
-  have judged := root_interval_judged prem.accepts edgeT
-  have folds : ∀ v, out v → StoresFold c := fun v holds =>
-    edgeT.folds given.covered prem.accepts prem.reads prem.laws prem.sound ⟨v, holds⟩
-  have upper : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v →
-      OperandHolds (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) v hi (.owned (.int 64 false u)) :=
-    fun v holds covers => ⟨(words.values v holds covers).2.1, tu, words.upper, (words.values v holds covers).2.2⟩
-  obtain ⟨_, whole0, typed0, long0⟩ := A.lengths given edgeT rfl covers0
-  have storage : Storage tc c.store e0 baseTy el mode u part :=
-    Storage.of_judged prem.laws prem.sound (folds v0 holds0) judged (upper v0 holds0 covers0) kind element
-      (ownedAt_get A.here) typed0 rfl whole0 long0
-  obtain ⟨p, placeC, _⟩ := A.place prem.laws covers0
-  have from_ : rootSource ((st.applyAll bs).applyAll (ls ++ us)) c root = some source :=
-    (BindingKeys.source_at A.formal A.valid).trans A.capture
-  have made' : RunMade (some (tc.subscript baseTy)) c.store z u (.ref e0 source.selectors) result := by
-    rw [A.found] at step
-    obtain ⟨sub, h', c', isSub, rest⟩ := step
-    obtain rfl := cell sub isSub
-    exact ⟨_, h', c', rfl, rest⟩
-  -- Every valuation that covers the arrival has the same storage.
-  have every : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v →
-      ∃ ver base1 part1, FormalAt root at1.path d ((st.applyAll bs).applyAll (ls ++ us)) c v h e0 source ver base1 baseTy
-        part1 := by
-    intro v holds covers
-    obtain ⟨e1, source1, ver1, base1, part1, B⟩ := at_ v holds covers
-    obtain rfl := Option.some.inj (A.capture.symm.trans B.capture)
-    have same := A.found.symm.trans B.found
-    injection same with same _
-    subst same
-    exact ⟨ver1, base1, part1, B⟩
-  exact RunForm.finish parts.forms (pre := []) rfl (.nil _ _ _)
-    (root_run prem.laws wellT cells one refersRun elements ordinary type storage placeC from_ least ordered made' counted
-      (fun v holds covers => by
-        obtain ⟨_, _, _, B⟩ := every v holds covers
-        exact counted_offsets prem.laws prem.reads.lengths B.offsets)
-      (fun v holds covers => by
-        obtain ⟨ver1, base1, part1, B⟩ := every v holds covers
-        obtain ⟨subs, whole, _, long⟩ := B.lengths given edgeT rfl covers
-        obtain ⟨V, W, x1, k, C⟩ := version_part prem.laws wellT covers B.formal B.version B.type B.pathType
-          (versions edgeT v holds covers root d B.formal) B.captured (fun h' content' => by
-            obtain rfl := Option.some.inj ((B.capture.symm.trans B.captured).trans content')
-            exact .inl B.there) subs B.under B.leads B.here
-        refine ⟨?_, C.run prem.laws covers B.version cells (by rw [kind]; exact fun no => by cases no) element made'
-          (Int.le_trans least ordered) fun n measured => upper_within prem.laws prem.sound (folds v holds) judged
-            (upper v holds covers) rfl whole
-              (C.length prem.laws wellT covers B.version B.type B.pathType element subs long measured)⟩
-        unfold leadsAlike
-        rw [B.under, B.leads, beq_self_eq_true, Bool.or_true])
-      fun v holds covers => by
-        obtain ⟨_, _, _, B⟩ := every v holds covers
-        exact ⟨⟨(words.values v holds covers).1.1, (words.values v holds covers).2.1⟩, B.run_base prem.laws covers placeC⟩)
+    rw [keys]
+    exact is
+  exact parts.of_captured given versions is borrowed mem edgeT words input type
+    (fun _ holds covers => formal_kept given P edge0 ends empties placedT row rfl formal type before holds covers)
+    (fun _ _ _ version type leads => edgeT.run_base_types prem.accepts prem.reads prem.laws given.fn_ listed is borrowed
+      mem origin kids as_ (fun _ rooted => (rooted _ _ scope).2 _ refers _ (rootTyOf_some version type)) leads exprTy
+      cells kind) cells kind
 
 end Kernel.DescribeProof

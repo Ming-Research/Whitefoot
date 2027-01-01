@@ -727,29 +727,25 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
   exact length_through prem.laws wf runs covers1 content1 refers1 one resolves (K1.kept _ one) goes (ownedAt_get got1)
     version ((pathTy_canonical S.canon front ty).trans leads) typedU long based (by rw [bound]; rfl)
 
-/-- The judgments of a place below a reference that a later act goes to by the parameter's
-referent it refers to read the value the walk found there. -/
-theorem root_judged (given : OperandPremises env start received m prior s f K fn rd q written)
-    (P : ThroughPremises R src m prior s f fn rd q written)
-    (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
-    {r : String} (root : at_.root = some r) {d : FormalReads} (formal : T.formal? r = some d) {front : SPath}
+/-- The judgments of a place below a parameter's referent that a later act goes to read the
+value that the path from what the parameter captured leads to. -/
+theorem formal_judged (given : OperandPremises env start received m prior s f K fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written) {r : String} {front : SPath}
     (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.root r) front S rest c1 mid)
+    (stands : StandCut R src m prior s f rd rest later S c1 mid) (placed : NamesPlaced rd.names f.readAct T c out)
+    (holds : out v) (covers : CoversUnder (R.setting src) T c v) {d : FormalReads} (formal : T.formal? r = some d)
+    {ver : String} (at_ver : T.rootVer r = some ver) (type_ver : T.tyOf ver = some ty) {h' : Held}
+    (capture : c.capture d = some h')
     (offsets : ∀ y ∈ SPath.subscripts front, OffsetTyped T v y) {e : Place} {U : Owned} {t : (R.setting src).Ty}
-    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h
+    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h'
       (front.canonical T.canon) = some e) (got : ownedAt c.store e = some U)
     (leads : pathTy (R.setting src) ty front = some t) :
     Judged (R.setting src) f.readAct S T c1 c v mid (.root r) front U t := by
   obtain ⟨_, _, prem⟩ := given.premises
-  have stands := F.stands cut
-  have placed := F.placed_after
-  obtain ⟨typeR, _, captured⟩ := P.known F.cut root v F.holds F.covers h refTy ty F.content F.type F.refers
-  obtain ⟨h', capture, same⟩ := captured d formal
-  obtain ⟨ver, at_ver, type_ver⟩ := Option.bind_eq_some_iff.1 typeR
-  have covers := F.covers
   have cutIs := cut.is
   subst cutIs
   obtain ⟨wf, _, _, formals, captures, v1, holds1, covers1, folds, A⟩ := operands_after given cut.edge cut.taken cut.empties
-    placed F.holds covers
+    placed holds covers
   have formal1 : S.formal? r = some d := (formals r).symm.trans formal
   have at1 : S.rootVer r = some ver := by
     rcases A.roots r with same' | ⟨_, own, _⟩
@@ -759,7 +755,6 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
       cases own
   have type1 : S.tyOf ver = some ty := (A.carried.type (A.carried.version at1)).symm.trans type_ver
   have capture1 : c1.capture d = some h' := (captures d).symm.trans capture
-  rw [selected_same same] at selected
   have selected1 := selected_back A cut.known selected
   have got1 := owned_filled A.store got
   have named1 : formalPlace (R.setting src) S v1 c1 r front = some e := by
@@ -832,6 +827,25 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
       rfl
     · exact .inl (by simp)
 
+/-- So do those of a place below a reference that a later act goes to by the parameter's
+referent it refers to. -/
+theorem root_judged (given : OperandPremises env start received m prior s f K fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written)
+    (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
+    {r : String} (root : at_.root = some r) {d : FormalReads} (formal : T.formal? r = some d) {front : SPath}
+    (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.root r) front S rest c1 mid)
+    (offsets : ∀ y ∈ SPath.subscripts front, OffsetTyped T v y) {e : Place} {U : Owned} {t : (R.setting src).Ty}
+    (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h
+      (front.canonical T.canon) = some e) (got : ownedAt c.store e = some U)
+    (leads : pathTy (R.setting src) ty front = some t) :
+    Judged (R.setting src) f.readAct S T c1 c v mid (.root r) front U t := by
+  obtain ⟨typeR, _, captured⟩ := P.known F.cut root v F.holds F.covers h refTy ty F.content F.type F.refers
+  obtain ⟨h', capture, same⟩ := captured d formal
+  obtain ⟨ver, at_ver, type_ver⟩ := Option.bind_eq_some_iff.1 typeR
+  rw [selected_same same] at selected
+  exact formal_judged given P cut (F.stands cut) F.placed_after F.holds F.covers formal at_ver type_ver capture offsets
+    selected got leads
+
 /-- What acceptance settled of a step of a place through a reference holds of the value the
 walk took the step of. -/
 theorem ref_step (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -881,9 +895,11 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   cases step with
   | field _ => trivial
   | payload u g =>
-    exact step_payload given settles F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
+    exact step_payload given settles F.found (front := front) (.own reach) F.edge F.same F.taken
+      ⟨act, mem, more, place⟩ split_ (List.nil_append _).symm typedU judges
   | index i =>
-    exact step_index given F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
+    exact step_index given F.found (front := front) (.own reach) F.edge F.same F.taken
+      ⟨act, mem, more, place⟩ offsets split_ (List.nil_append _).symm typedU judges
 
 end Steps
 
