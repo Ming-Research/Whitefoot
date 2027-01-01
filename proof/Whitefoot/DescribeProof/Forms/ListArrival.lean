@@ -86,6 +86,7 @@ private theorem listed {rd : ActReads σ} {fuel : Nat}
   split
   · exact to_nil
   · next a item =>
+    dsimp only [listedItem, ListedItem.resume]
     split
     · exact endValue _ _ _
     · next move moves =>
@@ -128,7 +129,7 @@ private theorem lands_direct (prm : RowParams) (sp : SourceStateParams σ) (src 
       · intro edge mem live
         exact ordinary (stmtEdges_land prm sp src s.stmt _ _ prod edge mem live)
       · next move moves =>
-        have prod' : prodAt fn.body pt.pos = some move.stmt.prod := by rw [partMove_prod moves, prod]
+        have prod' : prodAt fn.body pt.pos = some move.stmt.prod := by rw [partMove_prod (statementMove_some moves), prod]
         split
         · rename_i first
           split
@@ -242,7 +243,7 @@ theorem value_name (h : Here R program m prior s f strand fn s0 st0 inputs)
       some (stageName f.point (if (declaredCall? (R.params program) (R.stateParams program)
         (R.source program) fn.name e).isSome then "result" else if (objectOf (R.params program) (R.source program) e).isSome then "object" else "value")) := by
   rw [listed_name _ _ _ _ _ _ item]
-  unfold stageName
+  dsimp only [stageName, listedItem, ListedItem.produces, ListedItem.resume]
   cases form with
   | direct none_ =>
     have noMove : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none := none_

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Holding
 public import Whitefoot.DescribeProof.Forms.Returning.ScopeActs
+public import Whitefoot.DescribeProof.Forms.Returning.ExitNames
 
 /-!
 # Every edge carries the bindings due where it arrives (part L8, #2124)
@@ -149,6 +150,46 @@ local macro "scope_quiet" : tactic => `(tactic|
     | refine off_append ?_ ?_
     | split
     | (dsimp only))
+
+private theorem pair_of_many {xs : List Tree} (many : 2 ≤ xs.length) :
+    ∃ a b rest, xs = a :: b :: rest := by
+  rcases xs with _ | ⟨a, _ | ⟨b, rest⟩⟩
+  · simp at many
+  · simp at many
+  · exact ⟨a, b, rest, rfl⟩
+
+set_option maxHeartbeats 2000000 in
+/-- Past evaluation, a result list uses the slots of the original
+statement. Its cleanup and collection do not read the rewritten operands. -/
+private theorem collected_edges {s t : Tree} (hs : s.prod = "return_stmt") (ht : t.prod = "return_stmt")
+    (ms : 2 ≤ (s.kids.filter (·.prod == "expr")).length)
+    (mt : 2 ≤ (t.kids.filter (·.prod == "expr")).length)
+    (later : pt.phase ≠ 0) (early : ¬ 20 ≤ pt.phase) (rd : ActReads σ) (fuel : Nat) :
+    stmtEdges prm sp src f pt s rd fuel = stmtEdges prm sp src f pt t rd fuel := by
+  obtain ⟨a, b, xs, left⟩ := pair_of_many ms
+  obtain ⟨c, d, ys, right⟩ := pair_of_many mt
+  have selfS := RootTypes.stmt_same (s := s) (by rw [hs]; decide)
+  have selfT := RootTypes.stmt_same (s := t) (by rw [ht]; decide)
+  have via : leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase) =
+      leavesVia prm f t pt (takenAt prm src f.name f.body t pt.pos pt.phase) := by
+    simp [leavesVia, returnScope, bindsAfter, selfS, selfT, takenAt, takenNames, rowExprs, hs, ht, left, right]
+  have scope : returnScope posInfo f s pt.pos pt.phase [] = returnScope posInfo f t pt.pos pt.phase [] := by
+    simp [returnScope, bindsAfter, selfS, selfT, hs, ht]
+  have siteS : spawnBinding? s = none := by simp [spawnBinding?, selfS, hs]
+  have siteT : spawnBinding? t = none := by simp [spawnBinding?, selfT, ht]
+  have kindS : testKind? s = none := by simp [testKind?, valueForm?, hs]
+  have kindT : testKind? t = none := by simp [testKind?, valueForm?, ht]
+  have small : ¬ leavePhase 0 ≤ pt.phase := early
+  unfold stmtEdges
+  simp only [ite_eq_right small, via, scope, siteS, siteT, kindS, kindT, Option.getD_none, hs, ht, left, right,
+    beq_self_eq_true, ↓reduceIte]
+  generalize eq : pt.phase = ph
+  -- Only the positive phases below the first list continuation remain.
+  cases ph with
+  | zero => exact absurd eq later
+  | succ ph =>
+    iterate 19 (cases ph; rfl; rename_i ph)
+    omega
 
 section Function
 
@@ -1031,8 +1072,21 @@ theorem symEdges_kept : Kept (deferredTuple prm sp src f) f z (symEdgesOf prm sp
     · next none' =>
       split
       · next none_ =>
-        rw [RootTypes.rowStmt_none none_] at kept
-        exact kept _ _
+        unfold statementMove? at none_
+        split at none_
+        · next listed =>
+          obtain ⟨kind, many, count⟩ := _root_.Kernel.FormsProof.staged_counts reads hf stands listed
+          obtain ⟨es, staged⟩ := Option.isSome_iff_exists.mp listed
+          have later : pt.phase ≠ 0 := by
+            intro zero
+            simp [listStage?, staged, zero] at none'
+          have early : ¬20 ≤ pt.phase := by
+            intro high
+            simp [listStage?, staged, later, high] at none'
+          rw [collected_edges kind ((RootTypes.rowStmt_prod f pt.pos s0).trans kind) many count later early]
+          exact kept _ _
+        · rw [RootTypes.rowStmt_none none_] at kept
+          exact kept _ _
       · next m moves =>
         have raw := statementMove_some moves
         split

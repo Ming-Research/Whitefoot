@@ -37,6 +37,11 @@ def scopeReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference f }
 
+/-- Restore expressions with the local rewrite, looking up the saved
+operands by the storage keys of this item. -/
+def savedReads (m : PartMove) (pos : SPos) (index : Option Nat) (rd : ActReads σ) : ActReads σ :=
+  { rd with names := m.savedNames pos index ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
+
 /-- What a second row reads them by: the held values first. -/
 def heldReads (m : PartMove) (pos : SPos) (rd : ActReads σ) : ActReads σ :=
   { rd with names := m.names pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }

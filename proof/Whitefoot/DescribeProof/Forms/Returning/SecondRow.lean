@@ -95,9 +95,21 @@ def secondReads (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : SourceP
     names := move.names pt.pos ++ scopeAt fn pt.pos
     exprTy := fun e => (R.stateParams src).exprTy fn pt.pos (move.written e) }
 
+/-- A reachable second row belongs to a statement-wide move. A staged
+return can reach its collection row but cannot resume at this phase. -/
+theorem Here.second_ordinary (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
+    stagedList? (R.params src) (R.source src) fn.name s0.stmt = none := by
+  rw [h.named] at none_
+  exact CallEdges.ordinary_at_row (s := move.stmt) h.stands none_ (.inr ⟨second, move, moves, rfl⟩)
+    (h.listed accepts reads).1
+
 /-- The edges of the second row are the statement's over the held values, the
 held bindings' roots leaving on each. -/
 theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
     symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
@@ -119,8 +131,8 @@ theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
     dsimp only
     rw [stage]
     dsimp only
-    rw [moves]
-    dsimp only
+    rw [statementMove?, h.second_ordinary accepts reads none_ moves second]
+    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, moves]
     rw [ite_eq_right (by rw [second]; decide), ite_eq_left (by rw [second]; rfl), start_]
     refine List.map_congr_left fun e _ => ?_
     unfold letLeave
@@ -165,7 +177,10 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
   have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
     rw [← h.named]
     exact none_
-  have edges := h.second_edges none_ moves second
+  have ordinary := h.second_ordinary premises.accepts premises.reads none_ moves second
+  have chosen : statementMove? (R.params src) (R.source src) f.point.fn (scopeAt fn f.point.pos) s0.stmt = some move := by
+    simp [statementMove?, h.named, ordinary, moves]
+  have edges := h.second_edges premises.accepts premises.reads none_ moves second
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
   refine ⟨{ pi with stmt := move.stmt, scope := move.names f.point.pos ++ pi.scope }, s0.stmt.tokens.length * 4 + 8, rfl, by omega,
     fun act => ?_, {
@@ -198,7 +213,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
         (h.listed premises.accepts premises.reads).2.2, rfl, rfl⟩
       reads := ?_ }, fun e mem call away => ?_⟩
   · unfold sourceRowOf sourceRowWith
-    simp only [h.caller, h.fn_, info, stmt, scope, none_, moves, first, ↓reduceIte]
+    simp only [h.caller, h.fn_, info, stmt, scope, none_, chosen, first, ↓reduceIte]
     rw [ite_eq_left second, h.named]
   · -- The point's edge has the acts of this one first.
     have mem' : letLeave f.point ((heldNames move f.point.pos).map Act.leave) e ∈
@@ -225,11 +240,11 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [edges, none_]
     rfl
   · unfold rowReads
-    rw [h.stands]
+    rw [h.stands, SPt.of_plain h.caller, save_index h.stands stage]
     refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨move, ?_, rfl⟩))
     unfold heldMoves
     rw [h.stands]
-    simp [SPt.of_plain h.caller, stage, moves]
+    simp [stage, statementMove?, ordinary, moves]
   · refine ⟨letLeave f.point ((heldNames move f.point.pos).map Act.leave) e, ?_, ?_⟩
     · rw [edges]
       exact List.mem_map_of_mem mem
@@ -450,13 +465,14 @@ theorem second_plain (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) {pos
 /-- What a second row holds stands for the atoms of the source. -/
 theorem Here.held_atoms (h : Here R src m prior s f strand fn s0 st0 inputs) (reads : R.Reads src)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (ordinary : stagedList? (R.params src) (R.source src) fn.name s0.stmt = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) : HeldAtoms move.held := by
   have mem : move ∈ heldMoves (R.params src) (R.source src) fn f.point.pos f.point.phase := by
     unfold heldMoves
     rw [h.stands]
     dsimp only
-    rw [← h.named, none_]
-    exact Option.mem_toList.2 moves
+    rw [h.named] at none_
+    simp [none_, statementMove?, ordinary, moves]
   have held := held_reads (body_derived reads h.mem) h.stands mem
   exact fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩
 
@@ -486,7 +502,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine h.return_typed premises.accepts premises.reads kind ?_
     rw [← written]
     exact List.mem_map_of_mem mem
-  have atoms := h.held_atoms premises.reads none_ moves
+  have atoms := h.held_atoms premises.reads none_ (h.second_ordinary premises.accepts premises.reads none_ moves second) moves
   have plain : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none := by
     intro e mem
     refine second_plain premises.reads h.mem atoms (by simpa using (List.mem_filter.1 mem).2) (inside e mem)

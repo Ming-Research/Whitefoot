@@ -18,7 +18,7 @@ types the tree the source wrote for it, and no edge opens an object's state.
 namespace Kernel.DescribeProof.CallPoints
 
 open CallEdges EntryCalls
-open RootTypes (scopeReads heldReads)
+open RootTypes (scopeReads savedReads)
 
 section Edges
 
@@ -26,14 +26,14 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {rd rd' : ActReads σ} {fuel i : Nat} {es : List Tree} {second : Bool} {e0 e : Tree} {dc : DeclaredCall σ}
 
 /-- What the stage evaluates and the reading it uses. -/
-def StageReads (pt : SourcePt) (rd : ActReads σ) (e0 : Tree) (second : Bool) (rd' : ActReads σ) (e : Tree) : Prop :=
+def StageReads (pt : SourcePt) (i : Nat) (rd : ActReads σ) (e0 : Tree) (second : Bool) (rd' : ActReads σ) (e : Tree) : Prop :=
   partMove? rd.names (.node "return_stmt" [e0]) = none ∧ rd' = rd ∧ e = e0 ∨
     ∃ m, partMove? rd.names (.node "return_stmt" [e0]) = some m ∧ second = true ∧
-      rd' = heldReads m pt.pos rd ∧ e = (rowExprs m.stmt).headD e0
+      rd' = savedReads m pt.pos (some i) rd ∧ e = (rowExprs m.stmt).headD e0
 
 /-- Every edge of a stage that evaluates a declared call is of that call, and
 evaluates its arguments in order. -/
-theorem listEdges_read (there : es[i]? = some e0) (branch : StageReads pt rd e0 second rd' e)
+theorem listEdges_read (there : es[i]? = some e0) (branch : StageReads pt i rd e0 second rd' e)
     (declared : declaredCall? prm sp src f.name e = some dc) :
     ∀ x ∈ listEdges prm sp src f pt rd fuel es i second, SiteEdges.Closed x.acts ∧
       ∀ c, x.call = some c → ∃ nm result site, callInfoOf rd' fuel dc nm result site = some (x.acts, c.info) := by
@@ -55,16 +55,16 @@ theorem listEdges_read (there : es[i]? = some e0) (branch : StageReads pt rd e0 
   clear_value value
   rw [there]
   rcases branch with ⟨whole, rfl, rfl⟩ | ⟨m, moved, rfl, rfl, rfl⟩
-  · dsimp only
+  · dsimp only [listedItem]
     rw [whole]
     exact hValue _
-  · dsimp only
+  · dsimp only [listedItem]
     rw [moved]
     exact hValue _
 
 /-- The value branch of listEdges uses the expression selected by the same
 singleton rewrite as listRow. No evaluation of a following item is needed. -/
-theorem listEdges_value (there : es[i]? = some e0) (branch : StageReads pt rd e0 second rd' e)
+theorem listEdges_value (there : es[i]? = some e0) (branch : StageReads pt i rd e0 second rd' e)
     (plain : declaredCall? prm sp src f.name e = none) (object : objectOf prm src e = none)
     {x : SymEdge σ} (mem : x ∈ listEdges prm sp src f pt rd fuel es i second) :
     ∃ nm acts v, exprActs prm sp src rd' σ.truth fuel nm e = some (acts, v) := by
@@ -83,10 +83,10 @@ theorem listEdges_value (there : es[i]? = some e0) (branch : StageReads pt rd e0
   clear_value value
   rw [there] at mem
   rcases branch with ⟨whole, rfl, rfl⟩ | ⟨m, moved, rfl, rfl, rfl⟩
-  · dsimp only at mem
+  · dsimp only [listedItem] at mem
     rw [whole] at mem
     exact hValue _ mem
-  · dsimp only at mem
+  · dsimp only [listedItem] at mem
     rw [moved] at mem
     exact hValue _ mem
 
@@ -167,7 +167,7 @@ theorem stage_origin {p : SourcePt} {f : SourceFn} {s0 e : Tree} {es : List Tree
     (stage : listStage? (R.params src) (R.source src) f.name s0.stmt p.phase = some (es, i, second))
     (listed : listedExpr (scopeAt f p.pos) es i second = some e) :
     ∃ e0 tree rd written, es[i]? = some e0 ∧
-      StageReads p (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0 second rd e ∧
+      StageReads p i (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0 second rd e ∧
       (tree, rd, s0.stmt.tokens.length * 4 + 8, p.pos, written) ∈
         rowReads (R.params src) (R.stateParams src) (R.source src) f p ∧
       HeldOrigin.FromRow (R.params src) (R.source src) f p tree written e ∧
@@ -177,6 +177,7 @@ theorem stage_origin {p : SourcePt} {f : SourceFn} {s0 e : Tree} {es : List Tree
           { p with phase := afterListed es.length i } := by
   unfold listedExpr at listed
   obtain ⟨e0, there, item⟩ := Option.bind_eq_some_iff.mp listed
+  dsimp only [listedItem, ListedItem.evaluated] at item
   have kind := (RootTypes.stage_return stage).1
   have mem := List.mem_of_getElem? there
   have list : es = s0.stmt.kids.filter (·.prod == "expr") := RootTypes.stage_exprs stage
@@ -195,7 +196,7 @@ theorem stage_origin {p : SourcePt} {f : SourceFn} {s0 e : Tree} {es : List Tree
     · intro act
       unfold listRow
       rw [there]
-      dsimp only
+      dsimp only [listedItem]
       rw [sc, moved] <;> rfl
   | some m =>
     rw [moved] at item
@@ -209,19 +210,18 @@ theorem stage_origin {p : SourcePt} {f : SourceFn} {s0 e : Tree} {es : List Tree
           rw [SourceStarts.return_rows kind]
           exact List.mem_filter.mpr ⟨child, prod⟩)
       obtain ⟨one, back⟩ := moved_returned w moved
-      refine ⟨e0, m.stmt, heldReads m p.pos rd, m.written, there, .inr ⟨m, moved, rfl, rfl, rfl⟩,
+      refine ⟨e0, m.stmt, savedReads m p.pos (some i) rd, m.written, there, .inr ⟨m, moved, rfl, rfl, rfl⟩,
         ?_, HeldOrigin.staged caller stands stage there moved one, by rw [back]; exact typed, ?_⟩
       · unfold rowReads
-        rw [stands]
+        rw [stands, SPt.of_plain caller, RootTypes.save_index stands stage]
         refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
-        rw [SPt.of_plain caller]
         show m ∈ heldMoves (R.params src) (R.source src) f p.pos p.phase
         rw [RootTypes.stage_held stands stage, there, Option.bind_some, moved]
         exact List.mem_cons_self
       · intro act
         unfold listRow
         rw [there]
-        dsimp only
+        dsimp only [listedItem]
         rw [sc, moved] <;> rfl
     · cases item
 
@@ -294,7 +294,7 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     refine ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info,
       stage', by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
-      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,
+      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc, listedItem,
         moved] <;> rfl
     · have h := List.mem_of_getElem? there
       rw [list] at h
@@ -306,7 +306,7 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     refine ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
       by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
-      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,
+      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc, listedItem,
         moved] <;> rfl
     · have h := List.mem_of_getElem? there
       rw [list] at h

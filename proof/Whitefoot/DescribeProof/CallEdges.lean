@@ -1076,6 +1076,9 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       · exact .inl five
     | some m =>
       have moved := statementMove_some chosen
+      have index : (SPt.of pt).phase = pt.phase → saveIndex prm src f pt.pos (SPt.of pt).phase = none := by
+        intro actual
+        simp [saveIndex, actual, stands, stage]
       simp only [chosen] at h
       split at h
       · split at h
@@ -1100,7 +1103,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
               ?_, kind, outside, ?_, quiet, e, dc, _, nm, result, site, sole, made, rfl, read, exit, ?_⟩
             · intro actual
               unfold rowReads
-              rw [stands]
+              rw [stands, index actual]
               refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
               unfold heldMoves
               rw [actual, stands]
@@ -1115,7 +1118,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
           refine .inr (.inl ⟨rfl, give sited (.inr ⟨by simpa using eleven, m, moved, rfl⟩) ⟨rfl, rfl⟩
             (.inr ⟨m, moved, rfl, rfl⟩) (fun phase => ?_) ?_⟩)
           · unfold rowReads
-            rw [stands]
+            rw [stands, index phase]
             refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
             unfold heldMoves
             rw [phase, stands]
@@ -1135,7 +1138,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
                 ?_, kind, outside, by simp [phase, join], quiet, e, dc, c, nm, result, site, sole, made, call, read, exit, leaves⟩
               intro actual
               unfold rowReads
-              rw [stands]
+              rw [stands, index actual]
               refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
               unfold heldMoves
               rw [actual, stands]

@@ -32,7 +32,7 @@ theorem Here.second_not_all_calls (h : Here R src m prior s f strand fn s0 st0 i
   intro all
   apply uncalled
   apply h.continues accepts reads
-  rw [h.second_edges none_ moves second]
+  rw [h.second_edges accepts reads none_ moves second]
   intro ed mem
   obtain ⟨ed0, mem0, rfl⟩ := List.mem_map.1 mem
   unfold letLeave

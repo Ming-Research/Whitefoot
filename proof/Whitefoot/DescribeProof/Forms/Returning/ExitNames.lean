@@ -61,6 +61,34 @@ private theorem many_exit (prm : RowParams) (sp : SourceStateParams σ) (src : S
   · next e eq => rw [eq] at many; simp at many
   · cases sp.declared fn.name <;> rfl
 
+/-- Both spellings have several results, even when the whole-statement
+rewrite would save different operands from the individual items. -/
+theorem staged_counts {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {bound : List (String × Owned)} {pos : SPos} (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (stands : stmtAt fn.body pos = some s0) (listed : (stagedList? prm src fn.name s0.stmt).isSome = true) :
+    s0.stmt.prod = "return_stmt" ∧ 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length ∧
+      2 ≤ ((RootTypes.rowStmt fn pos s0).kids.filter (·.prod == "expr")).length := by
+  have kind : s0.stmt.prod = "return_stmt" := by
+    apply Classical.byContradiction
+    intro other
+    simp [stagedList?, other] at listed
+  have many : 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length := by
+    unfold stagedList? at listed
+    simp only [kind, beq_self_eq_true, ↓reduceIte] at listed
+    split at listed
+    · next test => exact of_decide_eq_true (Bool.and_eq_true_iff.mp test).1
+    · cases listed
+  have count : 2 ≤ ((RootTypes.rowStmt fn pos s0).kids.filter (·.prod == "expr")).length := by
+    cases raw : partMove? (scopeAt fn pos) s0.stmt with
+    | none => rw [RootTypes.rowStmt_none raw]; exact many
+    | some m =>
+      have root := RootTypes.root_of (RootTypes.stmt_derived reads hf stands)
+      obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored raw fun e he => RootTypes.row_written root he
+      rw [RootTypes.rowStmt_some raw, stmt, SourceStarts.return_refill kind]
+      exact Nat.le_trans many (Nat.le_of_eq (SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es
+        (fun e he => by simpa using all e he)).symm)
+  exact ⟨kind, many, count⟩
+
 theorem symEdges_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
     (stands : stmtAt fn.body pt.pos = some s0) :
@@ -75,25 +103,7 @@ theorem symEdges_exit {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
       unfold statementMove? at move
       split at move
       · next listed =>
-        have kind : s0.stmt.prod = "return_stmt" := by
-          apply Classical.byContradiction
-          intro other
-          simp [stagedList?, other] at listed
-        have many : 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length := by
-          unfold stagedList? at listed
-          simp only [kind, beq_self_eq_true, ↓reduceIte] at listed
-          split at listed
-          · next test => exact of_decide_eq_true (Bool.and_eq_true_iff.mp test).1
-          · cases listed
-        have count : 2 ≤ ((RootTypes.rowStmt fn pt.pos s0).kids.filter (·.prod == "expr")).length := by
-          cases raw : partMove? (scopeAt fn pt.pos) s0.stmt with
-          | none => rw [RootTypes.rowStmt_none raw]; exact many
-          | some m =>
-            have root := RootTypes.root_of (RootTypes.stmt_derived reads hf stands)
-            obtain ⟨_, es, stmt, _, all⟩ := RootTypes.partMove_restored raw fun e he => RootTypes.row_written root he
-            rw [RootTypes.rowStmt_some raw, stmt, SourceStarts.return_refill kind]
-            exact Nat.le_trans many (Nat.le_of_eq (SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es
-              (fun e he => by simpa using all e he)).symm)
+        obtain ⟨kind, many, count⟩ := staged_counts reads hf stands listed
         rw [many_exit _ _ _ _ _ ((RootTypes.rowStmt_prod fn pt.pos s0).trans kind) count,
           ← many_exit prm sp src fn pt.pos kind many]
         exact stmtEdges_exit _ _ _ _ _
