@@ -7,7 +7,7 @@ public import Whitefoot.DescribeProof.Expressions.PlaceReads
 
 What the walk of a measure and its acts are, and what the last of them names:
 
-- `measureActs_stored`, `measureActs_run`, `measureActs_held`: the acts of a constant or a
+- `measureActs_stored`, `measureActs_run`, `measureActs_held`: the acts of a
   stored measure, of the length of a run the base forms, and of the length of what a binding
   refers to.
 - `withAtom_word`, `withAtom_count` and the like: the walks of the rows.

@@ -119,18 +119,30 @@ def unformed {T : Type} [DecidableEq T] (tc : TypeCells T) (prog : OwnProgram T)
 /-! ## Programs with their records -/
 
 /-- The rows' parameters for the small programs: the fragment's, with the
-prelude's object operations, whose states here hold no handle, and an exit
-status with no parts, as its declaration has it. -/
+prelude's object operations, whose states here hold no handle, an exit
+status with no parts, as its declaration has it, and the empty windows of a
+constant capacity, whose descriptor holds that capacity [TYPE-12]. -/
 def params : RowParams :=
   { Fixture.measuring with
     callee := fun src path =>
       match path, Fixture.callee src path with
+      | ["slots_new"], _ => .operation "slots_new"
+      | ["ring_new"], _ => .operation "ring_new"
       | [n], .unresolved why => ((Prelude.objectOp n fun _ => []).map Callee.object).getD (.unresolved why)
       | _, c => c
     operation := fun row targs xs =>
       match row, targs, xs with
       | "std::process::exit_status", [], [.int 8 false _] => .ok (.agg false 0 .nil)
-      | _, _, _ => Fixture.operation row targs xs }
+      | "slots_new", [_, n], [] | "ring_new", [_, n], [] =>
+        match (arrayCount n).val with
+        | some cap =>
+          let word := fun (k : Nat) => some (Owned.int 64 false k)
+          .ok (.agg false 0 (Parts.ofList
+            [word 0, word cap, word 0, some (.agg false 0 (Parts.ofList (List.replicate cap none)))]))
+        | none => .error "a window's capacity is no number"
+      | _, _, _ => Fixture.operation row targs xs
+    measure := fun src s =>
+      if s.tokens.any (·.text == "cap") then some (.word [Layout.cap]) else Fixture.measuring.measure src s }
 
 /-- The parameters with the answers that a callee's result types give. -/
 def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : RowParams) : RowParams :=

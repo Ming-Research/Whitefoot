@@ -73,6 +73,8 @@ def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change :
       (if staticPremises inp.tc inRange r.prog then [] else
         ["the static premises: " ++ toString (unformed inp.tc r.prog ++
           (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
+      -- a statement that drops a call's results receives and releases them [STOR-3]
+      (if resultsReceived inp.tc r.prog then [] else ["a dropped result has no place"]) ++
       runDifferences plain inp r change
 
 /-- Reads a whole program and runs it. -/
@@ -130,6 +132,10 @@ def programs : List (String × String) := [
     "let x = f(n: 0_u64); let y = f(n: 1_u64);"),
   ("a discarded source result", withMain
     "fn make() -> made: Shared<u8> pure { let h = shared_new::<u8>(value: 7_u8); return move h; }" "make();"),
+  ("several discarded results", withMain
+    ("fn make(n: u64) -> (a: Shared<u8>, b: u64, c: Shared<u8>) pure { let h = shared_new::<u8>(value: 7_u8); " ++
+      "let k = shared_new::<u8>(value: 8_u8); return move h, n, move k; }") "make(n: 3_u64);"),
+  ("discarded numbers", withMain "fn pair(n: u64) -> (x: u64, y: u64) pure { return n, 2_u64; }" "pair(n: 3_u64);"),
   ("a discarded handle", withMain "" "shared_new::<u64>(value: 1_u64);"),
   ("an owner updated in place", withMain ("fn same(h: Shared<u64>) -> result: Shared<u64> pure { return move h; } " ++
       "fn f(h: Shared<u64>) -> result: Shared<u64> pure { set h = same(h: move h); return move h; }")
@@ -213,6 +219,16 @@ def programs : List (String × String) := [
       "fn f(ys: Array<Array<u8, 2>, 1>) -> result: u64 pure { let n = ys[0_u64].len; return n; }"
     ("let xs = array_filled::<u8, 2>(value: 1_u8); let ys = array_filled::<Array<u8, 2>, 1>(value: xs); " ++
       "let x = f(ys: ys);")),
+  -- The constant capacity of a window is its stored word [TYPE-12, OWN-17].
+  ("the capacity of an owned window", withMain
+      "fn f(s: Slots<u64, 3>) -> result: u64 pure { let n = s.cap; return n; }"
+    "let s = slots_new::<u64, 3>(); let x = f(s: move s);"),
+  ("the capacity of a window behind a reference", withMain
+      "fn f(p: &Slots<u64, 3>) -> result: u64 reads(p) { let n = p^.cap; return n; }"
+    "let s = slots_new::<u64, 3>(); let x = f(p: &s);"),
+  ("the capacity of a ring", withMain
+      "fn f(r: Ring<u64, 3>) -> result: u64 pure { let n = r.cap; return n; }"
+    "let r = ring_new::<u64, 3>(); let x = f(r: move r);"),
   ("a self-tail call", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } " ++
       "let b = a -wrap 1_u64; return musttail f(a: b); }")
     "let x = f(a: 2_u64);"),
@@ -328,6 +344,20 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
   | .init x (.leaf (.use p s)) =>
     [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
   | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
+-- a capacity taken from the type
+#eval expectEq "a capacity read on one side" (differences "the capacity of an owned window" fun
+  | .init x (.leaf (.use p s)) =>
+    [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
+  | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
+-- the results of a dropped call with no place: the premise on the bodies fails
+#guard match (programs.lookup "several discarded results").bind fun t => inputsFrom (headText ++ t) with
+  | some inp => match readBodies inp with
+    | .ok r => resultsReceived inp.tc r.prog && !resultsReceived inp.tc (r.prog.map fun b =>
+        { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map fun
+          | .call f args ws _ t => .call f args ws [] t
+          | e => e } })
+    | .error _ => false
+  | none => false
 -- a scope exit left out
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
