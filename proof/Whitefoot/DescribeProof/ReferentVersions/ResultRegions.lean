@@ -92,9 +92,25 @@ theorem entry_range (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     ∃ z, entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some z ∧ lo ≤ z ∧ z ≤ hi := by
   obtain ⟨p, h, placed, stored, typed, own, _⟩ := arrival.2.2.2.1 x ty false param
   obtain ⟨v, rfl⟩ := own rfl
-  have fits : σ.typed v ty = true := (Bool.and_eq_true.mp typed).2
+  have fits : σ.typed v ty = true := (Bool.and_eq_true_iff.mp typed).2
   obtain ⟨b, s, z, rfl, low, high⟩ := laws.ranges v ty lo hi fits bounds
   exact ⟨z, entry_integer laws arrival known param placed stored, low, high⟩
+
+/-- A word supplied as a row position counts even when its
+parameter type has no explicit interval in the state setting. -/
+theorem entry_word (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {x : String} {ty : σ.Ty} {p : Place} {z : Int}
+    (param : (x, ty, false) ∈ sig.params) (placed : a.place x = some p)
+    (held : a.store.get? p = some (.owned (.int 64 false z))) :
+    ∃ k : Nat, entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some (k : Int) := by
+  obtain ⟨q, h, place, get, typed, _⟩ := arrival.2.2.2.1 x ty false param
+  cases Option.some.inj (place.symm.trans placed)
+  cases Option.some.inj (get.symm.trans held)
+  have fits : σ.typed (.int 64 false z) ty = true := (Bool.and_eq_true_iff.mp typed).2
+  have nonneg := laws.count_words.counts z ty fits
+  exact ⟨z.toNat, (entry_integer laws arrival known param placed held).trans
+    (congrArg some (Int.toNat_of_nonneg nonneg).symm)⟩
 
 /-- A named integer constant is read from its stored value when
 present and from the declaration otherwise. Entry parameters cannot
@@ -128,6 +144,40 @@ theorem entry_constant {sig : EntrySig σ} {a : ArrivalAt σ}
     | some h =>
       obtain ⟨b, s, rfl⟩ := store.2 z h rfl (store.1.symm.trans get)
       simp [constRead, decl, get, Cursor.value?, Val.ofOwned, Val.asInt]
+
+/-- A retained postcondition name without an entry value must
+come from a parameter with no declared integer range or a constant
+with no declared number. The result and bound variables do not
+participate in this lookup. -/
+theorem missing_post_name (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {u : ReadUse} {x : String}
+    (keep : u.keepPosition σ d false (.name x) = true)
+    (missing : entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = none) :
+    (∃ ty, (x, ty, false) ∈ sig.params ∧ σ.range ty = none) ∨
+      ∃ ty, σ.constant x = some (ty, none) := by
+  have kind := (Bool.and_eq_true_iff.mp keep).2
+  simp only [Bool.false_or, Term.positionArithmetic, Bool.or_eq_true, List.contains_iff] at kind
+  rcases kind with byValue | constant
+  · obtain ⟨_, _, _, _, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
+    change x ∈ (sig.params.filter fun p => !p.2.2).map (·.1) at byValue
+    obtain ⟨⟨n, ty, ref⟩, mem, eq⟩ := List.mem_map.mp byValue
+    change n = x at eq
+    subst n
+    obtain ⟨param, mode⟩ := List.mem_filter.mp mem
+    cases ref with
+    | true => cases mode
+    | false =>
+      cases bounds : σ.range ty with
+      | none => exact .inl ⟨ty, param, bounds⟩
+      | some pair =>
+        obtain ⟨lo, hi⟩ := pair
+        obtain ⟨z, found, _⟩ := entry_range laws arrival known param bounds
+        cases missing.symm.trans found
+  · obtain ⟨⟨ty, k⟩, decl⟩ := Option.isSome_iff_exists.mp constant
+    cases k with
+    | none => exact .inr ⟨ty, decl⟩
+    | some z => cases missing.symm.trans (entry_constant arrival known decl)
 
 /-- Positions along the observed path. An expression used as an
 offset may itself contain reads, which have observations of their own. -/
