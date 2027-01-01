@@ -179,9 +179,9 @@ theorem cells_scope {s : SourceSite} {x : SiteCell} (h : x ∈ s.cells prm src) 
 /-- **The launch of a site names bindings in scope there, each in the activation
 the member around it has it in, and passes on the references read before.** -/
 theorem siteRow_reach {s : SourceSite} {pt : SourcePt} (homed : Homed T pt.inside act N)
-    (names : ∀ f p pi, src.fn? s.fn = some f → p ∈ s.positions ∨ p = s.first → posInfo f p = some pi →
-      PointNames N f p)
-    (used : ∀ f, src.fn? s.fn = some f → ∀ n ∈ usedRefs f s.positions, N n)
+    (names : ∀ f p pi, src.fn? s.fn = some f → s.form = .run ∧ p ∈ s.positions ∨ p = s.first →
+      posInfo f p = some pi → PointNames N f p)
+    (used : s.form = .run → ∀ f, src.fn? s.fn = some f → ∀ n ∈ usedRefs f s.positions, N n)
     (cells : ∀ x ∈ s.cells prm src, N x.root) (saved : ∀ e ∈ pt.refs, Within T e.2) :
     RowReach T Got true (siteRow prm src s pt act) := by
   have listed : ∀ p ∈ (s.launchCells prm src pt act).map (·.cell), T p := by
@@ -202,7 +202,8 @@ theorem siteRow_reach {s : SourceSite} {pt : SourcePt} (homed : Homed T pt.insid
   · exact .outside _
   rename_i f found
   split
-  · split
+  · rename_i form
+    split
     · split
       · exact .outside _
       · rename_i ms made
@@ -210,8 +211,8 @@ theorem siteRow_reach {s : SourceSite} {pt : SourcePt} (homed : Homed T pt.insid
         · exact .outside _
         · refine launch fun e he => ?_
           obtain ⟨p, hp, made⟩ := mapM_ok_from made e he
-          exact member_within made homed (fun pi info => names f p pi found (.inl hp) info) saved
-    · refine readRefs_reach ?_ _ _ fun n hn => homed n (used f found n hn)
+          exact member_within made homed (fun pi info => names f p pi found (.inl ⟨form, hp⟩) info) saved
+    · refine readRefs_reach ?_ _ _ fun n hn => homed n (used form f found n hn)
       intro refs
       exact finishQuiet rfl rfl rfl trivial trivial
   · split

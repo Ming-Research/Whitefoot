@@ -137,9 +137,9 @@ theorem supplied (inputs : CalleeRows.Inputs c ty) (fns : SourceNames.Fns c.code
   hidden := unplaced_hidden
   slot := unplaced_slot
   displaced := unplaced_displaced
-  point f _ found _ := point_unplaced (SourceNames.fnOf fns found) _
+  point _ f _ found _ := point_unplaced (SourceNames.fnOf fns found) _
   members _ _ f p _ found _ _ := point_unplaced (SourceNames.fnOf fns found) p
-  used _ _ f found n hn := InputOperands.used_unplaced (names f (List.mem_of_find?_eq_some found)) n hn
+  used _ _ _ f found n hn := InputOperands.used_unplaced (names f (List.mem_of_find?_eq_some found)) n hn
   cells _ _ x hx := by
     obtain ⟨f, _, q, _, found, _, _, _, e, he, is⟩ := cells_scope hx
     rw [← is]

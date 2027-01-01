@@ -32,13 +32,14 @@ structure Supplied (c : SiteCode) (T : Place → Prop) (N : String → Prop) (pt
   hidden : ∀ (x : String) (pos : SPos), N (hiddenName x pos)
   slot : ∀ i : Nat, N s!"#list{i}"
   displaced : N displacedName
-  /-- The names at the point itself. -/
-  point : ∀ f pi, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos
+  /-- The names at the point itself, but for the last step of a member. -/
+  point : (∀ w, pt.caller = some (.member w) → pt.phase ≠ memberReturnPhase) → ∀ f pi,
+    c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos
   /-- The names at the statements of a site launched here. -/
-  members : ∀ s, c.siteAt pt = some s → ∀ f p pi, c.base.source.fn? s.fn = some f → p ∈ s.positions ∨ p = s.first →
+  members : ∀ s, c.siteAt pt = some s → ∀ f p pi, c.base.source.fn? s.fn = some f → s.form = .run ∧ p ∈ s.positions ∨ p = s.first →
     posInfo f p = some pi → PointNames N f p
   /-- The reference variables declared outside a site launched here. -/
-  used : ∀ s, c.siteAt pt = some s → ∀ f, c.base.source.fn? s.fn = some f → ∀ n ∈ usedRefs f s.positions, N n
+  used : ∀ s, c.siteAt pt = some s → s.form = .run → ∀ f, c.base.source.fn? s.fn = some f → ∀ n ∈ usedRefs f s.positions, N n
   cells : ∀ s, c.siteAt pt = some s → ∀ x ∈ s.cells c.base.params c.base.source, N x.root
   saved : ∀ e ∈ pt.refs, Within T e.2
   /-- What a member reads is already moved. -/
@@ -119,7 +120,8 @@ theorem rowAt_reach {σ : StateSetting} {sp : SourceStateParams σ} {bound : Lis
     cases role : pt.caller with
     | none =>
       simp only [SiteCode.rowAt, site, role]
-      exact plainRow_reach stands (G.own (by simp only [SourcePt.inside, role])) rd fns pt G.point
+      exact plainRow_reach stands (G.own (by simp only [SourcePt.inside, role])) rd fns pt
+        (G.point fun w is => by rw [role] at is; cases is)
     | some r =>
       cases r with
       | call a =>
@@ -141,9 +143,10 @@ theorem rowAt_reach {σ : StateSetting} {sp : SourceStateParams σ} {bound : Lis
             refine handBackEach_reach fun n hn => ?_
             obtain ⟨at_, outside⟩ := List.mem_filter.mp hn
             exact G.back w role n at_ outside
-          · refine RowReach.member (T := fun p => T (w.place act p)) w act (fun _ h => h) (G.moved w role) ?_
+          · rename_i phase
+            refine RowReach.member (T := fun p => T (w.place act p)) w act (fun _ h => h) (G.moved w role) ?_
             exact plainRow_reach (c := c.marking) stands (G.member role) ⟨rd.release, rd.remaining⟩ fns
-              { pt with caller := none } G.point
+              { pt with caller := none } (G.point fun _ _ is => phase (beq_iff_eq.mpr is))
         · exact source_outside role
       | launch _ _ _ =>
         simp only [SiteCode.rowAt, site, role]
@@ -168,19 +171,20 @@ private theorem header_at {prm : RowParams} {src : Source} (S : Names T act N) (
 /-- **The guard of the atomic statement at a point reads only at places that lead
 from the names in scope there.** -/
 theorem headerAt_reach (fns : SourceNames.Fns c.base.source) (G : Supplied c T N pt act)
-    (out : pt.inside = none ∨ ∃ w, pt.caller = some (.member w)) (vs : List Held) :
+    (out : pt.inside = none ∨ ∃ w, pt.caller = some (.member w))
+    (phase : ∀ w, pt.caller = some (.member w) → pt.phase ≠ memberReturnPhase) (vs : List Held) :
     TestReach T ((c.headerAt pt act).test vs) := by
   unfold SiteCode.headerAt
   split
   · rename_i w role
     exact (header_at (T := fun p => T (w.place act p)) (pt := { pt with caller := none }) (G.member role) fns
-      G.point vs).member w act (fun _ h => h) (G.moved w role)
+      (G.point phase) vs).member w act (fun _ h => h) (G.moved w role)
   · rename_i other
     have off : pt.inside = none := by
       rcases out with out | ⟨w, role⟩
       · exact out
       · exact absurd role (other w)
-    exact header_at (G.own off) fns G.point vs
+    exact header_at (G.own off) fns (G.point phase) vs
 
 #print axioms rowAt_reach
 #print axioms headerAt_reach
