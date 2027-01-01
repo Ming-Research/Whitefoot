@@ -1669,6 +1669,18 @@ example {R : Reader} {src : SourceProgram} (read : R.Reads src)
         ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
   SiteSteps.entryTable read sites listed
 
+/-- Exit points are ordered locally, including a return through a call.
+The program comparison only concerns the preceding rows. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {σ : StateSetting} (c : SrcCode σ) (core : List (SPt × Into σ SPt)) (exits : List (SymEdge σ))
+    (table : c.table = core ++ (exits.filterMap SymEdge.exitPoints).flatMap (·.1))
+    (keys : (c.table.map (·.1)).Nodup) (order : c.order = topo c.table)
+    (sources : ∀ e ∈ exits, SPt.of e.src ∈ core.map (·.1))
+    (deps : ∀ x ∈ core, ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+      ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) :
+    SymCode.Ordered c :=
+  SiteSteps.orderWithExits accepts read c core exits table keys order sources deps
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
