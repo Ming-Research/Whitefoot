@@ -325,6 +325,54 @@ private theorem scalarWalk (i : Nat) (x : StartObject) (get : (retained false).o
   | zero => cases get; rfl
   | succ => cases get
 
+/-- With no shared root, StatesMeet adds no constraint to the joint
+typing. Use the actual body and constants, including unused constants. -/
+private theorem unsharedStart {input : EntryStart} {ct : String → Ty} {ot : Nat → Ty}
+    (formed : input.Formed) (typed : StartTyped actual (some {}) [] input ct ot)
+    (kinds : ∀ i x, input.objects[i]? = some x → x.kind ≠ .shared)
+    (b : Body Ty) (params : b.params = []) (constants : List (String × Ty × Owned))
+    {σ : StateSetting} (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store) :
+    StartFormed actual (some b) input (StatesMeet (σ := σ) ownType history store input) constants where
+  formed := formed
+  kept := by
+    intro other eq x t h mem
+    cases eq
+    simp [params] at mem
+  typed := by
+    refine ⟨ct, ot, ⟨typed.objects, typed.caller, ?_, ?_⟩, ?_⟩
+    · intro other eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro other eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro i x get shared
+      exact absurd shared (kinds i x get)
+
+/-- A retained scalar, a word handle and an opaque host handle all pass
+the startup typing and shared-state obligations of a nullary entry. -/
+theorem retainedStarts (b : Body Ty) (params : b.params = [])
+    (constants : List (String × Ty × Owned)) {σ : StateSetting}
+    (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store) :
+    let accepts := fun input => StartFormed actual (some b) input
+      (StatesMeet (σ := σ) ownType history store input) constants
+    accepts (retained false) ∧ ∀ word, accepts (withPart word) := by
+  constructor
+  · obtain ⟨formed, _, typed⟩ := checked_start scalarCheck scalarWalk
+    refine unsharedStart (σ := σ) formed typed ?_ b params constants ownType history store
+    intro i x get
+    cases i <;> cases get
+    decide
+  · intro word
+    obtain ⟨formed, _, typed⟩ := retainedPartTyped word
+    refine unsharedStart (σ := σ) formed typed ?_ b params constants ownType history store
+    intro i x get
+    match i with
+    | 0 | 1 => cases word <;> cases get <;> decide
+    | _ + 2 => cases word <;> cases get
+
+#print axioms retainedStarts
+
 theorem scalar {C P : Type} [Code C P] (c : C) :
     EntryObjects (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
       actual [{}] (nodes P (fun _ => .u64)) :=
@@ -463,8 +511,8 @@ private def traceFrom {C P : Type} [Code C P] (c : C) (env : Env) (input : Entry
   (walk c env start 64 ⟨start, .refl _⟩).map Subtype.val
 
 private def nullary : SuppliedCallStates.Prog :=
-  { what := "leave the caller untouched"
-    text := FirstCaseCorners.textOf ["fn main() -> result: u64 pure {", "  return 0_u64;", "}"] }
+  { what := "leave the caller untouched", env := ends 0 0
+    text := FirstCaseCorners.textOf (mainOf [exits "0_u8"]) }
 
 example (b : Body Ty) (params : b.params = []) (h : nullary.setting.History) (store : Store) :
     StartFormed actual (some b) (retained true)
@@ -556,17 +604,21 @@ theorem arrival (R : Reader) (src : SourceProgram) (occupied : Bool) :
 
 end SelectorSlot
 
-private def inspectRetained (hidden : Bool) : Bool := Id.run do
+-- A linked execution checks the return and the unchanged storage.
+-- It does not by itself certify the creation of a retained object.
+private def inspectRetained (input : EntryStart) (index : Nat) (value : Owned) : Bool := Id.run do
   let some l := nullary.linked | return false
-  let input := retained hidden
   let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
   let some m := ms.head? | return false
   let some last := ms.getLast? | return false
-  return sourceEntry nullary l input m && last.ended == some [.owned (OwnFixture.u 0)] &&
-    last.store.get? ⟨.frozen ([], if hidden then 1 else 0), []⟩ ==
-      some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
+  return sourceEntry nullary l input m && last.ended == some [.owned (Fixture.statusV 0)] &&
+    hostCalls last.trace.toList == [("std::process::exit_status", [codeV 0])] &&
+    last.store.get? ⟨.frozen ([], index), []⟩ == some (.owned value)
 
-#guard inspectRetained true && inspectRetained false
+#guard inspectRetained (retained true) 1 (.handle ([], 0))
+#guard inspectRetained (retained false) 0 (OwnFixture.u 7)
+#guard inspectRetained (InitialObjects.withPart true) 0 (.handle ([], 1))
+#guard inspectRetained (InitialObjects.withPart false) 0 (.agg false 0 .nil)
 
 -- Check the balance on the linked nullary execution. The initial creation
 -- contributes one handle, still held by the caller after the return.
@@ -578,7 +630,7 @@ private def scalarBalance : Bool := Id.run do
   let some last := ms.getLast? | return false
   let o : ObjId := ([], 0)
   return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
-    storeHandles first.store == [o] && last.ended == some [.owned (OwnFixture.u 0)] &&
+    storeHandles first.store == [o] && last.ended == some [.owned (Fixture.statusV 0)] &&
     handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
     (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
     OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
