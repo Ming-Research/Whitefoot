@@ -974,7 +974,7 @@ theorem OperandPremises.run_operands_at (given : OperandPremises env start recei
 
 /-- Operand steps that cannot end a reference keep the whole arrival.
 This uses the actual output witness, including at a constrained step. -/
-private theorem unended_arrival {σ : StateSetting} {S : State σ} {steps : List (Act σ)}
+theorem unended_arrival {σ : StateSetting} {S : State σ} {steps : List (Act σ)}
     {a b : ArrivalAt σ} {inputs out : SValuation → Prop}
     (taken : ActsTaken σ S steps a b inputs out) (evals : Formed.ArgumentActs steps)
     (safe : ∀ step ∈ steps, step.mayEnd = false) (some_ : ∃ w, out w) :

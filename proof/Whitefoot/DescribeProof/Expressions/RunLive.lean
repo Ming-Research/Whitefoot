@@ -13,11 +13,81 @@ where it was used.
 
 namespace Kernel.DescribeProof
 
-open FormsProof StateProof StateProof.Growing StateProof.Extend
+open FormsProof StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 
 variable {σ : StateSetting} {S : State σ} {entry a b c : ArrivalAt σ}
   {inputs out mid next : SValuation → Prop} {pre since : List (Act σ)}
   {name : String} {useAct : Act σ}
+
+/-- A range parent needs strict elements only when the generated act
+actually divides it. A projection before a slice produces one place. -/
+def StrictInput (S : State σ) (a : ArrivalAt σ) (inputs : SValuation → Prop) (x : String) : Prop :=
+  ∀ v, inputs v → CoversUnder σ S a v → PassedLive.ParentValid S a v x →
+    ∀ g, contentIn (evalAll σ v S) (S.canon x) = some g → StrictRun g
+
+theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : RunBorrow}
+    {source : RunSource} {lo hi : String} {ty : σ.Ty} {form : List (Act σ)}
+    (forms : RunForm rd name run source lo hi ty form)
+    (wf : S.WellFormed = true) (formed : S.actsFormed form = true)
+    (taken : ActsTaken σ S form a b inputs out)
+    (prior : ∀ x, source.parent = some x → StrictInput S a inputs x)
+    {w : SValuation} (holds : out w) (covers : CoversUnder σ (S.applyAll form) b w)
+    {h : Held} (content : contentIn (evalAll σ w (S.applyAll form)) ((S.applyAll form).canon name) = some h) :
+    StrictRun h := by
+  cases forms with
+  | known root path =>
+    obtain ⟨_, v, batch, hv, cv, fresh, took, _, value⟩ :=
+      IntervalInput.formRange laws wf (RootTypes.formed_cons formed).1 (from_one taken w holds) covers content
+    refine StrictRun.interval laws took value ?_
+    intro x parent g got
+    rw [evalAll_supply v S batch fresh] at got
+    exact prior x parent v hv cv (PassedLive.parent_valid (Option.mem_toList.mpr parent) fresh took) g got
+  | part parent _ same _ =>
+    obtain ⟨_, v, batch, hv, cv, fresh, took, _, value⟩ :=
+      IntervalInput.slice laws wf (RootTypes.formed_cons formed).1 (from_one taken w holds) covers content
+    refine StrictRun.slice laws took value ?_
+    intro g got
+    rw [evalAll_supply v S batch fresh] at got
+    exact prior parent same v hv cv (PassedLive.parent_valid List.mem_cons_self fresh took) g got
+  | below parent tr =>
+    let part : Act σ := .refPart ("%" ++ name ++ " base") parent source.below tr
+    let slice : Act σ := .slice name (name ++ " length") ("%" ++ name ++ " base")
+      source.mode lo hi ty (.sub (.name hi) (.name lo))
+    obtain ⟨_, _, _, tail⟩ := taken_split [part] (ys := [slice]) taken
+    obtain ⟨ok, rest⟩ := RootTypes.formed_cons formed
+    have well := (RootTypes.perform_wf laws (wellFormed_iff.mp wf) ok).wellFormed
+    obtain ⟨_, _, _, _, _, _, took, _, value⟩ :=
+      IntervalInput.slice laws well (RootTypes.formed_cons rest).1 (from_one tail w holds) covers content
+    refine StrictRun.slice laws took value ?_
+    intro g got rb es ks eq
+    subst g
+    exact False.elim (RunOrigins.part_not_range laws wf ok got)
+
+/-- Follow the same value through the operands between the inner
+formation and the outer projection. -/
+theorem RunForm.strict_after (laws : StateLaws σ) {rd : ActReads σ} {run : RunBorrow}
+    {source : RunSource} {lo hi : String} {ty : σ.Ty} {form : List (Act σ)}
+    (forms : RunForm rd name run source lo hi ty form)
+    (wf : S.WellFormed = true) (formed : S.actsFormed (form ++ since) = true)
+    (taken : ActsTaken σ S (form ++ since) a b inputs out)
+    (still : ∀ x ∈ since, steady x = true)
+    (prior : ∀ x, source.parent = some x → StrictInput S a inputs x) :
+    StrictInput (S.applyAll (form ++ since)) b out name := by
+  intro w holds covers _ h content
+  rw [State.applyAll_append] at covers content
+  obtain ⟨first, rest⟩ := RootTypes.formed_append formed
+  obtain ⟨_, _, made, tail⟩ := taken_split form taken
+  obtain ⟨v, hv, cv, later⟩ := later_of_acts laws tail (acts_wellFormed laws wf first) rest still w holds covers
+  have typed : ∃ t, RootTypes.valueTy (S.applyAll form) name = some t := by
+    obtain ⟨init, last, eq, main⟩ := forms.last
+    rw [eq] at first ⊢
+    rw [State.applyAll_append]
+    obtain ⟨before, final⟩ := RootTypes.formed_append first
+    exact main_typed laws (acts_wellFormed laws wf before) main (RootTypes.formed_cons final).1
+  obtain ⟨_, type⟩ := typed
+  unfold RootTypes.valueTy at type
+  rw [later.names name (RootTypes.known_of_ty (st := S.applyAll form) (x := name) type), later.content (has_of_tyOf type)] at content
+  exact forms.strict_output laws wf first made prior hv cv content
 
 /-- The parent is live at every covered input to the next act. -/
 def LiveInput (S : State σ) (entry : ArrivalAt σ) (inputs : SValuation → Prop)

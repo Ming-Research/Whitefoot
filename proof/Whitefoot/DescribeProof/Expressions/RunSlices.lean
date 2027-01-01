@@ -462,6 +462,15 @@ def PointProjection (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     st = S.applyAll pre ∧ ActsTaken (R.setting src) S pre (R.reading src m prior s f) a inputs out ∧
     (st.holdersOf parent ≠ [] ∨ LiveInput S (R.reading src m prior s f) inputs pre a out parent)
 
+/-- The continuation needs only a held input at a cut on this edge.
+The transfer from that input includes any intervening inner range. -/
+def HeldDescent (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+    (parent : String) : Prop :=
+  (∀ acts S b inputs x, OnEdge R src m prior s f acts S b inputs →
+    S.holdersOf x ≠ [] → StrictInput S b inputs x) → StrictInput st a out parent
+
 /-- A binding supplies the parent on a point edge. Retain the
 continuation case separately because its initial valuation comes
 from the call, not the standing arrival. -/
@@ -469,14 +478,16 @@ theorem projection_origin {parent : String} {act : Act (R.setting src)}
     (edge : OnEdge R src m prior s f (act :: later) st a out) (held : st.holdersOf parent ≠ []) :
     PointProjection R src m prior s f st a out parent act ∨
       ∃ pt before info after, SymCode.into (R.symbolic src) pt =
-        .continuation (SPt.of f.point) before info after ∧ info.refs = [] := by
+        .continuation (SPt.of f.point) before info after ∧ info.refs = [] ∧
+        HeldDescent R src m prior s f st a out parent := by
+  have descent : HeldDescent R src m prior s f st a out parent := fun h => h _ _ _ _ _ edge held
   obtain ⟨S, entry, pre, post, inputs, listed, eq, origin, taken⟩ := edge
   cases origin with
   | point _ _ state stands =>
     refine .inl ⟨_, _, pre, later ++ post, state, stands, ?_, eq, taken, .inl held⟩
     simpa only [List.append_assoc, List.cons_append, List.nil_append] using listed
   | called pt before after info _ _ _ _ _ _ _ into _ _ _ _ _ empty =>
-    exact .inr ⟨pt, before, info, after, into, empty⟩
+    exact .inr ⟨pt, before, info, after, into, empty, descent⟩
 
 /-- Selection of the freshly made projection is checked after refPart,
 with no intervening actions. In particular this covers a single index
@@ -1062,10 +1073,11 @@ private theorem nested_point (given : OperandPremises env start received m prior
     (used : ActsTaken (R.setting src) (st.applyAll (acts ++ suffix)) [act] a c out mid)
     (divides : ref ∈ act.divides)
     (input : ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll (acts ++ suffix)) a v)
-    (safe : ∀ y ∈ suffix, y.mayEnd = false) :
+    (safe : ∀ y ∈ suffix, y.mayEnd = false) (ops : Formed.ArgumentActs suffix) :
     PointProjection R src m prior s f (st.applyAll (acts ++ suffix)) a out ref act ∨
       ∃ pt args info tail, SymCode.into (R.symbolic src) pt =
-        .continuation (SPt.of f.point) args info tail ∧ info.refs = [] := by
+        .continuation (SPt.of f.point) args info tail ∧ info.refs = [] ∧
+        HeldDescent R src m prior s f (st.applyAll (acts ++ suffix)) a out ref := by
   cases fuel with
   | zero => unfold runActs at ran; cases ran
   | succ fuel =>
@@ -1076,16 +1088,22 @@ private theorem nested_point (given : OperandPremises env start received m prior
     rw [List.append_assoc init, List.append_assoc form] at edge
     rw [State.applyAll_append st init] at input used ⊢
     obtain ⟨d, vals, first, remaining⟩ := taken_split init before
-    obtain ⟨_, _, made, _⟩ := taken_split form remaining
+    obtain ⟨_, _, made, suffixTaken⟩ := taken_split form remaining
     have holders := parts.inner_held given plain borrowed edge first made (acts_back remaining input).1
     have here := onEdge_after edge first
     rw [← List.append_assoc form] at here
     obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
     have ok := (RootTypes.formed_append formed).1
+    have descent : HeldDescent R src m prior s f ((st.applyAll init).applyAll (form ++ suffix)) a out ref := by
+      intro strict
+      obtain ⟨v, hv, _⟩ := input
+      have still := (unended_arrival suffixTaken ops safe ⟨v, hv⟩).2
+      exact parts.forms.strict_after prem.laws wf ok remaining still
+        (fun x from_ => strict _ _ _ _ x here (holders x from_))
     obtain ⟨S, entry, pre, post, ins, listed, eq, origin, startTaken⟩ := here
     cases origin with
     | called pt args tail info _ _ _ _ _ _ _ into _ _ _ _ _ empty =>
-      exact .inr ⟨pt, args, info, tail, into, empty⟩
+      exact .inr ⟨pt, args, info, tail, into, empty, descent⟩
     | point _ _ state stands =>
       rw [eq] at wf ok remaining holders used ⊢
       refine .inl ⟨_, _, pre ++ (form ++ suffix), later ++ post, state, stands, ?_,
@@ -1111,7 +1129,8 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
     let T := st.applyAll (bs ++ (ls ++ us))
     PointProjection R src m prior s f T a out parent (.refPart ref parent at1.path tr) ∨
       ∃ pt args info tail, SymCode.into (R.symbolic src) pt =
-        .continuation (SPt.of f.point) args info tail ∧ info.refs = [] := by
+        .continuation (SPt.of f.point) args info tail ∧ info.refs = [] ∧
+        HeldDescent R src m prior s f T a out parent := by
   intro T
   obtain ⟨_, _, prem⟩ := given.premises
   have evals : Formed.ArgumentActs (bs ++ (ls ++ us)) := by
@@ -1162,8 +1181,9 @@ theorem RunActsOf.projection_cases (given : OperandPremises env start received m
           (fun x mem => evals x (List.mem_append_right _ mem)) rfl main List.mem_cons_self
           holds covers type refers empty).1
       unfold T
-      rw [eq, List.append_assoc acts suffix (ls ++ us)] at edge before part covers ⊢
+      rw [eq, List.append_assoc acts suffix (ls ++ us)] at edge before part covers evals ⊢
       exact nested_point given plain borrowed ran edge before part List.mem_cons_self ⟨v, holds, covers⟩ safe
+        (fun y mem => evals y (List.mem_append_right _ mem))
 
 /-- A physical slot has two more path steps than its storage. A
 subrange only drops elements and advances the logical start. -/
@@ -1226,10 +1246,11 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
         (S.targetsOf S.nodes.length parent).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t] →
         ∀ d, S.formal? t.root = some d →
           tagsAlike (R.setting src) S v a t.root (some (.ref kp.place [])) = true)
-    (strict : let S := st.applyAll (bs ++ (ls ++ us))
+    (strict : ∀ i, at1.path = [.index i] →
       (∃ pt args info tail, SymCode.into (R.symbolic src) pt =
         .continuation (SPt.of f.point) args info tail ∧ info.refs = []) →
-      ParentDescent S a out parent at1.path kp.borrowed) :
+      ∀ acts S c inputs x, Kernel.OnEdge R src m prior s f acts S c inputs →
+        S.holdersOf x ≠ [] → StrictInput S c inputs x) :
     let S := st.applyAll (bs ++ (ls ++ us))
     let T := S.perform (.refPart ref parent at1.path tr)
     ∃ mid baseTy, ActsTaken (R.setting src) S [.refPart ref parent at1.path tr] a a out mid ∧
@@ -1248,8 +1269,14 @@ theorem RunActsOf.projected_facts (given : OperandPremises env start received m 
   intro w holds covers
   refine SliceAt.projected given targets P cut nonempty source took reserved (there _ source)
     holds covers (value w holds) ?_
-  exact (parts.projection_cases given cut.through edge before took
-    (acts_back took ⟨w, holds, covers⟩).1).imp_right strict
+  refine (parts.projection_cases given cut.through edge before took
+    (acts_back took ⟨w, holds, covers⟩).1).imp_right ?_
+  rintro ⟨pt, args, info, tail, into, empty, descend⟩
+  by_cases one : ∃ i, at1.path = [.index i]
+  · obtain ⟨i, eq⟩ := one
+    have input := descend (strict i eq ⟨pt, args, info, tail, into, empty⟩)
+    exact ParentDescent.of_strict fun v hv cv valid g _ _ got _ _ _ => input v hv cv valid g got
+  · exact ParentDescent.of_path fun i eq => one ⟨i, eq⟩
 
 /-- A bare slice through a binding starts with a single read. Its type
 at the endpoint cut is still the source binding's type, so the row
@@ -1391,6 +1418,7 @@ theorem RunActsOf.of_bare (given : OperandPremises env start received m prior s 
 #print axioms OperandPremises.projected_at_slice
 #print axioms RunActsOf.inner_held
 #print axioms RunForm.live_input
+#print axioms RunForm.strict_after
 #print axioms RunActsOf.projection_cases
 #print axioms StrictRun.interval
 #print axioms StrictRun.slice
