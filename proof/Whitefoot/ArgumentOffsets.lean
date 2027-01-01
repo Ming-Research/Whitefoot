@@ -170,18 +170,9 @@ private theorem mapM_both {α β : Type} {f : α → Option β} : ∀ {xs : List
       · obtain ⟨u, inside, eq⟩ := back z mem
         exact ⟨u, List.mem_cons_of_mem _ inside, eq⟩
 
-/-- A successful reconstruction consists of one group per occurrence in order.
-The target at position j in that group has the occurrence's supplier. -/
-theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
-    (found : resolvedReads path args = some reads) :
-    ∃ groups : List (List (Nat × CodePath)), reads = groups.flatten ∧ groups.length = (borrowReads args).length ∧
-      ∀ (k : Nat) i t, (borrowReads args)[k]? = some (i, t) →
-        ∃ ps, path k i t = some ps ∧ groups[k]? = some (ps.map (i, ·)) ∧
-          ∀ j : Nat, (ps.map (i, ·))[j]? = ps[j]?.map (i, ·) := by
-  unfold resolvedReads at found
-  obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
-  have ordered : ∀ {xs : List ((Nat × Tree) × Nat)} {ys}, xs.mapM (targetGroup path) = some ys →
-      ys.length = xs.length ∧ ∀ (k : Nat) x, xs[k]? = some x → targetGroup path x = ys[k]? := by
+private theorem ordered_mapM {α β : Type} {f : α → Option β} :
+    ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys →
+      ys.length = xs.length ∧ ∀ (k : Nat) x, xs[k]? = some x → f x = ys[k]? := by
     intro xs
     induction xs with
     | nil =>
@@ -201,7 +192,18 @@ theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads 
       cases k with
       | zero => cases hx; exact here
       | succ k => exact atIndex k x hx
-  obtain ⟨len, atIndex⟩ := ordered mapped
+
+/-- A successful reconstruction consists of one group per occurrence in order.
+The target at position j in that group has the occurrence's supplier. -/
+theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
+    (found : resolvedReads path args = some reads) :
+    ∃ groups : List (List (Nat × CodePath)), reads = groups.flatten ∧ groups.length = (borrowReads args).length ∧
+      ∀ (k : Nat) i t, (borrowReads args)[k]? = some (i, t) →
+        ∃ ps, path k i t = some ps ∧ groups[k]? = some (ps.map (i, ·)) ∧
+          ∀ j : Nat, (ps.map (i, ·))[j]? = ps[j]?.map (i, ·) := by
+  unfold resolvedReads at found
+  obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
+  obtain ⟨len, atIndex⟩ := ordered_mapM mapped
   refine ⟨groups, rfl, by simpa using len, ?_⟩
   intro k i t h
   have hx : (borrowReads args).zipIdx[k]? = some ((i, t), k) := by
@@ -218,7 +220,7 @@ theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads 
 /-- Each listed read comes from an indexed occurrence and one of its targets. -/
 theorem resolvedReads_attributed {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {i : Nat} {p : CodePath} (mem : (i, p) ∈ reads) :
-    ∃ k t ps (j : Nat), (borrowReads args)[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p := by
+    ∃ k t ps, ∃ j : Nat, (borrowReads args)[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p := by
   unfold resolvedReads at found
   obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
   obtain ⟨g, inside, target⟩ := List.mem_flatten.mp mem
@@ -285,7 +287,7 @@ theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractR
     (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (eff5Check o callee site).isNone = true) :
     ∃ written, writtenCallAt prm src fn pos phase expr = some written ∧
       (∀ i p, (i, p) ∈ site.borrowOffsets →
-        ∃ k t ps (j : Nat), (borrowReads (operandsOf written))[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p) ∧
+        ∃ k t ps, ∃ j : Nat, (borrowReads (operandsOf written))[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p) ∧
       ∀ (k : Nat) i t, (borrowReads (operandsOf written))[k]? = some (i, t) →
         ∃ ps, path k i t = some ps ∧ ∀ p ∈ ps, (i, p) ∈ site.borrowOffsets ∧
           ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint p e.access.path = true := by
@@ -316,17 +318,17 @@ Only the steps written here supply offsets, even for a previously formed referen
 theorem PlaceScope.read_parts {sc : PlaceScope} {p : PlaceW} {actual : ActualPlaces}
     (found : sc.read p = some actual) :
     sc.offsets p.steps = some actual.offsets ∧
-    ∃ ty mode (base : ActualPlaces) (below : List RStep), sc.binding p.base = some (ty, mode, base) ∧
+    ∃ ty mode, ∃ (base : ActualPlaces) (below : List RStep), sc.binding p.base = some (ty, mode, base) ∧
       actual.paths = base.paths.map fun q => { q with steps := q.steps ++ below } := by
   cases p with
   | mk x ss site =>
     rw [PlaceScope.read] at found
     obtain ⟨⟨ty, mode, base⟩, binding, found⟩ := Option.bind_eq_some_iff.mp found
-    obtain ⟨below, _, found⟩ := Option.bind_eq_some_iff.mp found
-    obtain ⟨offsets, named, found⟩ := Option.bind_eq_some_iff.mp found
-    obtain ⟨selectors, _, found⟩ := Option.bind_eq_some_iff.mp found
-    cases found
-    exact ⟨named, ty, mode, base, below, binding, rfl⟩
+    simp only [bind, Option.bind] at found
+    repeat' first | contradiction | split at found
+    all_goals
+      cases found
+      exact ⟨by assumption, ty, mode, base, _, binding, rfl⟩
 
 /-- Every target of a held reference is translated in the order supplied by the
 ownership state. Every translated path resolves back to its original location. -/
@@ -348,13 +350,24 @@ theorem TargetReading.targets_paths {env : TargetReading} {st : AState Ty} {key 
   unfold TargetReading.path at path
   obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
   obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
-  obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
-  obtain ⟨_, ok, path⟩ := Option.bind_eq_some_iff.mp path
-  cases path
-  unfold guard at ok
-  split at ok
-  · next test => exact beq_iff_eq.mp test
-  · contradiction
+  try dsimp only at path
+  split at path
+  · obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
+    obtain ⟨_, ok, path⟩ := Option.bind_eq_some_iff.mp path
+    cases path
+    unfold guard at ok
+    split at ok
+    · next test => exact beq_iff_eq.mp test
+    · contradiction
+  · obtain ⟨⟨_, _⟩, _, path⟩ := Option.bind_eq_some_iff.mp path
+    obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
+    obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
+    obtain ⟨_, ok, path⟩ := Option.bind_eq_some_iff.mp path
+    cases path
+    unfold guard at ok
+    split at ok
+    · next test => exact beq_iff_eq.mp test
+    · contradiction
 
 /-! ## From a record's written steps to ordered target groups -/
 
@@ -366,11 +379,14 @@ def offsetPlaces : List PStep → List PlaceW
 def stepPlaces : PStep → List PlaceW
   | .index a => atomPlaces a
   | .range lo hi => atomPlaces lo ++ atomPlaces hi
-  | _ => []
+  | .referent | .field _ | .payload .. => []
 
 def atomPlaces : AtomW → List PlaceW
   | .lit .. => []
-  | .read p | .move p | .borrow p => offsetPlaces p.steps ++ [p]
+  | .read p | .move p | .borrow p => placeReads p
+
+def placeReads : PlaceW → List PlaceW
+  | ⟨x, ss, site⟩ => offsetPlaces ss ++ [⟨x, ss, site⟩]
 end
 
 /-- Each group contributes only the paths of its own place. Its nested
@@ -408,8 +424,8 @@ theorem PlaceScope.step_groups (sc : PlaceScope) : ∀ (s : PStep) {xs : List Co
     rw [stepPlaces]
     exact groups_append (sc.atom_groups lo lower) (sc.atom_groups hi upper)
   | .referent, _, h | .field _, _, h | .payload .., _, h => by
-    rw [PlaceScope.offsetStep] at h
-    cases h
+    simp [PlaceScope.offsetStep] at h
+    subst h
     simp [groups, stepPlaces]
 
 theorem PlaceScope.atom_groups (sc : PlaceScope) : ∀ (a : AtomW) {xs : List CodePath},
@@ -420,7 +436,73 @@ theorem PlaceScope.atom_groups (sc : PlaceScope) : ∀ (a : AtomW) {xs : List Co
     obtain ⟨actual, read, h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rw [atomPlaces]
-    exact groups_append (sc.offsets_groups p.steps (read_parts read).1) (by simp [groups, read])
+    exact sc.place_groups p read
+
+theorem PlaceScope.place_groups (sc : PlaceScope) : ∀ (p : PlaceW) {actual : ActualPlaces},
+    sc.read p = some actual → sc.groups (placeReads p) = some (actual.offsets ++ actual.paths)
+  | ⟨x, ss, site⟩, _, read => by
+    rw [placeReads]
+    exact groups_append (sc.offsets_groups ss (read_parts read).1) (by simp [groups, read])
 end
+
+/-- The positions evaluated by a reference argument in the call record. A bare
+reference contributes no offsets captured by its earlier formation. -/
+def writtenOffsets (formal : BoundaryParam Ty) (a : AtomW) : List PlaceW :=
+  if formal.mode != .owned then
+    match a with
+    | .read p | .borrow p => offsetPlaces p.steps
+    | _ => []
+  else []
+
+theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
+    {formal : BoundaryParam Ty} {a : AtomW} {actual : ActualArg}
+    (made : argumentAt tc concrete sc.read sc.value formal a = some actual) :
+    sc.groups (writtenOffsets formal a) = some actual.borrowOffsets := by
+  unfold argumentAt at made
+  unfold writtenOffsets
+  split at made
+  · next ref =>
+    rw [if_pos ref]
+    cases a <;> simp only [bind, Option.bind] at made
+    all_goals
+      repeat' first | contradiction | split at made
+      cases made
+      exact sc.offsets_groups _ (read_parts (by assumption)).1
+  · next own =>
+    rw [if_neg own]
+    cases a <;> simp only [bind, Option.bind] at made
+    all_goals
+      repeat' first | contradiction | split at made
+      cases made
+      rfl
+
+/-- Before any interference verdict, every argument of a successfully read call
+contributes the ordered groups of its own positions, under its own number. -/
+theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
+    {target : String} {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
+    (made : callAt tc concrete target callee c sc.read sc.value = some site) :
+    ∃ inputs : List ActualArg,
+      inputs.length = c.args.length ∧ c.args.length = callee.params.length ∧
+      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i, a) => a.borrowOffsets.map (i, ·)) ∧
+      ∀ (i : Nat) formal label a, callee.params[i]? = some formal → c.args[i]? = some (label, a) →
+        ∃ actual, inputs[i]? = some actual ∧
+          sc.groups (writtenOffsets formal a) = some actual.borrowOffsets := by
+  unfold callAt at made
+  obtain ⟨_, check, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨inputs, mapped, made⟩ := Option.bind_eq_some_iff.mp made
+  cases made
+  have count : c.args.length = callee.params.length := by
+    unfold guard at check
+    split at check
+    · next eq => exact beq_iff_eq.mp eq
+    · contradiction
+  obtain ⟨len, atIndex⟩ := ordered_mapM mapped
+  refine ⟨inputs, by simp [len, count], count, rfl, ?_⟩
+  intro i formal label a hp ha
+  have h := atIndex i (formal, label, a) (by simp [List.getElem?_zip, hp, ha])
+  obtain ⟨bound, _⟩ := List.getElem?_eq_some_iff.mp ha
+  have inside : i < inputs.length := by simpa [len, count] using bound
+  rw [List.getElem?_eq_getElem inside] at h
+  exact ⟨_, List.getElem?_eq_getElem inside, argument_groups h⟩
 
 end Kernel.ReadProgram
