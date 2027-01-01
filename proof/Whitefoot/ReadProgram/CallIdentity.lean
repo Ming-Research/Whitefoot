@@ -22,7 +22,7 @@ private theorem closed_heads :
 
 /-- A function argument in a type argument list can contain another
 callee, but never a call. -/
-private theorem no_call {d n : Tree} {fuel : Nat} (good : Good d)
+private theorem no_call {d n : Tree} {fuel : Nat} (good : ReadRecords.Good d)
     (form : d.prod ∈ headForms) (sub : n ∈ d.all fuel) : n.prod ≠ "call" := by
   induction fuel generalizing d with
   | zero => cases sub
@@ -50,7 +50,7 @@ private theorem no_call {d n : Tree} {fuel : Nat} (good : Good d)
       exact ih valid (good.among rfl hk ne headForms (List.all_eq_true.mp closed_heads _ form)) inside
 
 def CalleeAt (n : Tree) (a : Tok) : Prop :=
-  n.prod = "call" ∧ ∃ k ∈ n.kids, Good k ∧ k.prod = "callee" ∧ a ∈ k.tokens
+  n.prod = "call" ∧ ∃ k ∈ n.kids, ReadRecords.Good k ∧ k.prod = "callee" ∧ a ∈ k.tokens
 
 theorem CalleeAt.token {n : Tree} {a : Tok} (h : CalleeAt n a) : a ∈ n.tokens := by
   obtain ⟨_, k, mem, _, _, tok⟩ := h
