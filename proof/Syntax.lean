@@ -1,3 +1,4 @@
+import Fixtures.CaseSources
 import Cases
 import Whitefoot.Delivery
 import Whitefoot.Example
@@ -222,26 +223,6 @@ def ruleOutcomes (r : String) : List CaseOutcome :=
 later parts, whose cases are counted, not compared, beyond their syntax. -/
 def contextRules : List String := ["GRAM-6", "GRAM-8", "GRAM-12", "GRAM-14", "GIVE-2"]
 
-/-- The bytes of a file. -/
-def readBytes (path : System.FilePath) : IO Bytes := do
-  return (← IO.FS.readBinFile path).toList.map (·.toNat)
-
-/-- The records of a case: its file, or the `.wf`, `.wfm` and `.wfg` files
-under its directory, in path order. -/
-def caseRecords (source : String) : IO (List (String × RecordKind × Bytes)) := do
-  let path : System.FilePath := "../" ++ source
-  if ← path.isDir then
-    let files ← System.FilePath.walkDir path
-    let mut out := #[]
-    for f in files.qsort (fun a b => decide (a.toString < b.toString)) do
-      match f.extension with
-      | some "wf" | some "wfm" => out := out.push (f.toString, RecordKind.source, ← readBytes f)
-      | some "wfg" => out := out.push (f.toString, RecordKind.graph, ← readBytes f)
-      | _ => pure ()
-    return out.toList
-  else
-    return [(source, .source, ← readBytes path)]
-
 /-- A failure as a short line. -/
 def showFailure (f : SyntaxFailure) : String :=
   let what := if f.what.toList.length > 60 then ofChars (f.what.toList.take 60) ++ "..." else f.what
@@ -417,7 +398,11 @@ def main : IO UInt32 := do
       let source := c.source
       let expect := c.kind
       let rejections := c.rejections
-      let records ← caseRecords source
+      let (_, files) ← CaseSources.read ("../" ++ source)
+      let records := files.records.map fun (f, k, bs) => (CaseSources.name f, k, bs)
+      if let some (.single _ (some (_, hi))) := c.rejection then
+        unless records.any (fun (_, _, bs) => hi <= bs.length) do
+          problems := problems.push s!"{id}: expected span exceeds source length"
       let judged := judgeCase records
       compared := compared + 1
       if rejections.any contextRules.contains && judged.units.isEmpty then

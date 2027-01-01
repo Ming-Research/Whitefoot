@@ -274,6 +274,8 @@ import Fixtures.DerivationParts
 import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
+import Fixtures.CaseSources
+import Fixtures.CaseSourcesTesting
 import Fixtures.MissingStepsTesting
 import Fixtures.OwnedFieldsTesting
 import Fixtures.PageSelectors

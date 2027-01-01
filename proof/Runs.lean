@@ -1,3 +1,4 @@
+import Fixtures.CaseSources
 import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
@@ -172,6 +173,7 @@ structure SectionA where
 /-- Graph formation on every case root and on the standard library. -/
 def sectionA (cases : List Conformance.Case) : IO SectionA := do
   let mut a : SectionA := {}
+  let lib ← CaseSources.standard stdRootPath
   let ids := sorted ((← casesDir.readDir).toList.map (·.fileName))
   for id in ids do
     unless (← (casesDir / id / "modules.wfg").pathExists) do continue
@@ -184,7 +186,8 @@ def sectionA (cases : List Conformance.Case) : IO SectionA := do
       continue
     let rule := c.rejections.headD ""
     let expected := Fixtures.graphProbes.find? (·.id == id)
-    match ← Reader.readModuleProgram (casesDir / id) stdRootPath with
+    let input ← CaseSources.read (casesDir / id)
+    match CaseSources.graphs (CaseSources.program input lib) with
     | .error why =>
       if rule.startsWith "GRAM-" || rule.startsWith "FORM-" || rule.startsWith "LEX-" then
         a := { a with outside := a.outside + 1 }
