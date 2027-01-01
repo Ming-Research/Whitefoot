@@ -58,7 +58,7 @@ theorem library_result {R : Reader} {src : SourceProgram} {env : Env} {start : E
     ResultGiven R src info a1 a2 params result := by
   obtain ⟨store, events, row, eq⟩ := ret.row
   have meets := base.definitions first n child s top under f h info.callee sig ty written
-    run.began run.entry run.first run.since run.runs run.act run.point run.declared run.meets
+    run.began run.entry run.first run.since run.runs run.invocation run.point run.declared run.meets
   obtain ⟨w, single, promised⟩ := (meets.2 store events _ row).2 rs rfl
   have stored : atEnd.store = store := by rw [eq, Machine.afterRow_store]
   have held : result.held = .owned w := by rw [value, single]; rfl

@@ -28,7 +28,8 @@ inductive Kind where
 inductive View where
   | start (c : StartingCall)
   | share (T : TypeTable) (c : ShareCase)
-  | atomic (T : TypeTable) (a : AtomicStmt)
+  | atomic (a : AtomicStmt)
+  | repeatable (b : RepeatableBody)
   | certificate (J : Judges Path') (l : CertifiedLoop Path')
 
 /-- A transcribed case: its manifest id and kind, the rule the model rejects
@@ -45,7 +46,8 @@ structure Case where
 def View.judge : View → Option PermissionRejection
   | .start c => startingCall c
   | .share T c => shareTypes T c
-  | .atomic T a => atomicRejection T a
+  | .atomic a => atomicRejection a
+  | .repeatable b => repeatableBody b
   | .certificate J l => J.certificate l
 
 /-- What the model gives for a record: the first rejection of its views, or
@@ -241,111 +243,129 @@ def frozenRead : Case :=
 
 /-! ## Atomic statements (SHARE-2) -/
 
-/-- The types the statements' guards reach: a `Box<WallClock>` and its
-content, which changes by itself, and a `Progress` and a `u64` that do not. -/
-def guardTypes : TypeTable :=
-  table [({ name := "Box<WallClock>" }, [0, 1]), ({ name := "WallClock", changesByItself := true }, [1]),
-         ({ name := "Progress" }, [2]), ({ name := "u64" }, [3])]
-
 /-- `atomic value = &plain {` on a `u8` local. -/
 def targetNotShared : Case :=
   { id := "share-neg-target-not-shared", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic value = &plain", handles := [{ kind := .other "plain, a u8" }] }] }
+    views := [.atomic { location := "atomic value = &plain", handles := [{ kind := .other "plain, a u8" }] }] }
 
 /-- `atomic verdict = &cell {` on a `DecisionCell`. -/
 def decisionCellTarget : Case :=
   { id := "decision-cell-neg-atomic-target", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic verdict = &cell", handles := [{ kind := .other "cell, a DecisionCell" }] }] }
+    views := [.atomic { location := "atomic verdict = &cell", handles := [{ kind := .other "cell, a DecisionCell" }] }] }
 
 /-- `pause(cell: move other);`, a waiting call, in the block. -/
 def waitingCallInBlock : Case :=
   { id := "share-neg-waiting-call-in-block", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic value = &cell", handles := [{ kind := .shared }],
+    views := [.atomic { location := "atomic value = &cell", handles := [{ kind := .shared }],
                                    waitingCalls := ["pause"] }] }
 
 /-- `return std::time::sleep_until(…);`, a waiting host call, in the block of
 `atomic current = &sequence^ {`, which names no `current` either. -/
 def waitingHostCallInBlock : Case :=
   { id := "share2-neg-waiting-host-call-in-atomic", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic current = &sequence^", handles := [{ kind := .shared, namesBinding := false }],
+    views := [.atomic { location := "atomic current = &sequence^", handles := [{ kind := .shared, namesBinding := false }],
                                    waitingCalls := ["std::time::sleep_until"] }] }
 
 /-- `atomic inner = &second {` in the block of `atomic outer = &first {`. -/
 def nestedStatement : Case :=
   { id := "share-neg-nested", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic outer = &first", handles := [{ kind := .shared }], nested := true }] }
+    views := [.atomic { location := "atomic outer = &first", handles := [{ kind := .shared }], nested := true }] }
 
 /-- `atomic state = &counter^ {` in `helper`, which does not declare `waits`
 and which `outer` calls inside its own atomic statement on the same object. -/
 def atomicInPlainFunction : Case :=
   { id := "wait1-neg-atomic-statement-in-plain-function", kind := .reject, rule := "WAIT-1",
-    views := [.atomic guardTypes { location := "atomic state = &counter^", functionWaits := false,
+    views := [.atomic { location := "atomic state = &counter^", functionWaits := false,
                                    handles := [{ kind := .shared }] }] }
 
 /-- `when claim(value: value)`, whose row writes `value`. -/
 def guardWrites : Case :=
   { id := "share-neg-guard-writes", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic value = &cell", handles := [{ kind := .shared }],
+    views := [.atomic { location := "atomic value = &cell", handles := [{ kind := .shared }],
                                    guardWrites := ["value^"] }] }
 
-/-- `when passed(boxed: &boxed, deadline: deadline)`, reading a
-`Box<WallClock>`. -/
+/-- `when passed(boxed: &boxed, deadline: deadline)`, reading the clock of a
+`Box<WallClock>` and so not repeatable. -/
 def guardReadsClock : Case :=
   { id := "share-neg-guard-reads-clock-in-a-box", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic g = &state", handles := [{ kind := .shared }],
-                                   guardReaches := [0, 3] }] }
+    views := [.atomic { location := "atomic g = &state", handles := [{ kind := .shared }],
+                                   guardUnrepeatable := ["passed"] }] }
 
-/-- `when is_written(cell: &cell)`, reading a `DecisionCell`. -/
+/-- `when is_written(cell: &cell)`, reading a `DecisionCell` and so not
+repeatable. -/
 def guardReadsCell : Case :=
   { id := "decision-cell-neg-guard-read", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic byte = &target", handles := [{ kind := .shared }],
-                                   guardCellCalls := ["is_written"] }] }
+    views := [.atomic { location := "atomic byte = &target", handles := [{ kind := .shared }],
+                                   guardUnrepeatable := ["is_written"] }] }
+
+/-- `return map_scan::<u8>(...)` in a function that declares `repeatable`. -/
+def repeatableScans : Case :=
+  { id := "rep1-neg-scans-a-map", kind := .reject, rule := "REP-1",
+    views := [.repeatable { location := "finished", calls := ["map_scan"] }] }
+
+/-- An assignment of a map's entry in a repeatable function. -/
+def repeatableWritesEntry : Case :=
+  { id := "rep1-neg-assigns-a-map-entry", kind := .reject, rule := "REP-1",
+    views := [.repeatable { location := "the entry", entryWrites := ["the map's entry"] }] }
+
+/-- A `Box` parameter left live at the return of a repeatable function. -/
+def repeatableReleases : Case :=
+  { id := "rep1-neg-an-edge-releases-a-box", kind := .reject, rule := "REP-1",
+    views := [.repeatable { location := "the return", releases := ["Box<u64>"] }] }
+
+/-- A `Box`'s content moved out in a repeatable function. -/
+def repeatableMovesOut : Case :=
+  { id := "rep1-neg-moves-out-of-a-box", kind := .reject, rule := "REP-1",
+    views := [.repeatable { location := "the move", boxMoves := ["boxed"] }] }
+
+/-- A loop with no exit in a repeatable function, which does none of these. -/
+def repeatableRunsOn : Case :=
+  { id := "rep1-pos-may-run-without-end", kind := .accept, views := [.repeatable { location := "the loop" }] }
 
 /-- `set observed^.ready = True();` through a `SharedRead<State>`. -/
 def readOnlyFieldWrite : Case :=
   { id := "shared-read-neg-field-write", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic observed = &view",
+    views := [.atomic { location := "atomic observed = &view",
                                    handles := [{ kind := .sharedRead, readOnlyWrites := ["observed^.ready"] }] }] }
 
 /-- `let taken = move observed^;` through a `SharedRead<State>`. -/
 def readOnlyConsume : Case :=
   { id := "shared-read-neg-consume", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic observed = &view",
+    views := [.atomic { location := "atomic observed = &view",
                                    handles := [{ kind := .sharedRead, readOnlyWrites := ["observed^"] }] }] }
 
 /-- `atomic a = &first, b = &second {`: two handles. -/
 def twoTargets : Case :=
   { id := "share-neg-target-unused", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic a = &first, b = &second",
+    views := [.atomic { location := "atomic a = &first, b = &second",
                                    handles := [{ kind := .shared }, { kind := .shared }] }] }
 
 /-- `atomic work = &ready, state = &stop when state^.fired`: one
 object beside a cancellation state, whose cell is `yes`. -/
 def besideCancellation : Case :=
   { id := "share2-pos-cancellation-guard-gives-a-fact", kind := .accept,
-    views := [.atomic guardTypes { location := "atomic work = &ready, state = &stop",
+    views := [.atomic { location := "atomic work = &ready, state = &stop",
                                    handles := [{ kind := .shared }, { kind := .sharedRead, settles := true }] }] }
 
 /-- `set state^.fired = True();` through a target on a cancellation state. -/
 def cancellationWritten : Case :=
   { id := "share2-neg-cancellation-flag-written", kind := .reject, rule := "SHARE-2",
-    views := [.atomic guardTypes { location := "atomic work = &ready, state = &stop",
+    views := [.atomic { location := "atomic work = &ready, state = &stop",
                                    handles := [{ kind := .shared },
                                      { kind := .sharedRead, settles := true, readOnlyWrites := ["state^.fired"] }] }] }
 
-/-- `when reached(progress: g, schedule: &schedule)`, whose row reads the
-state and `schedule.limit`, not the clock beside it. -/
+/-- `when reached(progress: g, schedule: &schedule)`, repeatable, which
+reads the state and `schedule.limit`, not the clock beside it. -/
 def guardBesideClock : Case :=
   { id := "share-pos-guard-reads-beside-a-clock", kind := .accept,
-    views := [.atomic guardTypes { location := "atomic g = &state", handles := [{ kind := .shared }],
-                                   guardReaches := [2, 3] }] }
+    views := [.atomic { location := "atomic g = &state", handles := [{ kind := .shared }] }] }
 
 /-- The starter waits in `atomic value = &cell when value^ != 0_u8` until the
 spawned `produce` has stored 9. -/
 def guardedConsumer : Case :=
   { id := "share-pos-guard", kind := .run,
     views := [.start { location := "spawn produce", place := .statement, calleeWaits := true },
-              .atomic guardTypes { location := "atomic value = &cell when value^ != 0_u8", handles := [{ kind := .shared }] }],
+              .atomic { location := "atomic value = &cell when value^ != 0_u8", handles := [{ kind := .shared }] }],
     program := some (consumer, {}) }
 
 /-! ## Separation certificates (PAR-3) -/
@@ -386,7 +406,8 @@ def all : List Case :=
     targetNotShared, decisionCellTarget, waitingCallInBlock, waitingHostCallInBlock, nestedStatement,
     atomicInPlainFunction,
     guardWrites,
-    guardReadsClock, guardReadsCell, readOnlyFieldWrite, readOnlyConsume, twoTargets, besideCancellation,
+    guardReadsClock, guardReadsCell, repeatableScans, repeatableWritesEntry, repeatableReleases,
+    repeatableMovesOut, repeatableRunsOn, readOnlyFieldWrite, readOnlyConsume, twoTargets, besideCancellation,
     cancellationWritten, guardBesideClock,
     guardedConsumer,
     factDoesNotSeparate, unplacedCall, unaccessedArgument ]

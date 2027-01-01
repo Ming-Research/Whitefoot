@@ -1,3 +1,7 @@
+import Whitefoot.SourceRowsRealize
+import Whitefoot.DescribeProof.LibraryHistory
+import Whitefoot.DescribeProof.InstalledArguments
+import Whitefoot.DescribeProof.OrdinarySupply
 import Whitefoot.DescribeProof.Returns.WindowEvaluation
 import Whitefoot.Prelude.Linked
 import Fixtures.LinkedRegions
@@ -19,6 +23,112 @@ is linked with.
 namespace SuppliedCallConditions
 
 open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
+
+/-- Freeze the original judgment for ordinary starts. In particular
+the access and result conclusions use the original entry machine. -/
+private def numberedSupply {C P : Type} [Code C P] [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
+    (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
+    (start : Machine P) : Prop :=
+  ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
+    (sig : EntrySig σ) (ty : σ.Ty) (written : List σ.Ty),
+    RunningFrom c env start m₀ s₀ st₀ f₀ → l.entry fn = some f₀.point → l.supplied f₀.point = some fn →
+    Reaches c env m₀ m → RunningFrom c env start m s st f → f.act = f₀.act → l.supplied f.point = some fn →
+    declaration fn = some (sig, ty, written) →
+    EntryMeets σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀) →
+    let params := (entryFrame σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀)).roots
+    (∀ why, stepStrand c env m s ≠ .stop (.stuck why)) ∧
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P),
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+      (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
+        ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
+          ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
+      ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
+        ResultMeets σ sig ty params (.binding f.act sig.contract.result) m₀.store store (hist m.trace) (.owned v)
+
+example {R : Reader} (src : SourceProgram) (env : Env) (start : EntryStart) (formed : start.Formed) :
+    SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src)
+      (R.code src) env (R.startOf src start) ↔
+    numberedSupply (R.setting src) (R.history src) (R.declaration src) (R.layout src)
+      (R.code src) env (R.startOf src start) := by
+  constructor
+  · intro tracked m₀ m s₀ s x y f g fn sig ty written began entry first since runs eq point decl met
+    have run := SuppliedRuns.of_number (R := R) (src := src) (start := start) (env := env)
+      formed began entry first since runs eq point decl met
+    exact tracked m₀ m s₀ s x y f g fn sig ty written began entry first since runs
+      run.invocation point decl met
+  · intro numbered m₀ m s₀ s x y f g fn sig ty written began entry first since runs invocation
+    obtain ⟨_, _, _, same⟩ := invocation
+    exact numbered m₀ m s₀ s x y f g fn sig ty written began entry first since runs same.number
+
+-- A duplicate write can hide a preceding argument. Distinct names and
+-- a fresh activation are both needed to recover the incoming list.
+private def orderedCopies (a : ActId) : List (String × Held) :=
+  [("destination", .ref (.binding a "left")), ("source", .ref (.binding a "right")),
+   (entryName "destination", .ref (.binding a "left")), (entryName "source", .ref (.binding a "right"))]
+
+#guard
+  let xs := orderedCopies ([], 0)
+  let act : ActId := ([], 1)
+  let installed := fun args => DescribeProof.EntryRows.installedArgs (bindArgs {} act args) act
+  installed xs == xs && installed xs.reverse != xs &&
+    installed (("destination", .owned .unit) :: xs) == xs &&
+    installed xs.tail != xs
+
+example {m : Machine SourcePt} {u v : Store} {a : ActId} {args values : List (String × Held)}
+    (h : DescribeProof.EntryRows.Bound m u a args) (k : DescribeProof.EntryRows.Bound m v a values) :
+    args = values ∧ u = v :=
+  h.unique_installation k
+
+section
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m m₀ : Machine SourcePt} {prior before : List (Machine SourcePt)} {s s₀ : StrandId}
+    {st st₀ : Strand SourcePt} {f f₀ : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {store : Store}
+    {args : List (String × Held)}
+
+example {u : Machine SourcePt} {past : List (Machine SourcePt)} {t : StrandId}
+    {x : Strand SourcePt} {g : Frame SourcePt} {name : String} {other : EntrySig (R.setting src)}
+    {result : (R.setting src).Ty} {writes : List (R.setting src).Ty} {initial : Store}
+    {values : List (String × Held)}
+    (h : LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
+    (k : LibraryRun R src env start (m :: prior) m s st f u past t x g name other result writes initial values) :
+    args = values ∧ store = initial ∧ fn = name := by
+  obtain ⟨_, _, _, _, _, bindings, stored, called, _⟩ := h.same_call k
+  exact ⟨bindings, stored, called⟩
+
+end
+
+section
+variable {prm : RowParams} {src : Source} {caller : ActId} {scope : List (String × String)}
+  {fuel : Nat} {t : CallTarget} {as : List Tree} {next entry : SourcePt}
+  {r : StrandReach} {s u : Store} {events : List RowEvent} {args : List (String × Held)}
+  {m : Machine SourcePt} {a : ActId}
+
+example {dest : Place} (kind : t.kind = .supplied entry)
+    (ran : execRow r (targetRow (fun q _ => q) prm src caller scope fuel t as dest (some next))
+      s [] = .ok u events (.call entry args [dest] next))
+    (bound : DescribeProof.EntryRows.Bound m u a args) :
+    ∃ hs : List Held, hs.length = t.params.length ∧
+      execRow r (withAtoms prm src caller scope fuel as fun vs => .finish (.goto vs))
+        s [] = .ok u events (.goto hs) ∧
+      DescribeProof.EntryRows.installedArgs m.store a =
+        boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs) := by
+  obtain ⟨hs, count, evaluated, _, control⟩ := targetRow_arguments kind ran
+  exact ⟨hs, count, evaluated, bound.installed.trans (Control.call.inj control).2.1⟩
+
+example {dest : Option Place} {walk : Option (Owned → List ObjId)} (kind : t.kind = .supplied entry)
+    (ran : execRow r (startTargetRow (fun q _ => q) prm src caller scope fuel t as dest (some next))
+      s [] = .ok u events (.start entry args dest next walk))
+    (bound : DescribeProof.EntryRows.Bound m u a args) :
+    ∃ hs : List Held, hs.length = t.params.length ∧
+      execRow r (withAtoms prm src caller scope fuel as fun vs => .finish (.goto vs))
+        s [] = .ok u events (.goto hs) ∧
+      DescribeProof.EntryRows.installedArgs m.store a =
+        boundArgs t.referenceParams ((t.params.map Prod.fst).zip hs) := by
+  obtain ⟨hs, count, evaluated, _, _, control⟩ := startTargetRow_arguments kind ran
+  exact ⟨hs, count, evaluated, bound.installed.trans (Control.start.inj control).2.1⟩
+
+end
 
 private def u8 : Ty := .int 8 false
 private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (·, .owned t)
@@ -227,16 +337,21 @@ that of its return, each with the frame. A frame that waits at the entry while
 another strand steps is one run. -/
 def definitionRuns (l : Linked) (ms : List (Machine SourcePt)) (i : Nat) :
     List ((Machine SourcePt × StrandId × Frame SourcePt) × (Machine SourcePt × Store × List Owned)) :=
-  let at_ := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
-    if f.point.fn == suppliedFn && f.point.pos == [i] then some (m, s, f) else none
-  let entries := (at_.filter fun (_, _, f) => f.point.phase == 0).foldl (init := []) fun done x =>
-    if done.any fun y => y.2.1 == x.2.1 && y.2.2.act == x.2.2.act then done else done ++ [x]
-  entries.filterMap fun (m, s, f) =>
-    (at_.findSome? fun (m', s', f') => if s' == s && f'.act == f.act then
+  let at_ := ms.zipIdx.flatMap fun (m, j) => (readyOf m).filterMap fun (s, f) => do
+    guard (f.point.fn == suppliedFn && f.point.pos == [i])
+    let st ← m.strand? s
+    let depth := st.frames.tail.length
+    let slot := FrameSlot.mk s depth f.act
+    let birth ← slot.born? (m :: (ms.take j).reverse)
+    return ((s, depth, f.act, birth), (m, s, f))
+  let entries := (at_.filter fun (_, _, _, f) => f.point.phase == 0).foldl (init := []) fun done x =>
+    if done.any fun y => y.1 == x.1 then done else done ++ [x]
+  entries.filterMap fun (key, entry) =>
+    (at_.findSome? fun (key', m', s', f') => if key' == key then
       match rowOf l m' s' f' with
       | some (.ok store _ (.ret rs)) => some (m', store, rs)
       | _ => none
-      else none).map fun last => ((m, s, f), last)
+      else none).map fun last => (entry, last)
 
 /-- Read the moved handle from the start row, then look it up at the
 child's birth. The two controls change just the child or the value. -/
@@ -282,11 +397,23 @@ private def closeEntry (redirect : Bool) : Option Bool := do
   let d ← p.declared l.src "shared_close#1"
   let sig := d.sig "shared_close#1"
   let ms := p.run l
-  let args ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
-    match rowOf l m s f with
-    | some (.ok _ _ (.start pt args ..)) => if pointOf pt == suppliedPt 1 then some args else none
-    | _ => none
-  let ((m, s, f), _) ← (definitionRuns l ms 1).head?
+  let (args, m, s, f) ← (ms.zip ms.tail).findSome? fun (before, after) =>
+    (readyOf before).findSome? fun (parent, caller) => do
+      let some (.ok _ _ (.start (.enter 1) args dest resume walk)) := rowOf l before parent caller | none
+      let child := caller.origin ++ [(before.counts caller.origin).started]
+      guard ((before.strand? child).isNone)
+      let started ← after.strand? child
+      let [g] := started.frames | none
+      guard (g.point == suppliedPt 1 && g.act == (child, 0) && g.origin == child &&
+        started.resultTo == dest && started.resultRelease.isSome == walk.isSome)
+      let waiting ← after.strand? parent
+      let saved ← waiting.frames.head?
+      guard (saved.act == caller.act && saved.point == pointOf resume &&
+        saved.children == caller.children ++ [child])
+      guard (DescribeProof.EntryRows.installedArgs after.store g.act == args)
+      return (args, after, child, g)
+  let [((_, returned, first), _)] := definitionRuns l ms 1 | none
+  guard (returned == s && first.act == f.act && first.point == f.point)
   let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
   let roots := (entryFrame p.setting sig a).roots
   let [("shared", .owned (.handle obj))] := args | none
@@ -305,6 +432,18 @@ private def appending (source : String) : Prog :=
       s!"  append(destination: &a, source: &{source});", exits "0_u8"])
     picks := [("slots_new", [u8], [.lit 1]), ("slots_new", [u8], [.lit 1]), ("append", [slots1, slots1], [])]
     tys := owned ["a", "b"] slots1, env := ends 0 0 }
+
+/-- Supply the formal's selected actual at the fixture boundary. The
+two written names are different from the names on the actual. -/
+private def joining (source : String) : Prog :=
+  { appending source with
+    text := FirstCaseCorners.textOf (mainOf ["  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+      s!"  join(to: &a, from: &{source});", exits "0_u8"])
+    typed := fun prm => { prm with callee := fun src path =>
+      if path == ["join"] then .external "append" else prm.callee src path } }
+
+#guard (joining "b").linked.isSome
+#guard (joining "a").linked.isSome
 
 /-- Check the two categories independently. In particular a write
 must not be copied into the list of reads. -/
@@ -452,6 +591,21 @@ private def certify (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelCl
 
 private def refArg (x : String) (i : Nat) : CallArg := .ref [⟨.binding (binderName x [i]), []⟩]
 
+/-- Match a call only with its immediate successor. Check the whole
+binding list and the suspended caller even for a first-row return. -/
+private def linkedEntry (l : Linked) (idx : Nat) (before next : Machine SourcePt) :
+    Option (List (String × Held) × StrandId × Frame SourcePt) :=
+  (readyOf before).findSome? fun (s, caller) => do
+    guard (caller.act == frame.act)
+    let some (.ok _ _ (.call (.enter i) args dests resume)) := rowOf l before s caller | none
+    guard (i == idx)
+    let st ← next.strand? s
+    let f :: saved :: _ := st.frames | none
+    guard (f.point == suppliedPt idx && f.act == (caller.origin, (before.counts caller.origin).acts) &&
+      f.origin == caller.origin && f.dests == dests && saved.act == caller.act && saved.point == pointOf resume)
+    guard (DescribeProof.EntryRows.installedArgs next.store f.act == args)
+    return (args, s, f)
+
 /-- Use the store of the very row calling this instance, and the
 bindings installed by it. The fixture valuation and targets are constant,
 so only the store and activation are needed from the caller. -/
@@ -461,15 +615,14 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
   let sig := d.sig site.callee
   let b := (← p.spec? site.callee).fn.boundary
   let ms := p.run l
-  let (before, args) ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
-    match rowOf l m s f with
-    | some (.ok _ _ (.call pt args ..)) =>
-      if pointOf pt == suppliedPt idx && f.act == frame.act then some (m.store, args) else none
-    | _ => none
-  let (m, s, f) ← ms.findSome? fun m =>
-    ((readyOf m).find? fun (_, f) => f.point == suppliedPt idx).map fun (s, f) => (m, s, f)
+  let (before, m, args, s, f) ← (ms.zip ms.tail).findSome? fun (prev, next) => do
+    let (args, s, f) ← linkedEntry l idx prev next
+    return (prev.store, next, args, s, f)
   let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
   let roots := (entryFrame p.setting sig a).roots
+  let actual := roots.map fun e => (e.name, e.held)
+  let copies := (roots.filter fun e => e.held.sel?.isSome).map fun e => (entryName e.name, e.held)
+  guard (args == actual ++ copies)
   guard (roots.length == sig.params.length && roots.all fun e =>
     args.contains (e.name, e.held) && (e.held.sel?.isNone ||
       (args.contains (entryName e.name, e.held) && m.store.get? (.binding f.act (entryName e.name)) == some e.held)))
@@ -488,6 +641,44 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
   { callee := "append#2", args := [refArg "a" 0, refArg "b" 1] } == some (true, true, true, true)
 #guard linkedComparison (appending "a") 2
   { callee := "append#2", args := [refArg "a" 0, refArg "a" 0] } == some (true, false, true, false)
+
+-- These checks are at append's installed boundary. The formal
+-- comparison through join has its own proof in BoundAppend.
+#guard linkedComparison (joining "b") 2
+  { callee := "append#2", args := [refArg "a" 0, refArg "b" 1] } == some (true, true, true, true)
+#guard linkedComparison (joining "a") 2
+  { callee := "append#2", args := [refArg "a" 0, refArg "a" 0] } == some (true, false, true, false)
+
+/-- Two calls to one instance. The empty windows have equal contents,
+so compare addresses and entry copies independently of the results. -/
+private def repeatedAppend (record : Bool) : Option Bool := do
+  let p := joining "b"
+  let text := FirstCaseCorners.textOf (mainOf [
+    "  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+    "  join(to: &a, from: &b);", "  append(destination: &b, source: &a);", exits "0_u8"])
+  let resolve := fun order => CallForms.link text p.picks [] p.env (typed := p.typed) (order := some order)
+  guard ((resolve [0, 1, 2]).isNone && (resolve [0, 1, 2, 1]).isNone &&
+    (resolve [0, 1, 2, 3]).isNone && (resolve [0, 1, 2, 2, 2]).isNone)
+  let l ← resolve [0, 1, 2, 2]
+  let ms := (FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code record)).map machineOf
+  guard (ms.all fun m => m.record == record && (record || m.trace.isEmpty))
+  let entries := (ms.zip ms.tail).filterMap fun (m, n) => do
+    let (args, _, f) ← linkedEntry l 2 m n
+    return (m, n, args, f)
+  let [(m₁, n₁, xs, f₁), (m₂, n₂, ys, f₂)] := entries | none
+  let [((_, _, r₁), (_, _, vs)), ((_, _, r₂), (_, _, ws))] := definitionRuns l ms 2 | none
+  guard (f₁.point == f₂.point && f₁.act != f₂.act && r₁.act == f₁.act && r₂.act == f₂.act)
+  guard (vs.length == 1 && vs == ws)
+  guard ((linkedEntry l 2 m₁ n₂).isNone && (linkedEntry l 2 m₂ n₁).isNone)
+  let [("destination", a), ("source", b), _, _] := xs | none
+  guard (a.targets == some [Place.binding frame.act (binderName "a" [0])] &&
+    b.targets == some [Place.binding frame.act (binderName "b" [1])])
+  let expected := fun (x y : Held) => [("destination", x), ("source", y),
+    (entryName "destination", x), (entryName "source", y)]
+  return xs == expected a b && ys == expected b a
+
+#guard repeatedAppend true == some true
+#guard repeatedAppend false == some true
 
 end LinkedComparisons
 
@@ -551,6 +742,30 @@ private def placingVariable : Prog :=
     text := FirstCaseCorners.textOf (mainOf ["  let w = slots_new::<u8, 1>();", "  let x = 7_u8;",
       "  place_back(window: &w, value: x);", exits "3_u8"])
     tys := owned ["w"] slots1 ++ owned ["x"] u8 }
+
+/-- Synthetic cut sequence, using the actual place_back row. Keeping
+an entry ready for two cuts must count once. After a pop the identical
+activation number can carry a different window and entry copy. -/
+private def reusedWindow : Option Bool := do
+  let l ← placingVariable.linked
+  let ms := placingVariable.run l
+  let [((m, _, f), _)] := definitionRuns l ms 1 | none
+  let initial ← ms.head?
+  let other := Place.binding ([], 0) "other"
+  let param := Root.binding f.act "window"
+  let saved := Root.binding f.act (entryName "window")
+  let v ← m.store.get? windowPlace
+  let store := ((m.store.setRoot other.root (some v)).setRoot param (some (.ref other))).setRoot
+    saved (some (.ref other))
+  let again := { m with store }
+  let [((a, _, first), (_, out, _)), ((b, _, second), (_, out', _))] :=
+    definitionRuns l [m, m, initial, again] 1 | none
+  let read := fun (st : Store) (q : Place) => st.get? (q.below (Layout.slotPath 0))
+  return first.act == second.act && a.store.root? saved == some (.ref windowPlace) &&
+    b.store.root? saved == some (.ref other) && read out windowPlace == some (.owned (codeV 7)) &&
+    read out' other == some (.owned (codeV 7)) && out'.get? windowPlace == some v
+
+#guard reusedWindow == some true
 
 /-- The entry checks for the single-place references and owned arguments
 here. These signatures have no invariant requirements. Keep the reference
@@ -657,7 +872,9 @@ private def keptReference (p : Prog) (i : Nat) (fn x : String) (rebind : Bool) :
       | _ => false)
     guard (!eventsFit m.trace changedTrace r h)
     return kept changedTrace r
-  let inside := ms.filter fun a => a.strands.any fun st => st.frames.any fun g => g.act == f.act
+  let owner ← m.strand? s
+  let slot := FrameSlot.mk s owner.frames.tail.length f.act
+  let inside := (ms.dropWhile fun a => !slot.live a).takeWhile fun a => slot.live a
   guard ((inside.zip inside.tail).all fun (a, b) =>
     eventsFit a.trace b.trace r h && eventsFit a.trace b.trace saved h)
   guard (eventsFit n.trace last.trace saved h)
@@ -684,6 +901,53 @@ private def inserting : Prog := {
   env := ends 0 3 }
 
 #guard keptReference inserting 2 "key_set_insert#2" "keys" false == some true
+
+/-- The input instruction and the returning row are different steps.
+The second input would give a different byte count. -/
+private def keySetReport (bytes : Nat) : Option Bool := do
+  let report := Held.owned (.int 64 false (Int.ofNat bytes))
+  let given : StrandId → Nat → Held := fun _ k =>
+    if k == 0 then report else .owned (.int 64 false 99)
+  let inputs := { inserting.env.inputs with inputValue := given }
+  let p := { inserting with env := { inserting.env with inputs } }
+  let l ← p.linked
+  let [((before, s, f), (after, out, values))] := definitionRuns l (p.run l) 0 | none
+  let some (.ok _ [] (.input dest (.resume 0))) := rowOf l before s f | none
+  guard (dest == resultPlace f.act && (before.counts f.origin).inputs == 0 &&
+    (after.counts f.origin).inputs == 1)
+  let st ← after.strand? s
+  let g ← st.frames.head?
+  guard (g.act == f.act && g.point == resumePt 0 && after.store.get? dest == some report)
+  let some (.ok _ [.access take none, .access read none] (.ret [v])) := rowOf l after s g | none
+  return take.kind == .consume && take.place == dest && (out.get? dest).isNone &&
+    read.kind == .read && read.place == Place.binding f.act "capacity" &&
+    values == [v] && v == KeySet.owned { capacity := 1, bytes }
+
+#guard keySetReport 0 == some true
+#guard keySetReport 17 == some true
+
+/-- A repeated call of the same definition must use the next report
+even when the two requests and all their parameter names agree. -/
+private def consecutiveReports (record : Bool) : Option Bool := do
+  let given : StrandId → Nat → Held := fun _ k =>
+    if k == 0 then .owned (.int 64 false 17) else .owned (.int 64 false 31)
+  let inputs := { inserting.env.inputs with inputValue := given }
+  let env := { inserting.env with inputs }
+  let text := FirstCaseCorners.textOf (mainOf [
+    "  let left = key_set_new(capacity: 1_u64);",
+    "  let right = key_set_new(capacity: 1_u64);", exits "3_u8"])
+  let l ← CallForms.link text [("key_set_new", [], [])] [] env (order := some [0, 0])
+  let ms := (FirstCaseCorners.picked l.code env 4000 (Machine.start l.code record)).map machineOf
+  let [((m, _, f), (u, _, [x])), ((n, _, g), (v, _, [y]))] := definitionRuns l ms 0 | none
+  guard (f.origin == g.origin && f.act != g.act && (m.counts f.origin).inputs == 0 &&
+    (u.counts f.origin).inputs == 1 && (n.counts g.origin).inputs == 1 && (v.counts g.origin).inputs == 2)
+  guard (u.store.get? (resultPlace f.act) == some (inputs.inputValue f.origin 0) &&
+    v.store.get? (resultPlace g.act) == some (inputs.inputValue g.origin 1))
+  return x == KeySet.owned { capacity := 1, bytes := 17 } &&
+    y == KeySet.owned { capacity := 1, bytes := 31 } && (record || v.trace.isEmpty)
+
+#guard consecutiveReports true == some true
+#guard consecutiveReports false == some true
 
 /-- Whether each close `metered` makes hands back the state its object held
 (`ClosesHandBackState`): the value is that of the state of the object the

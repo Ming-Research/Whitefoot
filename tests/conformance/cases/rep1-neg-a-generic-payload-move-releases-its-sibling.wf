@@ -1,0 +1,16 @@
+enum Both<T, U> {
+  Pair(first: T, second: U);
+}
+
+fn first_of<T: drop, U: drop>(both: Both<T, U>) -> result: T pure repeatable {
+  match &both {
+    Pair(..) => {
+      let one = move both.Pair.first;
+      return move one;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

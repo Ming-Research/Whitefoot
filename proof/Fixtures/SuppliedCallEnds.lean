@@ -13,7 +13,7 @@ linked with the definitions the calls name:
 - `host`: a host call, by the machine that has what the host wrote (`HostWrote`).
 
 `CallEnds` is stated of `Reader.code`, which links no definition yet
-(`whyUnlinked`, #2301), so `endsOf` lists the machines that meet the case of a
+(`whyUnlinked`, #2452), so `endsOf` lists the machines that meet the case of a
 row over the linked code's own machines. Each call has one, what it holds is what
 the caller reads next, and the machine the caller's row leaves before the call
 does anything is none of them.

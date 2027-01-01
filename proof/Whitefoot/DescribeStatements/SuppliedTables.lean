@@ -47,15 +47,19 @@ def CloseModes (R : Reader) (src : SourceProgram) : Prop :=
 
 /-- The code and point layout use the same instance. Only a definition
 with a second phase has to identify a continuation in the layout. -/
-def RowsFromSupply (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ pt name, (R.layout src).supplied pt = some name →
+def RowsFromSupplyFor {C : Type} [Code C SourcePt] (code : C) (layout : PointLayout SourcePt) : Prop :=
+  ∀ pt name, layout.supplied pt = some name →
     ∃ tc inputs fn types consts entry next d row,
       supply tc inputs fn types consts entry next = some (d : Definition SourcePt) ∧
       (row = d.first ∨ d.after = some row) ∧
-      (∀ a, Code.rowAt (R.code src) pt a = row a) ∧
-      (d.after.isSome = true → (R.layout src).supplied next = some name)
+      (∀ a, Code.rowAt code pt a = row a) ∧
+      (d.after.isSome = true → layout.supplied next = some name)
 
-/-- The declarations (#2173), the linked rows (#2301) and the chapter setting,
+/-- `RowsFromSupplyFor` of the code and layout a reader executes. -/
+abbrev RowsFromSupply (R : Reader) (src : SourceProgram) : Prop :=
+  RowsFromSupplyFor (R.code src) (R.layout src)
+
+/-- The declarations (#2173), the linked rows (#2452) and the chapter setting,
 as the store after a library call reads them. None depends on an execution,
 the places a call changed or a choice of valuation. -/
 structure SuppliedWriteReading (R : Reader) (src : SourceProgram) : Prop where
@@ -95,7 +99,7 @@ structure SuppliedOperation (σ : StateSetting) (fn op : String) (sig : EntrySig
 
 /-- A library function that is a row of the window table evaluated that row
 where a call of it returned: at the operands its entry had the row gives a
-result and every window. #2301 proves it of the definitions it links, with
+result and every window. #2452 proves it of the definitions the reader links, with
 `TableRowsFollowed` of the same execution. -/
 def TableRowsEvaluated (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,

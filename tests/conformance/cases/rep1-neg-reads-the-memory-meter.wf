@@ -1,0 +1,9 @@
+fn asked(meter: &std::process::MemoryMeter) -> result: Bool reads(meter) repeatable {
+  let own = std::process::meter_share(meter: meter);
+  let kept = std::process::heap_in_use(meter: &own);
+  return kept > 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
