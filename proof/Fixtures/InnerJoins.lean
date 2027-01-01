@@ -539,7 +539,7 @@ theorem comes_run {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String
   | n + 1, u, ok => by
     rcases Bool.or_eq_true _ _ ▸ ok with now | later
     · exact ⟨0, u, rfl, now⟩
-    · obtain ⟨v, step, ok⟩ := Option.any_eq_true.mp later
+    · obtain ⟨v, step, ok⟩ := (Option.any_eq_true _ _).mp later
       obtain ⟨i, w, run, stands⟩ := comes_run ok
       exact ⟨i + 1, w, by rw [CallProof.soloRun, step]; exact run, stands⟩
 
