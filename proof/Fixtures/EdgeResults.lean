@@ -67,7 +67,7 @@ example {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame
     (on : (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row).At acts st a held) :
     ∃ st0 a0 before after inputs out,
       SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st0 (before ++ acts ++ after) ∧
-      B st0 a0 inputs ∧ st = st0.applyAll before ∧ Performs st0 before a0 a inputs out ∧
+      B st0 a0 inputs ∧ st = st0.applyAll before ∧ SiteSteps.Performs st0 before a0 a inputs out ∧
       SiteBeside held out st (siteActs st0 before) a :=
   judged_performs (parts := parts) undeclared reads laws found starts F on
 
