@@ -861,7 +861,7 @@ theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
       rfl
     have emitted := c.emit h _ plain
     have cleared := c.withStore emitted (c.stores.setRoot (c.store emitted) g.result none)
-    rw [c.shared cleared, c.states cleared]
+    rw [c.states cleared, c.shared cleared]
     split
     · have point : Plain (g.header.effects g.target) := by
         intro e mem
@@ -915,7 +915,10 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
-        | (rename_i hx _ _ hy; exact c.resume ((c.writePairs hd _ _).ok_ok hx hy) _ _ ⟨_, _, rfl, hk, hw⟩ rfl _)
+        | (rename_i hx _ _ hy
+           refine c.resume (y := { st with frames := g :: rest })
+            ((c.writePairs hd _ _).ok_ok hx hy) _ _ ?_ rfl _
+           exact ⟨_, _, rfl, hk, hw⟩)
         | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).ok_error hx hy).elim)
         | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).error_ok hx hy).elim)
         | (rename_i hx _ _ hy; obtain rfl := (c.writePairs hd _ _).error_error hx hy; exact .stop _)

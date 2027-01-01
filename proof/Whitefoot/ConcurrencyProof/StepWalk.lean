@@ -549,6 +549,39 @@ theorem counts_setCounts_other (m : Machine P) {o y : StrandId} (k : Counts) (ne
     ((m.origins.find? (·.1 == y)).map (·.2)).getD {}
   simp only [List.find?, hc, hk]
 
+private theorem find_survivor {α : Type} (g : GuardAttempt P) (id : α → StrandId)
+    (xs : List α) (s : StrandId) :
+    (xs.filter fun x => !g.child (id x)).find? (fun x => id x == s) =
+      if g.child s then none else xs.find? (fun x => id x == s) := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    by_cases same : id x = s
+    · cases hx : g.child s <;> simp [List.find?, same, hx, ih]
+    · cases hx : g.child (id x) <;> simp [List.find?, same, hx, ih]
+
+/-- A retired member cannot be looked up, even if its number appears
+more than once. Every other strand retains its previous record. -/
+theorem strand_retire (g : GuardAttempt P) (m : Machine P) (s : StrandId) :
+    (g.retire m).strand? s = if g.child s then none else m.strand? s :=
+  find_survivor g Strand.id m.strands s
+
+/-- On rollback the owner recovers its starting counters. Other origins
+outside the attempt keep all their intervening advances. -/
+theorem counts_retire (g : GuardAttempt P) (m : Machine P) (s : StrandId) :
+    (g.retire m).counts s =
+      if g.child s then {} else if s = g.origin then g.base else m.counts s := by
+  let u := m.setCounts g.origin g.base
+  change (((u.origins.filter fun x => !g.child x.1).find? (·.1 == s)).map (·.2)).getD {} = _
+  rw [find_survivor g Prod.fst u.origins s]
+  split
+  · rfl
+  · change u.counts s = _
+    split
+    · subst s
+      exact counts_setCounts _ _ _
+    · exact counts_setCounts_other _ _ (by assumption)
+
 theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
   simp only [lifecycleWrite] at ok

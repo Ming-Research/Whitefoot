@@ -1082,15 +1082,25 @@ private theorem atomicInv {st : Strand P} {o : ObjId} {hdr : Atomic} {seen : Lis
     exact h.finish b l (emit _ _) _ rfl fl fs (by simp [empty])
   · split at step <;> try contradiction
     split at step
-    · contradiction
-    · cases step
-      refine h.finish b l (emit _ _) _ (gotoId _ _)
-        (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
-      unfold Strand.goto
-      split <;> simp [empty]
     · split at step <;> try contradiction
+      split at step <;> try contradiction
       cases step
-      exact h.finish b l (.refl _) _ rfl fl fs (by simp [empty])
+      refine h.finish b l (.refl _) _ (gotoId _ _)
+        (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) ?_ ?_
+      · apply framesGoto
+        exact fs
+      · unfold Strand.goto
+        split <;> simp [empty]
+    · split at step
+      · contradiction
+      · cases step
+        refine h.finish b l (emit _ _) _ (gotoId _ _)
+          (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
+        unfold Strand.goto
+        split <;> simp [empty]
+      · split at step <;> try contradiction
+        cases step
+        exact h.finish b l (.refl _) _ rfl fl fs (by simp [empty])
 
 variable [Code C P] {c : C} {env : Env}
 

@@ -213,7 +213,8 @@ theorem Executing.windowOwners (r : Executing c env last m n u st f fs ctl)
         have parentOwn := r.stack.tail.tail.head.act
         have push (pending : List (ActId × List WindowExtent))
             (kept : ∀ e ∈ pending, Owner m st.id e.1.1) :
-            ∀ e ∈ (if receiver.origin != parent.origin || boundary.changes.isEmpty then pending
+            ∀ e ∈ (if receiver.origin != parent.origin || boundary.changes.isEmpty ||
+                st.attempt.any (fun a => !a.localAct parent.act) then pending
               else (parent.act, mergeExtents ((pending.lookup parent.act).getD []) boundary.changes) ::
                 pending.filter (·.1 != parent.act)), Owner m st.id e.1.1 := by
           split
