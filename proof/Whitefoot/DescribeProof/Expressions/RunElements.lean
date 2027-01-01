@@ -424,6 +424,7 @@ theorem run_below_run (laws : StateLaws σ) (wf : S.WellFormed = true) {inner ba
   obtain ⟨formedA, rest⟩ := Bool.and_eq_true_iff.1 good
   have formedB := (Bool.and_eq_true_iff.1 rest).1
   obtain ⟨c1, mid, one, two⟩ := FormsProof.taken_split [.refPart base inner path baseTy] taken
+  change ActsTaken σ (S.perform (.refPart base inner path baseTy)) [.slice name len base mode lo hi t e] c1 c mid out at two
   obtain ⟨u, batchB, before, _, freshB, stepB, outB⟩ := FormsProof.from_one two w holds
   obtain ⟨v0, batchA, _, _, _, stepA, outA⟩ := FormsProof.from_one one u before
   have addsA := perform_addsWF laws (wellFormed_iff.1 wf) _ formedA
