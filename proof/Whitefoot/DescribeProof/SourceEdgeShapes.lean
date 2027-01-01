@@ -525,7 +525,8 @@ theorem listEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       · exact edges_nil
   split
   · exact edges_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _ batch_nil
     · split
       · exact hValue _ _ _ batch_nil

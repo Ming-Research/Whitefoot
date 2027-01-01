@@ -437,7 +437,7 @@ theorem stage_carried {i : Nat} {e : SymEdge σ} {r : String} {ty : σ.Ty}
   obtain ⟨s, hs, es, second, stage⟩ := saved_stage idx
   unfold symEdgesOf at he
   simp only [hs, stage] at he
-  obtain ⟨passed, here, dest⟩ := item_destination hs he
+  obtain ⟨passed, here, dest⟩ := item_destination hs e he
   rw [here]
   have next := (stage_next stage).2
   have range := (stage_return stage).2.1

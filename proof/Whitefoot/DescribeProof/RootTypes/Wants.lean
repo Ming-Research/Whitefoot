@@ -303,8 +303,7 @@ theorem Want.current {phase : Nat} {ty : σ.Ty} {index : Option Nat} {m : PartMo
     · unfold saveIndex listStage? at now
       cases hs : stmtAt f.body pos with
       | none => simp [hs] at now
-      | some s =>
-        cases ht : stagedList? prm src f.name s.stmt <;> simp [hs, ht] at now
+      | some _ => simp [hs] at now
     · have := Option.some.inj (now.symm.trans at_)
       omega
 
