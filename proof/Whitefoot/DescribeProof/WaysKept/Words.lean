@@ -30,6 +30,31 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 def Replaced (d : RowInput C P Ty) (p : Place) : Prop :=
   ∃ x : RowAccess d.toRowRun, x.access.kind ≠ .read ∧ x.access.place.covers p = true
 
+/-- Outside a whole binding, the only edit without an address type is
+the shortening of an actual end take. -/
+theorem typed_or_shorten (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+    (path : x.access.place.path ≠ []) :
+    (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t) ∨
+    ∃ pre op dest s prior, ∃ k : d.toRowRun.TakeAccesses pre op dest s prior,
+      (RowEvent.accesses x.prior).length = k.start + 4 ∧
+      (∃ post, d.node.evs = pre ++ .pop op dest :: post) ∧
+      k.start = (d.captures pre).accesses + (resolveAccesses d.widths d.context (d.captures pre).input op).length ∧
+      k.len.access.place = k.window.below [Layout.len] := by
+  rcases RowEditAccess.access_place x nr (Access.off_below path) with
+    ⟨_, _, typed | ⟨y, whole, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
+  · exact .inl typed
+  · exact (path (by rw [whole]; rfl)).elim
+  · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
+    obtain ⟨k, start, lenPlace⟩ := d.toRowRun.take_accesses_indexed pre op dest post events s prior boundary
+    rcases k.accesses x sa atEvent nonread written with take | shorten
+    · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
+      obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (op.extend [.part k.windowTy .last]) rfl
+      obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
+        (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
+      rw [← before, ← access] at typed
+      exact .inl ⟨t, typed⟩
+    · exact .inr ⟨pre, op, dest, s, prior, k, shorten, ⟨post, events⟩, start, lenPlace⟩
+
 /-- Retain the actual end take that accounts for a descriptor write. -/
 theorem word_take (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
     {p : Place} {T : Ty} {i : Nat}
@@ -46,25 +71,14 @@ theorem word_take (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.acces
     have apart := RowEditAccess.word_apart storage word typed
     rw [place, ov_covers_refl] at apart
     cases apart
-  rcases RowEditAccess.access_place x nr (Access.off_below (by rw [place]; simp [Place.below])) with
-    ⟨_, _, ⟨t, typed⟩ | ⟨y, whole, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
+  rcases typed_or_shorten d x nr (by rw [place]; simp [Place.below]) with
+    ⟨_, typed⟩ | ⟨pre, op, dest, s, prior, k, shorten, events, start, lenPlace⟩
   · exact (untyped typed).elim
-  · have path := congrArg Place.path (place.symm.trans whole)
-    simp [Place.below, Place.binding] at path
-  · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
-    obtain ⟨k, start, lenPlace⟩ := d.toRowRun.take_accesses_indexed pre op dest post events s prior boundary
-    rcases k.accesses x sa atEvent nonread written with take | shorten
-    · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
-      obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (op.extend [.part k.windowTy .last]) rfl
-      obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
-        (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
-      rw [← before, ← access] at typed
-      exact (untyped typed).elim
-    · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
-      have eq : p.below [i] = k.window.below [Layout.len] :=
-        place.symm.trans ((congrArg Access.place access).trans k.shortenPlace)
-      exact ⟨(below_one_inj eq).2, pre, op, dest, s, prior, k, (below_one_inj eq).1, shorten,
-        ⟨post, events⟩, start, lenPlace⟩
+  obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
+  have eq : p.below [i] = k.window.below [Layout.len] :=
+    place.symm.trans ((congrArg Access.place access).trans k.shortenPlace)
+  exact ⟨(below_one_inj eq).2, pre, op, dest, s, prior, k, (below_one_inj eq).1, shorten,
+    events, start, lenPlace⟩
 
 /-- A write of a row at a word of a storage is at its length. -/
 theorem word_length (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)

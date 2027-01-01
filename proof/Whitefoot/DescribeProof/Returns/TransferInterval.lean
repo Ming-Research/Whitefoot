@@ -346,6 +346,17 @@ structure PrefixLayout {T : Type} (tc : TypeCells T) (s now : Store) (evs : List
   segments : ∀ t j v, step = .segment t j → now.get? q = some (.owned v) →
     ∃ u, s.get? q = some (.owned u) ∧ ∀ n, tc.segmentExtent t u n = tc.segmentExtent t v n
 
+/-- A descriptor edit needs the same physical indexing in the two
+views of the row. Unchanged descriptors need no address typing. -/
+structure PrefixStorage {T Ty : Type} (tc : TypeCells T) (cells : TypeCells Ty)
+    (rt : Root → Option Ty) (s now : Store) (q : Place) (step : StepR T) : Prop where
+  typed : ∀ t, step.baseTy? = some t →
+    ∀ n ∈ [Layout.len, Layout.head, Layout.cap], wordAt s q n ≠ wordAt now q n →
+      ∃ u, RowEdit.storageAt cells s rt q = some u ∧ cells.subscript u = tc.subscript t
+  segments : ∀ t j, step = .segment t j →
+    ∃ u, RowEdit.storageAt cells s rt q = some u ∧ cells.segmented u = true ∧
+      cells.segmentExtent u = tc.segmentExtent t
+
 /-- At a selected storage the type determines the physical subscript.
 The first-write condition rules out replacement of that storage in the
 prefix, including by a write above it. -/
@@ -353,20 +364,23 @@ theorem PrefixLayout.of_row {C P Ty T : Type} [Code C P] [DecidableEq Ty]
     {tc : TypeCells T} {q target : Place} {step : StepR T} {now : Store}
     {idx start finish : Nat} {ms : Nat → Machine P} (d : RowInput C P Ty)
     (first : FirstRowWrite ms start finish d.events idx target) (above : q.covers target = true)
+    (noBegin : d.node.beginsAtomic = false)
     (bound : idx ≤ (RowEvent.accesses d.events).length) (atEnd : d.snapshot idx = some now)
-    (typed : ∀ t, step.baseTy? = some t →
-      ∃ u, RowEdit.storageAt d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) q = some u ∧
-        d.R.tc.subscript u = tc.subscript t)
-    (segments : ∀ t j v, step = .segment t j → now.get? q = some (.owned v) →
-      ∃ u, d.m.store.get? q = some (.owned u) ∧ ∀ n, tc.segmentExtent t u n = tc.segmentExtent t v n) :
+    (storage : PrefixStorage tc d.R.tc (d.R.rootTy d.st.frames d.m.store) d.m.store now q step) :
     PrefixLayout tc d.m.store now d.events idx q step := by
-  refine ⟨?_, segments⟩
-  intro t base n _ _ written
-  obtain ⟨u, storage, same⟩ := typed t base
-  rw [← same]
-  refine CrossedSlots.prefix d (EarlierWrite.no_begin d written) storage ?_ bound atEnd
-  rintro p ⟨k, lt, a, at_, wr, rfl⟩ over
-  exact first.2 ⟨k, lt, a, at_, wr, ov_covers_trans over above⟩
+  have quiet : ∀ p, EarlierWrite d.events idx p → p.covers q ≠ true := by
+    rintro p ⟨k, lt, a, at_, wr, rfl⟩ over
+    exact first.2 ⟨k, lt, a, at_, wr, ov_covers_trans over above⟩
+  constructor
+  · intro t base n mem changed _
+    obtain ⟨u, typed, same⟩ := storage.typed t base n mem changed
+    rw [← same]
+    exact (CrossedSlots.prefix d noBegin typed quiet bound atEnd).1
+  · intro t j v eq get
+    obtain ⟨u, typed, seg, same⟩ := storage.segments t j eq
+    have extents := (CrossedSlots.prefix d noBegin typed quiet bound atEnd).2 seg
+    rw [same] at extents
+    exact extents v get
 
 private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
     {prog : Prog T K} {r : Realization T P} {M : Machine P} {fr : Frame P} {now : Store}
@@ -414,6 +428,7 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
   let ms := turn last history
   let c := R.started src start received
   let r := w.realization src
+  let model := (w.realized src env start received).run
   let name := w.views.name fn
   BegunFrom c env ms history.length A fr.act ∧ PassedTo c env r ms history.length A e x.place ∧
     ∃ j f b now, AtNode (R.functions src) r fr.point name j f b ∧
@@ -426,7 +441,7 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
         EarlierWrite evs i (q.below [n])) ∧
       (now.root? x.place.root = (ms e).store.root? x.place.root ∨
         AtCutStorage (R.functions src) r (ms e) fr now name j b x.place
-          (PrefixLayout (r.states name j).tc (ms e).store now evs i) →
+          (PrefixStorage (r.states name j).tc model.tc (model.rootTy st.frames (ms e).store) (ms e).store now) →
         NodePath (R.functions src) r (ms e) fr (ms e).store name j b true x.place)
 
 /-- From the store the arguments were read in to the end of the last row, a
@@ -477,6 +492,12 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
           W.call.strand under f := by rw [atN]; exact run
       obtain ⟨_, _, top, _⟩ := (F.progress _ F.after (Nat.le_refl _)).1
       obtain ⟨j, point⟩ := (only_top (A := w.realized src env start received) top runN.2.2.1 stack).2
+      obtain ⟨owned, historyRun⟩ := (h.runsAt free runN.1).owned
+      have result : (w.realized src env start received).run.result (turn last history later.length) under f =
+          .ok out evs ctl := by rw [atN]; exact ran
+      obtain ⟨_, _, _, _, atNode⟩ := SharesKept.at_of_node owned (Realized.run_running.mpr runN) result point
+      let D : RowDone (Started SiteCode) SourcePt R.BodyTy :=
+        SharesKept.contextOf owned historyRun (Realized.run_running.mpr runN) stack result atNode
       have site := h.runs.1 f.point W.call.fn j point
       obtain ⟨hy, hh⟩ := running_mem runN
       obtain ⟨_, entryAt, _⟩ := chained_all (F.premises.laid.chained runN.1 under hy) f hh
@@ -501,7 +522,17 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
         refine ⟨chain, passed, _, fn, body, now, node, before, reaches, root, heads, changed, ?_⟩
         rintro (same | layouts)
         · exact F.premises.node_reached_root node reaches same
-        · exact F.premises.node_reached_over node reaches (cuts_of_heads untouched heads changed layouts)
+        · by_cases same : now.root? x.place.root = (turn last history later.length).store.root? x.place.root
+          · exact F.premises.node_reached_root node reaches same
+          have noBegin := no_begin_of_changed_root D.toRowContext.toInput
+            (i := i) (q := x.place) (by
+              rintro p ⟨k, lt, a, ha, wr, rfl⟩ over
+              exact untouched.2 ⟨k, lt, a, ha, wr, over⟩) (fun quiet => same (root quiet))
+          refine F.premises.node_reached_over node reaches (cuts_of_heads untouched heads changed ?_)
+          intro X mem rooted m' small l res pre step tail inside q above atBase
+          exact PrefixLayout.of_row D.toRowContext.toInput untouched above noBegin
+            (Nat.le_of_lt (List.getElem?_eq_some_iff.mp at_).1) before
+            (layouts X mem rooted m' small l res pre step tail inside q above atBase)
       have covered := seen selected
       rw [← atA, P.act] at covered
       exact covered
