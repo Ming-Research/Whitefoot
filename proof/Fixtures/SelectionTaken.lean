@@ -112,6 +112,24 @@ example (key : Prelude.MapKey) :
   change some (Owned.keyed (.nil false)) = _ at at_
   cases at_
 
+/-- One selected but absent entry. Its default is None. Writing Some
+must change that slot and leave the empty byte string's entry alone. -/
+private def selectedSlot : List Bool :=
+  let loc : HeaderLoc := { root := "table", steps := [.run .entries], mode := some .run }
+  let src : RangeSource := ⟨"table", "picked", none, [loc]⟩
+  let path := (table.entry [97]).path
+  let m := Owned.emptyMap 0
+  let val := Owned.agg false 1 (.full (.int 8 false 7) .nil)
+  let put := m.setAt path (some val)
+  let cap := selection MapMeasures.oneKey
+  [m.at? path == some (.agg false 0 .nil),
+   put.any fun w => w.at? path == some val && w.at? (table.entry []).path == some (.agg false 0 .nil),
+   loc.namesEntry σ false m (.owned mapT) (.owned (Ty.option Ty.u8)) path,
+   src.within σ (some table) none (some cap) (some view) (some (.owned mapT)) (some m),
+   m.writeAt path (some val) == put]
+
+#eval OwnFixture.expectEq "a selected entry in a sparse version" selectedSlot [true, true, true, true, true]
+
 /-- The store with the set `keys` and the references `held`. -/
 private def store (keys : Owned) (held : List (String × Held)) : Store :=
   { acts := [act], roots := [(table.root, .owned (.emptyMap 0)), (chosen.root, .owned keys)] ++
