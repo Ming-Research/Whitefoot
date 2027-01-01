@@ -183,6 +183,83 @@ fn open_it(factory: &std::io::HandleFactory, paths: &Option<std::fs::HostPaths>,
 }
 ```
 
+## 触发取消只读取消源这个参数
+
+`cancel_fire` 改变的是共享状态。两个只读源参数可以传同一个源。
+
+能过：
+
+```whitefoot
+fn stop_all(source: &std::time::CancelSource) -> result: unit reads(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+```
+
+被拒：把源本身写进了写效果。
+
+```whitefoot reject EFF-2
+fn stop_all(source: &std::time::CancelSource) -> result: unit writes(source) waits {
+  std::time::cancel_fire(source: source);
+  return unit;
+}
+```
+
+## 取消状态只能读出字段，点名的状态必须用到
+
+读出 `Bool` 可以带出块。第二个普通对象即使只给读权限也不能加进来。
+
+能过：
+
+```whitefoot
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set done = state^.fired;
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：把整个状态复制出来。
+
+```whitefoot reject OWN-16
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    let c = state^;
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：没有使用第二个绑定。
+
+```whitefoot reject SHARE-2
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set work^ = False();
+  }
+  return done;
+}
+```
+
+被拒：直接改了取消标记。
+
+```whitefoot reject SHARE-2
+fn check(ready: Shared<Bool>, stop: SharedRead<std::time::CancelState>) -> r: Bool pure waits {
+  let done = False();
+  atomic work = &ready, state = &stop {
+    set state^.fired = True();
+    set work^ = False();
+  }
+  return done;
+}
+```
+
 ## 接受了也要看
 
 - 静默（少传）：`write_once`、`read_next`、`send_once`、`receive_next`、`append_once`、`read_at` 一次只做一次宿主传输，返回的 `next` 只保证落在 `start` 和 `end` 之间，可以等于 `start`。实际传了 `next - start` 字节。要传满就自己循环，下一轮从 `next` 接着。读短时缓冲只有 `start` 到 `next` 是新数据，后面还是旧的。

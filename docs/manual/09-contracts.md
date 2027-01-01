@@ -321,7 +321,7 @@ fn triple(count: u64) -> r: unit pure contract {
 
 被拒：指定了回绕。
 
-```whitefoot reject REL-5
+```whitefoot reject REL-1
 fn triple(count: u64) -> r: unit pure contract {
   define total = count *wrap 3_u64;
   requires total <= 60_u64;

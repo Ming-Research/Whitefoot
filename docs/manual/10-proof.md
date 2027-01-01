@@ -248,7 +248,7 @@ fn probe(ring: Cup<4>, n: u64, x: u64, y: u64) -> result: unit pure contract {
 
 被拒：只有顺序，没有相等的根据。
 
-```whitefoot reject REL-6
+```whitefoot reject PRF-1
 struct Cup<const n: u64> {
   used: u64;
   invariant fits(ring): ring.used <= n;
