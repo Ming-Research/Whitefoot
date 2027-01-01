@@ -50,6 +50,41 @@ theorem covered [DecidableEq T] (h : agrees actual formal args = true) :
   exact ⟨fun e he => List.any_eq_true.mp (List.all_eq_true.mp both.1 e he),
     fun e he => List.any_eq_true.mp (List.all_eq_true.mp both.2 e he)⟩
 
+/-- Check the execution name separately from the declaration that supplied
+the operands. Even a different implementation with an identical row fails
+the first comparison. -/
+def matchesAt [DecidableEq T] (prog : Prog T K) (target : String) (call : CallSite) : Bool :=
+  call.targetName == target &&
+    match boundaryOf prog target, boundaryOf prog call.callee with
+    | some a, some b => agrees a b call.args
+    | _, _ => false
+
+/-- Substitution preserves the argument ordinal, even if several arguments
+denote the same place. Only the formal write may have a shorter path. -/
+theorem writes_at [DecidableEq T] {prog : Prog T K} {target : String}
+    (ok : matchesAt prog target site = true) :
+    site.targetName = target ∧ ∃ a b, boundaryOf prog target = some a ∧
+      boundaryOf prog site.callee = some b ∧
+      ∀ e ∈ a.substRow site.args, e.access.write = true →
+        ∃ f ∈ b.substRow site.args, f.arg = e.arg ∧ f.access.write = true ∧
+          f.access.path.root = e.access.path.root ∧
+          f.access.path.steps.isPrefixOf e.access.path.steps = true := by
+  unfold matchesAt at ok
+  obtain ⟨name, check⟩ := Bool.and_eq_true_iff.mp ok
+  refine ⟨eq_of_beq name, ?_⟩
+  cases ha : boundaryOf prog target with
+  | none => simp [ha] at check
+  | some a =>
+    cases hb : boundaryOf prog site.callee with
+    | none => simp [ha, hb] at check
+    | some b =>
+      rw [ha, hb] at check
+      change agrees a b site.args = true at check
+      refine ⟨a, b, rfl, rfl, fun e he write => ?_⟩
+      obtain ⟨f, hf, cov⟩ := (covered check).1 e he
+      simp only [covers, write, Bool.not_true, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at cov
+      exact ⟨f, hf, cov.1.1.1.symm, cov.1.1.2, cov.1.2.symm, cov.2⟩
+
 /-- The evidence for one actual effect, relative to the caller's formal
 declaration. An effect of the row is never turned into a clause read. -/
 structure FromEffect (actual formal : Boundary T K) (args : List CallArg) (a : ComparedPart)

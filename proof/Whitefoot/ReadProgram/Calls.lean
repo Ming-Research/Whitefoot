@@ -324,7 +324,7 @@ def RecordBody.callsAt (r : RecordBody) (o : Outer) (prog : Prog Ty RelClause) (
       let judged := judgedBy r.built o r.caller.inst c target
       let boundary ← boundaryOf prog judged
       let site ← callAt r.built.relationInput.cells (concreteInstance r.caller.inst) judged boundary c sc.read sc.value
-      calls := calls ++ [(c.site, site)]
+      calls := calls ++ [(c.site, site.withTarget target)]
   return calls
 
 /-! ## From the names in a substituted path to the locations of OWN-7 -/

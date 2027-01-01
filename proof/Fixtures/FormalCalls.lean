@@ -1,3 +1,5 @@
+import Whitefoot.StateProof.SuppliedComparison
+import Whitefoot.ReadProgram.Parallel.Defs
 import Fixtures.GenericBodies
 import Fixtures.ProgramRows
 import Whitefoot.FirstCase
@@ -227,5 +229,57 @@ def hosts : SourceProgram := modules
 #eval judged "a host function called both ways" hosts []
 #guard callVerdicts hosts == some []
 #eval gives "a host function called both ways" hosts 154 (fun _ => .int 64 false 77)
+
+/-- The host writes only its first argument. Its formal permits both,
+with different parameter names (#2401). -/
+private def hostWrites := modules
+  "fn apply<fn ask(at: &u64, other: &u64) -> r: u64 writes(at), writes(other)>(n: &u64, m: &u64) -> result: u64 writes(n), writes(m) {
+  let a = ask(at: n, other: m);
+  return a;
+}
+
+fn run() -> result: u64 pure {
+  let x = 1_u64;
+  let y = 2_u64;
+  let a = pkg::a::probe(p: &x, q: &y);
+  let b = apply::<fn pkg::a::probe>(n: &x, m: &y);
+  let w = a +wrap b;
+  return w;
+}
+" "public fn probe(p: &u64, q: &u64) -> result: u64 writes(p) doc \"Asks.\";\n" "" "" ""
+
+#eval show IO Unit from do
+  let .ok r := readParallel given hostWrites | throw (IO.userError "missing parallel reading")
+  letI : DecidableEq Ty := Ty.decEq
+  letI := r.built.typeSys
+  let [link] := r.outer.formals | throw (IO.userError "expected one formal call")
+  let mut hits := []
+  for c in r.outer.calls do
+    let bound := c.caller == link.caller
+    let some t := r.code.base.params.target c.caller c.offset | throw (IO.userError "missing actual")
+    let some body := r.calls.readings.lookup c.caller | throw (IO.userError "missing caller")
+    let some (j, _) := body.sites.find? (fun e => e.2 == c.site && (body.view.node e.1).callSite?.isSome)
+      | throw (IO.userError s!"no call at {repr c.site}")
+    let some site := (body.view.node j).callSite? | throw (IO.userError "missing call")
+    let some actual := boundaryOf r.calls.functions t.name | throw (IO.userError "missing actual boundary")
+    let some formal := boundaryOf r.calls.functions site.callee | throw (IO.userError "missing formal boundary")
+    unless StateProof.SuppliedComparison.matchesAt r.calls.functions t.name site do
+      throw (IO.userError "the actual row must fit the boundary at this call")
+    if bound then
+      let missing := { formal with row := [] }
+      let wrong := { formal with row := formal.row.drop 1 }
+      unless site.callee == link.formal && site.targetName == link.target &&
+          (actual.substRow site.args).map (·.arg) == [0] &&
+          (formal.substRow site.args).map (·.arg) == [0, 1] &&
+          !StateProof.SuppliedComparison.matchesAt r.calls.functions link.formal site &&
+          !StateProof.SuppliedComparison.agrees actual missing site.args &&
+          !StateProof.SuppliedComparison.agrees actual wrong site.args do
+        throw (IO.userError "wrong target, missing write or wrong parameter ordinal")
+    else
+      unless site.callee == t.name && site.implementation.isNone do
+        throw (IO.userError "unexpected formal at a direct call")
+    hits := bound :: hits
+  unless hits.length == 2 && hits.contains true && hits.contains false && r.unread.isEmpty do
+    throw (IO.userError "expected both calls to the same host")
 
 end Kernel.ReadProgram.Fixtures

@@ -352,7 +352,20 @@ structure CallSite where
   and resolved path. A reference received at entry retains its caller's sets,
   which no path of this function names. -/
   selectors : List (Nat × CodePath) := []
+  /-- The selected implementation when the call is judged by a formal [FN-5]. -/
+  implementation : Option String := none
   deriving DecidableEq, Repr
+
+/-- Chapter 7 numbers the function that runs. Chapter 9 looks up `callee`. -/
+def CallSite.targetName (site : CallSite) : String :=
+  site.implementation.getD site.callee
+
+def CallSite.withTarget (site : CallSite) (target : String) : CallSite :=
+  { site with implementation := if target = site.callee then none else some target }
+
+theorem CallSite.targetName_withTarget (site : CallSite) (target : String) :
+    (site.withTarget target).targetName = target := by
+  by_cases h : target = site.callee <;> simp [withTarget, targetName, h]
 
 /-- What the parts that own them give of a call marked as a guaranteed
 self-tail transfer [FN-10]: whether it is the sole expression of a return
