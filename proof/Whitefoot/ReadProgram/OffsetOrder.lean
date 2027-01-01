@@ -228,4 +228,108 @@ theorem OffsetOrder.at_index {w : Where} {ts : List Tree} {ps : List PlaceW}
   obtain ⟨p, fuel, rest⟩ := valid _ (List.mem_of_getElem? pair)
   exact ⟨place, p, fuel, by rw [List.getElem?_map, pair]; rfl, rest⟩
 
+open DescribeProof.RootTypes (args_found fieldinit_parts)
+
+theorem gather_clean {α : Type} {read : Tree → Got (Option α)} {xs : List Tree}
+    (clean : (gather read xs).2.unread = []) {x : Tree} (mem : x ∈ xs) :
+    (read x).2.unread = [] := by
+  change (xs.map fun n => (read n).2).flatMap Met.unread = [] at clean
+  exact List.flatMap_eq_nil_iff.mp clean _ (List.mem_map.mpr ⟨x, mem, rfl⟩)
+
+/-- Both list forms pass the atom's reports to the enclosing call. -/
+private theorem operand_clean {w : Where} {ck : List Tree} {arg : Option String × Tree}
+    (good : Good (.node "call" ck)) (clean : (readArguments w (.node "call" ck)).2.unread = [])
+    (mem : arg ∈ callArgs ck) :
+    Good arg.2 ∧ arg.2.prod = "atom" ∧ (readAtom w arg.2).2.unread = [] := by
+  unfold readArguments at clean
+  unfold callArgs at mem
+  cases atoms : child? (.node "call" ck) "atom_list" with
+  | some l =>
+    have fl := good.child atoms
+    have kind := fl.prod
+    rw [args_found (ck := ck) good.derived fl.mem (by rw [kind]; decide)] at mem
+    cases l with
+    | leaf => exact absurd kind (by change "" ≠ "atom_list"; decide)
+    | node q ks =>
+      change q = "atom_list" at kind
+      subst q
+      rw [atoms] at clean
+      dsimp only at clean
+      change arg ∈ (children (.node "atom_list" ks) "atom").map (fun a => (none, a)) at mem
+      obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
+      have fa := fl.good.childIn ha
+      exact ⟨fa.good, fa.prod, gather_clean clean ha⟩
+  | none =>
+    rw [atoms] at clean
+    cases fields : child? (.node "call" ck) "fieldinit_list" with
+    | none =>
+      have empty : ck.find? (fun k => k.prod == "atom_list" || k.prod == "fieldinit_list") = none := by
+        apply List.find?_eq_none.mpr
+        intro t ht
+        unfold child? at atoms fields
+        simp [List.find?_eq_none.mp atoms t ht, List.find?_eq_none.mp fields t ht]
+      rw [empty] at mem
+      cases mem
+    | some l =>
+      have fl := good.child fields
+      have kind := fl.prod
+      rw [args_found (ck := ck) good.derived fl.mem (by rw [kind]; decide)] at mem
+      cases l with
+      | leaf => exact absurd kind (by change "" ≠ "fieldinit_list"; decide)
+      | node q ks =>
+        change q = "fieldinit_list" at kind
+        subst q
+        rw [fields] at clean
+        dsimp only at clean
+        change arg ∈ (children (.node "fieldinit_list" ks) "fieldinit").filterMap (fun f =>
+          match f.kids with
+          | [.leaf n, _, a] => some (some n.text, a)
+          | _ => none) at mem
+        obtain ⟨f, hf, hit⟩ := List.mem_filterMap.mp mem
+        change f ∈ children (.node "fieldinit_list" ks) "fieldinit" at hf
+        have quiet := gather_clean clean hf
+        have ff := fl.good.childIn hf
+        have prod := ff.prod
+        cases f with
+        | leaf => exact absurd prod (by change "" ≠ "fieldinit"; decide)
+        | node name kids =>
+          change name = "fieldinit" at prod
+          subst name
+          obtain ⟨n, c, a, rfl, ident⟩ := fieldinit_parts (ks := kids) ff.good.derived
+          let field := Tree.node "fieldinit" [.leaf n, .leaf c, .node "atom" a]
+          have atom : child? field "atom" = some (.node "atom" a) := rfl
+          have label : leaf? field .ident = some n := by
+            simp [field, leaf?, leaves, Tree.kids, ident]
+          change some (some n.text, Tree.node "atom" a) = some arg at hit
+          cases hit
+          change (readInit w field).2.unread = [] at quiet
+          unfold readInit at quiet
+          rw [label, atom] at quiet
+          exact ⟨(ff.good.child atom).good, rfl, quiet⟩
+
+/-- The same argument number selects the written label, atom and ordered
+offset records, even when the call fails the later name comparison. -/
+theorem call_offset_order {w : Where} {ck : List Tree} {c : Modules.CallW}
+    (good : Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c)
+    (clean : (readCall w (.node "call" ck)).2.unread = [])
+    {i : Nat} {arg : Option String × Tree} (hit : (callArgs ck)[i]? = some arg) :
+    ∃ actual, c.args[i]? = some (arg.1.getD "", actual) ∧ (readAtom w arg.2).1 = some actual ∧
+      OffsetOrder w ((offsetsOf arg.2).flatMap fun t => atomReads t.size t)
+        (match actual with | .borrow p => offsetPlaces p.steps | _ => []) := by
+  obtain ⟨⟨k, hk⟩, _, _, atArg⟩ := call_arguments_at good read
+  have args : (readArguments w (.node "call" ck)).2.unread = [] := by
+    change child? (.node "call" ck) "callee" = some k at hk
+    obtain ⟨_, hc, _⟩ := readCallee_ok (w := w) good false hk
+    unfold readCall at clean
+    dsimp only at clean
+    rw [hc, hk] at clean
+    dsimp only at clean
+    rw [append_unread] at clean
+    exact (List.append_eq_nil_iff.mp clean).2
+  obtain ⟨valid, kind, quiet⟩ := operand_clean good args (List.mem_of_getElem? hit)
+  obtain ⟨actual, found, _⟩ := readAtom_ok (w := w) valid kind
+  refine ⟨actual, ?_, found, borrow_order valid kind quiet found⟩
+  rw [← atArg i arg hit, recordOperand, found]
+  rfl
+
 end Kernel.ReadRecords
