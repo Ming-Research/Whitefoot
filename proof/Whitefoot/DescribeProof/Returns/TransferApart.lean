@@ -40,19 +40,14 @@ def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
 
 /-- The transfer fixes its own arguments. Use them at its replacement's
 entry and take the final values from the actual returning frame. -/
-theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits src env start received)
+theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallPlacesLed)
     (rowsPass : RowsPassArguments) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
-    (t : TransferReturn R src env start prior) (resolve : t.Resolves) (final : t.FinalCoverage w received m)
-    (observations : ∀ a2, t.Restores a2 → ∀ v, t.calling.args v →
-      CoversUnder (R.setting src) t.calling.state t.calling.a1 v →
-      let c := t.calling
-      let ws := callPlaces (R.setting src) c.state c.info v c.a1.store
-      ws ≠ [] → WrittenSupports c.state c.a1 a2 ws) :
+    (t : TransferReturn R src env start prior) (resolve : t.Resolves) (final : t.FinalCoverage w received m) :
     t.WritesApart := by
   letI := R.bodyTypes src
   let c := t.calling
@@ -65,8 +60,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
   have soA := soFar_before so subA
   intro a2 restored v hv cov
   have taken := restored.replayed v hv cov
-  refine c.apart_replayed pr frames reach covered formed free soM hv cov taken
-    (observations a2 restored v hv cov) ?_
+  refine c.apart_replayed pr frames reach covered formed free soM hv cov taken ?_
   intro _ separate apart lookups
   have given := t.given
   rw [← t.point] at given

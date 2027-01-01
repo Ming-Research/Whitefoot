@@ -388,12 +388,11 @@ theorem host_apart_after (h : DescribePremises w permits src env start received)
     let ws := callPlaces (R.setting src) state info v a1.store
     TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       ws a1 a2 ending atEnd →
-    (ws ≠ [] → Returns.WrittenSupports state a1 a2 ws) →
     (∀ x ∈ ws, PlaceApart state a2 x.1 x.2 true) ∧ lookupsKept state a1 a2 ws = true := by
-  intro state ws taken observations
+  intro state ws taken
   let call : Returns.ArgumentsMade R src := ⟨s, made, earlier, g, q, pre, info, post, st, inputs, a1, out, row.ready, at_⟩
   refine call.apart_replayed h frames reachRows covered acceptedCodeFormed free (soFar_before so row.before)
-    hv cov taken.toReplayedWrites observations ?_
+    hv cov taken.toReplayedWrites ?_
   intro nonempty _ physical lookups
   have writtenRow : (R.setting src).rowWrites info.callee ≠ [] := by
     intro empty

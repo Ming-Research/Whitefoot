@@ -277,7 +277,6 @@ theorem host_replay_apart (h : DescribePremises w permits src env start received
     let ws := callPlaces (R.setting src) state info v a1.store
     TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       ws a1 a2 ending atEnd →
-    (ws ≠ [] → Returns.WrittenSupports state a1 a2 ws) →
     (∀ x ∈ ws, PlaceApart state a2 x.1 x.2 true) ∧ lookupsKept state a1 a2 ws = true := by
   have runs := h.runsAt free (newest_reached (soFar_before so row.before).execution)
   have plain := Others.ready_plain runs row.ready
