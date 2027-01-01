@@ -3379,6 +3379,8 @@ public import Whitefoot.DescribeProof.Expressions.RunStarts
 public import Whitefoot.DescribeProof.Expressions.RunRanges
 public import Whitefoot.DescribeProof.Expressions.RunRoots
 public import Whitefoot.DescribeProof.Expressions.RunSlices
+public import Whitefoot.DescribeProof.Expressions.SpotBases
+public import Whitefoot.DescribeProof.Expressions.RunSpots
 public import Whitefoot.DescribeProof.Expressions.RunProjected
 public import Whitefoot.DescribeProof.Expressions.RunStrict
 public import Whitefoot.DescribeProof.Expressions.StrictPoints

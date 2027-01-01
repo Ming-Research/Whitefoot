@@ -10,6 +10,7 @@ public import Whitefoot.DescribeProof.Expressions.RunProjected
 public import Whitefoot.DescribeProof.Expressions.RunRanges
 public import Whitefoot.DescribeProof.Expressions.RunRoots
 public import Whitefoot.DescribeProof.Expressions.RunSlices
+public import Whitefoot.DescribeProof.Expressions.RunSpots
 
 /-!
 # The step for places from its named premises (part L8, #2200)
@@ -98,8 +99,12 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
       · exact parts.of_projected given (measures_of_reading given) P.settles P.held P.through P.versions P.tagged P.slotted
           is borrowed mem origin edge placed base below says rowBase ends row from_ steps unknown shape stand input
     | some named =>
-      exact P.runs parts borrowed mem origin is edge placed base of_ below says rowBase ends row stand input single direct
-        known (by rw [place]; exact Option.some_ne_none _)
+      -- The source fixes one place, which the acts name below its root.
+      have none_ := parts.undivided given P.through.live is borrowed mem origin edge placed base says ends row input single
+        place
+      have nowhere : at1.root = none := Option.eq_none_iff_forall_ne_some.2 fun r root => known ⟨none_, r, root⟩
+      exact parts.of_spot given (measures_of_reading given) P.settles P.held P.through P.divided P.versions is borrowed mem
+        origin edge placed base of_ says rowBase ends row stand input none_ nowhere place
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content
 

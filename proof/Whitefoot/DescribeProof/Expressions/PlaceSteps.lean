@@ -227,7 +227,7 @@ theorem step_leads (measured : ∀ s how, prm.measure src s = some how → prm.s
     (slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true)
     {w : Owned} {ty : σ.Ty} {s : Tree} {rest : List Tree} {step : SStep} {p : Path} (typed : σ.typed w ty = true)
     (selects : StepsSelect prm src σ ty (s :: rest)) (row : TakesPart prm src idx w s step p)
-    (holds : StepHolds σ idx w ty step) : (pathTy σ ty [step]).isSome = true := by
+    (holds : ∀ x, step = .index x → StepHolds σ idx w ty step) : (pathTy σ ty [step]).isSome = true := by
   cases step with
   | field f =>
     obtain ⟨_, t, i, kids, wild, stepped, rfl⟩ := row
@@ -300,7 +300,7 @@ theorem step_leads (measured : ∀ s how, prm.measure src s = some how → prm.s
     rw [plain] at here
     simp only [Bool.false_eq_true, ↓reduceIte] at here
     obtain ⟨n, _, _, long, _, _, slots⟩ := here w typed
-    obtain ⟨start, below⟩ := holds z offset
+    obtain ⟨start, below⟩ := holds _ rfl z offset
     obtain ⟨z, rfl⟩ := Int.eq_ofNat_of_zero_le start
     have below : z < n := by
       have := below n long
@@ -366,7 +366,7 @@ theorem row_leads (laws : StateLaws σ) (measured : ∀ s how, prm.measure src s
     rfl
   | s :: rest, w, ty, path, q, typed, selects, row, holds => by
     obtain ⟨step, tail, p, more, rfl, rfl, one, row⟩ := row
-    have first := step_leads measured slotted typed selects one holds.first
+    have first := step_leads measured slotted typed selects one fun _ _ => holds.first
     obtain ⟨o, el, at_, part, next⟩ := row_step typed selects one first holds.first
     obtain ⟨c, there⟩ := Option.isSome_iff_exists.1 (laws.part_present ty el w o p typed part)
     have walk := walk_one at_ part there
@@ -503,6 +503,47 @@ theorem StepsSelectedOn.measure {s : Tree} {o m : Tok} {how : MeasureRead} {step
       | cons step path =>
         exact ⟨same k List.mem_cons_self _ as_.1, ih path (fun x mem => same x (List.mem_cons_of_mem _ mem)) as_.2⟩
   exact steps_measure kids measure _ selects (all _ _ (fun s mem => (same s mem).2) as_) leads
+
+/-- A row takes no step from the number of a map's selected entries: the type has no part, and
+a subscript is taken of a value with a length. -/
+theorem StepsSelected.count (laws : StateLaws σ) (measured : ∀ s how, prm.measure src s = some how → prm.step src s = none)
+    {steps : List Tree} {w : Owned} {path : SPath} {q : Path}
+    (selects : StepsSelected prm src σ (σ.int 64 false) steps) (row : RowLeads prm src idx w steps path q) : path = [] := by
+  have typed : σ.typed (.int 64 false 0) (σ.int 64 false) = true := laws.count_words.whole 0 (by first | decide | simp [inRange])
+  cases steps with
+  | nil => exact row.1
+  | cons s rest =>
+    exfalso
+    obtain ⟨step, tail, p, more, _, _, one, _⟩ := row
+    obtain ⟨on, g, same, selects⟩ := selects
+    have selects : StepsSelect prm src σ (σ.int 64 false) (g s :: (rest.map g ++ on)) := selects
+    have one := (same s List.mem_cons_self).1 _ _ _ _ one
+    cases step with
+    | field f =>
+      have leads := step_leads (w := .int 64 false 0) measured laws.count_words.slotted typed selects
+        (show TakesPart prm src idx (.int 64 false 0) (g s) (.field f) p from one) fun _ no => by cases no
+      simp [pathTy, laws.int_no_field] at leads
+    | payload v f =>
+      have leads := step_leads (w := .int 64 false 0) measured laws.count_words.slotted typed selects
+        (show TakesPart prm src idx (.int 64 false 0) (g s) (.payload v f) p from one) fun _ no => by cases no
+      simp [pathTy, laws.int_no_payload] at leads
+    | index x =>
+      obtain ⟨_, _, _, _, sub, _, _, _, kids, wild, plain, cell, _⟩ := one
+      have unpaged : pageStep σ (σ.int 64 false) (g s) = false := by
+        unfold pageStep
+        rw [wild]
+        rfl
+      rw [stepsSelect_cons unpaged] at selects
+      have here := selects.1
+      unfold StepSelects at here
+      rw [kids] at here
+      dsimp only at here
+      have here := here.1 sub cell
+      rw [plain] at here
+      simp only [Bool.false_eq_true, ↓reduceIte] at here
+      obtain ⟨n, _, _, long, _⟩ := here _ typed
+      rw [laws.count_words.unmeasured 64 false 0 _ "len" typed] at long
+      cases long
 
 theorem StepsSelected.walk (laws : StateLaws σ) {steps : List Tree} {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}
     (selects : StepsSelected prm src σ ty steps) (typed : σ.typed w ty = true) (row : RowLeads prm src idx w steps path q)
