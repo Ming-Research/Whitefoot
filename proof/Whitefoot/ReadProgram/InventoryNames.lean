@@ -3,6 +3,8 @@ module
 public import Whitefoot.TypeProof.BoundaryGroups
 public import Whitefoot.TypeProof.Names
 public import Whitefoot.ReadProgram.Callables
+public import Whitefoot.ReadProgram.Aggregates
+public import Whitefoot.ReadProgram.ParallelLaws
 
 /-! # The names checked within each declaration [TYPE-6] -/
 
@@ -142,15 +144,19 @@ private theorem packedNames (xs : List (String × MT)) :
       exact .cons _ ih
     | some u =>
       simp only [List.filterMap_cons, h, Option.map_some, List.map_cons]
-      exact .cons₂ _ ih
+      exact .cons_cons _ ih
 
-theorem inventoryNames {g : Given} {p : SourceProgram}
+section
+variable {g : Given} {p : SourceProgram}
     (clean : ∀ m ∈ (ReadRecords.readProgram p).unitModules,
       type6Inventory g.modules g.types (ReadRecords.readProgram p) m = [])
     (headers : ∀ i ∈ (partsOf g p).instances, ∀ m f d,
       declarationOf (ReadRecords.readProgram p) i.fn = some (m,f,d) →
       recordLocalFaults g.modules g.types
         ((Modules.inventory (ReadRecords.readProgram p) m).map (·.2)) d = [])
+include clean headers
+
+theorem inventoryNames
     {id : DeclId} {d : Decl} (found : (builtOf g p).inv.find? id = some d) :
     DeclNames d := by
   obtain ⟨entry, selected, rfl⟩ := Option.map_eq_some_iff.mp found
@@ -166,7 +172,27 @@ theorem inventoryNames {g : Given} {p : SourceProgram}
     split at shape <;> cases shape
     exact ⟨List.nodup_nil, names.sublist (packedNames _), fun _ h => nomatch h⟩
 
+/-- The same two TYPE-6 checks cover ordinary declarations and packed results.
+This direction does not use the projection from Lawful. -/
+theorem checkedNames
+    (prm : RowParams) :
+    Laws.DistinctNames (chapterInput (builtOf g p) (outerOf (builtOf g p)) prm) := by
+  exact ⟨fun _ _ h => (inventoryNames clean headers h).1,
+    fun _ _ h => (inventoryNames clean headers h).2⟩
+
+theorem checkedStateLaws
+    (prm : RowParams) :
+    let b := builtOf g p
+    let I := chapterInput b (outerOf b) prm
+    I.StructsPlain → StateLaws I.chapterSetting := by
+  intro b I plain
+  have names := checkedNames clean headers prm
+  exact ChapterInput.stateLaws (programLawful g p prm plain names.variantNames names.fieldNames)
+
+end
+
 end Kernel.ReadProgram
 
 #print axioms Kernel.ReadProgram.programDeclarationNames
 #print axioms Kernel.ReadProgram.inventoryNames
+#print axioms Kernel.ReadProgram.checkedStateLaws

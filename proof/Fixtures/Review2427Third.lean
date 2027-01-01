@@ -190,11 +190,7 @@ def advanced := [small "let z = if True() {\n    give 2_u8;\n  } else {\n    giv
   bundle "fn main(cell: Shared<u8>) -> result: unit pure waits {\n  atomic s = &cell when 1_u8 < 2_u8 {\n    set s^ = 2_u8;\n  }\n  return unit;\n}\n"]
 #guard (advanced.take 4).all fun u => clean u && (prefixProbe u).isSome &&
   (infixSites u).any (fun xs => xs.all fun (_,n,ns) => ns.contains n)
--- Keep the results of local and parameter handles separate in a failure.
-#eval show IO Unit from do
-  let results := (atomicCases ++ advanced.drop 4).map check
-  unless results == List.replicate 7 [] do
-    throw (IO.userError s!"guarded atomic checks: {reprStr results}")
+#guard (atomicCases ++ advanced.drop 4).map check == List.replicate 7 []
 #guard (sources.take 3).all fun u => clean u && (prefixProbe u).isSome
 #guard ((sources.drop 4).take 2).all fun u => clean u && (prefixProbe u).isSome
 #guard (sources.drop 6).all fun u => check u == ["partial"]
