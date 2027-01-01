@@ -52,6 +52,7 @@
 #endif
 
 #if !defined(_WIN32)
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -5606,7 +5607,42 @@ static int wf_drivers_quiescent(void) {
     return quiet;
 }
 
+#if defined(__linux__)
+/* With WF_SCHED_REPORT=2, how long the threads of this process alive at its
+ * end have been runnable without a processor, summed over those threads and
+ * their whole lives: an upper bound on what the host withheld from any one
+ * step. Read before the executors end, whose entries leave the directory.
+ * Nothing is printed when no file could be read, so that a reader excuses
+ * nothing on a missing number. */
+static void wf_bridge_print_waited(void) {
+    unsigned long wanted = 0;
+    if (!wf__sched_setting("WF_SCHED_REPORT", 2ul, &wanted) || wanted != 2u) return;
+    DIR *tasks = opendir("/proc/self/task");
+    if (tasks == NULL) return;
+    unsigned long long sum = 0;
+    int measured = 0;
+    for (struct dirent *entry; (entry = readdir(tasks)) != NULL;) {
+        char path[320];
+        unsigned long long ran, waited;
+        if (entry->d_name[0] == '.') continue;
+        snprintf(path, sizeof(path), "/proc/self/task/%s/schedstat", entry->d_name);
+        FILE *file = fopen(path, "r");
+        if (file == NULL) continue;
+        if (fscanf(file, "%llu %llu", &ran, &waited) == 2) {
+            sum += waited;
+            measured = 1;
+        }
+        fclose(file);
+    }
+    closedir(tasks);
+    if (measured) fprintf(stderr, "waited: us=%llu\n", sum / 1000u);
+}
+#endif
+
 static void wf_drivers_end(void) {
+#if defined(__linux__)
+    wf_bridge_print_waited();
+#endif
     /* Root completion follows structured joins, but a publisher can still
      * be publishing its even sequence. No role/wake/storage dies before it. */
     if (wf_monitor_started) {
