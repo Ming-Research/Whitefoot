@@ -505,8 +505,8 @@ theorem started_sited {s e : Tree} {phase : Nat} {launch : String → String}
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at made
   obtain ⟨⟨callee, as⟩, call, d, declared, ⟨_, _⟩, given, _, _, eq⟩ := made
   cases eq
-  have made := given_of (dc := { callee := sp.judgedName caller e callee, decl := sp.judgedDecl caller e d,
-    args := sp.judgedArgs caller e as, way := .body }) measure (judged_declared declared) given
+  have made := given_of (dc := ⟨sp.judgedName caller e callee, sp.judgedDecl caller e d, sp.judgedArgs caller e as, .body⟩)
+    measure (judged_declared declared) given
   refine ⟨zero, ⟨_, _, _, _, _, made⟩, ⟨e, launch, result, site, at_, whole⟩, form,
     e, as, at_, callee, call, ?_⟩
   unfold callInfoOf callInfoBy at given
