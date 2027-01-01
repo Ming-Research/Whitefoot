@@ -575,6 +575,7 @@ theorem valued_takes {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
 /-- The first row of a statement of this group, which moves no part and calls no
 function, goes on by an edge of its point. -/
 theorem Here.first_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (premises : DescribePremises w permits src env entryStart received) (plain : m.Plain)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
@@ -591,7 +592,7 @@ theorem Here.first_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, stmt, read⟩ := statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed moved
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow ordinary premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have near := placeReads described _ _ _ inputs _ _ _ _ _ _ row.atReads
   have forms := placeForms described _ _ _ inputs _ _ _ _ _ _ row.atReads
@@ -602,7 +603,7 @@ theorem Here.first_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
       (fun c is => uncalled c (by rw [← stmt]; exact is)) near (forms _ (Nat.le_refl _)) begun
     rw [source, read.row, read.edges, ← h.own]
     exact takes
-  · exact h.loop_opens premises expressions writes source first loops
+  · exact h.loop_opens ordinary premises expressions writes source first loops
   · have takes := h.opening_destructure premises row first stmt (by omega) kind mem place (near _ (Nat.le_refl _)) begun
     rw [source, read.row, read.edges, ← h.own]
     exact takes

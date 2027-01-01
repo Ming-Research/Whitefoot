@@ -933,6 +933,36 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
 
 end State
 
+namespace ObligationProblem
+
+variable {σ : StateSetting}
+
+/-- A root's version at the function's entry, where the state has it at the
+type of the root's version now. -/
+def entryVersion (st : State σ) (r : String) : Option String :=
+  let e := entryVerName r
+  if st.isVer e && match st.rootVer r with
+      | some cur =>
+        match st.tyOf e, st.tyOf cur with
+        | some a, some b => σ.sameTy a b
+        | _, _ => false
+      | none => true
+  then some e else none
+
+/-- Resolve both the referent leg of the requested version and its
+extent. This is the domain check of a range's prefix, outside every binder
+and below one, whatever read follows it. It does not compare a range value. -/
+def rangeReferent (st : State σ) (t : Term) : Bool :=
+  let made (x : String) (pick : ReadMap → String → Option String) : Bool :=
+    let (_, m) := st.valuesFor [x] (entryVersion st) (some (t.readUses []))
+    (m.length x).isSome && (pick m x).isSome
+  match t with
+  | .deref (.name x) => made x ReadMap.deref
+  | .deref (.entry (.name x)) => made x ReadMap.entryDeref
+  | _ => false
+
+end ObligationProblem
+
 /-- What chapters 9 and 10 give a function's entry: its name, its parameters,
 each with its type and whether it is a reference parameter, its contract,
 and the place context REL-3's rows read, from which the type invariants its
@@ -996,6 +1026,14 @@ def Obligation.readUses : Obligation → List ReadUse
   | .holds _ _ s _ => s.readUses
   | .routed _ _ s => s.readUses
   | .entails ps g => ps.flatMap Stated.readUses ++ g.readUses
+
+/-- Whether an obligation reads a root at one version only for direct counts: it
+has a selection of it there, and *every* one is a direct count. Then the check of
+its reads needs the count and not the target. -/
+def Obligation.onlyLengths (o : Obligation) (x : String) (early : Bool) : Bool :=
+  let uses := o.readUses.filter fun u => u.root == x && u.selection == some early
+  !uses.isEmpty && uses.all fun u => u.term.directLength? == some (x, early) &&
+    u.scope.all (·.var != x)
 
 namespace State
 

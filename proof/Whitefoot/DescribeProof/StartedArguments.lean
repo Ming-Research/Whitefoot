@@ -28,7 +28,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 /-- Unlike the existential symbolic call in `row_passes`, keep the
 specific start and its actual parameters. -/
 theorem start_passes (h : RunsAt w permits src env start received made)
-    (covered : StepStaysCovered) (described : R.Described src env start (made :: earlier))
+    (covered : RunsCovered) (described : R.Described src env start (made :: earlier))
     (calls : CallsTake R src env start made earlier)
     {callers : List (Frame SourcePt)} {dest : Option Place} {resume : SourcePt}
     {walk : Option (Owned → List ObjId)}
@@ -127,7 +127,7 @@ theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeRe
   obtain rfl := Option.some.inj (found.symm.trans lookup)
   have row : RanRow (R.started src start received) made s strand g callers store events
       (.start entry args (some dest) resume walk) := ⟨launch.ready, found, frames, ran⟩
-  obtain ⟨target, f, ready, point, same, fresh, bound⟩ :=
+  obtain ⟨_, f, ready, point, same, fresh, bound⟩ :=
     started_entry h free covered so row sub changed absent born ret alone
   subst entry
   have calls := (rows covered formed typed others R w permits src env start received h free made earlier before).calls
@@ -142,8 +142,8 @@ theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeRe
   have here := soFar_before so ret.before
   obtain ⟨_, z, lookup, _, _, _, rest, stack⟩ := id ready
   obtain rfl := Option.some.inj (born.symm.trans lookup)
-  have last := started_outside (f := f) h free here.execution sub born target
-    (by rw [stack]; exact List.mem_cons_self) mark ret.running alone same
+  have last := supplied_outside (f := f) h free here.execution sub born
+    (by rw [stack]; exact List.mem_cons_self) mark ret.running (by rw [alone]; exact List.mem_cons_self) same
   have gives := passes covered formed typed others rows R w permits src env start received h free made earlier
     before described s g strand passed.ready passed.found st acts info inputs passed.state passed.owed passed.traced
     store events _ f.point args passed.ran passed.enters a1 values passed.taken

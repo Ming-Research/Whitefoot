@@ -845,6 +845,19 @@ impl<'unit> Checker<'_, 'unit> {
                 "a formal that waits, because the supplied function waits",
             );
         }
+        // [FN-4, REP-1] a call through a formal reads the formal alone, so a
+        // repeatable formal needs an actual that keeps its promise.
+        if formal.repeatable && !bound_actual.repeatable {
+            return self.types.declarations.issue_node(
+                SemanticRule::Fn4,
+                node,
+                SemanticIssueKind::BehaviorArgumentMismatch {
+                    expected: "a function that declares `repeatable`, because the formal does"
+                        .to_owned(),
+                    mechanical_fix: "supply a function that declares `repeatable` after its effect row, or remove `repeatable` from the formal",
+                },
+            );
+        }
         let row: [&[CheckedStatePath]; 2] = [&boundary.reads, &boundary.writes];
         let bound = supplied::Bound::of(formal, actual)?;
         let contract = match self.types.bound_contracts.get(&bound) {
@@ -1856,16 +1869,46 @@ pub(crate) mod counted {
         pub(crate) expansions: usize,
         /// The bytes of text the identities of substitutions took.
         pub(crate) identity_bytes: usize,
+        pub(crate) buckets: usize,
+        pub(crate) pairs: usize,
+        pub(crate) shapes: usize,
+        pub(crate) probes: usize,
+        pub(crate) objects: usize,
+        pub(crate) concrete: usize,
+        pub(crate) ordered: usize,
+        pub(crate) order_expansions: usize,
+        pub(crate) written: usize,
+        pub(crate) diagnostic: usize,
+        pub(crate) display_bytes: usize,
+        pub(crate) layout_slots: usize,
+        pub(crate) layout_roots: usize,
+        pub(crate) layout_nodes: usize,
+        pub(crate) layout_edges: usize,
+        pub(crate) frozen_visits: usize,
+        pub(crate) path_bytes: usize,
+        pub(crate) atomic_nodes: usize,
+        pub(crate) atomic_bytes: usize,
+        pub(crate) ledger_bytes: usize,
+        pub(crate) receipt_bytes: usize,
+        pub(crate) ledger_nodes: usize,
+        pub(crate) ledger_intermediate: usize,
+        pub(crate) path_nodes: usize,
+        pub(crate) path_intermediate: usize,
     }
 
     thread_local! {
-        static COUNTS: Cell<Counts> = const { Cell::new(Counts { expansions: 0, identity_bytes: 0 }) };
+        static COUNTS: Cell<Counts> = Cell::default();
     }
 
     pub(crate) fn add(change: impl FnOnce(&mut Counts)) {
         let mut counts = COUNTS.get();
         change(&mut counts);
         COUNTS.set(counts);
+    }
+
+    pub(crate) fn display_work() -> (usize, usize) {
+        let counts = COUNTS.get();
+        (counts.diagnostic, counts.display_bytes)
     }
 
     pub(crate) fn take() -> Counts {

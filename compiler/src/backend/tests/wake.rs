@@ -90,11 +90,11 @@ fn a_kept_comparison_is_registered_as_its_bytes() {
 
 #[test]
 fn helper_and_forwarded_guards_emit_the_inline_comparison_bytes() {
-    const HELPERS: &str = r#"fn covered(gate: &Gate, target: u64) -> ready: Bool reads(gate.stop) {
+    const HELPERS: &str = r#"fn covered(gate: &Gate, target: u64) -> ready: Bool reads(gate.stop) repeatable {
   return gate^.stop >= target;
 }
 
-fn forwarded(limit: u64, state: &Gate) -> ready: Bool reads(state.stop) {
+fn forwarded(limit: u64, state: &Gate) -> ready: Bool reads(state.stop) repeatable {
   return covered(gate: state, target: limit);
 }
 
@@ -143,7 +143,7 @@ fn a_multi_statement_nested_guard_registers_the_callback_and_callers_sequence() 
   stopping: Bool;
 }
 
-fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) {
+fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) repeatable {
   let covered = progress^.written >= sequence;
   if covered {
     return True();
@@ -158,7 +158,7 @@ fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress
   }
 }
 
-fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) {
+fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) repeatable {
   let stopping = progress^.stopping;
   if stopping {
     return True();
@@ -291,11 +291,11 @@ fn a_callback_over_an_overlapping_helper_calls_the_sequential_clone() {
   unrelated: u64;
 }
 
-fn weight(value: u64) -> result: u64 pure {
+fn weight(value: u64) -> result: u64 pure repeatable {
   return value +wrap 1_u64;
 }
 
-fn overlapped_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) {
+fn overlapped_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) repeatable {
   let current = progress^.written;
   let left = weight(value: current);
   let right = weight(value: sequence);
@@ -587,62 +587,31 @@ fn a_first_group_parks_and_asks_again_as_an_acquire_does() {
         "a resumed frame retries the take: {main}"
     );
     assert!(!main.contains("@wf__atomic_group_take("), "{main}");
+    // The retry edge goes past initialization, preserving the held prefix.
+    let record = arguments
+        .strip_prefix("ptr ")
+        .unwrap()
+        .split_once(',')
+        .unwrap()
+        .0;
+    let reset = format!("store i64 0, ptr {record}, align 8");
+    let label = prefix.strip_prefix('%').expect("LLVM local name");
+    let setup = main.split_once(&format!("{label}.try:")).unwrap().0;
+    assert_eq!(main.matches(&reset).count(), 1, "{main}");
+    assert!(setup.contains(&reset), "{main}");
+    for index in 0..2 {
+        let slot =
+            format!("getelementptr {{ i64, [2 x ptr] }}, ptr {record}, i64 0, i32 1, i32 {index}");
+        assert!(setup.contains(&slot), "{main}");
+    }
+    // Its release needs the record and count alone, with no map tag.
+    let release = call_line(main, "wf__atomic_group_release");
+    assert!(release.ends_with(", i64 2)"), "{release}");
     assert!(
         llvm.lines()
             .any(|line| line.starts_with("declare")
                 && line.contains("@wf__atomic_group_acquire(ptr")),
         "the entry is declared: {llvm}"
-    );
-}
-
-/// The write flag each target of `main`'s two-target group record stores, by
-/// target index, each site once.
-fn group_record_flags(llvm: &str) -> Vec<(String, String)> {
-    let main = emitted_function(llvm, "main");
-    let lines = main.lines().collect::<Vec<_>>();
-    let mut flags = lines
-        .windows(2)
-        .filter_map(|pair| {
-            let (name, gep) = pair[0]
-                .trim()
-                .split_once(" = getelementptr [2 x { ptr, ptr, i32, i32 }], ptr ")?;
-            let index = gep.strip_suffix(", i32 2")?.rsplit_once(", i32 ")?.1;
-            let stored = pair[1].trim().strip_prefix("store i32 ")?;
-            let (value, place) = stored.split_once(", ptr ")?;
-            (place == format!("{name}, align 8")).then(|| (index.to_owned(), value.to_owned()))
-        })
-        .collect::<Vec<_>>();
-    flags.sort_unstable();
-    flags.dedup();
-    flags
-}
-
-/// The targets of a group are cancellation states, which no statement that
-/// names several writes [SHARE-2], so the record's third field is 0 for each
-/// target and the group's release starts no sweep.
-#[test]
-fn a_group_record_carries_each_target_s_write_flag() {
-    let flag = |index: &str, value: &str| (index.to_owned(), value.to_owned());
-    let llvm = compile(
-        br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let first_source = std::time::cancel_source();
-  let first_watch = std::time::cancel_watch(source: &first_source);
-  let first = std::time::cancel_state(watch: &first_watch);
-  let second_source = std::time::cancel_source();
-  let second_watch = std::time::cancel_watch(source: &second_source);
-  let second = std::time::cancel_state(watch: &second_watch);
-  let seen = False();
-  atomic p = &first, q = &second {
-    set seen = band(p^.fired, q^.fired);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
-    assert_eq!(
-        group_record_flags(&llvm),
-        [flag("0", "0"), flag("1", "0")],
-        "{llvm}"
     );
 }
 

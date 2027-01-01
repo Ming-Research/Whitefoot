@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Defs
 public import Whitefoot.ConcurrencyProof.FirstFrames
 public import Whitefoot.ConcurrencyProof.MembersNeverWait
 public import Whitefoot.ConcurrencyProof.RunningFrames

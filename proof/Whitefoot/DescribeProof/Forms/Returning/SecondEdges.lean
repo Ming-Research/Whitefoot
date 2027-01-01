@@ -43,9 +43,9 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
         TakeLanded fn ⟨fn.name, f.point.pos, 0, none⟩ e) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
   refine ⟨fun _ => by rw [second]; decide, ?_⟩
-  rcases h.source_or_blocked (by rw [second]; decide) jumps with source | blocked
+  rcases h.source_or_blocked (by rw [second]; decide) jumps with ⟨role, source⟩ | blocked
   case inr => exact blocked _ _
-  obtain ⟨pi, fuel, stmt, enough, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, enough, rowEq, row, image⟩ := h.second_row role premises expressions writes none_ moves second
   have code : Code.rowAt (R.code src) f.point f.act = stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
       ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
     rw [source, rowEq f.act, ← h.own]

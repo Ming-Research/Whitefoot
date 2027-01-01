@@ -11,8 +11,8 @@ reaches its first statement, and those of a counted loop after its header. The
 launch is a node of its own, with no events and one edge, to the node its first
 member starts at: every edge that led there leads to the launch. The step that
 reads the reference variables a run's members name, before their launch, has a
-node as well. It uses nothing through them, so that node has no events either;
-the node of each member judges its own uses.
+node as well. Its events read the bindings in preparation order. The node of each
+member judges uses through the references.
 
 A member leaves the scopes its site stands in to the strand that launched it
 (`MemberAt.control`). So where the last statement of a run ends such a scope,
@@ -49,7 +49,10 @@ def launchRun (f : SourceFn) (s : SourceSite) (ds : Drafts Ty) : Drafts Ty :=
   let reads := !(usedRefs f s.positions).isEmpty
   let start : BodyPt := (s.first, if reads then runReadPoint else runLaunchPoint)
   let launch : Drafts Ty := [((s.first, runLaunchPoint), [{ next := [.point s.first 0] }])]
-  let new := if reads then (start, [{ next := [.point s.first runLaunchPoint] }]) :: launch else launch
+  let prepare : Draft Ty := {
+    evs := (usedRefs f s.positions).map Ev.prepareRef
+    next := [.point s.first runLaunchPoint] }
+  let new := if reads then (start, [prepare]) :: launch else launch
   (redirect (fun p => if p == first then start else p) ds).flatMap fun x => if x.1 == first then new ++ [x] else [x]
 
 /-- Move the end of the scopes a run stands in from the nodes of its last

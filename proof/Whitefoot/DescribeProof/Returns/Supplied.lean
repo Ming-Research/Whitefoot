@@ -318,7 +318,7 @@ def writes (b : BodyReturn R src m prior) (x : String) : Prop :=
 
 /-- Facts from argument checking and the definition, indexed by the
 physical capture. Coverage is per root so private writes need no row
-entry. The final typing implication is the return case of #2301. -/
+entry. The final typing implication is the return case of #2452. -/
 structure Capture (run : Run b env start received) (x : String) (v : Held) (ty : (R.setting src).Ty) where
   body : Body R.BodyTy
   t : R.BodyTy

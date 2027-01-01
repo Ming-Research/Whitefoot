@@ -49,9 +49,11 @@ theorem readerRace {σ : StateSetting} {D : Parts SourcePt σ}
   obtain ⟨_, run⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: xs) := id ex
   have reach := execution_reaches run _ u (fromStart_last u xs)
   have old := past u m source reach edge (.refl _) xs run
+  have before : Before c env (Prior c env J r) m := readerPrior plain none past
   exact raceInputsAtEdge sites.choice sites.formed sites.views sites.names sites.plain reach edge
-    (readerPrior plain none past) (sites.cells u m source reach old.free edge)
-    (sites.waits u m source reach old.free edge) (sites.places u m source reach old.free edge)
+    before (sites.cells u m source reach old.free edge)
+    (sites.waits u m source reach old.free edge fun _ _ _ a b d => (before _ _ _ a b d).counted)
+    (sites.places u m source reach old.free edge)
 
 #print axioms readerRace
 

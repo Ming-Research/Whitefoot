@@ -179,7 +179,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-! ## The named constants on an edge -/
 
 /-- Where an edge starts the stores hold the named constants as the setting folds them. -/
-theorem _root_.Kernel.EdgeFrom.folds (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem _root_.Kernel.EdgeFrom.folds (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (origin : EdgeFrom R src m prior s f st a held) : StoresFold a := by
   cases origin with
@@ -192,7 +192,7 @@ theorem _root_.Kernel.EdgeFrom.folds (covered : StepStaysCovered) (accepts : R.A
       (taken_covers covered R src accepts reads laws sound formed state (standing_run stands) taken).2.1 rfl rfl
 
 /-- So they do at each cut of an edge that a run reaches. -/
-theorem _root_.Kernel.OnEdge.folds {acts : List (Act (R.setting src))} (covered : StepStaysCovered)
+theorem _root_.Kernel.OnEdge.folds {acts : List (Act (R.setting src))} (covered : RunsCovered)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (sound : DerivesSound (R.setting src) (R.derives src)) (edge : OnEdge R src m prior s f acts st a held)
     (some_ : ∃ v, held v) : StoresFold a := by

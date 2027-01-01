@@ -23,7 +23,8 @@ L3's typing over the same view, not off L2's derivation tree a second time,
 so the tree is projected once and no written fact is held in two places
 (decision lean-parts-read-one-record-view). [The call reader](S5-PREMISES/2175.md)
 uses chapter 6 typing at each instance. It looks up the missing `musttail`
-marker by the original call span. Starts remain unread pending #2172.
+marker by the original call span. The call site it gives chapter 9 says whether
+the call starts, and the record keeps the marker's site ([2081.md](S5-PREMISES/2081.md)).
 Chapter 7 supplies node numbering and the reference facts at each use.
 Chapter 9 reads its own structural edges and effects. The call graph needs
 an extra edge from launch to resumption. #2171 proves agreement of the views.

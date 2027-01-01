@@ -209,6 +209,6 @@ def WritesLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m :
 /-- `WritesLed` at each running frame of an execution whose machines so far are
 described. The way to a reference's target is kept as `ReferencesSelect` keeps it. -/
 def WrittenPlacesLed : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed WritesLed
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed WritesLed
 
 end Kernel

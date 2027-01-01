@@ -65,7 +65,9 @@ by
       cases tag with
       | some z => cases route
       | none =>
-        have ag := agrees (c, none) member (fun _ h => by cases h) _ _ checked
+        obtain ⟨past, revalidated⟩ := countHistory_exists laws info.contract
+          (returnFrame σ params result a.store a'.store a'.history)
+        have ag := agrees (c, none) member (fun _ h => by cases h) _ _ checked past revalidated
         cases c with
         | range =>
           have impossible := (checkedValues_stable checked).1

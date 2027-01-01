@@ -1,0 +1,43 @@
+struct S {
+  cells: Array<u64, 1024>;
+  log: Slots<u64, 64>;
+}
+
+fn add(cells: &Array<u64, 1024>, i: u64, x: u64) -> result: unit writes(cells[i]) contract {
+  requires i < 1024_u64;
+} {
+  set cells^[i] = cells^[i] +wrap x;
+  return unit;
+}
+
+fn row(s: &S, i: u64) -> result: unit writes(s.cells[i]) contract {
+  requires i < 1024_u64;
+} {
+  for (j in 0_u64..2000000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add(cells: &s^.cells, i: i, x: x);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = array_filled::<u64, 1024>(value: 0_u64);
+  let log = slots_new::<u64, 64>();
+  let s = S(cells: cells, log: move log);
+  for (
+    k in 0_u64..50_u64,
+    invariant low: s.log.len == k,
+    invariant cap: s.log.cap == 64_u64
+  ) {
+    row(s: &s, i: 0_u64);
+    place_back(window: &s.log, value: 0_u64);
+    row(s: &s, i: 1_u64);
+  }
+  if s.cells[0_u64] != 872910215185663360_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if s.cells[1_u64] != 872910215185663360_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

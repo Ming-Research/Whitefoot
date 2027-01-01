@@ -483,7 +483,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
 /-- Each reference of the caller that is valid where the caller goes on was
 valid when the call's arguments were evaluated. -/
 theorem returning_validity (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ReturningValidity R src ms := by

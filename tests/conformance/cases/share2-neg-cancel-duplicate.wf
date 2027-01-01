@@ -1,0 +1,7 @@
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h, t = &h {
+    set s^.fired = True();
+    let seen = t^.fired;
+  }
+  return unit;
+}

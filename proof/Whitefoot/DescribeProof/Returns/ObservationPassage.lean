@@ -102,7 +102,7 @@ theorem ParentSafe.spares {base c : Place}
   exact safe f hf cat y under
 
 theorem support_passage (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
     (within : ms <:+ m :: prior) (ended : R.CallEnded src s act ms p q a a1 args a2)

@@ -1,12 +1,11 @@
 //! Atomic targets and their ordinary reference, effect and scope judgments [SHARE-2].
 use super::super::super::model::{
-    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedShared, CheckedStatePath,
-    CheckedStatement, CheckedTarget, CheckedType, expression_children,
+    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedShared, CheckedStatement,
+    CheckedTarget, CheckedType, expression_children,
 };
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::calls::user::WAIT1_DECLARE_THE_CALLER_WAITING;
 use super::super::references::{HandleWatch, ReferenceInfo, ReferenceKind};
-use super::super::types::SelectedPlaceType;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::{ControlCounters, ControlScope, StatementResult};
 use crate::semantic::check::FunctionContext;
@@ -163,9 +162,10 @@ impl Checker<'_, '_> {
                 );
             };
             // [SHARE-2] at most one target's state may change more than once:
-            // the parts a statement changes together are one object's state. The other targets are only read, so two
-            // of them may name one object and no pair of places is compared.
-            if !self.types.settles_once(state) {
+            // the parts a statement changes together are one object's state. Two settling targets
+            // may name one object and no pair of places is compared.
+            let settles = self.types.settles_once(state);
+            if !settles {
                 if unsettled {
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,
@@ -211,7 +211,21 @@ impl Checker<'_, '_> {
             let local = block_bindings
                 .get_mut(&declaration.id())
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            local.read_only_state = read_only;
+            // Count targets by type, but judge each binding's authority at
+            // this instance, even for a sole or repeated handle [SHARE-2].
+            let declared_here = if let CheckedType::Nominal(id) = state {
+                let module = self.types.nominal_module(id);
+                module.is_some() && module == check_context.writing_module
+            } else {
+                false
+            };
+            local.read_only_state = if read_only {
+                Some(super::super::StateRestriction::SharedRead)
+            } else if settles && !declared_here {
+                Some(super::super::StateRestriction::ExternalSettling)
+            } else {
+                None
+            };
             local.handle_watch.clone_from(&watch);
             watches.push(watch);
             if let Some(reference) = block_bindings
@@ -235,10 +249,29 @@ impl Checker<'_, '_> {
                     .insert(node_path.clone(), ledger_site);
             }
             targets.push(CheckedTarget {
-                lock_order: self.types.atomic_type_order(state)?,
+                lock_order: {
+                    let order = self.types.atomic_type_order(state)?;
+                    #[cfg(test)]
+                    crate::semantic::instance_work::add(|c| {
+                        c.atomic_nodes += order.len();
+                        c.atomic_bytes += order.iter().map(String::len).sum::<usize>();
+                    });
+                    order
+                },
                 node_path,
                 ledger_name: declaration.spelling().to_owned(),
-                ledger_state: self.types.checked_type_name(state)?,
+                ledger_state: {
+                    #[cfg(test)]
+                    let (nodes, bytes) = crate::semantic::instance_work::display_work();
+                    let name = self.types.checked_type_name(state)?;
+                    #[cfg(test)]
+                    crate::semantic::instance_work::add(|c| {
+                        c.ledger_bytes += name.len();
+                        c.ledger_nodes += c.diagnostic - nodes;
+                        c.ledger_intermediate += c.display_bytes - bytes;
+                    });
+                    name
+                },
                 binding,
                 handle: Box::new(target.expression),
                 kept_by_place: false,
@@ -250,31 +283,6 @@ impl Checker<'_, '_> {
             });
             statement_roots.push(declaration.id());
         }
-        // Pairwise root relation, never a transitive class [SHARE-2].
-        for (declaration, target) in declarations.iter().zip(&targets) {
-            let mut aliases = Vec::new();
-            for other in &targets {
-                if self.types.types_unify(target.state, other.state)? {
-                    aliases.push(other.binding);
-                }
-            }
-            let reference = block_bindings
-                .get_mut(&declaration.id())
-                .and_then(|l| l.reference.as_mut())
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            reference.paths = reference.paths.with_aliases(&aliases);
-            self.body.reference_origins[target.binding.0 as usize] = Places::default();
-            self.body.record_reference(target.binding, reference);
-        }
-        // Each target's aliases as the header relates them: a body that
-        // rebinds a target's reference leaves the writes it made through the
-        // target's root that target's writes.
-        let header_aliases = targets
-            .iter()
-            .map(|target| {
-                targets_alias_declarations(&declarations, &block_bindings, target.binding)
-            })
-            .collect::<Vec<_>>();
         self.body.atomic_depth += 1;
         let first_write = self.body.atomic_writes.len();
         let keys = state_parts::watch_keys(&mut block_bindings);
@@ -284,10 +292,9 @@ impl Checker<'_, '_> {
         let writes = self.body.atomic_writes.split_off(first_write);
         let keys = state_parts::unchanged_keys(keys, &checked.statements, &mut block_bindings);
         let named_bindings = self.atomic_part_mentions(node)?;
-        for ((((target, place), aliases), declaration), watch) in targets
+        for (((target, place), declaration), watch) in targets
             .iter_mut()
             .zip(&places)
-            .zip(&header_aliases)
             .zip(&declarations)
             .zip(&watches)
         {
@@ -317,7 +324,7 @@ impl Checker<'_, '_> {
                 .writes
                 .iter()
                 .chain(guard.iter().flat_map(|g| g.1.writes.iter()))
-                .any(|(root, _)| aliases.contains(root));
+                .any(|(root, _)| *root == declaration.id());
             // [REL-3, STATE-1] once a `set` of the block, reachable or not, rebinds the binding, a place written
             // through it names its new target and no term of the block names
             // the state, so the state's invariants are unproved where the
@@ -452,7 +459,7 @@ impl Checker<'_, '_> {
                 live: true,
                 loop_depth,
                 compiler_updated: false,
-                read_only_state: false,
+                read_only_state: None,
                 reference: Some(reference),
                 refinement_witnesses: Vec::new(),
                 handle_watch: None,
@@ -500,33 +507,18 @@ impl Checker<'_, '_> {
             .first_child_with(node, Production::Expr)?
         {
             Some(expression_node) => {
+                self.body.checking_guard = true;
                 let condition =
-                    self.check_condition(context, expression_node, bindings, scope.loops.len())?;
-                if self.guard_has_decision_cell(&condition.expression)? {
+                    self.check_condition(context, expression_node, bindings, scope.loops.len());
+                self.body.checking_guard = false;
+                let unrepeatable = self.body.unrepeatable_guard_call.take();
+                let condition = condition?;
+                if let Some(call) = unrepeatable {
+                    let writes = self.guard_writes(&condition.expression);
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,
-                        expression_node,
-                        SemanticIssueKind::AtomicGuardDecisionCell {
-                            mechanical_fix: "read or claim the decision cell in the atomic body; use ordinary shared state for a waiting guard dependency",
-                        },
-                    );
-                }
-                if let Some((call, handle)) =
-                    self.guard_self_changing_part(&condition.expression)?
-                {
-                    let call = self
-                        .types
-                        .declarations
-                        .tree
-                        .node_with_path(&call)
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Share2,
-                        call,
-                        SemanticIssueKind::AtomicGuardReadsSelfChanging {
-                            handle,
-                            mechanical_fix: SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD,
-                        },
+                        call.node,
+                        call.issue(writes),
                     );
                 }
                 if self.guard_writes(&condition.expression) {
@@ -549,58 +541,6 @@ impl Checker<'_, '_> {
             .children_with(node, Production::Stmt)?;
         let block = self.check_block(context, &statements, bindings, counters, scope)?;
         Ok((guard, block))
-    }
-
-    /// [SHARE-2, PRE-2] the call of a guard whose row reads or writes a path
-    /// whose type is or has a self-changing host handle part, with that part.
-    /// A guard's `expr` holds at most one call, whose arguments are atoms
-    /// [GRAM-5, GRAM-9], so the walk finds at most that call and the site is
-    /// unique. A row path is rooted at one of the
-    /// callee's reference parameters, so its type is the one the caller's
-    /// projected path has [EFF-5]; a formal's row is rebased to the selected
-    /// callee's parameters [FN-4].
-    fn guard_self_changing_part(
-        &self,
-        expression: &CheckedExpression,
-    ) -> Result<Option<(crate::NodePath, String)>, CheckStop> {
-        for child in expression_children(expression) {
-            if let Some(found) = self.guard_self_changing_part(child)? {
-                return Ok(Some(found));
-            }
-        }
-        let CheckedExpression::UserCall {
-            function,
-            formal_effects,
-            call,
-            ..
-        } = expression
-        else {
-            return Ok(None);
-        };
-        let signature = self
-            .types
-            .signatures
-            .get(function.0 as usize)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let paths: Vec<&CheckedStatePath> = match formal_effects {
-            Some(effects) => effects.reads.iter().chain(&effects.writes).collect(),
-            None => signature
-                .declared_effects
-                .reads
-                .iter()
-                .chain(&signature.declared_effects.writes)
-                .collect(),
-        };
-        for path in paths {
-            let ty = match self.types.effect_path_selected(path, signature)? {
-                SelectedPlaceType::Value(ty) | SelectedPlaceType::Range(ty) => ty,
-                SelectedPlaceType::UnresolvedWindowElement => continue,
-            };
-            if let Some(handle) = self.types.first_self_changing_part(ty)? {
-                return Ok(Some((call.clone(), handle)));
-            }
-        }
-        Ok(None)
     }
 
     /// [SHARE-2, PAR-1] whether a guard's footprint writes a path: a call in
@@ -643,42 +583,4 @@ impl Checker<'_, '_> {
             .into_iter()
             .any(|child| self.guard_writes(child))
     }
-
-    fn guard_has_decision_cell(&self, expression: &CheckedExpression) -> Result<bool, CheckStop> {
-        if let CheckedExpression::UserCall { function, .. } = expression
-            && self.types.decision_cell_boundary(*function)?
-        {
-            return Ok(true);
-        }
-        for child in expression_children(expression) {
-            if self.guard_has_decision_cell(child)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-}
-
-fn targets_alias_declarations(
-    declarations: &[&crate::DeclarationRecord],
-    bindings: &HashMap<DeclarationId, LocalBinding>,
-    binding: BindingId,
-) -> Vec<DeclarationId> {
-    let aliases = declarations
-        .iter()
-        .filter_map(|d| bindings.get(&d.id()))
-        .find(|l| l.binding == binding)
-        .and_then(|l| l.reference.as_ref())
-        .and_then(|r| r.paths.leading())
-        .map(|place| place.atomic_aliases)
-        .unwrap_or_default();
-    declarations
-        .iter()
-        .filter(|d| {
-            bindings
-                .get(&d.id())
-                .is_some_and(|l| aliases.contains(&l.binding))
-        })
-        .map(|d| d.id())
-        .collect()
 }

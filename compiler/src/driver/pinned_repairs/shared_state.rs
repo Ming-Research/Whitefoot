@@ -6,6 +6,73 @@ use super::RepairPair;
 
 pub(super) const SHARED_STATE: &[RepairPair] = &[
     RepairPair {
+        name: "cancel-state-write.wf",
+        rejected: br#"fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    set s^.fired = True();
+  }
+  return unit;
+}
+"#,
+        rule: "SHARE-2",
+        sentences: &[
+            "]: ReadonlyWriteTarget\n",
+            "\n  spelling: settling state outside its declaring module\n",
+            "\n  mechanical_fix: read this state without writing or consuming it; to fire cancellation, call cancel_fire on the source outside the atomic statement\n",
+        ],
+        repaired: &[
+            br#"fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    let seen = s^.fired;
+  }
+  return unit;
+}
+"#,
+            include_bytes!(
+                "../../../../tests/conformance/cases/cancel-guard-run-fired-before-entry.wf"
+            ),
+        ],
+    },
+    RepairPair {
+        name: "atomic-guard-scan.wf",
+        rejected: br#"fn finished(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) {
+  let keys = key_set_new(capacity: 1_u64);
+  let next = map_scan::<u8>(map: table, cursor: 0_u64, count: 1_u64, keys: &keys);
+  return next == 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let empty = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move empty);
+  atomic t = &store when finished(table: t) {
+    return std::process::exit_status(code: 0_u8);
+  }
+}
+"#,
+        rule: "SHARE-2",
+        sentences: &[
+            "]: AtomicGuardNotRepeatable\n",
+            "\n  mechanical_fix: declare `repeatable` after the callee's effect row, when its body calls only repeatable functions and makes, moves out of and releases no storage; or move the call into the atomic block and test its result there if the statement need not wait for it; or, to wait for a time, wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
+        ],
+        repaired: &[br#"fn finished(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) {
+  let keys = key_set_new(capacity: 1_u64);
+  let next = map_scan::<u8>(map: table, cursor: 0_u64, count: 1_u64, keys: &keys);
+  return next == 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let empty = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move empty);
+  atomic t = &store {
+    if finished(table: t) {
+      return std::process::exit_status(code: 0_u8);
+    }
+    return std::process::exit_status(code: 1_u8);
+  }
+}
+"#],
+    },
+    RepairPair {
         name: "atomic-second-target.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u8>(value: 0_u8);

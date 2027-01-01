@@ -151,7 +151,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} {m : Machine Sourc
 /-- An activation at a point inside the block of an atomic statement has a record:
 it executed a row before, since none begins inside a block. -/
 theorem recorded_inside {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree}
     (found : (R.source src).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body c = some t) (kind : t.stmt.prod = "atomic_stmt")
@@ -183,7 +183,7 @@ theorem recorded_inside {w : Witness R} {permits : HostPermits} {m : Machine Sou
 /-- Inside the block of an atomic statement the activation's record places the
 root of the statement's object at the state of the object the activation last began
 the statement on. -/
-theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered) :
+theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : RunsCovered) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length ≤ N →
       LandsAt w permits src env entryStart received m → DescribedSoFar (R := R) src env entryStart received m prior →
       ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → ∀ (fn : SourceFn) (c : SPos) (t : Tree) (x : String)
@@ -361,7 +361,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : StepSta
 statement's object at the state of the object the activation last began the
 statement on. -/
 theorem placed_inside {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree} {x : String} {target : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body c = some t)
     (kind : t.stmt.prod = "atomic_stmt") (targets : (x, target) ∈ atomicTargets t.stmt)

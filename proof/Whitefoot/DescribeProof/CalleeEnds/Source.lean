@@ -50,8 +50,8 @@ theorem source_end {w : Witness R} {permits : HostPermits}
   · exact inPlace.ends (so.before _ ret.before) s h under ret.ready ret.running call store events rs row
   · exact forms.ends (so.before _ ret.before) s h under ret.ready inside ret.running ordinary call store events rs row
 
-theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (sound : DerivesSound (R.setting src) (R.derives src))
+theorem source_result (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (sound : DerivesCountedSound (R.setting src) (R.derives src))
     (returned : ReturnedReferenceValid R src env start m prior)
     (ret : FrameReturns R src prior s under n later h rs atEnd) (plain : h.point.returnsMember = false)
     {f : SourceFn} (hf : f ∈ (R.source src).fns) (fn : f.name = h.point.fn)
@@ -76,6 +76,8 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
           (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName e.name)) →
         HeldAgree initial a1.store e.held → HeldAgree final atEnd.store e.held →
         ∀ early, PassedThere (R.setting src) initial final hist early e)
+    (counts : ReturnCounts (R.setting src) info
+      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (firstSame : ConstantsKept (R.setting src).toRelSetting first.store a1.store)
     (kept : ConstantsKept (R.setting src).toRelSetting a1.store a2.store)
     (old : ∀ e ∈ params, HeldAgree first.store a1.store e.held)
@@ -90,20 +92,19 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
   have here := point.trans fn.symm
   have initial := endReads.1.trans initialStore
   rw [← initial] at firstSame old
-  have code := acceptedCodeFormed R src accepts reads
   have run := exit_run trace
-  obtain ⟨st, w, hs, along, cover, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers code run
+  obtain ⟨st, w, hs, along, cover, _⟩ := covered R src accepts reads laws sound.sound _ _ _ run
   have content := evaluate st hs w along cover
   have fold : StoresFold a := by
     refine storesFold_of_run (c := R.symbolic src) (derives := R.derives src) ?_ run ⟨w, along⟩
     intro p b inputs reached _ _
-    obtain ⟨u, v, state, held, cov, _⟩ := covered _ _ _ _ _ _ laws sound accepts.headers code reached
+    obtain ⟨u, v, state, held, cov, _⟩ := covered R src accepts reads laws sound.sound _ _ _ reached
     exact ⟨u, v, state, held, cov⟩
   have resultTy : ((R.stateParams src).declared f.name).map (·.resultTy) = some info.resultTy := by
     obtain ⟨d, decl, _, _, ty⟩ := declared
     rw [← callee, decl, ty]
     rfl
-  have produced := traced_exit_value covered accepts reads laws sound hf resultTy hx here trace hs
+  have produced := traced_exit_value covered accepts reads laws sound.sound hf resultTy hx here trace hs
   have record := exit_record accepts reads laws hf entry entered.formed hs here
   have saved := KnownReferents.entry_kept accepts reads laws hf entry entered.formed hs here cover
   obtain ⟨read, proved⟩ := checked_exit accepts reads hf entry declared callee contract hx here hs record.wf
@@ -135,10 +136,10 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
     refine there e he through ref a.entry a.store a.history ?_ earlier
       (fun y hy => (later y hy).trans (now e he through y hy))
     rw [valid, history e he ref, atEntry e he ((parameter_held formed args he).2 ref)]
-  refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree ?_
+  refine result_of_exit (a := a) laws reads shape args named ⟨_, value⟩ hasType firstSame same agree counts ?_
   refine derived laws sound entered.formed shape contract entered.params.symm apart
     (fun y t k hk => (reads.constants y t k hk).1) record read cover saved fold ?_ frame' atEntry named.2
-    ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) available
+    ⟨_, value⟩ (fun _ he => (parameter_held formed args he).1) available counts
     (ex := x.info) (number := fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant))
     (fun _ => rfl) ?_ proved ?_
   · intro y hy
@@ -150,12 +151,13 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
   · intro ns selected
     obtain ⟨k, listed, node⟩ := produced.variants ns selected
     exact ⟨_, k, value, node.content record.wf content, listed⟩
-  · intro o ho t ht y early through param fresh
+  · intro o ho t ht y early through param fresh physical
     have owed : R.OwedAtEnd src sig o := by
       rcases List.mem_append.1 ho with post | inv
       · exact .inl ⟨x.info, fun rt => ((R.setting src).variants info.resultTy).bind (indexIn rt.variant), post⟩
       · exact .inr ⟨q, p, before, info, after, into, name, contract, inv⟩
     exact EndReads.valid endReads startAt fn param (atEntry := early)
-      (returned s under n later h rs atEnd ret plain _ sig startAt fn o owed t ht y early through param fresh)
+      (returned s under n later h rs atEnd ret plain _ sig startAt fn o owed t ht y early through param fresh
+        ⟨q, p, before, info, after, into, name, contract, physical⟩)
 
 end Kernel.DescribeProof.CalleeEnds

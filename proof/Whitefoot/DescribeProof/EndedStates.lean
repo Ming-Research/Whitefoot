@@ -43,7 +43,7 @@ store root (the last conjunct of `ActTaken` for that act). This holds at
 the first point of the block and throughout it, even if its reference
 binding has since changed. -/
 theorem atomic_whole {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {b : SPos} {t target : Tree} {x : String}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body b = some t)
     (kind : t.stmt.prod = "atomic_stmt") (mem : (x, target) ∈ atomicTargets t.stmt)
@@ -63,7 +63,7 @@ theorem counted {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
 /-- Where the statement at `b` began on an object, the edge of its first row gave
 the state the root of the object at the statement's one state type. -/
 theorem began_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} (h : RunsAt w permits src env start received n)
-    (covered : StepStaysCovered) {later : List (Machine SourcePt)}
+    (covered : RunsCovered) {later : List (Machine SourcePt)}
     (described : R.Described src env start (n :: later)) {s : StrandId} {g : Frame SourcePt} (ready : Ready n s g)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : g.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt")
@@ -96,7 +96,7 @@ theorem types_judged (accepts : R.Accepts src) : typeInvariantRejections (R.symb
   exact (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).1).1).2
 
 /-- An activation executes the rows of one function. -/
-theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered) :
+theorem one_function {w : Witness R} {permits : HostPermits} (covered : RunsCovered) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length ≤ N →
       RunsAt w permits src env start received m →
       DescribedSoFar (R := R) src env start received m prior → ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f →
@@ -169,7 +169,7 @@ theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStay
 state the root of the statement's object there, by an act with the statement's one
 state type. -/
 theorem began_act {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
@@ -190,7 +190,7 @@ theorem began_act {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
 /-- Recover a source binding for this particular member of the holding
 list. Its row wrote the binding, even if another binding names it too. -/
 theorem target_for {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
+    (covered : RunsCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
     {i : ObjId} (held : i ∈ os) {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t : Tree}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt") :
@@ -252,7 +252,7 @@ structure Ended (R : Reader) (src : SourceProgram) (prior : List (Machine Source
 /-- A step that lets go of an object completes an atomic statement, and leaves the
 object's state as the statement's type asks. -/
 theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt}
-    (h : LandsAt w permits src env start received m') (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m') (covered : RunsCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) {from_ : StepSource}
     (step : stepAt (R.started src start received) env m from_ = some m') {o : ObjId} {y : Strand SourcePt}
@@ -415,7 +415,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
 /-- The last beginning before completion actually stepped into a wait. If a
 different strand had stepped, the same beginning would still be ready. -/
 theorem Ended.waited {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
-    (covered : StepStaysCovered) {m' : Machine SourcePt} {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) {m' : Machine SourcePt} {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {o : ObjId} {fn : SourceFn} {b : SPos} {t target : Tree}
     {x : String} {ty : (R.setting src).Ty} (E : Ended R src prior m' o f fn b t x target ty) :
     ∃ n rest g st0 acts ver site, (n :: rest) <:+ (m :: prior) ∧ Reader.WaitsOn n s g o ∧

@@ -1,5 +1,5 @@
 //! Frozen content eligibility and consuming-place admission [SHARE-1], and
-//! the part walk that also finds a self-changing host handle [SHARE-2].
+//! the part walk its eligibility reads.
 
 use std::collections::{HashMap, HashSet};
 
@@ -55,28 +55,15 @@ impl TypeContext<'_> {
         })
     }
 
-    /// [SHARE-2, PRE-2] the first part of `ty`, `ty` included, that is a
-    /// self-changing host handle, in the same walk as frozen content. A
-    /// shared handle is a part without parts of its own: its state is reached
-    /// only through an atomic statement's target. A map's entries are its
-    /// elements [SHARE-1, OP-4], so a path of type `ConcurrentHashMap<V>`
-    /// has each entry's `Option<V>` and its parts as parts.
-    pub(super) fn first_self_changing_part(
-        &self,
-        ty: CheckedType,
-    ) -> Result<Option<String>, CheckStop> {
-        self.first_part(ty, false, |types, ty| {
-            let CheckedType::Nominal(id) = ty else {
-                return Ok(false);
-            };
-            if !matches!(types.nominal(id)?.kind, CheckedNominalKind::Opaque) {
-                return Ok(false);
-            }
-            Ok(types.host_opaque_template(id)?.is_some_and(|host| {
-                super::super::kernel::property::TABLE
-                    .changes_by_itself(&host.module.join("/"), host.name)
-            }))
-        })
+    /// Whether `id` is a clock of `std::time`, whose reading the host changes
+    /// [PRE-2].
+    pub(super) fn is_clock(&self, id: super::super::model::NominalId) -> Result<bool, CheckStop> {
+        if !matches!(self.nominal(id)?.kind, CheckedNominalKind::Opaque) {
+            return Ok(false);
+        }
+        Ok(self.host_opaque_template(id)?.is_some_and(|host| {
+            host.module == ["time"] && matches!(host.name, "Clock" | "WallClock")
+        }))
     }
 
     /// [SHARE-1] the first part of `state`, `state` included, that is the
@@ -127,39 +114,81 @@ impl TypeContext<'_> {
     /// the walk goes on through the state behind each object handle. A frozen object's content is
     /// no part of its handle [PROV-6]; each `Frozen<T>` instance has its own content judged
     /// [SHARE-1].
-    fn first_part(
+    pub(super) fn first_part(
         &self,
         ty: CheckedType,
         object_states: bool,
         stops: impl Fn(&Self, CheckedType) -> Result<bool, CheckStop>,
     ) -> Result<Option<String>, CheckStop> {
-        let mut pending = vec![(ty, self.checked_type_name(ty)?)];
+        #[derive(Clone, Copy)]
+        enum Step<'a> {
+            Root,
+            Field(&'a str),
+            Payload(&'a str, &'a str),
+            Element,
+            State,
+        }
+        let root = ty;
+        let mut pending = vec![(ty, 0, Step::Root)];
+        let mut path = Vec::new();
         let mut seen = HashSet::new();
-        while let Some((ty, path)) = pending.pop() {
+        while let Some((ty, depth, step)) = pending.pop() {
+            #[cfg(test)]
+            super::instance_work::add(|c| c.frozen_visits += 1);
             if !seen.insert(ty) {
                 continue;
             }
+            // Pending siblings share their parent's path until one is selected.
+            path.truncate(depth);
+            path.push(step);
             if stops(self, ty)? {
-                return Ok(Some(path));
+                #[cfg(test)]
+                let (nodes, bytes) = super::instance_work::display_work();
+                let mut text = self.checked_type_name(root)?;
+                #[cfg(test)]
+                super::instance_work::add(|c| {
+                    c.path_nodes += c.diagnostic - nodes;
+                    c.path_intermediate += c.display_bytes - bytes;
+                });
+                for step in path {
+                    match step {
+                        Step::Root => {}
+                        Step::Field(name) => {
+                            text.push('.');
+                            text.push_str(name);
+                        }
+                        Step::Payload(variant, name) => {
+                            text.push('.');
+                            text.push_str(variant);
+                            text.push('.');
+                            text.push_str(name);
+                        }
+                        Step::Element => text.push_str("[element]"),
+                        Step::State => text.push_str("[state]"),
+                    }
+                }
+                #[cfg(test)]
+                super::instance_work::add(|c| c.path_bytes += text.len());
+                return Ok(Some(text));
             }
             match ty {
                 CheckedType::Nominal(id) => match &self.nominal(id)?.kind {
                     CheckedNominalKind::Shared { state, shape } => {
                         if let CheckedShared::Map { entry } = shape {
-                            pending.push((*entry, format!("{path}[element]")));
+                            pending.push((*entry, path.len(), Step::Element));
                         }
                         if object_states && matches!(shape, CheckedShared::Object) {
-                            pending.push((*state, format!("{path}[state]")));
+                            pending.push((*state, path.len(), Step::State));
                         }
                     }
                     CheckedNominalKind::Opaque => {}
                     CheckedNominalKind::Box { content, .. } if content.is_frozen() => {}
                     CheckedNominalKind::Box { content, .. } => {
-                        pending.push((content.read(), format!("{path}.inner")))
+                        pending.push((content.read(), path.len(), Step::Field("inner")))
                     }
                     CheckedNominalKind::Struct { fields } => {
                         for field in fields.iter().rev() {
-                            pending.push((field.ty, format!("{path}.{}", field.name)));
+                            pending.push((field.ty, path.len(), Step::Field(&field.name)));
                         }
                     }
                     CheckedNominalKind::Enum { variants } => {
@@ -167,7 +196,8 @@ impl TypeContext<'_> {
                             for field in variant.fields.iter().rev() {
                                 pending.push((
                                     field.ty,
-                                    format!("{path}.{}.{}", variant.name, field.name),
+                                    path.len(),
+                                    Step::Payload(&variant.name, &field.name),
                                 ));
                             }
                         }
@@ -178,7 +208,7 @@ impl TypeContext<'_> {
                 | CheckedType::Buffer { element }
                 | CheckedType::Segments { element }
                 | CheckedType::Entries { element } => {
-                    pending.push((self.element_type(element)?, format!("{path}[element]")))
+                    pending.push((self.element_type(element)?, path.len(), Step::Element))
                 }
                 _ => {}
             }

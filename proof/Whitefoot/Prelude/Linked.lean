@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Prelude.Statements
+public import Whitefoot.Prelude.LinkedSource
 
 /-!
 # Supplied definitions stay in their function (PRE-1)
@@ -30,6 +31,24 @@ inductive PrivateControl (a : ActId) (next : P) : Control P → Prop where
   | exit {ends work} (own : ∀ p ∈ work, ∃ x, p.1 = Place.binding a x) :
       PrivateControl a next (.scopeExit ends work next)
 
+/-- The set of these controls without the point they go on at. In
+particular, a well-defined atomic test is not a supplied action. -/
+def SuppliedAction (a : ActId) : Control P → Prop
+  | .create _ _ _ dest _ | .share _ dest _ | .input dest _ => dest = resultPlace a
+  | .close handle dest _ => (∃ x, handle = Place.binding a x) ∧ dest = resultPlace a
+  | .scopeExit _ work _ => ∀ p ∈ work, ∃ x, p.1 = Place.binding a x
+  | _ => False
+
+theorem PrivateControl.action {a : ActId} {next : P} {ctl : Control P} (h : PrivateControl a next ctl) :
+    SuppliedAction a ctl ∧ ctl.memberEntries = [] ∧ ctl.continuations = [next] := by
+  cases h with
+  | create | share | input => exact ⟨rfl, rfl, rfl⟩
+  | close => exact ⟨⟨⟨_, rfl⟩, rfl⟩, rfl, rfl⟩
+  | exit own => exact ⟨own, rfl, rfl⟩
+
+theorem SuppliedAction.own {a : ActId} {ctl : Control P} (h : SuppliedAction a ctl) : ownedByNoKind ctl := by
+  cases ctl <;> simp [SuppliedAction, ownedByNoKind] at h ⊢
+
 /-- A supplied row returns a single value or uses a private control
 with an existing continuation. -/
 def Ends (next : P) (cont : Prop) (a : ActId) (ctl : Control P) : Prop :=
@@ -37,6 +56,17 @@ def Ends (next : P) (cont : Prop) (a : ActId) (ctl : Control P) : Prop :=
 
 abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
   RowEnds ctl (fun why => ¬ L6Stuck why) row
+
+/-- What an ending says about ownership and edges, without the form of the control. -/
+theorem Ends.edges {next : P} {cont : Prop} {a : ActId} {ctl : Control P} (h : Ends next cont a ctl) :
+    (SuppliedAction a ctl ∧ ctl.memberEntries = [] ∧ ∀ n ∈ ctl.continuations, n = next ∧ cont) ∨
+      ∃ v, ctl = .ret [v] := by
+  rcases h with ⟨privateCtl, more⟩ | ret
+  · obtain ⟨own, members, only⟩ := privateCtl.action
+    refine .inl ⟨own, members, fun n hn => ⟨?_, more⟩⟩
+    rw [only] at hn
+    exact List.mem_singleton.mp hn
+  · exact .inr ret
 
 /-- Take the row apart until a builder with its own lemma is met. -/
 local macro "row_ends" : tactic => `(tactic|
@@ -179,13 +209,13 @@ private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
   · row_ends
 
 private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
-    ∀ (i : Nat) (vs : List Owned) (next : Row P), Fine ctl next →
+    ∀ (i : Nat) (vs : List Owned) (next : Row P), (vs.length = ws.length → Fine ctl next) →
       Fine ctl (writeWindows op at_ i ws vs next) := by
   induction ws with
   | nil =>
     intro i vs next h
     cases vs with
-    | nil => simpa only [writeWindows] using h
+    | nil => simpa only [writeWindows] using h rfl
     | cons =>
       unfold writeWindows
       row_ends
@@ -196,13 +226,27 @@ private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Pl
       unfold writeWindows
       row_ends
     | cons v vs =>
+      have rest := ih (i + 1) vs next (fun eq => h (congrArg Nat.succ eq))
       unfold writeWindows
       dsimp only
       split
-      · exact .write _ _ _ (ih _ _ _ h)
+      · exact .write _ _ _ rest
       · split
-        · exact shortenWindow_ends _ _ _ _ (ih _ _ _ h)
-        · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
+        · exact shortenWindow_ends _ _ _ _ rest
+        · exact extendWindow_ends _ _ _ _ _ rest
+
+/-- A mismatch stops before the final row, independently of what that
+row does and of which windows use incremental writes. -/
+theorem writeWindows_count {op : WinOp} {index : Option Nat} {i : Nat}
+    {ws : List (Place × Owned)} {vs : List Owned} {last : Row P}
+    {reach : StrandReach} {s t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow reach (writeWindows op index i ws vs last) s acc = .ok t events c) :
+    vs.length = ws.length := by
+  by_cases same : vs.length = ws.length
+  · exact same
+  exfalso
+  exact RowEnds.exec (writeWindows_ends (ctl := fun _ => False) op index ws i vs last
+    (fun eq => (same eq).elim)) ran
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg
@@ -226,6 +270,210 @@ private theorem takeArgs_ends (tc : TypeCells Ty) (a : ActId) (ps : List (Bounda
     exact takeArg_ends _ _ _ _ fun _ => ih _ fun _ => h _
 
 end builders
+
+/-- Parameter accesses up to the start of the actual operation. Each
+consumption changes the store for all later parameters. -/
+inductive ArgumentSteps (tc : TypeCells Ty) (a : ActId) (reach : StrandReach) :
+    Store → List (BoundaryParam Ty) → List Held → List RowEvent → Store → Prop where
+  | nil {s} : ArgumentSteps tc a reach s [] [] [] s
+  | cons {s t u : Store} {ps hs es h} {p : BoundaryParam Ty} {q : Place} {kind : AccessKind} :
+      q = (Place.binding a p.name).redirectBy reach.redirect →
+      s.get? q = some h →
+      (if p.mode == .owned && !tc.copy p.type then kind = .consume ∧ s.put q none = some t
+       else kind = .read ∧ t = s) →
+      ArgumentSteps tc a reach t ps hs es u →
+      ArgumentSteps tc a reach s (p :: ps) (h :: hs) (.access { kind, place := q } none :: es) u
+
+theorem takeArgs_ran {tc : TypeCells Ty} {a : ActId} {reach : StrandReach}
+    {s t : Store} {acc events : List RowEvent} {c : Control P}
+    {ps : List (BoundaryParam Ty)} {k : List Held → Row P}
+    (ran : execRow reach (takeArgs tc a ps k) s acc = .ok t events c) :
+    ∃ hs es u, ArgumentSteps tc a reach s ps hs es u ∧
+      execRow reach (k hs) u (acc ++ es) = .ok t events c := by
+  induction ps generalizing s acc k with
+  | nil => exact ⟨[], [], s, .nil, by simpa only [takeArgs, List.append_nil] using ran⟩
+  | cons p ps ih =>
+    simp only [takeArgs, takeArg] at ran
+    split at ran
+    · rename_i moves
+      simp only [execRow] at ran
+      split at ran
+      · rename_i h s' _ got put
+        obtain ⟨hs, es, u, steps, last⟩ := ih ran
+        refine ⟨h :: hs, _, u, .cons (kind := .consume) rfl got ?_ steps, ?_⟩
+        · rw [ite_eq_left moves]
+          exact ⟨rfl, put⟩
+        · simpa only [List.append_assoc, List.singleton_append, Bool.false_eq_true, ↓reduceIte] using last
+      · cases ran
+    · rename_i reads
+      simp only [execRow] at ran
+      split at ran
+      · rename_i h _ got
+        obtain ⟨hs, es, u, steps, last⟩ := ih ran
+        refine ⟨h :: hs, _, u, .cons (kind := .read) rfl got ?_ steps, ?_⟩
+        · rw [ite_eq_right reads]
+          exact ⟨rfl, rfl⟩
+        · simpa only [List.append_assoc, List.singleton_append] using last
+      · cases ran
+
+/-- The values and window addresses collected in argument order. The
+address used for a read is redirected by the running strand. The write
+builder receives the original address so it redirects it just once. -/
+inductive OperandReads (reach : StrandReach) (s : Store) :
+    List Held → List Owned → List (Place × Owned) → List RowEvent → Prop where
+  | nil : OperandReads reach s [] [] [] []
+  | value {hs vs ws es v} : OperandReads reach s hs vs ws es →
+      OperandReads reach s (.owned v :: hs) (v :: vs) ws es
+  | window {hs vs ws es} {p : Place} {ks v} :
+      s.get? (p.redirectBy reach.redirect) = some (.owned v) →
+      OperandReads reach s hs vs ws es →
+      OperandReads reach s (.ref p ks :: hs) (v :: vs) ((p, v) :: ws)
+        (.access { kind := .read, place := p.redirectBy reach.redirect } none :: es)
+
+/-- Transport actual reads back to the saved entry. Only referenced
+operands need a store comparison. A consumed value comes from the
+argument list itself. -/
+theorem OperandReads.at_entry {σ : StateSetting} {reach : StrandReach} {s entry : Store}
+    {hs : List Held} {vs : List Owned} {ws : List (Place × Owned)} {es : List RowEvent}
+    (reads : OperandReads reach s hs vs ws es) {params : List (RootEntry σ.toRelSetting)}
+    (args : params.map (·.held) = hs)
+    (refs : ∀ e ∈ params, ∀ p ks, e.held = .ref p ks →
+      (∃ ty, σ.referent e.ty = some ty) ∧ entry.get? p = s.get? (p.redirectBy reach.redirect)) :
+    ∃ os, params.mapM (storeOperand σ entry) = some os ∧ os.map (·.2) = vs ∧
+      windowPlaces (σ := σ) params = ws.map Prod.fst := by
+  induction reads generalizing params with
+  | nil =>
+    cases params with
+    | nil => exact ⟨[], rfl, rfl, rfl⟩
+    | cons => cases args
+  | @value _ _ _ _ v _ ih =>
+    cases params with
+    | nil => cases args
+    | cons e ps =>
+      simp only [List.map_cons, List.cons.injEq] at args
+      obtain ⟨held, tail⟩ := args
+      obtain ⟨os, found, values, places⟩ := ih tail (fun x hx => refs x (List.mem_cons_of_mem _ hx))
+      refine ⟨(e.ty, v) :: os, ?_, ?_, ?_⟩
+      · rw [List.mapM_cons, found]
+        simp [storeOperand, held]
+      · simp only [List.map_cons, values]
+      · simpa [windowPlaces, held] using places
+  | @window _ _ _ _ _ _ v got _ ih =>
+    cases params with
+    | nil => cases args
+    | cons e ps =>
+      simp only [List.map_cons, List.cons.injEq] at args
+      obtain ⟨held, tail⟩ := args
+      obtain ⟨⟨ty, referent⟩, same⟩ := refs e (List.mem_cons_self ..) _ _ held
+      obtain ⟨os, found, values, places⟩ := ih tail (fun x hx => refs x (List.mem_cons_of_mem _ hx))
+      refine ⟨(ty, v) :: os, ?_, ?_, ?_⟩
+      · rw [List.mapM_cons, found]
+        simp [storeOperand, held, referent, ownedAt, same, got]
+      · simp only [List.map_cons, values]
+      · simpa [windowPlaces, held] using places
+
+theorem operands_ran {reach : StrandReach} {s t : Store} {acc events : List RowEvent}
+    {c : Control P} {args : List Held} {k : List Owned → List (Place × Owned) → Row P}
+    (ran : execRow reach (operands args k) s acc = .ok t events c) :
+    ∃ vs ws es, OperandReads reach s args vs ws es ∧
+      execRow reach (k vs ws) s (acc ++ es) = .ok t events c := by
+  induction args generalizing k acc with
+  | nil => exact ⟨[], [], [], .nil, by simpa only [operands, List.append_nil] using ran⟩
+  | cons x xs ih =>
+    cases x with
+    | range => simp [operands, execRow] at ran
+    | owned v =>
+      unfold operands at ran
+      obtain ⟨vs, ws, es, reads, rest⟩ := ih ran
+      exact ⟨v :: vs, ws, es, .value reads, rest⟩
+    | ref p ks =>
+      simp only [operands, execRow] at ran
+      split at ran
+      · rename_i h _ held
+        cases h with
+        | owned v =>
+          obtain ⟨vs, ws, es, reads, rest⟩ := ih ran
+          exact ⟨v :: vs, (p, v) :: ws, _, .window held reads,
+            by simpa only [List.append_assoc, List.singleton_append] using rest⟩
+        | ref => simp [execRow] at ran
+        | range => simp [execRow] at ran
+      · cases ran
+
+/-- Only clear stages releases. Other non-consuming rows return the
+evaluator's own result in the same step. -/
+def WindowExit (tc : TypeCells Ty) (a : ActId) (tys : List Ty) (row : WindowRow)
+    (out : WinResult) (next : P) (ctl : Control P) : Prop :=
+  if row.op == .clear then
+    let owners := clearedOwners out.released
+    ∃ elem, tys.head?.bind winElem = some elem ∧
+      ctl = .scopeExit (owners.map (·.1))
+        (owners.map fun x => (Place.binding a x.1, releaseWalk tc elem)) next
+  else ctl = .ret [out.result]
+
+/-- The actual non-consuming operation ran its evaluator on precisely
+the operands it read, and installed one output per window parameter.
+This includes clear before its deferred releases. -/
+theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
+    {a : ActId} {args : List Held} {next : P} {reach : StrandReach}
+    {s t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow reach (window tc row tys a args next) s acc = .ok t events c) :
+    ∃ vs ws es out, OperandReads reach s args vs ws es ∧
+      row.eval Layouts.machine tys vs = some out ∧ out.windows.length = ws.length ∧
+      execRow reach (windowEdits tc row tys a vs ws out next) s (acc ++ es) = .ok t events c ∧
+      WindowExit tc a tys row out next c := by
+  unfold window at ran
+  obtain ⟨vs, ws, es, reads, rest⟩ := operands_ran ran
+  split at rest
+  · cases rest
+  · rename_i out evaluated
+    refine ⟨vs, ws, es, out, reads, evaluated, ?_, rest, ?_⟩
+    · unfold windowEdits at rest
+      exact writeWindows_count rest
+    unfold windowEdits at rest
+    refine RowEnds.exec (writeWindows_ends (ctl := WindowExit tc a tys row out next) _ _ _ _ _ _ ?_) rest
+    intro _
+    unfold WindowExit
+    split
+    · split
+      · rename_i elem found
+        unfold clearExit
+        exact foldr_ends (fun _ _ h => .write _ _ _ h) (.finish _ ⟨elem, found, rfl⟩) _
+      · row_ends
+    · exact .finish _ rfl
+
+/-- Freeing consumes the owner through the scope exit. The evaluator
+already succeeded on the value read before that exit. -/
+theorem freeEmpty_evaluated {tc : TypeCells Ty} {ty : Ty} {a : ActId} {x : String}
+    {next : P} {reach : StrandReach} {s t : Store} {acc events : List RowEvent} {c : Control P}
+    (ran : execRow reach (freeEmpty tc ty a x next) s acc = .ok t events c) :
+    ∃ v, s.get? ((Place.binding a x).redirectBy reach.redirect) = some (.owned v) ∧
+      winFreeEmpty.eval Layouts.machine [ty] [v] = some { windows := [], result := .unit } ∧
+      t = s ∧ c = .scopeExit [x] [(Place.binding a x, releaseWalk tc ty)] next := by
+  simp only [freeEmpty, execRow] at ran
+  split at ran
+  · rename_i h _ held
+    cases h with
+    | owned v =>
+      dsimp only at ran
+      by_cases ok : (winFreeEmpty.eval Layouts.machine [ty] [v]).isSome = true
+      · rw [ite_eq_left ok] at ran
+        cases ran
+        refine ⟨v, held, ?_, rfl, rfl⟩
+        obtain ⟨out, evaluated⟩ := Option.isSome_iff_exists.mp ok
+        have shape : out = { windows := [], result := .unit } := by
+          change (freeEmptyView Layouts.machine ty v).bind
+            (fun view => if view.len == 0 then some { windows := [], result := .unit } else none) =
+              some out at evaluated
+          obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.mp evaluated
+          split at got
+          · exact (Option.some.inj got).symm
+          · cases got
+        exact evaluated.trans (congrArg some shape)
+      · rw [ite_eq_right ok] at ran
+        cases ran
+    | ref => cases ran
+    | range => cases ran
+  · cases ran
 
 /-! ## The operations -/
 
@@ -349,7 +597,8 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
   refine operands_ends _ _ fun vs ws => ?_
   split
   · row_ends
-  · refine writeWindows_ends _ _ _ _ _ _ ?_
+  · unfold windowEdits
+    refine writeWindows_ends _ _ _ _ _ _ fun _ => ?_
     split
     next clear =>
       split
@@ -419,7 +668,7 @@ structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : P) : Pro
   at_ : d.entry = entry
   results : fn.boundary.results.length = 1
   first : ∀ a, Fine (Ends next (d.after.isSome = true) a) (d.first a)
-  after : ∀ row, d.after = some row → ∀ a, Fine (Ends next True a) (row a)
+  after : ∀ row, d.after = some row → ∀ a, Fine (Ends next False a) (row a)
 
 private theorem object_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     (p : BoundaryParam Ty) (op : ObjectOp) (entry next : P) : Stays (objectDefinition tc fn p op entry next) fn entry next := by
@@ -439,14 +688,14 @@ private theorem once_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.
 
 private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True a) (first a))
-    (k : ∀ a, Fine (Ends next True a) (after a)) :
+    (k : ∀ a, Fine (Ends next False a) (after a)) :
     Stays { fn, entry, first, after := some after } fn entry next :=
   ⟨rfl, rfl, one, fun a => RowEnds.weaken (by
       rintro c (⟨x, _⟩ | r)
       · exact .inl ⟨x, rfl⟩
       · exact .inr r) (h a), fun _ h => by cases h; exact k⟩
 
-private theorem leave_ends {next : P} (a : ActId) : Fine (Ends next True a) (ret .unit) := ret_ends _
+private theorem leave_ends {next : P} (a : ActId) : Fine (Ends next False a) (ret .unit) := ret_ends _
 
 private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : BoundaryParam Ty} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
@@ -573,9 +822,26 @@ private theorem supply_stays {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
       · exact named_supply one h
   · cases h
 
+private theorem noContinuation {ctl : Control P} (own : ownedByNoKind ctl)
+    (edges : ∀ p ∈ ctl.continuations, False) : False := by
+  cases ctl <;> simp [ownedByNoKind, Control.continuations] at own edges
+
+/-- A supplied continuation finishes the invocation, even when it has
+to consume a report and read the parameters before returning. -/
+theorem supply_after_returns {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause}
+    {types : List Ty} {consts : List CArg} {entry next : P} {d : Definition P}
+    (built : supply tc inputs fn types consts entry next = some d)
+    {row : ActId → Row P} (after : d.after = some row)
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control P}
+    (ran : execRow reach (row a) store acc = .ok out events ctl) :
+    ∃ value, ctl = .ret [value] := by
+  rcases RowEnds.exec ((supply_stays built).after row after a) ran with ⟨_, impossible⟩ | returned
+  · exact impossible.elim
+  · exact returned
+
 /-! ## Linking -/
 
-private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ys : List β},
+theorem link_mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List α} {ys : List β},
     xs.mapM g = some ys → ∀ (i : Nat) (y : β), ys[i]? = some y → ∃ x, xs[i]? = some x ∧ g x = some y := by
   intro xs
   induction xs with
@@ -595,6 +861,308 @@ private theorem mapM_at {α β : Type} {g : α → Option β} : ∀ {xs : List �
       exact ⟨x, rfl, hz⟩
     | succ i => exact ih hzs i y hy
 
+/-- Invert a table lookup at its actual index, before renaming. -/
+theorem linkDefinitions_at {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {defs : List (Definition P)}
+    (h : linkDefinitions inv inputs apps enter resume = some defs)
+    {i : Nat} {d : Definition P} (hd : defs[i]? = some d) :
+    ∃ (app : Application) (selected : Specialization) (orig : Definition P),
+      apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
+      supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+        inputs selected.fn app.types selected.consts (enter i) (resume i) = some orig ∧
+      d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
+  unfold linkDefinitions at h
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨app, k⟩, at_, made⟩ := link_mapM_at linked i d hd
+  rw [List.getElem?_zipIdx] at at_
+  obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.mp at_
+  have pos : k = i := by simpa using (congrArg Prod.snd eq).symm
+  have index := found.trans (congrArg some (congrArg Prod.fst eq))
+  subst pos
+  obtain ⟨selected, chose, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
+  exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
+
+/-- A successful link has one definition per request, including requests
+that differ only in a type absent from the function boundary. -/
+theorem linkDefinitions_length {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {defs : List (Definition P)}
+    (h : linkDefinitions inv inputs apps enter resume = some defs) :
+    defs.length = apps.length := by
+  have count : ∀ (f : Application × Nat → Option (Definition P)) (xs : List (Application × Nat))
+      (ys : List (Definition P)), xs.mapM f = some ys → ys.length = xs.length := by
+    intro f xs
+    induction xs with
+    | nil =>
+      intro ys eq
+      cases Option.some.inj eq
+      rfl
+    | cons x xs ih =>
+      intro ys eq
+      rw [List.mapM_cons] at eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+      obtain ⟨zs, rest, eq⟩ := Option.bind_eq_some_iff.mp eq
+      cases Option.some.inj eq
+      exact congrArg Nat.succ (ih zs rest)
+  unfold linkDefinitions at h
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp h
+  simpa using count _ apps.zipIdx defs linked
+
+/-- The execution inputs may change the rows and their release walks,
+but not which declaration a given index executes or where it starts. -/
+theorem linkDefinitions_same_instance {Q : Type} {inv : Inventory} {left right : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {start next : Nat → Q} {ds : List (Definition P)} {es : List (Definition Q)}
+    (l : linkDefinitions inv left apps enter resume = some ds)
+    (r : linkDefinitions inv right apps start next = some es)
+    {i : Nat} {d : Definition P} (hd : ds[i]? = some d) :
+    ∃ e, es[i]? = some e ∧ d.fn = e.fn ∧ d.selected = e.selected ∧
+      d.entry = enter i ∧ e.entry = start i := by
+  have bound : i < es.length := by
+    rw [linkDefinitions_length r, ← linkDefinitions_length l]
+    exact (List.getElem?_eq_some_iff.mp hd).1
+  have he := List.getElem?_eq_getElem bound
+  refine ⟨_, he, ?_⟩
+  obtain ⟨app, sel, orig, ha, hs, built, rfl⟩ := linkDefinitions_at l hd
+  obtain ⟨app', sel', orig', ha', hs', built', eq⟩ := linkDefinitions_at r he
+  cases Option.some.inj (ha.symm.trans ha')
+  cases Option.some.inj (hs.symm.trans hs')
+  rw [eq]
+  refine ⟨?_, rfl, (supply_stays built).at_, (supply_stays built').at_⟩
+  show { orig.fn with name := app.id } = { orig'.fn with name := app.id }
+  rw [(supply_stays built).same, (supply_stays built').same]
+
+/-- The caller sees the same contracts, names and effects for any two
+successful links of these applications, including across point types. -/
+theorem sourceWithDefinitions_eq {Q : Type} {inv : Inventory} {left right : Inputs} {apps : List Application}
+    {enter resume : Nat → P} {start next : Nat → Q} {ds : List (Definition P)} {es : List (Definition Q)}
+    (l : linkDefinitions inv left apps enter resume = some ds)
+    (r : linkDefinitions inv right apps start next = some es)
+    (src : Source) (calls : List ((String × Nat) × CallName)) :
+    sourceWithDefinitions ds src calls = sourceWithDefinitions es src calls := by
+  unfold sourceWithDefinitions
+  apply congrArg (fun bs => declarationSource bs src calls)
+  apply List.ext_getElem?
+  intro i
+  rw [List.getElem?_map, List.getElem?_map]
+  cases hd : ds[i]? with
+  | none =>
+    have bound : es.length ≤ i := by
+      rw [linkDefinitions_length r, ← linkDefinitions_length l]
+      exact List.getElem?_eq_none_iff.mp hd
+    rw [List.getElem?_eq_none bound]
+    rfl
+  | some d =>
+    obtain ⟨e, he, fn, selected, _, _⟩ := linkDefinitions_same_instance l r hd
+    simp [he, fn, selected]
+
+theorem indexedTarget_entry {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {i : Nat} {t : CallTarget}
+    (resolved : targetAtIndex (executionCells inv inputs) apps (defs.map (·.fn)) i = some t) :
+    ∃ app selected orig, apps[i]? = some app ∧
+      specializationOf app.name app.types app.consts inv = some selected ∧
+      supply (executionCells inv inputs) inputs selected.fn app.types selected.consts
+        (suppliedPt i) (resumePt i) = some orig ∧
+      t = suppliedTarget (executionCells inv inputs) app i { selected.fn with name := app.id } ∧
+      t.kind = .supplied (suppliedPt i) ∧
+      suppliedRow? defs (suppliedPt i) = some (t.name, orig.first) := by
+  obtain ⟨app, fn, index, named, _, rfl⟩ := targetAtIndex_origin resolved
+  rw [List.getElem?_map] at named
+  obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp named
+  obtain ⟨app', selected, orig, index', chosen, built, rfl⟩ := linkDefinitions_at linked hd
+  cases Option.some.inj (index.symm.trans index')
+  refine ⟨app, selected, orig, index, chosen, built, ?_, rfl, ?_⟩
+  · change suppliedTarget _ _ _ { orig.fn with name := app.id } = _
+    rw [(supply_stays built).same]
+  · rw [suppliedRow?_entry, hd]
+    rfl
+
+/-- A resolved call at this token enters the first row of the selected
+application. Retain the original declaration for object and operation
+classification, even if several instances have the same boundary. -/
+theorem sourceTarget_entry {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {prm : RowParams} {calls : List ((String × Nat) × CallName)}
+    {caller : String} {token i : Nat} (site : calls.lookup (caller, token) = some (.supplied i))
+    {t : CallTarget} (resolved : (linkedParams prm (executionCells inv inputs) apps
+      (defs.map (·.fn)) calls).target caller token = some t) :
+    ∃ app selected orig, apps[i]? = some app ∧
+      specializationOf app.name app.types app.consts inv = some selected ∧
+      supply (executionCells inv inputs) inputs selected.fn app.types selected.consts
+        (suppliedPt i) (resumePt i) = some orig ∧
+      t = suppliedTarget (executionCells inv inputs) app i { selected.fn with name := app.id } ∧
+      t.kind = .supplied (suppliedPt i) ∧
+      suppliedRow? defs (suppliedPt i) = some (t.name, orig.first) := by
+  simp only [linkedParams, site] at resolved
+  exact indexedTarget_entry linked resolved
+
+/-- From the address used by the source machine, recover the selected
+declaration, the unrenamed definition and the exact phase of that row. -/
+theorem sourceDefinition_at {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {q : SourcePt} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs q = some (name, row)) :
+    ∃ i app selected orig, apps[i]? = some app ∧
+      specializationOf app.name app.types app.consts inv = some selected ∧
+      supply (executionCells inv inputs) inputs selected.fn app.types selected.consts
+        (suppliedPt i) (resumePt i) = some orig ∧
+      defs[i]? = some { orig with fn := { orig.fn with name := app.id }, selected := some selected } ∧
+      name = app.id ∧ orig.fn = selected.fn ∧ orig.entry = suppliedPt i ∧
+      ((q = suppliedPt i ∧ orig.first = row) ∨ (q = resumePt i ∧ orig.after = some row)) := by
+  obtain ⟨i, d, at_, named, phase⟩ := suppliedRow?_origin found
+  obtain ⟨app, sel, orig, index, chosen, built, rfl⟩ := linkDefinitions_at linked at_
+  have stays := supply_stays built
+  exact ⟨i, app, sel, orig, index, chosen, built, at_, named.symm, stays.same, stays.at_, phase⟩
+
+/-- No successful resume can create another object or enter another frame. -/
+theorem sourceResume_returns {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {i : Nat} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs (resumePt i) = some (name, row))
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (row a) store acc = .ok out events ctl) :
+    ∃ value, ctl = .ret [value] := by
+  rw [suppliedRow?_resume] at found
+  obtain ⟨d, at_, more⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨r, after, eq⟩ := Option.map_eq_some_iff.mp more
+  cases eq
+  obtain ⟨_, _, _, _, _, built, rfl⟩ := linkDefinitions_at linked at_
+  exact supply_after_returns built after ran
+
+/-- The boundary and entry belong to the indexed instance after renaming. -/
+theorem sourceDefinition_boundary {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {i : Nat} {d : Definition SourcePt} (found : defs[i]? = some d) :
+    d.entry = suppliedPt i ∧ d.fn.boundary.results.length = 1 := by
+  obtain ⟨_, sel, orig, _, _, built, rfl⟩ := linkDefinitions_at linked found
+  have stays := supply_stays built
+  refine ⟨stays.at_, ?_⟩
+  change orig.fn.boundary.results.length = 1
+  rw [stays.same]
+  exact stays.results
+
+/-- Both phases are classified on the actual row, including rows
+reached via a member and stores containing a pending result. -/
+theorem suppliedRow_action {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {q : SourcePt} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs q = some (name, row))
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (row a) store acc = .ok out events ctl) :
+    SuppliedAction a ctl ∨ ∃ v, ctl = .ret [v] := by
+  obtain ⟨_, _, _, _, _, _, built, _, _, _, _, phase⟩ := sourceDefinition_at linked found
+  rcases phase with ⟨_, rfl⟩ | ⟨_, after⟩
+  · rcases RowEnds.exec ((supply_stays built).first a) ran with ⟨privateCtl, _⟩ | ret
+    · exact .inl privateCtl.action.1
+    · exact .inr ret
+  · exact .inr (supply_after_returns built after ran)
+
+/-- Structural confinement also covers rows ending outside the
+machine and the branches of a read that this store did not take. -/
+theorem sourceRow_confined {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {q : SourcePt} {name : String} {row : ActId → Row SourcePt}
+    (found : suppliedRow? defs q = some (name, row)) (a : ActId) :
+    RowEnds (fun ctl =>
+      (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+        ∀ n ∈ ctl.continuations, (suppliedRow? defs n).map Prod.fst = some name) ∨
+      ∃ rs : List Owned, ctl = .ret rs ∧ rs.length = 1)
+      (fun why => ¬ L6Stuck why) (row a) := by
+  obtain ⟨i, app, sel, orig, _, _, built, hd, rfl, _, _, phase⟩ := sourceDefinition_at linked found
+  have ends : Fine (Ends (resumePt i) (orig.after.isSome = true) a) (row a) := by
+    rcases phase with ⟨_, rfl⟩ | ⟨_, after⟩
+    · exact (supply_stays built).first a
+    · refine RowEnds.weaken ?_ ((supply_stays built).after row after a)
+      rintro ctl (⟨_, impossible⟩ | ret)
+      · exact impossible.elim
+      · exact .inr ret
+  refine RowEnds.weaken (fun ctl ending => ?_) ends
+  rcases ending.edges with ⟨own, members, edges⟩ | ⟨v, rfl⟩
+  · refine .inl ⟨own.own, members, fun n hn => ?_⟩
+    obtain ⟨rfl, more⟩ := edges n hn
+    obtain ⟨after, existsRow⟩ := Option.isSome_iff_exists.mp more
+    rw [suppliedRow?_resume, hd]
+    simp [existsRow]
+  · exact .inr ⟨[v], rfl, rfl⟩
+
+/-- Follow one actual row at a supplied address. Every continuation
+belongs to this instance and has a row. A successful execution there
+returns a single value, even with intervening pending work. -/
+theorem linkedRow_control {inv : Inventory} {inputs : Inputs} {apps : List Application}
+    {defs : List (Definition SourcePt)} (linked : sourceDefinitions inv inputs apps = some defs)
+    {site : SourcePt → ActId → Row SourcePt} {q : SourcePt} {name : String}
+    {row : ActId → Row SourcePt} (found : suppliedRow? defs q = some (name, row))
+    {a : ActId} {reach : StrandReach} {store out : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (linkedRow defs site q a) store acc = .ok out events ctl) :
+    (∃ value, ctl = .ret [value]) ∨
+      (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+        ∃ i after, q = suppliedPt i ∧ suppliedRow? defs (resumePt i) = some (name, after) ∧
+          ∀ p ∈ ctl.continuations, p = resumePt i) := by
+  rw [linkedRow_at found] at ran
+  obtain ⟨i, app, sel, orig, _, _, built, hd, rfl, _, _, phase⟩ := sourceDefinition_at linked found
+  rcases phase with ⟨rfl, rfl⟩ | ⟨rfl, after⟩
+  · rcases (RowEnds.exec ((supply_stays built).first a) ran).edges with ⟨own, members, edges⟩ | ret
+    · cases more : orig.after with
+      | none =>
+        exact (noContinuation own.own fun p hp => by
+          have exists_ := (edges p hp).2
+          simp [more] at exists_).elim
+      | some after =>
+        refine .inr ⟨own.own, members, i, after, rfl, ?_, fun p hp => (edges p hp).1⟩
+        rw [suppliedRow?_resume, hd]
+        simp [more]
+    · exact .inl ret
+  · exact .inl (supply_after_returns built after ran)
+
+/-- Before the linker's rename the builder preserves the selected declaration. -/
+theorem supply_declaration {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause} {types : List Ty}
+    {consts : List CArg} {entry next : P} {d : Definition P}
+    (built : supply tc inputs fn types consts entry next = some d) : d.fn = fn :=
+  (supply_stays built).same
+
+/-- Locate the unrenamed builder at the application index, retaining
+the selected contract recorded by the linker. -/
+theorem linkDefinitions_selected {defs : List (Definition P)}
+    {enter resume : Nat → P} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    (linked : linkDefinitions inv inputs apps enter resume = some defs)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel) :
+    ∃ orig, supply (executionCells inv inputs) inputs sel.fn app.types sel.consts
+        (enter i) (resume i) = some orig ∧
+      defs[i]? = some { orig with fn := { orig.fn with name := app.id }, selected := some sel } := by
+  have bound : i < defs.length := by
+    rw [linkDefinitions_length linked]
+    exact (List.getElem?_eq_some_iff.mp index).1
+  have hd := List.getElem?_eq_getElem bound
+  obtain ⟨_, _, orig, at_, spec, built, eq⟩ := linkDefinitions_at linked hd
+  cases Option.some.inj (at_.symm.trans index)
+  cases Option.some.inj (spec.symm.trans chosen)
+  exact ⟨orig, built, hd.trans (congrArg some eq)⟩
+
+/-- Both point representations keep the original specialization alongside
+the renamed function. The row builder alone has no selected contract. -/
+theorem linkDefinitions_object {defs : List (Definition P)}
+    {enter resume : Nat → P} {inv : Inventory} {inputs : Inputs}
+    {apps : List Application} {i : Nat} {app : Application} {sel : Specialization}
+    {param : BoundaryParam Ty} {kind : ObjKind}
+    (linked : linkDefinitions inv inputs apps enter resume = some defs)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (params : sel.fn.boundary.params = [param])
+    (creator : objectOp sel.fn.name (releaseWalk (executionCells inv inputs) param.type) =
+      some (.create kind (releaseWalk (executionCells inv inputs) param.type))) :
+    defs[i]? = some { objectDefinition (executionCells inv inputs) { sel.fn with name := app.id }
+      param (.create kind (releaseWalk (executionCells inv inputs) param.type)) (enter i) (resume i)
+      with selected := some sel } := by
+  obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
+  unfold supply at built
+  split at built
+  · simp only [params, supplyObject, creator] at built
+    cases Option.some.inj built
+    exact hd
+  · cases built
+
 /-- Recover the selected declaration and the row builder before the
 linker renamed the definition. The index is the one in the call point. -/
 theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
@@ -607,19 +1175,28 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
         inputs selected.fn app.types selected.consts (.enter i) (.resume i) = some orig ∧
       d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold LinkedCode.ofInstances at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨ds, linked, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, linked, h⟩ := Option.bind_eq_some_iff.mp h
   cases Option.some.inj h
-  have hd : ds[i]? = some d := hd
-  obtain ⟨⟨app, k⟩, at_, made⟩ := mapM_at linked i d hd
-  rw [List.getElem?_zipIdx] at at_
-  obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.mp at_
-  have pos : k = i := by simpa using (congrArg Prod.snd eq).symm
-  have index := found.trans (congrArg some (congrArg Prod.fst eq))
-  subst pos
-  obtain ⟨selected, chose, made⟩ := Option.bind_eq_some_iff.mp made
-  obtain ⟨d', built, made⟩ := Option.bind_eq_some_iff.mp made
-  exact ⟨app, selected, d', index, chose, built, (Option.some.inj made).symm⟩
+  exact linkDefinitions_at linked hd
+
+/-- The installed constructor on the call-point machine, with the
+same specialization as on the source-point machine. -/
+theorem linkedObjectDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
+    {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
+    {i : Nat} {app : Application} {sel : Specialization} {param : BoundaryParam Ty} {kind : ObjKind}
+    (linked : LinkedCode.ofInstances inv inputs start apps source = some code)
+    (index : apps[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (params : sel.fn.boundary.params = [param])
+    (creator : objectOp sel.fn.name (releaseWalk (executionCells inv inputs) param.type) =
+      some (.create kind (releaseWalk (executionCells inv inputs) param.type))) :
+    code.definitions[i]? = some { objectDefinition (executionCells inv inputs) { sel.fn with name := app.id }
+      param (.create kind (releaseWalk (executionCells inv inputs) param.type)) (.enter i) (.resume i)
+      with selected := some sel } := by
+  unfold LinkedCode.ofInstances at linked
+  obtain ⟨_, table, linked⟩ := Option.bind_eq_some_iff.mp linked
+  cases Option.some.inj linked
+  exact linkDefinitions_object table index chosen params creator
 
 /-- The linked code runs the rows of the definition at an instance's index, at
 its entry and at its continuation. -/
@@ -732,6 +1309,6 @@ theorem linkedEntriesConfined : LinkedEntriesConfined := by
       | some row => row act
       | none => .outside "unknown prelude continuation")
     rw [at_, Option.bind_some, hr]
-    exact close i d True _ at_ named (fun _ => by rw [hr]; rfl) ((stays i d at_).after row hr act)
+    exact close i d False _ at_ named False.elim ((stays i d at_).after row hr act)
 
 end Kernel.Prelude

@@ -360,10 +360,12 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
           | ref | range => exact h
       · exact h
 
-/-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
-theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+/-- What `programNodesFormed` checks of a node `nodeAt?` gives, in a formed
+program (`programFormed`). -/
+theorem node_checked {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
-    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true := by
+    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) :
+    nodeFormed c st0 node.evs = true ∧ preparationsAlone node.evs = true := by
   obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some h
   obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
@@ -376,7 +378,13 @@ theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Qu
   simp only [hb, List.all_eq_true, List.mem_range] at h1
   have h2 := h1 j hj
   simp only [hs, hn, Option.bind_some, id] at h2
-  exact h2
+  exact Bool.and_eq_true_iff.mp h2
+
+/-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
+theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
+    (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true :=
+  (node_checked hf h).1
 
 omit [DecidableEq Ty] in
 /-- A place a frame's live own-mode binding fits, with no place exempt, holds

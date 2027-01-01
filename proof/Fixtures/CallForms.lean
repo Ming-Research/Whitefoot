@@ -9,8 +9,8 @@ import Whitefoot.TypeProof.Storage
 
 Programs the rows of `Whitefoot/Rows.lean` run with the supplied definitions
 and the host functions their calls name (`Prelude/LinkedSource.lean`), and
-with the bodies of `std::time`'s cancellation functions where they name one
-(`Prelude/Cancellation.lean`).
+with the bodies of `std::time`'s cancellation functions and comparisons of
+instants where they name one (`Prelude/Cancellation.lean`).
 `Runs.lean` runs `caseProblems` on the text of the conformance cases it
 names; the small programs here each fail under one wrong implementation.
 
@@ -64,8 +64,6 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::time::clock_share" [⟨"clock", .ref, clockTy⟩] [clockTy] (reads := ["clock"]),
   hostFn "std::time::now" [⟨"clock", .ref, clockTy⟩] [instantTy] (writes := ["clock"]),
   hostFn "std::time::instant_after" [⟨"instant", .owned, instantTy⟩, ⟨"nanoseconds", .owned, u64⟩] [instantTy],
-  hostFn "std::time::nanoseconds_from" [⟨"earlier", .owned, instantTy⟩, ⟨"later", .owned, instantTy⟩] [u64],
-  hostFn "std::time::instant_reached" [⟨"deadline", .owned, instantTy⟩, ⟨"instant", .owned, instantTy⟩] [Ty.bool],
   hostFn "std::time::sleep_until" [⟨"deadline", .owned, instantTy⟩, ⟨"cancel", .ref, hostTy "std::time::CancelWatch"⟩]
     [Ty.prelude "Result" [.unit, .unit]] (reads := ["cancel"]) (waits := true),
   hostFn "std::probe::triple" [⟨"left", .ref, u8⟩, ⟨"n", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8, u8, u8]
@@ -124,9 +122,11 @@ def besideCancellations (prm : Kernel.RowParams) : Kernel.RowParams :=
 abbrev Pick := String × List Ty × List CArg
 
 /-- Each call of a function with no source body, in the order of the text:
-a host function's, or the next of the instances. -/
+a host function's, or the instance selected for this occurrence. By default
+each occurrence takes the next instance. -/
 def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick)
-    (prm : Kernel.RowParams := params []) : Option (List ((String × Nat) × CallName)) := do
+    (prm : Kernel.RowParams := params []) (order : List Nat := List.range picks.length) :
+    Option (List ((String × Nat) × CallName)) := do
   let sites := src.fns.flatMap fun f => f.positions.flatMap fun p =>
     match stmtAt f.body p with
     | some s => (s.stmt.own.filter (·.prod == "call")).filterMap fun c =>
@@ -137,8 +137,11 @@ def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick)
   let (named, used) ← sites.foldlM (init := (([] : List ((String × Nat) × CallName)), 0)) fun (done, i) (at_, name) =>
     match hostFns.find? (·.name == name) with
     | some fn => some (done ++ [(at_, .host fn (name == "std::process::exit_now" && !noEnd))], i)
-    | none => if (picks[i]?).any (·.1 == name) then some (done ++ [(at_, .supplied i)], i + 1) else none
-  guard (used == picks.length)
+    | none => do
+      let idx ← order[i]?
+      guard ((picks[idx]?).any (·.1 == name))
+      return (done ++ [(at_, .supplied idx)], i + 1)
+  guard (used == order.length && (List.range picks.length).all fun i => order.contains i)
   return named
 
 /-- A program linked with the instances its calls name, and the parameters
@@ -154,16 +157,16 @@ cancellation functions release. `own` supplies the program's type declarations
 for specialization. `typed` adds typing information to `params`. -/
 def link (text : String) (picks : List Pick := []) (handles : List (String × String) := []) (env : Env := {})
     (noEnd : Bool := false) (owners : List (String × String × Ty) := cancellationOwners)
-    (typed : Kernel.RowParams → Kernel.RowParams := id) (own : List (String × Decl) := []) : Option Linked := do
+    (typed : Kernel.RowParams → Kernel.RowParams := id) (own : List (String × Decl) := [])
+    (order : Option (List Nat) := none) : Option Linked := do
   let inv := Inventory.of own
-  let src := readSource (← withCancellation (← treeOf text))
+  let src := readSource (← withInstants (← withCancellation (← treeOf text)))
   let picks := if holdsCancellation src then picks ++ cancellationInstances else picks
-  let prm := typed (params handles)
-  let calls ← namedCalls src noEnd picks prm
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
-  let tc := L3.actualCells inv L3.segmentsLengths
-  let prm := withCancellationReleases tc prm owners
+  let tc := executionCells inv env.inputs
+  let prm := withCancellationReleases tc (typed (params handles)) owners
+  let calls ← namedCalls src noEnd picks prm (order.getD (List.range picks.length))
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src := code.withDeclarations src calls, code,
            prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
@@ -303,15 +306,15 @@ private def variantV (name : String) (vs : List Owned := []) : Owned := (variant
 /-- `cancel-run-close-keeps-state` under a host whose clock reads 1 and then
 2 around each wait: the first and the third wait reach their deadlines, and
 the second, on the fired watch, is cancelled. The trace holds the calls of
-the host functions alone, so no cancellation function is one. -/
+the host functions alone, so no cancellation function and no comparison of
+instants is one. -/
 private def closeKeepsState : List ((String × List Owned) × Owned) :=
   let wait := fun (nanoseconds : Int) =>
     [(("std::time::now", []), instantV 1),
      (("std::time::instant_after", [instantV 1, .int 64 false nanoseconds]), instantV 2)]
   let reached := wait 1000000 ++
     [(("std::time::sleep_until", [instantV 2]), variantV "Ok" [.unit]),
-     (("std::time::now", []), instantV 2),
-     (("std::time::instant_reached", [instantV 2, instantV 2]), variantV "True")]
+     (("std::time::now", []), instantV 2)]
   [(("std::fs::close_directory_write", [.unit]), .unit), (("std::fs::close_directory", [.unit]), .unit)] ++
     reached ++ wait 1000000000 ++ [(("std::time::sleep_until", [instantV 2]), variantV "Err" [.unit])] ++
     reached ++ [(endCall 0, statusV 0)]
@@ -646,7 +649,7 @@ private def rules (text : String) (picks : List Pick) (typing : SourceTyping := 
   (link text picks).map fun l => (sourceRejections l.prm l.src typing).map (·.rule)
 
 #guard rules startedClose closePicks == some []
--- `box_new` declares no `waits`, and `map_count` takes a reference.
+-- `box_new` declares no `waits`.
 #guard rules (textOf (mainOf ["  let r = spawn box_new::<u8>(value: 1_u8);", exits "0_u8"] " waits"))
   [("box_new", [u8], [])] == some ["WAIT-3"]
 #guard stops (textOf (["fn halves(x: u8) -> (low: u8, high: u8) pure waits {", "  return x, x;", "}", ""] ++
@@ -663,8 +666,29 @@ private def atomicPicks : List Pick := [("map_new", [u8], []), ("shared_new", [u
 
 #guard rules (atomicOf "" "    set value^ = 1_u8;") atomicPicks == some []
 #guard rules (atomicOf "" "    set value^ = 1_u8;\n    std::process::exit_now(exit: &e, status: 0_u8);") atomicPicks == some ["SHARE-2"]
+-- Only the chapter 12 guard conditions are tested here. map_count reads its
+-- reference and is repeatable. map_clear writes through its reference and is
+-- not repeatable, so its rule alone does not show that the write was read: the
+-- payload must name the written argument, which is judged before the boundary.
 #guard rules (atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;")
-  (atomicPicks ++ [("map_count", [u8], [])]) == some ["SHARE-2"]
+  (atomicPicks ++ [("map_count", [u8], [])]) == some []
+#guard ((link (atomicOf " when map_clear::<u8>(map: &m)" "    set value^ = 1_u8;")
+    (atomicPicks ++ [("map_clear", [u8], [])])).map fun l =>
+  (sourceRejections l.prm l.src viewTyping).map fun r =>
+    (r.rule, (r.payload.replace " " "").startsWith "theguardwritesthrough&m;")) ==
+  some [("SHARE-2", true)]
+-- A host function without a write is refused for its boundary alone, and a
+-- comparison of stored instants, which has a body, is not [REP-1].
+private def guardedBy (body : String) : String := textOf (
+  ["fn passed(deadline: std::time::Instant, reading: std::time::Instant) -> result: Bool pure repeatable {",
+   "  return " ++ body ++ ";", "}", "",
+   "fn hold(cell: &Shared<u8>, deadline: std::time::Instant, reading: std::time::Instant) -> result: unit reads(cell) waits {",
+   "  atomic value = &cell^ when passed(deadline: deadline, reading: reading) {", "    set value^ = 1_u8;", "  }",
+   "  return unit;", "}", ""] ++ mainOf [exits "0_u8"])
+#guard rules (guardedBy "std::time::instant_reached(deadline: deadline, instant: reading)") [] == some []
+#guard rules (guardedBy "std::probe::below(value: 1_u8, by: 2_u8)") [] == some ["REP-1"]
+#guard rules ((guardedBy "std::time::instant_reached(deadline: deadline, instant: reading)").replace " repeatable" "") [] ==
+  some ["SHARE-2"]
 
 /-- The same typing with no type an object's state may be. -/
 private def noStates : SourceTyping :=

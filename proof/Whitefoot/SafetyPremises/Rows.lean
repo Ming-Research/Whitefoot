@@ -56,7 +56,7 @@ def ParameterRunsRead : Prop :=
   such a reason. In `stopTable`, #762 covers missing reader data for places,
   moves, assignment, result copies and releases, atomic handles and states,
   names, arms, generic instances, numeric type arguments, `array_filled`
-  and result lists. #2304 covers calls in atomic guards and #2301 covers `whyUnlinked`
+  and result lists. #2454 covers calls in atomic guards and #2452 covers `whyUnlinked`
   at supplied entries. A missing `RowParams.target` also gives the missing
   instance reason (#762).
   A separate machine gap in the #762 group of `stopTable` remains even when

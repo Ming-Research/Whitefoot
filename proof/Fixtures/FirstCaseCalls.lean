@@ -88,12 +88,12 @@ def bodyWait : BodyView String where
 
 def fnMain : Fn String Unit where
   name := "main"
-  boundary := ⟨[], ["std::process::ExitStatus"], [], true, [], [], false⟩
+  boundary := ⟨[], ["std::process::ExitStatus"], [], true, [], [], false, false⟩
   body := some bodyMain
 
 def fnWait : Fn String Unit where
   name := "wait_until_set"
-  boundary := ⟨[⟨"cell", .owned, "Shared<u64>"⟩], ["unit"], [], true, [], [], false⟩
+  boundary := ⟨[⟨"cell", .owned, "Shared<u64>"⟩], ["unit"], [], true, [], [], false, false⟩
   body := some bodyWait
 
 def prog : Prog String Unit := [fnMain, fnWait]

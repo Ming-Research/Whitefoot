@@ -1,0 +1,15 @@
+interface Test {
+  fn test(value: &u64) -> result: Bool reads(value) repeatable;
+}
+
+fn positive(value: &u64) -> result: Bool reads(value) {
+  return value^ > 0_u64;
+}
+
+binding Positive : Test {
+  test = positive;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

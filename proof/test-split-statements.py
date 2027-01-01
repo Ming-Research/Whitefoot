@@ -293,11 +293,13 @@ def test_split_conflicts(scratch):
     forms = f"{ROOT}/RowActsStatements/Forms.lean"
     unsplit = blob(LAYOUT_BASE, original)
     split = blob("HEAD", forms)
+    # The premise of the split block has another name than in the unsplit file.
     signature = b"def FormsReachEdges : Prop :=\n  StepStaysCovered"
+    current = signature.replace(b"StepStaysCovered", b"RunsCovered")
     left = signature.replace(b"StepStaysCovered", "True → StepStaysCovered".encode())
-    right = signature.replace(b"StepStaysCovered", "False → StepStaysCovered".encode())
-    assert signature in unsplit and signature in split
-    target_forms = split.replace(signature, right)
+    right = current.replace(b"RunsCovered", "False → RunsCovered".encode())
+    assert signature in unsplit and current in split
+    target_forms = split.replace(current, right)
     target = object_id("commit-tree", tree("HEAD", {forms: target_forms}, scratch),
                        "-p", "HEAD", "-m", "Edit FormsReachEdges in the split block")
     lo = unsplit.index(b"/-- Each form of a statement's row is its walks")

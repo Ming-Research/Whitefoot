@@ -169,6 +169,8 @@ theorem path_declared (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f 
 theorem publicSignatureVisibleToClients : PublicSignatureVisibleToClients := by
   intro pr p m none d hd pub uf huf judged dom q t kind found bundle
   unfold mod14 at none
+  have none := (List.append_eq_nil_iff.mp none).1
+  unfold writtenMod14 at none
   rw [bundle] at none
   simp only [Bool.false_eq_true, ↓reduceIte] at none
   have here := List.flatMap_eq_nil_iff.mp none d hd

@@ -106,6 +106,60 @@ theorem formed {reads : List (Nat × Nat)} (ok : compatible b k reads = true)
     simpa using (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok _ mem)).2
   simp [renew, eq]
 
+/-- Every value of a renewal is an earlier value or an integer just read. -/
+def Draws (reads : List (Nat × Nat)) (old next : Valuation) : Prop :=
+  ∀ i, (∃ k, next i = old k) ∨ ∃ p ∈ reads, next i = p.2
+
+theorem Draws.same (reads : List (Nat × Nat)) (old : Valuation) : Draws reads old old :=
+  fun i => .inl ⟨i, rfl⟩
+
+theorem Draws.holds {reads : List (Nat × Nat)} {old next : Valuation} (draws : Draws reads old next)
+    {small : Nat → Prop} (now : ∀ p ∈ reads, small p.2) (before : ∀ i, small (old i)) : ∀ i, small (next i) := by
+  intro i
+  rcases draws i with ⟨k, eq⟩ | ⟨p, mem, eq⟩
+  · exact eq ▸ before k
+  · exact eq ▸ now p mem
+
+theorem lookup_read {n v : Nat} : ∀ {reads : List (Nat × Nat)}, reads.lookup n = some v → (n, v) ∈ reads
+  | [], found => by cases found
+  | (m, w) :: rest, found => by
+    rw [List.lookup_cons] at found
+    split at found
+    · next eq =>
+      cases found
+      rw [beq_iff_eq.mp eq]
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_read found)
+
+theorem renew_draws (k : Nat) (picked : String → Option (Loc Ty)) (reads : List (Nat × Nat)) (old : Valuation) :
+    Draws reads old (renew k picked reads old) := by
+  intro i
+  cases i with
+  | «at» n =>
+    show (∃ k, (reads.lookup n).getD (old (.at n)) = old k) ∨ ∃ p ∈ reads, (reads.lookup n).getD (old (.at n)) = p.2
+    cases found : reads.lookup n with
+    | none => exact .inl ⟨.at n, rfl⟩
+    | some v => exact .inr ⟨(n, v), lookup_read found, rfl⟩
+  | header j g r p e =>
+    refine .inl ?_
+    have source : ∀ x, combine k picked old (.header j g r p e) = x → ∃ i, x = old i := by
+      intro x eq
+      simp only [combine, Joins.headerVal] at eq
+      repeat' split at eq
+      all_goals exact ⟨_, eq.symm⟩
+    exact source _ rfl
+
+/-- The values of a node come from the positions of one incoming path for each
+reference and from the integers read there. -/
+def Renews (b : Body Ty) (k : Nat) (reads : List (Nat × Nat)) (old next : Valuation) : Prop :=
+  sourceShape b = true ∧ compatible b k reads = true ∧
+    ∃ picked : String → Option (Loc Ty), next = renew k picked reads old
+
+theorem Renews.draws {reads : List (Nat × Nat)} {old next : Valuation} (h : Renews b k reads old next) :
+    Draws reads old next := by
+  obtain ⟨_, _, picked, rfl⟩ := h
+  exact renew_draws k picked reads old
+
 variable [DecidableEq Ty]
 
 theorem ordinary_kept {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : AState Ty}

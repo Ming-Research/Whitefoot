@@ -1,0 +1,22 @@
+struct Holder {
+  cell: Box<u64>;
+  count: u64;
+}
+
+fn same(cell: Box<u64>) -> result: Box<u64> pure repeatable {
+  return move cell;
+}
+
+fn renewed(holder: Holder) -> result: Holder pure repeatable {
+  set holder.cell = same(cell: move holder.cell);
+  return move holder;
+}
+
+fn renewed_below(outer: Box<Holder>) -> result: Box<Holder> pure repeatable {
+  set outer.inner.cell = same(cell: move outer.inner.cell);
+  return move outer;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

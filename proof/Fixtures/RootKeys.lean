@@ -1,6 +1,5 @@
 import Fixtures.SelectedReferencesTesting
 import Whitefoot.DescribeProof.RootKeys.Runs
-import Whitefoot.RowActsStatements
 
 /-!
 # The key sets of a reference whose root the source knows, along real runs

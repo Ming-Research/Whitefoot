@@ -522,7 +522,7 @@ theorem readGenerics_ok {w : Where} {n : Tree} (h : Good n) :
 /-! ## The names MOD-14 reads -/
 
 theorem client_covers {f : FileId} {m : Met} (fine : Fine f m) {r : RecordView} (hr : Within r m) {own : Binders}
-    {field : Option String} {x : Use × Option String} (hx : x ∈ clientNames own field m.names) :
+    {field : Option (Option String × String)} {x : Use × Option (Option String × String)} (hx : x ∈ clientNames own field m.names) :
     (match x.1.kind with
       | .path dom q => covered f r dom q
       | _ => true) = true := by

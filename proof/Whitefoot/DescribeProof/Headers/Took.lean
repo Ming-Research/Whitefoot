@@ -718,14 +718,13 @@ theorem Ended.recorded (reads : R.Reads src) {d : SourcePt} (plain : d.caller = 
 
 /-- The record a machine keeps of the joins is what the last arrival of the
 step's way took. -/
-theorem took_recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
+theorem took_recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) (covered : RunsCovered) {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
     {f : Frame SourcePt} (plain : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {start : SPt}
     (from_ : R.StartsFrom src prior s f start) {a0 last : ArrivalAt (R.setting src)} {from0 to_ : SValuation → Prop}
     (before : a0.took = R.tookBefore src prior s f.readAct)
     (way : R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_)
     (run : R.Run src (SPt.of f.point) last to_) : (R.reading src m prior s f).took = last.took := by
-  obtain ⟨T, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ last to_ h.laws
-    h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) run
+  obtain ⟨T, v, state, holds, covers, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ last to_ run
   have untagged : (SPt.of f.point).tag = "" := congrArg SPt.tag (SPt.of_plain plain)
   have initial : Past R src (R.lastPoint src prior s f) a0.took start a0.took := by
     apply Past.first

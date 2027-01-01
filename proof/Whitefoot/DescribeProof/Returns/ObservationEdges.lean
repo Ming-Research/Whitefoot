@@ -205,8 +205,10 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
 /-- Use the actual incoming valuation chosen by the header. Only a
 back edge must recover an earlier passage through the entering edge. -/
 theorem observations_at_header {code : SrcCode σ} {derives : State σ → Obligation → Bool}
-    (covered : StepStaysCovered) (laws : StateLaws σ) (sound : DerivesSound σ derives)
-    (headers : HeadersAccepted σ code derives) (formed : CodeFormed σ code derives)
+    {good : SPt → ArrivalAt σ → (SValuation → Prop) → Prop}
+    (covered : ∀ p a inputs, SymRun σ code derives good p a inputs → ∃ st v, stateAt code derives p = some st ∧ inputs v ∧
+      CoversUnder σ st a v ∧ CarriedHold σ st v a.entry a.store a.history)
+    (laws : StateLaws σ) (formed : CodeFormed σ code derives)
     (wf : ∀ p st, stateAt code derives p = some st → st.WellFormed = true)
     (once : ∀ p st, stateAt code derives p = some st → OneEach st)
     {p q e : SPt} {acts eacts : List (Act σ)} {st est : State σ} {out : SValuation → Prop}
@@ -216,7 +218,7 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs code q)
     (incoming : ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
       AtFormals (st.applyAll acts) v (Observing cuts row a))
-    (run : SymRun σ code derives q a (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out))
+    (run : SymRun σ code derives good q a (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out))
     (given : FromHeader (est.applyAll eacts) (st.applyAll acts) h a out w)
     (after : CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures a w) :
     AtFormals (header σ derives (est.applyAll eacts) h).readMeasures w (Observing cuts row a) := by
@@ -232,7 +234,7 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     exact (formed_into formed state).1 p acts next st at_
   have wi := (Grows.acts laws (wf p st at_) valid).two
   have one := acts_once laws (Extend.wellFormed_iff.mp (wf p st at_)) valid (once p st at_)
-  obtain ⟨_, _, first, _⟩ := DescribeProof.Headers.runs_from_first covered laws sound headers formed into
+  obtain ⟨_, _, first, _⟩ := DescribeProof.Headers.runs_from_first covered laws into
     enter state front ok.1.1.2 run rfl w given
   obtain ⟨v, hv, raw, keeps, _, own⟩ := given
   refine observation_edges derives laws front wi one ok.1.1.2 ?_ ok.2.2 first.covers

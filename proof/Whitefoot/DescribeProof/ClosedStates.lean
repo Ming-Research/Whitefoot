@@ -25,7 +25,7 @@ namespace Kernel.DescribeProof.ClosedStates
 /-- At the return the payload still satisfies the invariants of its type.
 The state need no longer be in the store. Only the constants are read there. -/
 theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (objects : ObjectStatesKept)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (others : OthersAndAtomic) (rows : RowTakesActs) (ways : EveryDescribed KeepsWays)
     (references : ReferencesSelect) {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -55,9 +55,9 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
   obtain ⟨_, made, earlier, rfl, began⟩ := entered.began
   obtain ⟨store, events, row, endEq⟩ := returns.row
   obtain ⟨o, atClose, past, back⟩ := h.closes _ _ _ _ _ _ _ _ _ _ _ _ close entered.run
-    made earlier later began so'.execution entered.within store events rs row vs tag i state variants tagged index field
+    made earlier later began so'.execution entered.stays.same store events rs row vs tag i state variants tagged index field
   obtain ⟨own, one, type⟩ := h.closeTypes _ _ _ _ _ _ _ _ _ _ _ _ close entered.run
-    made earlier later began so'.execution entered.within store events rs row vs tag i state variants tagged index field
+    made earlier later began so'.execution entered.stays.same store events rs row vs tag i state variants tagged index field
     o atClose past back
   have here := soFar_before so (back.untilReturn.trans returns.before)
   have reach := newest_reached here.execution

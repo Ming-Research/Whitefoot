@@ -186,7 +186,7 @@ Otherwise retain the actual local reading and operation witness, also
 when the frame is at the second row of a move. -/
 theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (expressions : EveryDescribed ExpressionsTake)
@@ -227,7 +227,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
   subst other
   obtain ⟨_, _, _, read, _⟩ := point.row
   obtain ⟨tree, scope, n, e, dc, targs, u, own, r, actual, first, decl, inside, op, typed⟩ :=
-    continuing_operation h covered formed free expressions so ready arrives row noCall noJoin noHost here pass
+    continuing_operation h covered free expressions so ready arrives row noCall noJoin noHost here pass
   have same := congrArg Prod.fst (Option.some.inj (actual.symm.trans read))
   change tree = stmt at same
   subst tree
@@ -243,7 +243,7 @@ theorem continuing_cases {w : Witness R} {permits : HostPermits} {env : Env}
 
 theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
