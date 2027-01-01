@@ -81,6 +81,10 @@ private def nestedDestination (answer : Bool) : Option Bool := do
   let m ← drive c env (Machine.start c) [[], [], [], [], [], []]
   let st ← m.strand? []
   let f ← st.frames.head?
+  let lost := m.setStrand { st with holding := [] }
+  guard (match stepStrand c env lost [] with
+    | .stop (.stuck "a guard returned without its reserved objects") => true
+    | _ => false)
   return st.attempt.isSome && st.holding == [([], 0)] && f.point == (1, 1) &&
     m.shared == 0 && m.store.acts.contains f.act && f.act.2 < (m.counts []).acts
 
