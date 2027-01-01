@@ -59,7 +59,8 @@ theorem headerPlan {code : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : PosInf
     (codePlan x tc code pt act).header = some (f, { pt with caller := none }) := by
   rcases role with plain | ⟨w, member, has⟩
   · have same : { pt with caller := none } = pt := by rw [← plain]
-    simp [codePlan, absent, plain, plainPlan, body, phase, site, info, same]
+    rw [same]
+    simp [codePlan, absent, plain, plainPlan, body, phase, site, info]
   · have markedBody : code.marking.base.source.fn? pt.fn = some f := body
     have markedSite : code.marking.isLoop pt.fn pt.pos = true := site
     simp [codePlan, absent, member, has, phase, memberReturnPhase, plainPlan, markedBody, markedSite, info]
@@ -152,7 +153,7 @@ theorem headerNodeAnswers {K : Type} {x : SourceTypes T} {code : SiteCode}
   have same := (headerWords checked header expanded).2.trans (headerKinds checked header).1.symm
   rw [preparedTape]
   rw [same, row] at ends ⊢
-  exact headerAnswers checked header typed.sound.word counts ends selected
+  exact headerAnswers (pt := { pt with caller := none }) checked header typed.sound.word counts ends selected
 
 #print axioms headerPlan
 #print axioms headerWords
