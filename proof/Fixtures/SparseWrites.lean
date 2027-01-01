@@ -67,13 +67,17 @@ private def addressChecks (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKe
     ⟨"i", .val (.lit (.int 64 false i)), .owned Ty.u64⟩,
     ⟨"picked", .val .own, .ref (.one view)⟩, ⟨"m", .ver .base, .owned map⟩] }
   let cap := (Sel.entries table keys).capture []
-  let v : SValuation := { base := fun _ => some (.emptyMap 0), own := fun _ => some cap,
-    place := fun _ => some table, took := fun _ => none }
+  let v : SValuation := {
+    base := fun _ => some (.emptyMap 0)
+    own := fun _ => some cap
+    place := fun _ => some table
+    took := fun _ => none }
   let src := st.rangeSource "table" "picked"
   let memo := evalAll σ v st
   let path := [SStep.index "i"]
   let expected := table.entry key
-  let target : RefTarget := { root := "table", ver := "m", path := [], cond := [],
+  let target : RefTarget := {
+    root := "table", ver := "m", path := [], cond := []
     capture := .entries "m" "keys" }
   let store : Store := { roots := [(table.root, .owned (.emptyMap 0))] }
   [selectedPlace σ store (contentIndex memo) (.owned view) cap path == some expected,
@@ -82,11 +86,17 @@ private def addressChecks (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKe
    rangeAddress σ st v src path == some (expected, expected.path),
    throughPlace σ st v store "picked" target path == some expected]
 
-example : addressChecks ordered 0 [97] = [true, true, true, true, true] := by rfl
-example : addressChecks ordered 1 [] = [true, true, true, true, true] := by rfl
-example : addressChecks ordered 0 [] = [false, false, true, false, false] := by rfl
-example : addressChecks ordered 2 [] = [false, false, true, false, false] := by rfl
-example : addressChecks {} 0 [] = [false, false, true, false, false] := by rfl
+private def checkAddress (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKey)
+    (expected : List Bool) : IO Unit := do
+  let actual := addressChecks keys i key
+  unless actual == expected do
+    throw (IO.userError s!"index {i}, key {repr key}: {actual}, expected {expected}")
+
+#eval checkAddress ordered 0 [97] [true, true, true, true, true]
+#eval checkAddress ordered 1 [] [true, true, true, true, true]
+#eval checkAddress ordered 0 [] [false, false, true, false, false]
+#eval checkAddress ordered 2 [] [false, false, true, false, false]
+#eval checkAddress {} 0 [] [false, false, true, false, false]
 
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)
