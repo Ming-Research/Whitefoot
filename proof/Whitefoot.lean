@@ -832,6 +832,7 @@ public import Whitefoot.SoloAgreement
 public import Whitefoot.SiteCallProof
 public import Whitefoot.SiteWithdrawal
 public import Whitefoot.HeaderBatches
+public import Whitefoot.ProductHistories
 public import Whitefoot.SiteSavedProducts
 public import Whitefoot.SiteRunProducts
 public import Whitefoot.SiteInstances

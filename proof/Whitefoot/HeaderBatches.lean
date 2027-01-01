@@ -279,7 +279,7 @@ def scaledRow (x : SPt × Into σ SPt) : Bool :=
 /-- Whether a local invariant of the code has a scaled step. -/
 def scaledCode (c : SrcCode σ) : Bool := c.table.any scaledRow
 
-private theorem scaled_any {c : SrcCode σ} {f : SPt × Into σ SPt → Bool} (each : ∀ x, f x = scaledRow x) :
+theorem scaled_any {c : SrcCode σ} {f : SPt × Into σ SPt → Bool} (each : ∀ x, f x = scaledRow x) :
     c.table.any f = scaledCode c :=
   congrArg c.table.any (funext each)
 
