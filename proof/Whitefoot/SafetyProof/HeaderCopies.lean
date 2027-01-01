@@ -14,6 +14,40 @@ namespace Kernel.MemberEntry
 
 /-- The actual row resolves each endpoint separately, using the same
 home function as the copies, before the strand redirects any place. -/
+private theorem headerRoutes {code : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (act : ActId) (absent : code.siteAt pt = none)
+    (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
+    (body : code.base.source.fn? pt.fn = some f) (phase : pt.phase = 2)
+    (site : code.isLoop pt.fn pt.pos = true) (info : posInfo f pt.pos = some pi) :
+    let home := homeIn pt.inside act
+    let binder := loopBinder pi.stmt pt.pos
+    let upper := hiddenName "upper" pt.pos
+    ∃ next leave, code.rowAt pt act = headerReads (Place.binding (home binder) binder)
+      (Place.binding (home upper) upper) home (usedRefs f [pt.pos]) next leave ∧
+        leave.refs = [] ∧
+        ((∀ lo hi vs, ∃ inside, (next lo hi vs).caller = some (.launch (some (lo,hi)) vs inside)) ∨
+          ∀ lo hi vs, (next lo hi vs).refs = []) := by
+  rcases role with plain | ⟨w, member, has⟩
+  · simp only [SiteCode.rowAt, absent, plain, SiteCode.plainRow, body, phase, site,
+      beq_self_eq_true, Bool.true_and, ↓reduceIte, SourcePt.inside]
+    rw [ordinaryHeader f pt act pi info]
+    refine ⟨_, _, rfl, ?_, .inl (fun _ _ _ => ⟨none, rfl⟩)⟩
+    simp [SourcePt.refs, plain]
+  · have markedBody : code.marking.base.source.fn? pt.fn = some f := body
+    have markedSite : code.marking.isLoop pt.fn pt.pos = true := site
+    have row : code.rowAt pt act = w.row act (loopHeaderRow f {pt with caller := none} act) := by
+      simp [SiteCode.rowAt, absent, member, has, phase, memberReturnPhase, SiteCode.plainRow,
+        markedBody, markedSite]
+    rw [row, ordinaryHeader f {pt with caller := none} act pi info, nestedHeader]
+    have place (x : String) : w.place act (Place.binding act x) = Place.binding (w.home act x) x := by
+      simp [MemberAt.place, Place.binding]
+    simp only [SourcePt.inside, member, place]
+    refine ⟨_, _, rfl, ?_, ?_⟩
+    · by_cases inside : w.region.isPrefixOf pt.pos = true <;> simp [MemberAt.next, inside, SourcePt.refs]
+    · by_cases inside : w.region.isPrefixOf pt.pos = true
+      · exact .inl (fun _ _ _ => ⟨some w, by simp [MemberAt.next, inside]⟩)
+      · exact .inr (fun _ _ _ => by simp [MemberAt.next, inside, SourcePt.refs])
+
 theorem headerLocations {code : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
     (act : ActId) (absent : code.siteAt pt = none)
     (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
@@ -24,21 +58,8 @@ theorem headerLocations {code : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : P
     let upper := hiddenName "upper" pt.pos
     ∃ next leave, code.rowAt pt act = headerReads (Place.binding (home binder) binder)
       (Place.binding (home upper) upper) home (usedRefs f [pt.pos]) next leave := by
-  rcases role with plain | ⟨w, member, has⟩
-  · simp only [SiteCode.rowAt, absent, plain, SiteCode.plainRow, body, phase, site,
-      beq_self_eq_true, Bool.true_and, ↓reduceIte, SourcePt.inside]
-    rw [ordinaryHeader f pt act pi info]
-    exact ⟨_, _, rfl⟩
-  · have markedBody : code.marking.base.source.fn? pt.fn = some f := body
-    have markedSite : code.marking.isLoop pt.fn pt.pos = true := site
-    have row : code.rowAt pt act = w.row act (loopHeaderRow f {pt with caller := none} act) := by
-      simp [SiteCode.rowAt, absent, member, has, phase, memberReturnPhase, SiteCode.plainRow,
-        markedBody, markedSite]
-    rw [row, ordinaryHeader f {pt with caller := none} act pi info, nestedHeader]
-    have place (x : String) : w.place act (Place.binding act x) = Place.binding (w.home act x) x := by
-      simp [MemberAt.place, Place.binding]
-    simp only [SourcePt.inside, member, place]
-    exact ⟨_, _, rfl⟩
+  obtain ⟨next, leave, shape, _⟩ := headerRoutes act absent role body phase site info
+  exact ⟨next, leave, shape⟩
 
 private theorem cutRead {r : StrandReach} {s : Store} {start : Row SourcePt}
     {p : Place} {k : Held → Row SourcePt} {before after : List RowEvent} {dest : SourcePt}
@@ -272,5 +293,42 @@ theorem orderedLaunchCounts {code : Started SiteCode} {env : Env}
     exact got
 
 #print axioms orderedLaunchCounts
+
+/-- At the ordered installation after a counted header, recover preparation
+from the actual earlier row, even for a member inside another loop. -/
+theorem headerLaunchCounts {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {parent st : Strand SourcePt} {f g : Frame SourcePt} {fs callers : List (Frame SourcePt)}
+    {fn : SourceFn} {pi : PosInfo} {after : List RowEvent} {es : Entries} {cs : List Cell} {q : SourcePt}
+    (run : RunTo code env ms j) (earlier : n < j)
+    (lookup : (ms n).strand? st.id = some parent) (stack : parent.frames = f :: fs)
+    (step : stepBy code env (ms n) st.id = some (ms (n+1)))
+    (kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st)
+    (absent : code.code.siteAt f.point = none)
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.code.hasMember w = true)
+    (body : code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
+    (site : code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
+    (ran : execRow parent.reach (Code.rowAt code f.point f.act) (ms n).store [] =
+      .ok (ms n).store after (.goto g.point))
+    (running : Launch.Running code env (ms j) st g callers (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (install : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (bounds : ∀ i ≤ j, DescribeProof.StoreCounts (ms i).store) :
+    DescribeProof.StoreCounts (ms (j+1)).store := by
+  refine orderedLaunchCounts run running choice install ?_ bounds
+  by_cases empty : g.point.refs = []
+  · intro x v mem
+    simp [empty] at mem
+  obtain ⟨next, leave, shape, exit, routes⟩ := headerRoutes f.act absent role body phase site info
+  have launch : leave ≠ g.point := fun eq => empty (eq ▸ exit)
+  rcases routes with saves | outside
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, prep, _⟩ :=
+      headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup stack step kept shape ran launch saves
+    exact prep
+  · obtain ⟨lo, hi, _, _, _, _, _, done⟩ := headerCut shape ran launch
+    obtain ⟨vs, dest, _⟩ := prepared done
+    rw [List.nil_append] at dest
+    exact absurd (dest.symm ▸ outside lo hi vs : g.point.refs = []) empty
+
+#print axioms headerLaunchCounts
 
 end Kernel.MemberEntry
