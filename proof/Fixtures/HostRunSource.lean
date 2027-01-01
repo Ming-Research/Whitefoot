@@ -1,5 +1,5 @@
 import Fixtures.ProgramSource
-import Whitefoot.ReadProgram.RowInputs
+import Whitefoot.ReadProgram.Occurrences
 import Whitefoot.Prelude.Cancellation
 
 /-! PRE-2 functions with bodies must have source units and their own calls.
@@ -26,6 +26,14 @@ private def check (label text : String) (names : List String) : IO Unit := do
   let b := builtOf given src
   let o := outerOf b
   let time : Modules.ModId := ⟨src.stdRoot, ["time"]⟩
+  let some fire := b.callables.find? (fun c => c.inst.fn == .decl time "cancel_fire")
+    | throw (IO.userError s!"{label}: missing cancel_fire")
+  let some handle := b.handleAt fire.name [0] 0
+    | throw (IO.userError s!"{label}: missing cancellation handle")
+  unless !b.relationInput.cells.readOnly handle &&
+      b.atomicModules fire.name [0] 0 == some (time, time) &&
+      (b.handleAt fire.name [0] 1).isNone do
+    throw (IO.userError s!"{label}: wrong cancellation authority or handle ordinal")
   let interfaces := outerOf (builtOf given (fromCase text false))
   let misclassified := interfaces.calls.filterMap fun call => call.called.getRight?.map (·.inst.fn)
   for name in ["cancel_never", "close_cancel_watch"] ++ names do
