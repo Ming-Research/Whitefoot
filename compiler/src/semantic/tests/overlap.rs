@@ -102,6 +102,7 @@ fn split(items: &str, shared: &[usize], outlives: bool) -> Split {
                 shared: shared.iter().map(|write| written[*write].clone()).collect(),
                 outlives,
                 entered: Vec::new(),
+                added: Vec::new(),
             }],
             ..Permitted::default()
         };

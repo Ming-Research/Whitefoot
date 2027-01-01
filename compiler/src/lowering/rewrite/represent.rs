@@ -3105,7 +3105,7 @@ impl Representation<'_, '_> {
         } else {
             IrOperation::SliceFromRun {
                 run: address,
-                measured: false,
+                length: crate::ir::IrRunLength::Unstated,
             }
         };
         Ok((self.define(out, ty, operation)?, ty))

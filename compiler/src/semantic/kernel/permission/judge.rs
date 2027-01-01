@@ -40,6 +40,7 @@ use super::super::state::facts::Fact;
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::sides::{Pages, Side, Through};
 use super::super::state::values::{Condition, Step, ValueId};
+use super::super::state::words::Word;
 use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::alone::Found;
@@ -53,7 +54,7 @@ use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrInstruction, IrPlaceId, IrRegionId, IrRootId, IrStep,
 };
-use crate::semantic::overlap::SharedWrite;
+use crate::semantic::overlap::{AddedConflict, AddedRead, SharedWrite};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 
 /// The permissions of the function of `program` that `read` is of.
@@ -135,6 +136,7 @@ pub(crate) fn permissions(
             shared: written.shared,
             outlives: written.outlives,
             entered: written.entered,
+            added: Vec::new(),
             apart: None,
         });
     }
@@ -474,6 +476,105 @@ pub(super) fn disjoint(
     Ok(pairing
         .compared((one.1.node, other.1.node), points, pages, false)?
         .is_none())
+}
+
+/// A read an overlapped execution adds, with the words it is of; none where
+/// one is not known.
+pub(super) struct Early {
+    pub(super) read: AddedRead,
+    pub(super) at: Point,
+    pub(super) words: Option<Vec<Word>>,
+}
+
+/// Each of `reads`, made by one iteration of the counted loop of `region`, that
+/// is not shown apart from a write of another, with the first such write. A
+/// write that accumulates leaves each word as it is: it gives a cell a number,
+/// a truth value or a constant.
+pub(super) fn early(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    region: IrRegionId,
+    reads: &[Early],
+    summaries: &mut Summaries<'_, '_>,
+) -> Result<Vec<AddedConflict>, StateFailure> {
+    let Some(Iteration {
+        counted,
+        member,
+        own,
+        tags,
+        ..
+    }) = iteration(tree, state, region, summaries)?
+    else {
+        return Ok(Vec::new());
+    };
+    early_reads(
+        state,
+        tree,
+        (&counted, &own),
+        reads,
+        &member,
+        (&tags, Decide::Standard),
+    )
+}
+
+/// [`early`] of the accesses `member` of one iteration of `counted`.
+pub(super) fn early_reads(
+    state: &mut State<'_>,
+    tree: &Tree<'_>,
+    (counted, own): (&CountedLoop, &HashSet<IrRootId>),
+    reads: &[Early],
+    member: &[Met],
+    (tags, decide): (&Tags, Decide<'_>),
+) -> Result<Vec<AddedConflict>, StateFailure> {
+    let members = Members::Iterations(counted);
+    let mut pairing = Pairing::new(state, counted.entry, members, own, decide);
+    let writes = member
+        .iter()
+        .filter(|met| {
+            met.access.kind.writes()
+                && !within(met, own)
+                && !tags.contains_key(&(met.point, met.index))
+        })
+        .collect::<Vec<_>>();
+    // Of two iterations in an order, either may be the one that reads.
+    let orders: &[bool] = if counted.ordered {
+        &[true, false]
+    } else {
+        &[true]
+    };
+    pairing.conflicts(tree, reads, &writes, orders)
+}
+
+/// The reads `reads` of the statement `reader`, one of two of a run, that are
+/// not shown apart from a write of the other, with the first such write.
+pub(super) fn early_beside(
+    tree: &Tree<'_>,
+    state: &mut State<'_>,
+    (first, second): (IrRegionId, IrRegionId),
+    reader: IrRegionId,
+    reads: &[Early],
+) -> Result<Vec<AddedConflict>, StateFailure> {
+    let writer = if reader == first { second } else { first };
+    let (Some(at), false) = (tree.statement(first).first().copied(), reads.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let member = mets(state, tree.statement(writer))?;
+    let writes = member
+        .iter()
+        .filter(|met| met.access.kind.writes())
+        .collect::<Vec<_>>();
+    let loops = loops_inside(state, [first, second]);
+    let members = Members::Statements {
+        loops: &loops,
+        facts: Facts::AtEach,
+    };
+    let own = HashSet::new();
+    Pairing::new(state, at, members, &own, Decide::Standard).conflicts(
+        tree,
+        reads,
+        &writes,
+        &[reader == first],
+    )
 }
 
 /// The header of each loop inside one of two statements.
@@ -933,6 +1034,81 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
                 (map.node, node),
                 [at, other],
                 [map.pages.clone(), pages],
+                false,
+            )?
+            .is_some())
+    }
+
+    /// The reads `reads` of one member that are not shown apart from one of the
+    /// writes `writes` of the other, each with the first such write; `orders`
+    /// says whether the member that reads is the first, in each order asked of.
+    fn conflicts(
+        &mut self,
+        tree: &Tree<'_>,
+        reads: &[Early],
+        writes: &[&Met],
+        orders: &[bool],
+    ) -> Result<Vec<AddedConflict>, StateFailure> {
+        let mut found = Vec::new();
+        for early in reads {
+            for met in writes {
+                let mut meets = early.words.is_none();
+                for word in early.words.iter().flatten() {
+                    for reads_first in orders {
+                        meets = meets || self.word_met((early.at, word), met, *reads_first)?;
+                    }
+                }
+                if meets {
+                    found.push(AddedConflict {
+                        read: early.read.clone(),
+                        write: Some(tree.origin(met.point)),
+                    });
+                    break;
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether `word`, read at `at`, may be written by `met`, an access of the
+    /// other member.
+    fn word_met(
+        &mut self,
+        (at, word): (Point, &Word),
+        met: &Met,
+        reads_first: bool,
+    ) -> Result<bool, StateFailure> {
+        let named = word.side.node;
+        let Accessed::Places { node, .. } = &met.access.place else {
+            let roots = self.state.places().roots(named);
+            return Ok(roots
+                .iter()
+                .any(|root| !self.own.contains(root) && met.access.place.may_reach(*root)));
+        };
+        let Some(node) = stored(self.state.places_mut(), *node) else {
+            return Ok(false);
+        };
+        if word.pointer && self.state.behind(node, named) {
+            return Ok(false);
+        }
+        let pages = self.pages(node, named, met.access.through)?;
+        let (one, other) = match self.members {
+            Members::Iterations(_) => (1, 2),
+            Members::Statements { .. } => (0, 0),
+        };
+        let read = (named, at, word.side.pages.clone());
+        let written = (node, met.point, pages);
+        let [left, right] = if reads_first {
+            [read, written]
+        } else {
+            [written, read]
+        };
+        self.reached = vec![(one, left.1), (other, right.1)];
+        Ok(self
+            .compared(
+                (left.0, right.0),
+                [left.1, right.1],
+                [left.2, right.2],
                 false,
             )?
             .is_some())

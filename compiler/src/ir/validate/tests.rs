@@ -173,6 +173,7 @@ fn valid() -> IrFunction {
         ],
         counted_ranges: Vec::new(),
         overlaps: Vec::new(),
+        sequential_calls: Vec::new(),
         synthesis: None,
         waits: false,
     }
@@ -469,6 +470,7 @@ fn run_function() -> IrFunction {
         ],
         counted_ranges: Vec::new(),
         overlaps: Vec::new(),
+        sequential_calls: Vec::new(),
         synthesis: None,
         waits: false,
     }

@@ -17,6 +17,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use super::added::{KeptPath, kept};
 use super::recognize::{
     CallProjection, argument_places, boolean_combine, call_projection, collect_introduced,
     combine_of, container_steps, field_steps, indexed_parts, integer_combine, named_binding,
@@ -418,6 +419,7 @@ impl<'s, 'f> Updates<'s, 'f> {
             if families.is_empty() {
                 continue;
             }
+            let keeps = row_keeps(function, call, argument);
             let mut kinds = Vec::with_capacity(families.len());
             for updated in families {
                 let mut root = actual_root.clone();
@@ -443,6 +445,7 @@ impl<'s, 'f> Updates<'s, 'f> {
                     argument,
                     callee_root: updated.root,
                     actual: actual.clone(),
+                    kept: keeps.clone(),
                 });
                 kinds.push((origin, updated.fields, updated.kind));
             }
@@ -578,6 +581,7 @@ impl<'s, 'f> Updates<'s, 'f> {
                     fields: family.fields,
                     value_type: family.value_type,
                     kind: family.kind?,
+                    updates: family.writes,
                     calls: family.calls,
                 })
             })
@@ -897,6 +901,36 @@ impl<'s, 'f> Updates<'s, 'f> {
                 }
             })
     }
+}
+
+/// What a leaf's copy of a block keeps for the argument at `argument` of
+/// `call` to `function`: what the declared row names below it.
+fn row_keeps(
+    function: &CheckedFunction,
+    call: &CallProjection<'_>,
+    argument: usize,
+) -> Vec<KeptPath> {
+    let (reads, writes) = call.formal_effects.map_or(
+        (
+            &function.declared_state_reads,
+            &function.declared_state_writes,
+        ),
+        |row| (&row.reads, &row.writes),
+    );
+    let Some(parameter) = function.parameters.get(argument) else {
+        return Vec::new();
+    };
+    let mut keeps = Vec::new();
+    for entry in reads.iter().chain(writes) {
+        if entry.root != parameter.declaration {
+            continue;
+        }
+        let path = kept(&entry.steps);
+        if !keeps.contains(&path) {
+            keeps.push(path);
+        }
+    }
+    keeps
 }
 
 /// The roots of the families being described.

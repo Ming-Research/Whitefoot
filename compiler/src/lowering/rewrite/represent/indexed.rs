@@ -10,11 +10,11 @@ use super::{
     Capture, CaptureSource, ChunkSignature, Deferred, Output, Representation, RewriteFailure,
     State, Storage, U64,
 };
-use crate::ir::{IrIndexedProjection, IrIndexedRootReference};
+use crate::ir::{IrIndexedProjection, IrIndexedRootReference, IrKept, IrRunLength};
 use crate::lowering::rewrite::expand::OutlinedFamily;
 use crate::semantic::{
     CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep,
-    CheckedTargetDomainObligation, IndexedCall,
+    CheckedTargetDomainObligation, IndexedCall, KeptPath,
 };
 use crate::{
     IrAddressed, IrConstant, IrInstruction, IrNominalKind, IrOperation, IrPlace, IrPlaceId,
@@ -108,6 +108,8 @@ pub(super) struct BlockCall {
     block: usize,
     actual: CheckedResolvedPlace,
     callee: Vec<CheckedPlaceStep>,
+    /// What the callee's row names below the argument.
+    kept: Vec<KeptPath>,
 }
 
 impl Representation<'_, '_> {
@@ -449,7 +451,7 @@ impl Representation<'_, '_> {
                     element,
                     IrOperation::SliceFromRun {
                         run,
-                        measured: true,
+                        length: IrRunLength::ReadForSplit,
                     },
                 ),
                 _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
@@ -476,6 +478,7 @@ impl Representation<'_, '_> {
                     block: index,
                     actual: call.actual.clone(),
                     callee: call.callee_root.path.clone(),
+                    kept: call.kept.clone(),
                 });
             }
         }
@@ -579,6 +582,8 @@ impl Representation<'_, '_> {
             let mut out = Output::default();
             let mut roots = Vec::new();
             let mut replaced = None;
+            // Every call here is this one, so each has its row's list.
+            let kept = calls.first().map(|call| call.kept.clone());
             for call in calls {
                 let block = &self.blocks[call.block];
                 let (copy, holds, owner) = (block.address, block.referent, block.resolved.clone());
@@ -637,6 +642,7 @@ impl Representation<'_, '_> {
                         IrOperation::IndexedReference {
                             original: *original,
                             roots,
+                            kept: IrKept(kept.unwrap_or_default()),
                         },
                     )?
                 }
@@ -741,7 +747,7 @@ impl Representation<'_, '_> {
                 element,
                 IrOperation::SliceFromRun {
                     run: address,
-                    measured: true,
+                    length: IrRunLength::ReadForSplit,
                 },
             ),
             _ => return Err(RewriteFailure::unsupported("an indexed family's run")),

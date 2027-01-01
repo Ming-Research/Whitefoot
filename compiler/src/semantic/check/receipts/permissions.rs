@@ -25,7 +25,7 @@ use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::model::{
     CheckedConst, CheckedElement, CheckedType, CheckedValue, FloatType, IntegerType, NominalId,
 };
-use crate::semantic::overlap::SharedWrite;
+use crate::semantic::overlap::{AddedConflict, AddedPair, AddedRead, KeptStep, SharedWrite};
 use crate::semantic::overlap::storage::{
     CallStorageConflict, CallStoragePair, ConflictEnd, End, EndKind, PairSide,
 };
@@ -266,7 +266,25 @@ recorded_struct!(Permissions {
     loops,
     runs,
     storage,
-    unplaced
+    unplaced,
+    added
+});
+recorded_struct!(AddedPair {
+    first,
+    second,
+    conflict
+});
+recorded_struct!(AddedConflict { read, write });
+recorded_enum!(AddedRead {
+    0 => Loop { inner, update },
+    1 => Formation(node),
+    2 => Call { call, argument, run },
+});
+recorded_enum!(KeptStep {
+    0 => Field(field),
+    1 => Payload { variant, field },
+    2 => Deref,
+    3 => Element,
 });
 recorded_struct!(PairPermission {
     first,
@@ -280,6 +298,7 @@ recorded_struct!(LoopPermission {
     shared,
     outlives,
     entered,
+    added,
     apart
 });
 recorded_struct!(Overlapping {
@@ -711,6 +730,22 @@ mod tests {
                     }],
                     outlives: true,
                     entered: vec![at(item, &[9])],
+                    added: vec![
+                        AddedConflict {
+                            read: AddedRead::Loop {
+                                inner: at(item, &[8, 1]),
+                                update: SharedWrite {
+                                    node: at(item, &[9]),
+                                    argument: None,
+                                },
+                            },
+                            write: Some(at(item, &[10])),
+                        },
+                        AddedConflict {
+                            read: AddedRead::Formation(at(item, &[11])),
+                            write: None,
+                        },
+                    ],
                     apart: Some(Apart::Holds),
                 }],
                 runs: vec![vec![at(item, &[1]), at(item, &[2])]],
@@ -727,6 +762,26 @@ mod tests {
                     ledger: String::new(),
                 }],
                 unplaced: 4,
+                added: vec![AddedPair {
+                    first: at(item, &[1]),
+                    second: at(1 - item, &[2]),
+                    conflict: AddedConflict {
+                        read: AddedRead::Call {
+                            call: at(item, &[1]),
+                            argument: 1,
+                            run: vec![
+                                KeptStep::Field(3),
+                                KeptStep::Payload {
+                                    variant: 1,
+                                    field: 0,
+                                },
+                                KeptStep::Deref,
+                                KeptStep::Element,
+                            ],
+                        },
+                        write: Some(at(1 - item, &[2])),
+                    },
+                }],
             },
             asked: BTreeMap::from([
                 (
