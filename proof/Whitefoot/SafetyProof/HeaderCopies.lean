@@ -1,0 +1,127 @@
+module
+
+public import Whitefoot.SafetyProof.HeaderValues
+public import Whitefoot.SafetyProof.FirstReturn
+public import Whitefoot.SafetyProof.LaunchInputs
+
+/-! # The endpoint and holder reads of one edge into a counted launch -/
+
+@[expose] public section
+
+namespace Kernel.MemberEntry
+
+/-- The actual row resolves each endpoint separately, using the same
+home function as the copies, before the strand redirects any place. -/
+theorem headerLocations {code : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (act : ActId) (absent : code.siteAt pt = none)
+    (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
+    (body : code.base.source.fn? pt.fn = some f) (phase : pt.phase = 2)
+    (site : code.isLoop pt.fn pt.pos = true) (info : posInfo f pt.pos = some pi) :
+    let home := homeIn pt.inside act
+    let binder := loopBinder pi.stmt pt.pos
+    let upper := hiddenName "upper" pt.pos
+    ∃ next leave, code.rowAt pt act = headerReads (Place.binding (home binder) binder)
+      (Place.binding (home upper) upper) home (usedRefs f [pt.pos]) next leave := by
+  rcases role with plain | ⟨w, member, has⟩
+  · simp only [SiteCode.rowAt, absent, plain, SiteCode.plainRow, body, phase, site,
+      beq_self_eq_true, Bool.true_and, ↓reduceIte, SourcePt.inside]
+    rw [ordinaryHeader f pt act pi info]
+    exact ⟨_, _, rfl⟩
+  · have markedBody : code.marking.base.source.fn? pt.fn = some f := body
+    have markedSite : code.marking.isLoop pt.fn pt.pos = true := site
+    have row : code.rowAt pt act = w.row act (loopHeaderRow f {pt with caller := none} act) := by
+      simp [SiteCode.rowAt, absent, member, has, phase, memberReturnPhase, SiteCode.plainRow,
+        markedBody, markedSite]
+    rw [row, ordinaryHeader f _ act pi info, nestedHeader]
+    have place (x : String) : w.place act (Place.binding act x) = Place.binding (w.home act x) x := by
+      simp [MemberAt.place, Place.binding]
+    simp only [SourcePt.inside, member, place]
+    exact ⟨_, _, rfl⟩
+
+private theorem cutRead {r : StrandReach} {s : Store} {start : Row SourcePt}
+    {p : Place} {k : Held → Row SourcePt} {before after : List RowEvent} {dest : SourcePt}
+    (cut : RowPrefix r start s (.read p k) s before)
+    (ran : execRow r (.read p k) s before = .ok s after (.goto dest)) :
+    ∃ v events, s.get? (p.redirectBy r.redirect) = some v ∧
+      RowPrefix r start s (k v) s events ∧
+      execRow r (k v) s events = .ok s after (.goto dest) := by
+  rw [execRow] at ran
+  split at ran
+  · rename_i v allowed got
+    exact ⟨v, _, got, .step cut (.read rfl allowed got), ran⟩
+  · cases ran
+
+/-- Keep the two actual reads in the prefix of the preparation. This
+also distinguishes a launch with no saved names from leaving the loop. -/
+theorem headerCut {r : StrandReach} {s : Store} {after : List RowEvent}
+    {lower upper : Place} {home : String → ActId} {names : List String}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave dest : SourcePt}
+    {row : Row SourcePt}
+    (shape : row = headerReads lower upper home names next leave)
+    (ran : execRow r row s [] = .ok s after (.goto dest)) (launch : leave ≠ dest) :
+    ∃ lo hi events, s.get? (lower.redirectBy r.redirect) = some (.owned (.int 64 false lo)) ∧
+      s.get? (upper.redirectBy r.redirect) = some (.owned (.int 64 false hi)) ∧ lo < hi ∧
+      RowPrefix r row s (readRefs home names [] fun vs => .finish (.goto (next lo hi vs))) s events ∧
+      execRow r (readRefs home names [] fun vs => .finish (.goto (next lo hi vs))) s events =
+        .ok s after (.goto dest) := by
+  subst row
+  unfold headerReads at ran ⊢
+  obtain ⟨i, _, low, first, tail⟩ := cutRead .entry ran
+  obtain ⟨u, _, high, second, done⟩ := cutRead first tail
+  split at done
+  · rename_i lo hi
+    split at done
+    · rename_i lt
+      refine ⟨lo, hi, _, low, high, lt, ?_, done⟩
+      simpa only [if_pos lt] using second
+    · rw [execRow] at done
+      cases done
+      exact absurd rfl launch
+  · cases done
+
+/-- The same earlier turn supplies the two physical endpoint reads,
+the range, and the holder of every reference that made it into the
+launch. The later strand can still be waiting to take its first step. -/
+theorem headerToMember {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n j : Nat} {parent st : Strand SourcePt} {f g : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {lower upper : Place} {home : String → ActId} {names : List String}
+    {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt} {after : List RowEvent}
+    (run : RunTo code env ms n) (earlier : n < j)
+    (lookup : (ms n).strand? st.id = some parent) (stack : parent.frames = f :: fs)
+    (step : stepBy code env (ms n) st.id = some (ms (n+1)))
+    (kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st)
+    (shape : Code.rowAt code f.point f.act = headerReads lower upper home names next leave)
+    (ran : execRow parent.reach (Code.rowAt code f.point f.act) (ms n).store [] =
+      .ok (ms n).store after (.goto g.point)) (launch : leave ≠ g.point)
+    (saves : ∀ lo hi vs, ∃ inside, (next lo hi vs).caller = some (.launch (some (lo,hi)) vs inside)) :
+    ∃ lo hi vs inside,
+      (ms n).store.get? (parent.reached lower) = some (.owned (.int 64 false lo)) ∧
+      (ms n).store.get? (parent.reached upper) = some (.owned (.int 64 false hi)) ∧ lo < hi ∧
+      g.point.caller = some (.launch (some (lo,hi)) vs inside) ∧ vs.map Prod.fst = names ∧
+      ∀ x v, (x,v) ∈ g.point.refs → ∃ act name z,
+        parent.reached (Place.binding (home x) x) = Place.binding act name ∧
+        ReadAt code env ms j st g x v n (.binding act name) ∧
+        (ms n).store.root? (.binding act name) = some v ∧ v.sel? = some z := by
+  obtain ⟨lo, hi, events, low, high, lt, cut, done⟩ := headerCut shape ran launch
+  obtain ⟨vs, dest, keys, _⟩ := prepared done
+  rw [List.nil_append] at dest
+  obtain ⟨inside, caller⟩ := saves lo hi vs
+  refine ⟨lo, hi, vs, inside, low, high, lt, dest ▸ caller, keys, ?_⟩
+  intro x v mem
+  obtain ⟨act, name, whole⟩ := reachedWholeBinding (run.started (Nat.le_refl n)) lookup (home x) x
+  have read : ReadAt code env ms j st g x v n (.binding act name) :=
+    ⟨parent, f, fs, home, names, events, after, next lo hi, earlier, lookup, step, kept, stack,
+      cut, done, fun args => ⟨some (lo,hi), saves lo hi args⟩, whole, mem⟩
+  obtain ⟨get, _, ref⟩ := read.lookup
+  have selected : ∃ z, v.sel? = some z := by
+    cases v with
+    | owned _ => cases ref
+    | ref .. | range .. => exact ⟨_, rfl⟩
+  obtain ⟨z, sel⟩ := selected
+  exact ⟨act, name, z, whole, read, get, sel⟩
+
+#print axioms headerLocations
+#print axioms headerCut
+#print axioms headerToMember
+
+end Kernel.MemberEntry
