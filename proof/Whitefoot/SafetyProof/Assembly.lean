@@ -124,12 +124,13 @@ structure Static : Prop where
 variable {i d}
 
 /-- The actual first point is inhabited. In particular the implication
-in EntryCallMade applies to this body at its own entry index. -/
+in EntryCallMade applies after following any leading control vertices. -/
 theorem Static.processNode (s : i.Static d) :
     ∃ (f : Fn R.BodyTy R.Clause) (view : BodyView R.BodyTy),
       AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
-      (d.views.name 0) view.entry f view ∧
-      d.views.node 0 0 = view.entry ∧ view.entry < view.nodes.length := by
+      (d.views.name 0) (d.views.node 0 0) f view ∧
+      firstExecution view view.vertices view.entry = some (d.views.node 0 0) ∧
+      d.views.node 0 0 < view.nodes.length := by
   letI := R.bodyTypes i.src
   obtain ⟨b, _, first, positive, _, _, entry⟩ := s.process
   have clauses := ViewsProof.clauses s.views.agree.program
@@ -138,13 +139,8 @@ theorem Static.processNode (s : i.Static d) :
   have numbered := ViewsProof.functionsAll_at clauses.numbered first fn
   try dsimp only at numbered
   rw [body] at numbered
-  have same : d.views.node 0 0 = view.entry :=
-    beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp numbered).1).2
-  refine ⟨f, view, ⟨?_, fn, body⟩, same, ?_⟩
-  · rw [← same]
-    exact s.runs.site _ _ _ entry
-  · rw [← same]
-    exact bound
+  exact ⟨f, view, ⟨s.runs.site _ _ _ entry, fn, body⟩,
+    beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp numbered).1).2, bound⟩
 
 #print axioms Static.processNode
 
@@ -153,7 +149,7 @@ theorem Static.made (s : i.Static d) :
     EntryCallMade i.code (R.functions i.src) (i.calls d) (i.invocationCall d) := by
   letI := R.bodyTypes i.src
   obtain ⟨b, inputs, first, _, shape, modes, _⟩ := s.process
-  obtain ⟨f, view, node, same, _⟩ := s.processNode
+  obtain ⟨f, view, node, _, _⟩ := s.processNode
   have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
     first node.fn
   try dsimp only at sig
@@ -180,7 +176,7 @@ theorem Static.made (s : i.Static d) :
   obtain ⟨decl, named, received, _⟩ := i.base.entry.1
   obtain ⟨ct, ot, typed, _⟩ := i.base.entry.2.typed
   rw [first] at typed
-  rw [i.invocationCall_eq d node.fn, same]
+  rw [i.invocationCall_eq d node.fn]
   apply CallProof.process_made node owned row
   intro x h mem
   exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
@@ -192,8 +188,8 @@ theorem Static.invocation (s : i.Static d) :
     letI := R.bodyTypes i.src
     ∃ (f : Fn R.BodyTy R.Clause) (view : BodyView R.BodyTy),
       AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
-        (d.views.name 0) view.entry f view ∧ view.entry < view.nodes.length ∧
-      (i.invocationCall d).Made f.boundary ((i.calls d).states (d.views.name 0) view.entry)
+        (d.views.name 0) (d.views.node 0 0) f view ∧ d.views.node 0 0 < view.nodes.length ∧
+      (i.invocationCall d).Made f.boundary ((i.calls d).states (d.views.name 0) (d.views.node 0 0))
         ((i.calls d).val (Machine.start i.code) (startFrame i.code))
         (Machine.start i.code : Machine SourcePt).store (startFrame (P := SourcePt) i.code).act := by
   letI := R.bodyTypes i.src

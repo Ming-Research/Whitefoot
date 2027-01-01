@@ -18,7 +18,7 @@ def rootedChecks (root : String) :=
   let g := inputs p (some (.decl ⟨[root],[]⟩ "run")) 64
   let a := reader g p.stdRoot
   let r := project g p
-  (a.readable p, checksPass a p, r.built.constantNames.map fun x =>
+  (a.readable p, functionChecks a p, r.built.constantNames.map fun x =>
     ((r.input.chapterSetting.constant x).isSome,x.toList.any [' ', '#', '?', '^', '&'].contains))
 
 theorem pathConflict {I : ChapterInput} {x : String}

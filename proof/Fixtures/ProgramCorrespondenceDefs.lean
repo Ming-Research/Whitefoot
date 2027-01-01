@@ -123,7 +123,7 @@ def clauseChecks (p : SourceProgram) :=
   let c := a.symbolic p
   let st := statesOf c (a.derives p)
   [a.readable p,p.records.all record,
-   SafetyControls.isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) a.selectedEntry),
+   SafetyControls.isAccept (functionVerdict a p),
    (incompleteFlow (a.params p) (a.source p) c st).isEmpty,
    (missingCalls (a.params p) (a.stateParams p) (a.source p) c).isEmpty,
    (unformedSteps c (a.derives p) st).isEmpty, SafetyControls.headersPass c (a.derives p),

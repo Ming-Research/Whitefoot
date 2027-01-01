@@ -18,7 +18,7 @@ def modVerdict (p : SourceProgram) : String :=
   | .reject r => r.rule
   | _ => "other"
 
-def tests := [dup, badMove, goodCopy, doubles, tooBig, collision, indexed, sliced, pathName, constants, carrying "4_u64", twice]
+def tests := [dup, badMove, goodCopy, doubles, tooBig, collision, Kernel.ReadProgram.Fixtures.Declarations.indexed, sliced, pathName, constants, carrying "4_u64", twice]
 
 def choose (p : SourceProgram) := match p.main with
   | .graph root => { given with entry := some (.decl ⟨root, []⟩ "run") }
@@ -99,10 +99,10 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
   return (row.rowTokens, row.typedAt σ t, σ.typed a t, leaves row, leaves {path := [.index "k"]})
 #guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 12
 
-#guard tests.all fun p => complete p && recordsOK p
+#guard tests.all fun p => Kernel.ReadProgram.Fixtures.Declarations.complete p && recordsOK p
 #guard tests.map modVerdict == ["TYPE-6","ok","ok","TYPE-6","CONST-1","TYPE-6","ok","ok","ok","ok","ok","ok"]
 #guard tests.map faults == [["steps"],["ownership","steps"],[],[],[],["steps"],["EFF-1"],["EFF-2"],[],[],[],[]]
-#guard [variants, splitFields].all fun p => complete p && recordsOK p && modVerdict p == "TYPE-6"
+#guard [variants, splitFields].all fun p => Kernel.ReadProgram.Fixtures.Declarations.complete p && recordsOK p && modVerdict p == "TYPE-6"
 #guard [variants, splitFields].map probe == [["variantNames"], ["fieldNames"]]
 
 def clear (p : SourceProgram) := recordsOK p && modVerdict p == "ok" && (faults p).isEmpty
@@ -148,7 +148,7 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
 
 #guard testRead badMove fun r => r.built.source.fns.any (!referencesCopied ·)
 #guard testRead goodCopy fun r => r.built.source.fns.all referencesCopied
-#guard testRead indexed fun r => r.built.source.decls.any fun d =>
+#guard testRead Kernel.ReadProgram.Fixtures.Declarations.indexed fun r => r.built.source.decls.any fun d =>
   d.prod == "fn_decl" && !writesRead r.input.chapterSetting d && !readsRead r.input.chapterSetting d "a"
 
 #guard testRead collision fun r => r.built.source.decls.any fun d =>
@@ -186,7 +186,7 @@ def multi := bundle "fn ident<T: copy>(x: T) -> y: T pure {\n  return x;\n}\n\nf
 #guard [reuse, multi].all refusedProcess
 #guard [reuse, multi].all fun p => clear p && probe p == []
 #guard recordsOK shadow && modVerdict shadow == "TYPE-6"
-#guard complete supplies && probe supplies == []
+#guard Kernel.ReadProgram.Fixtures.Declarations.complete supplies && probe supplies == []
 #guard testRead supplies fun r =>
   (r.calls.functions.filter (·.boundary.supplied)).length == 5 &&
     (r.calls.functions.filter (·.boundary.supplied)).all fun f =>
@@ -199,7 +199,7 @@ def agrees (p : SourceProgram) := testRead p fun r =>
   callReading r.built.source r.params MT.owned r.calls.functions
 
 #guard [multi, goodCopy, validIndex, scalar, pathName, supplies].all agrees
-#guard !agrees dup && !agrees indexed
+#guard !agrees dup && !agrees Kernel.ReadProgram.Fixtures.Declarations.indexed
 #guard agrees slicing
 
 -- Even a different store cannot supply the integer required by tooBig.
@@ -213,6 +213,6 @@ example (I : ChapterInput) (w : Owned) (ok : I.typed w (.owned (.int 8 false)) =
   obtain ⟨⟨rfl,rfl⟩,bad⟩ := fits
   exact absurd bad (by decide)
 
-#guard complete (carrying "10_u64") && faults (carrying "10_u64") == ["requires","states"]
+#guard Kernel.ReadProgram.Fixtures.Declarations.complete (carrying "10_u64") && faults (carrying "10_u64") == ["requires","states"]
 
 end Kernel.ReadProgram.Fixtures.Review2428

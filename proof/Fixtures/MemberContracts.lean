@@ -56,7 +56,7 @@ def examples :=
    header "limit", header "other", former "pure"]
 
 def verdict (p : SourceProgram) :=
-  ((R p).readable p, checksPass (R p) p)
+  ((R p).readable p, functionChecks (R p) p)
 
 #guard examples.map verdict ==
   [(true,false), (true,true), (true,false), (true,false), (true,true), (true,false),

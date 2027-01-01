@@ -21,11 +21,11 @@ end ProgramReader
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-#guard [parameters "y",deadField true,deadField false].all fun p => checksPass (R p) p
+#guard [parameters "y",deadField true,deadField false].all fun p => functionChecks (R p) p
 #guard !(R (parameters "x")).readable (parameters "x")
 #guard sample unused == (false,[1,9])
 #guard stepForms measuredClause == ([["other","field"]],[["other","measure"]])
-#guard stepCounts measuredClause && !checksPass (R measuredClause) measuredClause
+#guard stepCounts measuredClause && !functionChecks (R measuredClause) measuredClause
 #guard [measuredClause,unused,ParallelVariants.fill false,ParallelVariants.fill true].map clauseChecks ==
   [[true,true,true,true,true,true,true,true,true,false],
    [true,true,false,true,true,false,true,true,true,true],

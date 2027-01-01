@@ -16,12 +16,12 @@ def record (r : Modules.FileId × RecordKind × Bytes) : Bool :=
   | .derived tree _ => canonical tree r.2.2 && (giveFailures tree).isEmpty
   | _ => false
 
-def checksPass (a : Reader) (p : SourceProgram) : Bool :=
+def checksWith (a : Reader) (p : SourceProgram) (modules : Modules.Verdict) : Bool :=
   letI := a.bodyTypes p
   let c := a.symbolic p
   let st := statesOf c (a.derives p)
   a.readable p && (a.invariantFailures p).isEmpty && p.binds && p.records.all record &&
-    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p) a.selectedEntry) &&
+    isAccept modules &&
     accepted (a.cells p) (a.answers p) (a.bodies p) &&
     ((a.functions p).all fun f => (fnCheck (a.functions p) (a.nodeStates p f.name) f).isNone) &&
     (incompleteFlow (a.params p) (a.source p) c st).isEmpty &&
@@ -32,9 +32,38 @@ def checksPass (a : Reader) (p : SourceProgram) : Bool :=
     (sourceRejections (a.params p) (a.source p) (a.typing p)).isEmpty &&
     (a.certified p).all fun l => ((a.judges p).certificate l).isNone
 
+def checksPass (a : Reader) (p : SourceProgram) : Bool :=
+  checksWith a p (moduleVerdict a p)
+
+/-- Local function and machine probes retain the original instance walk,
+including every module report outside the process signature. An incompatible
+entry must actually be refused at PROG-3 before we examine its body.
+Only checksPass above establishes program acceptance. -/
+def functionVerdict (a : Reader) (p : SourceProgram) : Modules.Verdict :=
+  let raw := a.modules p
+  match moduleVerdict a p with
+  | .reject r =>
+    if r.rule != "PROG-3" then .reject r else
+    match Modules.boundUnit raw with
+    | .input why => .input why
+    | .reject e => .reject e
+    | .ok u =>
+      let es := Modules.namedEntries raw
+      let front := (es.filterMap (Modules.entryFunctionFailure raw)).map (Modules.Stage.resolution, ·)
+      match Modules.unitVerdicts a.moduleParams a.select a.judgments raw u.own front with
+      | some e => .reject e
+      | none =>
+        if es.isEmpty then .accept else
+          Modules.composeEntries a.moduleParams (a.fuel p) a.select a.judgments a.instances
+            a.suppliedDecl raw u es
+  | v => v
+
+def functionChecks (a : Reader) (p : SourceProgram) : Bool :=
+  checksWith a p (functionVerdict a p)
+
 theorem accepts {a : Reader} {p : SourceProgram} (pass : checksPass a p = true) : a.Accepts p := by
   letI := a.bodyTypes p
-  simp only [checksPass, Bool.and_eq_true, List.isEmpty_iff] at pass
+  simp only [checksPass, checksWith, Bool.and_eq_true, List.isEmpty_iff] at pass
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨read, invariants⟩, binds⟩, records⟩, mods⟩, own⟩, calls⟩, flow⟩, missing⟩,
     formed⟩, steps⟩, headers⟩, req⟩, states⟩, contexts⟩, certs⟩ := pass
   refine ⟨read, invariants, binds, ?_, eq_accept mods, own, ?_, ⟨flow, missing, formed, steps⟩,
@@ -232,7 +261,7 @@ def graphKeep := graphWith "\nfn keep<T: copy>(x: T) -> result: T pure {\n  retu
 
 def byName (p : SourceProgram) (fn : String) :=
   let r := programReader p (some (.decl ⟨[], []⟩ fn)) 64
-  (r.readable p, checksPass r p, ((r.source p).fn? "main").map (·.body.length))
+  (r.readable p, functionChecks r p, ((r.source p).fn? "main").map (·.body.length))
 
 end ProgramReader
 
@@ -251,7 +280,7 @@ namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelPaths
 
 def sample (p : SourceProgram) :=
-  (checksPass (R p) p, ((staticChecks p).zipIdx.filter (!·.1)).map Prod.snd)
+  (functionChecks (R p) p, ((staticChecks p).zipIdx.filter (!·.1)).map Prod.snd)
 
 end ProgramReader
 
