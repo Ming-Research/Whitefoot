@@ -126,8 +126,9 @@ theorem summary_target (laws : StateLaws σ) (A : Arrived E I h) (formed : h.for
       have good' : targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r wider) (.ref q ks) ty = true :=
         under_hit outside exact_ otherNew good wider mode
       exact .inr (.inr ⟨exact_, otherNew, good, outside, proj, own.table, wider, mode,
-        settled_summary laws A formed keeps place fits' settled good'
-          (fixed_summary laws A formed cover keeps place fits' settled good' counts)⟩)
+        (settled_summary laws A formed keeps place fits' settled good'
+          (fixed_summary laws A formed cover keeps place fits' settled good' counts)).rechosen
+          (some (h.choiceName r l.root l.numbered))⟩)
   obtain ⟨nil, _, c, par, hc, val, sep⟩ := info
   have plain : l.plain = false := by
     apply Bool.eq_false_iff.mpr

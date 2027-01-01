@@ -262,7 +262,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         capture := .element (st.canon ref) (path.canonical st.canon)
         projection := st.projectionOf parent.root
         entriesLength := _ }) rfl rfl current canon address given
-    exact ((RunOrigins.select laws origin sel pathType).retarget rfl fun _ => writable).later after
+    exact RunOrigins.later (RunOrigins.retarget (RunOrigins.select laws origin sel pathType) rfl fun _ => writable) after
 
 /-- Every target of a parented root interval is unconditional. The
 operand invariant bounds the filtered list by one, and formation

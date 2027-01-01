@@ -247,6 +247,13 @@ structure Settled (σ : StateSetting) (st : State σ) (v : SValuation) (s : Stor
       (∃ x ∈ anchors h, y.1.covers x = true) → Placed σ s A y
   fixed : Fixed σ st v tg h ty
 
+/-- Which choice selects a target says nothing of where it leads. -/
+theorem Settled.rechosen {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {tg : RefTarget}
+    {h : Held} {ty : σ.Ty} (was : Settled σ st v s A tg h ty) (choice : Option TargetChoice) :
+    Settled σ st v s A { tg with choice } h ty :=
+  ⟨was.at_, was.places, was.word, was.base, was.source, ⟨was.fixed.proj, was.fixed.proper, was.fixed.apart,
+    was.fixed.source, was.fixed.slots, was.fixed.sunk, was.fixed.counted, was.fixed.noLength⟩⟩
+
 theorem covers_antisymm {p q : Place} (h : p.covers q = true) (h' : q.covers p = true) : p = q := by
   obtain ⟨r, a⟩ := covers_iff.1 h
   obtain ⟨_, b⟩ := covers_iff.1 h'

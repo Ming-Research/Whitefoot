@@ -261,7 +261,7 @@ theorem steady_hit (laws : StateLaws σ) {val : String → Int} : ∀ (path : SP
       · next el' k he hk =>
         cases h3
         exact Hit.step (st := .elems fun z => z = val x)
-          ⟨he, k, rfl, fun z hz => (offset_slot laws hoff hz).symm.trans (offset_slot laws hoff hk)⟩
+          ⟨StateSetting.wild_of_element he, k, rfl, fun z hz => (offset_slot laws hoff hz).symm.trans (offset_slot laws hoff hk)⟩
           (fun o' w' _ _ => steady_hit laws path _ o' w' el1 el t2 r (steady_cons ha (.inr ⟨x, rfl, he⟩)) h2) hnil
       · cases h3
 
@@ -522,7 +522,7 @@ theorem runSteps_led (laws : StateLaws σ) {g : String → Mem} {tail : σ.Ty �
         cases h3
         simp only [runSteps, he, Bool.or_true, ↓reduceIte, List.map_cons]
         refine Hit.step (el := el1) ?_ (fun o' w' ho _ => ?_) hend
-        · refine ⟨he, k, rfl, fun z hz => ?_⟩
+        · refine ⟨StateSetting.wild_of_element he, k, rfl, fun z hz => ?_⟩
           have h5 : g x [] = z :=
             (laws.slots_aligned ty a' o (g x []) z k k hwin.tag hwin.count (hwin.support (g x [])) hk hz).1 rfl
           have h6 : ZBound.val L g { names := [x] } = g x [] + (0 + 0) := rfl
