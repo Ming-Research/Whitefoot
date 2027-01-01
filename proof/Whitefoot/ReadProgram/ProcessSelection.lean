@@ -165,7 +165,8 @@ private theorem readBoundary {b : Built} {o : Outer} {ps : Points} {I inputs pro
   obtain ⟨r, record, more⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨bd, boundary, _⟩ := Option.bind_eq_some_iff.mp more
   unfold recordBody at record
-  rw [found, Option.bind_some] at record
+  obtain ⟨caller, lookup, record⟩ := Option.bind_eq_some_iff.mp record
+  obtain rfl := Option.some.inj (lookup.symm.trans found)
   obtain ⟨⟨_,_,_⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
   obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
   cases record
@@ -239,8 +240,77 @@ theorem processFunction {g : Given} {src : SourceProgram} {o : Outer}
     rw [lookup, Option.bind_some] at entry
     exact signatureBodyModes (J := J) entry boundary
 
+private theorem firstSignature {b : Built} {o : Outer} {prm I} {inp : ReadBodies.Inputs Ty}
+    {c rest bd} (head : b.callables = c :: rest) (name : c.name = "main")
+    (body : c.bodied = true) (boundary : b.boundary? c = some bd)
+    (made : bodyInputs b o prm I = some inp) :
+    ∃ sig tail, inp.sigs = ("main", sig) :: tail := by
+  obtain ⟨sigs, listed, eq⟩ := Option.bind_eq_some_iff.mp made
+  cases eq
+  simp only [functionsOf, head, List.filterMap_cons, body, ite_true, boundary,
+    Option.map_some, List.cons_append, List.mapM_cons, name] at listed
+  obtain ⟨pair, first, more⟩ := Option.bind_eq_some_iff.mp listed
+  obtain ⟨tail, _, eq⟩ := Option.bind_eq_some_iff.mp more
+  cases eq
+  split at first
+  · obtain ⟨_, _, first⟩ := Option.bind_eq_some_iff.mp first
+    obtain ⟨_, _, first⟩ := Option.bind_eq_some_iff.mp first
+    cases first
+    exact ⟨_, tail, rfl⟩
+  · obtain ⟨_, _, first⟩ := Option.bind_eq_some_iff.mp first
+    cases first
+    exact ⟨_, tail, rfl⟩
+
+private theorem firstPart {inp : ReadBodies.Inputs Ty} {place bodies sig tail}
+    (head : inp.sigs = ("main", sig) :: tail)
+    (read : ReadBodies.readBodies inp place = .ok bodies) :
+    (bodies.parts[0]?.map Prod.fst).getD "" = "main" := by
+  unfold ReadBodies.readBodies at read
+  dsimp only at read
+  split at read <;> cases read
+  simp [head]
+
+private theorem pointsFirst {b : Built} {o : Outer} {sites : List SourceSite} {ps : Points}
+    {c rest bd} (head : b.callables = c :: rest) (name : c.name = "main")
+    (body : c.bodied = true) (boundary : b.boundary? c = some bd)
+    (read : readPointsChecked b o sites = .ok ps) :
+    (ps.bodies.parts[0]?.map Prod.fst).getD "" = "main" := by
+  unfold readPointsChecked at read
+  dsimp only at read
+  split at read
+  · rename_i inp made
+    obtain ⟨sig, tail, first⟩ := firstSignature head name body boundary made
+    cases result : (if sites.isEmpty then ReadBodies.readBodies inp else ReadBodies.readLaunched inp sites) with
+    | error => rw [result] at read; cases read
+    | ok bodies =>
+      rw [result] at read
+      cases read
+      split at result
+      · exact firstPart first result
+      · unfold ReadBodies.readLaunched at result
+        exact firstPart (sig := sig) (tail := tail) (read := result) first
+  · cases read
+
+/-- The name at body index zero is selected before any call view
+comparison. Launch placement changes rows but preserves this index. -/
+theorem processIndex {g : Given} {src : SourceProgram} {o : Outer}
+    {sites : List SourceSite} {calls : CallReading} {f : SourceFn}
+    (read : readCallsChecked (builtOf g src) o sites = .ok calls)
+    (found : (builtOf g src).source.fn? "main" = some f) :
+    (calls.points.bodies.parts[0]?.map Prod.fst).getD "" = "main" := by
+  obtain ⟨_, c, rest, bd, _, _, _, head, name, _, body, boundary, _⟩ := processFunction read found
+  unfold readCallsChecked at read
+  cases hp : readPointsChecked (builtOf g src) o sites with
+  | error => rw [hp] at read; cases read
+  | ok ps =>
+    rw [hp] at read
+    simp only [bind, Except.bind] at read
+    split at read <;> cases read
+    exact pointsFirst head name body boundary hp
+
 end Kernel.ReadProgram.Declarations
 
 #print axioms Kernel.ReadProgram.Declarations.processCallable
 #print axioms Kernel.ReadProgram.Declarations.signatureBodyModes
 #print axioms Kernel.ReadProgram.Declarations.processFunction
+#print axioms Kernel.ReadProgram.Declarations.processIndex
