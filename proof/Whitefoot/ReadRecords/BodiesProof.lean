@@ -29,11 +29,14 @@ def HeadOk : ArmHead → Prop
   | .lit text suffix => L3.SourceRecord.literal text suffix = true
   | _ => True
 
-/-- The type a statement destructures and the literals of its arms. -/
+/-- The type a statement destructures, the literals of its arms and
+the ordered expressions that gave a return list. -/
 def FormOk (s : StmtW) : Prop :=
   match s.kind with
   | .letDestr q xs _ _ _ _ => typePath q = true ∧ xs = []
   | .matchS _ arms => ∀ a ∈ arms, HeadOk a.head
+  | .ret es => ∃ w n, Good n ∧ n.prod = "return_stmt" ∧
+      (gather (readExpr w) (children n "expr")).1 = es
   | _ => True
 
 structure StmtOk (s : StmtW) : Prop where
@@ -430,7 +433,7 @@ theorem readSimple_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod ∈ simpl
   · have es := gather_all (f := w.file) (read := readExpr w) (ns := children n "expr") (P := ExprOk)
       (C := ExprCovers w.file) fun k hk => readExpr_ok (h.childIn hk).good (h.childIn hk).prod
     simp only [hq, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-    exact ⟨_, rfl, es.1, fun scope site => ⟨es.2.1, trivial, trivial⟩, fun r hr scope site =>
+    exact ⟨_, rfl, es.1, fun scope site => ⟨es.2.1, trivial, w, n, h, hq, rfl⟩, fun r hr scope site =>
       ⟨es.2.2 r hr, fun _ _ _ _ _ _ no => by cases no⟩⟩
   · simp only [hq, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
     exact gives_one (exprOf_ok h hq (by decide +kernel)) .give (fun _ _ _ => rfl) (fun _ _ _ => ⟨trivial, trivial⟩)

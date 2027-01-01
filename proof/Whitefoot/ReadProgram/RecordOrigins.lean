@@ -187,9 +187,9 @@ private theorem childInfo {item n : Tree} (syn : L3.SourceRecord.ItemSyntax item
   exact firstToken gn hq
 
 /-- The untyped record and the source rewriter select the same declaration by span. -/
-theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
+private theorem recordData {p : SourceProgram} {f : FileId} {d : DeclView}
     (hd : d ∈ ((readProgram p).view f).decls) :
-    ∃ n, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
+    DeclShape d ∧ ∃ n, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
       (d.kind = .struct → n.prod = "struct_decl") ∧
       (d.kind = .enum → n.prod = "enum_decl") ∧
       (d.kind = .func → n.prod = "fn_decl" ∧
@@ -210,6 +210,14 @@ theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
     have eq : (readItem f i).1 = .decl d := by
       cases e : (readItem f i).1 <;> rw [e] at ed <;> cases ed
       rfl
+    constructor
+    · change (itemOf f i).1 = .decl d at eq
+      rcases (itemOf_ok (f := f) (every i hi)).2 with ⟨_, bad⟩ | ⟨_, bad, _⟩ | ⟨_, same, ok⟩
+      · rw [eq] at bad; cases bad
+      · rw [eq] at bad; cases bad
+      · rw [eq] at same
+        cases same
+        exact ok.shape
     obtain ⟨n, hn, gn, named, span, data⟩ := itemData (every i hi) eq
     refine ⟨n, ?_, gn, data⟩
     unfold declarationNode
@@ -231,5 +239,20 @@ theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
       rw [Tree.tokens, ← flatten items (fun l hl => (good_item (every l hl)).2)] at order
       exact congrArg some (distinct f _ order m n found mem b a hb ha ((eq_of_beq hs).trans span))
   · cases hb
+
+theorem recordShape {p : SourceProgram} {f : FileId} {d : DeclView}
+    (hd : d ∈ ((readProgram p).view f).decls) : DeclShape d :=
+  (recordData hd).1
+
+/-- The untyped record and the source rewriter select the same declaration by span. -/
+theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
+    (hd : d ∈ ((readProgram p).view f).decls) :
+    ∃ n, declarationNode (treesOf p .source) f d = some n ∧ ReadRecords.Good n ∧
+      (d.kind = .struct → n.prod = "struct_decl") ∧
+      (d.kind = .enum → n.prod = "enum_decl") ∧
+      (d.kind = .func → n.prod = "fn_decl" ∧
+        ∃ w outer, d.header.params = (readSignature .header w outer n).1.params ∧
+          d.header.results = (readSignature .header w outer n).1.results) := by
+  exact (recordData hd).2
 
 end Kernel.ReadProgram.Declarations
