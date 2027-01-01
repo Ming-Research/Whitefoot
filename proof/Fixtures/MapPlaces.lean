@@ -462,8 +462,11 @@ example : ∃ es : List Place,
       ∀ v, (x, v) ∈ (sparseStart es).args → t = viewTy ∧ v = sparseArg es := by
     intro x t param v mem
     obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
-    exact ⟨rfl, by simpa [sparseStart, entryName] using mem⟩
-  refine ⟨⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩, Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
+    rcases List.mem_cons.mp mem with direct | copy
+    · exact ⟨rfl, congrArg Prod.snd direct⟩
+    · exact ⟨rfl, congrArg Prod.snd (List.mem_singleton.mp copy)⟩
+  refine ⟨es, ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
+    Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
   · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
   · intro x t param v mem
     obtain ⟨rfl, rfl⟩ := arg x t param v mem
