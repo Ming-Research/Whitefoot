@@ -576,3 +576,28 @@ example {src : Source} {a b : SrcCode (siteStateSetting src)}
   MemberEntry.checkedEntry oa ob cut common checked
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel
+
+/-- The whole path before withholding, including enclosing members. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (ordered : SymCode.Ordered (siteSym prm src f))
+    (entrances : ∀ m ∈ path, SoloTable.Entrance f.name (siteSym prm src f).order m) :
+    SymCode.Ordered (soloCode prm src f path) :=
+  SoloTable.solo_ordered prm src f path ordered entrances
+
+/-- The first statement's own entry may be in its region. Only a header
+there could lose invariants. A later statement redirects its own entry. -/
+example {src : Source} (prm : RowParams) (f : SourceFn) (outer : List SoloMember)
+    (first here : SPos) (q : SPt) :
+    let c := soloCode prm src f outer
+    let m := SoloMember.statement first here
+    let d := soloCode prm src f (outer ++ [m])
+    (first ≠ here → q ≠ { fn := f.name, pos := here }) →
+    (∀ e acts h, SymCode.into c q = .header e acts h → m.holds f.name q = false) →
+    d.order = c.order ∧ SymCode.into d q = SymCode.into c q := by
+  intro c m d before outside
+  exact SiteWithdrawal.statement_before src f.name c first here q before outside
+
+end LaunchRun
