@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2027-01-01 Read named constants in invariants
+
+Rules: changed REL-3
+
+Summary: Type, loop header and local invariants may begin reads at named consts and const generics in scope. Previously their rows omitted those roots even though REL-2 admitted bare constants. The owner chose this in #762 to keep field, element and measure reads consistent with the compiler and existing cases. The type of the root still determines which steps exist and REL-4 still requires their domains.
+
 ## 2026-12-31 Atomic guards call only functions that declare `repeatable`
 
 Rules: added REP-1; changed GRAM-2, FN-1, FN-4, FN-5, SHARE-2, SHARE-3, TYPE-12, PRE-1, PRE-2

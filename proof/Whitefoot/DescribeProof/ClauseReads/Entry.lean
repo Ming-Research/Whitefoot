@@ -56,11 +56,10 @@ private theorem requirement_rooted (laws : StateLaws σ)
     refine ⟨Or.inr (by rw [hc]; rfl), fun href => ?_⟩
     rw [plain x ty c hc] at href
     cases href
-  rcases rootTy_source hx with hx | hx
-  · obtain ⟨kd, hk, hq⟩ := List.mem_flatMap.1 hx
-    have hk' : kd = .parameter ∨ kd = .constant ∨ kd = .definition := by
-      simpa [PlaceKind.row] using hk
-    rcases hk' with rfl | rfl | rfl
+  rcases rootTy_source hx with ⟨kd, hk, nc, hq⟩ | hx
+  · have hk' : kd = .parameter ∨ kd = .definition := by
+      simpa [PlaceKind.row, nc] using hk
+    rcases hk' with rfl | rfl
     · have hq' : (x, ty) ∈ sig.params.map fun (x, ty, _) => (x, ty) := hq
       obtain ⟨⟨y, t, r⟩, hp, he⟩ := List.mem_map.1 hq'
       cases he
@@ -70,7 +69,6 @@ private theorem requirement_rooted (laws : StateLaws σ)
       rw [href] at hr
       rw [hr]
       exact hp
-    · exact const (rootTy_source.constant_of_ofKind hq)
     · simp [PlaceCtx.ofKind] at hq
   · exact const hx
 
@@ -83,8 +81,10 @@ theorem carried_rooted (laws : StateLaws σ)
     StatedRooted (fun y => y = binder ∨ (σ.constant y).isSome = true)
       (fun y => y = binder ∧ (σ.referent bt).isSome = true) s := by
   refine rooted_of_formed laws (fun y t hy => ?_) h
-  rcases rootTy_source hy with hy | ⟨c, hc⟩
-  · have hq : (y, t) = (binder, bt) := by simpa [PlaceKind.row, PlaceCtx.ofKind] using hy
+  rcases rootTy_source hy with ⟨kd, hk, nc, hy⟩ | ⟨c, hc⟩
+  · have bind : kd = .binder := by simpa [PlaceKind.row, nc] using hk
+    subst kd
+    have hq : (y, t) = (binder, bt) := by simpa [PlaceCtx.ofKind] using hy
     cases hq
     exact ⟨Or.inl rfl, fun href => ⟨rfl, href⟩⟩
   · refine ⟨Or.inr (by rw [hc]; rfl), fun href => ?_⟩

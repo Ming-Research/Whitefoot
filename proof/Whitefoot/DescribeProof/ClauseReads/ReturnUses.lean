@@ -63,15 +63,13 @@ private theorem post_rooted (laws : StateLaws σ)
     refine ⟨names x (.inr (.inr (by rw [hc]; rfl))), fun href => ?_⟩
     rw [plain x ty c hc] at href
     cases href
-  rcases rootTy_source hx with hx | hx
-  · obtain ⟨kd, hk, hq⟩ := List.mem_flatMap.1 hx
-    have hk' : kd = .parameter ∨ kd = .constant ∨ kd = .definition ∨ kd = .result ∨ kd = .routeField := by
-      simpa [PlaceKind.row] using hk
-    rcases hk' with rfl | rfl | rfl | rfl | rfl
+  rcases rootTy_source hx with ⟨kd, hk, nc, hq⟩ | hx
+  · have hk' : kd = .parameter ∨ kd = .definition ∨ kd = .result ∨ kd = .routeField := by
+      simpa [PlaceKind.row, nc] using hk
+    rcases hk' with rfl | rfl | rfl | rfl
     · have hq' : (x, ty) ∈ ctx.params := hq
       rw [params] at hq'
       exact ⟨names x (.inr (.inl ⟨ty, hq'⟩)), fun href => references x ⟨ty, hq', href⟩⟩
-    · exact const (rootTy_source.constant_of_ofKind hq)
     · simp [PlaceCtx.ofKind] at hq
     · obtain ⟨hx, ht⟩ := Prod.mk.inj (results (x, ty) hq)
       refine ⟨names x (.inl hx), fun href => ?_⟩

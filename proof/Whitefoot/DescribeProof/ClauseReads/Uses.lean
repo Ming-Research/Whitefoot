@@ -121,19 +121,19 @@ theorem rooted_term (hL : StateLaws σ)
     exact rooted_term hL hA t ht
   | .field t _, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact rooted_term hL hA t h0
   | .payload t _ _, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact rooted_term hL hA t h0
   | .measure t _, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact rooted_term hL hA t h0
   | .deref t, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none =>
       refine ⟨fun x hx => ?_, rooted_term hL hA t h0⟩
       have hty := typeOf_bareName (σ := σ) (ctx.rootTy k V) t x hx
@@ -142,7 +142,7 @@ theorem rooted_term (hL : StateLaws σ)
         have h3 : (typeOf σ.toRelSetting (ctx.rootTy k V) t).bind σ.toRelSetting.referent = none := by
           rw [hty]
           exact h1
-        cases h2 : readRootFailure ctx k V t <;> simp [termFailure, h0, h2, h3, Option.orElse] at h
+        simp [termFailure, h0, h3] at h
       | some rty =>
         obtain ⟨ty, hr, href⟩ := Option.bind_eq_some_iff.mp h1
         have out : x ∉ V := by
@@ -155,11 +155,11 @@ theorem rooted_term (hL : StateLaws σ)
         exact ⟨out, (hA x ty (by rw [← rootTy_free out, hr])).2 (by rw [href]; rfl)⟩
   | .index t i, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none =>
       cases h1 : termFailure σ.toRelSetting ctx k V i with
       | some e =>
-        cases h2 : readRootFailure ctx k V t <;> simp [termFailure, h0, h1, h2, Option.orElse] at h
+        simp [termFailure, h0, h1] at h
       | none => exact ⟨rooted_term hL hA t h0, rooted_term hL hA i h1⟩
   | .row _ _ args, h => by
     cases h0 : termsFailure σ.toRelSetting ctx k V args with
@@ -268,34 +268,21 @@ theorem rooted_of_formed (hL : StateLaws σ)
     have := rooted_rel hL hA g (hf g hg)
     rwa [List.append_nil] at this
 
-/-- The type of a root a place admits is the one a row's root of that name
-has, or a named constant's. -/
+/-- A resolved root is either a binding admitted by this row or a constant
+of the type given by the setting. -/
 theorem rootTy_source {x : String} {ty : σ.Ty} (h : ctx.rootTy k [] x = some ty) :
-    (x, ty) ∈ k.row.roots.flatMap ctx.ofKind ∨ ∃ c, σ.constant x = some (ty, c) := by
+    (∃ kd ∈ k.row.roots, kd ≠ .constant ∧ (x, ty) ∈ ctx.ofKind kd) ∨
+      ∃ c, σ.constant x = some (ty, c) := by
   unfold PlaceCtx.rootTy at h
   simp only [List.contains_nil, Bool.false_eq_true, ite_false] at h
-  cases h1 : (k.row.roots.flatMap ctx.ofKind).find? (·.1 == x) with
-  | some q =>
-    rw [h1] at h
-    simp only [Option.map_some, Option.some.injEq] at h
-    have hq := List.mem_of_find?_eq_some h1
-    have hx : q.1 = x := by simpa using List.find?_some h1
-    refine Or.inl ?_
-    rw [← hx, ← h]
-    exact hq
-  | none =>
-    rw [h1] at h
-    simp only [Option.map_none] at h
-    cases h2 : (ctx.ofKind .constant).find? (·.1 == x) with
-    | none => simp [h2] at h
-    | some q =>
-      rw [h2] at h
-      simp only [Option.map_some, Option.some.injEq] at h
-      have hq := List.mem_of_find?_eq_some h2
-      have hx : q.1 = x := by simpa using List.find?_some h2
-      refine Or.inr ?_
-      rw [← hx, ← h]
-      exact constant_of_ofKind hq
+  obtain ⟨q, found, eq⟩ := Option.map_eq_some_iff.mp h
+  have hx : q.1 = x := by simpa using List.find?_some found
+  rw [← hx, ← eq]
+  obtain ⟨kd, hk, mem⟩ := List.mem_flatMap.1 (List.mem_of_find?_eq_some found)
+  by_cases hc : kd = .constant
+  · subst kd
+    exact Or.inr (constant_of_ofKind mem)
+  · exact Or.inl ⟨kd, hk, hc, mem⟩
 where
   constant_of_ofKind {ctx : PlaceCtx σ.toRelSetting} {q : String × σ.Ty} (hq : q ∈ ctx.ofKind .constant) :
       ∃ c, σ.constant q.1 = some (q.2, c) := by

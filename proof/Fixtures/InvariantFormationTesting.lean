@@ -7,7 +7,7 @@ What each program expects is read from the specification alone:
 
 - the roots of a loop header's invariant are the bindings live before the loop
   and the loop's counter, and those of an invariant statement the bindings live
-  where it stands [REL-3, REL-5];
+  where it stands. Both also admit named consts and const generics [REL-3, REL-5];
 - a range clause's variable is a lexical name, so it may not repeat an earlier
   variable of its clause, which is in scope at it, nor shadow a value that is
   live there, while disjoint expired scopes may reuse a spelling and a value

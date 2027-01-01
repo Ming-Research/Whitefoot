@@ -73,13 +73,12 @@ private theorem rootTy_state (plain : ∀ x ty k, σ.constant x = some (ty, k) �
     {s : Stated} {k : PlaceKind} (at' : InvariantPlace k) {x : String} {ty : σ.Ty}
     (h : (st.placeCtx s).rootTy k [] x = some ty) :
     StateName st x ∧ ((σ.referent ty).isSome = true → StateReference st x) := by
-  rcases rootTy_source h with h | ⟨c, hc⟩
+  rcases rootTy_source h with ⟨kd, hk, nc, hq⟩ | ⟨c, hc⟩
   · have live : (x, ty) ∈ (st.placeCtx s).live := by
-      obtain ⟨kd, hk, hq⟩ := List.mem_flatMap.1 h
       have hk' : kd = .parameter ∨ kd = .live ∨ kd = .counted := by
         rcases at' with rfl | rfl
-        · simpa [PlaceKind.row] using hk
-        · have h2 : kd = .parameter ∨ kd = .live := by simpa [PlaceKind.row] using hk
+        · simpa [PlaceKind.row, nc] using hk
+        · have h2 : kd = .parameter ∨ kd = .live := by simpa [PlaceKind.row, nc] using hk
           exact h2.imp_right Or.inl
       rcases hk' with rfl | rfl | rfl
       · exact absurd hq (by simp [PlaceCtx.ofKind, State.placeCtx])

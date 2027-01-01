@@ -1624,61 +1624,51 @@ theorem cert_formed_ty (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) :
     obtain ⟨hF, -, -, -, -, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       rcases cert_formed_ty hk hP t ht with hty | ⟨_, hty⟩
       · exact Or.inl hty
-      · cases hr : readRootFailure ctx k B t with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, hty, hF] at h
+      · simp [ht, hty, hF] at h
   | .payload t vr fl, h => by
     obtain ⟨-, hPF, -, -, -, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       rcases cert_formed_ty hk hP t ht with hty | ⟨_, hty⟩
       · exact Or.inl hty
-      · cases hr : readRootFailure ctx k B t with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, hty, hPF] at h
+      · simp [ht, hty, hPF] at h
   | .deref t, h => by
     obtain ⟨-, -, -, hR, -, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       rcases cert_formed_ty hk hP t ht with hty | ⟨_, hty⟩
       · exact Or.inl hty
-      · cases hr : readRootFailure ctx k B t with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, hty, hR] at h
+      · simp [ht, hty, hR] at h
   | .index t i, h => by
     obtain ⟨-, -, -, -, hE, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       rcases cert_formed_ty hk hP t ht with hty | ⟨_, hty⟩
       · exact Or.inl hty
       · cases hi : termFailure σ ctx k B i with
         | some e =>
-          cases hr : readRootFailure ctx k B t <;> simp [ht, hi, hr, Option.orElse] at h
+          simp [ht, hi] at h
         | none =>
-          cases hr : readRootFailure ctx k B t with
-          | some e => simp [ht, hi, hr, Option.orElse] at h
-          | none => simp [ht, hi, hr, Option.orElse, hty, hE] at h
+          simp [ht, hi, hty, hE] at h
   | .measure t mm, h => by
     obtain ⟨-, -, -, -, -, hM⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       rcases cert_formed_ty hk hP t ht with hty | ⟨_, hty⟩
       · exact Or.inl hty
-      · cases hr : readRootFailure ctx k B t with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, hty, hM] at h
+      · simp [ht, hty, hM] at h
   | .row r tys args, h => by
     simp only [termFailure] at h
     cases hs : termsFailure σ ctx k B args with
@@ -1749,80 +1739,70 @@ theorem cert_formed_subst (hk : k ≠ .postcondition) (hP : σ.IntsHaveNoParts) 
     obtain ⟨hF, -, -, -, -, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       refine And.intro (cert_formed_subst hk hP t ht) ?_
       intro hb
       cases t with
       | name x =>
         have hx : x ∈ B := hb
-        cases hr : readRootFailure ctx k B (.name x) with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, cert_bound_ty hx, hF] at h
+        simp [ht, cert_bound_ty hx, hF] at h
       | _ => exact hb
   | .payload t vr fl, h => by
     obtain ⟨-, hPF, -, -, -, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       refine And.intro (cert_formed_subst hk hP t ht) ?_
       intro hb
       cases t with
       | name x =>
         have hx : x ∈ B := hb
-        cases hr : readRootFailure ctx k B (.name x) with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, cert_bound_ty hx, hPF] at h
+        simp [ht, cert_bound_ty hx, hPF] at h
       | _ => exact hb
   | .deref t, h => by
     obtain ⟨-, -, -, hR, -, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       refine And.intro (cert_formed_subst hk hP t ht) ?_
       intro hb
       cases t with
       | name x =>
         have hx : x ∈ B := hb
-        cases hr : readRootFailure ctx k B (.name x) with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, cert_bound_ty hx, hR] at h
+        simp [ht, cert_bound_ty hx, hR] at h
       | _ => exact hb
   | .index t i, h => by
     obtain ⟨-, -, -, -, hE, -⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       cases hi : termFailure σ ctx k B i with
       | some e =>
-        cases hr : readRootFailure ctx k B t <;> simp [ht, hi, hr, Option.orElse] at h
+        simp [ht, hi] at h
       | none =>
         refine And.intro (cert_formed_subst hk hP t ht) (And.intro ?_ (cert_formed_subst hk hP i hi))
         intro hb
         cases t with
         | name x =>
           have hx : x ∈ B := hb
-          cases hr : readRootFailure ctx k B (.name x) with
-          | some e => simp [ht, hi, hr, Option.orElse] at h
-          | none => simp [ht, hi, hr, Option.orElse, cert_bound_ty hx, hE] at h
+          simp [ht, hi, cert_bound_ty hx, hE] at h
         | _ => exact hb
   | .measure t mm, h => by
     obtain ⟨-, -, -, -, -, hM⟩ := hP 64 true
     simp only [termFailure] at h
     cases ht : termFailure σ ctx k B t with
-    | some e => simp [ht, Option.orElse] at h
+    | some e => simp [ht] at h
     | none =>
       refine And.intro (cert_formed_subst hk hP t ht) ?_
       intro hb
       cases t with
       | name x =>
         have hx : x ∈ B := hb
-        cases hr : readRootFailure ctx k B (.name x) with
-        | some e => simp [ht, hr, Option.orElse] at h
-        | none => simp [ht, hr, Option.orElse, cert_bound_ty hx, hM] at h
+        simp [ht, cert_bound_ty hx, hM] at h
       | _ => exact hb
   | .row r tys args, h => by
     simp only [termFailure] at h

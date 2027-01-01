@@ -2640,28 +2640,27 @@ theorem formed_term {ctx : PlaceCtx σ} {k : PlaceKind} (hk : (k != .postconditi
     simp [termFailure, hk] at h
   | .field t _, h => by
     cases h0 : termFailure σ ctx k B t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact formed_term hk t h0
   | .payload t _ _, h => by
     cases h0 : termFailure σ ctx k B t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact formed_term hk t h0
   | .deref t, h => by
     cases h0 : termFailure σ ctx k B t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact formed_term hk t h0
   | .measure t _, h => by
     cases h0 : termFailure σ ctx k B t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact formed_term hk t h0
   | .index t i, h => by
     cases h0 : termFailure σ ctx k B t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none =>
       cases h1 : termFailure σ ctx k B i with
       | some e =>
-        cases h2 : readRootFailure ctx k B t <;>
-          simp [termFailure, h0, h1, h2, Option.orElse] at h
+        simp [termFailure, h0, h1] at h
       | none =>
         obtain ⟨a1, b1⟩ := formed_term hk t h0
         obtain ⟨a2, b2⟩ := formed_term hk i h1
@@ -2858,17 +2857,7 @@ theorem rootTy_cases {ctx : PlaceCtx σ} {B : List String} {x : String}
       · exact Or.inr (Or.inl (List.mem_map.2 ⟨q, hqk, hx⟩))
       · exact Or.inr (Or.inr (const_of_ofKind hqk hx))
       · simp [PlaceCtx.ofKind] at hqk
-    | none =>
-      cases h2 : (ctx.ofKind .constant).find? (·.1 == x) with
-      | some q =>
-        obtain ⟨hq, hqx⟩ := find?_some' h2
-        exact Or.inr (Or.inr (const_of_ofKind hq (by simpa using hqx)))
-      | none =>
-        exfalso
-        first
-          | (simp only [PlaceCtx.rootTy, hb, h1, h2, Option.map_none] at h; done)
-          | (simp [PlaceCtx.rootTy, h1, h2] at h; done)
-          | (unfold PlaceCtx.rootTy at h; rw [hb, h1, h2] at h; simp at h)
+    | none => simp [PlaceCtx.rootTy, hb, h1] at h
 
 /-- A name a type invariant's term may contain: a bound variable in scope,
 its binder, or a constant. -/
@@ -2882,18 +2871,13 @@ theorem rootTy_binder {ctx : PlaceCtx σ} {q0 : String × σ.Ty} (hb0 : ctx.bind
     | some q =>
       obtain ⟨hq, hqx⟩ := find?_some' h1
       have hx : q.1 = x := by simpa using hqx
-      have hq' : q = q0 := by simpa [PlaceKind.row, PlaceCtx.ofKind, hb0] using hq
-      exact Or.inr (Or.inl (by rw [← hx, hq']))
-    | none =>
-      cases h2 : (ctx.ofKind .constant).find? (·.1 == x) with
-      | some q =>
-        obtain ⟨hq, hqx⟩ := find?_some' h2
-        exact Or.inr (Or.inr (const_of_ofKind hq (by simpa using hqx)))
-      | none =>
-        exfalso
-        unfold PlaceCtx.rootTy at h
-        rw [hb, h1, h2] at h
-        simp at h
+      obtain ⟨kd, hk, hqk⟩ := List.mem_flatMap.1 hq
+      have kinds : kd = .binder ∨ kd = .constant := by simpa [PlaceKind.row] using hk
+      rcases kinds with rfl | rfl
+      · have eq : q = q0 := by simpa [PlaceCtx.ofKind, hb0] using hqk
+        exact Or.inr (Or.inl (by rw [← hx, eq]))
+      · exact Or.inr (Or.inr (const_of_ofKind hqk hx))
+    | none => simp [PlaceCtx.rootTy, hb, h1] at h
 
 /-! ## Reads a value depends on
 

@@ -124,8 +124,10 @@ theorem carried_met (laws : StateLaws σ) {derives : State σ → Obligation →
     statedOver_of_formed inv_ne_post (fun B y h => rootTy_binder (q0 := (binder, ty)) rfl h) _ formed
   have rooted : StatedRooted (fun y => y = binder ∨ (σ.constant y).isSome = true) (fun _ => False) s := by
     refine rooted_of_formed laws (fun y t hy => ?_) formed
-    rcases rootTy_source hy with hy | ⟨c, hc⟩
-    · have hq : (y, t) = (binder, ty) := by simpa [PlaceKind.row, PlaceCtx.ofKind] using hy
+    rcases rootTy_source hy with ⟨kd, hk, nc, hy⟩ | ⟨c, hc⟩
+    · have bind : kd = .binder := by simpa [PlaceKind.row, nc] using hk
+      subst kd
+      have hq : (y, t) = (binder, ty) := by simpa [PlaceCtx.ofKind] using hy
       cases hq
       refine ⟨Or.inl rfl, fun href => ?_⟩
       rw [noRef] at href

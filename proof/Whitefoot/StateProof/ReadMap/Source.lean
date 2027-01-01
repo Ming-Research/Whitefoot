@@ -136,15 +136,15 @@ theorem shaped_term (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : Pl
           exact ⟨isRead_of_root t x hr, shaped_term hL t h⟩
   | .field t _, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact shaped_term hL t h0
   | .payload t _ _, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact shaped_term hL t h0
   | .deref t, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none =>
       refine ⟨fun x hx hxV => ?_, shaped_term hL t h0⟩
       have hty : typeOf σ.toRelSetting (ctx.rootTy k V) t = some (σ.int 64 true) := by
@@ -154,18 +154,18 @@ theorem shaped_term (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : Pl
       have hrf : (typeOf σ.toRelSetting (ctx.rootTy k V) t).bind σ.toRelSetting.referent = none := by
         rw [hty]
         exact hL.int_no_referent 64 true
-      cases h2 : readRootFailure ctx k V t <;> simp [termFailure, h0, h2, hrf, Option.orElse] at h
+      simp [termFailure, h0, hrf] at h
   | .measure t _, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none => exact shaped_term hL t h0
   | .index t i, h => by
     cases h0 : termFailure σ.toRelSetting ctx k V t with
-    | some e => simp [termFailure, h0, Option.orElse] at h
+    | some e => simp [termFailure, h0] at h
     | none =>
       cases h1 : termFailure σ.toRelSetting ctx k V i with
       | some e =>
-        cases h2 : readRootFailure ctx k V t <;> simp [termFailure, h0, h1, h2, Option.orElse] at h
+        simp [termFailure, h0, h1] at h
       | none => exact ⟨shaped_term hL t h0, shaped_term hL i h1⟩
   | .row _ _ args, h => by
     cases h0 : termsFailure σ.toRelSetting ctx k V args with

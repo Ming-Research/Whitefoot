@@ -100,9 +100,9 @@ structure PlaceRow where
 
 -- spec REL-3 f1c8e3c6f5dfdac6
 -- spec REL-3 5f68437a7766dda9
--- spec REL-3 258c2950cb8d4e3a
--- spec REL-3 ba36446874e19d2a
--- spec REL-3 938f98c118b7d77f
+-- spec REL-3 41cd4b9bfb8c6d36
+-- spec REL-3 5b0e772c93abb720
+-- spec REL-3 a25c30634f39b184
 -- spec MSR-3 dc1ae5fc8e19624a
 /-- The place table. A requirement reads the parameters, named consts and
 const generics, and its block's definitions, at entry; its domains are
@@ -113,7 +113,8 @@ requirement's roots, each result binder, and a route's field binders in place
 of its routed result binder, a parameter at entry and a result binder at the
 exit; its domains are proved in the selected exit's state, a read at the
 entry version included; it is owed at each exit its route
-selects. A type invariant reads its binder at the value the site gives, its
+selects. All invariant rows also admit named consts and const generics.
+A type invariant reads its binder at the value the site gives, its
 domains proved as a requirement of a function whose one parameter is the
 binder. A loop header invariant reads the bindings live before the loop and
 a counted loop's binder at the header's current values, proved and owed at
@@ -136,17 +137,17 @@ def PlaceKind.row : PlaceKind → PlaceRow
       domain := .selectedExit, substitutes := .bodyAtExitOrCallValues,
       owedAt := .eachSelectedExit }
   | .typeInvariant =>
-    { roots := [.binder], version := fun _ => .site, domain := .binderFunction,
+    { roots := [.binder, .constant], version := fun _ => .site, domain := .binderFunction,
       substitutes := .siteValue, owedAt := .typeSites }
   | .headerInvariant =>
-    { roots := [.parameter, .live, .counted],
+    { roots := [.parameter, .live, .counted, .constant],
       version := fun k =>
         match k with
         | .parameter => .entry
         | _ => .current,
       domain := .eachHeaderInput, substitutes := .inputValues, owedAt := .headerInputs }
   | .localInvariant =>
-    { roots := [.parameter, .live],
+    { roots := [.parameter, .live, .constant],
       version := fun k =>
         match k with
         | .parameter => .entry
@@ -206,22 +207,15 @@ def ofKind (c : PlaceCtx σ) : RootKind → List (String × σ.Ty)
   | .live => c.live
   | .counted => c.counted.toList
 
-/-- Whether a read may begin at a name at a place: a bound variable in scope,
-or a root the place's row admits. -/
-def beginsRead (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) : Bool :=
-  bound.contains x || (k.row.roots.flatMap c.ofKind).any (·.1 == x)
-
-/-- The type of a name in a relation at a place: a bound variable in scope, a
-root the place admits, or a named const or const generic in scope, which is
-a constant and so a value of a relation at every place [REL-2]. Whether a
-read with a step may begin at it is `beginsRead`'s. -/
+/-- Bound variables take precedence over the roots of the row [REL-3].
+Bare names and names at the start of a selection have the same scope. -/
 def rootTy (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) :
     Option σ.Ty :=
   if bound.contains x then some (σ.int 64 true)
-  else
-    match ((k.row.roots.flatMap c.ofKind).find? (·.1 == x)).map (·.2) with
-    | some ty => some ty
-    | none => ((c.ofKind .constant).find? (·.1 == x)).map (·.2)
+  else ((k.row.roots.flatMap c.ofKind).find? (·.1 == x)).map (·.2)
+
+def beginsRead (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) : Bool :=
+  (c.rootTy k bound x).isSome
 
 end PlaceCtx
 
@@ -268,18 +262,6 @@ def affineFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound :
       if σ.isInteger ta && σ.isInteger tb then none
       else some (fail k 1 "an affine expression over a value that is not an integer")
     | _, _ => some (fail k 1 "an affine expression over a term with no type")
-
-/-- Condition 1 on a read with a step: it begins at a root the place's row
-admits, so a read through a named const is formed only where the row lists
-named consts, while the const alone is a constant at every place [REL-2,
-REL-3]. -/
-def readRootFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String)
-    (t : Term) : Option Failure :=
-  match t.root? with
-  | some x =>
-    if ctx.beginsRead k bound x then none
-    else some (fail k 1 s!"{x} is a constant, and no read of this place begins at it")
-  | none => none
 
 /-- Whether a value is a range clause's bound variable in `bound`, or an
 affine expression with one among its terms, which no row takes as an operand
@@ -346,7 +328,7 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
         else some (fail k 2 s!"an entry former of {x}, which is no written reference parameter")
       | none => some (fail k 1 "an entry former of no read")
   | .field t fl =>
-    match (termFailure σ ctx k bound t).orElse (fun _ => readRootFailure ctx k bound t) with
+    match termFailure σ ctx k bound t with
     | some e => some e
     | none =>
       match typeOf σ (ctx.rootTy k bound) t with
@@ -356,7 +338,7 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
         else none
       | none => some (fail k 1 s!"a field selection {fl} of a term with no type")
   | .payload t v fl =>
-    match (termFailure σ ctx k bound t).orElse (fun _ => readRootFailure ctx k bound t) with
+    match termFailure σ ctx k bound t with
     | some e => some e
     | none =>
       match typeOf σ (ctx.rootTy k bound) t with
@@ -366,14 +348,14 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
         else none
       | none => some (fail k 1 s!"a payload selection .{v}.{fl} of a term with no type")
   | .deref t =>
-    match (termFailure σ ctx k bound t).orElse (fun _ => readRootFailure ctx k bound t) with
+    match termFailure σ ctx k bound t with
     | some e => some e
     | none =>
       match (typeOf σ (ctx.rootTy k bound) t).bind σ.referent with
       | some _ => none
       | none => some (fail k 1 "a referent selection of no reference")
   | .index t i =>
-    match (termFailure σ ctx k bound t).orElse (fun _ => readRootFailure ctx k bound t),
+    match termFailure σ ctx k bound t,
         termFailure σ ctx k bound i with
     | some e, _ => some e
     | none, some e => some e
@@ -384,7 +366,7 @@ def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : L
         if σ.isInteger ti then none else some (fail k 1 "a subscript that is not an integer")
       | _, _ => some (fail k 1 "a subscript of a value with no slots")
   | .measure t m =>
-    match (termFailure σ ctx k bound t).orElse (fun _ => readRootFailure ctx k bound t) with
+    match termFailure σ ctx k bound t with
     | some e => some e
     | none =>
       match typeOf σ (ctx.rootTy k bound) t with
@@ -744,7 +726,7 @@ def selectionFailure (contradictory : Bool) (exits : List ExitInfo) (variants : 
   else none
 
 -- spec REL-3 4a404f549b5621e9
--- spec REL-3 258c2950cb8d4e3a
+-- spec REL-3 41cd4b9bfb8c6d36
 /-- The type invariant positions at a function boundary, judged on the
 instance's types after substitution, each with the carried invariant it
 owes or gives [INV-2]: as requirements, each parameter whose type, or whose
