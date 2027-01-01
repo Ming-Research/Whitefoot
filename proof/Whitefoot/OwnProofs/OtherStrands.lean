@@ -88,7 +88,6 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
       simp only [stepActs, Bool.and_eq_true] at acts
       exact .inl ⟨c, fn, input, node, acts.2⟩
     · exact .inr library
-  refine ⟨?_, admitted_control reach.1 run res⟩
   constructor
   · exact fun _ _ => own f head
   · exact fun _ _ _ _ x _ => own f head x

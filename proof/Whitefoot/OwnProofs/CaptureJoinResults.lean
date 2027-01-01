@@ -56,7 +56,7 @@ theorem WaitingOn.cleanup (wait : WaitingOn d p ms ss start i y)
   have old := wait.older past (kept h mem valid) valid wit
   refine ⟨w, pick, tr, ?_⟩
   rw [← act] at old ⊢
-  refine Paths.keep_selection (a := d.output) original.good (ranges_at live agree look top)
+  refine Paths.keep_selection (a := d.output) original.good (fun _ => rfl) (ranges_at live agree look top)
     (.of_same (bindings f top)) ?_ (fun _ _ _ r _ _ => congrFun types r) mem valid old
   intro a ha ok r hit
   obtain ⟨v, ts, root, targets, sel⟩ := hit

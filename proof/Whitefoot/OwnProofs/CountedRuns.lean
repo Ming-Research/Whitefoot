@@ -123,7 +123,7 @@ private theorem facts (real : R.realizes)
     have count := CountSteps.trailed plain trail arrived past types
     have states : R.StatesFitAt m :=
       ⟨fun live _ => whole.guardFit arrival arrived ((count live).typed H rfl),
-       OpenStateRow.openFit arrival plain past types (rows m) bare waiting (holds m),
+       OpenStateRow.openFit arrival (frozen m reach) plain past types (rows m) bare waiting (holds m),
        fun live _ => whole.closeFit reach (count live)⟩
     exact ⟨arrival, arrival.facts plain past types (rows m) bare waiting (keeps m) (frozen m reach) states,
       fun live => ⟨H, ((count live).typed H rfl).delivers⟩⟩

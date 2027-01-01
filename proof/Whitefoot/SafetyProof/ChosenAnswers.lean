@@ -150,6 +150,7 @@ structure WalkPrefix (env : Env) (sites : ArrivalValues.ReaderSites R src w.node
   consistent : ∀ act i v z, (i, v) ∈ reads 0 act → (i, z) ∈ reads 0 act → v = z
   reading : ∀ i < N, (ms (i+1)).ended = none →
     NextReads (w.realized src env start received).run (ms (i+1)) (reads (i+1))
+  arguments : ∀ i ≤ N, PlainArguments (ms i).store
   indices : ∀ i ≤ N, ∀ a, ∀ p ∈ reads i a, p.2 < 2 ^ 64
   turns : ∀ i < N, ∀ tracks vs, Cut (w.realized src env start received) ms ss b reads i tracks vs →
     ∀ val, Assigns val ms vs i → ((w.withValues val).realized src env start received).InputsOn ms ss i →
@@ -172,6 +173,7 @@ theorem WalkPrefix.readPrefix (h : WalkPrefix env sites B ms ss N b reads) :
   starts := h.starts
   consistent := h.consistent
   reading := h.reading
+  arguments := h.arguments
   turns i lt tracks vs cut val held own :=
     (h.turns i lt tracks vs cut val held own).turnReads (w := w.withValues val)
       (cut.withVal val) held own.free fun j le => h.indices j (Nat.le_trans le (Nat.le_of_lt lt))

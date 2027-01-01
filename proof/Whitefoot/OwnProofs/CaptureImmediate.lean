@@ -172,7 +172,8 @@ theorem Direct.landings [PointReading P]
     (reading : ∀ t ∈ n.strands, ∀ h ∈ t.frames, future h.act ≠ [] →
       (∃ tail, t.frames = h :: tail) ∧ t.mode = .run ∧
       ∀ fn j b, d.R.nodeOf h.point = some (fn, j) → d.R.prog[fn]? = some b →
-        ∀ i z, (i, z) ∈ future h.act → CaptureFresh.freshAt b j i = true) :
+        ∀ i z, (i, z) ∈ future h.act → CaptureFresh.freshAt b j i = true)
+    (arguments : PlainArguments n.store) :
     ∀ act, ∃ next origin, Landing d.R.toRealized d.m n (.strand d.strand) act (old act)
       (origins act) (future act) next origin := by
   have after := before.tail (s := .strand d.strand) step
@@ -220,7 +221,7 @@ theorem Direct.landings [PointReading P]
       shape same silent present reading
   | tail ctl =>
     obtain ⟨_, y, set, id, _⟩ := tail_control stack ctl step
-    exact one y set id fun found => tail_frames accounts values free before stack ctl step found same silent
+    exact one y set id fun found => tail_frames accounts values free before stack ctl step found same silent arguments
   | @advance q kind =>
     obtain ⟨edge, other, ⟨y, set, id, frames⟩, edits⟩ := kind.out stack below step
     apply one y set id
@@ -262,7 +263,7 @@ theorem Direct.landings [PointReading P]
         (speakers_plain plain) List.mem_cons_self
     refine move.land accounts values free before after goes stack found edge.2.2
       (by rw [ctl]; exact ⟨List.mem_singleton_self _, not_halts nofun nofun nofun⟩)
-      (shape _ _ d.body) ?_ same silent ?_
+      (shape _ _ d.body) ?_ same silent arguments ?_
     · rw [silent _ waits]
       simp
     · intro entry' args' ds g h top

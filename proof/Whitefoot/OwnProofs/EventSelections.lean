@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.RowKeyEdits
 public import Whitefoot.OwnProofs.StatesApart
 public import Whitefoot.OwnProofs.EventAccesses
+public import Whitefoot.OwnProofs.EventStores
 
 /-!
 # What the places of an event select at the boundary before it (part L4)

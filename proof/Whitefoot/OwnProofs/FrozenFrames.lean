@@ -418,7 +418,7 @@ theorem all_dests_unfrozen (reach : R.Reached m) (run : R.AgreedRun m) (live : m
     | nil => rw [frames] at hg; cases hg
     | cons top callers =>
       rw [frames] at stack split
-      obtain ⟨_, _, _, _, _, _, _, position⟩ :=
+      obtain ⟨_, _, _, _, _, _, position⟩ :=
         OpenStates.pending_of_suspended callers _ top stack.2 younger g h rest split q hq
       exact pending_unfrozen position
 

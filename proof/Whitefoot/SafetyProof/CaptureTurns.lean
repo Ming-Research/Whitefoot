@@ -67,6 +67,7 @@ structure ReadPrefix (env : Env) (sites : ArrivalValues.ReaderSites R src w.node
   consistent : ∀ act i v z, (i, v) ∈ reads 0 act → (i, z) ∈ reads 0 act → v = z
   reading : ∀ i < N, (ms (i+1)).ended = none →
     NextReads (w.realized src env start received).run (ms (i+1)) (reads (i+1))
+  arguments : ∀ i ≤ N, PlainArguments (ms i).store
   turns : ∀ i < N, ∀ tracks vs, Cut (w.realized src env start received) ms ss b reads i tracks vs →
     ∀ val, Assigns val ms vs i → ((w.withValues val).realized src env start received).InputsOn ms ss i →
     TurnReads (w := w.withValues val) (B val) sites env ms i
@@ -88,6 +89,7 @@ theorem ReadPrefix.supply (h : ReadPrefix env sites B ms ss N b reads) :
   starts := h.starts
   consistent := h.consistent
   reading := h.reading
+  arguments := h.arguments
   turns i lt tracks vs cut val held own :=
     turnInputs (w := w.withValues val) own (h.turns i lt tracks vs cut val held own)
 

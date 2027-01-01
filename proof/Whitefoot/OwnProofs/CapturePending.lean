@@ -59,7 +59,7 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
       rw [stack]
       exact StrandLocal.stackRootTy_congr same _ bindings
     have kept : Paths prior R.tc v n.store (R.rootTy dest.frames n.store) g.act G b a := by
-      refine paths.kept (ranges_at live start.agreed.agree look was) refs ?_
+      refine paths.kept (fun _ => rfl) (ranges_at live start.agreed.agree look was) refs ?_
         (fun _ _ _ r _ _ => congrFun types r)
       rintro h hx valid r ⟨value, ts, root, targets, sel⟩
       exact same.root r (away r ⟨h.name, value, ts, root, targets, sel, fn, j, b, a,
@@ -96,7 +96,7 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
         exact ConsumeKeeps.Released.of_put put
       suffices pair : ConsumeKeeps.NoRef p.root m.store ∧ ConsumeKeeps.RootUnheld R m s p.root from
         preserve stack released.sameOn (fun h _ => released.bindRead pair.1 h.act)
-          (released_refs released pair.1 g.act) (fun _ named => named_ne pair.2 look was named)
+          (released.refs pair.1 g.act) (fun _ named => named_ne pair.2 look was named)
       rcases origin with ⟨k, o, place⟩ | ⟨f, callers, frames, binding⟩ | ⟨a, gone, _⟩ | replaced
       · subst place
         exact ConsumeKeeps.object_unheld exitStackOrigins stateRootsHeld awaitedStatesHeld reach live look hp
@@ -198,7 +198,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
   have wf := ranges_at live start.agreed.agree look was
   have well := released_ranges released wf
   have between : Paths prior R.tc v mid (R.rootTy st.frames mid) g.act G c a := by
-    refine paths.kept wf (.of_same (binding g.act)) ?_ (fun _ _ _ r _ _ => congrFun typesMid r)
+    refine paths.kept (fun _ => rfl) wf (.of_same (binding g.act)) ?_ (fun _ _ _ r _ _ => congrFun typesMid r)
     rintro h hx valid r ⟨w, ts, root, targets, sel⟩
     have named : Named R m.store g r :=
       ⟨h.name, w, ts, root, targets, sel, i, l, c, a, site, code, state, h, hx, valid, rfl⟩
@@ -222,7 +222,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
         simp [SeqRun.rootTy, stackRootTy, point, body, decl]
       have place : typedAt R.tc mid (R.rootTy st.frames mid) tx (Place.binding g.act x) = true := by
         simp [typedAt, Place.binding, typed, typeUnder, Place.covers]
-      refine between.put law well write (fun _ eq => by cases eq) place ?_ ?_
+      refine between.put (fun _ => rfl) law well write (fun _ eq => by cases eq) rfl place ?_ ?_
       · intro h hx valid w root
         exact (clears g callers frames i l a site state h hx valid w ((binding _ _).symm.trans root)).1
       · intro z w ts root targets same
@@ -239,7 +239,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
         refine Store.root?_setRoot_other _ _ ?_
         rintro rfl
         exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le older (ExitFacts.accessible.le acc))
-      refine between.kept well (.of_same fun _ => same _ ExitFacts.accessible.self) ?_
+      refine between.kept (fun _ => rfl) well (.of_same fun _ => same _ ExitFacts.accessible.self) ?_
         (fun _ _ _ _ _ _ => rfl)
       rintro h hx valid r ⟨w, ts, root, targets, sel⟩
       have named : Named R m.store g r :=

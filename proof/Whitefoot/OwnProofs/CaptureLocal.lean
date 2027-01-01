@@ -42,7 +42,7 @@ theorem LocalEdit.lower {s : Store} (edit : LocalEdit d s) (stack : d.st.frames 
   rw [stack] at order
   have sub : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ hg
   have same := edit.older g sub ((List.pairwise_cons.mp order).1 g hg).2
-  refine paths.kept (ranges_after d) (.of_same fun _ => same _ ExitFacts.accessible.self trivial)
+  refine paths.kept (fun _ => rfl) (ranges_after d) (.of_same fun _ => same _ ExitFacts.accessible.self trivial)
     ?_ (fun _ _ _ r _ _ => congrFun edit.types r)
   rintro h hm valid r ⟨held, ts, root, targets, sel⟩
   have named : Named d.R d.store g r :=
@@ -139,7 +139,7 @@ theorem close_edit {handle dest : Place} (stack : d.st.frames = d.f :: rest)
     rintro rfl
     exact Nat.not_le_of_lt older acc.le
   · intro tr G chosen saved
-    refine saved.kept (ranges_after d) (released_refs release plain d.f.act) ?_
+    refine saved.kept (fun _ => rfl) (ranges_after d) (release.refs plain d.f.act) ?_
       (fun _ _ _ r _ _ => congrFun types r)
     rintro h hm valid r ⟨held, ts, root, targets, sel⟩
     refine release.root r ?_
@@ -235,7 +235,7 @@ theorem create_edit {kind : ObjKind} {walk : Owned → List ObjId} {value : Owne
     · intro g hg _ r acc hs
       exact same.root r (StrandLocal.readable_of_accessible (ids g hg) r acc hs)
     · intro tr G chosen saved
-      refine saved.kept held.2 (.of_same mine) ?_ (fun _ _ _ r _ _ => congrFun types r)
+      refine saved.kept (fun _ => rfl) held.2 (.of_same mine) ?_ (fun _ _ _ r _ _ => congrFun types r)
       rintro h hm valid r ⟨v, ts, root, targets, sel⟩
       have acc := StackOrder.targetsAfterRow d.reached d.running d.ran root targets
       have hs := states.1 h hm valid v ts root targets

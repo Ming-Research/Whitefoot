@@ -391,7 +391,7 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
   rw [one, List.head?_cons] at first
   obtain rfl := Option.some.inj first
   exact .at_ (by simp) through (no_part ok) (fun _ => ready.2)
-    (root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
+    (root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) fun _ write => absurd rfl write
 
 /-- The first access of a place's resolution and of an access at the place
 after it. -/

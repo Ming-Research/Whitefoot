@@ -765,9 +765,9 @@ private theorem writes_origin {frames : List (Frame P)} :
   | cons g rest ih =>
     intro holes above agree first fa ja ba point body q hq
     obtain ⟨_, waits, _, tail⟩ := agree
-    obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
-    rw [point] at apoint
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj apoint)
+    obtain ⟨fn, r, fa', gpoint, apoint, held⟩ := waits
+    simp only [NodeMap.functionAt, point] at apoint
+    obtain rfl := Option.some.inj apoint
     cases gb : R.prog[fn]? with
     | none => simp [waitsHeld, gb, body] at held
     | some bg =>

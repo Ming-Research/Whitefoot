@@ -149,31 +149,8 @@ theorem outside (paths : Paths tracks tc val s rt act G b a) (closed : RowEdit.C
   obtain rfl : w.held = held := Option.some.inj (wit.1.1.symm.trans stored)
   exact RowEdit.known_unfrozen wit.1 closed
 
-/-- The protected targets and range base are facts about the value in
-the binding. Transfer that protection to the tracked witness, without
-equating its path with the one in the waiting proof. -/
-theorem waiting {k : StoreEdits.Limits} {tr tr' : History} {L L' : List Place}
-    (paths : Paths tracks tc val s rt act G b a)
-    (edits : WaitingKept.Carries k tc val rt rt s t tr tr' b act a L L') :
-    Paths tracks tc val t rt act G b a := by
-  refine ⟨paths.good, ?_⟩
-  intro h mem valid
-  obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
-  obtain ⟨other, known, targets, base⟩ := edits.known h mem valid
-  have held := Option.some.inj (wit.1.1.symm.trans known.1)
-  have positions := Option.some.inj
-    (wit.1.2.1.symm.trans ((congrArg Held.targets held).trans known.2.1))
-  have facts := paths.good.holders.paths h mem w.loc wit.1.2.2.1
-  refine ⟨w, edits.chain.witness edits.law (fun bad => facts.known _ bad rfl) facts.suffix
-    (WaitingKept.still_read (fun x ref => edits.still x (edits.ref_dead ref)) edits.named
-      facts.known wit.1) ?_ ?_ wit, origin⟩
-  · rw [positions]
-    exact fun q hq => (targets q hq).1
-  · rw [held]
-    exact base
-
 theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
-    (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
+    (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
     (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
       t.root? r = s.root? r)
     (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
@@ -191,7 +168,7 @@ theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
   have named (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
       ExitHistory.RootPoints s act h.name q.root :=
     ⟨w.held, w.targets, wit.1.1, wit.1.2.1, .inl (points q hq)⟩
-  exact SharesKept.witness_kept wit facts.known facts.suffix wf refs
+  exact SharesKept.witness_kept wit (RowEdit.known_outside wit.1 closed) facts.known facts.suffix wf refs
     (fun q hq => same h mem valid _ (named q hq))
     (fun q hq => types h mem valid _ (named q hq)
       (SharesKept.selects_typed wit.1.2.1 sel typed (points q hq)))
@@ -199,7 +176,7 @@ theorem keep_selection (good : Joins.Holders (fun _ => True) a.holders)
 /-- Moving to a different stack or installing a new activation preserves
 the selected path when the reference bindings and selected roots agree. -/
 theorem kept (paths : Paths tracks tc val s rt act G b a)
-    (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
+    (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
     (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
       t.root? r = s.root? r)
     (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
@@ -208,11 +185,11 @@ theorem kept (paths : Paths tracks tc val s rt act G b a)
   refine ⟨paths.good, ?_⟩
   intro h mem valid
   obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
-  exact ⟨w, keep_selection (a := a) paths.good.holders wf refs same types mem valid wit, origin⟩
+  exact ⟨w, keep_selection (a := a) paths.good.holders closed wf refs same types mem valid wit, origin⟩
 
 theorem put {q : Place} {x : Option Held} {T : Ty} (paths : Paths tracks tc val s rt act G b a)
-    (law : LawfulCells tc) (wf : rangesWellFormed s = true) (write : s.put q x = some t)
-    (fixed : ∀ c, q.root ≠ .constant c) (typed : typedAt tc s rt T q = true)
+    (closed : RowEdit.ClosedTypes rt) (law : LawfulCells tc) (wf : rangesWellFormed s = true)
+    (write : s.put q x = some t) (fixed : ∀ c, q.root ≠ .constant c) (ordinary : q.root.isFrozen = false) (typed : typedAt tc s rt T q = true)
     (clear : ∀ h ∈ a.holders, h.invalid = none → ∀ v, s.root? (.binding act h.name) = some v →
       v.selectsInside q = false)
     (free : ∀ n v ts, s.root? (.binding act n) = some v → v.targets = some ts → q.root ≠ .binding act n) :
@@ -221,7 +198,7 @@ theorem put {q : Place} {x : Option Held} {T : Ty} (paths : Paths tracks tc val 
   intro h mem valid
   obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
   have facts := paths.good.holders.paths h mem w.loc wit.1.2.2.1
-  exact ⟨w, SharesKept.witness_put law wit facts.known facts.suffix wf write fixed typed
+  exact ⟨w, SharesKept.witness_put closed law wit facts.known facts.suffix wf write fixed ordinary typed
     (clear h mem valid _ wit.1.1) free, origin⟩
 
 theorem located (paths : Paths tracks tc val s rt act G b a)
@@ -333,7 +310,7 @@ theorem results {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
         rw [low.types, CallFill.typed_root root]
         exact typed
       rw [next.types.trans low.types.symm]
-      refine paths.put law low.ranges put fixed atWrite ?_ ?_
+      refine paths.put (fun _ => rfl) law low.ranges put fixed ready.unfrozen atWrite ?_ ?_
       · intro h mem valid held stored
         obtain ⟨sel, wit, _⟩ := paths.selected h mem valid
         have eq := Option.some.inj (stored.symm.trans wit.1.1)
@@ -342,7 +319,7 @@ theorem results {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
           ⟨fn, j, b, a, point, body, state, h, mem, valid, rfl⟩
           (low.refs g hg _ _ _ wit.1.1 wit.1.2.1)
       · intro n held ts stored targets hit
-        obtain ⟨_, declared⟩ := typed_some fixed atWrite
+        obtain ⟨_, declared⟩ := typed_some fixed ready.unfrozen atWrite
         rw [hit] at declared
         have own := StackOrder.own_declared order hg declared point body
         have now : ReferenceNames.Names w g.act b := by
@@ -415,7 +392,7 @@ theorem returned {C P : Type} [Code C P] {R : SeqRun C P Ty} {m m1 : Machine P}
     obtain ⟨_, _, T, _, _, _, position⟩ := pending.ready d saved
     rw [Machine.afterRow_store] at position
     have far := StackOrder.destsBelow reach mem f top d saved
-    refine ⟨⟨T, ?_⟩, ?_, ?_⟩
+    refine ⟨⟨T, ?_⟩, pending_unfrozen position, ?_, ?_⟩
     · rw [rowTypes, CallFill.typed_root (other d.root fun x eq => Nat.lt_irrefl _ (far.2 _ x eq))]
       exact (Bool.and_eq_true_iff.mp position).1
     · intro h hh y held reads root
@@ -466,7 +443,7 @@ theorem returned {C P : Type} [Code C P] {R : SeqRun C P Ty} {m m1 : Machine P}
     exact named_back live shares hs hfr after hh
       ⟨x.name, held, ts, root, targets, sel, i, k, b, a, point, body, state, x, hx, ok, rfl⟩
   have dropped : Paths tracks R.tc val u (R.rootTy (g :: rest) u) h.act G b a := by
-    refine paths.kept after.ranges (.of_same (bindings h hh)) ?_ ?_
+    refine paths.kept (fun _ => rfl) after.ranges (.of_same (bindings h hh)) ?_ ?_
     · intro x hx ok q hit
       have acc := (named_at reach live hs (sub h hh) (back x hx ok q hit)).1
       refine other q ?_

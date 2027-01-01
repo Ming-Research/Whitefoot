@@ -171,7 +171,8 @@ theorem selection_at_binding {C P : Type} [Code C P] (d : RowContext C P Ty) (x 
       intro q belongs
       rw [write]
       exact RowLastBinding.get?_setRoot_other _ _ _ (available.2.1 q belongs)
-    exact (heldFits_capture_same same sameKeys).trans (available.2.2 outside')
+    exact (heldFits_capture_same same sameKeys
+      (.of_all (RowEdit.frozen_root (RowEdit.advance_frozen x.advance)))).trans (available.2.2 outside')
 
 /-- Carry this selection from its binding (or the row's entry) to a later
 event boundary. The later accesses preserve its exact candidate and held
@@ -214,7 +215,7 @@ theorem selection_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty)
     rintro ⟨ts, base, record⟩
     exact free ⟨ts, base, by rw [split]; simp [record]⟩
   have keep := (RowInvalidation.rowInvalidationSound C P Ty d x h w x.matched survives freeAt selected).keeps
-    (RowKeySets.rowSelectorsApart C P Ty d x h w x.matched survives freeAt selected)
+    (RowKeySets.rowSelectorsApart C P Ty d x h w.held x.matched survives freeAt selected.root)
   exact rowSelectionKept C P Ty d x h w x.matched survives freeAt selected keep
 
 section Event
@@ -266,7 +267,7 @@ theorem atomic_kept (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g : At
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   have user := RowShares.binder_user (d := d.toRowRun) only begun
   have binder := RowShares.binder_mem (d := d.toRowRun) only begun
-  refine RowShares.witness_moved (ns := [y]) wit paths.known paths.suffix wf ?_ ?_ ?_
+  refine RowShares.witness_moved (ns := [y]) wit (RowEdit.known_outside wit.1 fun _ => rfl) paths.known paths.suffix wf ?_ ?_ ?_
     (fun z hz => List.mem_singleton.mp hz ▸ RowShares.binder_untyped (d := d.toRowRun) binder x.after)
     (fun eq => fresh (List.mem_singleton.mp eq ▸ begun)) ?_
   · intro q hq o
@@ -374,7 +375,7 @@ theorem formed_choice_at_boundary (d : RowContext C P Ty)
   have event : e ∈ d.node.evs := by simp [split]
   obtain ⟨p, sel, l, written, origin, pick, _, _, roots, witness⟩ :=
     RowBinding.chosen_witness_at (d := d.toInput) x before after forms d.toRowRun.source_records shared choices
-      (fun _ => CaptureFresh.direct_place shape d.atNode event bound) member bound slot source unique
+      (fun _ => CaptureFresh.direct_place shape d.atWhole (d.within.subset event) bound) member bound slot source unique
   have formed := selection_at_binding d x h present (List.mem_flatMap.mpr ⟨e, event, bound⟩)
     (RowAccess.sourceAt_parts source).2.2 pick roots witness.1
   obtain ⟨lower, index, _⟩ := RowAccess.sourceAt_parts source
@@ -430,6 +431,18 @@ theorem Tracked.witness {d : RowDone C P Ty} {G : TargetMap} {s : Store} {past :
     (tr : Tracked d G s past tracks h w) : RowShares.WitnessIn d.toRowContext.toInput G s h w :=
   ⟨⟨tr.1.root, tr.1.places, tr.1.member, tr.1.selection, tr.1.2⟩, tr.2.2⟩
 
+/-- The binding of an atomic statement holds a state. -/
+private theorem atomic_state {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place} {support : RefSupport}
+    (h : atomicBindMatches act evs r ts support = true) : ∃ o, ts = [⟨.state o, []⟩] ∧ support = ⟨none, []⟩ := by
+  unfold atomicBindMatches at h
+  split at h
+  · obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp h
+    have empty := eq_of_beq (Bool.and_eq_true_iff.mp left).2
+    split at right
+    · exact ⟨_, rfl, empty⟩
+    · cases right
+  · cases h
+
 theorem event_selections (d : RowDone C P Ty)
     {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {past later : List RowEvent}
     {tracks : Holder Ty → Loc Ty → Prop} {G : TargetMap}
@@ -480,7 +493,7 @@ theorem event_selections (d : RowDone C P Ty)
     have all : RowShares.Witnessed d.toRowContext.toInput G s (d.captures pre).input := by
       intro g gm gv
       obtain ⟨v, pick⟩ := start g gm gv
-      exact ⟨v, pick.witness⟩
+      exact .inr ⟨v, pick.witness⟩
     rw [RowShares.input_append] at mem
     exact (kept_witness d.toRowContext split cut after all
       ⟨before, valid, mem, fun hit => (List.mem_append.mp hit).elim unbound opens⟩ tr.witness).2
@@ -499,7 +512,15 @@ theorem event_selections (d : RowDone C P Ty)
       | nil =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj single
         have survives : x.SurvivesTo h := ⟨_, u, later, after, mem, valid, tail, records, free⟩
-        obtain ⟨w, sel⟩ := rowLastBinding C P Ty d x h x.matched survives binds
+        obtain ⟨w, sel⟩ := (rowLastBinding C P Ty d x h x.matched survives binds).resolve_right (by
+          rintro ⟨held, frozen⟩
+          obtain ⟨o, rfl, rfl⟩ := atomic_state atomic
+          have stored : x.after.root? (.binding d.f.act h.name) = some (.ref ⟨.state o, []⟩ []) := by
+            rw [RowBinding.recorded_write x.advance record (sel := .one ⟨.state o, []⟩) rfl]
+            exact Store.root?_setRoot_self ..
+          have inside := frozen.inside
+          rw [Option.some.inj (frozen.root.symm.trans stored)] at inside
+          exact Bool.false_ne_true inside)
         have targets : h.targets = [.path ⟨.state h.name, []⟩] := by
           rw [(d.capturePositions ([] ++ [Ev.atomicBegin n q g])).2.2.1] at mem
           exact (RowBegins.begin_holder d.context d.input n q g).1 h mem begun
@@ -544,8 +565,12 @@ theorem selected_entry (d : RowDone C P Ty) {G : TargetMap} {tracks : Holder Ty 
     ∀ h ∈ d.input.holders, h.invalid = none →
       ∃ w, Tracked d G d.m.store [] tracks h w := by
   intro h mem valid
-  obtain ⟨l, member, origin, sel, keys, stored, _, typed⟩ := choices h mem valid
-  obtain ⟨w, selected, _⟩ := selected_on_entry d.toRowContext.toInput h mem valid
+  obtain ⟨l, member, origin, sel, keys, stored, outside, typed⟩ := choices h mem valid
+  obtain ⟨w, selected, _⟩ := (selected_on_entry d.toRowContext.toInput h mem valid).resolve_right (by
+    rintro ⟨held, frozen, _⟩
+    have inside := frozen.inside
+    rw [Option.some.inj (frozen.root.symm.trans stored), RowBinding.capture_frozen, outside] at inside
+    cases inside)
   have held := Option.some.inj (selected.root.symm.trans stored)
   have targets : (sel.capture keys).targets = some sel.places := by cases sel <;> rfl
   have base : (sel.capture keys).base = sel.base? := by cases sel <;> rfl
@@ -649,7 +674,7 @@ theorem row_selections (d : RowDone C P Ty) {G : TargetMap} {entry : Holder Ty �
       have shared : RowShares.Witnessed d.toRowContext.toInput G u (d.captures ps).input := by
         intro h mem valid
         obtain ⟨w, tr⟩ := start h mem valid
-        exact ⟨w, tr.witness⟩
+        exact .inr ⟨w, tr.witness⟩
       simp only [List.reverse_append, List.reverse_singleton, List.cons_append, List.nil_append,
         history, List.reverse_reverse]
       exact event_selections d split before cut shape (RowShares.shared_of_witnesses shared) sources start

@@ -129,8 +129,7 @@ theorem creation_walk (env : Env) {b : Body String} {node : Node String}
   intro m s st f store evs k w value dest next _ result
   have check : f.point = (0, 0) ∧ w = releaseWalk cells "u8" :=
     own_execRow_finishes st.reach (finishes f.point f.act) result
-  exact ⟨0, 0, b, node, "f", .leaf (.lit (u8 7)), "u8",
-    congrArg some check.1, rfl, first, last, check.2⟩
+  exact ⟨"u8", NodeMap.creationType_of_share (congrArg some check.1) rfl first last _, check.2⟩
 
 -- Comparing the result on the created byte alone misses the wrong walk.
 example : Owned.handles (u8 7) = releaseWalk cells "u8" (u8 7) ∧

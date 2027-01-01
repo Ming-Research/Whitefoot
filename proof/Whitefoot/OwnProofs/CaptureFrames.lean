@@ -313,7 +313,8 @@ theorem callee_account (d : RowDone C P Ty) {entry resume : P} {args : List (Str
     (start : callee.point = entry) (mode : dest.mode = .run)
     (stored : n.store = bindArgs d.store callee.act args)
     (starts : ∀ i c, d.R.nodeOf entry = some (i, 0) → d.R.prog[i]? = some c → 0 < c.nodes.length)
-    (same : ∀ i z w, (i, z) ∈ reads → (i, w) ∈ reads → z = w) (prior : Valuation) :
+    (same : ∀ i z w, (i, z) ∈ reads → (i, w) ∈ reads → z = w) (arguments : PlainArguments n.store)
+    (prior : Valuation) :
     ∃ i c next, d.R.nodeOf entry = some (i, 0) ∧ d.R.prog[i]? = some c ∧
       Account d.R.toRealized n callee.act (FromArgument c n.store callee.act) reads next ∧
       Advances d.R.toRealized d.m n callee.act prior next ∧
@@ -321,7 +322,7 @@ theorem callee_account (d : RowDone C P Ty) {entry resume : P} {args : List (Str
       CaptureFresh.Draws reads prior next := by
   let next := CaptureFresh.renew 0 (fun _ => (none : Option (Loc Ty))) reads prior
   obtain ⟨i, c, a, point, body, state, paths⟩ :=
-    call_paths d ctl stack step (List.mem_of_find?_eq_some found) frames act stored starts next
+    call_paths d ctl stack step (List.mem_of_find?_eq_some found) frames act stored starts arguments next
   have comp : CaptureFresh.compatible c 0 reads = true :=
     CaptureFresh.compatible_of_reads (fun _ _ _ => rfl) same
   have operands : ∀ x z, (x, z) ∈ reads → next (.at x) = z :=

@@ -74,7 +74,7 @@ theorem other_selection {s : StrandId} {fn j : Nat} {b : Body Ty} {a : AState Ty
   have busy : y.frames ≠ [] := by intro empty; rw [empty] at mem; cases mem
   have bindings := fun f (hf : f ∈ y.frames) => other_binding reach start live step goes look hf away
   have types : R.rootTy y.frames n.store = R.rootTy y.frames m.store := rootTy_same bindings
-  refine Paths.keep_selection (a := a) good (ranges_at live start.agreed.agree look mem)
+  refine Paths.keep_selection (a := a) good (fun _ => rfl) (ranges_at live start.agreed.agree look mem)
     (.of_same (bindings g mem)) ?_ (fun _ _ _ r _ _ => congrFun types r) member valid wit
   intro z hz ok r hit
   obtain ⟨value, ts, root, targets, sel⟩ := hit
@@ -111,7 +111,7 @@ theorem Landing.other (account : Account R.toRealized m g.act prior rs v)
   obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := start.agreed.share live y.id y look g mem
   obtain ⟨G, paths⟩ := account.at_frame (R := R) free before look mem point body state
   have held : Paths prior R.tc v n.store (R.rootTy y.frames n.store) g.act G b a := by
-    refine paths.kept (ranges_at live start.agreed.agree look mem)
+    refine paths.kept (fun _ => rfl) (ranges_at live start.agreed.agree look mem)
       (.of_same (bindings g mem)) ?_ (fun _ _ _ r _ _ => congrFun types r)
     intro h hx valid r hit
     obtain ⟨value, ts, root, targets, sel⟩ := hit

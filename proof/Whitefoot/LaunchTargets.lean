@@ -219,27 +219,35 @@ theorem storageAncestor {v : Valuation} {s : Store} {act : ActId} {p : RPlace St
       ((p.steps.take n).foldl (ovStep siteCells v s) (rootSel s act p.root)) = _
     rw [← List.foldl_append, List.take_append_drop]
     exact selected
-  have nd : ∀ a ∈ p.steps.drop n, a ≠ .deref := by
-    rintro _ mem rfl
-    exact Bool.noConfusion (show false = true from
-      List.all_eq_true.mp kept _ (List.mem_of_mem_drop mem))
-  have enclosed : Joins.Encloses (some (.one q)) x.places x.base? := by
-    apply Joins.enclose_prefix (tc := siteCells) (v := v) (st := s) _ _ nd
-    rw [tail]
-    exact ⟨fun y hy => .of_mem hy (ov_covers_refl y), fun b hb => by
+  have plain : ∀ a ∈ p.steps.drop n, a ≠ .deref ∧ a ≠ .content := by
+    intro a mem
+    have keep := List.all_eq_true.mp kept a (List.mem_of_mem_drop mem)
+    constructor <;> rintro rfl <;> exact Bool.noConfusion (show false = true from keep)
+  have back : ∀ (ss : List (StepR String)) (o : Option Sel) (r : Place), (∀ a ∈ ss, a ≠ .deref ∧ a ≠ .content) →
+      (Joins.Under (ss.foldl (ovStep siteCells v s) o) r ∨
+        ∃ b es, ss.foldl (ovStep siteCells v s) o = some (.elems b es) ∧ b.toPlace = r) →
+      Joins.Under o r ∨ ∃ b es, o = some (.elems b es) ∧ b.toPlace = r := by
+    intro ss
+    induction ss with
+    | nil => exact fun _ _ _ h => h
+    | cons a ss ih =>
+      intro o r plain h
+      obtain ⟨nd, nc⟩ := plain a List.mem_cons_self
+      rcases ih (ovStep siteCells v s o a) r (fun b mem => plain b (List.mem_cons_of_mem _ mem)) h with
+        ⟨z, hz, cover⟩ | ⟨b, es, eq, rfl⟩
+      · obtain ⟨y, hy, above⟩ := ov_step_cell nd nc hz
+        exact .inl ⟨y, hy, ov_covers_trans above cover⟩
+      · rcases Joins.base_kept nd eq with under | ⟨es', eq'⟩
+        · exact .inl under
+        · exact .inr ⟨b, es', eq', rfl⟩
+  rcases back _ (some (.one q)) x.storage plain (by
+      rw [tail]
       cases x with
-      | one => cases hb
-      | elems a es => cases hb; exact .inr ⟨es, rfl⟩⟩
-  have under : Joins.Under (some (.one q)) x.storage := by
-    cases x with
-    | one y => exact enclosed.1 y (List.mem_singleton_self _)
-    | elems b es =>
-      rcases enclosed.2 b rfl with h | ⟨_, eq⟩
-      · exact h
-      · cases eq
-  obtain ⟨y, cell, cover⟩ := under
-  obtain rfl := ov_cell_one.mp cell
-  exact cover
+      | one y => exact .inl (.of_mem (List.mem_singleton_self y) (ov_covers_refl y))
+      | elems b es => exact .inr ⟨b, es, rfl, rfl⟩) with ⟨y, cell, cover⟩ | ⟨_, _, eq, _⟩
+  · obtain rfl := ov_cell_one.mp cell
+    exact cover
+  · cases eq
 
 /-- The declared type distinguishes an array from a record with integer
 fields in the same positions. Fit supplies its descriptor and length bound. -/

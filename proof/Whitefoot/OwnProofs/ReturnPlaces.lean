@@ -248,7 +248,7 @@ theorem library_apart (reach : R.Reached m) (run : R.AgreedRun m) (running : R.R
   have order := WaitingWrites.order_of reach running.2.1 running.2.2.1
   obtain ⟨_, _, _, _, _, _, position⟩ :=
     pending_of_suspended callers [] f waiting younger above g rest (stack.symm.trans split) q hq
-  have foot := WaitingWrites.dest_foot reach running suffix hq (Bool.and_eq_true_iff.mp position).1
+  have foot := WaitingWrites.dest_foot reach running suffix hq (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1
   obtain ⟨⟨_, _, body', _, waits⟩, place⟩ := WaitingWrites.stack_below (p := a.place) reach callers [] f waiting
     (by rw [← stack]; exact order) (.inl ⟨w, ⟨fn, b, at_, body, hw⟩, cover⟩) low
   have prot : q ∈ protectedDest R.tc body' g.act above.dests := by

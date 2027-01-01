@@ -63,7 +63,8 @@ theorem tail_control (stack : d.st.frames = d.f :: rest) (ctl : d.ctl = .tail en
   rfl
 
 theorem tail_paths (stack : d.st.frames = d.f :: rest) (ctl : d.ctl = .tail entry args rel)
-    (stored : n.store = bindArgs d.store (TailSteps.fresh d) args) (v : Valuation) :
+    (stored : n.store = bindArgs d.store (TailSteps.fresh d) args)
+    (plain : PlainArguments n.store) (v : Valuation) :
     ∃ a, d.R.stateAt d.fn 0 = some a ∧ Paths (FromArgument d.b n.store (TailSteps.fresh d))
       d.R.tc v n.store (d.R.rootTy (TailSteps.next d entry :: rest) n.store) (TailSteps.fresh d)
       (TargetIdentities.renew 0 n.store (TailSteps.fresh d) (fun _ => none)) d.b a := by
@@ -77,7 +78,7 @@ theorem tail_paths (stack : d.st.frames = d.f :: rest) (ctl : d.ctl = .tail entr
     exact passed
   refine entry_paths (SeqRun.bodyChecks_of_realizes d.reached.1) d.body
     (Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp d.atNode).1)
-    (by rw [stored]; exact TailSteps.ranges ctl) v ?_
+    (by rw [stored]; exact TailSteps.ranges ctl) v ?_ (fun _ _ _ held h => plain _ _ held h)
   intro x t param
   obtain ⟨held, one, two, _⟩ := entry_pair bind.names bind.copies param
   obtain ⟨z, sel, typed⟩ := (d.tailValues rowBoundarySelected ctl).2 x t param held one
@@ -125,7 +126,7 @@ theorem Paths.tail_lower {g : Frame P} {fn j : Nat} {b : Body Ty} {a : AState Ty
     away r (named_at d.reached d.running.2.1 d.running.2.2.1
       (by rw [stack]; exact List.mem_cons_of_mem _ mem) named).1
   rw [stored]
-  refine out.kept (ranges_after d) (.of_same fun _ => bindArgs_other _ _ _ _ (away _ ExitFacts.accessible.self))
+  refine out.kept (fun _ => rfl) (ranges_after d) (.of_same fun _ => bindArgs_other _ _ _ _ (away _ ExitFacts.accessible.self))
     (fun h hm ok r hit => bindArgs_other _ _ _ _ (free r (old h hm ok r hit))) ?_
   intro h hm valid r hit _
   have named := old h hm valid r hit
@@ -148,7 +149,7 @@ theorem tail_frames [PointReading P] {y : Strand P}
     (step : stepBy d.R.code d.R.env d.m d.strand = some n)
     (found : n.strand? d.strand = some y)
     (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
-    (silent : ∀ act ∈ waitingActs n, future act = []) :
+    (silent : ∀ act ∈ waitingActs n, future act = []) (arguments : PlainArguments n.store) :
     ∀ g ∈ y.frames, ∃ v origin, Landing d.R.toRealized d.m n (.strand d.strand) g.act
       (old g.act) (origins g.act) (future g.act) v origin := by
   obtain ⟨stored, z, strands, id, mode, frames, _⟩ := tail_control stack ctl step
@@ -162,7 +163,7 @@ theorem tail_frames [PointReading P] {y : Strand P}
   rcases mem with rfl | below
   · let act := TailSteps.fresh d
     let v := CaptureFresh.renew 0 (fun _ => (none : Option (Loc Ty))) (future act) (old act)
-    obtain ⟨a, state, paths⟩ := tail_paths stack ctl stored v
+    obtain ⟨a, state, paths⟩ := tail_paths stack ctl stored arguments v
     have comp : CaptureFresh.compatible d.b 0 (future act) = true :=
       CaptureFresh.compatible_of_reads (fun _ _ _ => rfl) (same act)
     have operands : ∀ i z, (i, z) ∈ future act → v (.at i) = z :=

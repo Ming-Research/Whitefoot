@@ -69,7 +69,7 @@ theorem Paused.input (wait : Paused d p y)
     obtain ⟨w, wit, tr⟩ := prior.selected h mem valid
     have facts := prior.good.holders.paths h mem w.loc wit.1.2.2.1
     have fresh := begin_unheld d.reached d.running stack d.point d.body d.atNode d.state only mem valid
-    refine ⟨w, witness_moved wit facts.known facts.suffix ranges ?_ ?_ (begin_roots d only)
+    refine ⟨w, witness_moved wit (RowEdit.known_outside wit.1 fun _ => rfl) facts.known facts.suffix ranges ?_ ?_ (begin_roots d only)
       (fun n hn => binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only hn) d.store)
       fresh ?_, tr⟩
     · intro q hq o

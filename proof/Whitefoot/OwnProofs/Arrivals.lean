@@ -158,8 +158,7 @@ theorem row_handles (keeps : R.RowsKeepHandlesAt m)
   unfold rowHandlesHeld
   split
   · rename_i store evs ctl res
-    obtain ⟨fn, j, point, _⟩ := realizes_at bare.1 running
-    have kept := (keeps s st f fn j store evs ctl running point res).1
+    have kept := (keeps s st f store evs ctl running res).1
     refine List.all_eq_true.mpr fun h mem => List.all_eq_true.mpr fun o named => ?_
     have old : o ∈ storeHandles m.store :=
       kept.mem_iff.mp (List.mem_append_left _ (List.mem_flatMap.mpr ⟨h, mem, named⟩))

@@ -189,6 +189,7 @@ structure Supply (Q : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → St
   starts : ∀ entry fn b, Q.nodeOf entry = some (fn, 0) → Q.prog[fn]? = some b → 0 < b.nodes.length
   consistent : ∀ act i v w, (i, v) ∈ reads 0 act → (i, w) ∈ reads 0 act → v = w
   reading : ∀ i < N, (ms (i+1)).ended = none → NextReads Q.run (ms (i+1)) (reads (i+1))
+  arguments : ∀ i ≤ N, PlainArguments (ms i).store
   turns : ∀ i < N, ∀ tracks vs, Cut Q ms ss b reads i tracks vs → ∀ val, Assigns val ms vs i →
     (Q.withVal val).InputsOn ms ss i → (Q.withVal val).TurnInputs (ms i)
 
@@ -245,7 +246,9 @@ theorem initial : ∃ tracks vs, Cut Q ms ss b reads 0 tracks vs := by
   have plain : (StartState.frame Q.code : Frame P).readAct = (StartState.frame Q.code : Frame P).act :=
     s.free.acts (Machine.start Q.code) (.refl _) { id := [], frames := [StartState.frame Q.code] }
       (List.mem_singleton.mpr rfl) (StartState.frame Q.code) (List.mem_singleton.mpr rfl)
-  have first := initial_accounts (R := Q.run) s.checks.toEntryChecks s.body plain (reads 0) s.consistent
+  have arguments := s.arguments 0 (Nat.zero_le N)
+  rw [s.path.start] at arguments
+  have first := initial_accounts (R := Q.run) s.checks.toEntryChecks s.body plain arguments (reads 0) s.consistent
   refine ⟨fun _ act => FromArgument b (ms 0).store act, fun _ act => (first act).choose,
     ⟨?_, fun _ no => (Nat.not_lt_zero _ no).elim⟩, fun _ no => (Nat.not_lt_zero _ no).elim,
     fun _ => rfl, fun act => (first act).choose_spec.2, fun _ no => (Nat.not_lt_zero _ no).elim⟩
@@ -292,6 +295,7 @@ theorem turn (cut : Cut Q ms ss b reads i tracks vs) (lt : i < N) (live : (ms i)
     run (fun j hj a => (cut.history j hj a).withVal val0) free live (s.path.taken i lt) s.shape s.ordinary
     (fun next => ⟨turns.reach i (Nat.le_refl i), turns.arrival i (Nat.le_refl i), turns.goes i (Nat.le_refl i),
       s.starts, have r := s.reading i lt next; ⟨r.same, r.silent, r.present, r.reading⟩,
+      s.arguments (i+1) lt,
       turns.continuing free held cut.steady next⟩) Q.val
   refine ⟨val, earlier, kept, ?_⟩
   intro next

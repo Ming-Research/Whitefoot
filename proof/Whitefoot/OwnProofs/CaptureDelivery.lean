@@ -39,7 +39,7 @@ theorem delivery_of_row (d : RowDone C P Ty) (shape : CaptureFresh.sourceShape d
   exact ⟨w, eq, tr, tr.witness⟩
 
 theorem Delivery.kept (saved : Delivery d entry G chosen s rt)
-    (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t d.f.act)
+    (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t d.f.act)
     (same : ∀ h ∈ d.output.holders, h.invalid = none → ∀ r,
       ExitHistory.RootPoints s d.f.act h.name r → t.root? r = s.root? r)
     (types : ∀ h ∈ d.output.holders, h.invalid = none → ∀ r,
@@ -48,12 +48,13 @@ theorem Delivery.kept (saved : Delivery d entry G chosen s rt)
   refine ⟨saved.good, ?_⟩
   intro h mem valid
   obtain ⟨w, eq, tr, wit⟩ := saved.pick h mem valid
-  exact ⟨w, eq, tr, Paths.keep_selection (a := d.output) saved.good wf refs same types mem valid wit⟩
+  exact ⟨w, eq, tr, Paths.keep_selection (a := d.output) saved.good closed wf refs same types mem valid wit⟩
 
 theorem Delivery.put {q : Place} {x : Option Held} {T : Ty}
     (saved : Delivery d entry G chosen s rt)
-    (law : LawfulCells d.R.tc) (wf : rangesWellFormed s = true) (write : s.put q x = some t)
-    (fixed : ∀ c, q.root ≠ .constant c) (typed : typedAt d.R.tc s rt T q = true)
+    (closed : RowEdit.ClosedTypes rt) (law : LawfulCells d.R.tc) (wf : rangesWellFormed s = true)
+    (write : s.put q x = some t) (fixed : ∀ c, q.root ≠ .constant c) (ordinary : q.root.isFrozen = false)
+    (typed : typedAt d.R.tc s rt T q = true)
     (clear : ∀ h ∈ d.output.holders, h.invalid = none → ∀ v,
       s.root? (.binding d.f.act h.name) = some v → v.selectsInside q = false)
     (free : ∀ n v ts, s.root? (.binding d.f.act n) = some v → v.targets = some ts →
@@ -63,7 +64,7 @@ theorem Delivery.put {q : Place} {x : Option Held} {T : Ty}
   intro h mem valid
   obtain ⟨w, eq, tr, wit⟩ := saved.pick h mem valid
   have facts := saved.good.paths h mem w.loc wit.1.2.2.1
-  exact ⟨w, eq, tr, SharesKept.witness_put law wit facts.known facts.suffix wf write fixed typed
+  exact ⟨w, eq, tr, SharesKept.witness_put closed law wit facts.known facts.suffix wf write fixed ordinary typed
     (clear h mem valid _ wit.1.1) free⟩
 
 /-- Conversion at the actual continuation leaves the history indexed by

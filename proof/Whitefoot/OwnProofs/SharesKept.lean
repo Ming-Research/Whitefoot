@@ -329,7 +329,7 @@ theorem entry_shares (checks : R.BodyChecks) {fn : Nat} {b : Body Ty} (body : R.
         simp only [root, ht] at hit ⊢
         obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
         exact List.any_eq_true.mpr ⟨l, hl, (Bool.and_eq_true_iff.mp both).1⟩
-  · refine fun x hx valid _ => ⟨fun _ => located x hx valid, fun ⟨w, hit⟩ => ?_, fun held root q hq _ _ =>
+  · refine fun x hx valid _ => ⟨fun _ _ => located x hx valid, fun _ ⟨w, hit⟩ => ?_, fun held root q hq _ _ =>
       .inl (entries x hx valid held root q hq)⟩
     obtain ⟨held, root, both⟩ := (Option.any_eq_true _ _).mp hit
     have frozen := (Bool.and_eq_true_iff.mp both).1

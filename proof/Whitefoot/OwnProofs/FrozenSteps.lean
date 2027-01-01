@@ -5,6 +5,7 @@ public import Whitefoot.ConcurrencyProof.ObjectRoots
 public import Whitefoot.OwnProofs.Anchors
 public import Whitefoot.OwnProofs.HostPlaces
 public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # A step keeps the frozen values handles name [SHARE-1, EXEC-2]
@@ -94,7 +95,7 @@ frozen value. -/
 theorem dests_unfrozen (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: g :: callers) : ∀ q ∈ f.dests, q.root.isFrozen = false := by
   intro q hq
-  obtain ⟨_, _, _, _, _, _, _, position⟩ :=
+  obtain ⟨_, _, _, _, _, _, position⟩ :=
     pending_of_suspended (g :: callers) [] f (running_agrees run running stack).2 [] f g callers rfl q hq
   exact pending_unfrozen position
 

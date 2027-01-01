@@ -157,7 +157,7 @@ theorem untyped {now : Prop} (reach : R.ReachedOver now K m) (hst : st ∈ m.str
       cases hb : R.prog[fn]? with
       | none => simp [SeqRun.rootTy, stackRootTy, found, pt, hb]
       | some b =>
-        rcases names mem fn j b pt hb with ⟨t, decl⟩ | ⟨z, eq⟩
+        rcases names mem fn j b pt hb with ⟨t, decl⟩ | ⟨z, _, eq⟩
         · simp [SeqRun.rootTy, stackRootTy, found, pt, hb, decl]
         · have none_ : b.decl? y = none := by
             cases look : b.decl? y with
@@ -165,7 +165,7 @@ theorem untyped {now : Prop} (reach : R.ReachedOver now K m) (hst : st ∈ m.str
             | some _ =>
               obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
               have source := ExitPlaces.sourceNames formed (List.mem_of_getElem? hb) y (by rw [look]; rfl)
-              exact (ReleaseOwners.apart_from_parameters (.inl source) z eq).elim
+              exact (ReleaseOwners.apart_from_parameters (.inl source) z.1 eq).elim
           simp [SeqRun.rootTy, stackRootTy, found, pt, hb, none_]
 
 /-! ## One row -/
@@ -432,10 +432,10 @@ theorem row_step (reach : R.ReachedWith K m) (run : R.Running m s st f) (res : R
   obtain ⟨_, _, found, _, _, callers, stack⟩ := run
   have mem : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
   obtain ⟨_, rfl⟩ := ExitActs.frames_unique reach hx (List.mem_of_find?_eq_some found) hg mem act
-  rcases names mem fn j b pt hb with ⟨_, ref⟩ | ⟨w, eq⟩
+  rcases names mem fn j b pt hb with ⟨_, ref⟩ | ⟨w, _, eq⟩
   · rw [decl] at ref
     cases ref
-  · exact entry w eq
+  · exact entry w.1 eq
 
 /-! ## One step of a strand -/
 
@@ -466,9 +466,9 @@ theorem release_apart (reach : R.ReachedWith K m) (live : m.ended = none) (found
     obtain ⟨act, rfl⟩ := Root.binding.inj (root.trans at_)
     have top : h ∈ st.frames := by rw [stack]; exact List.mem_cons_self
     obtain ⟨_, rfl⟩ := ExitActs.frames_unique reach hx mem hg top act
-    rcases named reach live mem mode top noted fn j b pt hb with ⟨t, decl⟩ | ⟨w, eq⟩
+    rcases named reach live mem mode top noted fn j b pt hb with ⟨t, decl⟩ | ⟨w, _, eq⟩
     · exact own t decl
-    · exact entry w eq
+    · exact entry w.1 eq
   · intro root
     rw [eq] at root
     have act : g.act = a := (Root.binding.inj root).1

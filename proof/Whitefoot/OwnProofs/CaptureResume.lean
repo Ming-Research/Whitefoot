@@ -190,7 +190,7 @@ theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
   obtain ⟨G, paths⟩ := account.at_frame (R := d.R) free now look was pos body state
   have result : Paths prior d.R.tc v (ms (i+1)).store (d.R.rootTy z.frames (ms (i+1)).store)
       g.act G b a := by
-    refine paths.kept (ranges_at live agree.agree look was)
+    refine paths.kept (fun _ => rfl) (ranges_at live agree.agree look was)
       (.of_same fun _ => same _ ExitFacts.accessible.self trivial) ?_ (fun _ _ _ r _ _ => congrFun types r)
     intro h mem valid r hit
     obtain ⟨value, ts, root, targets, sel⟩ := hit

@@ -110,11 +110,11 @@ theorem start_landings [PointReading P]
       after goes stack found rfl edge.2.2 (by rw [ctl]; exact ⟨List.mem_singleton_self _, not_halts nofun nofun nofun⟩) ?_ ?_ wf (shape _ _ d.body) ?_ same silent
     · intro tr G chosen saved
       obtain ⟨refs, roots⟩ := keeps d.f (by rw [stack]; exact List.mem_cons_self)
-      exact saved.kept (ranges_after d) refs (fun _ _ _ r hit => roots _ r hit)
+      exact saved.kept (fun _ => rfl) (ranges_after d) refs (fun _ _ _ r hit => roots _ r hit)
         (fun _ _ _ r _ _ => congrFun types r)
     · intro g below _ _ _ _ _ _ _ tr G paths
       obtain ⟨refs, roots⟩ := keeps g (by rw [stack]; exact List.mem_cons_of_mem _ below)
-      exact paths.kept (ranges_after d) refs (fun _ _ _ r hit => roots _ r hit)
+      exact paths.kept (fun _ => rfl) (ranges_after d) refs (fun _ _ _ r hit => roots _ r hit)
         (fun _ _ _ r _ _ => congrFun types r)
     · intro k pos i v mem
       exact (reading X (List.mem_of_find?_eq_some found) parent List.mem_cons_self

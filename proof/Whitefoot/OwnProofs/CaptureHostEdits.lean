@@ -36,7 +36,7 @@ theorem HostEdits.paths {v : Valuation} {u w : Store} {g : Frame P} {b : Body Ty
     have write := written (law_of reach) level place fit one
     apply ih
     rw [wrote_types reach static write (gs := T.all) (fun _ h => h)]
-    exact prior.put (law_of reach) level.rests.ranges write.put write.fixed write.typed
+    exact prior.put write.closed (law_of reach) level.rests.ranges write.put write.fixed write.unfrozen write.typed
       (place.site _ _ _ here).clear (free_of reach static write here (level.rests.names _ _ _ here))
 
 theorem HostEdits.delivery {d : RowDone C P Ty} {u w : Store}
@@ -52,7 +52,7 @@ theorem HostEdits.delivery {d : RowDone C P Ty} {u w : Store}
     have write := written (law_of d.reached) level place fit one
     apply ih
     rw [wrote_types d.reached static write (gs := T.all) (fun _ h => h)]
-    exact prior.put (law_of d.reached) level.rests.ranges write.put write.fixed write.typed
+    exact prior.put write.closed (law_of d.reached) level.rests.ranges write.put write.fixed write.unfrozen write.typed
       (place.site _ _ _ here).clear (free_of d.reached static write here (level.rests.names _ _ _ here))
 
 private theorem pairs (reach : R.Reached m) (static : T.Static R) {dest : Place} :

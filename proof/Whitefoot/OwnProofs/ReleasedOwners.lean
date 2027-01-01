@@ -59,9 +59,9 @@ theorem scope_owned {ends : List String} {rs : List (Place × (Owned → List Ob
       exfalso
       rw [root] at held
       obtain ⟨r, sel⟩ := selects_some ht
-      rcases names z r ⟨h, ts, held, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩
+      rcases names z r ⟨h, ts, held, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, _, eq⟩
       · exact own t decl
-      · exact entry y eq
+      · exact entry y.1 eq
   · cases none_
   · obtain ⟨a, _, replaced, _, root, _⟩ := replacedDue
     have same : f.act = a := (Root.binding.inj (whose.symm.trans root)).1

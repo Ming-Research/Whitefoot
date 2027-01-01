@@ -269,7 +269,7 @@ theorem destination_write (stack : d.st.frames = d.f :: g :: fs)
   rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, localRoot, _⟩ | ⟨o, sharedRoot, _⟩
   · have attributed := EntryKeys.caller_write entry d.reached mem fs g _ _
       (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
-      older below.2.2.2 z ⟨fn, j, caller, point, body, WriteSource.entry_place he writes hz⟩
+      older below.2.2.2 fn j caller point body z (WriteSource.entry_place he writes hz)
     obtain ⟨w, written, over⟩ := attributed y v arg ((ov_covers_iff.mp cover).1.symm.trans root)
     exact ⟨w, written, ov_covers_trans over cover⟩
   · have hg : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self

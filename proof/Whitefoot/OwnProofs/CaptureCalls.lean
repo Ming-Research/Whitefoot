@@ -22,6 +22,19 @@ def FromArgument (b : Body Ty) (s : Store) (act : ActId) (h : Holder Ty) (l : Lo
     s.root? (.binding act (entryName h.name)) = some held ∧
     l.known.root = .refParam h.name ∧ l.known.steps = []
 
+/-- No saved reference argument of an activation selects places in a frozen
+value. The captures are kept for references to ordinary storage only. -/
+def PlainArguments (s : Store) : Prop :=
+  ∀ (act : ActId) (x : String) (held : Held),
+    s.root? (.binding act (entryName x)) = some held → held.intoFrozen = false
+
+private theorem plain_selection {held : Held} {z : Sel} (plain : held.intoFrozen = false)
+    (sel : held.sel? = some z) : z.storage.root.isFrozen = false := by
+  cases held with
+  | owned => cases sel
+  | ref => obtain rfl := Option.some.inj sel; exact plain
+  | range => obtain rfl := Option.some.inj sel; exact plain
+
 private theorem zero_away {tc : TypeCells Ty} {val : Valuation} {s : Store}
     {rt : Root → Option Ty} {held : Held} {l : Loc Ty} {name : String} {rb : List String}
     (own : OwnAt 0 rb name l) :
@@ -37,7 +50,9 @@ theorem entry_paths {fn : Nat} {b : Body Ty} {u : Store} {rt : Root → Option T
     (wf : rangesWellFormed u = true) (v : Valuation)
     (refs : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∃ held z, u.root? (.binding act x) = some held ∧
       u.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z ∧
-      argPlaced R.tc u rt b x t z = true) :
+      argPlaced R.tc u rt b x t z = true)
+    (plain : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ held,
+      u.root? (.binding act (entryName x)) = some held → held.intoFrozen = false) :
     ∃ a, R.stateAt fn 0 = some a ∧ Paths (FromArgument b u act) R.tc v u rt act
       (TargetIdentities.renew 0 u act (fun _ => none)) b a := by
   obtain ⟨_, pass⟩ := Joins.final_pass checks.accepted checks.formed body
@@ -57,6 +72,9 @@ theorem entry_paths {fn : Nat} {b : Body Ty} {u : Store} {rt : Root → Option T
   obtain ⟨t, param, targets⟩ := NodeEntry.entry_holder b y hy
   have param : (x.name, t, BindMode.ref) ∈ b.params := name ▸ param
   obtain ⟨held, z, root, entry, sel, typed⟩ := refs x.name t param
+  have typed : argSelection R.tc u rt b x.name t z = true :=
+    (Bool.or_eq_true_iff.mp typed).resolve_left
+      (Bool.eq_false_iff.mp (plain_selection (plain x.name t param held entry) sel))
   obtain ⟨ts, ht⟩ := SharesKept.sel_targets sel
   have mem : (Loc.path ⟨.refParam x.name, []⟩ : Loc Ty) ∈
       (Holder.atHeader 0 (reboundAt b 0) y).targets := by
@@ -79,10 +97,10 @@ theorem entry_paths {fn : Nat} {b : Body Ty} {u : Store} {rt : Root → Option T
     obtain ⟨tail, eq⟩ := pre
     rw [old.2.1] at eq
     exact ⟨same.trans old.1, (List.append_eq_nil_iff.mp eq).1, kept⟩
-  have plain : (Loc.path ⟨.refParam x.name, []⟩ : Loc Ty).knownTyped R.tc v u rt act = true := by
+  have bare : (Loc.path ⟨.refParam x.name, []⟩ : Loc Ty).knownTyped R.tc v u rt act = true := by
     simp [Loc.knownTyped, Loc.known, basesTyped]
   obtain ⟨l, member, known, empty, _, hit⟩ := keeps.1 stable
-    ⟨_, mem, rfl, rfl, fun _ hs => by simp [Loc.known] at hs, Bool.and_eq_true_iff.mpr ⟨holds, plain⟩⟩
+    ⟨_, mem, rfl, rfl, fun _ hs => by simp [Loc.known] at hs, Bool.and_eq_true_iff.mpr ⟨holds, bare⟩⟩
   have own := input x hx l member
   obtain ⟨selects, layout⟩ := Bool.and_eq_true_iff.mp hit
   refine ⟨⟨held, ts, l⟩, ⟨⟨root, ht, member, selects, ?_, layout⟩,
@@ -94,7 +112,8 @@ theorem entry_paths {fn : Nat} {b : Body Ty} {u : Store} {rt : Root → Option T
 
 open StartState in
 /-- The first machine supplies the bindings before any edge has run. -/
-theorem initial_paths (real : R.EntryChecks) (v : Valuation) :
+theorem initial_paths (real : R.EntryChecks)
+    (plain : PlainArguments (Machine.start R.code : Machine P).store) (v : Valuation) :
     let store := (Machine.start R.code : Machine P).store
     let f : Frame P := frame R.code
     ∃ b a, R.prog[0]? = some b ∧ R.stateAt 0 0 = some a ∧
@@ -136,6 +155,7 @@ theorem initial_paths (real : R.EntryChecks) (v : Valuation) :
             obtain rfl := Option.some.inj sel
             exact outside R.code one (.inr (List.mem_append_left _ (by simp [Held.support, Held.base]))) y
         exact (SharesKept.arg_moved (types (R := R) (f := frame R.code) rfl free) rfl).trans typed)
+    (fun _ _ _ held h => plain _ _ held h)
   exact ⟨b, a', body, state', paths⟩
 
 
@@ -218,7 +238,7 @@ theorem Paths.pushed (d : RowDone C P Ty) {resume : P} {args : List (String × H
       ∀ y, r ≠ .binding callee.act y := by
     obtain ⟨held, ts, root, targets, sel⟩ := hit
     exact away r (of_points (StackOrder.targetsAfterRow d.reached d.running d.ran root targets) sel)
-  refine paths.kept (ranges_after d) (.of_same ?_) ?_ ?_
+  refine paths.kept (fun _ => rfl) (ranges_after d) (.of_same ?_) ?_ ?_
   · intro x
     rw [stored]
     exact bindArgs_other _ _ _ _ (away _ ExitFacts.accessible.self)
@@ -243,7 +263,7 @@ theorem call_paths (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     (act : callee.act = (d.f.origin, (d.m.counts d.f.origin).acts))
     (stored : n.store = bindArgs d.store callee.act args)
     (starts : ∀ fn b, d.R.nodeOf entry = some (fn, 0) → d.R.prog[fn]? = some b → 0 < b.nodes.length)
-    (v : Valuation) :
+    (plain : PlainArguments n.store) (v : Valuation) :
     ∃ fn b a, d.R.nodeOf entry = some (fn, 0) ∧ d.R.prog[fn]? = some b ∧
       d.R.stateAt fn 0 = some a ∧ Paths (FromArgument b n.store callee.act) d.R.tc v n.store
         (d.R.rootTy st.frames n.store) callee.act
@@ -279,15 +299,18 @@ theorem call_paths (d : RowDone C P Ty) {entry resume : P} {args : List (String 
         have away : ∀ q : Place, outsideAct callee.act q = true → ∀ x, q.root ≠ .binding callee.act x := by
           intro q out x eq
           simp [outsideAct, eq] at out
+        have outsideFrozen := plain_selection (plain callee.act x value
+          (by rw [stored]; exact bindArgs_root nodup two)) sel
         have selects := sel_selects targets sel
         have free : ∀ x, selRoot z ≠ .binding callee.act x :=
           of_points (Z := fun r => ∀ x, r ≠ .binding callee.act x)
             ⟨fun q hq => away q (List.all_eq_true.mp far.1 q hq),
               fun q hq => away q (List.all_eq_true.mp far.2 q hq)⟩ (.inl selects)
-        have declared := selects_typed targets sel (arg_placed typed) selects
+        have declared := selects_typed targets sel (arg_placed outsideFrozen typed) selects
         have tall := pushed_types d.reached step mem stack _ free (by rw [low]; exact declared)
         rw [low] at tall
         exact (arg_moved tall (unread _ free)).trans typed)
+    (fun _ _ _ held h => plain _ _ held h)
   exact ⟨fa, cb, a, enter, body, state, paths⟩
 
 /-- Find the actual suspended frame along the stack, carrying the
@@ -346,7 +369,7 @@ theorem Paths.through_row (d : RowDone C P Ty) {callers : List (Frame P)}
   obtain ⟨keptTargets, keptBase⟩ := h.holder_kept hz valid hw.1
   have moved := (WaitingKept.chain d).witness (RowEdits.lawful d.toRowWhole) (fun bad => resolved _ bad rfl) suffix
     (h.still_read hz hw.1) keptTargets keptBase hw
-  refine ⟨w, witness_root moved resolved suffix (fun _ start => start_rooted (ranges_after d) start) ?_, origin⟩
+  refine ⟨w, witness_root moved (RowEdit.known_outside moved.1 fun _ => rfl) resolved suffix (fun _ start => start_rooted (ranges_after d) start) ?_, origin⟩
   intro q hq
   by_cases stateful : ∃ o, q.root = .state o
   · obtain ⟨o, root⟩ := stateful

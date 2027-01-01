@@ -254,6 +254,7 @@ argument to select its path, even at a loop head. -/
 theorem initial_accounts {R : SeqRun C P Ty} {b : Body Ty}
     (real : R.EntryChecks) (body : R.prog[0]? = some b)
     (plain : (frame R.code : Frame P).readAct = (frame R.code : Frame P).act)
+    (arguments : PlainArguments (Machine.start R.code : Machine P).store)
     (rs : ActId → List (Nat × Nat))
     (consistent : ∀ act i v w, (i, v) ∈ rs act → (i, w) ∈ rs act → v = w) :
     ∀ act, ∃ v, Account R.toRealized (Machine.start R.code) act
@@ -281,7 +282,7 @@ theorem initial_accounts {R : SeqRun C P Ty} {b : Body Ty}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans atStart))
   have sameBody := Option.some.inj (prog.symm.trans body)
   subst c
-  obtain ⟨base, first, hb, state, paths⟩ := initial_paths real v
+  obtain ⟨base, first, hb, state, paths⟩ := initial_paths real arguments v
   have eq := Option.some.inj (hb.symm.trans body)
   subst base
   have eq := Option.some.inj (state.symm.trans (Realized.stateAt_of (R := R) body settled))

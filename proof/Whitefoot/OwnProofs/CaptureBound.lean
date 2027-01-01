@@ -61,7 +61,7 @@ theorem Delivery.bound {x : String} {T : Ty} {a : AState Ty} {v : Owned}
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := d.reached.1
     exact cells
   rw [types]
-  refine prior.put (T := T) law wf put (fun _ eq => nomatch eq)
+  refine prior.put (T := T) (fun _ => rfl) law wf put (fun _ eq => nomatch eq) rfl
     (by simp [typedAt, Place.binding, typed, typeUnder, Place.covers]) ?_
     (own_free d.reached d.body decl names)
   intro h mem valid held root

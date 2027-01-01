@@ -170,7 +170,7 @@ theorem entered {now : Prop} {N : Machine P} (reach : R.ReachedOver now K N) {g 
     {args : List (String × Held)} {callee : Nat} {cb : Body Ty} (point : R.nodeOf g.point = some (callee, 0))
     (body : R.prog[callee]? = some cb) (distinct : cb.boundNames.Nodup)
     (refs : ∀ x v, (x, v) ∈ args → v.targets.isSome = true →
-      (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y)
+      (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ p ∈ cb.params, x = entryName p.1)
     (given : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v, (x, v) ∈ args ∧ v.targets.isSome = true)
     (store : ∀ x v, (x, v) ∈ args → N.store.root? (.binding g.act x) = some v)
     (passed : ∀ x i ts support, lastBind N.trace (.binding g.act x) = some (i, ts, support) →

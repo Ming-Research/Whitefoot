@@ -1,11 +1,13 @@
 module
 
 public import Whitefoot.OwnProofs.EntryAnchors
+public import Whitefoot.OwnProofs.CallReturn
 public import Whitefoot.OwnProofs.FrozenSteps
 public import Whitefoot.OwnProofs.HostPlaces
 public import Whitefoot.OwnProofs.Narrowing
 public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.OwnProofs.RowBoundary
+public import Whitefoot.OwnProofs.SharesKept
 public import Whitefoot.OwnProofs.StatementBindingsTyped
 public import Whitefoot.OwnProofs.TailArguments
 public import Whitefoot.OwnProofs.WaitingWrites
@@ -1159,18 +1161,19 @@ theorem caller_write {b : Body Ty} {frames : List (Frame P)}
     (entry : R.prog[0]? = some b) (reach : R.Reached m) (mem : st ∈ m.strands) :
     ∀ (rest : List (Frame P)) (top : Frame P) (holes : List Place) (n : Nat),
       (∀ g ∈ rest, g ∈ st.frames) → R.SuspendedAgree m frames holes top rest →
-      StackBelow R m.store n (top :: rest) → ∀ q, WaitingWrites.Writes R m id top q →
+      StackBelow R m.store n (top :: rest) → ∀ (fa ja : Nat) (ba : Body Ty), R.nodeOf top.point = some (fa, ja) →
+      R.prog[fa]? = some ba → ∀ q ∈ writeEntryPlaces m.store ba top.act,
       CallerWrites b (Code.entryStart R.code) q := by
   intro rest
   induction rest with
   | nil =>
-    rintro top _ n _ _ stack q ⟨_, _, _, point, body, selected⟩ _ _ _ _
+    intro top _ n _ _ stack _ _ _ point body q selected _ _ _ _
     exact stack.first_write point body entry selected
   | cons g rest ih =>
-    intro top holes n sub agrees stack q selected y v caller root
+    intro top holes n sub agrees stack fa ja ba point code q selected y v caller root
     obtain ⟨_, wait, _, tail⟩ := agrees
     obtain ⟨fn, j, body, _, step⟩ := WaitingWrites.waits_of reach wait
-    have cover := (step.allows q selected).1
+    have cover := (step.allows q ⟨fa, ba, by simp only [NodeMap.functionAt, point], code, selected⟩).1
     have other : ([], 0) ≠ g.act := by
       intro eq
       exact StackOrder.callerAct_apart reach mem (sub g List.mem_cons_self)
@@ -1179,8 +1182,8 @@ theorem caller_write {b : Body Ty} {frames : List (Frame P)}
     obtain ⟨p, part, over⟩ := List.any_eq_true.mp cover
     rw [StackBelow] at stack
     obtain ⟨w, hw, before⟩ := ih g (holes ++ top.dests) (R.order.rank top.act)
-      (fun k hk => sub k (List.mem_cons_of_mem _ hk)) tail stack.2.2.2 p
-      ⟨fn, j, body, step.point, step.body, part⟩ y v caller ((ov_covers_iff.mp over).1.symm.trans root)
+      (fun k hk => sub k (List.mem_cons_of_mem _ hk)) tail stack.2.2.2
+      fn j body step.point step.body p part y v caller ((ov_covers_iff.mp over).1.symm.trans root)
     exact ⟨w, hw, ov_covers_trans before over⟩
 
 theorem stack_scope (d : RowContext C P Ty) {b : Body Ty} (entry : d.R.prog[0]? = some b) :
@@ -1193,8 +1196,8 @@ theorem stack_scope (d : RowContext C P Ty) {b : Body Ty} (entry : d.R.prog[0]? 
   intro e mem write h saved q part
   refine ⟨q, ?_, ov_covers_refl q⟩
   exact caller_write entry d.reached (List.mem_of_find?_eq_some d.running.2.2.1) rest d.f _ _
-    (fun k hk => by rw [frames]; exact List.mem_cons_of_mem _ hk) waits stack q
-    ⟨d.fn, d.j, d.b, d.point, d.body, writeEntry_iff.mpr ⟨e, mem, write, h, saved, part⟩⟩
+    (fun k hk => by rw [frames]; exact List.mem_cons_of_mem _ hk) waits stack
+    d.fn d.j d.b d.point d.body q (writeEntry_iff.mpr ⟨e, mem, write, h, saved, part⟩)
 
 theorem row_source_clear (d : RowInput C P Ty) {b : Body Ty}
     (scope : CallScope.Within (CallerWrites b (Code.entryStart d.R.code)) d.b d.f.act d.m.store)

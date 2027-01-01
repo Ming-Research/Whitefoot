@@ -91,7 +91,7 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
     (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ i z, (i, z) ∈ future d.f.act →
       CaptureFresh.freshAt d.b k i = true)
     (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
-    (silent : ∀ act ∈ waitingActs n, future act = [])
+    (silent : ∀ act ∈ waitingActs n, future act = []) (arguments : PlainArguments n.store)
     (calls : ∀ entry args ds callee, d.ctl = .call entry args ds p →
       dest.frames.head? = some callee → callee.point = entry ∧
       dest.mode = .run ∧ ∀ i c, d.R.nodeOf entry = some (i, 0) → d.R.prog[i]? = some c → 0 < c.nodes.length) :
@@ -134,7 +134,7 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
       obtain ⟨start, mode, starts⟩ := calls _ _ _ callee call (by rw [frames]; rfl)
       obtain ⟨i, c, next, point, body, account, update, wait, draws⟩ :=
         callee_account d free before after call stack step found frames act start mode store starts
-          (same callee.act) (old callee.act)
+          (same callee.act) arguments (old callee.act)
       rw [← start] at point
       refine ⟨next, _, account, update, wait, .entry ?_ found ?_ rfl point body, draws⟩
       · intro y hy h hh
@@ -272,6 +272,7 @@ theorem tracked_prefix {R : SeqRun C P Ty} {n : Nat}
     (real : R.EntryChecks) (body : R.prog[0]? = some b)
     (plain : (StartState.frame R.code : Frame P).readAct = (StartState.frame R.code : Frame P).act)
     (start : ms 0 = Machine.start R.code)
+    (arguments : PlainArguments (Machine.start R.code : Machine P).store)
     (consistent : ∀ act i v w, (i, v) ∈ reads 0 act → (i, w) ∈ reads 0 act → v = w)
     (steps : ∀ i < n, stepAt R.code R.env (ms i) (ss i) = some (ms (i+1)))
     (outside : Machine P → Frame P → Valuation)
@@ -286,7 +287,7 @@ theorem tracked_prefix {R : SeqRun C P Ty} {n : Nat}
   have grow (k) (le : k ≤ n) : ∃ origins values, TrackedPrefix R.toRealized ms ss b reads k origins values := by
     induction k with
     | zero =>
-      have first := initial_accounts real body plain (reads 0) consistent
+      have first := initial_accounts real body plain arguments (reads 0) consistent
       refine ⟨fun _ act => FromArgument b (ms 0).store act, fun _ act => (first act).choose,
         ⟨?_, ?_⟩, fun _ => rfl, ?_⟩
       · intro i hi act

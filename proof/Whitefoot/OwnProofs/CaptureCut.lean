@@ -91,12 +91,12 @@ theorem Ordinary.landings {old : ActId → Valuation} {origins : ActId → Holde
     (step : stepAt R.code R.env m src = some n) (goes : R.Goes m src n)
     (starts : ∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length)
     (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
-    (next : NextReads R n future) :
+    (next : NextReads R n future) (arguments : PlainArguments n.store) :
     ∀ a, ∃ v tr, Landing R.toRealized m n src a (old a) (origins a) (future a) v tr := by
   cases kind with
   | row row stack values below =>
     exact row.landings accounts values free before arrival stack below step goes continues starts shape
-      next.same next.silent next.present next.reading
+      next.same next.silent next.present next.reading arguments
   | pending look due =>
     exact pending_landings accounts free before reach arrival live step goes look due shape
       next.same next.present next.reading
@@ -289,7 +289,7 @@ theorem Continuing.install (kind : Continuing R ms ss tracks vs i)
     (goes : R.Goes (ms i) (ss i) (ms (i+1)))
     (starts : ∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length)
     (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
-    (next : NextReads R (ms (i+1)) (reads (i+1))) :
+    (next : NextReads R (ms (i+1)) (reads (i+1))) (arguments : PlainArguments (ms (i+1)).store) :
     Installed R ms ss tracks reads vs i := by
   have after := before.tail step
   have fixed (a) (h : Outstanding R ms ss tracks vs i a) := h.fixed chosen free after next shape
@@ -299,7 +299,7 @@ theorem Continuing.install (kind : Continuing R ms ss tracks vs i)
   · apply chosen.extend_turn history step fixed
     intro a _
     obtain ⟨v, tr, land⟩ := ordinary.landings accounts free before reach arrival live continues
-      step goes starts shape next a
+      step goes starts shape next arguments a
     exact ⟨v, tr, land.at_turn⟩
   · obtain ⟨⟨x, look⟩, w, set, id⟩ := wait_set waiting turn
     obtain ⟨_, _, _, found, paused⟩ := waiting.current
@@ -363,7 +363,8 @@ theorem Chosen.advance_or_finish
     (sources : (ms (i+1)).ended = none →
       R.Reached (ms i) ∧ R.Arrival (ms i) ∧ R.Goes (ms i) (ss i) (ms (i+1)) ∧
       (∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length) ∧
-      NextReads R (ms (i+1)) (reads (i+1)) ∧ Continuing R ms ss tracks vs i)
+      NextReads R (ms (i+1)) (reads (i+1)) ∧ PlainArguments (ms (i+1)).store ∧
+      Continuing R ms ss tracks vs i)
     (outside : Machine P → Frame P → Valuation) :
     ∃ val : Machine P → Frame P → Valuation,
       (∀ j ≤ i, val (ms j) = fun f => vs j f.readAct) ∧
@@ -378,10 +379,10 @@ theorem Chosen.advance_or_finish
           ∀ j < i+1, ∀ a, TurnTaken R.toRealized ms ss reads j a (ws j a) (ws (j+1) a)
             (origins j a) (origins (j+1) a))) := by
   by_cases next : (ms (i+1)).ended = none
-  · obtain ⟨reach, arrival, goes, starts, reading, kind⟩ := sources next
+  · obtain ⟨reach, arrival, goes, starts, reading, arguments, kind⟩ := sources next
     have before := execution_reaches (PrefixInduction.actual run) _ _ (fromStart_last _ _)
     obtain ⟨origins, ws, result, earlier, fixed, kept⟩ :=
-      kind.install chosen history free before reach arrival live next step goes starts shape reading
+      kind.install chosen history free before reach arrival live next step goes starts shape reading arguments
     have full : RunTo R.code R.env ms (i+1) := by
       refine ⟨run.1, ?_⟩
       intro j hj
