@@ -75,10 +75,10 @@ theorem SelectedNames.locatedAtVisit (named : SelectedNames S v a x t g)
   subst q'
   have sameValue := Option.some.inj (value.symm.trans stored)
   subst other
-  obtain ⟨p, keys, selectors, el, view, eq, ref, entry, elem, _, origin⟩ := named
+  obtain ⟨p, keys, selectors, el, view, ev, eq, ref, entry, elem, _, origin⟩ := named
   subst g
   obtain ⟨l, _, loc, _, selected⟩ := origin.chosenAtVisit (keys := keys) (selectors := selectors)
-    laws wf wi formed inputs from_ kept input cover (formal p el _ origin) uncounted describes empty
+    laws wf wi formed inputs from_ kept input cover (formal p el ev origin) uncounted describes empty
     hr hv pos valid read typed range one
   refine ⟨_, selected, summary, p, keys, selectors, el, view, rfl, ?_, entry, elem, loc⟩
   rw [Extend.tyOf_of_node? done.value]
