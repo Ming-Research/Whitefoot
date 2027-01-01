@@ -278,3 +278,102 @@ fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() 
     ]);
     assert_eq!(groups(&elements, "append_beside_split"), [2]);
 }
+
+/// Shapes near the ones above whose splits read nothing another layer writes.
+const KEPT: &str = r#"struct Bin {
+  cells: Array<u64, 16>;
+}
+
+fn window_row(w: &Slots<u64, 64>, i: u64) -> result: unit writes(w[i]) contract {
+  requires i < w^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    set w^[i] = w^[i] +wrap j;
+  }
+  return unit;
+}
+
+fn bin_row(r: &Slots<Bin, 16>, i: u64) -> result: unit writes(r[i].cells) contract {
+  requires i < r^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let k = j % 16_u64;
+    set r^[i].cells[k] = r^[i].cells[k] +wrap j;
+  }
+  return unit;
+}
+
+fn other_window(w: &Slots<u64, 64>, v: &Slots<u64, 64>) -> result: unit writes(w), writes(v) contract {
+  requires 0_u64 < w^.len;
+  requires v^.len < v^.cap;
+} {
+  window_row(w: w, i: 0_u64);
+  place_back(window: v, value: 0_u64);
+  return unit;
+}
+
+fn bins(r: &Slots<Bin, 16>, made: Bin) -> result: unit writes(r) contract {
+  requires 0_u64 < r^.len;
+  requires r^.len < r^.cap;
+} {
+  bin_row(r: r, i: 0_u64);
+  place_back(window: r, value: move made);
+  return unit;
+}
+
+fn written_element(b: &Box<Array<u64>>, out: &Array<u64, 16>) -> result: unit writes(b.inner), writes(out) contract {
+  requires 2_u64 <= b^.inner.len;
+} {
+  for (i in 0_u64..16_u64) {
+    if i == 0_u64 {
+      set b^.inner[0_u64] = 7_u64;
+    }
+    let r = &b^.inner;
+    let sum = 0_u64;
+    for (j in 0_u64..200000_u64) {
+      set sum = sum +wrap j;
+    }
+    if i == 1_u64 {
+      set sum = r^[1_u64];
+    }
+    set out^[i] = sum;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// The append is to another window; to the run of records whose inline array
+/// alone the callee's leaves get private cells for; and the other iteration
+/// writes an element behind the pointer, not the pointer.
+#[test]
+fn a_split_beside_a_write_of_something_else_overlaps_as_before() {
+    let program = assert_rewritten(KEPT.as_bytes(), &["main"]);
+    for name in ["other_window", "bins"] {
+        assert_eq!(
+            groups(&program, name),
+            [2],
+            "{name}: {:?}",
+            program.actualization
+        );
+    }
+    for (name, layers) in [("window_row", 1), ("bin_row", 1), ("written_element", 2)] {
+        assert_eq!(
+            splits(&program, name),
+            layers,
+            "{name}: {:?}",
+            program.actualization
+        );
+    }
+    assert!(
+        !program
+            .actualization
+            .iter()
+            .any(|line| line.contains("first read") || line.contains("loads the pointer")),
+        "{:?}",
+        program.actualization
+    );
+}
