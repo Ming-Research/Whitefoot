@@ -15,8 +15,10 @@ jobs:
       - name: Count handoffs
         run: |
           sh .github/host-toolchain.sh start sanitizers
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot"
           sudo sysctl -w kernel.core_pattern=core
           CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked > /dev/null 2>&1
           sh .github/host-toolchain.sh wait sanitizers > /dev/null
           grep -m 1 'model name' /proc/cpuinfo
-          python3 -u research/investigations/timing-test-flakes/handoffs.py "$RUNNER_TEMP/target/gate/whitefootc" compiler/tests/programs/ready_beside_computations.wf "$RUNNER_TEMP/a"
+          perl .github/run-check.pl tmp-ready python3 -u research/investigations/timing-test-flakes/final.py ready "$RUNNER_TEMP/target/gate/whitefootc" "$RUNNER_TEMP/ready"

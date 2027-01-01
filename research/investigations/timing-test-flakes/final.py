@@ -75,6 +75,8 @@ if mode == "ready":
             print(f"{sanitizer} beside {count} loops: {handed}/200 handed over, largest {max(r[0] for r in results)} ms, "
                   f"excused {excused}, failing {len(failing)} {failing[:10]}, "
                   f"without a wait {sum(r[1] is None for r in results)}", flush=True)
+            for code, _, _, err in [r for r in results if not any(int(n) for n in re.findall(r"\breassignments=(\d+)", r[3]))][:2]:
+                print(f"needed no handoff, status {code}:\n{err}", flush=True)
 else:
     pin = ("taskset", "-c", "0")
     witnesses = [("lone adapter1", build("lone_timer_writer", "address"), {"WF_DRIVERS": "1", "WF_IO_NO_NATIVE_RING": "1"}, .020),
