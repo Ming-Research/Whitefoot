@@ -1580,8 +1580,11 @@ sub sweep {
         next if $gone{ $kept->{key} };
         my $trees = superseded_trees($kept->{commit}, $in_main);
         for my $entry (@entries) {
-            next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
+            next if $gone{ $entry->{key} };
             next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
+            # A later commit of the work leaves the builds of its earlier configurations
+            # useless; of the same sources, each configuration keeps its own.
+            next if $entry->{config} ne $kept->{config} && $entry->{tree} eq $kept->{tree};
             # Two checks of the same sources may finish in either order: of them,
             # a build supersedes only one that finished no more than it did, and a
             # whole one no difference: the conversion deletes the whole one.

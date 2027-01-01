@@ -2124,7 +2124,11 @@ start_case expect_sweep 'the older of them just kept' a3 a3 'fast:a2'
 entries fast:a1 fast:a2
 jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
 mv "$work/other-config" "$work/entries"
-start_case expect_sweep 'a build of another configuration' '' '' ''
+held w1=tree/a2
+start_case expect_sweep "a work's older build of another configuration" '' '' 'fast-proof-v3-Linux-other-a1'
+jq '.[0].key |= sub("-[0-9a-f]+$"; "-'"$(tree_of a2)"'")' "$work/entries" > "$work/other-config"
+mv "$work/other-config" "$work/entries"
+start_case expect_sweep 'another configuration of the same sources' '' '' ''
 FAKE_GH_STATUS=1 start_case expect_sweep 'a list that cannot be read' '' '' ''
 grep -q 'No kept build is deleted: they could not be listed' "$work/sweep.txt" || start_case fail "a failed listing was not said: $(cat "$work/sweep.txt")"
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the deletion of kept builds failed"
