@@ -2666,11 +2666,43 @@ def readOf (st : State σ) (x : String) : Option (String × SPath) :=
   | some ⟨_, .val (.read ver path), _⟩ => some (ver, path)
   | _ => none
 
-/-- The version below a write of `ver`, for the window at `path`: past a write the
-steps alone separate from the window, or past one at or below an element of it whose
-position a literal gives, with that position and the value where the write put a whole
-element. A write through a reference to one place under no condition is that write
-[STATE-3]. -/
+/-- The one target of a reference that names a place of its root by a path. -/
+def onePlace (st : State σ) (src : RangeSource) : Option RefTarget :=
+  match src.projection, st.node? src.ref with
+  | none, some ⟨_, .val (.ref [t]), _⟩ =>
+    if t.capture == .plain && t.projection.isNone && t.root == src.root then some t else none
+  | _, _ => none
+
+/-- Whether a call made the version `ver` from `before` by writes through the one
+reference of `src`, under no condition. -/
+def onlyThrough (st : State σ) (src : RangeSource) (before : String) : Nat → String → Bool
+  | 0, _ => false
+  | n + 1, ver =>
+    ver == before ||
+      match st.node? ver with
+      | some ⟨_, .ver (.region old _ from_ _), _⟩ =>
+        from_.root == src.root && from_.ref == src.ref && from_.projection.isNone && st.onlyThrough src before n old
+      | some ⟨_, .ver (.stored old _ _ t), _⟩ =>
+        t.src.root == src.root && t.src.ref == src.ref && t.src.projection.isNone && st.onlyThrough src before n old
+      | some ⟨_, .ver (.cond [] none chosen _), _⟩ => st.onlyThrough src before n chosen
+      | _ => false
+
+/-- The version before the call that made `ver` of type `ty`, where the call wrote
+through one reference to a place apart from the window at `path`. Where a subscript
+separates the two, the reference was formed in that version, so both subscripts select
+elements of one content [OWN-7]. -/
+def belowCall (st : State σ) (src : RangeSource) (before ver : String) (path : SPath) (ty : σ.Ty) : Option String :=
+  (st.onePlace src).bind fun t =>
+    if (st.tyOf t.ver).any (σ.sameTy ty) && (st.tyOf before).any (σ.sameTy ty) &&
+        st.onlyThrough src before st.nodes.length ver &&
+        (SPath.fieldsPart path t.path || (t.ver == before && SPath.apart st.litIndex path t.path)) then some before
+    else none
+
+/-- The version below a write of `ver`, for the window at `path`: past a write or a
+call the steps alone separate from the window (`belowCall`), or past a write at or below
+an element of it whose position a literal gives, with that position and the value where
+the write put a whole element. A write through a reference to one place under no
+condition is that write [STATE-3]. -/
 def belowWrite (st : State σ) (ver : String) (path : SPath) : Option (String × Option (Int × Option String)) :=
   match st.node? ver with
   | some ⟨_, .ver (.cond [] none chosen _), ty⟩ =>
@@ -2682,6 +2714,8 @@ def belowWrite (st : State σ) (ver : String) (path : SPath) : Option (String ×
       | some (.index i :: rest) =>
         (st.litIndex i).map fun z => (old, some (z, if rest.isEmpty then some x else none))
       | _ => none
+  | some ⟨_, .ver (.region _ before src _), ty⟩ => (st.belowCall src before ver path ty).map (·, none)
+  | some ⟨_, .ver (.stored _ _ _ t), ty⟩ => (st.belowCall t.src t.before ver path ty).map (·, none)
   | _ => none
 
 /-- The checked row under no condition that left the window at `path` of the version
@@ -2804,8 +2838,8 @@ makes a value one with an older one then gives it the older one's name. A
 value of its own is one with another only through such a join. The comparison
 compares only literals: an offset that a rule forms as a sum of them settles
 nothing here. A handed result follows the element it was through the checked rows at
-the ends of its window and the writes at literal positions, under no condition
-(`backSource`). It does not follow a write through a
+the ends of its window, past the writes at literal positions and the writes and calls
+beside the window, under no condition (`backSource`). It does not follow a write through a
 reference to an element of a run or through a projected formal, whose places
 the state knows only at an arrival. -/
 def oneValue (st : State σ) : Nat → String → String → Bool

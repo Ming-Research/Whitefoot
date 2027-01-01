@@ -209,10 +209,14 @@ def At.wholeMode (at_ : At Ty) (p : Tree) : Rd Ty BindMode :=
   else do return (← at_.placeTy p 0).2
 
 /-- A written `move` of the place `p`, read as `q`. At an instance whose
-argument has copy it denotes a copy [FN-2], so it is read as one. Anywhere
-else it is a consumption, whose spelling [OWN-16] judges. -/
+argument has copy it denotes a copy [FN-2], so it is read as one. Of an operand
+held for a later row the model writes the `move`, not the source, and the
+source's own spelling is judged where the operand is evaluated, so here a value
+of a type with copy is read too. Anywhere else it is a consumption, whose
+spelling [OWN-16] judges. -/
 def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
-  if !at_.inp.concrete at_.f.name then return .move
+  let held := p.tokens.head?.any (·.text.startsWith "#held")
+  if !at_.inp.concrete at_.f.name && !held then return .move
   let m ← get
   let hidden : Option Ty := match q with
     | ⟨.binding x, []⟩ => (m.locals.find? (·.1 == x)).map (·.2.1)

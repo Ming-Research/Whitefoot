@@ -128,6 +128,12 @@ def SPath.below (lit : String → Option Int) : SPath → SPath → Option SPath
   | s :: p, t :: q => if s.same lit t then SPath.below lit p q else none
   | [], _ :: _ => none
 
+/-- Whether fields alone lead to two different fields, so that two paths lie apart
+whatever their root holds. -/
+def SPath.fieldsPart : SPath → SPath → Bool
+  | .field f :: p, .field g :: q => f != g || SPath.fieldsPart p q
+  | _, _ => false
+
 /-- The read at a particular occurrence. The term includes the whole suffix
 and each subscript. A selection consumes its own base, so a second use of
 the name contributes a separate read. -/
