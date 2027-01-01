@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ClauseReads.Shape
 public import Whitefoot.StateProof.CheckedReads
 public import Std.Data.String.ToNat
 
@@ -845,7 +846,10 @@ structure RefFacts (st : State σ) (v : SValuation) (f : RelFrame σ.toRelSettin
   shape : (∃ q ks, h = .ref q ks) ∨ ∃ b es ks, h = .range b es ks
   range : ∀ b es ks, h = .range b es ks → (σ.element target).isSome = true ∧
     inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
-  leg : ∀ a, reqs R p a = [] ∨ ∃ W, captureContents (S a) h = some W ∧
+  source : st.readsTarget r = true → ∃ T, SelectedSource σ st v T r h target
+  leg : ∀ a, reqs R p a = [] ∨
+    ((∃ b es ks, h = .range b es ks) ∧ ∀ u ∈ reqs R p a, ∃ b, u.term = .measure (.deref b) "len") ∨
+    ∃ W, captureContents (S a) h = some W ∧
     (∀ n, (⟨n, p, a⟩ : ReadInput).content σ f = some (.owned W)) ∧
     (∀ q ks, h = .ref q ks → typedHeld σ (.owned W) target = true) ∧
     (st.readsTarget r = true → SelectedSource σ st v (S a) r h target)
@@ -864,7 +868,7 @@ theorem RefFacts.canon {st : State σ} (hw : st.WellFormed = true) {v : SValuati
   have hread : st.readsTarget (st.canon r) = st.readsTarget r := by
     unfold State.readsTarget State.singleTarget State.hasAlternatives
     rw [ht]
-  refine ⟨F.entry, ?_, ?_, ?_, F.shape, F.range, fun a => ?_, F.some⟩
+  refine ⟨F.entry, ?_, ?_, ?_, F.shape, F.range, ?_, fun a => ?_, F.some⟩
   · show st.isVal (st.canon (st.canon r)) = true
     rw [hc]
     exact hv
@@ -872,9 +876,14 @@ theorem RefFacts.canon {st : State σ} (hw : st.WellFormed = true) {v : SValuati
     exact F.held
   · rw [hc]
     exact F.type
-  · rcases F.leg a with h0 | ⟨W, h1, h2, h3, h4⟩
+  · rw [hread]
+    unfold SelectedSource
+    rw [ht]
+    exact F.source
+  · rcases F.leg a with h0 | count | ⟨W, h1, h2, h3, h4⟩
     · exact Or.inl h0
-    · refine Or.inr ⟨W, h1, h2, h3, fun hr => ?_⟩
+    · exact Or.inr (Or.inl count)
+    · refine Or.inr (Or.inr ⟨W, h1, h2, h3, fun hr => ?_⟩)
       rw [hread] at hr
       have h5 := h4 hr
       unfold SelectedSource at h5 ⊢
@@ -891,8 +900,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
       RefFacts st v (returnFrame σ params result before after history) (fun a => if a then before else after)
         (info.returnClauses.flatMap fun p => p.1.readUses) p r h target := by
   have hall : ∀ a, ∀ u ∈ reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a, u.root = p ∧
-      u.selection = some a ∧ u.available σ (returnFrame σ params result before after history) ∧
-      ReturnSelectionSource σ st info v (returnFrame σ params result before after history) u := by
+      u.selection = some a ∧ ReturnReadSource σ st info v (returnFrame σ params result before after history) u := by
     intro a u hu
     obtain ⟨h1, h2, h3⟩ := mem_reqs.1 hu
     obtain ⟨c, hc, huc⟩ := List.mem_flatMap.1 h1
@@ -902,9 +910,37 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
   · refine Or.inr ?_
     obtain ⟨a, hne⟩ := hex
     obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ hne
-    obtain ⟨hr, hs, hav, _⟩ := hall a u hu
-    obtain ⟨e, ty, w, he, _, hty, _, hmatch, _⟩ := available_selection hs hav
-    rw [hr] at he
+    obtain ⟨hr, hs, src⟩ := hall a u hu
+    let f := returnFrame σ params result before after history
+    have picked : ∃ e ty, f.lookup p = some e ∧ σ.referent e.ty = some ty ∧
+        (∀ b es ks, e.held = .range b es ks → (σ.element ty).isSome = true ∧
+          inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true) ∧
+        (st.readsTarget r = true → ∃ T, SelectedSource σ st v T r e.held ty) := by
+      have lookup : info.refs.lookup u.root = some r := by
+        rw [hr]
+        exact lookup_of_mem (nodup_right Fm.keys) hmem
+      rcases src with ⟨hav, source⟩ | ⟨_, _, _, count, source⟩
+      · obtain ⟨e, ty, _, he, _, ht, _, shape, _⟩ := available_selection hs hav
+        refine ⟨e, ty, hr ▸ he, ht, ?_, ?_⟩
+        · intro b es ks eq
+          rw [eq] at shape
+          exact ⟨shape.2.2.2.1, shape.2.2.2.2⟩
+        · intro used
+          obtain ⟨e', ty', found, ref, sel⟩ := source a hs r lookup used
+          cases Option.some.inj (he.symm.trans found)
+          cases Option.some.inj (ht.symm.trans ref)
+          exact ⟨_, sel⟩
+      · obtain ⟨_, e, ty, b, es, ks, _, _, he, ht, _, el, held, _, fits⟩ := count
+        refine ⟨e, ty, hr ▸ he, ht, ?_, ?_⟩
+        · intro b' es' ks' eq
+          cases held.symm.trans eq
+          exact ⟨el, fits⟩
+        · intro used
+          obtain ⟨e', ty', found, ref, sel⟩ := source r lookup used
+          cases Option.some.inj (he.symm.trans found)
+          cases Option.some.inj (ht.symm.trans ref)
+          exact ⟨_, sel⟩
+    obtain ⟨e, ty, he, hty, range, source⟩ := picked
     have hroots : e ∈ result :: params := List.mem_of_find?_eq_some he
     have hname : e.name = p := by simpa using List.find?_some he
     have hpar : e ∈ params := by
@@ -915,16 +951,16 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     obtain ⟨x, P, hx⟩ := passed_of Fm ha hpar
     have hmem' : (e.name, r) ∈ info.refs := by rw [hname]; exact hmem
     obtain ⟨rfl, hshape⟩ := hx r hmem'
-    refine ⟨e.held, ty, ⟨e, he, rfl, hty⟩, P.val, P.held, by rw [P.type]; exact hty, hshape, ?_, ?_, ⟨a, hne⟩⟩
-    · intro b es ks hb
-      rw [hb] at hmatch
-      exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
+    refine ⟨e.held, ty, ⟨e, he, rfl, hty⟩, P.val, P.held, by rw [P.type]; exact hty, hshape, range, source, ?_, ⟨a, hne⟩⟩
     · intro a'
-      by_cases hne' : reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a' = []
-      · exact Or.inl hne'
-      · refine Or.inr ?_
-        obtain ⟨u', hu'⟩ := List.exists_mem_of_ne_nil _ hne'
-        obtain ⟨hr', hs', hav', hsel'⟩ := hall a' u' hu'
+      let asked := reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a'
+      by_cases empty : asked = []
+      · exact Or.inl empty
+      right
+      by_cases physical : ∃ u ∈ asked, u.available σ f ∧ ReturnSelectionSource σ st info v f u
+      · right
+        obtain ⟨u', hu', hav', hsel'⟩ := physical
+        obtain ⟨hr', hs', _⟩ := hall a' u' hu'
         obtain ⟨e', ty', w', he', hv', hty', hw', hmatch', _⟩ := available_selection hs' hav'
         rw [hr', he] at he'
         cases he'
@@ -936,7 +972,11 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
           unfold ReadInput.content
           dsimp only
           rw [he]
-          simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
+          show (guard (σ.refValid f.history e.root = true) : Option Unit).bind (fun _ =>
+            (σ.referent e.ty).bind fun _ =>
+              (captureContents (if a' = true then f.entry else f.now) e.held).bind fun w =>
+                some (Held.owned w)) = some (Held.owned w')
+          rw [hv', hty, hw']
           rfl
         · intro q ks hq
           rw [hq] at hmatch'
@@ -948,6 +988,20 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
           rw [hty] at h2
           cases h2
           cases a' <;> exact h3
+      · left
+        have counts : ∀ u ∈ asked, u.CountAvailable σ f := by
+          intro u hu
+          rcases (hall a' u hu).2.2 with hit | ⟨_, _, _, count, _⟩
+          · exact False.elim (physical ⟨u, hu, hit⟩)
+          · exact count
+        obtain ⟨z, hz⟩ := List.exists_mem_of_ne_nil _ empty
+        obtain ⟨_, e', _, b, es, ks, _, _, found, _, _, _, held, _⟩ := counts z hz
+        rw [(hall a' z hz).1, he] at found
+        cases found
+        refine ⟨⟨b, es, ks, held⟩, ?_⟩
+        intro z hz
+        obtain ⟨_, _, _, _, _, _, _, direct, _⟩ := counts z hz
+        exact Term.measure_of_directLength direct
   · refine Or.inl fun a => ?_
     cases hq : reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a with
     | nil => rfl
@@ -988,10 +1042,12 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
     (hm : State.madeByTransfer (site ++ " ") = false) {t : State σ} (hbt : Grow b t) {m : ReadMap}
     (hreq : m.requests = some R) {tg : RefTarget} (hs : st.singleTarget r = some tg) {a : Bool}
     {ver name : String} (hver : (if a then st.rootVer tg.root else b.rootVer tg.root) = some ver)
-    (hname : Prefixed site name) :
+    (hname : Prefixed site name) (kind : tg.capture.isRun = true ↔ ∃ b es ks, h = .range b es ks) :
     LegOk t s w f entry m p r tg target a false ver name h (readW S h a) (fun _ => False) := by
-  rcases F.leg a with h0 | ⟨W, hW, hin, htyped, hsel⟩
+  intro physical
+  rcases F.leg a with h0 | ⟨run, lengths⟩ | ⟨W, hW, hin, htyped, hsel⟩
   · exact Or.inl (by rw [requested_eq hreq, h0])
+  · exact False.elim (physical ⟨kind.mpr run, _, requested_eq hreq p a, lengths⟩)
   · right
     have hWW : readW S h a = W := by
       unfold readW
@@ -1196,14 +1252,11 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       tg ∈ st.targetsOf st.nodes.length r ∧ tg.selected v (evalAll σ v st) = true ∧
       targetAt σ st v T tg h target = true := by
     intro hread
-    obtain ⟨a, ha⟩ := F.some
-    rcases F.leg a with h0 | ⟨_, _, _, _, hsel⟩
-    · exact absurd h0 ha
-    · obtain ⟨tg, h1, h2⟩ := hsel hread
-      have h3 : tg ∈ (st.targetsOf st.nodes.length r).filter (RefTarget.selected v (evalAll σ v st)) := by
-        rw [h1]
-        exact List.mem_singleton.2 rfl
-      exact ⟨S a, tg, h1, (List.mem_filter.1 h3).1, (List.mem_filter.1 h3).2, h2⟩
+    obtain ⟨T, tg, h1, h2⟩ := F.source hread
+    have h3 : tg ∈ (st.targetsOf st.nodes.length r).filter (RefTarget.selected v (evalAll σ v st)) := by
+      rw [h1]
+      exact List.mem_singleton.2 rfl
+    exact ⟨T, tg, h1, (List.mem_filter.1 h3).1, (List.mem_filter.1 h3).2, h2⟩
   rw [refStep_asked st info t hreq F.some] at hg hown hmg ⊢
   cases hst : st.singleTarget r with
   | some tg =>
@@ -1241,10 +1294,10 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       (fun t' _ e he => by
         obtain ⟨ov, _, rfl⟩ := Option.map_eq_some_iff.1 he
         exact callKey hm (entryName_prefixed info.site p) t' ov tg'.path)
-      hg hown (call_leg C F hm hbt hreq hst (a := false) hver (exitName_prefixed info.site p))
+      hg hown (call_leg C F hm hbt hreq hst (a := false) hver (exitName_prefixed info.site p) hkind)
       (fun e he => by
         obtain ⟨ov, hov, rfl⟩ := Option.map_eq_some_iff.1 he
-        exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p))
+        exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p) hkind)
       ((C.selected hmem).trans hselv) hcap href hkind (fun b es ks he => (F.range b es ks he).2)
     exact ⟨h1, tg'.capture.isRun, hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
@@ -1262,9 +1315,10 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
       rw [hal, Bool.or_true]
     obtain ⟨h1, range, h2, h3, h4, h5⟩ := mapAlternatives_value hl C.wf' (W := readW S h) (P := fun _ _ => False)
       ht hg hown
-      (fun a => by
-        rcases F.leg a with h0 | ⟨W, hW, hin, htyped, hsel⟩
+      (fun a physical => by
+        rcases F.leg a with h0 | ⟨run, lengths⟩ | ⟨W, hW, hin, htyped, hsel⟩
         · exact Or.inl (by rw [requested_eq hreq, h0])
+        · exact False.elim (physical ⟨run, _, requested_eq hreq p a, lengths⟩)
         · have hWW : readW S h a = W := by
             unfold readW
             rw [hW]
@@ -1663,8 +1717,9 @@ structure ReturnBatch (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ)
   requests : m.requests = some (info.returnClauses.flatMap fun p => p.1.readUses)
   value : ∃ W, Holds1 s w info.result W info.resultTy
   supply : ∀ i ∈ m.inputs, w.own i.name = i.content σ (returnFrame σ params result a.store a'.store a'.history)
-  agrees : ∀ u ∈ info.returnClauses.flatMap (fun p => p.1.readUses), (u.mapped m).isSome = true →
-    u.Agrees σ m (returnFrame σ params result a.store a'.store a'.history)
+  agrees : ∀ h, CountHistory σ info.contract (returnFrame σ params result a.store a'.store a'.history) h →
+    ∀ u ∈ info.returnClauses.flatMap (fun p => p.1.readUses), (u.mapped m).isSome = true →
+    u.Agrees σ m { returnFrame σ params result a.store a'.store a'.history with history := h }
       (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
 
 end CallReads

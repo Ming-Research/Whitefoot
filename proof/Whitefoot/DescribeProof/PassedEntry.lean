@@ -103,7 +103,7 @@ theorem passed_entry {m : Machine SourcePt} (h : RunsAt w permits src env start 
     · rintro rfl
       exact .inl ⟨g, mem, point, name, lookup⟩
 
-private theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
+theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
     (xs.lookup x).isSome = xs.any (·.1 == x) := by
   induction xs with
   | nil => rfl
@@ -116,7 +116,7 @@ private theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
 
 /-- A written range must have an element type, independently of what
 the calling row passed. -/
-private theorem written_element {σ : StateSetting} {sig : EntrySig σ}
+theorem written_element {σ : StateSetting} {sig : EntrySig σ}
     (formed : sig.formed = true) {x : String} {ty rty : σ.Ty}
     (param : (x, ty, true) ∈ sig.params) (refers : σ.referent ty = some rty)
     (range : (sig.ranges.lookup x).isSome = true) : (σ.element rty).isSome = true := by

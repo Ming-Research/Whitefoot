@@ -17,7 +17,10 @@ pub(super) struct Stream(pub(super) u64);
 
 impl Stream {
     pub(super) fn below(&mut self, below: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 33) as usize) % below
     }
 }
@@ -123,9 +126,15 @@ fn run(statements: &[Statement], world: &mut World, seen: &mut Seen) -> Flow {
             }
             Statement::Call(callee, at) => {
                 let (_, written, bound, _) = CALLEES[*callee];
-                if compared(world.read(*at), written, bound) { Flow::Next } else { Flow::Stopped }
+                if compared(world.read(*at), written, bound) {
+                    Flow::Next
+                } else {
+                    Flow::Stopped
+                }
             }
-            Statement::If(test, then, other) => run(if world.holds(*test) { then } else { other }, world, seen),
+            Statement::If(test, then, other) => {
+                run(if world.holds(*test) { then } else { other }, world, seen)
+            }
             // Each loop's body ends with a `break` of the loop.
             Statement::Loop(name, body) => match run(body, world, seen) {
                 Flow::Left(left) if left != *name => Flow::Left(left),
@@ -179,7 +188,11 @@ fn written(statements: &[Statement], within: usize, calls: &mut usize, out: &mut
             Statement::Call(callee, at) => {
                 *calls += 1;
                 let (name, _, _, elements) = CALLEES[*callee];
-                let argument = if elements { "c: c".to_owned() } else { format!("v: {at}") };
+                let argument = if elements {
+                    "c: c".to_owned()
+                } else {
+                    format!("v: {at}")
+                };
                 writeln!(out, "{pad}let k{calls} = {name}({argument});")
             }
             Statement::If(test, then, other) => {
@@ -231,10 +244,24 @@ impl Maker {
     }
 
     fn any_goal(&mut self) -> Statement {
-        let left = [Place::A(0), Place::A(1), Place::V(0), Place::V(1), Place::Element][self.random.below(5)];
+        let left = [
+            Place::A(0),
+            Place::A(1),
+            Place::V(0),
+            Place::V(1),
+            Place::Element,
+        ][self.random.below(5)];
         let written = ["<=", ">=", "=="][self.random.below(3)];
-        let right = if self.random.below(4) == 0 && left != Place::A(0) { Side::At(Place::A(0)) } else { self.constant() };
-        self.goal(Test { left, written, right })
+        let right = if self.random.below(4) == 0 && left != Place::A(0) {
+            Side::At(Place::A(0))
+        } else {
+            self.constant()
+        };
+        self.goal(Test {
+            left,
+            written,
+            right,
+        })
     }
 
     /// Statements that mark the path and, often, a call on it.
@@ -244,7 +271,11 @@ impl Maker {
         out.push(Statement::Set(to, Side::Constant(self.mark)));
         if self.random.below(4) > 0 {
             let callee = self.random.below(CALLEES.len());
-            let at = if CALLEES[callee].3 { Place::Element } else { Place::A(self.random.below(2)) };
+            let at = if CALLEES[callee].3 {
+                Place::Element
+            } else {
+                Place::A(self.random.below(2))
+            };
             out.push(Statement::Call(callee, at));
             self.marked.push((to, self.mark, callee, at));
         }
@@ -313,8 +344,16 @@ impl Program {
         for _ in 0..maker.marked.len().min(6) {
             let (variable, mark, callee, at) = maker.marked[maker.random.below(maker.marked.len())];
             let (_, written, bound, _) = CALLEES[callee];
-            let goal = maker.goal(Test { left: at, written, right: Side::Constant(bound) });
-            let test = Test { left: Place::V(variable), written: "==", right: Side::Constant(mark) };
+            let goal = maker.goal(Test {
+                left: at,
+                written,
+                right: Side::Constant(bound),
+            });
+            let test = Test {
+                left: Place::V(variable),
+                written: "==",
+                right: Side::Constant(mark),
+            };
             body.push(Statement::If(test, vec![goal], Vec::new()));
         }
         for _ in 0..3 {
@@ -326,7 +365,11 @@ impl Program {
             // [REL-3] a postcondition is about the result, so the argument is
             // bounded through it.
             let (head, argument, body) = if elements {
-                ("c: &Array<u64, 4>) -> r: u64 reads(c)", "forall each(q in 0_u64..4_u64): c^[q]", "  let first = c^[0_u64];\n")
+                (
+                    "c: &Array<u64, 4>) -> r: u64 reads(c)",
+                    "forall each(q in 0_u64..4_u64): c^[q]",
+                    "  let first = c^[0_u64];\n",
+                )
             } else {
                 ("v: u64) -> r: u64 pure", "v", "")
             };
@@ -361,7 +404,9 @@ impl Program {
 
 /// Of the first 40, the programs that take less than half a second each: the
 /// others are longer and have no form of statement these lack.
-const SEEDS: [u64; 19] = [0, 1, 2, 3, 4, 13, 16, 17, 20, 23, 26, 27, 28, 29, 32, 34, 37, 38, 39];
+const SEEDS: [u64; 19] = [
+    0, 1, 2, 3, 4, 13, 16, 17, 20, 23, 26, 27, 28, 29, 32, 34, 37, 38, 39,
+];
 
 /// [STATE-4, DER-1, REL-3] over generated functions no goal is proved that an
 /// execution falsifies, and none refuted that an execution meets; and most of
@@ -383,7 +428,8 @@ fn no_goal_an_execution_falsifies_is_proved_where_nested_loops_are_left() {
             }
             let [once_true, once_false] = seen.get(name).copied().unwrap_or_default();
             assert!(
-                !(*outcome == Outcome::Proved && once_false || *outcome == Outcome::Refuted && once_true),
+                !(*outcome == Outcome::Proved && once_false
+                    || *outcome == Outcome::Refuted && once_true),
                 "seed {seed}: {name} is {outcome:?}, and an execution finds otherwise\n{}",
                 program.items
             );

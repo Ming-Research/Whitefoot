@@ -30,9 +30,9 @@ def Whole (R : SeqRun C P Ty) (m : Machine P) (H : List (ObjId × ObjKind × Ty)
 
 theorem initial (start : R.EntryChecks) : Whole R (Machine.start R.code) (startCreations R) := by
   intro o t listed _ _
-  have made : StartedAs R.code R.nodeOf o t := (mem_startCreations.mp listed).2
-  obtain ⟨i, x, rfl, get, ty⟩ := made
-  obtain ⟨kind, u, atT, fit, _⟩ := start.arguments.objects i x get
+  obtain ⟨i, x, rfl, get, made, ty⟩ := mem_startCreations.mp listed
+  have kind : x.kind = .shared := made.symm
+  obtain ⟨u, atT, fit, _⟩ := start.arguments.objects i x get
   obtain rfl := Option.some.inj (ty.symm.trans atT)
   have root : (Machine.start R.code : Machine P).store.root? (x.kind.root ([], i)) = some (.owned x.value) :=
     Machine.start_root?_of_holds (.object get)

@@ -11,11 +11,12 @@
 use std::io::Write as _;
 
 use super::support::{build_program, compile_program, compile_sources};
+use super::timing::{Case, Judged, require};
 
 /// Identities are assigned on the first actual guard/join park, so child
 /// numbering can follow either driver's schedule. Source descriptions remain
 /// exact, every identity is distinct, and the root retains identity zero.
-fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
+pub(super) fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
     let waits: Vec<_> = report
         .lines()
         .filter_map(|line| line.strip_prefix("  context "))
@@ -30,7 +31,11 @@ fn assert_report_waits(report: &str, expected: &[(Option<u64>, &str)]) {
     assert_eq!(waits.len(), expected.len(), "{report}");
     let identities: std::collections::BTreeSet<_> =
         waits.iter().map(|(identity, _)| *identity).collect();
-    assert_eq!(identities.len(), waits.len(), "duplicate identity: {report}");
+    assert_eq!(
+        identities.len(),
+        waits.len(),
+        "duplicate identity: {report}"
+    );
     for (identity, site) in expected {
         assert!(
             waits.iter().any(|(actual_identity, actual_site)| {
@@ -127,7 +132,10 @@ fn a_context_polling_an_object_lets_the_producer_run_on_one_driver() {
 /// and the driver serves its timers and its ring before it resumes anyone. A
 /// driver that served nothing after a yield would make every sleep about 64
 /// yields late, so eight runs a configuration find it;
-/// `driver_service_test.c` isolates that service pass.
+/// `driver_service_test.c` isolates that service pass. A run over the limit by
+/// no more than the host withheld does not count among the eight (`timing`);
+/// the byte's delay is part of that, and since the status is the larger of
+/// the sleeps' and the read's lateness it may also account for a late sleep.
 ///
 /// On macOS the runtime has one driver and no ring whatever the settings say,
 /// so the three configurations are one, and the host delays timers and waits
@@ -142,18 +150,36 @@ fn a_periodic_sleeping_reader_progresses_beside_one_busy_writer() {
     let each_run = !cfg!(target_os = "macos");
     let mut latenesses = Vec::new();
     for (native_ring, drivers) in [(true, "1"), (false, "1"), (true, "2")] {
-        for round in 0..8 {
-            let output = program.run_with_input_after_first_output(
+        let run = || {
+            program.run_with_input_after_output(
                 b"z",
+                1,
                 std::time::Duration::from_millis(20),
                 native_ring,
-                &[("WF_DRIVERS", drivers)],
-            );
+                &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+            )
+        };
+        if each_run {
+            let name = format!("lone writer, native ring {native_ring}, drivers {drivers}");
+            let case = Case {
+                name: &name,
+                wanted: 8,
+                limit: LIMIT_MS,
+                judged: Judged::Every,
+                not_begun: None,
+            };
+            if let Some(failure) = require(&case, run, |_| true) {
+                panic!("{failure}");
+            }
+            continue;
+        }
+        for round in 0..8 {
+            let output = run().0;
             // The status is a lateness up to 250; 251 to 253, or no status,
             // is a wrong outcome on every host.
             let late = output.status.code().filter(|late| (0..=250).contains(late));
             assert!(
-                matches!(late, Some(late) if !each_run || late <= LIMIT_MS),
+                late.is_some(),
                 "native ring {native_ring}, drivers {drivers}, round {round}: {output:?}"
             );
             latenesses.extend(late);
@@ -265,14 +291,29 @@ fn a_program_that_can_take_no_step_stops_with_a_report_on_every_driver_count() {
             );
             let expected = if name == "guard_cycle.wf" {
                 &[
-                    (None, "waits for the guard of the atomic statement at guard_cycle.wf:7:3"),
-                    (None, "waits for the guard of the atomic statement at guard_cycle.wf:14:3"),
-                    (Some(0), "waits at guard_cycle.wf:27:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at guard_cycle.wf:25:3, context spawned at guard_cycle.wf:26:3)"),
+                    (
+                        None,
+                        "waits for the guard of the atomic statement at guard_cycle.wf:7:3",
+                    ),
+                    (
+                        None,
+                        "waits for the guard of the atomic statement at guard_cycle.wf:14:3",
+                    ),
+                    (
+                        Some(0),
+                        "waits at guard_cycle.wf:27:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at guard_cycle.wf:25:3, context spawned at guard_cycle.wf:26:3)",
+                    ),
                 ][..]
             } else {
                 &[
-                    (None, "waits for the guard of the atomic statement at own_guard.wf:2:3"),
-                    (Some(0), "waits at own_guard.wf:15:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at own_guard.wf:14:3)"),
+                    (
+                        None,
+                        "waits for the guard of the atomic statement at own_guard.wf:2:3",
+                    ),
+                    (
+                        Some(0),
+                        "waits at own_guard.wf:15:3 to join contexts (implicit join before leaving this activation; spawn sites in this activation: context spawned at own_guard.wf:14:3)",
+                    ),
                 ][..]
             };
             assert_report_waits(&report, expected);
@@ -301,8 +342,14 @@ fn a_deadlock_report_names_the_guard_and_the_implicit_loop_join() {
         assert_report_waits(
             &report,
             &[
-                (None, "waits for the guard of the atomic statement at deadlock_loop_join.wf:3:5"),
-                (Some(0), "waits at deadlock_loop_join.wf:25:3 to join the context spawned at deadlock_loop_join.wf:24:5 (implicit join at the end of this loop iteration)"),
+                (
+                    None,
+                    "waits for the guard of the atomic statement at deadlock_loop_join.wf:3:5",
+                ),
+                (
+                    Some(0),
+                    "waits at deadlock_loop_join.wf:25:3 to join the context spawned at deadlock_loop_join.wf:24:5 (implicit join at the end of this loop iteration)",
+                ),
             ],
         );
     }
@@ -385,7 +432,11 @@ fn named_and_unnamed_context_batches_finish_and_reuse_their_storage() {
     let program = build_program(&compile_program("context_starts.wf"));
     for drivers in ["1", "4"] {
         let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
     }
 }
 
@@ -397,7 +448,11 @@ fn concurrent_context_starts_preserve_every_workers_sum_and_completion() {
     let program = build_program(&compile_program("context_starts_concurrent.wf"));
     for drivers in ["1", "4"] {
         let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
-        assert_eq!(output.status.code(), Some(0), "drivers {drivers}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
     }
 }
 

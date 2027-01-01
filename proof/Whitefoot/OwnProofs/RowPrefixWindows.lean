@@ -732,16 +732,7 @@ theorem RowRun.grounded (d : RowRun C P Ty) (p q : RPlace Ty)
     (answer : d.context.proves (.apart p q) = true) :
     apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
-  have allSteps := d.reached.1
-  unfold SeqRun.RealizesOn at allSteps
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
-  obtain ⟨fn, j, point, _, _, ground⟩ := step d.m (Or.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  obtain ⟨body, lookup, answer'⟩ := ground p q answer
-  rw [d.body] at lookup
-  cases lookup
-  exact answer'
+  exact source_ground_at d.reached.1 d.running d.point d.body (fun _ => .inr ⟨trivial, rfl⟩) p q answer
 
 theorem rowPrefixWindowsFromInput :
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),

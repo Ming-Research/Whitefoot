@@ -55,11 +55,6 @@ theorem rowOf_all {P : TypeRow → Bool} (all : (table ++ hostTable).all P = tru
     P (rowOf inv t) = true :=
   List.all_eq_true.1 all _ (rowOf_mem inv t)
 
-/-- Whether a Parts cell gives a type elements. -/
-def PartsCell.hasElements : PartsCell → Bool
-  | .elementsOwned | .elementsReached | .entriesReached => true
-  | _ => false
-
 /-- Whether a Parts cell gives a type fields, its content or payload fields. -/
 def PartsCell.hasFields : PartsCell → Bool
   | .contentOwned | .fieldsOwned | .payloadFieldsOwned => true
@@ -162,9 +157,13 @@ theorem measureFacts_layout (layout : Ty → Nat × Nat) (ty : MT) (m : String) 
       I.chapterSetting.fullMeasureFacts ty m x y := by
   cases ty <;> rfl
 
+/-- A struct declares no variant [GRAM-4]. -/
+def StructsPlain (I : ChapterInput) : Prop :=
+  ∀ id d, I.inv.find? id = some d → d.kind = .struct → d.variants = []
+
 /-- What the program's records owe the laws: its inventory is the prelude's,
-the hosts' and its own declarations; no enum declares a variant twice, and no
-struct or variant a field [TYPE-6]; and a constant's name holds none of the
+the hosts' and its own declarations; no struct declares a variant [GRAM-4];
+no enum declares a variant twice, and no struct or variant a field [TYPE-6]; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
 its record's effect row does not write (`RowKeeps`), and changes in them what
 its record lists (`RowChanges`). The setting computes the windows. The
@@ -172,6 +171,7 @@ program supplies `rowOp`, `rowRefs` and the written entries. Agreement with
 the records gives both laws by `row_keeps` and `row_changes` in RowWindows. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
+  plain : StructsPlain I
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
   fieldNames : ∀ id d, I.inv.find? id = some d →
     (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
@@ -500,7 +500,11 @@ theorem steps_payloads (ty : MT) (vn f : String) (i : Nat) (el : MT)
 theorem element_len (ty el : MT) (h : I.chapterSetting.element ty = some el) :
     I.chapterSetting.hasMeasure ty "len" = true := by
   cases ty with
-  | owned t => exact elements_len (element_spec h).1
+  | owned t =>
+    obtain ⟨row, e, el, _⟩ := element_spec h
+    change ((I.measureCell (.owned t) "len").isSome &&
+      (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome)) = true
+    exact Bool.and_eq_true_iff.2 ⟨elements_len row, by rw [el]; simp⟩
   | _ => cases h
 
 /-- What the type's Measures cell states of a measure holds of the number the
@@ -517,6 +521,10 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
   | owned t =>
     have lit (c : Nat) : evalVal I.chapterSetting.toRelSetting f (.lit 64 false c) = some (.int c) := rfl
     intro rel mem
+    change rel ∈ I.measureFacts (.owned t) m y at mem
+    simp only [measureFacts] at mem
+    split at mem
+    case isFalse => cases mem
     have mem' : rel ∈ ((I.measureCell (.owned t) m).map fun c =>
         c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD [] := mem
     have hn' : ((I.measureCell (.owned t) m).bind fun c =>
@@ -618,4 +626,15 @@ theorem theory_laws :
 theorem reads_trace : ReadsTrace I.chapterSetting ValidityDigest.ofTrace := ValidityDigest.answers
 
 end ChapterInput
+
+theorem chapterInts (I : ChapterInput) : I.chapterSetting.toRelSetting.IntsHaveNoParts := by
+  intro b s
+  refine ⟨ChapterInput.int_no_field (I := I) b s, ChapterInput.int_no_payload (I := I) b s,
+    rfl, rfl, ChapterInput.int_no_element (I := I) b s, fun m => ?_⟩
+  have none_ : ((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome = false := by
+    unfold measuresOf rowOf
+    split <;> first | rfl | contradiction
+  change (((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome && I.measureReady (.int b s)) = false
+  rw [none_, Bool.false_and]
+
 end Kernel

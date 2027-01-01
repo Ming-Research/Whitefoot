@@ -39,7 +39,10 @@ variable {σ : StateSetting}
 /-- `MeasureSelects` at the values `ws`. -/
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
-  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t ||
+      match w.at? path with
+      | some (.int 64 false z) => σ.measure t m w == some z
+      | _ => false
   | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
@@ -58,8 +61,8 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     cases ht : σ.typed w t with
     | false => rfl
     | true =>
-      obtain ⟨z, _, hz⟩ := each w ht
-      simp [hz]
+      obtain ⟨z, word, hz⟩ := each w ht
+      simp [word, hz]
 
 /-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads
 no word of the value. -/
@@ -346,6 +349,20 @@ def unrefused (what : String) (problems wanted : List String) : List String :=
 
 def rightMeasure : Whitefoot.Ty → String → Owned → Option Int := (sourceStateSettingOf {}).measure
 def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSettingOf {}).slot
+
+/-- Keep the input variants and the decoder, but remove the result
+type needed to type the propagated error. -/
+def missingOutcomeResult : List String :=
+  match parts? with
+  | none => ["the text derives no tree"]
+  | some (src, fis, d) =>
+    let sp := sourceParams src fis d
+    readingProblems DeclaredPlaces.params src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun _ => none)
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+#eval FirstCaseCorners.expectNone "missing outcome result"
+  (unrefused "no result type" missingOutcomeResult ["propagation"])
 
 -- The program's own reading meets every clause.
 #eval FirstCaseCorners.expectNone "a true reading" (problemsAs id ++ problemsWith rightMeasure rightSlot)

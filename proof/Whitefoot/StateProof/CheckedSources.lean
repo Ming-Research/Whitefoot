@@ -100,7 +100,7 @@ theorem mapped_point_choice {a : ArrivalAt σ} {ev : String → Option String} {
     (roots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     (saved : PointReads.EntryVers st ev) (well : t.WellFormed = true) (more : Grow t s)
-    (sources : FrameSources σ st v (PointReads.overRoots a rs) us)
+    (sources : CountedSources σ st v (PointReads.overRoots a rs) us)
     (use : u ∈ us) (moment : u.selection = some time)
     (name : PointValues.NameValue st t v a rs m u.root ref) (mapped : u.mapped m = some actual)
     (lookup : (PointReads.overRoots a rs).lookup u.root = some e)
@@ -181,10 +181,11 @@ theorem mapped_return_choice {time : Bool} {actual : String} {u : ReadUse}
       obtain ⟨_, leg, _⟩ := mapped_selection moment mapped
       rw [cur, old] at leg
       cases time <;> cases leg
-  rcases facts.leg time with idle | ⟨_, _, _, _, selected⟩
+  rcases facts.leg time with idle | ⟨⟨_, _, _, run⟩, _⟩ | ⟨_, _, _, _, selected⟩
   · have asked : u ∈ reqs uses u.root time := mem_reqs.2 ⟨used, rfl, moment⟩
     rw [idle] at asked
     exact False.elim (List.not_mem_nil asked)
+  · cases run
   · refine return_choice C facts.val ?_ ?_ (selected reads)
     · rw [C.canon C.grow (named_of_readsVal facts.val), C.content _ (has_of_isVal facts.val)]
       exact facts.held
@@ -204,8 +205,9 @@ theorem return_mapped_content {info : CallInfo σ} {m : ReadMap} {uses : List Re
     (res : ResultEntry σ info result) (value : Holds1 s w info.result W info.resultTy)
     (names : m.name = (CallReads.startMap st info).name) (requests : m.requests = some uses)
     {u : ReadUse} (used : u ∈ uses) {y : String} (mapped : u.mapped m = some y)
-    (available : u.available σ (returnFrame σ params result before after history))
-    (agrees : u.Agrees σ m (returnFrame σ params result before after history)
+    (available : u.available σ (returnFrame σ params result before after history) ∨
+      u.CountAvailable σ (returnFrame σ params result before after history))
+    {valid : σ.History} (agrees : u.Agrees σ m { returnFrame σ params result before after history with history := valid }
       (frameOf σ s (evalAll σ w s) entry after history))
     (selected : ∀ time, u.selection = some time → ∀ e ty,
       (returnFrame σ params result before after history).lookup u.root = some e →
@@ -221,17 +223,23 @@ theorem return_mapped_content {info : CallInfo σ} {m : ReadMap} {uses : List Re
     · rw [content]; exact h.content
   cases time : u.selection with
   | some b =>
-    obtain ⟨e, T, _, lookup, _, referent, _, shape, _⟩ := available_selection time available
-    have leg := selected b time e T lookup referent (by
-      intro x hx
-      rw [hx] at shape
-      exact shape)
+    obtain ⟨e, T, lookup, referent, shape⟩ : ∃ e T,
+        (returnFrame σ params result before after history).lookup u.root = some e ∧
+        σ.referent e.ty = some T ∧ ∀ x, e.held ≠ .owned x := by
+      rcases available with available | ⟨_, e, T, _, _, _, _, _, lookup, referent, _, _, run, _⟩
+      · obtain ⟨e, T, _, lookup, _, referent, _, shape, _⟩ := available_selection time available
+        refine ⟨e, T, lookup, referent, fun x hx => ?_⟩
+        rw [hx] at shape
+        exact shape
+      · exact ⟨e, T, lookup, referent, fun x hx => by cases run.symm.trans hx⟩
+    have leg := selected b time e T lookup referent shape
     obtain ⟨U, T', h⟩ := PointReads.mapped_holds requests used time mapped leg
     exact held y U T' h
   | none =>
     unfold ReadUse.Agrees at agrees
     rw [time, mapped] at agrees
     obtain ⟨e, _, lookup, _⟩ := agrees
+    change (returnFrame σ params result before after history).lookup u.root = some e at lookup
     have key : (CallReads.callNames st info).lookup u.root = some y := by
       unfold ReadUse.mapped at mapped
       rw [time] at mapped
@@ -414,27 +422,43 @@ theorem InputAt.supplied {input : String} {h : Held}
     · exact val_content well source rfl got
     · contradiction
 
+/-- A count is of a range, whose map has a length, so a read with no length
+there is of a reference to one place. The agreement is asked under any history:
+what it says of the lengths and the types depends on none. -/
 theorem supplied_actual (well : t.WellFormed = true)
     (timeOf : u.selection = some time) (mapped : u.mapped m = some actual)
-    (length : m.length u.root = none) (available : u.available σ f)
-    (agrees : u.Agrees σ m f g) (content : MappedContent σ t v g actual)
+    (length : m.length u.root = none) (available : u.available σ f ∨ u.CountAvailable σ f)
+    {valid : σ.History} (agrees : u.Agrees σ m { f with history := valid } g) (content : MappedContent σ t v g actual)
     (slot : ∃ input, (⟨input, u.root, time⟩ : ReadInput) ∈ m.inputs ∧ InputAt t actual input)
     (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f) :
     ∃ e q ks W ty, f.lookup u.root = some e ∧ e.held = .ref q ks ∧ σ.referent e.ty = some ty ∧
       ownedAt (if time then f.entry else f.now) q = some W ∧
       Holds1 t v actual W ty ∧ σ.typed W ty = true := by
   obtain ⟨input, mem, origin⟩ := slot
-  obtain ⟨e, ty, W, lookup, valid, referent, stored, fits, _⟩ := available_selection timeOf available
+  rcases available with available | ⟨_, e, _, _, _, _, _, _, lookup, _, _, _, run, _⟩
+  case inr =>
+    unfold ReadUse.Agrees at agrees
+    rw [timeOf, mapped] at agrees
+    obtain ⟨e', _, _, found, _, _, _, selection⟩ := agrees
+    change f.lookup u.root = some e' at found
+    cases lookup.symm.trans found
+    unfold ReadUse.selectionAgrees at selection
+    rw [run] at selection
+    have yes := selection.2.1
+    rw [length] at yes
+    cases yes
+  obtain ⟨e, ty, W, lookup, live, referent, stored, fits, _⟩ := available_selection timeOf available
   obtain ⟨other, root, decl, held⟩ := content
   have supplied := origin.supplied well held
   have installed := supply ⟨input, u.root, time⟩ mem
   have equal : other.held = .owned W := by
     have got : (⟨input, u.root, time⟩ : ReadInput).content σ f = some (.owned W) := by
-      simp [ReadInput.content, lookup, valid, referent, stored, guard]
+      simp [ReadInput.content, lookup, live, referent, stored, guard]
     exact Option.some.inj (supplied.symm.trans (installed.trans got))
   unfold ReadUse.Agrees at agrees
   rw [timeOf, mapped] at agrees
   obtain ⟨e', ty', other', h1, _, h2, h3, selection⟩ := agrees
+  change f.lookup u.root = some e' at h1
   rw [lookup] at h1
   cases h1
   rw [referent] at h2
@@ -446,7 +470,7 @@ theorem supplied_actual (well : t.WellFormed = true)
   | owned _ => rw [shape] at fits; cases fits
   | range _ _ _ =>
     rw [shape] at selection
-    have yes := selection.2.2.2.1
+    have yes := selection.2.1
     rw [length] at yes
     cases yes
   | ref q ks =>
@@ -561,8 +585,8 @@ theorem prepared_actual (laws : StateLaws σ) {b : Binding} {m : ReadMap}
     {u : ReadUse} {entry : String → Option String} {f g : RelFrame σ.toRelSetting}
     (made : prepareOne st m entry u = some (s, b))
     (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
-    (available : u.available σ f)
-    (mapped : ∀ y, u.mapped m = some y → MappedContent σ t v g y ∧ u.Agrees σ m f g)
+    (available : u.available σ f ∨ u.CountAvailable σ f) {valid : σ.History}
+    (mapped : ∀ y, u.mapped m = some y → MappedContent σ t v g y ∧ u.Agrees σ m { f with history := valid } g)
     (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f) :
     ∃ moment ref actual path ty base e q ks W,
       u.selection = some moment ∧ m.name u.root = some ref ∧ u.mapped m = some actual ∧
@@ -621,10 +645,10 @@ theorem prepared_occurrence (laws : StateLaws σ) {b : Binding} {m : ReadMap}
     (made : prepareOne st m versions u = some (s, b))
     (well : st.WellFormed = true) (later : t.WellFormed = true) (more : Grow s t)
     {initial : State σ} (start : initial.WellFormed = true) (extension : Grow initial t)
-    (available : u.available σ f)
+    (available : u.available σ f ∨ u.CountAvailable σ f) {valid : σ.History}
     (mapped : ∀ y, u.mapped m = some y →
       MappedContent σ initial v (frameOf σ initial (evalAll σ v initial) entry now history) y ∧
-      u.Agrees σ m f (frameOf σ initial (evalAll σ v initial) entry now history))
+      u.Agrees σ m { f with history := valid } (frameOf σ initial (evalAll σ v initial) entry now history))
     (supply : ∀ i ∈ m.inputs, v.own i.name = i.content σ f)
     (chooses : v.choosesIn st)
     (route : ∀ moment ref actual e q ks base, u.selection = some moment → m.name u.root = some ref →
@@ -653,7 +677,7 @@ theorem point_occurrence (laws : StateLaws σ) {initial origin : State σ}
     (roots : ∀ r ver, origin.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement st (evalAll σ v st) a.entry a.store r ver p)
     (saved : PointReads.EntryVers origin ev)
-    (sources : FrameSources σ origin v (PointReads.overRoots a rs) us)
+    (sources : CountedSources σ origin v (PointReads.overRoots a rs) us)
     (start : initial.WellFormed = true) (prior : Grow initial st)
     (later : t.WellFormed = true) (more : Grow s t)
     (requests : m.requests = some us)
@@ -668,8 +692,8 @@ theorem point_occurrence (laws : StateLaws σ) {initial origin : State σ}
     Realized t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) b := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, checked⟩ := prepareOne_spec made
   have growth := prior.trans ((checkedBase_spec laws checked).1.trans more)
-  refine prepared_occurrence laws made C.wf' later more start growth (sources.2 u used).1
-    (mapped u used) supply chooses ?_ ?_
+  refine prepared_occurrence laws made C.wf' later more start growth
+    ((sources.2 u used).1.imp id And.left) (valid := a.history) (mapped u used) supply chooses ?_ ?_
   · intro moment ref actual e q ks base time name target lookup shape refers
     exact ⟨moment, mapped_point_choice C roots saved start prior sources used time
       (names _ _ name) target lookup shape refers⟩
@@ -768,9 +792,10 @@ theorem return_occurrence (laws : StateLaws σ)
       (initial, CallReads.startMap origin info) = (mappedState, m))
     (start : mappedState.WellFormed = true) (earlier : Grow mappedState st)
     (later : t.WellFormed = true) (more : Grow s t)
+    {valid : σ.History}
     (mapped : ∀ dep ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ y, dep.mapped m = some y →
       MappedContent σ mappedState w (frameOf σ mappedState (evalAll σ w mappedState) entry after history) y ∧
-      dep.Agrees σ m (returnFrame σ params result before after history)
+      dep.Agrees σ m { returnFrame σ params result before after history with history := valid }
         (frameOf σ mappedState (evalAll σ w mappedState) entry after history))
     (supply : ∀ i ∈ m.inputs, w.own i.name = i.content σ (returnFrame σ params result before after history))
     (chooses : w.choosesIn st)
@@ -781,7 +806,7 @@ theorem return_occurrence (laws : StateLaws σ)
   have growth := earlier.trans ((checkedBase_spec laws checked).1.trans more)
   obtain ⟨⟨clause, tag⟩, member, requested⟩ := List.mem_flatMap.1 used
   refine prepared_occurrence laws made C.wf' later more start growth
-    (sources clause tag member u requested).1 (mapped u used) supply chooses ?_ ?_
+    ((sources clause tag member u requested).imp And.left (·.2.2.2.1)) (mapped u used) supply chooses ?_ ?_
   · intro moment ref actual e q ks base time name target lookup shape refers
     exact ⟨false, return_route C formed args resultName sources prior fold earlier used time name
       target lookup shape refers⟩
@@ -934,7 +959,7 @@ theorem point_bindings (laws : StateLaws σ) {origin : State σ} {xs : List Stri
     (frame : FrameOf origin a v rs)
     (present : ∀ x ∈ xs, ∀ r ver, origin.names.lookup x = some r → origin.rootVer r = some ver →
       ∃ e, (overRoots a rs).lookup x = some e)
-    (sources : FrameSources σ origin v (overRoots a rs) us)
+    (sources : CountedSources σ origin v (overRoots a rs) us)
     (constants : us ≠ [] → ConstantsKept σ.toRelSetting a.entry a.store)
     (values : origin.valuesFor xs ev (some us) = (st, m))
     (supply : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h)
@@ -1046,9 +1071,10 @@ theorem return_bindings (laws : StateLaws σ)
       (initial, CallReads.startMap origin info) = (st, m))
     (start : st.WellFormed = true)
     (later : t.WellFormed = true)
+    {valid : σ.History}
     (mapped : ∀ dep ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ y, dep.mapped m = some y →
       MappedContent σ st w (frameOf σ st (evalAll σ w st) entry after history) y ∧
-      dep.Agrees σ m (returnFrame σ params result before after history)
+      dep.Agrees σ m { returnFrame σ params result before after history with history := valid }
         (frameOf σ st (evalAll σ w st) entry after history))
     (supply : ∀ i ∈ m.inputs, w.own i.name = i.content σ (returnFrame σ params result before after history))
     (chooses : w.choosesIn st)
@@ -1113,14 +1139,14 @@ theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State
       e.held = result.held ∧ e.ty = result.ty)
     (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
       (returnFrame σ params result a.store a'.store a'.history)
-      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c)
+      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract c)
     (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
     (later : t.WellFormed = true) :
     let g := frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history
     CoversUnder σ t a' w ∧ (∀ b ∈ bs, Realized t w g b) ∧
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
-        (returnFrame σ params result a.store a'.store a'.history) g info.contract.result c := by
+        (returnFrame σ params result a.store a'.store a'.history) g info.contract c := by
   have C := batch.around
   have grow : Grow s t := prepared.1
   have facts : t.facts = s.facts := prepared.2.1
@@ -1133,30 +1159,33 @@ theorem batch_realized {σ : StateSetting} (laws : StateLaws σ) {st s t : State
   obtain ⟨_, value⟩ := batch.value
   have ok := CallReads.formed_of formed
   have sources := returned.2.2.2.2.2.2.1
-  have inputs : ∀ dep ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ y, dep.mapped m = some y →
+  have inputs : ∀ h, CountHistory σ info.contract (returnFrame σ params result a.store a'.store a'.history) h →
+      ∀ dep ∈ info.returnClauses.flatMap (fun p => p.1.readUses), ∀ y, dep.mapped m = some y →
       MappedContent σ s w (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) y ∧
-      dep.Agrees σ m (returnFrame σ params result a.store a'.store a'.history)
+      dep.Agrees σ m { returnFrame σ params result a.store a'.store a'.history with history := h }
         (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) := by
-    intro dep used y mapped
-    have agree := batch.agrees dep used (Option.isSome_iff_exists.2 ⟨y, mapped⟩)
+    intro h revalidated dep used y mapped
+    have agree := batch.agrees h revalidated dep used (Option.isSome_iff_exists.2 ⟨y, mapped⟩)
     obtain ⟨⟨clause, tag⟩, member, requested⟩ := List.mem_flatMap.1 used
     exact ⟨return_mapped_content C.wf C.wf' sub keep ok args res value batch.names batch.requests used
-      mapped (sources clause tag member dep requested).1 agree (selected dep used), agree⟩
-  refine ⟨return_bindings laws C ok args res.1 sources prior fold C.wf' later inputs
+      mapped ((sources clause tag member dep requested).imp And.left (·.2.2.2.1)) agree (selected dep used), agree⟩
+  obtain ⟨past, revalidated⟩ := countHistory_exists laws info.contract
+    (returnFrame σ params result a.store a'.store a'.history)
+  refine ⟨return_bindings laws C ok args res.1 sources prior fold C.wf' later (inputs past revalidated)
     batch.supply covered.2.2.1 prepared, ?_, ?_⟩
   · obtain ⟨n, mem, name, _⟩ := value.node
     have has : s.has info.result = true := name ▸ has_of_mem mem
     obtain ⟨e, found, held, typed⟩ := lookup
     exact ⟨e, (lookup_sub w C.wf' later grow.mem a'.entry a'.store a'.history info.result
       (.inl has)).symm.trans found, held, typed⟩
-  · intro c member route avoid body checked
-    have original := agrees c member route avoid body checked
+  · intro c member route avoid body checked h kept
+    have original := agrees c member route avoid body checked h kept
     refine ⟨original.1, rfl, ?_⟩
     intro u used
     have allUses : u ∈ info.returnClauses.flatMap (fun p => p.1.readUses) :=
       List.mem_flatMap.2 ⟨c, member, used⟩
     exact agreement_after C.wf' later grow (original.2.2 u used)
-      (fun y mapped => (inputs u allUses y mapped).1)
+      (fun y mapped => (inputs h kept u allUses y mapped).1)
 
 end Kernel.ContractMeasures
 
@@ -1234,18 +1263,18 @@ theorem batch_posts {σ : StateSetting} (means : ReadMapMeans) (laws : StateLaws
       e.held = result.held ∧ e.ty = result.ty)
     (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
       (returnFrame σ params result a.store a'.store a'.history)
-      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract.result c)
+      (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history) info.contract c)
     (prepared : Prepared s m st.rootVer (info.returnClauses.flatMap fun p => p.1.readUses) (t, bs))
     (later : t.WellFormed = true) :
     (posts t info m bs).nodes = t.nodes ∧ CoversUnder σ (posts t info m bs) a' w ∧
       (∀ b ∈ bs, Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b) ∧
       ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
         (returnFrame σ params result a.store a'.store a'.history)
-        (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) info.contract.result c := by
+        (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) info.contract c := by
   obtain ⟨more, realized, found, clauses⟩ :=
     batch_realized laws formed returned args res batch selected covered lookup agrees prepared later
   have facts := return_facts_hold (a := a) (a' := a') (w' := w) (t := t) (m := m)
-    means laws formed res postconditions invariants found clauses
+    means laws formed res returned.2.2.2.2.2.2.1 postconditions invariants found clauses
   obtain ⟨nodes, coverage⟩ := posts_cover more realized facts
   exact ⟨nodes, coverage, realized, clauses⟩
 

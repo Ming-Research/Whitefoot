@@ -37,8 +37,7 @@ mod toolchain;
 #[doc(hidden)]
 pub use toolchain::{
     Toolchain, ToolchainFactsReport, prepare_toolchain, resolved_toolchain,
-    runtime_stack_probe_arguments, toolchain_facts_report, toolchain_probe_note,
-    verify_llvm,
+    runtime_stack_probe_arguments, toolchain_facts_report, toolchain_probe_note, verify_llvm,
 };
 
 /// The stack each worker of [`in_parallel`] runs on, as large as the
@@ -162,15 +161,20 @@ pub use backend::{
     COMPLETION_STOP_SIGNALS_SOURCE, COMPLETION_WAIT_HOST_SOURCE, COMPLETION_WAIT_WINDOWS_SOURCE,
     COMPLETION_WINDOWS_IOCP_HEADER, COMPLETION_WINDOWS_IOCP_SOURCE, CONCURRENT_MAP_HEADER,
     CONCURRENT_MAP_LAYOUT_HEADER, CONCURRENT_MAP_SOURCE, DISPATCH_LEDGER_PREFIX,
-    FLOOR_RUNTIME_SOURCE, FLOOR_STACK_BYTES, FLOOR_WINDOWS_RUNTIME_SOURCE, HEAP_SOURCE, KEYED_TABLE_SOURCE, LOCK_LEDGER_PREFIX,
-    ORDINARY_VALUES_HEADER, ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE,
-    SCHED_CORE_HEADER, SCHED_CORE_SOURCE, SCHED_ENTRY_HEADER,
+    FLOOR_RUNTIME_SOURCE, FLOOR_STACK_BYTES, FLOOR_WINDOWS_RUNTIME_SOURCE, HEAP_SOURCE,
+    KEYED_TABLE_SOURCE, LOCK_LEDGER_PREFIX, ORDINARY_VALUES_HEADER, ORDINARY_VALUES_LLVM,
+    ORDINARY_VALUES_SOURCE, SCHED_CORE_HEADER, SCHED_CORE_SOURCE, SCHED_ENTRY_HEADER,
     SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, SCHED_PRIM_HOST_SOURCE, SCHED_PRIM_WINDOWS_SOURCE,
-    WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE,
-    module_requires_heap_runtime, module_requires_parallel_runtime, stack_ledger,
+    WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE, module_requires_heap_runtime,
+    module_requires_parallel_runtime, stack_ledger,
 };
 pub use backend::{
     FragmentGranularity, LlvmModule, Sanitizer, SplitFailure, split_module, split_module_named,
+};
+#[doc(hidden)]
+pub use backend::{
+    RUNTIME_COMPILE_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_include_arguments,
+    runtime_unit_arguments, runtime_unit_language,
 };
 pub use driver::*;
 pub use graph::*;

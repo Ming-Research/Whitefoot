@@ -32,7 +32,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-const REPAIRED: &[u8] = br#"fn touch(stack: &Box<Array<u64>>) -> r: unit writes(stack.inner) contract {
+const REPAIRED: &[u8] =
+    br#"fn touch(stack: &Box<Array<u64>>) -> r: unit writes(stack.inner) contract {
   ensures stack^.inner.len == entry(stack)^.inner.len;
 } {
   if 0_u64 < stack^.inner.len {
@@ -140,12 +141,7 @@ pub(super) const LOST_HEADER_RELATIONS: &[RepairPair] = &[
     },
     RepairPair {
         name: "postcondition-after-lost-header-relation.wf",
-        rejected: proof_source!(
-            "",
-            "\n  ensures fp < stack^.inner.len;",
-            "    break;\n",
-            ""
-        ),
+        rejected: proof_source!("", "\n  ensures fp < stack^.inner.len;", "    break;\n", ""),
         rule: "REL-6",
         sentences: &[
             "]: UndischargedRelation\n",
@@ -164,12 +160,7 @@ pub(super) const LOST_HEADER_RELATIONS: &[RepairPair] = &[
 
 #[test]
 fn exit_header_explanation_survives_only_while_its_support_does() {
-    let source = proof_source!(
-        "",
-        "\n  ensures fp < stack^.inner.len;",
-        "    break;\n",
-        ""
-    );
+    let source = proof_source!("", "\n  ensures fp < stack^.inner.len;", "    break;\n", "");
     for (name, before_return, explains) in [
         ("exit-unrelated-write.wf", "  set c = 0_u64;\n", true),
         ("exit-related-write.wf", "  touch(stack: stack);\n", false),
@@ -201,12 +192,7 @@ fn exit_header_explanation_survives_only_while_its_support_does() {
 
 #[test]
 fn exit_header_explanation_requires_a_consistent_proof_of_the_goal() {
-    let source = proof_source!(
-        "",
-        "\n  ensures c < stack^.inner.len;",
-        "    break;\n",
-        ""
-    );
+    let source = proof_source!("", "\n  ensures c < stack^.inner.len;", "    break;\n", "");
     for (name, before_return) in [
         ("exit-unrelated-goal.wf", ""),
         (
@@ -283,7 +269,8 @@ fn an_unrelated_write_keeps_the_header_explanation() {
 
 #[test]
 fn a_conflicting_header_relation_does_not_explain_an_unrelated_goal() {
-    let source = br#"fn run(rows: &Array<u64>, i: u64, x: u64, c: u64) -> r: unit reads(rows) contract {
+    let source =
+        br#"fn run(rows: &Array<u64>, i: u64, x: u64, c: u64) -> r: unit reads(rows) contract {
   requires x <= 1_u64;
   requires i <= rows^.len;
 } {

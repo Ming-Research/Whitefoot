@@ -41,15 +41,26 @@ pub(super) struct Goal {
 impl Goal {
     fn of(owed: Owed, site: &NodePath, answers: &[&Answer]) -> Option<Self> {
         let first = answers.first()?;
-        let open = answers.iter().find(|answer| answer.outcome != Outcome::Proved);
+        let open = answers
+            .iter()
+            .find(|answer| answer.outcome != Outcome::Proved);
         Some(Self {
             owed,
             discharged: open.is_none(),
-            refuted: answers.iter().any(|answer| answer.outcome == Outcome::Refuted),
-            contradictory: answers.iter().all(|answer| answer.contradictory == Some(true)),
-            residual: open.and_then(|answer| answer.payload.as_ref()).map(|payload| {
-                payload.first_not_derived.clone().unwrap_or_else(|| payload.obligation.clone())
-            }),
+            refuted: answers
+                .iter()
+                .any(|answer| answer.outcome == Outcome::Refuted),
+            contradictory: answers
+                .iter()
+                .all(|answer| answer.contradictory == Some(true)),
+            residual: open
+                .and_then(|answer| answer.payload.as_ref())
+                .map(|payload| {
+                    payload
+                        .first_not_derived
+                        .clone()
+                        .unwrap_or_else(|| payload.obligation.clone())
+                }),
             answers: answers.len(),
             order: (site.clone(), first.order),
         })
@@ -60,7 +71,11 @@ impl Goal {
         matches!(
             self.owed,
             Owed::Record(RecordKind::CallRequirement | RecordKind::CarriedRequirement)
-                | Owed::Own(OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::SuppliedRequirement)
+                | Owed::Own(
+                    OwnKind::CallRequirement
+                        | OwnKind::RangeRequirement
+                        | OwnKind::SuppliedRequirement
+                )
         )
     }
 
@@ -107,7 +122,10 @@ impl Goal {
 pub(super) fn goals(source: &[u8], name: &str) -> Vec<Goal> {
     let recording = Recording::judging_asked([name.to_owned()].into());
     with_semantics_dark(source, |outcome| {
-        assert!(matches!(outcome, SemanticOutcome::Complete(_)), "the program checks but for its goals: {outcome:?}");
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "the program checks but for its goals: {outcome:?}"
+        );
     });
     let (records, _) = recording.finish();
     let judged = records
@@ -124,10 +142,17 @@ pub(super) fn goals(source: &[u8], name: &str) -> Vec<Goal> {
         .zip(&judged.sites)
         .zip(&sources.answers)
         .filter_map(|((kind, site), slot)| Goal::of(Owed::Record(*kind), site, &slot.answers()));
-    let own = sources.own.records.iter().zip(&sources.own_answers).filter_map(|(record, slot)| match slot {
-        OwnSlot::Judged(own_goal) => Goal::of(Owed::Own(record.kind), &record.site, &[&own_goal.answer]),
-        _ => None,
-    });
+    let own = sources
+        .own
+        .records
+        .iter()
+        .zip(&sources.own_answers)
+        .filter_map(|(record, slot)| match slot {
+            OwnSlot::Judged(own_goal) => {
+                Goal::of(Owed::Own(record.kind), &record.site, &[&own_goal.answer])
+            }
+            _ => None,
+        });
     let mut goals = records.chain(own).collect::<Vec<_>>();
     goals.sort_by(|left, right| left.order.cmp(&right.order));
     goals
@@ -145,10 +170,15 @@ pub(super) struct Judgment {
 impl Judgment {
     /// Whether every goal is derived.
     pub(super) fn holds(&self) -> bool {
-        [&self.operations, &self.requirements, &self.postconditions, &self.invariants]
-            .into_iter()
-            .flatten()
-            .all(|goal| goal.discharged)
+        [
+            &self.operations,
+            &self.requirements,
+            &self.postconditions,
+            &self.invariants,
+        ]
+        .into_iter()
+        .flatten()
+        .all(|goal| goal.discharged)
     }
 }
 
@@ -172,12 +202,19 @@ pub(super) fn accepted_judgment(source: &[u8], name: &str) -> Judgment {
 
 /// Whether each goal the operations of `name` owe is derived.
 pub(super) fn operation_flags(source: &[u8], name: &str) -> Vec<bool> {
-    judgment(source, name).operations.iter().map(|goal| goal.discharged).collect()
+    judgment(source, name)
+        .operations
+        .iter()
+        .map(|goal| goal.discharged)
+        .collect()
 }
 
 /// Checks `source` and requires that it is accepted.
 pub(super) fn accepted(source: &[u8]) {
     super::with_semantics(source, |outcome| {
-        assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}");
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "{outcome:?}"
+        );
     });
 }

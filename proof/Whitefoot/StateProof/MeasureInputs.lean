@@ -184,7 +184,7 @@ def ReturnDelivery (s : State σ) (m : ReadMap) (versions : String → Option St
     CoversUnder σ (ContractMeasures.posts t info m bs) a' w ∧
     (∀ b ∈ bs, ContractMeasures.Realized t w (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) b) ∧
     ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f
-      (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) info.contract.result c
+      (frameOf σ t (evalAll σ w t) a'.entry a'.store a'.history) info.contract c
 
 /-- A call's clause batch is installed only after its writes and its
 table result. Keep the intermediate valuation to connect the completed
@@ -250,7 +250,14 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
       u.mapped m = some y → m.length u.root = none →
       ∃ x ty, Holds1 s w y x ty ∧ typedHeld σ (.owned x) ty = true := by
     rintro ⟨s, tag⟩ member u use b y sel mapped single
-    have available := (returned.2.2.2.2.2.2.1 s tag member u use).1
+    have available : u.available σ (returnFrame σ params result a.store a'.store a'.history) := by
+      rcases returned.2.2.2.2.2.2.1 s tag member u use with ⟨available, _⟩ | ⟨param, free, _, count, _⟩
+      · exact available
+      · -- A count is of a range, whose map has a length.
+        obtain ⟨early, e, ty, base, es, ks, picked, _, he, ref, _, _, held, _⟩ := count
+        have legs := selected u (List.mem_flatMap.2 ⟨(s, tag), member, use⟩) early picked e ty he ref (by simp [held])
+        obtain ⟨z, length⟩ := CallReads.mapped_length legs picked mapped held
+        cases single.symm.trans length
     obtain ⟨e, ty, x, he, _, ref, capture, kind, _⟩ := available_selection sel available
     have legs := selected u (List.mem_flatMap.2 ⟨(s, tag), member, use⟩) b sel e ty he ref (by
       intro z eq

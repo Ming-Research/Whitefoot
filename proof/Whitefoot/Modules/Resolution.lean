@@ -83,11 +83,15 @@ def mod5Path (p : Program) (m : ModId) (f : FileId) (dom : Domain) (q : Path) (s
           if n != m && !d.isPublic then some (rej "MOD-5" site [name, s!"it is not public in {n.text}"])
           else none
 
+/-- Payload fields belong to a variant. A struct's fields have no variant. -/
+def selectedField (fields : List FieldView) (variant : Option String) (name : String) : Option FieldView :=
+  fields.find? fun f => f.variant == variant && f.name == name
+
 -- spec MOD-5 cd09921888caad62
 /-- A field selection's rejection, if it fails MOD-5: a private field is
 accessible only in its declaring module, and a public one also in each
 module whose graph row lists that module. -/
-def mod5Field (p : Program) (m : ModId) (owner : DeclRef) (name : String) (site : Site) :
+def mod5Field (p : Program) (m : ModId) (owner : DeclRef) (variant : Option String) (name : String) (site : Site) :
     Option Rejection :=
   match owner with
   | .prel _ => none
@@ -95,7 +99,7 @@ def mod5Field (p : Program) (m : ModId) (owner : DeclRef) (name : String) (site 
     if n == m then none
     else if !(p.deps m).contains n then some (rej "MOD-5" site [name, s!"the row does not list {n.text}"])
     else
-      match (p.publishedFields n s).find? (·.name == name) with
+      match selectedField (p.publishedFields n s) variant name with
       | some fl => if fl.isPublic then none else some (rej "MOD-5" site [name, s!"a private field of {s}"])
       | none => some (rej "MOD-5" site [name, s!"{s} publishes no field {name}"])
 
@@ -104,7 +108,7 @@ def mod5Field (p : Program) (m : ModId) (owner : DeclRef) (name : String) (site 
 module, if it fails MOD-5: a construction requires every field public and
 supplies no readonly field, and a destructuring or an arm binds only public
 fields and covers the rest with `..`. -/
-def mod5Fields (p : Program) (m : ModId) (owner : DeclRef) (named : List String) (rest : Option Bool)
+def mod5Fields (p : Program) (m : ModId) (owner : DeclRef) (variant : Option String) (named : List String) (rest : Option Bool)
     (site : Site) : Option Rejection :=
   match owner with
   | .prel _ => none
@@ -112,7 +116,7 @@ def mod5Fields (p : Program) (m : ModId) (owner : DeclRef) (named : List String)
     if n == m then none
     else if !(p.deps m).contains n then some (rej "MOD-5" site [s, s!"the row does not list {n.text}"])
     else
-      let fields := p.publishedFields n s
+      let fields := (p.publishedFields n s).filter (·.variant == variant)
       match rest with
       | none =>
         if fields.all (fun fl => fl.isPublic && !fl.readonly) then none
@@ -129,9 +133,9 @@ def mod5Fields (p : Program) (m : ModId) (owner : DeclRef) (named : List String)
 def mod5Use (p : Program) (m : ModId) (f : FileId) (u : Use) : Option Rejection :=
   match u.kind with
   | .path dom q => mod5Path p m f dom q u.site
-  | .field owner name => mod5Field p m owner name u.site
-  | .construct owner named => mod5Fields p m owner named none u.site
-  | .destructure owner named rest => mod5Fields p m owner named (some rest) u.site
+  | .field owner v name => mod5Field p m owner v name u.site
+  | .construct owner v named => mod5Fields p m owner v named none u.site
+  | .destructure owner v named rest => mod5Fields p m owner v named (some rest) u.site
 
 -- spec MOD-5 3f66f390c7ad8faf
 -- spec MOD-4 ec0af4c410195d8d
@@ -212,27 +216,27 @@ def clientTarget (p : Program) (m : ModId) : Target → Bool
 
 /-- Whether a module's clients can access a field: a public field of a
 struct or enum of the module or of a module its row lists. -/
-def clientField (p : Program) (m : ModId) (owner : DeclRef) (name : String) : Bool :=
+def clientField (p : Program) (m : ModId) (owner : DeclRef) (variant : Option String) (name : String) : Bool :=
   match owner with
   | .prel _ => true
   | .decl n _ =>
     (n == m || (p.deps m).contains n) &&
-      ((((p.declOf m owner).map (·.fields)).getD []).any fun fl => fl.name == name && fl.isPublic)
+      (selectedField (((p.declOf m owner).map (·.fields)).getD []) variant name).any (·.isPublic)
 
 /-- Whether a use in a public signature names only what clients can access;
 a path that resolves to nothing is another rule's rejection. -/
 def clientUse (pr : Params) (p : Program) (m : ModId) (f : FileId) (u : Use) : Bool :=
   match u.kind with
   | .path dom q => ((resolvePath pr p m f dom q).map (clientTarget p m)).getD true
-  | .field owner name => clientField p m owner name
+  | .field owner v name => clientField p m owner v name
   | _ => true
 
 def Use.name (u : Use) : String :=
   match u.kind with
   | .path _ q => q.text
-  | .field _ n => n
-  | .construct _ _ => ""
-  | .destructure _ _ _ => ""
+  | .field _ _ n => n
+  | .construct _ _ _ => ""
+  | .destructure _ _ _ _ => ""
 
 -- spec MOD-14 a1f44db3f969f7cd
 -- spec MOD-14 c344d1c7bc9393b4
@@ -242,15 +246,31 @@ contract and function-kind formals, a public field's type or a public
 const's type write and that the module's clients cannot access, in the
 declaring module as elsewhere; a private function's contract and row are
 not judged. -/
-def mod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+def writtenMod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
   if p.isBundleModule m then []
   else
     let f := m.interfaceFile
     (p.view f).decls.flatMap fun d =>
       if !d.isPublic then []
       else d.clientNames.filterMap fun uf =>
-        let judged := uf.2.all fun n => (d.fields.find? (·.name == n)).any (·.isPublic)
+        let judged := uf.2.all fun n => (selectedField d.fields n.1 n.2).any (·.isPublic)
         if judged && !clientUse pr p m f uf.1 then some (rej "MOD-14" uf.1.site [uf.1.name]) else none
+
+/-- The interface's annotations use the same resolved fields as MOD-5.
+A local invariant never becomes a client obligation. -/
+def typedMod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+  let f := m.interfaceFile
+  if p.isBundleModule m then []
+  else if f ∈ p.recordsOf m then
+    (p.view f).decls.flatMap fun d =>
+      if !d.isPublic then []
+      else (d.typingIn m).uses.filterMap fun u =>
+        let publicPart := u.role == .contract || u.role == .effectRow || u.role == .fnFormal
+        if publicPart && !clientUse pr p m f u then some (rej "MOD-14" u.site [u.name]) else none
+  else []
+
+def mod14 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+  writtenMod14 pr p m ++ typedMod14 pr p m
 
 /-! ## The callee parameter of part L2's construct rows -/
 

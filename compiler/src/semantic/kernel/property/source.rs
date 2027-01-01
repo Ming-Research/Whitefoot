@@ -154,18 +154,6 @@ const COLUMNS: &[Column] = &[
         ],
     ),
     (
-        "Changes by itself",
-        "changes",
-        "Changes",
-        &[
-            ("yes", "Yes"),
-            ("no", "No"),
-            ("by host table", "ByHostTable"),
-            ("by argument", "ByArgument"),
-            ("-", "NotApplicable"),
-        ],
-    ),
-    (
         "Settles once",
         "settles",
         "Settles",
@@ -198,8 +186,14 @@ const COLUMNS: &[Column] = &[
             ("fields in sequence", "FieldsInSequence"),
             ("tag then payloads", "TagThenPayloads"),
             ("elements repeated", "ElementsRepeated"),
-            ("elements repeated, then a word", "ElementsRepeatedThenAWord"),
-            ("elements repeated, then two words", "ElementsRepeatedThenTwoWords"),
+            (
+                "elements repeated, then a word",
+                "ElementsRepeatedThenAWord",
+            ),
+            (
+                "elements repeated, then two words",
+                "ElementsRepeatedThenTwoWords",
+            ),
             ("by argument", "ByArgument"),
             ("-", "NotApplicable"),
         ],
@@ -258,14 +252,14 @@ const FORMS: &[(&str, &str)] = &[
 ];
 
 /// The header every property table has, chapter 6's and appendix B's.
-const HEADER: &str = "| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |";
+const HEADER: &str = "| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Settles once | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |";
 
 /// The header of TYPE-12's table of values.
 const VALUES_HEADER: &str = "| Column | Value | Meaning |";
 
-/// The header of each host module's table of its opaque structs' Changes by
-/// itself and Settles once cells [PRE-2].
-const HOST_CELLS_HEADER: &str = "| Opaque struct | Changes by itself | Settles once |";
+/// The header of each host module's table of its opaque structs' Settles once
+/// cells [PRE-2].
+const HOST_CELLS_HEADER: &str = "| Opaque struct | Settles once |";
 
 /// The table as Rust source: a function `generated() -> Table` over the
 /// property block's types, from the core `spec` and its appendix file
@@ -285,7 +279,10 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
     );
     out.push_str("pub(crate) fn generated() -> Table {\n    Table {\n        rows: vec![\n");
     for (form, cells) in &rows {
-        let _ = writeln!(out, "            Row {{ form: Form::{form}, cells: {cells} }},");
+        let _ = writeln!(
+            out,
+            "            Row {{ form: Form::{form}, cells: {cells} }},"
+        );
     }
     out.push_str("        ],\n");
     let (names, cells) = host.unwrap_or_default();
@@ -295,15 +292,21 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
     );
     out.push_str("        host_row_names: vec![\n");
     for (module, name) in names {
-        let _ = writeln!(out, "            ({module:?}.to_owned(), {name:?}.to_owned()),");
-    }
-    out.push_str("        ],\n        host_cells: vec![\n");
-    for (module, name, changes, settles) in host_cells {
-        let changes = if changes { "Changes::Yes" } else { "Changes::No" };
-        let settles = if settles { "Settles::Yes" } else { "Settles::No" };
         let _ = writeln!(
             out,
-            "            HostCells {{ module: {module:?}.to_owned(), name: {name:?}.to_owned(), changes: {changes}, settles: {settles} }},"
+            "            ({module:?}.to_owned(), {name:?}.to_owned()),"
+        );
+    }
+    out.push_str("        ],\n        host_cells: vec![\n");
+    for (module, name, settles) in host_cells {
+        let settles = if settles {
+            "Settles::Yes"
+        } else {
+            "Settles::No"
+        };
+        let _ = writeln!(
+            out,
+            "            HostCells {{ module: {module:?}.to_owned(), name: {name:?}.to_owned(), settles: {settles} }},"
         );
     }
     out.push_str("        ],\n        prelude_modifiers: vec![\n");
@@ -320,7 +323,10 @@ pub(crate) fn generate(spec: &str, appendix: &str) -> Result<String, Vec<String>
 /// The cells of one table line, without the outer bars.
 fn cells(line: &str) -> Vec<String> {
     let inner = line.trim().trim_start_matches('|').trim_end_matches('|');
-    inner.split(" | ").map(|cell| cell.trim().to_owned()).collect()
+    inner
+        .split(" | ")
+        .map(|cell| cell.trim().to_owned())
+        .collect()
 }
 
 /// The rows of each table whose header line is `header`, in `text`.
@@ -359,11 +365,19 @@ fn table_of_values(spec: &str, faults: &mut Vec<String>) -> BTreeMap<String, BTr
     };
     for row in table {
         let [column, value, _meaning] = row.as_slice() else {
-            faults.push(format!("a row of the table of values has {} cells: {row:?}", row.len()));
+            faults.push(format!(
+                "a row of the table of values has {} cells: {row:?}",
+                row.len()
+            ));
             continue;
         };
-        let Some(value) = value.strip_prefix('`').and_then(|value| value.strip_suffix('`')) else {
-            faults.push(format!("the value `{value}` of column {column} is not in backticks"));
+        let Some(value) = value
+            .strip_prefix('`')
+            .and_then(|value| value.strip_suffix('`'))
+        else {
+            faults.push(format!(
+                "the value `{value}` of column {column} is not in backticks"
+            ));
             continue;
         };
         values
@@ -411,7 +425,9 @@ fn cell_source(
             Some((size, align)) => ("(N, N)", Some((size, align))),
             None => (value, None),
         };
-        let given = values.get(name).is_some_and(|given| given.contains(spelling));
+        let given = values
+            .get(name)
+            .is_some_and(|given| given.contains(spelling));
         let Some((_, variant)) = known.iter().find(|(known, _)| *known == spelling) else {
             faults.push(format!("the cell {name} of {form} holds `{value}`, which is no value the property block knows"));
             continue;
@@ -491,7 +507,10 @@ fn property_rows(
     let mut seen = BTreeSet::new();
     for row in table {
         if row.len() != COLUMNS.len() + 1 {
-            faults.push(format!("a row of the type property table has {} cells: {row:?}", row.len()));
+            faults.push(format!(
+                "a row of the type property table has {} cells: {row:?}",
+                row.len()
+            ));
             continue;
         }
         for form in forms_of(&row[0]) {
@@ -549,16 +568,18 @@ fn host_row(
             Some((module, name)) if !name.contains("::") => {
                 names.push((module.to_owned(), name.to_owned()));
             }
-            _ => faults.push(format!("appendix B's row names {form}, which is no `std::module::Name`")),
+            _ => faults.push(format!(
+                "appendix B's row names {form}, which is no `std::module::Name`"
+            )),
         }
     }
     Some((names, row_source(row, values, "appendix B's row", faults)))
 }
 
-/// Each host module's opaque structs with their Changes by itself and Settles
-/// once cells, from its marker line ``std::<m>`, the record
-/// `<m>/module.wfm`:` and the table after it.
-fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, bool, bool)> {
+/// Each host module's opaque structs with their Settles once cells, from its
+/// marker line ``std::<m>`, the record `<m>/module.wfm`:` and the table after
+/// it.
+fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, bool)> {
     let mut found = Vec::new();
     let yes = |cell: Option<&String>| match cell.map(String::as_str) {
         Some("yes") => Some(true),
@@ -578,7 +599,9 @@ fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, 
         }
         if line == HOST_CELLS_HEADER {
             let Some(current) = module.clone() else {
-                faults.push("a table of host opaque structs' cells precedes every module marker".to_owned());
+                faults.push(
+                    "a table of host opaque structs' cells precedes every module marker".to_owned(),
+                );
                 index += 1;
                 continue;
             };
@@ -589,9 +612,9 @@ fn host_cells(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String, 
                     .first()
                     .and_then(|name| name.strip_prefix('`'))
                     .and_then(|name| name.strip_suffix('`'));
-                match (name, yes(row.get(1)), yes(row.get(2))) {
-                    (Some(name), Some(changes), Some(settles)) if row.len() == 3 => {
-                        found.push((current.clone(), name.to_owned(), changes, settles));
+                match (name, yes(row.get(1))) {
+                    (Some(name), Some(settles)) if row.len() == 2 => {
+                        found.push((current.clone(), name.to_owned(), settles));
                     }
                     _ => faults.push(format!("std::{current}'s table has the row {row:?}")),
                 }

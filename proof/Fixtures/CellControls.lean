@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.ConcurrencyProof.CellSteps
 
 /-! # What two conditions of an accumulated cell are for [PAR-4]

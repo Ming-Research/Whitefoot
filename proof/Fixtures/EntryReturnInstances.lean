@@ -19,7 +19,7 @@ binding of its own across both calls, and whose `fill` has a postcondition:
   from that one (`Untouched`);
 - `ReturnsGiveGuarantees`: the postcondition holds at the return, and the acts
   after the call lead to the machine's next arrival;
-- `InPlaceCallsDescribed`: both of these of `exit_status`, which a row of
+- `RowCallsDescribed`: both of these of `exit_status`, which a row of
   `main` runs in place.
 
 At the arrival after each call every name has the place it had at the call,
@@ -129,7 +129,7 @@ def rowStore (k : FactsCarry) (f : Frame SourcePt) : Option Store :=
     | _ => none
 
 /-- The activation that made a call at `p` goes on at `q`, as
-`ReturnsKeepStore`, `ReturnsGiveGuarantees` and `InPlaceCallsDescribed` give:
+`ReturnsKeepStore`, `ReturnsGiveGuarantees` and `RowCallsDescribed` give:
 `k0` is the carry at the call, and `k` the one whose step the return is, so
 that `k.prev` is the machine at the callee's end where a body ran, and at the
 call where a row made it in place. `ended` is the store after the row executed
@@ -256,8 +256,9 @@ def goesOnFrom (st1 to_ : State secondCaseStateSetting) (info : CallInfo secondC
       (untouchedB secondCaseStateSetting next v2 a2 { a2 with store := t' } &&
       (secondCaseStateSetting.typed r info.resultTy &&
       ((info.contract.ensures.all fun e => decideStated secondCaseStateSetting.toRelSetting frame
-          (e.atResult info.contract.result).1) &&
-      ((info.carriedPosts.all (decideStated secondCaseStateSetting.toRelSetting frame)) &&
+          (returnClause secondCaseStateSetting info.contract frame (e.atResult info.contract.result)).1) &&
+      ((info.carriedPosts.all fun s => decideStated secondCaseStateSetting.toRelSetting frame
+          (s.withCounts (contractCount secondCaseStateSetting info.contract frame))) &&
       (coversB st1 a1 v1 && (keepsB st1 (placed v1 a1) v2 &&
       (sameHeld (contentIn (evalAll secondCaseStateSetting v2 next) info.result) (some (.owned r)) &&
       (inputsB st1 info a2 v2 &&
@@ -311,12 +312,7 @@ theorem returnB_sound {t : Store} {k0 k : FactsCarry} {m : Machine SourcePt} {f 
     · intro y _ _ hy
       rw [noConstants y] at hy
       cases hy
-    · have holds := decideStated_holds (List.all_eq_true.mp posts e he)
-      generalize e.atResult info.contract.result = clause at holds ⊢
-      obtain ⟨s, tag⟩ := clause
-      cases tag with
-      | none => exact holds
-      | some _ => exact fun _ => holds
+    · exact exitHolds_of_decide (List.all_eq_true.mp posts e he)
     · exact decideStated_holds (List.all_eq_true.mp invs s hs)
     · exact of_decide_eq_true (List.all_eq_true.mp places y hy)
   · cases h
@@ -426,7 +422,7 @@ theorem shown_pass : (shown.all (·.2) && wanted.all fun x => shown.any fun s =>
 
 /-- Each part's conclusion holds at a real step: `EntriesDescribed` at the
 first, `ReturnsKeepStore` and `ReturnsGiveGuarantees` at the second, and
-`InPlaceCallsDescribed` at the third. -/
+`RowCallsDescribed` at the third. -/
 theorem parts_shown : ∀ x ∈ wanted, ∃ s : Seen, named s = x ∧ Shown s := by
   intro x hx
   obtain ⟨all, each⟩ := Bool.and_eq_true_iff.mp shown_pass

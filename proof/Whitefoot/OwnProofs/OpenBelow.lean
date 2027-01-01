@@ -135,7 +135,12 @@ def belowTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Trac
   closed _ _ _ _ _ _ := trivial
   initial _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
   landing {m s st f callers u es ctl} reach run stack res idle input := by
-    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    rcases Hold.row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+    rotate_left
+    · refine FrameSteps.Lands.library (library.control res) fun n mem fn j b point => ?_
+      change R.nodeOf n = some (fn, j) at point
+      rw [(library.stays _ _ _ res n mem).1] at point
+      cases point
     have kept := row_below reach run stack res idle input rf
     have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) → Below R u { f with point := n } callers := by
       rintro n ⟨k, hk⟩ fn' j' b' pt hb

@@ -14,7 +14,7 @@ namespace Kernel.DescribeProof.Loop
 variable {w : MemberAt} {own : ActId} {r : StrandReach} {t u : Store}
   {acc evs : List RowEvent} {ctl : Control SourcePt}
 
-private theorem read_ok {p : Place} {k : Held → Row SourcePt}
+theorem read_ok {p : Place} {k : Held → Row SourcePt}
     (h : execRow r (.read p k) t acc = .ok u evs ctl) :
     ∃ v more, t.get? (p.redirectBy r.redirect) = some v ∧ execRow r (k v) t more = .ok u evs ctl := by
   simp only [execRow] at h
@@ -35,10 +35,7 @@ private theorem write_ok {a : ActId} {n : String} {v : Held} {next : Row SourceP
     exact ⟨_, h⟩
   · cases h
 
-def departing (a : ActId) (v : Held) : Bool :=
-  v.places.any fun p => match p.root with
-    | .binding b _ => b == a
-    | _ => false
+abbrev departing := HandBack.departing
 
 /-- In order, read each private binding and either leave its owner alone or
 replace the owner's binding. Later reads see the preceding writes. -/
@@ -58,31 +55,41 @@ theorem Handed.keeps {ns : List String} (h : Handed w own ns t u) (x : Root)
     rw [ih (fun n hn => other n (List.mem_cons_of_mem _ hn))]
     exact Store.root?_setRoot_other _ _ (other _ List.mem_cons_self)
 
+theorem handedOfSteps {ns : List String}
+    (steps : HandBack.Steps own (w.owner own) r ns t acc u evs) : Handed w own ns t u := by
+  induction steps with
+  | done => exact .done _
+  | skip _ get skip _ ih => exact .skip get skip ih
+  | put _ get keep _ _ ih => exact .put get keep ih
+
 theorem handBack (plain : r.redirect = [])
     (h : execRow r (w.handBack own) t acc = .ok u evs ctl) :
     ctl = .ret [] ∧ Handed w own (w.bound.filter fun n => (Place.binding own n).outsideCopies) t u := by
-  suffices ∀ ns t acc, execRow r (w.handBackEach own ns) t acc = .ok u evs ctl →
-      ctl = .ret [] ∧ Handed w own ns t u from this _ _ _ h
-  intro ns
-  induction ns with
-  | nil =>
-    intro t acc run
-    simp only [MemberAt.handBackEach, execRow] at run
-    cases run
-    exact ⟨rfl, .done _⟩
-  | cons n ns ih =>
-    intro t acc run
-    rw [MemberAt.handBackEach] at run
-    obtain ⟨v, more, get, row⟩ := read_ok run
-    rw [plain] at get
-    split at row
-    · rename_i skip
-      obtain ⟨ret, rest⟩ := ih _ _ row
-      exact ⟨ret, .skip get skip rest⟩
-    · rename_i put
-      obtain ⟨_, next⟩ := write_ok plain row
-      obtain ⟨ret, rest⟩ := ih _ _ next
-      exact ⟨ret, .put get (Bool.eq_false_iff.mpr put) rest⟩
+  obtain ⟨ret, steps⟩ := HandBack.stepsOfRun plain (ns := w.bound.filter fun n =>
+    (Place.binding own n).outsideCopies) (owner := w.owner own) (own := own) h
+  exact ⟨ret, handedOfSteps steps⟩
+
+/-- A member end cannot be a launch. Its own source point determines
+the complete row, including continuations for values not read in this run. -/
+theorem returnRow {c : SiteCode} {pt : SourcePt} (role : pt.caller = some (.member w))
+    (placed : c.hasMember w = true) (phase : pt.phase = memberReturnPhase) (a : ActId) :
+    Code.rowAt c pt a = Row.handBackEach a (w.owner a)
+      (w.bound.filter fun n => (Place.binding a n).outsideCopies) := by
+  have site : c.siteAt pt = none := by
+    unfold SiteCode.siteAt
+    apply List.find?_eq_none.mpr
+    intro s _
+    cases s.form <;> simp [role, phase, memberReturnPhase]
+  change c.rowAt pt a = _
+  simp only [SiteCode.rowAt, site, role, placed, phase, beq_self_eq_true, ↓reduceIte, MemberAt.handBack]
+
+theorem returnedSteps {c : SiteCode} {pt : SourcePt} (role : pt.caller = some (.member w))
+    (placed : c.hasMember w = true) (phase : pt.phase = memberReturnPhase) (plain : r.redirect = [])
+    (run : execRow r (Code.rowAt c pt own) t acc = .ok u evs ctl) :
+    ctl = .ret [] ∧ HandBack.Steps own (w.owner own) r
+      (w.bound.filter fun n => (Place.binding own n).outsideCopies) t acc u evs := by
+  rw [returnRow role placed phase] at run
+  exact HandBack.stepsOfRun plain run
 
 theorem outer_owner {inside : Option MemberAt} {a : ActId} {names : List String} {n : String}
     (outer : w.outer = outerNames inside a names) (mem : n ∈ names) :
@@ -99,6 +106,57 @@ theorem outer_owner {inside : Option MemberAt} {a : ActId} {names : List String}
       simp [homeIn]
     · rw [beq_eq_false_iff_ne.mpr eq]
       exact ih (by simpa [eq] using mem)
+
+/-- The final destination reflects the member's value even if the name
+occurs more than once. A skipped transfer preserves absence as well. -/
+theorem Handed.transfer {ns : List String} (h : Handed w own ns t u)
+    {x : String} (mem : x ∈ ns) :
+    ∃ v, t.root? (.binding own x) = some v ∧
+      u.root? (.binding (w.owner own x) x) =
+        if departing own v then t.root? (.binding (w.owner own x) x) else some v := by
+  induction h with
+  | done => simp at mem
+  | @skip n ns s _ v get leaves rest ih =>
+    by_cases later : x ∈ ns
+    · exact ih later
+    have eq : x = n := (List.mem_cons.mp mem).resolve_right later
+    subst n
+    refine ⟨v, get, ?_⟩
+    rw [ite_eq_left leaves]
+    exact rest.keeps _ (by intro y hy e; exact later ((Root.binding.inj e).2 ▸ hy))
+  | @put n ns s _ v get stays rest ih =>
+    by_cases eq : x = n
+    · subst n
+      refine ⟨v, get, ?_⟩
+      rw [ite_eq_right (by simp [stays])]
+      by_cases later : x ∈ ns
+      · obtain ⟨z, found, result⟩ := ih later
+        have same : z = v := by
+          by_cases owner : own = w.owner own x
+          · rw [show Root.binding own x = .binding (w.owner own x) x from congrArg (fun a => Root.binding a x) owner,
+                Store.root?_setRoot_self] at found
+            exact (Option.some.inj found).symm
+          · rw [Store.root?_setRoot_other _ _ (by simp [owner])] at found
+            exact Option.some.inj (found.symm.trans get)
+        subst z
+        simpa [stays] using result
+      · rw [rest.keeps _ (by intro y hy e; exact later ((Root.binding.inj e).2 ▸ hy))]
+        exact Store.root?_setRoot_self _ _ _
+    · obtain ⟨z, found, result⟩ := ih ((List.mem_cons.mp mem).resolve_left eq)
+      rw [Store.root?_setRoot_other _ _ (by simp [eq])] at found
+      rw [Store.root?_setRoot_other _ _ (by simp [eq])] at result
+      exact ⟨z, found, result⟩
+
+theorem handBack_lookup (plain : r.redirect = [])
+    (ran : execRow r (w.handBack own) t acc = .ok u evs ctl)
+    {inside : Option MemberAt} {a : ActId} {names : List String} {x : String}
+    (outer : w.outer = outerNames inside a names) (mem : x ∈ names)
+    (sent : x ∈ w.bound.filter fun n => (Place.binding own n).outsideCopies) :
+    ∃ v, t.root? (.binding own x) = some v ∧
+      u.root? (.binding (homeIn inside a x) x) =
+        if departing own v then t.root? (.binding (homeIn inside a x) x) else some v := by
+  simpa only [outer_owner (own := own) outer mem] using
+    (handBack plain ran).2.transfer sent
 
 /-- Control at the suspended starter, including one inside a member. -/
 def resume (inside : Option MemberAt) (fn : String) (pos : SPos) : SourcePt :=
@@ -125,7 +183,7 @@ theorem saved {pt : SourcePt} {lo hi : Int} {refs : List (String × Held)} {insi
     pt.sourcePhase = 2 ∧ pt.inside = inside ∧ c.between pt = false := by
   simp [SourcePt.sourcePhase, SourcePt.inside, SiteCode.between, role]
 
-private theorem prepared {names : List String} {home : String → ActId}
+theorem prepared {names : List String} {home : String → ActId}
     {args : List (String × Held)} {k : List (String × Held) → SourcePt}
     (h : execRow r (readRefs home names args (fun refs => .finish (.goto (k refs)))) t acc = .ok u evs ctl) :
     u = t ∧ ∃ refs, ctl = .goto (k refs) ∧ refs.map Prod.fst = args.map Prod.fst ++ names ∧
@@ -158,16 +216,16 @@ def withinFrame (inside : Option MemberAt) (a : ActId) (row : Row SourcePt) :=
 
 variable {inside : Option MemberAt}
 
-private theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
+theorem readIn (a : ActId) (n : String) (k : Held → Row SourcePt) :
     withinFrame inside a (.read (Place.binding a n) k) =
     .read (Place.binding (homeIn inside a n) n) fun v => withinFrame inside a (k v) := by
   cases inside <;> simp [withinFrame, MemberAt.row, MemberAt.place, Place.binding, homeIn]
 
-private theorem gotoIn (a : ActId) (p : SourcePt) :
+theorem gotoIn (a : ActId) (p : SourcePt) :
     withinFrame inside a (.finish (.goto p)) = .finish (.goto (backTo inside p)) := by
   cases inside <;> rfl
 
-private theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
+theorem refsIn (a : ActId) (names : List String) (args : List (String × Held))
     (k : List (String × Held) → SourcePt) :
     withinFrame inside a (readRefs (fun _ => a) names args (fun xs => .finish (.goto (k xs)))) =
     readRefs (homeIn inside a) names args (fun xs => .finish (.goto (backTo inside (k xs)))) := by

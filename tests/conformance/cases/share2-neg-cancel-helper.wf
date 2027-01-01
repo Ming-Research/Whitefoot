@@ -1,0 +1,11 @@
+fn change(state: &std::time::CancelState) -> result: unit writes(state.fired) {
+  set state^.fired = True();
+  return unit;
+}
+
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    change(state: s);
+  }
+  return unit;
+}

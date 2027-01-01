@@ -113,20 +113,13 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
-    COMPLETION_CONTRACT_HEADER, COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE,
-    COMPLETION_FILE_POSIX_HEADER, COMPLETION_FILE_POSIX_SOURCE, COMPLETION_LINUX_IO_URING_HEADER,
-    COMPLETION_LINUX_IO_URING_SOURCE, COMPLETION_RUNTIME_SOURCE, COMPLETION_SOCKET_ADDRESS_HEADER,
-    COMPLETION_WAIT_HOST_SOURCE, COMPLETION_WINDOWS_IOCP_HEADER, CanonicalLimits, CanonicalOutcome,
-    FLOOR_RUNTIME_SOURCE, FinalizeLimits, FinalizeOutcome, HOST_LINK_LIBRARIES,
-    HOST_OPTIMIZATION_ARGUMENTS, ORDINARY_VALUES_HEADER, ORDINARY_VALUES_LLVM,
-    ORDINARY_VALUES_SOURCE, OverlapLowering, ParseLimits, ParseOutcome, ResolutionOutcome,
-    SCHED_CORE_HEADER, SCHED_CORE_SOURCE, SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE,
-    SCHED_PRIM_HEADER, SCHED_PRIM_HOST_SOURCE, SemanticOutcome, SourceBundle, SourceInput,
-    SourceLimits, TerminalLimits, TerminalOutcome, WINDOWS_RUNTIME_HEADER, audit_canonical,
-    check_semantics_arithmetic_obligations, check_semantics_division_obligations,
+    CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome, HOST_LINK_LIBRARIES,
+    HOST_OPTIMIZATION_ARGUMENTS, OverlapLowering, ParseLimits, ParseOutcome, ResolutionOutcome,
+    SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits, TerminalOutcome,
+    audit_canonical, check_semantics_arithmetic_obligations, check_semantics_division_obligations,
     classify_terminals, compile as compile_program, emit_llvm, finalize, lower_checked,
-    module_requires_parallel_runtime, parse, resolve,
+    module_requires_parallel_runtime, parse, resolve, runtime_include_arguments,
+    runtime_unit_language,
 };
 
 /// Runs a program these tests compiled as `Command::output` does, but as an
@@ -544,7 +537,8 @@ fn compile_scripted_runtime_object(
     object: &Path,
 ) -> Vec<u8> {
     let mut command = clang();
-    command.arg("-std=c11");
+    let probe = crate::runtime_stack_probe_arguments().expect("the probe arguments resolve");
+    crate::runtime_unit_arguments(&mut command, directory, None, probe);
     for define in defines {
         command.arg(format!("-D{define}"));
     }
@@ -553,13 +547,8 @@ fn compile_scripted_runtime_object(
         reason = "host toolchain, not a test program"
     )]
     let output = command
-        .arg("-pthread")
-        .arg("-I")
-        .arg(directory)
-        .arg("-I")
-        .arg(directory.join("completion"))
         .arg("-x")
-        .arg(if name.ends_with(".ll") { "ir" } else { "c" })
+        .arg(runtime_unit_language(name))
         .arg(directory.join(name))
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
@@ -586,74 +575,23 @@ fn append_runtime_units_with_library_defines(
     static OBJECTS: LazyLock<ScriptedRuntimeObjects> =
         LazyLock::new(ScriptedRuntimeObjects::default);
 
-    let units = [
-        ("heap.c", crate::HEAP_SOURCE),
-        ("ordinary_values.h", ORDINARY_VALUES_HEADER),
-        ("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-        ("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-        ("sched/core.h", SCHED_CORE_HEADER),
-        ("sched/prim.h", SCHED_PRIM_HEADER),
-        ("sched/entry.h", SCHED_ENTRY_HEADER),
-        ("sched/core.c", SCHED_CORE_SOURCE),
-        ("sched/prim_host.c", SCHED_PRIM_HOST_SOURCE),
-        ("sched/entry.c", SCHED_ENTRY_SOURCE),
-        ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-        ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-        ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-        ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-        (
-            "completion/socket_address.h",
-            COMPLETION_SOCKET_ADDRESS_HEADER,
-        ),
-        (
-            "completion/linux_io_uring.h",
-            COMPLETION_LINUX_IO_URING_HEADER,
-        ),
-        ("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-        ("windows_runtime.h", WINDOWS_RUNTIME_HEADER),
-        ("completion/completion_runtime.c", COMPLETION_RUNTIME_SOURCE),
-        ("completion/wait_host.c", COMPLETION_WAIT_HOST_SOURCE),
-        ("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-        ("completion/file_posix.c", COMPLETION_FILE_POSIX_SOURCE),
-        ("completion/completion_bridge.c", COMPLETION_BRIDGE_SOURCE),
-        (
-            "completion/stop_signals.c",
-            crate::COMPLETION_STOP_SIGNALS_SOURCE,
-        ),
-        (
-            "completion/linux_io_uring.c",
-            COMPLETION_LINUX_IO_URING_SOURCE,
-        ),
-        ("concurrent_map.h", crate::CONCURRENT_MAP_HEADER),
-        ("concurrent_map_layout.h", crate::CONCURRENT_MAP_LAYOUT_HEADER),
-        ("concurrent_map.c", crate::CONCURRENT_MAP_SOURCE),
-        ("keyed_table.c", crate::KEYED_TABLE_SOURCE),
-    ];
-    std::fs::create_dir_all(directory.join("completion")).expect("stage completion directory");
-    std::fs::create_dir_all(directory.join("sched")).expect("stage scheduler directory");
-    for (name, source) in units {
-        let fixture_source = (name == "ordinary_values.c" && !library_fixture.is_empty())
-            .then(|| format!("{source}\n{library_fixture}\n"));
-        std::fs::write(directory.join(name), fixture_source.as_deref().unwrap_or(source))
+    let (units, compiled) = crate::runtime_build_files(needs_heap);
+    let mut artifacts = Vec::new();
+    for unit in units {
+        let path = directory.join(unit.relative_path);
+        std::fs::create_dir_all(path.parent().expect("runtime source directory"))
+            .expect("stage native source directory");
+        let fixture_source = (unit.relative_path == "ordinary_values.c"
+            && !library_fixture.is_empty())
+        .then(|| format!("{}\n{library_fixture}\n", unit.source));
+        std::fs::write(&path, fixture_source.as_deref().unwrap_or(unit.source))
             .expect("write ordinary library unit");
+        artifacts.push(path);
     }
     let custom_library = !library_defines.is_empty() || !library_fixture.is_empty();
-    let mut artifacts: Vec<_> = units
-        .into_iter()
-        .map(|(name, _)| directory.join(name))
-        .collect();
-    command
-        .arg("-I")
-        .arg(directory)
-        .arg("-I")
-        .arg(directory.join("completion"));
-    for (name, _) in units {
-        // `keyed_table.c` compiles the concurrent map in, as its host.
-        if name.ends_with(".h")
-            || name == "concurrent_map.c"
-            || (name == "heap.c" && !needs_heap)
-            || (name == "ordinary_values.c" && custom_library)
-        {
+    runtime_include_arguments(command, directory);
+    for name in compiled {
+        if name == "ordinary_values.c" && custom_library {
             continue;
         }
         let object = directory.join(format!("{name}.o"));
@@ -668,17 +606,17 @@ fn append_runtime_units_with_library_defines(
         // A scripted linked body interposes this library translation unit's
         // private dependencies. The WF module and native engine stay unchanged.
         let mut library = clang();
-        library
-            .arg("-std=c11")
-            .arg("-c")
-            .arg("-I")
-            .arg(directory)
-            .args(HOST_OPTIMIZATION_ARGUMENTS);
+        let probe = crate::runtime_stack_probe_arguments().expect("the probe arguments resolve");
+        crate::runtime_unit_arguments(&mut library, directory, None, probe);
+        library.arg("-c").args(HOST_OPTIMIZATION_ARGUMENTS);
         for define in library_defines {
             library.arg(format!("-D{define}"));
         }
         let object = directory.join("ordinary_values.o");
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "host toolchain, not a test program"
+        )]
         let reached = library
             .arg(directory.join("ordinary_values.c"))
             .arg("-o")
@@ -724,7 +662,14 @@ pub(super) fn build_linked_executable_with_library_defines(
     library_defines: &[String],
     directory: &Path,
 ) -> PathBuf {
-    build_linked_executable_with_library_fixture(llvm, host, defines, library_defines, "", directory)
+    build_linked_executable_with_library_fixture(
+        llvm,
+        host,
+        defines,
+        library_defines,
+        "",
+        directory,
+    )
 }
 
 /// Appends a test-only fixture to the staged ordinary library translation unit,
@@ -764,7 +709,16 @@ fn build_linked_executable_inner(
     }
     let module = directory.join("program.ll");
     let executable = directory.join("program");
-    std::fs::write(&module, llvm).expect("write backend test module");
+    let verification = crate::verify_llvm(directory, "program", llvm)
+        .map_err(|error| format!("could not run LLVM verification: {error}"))?;
+    if !verification.status.success() {
+        return Err(format!(
+            "LLVM verification failed:\n{}",
+            String::from_utf8_lossy(&verification.stderr)
+        ));
+    }
+    std::fs::remove_file(directory.join("program.verified.ll"))
+        .expect("remove verifier output before native link");
     let mut command = clang_link();
     // The dialect the driver names, for the same reason: a test link must not
     // compile the compiler-owned C units in a dialect the shipped one does not.
@@ -803,17 +757,12 @@ fn build_linked_executable_inner(
         let (sources, objects) = crate::native_test_support::append_runtime_objects(
             &mut command,
             directory,
-            Some("c11"),
             None,
             needs_heap,
         );
         staged_units.extend(sources);
         staged_units.extend(objects);
     } else {
-        let floor_unit = directory.join("wf_floor.c");
-        std::fs::write(&floor_unit, FLOOR_RUNTIME_SOURCE).expect("write the floor runtime");
-        command.arg("-x").arg("c").arg(&floor_unit);
-        staged_units.push(floor_unit);
         staged_units.extend(append_runtime_units_with_library_defines(
             &mut command,
             directory,
@@ -823,7 +772,10 @@ fn build_linked_executable_inner(
             needs_heap,
         ));
     }
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let compile = command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .args(HOST_LINK_LIBRARIES)
@@ -832,11 +784,10 @@ fn build_linked_executable_inner(
         .output()
         .expect("invoke host clang");
     if !compile.status.success() {
-        panic!(
-            "clang rejected emitted LLVM:\n{}\n{}",
-            String::from_utf8_lossy(&compile.stderr),
-            llvm
-        );
+        return Err(format!(
+            "clang link failed:\n{}",
+            String::from_utf8_lossy(&compile.stderr)
+        ));
     }
     std::fs::remove_file(&module).expect("remove backend test module");
     if let Some(path) = host_unit {
@@ -849,6 +800,64 @@ fn build_linked_executable_inner(
         std::fs::remove_dir(directory.join(staged)).expect("remove staged runtime directory");
     }
     Ok(executable)
+}
+
+#[test]
+fn backend_link_rejects_invalid_llvm_before_codegen() {
+    const MODULE: &str = "define i32 @wf_test_value(i1 %condition, i32 %input) {
+entry:
+  br i1 %condition, label %calculate, label %join
+calculate:
+  %value = add i32 %input, 1
+  br label %join
+join:
+  ret i32 %result
+}
+";
+    const HOST: &str = "#include <stdbool.h>\n\
+        extern int wf_test_value(bool, int);\n\
+        int wf__main_body(int argc, char **argv) { return wf_test_value(true, 0) != 1; }\n\
+        int main(void) { return wf__main_body(0, 0); }";
+
+    let directory = test_directory();
+    let valid = MODULE.replace(
+        "  ret i32 %result",
+        "  %result = phi i32 [ 0, %entry ], [ %value, %calculate ]\n  ret i32 %result",
+    );
+    build_linked_executable_inner(&valid, Some(HOST), &[], &[], "", &directory)
+        .expect("link the valid module");
+    let invalid = MODULE.replace("%result", "%value");
+    let error = build_linked_executable_inner(&invalid, Some(HOST), &[], &[], "", &directory)
+        .expect_err("refuse a value whose definition does not dominate its use");
+    std::fs::remove_dir_all(&directory).expect("remove backend test directory");
+    assert!(error.contains("LLVM verification failed"), "{error}");
+    assert!(error.contains("does not dominate all uses"), "{error}");
+}
+
+#[test]
+fn backend_link_reports_unresolved_host_symbol() {
+    const HOST: &str = "extern int wf_missing_backend_test_symbol(void);\n\
+        int wf__main_body(int argc, char **argv) { return wf_missing_backend_test_symbol(); }\n\
+        int main(void) { return wf__main_body(0, 0); }";
+    const TRAILER: &str = "; trailing LLVM input that would hide the linker diagnostic in CI\n";
+    let mut module = String::from("define void @wf_present_backend_test_symbol() { ret void }\n");
+    module.push_str(&TRAILER.repeat(2048));
+
+    let directory = test_directory();
+    let error = build_linked_executable_inner(&module, Some(HOST), &[], &[], "", &directory)
+        .expect_err("the valid host caller references a symbol missing from the link");
+    std::fs::remove_dir_all(&directory).expect("remove backend test directory");
+    assert!(error.contains("clang link failed"), "{error}");
+    assert!(error.contains("wf_missing_backend_test_symbol"), "{error}");
+    let lower = error.to_ascii_lowercase();
+    assert!(
+        lower.contains("undefined") || lower.contains("unresolved"),
+        "{error}"
+    );
+    assert!(
+        !error.contains(TRAILER.trim()),
+        "link failure dumped the LLVM module"
+    );
 }
 
 /// Runs one emitted module with exact argument bytes.
@@ -932,7 +941,10 @@ fn clang_link() -> Command {
 
 /// Returns the module as the host optimizer leaves it at the shipped level.
 fn host_optimized_module(llvm: &str) -> String {
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = clang()
         .arg("-x")
         .arg("ir")
@@ -1294,29 +1306,32 @@ fn main() -> status: std::process::ExitStatus pure {
     // tag at field 0 and each selected payload field with its own type.
     // Payload's union has three common padding bytes after its byte tag;
     // Compact's register-returned product keeps its byte tag store.
-    let initialized = |body: &str, ty: &str, tag: u32, prefix_width: u8, fields: &[(String, &str)]| {
-        assert!(
-            body.contains(&format!("store {ty} zeroinitializer, ptr %wf.result")),
-            "the baseline constructor initializes the complete result: {body}"
-        );
-        assert!(!body.contains("poison"), "{body}");
-        assert!(!body.contains("undef"), "{body}");
-        let tag_address = field_address(body, ty, 0).expect("the tag has a destination at field 0");
-        assert!(
-            body.lines()
-                .any(|line| line.trim() == format!("store i{prefix_width} {tag}, ptr {tag_address}")),
-            "the tag uses the expected union prefix or product leaf width: {body}"
-        );
-        for (address, field_type) in fields {
+    let initialized =
+        |body: &str, ty: &str, tag: u32, prefix_width: u8, fields: &[(String, &str)]| {
             assert!(
-                body.lines().any(|line| {
-                    line.trim().starts_with(&format!("store {field_type} "))
-                        && line.ends_with(&format!(", ptr {address}"))
-                }),
-                "each selected payload field is initialized: {body}"
+                body.contains(&format!("store {ty} zeroinitializer, ptr %wf.result")),
+                "the baseline constructor initializes the complete result: {body}"
             );
-        }
-    };
+            assert!(!body.contains("poison"), "{body}");
+            assert!(!body.contains("undef"), "{body}");
+            let tag_address =
+                field_address(body, ty, 0).expect("the tag has a destination at field 0");
+            assert!(
+                body.lines()
+                    .any(|line| line.trim()
+                        == format!("store i{prefix_width} {tag}, ptr {tag_address}")),
+                "the tag uses the expected union prefix or product leaf width: {body}"
+            );
+            for (address, field_type) in fields {
+                assert!(
+                    body.lines().any(|line| {
+                        line.trim().starts_with(&format!("store {field_type} "))
+                            && line.ends_with(&format!(", ptr {address}"))
+                    }),
+                    "each selected payload field is initialized: {body}"
+                );
+            }
+        };
     let union_constructors: [(&str, u32, &[&str]); 3] = [
         ("empty_payload", 0, &[]),
         ("number_payload", 1, &["i32"]),

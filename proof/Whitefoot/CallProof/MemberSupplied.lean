@@ -86,12 +86,38 @@ theorem RowPremises.supplied_source (R : RowPremises prog c r env ms p)
 
 variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
 
+/-- Local correspondence for a binding crossing a call member's boundary.
+The name occurs in the source region and
+the launch view contains the write at the same member index. -/
+def ReceiverListing (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p j t n : Nat)
+    (g : Frame SourcePt) (y : StrandId) (index : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  PassedHandBack c r env ms t n s x a →
+  ∀ d name, a.place = Place.binding d name → ¬ BegunFrom c env ms p (y, 0) d →
+    ∃ z fr w f outside, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
+      fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
+      c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
+      w.bound = boundRefs f w.region outside ∧ name ∈ w.bound ∧ w.owner x name = d ∧
+      ∃ u ∈ ((view.views g.point).member index).accesses, u.own = false ∧ u.use.writes = true ∧
+        (u.place = none ∨ ∃ q dest, u.place = some q ∧ launchDenotes view (ms j) g index q dest ∧
+          dest.covers (Place.binding (w.owner x name) name) = true)
+
+/-- A member that is a whole call statement hands back no binding of an
+activation outside it. A call ends no row of the member that could, and
+the statement itself binds no reference. -/
+def CallReturnsInside (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
+    SourceMember c.code g members k.index L.index true → CallNodes prog c env r ms p y →
+    ∀ t n s x a, t < p → BegunFrom c env ms p (y, 0) x → PassedHandBack c r env ms t n s x a →
+      ∀ d name, a.place = Place.binding d name → BegunFrom c env ms p (y, 0) d
+
 /-- The call induction step for a place passed to the member. Neither
 the ordinary body nor the supplied definition assumes the row claim
 of the current access in order to establish its read witness. -/
 theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
-    (end_ : MemberEndpoint c env J view (ms p))
+    (end_ : MemberRows c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
@@ -105,18 +131,49 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (functionRow : ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
+    (returns : ReceiverListing c env r view ms p j t n g y k.index s x a)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
       AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     ReadLayer view (ms p) (ms j) g y k a ∧
       (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
-  apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-    calls frames keeps readings
   have above := end_.actor R.run L jt lt ys made
+  by_cases transfer : PassedHandBack c r env ms t n s x a
+  · have crossing := transfer
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, name, _, _, path, _, place⟩ := crossing
+    have outside := (path.receiver R.run lt above passed place).2
+    have old := (path.atLaunch R.run lt above outside L.begins.begins L.begins.lt).1
+    obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, owner, u, mem, external, writes, target⟩ :=
+      returns transfer _ name place outside
+    rw [← owner] at place old
+    have listed : ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+      refine .inr ⟨?_, ?_⟩
+      · intro v l member origin site
+        rw [place]
+        exact (L.group R.run member origin site).not_old old name
+      · rw [ite_eq_right (show a.place.root.immutableB ≠ true by rw [place]; exact Bool.false_ne_true)]
+        refine ⟨u, mem, external, fun _ => writes, ?_⟩
+        rcases target with unresolved | ⟨q, dest, resolved, selected, covers⟩
+        · exact .inl unresolved
+        · exact .inr (.inl ⟨q, dest, resolved, selected, by rw [place]; exact covers⟩)
+    exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+
+  apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
+    calls frames keeps readings ⟨transfer, functionRow⟩
   by_cases supplied : SuppliedRun r ms p x
   · exact R.supplied_source L lt made named fresh above passed supplied
-  · exact R.ordinary_source L lt made named jt ys fresh above passed supplied join guarded summary
+  by_cases function : FunctionAt c env ms p x
+  · exact (R.ordinary_source L lt made named jt ys fresh above passed supplied function join guarded summary).resolve_right transfer
+  have other : x ≠ (y, 0) := by
+    intro same
+    subst x
+    exact functionRow (R.wrappers t n s (y, 0) a j st.id st g (y, 0) lt made named transfer
+      L.begins.begins L.begins.lt above passed function).1
+  obtain ⟨u, B, ut, below, _, _, used, proper, entry⟩ :=
+    R.nested_entry lt made named above calls passed transfer supplied other function
+  exact .inr ⟨other, u, B, ut, below, used, proper, entry⟩
 
 #print axioms RowPremises.supplied_source
 #print axioms MemberInputs.passed_step

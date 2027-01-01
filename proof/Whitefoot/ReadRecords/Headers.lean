@@ -48,7 +48,7 @@ def readRow (w : Where) (n : Tree) : Got (List STok) :=
 
 /-! ## What a `fn_decl` and a `fn_sig` share -/
 
-/-- The parameters, results, row, `waits` and contract of a `fn_decl` or a
+/-- The parameters, results, row, `waits`, `repeatable` and contract of a `fn_decl` or a
 `fn_sig`, `outer` being the names of the declaration around it that its
 clauses may use. -/
 def readSignature (cls : RootClass) (w : Where) (outer : Binders) (n : Tree) : Got FnSigW :=
@@ -59,7 +59,8 @@ def readSignature (cls : RootClass) (w : Where) (outer : Binders) (n : Tree) : G
     | none => ([], unreadNode w n)
   let names := (ps.1 ++ rs.1).map (·.name)
   let cs := readContract w { outer with values := outer.values ++ names } (child? n "contract_block")
-  ({ params := ps.1, results := rs.1, row := row.1, waits := writes n "waits", clauses := cs.1 },
+  ({ params := ps.1, results := rs.1, row := row.1, waits := writes n "waits",
+     repeatable := writes n "repeatable", clauses := cs.1 },
     ps.2 ++ rs.2 ++ row.2 ++ cs.2)
 
 /-! ## Generic lists -/
@@ -151,7 +152,7 @@ def readGenerics (w : Where) (list : Option Tree) : Got (List Generic) :=
 /-- The names a declaration's header writes that are not its own generic
 parameters, each with the field whose type it is in. A bound is no name of a
 declaration [FN-3] and stands in none. -/
-def clientNames (own : Binders) (field : Option String) (names : List Use) : List (Use × Option String) :=
+def clientNames (own : Binders) (field : Option (Option String × String)) (names : List Use) : List (Use × Option (Option String × String)) :=
   names.filterMap fun u =>
     match u.kind with
     | .path dom q =>

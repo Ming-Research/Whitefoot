@@ -21,7 +21,7 @@ theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
     (laws : StateLaws σ) (ws : WF s) (base : MeasuresTyped σ s w)
     (clauses : info.clausesFormed = true)
     (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f
-      (frameOf σ s (evalAll σ w s) entry now history) info.contract.result c)
+      (frameOf σ s (evalAll σ w s) entry now history) info.contract c)
     (selected : ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
       u.mapped m = some y → m.length u.root = none →
       ∃ x ty, Holds1 s w y x ty ∧ typedHeld σ (.owned x) ty = true)
@@ -41,7 +41,8 @@ theorem return_posts_typed {info : CallInfo σ} {s : State σ} {w : SValuation}
       cases tag with
       | some z => cases route
       | none =>
-        have ag := agrees (c, none) member (fun _ h => by cases h) _ _ checked
+        obtain ⟨past, revalidated⟩ := countHistory_exists laws info.contract f
+        have ag := agrees (c, none) member (fun _ h => by cases h) _ _ checked past revalidated
         cases body with
         | range => cases eq
         | rel out =>
@@ -100,7 +101,7 @@ theorem prepared_posts_typed {info : CallInfo σ} {s t : State σ} {w : SValuati
     (realized : ∀ b ∈ bs, ContractMeasures.Realized t w
       (frameOf σ t (evalAll σ w t) entry now history) b)
     (agrees : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f
-      (frameOf σ t (evalAll σ w t) entry now history) info.contract.result c)
+      (frameOf σ t (evalAll σ w t) entry now history) info.contract c)
     (selected : ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
       u.mapped m = some y → m.length u.root = none →
       ∃ x ty, Holds1 s w y x ty ∧ typedHeld σ (.owned x) ty = true) :

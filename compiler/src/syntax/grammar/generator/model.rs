@@ -109,6 +109,7 @@ pub fn fixed_terminal(spelling: &str) -> Pred {
         ("musttail", "Musttail"),
         ("spawn", "Spawn"),
         ("waits", "Waits"),
+        ("repeatable", "Repeatable"),
         ("loop", "Loop"),
         ("break", "Break"),
         ("continue", "Continue"),

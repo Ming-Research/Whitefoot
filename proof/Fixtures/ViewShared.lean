@@ -199,8 +199,8 @@ private def fieldItems := [localStruct, .decl access]
 private def fieldProgram := sharedProgram fieldItems
 private def fieldTyped := fieldProgram.typed fixtureParams l3Fixture
 private def owners (m : ModId) :=
-  [useAt file (.construct (.decl m "Hidden") ["x"]) 56 71,
-   useAt file (.field (.decl m "Hidden") "x") 82 85]
+  [useAt file (.construct (.decl m "Hidden") none ["x"]) 56 71,
+   useAt file (.field (.decl m "Hidden") none "x") 82 85]
 
 #guard clean l3Fixture fieldProgram unit
 
