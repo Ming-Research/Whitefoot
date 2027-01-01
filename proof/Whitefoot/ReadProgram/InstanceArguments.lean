@@ -69,6 +69,14 @@ theorem instances_decoded (passed : ModulesPass g.modules g.types sel p u) :
     exact substitutedPlain passed (walked.covered.scope defined) plain
       (.inl ⟨site, .inl written⟩) sub (.function _ _ _ _ hx part)
 
+/-- Typing a declaration leaves its scope as it was. -/
+theorem typeDecl_scope {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : Modules.ModId}
+    {f : Modules.FileId} {d : Modules.DeclView} {inv : Inventory} :
+    (typeDecl (NameScope.of pr l3 p m f d) inv).2.sc = NameScope.of pr l3 p m f d := by
+  obtain ⟨_, _, eq, _⟩ := (RootInstances.body (sc := NameScope.of pr l3 p m f d) (inv := inv) rfl).run
+    ((headerFaults (TCtx.of (NameScope.of pr l3 p m f d) inv)).run {}).2
+  exact congrArg TCtx.sc eq
+
 #print axioms instances_decoded
 
 end Kernel.ReadProgram

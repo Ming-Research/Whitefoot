@@ -186,6 +186,19 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     · intro h
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
+theorem application_call {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) :
+    ∃ call ∈ (outerOf b).calls, call.called = .inl (a, s) := by
+  simp only [outerOf] at mem
+  obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
+  refine ⟨call, hcall, ?_⟩
+  cases e : call.called with
+  | inr => rw [e] at named; contradiction
+  | inl pair =>
+    rw [e] at named
+    cases named
+    rfl
+
 /-- Deduplication keeps the application and its declaration together. -/
 theorem application_exact {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
     (mem : (a, s) ∈ (outerOf b).apps) : ExactApplication b.parts a s := by

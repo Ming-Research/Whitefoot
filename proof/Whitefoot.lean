@@ -3632,6 +3632,7 @@ public import Whitefoot.ReadProgram.Started
 public import Whitefoot.ReadProgram.Linkable
 public import Whitefoot.ReadProgram.LinkCapacity
 public import Whitefoot.ReadProgram.InstanceArguments
+public import Whitefoot.ReadProgram.WrittenArguments
 public import Whitefoot.ReadProgram.LinkArguments
 public import Whitefoot.ReadProgram.Installed
 public import Whitefoot.ReadProgram.WindowInstallation

@@ -267,28 +267,35 @@ private theorem filled_or (pr : Params) (l3 : L3Params) (m : ModId) (d : DeclVie
         exact .inl (by simp)
       · rw [List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq]
         exact ih
-  exact (lookup (p.readers f)).imp
-    (fun h => congrArg (fun x : Option Modules.DeclTyping => x.getD {}) h)
-    (fun h => congrArg (fun x : Option Modules.DeclTyping => x.getD {}) h)
+  rcases lookup (p.readers f) with h | h
+  · exact .inl (congrArg (fun x : Option Modules.DeclTyping => x.getD {}) h)
+  · exact .inr (congrArg (fun x : Option Modules.DeclTyping => x.getD {}) h)
 
 /-- The template of a call names no path but the callee its source writes. -/
 private theorem template_path {sc : NameScope} {nt k : Nat} {c : Modules.CallW} {ce : Modules.Callee}
     (h : calleeView sc nt k c = some ce) : ∀ q ∈ ce.paths, q = c.callee := by
-  have direct : functionView sc nt k c = some ce → ∃ xs ys, ce = .func c.callee xs ys := by
-    intro h
+  have direct : functionView sc nt k c = some ce → ∀ q ∈ ce.paths, q = c.callee := by
+    intro h q hq
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-    exact ⟨_, _, (Option.some.inj h).symm⟩
-  intro q hq
+    cases h
+    exact List.mem_singleton.mp hq
+  have formal (o : Option Nat) : o.map Modules.Callee.formal = some ce → ∀ q ∈ ce.paths, q = c.callee := by
+    intro h q hq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    cases hq
+  have operation (op : Modules.OpKind) (ty : TyRef) :
+      some (Modules.Callee.op op ty) = some ce → ∀ q ∈ ce.paths, q = c.callee := by
+    intro h q hq
+    cases h
+    cases hq
+  have absent : none = some ce → ∀ q ∈ ce.paths, q = c.callee := fun h => nomatch h
   unfold calleeView at h
   repeat' split at h
   all_goals first
-    | (obtain ⟨_, _, rfl⟩ := direct h
-       exact List.mem_singleton.mp hq)
-    | (obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-       cases hq)
-    | (cases h
-       cases hq)
-    | cases h
+    | exact direct h
+    | exact formal _ h
+    | exact operation _ _ h
+    | exact absent h
 
 /-- Typing supplies no path that its source does not write. -/
 theorem typed_references (pr : Params) (l3 : L3Params) (p : Modules.Program) (f : FileId) (m : ModId) :
@@ -501,7 +508,7 @@ private theorem typeRoot_iff (found : Modules.definitionOf p i.fn = some (m, f, 
   · rintro ⟨w, value, eq⟩
     exact ⟨_, w, ⟨m, f, d, found, rfl⟩, value, eq⟩
 
-private theorem definition_info (found : Modules.definitionOf p r = some (m, f, d)) :
+theorem definition_info (found : Modules.definitionOf p r = some (m, f, d)) :
     d ∈ (p.view f).decls ∧ d.kind = .func := by
   cases r with
   | prel => contradiction
@@ -1552,30 +1559,35 @@ private theorem applied_arguments {inv : Inventory} (actuals : ∀ t ∈ keyType
       (applied_arguments actuals ys (fun u hu => before u (List.mem_append_right _ hu)) bs hs t)
 end
 
-private theorem applied_walk (facts : UnitFacts pr l3 p u) (entry : Entry pr l3 p r)
-    (path : Walk (Calls pr l3 p) i j) :
-    Reachable pr l3 p r i → (∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t) →
+/-- A call hands on types that apply their declarations. -/
+theorem applied_step (facts : UnitFacts pr l3 p u) (covered : Covered pr l3 p i)
+    (before : ∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t) (step : Requests pr l3 p i j s) :
+    ∀ t ∈ keyTypes j.args, Applied (Inventory.ofProgram pr l3 p) t := by
+  obtain ⟨sc, a, body, call, sub⟩ := step
+  have v := scope_in (covered.scope body)
+  have written : ∀ t ∈ keyType a, Applied (Inventory.ofProgram pr l3 p) t := by
+    intro t ht
+    obtain ⟨b, part, ty⟩ := key_part ht
+    exact (checked_use facts v (s := s) (.inl call) b part t ty).1
+  have after := applied_argument before a written _ sub
+  rwa [keyType] at after
+
+private theorem applied_walk (facts : UnitFacts pr l3 p u) (path : Walk (Calls pr l3 p) i j) :
+    Covered pr l3 p i → (∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t) →
       ∀ t ∈ keyTypes j.args, Applied (Inventory.ofProgram pr l3 p) t := by
   induction path with
   | refl => exact fun _ h => h
-  | next x y _ step _ ih =>
-    intro reach before
-    refine ih (GeneratedProof.joinWalk reach (.next x y y step (.refl _))) ?_
-    obtain ⟨s, sc, a, body, call, sub⟩ := step
-    have v := scope_in (reachable_definition_scope facts.bound entry reach body)
-    have written : ∀ t ∈ keyType a, Applied (Inventory.ofProgram pr l3 p) t := by
-      intro t ht
-      obtain ⟨b, part, ty⟩ := key_part ht
-      exact (checked_use facts v (s := s) (.inl call) b part t ty).1
-    have after := applied_argument before a written _ sub
-    rwa [keyType] at after
+  | next _ _ _ step _ ih =>
+    intro covered before
+    obtain ⟨_, request⟩ := step
+    exact ih (covered.step request) (applied_step facts covered before request)
 
 /-- The sixth clause of ViewOf: every type a key holds, below its function
 actuals too, applies its declarations. -/
 theorem applied_actuals (facts : UnitFacts pr l3 p u) (entry : Entry pr l3 p r)
     (reach : Reachable pr l3 p r i) :
     ∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t :=
-  applied_walk facts entry reach (.refl _) fun _ h => by cases h
+  applied_walk facts reach (reachable_covered facts.bound entry (.refl _)) fun _ h => by cases h
 
 end Calls
 

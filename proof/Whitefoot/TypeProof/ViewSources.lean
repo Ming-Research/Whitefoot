@@ -423,6 +423,7 @@ theorem unit_facts (passed : ModulesPass pr l3 sel p u) : ∃ v, UnitFacts pr l3
 structure Walked (pr : Params) (l3 : L3Params) (p : Modules.Program) (i : Instance) : Prop where
   covered : Covered pr l3 p i
   complete : Complete pr l3 p i
+  applied : ∀ t ∈ keyTypes i.args, Applied (Inventory.ofProgram pr l3 p) t
 
 theorem Walked.root (passed : ModulesPass pr l3 sel p u) {m : Modules.ModId} {f : Modules.FileId}
     {d : Modules.DeclView} (hm : m ∈ p.unitModules) (hf : f ∈ p.implRecords m)
@@ -436,7 +437,7 @@ theorem Walked.root (passed : ModulesPass pr l3 sel p u) {m : Modules.ModId} {f 
     have h : (NameScope.of pr l3 p m f d).d.header.generics = [] := empty
     rw [header, h]
     rfl
-  refine ⟨root_covered scope ?_, rfl, fun dst atDecl => ⟨?_, rfl⟩⟩
+  refine ⟨root_covered scope ?_, ⟨rfl, fun dst atDecl => ⟨?_, rfl⟩⟩, fun _ h => by cases h⟩
   · change (d.kind == .func && d.header.generics.isEmpty) = true
     rw [kind, empty]
     rfl
@@ -451,7 +452,30 @@ theorem Walked.root (passed : ModulesPass pr l3 sel p u) {m : Modules.ModId} {f 
 theorem Walked.step (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
     (request : Requests pr l3 p i j s) : Walked pr l3 p j := by
   obtain ⟨_, facts⟩ := unit_facts passed
-  exact ⟨h.covered.step request, complete_step passed facts h.covered h.complete request⟩
+  exact ⟨h.covered.step request, complete_step passed facts h.covered h.complete request,
+    applied_step facts h.covered h.applied request⟩
+
+theorem Walked.reading (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
+    (body : Defined pr l3 p i.fn sc) : RootValues.Reading pr l3 p sc := by
+  obtain ⟨_, facts⟩ := unit_facts passed
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := h.covered.scope body
+  exact RootValues.readingOf passed facts.arguments facts.applications hm hd
+
+/-- The key of such an instance reads back its own arguments. -/
+theorem Walked.decoded (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
+    (body : Defined pr l3 p i.fn sc) :
+    instanceArgs (Inventory.ofProgram pr l3 p) (typeBinders sc.d.header.generics).length
+        (encoding.pack i).tys = some (typeParts i.args, constants i.args) ∧
+      instanceFns (Inventory.ofProgram pr l3 p) (encoding.pack i).fns = some (fnParts i.args) := by
+  obtain ⟨_, facts⟩ := unit_facts passed
+  have kinds := (h.complete.2 sc (.inl body)).1
+  have count : (typeBinders sc.d.header.generics).length = (typeParts i.args).length := by
+    obtain ⟨_, _, _, found, rfl⟩ := body
+    have record := definition_info found
+    exact (binder_counts facts.source record.1 record.2 kinds).1
+  rw [count]
+  exact encoding_faithful.2.2.2.2.2.2 _ i (formed_of passed facts.applications).declarations
+    h.complete.1 h.applied
 
 /-- The calls the typed record holds for such an instance are its requests. -/
 theorem Walked.calls (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
@@ -462,9 +486,7 @@ theorem Walked.calls (h : Walked pr l3 p i) (passed : ModulesPass pr l3 sel p u)
   refine recorded_calls facts h.covered (fun sc body => h.complete.2 sc (.inl body)) ?_ dst site
   intro sc body k c mem
   have scope := h.covered.scope body
-  have reading : RootValues.Reading pr l3 p sc := by
-    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := id scope
-    exact RootValues.readingOf passed facts.arguments facts.applications hm hd
+  have reading := h.reading passed body
   exact templates_of passed.source facts.arguments scope mem reading.checked
     (reads_call passed (scope_in scope) reading mem _)
 
