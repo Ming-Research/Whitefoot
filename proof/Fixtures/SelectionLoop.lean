@@ -4,6 +4,7 @@ import Fixtures.DeclaredPlaces
 import Fixtures.MapMeasures
 import Fixtures.StatePlacesTesting
 import Whitefoot.Safety
+import Whitefoot.StateProof.Header.Differs
 
 /-!
 # A loop that selects a map's entries by a rebound key set [PRE-1, MSR-1, REF-1, REF-2]
@@ -24,6 +25,44 @@ caller's map and key sets. The smaller programs change one thing each. The case'
 namespace SelectionLoop
 
 open Kernel Fixture DeclaredPlaces
+
+/-! ## A payload write under a wildcard entry [STATE-3, STATE-5]
+
+As in eff1-pos-entries-indexed-payload-row-one-object, the selected
+entry holds Some(7), then Some(41). At the slot sequence the changed
+path has two steps, any key followed by the payload. It cannot name
+the slot sequence itself or the tag of the entry. -/
+
+section
+open StateProof
+
+private def cellsAt97 (v : Int) : Owned :=
+  .keyed (.cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false))
+
+example : (cellsAt97 7).setAt [Sparse.index [97], 0] (some (.int 8 false 41)) =
+    some (cellsAt97 41) := by rfl
+
+example : (cellsAt97 7).at? [Sparse.index [97]] ≠ (cellsAt97 41).at? [Sparse.index [97]] ∧
+    ((cellsAt97 7).at? [Sparse.index [97]]).bind Owned.tag? =
+    ((cellsAt97 41).at? [Sparse.index [97]]).bind Owned.tag? := by
+  constructor
+  · change some (Owned.agg false 1 (.full (.int 8 false 7) .nil)) ≠
+      some (Owned.agg false 1 (.full (.int 8 false 41) .nil))
+    intro eq
+    cases eq
+  · rfl
+
+/-- Even admitting every change below any entry cannot relate these
+two contents in the aggregate-only header comparison. -/
+example (N R : PlaceSet) (above : ¬ N []) :
+    ¬ DiffersAt N R (cellsAt97 7) (cellsAt97 41) := by
+  intro d
+  rcases d.plain (fun _ _ _ eq => by cases eq) with here | eq
+  · exact above here
+  · unfold cellsAt97 at eq
+    cases eq
+
+end
 
 private def path : System.FilePath :=
   "../tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf"
