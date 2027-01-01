@@ -2318,6 +2318,8 @@ public import Whitefoot.SafetyProof.CaptureTurns
 public import Whitefoot.SafetyProof.ChosenAnswers
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.HistorySupport
+public import Whitefoot.SafetyProof.SourceBindings
+public import Whitefoot.SafetyProof.EdgesSupported
 public import Whitefoot.SafetyProof.ReaderReturns
 public import Whitefoot.SafetyProof.ArrivalPaths
 public import Whitefoot.SafetyProof.States

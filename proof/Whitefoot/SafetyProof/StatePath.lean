@@ -92,6 +92,21 @@ structure LoopRepeated (row : List RowEntry) (alive : String → Prop) (derive :
   cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row alive enter s h nexts a u ∧
     HeaderSelections row alive derive enter h u
 
+/-- The result `result`, with the callee's parameters and its history, is one the
+return of a call admits: every covered argument valuation compares it with the
+store the call left, and the acts after the call were taken from it. Another
+result may be admitted too. -/
+structure ReturnAdmits (st : State σ) (info : CallInfo σ) (after : List (Act σ)) (args : SValuation → Prop)
+    (a1 a2 : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting)
+    (view : σ.History) : Prop where
+  call : ∀ v, args v → CoversUnder σ st a1 v →
+    CallReturned σ st info v a1 { a2 with history := view } params result ∧ ReturnArgs σ st info v params
+  entry : ResultEntry σ info result
+  posts : PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store view)
+  invs : InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store view)
+  rest : ∃ b out, ActsTaken σ (callContinuation σ st info) after a2 b (FromCall st info a1 a2 result.held args) out ∧
+    ∃ z, out z
+
 /-- The edges an activation took to an arrival at a point, with the loops it
 is inside there. An edge may leave loops. Only a header's edge adds one, and a
 back edge replaces the visit it starts from. -/
@@ -156,7 +171,7 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
       (∀ before info after, SymCode.into c q = .continuation p before info after →
         ActsSupport row id s before a prior ∧
         ∀ u params result view, args u → CoversUnder σ (s.applyAll before) a1 u →
-          CallReturned σ (s.applyAll before) info u a1 { a2 with history := view } params result →
+          ReturnAdmits (s.applyAll before) info after args a1 a2 params result view →
           ReturnCuts row alive (s.applyAll before) info u a1 a2 ∧
           ActsSupport row id (callContinuation σ (s.applyAll before) info) after a2
             (FromCall (s.applyAll before) info a1 a2 result.held args)) →
@@ -470,7 +485,8 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨w, raw, traceAfter, argsAfter⟩ := ret.afterActs rules.laws rules.cells last ok.2
         (fun act mem => shape act (List.mem_append_right _ mem))
       obtain ⟨support, rest⟩ := cuts _ _ _ edge
-      obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered done
+      obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered
+        ⟨call, res, posts, invs, _, _, last, w, raw.input⟩
       have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support)
         ⟨cut.apart, fun r d h old new ty formal tracked cap root typed ver diff => by
           obtain ⟨there, paths⟩ := cut.changed r d h old new ty formal tracked cap root typed ver diff
