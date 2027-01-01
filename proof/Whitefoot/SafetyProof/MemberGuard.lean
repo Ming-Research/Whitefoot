@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ConcurrencyProof.OwnStep
 public import Whitefoot.DescribeProof.FirstReads
 public import Whitefoot.MemberSteps
 public import Whitefoot.SiteSeparation
@@ -338,6 +339,62 @@ theorem hiddenDirect {code : Started SiteCode} {env : Env} {ms : Nat → Machine
     (show fn ∈ code.code.base.source.fns from List.mem_of_find?_eq_some found)
   exact DescribeProof.FirstReads.hidden_hashed label pos ((SourceNames.scopeAt names atPos).lookup scope)
 
+/-- A new strand's redirect sources already had live homes before the
+strand's number was allocated. Later turns preserve the redirect table. -/
+theorem localDirect {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i : Nat} {s : StrandId} {z : Strand SourcePt} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (le : i ≤ p) (look : (ms i).strand? s = some z)
+    (act : ActId) (x : String) (own : s <+: act.1) :
+    z.reached (Place.binding act x) = Place.binding act x := by
+  suffices all : ∀ t ≤ p, ∀ y ∈ (ms t).strands, y.id <+: act.1 →
+      y.reached (Place.binding act x) = Place.binding act x by
+    exact all i le z (List.mem_of_find?_eq_some look) (by rw [Lineage.foundId look]; exact own)
+  intro t
+  induction t with
+  | zero =>
+    intro _ y mem _
+    rw [run.1] at mem
+    cases List.mem_singleton.mp mem
+    rfl
+  | succ t ih =>
+    intro bound y mem under
+    have upto := Nat.le_of_succ_le bound
+    obtain ⟨src, step⟩ := run.2 t bound
+    have state := FrameReach.struct_reaches (run.started upto)
+    rcases FrameReach.taken state.inv state.nd state.org step with
+      ⟨same, _⟩ | ⟨old, next, new, gone, born, get, moved, _⟩
+    · rw [same] at mem
+      exact ih upto y mem under
+    rcases moved.strands y mem with rfl | ⟨was, _⟩ | child
+    · rw [moved.id] at under
+      have direct := ih upto old (List.mem_of_find?_eq_some get) under
+      rw [Strand.reached, Strand.reach_redirect, moved.redirect]
+      rwa [Strand.reached, Strand.reach_redirect] at direct
+    · exact ih upto y was under
+    apply Classical.byContradiction
+    intro hit
+    have found : (ms (t+1)).strand? y.id = some y :=
+      OwnStep.find?_of_nodup (FrameReach.struct_reaches (run.started bound)).nd mem
+    obtain ⟨l, lt, parent, g, _, _, _, _, _, turn, site, _, _, home, _⟩ :=
+      redirectCandidate run bound found act x hit
+    have earlier := Nat.le_of_lt_succ lt
+    have before := Nat.le_trans earlier upto
+    have reach := run.started before
+    obtain ⟨_, _, raw⟩ := stepBy_next turn
+    obtain ⟨_, ⟨other, lookup, active⟩, _⟩ := stepStrand_next_shape raw
+    obtain rfl := Option.some.inj (site.1.symm.trans lookup)
+    obtain ⟨fs, frames⟩ := site.2.2.2.1
+    have live : act ∈ (ms l).store.acts := by
+      rw [home]
+      exact (inputs.alignedAt run before).homeLive reach x parent g fs site.1 active frames
+    have inv := FrameStep.inv_reaches reach (FrameStep.inv_start code)
+    have used := (inv.acts act live).2.above under
+    exact (FrameReach.Struct.moved_born moved y child).fresh
+      (FrameStep.reservedGrow used (startsGrow (run.reaches earlier upto) inv))
+
+#print axioms localDirect
+
 section
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
@@ -461,6 +518,18 @@ theorem guardUpper {bound : List (String × Owned)}
   have same := guardUnchanged inputs run L atSite loop found lookup counter caller here changed stable x direct quiet
   exact same.symm.trans (guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable).2.2.1
 
+/-- A counter local to the starter has no inherited copy. -/
+theorem guardLower (own : st.id <+: (homeIn inside g.act n.root).1) :
+    let d := Place.binding (homeIn inside g.act n.root) n.root
+    (∀ l, i.val < l → l < j → ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver d = false) →
+    (ms j).store.get? d = some (.owned (.int 64 false lo)) := by
+  intro d quiet
+  have direct := localDirect inputs run (Nat.le_of_lt (Nat.lt_trans i.isLt L.begins.lt))
+    here (homeIn inside g.act n.root) n.root own
+  have same := guardUnchanged inputs run L atSite loop found lookup counter caller here changed stable
+    n.root direct quiet
+  exact same.symm.trans (guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable).2.1
+
 /-- Other binding roots may be witnessed by an earlier word in the same activation. -/
 theorem guardPast :
     ∀ d : Place, (∀ act name, d.root = .binding act name →
@@ -558,5 +627,6 @@ theorem siteRootLive {code : Started SiteCode} {env : Env} {ms : Nat → Machine
 
 #print axioms hiddenDirect
 #print axioms guardUpper
+#print axioms guardLower
 
 end Kernel.MemberEntry

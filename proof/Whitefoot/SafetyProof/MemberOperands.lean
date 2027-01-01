@@ -63,7 +63,7 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof StateProof StateProof.HeaderBinder
 
-private theorem startsGrow {code : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+theorem startsGrow {code : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     (path : Reaches code env m n) (inv : FrameStep.Inv m) (o : StrandId) :
     (m.counts o).started ≤ (n.counts o).started := by
   induction path with
