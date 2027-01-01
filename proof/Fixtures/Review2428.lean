@@ -270,3 +270,38 @@ def nominalSize (dir : String) := underRoot dir
 #guard execute (nominalSize "x#~ ?^&$") == "3"
 
 end Kernel.ReadProgram.Fixtures.Review2428
+
+namespace Kernel.ReadProgram.Fixtures.Review2428
+
+/-- The caller has an instance key containing the directory. Both calls
+select the same external declaration with opposite argument orders. -/
+def hostProgram (dir : String) : SourceProgram :=
+  let root := [dir]
+  let std := Reader.stdDir
+  Modules.Fixtures.Forms.inputOf (.graph root) [root, std, std ++ ["a"]]
+    [((root, "modules.wfg"), "pkg: [std::a];\n\nentry main = pkg::run;\n"),
+     ((root, "module.wfm"), "public fn run() -> result: u64 pure doc \"Runs.\";\n"),
+     ((root, "main.wf"),
+       "fn ask(x: u64, y: u64) -> result: u64 pure {\n  let a = std::a::probe(p: x, q: y);\n  let b = std::a::probe(p: y, q: x);\n  return b;\n}\n\nfn run() -> result: u64 pure {\n  let n = ask(x: 3_u64, y: 7_u64);\n  return n;\n}\n"),
+     ((std, "modules.wfg"), "pkg::a: [];\n"),
+     ((std ++ ["a"], "module.wfm"),
+       "public fn probe(p: u64, q: u64) -> result: u64 pure doc \"Asks.\";\n")]
+
+def hostTrace (dir : String) : Bool := Id.run do
+  let p := hostProgram dir
+  let .ok r := readParallel (choose p) p | return false
+  let word := Owned.int 64 false
+  let env : Env := { inputs := { hostOutcome := fun _ k => .owned (word (if k == 0 then 11 else 19)) } }
+  let .ended [.owned (.int 64 false 19)] m := Kernel.runFrom r.code env 500 (startWith r.code {}) | return false
+  let calls := m.trace.toList.filterMap fun e => match e.kind with
+    | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
+    | _ => none
+  let host : Modules.Inst := ⟨.decl ⟨Reader.stdDir, ["a"]⟩ "probe", [], []⟩
+  let key := String.ofList ('@' :: ReadRecords.instanceChars host [])
+  return calls == [(key, [word 3, word 7], 0, .owned (word 11), []),
+                   (key, [word 7, word 3], 1, .owned (word 19), [])]
+
+#guard hostTrace "dir"
+#guard hostTrace "x#~ ?^&$"
+
+end Kernel.ReadProgram.Fixtures.Review2428

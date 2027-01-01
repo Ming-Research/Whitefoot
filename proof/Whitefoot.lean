@@ -12,6 +12,7 @@ public import Whitefoot.ReadProgram.RowFit
 public import Whitefoot.ReadProgram.BinaryResult
 public import Whitefoot.ReadProgram.Released
 public import Whitefoot.ReadProgram.AtomicReading
+public import Whitefoot.ReadProgram.HostIdentity
 public import Whitefoot.ReadProgram.InventoryNames
 public import Whitefoot.ReadProgram.JudgedKeys
 public import Whitefoot.ReadProgram.ReadingEvidence
