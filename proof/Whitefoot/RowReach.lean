@@ -342,8 +342,8 @@ private theorem reach_entries (cl : WalkReach T G) (S : Bindings T act N) {k : P
   | range b es ks =>
     obtain ⟨m, keyed⟩ := b
     cases keyed with
-    | false => exact cl.outside _
-    | true =>
+    | some _ => exact cl.outside _
+    | none =>
       exact hk _ _ (S.under (p := m) _ (hh m (range_places.mpr (.inr (.inl rfl)))))
         fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 
@@ -624,7 +624,6 @@ private theorem reach_operands (cl : WalkReach T G) (S : Bindings T act N) (prm 
       · have hp : ∀ p, n.kids = [p] → Starts N scope p := fun p e =>
           hn.kid (by rw [e]; exact List.mem_singleton.mpr rfl)
         split
-        · next measure => exact place _ _ ((hp _ (by assumption)).measured measure) fun _ _ => hk _ (owned_within _)
         · next measure =>
           exact place _ _ ((hp _ (by assumption)).measured measure) fun q hq =>
             cl.read (S.under (p := q.place) _ (ref_target hq)) hk
