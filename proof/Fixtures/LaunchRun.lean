@@ -1689,7 +1689,8 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.R
     let source := R.source src
     let sp := siteStateParams source prm
     let c := siteSym prm source fn
-    (∀ settled core, c.table = (buildFn prm sp source fn settled).table →
+    (∀ settled (core : List (SPt × Into (siteStateSetting source) SPt)),
+      c.table = (buildFn prm sp source fn settled).table →
       c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
       (∀ e ∈ liveEdges prm sp source fn, SPt.of e.dst ∈ core.map (·.1)) ∧
       ∀ x ∈ fnPointsOnEdges prm sp source fn ++
