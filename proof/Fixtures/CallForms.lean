@@ -168,11 +168,12 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let prm := withCancellationReleases tc (typed (params handles)) owners
   -- A selected supplied definition takes precedence over a provisional
   -- operation row. Use the same resolution to collect sites and run them.
-  let prm := { prm with callee := fun source path =>
-    match prm.callee source path with
+  let selected (src : Source) (path : List String) : Callee :=
+    match prm.callee src path with
     | .operation name =>
       if picks.any (·.1 == name) then .external name else .operation name
-    | other => other }
+    | other => other
+  let prm := { prm with callee := selected }
   let calls ← namedCalls src noEnd picks prm (order.getD (List.range picks.length))
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src := code.withDeclarations src calls, code,
