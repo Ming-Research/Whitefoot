@@ -680,3 +680,40 @@ example {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
   exact MemberEntry.checkedSibling rules prm f outer first here ordered cut entrance outside checked look point
 
 end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.CallProof Kernel.SiteSteps Kernel.StateProof
+
+/-- The same member index selects both the real binding and the valuation
+of the private header. There is no caller-supplied index bound or fresh home. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Launch.Entries SourcePt} {cs : List Cell}
+    {q : SourcePt} {y : StrandId} {k : MemberKey} {witness : Witness R}
+    {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : MemberEntry.BirthValues witness src start received run L)
+    {site : SourceSite} (atSite : (R.code src).siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : (R.code src).base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting (R.code src).base.source))} {h : HeaderInfo}
+    (lookup : (siteSym (R.code src).base.params (R.code src).base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {lower upper : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lower,upper)) refs inside))
+    {row : List RowEntry} {alive : String → Prop} {prior : SValuation → Prop} {v : SValuation}
+    {n : Counted} :
+    let source := (R.code src).base.source
+    let c := soloCode (R.code src).base.params source fn (site.outer ++ [.iteration site.first])
+    let derive := siteDerivationFor source c
+    SiteRules source → ∀ (enter : SiteState source) (a : ArrivalAt (siteStateSetting source)),
+    SitePoint row alive enter a prior v → CountedRange derive enter a h n lower upper →
+    (∀ r ∈ enter.roots, ∀ d, a.place r.1 = some d →
+      ∃ i ≤ j, (ms i).store.rootExists d.root = true) →
+    let z := lower + k.index
+    (ms (j+1)).store.root? (.binding (y,0) n.root) = some (.owned (.int 64 false z)) ∧
+    ∃ w, SitePoint row alive (header _ derive enter (alone h)).readMeasures (launchedAt a y n.root z)
+      (FromLaunch enter a prior) w ∧ KeepsInputs enter v w ∧
+      ∀ node ∈ enter.nodes, node ∈ (header _ derive enter (alone h)).readMeasures.nodes :=
+  MemberEntry.indexedPoint values atSite loop found lookup caller
+
+end LaunchRun
