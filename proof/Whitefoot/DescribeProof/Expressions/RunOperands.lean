@@ -363,7 +363,9 @@ private theorem slice_through (laws : StateLaws σ) (wf : st.WellFormed = true)
     cases cap : t.capture with
     | plain =>
       change contentIn (evalAll σ v st) (st.canon (t.capture.source (st.canon ref))) = _ at value
-      rw [cap, Capture.source, canon_of_has wf present] at value
+      rw [cap] at value
+      change contentIn (evalAll σ v st) (st.canon (st.canon ref)) = _ at value
+      rw [canon_of_has wf present] at value
       have run := selected_range_run wf known present value selected
       rw [cap] at run
       cases run
@@ -379,7 +381,7 @@ private theorem slice_through (laws : StateLaws σ) (wf : st.WellFormed = true)
   unfold State.placeTy at result
   rw [elem] at result
   dsimp only at result
-  rw [typed, Option.bind_some, if_pos entries] at result
+  rw [typed, Option.bind_some, ite_eq_left entries] at result
   exact notCount (Option.some.inj result.symm)
 
 open StateProof.ValueActs in
