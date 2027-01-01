@@ -127,7 +127,13 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 open Kernel.SafetyControls (isAccept)
 
 -- Probe the front end separately from the chapter checks.
-#guard [graphProgram,entries].map frontChecks ==
-  [(true,[true,true,true],false),(true,[false,true,true],true)]
+def adjacentEntries : SourceProgram :=
+  { entries with records := (([], "modules.wfg"), .graph,
+      bytesOf "pkg: [std::process];\n\nentry one = pkg::first;\nentry two = pkg::second;\n") ::
+      entries.records.tail }
+
+#guard frontChecks graphProgram == (true, [true,true,true], false)
+#guard frontChecks adjacentEntries == (true, [false,true,true,true,true], true)
+#guard frontChecks entries == (true, [true,true,true,true,true], true)
 
 end ProgramReader

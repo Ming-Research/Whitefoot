@@ -1,6 +1,9 @@
 module
 
 public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.ReadProgram.ReaderLinks
+public import Whitefoot.ReadProgram.ViewBounds
+public import Whitefoot.ReadProgram.CellLaws
 public import Whitefoot.ReadRecords.ProgramProof
 public import Whitefoot.ChapterSettingProof.OwnTypes
 public import Whitefoot.CallProof.WrapperReads
@@ -806,3 +809,65 @@ theorem raceFree (p : Pieces R read) : R.RaceFree :=
   fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.2
 
 end Kernel.SafetyAssembly
+
+namespace Kernel.SafetyAssembly.Input
+open ReadProgram
+
+attribute [local irreducible] ReadProgram.project
+
+/-- The reverse lookup checked by nodeOf bounds the selected node
+in the body read from the very same part. -/
+private theorem mappedBody {g : ReadProgram.Given} {std : Modules.DirId} {src : SourceProgram}
+    (ok : (reader g std).Accepts src) {pt : SourcePt} {k j : Nat}
+    (node : (ReadProgram.project g src).code.nodeOf (ReadProgram.project g src).calls.points.bodies pt = some (k, j)) :
+    ∃ b, ((reader g std).bodies src)[k]? = some b ∧ j < b.nodes.length := by
+  obtain ⟨_, part, get⟩ := node_name (r := ReadProgram.project g src) node
+  refine ⟨part.body, part_body (functions_read (calls_read ok)).2.1 get, ?_⟩
+  unfold SiteCode.nodeOf at node
+  obtain ⟨⟨a, n⟩, _, rest⟩ := Option.bind_eq_some_iff.mp node
+  obtain ⟨_, back, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp rest
+  cases eq
+  change (ReadProgram.project g src).code.sourceAtNode (ReadProgram.project g src).calls.points.bodies _ _ = some _ at back
+  unfold SiteCode.sourceAtNode at back
+  rw [get] at back
+  simp [guard] at back
+  obtain ⟨_, checked, _⟩ := Option.bind_eq_some_iff.mp back
+  split at checked
+  · assumption
+  · cases checked
+
+variable {g : ReadProgram.Given} {std : Modules.DirId}
+
+/-- The signature, modes and nonempty body all follow from one accepted
+reading and its point lookup. The caller does not supply a body witness. -/
+theorem processOfMappedEntry (i : Input (reader g std)) (d : Reading (reader g std))
+    (entry : d.nodes (Code.entry i.code) = some (0, 0))
+    (nodes : d.nodes.node = (ReadProgram.project g i.src).code.nodeOf
+      (ReadProgram.project g i.src).calls.points.bodies) : i.ProcessReading d := by
+  obtain ⟨sig, named, _⟩ := i.base.entry.1
+  obtain ⟨_, _, _, b, _, _, _, _, _, first, shape, _, modes⟩ := acceptedProcessBody i.accepts named
+  have atEntry : d.nodes.node (Code.entry i.code) = some (0, 0) := entry
+  rw [nodes] at atEntry
+  obtain ⟨other, get, positive⟩ := mappedBody i.accepts atEntry
+  have eq := Option.some.inj (get.symm.trans first)
+  subst other
+  refine ⟨b, _, first, positive, shape, ?_, entry⟩
+  intro s hs
+  have same := Option.some.inj (hs.symm.trans named)
+  subst s
+  exact modes
+
+theorem initialOfMappedEntry (i : Input (reader g std)) (d : Reading (reader g std))
+    (layout : i.EntryLayout) (entry : d.nodes (Code.entry i.code) = some (0, 0))
+    (nodes : d.nodes.node = (ReadProgram.project g i.src).code.nodeOf
+      (ReadProgram.project g i.src).calls.points.bodies) : i.Initial (i.startReading d) := by
+  obtain ⟨_, _, first, positive, shape, modes, _⟩ := i.processOfMappedEntry d entry nodes
+  obtain ⟨_, _, _, _, initial, _⟩ := initialReading (i := i) (d := d)
+    layout.program layout.names entry (lawful_cells i.accepts) first positive shape modes
+  exact initial
+
+#print axioms processOfMappedEntry
+#print axioms initialOfMappedEntry
+
+end Kernel.SafetyAssembly.Input

@@ -39,9 +39,25 @@ def processPoint (name : String) :=
   let pt : SourcePt := Code.entry (a.code p)
   (checksPass a p, r.mapping.name 0, pt.fn, r.code.nodeOf r.calls.points.bodies pt, (a.layout p).site pt)
 
-#guard processGraph.binds && hostRecords processGraph && processGraph.records.all record
-#guard ["first","second","third"].all fun name =>
-  processPoint name == (true, "main", "main", some (0, 0), some ("main", 0))
+#guard processGraph.binds
+#guard hostRecords processGraph
+#guard processGraph.records.all record
+
+#eval show IO Unit from do
+  for name in ["first", "second", "third"] do
+    let actual := processPoint name
+    unless actual == (true, "main", "main", some (0, 0), some ("main", 0)) do
+      let g := inputs processGraph (selecting name).entry 64
+      let a := reader g stdDir
+      let unread := match readParallel g processGraph with
+        | .error es => reprStr (es.map ReadBodies.UnreadForm.form)
+        | .ok r => reprStr (r.unread.map ReadRecords.Unread.form)
+      let verdict := match moduleVerdict a processGraph with
+        | .accept => "accepted"
+        | .reject e => e.rule
+        | .input why => why
+        | .unfinished => "unfinished"
+      throw <| IO.userError s!"{name} {reprStr actual}, modules {verdict}, readable {a.readable processGraph}, unread {unread}"
 #guard match moduleVerdict (programReader processGraph (selecting "main").entry 64) processGraph with
   | .reject r => r.rule == "PROG-3" && r.site.file == Modules.Fixtures.Forms.mainFile
   | _ => false

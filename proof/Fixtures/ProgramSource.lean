@@ -337,7 +337,7 @@ open Kernel.Modules.Reader (stdDir)
 The process function has an interface and no source body. -/
 def entryGraph (secondResult : String) (extra : String := "") (aliases : String := "") : SourceProgram :=
   inputOf (.graph []) [[], stdDir, stdDir ++ ["process"]]
-    [(([], "modules.wfg"), "pkg: [std::process];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
+    [(([], "modules.wfg"), "pkg: [std::process];\n\nentry one = pkg::first;\n\nentry two = pkg::second;\n"),
      ((stdDir, "modules.wfg"), "pkg::process: [];\n"),
      ((stdDir ++ ["process"], "module.wfm"),
       "public opaque nocopy struct ExitStatus {\n}\n\npublic struct Inputs {\n  drivers: u64;\n}\n\npublic fn exit_status(code: u8) -> result: ExitStatus pure doc \"Reports code.\";\n"),
