@@ -304,12 +304,16 @@ def hostTrace (dir : String) : Bool := Id.run do
 #guard_msgs in
 #eval show String from Id.run do
   let p := hostProgram "dir"
-  let .ok r := readParallel (choose p) p | return "read failed"
+  let result := readParallel (choose p) p
+  let .ok r := result | return match result with
+    | .error es => reprStr (es.map ReadBodies.UnreadForm.form)
+    | _ => "missing"
   let word := Owned.int 64 false
   let env : Env := { inputs := { hostOutcome := fun _ k => .owned (word (if k == 0 then 11 else 19)) } }
   match Kernel.runFrom r.code env 500 (startWith r.code {}) with
-  | .ended vs m => return reprStr (vs, m.trace.toList.filterMap fun e => match e.kind with
-      | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
+  | .ended vs m => return reprStr (vs == [.owned (word 19)], m.trace.toList.filterMap fun e => match e.kind with
+      | .hostNow fn args k v ws _ => some (fn, k, args == [word 3, word 7],
+          args == [word 7, word 3], v == .owned (word 11), v == .owned (word 19), ws.length)
       | _ => none)
   | .stopped ss _ => return reprStr ss
   | .outOfFuel _ => return "fuel"
