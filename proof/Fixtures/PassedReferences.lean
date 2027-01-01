@@ -711,7 +711,7 @@ private def writtenSlot (moved : String) : Except String (Bool × Bool × Bool �
     unless pt.fn == "put" do continue
     let some (.ref q ks) := args.lookup "slot" | throw "not one selected place"
     let [a] := (RowEvent.accesses events).filter (·.kind == .consume) | throw "no unique move"
-    let (ok, coarse) ← effectsAt src m f "put" args events false
+    let (ok, coarse) ← effectsAt code.params src m f "put" args events false
     let ended := (Held.ref q ks).endedBy (.consume a.place)
     unless sameHeld (m.store.get? q) (some (.owned (.int 64 false 8))) do throw "wrong initial slot"
     let wrote := ms.any fun n => n.trace.toList.any fun e => match e.kind with
