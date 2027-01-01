@@ -23,6 +23,10 @@ declaration of an accepted program has the spelling of a constant that is
 visible where it is declared [TYPE-6], except a name a clause binds for
 itself, which the walk carries.
 
+A `move` of a place whose type at the instance has copy is written as a read
+of the place, which is the copy it denotes there [FN-2]. So no later reader
+asks whether a `move` of an instance consumes.
+
 What stays as written: the names of bindings, parameters, fields, variants and
 labels; the prelude's functions and types, and the operations; and in a type's
 own declaration, its generic list and the names of the groups it uses, which no
@@ -121,6 +125,20 @@ structure Setting where
   resolution, as a clause's. -/
   called : CallW → Option Inst := fun _ => none
   inst : Option (Inst × List Ty × List CArg × List FnTy) := none
+  /-- The spans of the places whose `move` denotes a copy at the instance
+  [FN-2]. -/
+  copied : List Site := []
+
+/-- Whether one of a node's children is a place whose `move` denotes a copy. -/
+def Setting.copies (e : Setting) (kids : List Tree) : Bool :=
+  !e.copied.isEmpty && kids.any fun k => k.prod == "place" && e.copied.contains (nodeSpan e.scope.f k)
+
+/-- A node's children without the word `move` where it denotes a copy. -/
+def Setting.withoutMove (e : Setting) (kids : List Tree) : List Tree :=
+  if e.copies kids then kids.filter fun
+    | .leaf t => t.text != "move"
+    | .node .. => true
+  else kids
 
 /-- An argument of a list at an instance. -/
 def argumentWords (e : Setting) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (a : L3.Argument) : Option (List Word) :=
@@ -271,7 +289,11 @@ def rewrite (e : Setting) : Nat → Around → Tree → Out
       | some ws => inPlace n.tokens ws
       | none => e.report .unreadType n
     else if p == "type_path" then typeNameOut e (ReadRecords.leaves n)
-    else if p == "let_stmt" then own .typeid fun t => typeNameOut e [t]
+    else if p == "let_stmt" then
+      Out.join ((e.withoutMove kids).map fun
+        | .leaf t => if satisfies t .typeid then typeNameOut e [t] else leafOut e t
+        | k => go k)
+    else if p == "atom" && !a.clause && e.copies kids then Out.join ((e.withoutMove kids).map go)
     else if p == "const" then own .ident (valueOut e)
     else if p == "atom" && !a.clause && (wholeRead? kids).isSome then
       match (wholeRead? kids).filter fun t => !a.bound.contains t.text with
@@ -370,6 +392,45 @@ def nominalUnits (b : Parts) : List Piece :=
       else none
   | _ => []
 
+/-- The types and measures of the program, which the types of a body ask for. -/
+def Parts.typeInput (b : Parts) : ChapterInput where
+  inv := b.inv
+  symbolicLayout _ := (1, 1)
+  order := {}
+  consts _ := none
+  rowPaths _ _ := []
+  rowWrites _ := []
+  rowOp _ := none
+  constructed _ _ := none
+  rowRefs _ := []
+  component _ := []
+  Carried := Empty
+  carries _ := []
+  carriedClause := Empty.elim
+  accessible _ _ := true
+  partDepth := 0
+
+/-- Whether a function of the source is an instance of a generic one. -/
+def concreteInstance (i : Inst) : Bool := !(i.tys.isEmpty && i.fns.isEmpty)
+
+/-- The spans of the places that the body of the declaration `n`, in record
+`f`, moves and whose type at the instance `i` has copy [FN-2]. The written body
+of a function that is not generic moves no such place [OWN-16]. -/
+def copiedMoves (b : Parts) (i : Inst) (f : FileId) (n : Tree) : List Site :=
+  if !concreteInstance i then [] else
+  let fn := readFn n
+  match ReadBodies.BodyTypes.ofRecords b.given.modules b.given.types b.raw b.typeInput i fn.body with
+  | none => []
+  | some bt =>
+    (fnPositions fn).flatMap fun pos => (stmtAt fn.body pos).toList.flatMap fun s =>
+      (ownNodes true ((s.tokens.length + 1) * 128) s).flatMap fun k =>
+        if hasLeaf k.kids "move" then
+          k.kids.filterMap fun p =>
+            if p.prod == "place" && ((bt.place pos p (p.kids.length - 1)).any fun t => b.typeInput.cells.copy t.1) then
+              some (nodeSpan f p)
+            else none
+        else []
+
 /-- The declaration `d` of module `m` in record `f` at an instance of it. -/
 def pieceOf (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) : Piece :=
   let scope := NameScope.of b.given.modules b.given.types b.raw m f d
@@ -386,7 +447,7 @@ def pieceOf (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) : Pie
   match declarationNode b.trees f d, instanceArgs b.inv nt i.tys, instanceFns b.inv i.fns with
   | some n, some (σ, ρ), some φ =>
     { inst := some i, name := b.name i, site := d.site, production := n.prod,
-      out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ) } n .ident (.lower, b.name i) }
+      out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ), copied := copiedMoves b i f n } n .ident (.lower, b.name i) }
   | _, _, _ => { inst := some i, name := b.name i, site := d.site, production := "",
                  out := { unread := [{ site := d.site, form := .unbuiltDeclaration }] } }
 
@@ -461,10 +522,8 @@ def originOf (g : Given) (src : SourceProgram) (start stop : Nat) : Option (Opti
   let (k, from_, to) := (spreadOf src us).back start stop
   (us[k]?).map fun u => (u.inst, ⟨u.site.file, from_, to⟩)
 
-def concreteInstance (i : Inst) : Bool := !(i.tys.isEmpty && i.fns.isEmpty)
-
-/-- Whether a function of the source is an instance of a generic one. A
-judgment that chapter 6, 7 or 10 makes of the written body alone is not made
+/-- Whether a function of the source is an instance of a generic one, by its
+name. A judgment that chapter 6, 7 or 10 makes of the written body alone is not made
 of it again [OWN-16, OP-5, PRF-1]. -/
 def concreteOf (g : Given) (src : SourceProgram) (name : String) : Bool :=
   let b := partsOf g src

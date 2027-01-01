@@ -1,5 +1,6 @@
 import Fixtures.ReadBodies
 import Whitefoot.ReadBodies.Releases
+import Whitefoot.Attempts
 
 /-!
 # The rows of small programs against the bodies read from their sources
@@ -268,6 +269,30 @@ def endless : String := withMain "fn f(a: u64) -> result: u64 pure { loop { } }"
 
 #eval expectEq "the rows of a loop that does not end"
   ((compared endless).filter fun d => !d.startsWith "not run: main") ["the run does not end"]
+
+/-! ## Instances
+
+A `move` in the body of an instance denotes a copy where the type has copy
+there, and the source of the instance writes that copy [FN-2]. -/
+
+/-- A generic function that moves its parameter and a local, called at a type. -/
+def instanceText (ty before argument : String) : String := withMain
+  "fn f<T: drop>(value: T) -> result: T pure { let v = move value; return move v; }"
+  s!"{before} let y = f::<{ty}>(value: {argument});"
+
+def comparedInstance (text : String) (actual : Modules.TyRef) (written : Bool := false) : List String :=
+  match inputsWith (headText ++ text) "" [("f", [actual])] written with
+  | none => ["no program"]
+  | some inp => comparedAt (.int 64 false) inp
+
+private def atCopy := instanceText "u64" "let x = 3_u64;" "x"
+
+#eval expectNone "an instance at a type with copy" (comparedInstance atCopy (Modules.Fixtures.prim "u64"))
+#eval expectNone "an instance at an owning type"
+  (comparedInstance (instanceText "Shared<u64>" "let x = shared_new::<u64>(value: 3_u64);" "move x")
+    [.head "Shared" 1, .head "u64" 0])
+-- the written spelling consumes what the instance copies
+#guard (comparedInstance atCopy (Modules.Fixtures.prim "u64") (written := true)).any (·.contains "OWN-16")
 
 /-! ## Joins before a later statement
 

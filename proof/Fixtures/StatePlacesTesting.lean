@@ -38,7 +38,6 @@ variable {σ : StateSetting}
 
 /-- `MeasureSelects` at the values `ws`. -/
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
-  | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
   | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t ||
       match w.at? path with
       | some (.int 64 false z) => σ.measure t m w == some z
@@ -49,11 +48,6 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     measureOk σ t m ws how = true := by
   cases how with
   | elements | entries => rfl
-  | constant n =>
-    refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
-    cases ht : σ.typed w t with
-    | false => rfl
-    | true => simp [h.2 w ht]
   | word path =>
     obtain ⟨below, has, each⟩ := h
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨by simpa using below, has⟩,

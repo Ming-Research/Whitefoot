@@ -61,9 +61,6 @@ structure Inputs (Ty : Type) where
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
-  /-- Whether a function is an instance of a generic one. How its body spells a
-  consumption was judged once, at the parameters' bounds [FN-2, OWN-16]. -/
-  concrete : String → Bool := fun _ => false
   info : PosLookup := posInfo
 
 /-- The number of a function in the program. -/
@@ -182,19 +179,18 @@ def At.wholeMode (at_ : At Ty) (p : Tree) : Rd Ty BindMode :=
   if p.tokens.head?.any (·.text.startsWith "#") then return .own
   else do return (← at_.placeTy p 0).2
 
-/-- A written `move` of the place `p`, read as `q`. At an instance whose
-argument has copy it denotes a copy [FN-2], so it is read as one. Anywhere
-else it is a consumption, whose spelling [OWN-16] judges. -/
+/-- A `move` of the place `p`, read as `q`. A written one is a consumption,
+whose spelling [OWN-16] judges: the source of an instance holds none that
+denotes a copy [FN-2]. One that the second row of a part move takes a held
+value back with is no spelling of the source, and reads a value that has
+copy. -/
 def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
-  if !at_.inp.concrete at_.f.name then return .move
-  let m ← get
-  let hidden : Option Ty := match q with
-    | ⟨.binding x, []⟩ => (m.locals.find? (·.1 == x)).map (·.2.1)
-    | _ => none
-  let t ← match hidden with
-    | some t => pure t
-    | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
-  return if at_.inp.tc.copy t then .bare else .move
+  if !p.tokens.head?.any (·.text.startsWith "#") then return .move
+  match q with
+  | ⟨.binding x, []⟩ =>
+    let t ← need (((← get).locals.find? (·.1 == x)).map (·.2.1)) (.untyped "a held operand")
+    return if at_.inp.tc.copy t then .bare else .move
+  | _ => throw (.form "a held operand with steps")
 
 mutual
 /-- The operand an atom gives (`withAtom`). -/

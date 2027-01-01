@@ -151,18 +151,40 @@ def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : Row
     copyResult := fun g i => ((results g)[i]?).map tc.copy
     discarded := fun _ g => some ((results g).map (releaseWalk tc)) }
 
+/-- A tree without the `move` of each place that is `copied`, as the source of
+an instance writes it [FN-2]. -/
+partial def copiesBare (copied : Tree → Bool) : Tree → Tree
+  | .leaf t => .leaf t
+  | .node p kids =>
+    let bare := kids.any fun k => k.prod == "place" && copied k
+    .node p ((kids.filter fun
+      | .leaf t => !(bare && t.text == "move")
+      | .node .. => true).map (copiesBare copied))
+
 /-- What the bodies of a whole source text are read from, `main` first. A text
 that does not parse has no function. `stands` declares a function in place of
 each function of the prelude the text calls that has no source body, under
 its name with `_at` after it, at the types the text calls it with. `actuals`
-gives the types a generic function of the text is called with. -/
-def inputsWith (whole stands : String) (actuals : List (String × List Modules.TyRef)) : Option (Inputs Ty) := do
+gives the types a generic function of the text is called with; `written`
+keeps the spelling of its body. -/
+def inputsWith (whole stands : String) (actuals : List (String × List Modules.TyRef)) (written : Bool := false) :
+    Option (Inputs Ty) := do
   let all := whole ++ "\n" ++ stands
   let p := Modules.Fixtures.bundleProgram file (Modules.Fixtures.Forms.recordOf all)
   let I := cellsOf p
-  let src := readSource (.node "program" (itemsOf all))
-  guard (!src.fns.isEmpty)
   let inst := fun (n : String) => (⟨.decl rootMod n, (actuals.lookup n).getD [], []⟩ : Modules.Inst)
+  let typesIn := fun (src : Source) (n : String) =>
+    (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body
+  let spelled := readSource (.node "program" (itemsOf all))
+  guard (!spelled.fns.isEmpty)
+  let copied : List Nat := (spelled.fns.filter fun f => !((actuals.lookup f.name).getD []).isEmpty).flatMap fun f =>
+    (typesIn spelled f.name).toList.flatMap fun bt => (fnPositions f).flatMap fun pos =>
+      (stmtAt f.body pos).toList.flatMap fun s =>
+        ((ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place")).filterMap fun q =>
+          if (bt.place pos q (q.kids.length - 1)).any fun t => I.cells.copy t.1 then
+            q.tokens.head?.map (·.start) else none
+  let src := if written then spelled else readSource (.node "program"
+    ((itemsOf all).map (copiesBare fun q => (q.tokens.head?.map (·.start)).any copied.contains)))
   let standing : RowParams := { params with
     callee := fun src path => match path with
       | [n] => if (src.fn? (n ++ "_at")).isSome then .function (n ++ "_at") else params.callee src path
@@ -173,8 +195,7 @@ def inputsWith (whole stands : String) (actuals : List (String × List Modules.T
     let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
     return (f.name, b)
   return { prm := withResults I.cells sigs standing, src, tc := I.cells, sigs
-           concrete := fun n => (actuals.lookup n).any (!·.isEmpty)
-           types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
+           types := typesIn src }
 
 /-- What the bodies of a whole program that calls no such function are read
 from. -/
@@ -292,8 +313,8 @@ def heldInBranch : String :=
 /-! ## Instances of generic functions
 
 A `move` of a parameter that may lack copy denotes a copy at an instance whose
-argument has it. [OWN-16] judged the spelling in the written body, and is not
-asked again [FN-2]. -/
+argument has it, and the source of the instance writes the copy. [OWN-16]
+judged the spelling in the written body [FN-2]. -/
 
 def generics : List Program := [
   ("an update that moves", "fn f<T: drop>(x: T) -> result: T pure { set x = f::<T>(x: move x); return move x; }", []),
@@ -302,8 +323,8 @@ def generics : List Program := [
   ("a part moved", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let l = move p.left; return move l; }", []),
   ("a match that moves", "fn f<T: drop>(o: Option<T>) -> result: u64 pure { match move o { None() => { return 1_u64; } Some(value: v) => { return 2_u64; } } }", [])]
 
-def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) :=
-  inputsWith (headText ++ text ++ mainText) "" [("f", [actual])]
+def genericInputs (text : String) (actual : Modules.TyRef) (written : Bool := false) : Option (Inputs Ty) :=
+  inputsWith (headText ++ text ++ mainText) "" [("f", [actual])] written
 
 #eval expectNone "instances whose verdict is not the specification's" <| generics.flatMap fun (what, text, rules) =>
   [("u64", Modules.Fixtures.prim "u64"), ("Box<u64>", Modules.Fixtures.boxOf (Modules.Fixtures.prim "u64"))].filterMap
@@ -313,7 +334,7 @@ def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) 
 
 -- the same bodies taken for written ones
 #eval expectNone "instances judged as written bodies" <| generics.filterMap fun (what, text, _) =>
-  let v := judged ((genericInputs text (Modules.Fixtures.prim "u64")).map fun inp => { inp with concrete := fun _ => false })
+  let v := judged (genericInputs text (Modules.Fixtures.prim "u64") (written := true))
   if v.contains "OWN-16" then none else some s!"{what}: {v}\n"
 
 
