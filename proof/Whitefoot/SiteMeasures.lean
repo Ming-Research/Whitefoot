@@ -317,17 +317,17 @@ theorem taken_shape {st : SiteState src} {act : Act (siteStateSetting src)} (sha
   | _ => exact shape
 
 /-- One step carries the evidence of its input state to the state it leaves.
-The caller gives the ordinary act, the operands' values and the result. -/
+The caller gives the ordinary act, the operands' values and the result, and
+what its run then knows (`next`). -/
 theorem site_step (laws : StateLaws (siteStateSetting src)) (cells : SourceCells (siteStateSetting src))
     {st : SiteState src} {act : Act (siteStateSetting src)} {a b : ArrivalAt (siteStateSetting src)}
-    {prior : SValuation → Prop} {v : SValuation} (h : StateProof.Measured st a prior v) (typed : RowsTyped st v)
+    {prior next : SValuation → Prop} {v : SValuation} (h : StateProof.Measured st a prior v) (typed : RowsTyped st v)
     (shape : EdgeShape act) (formed : (taken st act).formedIn st = true)
     (free : st.has "%quotient bound" = false)
-    (one : ∀ v, prior v → CoversUnder _ st a v → ∃ batch : List (String × Option Held),
-      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken _ st (v.supply batch) a b (taken st act))
-    (runs : ∀ v w, CoversUnder _ st a v → KeepsInputs st v w → FromAct st (taken st act) a b prior w →
+    (one : ActsTaken _ st [taken st act] a b prior next) (from_ : ∀ w, next w → FromAct st (taken st act) a b prior w)
+    (runs : ∀ v w, CoversUnder _ st a v → KeepsInputs st v w → next w →
       CoversUnder _ (st.perform (taken st act)) b w → Runs st act v w) :
-    ∃ w, StateProof.Measured (siteAct st act) b (FromAct st (taken st act) a b prior) w ∧
+    ∃ w, StateProof.Measured (siteAct st act) b next w ∧
       RowsTyped (siteAct st act) w ∧ KeepsInputs st v w ∧
       ∀ {row alive id}, ReferentVersions.AtFormals st v
           (ReferentVersions.ValueAt (siteStateSetting src) row alive a.store) →
@@ -336,13 +336,12 @@ theorem site_step (laws : StateLaws (siteStateSetting src)) (cells : SourceCells
           (ReferentVersions.ValueAt (siteStateSetting src) row alive b.store) := by
   have wf := h.wf.wellFormed
   have ok : st.actsFormed [taken st act] = true := by simp [State.actsFormed, formed]
-  obtain ⟨w, m, inputs, values⟩ := h.afterActs laws cells
-    (.cons _ _ _ _ _ _ _ _ one (.nil _ _ _)) ok
+  obtain ⟨w, m, inputs, values⟩ := h.afterActs laws cells one ok
     fun x mem => by rw [List.mem_singleton.1 mem]; exact taken_shape shape
-  have m : StateProof.Measured (st.perform (taken st act)) b (FromAct st (taken st act) a b prior) w := m
+  have m : StateProof.Measured (st.perform (taken st act)) b next w := m
   have keeps := inputs.keeps laws wf ok
   have given := runs v w h.covered keeps m.input m.covered
-  have typed := typed.took (FromAct.took m.input h.covered m.covered)
+  have typed := typed.took (FromAct.took (from_ w m.input) h.covered m.covered)
   have records := records_true laws wf formed free typed h.covered h.stores keeps m.covered given
   have after := siteAct_wf m.wf.wellFormed (records_formed laws wf formed)
   have nodes : ∀ n ∈ (st.perform (taken st act)).nodes, n ∈ (siteAct st act).nodes := fun n hn => by
@@ -380,7 +379,7 @@ theorem performs_measured (laws : StateLaws (siteStateSetting src)) (cells : Sou
   | nil s a prior => exact ⟨v, h, typed, fun _ _ => rfl, fun start _ => start⟩
   | cons s act acts a b c prior out formed free one runs rest ih =>
     obtain ⟨u, m, types, keeps, values⟩ := site_step laws cells h typed (shape act List.mem_cons_self) formed free
-      one runs
+      (.cons _ _ _ _ _ _ _ _ one (.nil _ _ _)) (fun _ h => h) runs
     obtain ⟨w, done, last, kept, more⟩ := ih (fun x mem => shape x (List.mem_cons_of_mem _ mem)) m types
     refine ⟨w, done, last, ?_, ?_⟩
     · have inside : ∀ n ∈ s.nodes, n ∈ (siteAct s act).nodes := by
@@ -393,6 +392,21 @@ theorem performs_measured (laws : StateLaws (siteStateSetting src)) (cells : Sou
     · intro pre next post eq d mid earlier
       exact support (act :: pre) next post (congrArg (List.cons act) eq) d mid
         (.cons s act pre a b d prior mid formed free one runs earlier)
+  | known s act acts a b c prior x value out formed free val one runs rest ih =>
+    obtain ⟨u, m, types, keeps, values⟩ := site_step laws cells h typed (shape act List.mem_cons_self) formed free
+      (.known _ _ _ _ _ _ _ x value _ val one (.nil _ _ _)) (fun _ h => h.1) runs
+    obtain ⟨w, done, last, kept, more⟩ := ih (fun x mem => shape x (List.mem_cons_of_mem _ mem)) m types
+    refine ⟨w, done, last, ?_, ?_⟩
+    · have inside : ∀ n ∈ s.nodes, n ∈ (siteAct s act).nodes := by
+        rw [siteAct_nodes]
+        exact (Identities.perform_ok laws h.wf.wellFormed formed).1
+      exact fun n hn => (keeps n hn).trans (Identities.keeps_down h.wf.wellFormed m.wf.wellFormed inside kept n hn)
+    intro row alive id start support
+    refine more (id := id) (values (id := id) start ?_) ?_
+    · exact support [] act acts rfl a prior (.nil s a prior)
+    · intro pre next post eq d mid earlier
+      exact support (act :: pre) next post (congrArg (List.cons act) eq) d mid
+        (.known s act pre a b d prior x value mid formed free val one runs earlier)
 
 #print axioms site_step
 #print axioms performs_measured
