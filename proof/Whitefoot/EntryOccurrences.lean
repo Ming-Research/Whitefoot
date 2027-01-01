@@ -100,6 +100,7 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {s : EntryStart}
 /-- Apply to the exact caller witness carried by a source, including
 the outermost handle of a chain through nested frozen objects. -/
 theorem source_type {q : Place} {k : ObjId} {store : Store} {rt : Root → Option T}
+    {constants : List (String × T × Owned)}
     (formed : s.Formed) (typed : StartTyped tc (some b) constants s ct ot)
     (flag : ∀ e u, tc.object e = some u → tc.handle e = true)
     (roots : ∀ a h, s.Holds a h → store.root? a = some h)

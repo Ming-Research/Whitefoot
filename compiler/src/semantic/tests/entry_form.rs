@@ -155,8 +155,14 @@ fn bundle_main_requires_the_process_signature() {
         nullary.replace("main()", "main<T: drop>()"),
         nullary.replace("main()", "main(value: u64)"),
         nullary.replace("main()", "main(input: &std::process::Inputs)"),
-        nullary.replace("main()", "main(a: std::process::Inputs, b: std::process::Inputs)"),
-        format!("struct Inputs {{\n  drivers: u64;\n}}\n\n{}", nullary.replace("main()", "main(input: Inputs)")),
+        nullary.replace(
+            "main()",
+            "main(a: std::process::Inputs, b: std::process::Inputs)",
+        ),
+        format!(
+            "struct Inputs {{\n  drivers: u64;\n}}\n\n{}",
+            nullary.replace("main()", "main(input: Inputs)")
+        ),
         "fn main() -> result: unit pure {\n  return unit;\n}\n".to_owned(),
         "fn main() -> result: u64 pure {\n  return 0_u64;\n}\n".to_owned(),
         format!("fn main() -> (a: {status}, b: {status}) pure {{\n  return {zero}, {zero};\n}}\n"),
@@ -169,5 +175,8 @@ fn bundle_main_requires_the_process_signature() {
             other => panic!("{source}: {other:?}"),
         });
     }
-    assert!(admitted.is_empty(), "accepted incompatible entries: {admitted:#?}");
+    assert!(
+        admitted.is_empty(),
+        "accepted incompatible entries: {admitted:#?}"
+    );
 }

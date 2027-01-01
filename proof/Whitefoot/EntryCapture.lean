@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.Safety
 public import Whitefoot.OwnProofs.SharesKept
 public import Whitefoot.ChapterSettingProof.Parts
 public import Whitefoot.OwnProofs.CallWaits
