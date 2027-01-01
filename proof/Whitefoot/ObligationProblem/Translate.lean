@@ -1141,7 +1141,7 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
     let l ← rowLit k x.lit y.lit
     return ⟨l, both x.need y.need, x.facts ++ y.facts, x.made ++ y.made⟩
   | .cmp op a b =>
-    if C.needs && (application a || application b) then applicationCmp E C op a b
+    if C.needs && !C.bound.isEmpty && (application a || application b) then applicationCmp E C op a b
     else plainCmp E C op a b
   | .paired a b => do
     let x ← termTr E C a
@@ -2065,11 +2065,29 @@ def Env.growth (E : Env σ) (n : SNode σ) : Option (String × SPath × List Cha
       else none
   | _ => none
 
+/-- Ordinary whole writes use their complete typed path. A later entry
+can still use the capture when its layout is fixed or preserved. -/
+def Env.effectPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
+  match n.kind with
+  | .ver (.region old before src ⟨path, .whole, suffix⟩) =>
+    (E.fieldsTo c src n.ty).bind fun P =>
+      let S := P.map SStep.field ++ (path ++ suffix)
+      if S.any (fun step => match step with | .index _ => true | _ => false) &&
+          (pathTy σ n.ty S).isSome && (E.st.tyOf before).any (σ.sameTy n.ty) &&
+          (steady σ n.ty S || (E.leads c n.ty S before).contains old) then some (old, S)
+      else none
+  | _ => none
+
+def Env.capturedPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
+  match E.effectPath c n with
+  | some k => some k
+  | none => E.indexedPath c n
+
 /-- The version a version a call leaves has the content of but at and below a
 place, and the place: the one the call changes where the reference's path leads
 there in that version, and the fields the path starts with elsewhere. -/
 def Env.keptPath (E : Env σ) (c : Cond) (n : SNode σ) : Option (String × SPath) :=
-  (match E.indexedPath c n with
+  (match E.capturedPath c n with
    | some k => some k
    | none => (E.rowAt c n).map fun (k : String × RefTarget × SPath) =>
      (k.1, if steady σ n.ty k.2.1.path || (E.leads c n.ty k.2.1.path k.2.1.ver).contains k.1 then k.2.2

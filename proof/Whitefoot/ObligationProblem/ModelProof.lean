@@ -2981,6 +2981,63 @@ theorem Base.indexed_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n �
   exact ⟨_, _, aligned_hit B.laws S (some u) u w ty result _ r (aligned_refl ..) hl, fun ht =>
     Bool.noConfusion (hq.symm.trans (touches_exact B.labels S p q ty hp ht))⟩
 
+theorem effect_spec {c : Cond} {n : SNode σ} {k : String × SPath} (h : E.effectPath c n = some k) :
+    ∃ old before src path suffix P,
+      n.kind = .ver (.region old before src ⟨path, .whole, suffix⟩) ∧
+      E.fieldsTo c src n.ty = some P ∧ (E.st.tyOf before).any (σ.sameTy n.ty) = true ∧
+      k = (old, P.map .field ++ (path ++ suffix)) ∧
+      (steady σ n.ty k.2 || (E.leads c n.ty k.2 before).contains old) = true := by
+  unfold Env.effectPath at h
+  split at h
+  · next old before src path suffix hn =>
+    obtain ⟨P, hP, h⟩ := Option.bind_eq_some_iff.1 h
+    split at h
+    · next ok =>
+      cases h
+      obtain ⟨left, right⟩ := Bool.and_eq_true_iff.1 ok
+      exact ⟨_, _, _, _, _, _, hn, hP, (Bool.and_eq_true_iff.1 left).2, rfl, right⟩
+    · cases h
+  · cases h
+
+theorem Base.effect_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : Cond}
+    (hc : v.holds c = true) {k : String × SPath} (hk : E.effectPath c n = some k) {p : List PathVal}
+    (hp : concrete E.labels (E.subs v) k.2 = some p) {w : Owned}
+    (hw : contentValue (evalAll σ v E.st) n.name = some w) (hs : SlotsBeside σ n.ty) :
+    ∃ o, contentValue (evalAll σ v E.st) k.1 = some o ∧
+      ∀ q, Der.isPrefix p q = false → Der.isPrefix q p = false →
+        leaf σ E.labels q w n.ty = leaf σ E.labels q o n.ty := by
+  obtain ⟨name, kind, ty⟩ := n
+  obtain ⟨old, before, src, path, suffix, P, hkind, hP, ht, rfl, stable⟩ := effect_spec hk
+  dsimp only at hkind hP hn hw hs hp ht stable ⊢
+  subst kind
+  obtain ⟨cap, rty, u, idx, hcap, href, hu, hi, hput⟩ := B.region_put hn hw
+  obtain ⟨hproj, b, loc, ks, cty, hb, hce, href2, _, hfields⟩ := B.fields_held hP hc hcap
+  rw [href] at href2
+  cases href2
+  obtain ⟨a, o, ha, ho, _, hch⟩ := hput hproj hb hce
+  refine ⟨o, ho, fun q hq _ => hit_leaf B.laws hs hch fun y hy => ?_⟩
+  obtain ⟨pt, hpt, hsup, rfl⟩ := hy
+  have observed : pt ∈ observePath σ idx ((path ++ suffix).map (effectStep idx)) [] rty (some a) false := by
+    simp only [RowRegion.parts, RowRegion.region, List.append_nil] at hpt
+    rw [List.map_append]
+    exact hpt
+  obtain ⟨t, el, hl, he⟩ := effect_lead hi.2 hsup _ _ _ _ observed
+  rw [List.nil_append] at he
+  let S := P.map SStep.field ++ (path ++ suffix)
+  have lead : leadPath σ (E.subs v) (some u) ty S = some (loc ++ t, el) := by
+    unfold S
+    rw [lead_append, lead_fields, hfields]
+    simp only [Option.bind_some, ha, hl, Option.map_some]
+  rw [he, ← List.append_nil (loc ++ t)]
+  refine ⟨S.map (exactStep (E.subs v)), none, ?_, fun touches =>
+    Bool.noConfusion (hq.symm.trans (touches_exact B.labels S p q ty hp touches))⟩
+  rcases Bool.or_eq_true_iff.1 stable with st | inList
+  · exact steady_hit B.laws S _ o w ty el _ [] st lead
+  apply aligned_hit B.laws S (some u) o w ty el _ [] _ lead
+  by_cases hall : S.all isField = true
+  · exact aligned_fields hall _ _ _
+  · exact (B.leads_sound hc (named_ty B.laws ht) hu hall old (by simpa [S] using inList)).2 o ho
+
 /-- Apart from the place found for it, a call's version has the content the
 version it is made from had. -/
 theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : Cond}
@@ -2996,7 +3053,10 @@ theorem Base.kept_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ 
   split at h1
   · next k' hi =>
     cases h1
-    exact B.indexed_leaf hn hc hi hp hw hs
+    unfold Env.capturedPath at hi
+    split at hi
+    · next he => cases hi; exact B.effect_leaf hn hc he hp hw hs
+    · exact B.indexed_leaf hn hc hi hp hw hs
   obtain ⟨⟨old, t, P⟩, hrow, rfl⟩ := Option.map_eq_some_iff.1 h1
   dsimp only at hp ⊢
   rcases B.row_changed hn hc hrow hw with h3 | ⟨o, w0, q, el, ho, hty, hw0, hl, hch⟩
@@ -3049,6 +3109,14 @@ theorem Base.kept_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E
     split at h1
     · next k' hi =>
       cases h1
+      unfold Env.capturedPath at hi
+      split at hi
+      · next he =>
+        cases hi
+        obtain ⟨_, _, _, _, _, _, hkind, _, _, rfl, _⟩ := effect_spec he
+        dsimp only at hkind
+        subst kind
+        simp only [fallback, Env.copyOf, Option.filter_none]
       obtain ⟨_, _, _, _, _, _, _, _, _, _, hkind, _, _, _, rfl⟩ := indexed_spec hi
       dsimp only at hkind
       subst kind

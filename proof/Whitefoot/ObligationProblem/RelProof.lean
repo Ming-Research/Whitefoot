@@ -209,7 +209,7 @@ theorem integerDomain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : St
     intro vs hv
     have h4 := vals_ty R.agree args ats vs ht hv
     rw [he h4]
-    simp only [evalQuery, h4, hv, DomKey.at, noFloat, ↓reduceIte]
+    simp only [evalQuery, h4, hv, DomKey.at, noFloat, Bool.false_eq_true, ↓reduceIte]
     rw [← h1 vs hv]
     cases σ.rowValue q tys ats vs with
     | none => rfl
@@ -1045,7 +1045,7 @@ theorem relTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
   | .cmp op a b, x, h => by
     unfold relTr at h
     split at h
-    · next yes => exact applicationCmp_den laws R (Bool.and_eq_true_iff.1 yes).1 h
+    · next yes => exact applicationCmp_den laws R (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 yes).1).1 h
     · exact cmp_den laws R.toReading h
   | .paired a b, x, h => paired_den laws R.toReading h
   | .isV t neg vn, x, h => isV_den laws R h
