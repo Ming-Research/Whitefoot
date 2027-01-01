@@ -34,7 +34,7 @@ def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
       (∀ name, x.place.root ≠ .constant name) → Standing x.place.root t.next.store →
       FirstRowWrite (turn m prior) t.since.length t.later.length evs i x.place →
       ∀ d ∈ writeEntryPlaces t.next.store body t.fresh.act, d.covers x.place = true →
-        FinalSelection w src env start received m prior t.later.length t.fresh.act fn t.under t.k evs i x →
+        FinalSelection w src env start received m prior t.since.length t.later.length t.fresh.act fn t.under t.k evs i x →
         StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
           t.first t.fresh.act x.place
 

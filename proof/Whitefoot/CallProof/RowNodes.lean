@@ -212,6 +212,30 @@ theorem RowPremises.node_covers (R : RowPremises prog c r env ms p) {e q t n : N
   | false => rfl
   | true => exact absurd (hz.under cov) untouched
 
+/-- Once a row prefix has been accounted for, transport the resulting
+node path through the earlier recorded turns. This uses the store at
+offset zero and requires no successor of the running frame. -/
+theorem RowPremises.node_path_before (R : RowPremises prog c r env ms p)
+    {e t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {w : Bool} {d : Place}
+    (le : e ≤ t) (lt : t < p) (has : (ms e).hasFrame fr.act)
+    (run : RunningFrame c env (ms t) s st fr) (at_ : AtNode prog r fr.point fn i f b)
+    (h : NodePath prog r (ms t) fr (ms t).store fn i b w d)
+    (untouched : ¬ Touched ms e t 0 d) :
+    NodePath prog r (ms t) fr (ms e).store fn i b w d := by
+  obtain ⟨bound, X, mem, ⟨y, root⟩, write, covers⟩ := h
+  have prefixPath : anchorSteps X.path.steps <+: X.path.steps := List.takeWhile_prefix _
+  refine ⟨bound, X, mem, ⟨y, root⟩, write, R.node_covers le (Nat.le_of_lt lt) lt has
+    (.inl ⟨rfl, rfl⟩) run at_ mem root true (fun m small => ?_) untouched⟩
+  have len : m ≤ (X.path.upTo (anchorSteps X.path.steps).length).steps.length := by
+    change m ≤ (X.path.steps.take (anchorSteps X.path.steps).length).length
+    rw [List.length_take, Nat.min_eq_left prefixPath.length_le]
+    exact small
+  have cut := covers_same (E := rootStore (ms t).store (ms t).store fr.act (X.path.upTo m))
+    (fun z => (root_store_same (a := X.path.upTo m) root rfl z).symm) covers m len
+  rw [up_to_cut _ small] at cut
+  exact cut
+
 /-- Compare a storage only where a prefix selects it, including a
 prefix of the known part of a saved target. The storage must also
 cover the access being transported. -/
