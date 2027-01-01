@@ -15,21 +15,21 @@ public import Whitefoot.ConcurrencyProof.StandingFrames
 
 [REF-1] gives a reference variable the union of what every way to a statement
 gives it. `ReferenceFlow.lean` computes that union by tables whose completeness
-it does not assume. This file proves it from the check of the finished table
-(`RefFlow.closed`): in every execution of a source's code with its sites, what
-the last statement that bound a variable gave it is one of the targets listed
-for the variable at the point of each frame that runs
-(`SelectedReferences.lean`: `referencesFollowed`, `boundIsListed`), whichever branches, iterations, calls
-and members the execution went through. A function whose table does not close
-gives targets that are not read. For outside variables the member uses this
-very table (`memberBoundIsListed`). At a launch the list in
-`SiteCode.outerReferences` contains the ledger's place or an unresolved
-entry (`launchBoundIsListed`).
+it does not assume. This file follows an execution along the finished
+table, and `SelectedReferences.lean` proves from its check (`RefFlow.closed`):
+in every execution of a source's code with its sites, what the last statement
+that bound a variable gave it is one of the targets listed for the variable at
+the point of each frame that runs (`referencesFollowed`, `boundIsListed`),
+whichever branches, iterations, calls and members the execution went through.
+A function whose table does not close gives targets that are not read. For
+outside variables the member uses this very table (`memberBoundIsListed`). At a
+launch the list in `SiteCode.outerReferences` contains the ledger's place or an
+unresolved entry (`launchBoundIsListed`).
 
 Each row goes on along an edge of the table (`FlowRows.sourceRow_flows`), a
-strand that launches a run goes past its statements, which bind no reference a
-later one names (`FnReads.keepsReferences`), and a member finds the variables
-as the strand that launched it did.
+strand that launches a run goes past its statements, whose references come back
+at their ends, and a member finds the variables as the strand that launched it
+did.
 -/
 
 @[expose] public section
