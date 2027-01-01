@@ -441,10 +441,31 @@ theorem noLaunch (h : RunsAt w permits src env start received m) :
 
 end RunsAt
 
+/-- Without a launch no member runs, independently of what the rows read. -/
+theorem SitePremises.memberFree (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env) :
+    (w.realized src env start received).MemberFree :=
+  Kernel.memberFree h.accepts h.contexts.sites h.rows.texts h.rows.once quiet
+
+/-- The ownership facts used to reconstruct the creation history at a call.
+They apply also when an argument selects inside a frozen object. -/
+theorem SitePremises.reachedAt (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (m : Machine SourcePt)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
+    let run := (w.realized src env start received).run
+    run.Reached m ∧ BeginsUnheld run m ∧ run.AgreedRun m ∧ HandlesCountedIn m := by
+  have real := codeRealizes h.accepts h.ownership free quiet
+  exact reached_of_realizes (R := w.realized src env start received) (h.memberFree quiet) real
+    (h.ownership.holds free quiet) h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free)
+    (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free quiet)
+    (h.ownership.frozen free quiet) (h.ownership.types free) h.ownership.literals m reach
+
 /-- An execution of a described program runs no member. -/
 theorem DescribePremises.memberFree (h : DescribePremises w permits src env start received) :
     (w.realized src env start received).MemberFree :=
-  Kernel.memberFree h.accepts h.contexts.sites h.rows.texts h.rows.once h.unlaunched
+  h.toSitePremises.memberFree h.unlaunched
 
 /-- The old premises: every reachable machine executes its next row as its node
 has it. -/
@@ -452,12 +473,8 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     RunsAt w permits src env start received m := by
-  have real := codeRealizes h.accepts h.ownership free h.unlaunched
   have plain := h.memberFree
-  have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free h.unlaunched)
-    h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free h.unlaunched) (h.ownership.frozen free h.unlaunched) (h.ownership.types free)
-    h.ownership.literals
+  have all := h.toSitePremises.reachedAt h.unlaunched free
   have reached : ∀ u, UpTo (R.started src start received) env m u →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) u :=
     fun u at_ => at_.elim (fun before => before.1) fun now => now.2 ▸ reach

@@ -102,7 +102,7 @@ theorem anchored_iff : h.anchored lent s = true ↔
         exact .inl is
       · exact .inr ⟨q, hq, Bool.and_eq_true_iff.mpr
           ⟨by simp [nf], Bool.and_eq_true_iff.mpr ⟨holdsHandle_iff.mpr handle, entered_iff.mpr enters⟩⟩⟩
-  | _ => exact ⟨fun _ inside => by cases inside, fun _ => rfl⟩
+  | _ => exact ⟨fun _ inside => (by cases inside), fun _ => rfl⟩
 
 theorem live_iff : selectorRootsLive lent s h = true ↔
     (∀ q ∈ h.selectors, selectorBacked (s.get? q) = true) ∧ h.anchored lent s = true := by
@@ -114,7 +114,7 @@ theorem live_all (backed : ∀ q ∈ h.selectors, selectorBacked (s.get? q) = tr
     selectorRootsLive (fun _ => true) s h = true := by
   refine live_iff.mpr ⟨backed, anchored_iff.mpr fun z _ inside => ?_⟩
   cases root : z.root with
-  | frozen o => exact .inl ⟨o, rfl, rfl⟩
+  | frozen o => exact .inl ⟨o, root, rfl⟩
   | _ => simp [root, Root.isFrozen] at inside
 
 theorem backed_of (live : selectorRootsLive lent s h = true) {q : Place} (hq : q ∈ h.selectors) :
