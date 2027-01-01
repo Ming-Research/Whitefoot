@@ -457,4 +457,75 @@ theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
       Visited c derive row alive base loops s v := by
   exact run_covered_at rules once (.of_sound sound) run begun
 
+/-- An inhabited output constraint witnesses each action, even when
+the hypotheses about choosing the next batch would otherwise be vacuous. -/
+theorem Performs.choices {s : SiteState src} {acts : List (Act (siteStateSetting src))}
+    {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop}
+    (run : Performs s acts a b prior out) (done : ∃ v, out v) :
+    b.took = a.took ∧ ∃ u, prior u := by
+  induction run with
+  | nil => exact ⟨rfl, done⟩
+  | cons _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    obtain ⟨same, _, u, _, input, _, _, acted, _⟩ := ih done
+    exact ⟨same.trans (act_keepsTook acted), u, input⟩
+  | known _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih =>
+    obtain ⟨same, _, fromAct, _⟩ := ih done
+    obtain ⟨u, _, input, _, _, acted, _⟩ := fromAct
+    exact ⟨same.trans (act_keepsTook acted), u, input⟩
+
+/-- A join outside the member keeps its launch choice. Only joins in
+the region can replace a choice, including on later loop visits. -/
+theorem RunFrom.choice {p : SPt} {a : ArrivalAt (siteStateSetting src)}
+    {prior : SValuation → Prop} {loops : List (OpenLoop src)}
+    (run : RunFrom c derive row alive id base p a prior loops)
+    (done : ∃ v, prior v) (m : Entered src) (atEntry : base = some m) (x : String)
+    (outside : ∀ q ∈ c.order, m.region q → ∀ fork inputs,
+      SymCode.into c q ≠ .join x fork inputs) :
+    a.took x = m.at_.took x := by
+  induction run with
+  | entry _ _ _ _ _ _ whole => simp [whole] at atEntry
+  | member _ eq =>
+    obtain rfl := Option.some.inj (eq.symm.trans atEntry)
+    rfl
+  | step _ _ _ _ _ _ _ _ _ _ _ _ _ edge ih =>
+    obtain ⟨same, prev⟩ := edge.run.choices done
+    rw [same]
+    exact ih prev
+  | join q j fork _ inputs i _ _ _ _ b _ _ _ listed into _ _ _ _ _ _ _ _ within _ edge ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := edge.run.choices ⟨v, input⟩
+    have ne : x ≠ j := by
+      intro eq
+      subst j
+      exact outside q listed (within m atEntry) fork inputs into
+    change (if x == j then some i else b.took x) = _
+    rw [beq_eq_false_iff_ne.mpr ne, same]
+    exact ih prev
+  | invariant _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ edge _ _ _ _ ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := edge.run.choices ⟨v, input⟩
+    rw [same]
+    exact ih prev
+  | returned _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ edge _ back _ _ _ finish ih =>
+    obtain ⟨last, _, fromInput, _⟩ := finish.run.choices done
+    obtain ⟨v, input, covered, _⟩ := fromInput
+    obtain ⟨same, prev⟩ := edge.run.choices ⟨v, input⟩
+    have middle := (back v input covered).1.1.2.2.1
+    rw [last, middle, same]
+    exact ih prev
+  | enter _ _ _ _ _ _ _ _ _ _ _ _ _ _ edge _ _ _ _ ih
+  | next _ _ _ _ _ _ _ _ _ _ _ _ edge _ _ _ _ _ ih =>
+    obtain ⟨_, v, input, _⟩ := done
+    obtain ⟨same, prev⟩ := edge.run.choices ⟨v, input⟩
+    rw [same]
+    exact ih prev
+  | leave _ _ _ _ _ _ ih => exact ih done
+  | others _ _ _ _ _ _ _ _ same _ ih =>
+    obtain ⟨v, input, _⟩ := done
+    rw [same]
+    exact ih ⟨v, input⟩
+
+#print axioms Performs.choices
+#print axioms RunFrom.choice
+
 end Kernel.SiteSteps
