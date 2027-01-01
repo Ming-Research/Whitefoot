@@ -17,7 +17,7 @@ the end of a return-list member.
 namespace Kernel.LedAlike
 
 open DescribeProof
-open DescribeProof.RootTypes (scopeReads heldReads)
+open DescribeProof.RootTypes (scopeReads savedReads)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {pt : SourcePt}
@@ -74,7 +74,8 @@ theorem scope_sources {s : Tree} (hs : stmtAt f.body pt.pos = some s) :
 
 theorem held_sources {s : Tree} (hs : stmtAt f.body pt.pos = some s) {m : PartMove}
     (slot : m ∈ heldMoves prm src f pt.pos pt.phase) :
-    EvaluationSources f (heldReads m pt.pos (scopeReads prm sp src f pt.pos)) := by
+    EvaluationSources f (savedReads m pt.pos (saveIndex prm src f pt.pos pt.phase)
+      (scopeReads prm sp src f pt.pos)) := by
   apply evaluation_row reads hf (pt := { fn := pt.fn, pos := pt.pos, phase := pt.phase })
     (tree := m.stmt) (n := s.stmt.tokens.length * 4 + 8)
     (pos := pt.pos) (w := m.written)
@@ -114,15 +115,17 @@ theorem list_sources {s : Tree} {es : List Tree} {i : Nat} {second : Bool}
   · exact .nil
   · next e he =>
     rw [he, Option.bind_some] at held
+    dsimp only [listedItem, ListedItem.evaluated]
     split
     · exact hValue plain .nil
     · next m moves =>
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
       have slot : m ∈ heldMoves prm src f pt.pos pt.phase := by rw [held]; exact List.mem_cons_self
-      dsimp only
+      have inputs := held_sources reads hf (pt := pt) hs slot
+      rw [RootTypes.save_index hs stage] at inputs
       split
-      · exact hValue (held_sources reads hf (pt := pt) hs slot) (leaves_sources (m.names pt.pos) Prod.snd)
+      · exact hValue inputs (leaves_sources (m.savedNames pt.pos (some i)) Prod.snd)
       · split
         · next made => exact edge_sources (move_sources plain made)
         · exact .nil

@@ -354,7 +354,7 @@ theorem second_operation_uses {scope : List (String × String)} {original x e : 
 /-- The operation consumes each held operand in the rewritten expression.
 Only the events after the operation need a separate no-binding argument.
 This applies to both a listed item and an ordinary second row. -/
-theorem operation_held_unselected
+theorem operation_held_unselected (index : Option Nat)
     (here : Here R src made earlier s g strand fn s0 initial inputs)
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
@@ -362,8 +362,8 @@ theorem operation_held_unselected
     (moved : partMove? (scopeAt fn g.point.pos) original = some move)
     (kids : RowKids x original) (W : RootTypes.Written x)
     (rewritten : ∃ fuel, statementRead (R.params src) (R.source src) fn g.point =
-      some (move.stmt, move.names g.point.pos ++ scopeAt fn g.point.pos, fuel))
-    (member : name ∈ move.names g.point.pos) (recorded : made.record = true)
+      some (move.stmt, move.savedNames g.point.pos index ++ scopeAt fn g.point.pos, fuel))
+    (member : name ∈ move.savedNames g.point.pos index) (recorded : made.record = true)
     {suffix : List RowEvent} (later : ∀ ev ∈ suffix, ¬ Binds ev) :
     Unselected (made.emit s ((own ++ suffix).map RowEvent.toEvKind)).trace (.binding g.readAct name.2) := by
   obtain ⟨_, _, stmt, scope, fuel, e, _, running, named, read, item, ⟨_, decl, inside, _⟩, _, walk⟩ := called
@@ -376,8 +376,15 @@ theorem operation_held_unselected
   subst scope
   obtain ⟨z, held, rfl⟩ := List.mem_map.1 member
   have used := second_operation_uses moved kids W item held
+  have lookup : (move.savedNames g.point.pos index ++ scopeAt fn g.point.pos).lookup z.1 =
+      some (binderName (saveKey index z.1) g.point.pos) := by
+    cases index with
+    | none => exact held_lookup (move := move) (scope := scopeAt fn g.point.pos) g.point.pos held
+    | some i =>
+      exact listed_lookup (move := move) (scope := scopeAt fn g.point.pos)
+        (listedItem (scopeAt fn g.point.pos) i x) g.point.pos held
   have spends := operation_spends (act := g.readAct) (fuel := fuel) here.reach_plain
-    (held_lookup (scope := scopeAt fn g.point.pos) g.point.pos held) used decl inside (.ret [])
+    lookup used decl inside (.ret [])
   have ran := walk (fun _ => .finish (.ret [])) []
   simp only [execRow, List.nil_append] at ran
   obtain ⟨pre, val, more, splitAt, quiet⟩ := spends _ _ _ _ _ ran
@@ -405,8 +412,16 @@ theorem second_operation_spent (h : DescribePremises w permits src env start rec
     exact ⟨_, rfl, rfl, rfl⟩
   have inRow : x ∈ rowExprs s0.stmt := by rw [kids.rows]; exact List.mem_cons_self
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
-  refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
-  simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted, sc, moved]
+  have ordinary : ¬ (stagedList? (R.params src) (R.source src) fn.name s0.stmt).isSome = true := by
+    intro active
+    obtain ⟨_, _, _, _, _, _, _, running, named, read, _⟩ := called
+    cases here.at_.symm.trans running
+    cases here.fn_.symm.trans named
+    simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
+      active, ↓reduceIte] at read <;> cases read
+  refine operation_held_unselected none here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
+  simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
+    if_neg ordinary, sc, moved]
   <;> rfl
 
 /-- At a rewritten list stage the names come from the original item's
@@ -422,7 +437,7 @@ private theorem listed_spent (h : DescribePremises w permits src env start recei
     {x : Tree} {move : PartMove} {name : String × String}
     (found : xs[i]? = some x)
     (moved : partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move)
-    (member : name ∈ move.names g.point.pos) :
+    (member : name ∈ move.savedNames g.point.pos (some i)) :
     Unselected m.trace (.binding g.readAct name.2) := by
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo fn g.point.pos = some pi ∧ pi.stmt = s0.stmt ∧
       pi.scope = scopeAt fn g.point.pos := by
@@ -436,9 +451,9 @@ private theorem listed_spent (h : DescribePremises w permits src env start recei
   have W := RootTypes.row_written (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) inRow
   have kids : RowKids x (.node "return_stmt" [x]) := .returns _ (by simp [W.prod])
   rw [trace, afterRow_events, last]
-  refine operation_held_unselected here called moved kids W ⟨pi.fuel, ?_⟩ member recorded ?_
+  refine operation_held_unselected (some i) here called moved kids W ⟨pi.fuel, ?_⟩ member recorded ?_
   · simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, stage, found,
-      Option.map_some, sc, moved] <;> rfl
+      sc, listedItem, moved] <;> rfl
   · intro ev mem
     obtain rfl := List.mem_singleton.1 mem
     exact id
@@ -527,8 +542,8 @@ theorem operation_list_receives (h : DescribePremises w permits src env start re
         rw [← row.own]
         exact listed_spent h here stage called recorded trace (by rw [row.own]; exact last) found moved member
       obtain ⟨⟨z, _⟩, _, rfl⟩ := List.mem_map.1 member
-      have loc : b.place (binderName z g.point.pos) =
-          some (Place.binding f.readAct (binderName z g.point.pos)) := by
+      have loc : b.place (binderName (listedKey i z) g.point.pos) =
+          some (Place.binding f.readAct (binderName (listedKey i z) g.point.pos)) := by
         rw [place, ← row.own]
         exact reading_place (binder_own _ _)
       exact spent_history_left before bound valid loc off) follow
