@@ -214,15 +214,14 @@ theorem Visited.begun {loops : List (OpenLoop src)} {s : SiteState src} {v : SVa
 
 /-! ## The state a transfer gives -/
 
-theorem made_at (ordered : SymCode.Ordered c) {q : SPt} (mem : q ∈ c.order)
+/-- A point that has a state has what its transfer makes, in a code that lists no point twice. -/
+theorem made_at (once : c.order.Nodup) {q : SPt} {t : SiteState src} (look : siteAt c derive q = some t)
     {into : Into (siteStateSetting src) SPt} (edge : SymCode.into c q = into) {raw : SiteState src}
-    (made : siteTransferRule derive (fun d => siteAt c derive d) into = some raw) :
-    siteAt c derive q = some raw.readMeasures := by
-  refine (SoloTable.at_point c derive ordered mem).trans ?_
-  rw [edge]
-  unfold siteTransfer
-  rw [made]
-  rfl
+    (made : siteTransferRule derive (fun d => siteAt c derive d) into = some raw) : t = raw.readMeasures := by
+  have here := (SoloTable.stated_at c derive once look).2.1
+  rw [edge] at here
+  unfold siteTransfer at here
+  exact Option.some.inj (here.symm.trans (congrArg (Option.map State.readMeasures) made))
 
 private theorem joined_rule {j : String} {fork : SPt} {inputs : List (SPt × List (Act (siteStateSetting src)))}
     {fs : SiteState src} {sts : List (SiteState src)} (hf : siteAt c derive fork = some fs)
@@ -272,97 +271,103 @@ private theorem visit (rules : SiteRules src) (sound : DerivesSound (siteStateSe
 
 /-- Every arrival of a run is covered by the state the table has at its
 point, under a valuation carried from where the run began. Its premises are
-those of the run's own edges, the laws of the setting, that the derivation the
-code uses is sound and, of a run that begins at a member, that the state there
-covers the member's first arrival. -/
-theorem run_covered (rules : SiteRules src) (ordered : SymCode.Ordered c)
+those of the run's own edges, the laws of the setting, that the code lists no
+point twice, that the derivation the code uses is sound and, of a run that
+begins at a member, that the state there covers the member's first arrival. -/
+theorem run_covered (rules : SiteRules src) (once : c.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
     (run : RunFrom c derive row alive id base p a prior loops)
     (begun : ∀ m, base = some m → siteAt c derive m.point = some m.state ∧
       SitePoint row alive m.state m.at_ m.prior m.value) :
-    ∃ s v, siteAt c derive p = some s ∧ SitePoint row alive s a prior v ∧
+    ∀ s, siteAt c derive p = some s → ∃ v, SitePoint row alive s a prior v ∧
       Visited c derive row alive base loops s v := by
   induction run with
   | entry q sig a listed edge arr whole =>
+    intro s here
     obtain ⟨v, point⟩ := SitePoint.entry (row := row) (alive := alive) rules arr
-    exact ⟨_, v, made_at ordered listed edge rfl, point, fun m eq => by rw [whole] at eq; cases eq⟩
+    obtain rfl := made_at once here edge (raw := stateAtEntry _ sig) rfl
+    exact ⟨v, point, fun m eq => by rw [whole] at eq; cases eq⟩
   | member m eq =>
+    intro s here
     obtain ⟨look, point⟩ := begun m eq
-    refine ⟨m.state, m.value, look, point, fun k same => ?_⟩
+    obtain rfl := Option.some.inj (look.symm.trans here)
+    refine ⟨m.value, point, fun k same => ?_⟩
     obtain rfl := Option.some.inj (eq.symm.trans same)
     exact ⟨point.measured.wf.wellFormed, fun _ hn => hn, fun _ _ => rfl⟩
   | step p q acts st a b prior out loops listed edge look _ taken ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
-    obtain rfl := Option.some.inj (look.symm.trans here)
+    intro s here
+    obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
     have more := readMeasures_more rules.laws next.measured.wf
-    refine ⟨_, w, made_at ordered listed edge (raw := siteActs st acts) ?_, next.close rules,
-      (open_.onward point.measured.wf.wellFormed sub keeps).onward next.measured.wf.wellFormed
-        more.quiet.adds.nodes fun _ _ => rfl⟩
-    change (siteAt c derive p).map (fun st => siteActs st acts) = _
-    rw [look]
-    rfl
+    obtain rfl := made_at once here edge (raw := siteActs st acts) (by
+      change (siteAt c derive p).map (fun st => siteActs st acts) = _
+      rw [look]
+      rfl)
+    exact ⟨w, next.close rules, (open_.onward point.measured.wf.wellFormed sub keeps).onward
+      next.measured.wf.wellFormed more.quiet.adds.nodes fun _ _ => rfl⟩
   | join q j fork fs inputs sts i p acts st a b prior out loops listed edge atFork states formed wfs rooted selected
       look fresh _ _ taken ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
-    obtain rfl := Option.some.inj (look.symm.trans here)
+    intro s here
+    obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
     obtain ⟨t, eq, place⟩ := FormsProof.mapM_get inputs sts states i _ selected
     change (siteAt c derive p).map (fun st => siteActs st acts) = some t at eq
     rw [look, Option.map_some, Option.some.injEq] at eq
     subst t
     obtain ⟨done, more, into⟩ := next.join rules formed wfs rooted place fresh
-    exact ⟨_, _, made_at ordered listed edge (joined_rule atFork states), done,
+    obtain rfl := made_at once here edge (joined_rule atFork states)
+    exact ⟨_, done,
       (open_.onward point.measured.wf.wellFormed sub keeps).onward next.measured.wf.wellFormed into more⟩
   | invariant p q acts inv site st a b prior out loops listed edge look _ taken apart available held tracked ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
-    obtain rfl := Option.some.inj (look.symm.trans here)
+    intro s here
+    obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
     obtain ⟨z, done, kept, into⟩ := next.invariant rules sound site apart available held tracked
     have more := readMeasures_more rules.laws done.measured.wf
-    refine ⟨_, z, made_at ordered listed edge (raw := State.localInvariant derive (siteActs st acts) inv site) ?_,
-      done.close rules, ((open_.onward point.measured.wf.wellFormed sub keeps).onward next.measured.wf.wellFormed
-        into kept).onward done.measured.wf.wellFormed more.quiet.adds.nodes fun _ _ => rfl⟩
-    change ((siteAt c derive p).map (fun st => siteActs st acts)).map _ = _
-    rw [look]
-    rfl
+    obtain rfl := made_at once here edge (raw := State.localInvariant derive (siteActs st acts) inv site) (by
+      change ((siteAt c derive p).map (fun st => siteActs st acts)).map _ = _
+      rw [look]
+      rfl)
+    exact ⟨z, done.close rules, ((open_.onward point.measured.wf.wellFormed sub keeps).onward
+      next.measured.wf.wellFormed into kept).onward done.measured.wf.wellFormed more.quiet.adds.nodes fun _ _ => rfl⟩
   | returned p q before info after st a a1 a2 b prior args out params result loops listed edge look _ taken formed
       back res posts invs finish ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
-    obtain rfl := Option.some.inj (look.symm.trans here)
+    intro s here
+    obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨u, called, keeps, sub⟩ := point.acts rules taken
     obtain ⟨done, passed, cuts⟩ := back u called.measured.input called.measured.covered
     obtain ⟨z, resumed, kept, into⟩ := called.returned rules formed done passed res posts invs cuts
     obtain ⟨w, next, last, inside⟩ := resumed.acts rules finish
     have more := readMeasures_more rules.laws next.measured.wf
-    refine ⟨_, w, made_at ordered listed edge
-        (raw := siteActs (callContinuation _ (siteActs st before) info) after) ?_, next.close rules,
+    obtain rfl := made_at once here edge
+      (raw := siteActs (callContinuation _ (siteActs st before) info) after) (by
+        change ((siteAt c derive p).map (fun st => siteActs st before)).map _ = _
+        rw [look]
+        rfl)
+    exact ⟨w, next.close rules,
       (((open_.onward point.measured.wf.wellFormed sub keeps).onward called.measured.wf.wellFormed into kept).onward
         resumed.measured.wf.wellFormed inside last).onward next.measured.wf.wellFormed
           more.quiet.adds.nodes fun _ _ => rfl⟩
-    change ((siteAt c derive p).map (fun st => siteActs st before)).map _ = _
-    rw [look]
-    rfl
   | enter p q acts info st a b prior out loops listed edge look _ taken formed binder ends asked ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
-    obtain rfl := Option.some.inj (look.symm.trans here)
+    intro s found
+    obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
     obtain ⟨hist, start⟩ := LoopInput.first (nexts := nextStates c derive q) next.measured next.values binder
       asked.summary ends asked.held asked.sources
-    have found : siteAt c derive q = some (header _ derive (siteActs st acts) info).readMeasures := by
-      refine made_at ordered listed edge ?_
+    obtain rfl := made_at once found edge (raw := header _ derive (siteActs st acts) info) (by
       change ((siteAt c derive p).map (fun st => siteActs st acts)).map _ = _
       rw [look]
-      rfl
+      rfl)
     obtain ⟨z, done, visited⟩ := visit rules sound next.measured.wf formed next next.typed asked hist start found
       (open_.onward point.measured.wf.wellFormed sub keeps)
-    exact ⟨_, z, found, done, visited⟩
+    exact ⟨z, done, visited⟩
   | next p acts st a b prior out loop loops mem look _ taken unchanged binder counts took asked ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
-    obtain rfl := Option.some.inj (look.symm.trans here)
+    intro s here
+    obtain ⟨v, point, open_⟩ := ih st look
     obtain ⟨w, next, keeps, sub⟩ := point.acts rules taken
     obtain ⟨u, first, initial, seen, start, typed, wf, formed, found, inside, kept, rest⟩ := open_
+    obtain rfl := Option.some.inj (found.symm.trans here)
     have since : KeepsInputs loop.enter u w := Identities.keeps_trans kept
       (Identities.keeps_down wf.wellFormed point.measured.wf.wellFormed inside keeps)
     obtain ⟨hist, begun⟩ := seen.next start wf next.measured (next_state mem look) unchanged binder counts took
@@ -370,14 +375,16 @@ theorem run_covered (rules : SiteRules src) (ordered : SymCode.Ordered c)
     obtain ⟨z, done, visited⟩ := visit rules sound wf formed next
       (typed.kept took seen.raw.covered.1 next.measured.covered.1) asked hist begun found
       (rest.onward wf.wellFormed (fun _ hn => hn) since)
-    exact ⟨_, z, found, done, visited⟩
+    exact ⟨z, done, visited⟩
   | leave p a prior loop loops _ ih =>
-    obtain ⟨s, v, here, point, u, _, _, _, _, _, wf, _, _, inside, kept, rest⟩ := ih
-    exact ⟨s, v, here, point, rest.onward wf.wellFormed inside kept⟩
+    intro s here
+    obtain ⟨v, point, u, _, _, _, _, _, wf, _, _, inside, kept, rest⟩ := ih s here
+    exact ⟨v, point, rest.onward wf.wellFormed inside kept⟩
   | others p a b prior loops _ start place took away ih =>
-    obtain ⟨s, v, here, point, open_⟩ := ih
+    intro s here
+    obtain ⟨v, point, open_⟩ := ih s here
     have same := point.others rules start place took (away s here v point.measured.input point.measured.covered)
-    exact ⟨s, v, here, ⟨⟨same.measured.wf, ⟨same.measured.input, fun st look => by
+    exact ⟨v, ⟨⟨same.measured.wf, ⟨same.measured.input, fun st look => by
       obtain rfl := Option.some.inj (here.symm.trans look)
       exact point.measured.covered⟩, same.measured.stores, same.measured.covered, same.measured.typed,
       same.measured.holds, same.measured.carried⟩, same.typed, same.values⟩, open_⟩

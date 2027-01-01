@@ -176,17 +176,16 @@ theorem walked_before {before after : List SPt} {p q : SPt} (once : d.order.Nodu
 
 /-- **The walk's products are a table of the code**, where its states are those of
 the code's table. -/
-theorem walked_table (ordered : SymCode.Ordered d)
+theorem walked_table (once : d.order.Nodup)
     (same : (productWalk d d.order).1 = siteStatesOf d (siteDerivationFor src d)) :
     ProductTable d (siteDerivationFor src d) (productWalk d d.order).2.1 := by
   intro p mem st look
   obtain ⟨before, after, order⟩ := List.append_of_mem mem
-  have once : d.order.Nodup := ordered.1
   have here : (productWalk d d.order).1.lookup p = some st := by
     rw [same]
     exact look
   rw [walked_at once order here, ← same]
-  have earlier := ordered.2.1 before p after order
+  have earlier := fun q dep => ((SoloTable.stated_at d _ once look).2.2 before after order q dep).1
   exact products_same (fun q dep => (walked_before once order (earlier q dep)).1)
     fun q dep => (walked_before once order (earlier q dep)).2
 
@@ -228,10 +227,10 @@ theorem member_states (stable : underived src fn m c final = final) (mine : ∀ 
 /-- **The products a member's certificates use are a table of its code.** -/
 theorem member_table (stable : underived src fn m c final = final) (mine : ∀ x ∈ final, m.holds fn x.1 = true)
     (agree : ProductsAgree src fn m c final) (scaled : scaledCode c = true)
-    (ordered : SymCode.Ordered (c.without final)) :
+    (once : (c.without final).order.Nodup) :
     ProductTable (c.without final) (siteDerivationFor src (c.without final))
       (productWalk (c.without final) (c.without final).order).2.1 :=
-  walked_table ordered (member_states stable mine agree scaled)
+  walked_table once (member_states stable mine agree scaled)
 
 #print axioms walked_table
 #print axioms asked_saved

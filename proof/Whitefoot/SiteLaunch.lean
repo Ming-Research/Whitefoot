@@ -33,35 +33,35 @@ def TransfersAgree (c₁ : SrcCode (siteStateSetting src)) (derive₁ : SiteStat
     siteTransfer derive₁ (fun d => siteAt c₁ derive₁ d) (SymCode.into c₁ q) =
       siteTransfer derive₂ (fun d => siteAt c₁ derive₁ d) (SymCode.into c₂ q)
 
-/-- Codes that agree up to a point have one state there, whatever they hold
-after it. -/
+/-- Codes that agree up to a point have one state there, where both have one, whatever they
+hold after it. -/
 theorem states_agree {c₁ c₂ : SrcCode (siteStateSetting src)} {derive₁ derive₂ : SiteState src → Obligation → Bool}
-    (o₁ : SymCode.Ordered c₁) (o₂ : SymCode.Ordered c₂) {pre post : List SPt} {p : SPt}
-    (cut : c₁.order = pre ++ p :: post) (agree : TransfersAgree c₁ derive₁ c₂ derive₂ (pre ++ [p])) :
-    siteAt c₁ derive₁ p = siteAt c₂ derive₂ p := by
+    (o₁ : c₁.order.Nodup) (o₂ : c₂.order.Nodup) {pre post : List SPt} {p : SPt}
+    (cut : c₁.order = pre ++ p :: post) (agree : TransfersAgree c₁ derive₁ c₂ derive₂ (pre ++ [p]))
+    {s₁ s₂ : SiteState src} (look₁ : siteAt c₁ derive₁ p = some s₁) (look₂ : siteAt c₂ derive₂ p = some s₂) :
+    s₁ = s₂ := by
   generalize len : pre.length = n
-  induction n using Nat.strongRecOn generalizing pre post p with
+  induction n using Nat.strongRecOn generalizing pre post p s₁ s₂ with
   | ind n ih =>
-    have mem : p ∈ c₁.order := by
-      rw [cut]
-      exact List.mem_append_right _ List.mem_cons_self
-    obtain ⟨there, deps, same⟩ := agree p (List.mem_append_right _ List.mem_cons_self)
-    refine (SoloTable.at_point c₁ derive₁ o₁ mem).trans
-      (same.trans ((SoloTable.transfer_eq derive₂ ?_).trans (SoloTable.at_point c₂ derive₂ o₂ there).symm))
+    obtain ⟨_, deps, same⟩ := agree p (List.mem_append_right _ List.mem_cons_self)
+    obtain ⟨_, made₁, early₁⟩ := SoloTable.stated_at c₁ derive₁ o₁ look₁
+    obtain ⟨there, made₂, early₂⟩ := SoloTable.stated_at c₂ derive₂ o₂ look₂
+    obtain ⟨_, _, cut₂⟩ := List.append_of_mem there
+    refine Option.some.inj (made₁.symm.trans (same.trans ((SoloTable.transfer_eq derive₂ ?_).trans made₂)))
     intro d hd
-    have early : d ∈ pre := o₁.2.1 pre p post cut d (deps d hd)
+    obtain ⟨early, t₁, at₁⟩ := early₁ pre post cut d (deps d hd)
+    obtain ⟨_, t₂, at₂⟩ := early₂ _ _ cut₂ d hd
     obtain ⟨before, after, eq⟩ := List.append_of_mem early
-    refine ih before.length ?_ (pre := before) (post := after ++ p :: post) (p := d) ?_ ?_ rfl
-    · rw [← len, eq, List.length_append, List.length_cons]
-      omega
-    · rw [cut, eq, List.append_assoc, List.cons_append]
-    · intro q hq
-      refine agree q (List.mem_append_left _ ?_)
-      rw [eq]
-      rcases List.mem_append.mp hq with first | last
-      · exact List.mem_append_left _ first
-      · obtain rfl := List.mem_singleton.mp last
-        exact List.mem_append_right _ List.mem_cons_self
+    have one := ih before.length (by rw [← len, eq, List.length_append, List.length_cons]; omega) (pre := before)
+      (post := after ++ p :: post) (p := d) (by rw [cut, eq, List.append_assoc, List.cons_append]) (by
+        intro q hq
+        refine agree q (List.mem_append_left _ ?_)
+        rw [eq]
+        rcases List.mem_append.mp hq with first | last
+        · exact List.mem_append_left _ first
+        · obtain rfl := List.mem_singleton.mp last
+          exact List.mem_append_right _ List.mem_cons_self) at₁ at₂ rfl
+    exact (at₁.trans (congrArg some one)).trans at₂.symm
 
 /-! ## The entries of the statements of a run -/
 
@@ -69,34 +69,37 @@ theorem states_agree {c₁ c₂ : SrcCode (siteStateSetting src)} {derive₁ der
 statement launched there, each in the code it is judged on. `base` is a code
 in which the run before the launch is known, such as that of the first. -/
 theorem statement_entries (rules : SiteRules src) {base : SrcCode (siteStateSetting src)}
-    {derive : SiteState src → Obligation → Bool} (ordered : SymCode.Ordered base)
+    {derive : SiteState src → Obligation → Bool} (once : base.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
     (prm : RowParams) (f : SourceFn) (outer : List SoloMember) (first : SPos) {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
     (run : SiteRun base derive row alive id { fn := f.name, pos := first } a prior loops) :
+    ∀ s, siteAt base derive { fn := f.name, pos := first } = some s →
     ∃ v, ∀ (here : SPos) (w : Withheld),
       let code := withheldCode prm src f (outer ++ [.statement first here]) w
-      SymCode.Ordered code →
+      code.order.Nodup →
       siteAt base derive { fn := f.name, pos := first } =
         siteAt code (siteDerivationFor src code) { fn := f.name, pos := first } →
       (first ≠ here → ({ fn := f.name, pos := here } : SPt) ∈ (soloCode prm src f outer).order ∧
         ∃ i, (soloCode prm src f outer).table.find? (·.1 == ({ fn := f.name, pos := here } : SPt)) =
           some ({ fn := f.name, pos := here }, i)) →
-      ∃ start, siteAt code (siteDerivationFor src code) { fn := f.name, pos := here } = some start ∧
+      ∀ start, siteAt code (siteDerivationFor src code) { fn := f.name, pos := here } = some start →
         CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
-  obtain ⟨s, v, look, point, _⟩ := run_covered rules ordered sound run nofun
+  intro s look
+  obtain ⟨v, point, _⟩ := run_covered rules once sound run nofun s look
   refine ⟨v, ?_⟩
-  intro here w code formed same edge
+  intro here w code formed same edge start stated
   have found : siteAt code (siteDerivationFor src code) { fn := f.name, pos := first } = some s :=
     same.symm.trans look
   by_cases eq : first = here
-  · rw [← eq]
-    exact ⟨s, found, point.measured.covered, point.measured.stores, point⟩
+  · rw [← eq] at stated
+    obtain rfl := Option.some.inj (found.symm.trans stated)
+    exact ⟨point.measured.covered, point.measured.stores, point⟩
   · obtain ⟨present, made⟩ := edge eq
-    have next := SoloTable.later prm src f outer w first here eq formed present made
+    obtain ⟨t, at_, rfl⟩ := SoloTable.later_stated prm src f outer w first here eq formed present made stated
+    obtain rfl := Option.some.inj (found.symm.trans at_)
     have closed := point.close rules
-    refine ⟨s.readMeasures, next.trans ?_, closed.measured.covered, closed.measured.stores, closed⟩
-    exact congrArg (Option.map State.readMeasures) found
+    exact ⟨closed.measured.covered, closed.measured.stores, closed⟩
 
 /-! ## The entries of the iterations of a counted loop -/
 
@@ -249,15 +252,16 @@ theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive 
 range enters its iteration under a valuation that keeps every value of it. The
 code is the member's own, whose header has no edge from an earlier iteration. -/
 theorem iteration_entries (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
-    {derive : SiteState src → Obligation → Bool} (ordered : SymCode.Ordered code)
+    {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
     {p e : SPt} {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {st : SiteState src}
     {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop} {loops : List (OpenLoop src)}
-    (listed : p ∈ code.order) (into : SymCode.into code p = .header e acts (alone info))
+    {start : SiteState src} (stated : siteAt code derive p = some start)
+    (into : SymCode.into code p = .header e acts (alone info))
     (look : siteAt code derive e = some st) (run : SiteRun code derive row alive id e a prior loops)
     (taken : SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
     (range : CountedRange derive (siteActs st acts) b info n lower upper) :
-    ∃ v start, siteAt code derive p = some start ∧ (siteActs st acts).WellFormed = true ∧
+    ∃ v, (siteActs st acts).WellFormed = true ∧
       CoversUnder _ (siteActs st acts) b v ∧
       ∀ (y : StrandId) (z : Int), FreshPlacement (siteActs st acts) b (.binding (y,0) n.root) →
         lower ≤ z → z < upper → 0 ≤ z → z < 2^64 →
@@ -265,35 +269,35 @@ theorem iteration_entries (rules : SiteRules src) {code : SrcCode (siteStateSett
           StoresFold (launchedAt b y n.root z) ∧ KeepsInputs (siteActs st acts) v w ∧
           SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w ∧
           ∀ n ∈ (siteActs st acts).nodes, n ∈ start.nodes := by
-  obtain ⟨s, u, here, point, _⟩ := run_covered rules ordered sound run nofun
-  obtain rfl := Option.some.inj (look.symm.trans here)
+  obtain ⟨u, point, _⟩ := run_covered rules once sound run nofun st look
   obtain ⟨v, entering, _, _⟩ := point.acts rules taken
-  refine ⟨v, _, made_at ordered listed into (raw := header _ derive (siteActs st acts) (alone info)) ?_,
-    entering.measured.wf.wellFormed, entering.measured.covered, fun y z fresh low high zero bound => ?_⟩
-  · change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
+  obtain rfl := made_at once stated into (raw := header _ derive (siteActs st acts) (alone info)) (by
+    change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
     rw [look]
-    rfl
-  · obtain ⟨w, done, keeps, sub⟩ := entering.launched rules range fresh low high zero bound
-    exact ⟨w, done.measured.covered, done.measured.stores, keeps, done, sub⟩
+    rfl)
+  refine ⟨v, entering.measured.wf.wellFormed, entering.measured.covered, fun y z fresh low high zero bound => ?_⟩
+  obtain ⟨w, done, keeps, sub⟩ := entering.launched rules range fresh low high zero bound
+  exact ⟨w, done.measured.covered, done.measured.stores, keeps, done, sub⟩
 
 /-! ## Two members from one launch -/
 
 /-- Every arrival of a member's own path is covered in the member's code, by
 a valuation that keeps what the member began with. -/
 theorem member_covered (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
-    {derive : SiteState src → Obligation → Bool} (ordered : SymCode.Ordered code)
+    {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
     {m : Entered src} (look : siteAt code derive m.point = some m.state)
     (enters : SitePoint row alive m.state m.at_ m.prior m.value) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
-    (run : RunFrom code derive row alive id (some m) p a prior loops) :
-    ∃ s v, siteAt code derive p = some s ∧ SitePoint row alive s a prior v ∧
+    (run : RunFrom code derive row alive id (some m) p a prior loops) {s : SiteState src}
+    (stated : siteAt code derive p = some s) :
+    ∃ v, SitePoint row alive s a prior v ∧
       (∀ n ∈ m.state.nodes, n ∈ s.nodes) ∧ KeepsInputs m.state m.value v := by
-  obtain ⟨s, v, found, point, open_⟩ := run_covered rules ordered sound run fun k eq => by
+  obtain ⟨v, point, open_⟩ := run_covered rules once sound run (fun k eq => by
     obtain rfl := Option.some.inj eq
-    exact ⟨look, enters⟩
+    exact ⟨look, enters⟩) s stated
   obtain ⟨_, sub, keeps⟩ := open_.begun m rfl
-  exact ⟨s, v, found, point, sub, keeps⟩
+  exact ⟨v, point, sub, keeps⟩
 
 /-- What two members share. Each began with the nodes of `enter` and with the
 values `v` gives them; at any two states later on their paths, each node of
@@ -319,11 +323,12 @@ At any two arrivals, one on each path, both states are covered and give one
 content to each value computed before the loop. `region` holds of the points the
 iterations stay at. -/
 theorem iterations_share (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
-    {derive : SiteState src → Obligation → Bool} (ordered : SymCode.Ordered code)
+    {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
     {p e : SPt} {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {st : SiteState src}
     {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop} {loops : List (OpenLoop src)}
-    (listed : p ∈ code.order) (into : SymCode.into code p = .header e acts (alone info))
+    {start : SiteState src} (stated : siteAt code derive p = some start)
+    (into : SymCode.into code p = .header e acts (alone info))
     (look : siteAt code derive e = some st) (run : SiteRun code derive row alive id e a prior loops)
     (taken : SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
     (range : CountedRange derive (siteActs st acts) b info n lower upper) (region : SPt → Prop) :
@@ -335,21 +340,21 @@ theorem iterations_share (rules : SiteRules src) {code : SrcCode (siteStateSetti
         ∀ {p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂},
           RunFrom code derive row alive (y₁, 0) (some m₁) p₁ a₁ prior₁ loops₁ →
           RunFrom code derive row alive (y₂, 0) (some m₂) p₂ a₂ prior₂ loops₂ →
-          ∃ s₁ s₂ v₁ v₂, siteAt code derive p₁ = some s₁ ∧ siteAt code derive p₂ = some s₂ ∧
+          ∀ s₁ s₂, siteAt code derive p₁ = some s₁ → siteAt code derive p₂ = some s₂ → ∃ v₁ v₂,
             CoversUnder (siteStateSetting src) s₁ a₁ v₁ ∧ CoversUnder (siteStateSetting src) s₂ a₂ v₂ ∧
             ∀ n ∈ (siteActs st acts).nodes,
               contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
-  obtain ⟨v, start, found, wf, _, each⟩ := iteration_entries rules ordered sound listed into look run taken range
+  obtain ⟨v, wf, _, each⟩ := iteration_entries rules once sound stated into look run taken range
   intro y₁ y₂ z₁ z₂ fresh₁ fresh₂ low₁ high₁ zero₁ bound₁ low₂ high₂ zero₂ bound₂
   obtain ⟨w₁, _, _, from₁, enters₁, in₁⟩ := each y₁ z₁ fresh₁ low₁ high₁ zero₁ bound₁
   obtain ⟨w₂, _, _, from₂, enters₂, in₂⟩ := each y₂ z₂ fresh₂ low₂ high₂ zero₂ bound₂
   let m₁ : Entered src := ⟨p, start, launchedAt b y₁ n.root z₁, FromLaunch (siteActs st acts) b out, w₁, region⟩
   let m₂ : Entered src := ⟨p, start, launchedAt b y₂ n.root z₂, FromLaunch (siteActs st acts) b out, w₂, region⟩
   refine ⟨m₁, m₂, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
-  intro p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂ run₁ run₂
-  obtain ⟨s₁, v₁, found₁, point₁, sub₁, kept₁⟩ := member_covered (m := m₁) rules ordered sound found enters₁ run₁
-  obtain ⟨s₂, v₂, found₂, point₂, sub₂, kept₂⟩ := member_covered (m := m₂) rules ordered sound found enters₂ run₂
-  exact ⟨s₁, s₂, v₁, v₂, found₁, found₂, point₁.measured.covered, point₂.measured.covered,
+  intro p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂ run₁ run₂ s₁ s₂ found₁ found₂
+  obtain ⟨v₁, point₁, sub₁, kept₁⟩ := member_covered (m := m₁) rules once sound stated enters₁ run₁ found₁
+  obtain ⟨v₂, point₂, sub₂, kept₂⟩ := member_covered (m := m₂) rules once sound stated enters₂ run₂ found₂
+  exact ⟨v₁, v₂, point₁.measured.covered, point₂.measured.covered,
     members_share (m₁ := m₁) (m₂ := m₂) wf enters₁.measured.wf.wellFormed enters₂.measured.wf.wellFormed
       point₁.measured.wf.wellFormed point₂.measured.wf.wellFormed in₁ in₂ from₁ from₂ sub₁ sub₂ kept₁ kept₂⟩
 

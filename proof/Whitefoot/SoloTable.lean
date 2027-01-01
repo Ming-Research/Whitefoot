@@ -370,6 +370,27 @@ private theorem redirect_entry (fn : String) (first here : SPos) (different : fi
   exact enterAlone_cases (fun k => Redirect { fn, pos := here } { fn, pos := first } k) base
     fun d => Redirect.without _ base d
 
+/-- A later sibling is entered by an empty edge from where the run is. -/
+private theorem later_into (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
+    (w : Withheld) (first here : SPos) (different : first ≠ here)
+    (present : ({ fn := f.name, pos := here } : SPt) ∈ (soloCode prm src f outer).order)
+    (edge : ∃ i, (soloCode prm src f outer).table.find?
+      (·.1 == ({ fn := f.name, pos := here } : SPt)) = some ({ fn := f.name, pos := here }, i)) :
+    let code := withheldCode prm src f (outer ++ [.statement first here]) w
+    ({ fn := f.name, pos := here } : SPt) ∈ code.order ∧
+      SymCode.into code ({ fn := f.name, pos := here } : SPt) = .step { fn := f.name, pos := first } [] := by
+  intro code
+  have redirected : Redirect { fn := f.name, pos := here } { fn := f.name, pos := first } code := by
+    unfold code withheldCode soloCode
+    rw [List.foldl_append]
+    exact Redirect.withholding _ (redirect_entry (soloCode prm src f outer) f.name first here
+      different present edge) w
+  refine ⟨redirected.1, ?_⟩
+  change ((code.table.find? (·.1 == ({ fn := f.name, pos := here } : SPt))).map (·.2)).getD
+    (.step { fn := f.name, pos := here } []) = _
+  rw [redirected.2]
+  rfl
+
 /-- On a later sibling's empty edge the only remaining operation is
 reading measures. Both lookups use the final member's own derivation. -/
 theorem later (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
@@ -383,23 +404,36 @@ theorem later (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Solo
     states.lookup { fn := f.name, pos := here } =
       (states.lookup { fn := f.name, pos := first }).map State.readMeasures := by
   intro code states
-  let p : SPt := { fn := f.name, pos := here }
   let start : SPt := { fn := f.name, pos := first }
-  have redirected : Redirect p start code := by
-    unfold code withheldCode soloCode
-    rw [List.foldl_append]
-    exact Redirect.withholding _ (redirect_entry (soloCode prm src f outer) f.name first here
-      different present edge) w
-  have into : SymCode.into code p = .step start [] := by
-    change ((code.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _
-    rw [redirected.2]
-    rfl
-  change states.lookup p = _
+  obtain ⟨listed, into⟩ : ({ fn := f.name, pos := here } : SPt) ∈ code.order ∧
+      SymCode.into code ({ fn := f.name, pos := here } : SPt) = .step start [] :=
+    later_into prm src f outer w first here different present edge
   unfold states
-  rw [at_point code _ ordered redirected.1, into]
+  rw [at_point code _ ordered listed, into]
   change ((states.lookup start).map (fun st => siteActs st [])).map State.readMeasures =
     (states.lookup start).map State.readMeasures
   cases states.lookup start <;> rfl
+
+/-- So where it has a state, the run's first statement has one, and the two are alike but for
+the measures read. -/
+theorem later_stated (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
+    (w : Withheld) (first here : SPos) (different : first ≠ here)
+    (once : (withheldCode prm src f (outer ++ [.statement first here]) w).order.Nodup)
+    (present : ({ fn := f.name, pos := here } : SPt) ∈ (soloCode prm src f outer).order)
+    (edge : ∃ i, (soloCode prm src f outer).table.find?
+      (·.1 == ({ fn := f.name, pos := here } : SPt)) = some ({ fn := f.name, pos := here }, i))
+    {start : SiteState src} (look :
+      (siteStatesOf (withheldCode prm src f (outer ++ [.statement first here]) w)
+        (siteDerivationFor src (withheldCode prm src f (outer ++ [.statement first here]) w))).lookup
+          { fn := f.name, pos := here } = some start) :
+    ∃ s, (siteStatesOf (withheldCode prm src f (outer ++ [.statement first here]) w)
+      (siteDerivationFor src (withheldCode prm src f (outer ++ [.statement first here]) w))).lookup
+        { fn := f.name, pos := first } = some s ∧ start = s.readMeasures := by
+  have made := (stated_at _ _ once look).2.1
+  rw [(later_into prm src f outer w first here different present edge).2] at made
+  obtain ⟨t, ruled, eq⟩ := Option.map_eq_some_iff.1 made
+  obtain ⟨s, at_, same⟩ := Option.map_eq_some_iff.1 ruled
+  exact ⟨s, at_, eq.symm.trans (congrArg State.readMeasures same.symm)⟩
 
 #print axioms later
 

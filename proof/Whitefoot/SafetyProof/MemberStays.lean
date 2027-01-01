@@ -91,7 +91,7 @@ theorem member_open {pos : SPos} (judged : D (headerPt f pos)) {st : SiteState s
         exact .inl mem
       · cases is
       · cases is
-        exact .inr (.inr (runs a b among))
+        exact .inr (.inr (runs _ _ among))
   have P := site_table_by (J := fun a b => a = b ∨ Beside a b) laws (solo_named prm src f ms) F entry E jumps
   obtain ⟨rootTy, pageTy, map⟩ := DescribeProof.RootTypes.map_read reads hf
   have O := DescribeProof.RootTypes.walk_ok (S := siteTable (soloCode prm src f ms) derive D)
@@ -204,7 +204,7 @@ theorem steps_stay {s : SiteState src} {acts : List (Act (siteStateSetting src))
   | cons _ act_ _ _ _ _ ih =>
     obtain ⟨entry, constants⟩ := act_keepsConstants act_
     obtain ⟨entries, kept, took, place⟩ := ih
-    refine ⟨entries.trans entry, constantsKept_trans constants kept, took.trans (act_keeps act_).2.1,
+    refine ⟨entries.trans entry, constantsKept_trans constants kept, took.trans (FormsProof.act_keeps act_).2.1,
       fun x off z at_ => ?_⟩
     exact place x (fun y mem => off y (List.mem_cons_of_mem _ mem)) z
       (DescribeProof.Headers.act_place act_

@@ -491,14 +491,15 @@ theorem launched {x : Found} {lower upper : Int} (h : ok x lower upper = true) (
 /-- So each index of the range enters its iteration from the machine's store
 at the launch, under a valuation that covers it there. -/
 theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
-    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) :
-    ∃ start enter b n, siteAt x.code x.derive x.loop = some start ∧ b.store = x.last.store ∧
+    (once : x.code.order.Nodup) (sound : DerivesSound _ x.derive) {start : SiteState source}
+    (stated : siteAt x.code x.derive x.loop = some start) :
+    ∃ enter b n, b.store = x.last.store ∧
       ∀ (y : StrandId) (z : Int), FreshPlacement enter b (.binding (y, 0) n) →
         lower ≤ z → z < upper → 0 ≤ z → z < 2 ^ 64 →
         ∃ w, CoversUnder (siteStateSetting source) start (launchedAt b y n z) w := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
-  obtain ⟨_, start, look, _, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
-  refine ⟨start, siteActs st acts, b, n.root, look, l.store, fun y z fresh low high zero bound => ?_⟩
+  obtain ⟨_, _, _, each⟩ := iteration_entries rules once sound stated l.into l.look l.run l.edge l.range
+  refine ⟨siteActs st acts, b, n.root, l.store, fun y z fresh low high zero bound => ?_⟩
   obtain ⟨w, cover, _⟩ := each y z fresh low high zero bound
   exact ⟨w, cover⟩
 
@@ -506,7 +507,8 @@ theorem entries {x : Found} {lower upper : Int} (h : ok x lower upper = true) (r
 arrivals, one on each path, both states are covered and give one content to
 each value computed before the loop. -/
 theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (rules : SiteRules source)
-    (ordered : SymCode.Ordered x.code) (sound : DerivesSound _ x.derive) (region : SPt → Prop) :
+    (once : x.code.order.Nodup) (sound : DerivesSound _ x.derive) {start : SiteState source}
+    (stated : siteAt x.code x.derive x.loop = some start) (region : SPt → Prop) :
     ∃ (enter : SiteState source) (b : ArrivalAt (siteStateSetting source)) (n : String), b.store = x.last.store ∧
       ∀ (y₁ y₂ : StrandId) (z₁ z₂ : Int), FreshPlacement enter b (.binding (y₁, 0) n) →
         FreshPlacement enter b (.binding (y₂, 0) n) → lower ≤ z₁ → z₁ < upper → 0 ≤ z₁ → z₁ < 2 ^ 64 →
@@ -517,12 +519,12 @@ theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (ru
           ∀ {p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂},
             RunFrom x.code x.derive [] (fun _ => True) (y₁, 0) (some m₁) p₁ a₁ prior₁ loops₁ →
             RunFrom x.code x.derive [] (fun _ => True) (y₂, 0) (some m₂) p₂ a₂ prior₂ loops₂ →
-            ∃ s₁ s₂ v₁ v₂, siteAt x.code x.derive p₁ = some s₁ ∧ siteAt x.code x.derive p₂ = some s₂ ∧
+            ∀ s₁ s₂, siteAt x.code x.derive p₁ = some s₁ → siteAt x.code x.derive p₂ = some s₂ → ∃ v₁ v₂,
               CoversUnder (siteStateSetting source) s₁ a₁ v₁ ∧ CoversUnder (siteStateSetting source) s₂ a₂ v₂ ∧
               ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
   exact ⟨siteActs st acts, b, n.root, l.store,
-    iterations_share rules ordered sound l.listed l.into l.look l.run l.edge l.range region⟩
+    iterations_share rules once sound stated l.into l.look l.run l.edge l.range region⟩
 
 def declares {σ : StateSetting} : Act σ → Bool
   | .declare .. => true
@@ -530,6 +532,8 @@ def declares {σ : StateSetting} : Act σ → Bool
 
 #guard (siteIn source).any (·.outer.isEmpty)
 #guard (foundIn source).any (ok · 0 2)
+-- Its code lists no point twice, and the header the iterations enter has a state.
+#guard (foundIn source).any fun x => ok x 0 2 && decide x.code.order.Nodup && (siteAt x.code x.derive x.loop).isSome
 -- The run binds `a` on its way and enters the header of the `loop`.
 #guard (foundIn source).any fun x => x.points.any fun q =>
   ((SymCode.into x.code q : Into (siteStateSetting source) SPt).edges.flatMap (·.2)).any declares

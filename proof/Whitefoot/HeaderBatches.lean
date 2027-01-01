@@ -467,7 +467,8 @@ theorem walk_whole (stable : underived src fn m c final = final) (mine : ∀ x �
 state on entering the loop and in each next-header input. -/
 theorem kept_batches {e : SPt} {acts : List (Act (siteStateSetting src))} {h info : HeaderInfo}
     (stable : underived src fn m c final = final) (mine : ∀ x ∈ final, m.holds fn x.1 = true)
-    (agree : ProductsAgree src fn m c final) (ordered : SymCode.Ordered (c.without final))
+    (agree : ProductsAgree src fn m c final) (once : (c.without final).order.Nodup)
+    (stated : ∃ t, (siteStatesOf (c.without final) (siteDerivationFor src (c.without final))).lookup p = some t)
     (inside : p ∈ c.order) (here : m.holds fn p = true) (edge : SymCode.into c p = .header e acts h)
     (kept : SymCode.into (c.without final) p = .header e acts info) :
     (∀ st, (siteStatesOf (c.without final) (siteDerivationFor src (c.without final))).lookup e = some st →
@@ -480,8 +481,10 @@ theorem kept_batches {e : SPt} {acts : List (Act (siteStateSetting src))} {h inf
   have early : (siteHeaderWalk src fn m c final before).1.lookup e =
       (siteStatesOf (c.without final) (siteDerivationFor src (c.without final))).lookup e := by
     have order' : SymCode.order (c.without final) = before ++ p :: after := (without_order c final).trans order
-    have unique := ordered.1
-    have dep : e ∈ before := ordered.2.1 before p after order' e (by rw [kept]; exact List.mem_cons_self)
+    have unique := once
+    obtain ⟨t, look⟩ := stated
+    have dep : e ∈ before := ((SoloTable.stated_at _ _ once look).2.2 before after order' e
+      (by rw [kept]; exact List.mem_cons_self)).1
     rw [order', List.nodup_append] at unique
     have rest := walk_table stable mine agree (p :: after) before [] (by rw [order, List.append_nil])
     rw [← order, whole] at rest
@@ -586,14 +589,16 @@ theorem kept_accepted {c : SrcCode (siteStateSetting src)} {e : SPt} {acts : Lis
     {info : HeaderInfo} {st : SiteState src} {nexts : List (SiteState src)}
     (agree : ProductsAgree src fn m (m.code fn c)
       (undrawn src fn m (m.code fn c) (innerInvariants fn m (m.code fn c) + 1) []))
-    (ordered : SymCode.Ordered (enterAlone src fn c m)) (inside : p ∈ (enterAlone src fn c m).order)
+    (once : (enterAlone src fn c m).order.Nodup)
+    (stated : ∃ t, (siteStatesOf (enterAlone src fn c m) (siteDerivationFor src (enterAlone src fn c m))).lookup p =
+      some t) (inside : p ∈ (enterAlone src fn c m).order)
     (here : m.holds fn p = true) (edge : SymCode.into (enterAlone src fn c m) p = .header e acts info)
     (at_ : (siteStatesOf (enterAlone src fn c m) (siteDerivationFor src (enterAlone src fn c m))).lookup e = some st)
     (from_ : ∀ s ∈ nexts, ∃ q back t, (q, back) ∈ SymCode.nextInputs (enterAlone src fn c m) p ∧
       (siteStatesOf (enterAlone src fn c m) (siteDerivationFor src (enterAlone src fn c m))).lookup q = some t ∧
       s = siteActs t back) :
     headerRejection (siteDerivationFor src (enterAlone src fn c m)) info (siteActs st acts) nexts = none := by
-  rw [entered_without] at ordered inside edge at_ from_ ⊢
+  rw [entered_without] at once stated inside edge at_ from_ ⊢
   have stable := headers_stable src fn m (m.code fn c) []
   have mine : ∀ x ∈ undrawn src fn m (m.code fn c) (innerInvariants fn m (m.code fn c) + 1) [],
       m.holds fn x.1 = true := by
@@ -614,7 +619,7 @@ theorem kept_accepted {c : SrcCode (siteStateSetting src)} {e : SPt} {acts : Lis
       rw [eq] at whole
       cases whole
   rw [without_order] at inside
-  have batches := kept_batches stable mine agree ordered inside here raw edge
+  have batches := kept_batches stable mine agree once stated inside here raw edge
   refine accepted_of (batches.1 st at_) fun s mem => ?_
   obtain ⟨q, back, t, listed, found, rfl⟩ := from_ s mem
   exact batches.2 q back listed t found

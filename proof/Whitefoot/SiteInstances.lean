@@ -41,9 +41,9 @@ def RecordedAt (c : SrcCode (siteStateSetting src)) (derive : SiteState src → 
     fact ∈ raw.facts ∧ ¬ EarlierRow c derive pre q fact
 
 /-- The table made over the first points has the final state of each. -/
-theorem prefix_final (ordered : SymCode.Ordered c) {pre rest : List SPt} (order : c.order = pre ++ rest) {d : SPt}
+theorem prefix_final (once : c.order.Nodup) {pre rest : List SPt} (order : c.order = pre ++ rest) {d : SPt}
     (mem : d ∈ pre) : (SoloTable.prefixTable c derive pre).lookup d = siteAt c derive d := by
-  have unique : c.order.Nodup := ordered.1
+  have unique := once
   rw [order, List.nodup_append] at unique
   have whole : siteStatesOf c derive = rest.foldl (SoloTable.add c derive) (SoloTable.prefixTable c derive pre) := by
     change c.order.foldl (SoloTable.add c derive) [] = _
@@ -54,7 +54,7 @@ theorem prefix_final (ordered : SymCode.Ordered c) {pre rest : List SPt} (order 
 
 /-- **A row at a point of `H` was recorded at one, or was in the state `H` is
 entered from**, with the same clause and a shorter condition. -/
-theorem carried_from (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
+theorem carried_from (once : c.order.Nodup) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
     {pre : List SPt} {p : SPt} {s : SiteState src} {f original : Fact} {extra : Cond}
     (path : QuotientProof.RowPath c derive pre p s f original extra) :
     H p → (∃ q, H q ∧ RecordedAt c derive q original) ∨
@@ -69,9 +69,13 @@ theorem carried_from (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} 
     · rcases ih inner with own | ⟨before, older, more, look, was, eq⟩
       · exact .inl own
       · exact .inr ⟨before, older, extra ++ more, look, was, by rw [same, eq, List.append_assoc]⟩
-    · have early := ordered.2.1 pre point rest order d dep
+    · have early : d ∈ pre := Classical.byContradiction fun out => by
+        have none_ : (SoloTable.prefixTable c derive pre).lookup d = none :=
+          SoloTable.untouched c derive pre [] d out
+        rw [none_] at found
+        cases found
       rw [← outer]
-      exact .inr ⟨s, old, extra, (prefix_final ordered order early).symm.trans found, present, same⟩
+      exact .inr ⟨s, old, extra, (prefix_final once order early).symm.trans found, present, same⟩
   | keep prior unchanged ih => exact ih
 
 /-! ## Its truth at the access -/
@@ -105,15 +109,15 @@ theorem instance_true {s view picked : SiteState src} {o : Obligation} {g : Fact
 family is traced**: to a point of the member, or to the state the member's code
 is entered from. The valuation is one for all of them, and gives what the member
 was launched with the contents it had. -/
-theorem instance_traced (rules : SiteRules src) (ordered : SymCode.Ordered c)
+theorem instance_traced (rules : SiteRules src) (once : c.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
     {m : Entered src} (look : siteAt c derive m.point = some m.state)
     (enters : SitePoint row alive m.state m.at_ m.prior m.value) {p : SPt} {a : ArrivalAt (siteStateSetting src)}
     {prior : SValuation → Prop} {loops : List (OpenLoop src)}
     (run : RunFrom c derive row alive id (some m) p a prior loops) {H : SPt → Prop} {e : SPt}
     (entered : EnteredFrom c H e) (here : H p)
-    (published : ∀ s, siteAt c derive p = some s → Published s.facts) :
-    ∃ s v, siteAt c derive p = some s ∧ CoversUnder _ s a v ∧ KeepsInputs m.state m.value v ∧
+    {s : SiteState src} (stated : siteAt c derive p = some s) (published : Published s.facts) :
+    ∃ v, CoversUnder _ s a v ∧ KeepsInputs m.state m.value v ∧
       ∀ view o picked g, RowsFrom s view → rowProblem view o = some picked → g ∈ picked.facts → g ∉ view.facts →
         ∃ f ∈ s.facts, ∃ clause x q j, rowFamily f = some (clause, x, q) ∧ j < 2 ^ 64 ∧
           g = quotientInstance f clause x j ∧
@@ -123,13 +127,13 @@ theorem instance_traced (rules : SiteRules src) (ordered : SymCode.Ordered c)
               rowFamily original = some (clause, x, q)) ∨
             ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
               rowFamily old = some (clause, x, q) ∧ f = { old with cond := more ++ old.cond }) := by
-  obtain ⟨s, v, found, point, _, keeps⟩ := member_covered rules ordered sound look enters run
-  refine ⟨s, v, found, point.measured.covered, keeps, fun view o picked g rows problem mem new => ?_⟩
+  obtain ⟨v, point, _, keeps⟩ := member_covered rules once sound look enters run stated
+  refine ⟨v, point.measured.covered, keeps, fun view o picked g rows problem mem new => ?_⟩
   obtain ⟨f, inside, clause, x, q, j, family, lt, eq, holds⟩ :=
-    instance_true (published s found) rows problem mem new point.measured.covered
+    instance_true published rows problem mem new point.measured.covered
   refine ⟨f, inside, clause, x, q, j, family, lt, eq, holds, ?_⟩
-  obtain ⟨original, extra, path, same⟩ := family_path c derive found (.refl s) inside family
-  rcases carried_from ordered entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
+  obtain ⟨original, extra, path, same⟩ := family_path c derive stated (.refl s) inside family
+  rcases carried_from once entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
   · exact .inl ⟨q', original, own, recorded, same⟩
   · exact .inr ⟨before, old, more, at_, was, family, rfl⟩
 
@@ -218,14 +222,14 @@ theorem calm_unrecorded {q : SPt} (quiet : calmInto (SymCode.into c q) = true) {
 
 /-- **In a member with no operation of its own, each instance picked comes of a
 quotient recorded before the launch.** -/
-theorem instance_before (ordered : SymCode.Ordered c) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
+theorem instance_before (once : c.order.Nodup) {H : SPt → Prop} {e : SPt} (entered : EnteredFrom c H e)
     (quiet : ∀ q, H q → calmInto (SymCode.into c q) = true) {p : SPt} (here : H p) {s : SiteState src}
     (look : siteAt c derive p = some s) {f : Fact} (mem : f ∈ s.facts) {clause : RangeClause} {x : String} {q : Term}
     (family : rowFamily f = some (clause, x, q)) :
     ∃ before old more, siteAt c derive e = some before ∧ old ∈ before.facts ∧
       rowFamily old = some (clause, x, q) ∧ f = { old with cond := more ++ old.cond } := by
   obtain ⟨original, extra, path, same⟩ := family_path c derive look (.refl s) mem family
-  rcases carried_from ordered entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
+  rcases carried_from once entered path here with ⟨q', own, recorded⟩ | ⟨before, old, more, at_, was, rfl⟩
   · exact absurd recorded (calm_unrecorded (quiet q' own) (recognized same).1)
   · exact ⟨before, old, more, at_, was, family, rfl⟩
 

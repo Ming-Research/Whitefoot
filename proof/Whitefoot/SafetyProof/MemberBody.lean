@@ -341,7 +341,7 @@ theorem siteActs_more (laws : StateLaws (siteStateSetting src)) {acts : List (Ac
     obtain ⟨fs, eq⟩ := facts.shape
     have two : Adds (t.perform (taken t act)) (siteAct t act) :=
       ⟨fun n mem => by rw [eq]; exact mem, fun x n found => by rw [eq]; exact found, facts.keeps,
-        congrArg State.joins eq, fun k mem => by rw [eq]; exact mem⟩
+        by rw [eq], fun k mem => by rw [eq]; exact mem⟩
     exact (one.1.trans two).trans (ih h.tail (wellFormed_iff.1 (siteAct_wf one.2.wellFormed
       (records_formed laws w.wellFormed ok))))
 
