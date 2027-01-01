@@ -295,7 +295,7 @@ theorem RunActsOf.of_root (given : OperandPremises env start received m prior s 
   obtain ⟨ver, base0, t, w, part, more, A⟩ := at_ v0 holds0 covers0
   obtain ⟨T, eqT⟩ : ∃ T, T = (st.applyAll bs).applyAll (ls ++ us) := ⟨_, rfl⟩
   rw [← eqT] at edgeT placedT words at_ covers0 A ⊢
-  refine ⟨⟨[], _, none, c, out, rfl, rfl, fun _ mem => by cases mem, .nil _ _ _, fun rb es keys bad => ?_⟩,
+  refine ⟨⟨[], _, none, c, out, rfl, rfl, fun _ mem => (by cases mem), .nil _ _ _, fun rb es keys bad => ?_⟩,
     fun result order step => ?_⟩
   · rw [A.found] at bad
     cases bad

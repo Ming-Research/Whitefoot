@@ -113,7 +113,7 @@ and where it is given it selects one target, whose input at a join is kept. So d
 parameter captured where a later act goes to its referent (#2161). A place that is all its
 reference refers to, as the target of an assignment is, can be one the source types
 nowhere, so that such a reference's type is one of references is asked here (`refers`).
-A subrange is taken of the whole of what its base's reference holds (`runs`, #2272). -/
+A subrange is taken of the whole of what its base's reference holds (`runs`, #2259). -/
 structure ReferencesLive : Prop where
   refers : ∀ {p at_ ref after later st c out}, ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out →
     at_.path = [] → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ h refTy,
@@ -302,7 +302,7 @@ def MeasuredRootsHeld : Prop :=
 
 /-- A binding of its own whose storage a run is formed of has not been moved from [OWN-17].
 The row reads no place where the storage is an array, whose slots are its offsets, so no
-access of the row says it (#2161). -/
+access of the row says it (#2259). -/
 def DividedRootsHeld : Prop :=
   ∀ {recorded name len root path ty mode lo hi e later st c out},
     InRow R src m prior s f recorded (.formRange name len root path ty (.interval mode lo hi none) e :: later) st c out →
