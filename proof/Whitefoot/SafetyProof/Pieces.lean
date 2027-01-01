@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Headers.Entries
 public import Whitefoot.DescribeProof.Headers.Iterations
 public import Whitefoot.SafetyProof.ArrivalPaths
 public import Whitefoot.SafetyProof.EdgeFacts
+public import Whitefoot.SafetyProof.RunCovered
 
 /-!
 # The pieces give the paths and the stops of an execution (part L8)
@@ -56,7 +57,7 @@ site's permission is taken: each arrival has the path of edges that led to it,
 and no strand is stuck for a reason of an operation's. No premise says that a
 state covers an arrival, or that a run goes on over an edge. -/
 def PiecesDescribe : Prop :=
-  EdgesSupported → MemberEdgesGiven → RunsCovered → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs →
+  EdgesSupported → MemberEdgesGiven → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs →
     ObjectStatesKept → ClauseReadsAvailable → AcceptedOperationsDefined → EntriesAndReturns → WaysKept →
     ReferencesSelect → ReferentsTyped → HeadersLedAlike → SavedPlacesNamed → OthersAndAtomic → StartedCallsPrecede →
     HeaderPartsFollow → SiteStepsTaken → LaunchNamesKept → RunLaunchesTaken → LoopStepsTaken → MemberInnerSteps →
@@ -99,8 +100,9 @@ theorem viewed_of_facts {track : ActId → FormalTracking} {m : Machine SourcePt
   exact facts u ys sub
 
 theorem piecesDescribe : PiecesDescribe := by
-  intro supported given covered formed typed rows objects reads defined enters ways references referents led named others
+  intro supported given formed typed rows objects reads defined enters ways references referents led named others
     started parts sites kept launched looped inner R w permits src env start received h
+  have covered := runsCovered
   have known := codeKnown covered formed started h.static
   have rules : MeasureRules R src := ⟨h.accepts, h.reads, h.laws⟩
   have joins := joinsAndEntries covered formed typed others rows (ways covered formed typed) references referents led named

@@ -64,12 +64,4 @@ theorem ActInputs.keeps {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
     rw [evalAll_supply _ _ _ fresh] at eq
     exact eq.trans (Identities.keeps_down wf next sub (ih next ok.2) n hn)
 
-/-- What an edge keeps of the state after its acts, it keeps of the state
-it left. -/
-theorem ActInputs.keeps_after {σ : StateSetting} (laws : StateLaws σ) {s : State σ} {acts : List (Act σ)}
-    {a b : ArrivalAt σ} {v w z : SValuation} (trace : ActInputs σ s acts a b v w) (wf : s.WellFormed = true)
-    (ok : s.actsFormed acts = true) (after : KeepsInputs (s.applyAll acts) w z) : KeepsInputs s v z := by
-  obtain ⟨sub, next⟩ := Identities.acts_ok laws acts s wf ok
-  exact Identities.keeps_trans (trace.keeps laws wf ok) (Identities.keeps_down wf next sub after)
-
 end Kernel.StateProof

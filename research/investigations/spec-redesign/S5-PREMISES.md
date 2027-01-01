@@ -157,13 +157,14 @@ that overlaps no members. It reads the state's valuation off the path of edges
 `PiecesDescribe` (`proof/Whitefoot/SafetyProof/Pieces.lean`, proved as
 `piecesDescribe`) concludes `OperationsInOrder` and `ArrivalPaths`. It takes
 the statements and the fields of `DescribePremises` that follow, and for
-parallel groups those of [1915](S5-PREMISES/1915.md).
+parallel groups those of [1915](S5-PREMISES/1915.md). That each arrival a
+recorded run reaches is covered in the state at its point (`RunsCovered`) is
+no premise: the proof uses `runsCovered`.
 
 | Premise | What it says or what gives it | Owner |
 | --- | --- | --- |
 | `EdgesSupported` | the writes, cuts and tracked selections of each edge, and that a reference valid later was valid before (`EdgeSupport`), at every machine of an execution that launches no group (open). It says nothing of a state at the edge's end | #2263 |
 | `MemberEdgesGiven` | the same, with the reads of the clauses, the joins' record, the entered headers and what a further iteration keeps (`ViewedEdges`), for an execution that launches a group (open) | #2253 |
-| `RunsCovered` | each arrival a recorded run reaches is covered in the state at its point (proved, `runsCovered`) | #2450 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (proved, `acceptedCodeFormed` in `DescribeProof/Formed.lean`): `srcCode` orders its points, and acceptance asks that each transfer is formed | #1910 |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined; and the arguments of a call are evaluated by the acts before it (`CallsTake`) (open). `rowTakesActs_of_parts` proves it from `ExpressionsTakeActs`, `WritesTakeActs`, `FormsTakeActs` and `ReferencesSelect` | #1998, #1999, #2000: the parts |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #1999, #2001: the parts |

@@ -467,10 +467,6 @@ theorem asSource_callsOrLaunch {ms : List (Machine SourcePt)} (calls : ∀ n ∈
     rw [before]
     exact h.1 s f ready
 
-theorem asStatements_calls {c : SiteCode} {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly c) :
-    ms.map (Machine.asStatements c) = ms :=
-  asStatements_callsOrLaunch (fun n hn => (calls n hn).orLaunch)
-
 /-- What is described of an execution satisfying `CallsOnly` throughout is described of it
 as the source's statements have it. -/
 theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly (R.code src))
