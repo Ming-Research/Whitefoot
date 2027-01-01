@@ -190,7 +190,7 @@ theorem kept_at_return (h : DescribePremises w permits src env start received)
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reached₀ _ _ _ (bound y mem) targets
     exact ⟨⟨i, last⟩, bindings.valid y v ts mem targets⟩
   obtain ⟨_, all⟩ := kept_since h free ex own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
-    (((h.frozenUnread m₀ (newest_reached ex₀)).1).roots (bound x given) targets)
+    (((h.frozenUnread free m₀ (newest_reached ex₀)).1).roots (bound x given) targets)
     targets rfl keeps recorded same.through later n within (List.suffix_refl _) returns.ready.1
   obtain ⟨store, events, row, rfl⟩ := returns.row
   rw [same.number]

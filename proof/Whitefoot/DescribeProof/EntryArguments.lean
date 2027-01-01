@@ -737,7 +737,7 @@ theorem entryArgumentsApartWith
         h free so ready arrives first hg point entry
       rw [(first_places so.execution arrives first).1]
       exact EntryApart.comparedApart_entry h.laws (by rw [K.cells]; exact K.lawful) K.whole K.below K.own
-        (fun _ _ => ReferencesOrdinary.selected (h.frozenUnread m (newest_reached so.execution)).1) each
+        (fun _ _ => ReferencesOrdinary.selected (h.frozenUnread free m (newest_reached so.execution)).1) each
     · obtain ⟨sid, caller, strand, store, events, c, args, st, before, info, inputs, a1, vs, v, params,
         fn, i, site, actual, formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named,
         valid, order, token, selected, compared, binding, regions, lawful, read, judged, captures, moves, installed⟩ :=

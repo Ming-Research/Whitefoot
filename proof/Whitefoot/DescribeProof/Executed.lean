@@ -101,7 +101,6 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
   callees : CalleesNamed w src
-  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
     ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
   entryReads : EntryReadsApart w src start received
@@ -150,7 +149,6 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
   rows := ⟨h.rows.references, h.rows.parameterRuns, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
-  frozenUnread := h.frozenUnread
   suppliedRead := h.suppliedRead
   paths := h.paths
   summaries := h.summaries
@@ -345,6 +343,9 @@ structure AttemptsMatch (w : Witness R) (src : SourceProgram) (env : Env) (start
 structure LandsAt (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) (m : Machine SourcePt) : Prop extends
     StaticPremises w permits src env start received where
+  /-- #2279 removes this restriction on the execution when arrivals
+  account for the frozen values that a strand can read. -/
+  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
   /-- No executed row began an overlap site. -/
   launchFree : PlainPoints.LaunchFree (R.started src start received) env m
   landed : (w.realized src env start received).Landed m
@@ -380,7 +381,7 @@ theorem before (h : LandsAt w permits src env start received m)
     obtain ⟨start', v, from_, step, rest⟩ := before
     exact fun x at_ => upTo_earlier
       (.step _ _ _ from_ step rest) at_ start'
-  exact ⟨⟨h.toStaticPremises, launchFree_of_arrived (h.landed.before before).arrived, h.landed.before before,
+  exact ⟨⟨h.toStaticPremises, h.frozenUnread, launchFree_of_arrived (h.landed.before before).arrived, h.landed.before before,
     fun x at_ => h.counted x (up x at_), fun x at_ => h.count x (up x at_)⟩, h.landed.source before⟩
 
 theorem from_ (h : LandsAt w permits src env start received m) {by_ : StepSource}
@@ -502,7 +503,7 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
     fun u at_ => at_.elim (fun before => before.1) fun now => now.2 ▸ reach
   have landed : (w.realized src env start received).Landed m :=
     Realized.Landed.of_reached (all m reach).1 fun u at_ => (all u (reached u at_)).2.2.1
-  refine ⟨⟨h.static, launchFree_of_arrived landed.arrived, landed,
+  refine ⟨⟨h.static, h.frozenUnread free, launchFree_of_arrived landed.arrived, landed,
     fun u at_ => h.ownership.counted free u (reached u at_), fun u at_ live => ?_⟩, (all m reach).1⟩
   refine (CountSteps.counted (run_rowsKeepHandles plain (h.ownership.handles free))
     (run_hostValues plain (h.ownership.quiet free)) (run_exits plain (h.ownership.walks free))

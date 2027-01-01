@@ -101,7 +101,7 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
   have older := ((begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target).resolve_left (by
-    rw [((h.frozenUnread n₁ (reach₀.tail (s := .strand s) step)).1.roots (begun.root copy) ht).1 q target]
+    rw [((h.frozenUnread free n₁ (reach₀.tail (s := .strand s) step)).1.roots (begun.root copy) ht).1 q target]
     exact Bool.false_ne_true)
   rw [← inRoot] at older
   have runₙ : (w.realized src env start received).run.Running n s under k :=

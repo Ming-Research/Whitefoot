@@ -583,7 +583,9 @@ here even at the machines before the launch. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop extends SitePremises w permits src env start received where
   unlaunched : LaunchesNone (R.started src start received) env
-  frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
+  /-- #2279 extends the description of race-free runs to frozen reads. -/
+  frozenUnread : RaceFreeRuns (R.started src start received) env →
+    FrozenUnread (P := SourcePt) (R.started src start received) env
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. The members that run are

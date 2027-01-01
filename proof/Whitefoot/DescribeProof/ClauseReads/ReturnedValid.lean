@@ -75,6 +75,7 @@ theorem target_read_named (h : StaticPremises w permits src env start received)
 /-- What a returned activation gives of a reference parameter its function's
 exits read through, from how it began and what its maker checked. -/
 private theorem returned_of (h : StaticPremises w permits src env start received)
+    (unread : FrozenUnread (P := SourcePt) (R.started src start received) env)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     {W : CallWrites.Ongoing (w.realized src env start received).run} {n₁ n : Machine SourcePt} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.Begun W n₁ before args)
@@ -131,7 +132,7 @@ private theorem returned_of (h : StaticPremises w permits src env start received
     -- Only the external entry can lack call-site protection for a
     -- parameter that the contract reads but the effect row omits.
     right
-    have plain := (h.frozenUnread n₁ (Realized.run_at.mp begun.reached.2.2.1)).1 _ held root
+    have plain := (unread n₁ (Realized.run_at.mp begun.reached.2.2.1)).1 _ held root
     have same : held.named = held.places := by
       unfold Held.named
       rw [List.append_assoc]
@@ -202,7 +203,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     rw [depth] at path
     have reach₀ := ownedₙ.earlier (Realized.run_at.mpr (.refl _)) (Realized.run_passes.mpr reach)
     obtain ⟨b, body, _⟩ := reach₀.2.2.2.2.2
-    exact returned_of h.static code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
+    exact returned_of h.static h.frozenUnread code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
       running res act hf name entered param need
       (fun boundary of_name _ p _ _ rd hrd eq physical u ts given targets place chosen =>
         h.entryReads b body boundary of_name rd hrd physical u ts (by rw [eq]; exact given) targets place chosen)
@@ -217,7 +218,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
       CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1
         (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above)))
         pending₀ mode₀ stack row point caller atNode last called body
-    refine returned_of h.static code begun checked path ownedₙ running res act hf name entered param need
+    refine returned_of h.static h.frozenUnread code begun checked path ownedₙ running res act hf name entered param need
       (fun boundary' of' i' p' hi mode' rd hrd eq physical u ts given targets => ?_) root refers
     obtain rfl := Option.some.inj (of_name.symm.trans of')
     obtain ⟨i, position, read⟩ := compared i' p' hi mode' rd hrd eq physical

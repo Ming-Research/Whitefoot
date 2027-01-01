@@ -222,7 +222,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       have ordinary : q.root.isFrozen = false := by
         have stored := get
         rw [endEq, Machine.afterRow_store] at stored
-        exact ((h.frozenUnread n reachN).2 s under k _ _ _ runN ran).1 _ v stored q mem
+        exact ((h.frozenUnread free n reachN).2 s under k _ _ _ runN ran).1 _ v stored q mem
       have mem : q ∈ ts ∨ q ∈ v.support.places := by
         have := List.mem_append.1 mem
         rwa [targets] at this

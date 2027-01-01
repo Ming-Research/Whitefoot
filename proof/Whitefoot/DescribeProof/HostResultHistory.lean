@@ -169,7 +169,7 @@ theorem host_bound_readable {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain rfl := Option.some.inj (found.symm.trans row.running)
   have near := BoundRoots.of_frame (R := w.realized src env start received) source live found mode
     g (by rw [frames]; exact List.mem_cons_self) x i ts b bound
-  have rule := ordinary_rule (Q := w.realized src env start received) h.frozenUnread
+  have rule := ordinary_rule (Q := w.realized src env start received) (h.frozenUnread free)
     (fun _ reached => (h.runsAt free reached).owned.2)
   obtain ⟨_, records⟩ := ((FrameSteps.ready rule.tracking source live
     (List.mem_of_find?_eq_some found)).running mode).mem g (by rw [frames]; exact List.mem_cons_self)

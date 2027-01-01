@@ -567,6 +567,14 @@ example {R : Reader} (i : SafetyAssembly.Input R) (w : Witness R)
 #check SafetyAssembly.Input.MemberTurn.answers
 #check PrefixInduction.orderedHistory
 #check PrefixInduction.fullHistory
+-- The three conclusions for this input must follow without any
+-- evidence about frozen contents on non-launching inputs.
+example {R : Reader} {read : SafetyAssembly.Input R → SafetyAssembly.Reading R}
+    (p : SafetyAssembly.Pieces R read) (i : SafetyAssembly.Input R) (launch : ¬ LaunchesNone i.code i.env) :
+    R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start :=
+  SafetyAssembly.safetyAt_launch p i launch
+
+#print axioms SafetyAssembly.safetyAt_launch
 #check SafetyAssembly.neverStuck
 #check SafetyAssembly.factsHold
 #check SafetyAssembly.raceFree

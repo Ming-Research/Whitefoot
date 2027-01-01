@@ -179,6 +179,11 @@ structure Formation : Prop where
   captures : RaceFreeRuns i.code i.env →
     CapturesKept i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal
 
+/-- #2279 discharges this condition for the input under consideration.
+Keeping it outside `Pieces` avoids asking about the other inputs. -/
+def FrozenFit : Prop :=
+  RaceFreeRuns i.code i.env → LaunchesNone i.code i.env → FrozenValuesFit (i.real d)
+
 structure Effects : Prop where
   afterOverlap : RaceFreeRuns i.code i.env →
     OwnershipStopsIn i.code i.env MembersOverlapped
@@ -206,7 +211,6 @@ structure Effects : Prop where
   starts : RaceFreeRuns i.code i.env → StartsWalkTheirType (i.real d)
   edges : RaceFreeRuns i.code i.env → EdgeInputs (i.real d)
   waits : ∃ waits, WaitsFormed waits (R.bodies i.src)
-  frozen : RaceFreeRuns i.code i.env → LaunchesNone i.code i.env → FrozenValuesFit (i.real d)
   types : RaceFreeRuns i.code i.env → RowsKeepHandleTypes (i.real d)
   literals : literalsWithoutHandles (R.bodies i.src) = true
 
@@ -314,7 +318,8 @@ structure RowInputs : Prop where
 variable {i d}
 
 theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.sourceStore)
-    (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
+    (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d)
+    (fit : i.FrozenFit d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
   have sites := s.siteInputs h.texts
@@ -413,7 +418,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       starts := a.starts
       edges := a.edges
       waits := a.waits
-      frozen := a.frozen
+      frozen := fit
       types := a.types
       literals := a.literals }
     calls := ⟨fun free => ⟨s.nodes, r.destinations free, r.arguments free⟩, s.structural, s.members, s.cells⟩
@@ -642,21 +647,32 @@ structure Pieces (R : Reader) (read : Input R → Reading R) : Prop where
 
 variable {R : Reader} {read : Input R → Reading R}
 
-theorem safetyAt (p : Pieces R read) (i : Input R) :
+/-- The temporary condition for #2279 is vacuous for a launching input. -/
+theorem frozenFit_of_launch (i : Input R) (d : Reading R) (launch : ¬ LaunchesNone i.code i.env) :
+    i.FrozenFit d :=
+  fun _ none => (launch none).elim
+
+theorem safetyAt (p : Pieces R read) (i : Input R) (fit : i.FrozenFit (read i)) :
     R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start := by
   have chapters := Input.chapters p.covered (p.static i) (p.history i) (p.formation i)
-    (p.effects i) (p.members i) (p.stops i) (p.rows i)
+    (p.effects i) (p.members i) (p.stops i) (p.rows i) fit
   exact chaptersGiveSafety ownershipStepsProgress CallProof.callStepsProgress p.covered HolderOrder.chapterTwelveRaceFree
     p.typed (inOrder (p.ordered.parts p.typed)) (afterOverlap p.taken) R i.src i.permits i.env i.start i.base
     i.accepts ⟨(read i).witness, chapters⟩
 
-theorem neverStuck (p : Pieces R read) : R.NeverStuck :=
-  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).1
+/-- An input that launches a group needs no frozen fit evidence, even
+while the non-launching case awaits #2279. -/
+theorem safetyAt_launch (p : Pieces R read) (i : Input R) (launch : ¬ LaunchesNone i.code i.env) :
+    R.NeverStuckAt i.src i.env i.start ∧ R.FactsHoldAt i.src i.env i.start ∧ R.RaceFreeAt i.src i.env i.start :=
+  safetyAt p i (frozenFit_of_launch i (read i) launch)
 
-theorem factsHold (p : Pieces R read) : R.FactsHold :=
-  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.1
+theorem neverStuck (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (read i)) : R.NeverStuck :=
+  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩ (fit _)).1
 
-theorem raceFree (p : Pieces R read) : R.RaceFree :=
-  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩).2.2
+theorem factsHold (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (read i)) : R.FactsHold :=
+  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩ (fit _)).2.1
+
+theorem raceFree (p : Pieces R read) (fit : ∀ i : Input R, i.FrozenFit (read i)) : R.RaceFree :=
+  fun src accepted permits env start base => (safetyAt p ⟨src, permits, env, start, base, accepted⟩ (fit _)).2.2
 
 end Kernel.SafetyAssembly
