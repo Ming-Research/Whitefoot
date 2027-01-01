@@ -1,3 +1,4 @@
+import Fixtures.ProgramRows
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.ProgramCalls
 import Fixtures.ReadBodyRows
@@ -29,6 +30,22 @@ private def kept : List (String × String) := [
   ("a discarded call", (text "look(at: &v[s.lo..s.hi][s.k], token: move s.token)").replace
     "  let x = look(at: &v[s.lo..s.hi][s.k], token: move s.token);\n  let y = x;"
     "  look(at: &v[s.lo..s.hi][s.k], token: move s.token);")]
+
+open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures in
+#eval show IO Unit from do
+  for (source, starts) in positionPrograms do
+    unless source.contains "].len" do continue
+    for saved in [false, true] do
+      let original := if saved then savePositions source else source
+      let src := processBundle original
+      let b := builtOf given src
+      let reading := match readCallsChecked b (outerOf b) [] with
+        | .ok _ => "ok"
+        | .error es => reprStr (es.map (·.form))
+      let returned := (original.replace "status: std::process::ExitStatus" "result: u64").replace
+        "return std::process::exit_status(code: 0_u8);" "return y;"
+      let result := Kernel.ReadProgram.Fixtures.runs (bundle returned)
+      IO.println s!"length probe starts={starts} saved={saved} read={reading} result={result} verdict={reprStr (callVerdicts src)}"
 
 #eval show IO Unit from do
   let wrong := kept.filterMap fun (what, source) =>
