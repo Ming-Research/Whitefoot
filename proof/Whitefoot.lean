@@ -3511,6 +3511,7 @@ public import Whitefoot.ReadProgram.Occurrences
 public import Whitefoot.ReadProgram.Carries
 public import Whitefoot.ReadProgram.ClauseAccess
 public import Whitefoot.ReadProgram.RelationInput
+public import Whitefoot.ReadProgram.ContractReads
 public import Whitefoot.ReadProgram.Constants
 public import Whitefoot.ReadProgram.Instances
 public import Whitefoot.ReadProgram.InstancesProof

@@ -20,6 +20,8 @@ namespace Kernel.ReadProgram.Declarations.Ranges
 
 open DeliveryProof ReadRecords Ebnf Header
 
+variable {both : Bool}
+
 /-! ## A written type is the same at every place of a record -/
 
 theorem applied_toks {head : Nat → Modules.WTok} {s s' : Modules.Site} {a b : List (List Spelled)}
@@ -99,31 +101,31 @@ def amp : Word := (.punct, "&")
 def bracket : Word := (.punct, "[")
 
 /-- Whether a word starts a type whose reference is over a run that may cross
-pages, or over selected entries. -/
-def starts (w : Word) : Bool := w.2 == "Run" || w.2 == "Entries"
+pages, or, where `both` asks for them, over selected entries. -/
+def starts (both : Bool) (w : Word) : Bool := w.2 == "Run" || both && w.2 == "Entries"
 
 /-- Whether the words after a parameter's colon write a reference to a run. -/
-def opens : List Word → Bool
-  | a :: b :: _ => decide (a = amp) && (decide (b = bracket) || starts b)
+def opens (both : Bool) : List Word → Bool
+  | a :: b :: _ => decide (a = amp) && (decide (b = bracket) || starts both b)
   | _ => false
 
 /-- Each name before a colon with the marks after it, up to the arrow. -/
-def scan : List Word → String → List (String × Bool)
+def scan (both : Bool) : List Word → String → List (String × Bool)
   | [], _ => []
   | w :: ws, prev =>
     if visible w == "->" then []
-    else if visible w == ":" then (prev, opens ws) :: scan ws (visible w)
-    else scan ws (visible w)
+    else if visible w == ":" then (prev, opens both ws) :: scan both ws (visible w)
+    else scan both ws (visible w)
 
-def Scans (ws : List Word) (ns : List (String × Bool)) : Prop :=
-  ∀ tail after, (∀ prev, scan tail prev = after) → ∀ prev, scan (ws ++ tail) prev = ns ++ after
+def Scans (both : Bool) (ws : List Word) (ns : List (String × Bool)) : Prop :=
+  ∀ tail after, (∀ prev, scan both tail prev = after) → ∀ prev, scan both (ws ++ tail) prev = ns ++ after
 
-theorem Scans.join {xs ys : List Word} {a b : List (String × Bool)} (h : Scans xs a) (g : Scans ys b) :
-    Scans (xs ++ ys) (a ++ b) := by
+theorem Scans.join {xs ys : List Word} {a b : List (String × Bool)} (h : Scans both xs a) (g : Scans both ys b) :
+    Scans both (xs ++ ys) (a ++ b) := by
   intro tail after t prev
   rw [List.append_assoc, h _ _ (g _ _ t), List.append_assoc]
 
-theorem scans_clear {xs : List Word} (h : Clear xs) : Scans xs [] := by
+theorem scans_clear {xs : List Word} (h : Clear xs) : Scans both xs [] := by
   induction xs with
   | nil => exact fun _ _ t => t
   | cons w ws ih =>
@@ -134,8 +136,8 @@ theorem scans_clear {xs : List Word} (h : Clear xs) : Scans xs [] := by
     simp [scan, q, t tail after end_]
 
 theorem scans_param {s : String} {rest : List Word} {b : Bool} (q : quiet s = true) (clear : Clear rest)
-    (marks_ : ∀ tail, opens (rest ++ tail) = b) :
-    Scans ((.lower, s) :: (.punct, ":") :: rest) [(s, b)] := by
+    (marks_ : ∀ tail, opens both (rest ++ tail) = b) :
+    Scans both ((.lower, s) :: (.punct, ":") :: rest) [(s, b)] := by
   intro tail after end_ prev
   have more := scans_clear clear tail after end_
   simp [quiet] at q
@@ -150,15 +152,15 @@ theorem clear_cons {w : Word} {ws : List Word} (q : quiet (visible w) = true) (h
 /-- A word that is neither of the two marks. -/
 def Plain (w : Word) : Prop := w ≠ amp ∧ w ≠ bracket
 
-theorem opens_value {w : Word} (h : Plain w) (tl : List Word) : opens (w :: tl) = false := by
+theorem opens_value {w : Word} (h : Plain w) (tl : List Word) : opens both (w :: tl) = false := by
   cases tl with
   | nil => rfl
   | cons => simp [opens, h.1]
 
-theorem opens_one {w : Word} (h : Plain w) (tl : List Word) : opens (amp :: w :: tl) = starts w := by
+theorem opens_one {w : Word} (h : Plain w) (tl : List Word) : opens both (amp :: w :: tl) = starts both w := by
   simp [opens, h.2]
 
-theorem opens_run (tl : List Word) : opens (amp :: bracket :: tl) = true := by
+theorem opens_run (tl : List Word) : opens both (amp :: bracket :: tl) = true := by
   simp [opens]
 
 /-! ## The first word of a type -/
@@ -216,10 +218,10 @@ theorem typeHead {ts : List Tree} (sh : Shapes (.ref "type") [.node "type" ts]) 
       exact ⟨t, _, rfl, plain_shape (w := token t) (by change t.shape ≠ _; rw [lo]; decide)⟩
 
 /-- Whether a reference to a value of the type is over a run that may cross
-pages, or over selected entries, by the type's name. -/
-def ranged : Ty → Bool
+pages, or over selected entries (`starts`), by the type's name. -/
+def ranged (both : Bool) : Ty → Bool
   | .run true _ => true
-  | .named (.prelude s) _ _ _ => s == "Run" || s == "Entries"
+  | .named (.prelude s) _ _ _ => s == "Run" || both && s == "Entries"
   | _ => false
 
 theorem word_text (s : String) : (word s).2 = s := by
@@ -236,9 +238,9 @@ private theorem lettered {s : String} (h : s.toList.head? ∈ [some 'i', some 'f
 
 /-- The first word of a closed type says the same as the type. -/
 theorem closedHead {name : Modules.Inst → String} {t : Ty} {ws : List Word} (h : typeWords name t = some ws) :
-    ∃ w tl, ws = w :: tl ∧ Plain w ∧ starts w = ranged t := by
+    ∃ w tl, ws = w :: tl ∧ Plain w ∧ starts both w = ranged both t := by
   have simple : ∀ {s : String}, s.toList.head? ∈ [some 'i', some 'f', some 'u'] →
-      Plain (word s) ∧ starts (word s) = false := by
+      Plain (word s) ∧ starts both (word s) = false := by
     intro s hs
     obtain ⟨a, b, c, d⟩ := lettered hs
     refine ⟨plain_text (by rw [word_text]; exact a) (by rw [word_text]; exact b), ?_⟩
@@ -257,9 +259,9 @@ theorem closedHead {name : Modules.Inst → String} {t : Ty} {ws : List Word} (h
     obtain ⟨args, _, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨fns, _, rfl⟩ := Option.map_eq_some_iff.mp h
     refine ⟨_, _, rfl, plain_shape (by simp), ?_⟩
-    have apart : ∀ {s : String}, s ≠ "Run" ∧ s ≠ "Entries" → (s == "Run" || s == "Entries") = false := by
+    have apart : ∀ {s : String}, s ≠ "Run" ∧ s ≠ "Entries" → (s == "Run" || both && s == "Entries") = false := by
       intro s no
-      rw [beq_eq_false_iff_ne.mpr no.1, beq_eq_false_iff_ne.mpr no.2]
+      rw [beq_eq_false_iff_ne.mpr no.1, beq_eq_false_iff_ne.mpr no.2, Bool.and_false]
       rfl
     cases d with
     | prelude n => rfl
@@ -335,7 +337,7 @@ theorem ParamKids.inside (h : ParamKids x T ks f) : Tree.leaf x ∈ ks ∧ Tree.
 theorem ParamKids.scans (h : ParamKids x T ks f) (m : Option Header.Mode) (fuel : Nat) (v : Valid (.node "param" ks))
     (hx : satisfies x .ident = true) (sh : Shapes (.ref "type") [.node "type" T]) {w : Word} {tl : List Word}
     (head : Header.emit m (fuel + 1) (.node "type" T) = w :: tl) (plain : Plain w) :
-    Scans (Header.emit m (fuel + 2) (.node "param" ks)) [(x.text, f.flag (starts w))] := by
+    Scans both (Header.emit m (fuel + 2) (.node "param" ks)) [(x.text, f.flag (starts both w))] := by
   obtain ⟨lo, q⟩ := Header.ident (under v h.inside.1 x List.mem_cons_self) hx
   have first : Header.emit m (fuel + 1) (.leaf x) = [(.lower, x.text)] := by
     rw [leaf m _ (.inl lo)]
@@ -382,9 +384,10 @@ theorem ParamKids.scans (h : ParamKids x T ks f) (m : Option Header.Mode) (fuel 
 /-! ## What the built tree reads -/
 
 /-- A parameter as `writtenParams` gives it, with its mark. -/
-def flagged : String × Tree × List Tree → String × Bool
+def flagged (both : Bool) : String × Tree × List Tree → String × Bool
   | (x, n, kids) =>
-    (x, hasLeaf kids "&" && (hasLeaf kids "[" || n.tokens.head?.any fun t => t.text == "Run" || t.text == "Entries"))
+    (x, hasLeaf kids "&" &&
+      (hasLeaf kids "[" || n.tokens.head?.any fun t => t.text == "Run" || both && t.text == "Entries"))
 
 def rawParam (p : Tree) : Option (String × Tree × List Tree) := do
   let x ← firstLeaf? p.kids
@@ -395,18 +398,28 @@ theorem raw_params (d : Tree) : writtenParams d = (Header.params d.kids).filterM
   cases d.kids.find? (·.prod == "param_list") <;> rfl
 
 theorem raw_ranges (d : Tree) (y : String) :
-    (writtenRanges d).any (·.1 == y) = ((writtenParams d).map flagged).any fun e => e.1 == y && e.2 := by
+    (writtenRanges d).any (·.1 == y) = ((writtenParams d).map (flagged true)).any fun e => e.1 == y && e.2 := by
   unfold writtenRanges
   induction writtenParams d with
   | nil => rfl
   | cons p ps ih =>
     obtain ⟨x, n, kids⟩ := p
     rw [List.map_cons, List.any_cons, ← ih, List.filterMap_cons]
-    simp only [flagged]
+    simp only [flagged, Bool.true_and]
     generalize hasLeaf kids "&" = a
     generalize hasLeaf kids "[" = b
     generalize (n.tokens.head?.any fun t => t.text == "Run" || t.text == "Entries") = e
     cases a <;> cases b <;> cases e <;> simp
+
+theorem raw_captured (d : Tree) (y : String) :
+    writtenCapturedLength d y = ((writtenParams d).map (flagged false)).any fun e => e.1 == y && e.2 := by
+  unfold writtenCapturedLength
+  rw [List.any_map]
+  refine congrArg (fun q => (writtenParams d).any q) (funext fun ⟨x, n, kids⟩ => ?_)
+  change (x == y && hasLeaf kids "&" && (hasLeaf kids "[" || n.tokens.head?.any (·.text == "Run"))) =
+    (x == y && (hasLeaf kids "&" &&
+      (hasLeaf kids "[" || n.tokens.head?.any fun t => t.text == "Run" || false && t.text == "Entries")))
+  simp only [Bool.false_and, Bool.or_false, Bool.and_assoc]
 
 private theorem mark_free {t : Tok} (v : t.readable = true) (hx : satisfies t .ident = true) :
     (t.text == "&") = false ∧ (t.text == "[") = false := by
@@ -417,11 +430,11 @@ private theorem mark_free {t : Tok} (v : t.readable = true) (hx : satisfies t .i
 
 theorem ParamKids.raw (h : ParamKids x T ks f) (v : Valid (.node "param" ks)) (hx : satisfies x .ident = true)
     {t : Tok} {tl : List Tok} (head : (Tree.node "type" T).tokens = t :: tl) :
-    (rawParam (.node "param" ks)).map flagged = some (x.text, f.flag (starts (token t))) := by
+    (rawParam (.node "param" ks)).map (flagged both) = some (x.text, f.flag (starts both (token t))) := by
   obtain ⟨na, nb⟩ := mark_free (under v h.inside.1 x List.mem_cons_self) hx
   have kind : ∀ {u : Tok} {s : String}, satisfies u (.fixed s) = true → u.text = s := fun ok => eq_of_beq ok
-  have same : ((Tree.node "type" T).tokens.head?.any fun t => t.text == "Run" || t.text == "Entries") =
-      starts (token t) := by rw [head]; rfl
+  have same : ((Tree.node "type" T).tokens.head?.any fun t => t.text == "Run" || both && t.text == "Entries") =
+      starts both (token t) := by rw [head]; rfl
   cases h with
   | value c hc =>
     have hc := kind hc
@@ -442,13 +455,13 @@ theorem ParamKids.raw (h : ParamKids x T ks f) (v : Valid (.node "param" ks)) (h
 /-! ## What the record reads -/
 
 /-- Whether a state takes a parameter for a reference to a run, by its mode and
-its type's name. -/
-def over (q : BoundaryParam Ty) : Bool := q.mode == .rangeRef || q.mode == .ref && ranged q.type
+its type's name, or with `both` false for one whose length is captured. -/
+def over (both : Bool) (q : BoundaryParam Ty) : Bool := q.mode == .rangeRef || q.mode == .ref && ranged both q.type
 
 /-- The mark `b` is that of each parameter of a boundary that the written
 parameter `q` gives at an instance. -/
-def Reads (sc : NameScope) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (q : Modules.Param) (b : Bool) : Prop :=
-  ∀ u, Passed ((paramMT sc q).subst σ ρ φ) u → over u = b
+def Reads (both : Bool) (sc : NameScope) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (q : Modules.Param) (b : Bool) : Prop :=
+  ∀ u, Passed ((paramMT sc q).subst σ ρ φ) u → over both u = b
 
 theorem ParamKids.record (h : ParamKids x T ks f) (v : Valid (.node "param" ks)) (hx : satisfies x .ident = true)
     (w : Where) :
@@ -529,8 +542,8 @@ theorem recorded (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : List 
     (sh : Shapes (.ref "param") [.node "param" ks])
     (clean : (rewrite m.setting (fuel + 2) {} (.node "param" ks)).unread = []) (w : Where) :
     ∃ q b, (readParam .header w (.node "param" ks)).1 = some q ∧
-      Scans (Header.emit (some m) (fuel + 2) (.node "param" ks)) [(q.name, b)] ∧
-      Reads m.setting.scope σ ρ φ q b := by
+      Scans both (Header.emit (some m) (fuel + 2) (.node "param" ks)) [(q.name, b)] ∧
+      Reads both m.setting.scope σ ρ φ q b := by
   obtain ⟨x, T, f, form, hx, ty⟩ := paramKids sh
   obtain ⟨t, ws, read, words_, out⟩ :=
     closedWords m inst fuel (inner_clean (.inr rfl) clean _ form.inside.2) w
@@ -572,7 +585,7 @@ theorem recorded (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : List 
     have hu : Passed ((MT.ref (RefKind.ofReferent t)).subst σ ρ φ) u := by
       rw [← mt]
       exact hu
-    change over u = starts a
+    change over both u = starts both a
     rw [same]
     cases t with
     | run p e =>
@@ -604,8 +617,8 @@ theorem recorded_list (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : 
     (∀ n ∈ ks, (rewrite m.setting (fuel + 2) {} n).unread = []) →
     ∃ zs : List (Modules.Param × Bool),
       (bindings "param" ks).filterMap (fun n => (readParam .header w n).1) = zs.map Prod.fst ∧
-      Scans (ks.flatMap (Header.emit (some m) (fuel + 2))) (zs.map fun z => (z.1.name, z.2)) ∧
-      ∀ z ∈ zs, Reads m.setting.scope σ ρ φ z.1 z.2
+      Scans both (ks.flatMap (Header.emit (some m) (fuel + 2))) (zs.map fun z => (z.1.name, z.2)) ∧
+      ∀ z ∈ zs, Reads both m.setting.scope σ ρ φ z.1 z.2
   | [], _, _, _ => ⟨[], rfl, scans_clear (by simp [Clear]), by simp⟩
   | n :: ks, v, sh, clean => by
     obtain ⟨zs, got, scans, reads⟩ := recorded_list m inst fuel w ks (fun k hk => v k (List.mem_cons_of_mem _ hk))
@@ -626,7 +639,7 @@ theorem recorded_list (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : 
 
 theorem raw_list (fuel : Nat) : ∀ (ks : List Tree), (∀ n ∈ ks, Valid n) →
     (∀ n ∈ ks, Kid [.fixed "(", .fixed ",", .fixed ")"] ["param"] n) →
-    Scans (ks.flatMap (Header.emit none (fuel + 2))) (((bindings "param" ks).filterMap rawParam).map flagged)
+    Scans both (ks.flatMap (Header.emit none (fuel + 2))) (((bindings "param" ks).filterMap rawParam).map (flagged both))
   | [], _, _ => scans_clear (by simp [Clear])
   | n :: ks, v, sh => by
     have scans := raw_list fuel ks (fun k hk => v k (List.mem_cons_of_mem _ hk))
@@ -657,7 +670,7 @@ theorem streamed (m : Option Header.Mode) {ks : List Tree} (v : Valid (.node "fn
     (m = none → (stream m n).head? = some (.punct, "(")) →
     ∃ ps fuel, Shapes paramShape ps ∧ (∀ k ∈ ps, k ∈ ks ∧ Valid k) ∧ steps n = fuel + 3 ∧
       Header.params ks = Header.params ps ∧
-      ∀ ns, Scans (ps.flatMap (Header.emit m (fuel + 3))) ns → scan (stream m n) "" = ns := by
+      ∀ ns, Scans both (ps.flatMap (Header.emit m (fuel + 3))) ns → scan both (stream m n) "" = ns := by
   obtain ⟨a, b, gs, l, ps, rt, arr, rs, es, tail, rfl, ha, hb, hg, hl, hp, hr, har, hs, he, ht⟩ := openFn h
   intro n start
   have gp := nos hg (q := "param_list") (by decide) (by decide)
@@ -689,7 +702,7 @@ theorem streamed (m : Option Header.Mode) {ks : List Tree} (v : Valid (.node "fn
     simp [Tree.prod]
   · intro ns scans
     rw [input]
-    have ends : ∀ prev, scan ([(.punct, ")")] ++ ([(.punct, "->")] ++
+    have ends : ∀ prev, scan both ([(.punct, ")")] ++ ([(.punct, "->")] ++
         (rs ++ .node "effects" es :: tail).flatMap (Header.emit m (fuel + 3)))) prev = [] := by
       intro prev
       simp [scan, visible]
@@ -736,8 +749,8 @@ theorem marks_agree (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : Li
     {t : Tree} (prod : t.prod = "fn_decl") (ready : t.Readable)
     (same : stream (some m) (.node "fn_decl" ks) = stream none t) (w : Where) (outer : Binders) :
     ∃ zs : List (Modules.Param × Bool), (readSignature .header w outer (.node "fn_decl" ks)).1.params = zs.map Prod.fst ∧
-      (writtenParams t).map flagged = zs.map (fun z => (z.1.name, z.2)) ∧
-      ∀ z ∈ zs, Reads m.setting.scope σ ρ φ z.1 z.2 := by
+      (writtenParams t).map (flagged both) = zs.map (fun z => (z.1.name, z.2)) ∧
+      ∀ z ∈ zs, Reads both m.setting.scope σ ρ φ z.1 z.2 := by
   obtain ⟨ls, rfl⟩ := FormsProof.node_of_prod (by decide) prod
   obtain ⟨start, _, _⟩ := analyze (some m) w v h (by intro h; cases h)
   obtain ⟨ps, fuel, hp, inside, hf, params_, scanned⟩ := streamed (some m) v h (by intro h; cases h)
@@ -745,8 +758,8 @@ theorem marks_agree (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : Li
     streamed none ready.tokens ready.shapes (by rw [← same]; exact fun _ => start)
   have record : ∃ zs : List (Modules.Param × Bool),
       (Header.params ps).filterMap (fun n => (readParam .header w n).1) = zs.map Prod.fst ∧
-      Scans (ps.flatMap (Header.emit (some m) (fuel + 3))) (zs.map fun z => (z.1.name, z.2)) ∧
-      ∀ z ∈ zs, Reads m.setting.scope σ ρ φ z.1 z.2 := by
+      Scans both (ps.flatMap (Header.emit (some m) (fuel + 3))) (zs.map fun z => (z.1.name, z.2)) ∧
+      ∀ z ∈ zs, Reads both m.setting.scope σ ρ φ z.1 z.2 := by
     rcases inv_opt hp with rfl | hp
     · exact ⟨[], rfl, scans_clear (by simp [Clear]), by simp⟩
     obtain ⟨_, l, rfl, _, _⟩ := inv_ref hp
@@ -763,7 +776,7 @@ theorem marks_agree (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : Li
       exact each
     rw [List.flatMap_cons, List.flatMap_nil, List.append_nil, Header.node _ _ (by decide)]
     exact recorded_list m inst fuel w l (fun _ hk => under valid hk) (list_kids hp) (inner_clean (.inl rfl) tidy)
-  have raw : Scans (ps'.flatMap (Header.emit none (fuel' + 3))) (((Header.params ps').filterMap rawParam).map flagged) := by
+  have raw : Scans both (ps'.flatMap (Header.emit none (fuel' + 3))) (((Header.params ps').filterMap rawParam).map (flagged both)) := by
     rcases inv_opt hp' with rfl | hp'
     · exact scans_clear (by simp [Clear])
     obtain ⟨_, l, rfl, _, _⟩ := inv_ref hp'
@@ -776,7 +789,7 @@ theorem marks_agree (m : Header.Mode) {i : Modules.Inst} {σ : List Ty} {ρ : Li
     rw [params_]
     exact got
   · rw [raw_params]
-    change ((Header.params ls).filterMap rawParam).map flagged = _
+    change ((Header.params ls).filterMap rawParam).map (flagged both) = _
     rw [params', ← scanned' _ raw, ← same]
     exact scanned _ scans
 
@@ -861,13 +874,13 @@ private theorem once {L : List (String × Bool)} (nd : (L.map Prod.fst).Nodup) {
       rw [ne, ih nd.2 mem]
       rfl
 
-/-- The parameters of a boundary that are references to runs by their mode and
-their type's name are those its built declaration writes. -/
-theorem boundaryRanges {g : Given} {p : SourceProgram} (clear : unreadSource g p = []) {t : Tree}
+/-- The marks of a boundary's parameters, by their mode and their type's name, are
+those its built declaration writes. -/
+theorem boundaryMarks (both : Bool) {g : Given} {p : SourceProgram} (clear : unreadSource g p = []) {t : Tree}
     (mem : t ∈ (builtOf g p).source.decls) (fn : t.prod = "fn_decl") (distinct : (readFn t).params.Nodup)
     {c : Callable} (found : (builtOf g p).callable? (readFn t).name = some c) {bd : Boundary Ty RelClause}
     (boundary : (builtOf g p).boundary? c = some bd) :
-    ∀ q ∈ bd.params, over q = (writtenRanges t).any (·.1 == q.name) := by
+    ∀ q ∈ bd.params, over both q = ((writtenParams t).map (flagged both)).any fun e => e.1 == q.name && e.2 := by
   obtain ⟨c', hc, _, _, _, m, file, d, k, defn, tree, _, _⟩ := callable mem fn
   cases Option.some.inj (hc.symm.trans found)
   have info : d ∈ ((ReadRecords.readProgram p).view file).decls ∧ d.kind = .func := by
@@ -907,18 +920,29 @@ theorem boundaryRanges {g : Given} {p : SourceProgram} (clear : unreadSource g p
   rw [typed] at there
   obtain ⟨z, hz, e⟩ := List.mem_map.mp there
   obtain ⟨name, type⟩ := Prod.mk.inj e
-  have mark : over q = z.2 := by
+  have mark : over both q = z.2 := by
     subst type
     refine reads z hz q ?_
     rw [scope]
     exact passed
-  have names_ : ((writtenParams t).map flagged).map Prod.fst = (readFn t).params := by
+  have names_ : ((writtenParams t).map (flagged both)).map Prod.fst = (readFn t).params := by
     rw [raw, ← (names (g := g) (p := p) t mem fn c found).1, typed, List.map_map, List.map_map]
     rfl
-  rw [raw_ranges, mark]
-  refine (once (L := (writtenParams t).map flagged) (by rw [names_]; exact distinct) ?_).symm
+  rw [mark]
+  refine (once (L := (writtenParams t).map (flagged both)) (by rw [names_]; exact distinct) ?_).symm
   rw [raw]
   exact List.mem_map.mpr ⟨z, hz, Prod.ext name rfl⟩
+
+/-- The parameters of a boundary that are references to runs by their mode and
+their type's name are those its built declaration writes. -/
+theorem boundaryRanges {g : Given} {p : SourceProgram} (clear : unreadSource g p = []) {t : Tree}
+    (mem : t ∈ (builtOf g p).source.decls) (fn : t.prod = "fn_decl") (distinct : (readFn t).params.Nodup)
+    {c : Callable} (found : (builtOf g p).callable? (readFn t).name = some c) {bd : Boundary Ty RelClause}
+    (boundary : (builtOf g p).boundary? c = some bd) :
+    ∀ q ∈ bd.params, over true q = (writtenRanges t).any (·.1 == q.name) := by
+  intro q hq
+  rw [raw_ranges]
+  exact boundaryMarks true clear mem fn distinct found boundary q hq
 
 /-! ## The mark by the type's row -/
 
@@ -985,7 +1009,7 @@ theorem entries_parts (inv : Inventory) (ts : List Ty) (cs : List CArg) (fs : Li
 
 /-- A state reaches a value's entries exactly where the type's name says so. -/
 theorem entry_named (I : ChapterInput) {t : Ty} (formed : Referent t) :
-    (I.chapterSetting.entryElement (MT.owned t)).isSome = ranged t := by
+    (I.chapterSetting.entryElement (MT.owned t)).isSome = ranged true t := by
   change ((if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).map MT.owned).isSome = _
   rw [Option.isSome_map]
   by_cases parts : ((rowOf I.inv t).parts == .entriesReached) = true
@@ -1013,11 +1037,42 @@ theorem entry_named (I : ChapterInput) {t : Ty} (formed : Referent t) :
     | _ => rfl
 
 theorem overRun_named (I : ChapterInput) {q : BoundaryParam Ty} (formed : q.mode = .ref → Referent q.type) :
-    q.overRun I.chapterSetting MT.owned = over q := by
+    q.overRun I.chapterSetting MT.owned = over true q := by
   unfold BoundaryParam.overRun over
   cases mode : q.mode with
   | ref => rw [entry_named I (formed mode)]
   | _ => rfl
+
+/-- `BoundaryRead.captures` (`StateCallsAgree.lean`): chapter 9 takes the length of a
+parameter as captured where its type is written as a run or a slice. -/
+theorem boundaryCaptures {g : Given} {p : SourceProgram} (clear : unreadSource g p = []) {t : Tree}
+    (mem : t ∈ (builtOf g p).source.decls) (fn : t.prod = "fn_decl") (distinct : (readFn t).params.Nodup)
+    {c : Callable} (found : (builtOf g p).callable? (readFn t).name = some c) {bd : Boundary Ty RelClause}
+    (boundary : (builtOf g p).boundary? c = some bd) (formed : ∀ q ∈ bd.params, q.mode = .ref → Referent q.type) :
+    letI := (builtOf g p).typeSys
+    ∀ q ∈ bd.params, q.capturesLength = writtenCapturedLength t q.name := by
+  letI := (builtOf g p).typeSys
+  intro q hq
+  have mark := boundaryMarks false clear mem fn distinct found boundary q hq
+  rw [raw_captured, ← mark]
+  have plain := formed q hq
+  obtain ⟨k, atQ⟩ := List.mem_iff_getElem?.mp hq
+  obtain ⟨u, _, passed⟩ := ((boundaryParams boundary).2 k).1 q atQ
+  clear mark formed hq atQ
+  cases passed with
+  | owned | run => rfl
+  | one x u =>
+    have plain : Referent u := plain rfl
+    change false = ranged false u
+    cases u with
+    | run => exact False.elim plain
+    | named d ts cs fs =>
+      cases d with
+      | prelude n =>
+        have no : n ≠ "Run" := plain.1
+        simp [ranged, no]
+      | _ => rfl
+    | _ => rfl
 
 /-- The second half of `BoundaryRead.modes` (`StateCallsAgree.lean`). `distinct`
 is TYPE-6's of the declaration, and `formed` is TYPE-8's and FN-2's of the

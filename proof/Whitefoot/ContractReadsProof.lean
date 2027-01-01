@@ -320,7 +320,7 @@ private theorem steps_of (keeps : Keeps σ d req results closed u) (scope : w.sc
           inRequirement := req, closedArithmetic := i.closedArith closed })
       (t.footSteps (u.position σ d req)) := by
   rw [scope]
-  exact steps_wider (fun i => ⟨rfl, keeps i⟩) t
+  exact steps_wider (q := u.position σ d req) (fun i => ⟨rfl, fun h => keeps i h⟩) t
 
 theorem use_compared (keeps : Keeps σ d req results closed u) (cover : Covers w u) {held captured : Bool}
     (holds : held = true → captured = true) (among : held = true → runs.contains w.root = true) :
@@ -536,9 +536,9 @@ theorem contract_compared {σ : StateSetting} {T : Type} [TypeSys T] {b : Bounda
     {x : String} {run : Bool} {consts : List String}
     (captured : (b.params.any fun p => p.name == x && p.capturesLength) = true → sig.captures x = true ∧ run = true)
     (requires : ∀ s ∈ sig.contract.requires, ∃ c ∈ b.requires, c.stated = s ∧ c.requirement = true ∧
-      c.results = [] ∧ (run = true → c.runs.contains x = true))
+      c.results = [] ∧ ((b.params.any fun p => p.name == x && p.capturesLength) = true → c.runs.contains x = true))
     (ensures : ∀ e ∈ sig.contract.ensures, ∃ c ∈ b.ensures, c.stated = (e.atResult sig.contract.result).1 ∧
-      c.requirement = false ∧ c.results = [sig.contract.result] ∧ (run = true → c.runs.contains x = true) ∧
+      c.requirement = false ∧ c.results = [sig.contract.result] ∧ ((b.params.any fun p => p.name == x && p.capturesLength) = true → c.runs.contains x = true) ∧
       ∀ y ∈ c.closed, y ∈ (sig.params.filter fun p => !p.2.2).map (·.1) ∨ (σ.constant y).isSome = true)
     (constants : ∀ y ∈ consts, (σ.constant y).isSome = true) (fresh : sig.contract.result ∉ consts)
     (carried : ∀ c k, (x, c, k) ∈ invariantPositions σ.toRelSetting sig.ctx →
@@ -575,7 +575,7 @@ theorem contract_compared {σ : StateSetting} {T : Type} [TypeSys T] {b : Bounda
       obtain ⟨c, hc, stated, isReq, results, among⟩ := requires s hs
       obtain ⟨r, hr, name, along⟩ := clause_compared (σ := σ) (d := formalReads σ sig x) c
         (fun u => by rw [isReq, results]; exact keeps_requirement σ _ _ u) (stated ▸ hu) holds
-        (fun h => by rw [root]; exact among (runs h))
+        (fun h => by rw [root]; exact among h)
       rw [isReq] at along
       exact answer (List.mem_append_left _ (List.mem_append_left _
         (List.mem_map.mpr ⟨r, List.mem_flatMap.mpr ⟨c, hc, hr⟩, rfl⟩))) (name.trans root) along
@@ -619,7 +619,7 @@ theorem contract_compared {σ : StateSetting} {T : Type} [TypeSys T] {b : Bounda
         (fun u => by
           rw [isReq, results]
           exact keeps_postcondition u known (.inl (List.mem_singleton.mpr rfl))) (stated ▸ hu) holds
-        (fun h => by rw [root]; exact among (runs h))
+        (fun h => by rw [root]; exact among h)
       rw [isReq] at along
       exact answer (List.mem_append_right _ (List.mem_append_left _
         (List.mem_map.mpr ⟨r, List.mem_flatMap.mpr ⟨c, hc, hr⟩, rfl⟩))) (name.trans root) along

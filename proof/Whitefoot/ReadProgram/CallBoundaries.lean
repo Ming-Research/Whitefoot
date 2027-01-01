@@ -51,7 +51,8 @@ private theorem filter_named {α : Type} (key : α → String) : ∀ (xs : List 
       simp only [List.filter_cons, other, Bool.false_eq_true, ↓reduceIte]
       exact filter_named key ys nd.2 x tail
 
-private theorem named_once {α : Type} {key : α → String} {xs : List α} (nd : (xs.map key).Nodup)
+/-- Names that are all distinct tell the members of a list apart. -/
+theorem named_once {α : Type} {key : α → String} {xs : List α} (nd : (xs.map key).Nodup)
     {x y : α} (hx : x ∈ xs) (hy : y ∈ xs) (eq : key x = key y) : x = y := by
   have one := find_named key xs nd x hx
   rw [eq, find_named key xs nd y hy] at one
