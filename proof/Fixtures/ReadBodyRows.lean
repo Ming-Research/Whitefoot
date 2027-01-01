@@ -1,6 +1,7 @@
 import Fixtures.ReadBodies
 import Whitefoot.ReadBodies.Releases
 import Whitefoot.ReadBodies.Scopes
+import Whitefoot.ListedOperands
 import Whitefoot.Attempts
 
 /-!
@@ -407,6 +408,10 @@ private def stagedLifetime : Option Bool := do
   let b ← (r.parts.lookup "f").bind id
   let x := "#held0@[0]@[0]"
   let y := "#held0@[1]@[0]"
+  let f ← inp.src.fn? "f"
+  let stmt ← stmtAt f.body [0]
+  let es ← stagedList? inp.prm inp.src f.name stmt.stmt
+  guard (listedOperandEnds (scopeAt f [0]) [0] es == [y, x])
   let expected := [([], []), ([x], [x]), ([x, "#list0"], ["#list0"]),
     ([x, "#list0", y], ["#list0", y]), ([x, "#list0", y, "#list1"], ["#list0", "#list1"])]
   guard ((← stagedLives b b.life) == expected)

@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.ListedOperands
+public import Whitefoot.DescribeProof.Formed.Keys
 public import Whitefoot.DescribeProof.Forms.ListTypes
 public import Whitefoot.DescribeProof.Forms.Returning.Resuming
 public import Whitefoot.DescribeProof.EntryCalls
@@ -308,6 +310,68 @@ theorem RetainedOperand.unique {pos pos' : SPos} {phase phase' j' k' : Nat}
   have move := Option.some.inj (made₁.symm.trans made₂)
   subst m'
   exact ⟨rfl, rfl, rfl, rfl, Option.some.inj (a.operand.symm.trans b.operand)⟩
+
+/-- At collection the exit list contains exactly the bindings retained
+by the staged walk. A result slot has no entry of its own here. -/
+theorem collection_ends {scope : List (String × String)} {pos : SPos} :
+    root ∈ listedOperandEnds scope pos es ↔ ∃ j m, Retained scope es 17 j m ∧
+      ∃ x ∈ m.held, root = binderName (listedKey j x.1) pos := by
+  rw [listedOperandEnds, List.mem_reverse, List.mem_flatMap]
+  constructor
+  · rintro ⟨⟨e, i⟩, item, inside⟩
+    obtain ⟨m, saved, operand⟩ := ListedItem.mem_operandRoots.mp inside
+    exact ⟨i, m, ⟨.inl rfl, e, List.mem_zipIdx_iff_getElem?.mp item, saved⟩, operand⟩
+  · rintro ⟨j, m, ⟨_, e, item, saved⟩, operand⟩
+    refine ⟨(e, j), List.mem_zipIdx_iff_getElem?.mpr item, ?_⟩
+    exact ListedItem.mem_operandRoots.mpr ⟨m, saved, operand⟩
+
+theorem RetainedOperand.ends {pos : SPos}
+    (a : RetainedOperand prm sp src fn pos es 17 j k m x root ty) :
+    root ∈ listedOperandEnds (scopeAt fn pos) pos es :=
+  collection_ends.mpr ⟨j, m, a.retained, x, List.mem_of_getElem? a.operand, a.binding⟩
+
+/-- No two cleanup entries can name the same operand. Within an item
+use its original numbering, and across items recover the source ordinal. -/
+theorem collection_distinct {bound : List (String × Owned)} {pos : SPos} {phase : Nat} {second : Bool}
+    (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    (stands : stmtAt fn.body pos = some s0)
+    (stage : listStage? prm src fn.name s0.stmt phase = some (es, i, second)) :
+    (listedOperandEnds (scopeAt fn pos) pos es).Nodup := by
+  suffices h : (es.zipIdx.flatMap fun (e, j) => (listedItem (scopeAt fn pos) j e).operandRoots pos).Nodup from
+    List.pairwise_reverse.mpr (List.Pairwise.imp (fun ne eq => ne eq.symm) h)
+  refine Formed.nodup_flatMap Prod.snd _ _ ?_ ?_ ?_
+  · apply List.pairwise_iff_getElem.mpr
+    intro a b ha hb lt
+    rw [List.getElem_map, List.getElem_map, List.getElem_zipIdx, List.getElem_zipIdx]
+    simpa using Nat.ne_of_lt lt
+  · rintro ⟨e, j⟩ mem
+    have atJ := List.mem_zipIdx_iff_getElem?.mp mem
+    let it := listedItem (scopeAt fn pos) j e
+    change (it.operandRoots pos).Nodup
+    cases saved : it.move? with
+    | none => simp [ListedItem.operandRoots, saved]
+    | some m =>
+      have active : m ∈ heldMoves prm src fn pos (20 + 2 * j) := by
+        have row := (stage_next stage).2 (20 + 2 * j) (by omega)
+        dsimp only at row
+        rw [show (20 + 2 * j - 20) / 2 = j by omega] at row
+        rw [stage_held stands row]
+        exact Option.mem_toList.mpr (Option.bind_eq_some_iff.mpr ⟨e, atJ, saved⟩)
+      have number := held_numbered reads hf active
+      simp only [ListedItem.operandRoots, saved, Option.toList_some, List.flatMap_cons,
+        List.flatMap_nil, List.append_nil, ListedItem.names, List.map_map]
+      apply List.pairwise_iff_getElem.mpr
+      intro a b ha hb lt eq
+      rw [List.getElem_map, List.getElem_map] at eq
+      have aa : a < m.held.length := by simpa using ha
+      have bb : b < m.held.length := by simpa using hb
+      have localEq : m.held[a].1 = m.held[b].1 := binder_name (binder_name eq)
+      rw [number a _ (List.getElem?_eq_getElem aa), number b _ (List.getElem?_eq_getElem bb)] at localEq
+      exact Nat.ne_of_lt lt (held_number localEq)
+  · rintro ⟨e, a⟩ _ ⟨t, b⟩ _ r ha hb
+    obtain ⟨_, _, _, _, left⟩ := ListedItem.mem_operandRoots.mp ha
+    obtain ⟨_, _, _, _, right⟩ := ListedItem.mem_operandRoots.mp hb
+    exact (List.cons.inj (binder_position (binder_name (left.symm.trans right)))).1
 
 end SavedTypes
 
