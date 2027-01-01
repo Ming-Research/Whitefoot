@@ -162,7 +162,7 @@ theorem ready_heads (begun : ReadyArgs w first before args)
   rw [targets] at part
   have mem := List.mem_append.mpr (part.imp_left And.left)
   have same : first.store.root? d.root = before.root? d.root := by
-    rw [(ov_covers_iff.mp above).1]
+    rw [← (ov_covers_iff.mp above).1]
     exact stored z mem
   rw [← get?_of_root (q := d) same]
   rcases alive_or_absent begun.under begun.reached (start.bound _ (entryName x) (by rw [begun.root given]; rfl)) path reach run ran steps (old z mem) above with live | ⟨a, b⟩

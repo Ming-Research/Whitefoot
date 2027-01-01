@@ -273,7 +273,10 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl (fromEntry was)) ?_
       have steps := StepHeads.reaches_path path.reaches start
       have steps := steps.row start finish ran w.call.strand
-      rcases alive_or_absent begun.under begun.reached (begun_active begun) path reach run ran steps (z := ⟨.binding b x, []⟩) was
+      have active : w.call.act ∈ (ms (i + 1)).store.acts := by
+        rw [begun.stored, (FrameStep.bindArgs_roots _ _ _).1]
+        exact List.mem_cons_self
+      rcases alive_or_absent begun.under begun.reached active path reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩
       · exact edits (.binding b x) ⟨was, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
       · exact .same .refl (gone.trans empty.symm)
