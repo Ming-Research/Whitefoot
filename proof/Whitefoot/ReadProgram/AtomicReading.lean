@@ -47,10 +47,13 @@ theorem atomicOwners {b : Built} {fn : String} {pos : SPos} {i : Nat}
   obtain ⟨state, hs, found⟩ := Option.bind_eq_some_iff.mp found
   cases state <;> try solve | cases found
   rename_i id ts cs fs
-  split at found <;> try solve | cases found
-  rename_i stateName ho
-  cases found
-  exact ⟨caller, name, handle, id, ts, cs, fs, stateName, hc, hcId, hh, hs, ho⟩
+  dsimp only at found
+  cases ho : id.toRef b.parts.raw.stdRoot with
+  | prel n => rw [ho] at found; cases found
+  | decl m stateName =>
+    rw [ho] at found
+    cases found
+    exact ⟨caller, name, handle, id, ts, cs, fs, stateName, hc, hcId, hh, hs, ho⟩
 
 variable {g : Given} {p : SourceProgram} {r : Parallel}
 
@@ -77,8 +80,32 @@ theorem atomicInputs (read : readParallel g p = .ok r)
   · rw [installed]; rfl
   · rw [installed]; rfl
 
+/-- Even an empty list of write sites requires a real begin node and a
+binding there at the same ordinal. This is the body lookup, before the
+site code checks the inverse source mapping. -/
+theorem bindingNode {bodies : ReadBodies.ReadBodies Ty} {inp : ReadBodies.Inputs Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn : String} {pos : SPos} {k : Nat}
+    {sites : Bool × List String}
+    (read : bodies.bindingSites inp pr fn pos k = some sites) :
+    ∃ i j name, bodies.nodeAt fn (pos, 0) = some (i, j) ∧
+      ReadBodies.bindingAt bodies.prog i j k = some name := by
+  unfold ReadBodies.ReadBodies.bindingSites at read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨_, located, _⟩ := Option.bind_eq_some_iff.mp read
+  unfold ReadBodies.ReadBodies.locatedAtomicWrites at located
+  obtain ⟨_, writes, _⟩ := Option.bind_eq_some_iff.mp located
+  unfold ReadBodies.ReadBodies.atomicWrites at writes
+  obtain ⟨_, _, writes⟩ := Option.bind_eq_some_iff.mp writes
+  obtain ⟨_, _, writes⟩ := Option.bind_eq_some_iff.mp writes
+  obtain ⟨_, _, writes⟩ := Option.bind_eq_some_iff.mp writes
+  obtain ⟨⟨_, _⟩, _, writes⟩ := Option.bind_eq_some_iff.mp writes
+  obtain ⟨⟨i, j⟩, node, writes⟩ := Option.bind_eq_some_iff.mp writes
+  obtain ⟨name, atNode, _⟩ := Option.bind_eq_some_iff.mp writes
+  exact ⟨i, j, name, node, atNode⟩
+
 end Laws
 end Kernel.ReadProgram
 
 #print axioms Kernel.ReadProgram.Laws.atomicOwners
 #print axioms Kernel.ReadProgram.Laws.atomicInputs
+#print axioms Kernel.ReadProgram.Laws.bindingNode
