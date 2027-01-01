@@ -1017,4 +1017,50 @@ private def keepsAtCall (direct : Bool) (endpoint : Option Nat) : Option Bool :=
 #guard keepsAtCall true none == some false && keepsAtCall false none == some true
 #guard keepsAtCall false (some 0) == some true && keepsAtCall false (some 2) == some false
 
+-- WIN-1, OP-10, REF-2. Logical indices 0 and 1 occupy physical slots
+-- 2 and 0. A member splits off slot 0. The middle caller sees the
+-- shortened ring before it can append the suffix for the outer caller.
+private def memberRingSplit (parallel restore : Bool) : Option (List Bool) := do
+  let w := here "w"
+  let d := here "d"
+  let initial := window 3 2 (bytes [4, 5])
+  let tys := [ringTy 3, slotsTy 1]
+  let bind := fun (a : ActId) (next : Row PC) =>
+    Row.write (Place.binding a "first") (.ref (w.below (Layout.slotPath 2))) <|
+    .write (Place.binding a "last") (.ref (w.below (Layout.slotPath 0))) next
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+    [{ id := "split", name := "split_off", types := tys },
+     { id := "append", name := "append", types := tys }] fun ds i a =>
+    let dest := Place.binding a "result"
+    match ds, i with
+    | _, 0 => .write w (.owned initial) <| .write d (.owned (window 1 0 [])) <|
+        bind a (.finish (.call (.source 1) [] [dest] (.source 7)))
+    | _, 1 => bind a (.finish (.call (.source 2) [] [dest] (.source 5)))
+    | _, 2 => .finish (.overlap [(.source 3, [])] [] (.source 4))
+    | [splitRow, _], 3 =>
+        splitRow.invoke [borrow "w", value (word 1), borrow "d"] dest (.source 4)
+    | [_, appendRow], 5 => if restore then
+        appendRow.invoke [borrow "w", borrow "d"] (Place.binding a "unit") (.source 6)
+      else .finish (.goto (.source 6))
+    | _, 6 => returned dest
+    | _, 7 => returned dest
+    | _, _ => .finish (.ret [.unit])
+  let .ended [(.owned .unit)] m := run c { overlap := fun _ _ => parallel } 40 | none
+  guard (m.store.get? w == own (if restore then initial else window 3 2 [byte 4]))
+  guard (m.store.get? d == own (window 1 0 (if restore then [] else [byte 5])))
+  let middle := Place.binding ([], 1)
+  let stop ← m.trace.toList.findIdx? fun e => match e.kind with
+    | .access a => a.kind == .consume && a.place == middle "result"
+    | _ => false
+  let beforeExit := m.trace.extract 0 stop
+  return [refValid beforeExit (middle "first").root, refValid beforeExit (middle "last").root,
+    refValid m.trace (here "first").root, refValid m.trace (here "last").root]
+
+#guard [false, true].all fun parallel =>
+  [false, true].all fun restore => (memberRingSplit parallel restore).isSome
+#guard memberRingSplit false false == some [true, false, true, false]
+#guard memberRingSplit true false == some [true, false, true, false]
+#guard memberRingSplit false true == some [true, false, true, true]
+#guard memberRingSplit true true == some [true, false, true, true]
+
 end PreludeCallsTesting
