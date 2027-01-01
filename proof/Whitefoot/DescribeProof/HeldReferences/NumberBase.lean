@@ -161,6 +161,25 @@ theorem LocalRoot.move {T : State σ} {w : SValuation} (was : LocalRoot σ st v 
 def RunRoot (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (m : Place) : Prop :=
   KeyedRoot st v tg m ∨ LocalRoot σ st v tg m
 
+/-- Joining or slicing changes the capture but retains the path to its map. -/
+theorem RunRoot.retarget {next : RefTarget} (was : RunRoot σ st v tg m)
+    (root : next.root = tg.root) (path : next.path = tg.path)
+    (recorded : tg.projection = st.projectionOf tg.root → next.projection = st.projectionOf next.root) :
+    RunRoot σ st v next m := by
+  rcases was with formal | localMap
+  · left
+    unfold KeyedRoot
+    rw [root, path]
+    exact formal
+  · have proj := recorded localMap.recorded
+    refine .inr ⟨?_, proj, fun el r hit => localMap.sunk el r ?_⟩
+    · unfold Outside
+      rw [root, path]
+      exact localMap.outside
+    · unfold pastAt RefTarget.past RefTarget.start at hit ⊢
+      rw [proj, root, path, ← localMap.recorded] at hit
+      exact hit
+
 theorem RunRoot.move {T : State σ} {w : SValuation} (was : RunRoot σ st v tg m)
     (alike : ClauseReads.TargetAlike st T v w tg) : RunRoot σ T w tg m :=
   was.imp (·.move alike) (·.move alike)

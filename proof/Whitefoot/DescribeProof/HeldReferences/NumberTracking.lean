@@ -169,7 +169,8 @@ theorem TracksEither.join {y j : String} {ins : List String} {i : Nat} {t : σ.T
     obtain ⟨hy, active⟩ := joined_selected wf node input took (evalAll σ v st) known
     rw [active] at mem
     obtain ⟨old, among, rfl⟩ := List.mem_map.mp mem
-    exact runs m es ks u ty (same.symm.trans value) (types.symm.trans typed) ref hy old among
+    obtain ⟨root, safe⟩ := runs m es ks u ty (same.symm.trans value) (types.symm.trans typed) ref hy old among
+    exact ⟨root.retarget rfl rfl (id), safe⟩
   rotate_left
   · exact .inr (.inr (here.join wf took input node types))
   have same := (node_content wf v node).trans (joined_content st v (evalAll σ v st) x t took input)

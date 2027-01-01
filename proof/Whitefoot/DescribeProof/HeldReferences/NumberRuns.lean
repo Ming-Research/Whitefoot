@@ -129,7 +129,7 @@ theorem entries_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len map s
   have here : A p ty0 := by
     rcases settled.places (p, ty0) List.mem_cons_self with one | word
     · exact one
-    · exact (word.type none _ _ (.entry 0 _ entry)).elim
+    · exact (word.type.whole none _ _ (.entry 0 _ entry)).elim
   exact ⟨.inr (.ofMap laws cover settled entry rfl rfl rfl), mapSafe_of al here (map_steps laws entry layout)⟩
 
 theorem TracksEither.run {x : String} (old : TracksEither S u a.store A x) :
@@ -214,6 +214,7 @@ theorem slice_runs (laws : StateLaws σ) (wf : S.WellFormed = true) {len ref lo 
           obtain ⟨tr, type, ref⟩ := Option.bind_eq_some_iff.mp type
           exact ⟨_, _, type, ref⟩
       obtain ⟨tr, el, type, ref⟩ := type
-      exact old.run (a := a) _ _ _ _ _ content type ref known' parent active
+      obtain ⟨root, safe⟩ := old.run (a := a) _ _ _ _ _ content type ref known' parent active
+      exact ⟨root.retarget rfl rfl (fun _ => rfl), safe⟩
 
 end Kernel.DescribeProof.HeldReferences

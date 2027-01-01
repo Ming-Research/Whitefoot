@@ -44,7 +44,7 @@ theorem selection_settled {σ : StateSetting} (laws : StateLaws σ)
   have parent : A p ty0 := by
     rcases was.places (p, ty0) List.mem_cons_self with present | word
     · exact present
-    · exact (word.type none _ _ (.entry 0 el entry)).elim
+    · exact (word.type.whole none _ _ (.entry 0 el entry)).elim
   intro x tp mem
   obtain ⟨e, declared, mem⟩ := List.mem_flatMap.mp mem
   rw [elem] at declared

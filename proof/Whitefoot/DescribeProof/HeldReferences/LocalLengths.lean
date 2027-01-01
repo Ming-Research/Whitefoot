@@ -365,7 +365,8 @@ theorem LocalLength.ofRun (laws : StateLaws σ) {a : ArrivalAt σ} (cover : Cove
         rfl
       rw [same]
       exact beside
-    · intro tag path el step
+    · refine ⟨?_, laws.count_words.typed⟩
+      intro tag path el step
       cases step with
       | field _ _ _ h => rw [laws.int_no_field] at h; cases h
       | payload _ _ _ _ _ _ h => rw [laws.int_no_payload] at h; cases h

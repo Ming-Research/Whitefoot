@@ -251,8 +251,7 @@ theorem laws (b : Bool) : StateLaws (setting b) where
       change Kind at ty
       cases ty <;> simp [setting, typed, Owned.isInt, inRange] at h
       exact h.1
-    · intro z h
-      exact h
+    · intro v; cases v <;> rfl
     · intro n g z ty m h
       change Kind at ty
       cases ty <;> first | rfl | cases h

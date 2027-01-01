@@ -2412,10 +2412,15 @@ def RangeWords (σ : StateSetting) : Prop :=
 /-- What finding a place needs of the numbers it counts by [TYPE-12, STATE-5]. -/
 structure CountWords (σ : StateSetting) : Prop where
   counts : ∀ (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → 0 ≤ z
-  whole : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
+  typed : ∀ v, σ.typed v (σ.int 64 false) = v.isInt 64 false
   unmeasured : ∀ (b : Nat) (g : Bool) (z : Int) (ty : σ.Ty) (m : String), σ.typed (.int b g z) ty = true →
     σ.measure ty m (.int b g z) = none
   slotted : ∀ (ty : σ.Ty) (w : Owned) (z : Int) (k : Nat), σ.slot ty w z = some k → (σ.element ty).isSome = true
+
+theorem CountWords.whole {σ : StateSetting} (words : CountWords σ) (z : Int) (fits : inRange 64 false z = true) :
+    σ.typed (.int 64 false z) (σ.int 64 false) = true := by
+  rw [words.typed]
+  exact Owned.isInt_iff.mpr ⟨z, rfl, fits⟩
 
 /-- Whether a relation reads an operand's value at the value's own type: the term
 has a type the value is of, or is the literal the value is. A literal's term

@@ -207,7 +207,7 @@ theorem selected_run {s : Store} {idx : String → Option Int} {b : RunBase} {es
 structure WordBeside (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop where
   beside : Wordlike σ s A x.1
   table : ∀ u n, x.1 = u.below [n] → Layout.slots ≤ n → Wordlike σ s A u
-  type : ∀ tag p el, ¬ TypeStep σ tag x.2 p el
+  type : WordType σ x.2
 
 /-- What keeps each place above a word beside a set keeps the word. -/
 theorem WordBeside.map {s t : Store} {A B : Place → σ.Ty → Prop} {x : Place × σ.Ty}
