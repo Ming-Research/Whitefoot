@@ -12,18 +12,15 @@ namespace Kernel.MemberEntry
 /-- Locate the actual top frame in the exchanges. Filtering waiting
 frames of the same base never filters the top frame itself. -/
 theorem headerPlacesAtTop {C : Type} [Code C SourcePt] {code : C} {env : Env}
-    {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     (run : RunningFrame code env m s st f)
-    (plain : st.redirect = [])
+    (straight : st.reach.redirect = [])
     (outside : f.point.inside = none → ∀ y ∈ m.running, ∀ x,
       f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 x)
     (apart : m.running.Pairwise fun a b => a.2.ApartFrom a.1 b)
     (x : String) :
     (holderRead st.reach (homeIn f.point.inside f.act) x).place.renamed
       (viewNames m.running) = Place.binding (m.statementFrame f).act x := by
-  have straight : st.reach.redirect = [] := by
-    unfold Strand.reach
-    split <;> exact plain
   cases inside : f.point.inside with
   | none =>
     have fixed (xs : List (ActId × MemberAt))
@@ -47,6 +44,7 @@ theorem headerPlacesAtTop {C : Type} [Code C SourcePt] {code : C} {env : Env}
   | some w =>
     obtain ⟨_, _, found, _, _, rest, stack⟩ := run
     have mem : (f.act, w) ∈ m.running := by
+      unfold Machine.running
       refine List.mem_flatMap.mpr ⟨st, List.mem_of_find?_eq_some found, ?_⟩
       rw [stack, runningMembers, inside]
       exact List.mem_cons_self
@@ -116,7 +114,7 @@ theorem statementHeader {code : SiteCode} {m : Machine SourcePt} {f : Frame Sour
 /-- The actual node determines the table, the two endpoint accesses and
 the preparation kinds. No row comparison on the original store is used. -/
 theorem headerAtFrame {T K : Type} [DecidableEq T] {R : Realized (Started SiteCode) SourcePt T}
-    {m b q : Machine SourcePt} {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
+    {m b q : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
     {fn : SourceFn} {pi : PosInfo} {c : Ctx T} {a : AState T} {node : Node T}
     {x : SourceTypes T} {fns : Prog T K} {site : SourcePt → Option (String × Nat)}
     {n j : Nat} {kw : KeyWidths} {widths : List Nat}
@@ -129,8 +127,10 @@ theorem headerAtFrame {T K : Type} [DecidableEq T] {R : Realized (Started SiteCo
     (body : R.code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
     (loop : R.code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
     (plain : st.reach.redirect = [])
-    (mapped : ∀ y, (holderRead st.reach (homeIn f.point.inside f.act) y).place.renamed
-      (viewNames m.running) = Place.binding (m.statementFrame f).act y)
+    (run : RunningFrame R.code R.env m s st f)
+    (outside : f.point.inside = none → ∀ y ∈ m.running, ∀ x,
+      f.act ≠ y.2.base ∧ f.act ≠ y.2.home y.1 x)
+    (apart : m.running.Pairwise fun a b => a.2.ApartFrom a.1 b)
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
     (counts : ∀ loc h, q.store.get? loc = some h → h.counted)
     (held : ReferenceKinds.HeldSo c.body (x.runs n) q.store (m.statementFrame f).readAct)
@@ -146,6 +146,7 @@ theorem headerAtFrame {T K : Type} [DecidableEq T] {R : Realized (Started SiteCo
     RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act) (nodeTape kw c (x.runs n) a node) m.store ∧
     RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act)
       (nodeTape kw c (x.runs n) a (node.preparing (usedRefs fn [f.point.pos]))) m.store := by
+  have mapped := headerPlacesAtTop run plain outside apart
   have sites : R.code.code.sites.isEmpty = false := by
     unfold SiteCode.isLoop at loop
     cases h : R.code.code.sites with
