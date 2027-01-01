@@ -70,15 +70,14 @@ def ExchangeChildAt (σ : StateSetting) (idx : String → Option Int) (steps : S
      ∃ x z h, steps = .index x :: rest ∧ idx x = some z ∧ cap = some h ∧
        derefStep h (.index z.toNat) = some (.inl p) ∧ (ty.bind σ.referent).bind σ.element = some el)
 
-/-- Only edits inside the child walked by a nonempty suffix need
-a type path. An offset alone leaves no suffix. -/
+/-- Only an edit inside the child walked by a nonempty suffix can
+take the suffix its way. An offset alone leaves no suffix. -/
 def ExchangeChildTypes (σ : StateSetting) (A : Owned) (path k : Path)
     (idx : String → Option Int) (steps : SPath) (ty : Option σ.Ty)
     (src : RangeSource) (loc : Option Place) (parent cap : Option Held) : Prop :=
   ∀ base tail child el rest tp d, path = base ++ d → k = base ++ tail →
     A.at? base = some child → ExchangeChildAt σ idx steps ty src loc parent cap base el rest →
-    walkPath σ idx child el rest = some (tail,tp) → rest ≠ [] →
-    ∃ t, TypeLeads σ (tagsIn child) el d t
+    walkPath σ idx child el rest = some (tail,tp) → rest ≠ [] → Clear σ idx child el rest d
 
 theorem exchange_index_child {idx : String → Option Int} {x : String} {ty : Option σ.Ty}
     {src : RangeSource} {loc : Option Place} {parent : Option Held} {b : RunBase} {es ks : List Place} :
@@ -102,19 +101,19 @@ private theorem exchange_suffix (laws : StateLaws σ)
   subst k
   by_cases pre : start <+: path
   · obtain ⟨d,rfl⟩ := pre
-    obtain ⟨t,way⟩ := types start tail child el rest tp d rfl rfl at_ from_ walk ne
+    have way := types start tail child el rest tp d rfl rfl at_ from_ walk ne
     have sub : d <+: tail → d = tail := fun h =>
       List.append_cancel_left (safe ((List.prefix_append_right_inj start).2 h))
     cases start with
     | nil =>
       rw [at_nil] at at_
       cases at_
-      exact ⟨B,at_nil _,walk_led laws way walk edit sub (by simp)⟩
+      exact ⟨B,at_nil _,walk_put laws rest _ _ el tp d tail (some y) (by simp) way edit walk⟩
     | cons i r =>
       rcases put_child (List.cons_ne_nil i r) edit with ⟨rfl,_⟩ | ⟨_,C,old,now,_,put⟩
       · exact (walk_ne_nil ne walk (sub List.nil_prefix).symm).elim
       cases at_.symm.trans old
-      exact ⟨C,now,walk_led laws way walk put sub (by simp)⟩
+      exact ⟨C,now,walk_put laws rest _ _ el tp d tail (some y) (by simp) way put walk⟩
   have off : ¬ path <+: start := by
     intro hit
     exact pre (by rw [safe (hit.trans (List.prefix_append ..))]; exact List.prefix_append ..)

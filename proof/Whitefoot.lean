@@ -3259,7 +3259,9 @@ public import Whitefoot.DescribeProof.Expressions.RunBaseWalk
 public import Whitefoot.DescribeProof.Expressions.RunOperandTypes
 public import Whitefoot.DescribeProof.Expressions.ReachedTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
+public import Whitefoot.DescribeProof.Expressions.ExchangeClear
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange
+public import Whitefoot.DescribeProof.Expressions.ExchangeChild
 public import Whitefoot.DescribeProof.Expressions.ExchangeProved
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords

@@ -45,11 +45,9 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
   · intro _ target unique formal
     cases (List.cons.inj (one.symm.trans unique)).1
     exact (formal own).elim
-  · intro U target unique _ _ _ d at_
+  · intro U _ target unique _ captured
     cases (List.cons.inj (same.symm.trans unique)).1
-    unfold U State.formal? at at_
-    rw [c.write.rooted.names,c.write.rooted.known] at at_
-    cases own.symm.trans at_
+    exact (captured plain).elim
   · intro U target unique _ captured
     cases (List.cons.inj (same.symm.trans unique)).1
     exact (captured plain).elim

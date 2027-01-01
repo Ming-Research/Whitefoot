@@ -78,16 +78,19 @@ theorem exchange_way {st T : State σ} {a : ArrivalAt σ} {z : SValuation}
     · cases last
 
 /-- The address at the end of a path is computed with the new version.
-The type of the first path protects the layout words used by the second,
-and the OP-11 comparison protects every strict ancestor. -/
-theorem exchange_path_same (laws : StateLaws σ) {st T : State σ} {a : ArrivalAt σ}
+The write leaves every step of the walk its way, and the OP-11
+comparison protects every strict ancestor. -/
+theorem exchange_path_clear (laws : StateLaws σ) {st T : State σ} {a : ArrivalAt σ}
     {z : SValuation} {root old : String} {ty : σ.Ty} {base p q : Place} {path : Path} {y : Owned}
     (change : Wrote st T a z root old ty base p path (some (.owned y)))
     (plain : st.projectionOf root = none) (loc : z.place root = some base)
-    (way : ∀ A, contentIn (evalAll σ z st) old = some (.owned A) → ∃ el, TypeLeads σ (tagsIn A) ty path el)
     (safe : p.covers q = true → p = q)
     {steps : SPath} (indices : ∀ x ∈ steps.subscripts, st.has x = true)
+    (clear : ∀ A r t, contentIn (evalAll σ z st) old = some (.owned A) → q = base.below r →
+      walkPath σ (contentIndex (evalAll σ z st)) A ty steps = some (r, t) → (path <+: r → path = r) →
+      Clear σ (contentIndex (evalAll σ z st)) A ty steps path)
     (found : placeAtPath σ st z root steps = some q) : placeAtPath σ T z root steps = some q := by
+  have index : intIn (evalAll σ z st) = contentIndex (evalAll σ z st) := funext (FormsProof.intIn_index _)
   obtain ⟨new, now⟩ := Option.isSome_iff_exists.1 (change.keeps root (by rw [change.rootVer]; rfl))
   obtain ⟨type, written⟩ := change.mine (root, new) (mem_of_lookup _ now) rfl
   dsimp only at type written
@@ -117,21 +120,36 @@ theorem exchange_path_same (laws : StateLaws σ) {st T : State σ} {a : ArrivalA
           cases end_
           have off : path <+: r → path = r := by
             intro pre
-            have eq := safe (by rw [atPath]; exact covers_iff.2 ⟨rfl, (List.prefix_append_right_inj base.path).2 pre⟩)
+            have eq := safe (by
+              rw [atPath]
+              exact covers_iff.2 ⟨rfl, (List.prefix_append_right_inj base.path).2 pre⟩)
             rw [atPath] at eq
             exact List.append_cancel_left (congrArg Place.path eq)
           rcases written with ⟨empty, _⟩ | ⟨V, B, _, oldValue, value, edit⟩
           · exact False.elim (ne ((off (by rw [empty]; exact List.nil_prefix)).symm.trans empty))
           cases content.symm.trans oldValue
-          obtain ⟨el, leads⟩ := way A content
-          have kept := walk_led laws leads walk edit off (by intro e; cases e)
+          rw [index] at walk
+          have kept := walk_put laws (step :: rest) A B ty t path r (some y) (by intro e; cases e)
+            (clear A r t content rfl walk off) edit walk
           have same : walkPath σ (intIn (evalAll σ z T)) B ty (step :: rest) = some (r, t) := by
             refine Eq.trans (walkPath_congr B ty (step :: rest) ?_) kept
             intro x mem
-            rw [FormsProof.intIn_index, FormsProof.intIn_index]
+            rw [FormsProof.intIn_index]
             exact change.same.index (indices x mem)
           simp only [value, same, Option.bind_some, exchange_part edit off ne part, ↓reduceIte]
         · cases end_
       | _ => cases found
+
+/-- The type of the first path protects the layout words used by the second. -/
+theorem exchange_path_same (laws : StateLaws σ) {st T : State σ} {a : ArrivalAt σ}
+    {z : SValuation} {root old : String} {ty : σ.Ty} {base p q : Place} {path : Path} {y : Owned}
+    (change : Wrote st T a z root old ty base p path (some (.owned y)))
+    (plain : st.projectionOf root = none) (loc : z.place root = some base)
+    (way : ∀ A, contentIn (evalAll σ z st) old = some (.owned A) → ∃ el, TypeLeads σ (tagsIn A) ty path el)
+    (safe : p.covers q = true → p = q)
+    {steps : SPath} (indices : ∀ x ∈ steps.subscripts, st.has x = true)
+    (found : placeAtPath σ st z root steps = some q) : placeAtPath σ T z root steps = some q :=
+  exchange_path_clear laws change plain loc safe indices (fun A r t content _ walk off =>
+    (way A content).elim fun el leads => clear_of_leads laws steps A ty el t path r leads walk off) found
 
 end Kernel.DescribeProof

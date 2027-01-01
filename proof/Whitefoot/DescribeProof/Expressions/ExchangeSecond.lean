@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
-public import Whitefoot.DescribeProof.Expressions.ExchangeRange
+public import Whitefoot.DescribeProof.Expressions.ExchangeChild
 public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnaliased
@@ -163,37 +163,67 @@ structure ExchangeSources (w : Witness R) (c : ExchangePrefix u) (A : Place → 
     LedFrom (R.setting src) u.endWalk.store x.1 x.2 slot.1 slot.2 →
     ∃ y ∈ rootSpots (R.setting src) (c.T.perform u.c) c.z c.b t.root,
       LedFrom (R.setting src) c.b.store y.1 y.2 x.1 x.2
-  alike : let U := c.T.perform u.c
-    ∀ t, (U.targetsOf U.nodes.length c.ref).filter (RefTarget.selected c.z (evalAll (R.setting src) c.z U)) = [t] →
-      t.root = c.root → t.path ++ u.r.path ≠ [] → PlainAlike (R.setting src) U c.z c.b t u.r.path
-  range : let U := c.T.perform u.c
+  whole : let U := c.T.perform u.c
+    c.path = [] → ∀ t,
+      (U.targetsOf U.nodes.length c.ref).filter (RefTarget.selected c.z (evalAll (R.setting src) c.z U)) = [t] →
+      t.root = c.root → t.capture ≠ .plain → ∀ k,
+      rangeAddress (R.setting src) c.T c.z (c.T.rangeSource c.root (t.capture.source (c.T.canon c.ref)))
+        (t.capture.below ++ u.r.path.canonical c.T.canon) = some (u.q,k) → u.y.partAt [] = true
+  within : let U := c.T.perform u.c
     ∀ t, (U.targetsOf U.nodes.length c.ref).filter (RefTarget.selected c.z (evalAll (R.setting src) c.z U)) = [t] →
       t.root = c.root → t.capture ≠ .plain →
-      let σ := R.setting src
-      let name := t.capture.source (c.T.canon c.ref)
-      let steps := t.capture.below ++ u.r.path.canonical c.T.canon
-      let source := t.capture.source (U.canon c.ref)
-      ∀ k, rangeAddress σ c.T c.z (c.T.rangeSource c.root name) steps = some (u.q,k) →
-        heldWithin σ c.T c.z t name = true →
-        (∀ V, contentValue (evalAll σ c.z c.T) c.old = some V →
-          ExchangeChildTypes σ V c.path k (contentIndex (evalAll σ c.z c.T)) steps (c.T.tyOf name)
-            (c.T.rangeSource c.root name) (c.z.place c.root)
-            ((c.T.projectionOf c.root).bind (contentIn (evalAll σ c.z c.T)))
-            (contentIn (evalAll σ c.z c.T) name)) ∧
-        (c.path = [] → u.y.partAt [] = true) ∧
-        ((U.writeSource (U.locationsOf t) t.root source).locs ≠ [] → heldWithin σ U c.z t source = true)
+      heldWithin (R.setting src) c.T c.z t (t.capture.source (c.T.canon c.ref)) = true →
+      (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs ≠ [] →
+      heldWithin (R.setting src) U c.z t (t.capture.source (U.canon c.ref)) = true
 
 variable {w : Witness R} {A : Place → (R.setting src).Ty → Prop}
 
-theorem ExchangePrefix.address (c : ExchangePrefix u) (laws : StateLaws (R.setting src))
-    (wf : c.T.WellFormed = true) (srcs : ExchangeSources w c A)
+variable {env : Env} {start : EntryStart} {received : start.Formed} {permits : HostPermits}
+
+/-- The target of the second operand before the first write, and the
+places it is known to go through. A name that a live binding holds is
+tracked with the binding, and any other by the acts that read it. -/
+theorem ExchangePrefix.settled (c : ExchangePrefix u)
+    (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A) {t : RefTarget}
+    (one : (c.T.targetsOf c.T.nodes.length c.ref).filter
+      (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
+    (place : throughPlace (R.setting src) c.T c.v u.endWalk.store c.ref t u.r.path = some u.q) :
+    t.entriesLength = false ∧ c.T.placesKnown c.ref = true ∧ ∃ g tr ty,
+      contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g ∧
+      c.T.tyOf (c.T.canon c.ref) = some tr ∧ (R.setting src).referent tr = some ty ∧
+      selectedPlace (R.setting src) u.endWalk.store (contentIndex (evalAll (R.setting src) c.v c.T)) ty g
+        (u.r.path.canonical c.T.canon) = some u.q ∧
+      HeldReferences.Settled (R.setting src) c.T c.v u.endWalk.store A t g ty := by
+  obtain ⟨wf,acts⟩ := c.edge.formed h.accepts h.reads h.laws
+  obtain ⟨form,tail⟩ := RootTypes.formed_cons acts
+  obtain ⟨_,valid,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
+  obtain ⟨g,tr,ty,content,typed,refer,sel⟩ := HeldReferences.through_parts place
+  have wd := u.wd
+  simp only [PlaceAt.writing,c.via,Option.some.injEq] at wd
+  rw [← wd] at tail
+  have known := placesKnown_before h.laws wf (acts := [u.c]) (by simp [State.actsFormed,form]) typed
+    (placesKnown_act (path := u.r.path) (ref := c.ref) rfl (RootTypes.formed_cons tail).1)
+  have canon := canon_of_has wf (has_of_tyOf typed)
+  have unmarked := exchange_unmarked h.laws wf form c.via (RootTypes.formed_cons tail).1 typed one
+  have tracked : TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
+    by_cases empty : c.T.holdersOf c.ref = []
+    · exact srcs.tracked empty
+    · exact numbers_ref h.laws wf c.cv srcs.live (HeldReferences.referenceValid_held valid empty) empty
+  obtain ⟨_,only,settled⟩ := tracked_name canon (tracked.ordinary (fun t' eq => by
+    rw [targetsOf_canon _ canon,one] at eq
+    cases eq
+    exact unmarked)) content typed refer known
+  cases (List.cons.inj (one.symm.trans only)).1
+  exact ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩
+
+theorem ExchangePrefix.address (c : ExchangePrefix u)
+    (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A)
     {t : RefTarget} {g : Held} {tr ty : (R.setting src).Ty}
     (one : ((c.T.perform u.c).targetsOf (c.T.perform u.c).nodes.length c.ref).filter
       (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) = [t])
     (value : contentIn (evalAll (R.setting src) c.z (c.T.perform u.c)) ((c.T.perform u.c).canon c.ref) = some g)
     (type : (c.T.perform u.c).tyOf ((c.T.perform u.c).canon c.ref) = some tr)
     (refer : (R.setting src).referent tr = some ty)
-    (at_ : targetAt (R.setting src) (c.T.perform u.c) c.z c.b.store t g ty = true)
     (sel : selectedPlace (R.setting src) c.b.store (contentIndex (evalAll (R.setting src) c.z (c.T.perform u.c)))
       ty g (u.r.path.canonical (c.T.perform u.c).canon) = some u.q)
     (valid : referenceValid (c.T.perform u.c) c.b c.z c.ref = true)
@@ -202,7 +232,10 @@ theorem ExchangePrefix.address (c : ExchangePrefix u) (laws : StateLaws (R.setti
   refine ⟨fun _ bad => (nomatch bad), fun ref eq => ?_⟩
   obtain rfl : c.ref = ref := Option.some.inj (c.via.symm.trans eq)
   refine ⟨⟨t,one,?_⟩,valid,resolves⟩
-  obtain ⟨⟨tg,only,place⟩,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
+  obtain ⟨wf,acts⟩ := c.edge.formed h.accepts h.reads h.laws
+  obtain ⟨form,_⟩ := RootTypes.formed_cons acts
+  obtain ⟨dest,second⟩ := c.named c.v c.before c.cv
+  obtain ⟨⟨tg,only,place⟩,_⟩ := second.2 c.ref c.via
   obtain ⟨_,_,_,content,typed,_⟩ := HeldReferences.through_parts place
   have carry : Carried c.T (c.T.perform u.c) c.v c.z :=
     ⟨wf,c.write.wf.wellFormed,c.write.rooted.adds,c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],
@@ -214,33 +247,36 @@ theorem ExchangePrefix.address (c : ExchangePrefix u) (laws : StateLaws (R.setti
         (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) by rw [one]; simp)
   have tyEq : ((c.T.perform u.c).tyOf ((c.T.perform u.c).canon c.ref)).bind (R.setting src).referent =
       some ty := by rw [type]; exact refer
+  have priorMem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
+    (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
   by_cases same : t.root = c.root
-  · obtain ⟨_,got⟩ := exchange_occupied (a := u.endWalk) (b := c.b) c.put u.qy u.safe
+  · obtain ⟨_,_,_,_,_,content',typed',refer',sel',settled⟩ := c.settled h srcs only place
+    obtain ⟨_,led⟩ := exchange_first_reached h.laws wf srcs.live u.wc form c.taken c.before c.cv dest
+    have got := ownedAt_some u.qy
+    have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ priorMem
+    have loc : c.z.place c.root = some c.base := by rw [c.places,c.cv.2.1,c.write.place]
     rcases Writes.throughPlace_at place with ⟨plain,was⟩ | ⟨other,_⟩
-    · by_cases short : t.path ++ u.r.path = []
-      · obtain ⟨empty,nil⟩ := List.append_eq_nil_iff.1 short
-        refine through_ways chosen value tyEq sel ?_ (by rw [plain]; rfl)
-        rw [plain,ite_eq_left rfl,empty,nil]
-        rw [empty,nil] at was
-        exact exchange_path_whole laws wf c.cv c.places c.write was
-      exact through_plain laws c.write.wf.wellFormed c.cz (targetsOf_ok c.write.wf _ _ _ mem)
-        (by simpa using plain) chosen value tyEq at_ sel got (srcs.alike t one same short)
+    · refine through_ways chosen value tyEq sel ?_ (by rw [plain]; rfl)
+      rw [plain,ite_eq_left rfl,c.write.rooted.canon,same]
+      rw [same] at was
+      refine exchange_plain_address h.laws wf c.cv c.write c.memo c.places srcs.live.aligned led u.safe settled
+        (by simpa using plain) same sel' got (fun x hx => ?_) was
+      rw [subscripts_append] at hx
+      rcases List.mem_append.1 hx with hx | hx
+      · exact ok.path x hx
+      · exact (known_subscripts (selectedPlace_indexed sel')).2 x hx
     · have ne : t.capture ≠ .plain := by simpa using other
       have holds : c.z.holds = c.v.holds := by funext x; unfold SValuation.holds; rw [c.took]
       have old := (Writes.throughPlace_val c.places holds c.memo u.endWalk.store c.ref t u.r.path).trans place
-      obtain ⟨_,_,_,_,ht,_,picked⟩ := HeldReferences.through_parts old
       rcases Writes.throughPlace_at old with ⟨bad,_⟩ | ⟨_,inside,k,addr⟩
       · exact (ne (by simpa using bad)).elim
-      have priorMem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
-        (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
-      have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ priorMem
       have has_ : c.T.has (t.capture.source (c.T.canon c.ref)) = true := by
         cases capture : t.capture with
         | element parent below =>
           exact ok.operands parent (List.mem_append_left _ (List.mem_append_left _ (by
             rw [capture]
             exact List.mem_append_right _ List.mem_cons_self)))
-        | _ => exact has_of_tyOf ht
+        | _ => exact has_of_tyOf typed'
       have indices : ∀ x ∈ SPath.subscripts (t.capture.below ++ u.r.path.canonical c.T.canon),
           c.T.has x = true := by
         intro x hx
@@ -253,12 +289,14 @@ theorem ExchangePrefix.address (c : ExchangePrefix u) (laws : StateLaws (R.setti
               rw [capture]
               exact List.mem_append_left _ hx)))
           | _ => rw [capture] at hx; cases hx
-        exact (known_subscripts (selectedPlace_indexed picked)).2 x hx
+        · exact (known_subscripts (selectedPlace_indexed sel')).2 x hx
       rw [same] at addr
-      obtain ⟨types,whole,listed⟩ := srcs.range t one same ne k addr inside
+      have off := exchange_lands c.write.lands (Writes.rangeAddress_lands loc addr) u.safe
       refine FormsProof.through_led ne chosen value tyEq sel ?_ ?_
-      · rw [same,c.write.rooted.canon,exchange_range_same laws wf c.write
-          (by rw [c.places,c.cv.2.1,c.write.place]) u.safe has_ indices addr types whole]
+      · rw [same,c.write.rooted.canon,exchange_range_same h.laws wf c.write loc u.safe has_ indices addr
+          (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
+            (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
+          (fun nil => srcs.whole nil t one same ne k addr)]
         rfl
       let U := c.T.perform u.c
       by_cases empty : (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs = []
@@ -266,13 +304,8 @@ theorem ExchangePrefix.address (c : ExchangePrefix u) (laws : StateLaws (R.setti
         unfold heldWithin
         simp only [heldWithin_ordinary inside,now,Option.any_some,RangeSource.within,Bool.not_false]
         exact Bool.and_eq_true_iff.2 ⟨rfl,Bool.or_eq_true_iff.2 (.inl (by unfold U at empty; rw [empty]; rfl))⟩
-      exact listed empty
-  have was := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
-    (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
-  exact exchange_other_address (b := c.b) wf c.write c.memo c.places c.took same was place chosen value tyEq sel
-
-
-variable {env : Env} {start : EntryStart} {received : start.Formed} {permits : HostPermits}
+      exact srcs.within t one same ne inside empty
+  exact exchange_other_address (b := c.b) wf c.write c.memo c.places c.took same priorMem place chosen value tyEq sel
 
 /-- Rebuild each path of the temporary. No selector condition on a
 stored alias is needed when the temporary has never been bound. -/
@@ -281,22 +314,10 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u)
     (empty : c.T.holdersOf c.ref = []) :
     ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
   obtain ⟨wf,acts⟩ := c.edge.formed h.accepts h.reads h.laws
-  obtain ⟨form,tail⟩ := RootTypes.formed_cons acts
+  obtain ⟨form,_⟩ := RootTypes.formed_cons acts
   obtain ⟨dest,second⟩ := c.named c.v c.before c.cv
   obtain ⟨⟨t,one,place⟩,valid,resolves⟩ := second.2 c.ref c.via
-  obtain ⟨g,tr,ty,content,typed,refer,sel⟩ := HeldReferences.through_parts place
-  have wd := u.wd
-  simp only [PlaceAt.writing,c.via,Option.some.injEq] at wd
-  rw [← wd] at tail
-  have known := placesKnown_before h.laws wf (acts := [u.c]) (by simp [State.actsFormed,form]) typed
-    (placesKnown_act (path := u.r.path) (ref := c.ref) rfl (RootTypes.formed_cons tail).1)
-  have canon := canon_of_has wf (has_of_tyOf typed)
-  have unmarked := exchange_unmarked h.laws wf form c.via (RootTypes.formed_cons tail).1 typed one
-  obtain ⟨tg,only,settled⟩ := tracked_name canon ((srcs.tracked empty).ordinary (fun t' eq => by
-    rw [targetsOf_canon _ canon,one] at eq
-    cases eq
-    exact unmarked)) content typed refer known
-  cases (List.cons.inj (one.symm.trans only)).1
+  obtain ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩ := c.settled h srcs one place
   have temp : c.T.temporaryReference (c.T.canon c.ref) = true := by
     have reads := c.reads
     rw [c.state] at reads
@@ -317,7 +338,7 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u)
     exact (slots run es ks rfl).selected sel u.safe) (.owned u.y)
   obtain ⟨chosen,value,type,target,selected⟩ := exchange_moved_target h.laws wf c.write c.memo c.places
     c.took srcs.live.aligned led c.put u.safe one content typed settled sel spare
-  apply c.address h.laws wf srcs chosen value type refer target.at_ selected ok
+  apply c.address h srcs chosen value type refer selected ok
   intro _ g' tr' ty' val ht he
   cases Option.some.inj (value.symm.trans val)
   cases Option.some.inj (type.symm.trans ht)
@@ -360,11 +381,11 @@ theorem ExchangePrefix.target (c : ExchangePrefix u)
       c.before c.cv c.memo c.places c.took c.cz c.write c.via empty srcs.live with
     done_ | ⟨g,key,value,mem,hit,fn,j,body,node,lookup,local_⟩ |
     ⟨name,t,k,_,_,among,_,holder,_⟩ |
-    ⟨t,g,tr,el,one,_,_,value,type,refer,at_,sel,valid,resolves⟩
+    ⟨t,g,tr,el,one,_,_,value,type,refer,_,sel,valid,resolves⟩
   · exact done_
   · exact (local_ (srcs.selectors empty g key value mem hit fn j body node lookup)).elim
   · exact (c.unaliased (FormalsApart.runsKnown covered formed h.static) h free so srcs.live among holder).elim
-  exact c.address h.laws (c.edge.formed h.accepts h.reads h.laws).1 srcs one value type refer at_ sel valid resolves
+  exact c.address h srcs one value type refer sel valid resolves
 
 /-- Request the lower facts only on a described execution, for the
 exchange and intermediate valuation actually under consideration. -/
