@@ -158,67 +158,6 @@ theorem signatureBodyModes {b : Built} {o : Outer} {J : ChapterInput} {c : Calla
   obtain ⟨_, mode, _⟩ := p
   cases mode <;> rfl
 
-private theorem readBoundary {b : Built} {o : Outer} {ps : Points} {I : ChapterInput} {inputs : InputAt} {prog : Prog Ty RelClause}
-    {f : SourceFn} {c : Callable} {v : CheckedBody I.cells b ps inputs f.name}
-    (found : b.callable? f.name = some c)
-    (read : readFunction ps b o I inputs prog f = some v) :
-    ∃ bd, b.boundary? c = some bd := by
-  obtain ⟨r, record, more⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨bd, boundary, _⟩ := Option.bind_eq_some_iff.mp more
-  have record := r.property
-  have boundary := bd.property
-  unfold recordBody at record
-  obtain ⟨caller, lookup, record⟩ := Option.bind_eq_some_iff.mp record
-  obtain rfl := Option.some.inj (lookup.symm.trans found)
-  obtain ⟨⟨_,_,_⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
-  obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
-  cases record
-  exact ⟨bd.val, boundary⟩
-
-private theorem noFailures {A : Type} {xs : List A} (ok : ¬ (!xs.isEmpty) = true) : xs = [] := by
-  cases xs with
-  | nil => rfl
-  | cons => exact (ok rfl).elim
-
-private theorem checkedFunction {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
-    {f : SourceFn} {c : Callable}
-    (read : readCallsChecked b o sites = .ok calls)
-    (mem : f ∈ b.source.fns) (found : b.callable? f.name = some c) :
-    (∃ bd, b.boundary? c = some bd) ∧ ∃ v, calls.readings.lookup f.name = some v := by
-  unfold readCallsChecked at read
-  cases hp : readPointsChecked b o sites with
-  | error => rw [hp] at read; cases read
-  | ok ps =>
-    rw [hp] at read
-    simp only [bind, Except.bind] at read
-    split at read
-    · cases read
-    rename_i good
-    cases read
-    have clear := noFailures good
-    let I := chapterInput b o ps.code.base.params
-    let get := readFunction ps b o I (ps.inputs b o I) (functionsOf b o fun _ => none)
-    let results : List (ResultAt I.cells b ps (ps.inputs b o I)) :=
-      b.source.fns.map fun a => ⟨a.name, get a⟩
-    have inside : (⟨f.name, get f⟩ : ResultAt I.cells b ps (ps.inputs b o I)) ∈ results :=
-      List.mem_map.mpr ⟨f, mem, rfl⟩
-    have ok := List.filterMap_eq_nil_iff.mp clear _ inside
-    cases result : get f with
-    | none => rw [result] at ok; contradiction
-    | some v =>
-      refine ⟨readBoundary found result, ?_⟩
-      let rows := readingsOf results
-      have listed : (f.name, v.val) ∈ rows :=
-        List.mem_filterMap.mpr ⟨_, inside, by
-          change (get f).map (fun x => (f.name, x.val)) = _
-          rw [result]; rfl⟩
-      change ∃ x, rows.lookup f.name = some x
-      cases lookup : rows.lookup f.name with
-      | some x => exact ⟨x, rfl⟩
-      | none =>
-        have missing := List.lookup_eq_none_iff.mp lookup _ listed
-        simp at missing
-
 /-- The same process instance supplies the first callable, the boundary
 and the function body used for the call judgment. -/
 theorem processFunction {g : Given} {src : SourceProgram} {o : Outer}
@@ -236,7 +175,11 @@ theorem processFunction {g : Given} {src : SourceProgram} {o : Outer}
   have main : f.name = "main" := by simpa using List.find?_some found
   have lookup : (builtOf g src).callable? f.name = some c := by
     simp [Built.callable?, head, name, main]
-  obtain ⟨⟨bd, boundary⟩, v, hv⟩ := checkedFunction read (List.mem_of_find?_eq_some found) lookup
+  obtain ⟨view, h, atName, _, hasBoundary⟩ := sourceView read (List.mem_of_find?_eq_some found)
+  have same : h = c := Option.some.inj (atName.symm.trans lookup)
+  rw [same] at hasBoundary
+  obtain ⟨bd, boundary⟩ := Option.isSome_iff_exists.mp hasBoundary
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp view
   rw [main] at hv
   refine ⟨r,c,rest,bd,⟨"main", bd, some v.view, false⟩,v.view,selected,head,name,inst,body,boundary,
     ?_,rfl,rfl,?_⟩
