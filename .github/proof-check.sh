@@ -108,6 +108,10 @@
 #                                           narrow or wide
 #   restore without a source record or      proof-build-unestimated, its own row;
 #   without an estimate                     class wide
+#   the files WHITEFOOT_PROOF_FILES names   class files-narrow where the estimate
+#                                           is at most 125 s, files otherwise;
+#                                           a narrow one is kept only where it
+#                                           was stopped at its limit
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -263,6 +267,8 @@ if [ -n "$files" ]; then
     if [ "$build_estimate" = - ]; then
         build_label=proof-build-unestimated
         build_estimate=
+    elif awk -v s="$build_estimate" 'BEGIN { exit !(s <= 125) }'; then
+        build_class=files-narrow
     fi
     echo "proof-check: named modules $targets, estimated seconds: ${build_estimate:-unknown}"
 elif [ -n "$part_targets" ]; then
