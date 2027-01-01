@@ -101,7 +101,7 @@ omit [DecidableEq T] in
 /-- The window of a call is one of each activation that takes its place. -/
 theorem SupportWindow.at_number (h : SupportWindow w c j b) (k : Nat) (le : w.call.act.2 ≤ k) :
     SupportWindow (w.atNumber k le) c j b :=
-  ⟨h.old, h.off, h.elem, h.slot, h.len⟩
+  ⟨h.old, h.off, h.elem, h.slot⟩
 
 /-- Throughout an execution above the caller the active window keeps its address
 and the entire subtree at the auxiliary layout word keeps its value. -/
