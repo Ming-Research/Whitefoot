@@ -393,9 +393,9 @@ theorem rangeCompatible {link : Links P} (tc : TypeCells T) (name : String) (n :
     obtain ⟨pos, len⟩ := rangeInputs before start holds
     simp only [val, got, Option.map_some, Option.getD_some, read, pos, targets]
     by_cases eq : i = lo
-    · rw [if_pos eq, eq]
+    · rw [ite_eq_left eq, eq]
       omega
-    · rw [if_neg eq, which.resolve_left eq]
+    · rw [ite_eq_right eq, which.resolve_left eq]
       omega
   · intro m f u g i edge
     simp only [val, kept m f u g i edge]
