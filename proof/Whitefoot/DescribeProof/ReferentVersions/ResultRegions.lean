@@ -157,7 +157,7 @@ theorem missing_post_name (laws : StateLaws σ) {sig : EntrySig σ} {a : Arrival
     (∃ ty, (x, ty, false) ∈ sig.params ∧ σ.range ty = none) ∨
       ∃ ty, σ.constant x = some (ty, none) := by
   have kind := (Bool.and_eq_true_iff.mp keep).2
-  simp only [Bool.false_or, Term.positionArithmetic, Bool.or_eq_true, List.contains_iff] at kind
+  simp only [Bool.false_or, Term.positionArithmetic, Bool.or_eq_true, List.contains_iff_mem] at kind
   rcases kind with byValue | constant
   · obtain ⟨_, _, _, _, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
     change x ∈ (sig.params.filter fun p => !p.2.2).map (·.1) at byValue
