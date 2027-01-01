@@ -260,9 +260,8 @@ theorem Stands.counted {k : Kept} {m q : Machine P} (h : k.Stands m.store)
   simp only [returnedHandles_none, List.count_nil, ite_self]
   unfold storeHandles at stores
   rw [stores]
-  congr 1
-  · exact congrArg (fun n => (m.store.roots.flatMap fun x => x.2.handleList).count o + n + 0) results
-  · exact held
+  exact congr (congrArg (fun n => Nat.add ((m.store.roots.flatMap fun x => x.2.handleList).count o + n + 0))
+    results) held
 
 #print axioms Stands.counted
 
