@@ -725,7 +725,8 @@ def AllRooted (F : Root → Prop) : List Access → List (SAccess Ty) → Prop
 
 /-- What a row binds selects no name `F` holds of. -/
 def BindsApart (F : Root → Prop) (evs : List RowEvent) : Prop :=
-  ∀ r ts base, .refBind r ts base ∈ evs → ∀ q ∈ ts, ¬ F q.root
+  ∀ r ts base, .refBind r ts base ∈ evs →
+    (∀ q ∈ ts, ¬ F q.root) ∧ ∀ b : RunBase, base.base = some b → ¬ F b.root
 
 theorem bound_apart {prior : List RowEvent} (binds : BindsApart F prior) : RefsApart F (boundSoFar act prior) := by
   have fold : ∀ (es : List RowEvent) (acc : List (String × Option Sel)), BindsApart F es → RefsApart F acc →
@@ -747,7 +748,7 @@ theorem bound_apart {prior : List RowEvent} (binds : BindsApart F prior) : RefsA
           rw [List.lookup_cons] at found
           split at found
           · have made : recordSel ts base.base = some sel := Option.some.inj found
-            have inside := binds _ _ _ List.mem_cons_self
+            have inside := (binds _ _ _ List.mem_cons_self).1
             unfold recordSel at made
             split at made
             · cases made

@@ -1855,6 +1855,8 @@ public import Whitefoot.OwnProofs.KeptReferences
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.WiderStore
 public import Whitefoot.OwnProofs.WiderRow
+public import Whitefoot.OwnProofs.WiderControl
+public import Whitefoot.OwnProofs.WiderLeaves
 public import Whitefoot.OwnProofs.MemberClock
 public import Whitefoot.OwnProofs.MemberOrder
 public import Whitefoot.OwnProofs.MemberLaunch
