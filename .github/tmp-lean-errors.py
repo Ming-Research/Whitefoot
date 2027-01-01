@@ -14,7 +14,8 @@ def body(text):
         c = text[i]
         if c in '([{⟨': depth += 1
         elif c in ')]}⟩': depth -= 1
-        elif depth == 0 and text.startswith(':=', i): return i
+        elif depth == 0 and text.startswith(':=', i):
+            if not re.match(r'\s*(let|letI|haveI)\b', text[text.rfind('\n', 0, i) + 1:i]): return i
         elif depth == 0 and text.startswith('\n  | ', i): return i
         i += 1
 for turn in range(60):
