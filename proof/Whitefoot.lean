@@ -240,10 +240,7 @@ public import Whitefoot.StateProof.JoinMeasures
 public import Whitefoot.StateProof.CarriedMeasures
 public import Whitefoot.StateProof.MeasuredArrival
 public import Whitefoot.StateProof.MeasuredHeader
-public import Whitefoot.DescribeProof.MeasuredJoin
 public import Whitefoot.DescribeProof.MeasuredPoint
-public import Whitefoot.DescribeProof.MeasuredLoops
-public import Whitefoot.DescribeProof.MeasuredEdges
 public import Whitefoot.DescribeProof.MeasuredTrace
 public import Whitefoot.DescribeProof.MeasuredOccurrences
 public import Whitefoot.StateProof.BoundReads
@@ -1993,6 +1990,7 @@ public import Whitefoot.SafetyProof.ReaderAnswers
 public import Whitefoot.SafetyProof.ReaderBounds
 public import Whitefoot.SafetyProof.PinnedEdges
 public import Whitefoot.SafetyProof.ReaderPath
+public import Whitefoot.SafetyProof.RunCovered
 public import Whitefoot.SafetyProof.WalkPath
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.SafetyProof.ArgumentWindows

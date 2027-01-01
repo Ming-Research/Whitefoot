@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.SourceMeasures
+public import Whitefoot.StateReading
 public import Whitefoot.ChapterSettingProof.MeasureSources
 public import Whitefoot.SecondCaseState
 
@@ -8,6 +8,12 @@ public import Whitefoot.SecondCaseState
 
 
 namespace Kernel.StateProof
+
+/-- So a cell asks for a measure of its source alone. -/
+theorem SourceCells.sources {σ : StateSetting} (cells : SourceCells σ) : Extend.MeasureSources σ := by
+  intro ty m x k src _ r hr y u read
+  rw [cells.measures ty m src k r hr] at read
+  cases read
 
 theorem firstCaseCells : SourceCells firstCaseStateSetting :=
   ⟨rfl, fun _ _ _ _ _ h => by cases h⟩

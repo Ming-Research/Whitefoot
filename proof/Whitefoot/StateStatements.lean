@@ -384,9 +384,9 @@ formed symbolic code (`CodeFormed`). Its two instances are
 share of SAFE-2 (`DescribedRunsCovered`). -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
-    (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
+    (derives : State σ → Obligation → Bool) {good : P → ArrivalAt σ → (SValuation → Prop) → Prop} (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
     StateLaws σ → DerivesSound σ derives → HeadersAccepted σ c derives →
-    CodeFormed σ c derives → SymRun σ c derives p a inputs →
+    CodeFormed σ c derives → SymRun σ c derives good p a inputs →
     ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
       CarriedHold σ st v a.entry a.store a.history
 

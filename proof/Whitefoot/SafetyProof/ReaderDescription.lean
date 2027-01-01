@@ -68,7 +68,8 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
     (plain : ∀ s f, Ready m s f → ¬ Reader.AtLaunch f)
     (onReturn : ReturnGoesOn R src env start m xs)
     (priorRows : ∀ u ys, (u :: ys) <:+ xs → RowResults R src env start u ys)
-    (localRows : ∀ u ∈ m :: xs, RowsStayLocalIn (R.started src start received) env u) :
+    (localRows : ∀ u ∈ m :: xs, RowsStayLocalIn (R.started src start received) env u)
+    (seen : EdgesSeen R src m xs) :
     PartsAt R src env start received m xs where
   launch := fun s f ready atSite => (plain s f ready atSite).elim
   steps := fun u ys sub => (priorRows u ys sub).steps
@@ -84,6 +85,7 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
   host := t.host
   entry := t.entry
   further := t.further
+  seen := seen
   local_ := localRows
 
 /-- The remaining ownership effects of the selected steps. Each concerns
@@ -195,6 +197,7 @@ theorem selectedLocal {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} 
   host := parts.host
   entry := parts.entry
   further := parts.further
+  seen := parts.seen
   back := fun _ _ ready arrives _ _ moment => land.momentBack ready arrives moment
   others := selectedOthers land past effects.others
   incoming := selectedArrivals land covered facts (selectedOthers land past effects.others) effects.incoming

@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.MeasurePrefixes
 public import Whitefoot.DescribeProof.MeasureReturns
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.StateProof.CarriedMeasures
+public import Whitefoot.StateProof.MeasuredState
 
 /-! # Coverage and measure typing with the same input witness
 
@@ -35,15 +36,6 @@ theorem selected_of_tracked {row : List RowEntry} {alive : String → Prop} {x :
     exact tracked r _ chosen formal single) ver ty root type
   rw [Iterations.projection_mode formal, single] at base
   exact base
-
-structure Measured (s : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) (v : SValuation) : Prop where
-  wf : WF s
-  input : prior v
-  stores : StoresFold a
-  covered : CoversUnder σ s a v
-  typed : MeasuresTyped σ s v
-  holds : CarriedHold σ s v a.entry a.store a.history
-  carried : CarriedTyped s v
 
 namespace Measured
 

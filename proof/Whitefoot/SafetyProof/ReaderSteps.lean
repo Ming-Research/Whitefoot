@@ -119,6 +119,14 @@ theorem describe (h : StaticPremises w permits src env start received)
     have sub : (u :: ys) <:+ prior ms n := ⟨_, eq.symm⟩
     obtain ⟨j, lt, rfl, rfl⟩ := SelectedPrefix.strictSuffix sub
     exact ((earlier _ _ sub).separate ms ss j (path.cut (Nat.le_of_lt lt)) rfl rfl).inputs.rows
+  -- What the edges on the way to these arrivals give, here and at each earlier
+  -- machine, covers the arrivals before any run to them is used.
+  have seen : EdgesSeen R src (ms n) (prior ms n) := by
+    have viewed := EdgeFacts.seen (Machine.asStatements (R.code src)) ⟨h.accepts, h.reads, h.laws⟩ h.sound ex none_
+      (fun u v source reach taken rest ys run => (past u v source reach taken rest ys run).incoming.edges)
+      (transfer.edges members)
+    rwa [Machine.asStatements_callsOrLaunch (members _ List.mem_cons_self),
+      asStatements_callsOrLaunch (ms := prior ms n) (fun u hu => members u (List.mem_cons_of_mem _ hu))] at viewed
   have windows := windowsAtRow (R := R) (src := src) (xs := prior ms n) fun u ys sub =>
     (earlier u ys sub).outgoing.2.2.2.1
   have reads := readsAtPrefix h.reads h.laws so.execution land.stored transfer.localReturns
@@ -126,6 +134,7 @@ theorem describe (h : StaticPremises w permits src env start received)
   have onReturn := resume land covered so calls reads windows
     (writesAtReturn transfer.writesBefore transfer.writesAfter) transfer.callee transfer.delivery
   have fields := transfer.partsAt (noLaunchAt land) onReturn (fun u ys sub => (earlier u ys sub).outgoing.2.1) localRows
+    seen
   have facts := programFacts h covered
   have here := selectedLocal land covered facts fields (fun u ys sub => (earlier u ys sub).outgoing.2.2.1.others)
     (arrival.effects ms ss n land covered so fields)

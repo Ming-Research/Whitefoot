@@ -205,6 +205,7 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
 /-- Use the actual incoming valuation chosen by the header. Only a
 back edge must recover an earlier passage through the entering edge. -/
 theorem observations_at_header {code : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {good : SPt → ArrivalAt σ → (SValuation → Prop) → Prop}
     (covered : StepStaysCovered) (laws : StateLaws σ) (sound : DerivesSound σ derives)
     (headers : HeadersAccepted σ code derives) (formed : CodeFormed σ code derives)
     (wf : ∀ p st, stateAt code derives p = some st → st.WellFormed = true)
@@ -216,7 +217,7 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs code q)
     (incoming : ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
       AtFormals (st.applyAll acts) v (Observing cuts row a))
-    (run : SymRun σ code derives q a (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out))
+    (run : SymRun σ code derives good q a (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out))
     (given : FromHeader (est.applyAll eacts) (st.applyAll acts) h a out w)
     (after : CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures a w) :
     AtFormals (header σ derives (est.applyAll eacts) h).readMeasures w (Observing cuts row a) := by

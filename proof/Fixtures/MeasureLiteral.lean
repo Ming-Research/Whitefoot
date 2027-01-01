@@ -354,7 +354,7 @@ theorem entered (b : Bool) : EntryArrival (setting b) (sig b) (initial b) := by
   · intro _ h; cases h
 
 theorem merged_run (b d : Bool) :
-    SymRun (setting b) (code b d) (derive b) .merge (arrived b) (prior b) :=
+    SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .merge (arrived b) (prior b) :=
   .join .merge "j" .start (arms b) 0 .start [] (empty b) (initial b) (initial b)
     (fun _ => True) (fun _ => True) rfl rfl rfl
     (.entry Point.start (sig b) (initial b) rfl (entered b)) (.nil _ _ _)
@@ -372,7 +372,7 @@ theorem taken (b d : Bool) (v : SValuation) :
   cases d <;> kernel_rfl
 
 theorem run (b d : Bool) :
-    SymRun (setting b) (code b d) (derive b) .test (arrived b) (out b d) :=
+    SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .test (arrived b) (out b d) :=
   .step Point.merge Point.test [test b d] (merged b) (arrived b) (arrived b) (prior b) (out b d)
     rfl (merge_lookup b d) (merged_run b d)
     (.cons _ _ [] _ (arrived b) _ _ _ (fun v _ _ => ⟨[], fun _ _ => rfl, taken b d (v.supply [])⟩)

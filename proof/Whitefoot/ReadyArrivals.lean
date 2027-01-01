@@ -111,7 +111,7 @@ def ArrivalsDescribedIn {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P
     (preds : P' → List P') (opens : P' → List (String × String)) (referent : String → Option String) (pointOf : P' → P)
     (own : P' → Prop) (ms : List (Machine P')) : Prop :=
   ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
-    ∃ inputs, SymRun σ sym derives (pointOf x.1) x.2 inputs
+    ∃ inputs, SymRun σ sym derives (fun _ _ _ => True) (pointOf x.1) x.2 inputs
 
 /-- A symbolic code describes a program's code when it describes every
 execution of `code` under `env` (`ArrivalsDescribedIn`). -/

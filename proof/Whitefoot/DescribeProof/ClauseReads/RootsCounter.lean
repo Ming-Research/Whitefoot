@@ -316,7 +316,7 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : StaticPremises
       obtain ⟨p0, bits, sg, z, at_, _, there, _⟩ := next b hb
       exact ⟨p0, _, (unwritten.1 b.root (Or.inr ⟨b, hb, rfl⟩)).trans at_, there⟩
     · exact absurd (is.symm.trans at') fun eq => by cases eq
-  | invariant q p acts inv site st a a' prior out is state run taken _ _ _ ih =>
+  | invariant q p acts inv site st a a' prior out is state run taken _ _ _ _ ih =>
     intro behind
     rcases behind.into with rfl | ⟨_, _, _, at', before⟩
     · exact absurd (is.symm.trans into) fun eq => by cases eq
