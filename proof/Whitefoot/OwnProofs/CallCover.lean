@@ -323,8 +323,9 @@ private theorem subst_origin {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
   obtain ⟨j, _, hit⟩ := List.mem_flatMap.mp mem
   split at hit
   · obtain ⟨r, _, eq⟩ := List.mem_map.mp hit
-    cases eq
-    refine ⟨_, r.path, ?_, rfl⟩
+    have pos : j = i := congrArg Prod.fst eq
+    subst i
+    refine ⟨_, r.path, ?_, (congrArg (fun t => t.2.2) eq).symm⟩
     assumption
   · cases hit
 
@@ -360,7 +361,7 @@ omit [DecidableEq Ty] in
 private theorem steps_prefix {xs ys : List RowStep}
     (pre : xs.map (RowStep.toStepR (Ty := Ty)) <+: ys.map RowStep.toStepR) : xs <+: ys := by
   induction xs generalizing ys with
-  | nil => exact List.nil_prefix _
+  | nil => exact List.nil_prefix
   | cons x xs ih =>
     cases ys with
     | nil => simp at pre
@@ -962,6 +963,9 @@ theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} 
   · show m''.strands = _
     rw [Strands.call_strands hac, hstrands]
 
+private theorem ovPlaces_map (s : Option Sel) : ovPlaces s = (s.map Sel.places).getD [] := by
+  cases s <;> rfl
+
 /-- A prefix of the written row path selects a cover of each stored place.
 This uses the storage projection, which omits captured lengths. -/
 theorem heldRowPlaces_prefix {a b : RowPath} {v : Option Held} {q : Place}
@@ -971,11 +975,12 @@ theorem heldRowPlaces_prefix {a b : RowPath} {v : Option Held} {q : Place}
   unfold heldRowPlaces at mem ⊢
   rw [← eq, rowSels, List.foldl_append] at mem
   have inside : q ∈ ovPlaces (rowSels rest (rowSels a.steps (v.bind Held.sel?))) := by
-    change q ∈ ((rowSels rest (rowSels a.steps (v.bind Held.sel?))).map Sel.places).getD [] at mem
-    cases sel : rowSels rest (rowSels a.steps (v.bind Held.sel?)) <;> simpa [sel, ovPlaces] using mem
+    rw [ovPlaces_map]
+    exact mem
   obtain ⟨y, hy, covers⟩ := rowSels_below inside
   refine ⟨y, ?_, covers⟩
-  cases sel : rowSels a.steps (v.bind Held.sel?) <;> simpa [sel, ovPlaces] using hy
+  rw [ovPlaces_map] at hy
+  exact hy
 
 /-- A recorded path selects a cover of each place the callee can write
 at entry. A captured range length has no stored place. -/
@@ -1011,7 +1016,8 @@ theorem entry_places_selected {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : S
   rw [hc]
   have reach := rowReach_places hy
   change y ∈ ovPlaces (rowReach steps h.sel?) at reach
-  cases sel : rowReach steps h.sel? <;> simpa [sel, ovPlaces] using reach
+  rw [ovPlaces_map] at reach
+  exact reach
 
 /-- Where every place a `writes` entry of a running frame's row selects lies
 under one of `writes`'s places in `store₀`, every write the frame's step

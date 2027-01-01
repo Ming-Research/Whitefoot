@@ -376,7 +376,7 @@ theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → 
   intro c i p hp structural
   have hu := List.all_eq_true.mp cover (i, .writes, p) hp
   have write : (RowCat.writes != .writes) = false := by decide
-  simp only [write, structural, Bool.not_true, Bool.false_or] at hu
+  simp only [Body.structuralPrefixes, write, structural, Bool.not_true, Bool.false_or] at hu
   obtain ⟨under, ancestors⟩ := Bool.and_eq_true_iff.mp hu
   refine ⟨List.all_eq_true.mp under, fun q mem root pre => ?_⟩
   simpa [root, List.isPrefixOf_iff_prefix.mpr pre] using List.all_eq_true.mp ancestors q mem

@@ -2109,6 +2109,12 @@ def Body.structural (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
 def Body.structuralRow (b : Body Ty) (tc : TypeCells Ty) : Body Ty :=
   { b with row := b.row.filter fun e => b.structural tc e.path.place }
 
+/-- A primitive recorded path cannot contain a structural write [TYPE-12].
+Only prefixes in the caller's write list are used to invalidate references. -/
+def Body.structuralPrefixes (b : Body Ty) (tc : TypeCells Ty) (ws : List (RPlace Ty)) (p : RPlace Ty) : Bool :=
+  !b.structural tc p || ws.all fun w =>
+    !(w.root == p.root && w.steps.isPrefixOf p.steps) || b.structural tc w
+
 /-- Whether each structural written path of a program lies under a structural
 `writes` entry of the row, wherever it resolves: the place of a write or a
 consumption a node makes, a callee's substituted `writes` entry, an atomic
@@ -2127,10 +2133,7 @@ def structuralWritesCovered (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty �
       acc.kind == .read || (acc.place.map fun p => under p acc.locs).getD true) &&
     (match e.calledRow prog with
      | some (sub, ws) => sub.all fun (_, k, p) =>
-       k != .writes || (under p (resolve st p) &&
-         -- A primitive recorded path cannot contain a structural write.
-         (!b.structural tc p || ws.all fun w =>
-           !(w.root == p.root && w.steps.isPrefixOf p.steps) || b.structural tc w))
+       k != .writes || (under p (resolve st p) && b.structuralPrefixes tc ws p)
      | none => true) &&
     (match e with
      | .update p .. | .pop p _ => under p (resolve st p)

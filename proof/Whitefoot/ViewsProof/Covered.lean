@@ -612,7 +612,8 @@ theorem rowsCover_of_views (va : ViewsAgree tc pr bodies prog states vm) (accept
   · intro fn b j node st e hb hn he both
     obtain ⟨views, typing⟩ := Bool.and_eq_true_iff.mp both
     obtain ⟨acc, arg⟩ := Bool.and_eq_true_iff.mp views
-    obtain ⟨parts, kept⟩ := Bool.and_eq_true_iff.mp typing
+    obtain ⟨typedWrites, kept⟩ := Bool.and_eq_true_iff.mp typing
+    obtain ⟨parts, recorded⟩ := Bool.and_eq_true_iff.mp typedWrites
     obtain ⟨access, called, target, _⟩ := under_at va accepts constArgs hb hn he acc arg kept
     -- one written place, whose locations are each under the row
     have one : ∀ p ls, (p, ls) ∈ writtenPlaces bodies (ctxAt tc (pr fn) b j) st e →
@@ -654,7 +655,11 @@ theorem rowsCover_of_views (va : ViewsAgree tc pr bodies prog states vm) (accept
         cases isWrite : k == RowCat.writes with
         | false => simp [bne, isWrite]
         | true =>
-          refine Bool.or_eq_true_iff.mpr (.inr (one p _ ?_ fun l hl => ?_))
+          simp only [hr] at recorded
+          have outer := List.all_eq_true.mp recorded (i, k, p) hs
+          simp only [bne, isWrite, Bool.not_true, Bool.false_or] at outer
+          refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr
+            ⟨one p _ ?_ (fun l hl => ?_), outer⟩))
           · refine List.mem_append_left _ (List.mem_append_right _ ?_)
             rw [hr]
             exact List.mem_filterMap.mpr ⟨(i, k, p), hs, by simp only [isWrite, ↓reduceIte]⟩
