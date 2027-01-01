@@ -196,4 +196,53 @@ example (P : ∀ row, FirstCut w src start received env m b y k row → MemberCt
       OperandModels w src start received env m b y k val :=
   valuesFromCuts P points eval
 
+example {st : SiteState ctx.src} {pre : List (Act (siteStateSetting ctx.src))}
+    (free : RowFree pre) : ResultsTyped st pre :=
+  SiteEdges.ResultsTyped.ofRowFree free
+
+example (c : FirstCut w src start received env m b y k row)
+    {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
+    (initial : Measured st a prior v)
+    (typed : ∀ u, prior u → CoversUnder _ st a u → RowsTyped st u)
+    (taken : ActsTaken _ st pre a { finish with store := c.t } prior held)
+    (ran : ∀ u, held u → CoversUnder _ (st.applyAll pre) { finish with store := c.t } u → RowsRan st pre u)
+    (results : ResultsTyped st pre) :
+    Published (siteActs st pre).facts ∧
+    ∃ out z, Performs st pre a { finish with store := c.t } prior out ∧
+      SiteBeside held out (st.applyAll pre) (siteActs st pre) { finish with store := c.t } ∧
+      Measured (siteActs st pre) { finish with store := c.t } out z ∧
+      RowsTyped (siteActs st pre) z ∧ KeepsInputs st v z ∧ held z ∧
+      CoversUnder _ (st.applyAll pre) { finish with store := c.t } z :=
+  c.measuredPrefix reads rules hf starts formed edge initial typed taken ran results
+
+example (c : FirstCut w src start received env m b y k row)
+    {ordinary : SiteState ctx.src} {acts : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {finish : ArrivalAt (siteStateSetting ctx.src)} {held : SValuation → Prop}
+    {whereRow : List RowEvent → List (Act (siteStateSetting ctx.src)) → SiteState ctx.src →
+      ArrivalAt (siteStateSetting ctx.src) → (SValuation → Prop) → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (results : ∀ st xs, SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st xs →
+      ResultsTyped st xs)
+    (atCut : (siteSource ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt
+      (fun st start inputs => ∃ u, Measured st start inputs u) whereRow).At
+        acts ordinary { finish with store := c.t } held) :
+    ∃ st pre post out z,
+      SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ (acts ++ post)) ∧
+      ordinary = st.applyAll pre ∧ Published (siteActs st pre).facts ∧
+      SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t } ∧
+      Measured (siteActs st pre) { finish with store := c.t } out z ∧ held z ∧
+      CoversUnder _ ordinary { finish with store := c.t } z :=
+  c.measuredAt reads rules hf starts formed results atCut
+
 end Kernel.MemberEntry
