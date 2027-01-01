@@ -308,16 +308,16 @@ private def deliveryCode : Except String LinkedSites := do
     if path == ["pop"] || path == ["take_back"] then Callee.external "take_back"
     else CallForms.callee source path
   let prm := { CallForms.params [] with callee := resolve }
-  let some [(("choose", direct), _), (("choose", formal), _)] := CallForms.namedCalls src false
+  let some [(("choose", directToken), _), (("choose", formalToken), _)] := CallForms.namedCalls src false
     [("take_back", types, [])] prm [0, 0] | throw "expected both take_back tokens"
-  unless direct < formal do throw "wrong token order"
+  unless directToken < formalToken do throw "wrong token order"
   let some c := LinkedSites.ofSource (Inventory.of []) {} prm src
     [{ id := "chosen", name := "take_back", types }]
-    [(("choose", direct), .supplied 0), (("choose", formal), .supplied 0)] | throw "cannot specialize take_back"
+    [(("choose", directToken), .supplied 0), (("choose", formalToken), .supplied 0)] | throw "cannot specialize take_back"
   let some f := src.fn? "choose" | throw "missing choose"
   let indirect := fun (pt : SourcePt) =>
     pt.fn == f.name && pt.phase == 1 && (posInfo f pt.pos).any fun i =>
-      i.stmt.own.any fun call => call.prod == "call" && call.tokens.head?.any (·.start == formal)
+      i.stmt.own.any fun call => call.prod == "call" && call.tokens.head?.any (·.start == formalToken)
   return { c with indirect }
 
 /-- Check the call, its receiver and the common successor separately

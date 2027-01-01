@@ -459,7 +459,7 @@ theorem continuation_quiet {fn : SourceFn} {pos : SPos} (target : Arrival) :
       (stmtContinuation posInfo fn pos target).1.2 [] = [] := by
   unfold stmtContinuation
   split
-  · next empty => exact List.isEmpty_iff.1 empty.1
+  · next empty => exact List.isEmpty_iff.1 empty
   · exact first_quiet
 
 /-- The point a statement is read at, written out. -/

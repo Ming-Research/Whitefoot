@@ -2214,12 +2214,9 @@ def listSlot (act : ActId) (i : Nat) : Place := Place.binding act s!"#list{i}"
 
 /-- Where to resume after a call, a run of calls, a whole-statement start or
 an object operation. When the edge ends bindings, phase 1 takes it after
-the operation has finished writing any result. Deliveries also return to
-phase 1 before their branches meet, so the saved point identifies the call
-even when both branches enter the same definition [GIVE-1, OP-10]. -/
+the operation has finished writing any result. -/
 def stmtContinuation (info : PosLookup) (f : SourceFn) (pos : SPos) (target : Arrival) : Arrival :=
-  if (leavingRootsBy info f pos 0 target.1.1 target.1.2).isEmpty = true ∧
-      (info f pos).map (·.stmt.prod) ≠ some "give_stmt" then target
+  if (leavingRootsBy info f pos 0 target.1.1 target.1.2).isEmpty then target
   else ((pos, 1), [])
 
 -- spec TABLE.construct 59bdb2da7d2d12d8
