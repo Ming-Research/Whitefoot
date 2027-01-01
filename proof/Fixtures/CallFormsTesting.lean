@@ -195,6 +195,31 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /-! ## Library and host calls in blocks -/
 
+/-- The same nested call selects the guard and the branch under the hold.
+The status distinguishes taking the branch from merely entering the block. -/
+private def nestedGuard : String := "fn nonzero(x: u8) -> result: Bool pure repeatable {
+  return x != 0_u8;
+}
+
+fn ready(p: &u8) -> result: Bool reads(p) repeatable {
+  let x = p^;
+  return nonzero(x: x);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u8>(value: 5_u8);
+  let code = 0_u8;
+  atomic value = &cell when ready(p: value) {
+    if ready(p: value) {
+      set code = value^;
+    }
+  }
+  return std::process::exit_status(code: code);
+}
+"
+
+#eval expectNone "nested calls in when and if" (ends nestedGuard (news 1) 5 [("main", "cell")] (allEnded 1))
+
 /-- Library calls in an atomic block, the last of its statements a discarded
 one, so that the statement completes after the release of its result
 [SHARE-2, SHARE-3]. -/
