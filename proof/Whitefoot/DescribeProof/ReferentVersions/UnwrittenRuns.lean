@@ -138,7 +138,7 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret arrives posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret arrives posts invs rest =>
       obtain ⟨given, moved, _⟩ := unplaced_kept rest ⟨z, some_⟩
       obtain ⟨_, ⟨v0, held, cov, _⟩, _⟩ := given
       have entries : b.entry = entry :=
@@ -156,14 +156,15 @@ theorem unwritten_over {L : List (Passage (R.setting src))} {ms : List (Machine 
       have called := ((transfersExtend _ (R.derives src) know.laws).2.2.2.2.1 _ info grown formed.1.2).2
       have wf := FormsProof.acts_wellFormed know.laws called formed.2
       obtain ⟨⟨support, continuation⟩, _, _⟩ := cases_.returned _ _ _ _ sub trace before _ _ _ _ ended pre post info
-        st into at_ taken params result ret arrives posts invs _ _ rest ⟨v, given⟩
+        st into at_ taken params result view ret arrives posts invs _ _ rest ⟨v, given⟩
       have values := support.apply know.laws (know.states _ _ at_) formed.1.1 taken
         ((cases_.over know earlier sub before _ earlier.newest).values _ none_last st at_)
       have contents := support.unwritten know.laws (know.states _ _ at_) formed.1.1 taken (here.values st at_)
       have back_ := call_unwritten know.laws grown formed.1.2 values contents
         (call_cuts h covered free so row hg cuts trace sub before ended into at_ taken ret none_last values)
         fun e he t ht d formal => row.call_written h free so hg sub before ended into at_ he ht formal
-      exact (continuation.unwritten know.laws called formed.2 rest back_ v given
+      exact (continuation.unwritten know.laws called formed.2 rest (fun u hu cu =>
+        back_ u hu (ExitProof.covers_history called cu view)) v given
         (FormsProof.covers_down know.laws wf cover)).measures know.laws wf
   | later L n ms p a inputs earlier ih =>
     intro sub name

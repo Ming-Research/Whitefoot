@@ -369,6 +369,17 @@ def parts (pred : Nat) (l r : List Step → Atom) : EqShape → List Step → Li
     else (List.range (length.getD 0)).flatMap fun i =>
       element.parts pred l r (p ++ [.sub (Affine.ofConst (i : Int))])
 
+/-- The paths at which `parts` compares the two values. The tag that guards a
+payload is among them, since an enum lists it before its payloads. -/
+def paths : EqShape → List Step → List (List Step)
+  | .empty, _ => []
+  | .int, p => [p]
+  | .field label part rest, p => part.paths (p ++ [.sel label]) ++ rest.paths p
+  | .payload _ _ part rest, p => part.paths p ++ rest.paths p
+  | .array length element, p =>
+    if whole length element then [p]
+    else (List.range (length.getD 0)).flatMap fun i => element.paths (p ++ [.sub (Affine.ofConst (i : Int))])
+
 end EqShape
 
 /-- What a write puts at its place [STATE-3]: an integer value, an aggregate
@@ -504,7 +515,12 @@ computed there over their forms alone, each a form `F <= c`, so a bound
 holds no combination, disequality or exclusion to split); the range of each
 value's type; its range facts; the reads it names; the definitions of the
 versions they are of; its computed truth values; its joins; the obligation;
-and the first atom it does not use. -/
+the first atom it does not use; for each domain predicate by its number,
+the truth value its row gives at integers [OP-17], where that is known; and the
+versions that are no content of a root but an operation table row. What a row
+gives is written as the read of that version along its operands' values, so its
+results at operands written alike are one value [STATE-3]. It is no read: it
+selects no instance, and step 4 tries no case of two rows' operands. -/
 structure Problem where
   facts : List (List Lit × Lit)
   -- spec DER-2 930eac6552869c6c
@@ -517,6 +533,12 @@ structure Problem where
   joins : List Join := []
   goal : Goal
   next : Atom
+  domains : List (List Int → Option Bool) := []
+  rows : List Nat := []
+
+/-- The reads among `reads`, the results of rows left out. -/
+def Problem.storage (p : Problem) (reads : List Read) : List Read :=
+  reads.filter fun r => !p.rows.contains r.ver
 
 /-! ## What a problem means -/
 
@@ -670,7 +692,8 @@ def TruthDef.holds (I : Interp) (t : TruthDef) : Prop :=
 every join bound, every type range and every range fact whose condition
 holds; reads are the
 contents of their versions, versions and computed truth values are as their
-definitions say, and each join took one of its cases [STATE-1]. -/
+definitions say, each join took one of its cases [STATE-1], and a domain
+predicate has the truth values the problem knows of it. -/
 structure Model (p : Problem) (I : Interp) : Prop where
   facts : ∀ f ∈ p.facts, (∀ c ∈ f.1, Lit.holds I c) → Lit.holds I f.2
   bounds : ∀ l ∈ p.bounds, Lit.holds I l
@@ -680,6 +703,7 @@ structure Model (p : Problem) (I : Interp) : Prop where
   vers : ∀ d ∈ p.vers, VerDef.holds I d.1 p.joins d.2
   truths : ∀ t ∈ p.truths, t.holds I
   joins : ∀ j ∈ p.joins, j.holds I
+  domains : ∀ k d zs b, p.domains[k]? = some d → d zs = some b → I.dom k zs = b
 
 def Read.atoms (r : Read) : List Atom := r.atom :: pathAtoms r.path
 

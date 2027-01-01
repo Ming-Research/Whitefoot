@@ -103,7 +103,7 @@ theorem running_edits {w : Witness R} {permits : HostPermits} {received : start.
   obtain ⟨_, marked, _, kept⟩ := EntryRows.library_frame h free ex
     (List.mem_of_find?_eq_some found) mem outside
   obtain ⟨_, points⟩ := kept _ _ since
-  have entry := points _ (List.mem_of_find?_eq_some born) _ top same.symm ⟨_, input.run.entry⟩
+  have entry := (points _ (List.mem_of_find?_eq_some born) _ top same.symm).2 ⟨_, input.run.entry⟩
   rw [Option.some.inj (entry.symm.trans input.run.first)] at marked
   exact input.row_edits so since before (EntryRows.supplied_from_entry input.run ex since running same marked) row
 
@@ -150,7 +150,7 @@ theorem listed {w : Witness R} {permits : HostPermits} {received : start.Formed}
   have written := origin.in_row valid
   rw [input.named] at written
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) b.at_.into b.at_.state
-  have args := return_args b.k.act input.bound.distinct (b.given.2.2.2.2.2 v hv cov)
+  have args := return_args (b.g.origin, (b.made.counts b.g.origin).acts) input.bound.distinct (b.given.2.2.2.2.2 v hv cov)
   obtain ⟨root, listed⟩ := origin.call_place valid input.named slots (shapes _ _ written) well formed args one
   exact ⟨(root, p.place), listed, covers⟩
 

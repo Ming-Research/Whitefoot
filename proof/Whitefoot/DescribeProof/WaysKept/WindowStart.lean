@@ -59,7 +59,6 @@ any the call writes in does. -/
 theorem body_word (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
@@ -87,7 +86,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
       (newest_reached (execution_suffix _ k l ex (there.trans (List.suffix_cons m prior))))).toLandsAt now,
       Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready, eq]
   have own : g.act = act := (Others.read_ready (h.runsAt free reach₀).toLandsAt row.ready).symm.trans row.own
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames (waits.trans own.symm) same
+  obtain ⟨n₁, step, path⟩ := callee_path ex row returns after frames (waits.trans own.symm) same
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
@@ -104,7 +103,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
-  have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target
+  have older := (begun.under.passed_old begun.first begun.reached run₁ act₁ (begun.root copy) ht).1 q target
   rw [← inRoot] at older
   have moved := begun.unmoved older
   have first : n₁.store.get? (p.below [i]) = store.get? (p.below [i]) :=

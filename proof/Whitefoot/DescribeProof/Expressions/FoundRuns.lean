@@ -82,7 +82,23 @@ theorem lookup_renamed {f : String → Term} {x : String} :
       rw [other]
       exact lookup_renamed ys ((List.mem_cons.1 inside).resolve_left same)
 
-/-- The extent an act carries, one endpoint's name less the other's, has the difference
+/-- An integer's name, as a fact reads it, has the integer's value: a literal is its
+constant. -/
+theorem value_termOf {st : State σ} (well : st.WellFormed = true) {v : SValuation} {x : String} {b : Nat} {s : Bool}
+    {z : Int} (isVal : st.isVal (st.canon x) = true)
+    (content : contentIn (evalAll σ v st) (st.canon x) = some (.owned (.int b s z))) (entry now : Store)
+    (history : σ.History) :
+    evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (st.termOf x) = some (.int z) := by
+  obtain ⟨n, sv, node, kind⟩ := isVal_iff.1 isVal
+  obtain ⟨mem, called⟩ := node?_mem node
+  have same : st.termOf n.name = st.termOf x := by
+    unfold State.termOf
+    rw [wf_canon well n mem, called]
+  rw [← called] at content
+  rw [← same, evalVal_termOf well mem kind content entry now history]
+  rfl
+
+/-- The extent an act carries, one endpoint less the other, has the difference
 of their values. -/
 theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuation} {lo hi : String} {l u : Int}
     (isLower : st.isVal (st.canon lo) = true) (isUpper : st.isVal (st.canon hi) = true)
@@ -90,19 +106,12 @@ theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuati
     (upper : contentIndex (evalAll σ v st) (st.canon hi) = some u) (entry now : Store) (history : σ.History) :
     evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history)
       (st.canonTerm (.sub (.name hi) (.name lo))) = some (u - l) := by
-  have value : ∀ {x : String} {z : Int}, st.isVal x = true → contentIndex (evalAll σ v st) x = some z →
-      (evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.name x)).bind Val.asInt = some z := by
-    intro x z isVal index
-    obtain ⟨n, sv, node, kind⟩ := isVal_iff.1 isVal
-    obtain ⟨mem, called⟩ := node?_mem node
-    obtain ⟨b, s, content⟩ := content_of_index index
-    rw [← called] at content ⊢
-    rw [evalVal_node well mem kind content entry now history]
-    rfl
-  have term : st.canonTerm (.sub (.name hi) (.name lo)) = .sub (.name (st.canon hi)) (.name (st.canon lo)) := by
+  obtain ⟨_, _, lower⟩ := content_of_index lower
+  obtain ⟨_, _, upper⟩ := content_of_index upper
+  have term : st.canonTerm (.sub (.name hi) (.name lo)) = .sub (st.termOf hi) (st.termOf lo) := by
     have renamed : ∀ x ∈ (Term.sub (.name hi) (.name lo)).names,
-        Term.substMany ((Term.sub (.name hi) (.name lo)).names.map fun x => (x, .name (st.canon x))) (.name x) =
-          .name (st.canon x) := by
+        Term.substMany ((Term.sub (.name hi) (.name lo)).names.map fun x => (x, st.termOf x)) (.name x) =
+          st.termOf x := by
       intro x listed
       rw [Term.substMany, lookup_renamed _ listed]
     have names : ∀ x, x = hi ∨ x = lo → x ∈ (Term.sub (.name hi) (.name lo)).names := by
@@ -116,7 +125,7 @@ theorem extent_value {st : State σ} (well : st.WellFormed = true) {v : SValuati
     rw [Term.substMany, renamed hi (names hi (.inl rfl)), renamed lo (names lo (.inr rfl))]
   rw [term]
   unfold evalInt
-  rw [evalVal, value isUpper upper, value isLower lower]
+  rw [evalVal, value_termOf well isUpper upper, value_termOf well isLower lower]
   rfl
 
 /-! ## The value of a run -/
@@ -285,18 +294,18 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     simp only [cells, refers, elements, atVer, here, inCells, at_, Capture.canonical, Capture.parent?, Capture.mode?, valid,
       from_, based, selects, derefStep, own, sameEl, captured, extent, count, sameHeld, Held.same, Bool.not_true,
       Bool.false_eq_true, ite_false, Bool.and_true, beq_self_eq_true]
-  obtain ⟨g, own', fits⟩ := rangeAt_fits laws covers atVer (fun none_ => by
+  obtain ⟨g, own', fits⟩ := rangeAt_fits (selector := .interval mode lo hi parent) laws covers atVer (fun none_ => by
       cases parent with
       | none => exact ends
       | some x => cases none_) (fun none_ bt type' => by
       rw [here] at type'
       cases type'
-      exact holds none_) ranged
+      exact holds none_) (fun none_ => (within none_).1) ranged
   rw [own] at own'
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
     (ts := [⟨[], root, ver, path.canonical st.canon, (Capture.interval mode lo hi parent).canonical st.canon,
-      st.projectionOf root, none, false, false⟩]) (by
+      st.projectionOf root, none, false, false, (st.formal? root).isNone⟩]) (by
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted

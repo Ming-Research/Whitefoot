@@ -38,7 +38,7 @@ theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el 
     (formed : h.formedIn S nexts = true) (inputs : HeaderInputs σ S h a v w)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
+    (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = []) (projection : target.projection = t.projection)
     (ordinary : target.entriesLength = false) (keys : Prelude.KeySet) (selectors : List Place) :
     let T := headerSummaries S h
     let bv := ((headerBases S h).rootVer t.root).getD ""
@@ -47,7 +47,7 @@ theorem SelectionOrigin.first_placed (origin : SelectionOrigin S v a ver t p el 
         (t.projection.bind (contentIn (evalAll σ v S)))
         (T.tyOf bv) (contentValue (evalAll σ w T) bv) (some el) e = true :=
   selection_entering laws wf formed inputs describes origin.1 (origin.layout laws wf cover formal).1
-    hr hl hv root empty projection ordinary (origin.apart laws cover) keys selectors
+    hr hl hv root single empty projection ordinary (origin.apart laws cover) keys selectors
 
 /-- Read the actual header version on a back edge. A whole write uses
 storage directly. For a partial overlay both map parents come from the
@@ -103,7 +103,7 @@ theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el e
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
-    (root : t.root = l.root) (empty : l.suffix = []) (projection : target.projection = t.projection)
+    (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = []) (projection : target.projection = t.projection)
     (ordinary : target.entriesLength = false)
     (keys : Prelude.KeySet) (selectors : List Place) :
     let T := headerSummaries E h
@@ -115,7 +115,7 @@ theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el e
         (contentValue (evalAll σ arrived T) bv) (some el) e = true := by
   have inputs := (atArrival_inputs (input := S) (headerFormed_of formed) (h.indexValues S v) cover.1 cover.2.1).1
   have named := origin.next_selection laws wf wi cover formal formed inputs kept next uncounted hr hl root
-  exact named.placed laws wi (headerFormed_of formed) describes hr hl hv root empty projection ordinary
+  exact named.placed laws wi describes hr hl hv root single empty projection ordinary
     (origin.apart laws cover) (.inl rfl) keys selectors
 
 end Kernel.DescribeProof.SavedPlaces

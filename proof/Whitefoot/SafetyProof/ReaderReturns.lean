@@ -69,9 +69,11 @@ structure Deliveries (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
         ∀ a2 params result atEnd h rs,
           BodyKept R src (m :: xs) s made earlier g store events (.call calleePt passed dests next)
             (st.applyAll before) info a1 args a2 params result atEnd h rs →
-          ResultGiven R src info a1 a2 params result →
+          ResultGiven R src info a1
+            { a2 with history := ClauseReads.bodyHistory R src (m :: xs) made earlier g h atEnd } params result →
           (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-            CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+            CallReturned (R.setting src) (st.applyAll before) info v a1
+              { a2 with history := ClauseReads.bodyHistory R src (m :: xs) made earlier g h atEnd } params result ∧
             ReturnArgs (R.setting src) (st.applyAll before) info v params) →
           WayOn R src m xs s f q (st.applyAll before) info after a1 args a2 result
   joined : CallWriteApart R src env start m xs →
@@ -116,7 +118,7 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
     have post := callee.body s f ready arrives made earlier g strand store events calleePt passed dests next row
       q before info after st inputs a1 args at_ argued a2 params result atEnd h rs kept
     exact finish st inputs a1 args at_ follow slots argued closed a2 params result atEnd h rs kept post
-      (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2
+      (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept kept.contract post).2.2
   · intro s f ready arrives made earlier g strand store events dest next row passes
     obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land so row
     obtain ⟨closed, q, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd,
@@ -126,7 +128,8 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
       q before info after st inputs a1 args at_ a2 params result atEnd child under u ys h rs kept
     exact ⟨closed, q, before, info, after, st, inputs, a1, args, at_, a2, params, result, atEnd,
       child, under, u, ys, h, rs, kept, finish post
-        (return_arguments reads row at_ (fun ne => (ne dest next rfl).elim) kept.toStoreKept post).2.2⟩
+        (return_arguments reads row at_ (fun ne => (ne dest next rfl).elim) kept.toStoreKept
+          (fun _ _ _ _ no => by cases no) post).2.2⟩
 
 #print axioms hereAtCall
 #print axioms resume

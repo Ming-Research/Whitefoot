@@ -2020,6 +2020,9 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                         );
                     }
                 }
+                Overlap::Alternatives(_) => {
+                    panic!("a single path comparison cannot align an unknown tail: {pair}")
+                }
                 Overlap::Possible => {}
             }
             if overlaps && asked.is_empty() && !variants {

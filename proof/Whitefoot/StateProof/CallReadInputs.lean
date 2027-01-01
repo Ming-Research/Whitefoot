@@ -1222,7 +1222,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
     {S : Bool → Store} (C : Around st b s v w entry S) {f : RelFrame σ.toRelSetting} {R : List ReadUse}
     {p r : String} {h : Held} {target : σ.Ty} (F : RefFacts st v f S R p r h target) {info : CallInfo σ}
     (hm : State.madeByTransfer (info.site ++ " ") = false) {t : State σ} {m : ReadMap} (hbt : Grow b t)
-    (hreq : m.requests = some R) (hnone : m.deref p = none ∧ m.entryDeref p = none ∧ m.length p = none)
+    (hreq : m.requests = some R) (hparts : m.parts = false) (hnone : m.deref p = none ∧ m.entryDeref p = none ∧ m.length p = none)
     (hg : Grow (refStep st info (t, m) (p, r)).1 s)
     (hown : ∀ i ∈ (refStep st info (t, m) (p, r)).2.inputs, w.own i.name = i.content σ f) :
     (∀ fact ∈ (refStep st info (t, m) (p, r)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
@@ -1324,7 +1324,8 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
             rw [hW]
             rfl
           rw [hWW]
-          refine Or.inr ⟨hin, fun hnr => ?_, fun hal u hu hs lv hlv hplain hproj hvr => ?_⟩
+          refine Or.inr ⟨hin, fun hnr => ?_, fun hal =>
+            ⟨fun u hu hs lv hlv hplain hproj hvr => ?_, fun _ u _ _ _ _ _ _ _ hk => ?_⟩⟩
           · rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
             · exact inTypeRange_of_typedHeld (htyped q ks hq)
             · exact absurd hq (hnr b' es ks)
@@ -1343,7 +1344,10 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
                 unfold State.rootVer at h1 ⊢
                 rw [hbt.kept.roots] at h1
                 exact h1)
-            exact C.target_read hbt hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr)
+            exact C.target_read hbt hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr
+          · unfold State.partsKnown at hk
+            rw [hparts] at hk
+            cases hk)
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]
@@ -1447,19 +1451,19 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
     {info : CallInfo σ} (hm : State.madeByTransfer (info.site ++ " ") = false) :
     ∀ (l : List (String × String)) (t : State σ) (m : ReadMap), (l.map (·.1)).Nodup →
       (∀ p r, (p, r) ∈ l → (∀ a, reqs R p a = []) ∨ ∃ h target, RefFacts st v f S R p r h target) →
-      Grow b t → m.requests = some R →
+      Grow b t → m.requests = some R → m.parts = false →
       (∀ p r, (p, r) ∈ l → m.deref p = none ∧ m.entryDeref p = none ∧ m.length p = none) →
       Grow (l.foldl (refStep st info) (t, m)).1 s →
       (∀ i ∈ (l.foldl (refStep st info) (t, m)).2.inputs, w.own i.name = i.content σ f) →
       (∀ fact ∈ (l.foldl (refStep st info) (t, m)).1.facts, fact ∈ t.facts ∨ TypeFactHolds s w fact) ∧
         ∀ p r, (p, r) ∈ l → (∀ a, reqs R p a = []) ∨ ∃ h target, RefFacts st v f S R p r h target ∧
           Mapped s w S (l.foldl (refStep st info) (t, m)).2 p h target (fun _ _ => False)
-  | [], _, _, _, _, _, _, _, _, _ => ⟨fun _ h => Or.inl h, fun _ _ h => nomatch h⟩
-  | (p, r) :: l, t, m, hd, hfacts, hbt, hreq, hnone, hg, hown => by
+  | [], _, _, _, _, _, _, _, _, _, _ => ⟨fun _ h => Or.inl h, fun _ _ h => nomatch h⟩
+  | (p, r) :: l, t, m, hd, hfacts, hbt, hreq, hparts, hnone, hg, hown => by
     rw [List.map_cons, List.nodup_cons] at hd
     obtain ⟨g1, g2, _⟩ := refStep_grow st info hm t m p r
     have hval := fun (h : Held) (target : σ.Ty) (F : RefFacts st v f S R p r h target) =>
-      refStep_value hl C F hm hbt hreq (hnone p r List.mem_cons_self)
+      refStep_value hl C F hm hbt hreq hparts (hnone p r List.mem_cons_self)
     have hidle := fun (h : ∀ a, reqs R p a = []) => refStep_idle st info t (r := r) hreq h
     rw [List.foldl_cons] at hg hown ⊢
     generalize refStep st info (t, m) (p, r) = a at g1 g2 hval hidle hg hown ⊢
@@ -1471,7 +1475,7 @@ theorem refs_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation} {e
       rw [k5]
       exact List.mem_append_right _ hi)
     obtain ⟨j1, j2⟩ := refs_value hl C hm l t' m' hd.2
-      (fun p' r' h => hfacts p' r' (List.mem_cons_of_mem _ h)) (hbt.trans g1) (g2.requests.trans hreq)
+      (fun p' r' h => hfacts p' r' (List.mem_cons_of_mem _ h)) (hbt.trans g1) (g2.requests.trans hreq) (g2.parts.trans hparts)
       (fun p' r' h => by
         have hne : p' ≠ p := fun he => hd.1 (List.mem_map.2 ⟨(p', r'), h, he⟩)
         obtain ⟨q1, q2, q3⟩ := hnone p' r' (List.mem_cons_of_mem _ h)

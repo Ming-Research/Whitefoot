@@ -105,17 +105,20 @@ theorem own_near {n : Nat} {s x : Tree} (h : x ∈ ownNodes true n s) (le : n �
 
 theorem trees_expr {s e : Tree} (h : e ∈ ownNodes true ((s.tokens.length + 1) * 128) s) (is : e.prod = "expr") :
     e ∈ typedTrees s := by
-  simp only [typedTrees, List.mem_append]
+  apply source_typed
+  simp only [sourceTrees, statementParts, List.mem_append]
   exact .inl (.inl (.inl (.inl (List.mem_filter.2 ⟨h, by simp [is]⟩))))
 
 theorem trees_atom {s a : Tree} (h : a ∈ ownNodes true ((s.tokens.length + 1) * 128) s)
     (is : a.prod = "atom" ∨ a.prod = "call") : atomExpr a ∈ typedTrees s := by
-  simp only [typedTrees, List.mem_append]
+  apply source_typed
+  simp only [sourceTrees, statementParts, List.mem_append]
   exact .inl (.inl (.inl (.inr (List.mem_map.2 ⟨a, List.mem_filter.2 ⟨h, by rcases is with is | is <;> simp [is]⟩, rfl⟩))))
 
 theorem trees_place {s p : Tree} (h : p ∈ ownNodes true ((s.tokens.length + 1) * 128) s) (is : p.prod = "place") :
     placeExpr p ∈ typedTrees s := by
-  simp only [typedTrees, List.mem_append]
+  apply source_typed
+  simp only [sourceTrees, statementParts, List.mem_append]
   exact .inl (.inl (.inr (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨h, by simp [is]⟩, rfl⟩)))
 
 /-- The place a scrutinee names is a node of it. -/

@@ -14,29 +14,26 @@ only when another parameter can write across that path.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.ObservationCall
+namespace Kernel.DescribeProof.Returns.ArgumentsMade
 
 open StateProof StateProof.CallWrites StateProof.PlacesAgree ReferentVersions RootsMade
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
-  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
+  {env : Env} {start : EntryStart} {received : start.Formed} (b : ArgumentsMade R src)
 
 theorem shown_of_targets (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
       EarlierTargets R src g body)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
-    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
-    {atEnd : Machine SourcePt}
-    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
-      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd) :
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) :
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   refine b.partial_of_support h covered free so frames reach given cover ?_ ?_
   · intro g hg name body row u hu raw
-    have past := traced_auxiliary h covered free (soFar_before so b.row.before) row hg (targets g hg name body row)
+    have past := traced_auxiliary h covered free so row hg (targets g hg name body row)
       b.at_.traced (List.suffix_refl _) name _ b.at_.state u hu raw
     exact auxiliary_standard past.2
   rintro g hg name body row S selected r ver mem d formal ⟨z, listed⟩ p base ks ty parts o e
@@ -105,45 +102,22 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
   · rw [auxPath, partPath]
     exact ⟨rest, by simp⟩
 
+/-- `shown_of_targets` with the cuts the run of the caller gives. -/
 theorem observations (h : DescribePremises w permits src env start received)
     (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (so : DescribedSoFar (R := R) src env start received b.made b.earlier)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
-    {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
-    {atEnd : Machine SourcePt}
-    (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
-      (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 params atEnd) :
-    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
-  exact b.shown_of_targets h covered free so frames reach
+    {a2 : ArrivalAt (R.setting src)} {finish : Store}
+    (taken : ReplayedWrites (callPlaces (R.setting src) b.state b.info v b.a1.store) b.a1 a2 finish) :
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) :=
+  b.shown_of_targets h covered free so frames reach
     (fun _ hg _ _ row _ _ _ run name _ _ _ _ _ _ _ into state taken =>
       row.run_windowCuts h.static hg run name into state taken) given cover taken
 
-end Kernel.DescribeProof.Returns.ObservationCall
-
-namespace Kernel.DescribeProof.Returns.BodyReturn
-
-open StateProof ReferentVersions
-
-variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
-  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
-
-theorem shown_of_targets (h : DescribePremises w permits src env start received)
-    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (frames : FramesAgree) (reach : ParametersReachStorage)
-    (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
-      EarlierTargets R src g body) : b.ShownAlike := by
-  intro D a2 restored v given cover
-  let call : ObservationCall R src m prior :=
-    ⟨b.s, b.f, b.made, b.earlier, b.g, b.strand, b.store, b.events, b.control, b.q, b.before,
-      b.info, b.after, b.st, b.inputs, b.a1, b.args, b.row, b.at_⟩
-  exact call.shown_of_targets h covered free so frames reach targets given cover (restored.taken v given cover)
-
 #print axioms shown_of_targets
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ArgumentsMade
 
 namespace Kernel.DescribeProof.Returns
 
@@ -158,8 +132,9 @@ theorem shown_of_window_cuts
       StaticPremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
       EarlierTargets R src g body) : ShownPartsAlike := by
   intro frames reach _ _ _ _ _ covered _ _ _ _ _ _ R w permits src env start received h free m prior so b
-  apply b.shown_of_targets h covered free so frames reach
-  exact fun _ hg _ _ row => cuts h.static hg row
+  intro D a2 restored v given cover
+  exact b.calling.shown_of_targets h covered free (soFar_before so b.row.before) frames reach
+    (fun _ hg _ _ row => cuts h.static hg row) given cover (restored.taken v given cover).toReplayedWrites
 
 /-- Every earlier table call uses the operands selected by its own
 argument valuation, including windows under projected references. -/

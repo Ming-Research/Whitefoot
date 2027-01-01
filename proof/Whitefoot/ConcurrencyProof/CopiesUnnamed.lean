@@ -544,10 +544,26 @@ theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.sta
       · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact mem)
       · exact .inr mem
 
-/-- Every machine an execution whose steps stay local passes through is
-plain. -/
-theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain)
-    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
+/-- Immediate and waiting deliveries suffice for the copy-name proof.
+A waiting outcome is checked at production, even without a resume. -/
+structure Deliveries (c : C) (env : Env) (z : Machine P) : Prop where
+  immediate : ∀ (u : Machine P) (st : Strand P) (f : Frame P) callers store evs ctl,
+    StepTaken c env z u st.id → st ∈ u.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl →
+    ctl.receivesValue env u f.origin = true
+  waiting : ∀ (u v : Machine P) (st : Strand P) k dest writes next,
+    Reaches c env (Machine.start c) u → stepAt c env u (.host st.id) = some v →
+    Reaches c env v z → u.strand? st.id = some st → st.mode = .host k dest writes next none →
+    env.inputs.hostValues st.origin k writes = true
+
+theorem deliveries_of_local {z : Machine P} (stays : RowsStayLocalIn c env z) :
+    Deliveries c env z :=
+  ⟨fun u st f fs store es ctl taken mem mode pending frames row =>
+    (stays.1 u st f fs store es ctl taken mem mode pending frames row).1, stays.2.1⟩
+
+theorem plain_of_deliveries {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain)
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (givenValues : Deliveries c env z)
     (passed : PassesThrough c env z m) : m.Plain := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Reaches c env m z → m.Plain) (fun _ => start caller) ?_ passed.1 passed.2
@@ -568,7 +584,7 @@ theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain
       refine produced (fun st k dest writes next hs mode => ?_) step hm
       have id : st.id = s := by simpa using List.find?_some hs
       subst id
-      refine stays.2.1 m n st k dest writes next here ?_ rest hs mode
+      refine givenValues.waiting m n st k dest writes next here ?_ rest hs mode
       simp only [stepAt, may, ↓reduceIte]
       exact step
     · cases step
@@ -579,7 +595,7 @@ theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain
         st.frames = f :: callers → execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' evs ctl →
         ctl.receivesValue env m f.origin = true := by
       rintro st f callers s' evs ctl hst rfl mode owes frames row
-      exact (stays.1 m st f callers s' evs ctl ⟨here, n, step, rest⟩ hst mode owes frames row).1
+      exact givenValues.immediate m st f callers s' evs ctl ⟨here, n, step, rest⟩ hst mode owes frames row
     obtain ⟨n', e, next⟩ := stepBy_next step
     simp only [stepBy, next] at step
     split at step
@@ -587,7 +603,22 @@ theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain
       exact keep (own rows given next hm) rfl rfl
     · cases step
 
+/-- Every machine an execution whose steps stay local passes through is
+plain. -/
+theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain)
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
+    (passed : PassesThrough c env z m) : m.Plain := by
+  exact plain_of_deliveries caller rows (deliveries_of_local stays) passed
+
 end CopiesUnnamed
+
+theorem copyNamesApart_of_deliveries [Code C P] {c : C} {env : Env} {z m : Machine P}
+    (caller : (Code.entryStart (P := P) c).CallerPlain)
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (givenValues : CopiesUnnamed.Deliveries c env z)
+    (passed : PassesThrough c env z m) (y : StrandId) : CopyNamesApart c m y := by
+  intro st f fs store evs ctl _ _ _ _ run
+  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain_of_deliveries caller rows givenValues passed).store
+    (fun _ none_ => by cases none_) run).1
 
 /-- Where every row of a code is plain, and so is each name the entry's caller
 gives a binding, and the steps of an execution stay local, no row a strand
@@ -596,8 +627,6 @@ theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {z m : Machin
     (caller : (Code.entryStart (P := P) c).CallerPlain)
     (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
     (passed : PassesThrough c env z m) (y : StrandId) : CopyNamesApart c m y := by
-  intro st f fs store evs ctl _ _ _ _ run
-  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain caller rows stays passed).store
-    (fun _ none_ => by cases none_) run).1
+  exact copyNamesApart_of_deliveries caller rows (CopiesUnnamed.deliveries_of_local stays) passed y
 
 end Kernel

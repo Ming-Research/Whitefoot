@@ -54,17 +54,17 @@ theorem mem_header {qs : List LocatedQuestion} {raw : List (Option Nat × Locate
     (h : x ∈ qs ∨ (∃ o, (o, x) ∈ raw) ∨ ∃ n, (n, x) ∈ members) : x ∈ headerQuestions qs raw members := by
   unfold headerQuestions inSourceOrder
   rcases h with h | ⟨o, h⟩ | ⟨n, h⟩
-  · exact List.mem_append_right _ (List.mem_mergeSort.mpr (List.mem_append_left _ h))
+  · exact List.mem_append_right _ (mem_byRank.mpr (List.mem_append_left _ h))
   · cases o with
     | none =>
-      refine List.mem_append_right _ (List.mem_mergeSort.mpr (List.mem_append_right _ ?_))
+      refine List.mem_append_right _ (mem_byRank.mpr (List.mem_append_right _ ?_))
       exact List.mem_filterMap.mpr ⟨(none, x), h, rfl⟩
     | some k =>
       refine List.mem_append_left _ (List.mem_map.mpr ⟨(k, x), ?_, rfl⟩)
-      refine List.mem_mergeSort.mpr (List.mem_append_right _ ?_)
+      refine mem_byRank.mpr (List.mem_append_right _ ?_)
       exact List.mem_filterMap.mpr ⟨(some k, x), h, rfl⟩
   · refine List.mem_append_left _ (List.mem_map.mpr ⟨(n, x), ?_, rfl⟩)
-    exact List.mem_mergeSort.mpr (List.mem_append_left _ h)
+    exact mem_byRank.mpr (List.mem_append_left _ h)
 
 /-- The checks of a successful entry, read back from its empty reports. -/
 theorem rootChecks (verdicts : ModuleVerdictSources) (e : SuccessfulEntry) : RootChecks e := by
@@ -1129,7 +1129,7 @@ theorem covFlat {γ : Type} {xs : List γ} {f : γ → List LocatedQuestion} {a 
 theorem covSort {A : List LocatedQuestion} (h : Covered inv A t) : Covered inv (inSourceOrder A) t :=
   h.mono fun _ hx => by
     unfold inSourceOrder
-    exact List.mem_mergeSort.mpr hx
+    exact mem_byRank.mpr hx
 
 theorem covHeader {qs : List LocatedQuestion} {raw : List (Option Nat × LocatedQuestion)}
     {members : List (Nat × LocatedQuestion)} (h : Covered inv qs t) :

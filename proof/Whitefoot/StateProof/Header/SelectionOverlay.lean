@@ -160,7 +160,7 @@ theorem NamesSelection.backedge_placed {σ : StateSetting} {E I : State σ} {h :
       (y.at? q).bind Owned.tag? = some 0 ∧ (x.at? q).bind Owned.tag? = some 0)
     {r : String} {ls : List HeaderLoc} {l : HeaderLoc} {target : RefTarget} {z : Option Owned}
     (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
-    (hv : I.rootVer r = some ver) (root : t.root = l.root) (empty : l.suffix = [])
+    (hv : I.rootVer r = some ver) (root : t.root = l.root) (single : l.numbered = false) (empty : l.suffix = [])
     (proj : target.projection = t.projection) (ordinary : target.entriesLength = false)
     (apart : ApartIn parent)
     (value : ∀ o, contentValue (evalAll σ v E) old = some o →
@@ -170,7 +170,7 @@ theorem NamesSelection.backedge_placed {σ : StateSetting} {E I : State σ} {h :
       target.placed σ l base parent (some ty) z (some el) e = true := by
   obtain ⟨o, start, named⟩ := n.backedge laws wf wi formed kept next cover part first last typed
     finish projection parents
-  exact named.placed laws wi (headerFormed_of formed) describes hr hl hv root empty proj ordinary
+  exact named.placed laws wi describes hr hl hv root single empty proj ordinary
     apart (.inl (value o start)) keys selectors
 
 end Kernel.StateProof.SavedInput

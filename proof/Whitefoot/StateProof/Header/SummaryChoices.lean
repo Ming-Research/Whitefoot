@@ -126,21 +126,29 @@ theorem incoming_one {I : State σ} {v : SValuation} {r ver : String} {t : RefTa
 
 /-! ## The values an arrival gives a header's inputs -/
 
-theorem choiceName_inj {h : HeaderInfo} {r r' root root' : String}
-    (e : h.choiceName r root = h.choiceName r' root') : r = r' ∧ root = root' := by
-  have base : ∀ a b : String, (h.choiceName a b).toList =
-      (h.name ++ " choice ").toList ++ (a.toList.flatMap esc ++ '@' :: (b.toList.flatMap esc ++ [])) := by
-    intro a b
+theorem choiceName_inj {h : HeaderInfo} {r r' root root' : String} {n n' : Bool}
+    (e : h.choiceName r root n = h.choiceName r' root' n') : r = r' ∧ root = root' ∧ n = n' := by
+  have base : ∀ (a b : String) (n : Bool), (h.choiceName a b n).toList =
+      (h.name ++ (if n then " number " else " choice ")).toList ++
+        (a.toList.flatMap esc ++ '@' :: (b.toList.flatMap esc ++ [])) := by
+    intro a b n
     unfold HeaderInfo.choiceName
     rw [String.toList_append, String.toList_append, String.toList_append, readComponent_toList, readComponent_toList,
       show "@".toList = ['@'] by decide]
     simp only [List.append_assoc, List.cons_append, List.nil_append, List.append_nil]
   have e1 := congrArg String.toList e
   rw [base, base] at e1
+  have kind : n = n' := by
+    rw [String.toList_append, String.toList_append, List.append_assoc, List.append_assoc] at e1
+    have after := List.append_cancel_left e1
+    have number : " number ".toList = [' ', 'n', 'u', 'm', 'b', 'e', 'r', ' '] := by decide
+    have choice : " choice ".toList = [' ', 'c', 'h', 'o', 'i', 'c', 'e', ' '] := by decide
+    cases n <;> cases n' <;> simp [number, choice] at after ⊢
+  subst kind
   have at_ : Delim '@' := Or.inr (Or.inl rfl)
   obtain ⟨h3, h4⟩ := component_split _ _ (stops_cons at_ _) (stops_cons at_ _) (List.append_cancel_left e1)
   obtain ⟨h5, _⟩ := component_split _ _ stops_nil stops_nil (List.cons.inj h4).2
-  exact ⟨String.toList_injective h3, String.toList_injective h5⟩
+  exact ⟨String.toList_injective h3, String.toList_injective h5, rfl⟩
 
 section Values
 
@@ -160,16 +168,16 @@ theorem withSummaries_summary (ap : HeaderSummary.Apart h) (hr : (r, ls) ∈ h.s
     rfl
   · obtain ⟨l, hl, hy⟩ := List.mem_map.1 hy
     rw [← hy] at he
-    have he' : h.choiceName r' l.root = h.summaryName r := he
+    have he' : h.choiceName r' l.root l.numbered = h.summaryName r := he
     have off := (ap.capture _ (capture_mem hr' (List.mem_map.2 ⟨l, hl, rfl⟩))).2
     rw [he'] at off
     exact absurd (summary_mem hr) off
 
 theorem withSummaries_choice (ap : HeaderSummary.Apart h) (hr : (r, ls) ∈ h.summaries) {l : HeaderLoc} (hl : l ∈ ls)
     (input : State σ) (a : ArrivalAt σ) (v : SValuation) :
-    (h.withSummaries input a v).own (h.choiceName r l.root) =
+    (h.withSummaries input a v).own (h.choiceName r l.root l.numbered) =
       if ((if ((a.place r).any fun p => σ.refValid a.history p.root) = true then
-          (incomingTargets input v r).map (·.root) else []) == [l.root]) = true then
+          (incomingTargets input v r).map (fun t => (t.root, t.numbered)) else []) == [(l.root, l.numbered)]) = true then
         (input.rootVer r).bind (contentIn (evalAll σ v input)) else none := by
   unfold HeaderInfo.withSummaries
   refine supply_own _ (lookup_agreed (List.mem_flatMap.2 ⟨(r, ls), hr,
@@ -180,15 +188,16 @@ theorem withSummaries_choice (ap : HeaderSummary.Apart h) (hr : (r, ls) ∈ h.su
   dsimp only at hy
   rcases List.mem_cons.1 hy with hy | hy
   · rw [hy] at he
-    have he' : h.summaryName r' = h.choiceName r l.root := he
+    have he' : h.summaryName r' = h.choiceName r l.root l.numbered := he
     have off := (ap.capture _ (capture_mem hr (List.mem_map.2 ⟨l, hl, rfl⟩))).2
     rw [← he'] at off
     exact absurd (summary_mem hr') off
   · obtain ⟨l', _, hy⟩ := List.mem_map.1 hy
     rw [← hy] at he ⊢
-    obtain ⟨e1, e2⟩ := choiceName_inj (h := h) (show h.choiceName r' l'.root = h.choiceName r l.root from he)
+    obtain ⟨e1, e2, e3⟩ := choiceName_inj (h := h)
+      (show h.choiceName r' l'.root l'.numbered = h.choiceName r l.root l.numbered from he)
     dsimp only
-    rw [e1, e2]
+    rw [e1, e2, e3]
 
 end Values
 
@@ -204,23 +213,24 @@ variable {h : HeaderInfo} {r : String} {ls : List HeaderLoc}
 
 theorem target_selected (bases : State σ) (w : SValuation) (memo : List (String × Option Held)) (r : String)
     (l : HeaderLoc) :
-    (h.target bases r l).selected w memo = (contentIn memo (h.choiceName r l.root)).isSome := rfl
+    (h.target bases r l).selected w memo = (contentIn memo (h.choiceName r l.root l.numbered)).isSome := rfl
 
 /-- The value a location's choice gets where the incoming state selects one
-target of the holder: the reference, for the location of the target's root. -/
-theorem choice_taken {ts : List RefTarget} {t : RefTarget} {root : String} {b : Bool} {x : Option Held}
+target of the holder: the reference, for the location of the target's root of
+the target's kind. -/
+theorem choice_taken {ts : List RefTarget} {t : RefTarget} {l : HeaderLoc} {b : Bool} {x : Option Held}
     (one : ts = [t]) (live : b = true) :
-    (if ((if b = true then ts.map (·.root) else []) == [root]) = true then x else none) =
-      if t.root = root then x else none := by
+    (if ((if b = true then ts.map (fun t => (t.root, t.numbered)) else []) == [(l.root, l.numbered)]) = true then x
+      else none) = if t.root = l.root ∧ t.numbered = l.numbered then x else none := by
   subst one
   subst live
-  by_cases e : t.root = root <;> simp [e]
+  by_cases e : t.root = l.root <;> by_cases n : t.numbered = l.numbered <;> simp [e, n]
 
 /-- Where one location's choice alone has a value, its target alone is
 selected. -/
 theorem filter_choice {bases : State σ} {w : SValuation} {memo : List (String × Option Held)} {l : HeaderLoc} {g : Held}
-    (nodup : ls.Nodup) (hl : l ∈ ls) (chosen : contentIn memo (h.choiceName r l.root) = some g)
-    (others : ∀ l' ∈ ls, l' ≠ l → contentIn memo (h.choiceName r l'.root) = none) :
+    (nodup : ls.Nodup) (hl : l ∈ ls) (chosen : contentIn memo (h.choiceName r l.root l.numbered) = some g)
+    (others : ∀ l' ∈ ls, l' ≠ l → contentIn memo (h.choiceName r l'.root l'.numbered) = none) :
     (ls.map (h.target bases r)).filter (RefTarget.selected w memo) = [h.target bases r l] := by
   refine filter_one nodup hl ?_ fun l' hl' hs => ?_
   · rw [target_selected, chosen]

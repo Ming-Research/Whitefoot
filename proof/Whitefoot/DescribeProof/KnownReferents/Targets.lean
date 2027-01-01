@@ -221,8 +221,8 @@ theorem stores_mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t :
             ((stores_guardRead _ _ _).trans
               ((stores_guardRead _ _ _).trans (stores_guardRead _ _ _)))))
 
-theorem alternativeVal_plain (st : State σ) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) :
-    targetsIn (.val (st.alternativeVal ts version ty)) = [] := by
+theorem alternativeVal_plain (st : State σ) (known : RefTarget → Bool) (ts : List RefTarget) (version : String → Option String) (ty : σ.Ty) :
+    targetsIn (.val (st.alternativeVal known ts version ty)) = [] := by
   unfold State.alternativeVal
   split <;> rfl
 
@@ -234,7 +234,7 @@ theorem stores_alternativeStep (st : State σ) (ts : List RefTarget) (x ref : St
   dsimp only
   split <;> split <;> first
     | exact .refl s
-    | exact stores_plain _ _ _ _ (alternativeVal_plain _ _ _ _)
+    | exact stores_plain _ _ _ _ (alternativeVal_plain _ _ _ _ _)
 
 theorem stores_alternativeLength (x ref : String) (ts : List RefTarget) (isRange : Bool) (r : State σ × ReadMap) :
     Stores P r.1 (Extend.alternativeLength x ref ts isRange r).1 := by

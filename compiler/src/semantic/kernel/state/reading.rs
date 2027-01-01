@@ -1052,7 +1052,9 @@ impl State<'_> {
                                 Meet::Prefix | Meet::Stop => Passed::Ends,
                             }
                         }
-                        Overlap::Possible | Overlap::Meet { .. } => Passed::Ends,
+                        Overlap::Possible | Overlap::Alternatives(_) | Overlap::Meet { .. } => {
+                            Passed::Ends
+                        }
                     });
                 }
             }

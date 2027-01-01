@@ -68,20 +68,20 @@ theorem NamesHeld.selected {σ : StateSetting} {S : State σ} {x y set : String}
 
 /-- Apply the header's own choice of location to the entire selection.
 The same argument works for the first input and each back edge. -/
-theorem placed_entries {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+theorem placed_entries {σ : StateSetting} {I : State σ} {h : HeaderInfo}
     {r ver : String} {ls : List HeaderLoc} {l d : HeaderLoc} {t : RefTarget}
     {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
     {w : Owned} {ty el : σ.Ty} {T : SPath}
-    (laws : StateLaws σ) (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
+    (laws : StateLaws σ) (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : I.rootVer r = some ver)
-    (hd : d ∈ I.allLocations ver) (root : d.root = l.root) (empty : l.suffix = [])
+    (hd : d ∈ I.allLocations ver) (root : d.root = l.root) (single : l.numbered = false) (empty : l.suffix = [])
     (apart : ApartIn parent)
     (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
     (ordinary : t.entriesLength = false) (n : NamedMap σ d t.projection.isSome w ty T el q)
     (keys : Prelude.KeySet) (selectors : List Place) :
     ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
       t.placed σ l base parent (some ty) (some w) (some el) e = true := by
-  obtain ⟨_, wide⟩ := n.widen (takes_location ok describes hr hl hv hd root) empty
+  obtain ⟨_, wide⟩ := n.widen (takes_location describes hr hl hv hd root single) empty
   exact wide.placed laws apart path ordinary keys selectors
 
 /-- Keep the store witness alongside the computed header value,
@@ -110,14 +110,14 @@ theorem NamesSelection.mixed {σ : StateSetting} {I : State σ} {incoming : RefT
 
 /-- Transfer the common map path to the saved target of the summary.
 The target no longer needs the temporary map and key-set names. -/
-theorem NamesSelection.saved {σ : StateSetting} {E I S : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+theorem NamesSelection.saved {σ : StateSetting} {I S : State σ} {h : HeaderInfo}
     {r ver x : String} {ls : List HeaderLoc} {l : HeaderLoc} {incoming target : RefTarget}
     {base : Option Place} {parent : Option Held} {p : Place} {ty : Option σ.Ty} {el : σ.Ty}
     {cs : List (Option Owned)}
     (n : NamesSelection I incoming ver base parent ty p el cs)
-    (wf : I.WellFormed = true) (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
+    (wf : I.WellFormed = true) (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : I.rootVer r = some ver)
-    (root : incoming.root = l.root) (empty : l.suffix = [])
+    (root : incoming.root = l.root) (single : l.numbered = false) (empty : l.suffix = [])
     (ws : S.WellFormed = true) (has : S.has x = true) (member : target ∈ S.targetsOf S.nodes.length x)
     (cap : target.capture = .saved l) (atRoot : target.root = l.root)
     (projection : target.projection = incoming.projection) :
@@ -126,7 +126,7 @@ theorem NamesSelection.saved {σ : StateSetting} {E I S : State σ} {h : HeaderI
   have old := has_of_isVer (Growing.wf_rootVer wf (r, ver) (mem_of_lookup _ hv))
   have listed := Locations.target_all wf old incoming mem
   obtain ⟨mode, U, trail⟩ := mapTrail_of_takes
-    (takes_location ok describes hr hl hv listed (same.trans root)) empty T
+    (takes_location describes hr hl hv listed (same.trans root) single) empty T
   refine ⟨l, Locations.locations_saved ws has member cap, atRoot.symm, q, U, bt, ?_, ht, tags, ?_⟩
   · rw [projection, atRoot, ← root]
     exact path
@@ -141,14 +141,14 @@ theorem NamesSelection.saved {σ : StateSetting} {E I S : State σ} {h : HeaderI
 A later visit can use the already computed header content by taking
 the left alternative of OMix. In both cases the location must belong
 to the selected incoming target. -/
-theorem NamesSelection.placed {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+theorem NamesSelection.placed {σ : StateSetting} {I : State σ} {h : HeaderInfo}
     {r ver : String} {ls : List HeaderLoc} {l : HeaderLoc} {incoming target : RefTarget}
     {base : Option Place} {parent : Option Held} {p : Place} {ty : Option σ.Ty} {el : σ.Ty}
     {a b c : Option Owned}
     (n : NamesSelection I incoming ver base parent ty p el [a, b])
-    (laws : StateLaws σ) (wf : I.WellFormed = true) (ok : HeaderFormed h E nexts)
+    (laws : StateLaws σ) (wf : I.WellFormed = true)
     (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
-    (hv : I.rootVer r = some ver) (root : incoming.root = l.root) (empty : l.suffix = [])
+    (hv : I.rootVer r = some ver) (root : incoming.root = l.root) (single : l.numbered = false) (empty : l.suffix = [])
     (projection : target.projection = incoming.projection) (ordinary : target.entriesLength = false)
     (apart : ApartIn parent) (mix : OMix a b c) (keys : Prelude.KeySet) (selectors : List Place) :
     ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
@@ -157,8 +157,8 @@ theorem NamesSelection.placed {σ : StateSetting} {E I : State σ} {h : HeaderIn
   obtain ⟨z, rfl, named⟩ := all c List.mem_cons_self
   have has := has_of_isVer (Growing.wf_rootVer wf (r, ver) (mem_of_lookup _ hv))
   have listed := Locations.target_all wf has incoming mem
-  refine placed_entries (t := target) (q := q) (T := T) laws ok describes hr hl hv listed
-    (same.trans root) empty apart ?_ ordinary ?_ keys selectors
+  refine placed_entries (t := target) (q := q) (T := T) laws describes hr hl hv listed
+    (same.trans root) single empty apart ?_ ordinary ?_ keys selectors
   · rw [projection]
     exact path
   · rw [projection]

@@ -361,7 +361,7 @@ variable {env : Env} {start : EntryStart} {received : start.Formed}
 /-- Selection uses the run without asking for the type of any written
 value. The continuation case recovers its origin from the same point. -/
 theorem edge_selection {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+    (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (waits : ActiveCallTables R src (m :: prior))
@@ -369,7 +369,7 @@ theorem edge_selection {w : Witness R} {permits : HostPermits}
     SelectsReferencesOnEdge R src env start m prior := by
   apply selects_on_edge so.execution know h.accepts h.validity
   intro s f inputs standing S state v hv cv
-  exact (standing_points h covered free so know waits (fun no => False.elim no)
+  exact (standing_points h free so know waits (fun no => False.elim no)
     returns standing S state v hv cv).1
 
 end Kernel.DescribeProof.HeldReferences.WithNumbers

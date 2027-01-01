@@ -109,9 +109,9 @@ theorem ChosenOperand.form (laws : StateLaws σ) (wf : WF S) {extent : Option Te
   have node := added.2.1.adds.nodes _ (by
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon, .plain,
-      S.projectionOf root, none, false, false⟩]), t⟩ : SNode σ) ∈ _)
+      S.projectionOf root, none, false, false, false⟩]), t⟩ : SNode σ) ∈ _)
   refine made laws wf formed rfl output took place node (fun x hx => ?_)
-    (tg := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false⟩)
+    (tg := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false, false⟩)
     rfl fun h value => OperandTarget.of_given laws cover hr (fun _ => nofun) value ?_
   · rw [List.mem_singleton.mp hx]
     exact rootTarget_ok (selector := .plain) wf hr sub rfl
@@ -225,13 +225,13 @@ theorem ChosenOperand.formRange (laws : StateLaws σ) (wf : WF S) {sel : Capture
   obtain ⟨tc, ver, bt, p, source, b0, g, cells, hr, hbt, at_, hs, hb, selection, own, target, el, refers, _, captured⟩ :=
     rangeAt_parts ranged
   have node : (S.perform (.formRange name len root path t sel e)).node? name = some ⟨name, .val (.ref
-      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩]), t⟩ := by
+      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false, (S.formal? root).isNone⟩]), t⟩ := by
     show (S.formRange name len root path t sel (S.canonTerm e)).node? name = _
     unfold State.formRange
     rw [hr]
     exact DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
   refine made laws wf formed rfl output took place (node?_mem node).1 (fun x hx => ?_)
-    (tg := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩)
+    (tg := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false, (S.formal? root).isNone⟩)
     rfl fun h value => ?_
   · rw [List.mem_singleton.mp hx]
     exact rootTarget_ok wf hr sub ops

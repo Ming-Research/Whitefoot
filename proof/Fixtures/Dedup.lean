@@ -439,20 +439,20 @@ reaches, or it is where
 a member of `fn` ends. -/
 abbrev StructuralCtl {T P : Type} (r : Realization T P) (fn : String) (b : BodyView T) (i : Nat)
     (ctl : Control P) : Prop :=
-  (∀ n ∈ ctl.continuations, (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
+  (∀ n ∈ ctl.continuations, (∃ j, r.site n = some (fn, j) ∧ ∃ k ∈ b.succ i, EntryPath b k j) ∨ r.memberEnd n = some fn) ∧
     ∀ n ∈ ctl.memberEntries,
       (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn
 
 /-- A control that goes on at one point, placed at a successor. -/
 theorem structural_next {T P : Type} {r : Realization T P} {fn : String} {b : BodyView T} {i : Nat}
     {ctl : Control P} (n : P) (j : Nat) (hc : ctl.continuations = [n])
-    (hm : ctl.memberEntries = []) (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i) :
+    (hm : ctl.memberEntries = []) (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i ∧ j < b.nodes.length) :
     StructuralCtl r fn b i ctl := by
   refine ⟨?_, ?_⟩
   · intro x hx
     rw [hc, List.mem_singleton] at hx
     rw [hx]
-    exact .inl ⟨j, hs, hj⟩
+    exact .inl ⟨j, hs, j, hj.1, .here hj.2⟩
   · intro x hx
     rw [hm] at hx
     cases hx
@@ -508,9 +508,17 @@ theorem structural_of (c : Rows) (prog : Prog FTy Clause) (r : Realization FTy P
     (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy Clause) (b : BodyView FTy),
       prog.fn? fn = some f → f.body = some b →
       RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act)) l)
-    (hnum : prog.all (fun f => f.body.all BodyView.numbered) = true) :
+    (hnum : prog.all (fun f => f.body.all BodyView.numbered) = true ∧
+      prog.all (fun f => f.body.all fun b => decide (b.entry < b.nodes.length)) = true) :
     ControlCellsStructural c prog r := by
-  refine ⟨hcode, hentry, ?_, numbered_of prog hnum⟩
+  have inside (fn : String) (f : Fn FTy Clause) (b : BodyView FTy)
+      (hf : prog.fn? fn = some f) (hb : f.body = some b) : EntryPath b b.entry b.entry := by
+    have ok := List.all_eq_true.mp hnum.2 f (List.mem_of_find?_eq_some hf)
+    rw [hb] at ok
+    exact .here (of_decide_eq_true ok)
+  obtain ⟨fn, f, b, hf, hb, he, hs⟩ := hcode
+  refine ⟨⟨fn, f, b, hf, hb, he, _, hs, inside fn f b hf hb⟩,
+    fun x g v e a d u => ⟨_, hentry x g v e a d u, inside x g v a d⟩, ?_, numbered_of prog hnum.1⟩
   intro pt act fn i f b hs hf hb
   rw [hsite] at hs
   exact eachSite_mem _ pt fn i l h (siteIn_mem l pt (fn, i) hs) act f b hf hb

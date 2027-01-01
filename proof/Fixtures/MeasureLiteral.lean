@@ -236,6 +236,8 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   entries_typed := by intro _ _ _ _ _ _ h; cases h
   slot_inside := by intro _ _ _ _ _ _ h; cases h
   run_slots := by intro _ _ h; cases h
+  segment_order := by intro _ _ h; cases h
+  descriptor_slots := by intro _ _ h; cases h
   slots_aligned := by intro _ _ _ _ _ _ _ _ _ _ h; cases h
   support_beside_len := by intro _ _ _ _ h; cases h
   slot_within_both := by intros; rfl

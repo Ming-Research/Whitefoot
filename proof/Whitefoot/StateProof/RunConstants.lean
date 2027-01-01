@@ -92,12 +92,14 @@ theorem storesFold_of_run {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derives
     rintro ⟨_, w, hw, _⟩
     obtain ⟨hv, he, hk⟩ := acts_keepConstants ht hw
     exact storesFold_kept (ih hv) he hk
-  | continuation q p before after info st a a1 a2 a' prior args out params result _ _ _ hb hcall _ _ _ hafter ih =>
-    rintro ⟨w, hw⟩
-    obtain ⟨⟨_, ⟨v, hv, hc, _⟩, _⟩, he, hk⟩ := acts_keepConstants hafter hw
-    obtain ⟨hsame, _⟩ := (hcall v hv hc).1
-    obtain ⟨hu, he', hk'⟩ := acts_keepConstants hb hv
-    exact storesFold_kept (storesFold_kept (storesFold_kept (ih hu) he' hk') hsame.1 hsame.2.2.2) he hk
+  | continuation q p a a1 a2 a' prior args out _ back ih =>
+    cases back with
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result _ _ _ hb hcall _ _ _ hafter =>
+      rintro ⟨w, hw⟩
+      obtain ⟨⟨_, ⟨v, hv, hc, _⟩, _⟩, he, hk⟩ := acts_keepConstants hafter hw
+      obtain ⟨hsame, _⟩ := (hcall v hv hc).1
+      obtain ⟨hu, he', hk'⟩ := acts_keepConstants hb hv
+      exact storesFold_kept (storesFold_kept (storesFold_kept (ih hu) he' hk') hsame.1 hsame.2.2.2) he hk
   | invariant q p acts inv site st a a' prior out _ _ _ ht _ _ _ _ ih =>
     rintro ⟨_, w, hw, _⟩
     obtain ⟨hv, he, hk⟩ := acts_keepConstants ht hw

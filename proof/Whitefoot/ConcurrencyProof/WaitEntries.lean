@@ -51,7 +51,7 @@ theorem entry_reason {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm
     {args : List (String × Held)} (enters : Enters prm src f.name marked e entry args) :
     entry.caller = none ∧ entry.phase = 0 ∧
       (marked = true ∨ (src.fn? entry.fn).any (·.waits) = true → Reason prm src f pos) := by
-  obtain ⟨ck, kids, mark, target⟩ := enters
+  obtain ⟨ck, kids, ⟨mark, _⟩, target⟩ := enters
   obtain ⟨ck0, mem, same⟩ := own kids
   have spawn : hasLeaf ck0 "spawn" = marked := same.1.symm.trans mark
   have started : marked = true → Reason prm src f pos := fun h =>

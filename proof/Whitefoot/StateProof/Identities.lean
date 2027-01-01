@@ -164,15 +164,17 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     obtain ⟨v, hv, hcov, hk, _⟩ := hw
     obtain ⟨_, u, hu, _, hkeep⟩ := hsum v hv hcov
     exact pack hprev hu (.again e eacts h est hinto hest) (keeps_trans hkeep hk)
-  | continuation _ p before after info st b a1 a2 _ prior args out params result hinto hst hr hb _ _ _ _ hafter =>
-    refine Or.inr fun w hw => ?_
-    obtain ⟨h1, h2, h3⟩ := hf.call _ _ _ _ _ _ hinto hst
-    obtain ⟨hs, hw'⟩ := acts_ok hl before st (formed hr hst) h1
-    have hc := (transfersExtend σ (fun _ _ => false) hl).2.2.2.2.1 (st.applyAll before) info hw' h2
-    obtain ⟨w1, ⟨⟨v1, hv1, _, hk1⟩, _, _⟩, hk2⟩ := acts_keep hl hafter hc.2 h3 w hw
-    obtain ⟨v, hv, hk⟩ := acts_keep hl hb (formed hr hst) h1 v1 hv1
-    exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst)
-      (keeps_trans hk (keeps_down (formed hr hst) hw' hs (keeps_trans hk1 (keeps_down hw' hc.2 hc.1.1.1 hk2))))
+  | continuation _ p b a1 a2 _ prior args out hr back =>
+    cases back with
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result _ hinto hst hb _ _ _ _ hafter =>
+      refine Or.inr fun w hw => ?_
+      obtain ⟨h1, h2, h3⟩ := hf.call _ _ _ _ _ _ hinto hst
+      obtain ⟨hs, hw'⟩ := acts_ok hl before st (formed hr hst) h1
+      have hc := (transfersExtend σ (fun _ _ => false) hl).2.2.2.2.1 (st.applyAll before) info hw' h2
+      obtain ⟨w1, ⟨⟨v1, hv1, _, hk1⟩, _, _⟩, hk2⟩ := acts_keep hl hafter hc.2 h3 w hw
+      obtain ⟨v, hv, hk⟩ := acts_keep hl hb (formed hr hst) h1 v1 hv1
+      exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst)
+        (keeps_trans hk (keeps_down (formed hr hst) hw' hs (keeps_trans hk1 (keeps_down hw' hc.2 hc.1.1.1 hk2))))
   | invariant _ p acts inv site st b _ prior out hinto hst hr hacts =>
     refine Or.inr fun w hw => ?_
     obtain ⟨u, hu, _, hk'⟩ := hw

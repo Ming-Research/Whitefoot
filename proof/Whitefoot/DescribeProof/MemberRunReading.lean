@@ -26,7 +26,7 @@ private theorem notKept {fn : SourceFn} {p : SPos} {pi : PosInfo}
   rcases kept with used | bound
   · have hit := List.contains_iff_mem.mp (List.mem_filter.mp used).2
     unfold usedRefs at hit
-    have yes := (List.mem_filter.mp hit).2
+    have yes := (Bool.and_eq_true_iff.mp (List.mem_filter.mp hit).2).2
     rw [owned] at yes
     cases yes
   · unfold boundRefs at bound

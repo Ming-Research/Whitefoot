@@ -59,7 +59,7 @@ theorem return_into {p q : SPt} {a a1 a2 a' : ArrivalAt (R.setting src)} {prior 
     (back : SymReturn (R.symbolic src) (R.derives src) p a prior a1 args a2 q a' out) :
     ∃ before info after, SymCode.into (R.symbolic src) q = .continuation p before info after := by
   cases back with
-  | mk _ _ before after info _ _ _ _ _ _ _ _ _ _ into => exact ⟨before, info, after, into⟩
+  | mk _ _ before after info _ _ _ _ _ _ _ _ _ _ _ into => exact ⟨before, info, after, into⟩
 
 /-- Where the way of a step begins at the source of an edge or on its walk, the
 activation left its last machine at the edge's source. -/
@@ -113,7 +113,7 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
 /-- A binding read where a way stands at `p`, whose code goes on to the machine
 point `d`, stands at the moment the way agrees with, as the body lists the read
 (`Reader.ListedAt`). `S` is the state at the next point `q`. -/
-theorem way_stands (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
+theorem way_stands {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (plain : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -139,11 +139,11 @@ theorem way_stands (covered : RunsCovered) {w : Witness R} {permits : HostPermit
   · obtain ⟨e, he, from_, dst, listed⟩ := (way_back h.reads hg (fun _ _ ok => ok.1) wayin supported).some
     obtain ⟨made, earlier, g', strand, store, events, c, row, left⟩ := left_by h so.execution begins hg he from_
     rw [← left, ← point] at listed
-    exact after_stands covered h so ready arrives moment row S kept listed root
+    exact after_stands h so ready arrives moment row S kept listed root
 
 /-- The root of such a binding is live where it is read, in the state `T` that
 covers the arrival there. -/
-theorem way_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
+theorem way_live {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -165,7 +165,7 @@ theorem way_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (plain : T.formal? x = none) (rootS : ∀ S, R.stateAt src q = some S → (S.rootVer x).isSome = true) :
     RootLive (R.setting src) T b x through := by
   obtain ⟨S, t, ends, state, valid, stands⟩ :=
-    way_stands covered h so ready ordinary arrives way hg named toward
+    way_stands h so ready ordinary arrives way hg named toward
   have is := modeOf_root root typed
   have listed' := listed
   rw [is] at listed'
@@ -239,7 +239,7 @@ theorem invariant_live (covered : RunsCovered) {w : Witness R} {permits : HostPe
       refine ⟨q0, _, place, held, fun _ _ _ _ _ => ⟨val, rfl⟩, fun yes => ?_⟩
       rw [none_] at yes
       cases yes
-  · refine way_live covered h so ready plain arrives way hg named toward wfT covers (fun _ => refers selects)
+  · refine way_live h so ready plain arrives way hg named toward wfT covers (fun _ => refers selects)
       (fun S stateS => (quiet S stateS).known) (here := RootAt (R.stateAt src) (p, acts)) (fun S stateS y here => ?_)
       (listed st state u inSite unbound own x name) rfl (fun yes => ?_) root typed (fun _ => places)
       (formal_named name) (fun S stateS => ?_)
@@ -379,20 +379,20 @@ theorem header_live (covered : RunsCovered) {w : Witness R} {permits : HostPermi
     obtain ⟨ver, ty, root, typed, places⟩ := named_known readsT readName name
     obtain ⟨verE, _, rootE, _⟩ :=
       named_known readsE readName ((names _ (.inr ⟨readName, apart⟩)).symm.trans name)
-    refine way_live covered h so ready ordinary arrives way hg named toward wfT covers (fun _ => refers selects) knownS kept
+    refine way_live h so ready ordinary arrives way hg named toward wfT covers (fun _ => refers selects) knownS kept
       (listed st state u (List.mem_append_left _ (List.mem_flatMap.2 ⟨s', hs, hu⟩)) unbound apart x name) rfl
       (fun yes => ?_) root typed (fun _ => places) (formal_named name)
       (fun S stateS => (keeps S stateS).1.roots x (by rw [rootE]; rfl))
     simp [ReadUse.placeOf, yes]
   · obtain ⟨ver, ty, root, typed⟩ := ends y hy x name
     obtain ⟨verE, _, rootE, _⟩ := endpoints_typed h.laws formed y hy x ((names y (.inl hy)).symm.trans name)
-    exact way_live covered h so ready ordinary arrives way hg named toward wfT covers (fun no => by cases no) knownS kept
+    exact way_live h so ready ordinary arrives way hg named toward wfT covers (fun no => by cases no) knownS kept
       (beside st state x false (.endpoint y x hy name)) rfl (fun no => by cases no) root typed
       (fun no => by cases no) (formal_named name) (fun S stateS => (keeps S stateS).1.roots x (by rw [rootE]; rfl))
   · have hb : i.counted = some b := hb
     obtain ⟨_, _, _, _, _, ok⟩ := StateProof.HeaderBinder.countedOk_of h.laws formed hb
     obtain ⟨plain, ver, root, typed⟩ := ok.next _ (further p acts st next state)
-    exact way_live covered h so ready ordinary arrives way hg named toward wfT covers (fun no => by cases no) knownS kept
+    exact way_live h so ready ordinary arrives way hg named toward wfT covers (fun no => by cases no) knownS kept
       (beside st state b.next false (.counter b hb (by rw [root]; rfl))) rfl (fun no => by cases no) root typed
       (fun no => by cases no) plain
       (fun S stateS => by rw [counter_next h.reads inTable b hb]; exact (keeps S stateS).2 b hb)

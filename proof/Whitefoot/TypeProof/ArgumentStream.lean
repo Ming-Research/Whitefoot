@@ -19,7 +19,7 @@ def fromMemo (sc : NameScope) (pt : Point) (s : Site) (m : BindingMemo)
   ((expandArgsAt (FullArguments.bound sc.p + 1) sc pt s ws).run m).1.1
 
 theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := by
-  simp only [fromMemo, expandArgsAt, List.mapM_nil]
+  simp only [fromMemo, expandArgsAt_eq, List.mapM_nil]
   all_goals rfl
 
 theorem fromCons {m m' : BindingMemo} {w : TyW}
@@ -33,7 +33,7 @@ theorem fromCons {m m' : BindingMemo} {w : TyW}
     rw [List.mapM_cons]
     change ((f w).run m).1 :: ((ws.mapM f).run ((f w).run m).2).1 = _
     rw [step]
-  simp only [fromMemo, expandArgsAt]
+  simp only [fromMemo, expandArgsAt_eq]
   change ((((w :: ws).mapM f).run m).1.mapM Except.toOption).map List.flatten =
     v.toOption.bind (fun xs =>
       ((((ws.mapM f).run m').1.mapM Except.toOption).map List.flatten).map (xs ++ ·))

@@ -73,7 +73,7 @@ theorem MemberInputs.stored_away (I : MemberInputs c env r J view ms p)
     (pair : HeldLive.Siblings (ms t) b w) (bv : b <+: v) (ws : w <+: s)
     (over : a.place.covers q = true) (stored : StoredBy ms j t v q) : False := by
   obtain ⟨_, _, _, _, _, _, _, _, B, W, diff, it, clear, old⟩ := stored.fork run lt V free pair bv
-  exact I.holder_apart run cut lt made history W B diff ws clear
+  exact I.holder_apart run cut lt (acts_of_made made) history W B diff ws clear
     (listed _ _ _ _ _ _ _ _ W it clear ws).actual over old
 
 /-- A retired binding owned by the other side cannot hold this handle,

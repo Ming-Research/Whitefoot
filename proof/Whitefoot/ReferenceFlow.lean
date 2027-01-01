@@ -28,7 +28,7 @@ is read.
 
 The union is what the ways of the table give and no more where each edge's
 source hands on nothing its target lacks (`RefFlow.closed`), which is checked
-and not assumed. `referencesFollowed` (`ReferenceLedgerProof.lean`) proves from
+and not assumed. `referencesFollowed` (`SelectedReferences.lean`) proves from
 the check that a variable of any running execution refers to one of the places
 listed for its point.
 -/
@@ -259,6 +259,13 @@ def SoloMember.statementNodes (m : SoloMember) (f : SourceFn) : List (SPos × Tr
     | some s => s.own.map (p, ·)
     | none => []
 
+/-- Resolve each base where it occurs. A nested binding may hide a name
+that was visible at the beginning of the run. -/
+def namedBases (f : SourceFn) (nodes : List (SPos × Tree)) : List String :=
+  nodes.filterMap fun
+    | (p, .node "pbase" [.leaf x]) => List.lookup x.text (scopeAt f p)
+    | _ => none
+
 /-- Whether an edge of the member leaves it other than by its normal
 continuation [GRAM-13]: a return, a propagation, whose failure returns
 [ERR-3], a tail transfer, or a break, a continue or a delivery whose target is
@@ -371,7 +378,7 @@ def FnReads.carried (c : FnReads) (loop : SPos) : List String :=
 among them, and more. A statement that binds no reference a later one can name
 is passed over too, since the frame that launches a run goes past the members
 without running them. -/
-def FnReads.flowEdges (c : FnReads) (n : FlowNode) : List FlowNode :=
+def FnReads.rowEdges (c : FnReads) (n : FlowNode) : List FlowNode :=
   let (p, k) := n
   let to := fun (as : List (Option Arrival)) => (as.filterMap id).map fun a => c.node a.1.1 a.1.2
   match stmtAt c.f.body p with
@@ -390,6 +397,13 @@ def FnReads.flowEdges (c : FnReads) (n : FlowNode) : List FlowNode :=
         (if k = 4 then to [next] else []) ++
         if k = 0 ∧ c.keepsReferences p = true then [(p, 0), (p, 4)] else [])
 
+/-- Where a launched run stands that ends with this statement and hands back
+what the edge past it carries. A statement with a block is left out: from there
+the rows lead into the block again, and the block would read those references. -/
+def FnReads.completion (c : FnReads) (p : SPos) (tos : List FlowNode) : List FlowNode :=
+  if (blockAt c.f.body (p ++ [0])).isNone ∧
+      ((followingWith c.f.body p).any fun a => tos.contains (c.node a.1.1 a.1.2)) = true then [(p, 4)] else []
+
 /-- The loop whose header control has passed when it goes on from a node: an
 ordinary one from its body's first statement, a counted one from its own later
 points. Past a run that has been launched, the header of a loop that is its last
@@ -403,6 +417,14 @@ def FnReads.headerAt (c : FnReads) (n : FlowNode) : Option SPos :=
   else if n.2 = 4 then none
   else if (stmtAt c.f.body n.1).any (·.stmt.prod == "for_stmt") then some n.1
   else none
+
+/-- The edges of a node. Beside those of the rows, they lead to where a launched
+run takes the edge of its last statement, and from a loop's header to the
+header itself: a run launched there has passed the header, and its first member
+begins at the same statement. -/
+def FnReads.flowEdges (c : FnReads) (n : FlowNode) : List FlowNode :=
+  c.rowEdges n ++ (c.completion n.1 (c.rowEdges n) ++
+    if n.2 = 0 ∧ (c.headerAt n).isSome then [n] else [])
 
 /-! ## What a variable refers to -/
 
@@ -611,6 +633,13 @@ successors enter the block with its bindings freshly established. -/
 def bypass (c : FnReads) (n n' : FlowNode) : Bool :=
   n.1 == n'.1 || (n.2 == 4 && (followingWith c.f.body n.1).any fun a => c.node a.1.1 a.1.2 == n')
 
+/-- What goes along an edge. Along the edge from a header to itself the
+statement there has not run. -/
+def along (c : FnReads) (n n' : FlowNode) (i : FlowStep) (all some_ : String → List BoundTarget) (r : String) :
+    List BoundTarget :=
+  c.allAfter n.1 i (bypass c n n') all some_ r ++
+    if n' = n ∧ n.2 = 0 then (some_ r).map (i.passed r (all r)) else []
+
 /-- Whether the table gives each variable what it has on entry where the
 function begins, and what the step of each of its nodes gives at every node the
 step may go to. -/
@@ -619,7 +648,7 @@ def closed (w : RefFlow) : Bool :=
     w.table.all fun (n, _) =>
       let i := w.reads.stepAt w.names n
       (w.reads.flowEdges n).all fun n' => w.names.all fun r =>
-        (w.reads.allAfter n.1 i (bypass w.reads n n') (w.at_ n) (w.at_ n) r).all fun x => decide (x ∈ w.at_ n' r)
+        (along w.reads n n' i (w.at_ n) (w.at_ n) r).all fun x => decide (x ∈ w.at_ n' r)
 
 /-- One pass over the nodes, each given what the steps that go to it give now,
 where a header describes the targets `whole` has there. `froms` has, for each
@@ -630,7 +659,7 @@ def pass (c : FnReads) (names : List String) (froms : List (FlowNode × List (Fl
     let w : RefFlow := ⟨c, names, table⟩
     let here := names.map fun r =>
       (r, ((if n = entry c then [c.atEntry r] else []) ++
-        before.flatMap fun (m, i) => c.allAfter m.1 i (bypass c m n) (RefFlow.at_ ⟨c, names, whole⟩ m) (w.at_ m) r).eraseDups)
+        before.flatMap fun (m, i) => along c m n i (RefFlow.at_ ⟨c, names, whole⟩ m) (w.at_ m) r).eraseDups)
     if here.all (·.2.isEmpty) then table.filter (·.1 != n)
     else if table.any (·.1 == n) then table.map fun e => if e.1 == n then (n, here) else e
     else table ++ [(n, here)]

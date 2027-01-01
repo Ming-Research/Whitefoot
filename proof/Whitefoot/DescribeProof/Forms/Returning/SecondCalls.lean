@@ -35,9 +35,12 @@ theorem Here.taking_second (h : Here R src m prior s f strand fn s0 st0 inputs)
     simp [listStage?, second, afterPartMove]
   refine ⟨stage, ?_⟩
   rcases CallEdges.symEdges_later h.stands (h.listed accepts reads).1 (by rw [← h.named]; exact stage) with
-    first | later | ⟨_, moved⟩
+    (first | joined) | later | ⟨_, moved⟩
   · rw [second] at first
     cases first
+  · have joined := joined.1
+    rw [second] at joined
+    cases joined
   · simp [laterAt, second, afterPartMove] at later
   obtain ⟨move, moves⟩ := Option.isSome_iff_exists.1 moved
   refine ⟨move, moves, ?_⟩

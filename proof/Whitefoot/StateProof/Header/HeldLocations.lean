@@ -23,22 +23,17 @@ def Under (projection : Option String) (base : Option Place) (parent : Option He
   ∀ z ∈ heldPlaces h, ∀ q, LandsFrom projection base parent z q → ∀ r i tail_, q = r ++ i :: tail_ →
     ∀ d, LandsFrom projection base parent d r → ∀ c ∈ heldPlaces g, d.covers c = true ∧ d ≠ c
 
-/-- The cover judgment of the input and uniqueness by root together pick
-the very location selected at the header. -/
-theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
+/-- The cover judgment of the input covers the very location selected at the
+header, unless that is the number of a parameter's entries. -/
+theorem takes_location (describes : h.describesInput I = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) {ver : String} (hv : I.rootVer r = some ver)
-    {d : HeaderLoc} (hd : d ∈ I.allLocations ver) (root : d.root = l.root) :
+    {d : HeaderLoc} (hd : d ∈ I.allLocations ver) (root : d.root = l.root) (ordinary : l.numbered = false) :
     l.takesIn d = true := by
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   rw [hv, Option.any_some, Bool.and_eq_true] at check
-  obtain ⟨other, mem, takes⟩ := List.any_eq_true.1 (List.all_eq_true.1 check.2 d hd)
-  have same : other.root = d.root := by
-    unfold HeaderLoc.takesIn at takes
-    rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at takes
-    exact takes.1.1
-  rw [← SavedPaths.one_location ok hr mem hl (same.trans root)]
-  exact takes
+  have each := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 check.2 d hd)).2 l hl
+  simpa [root, ordinary] using each
 
 /-- The type at a held place is the element type for a run and the
 referent type for a single place. -/

@@ -393,7 +393,7 @@ theorem mapM_toOption {ε α : Type} :
 theorem item_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
     (ba : BAOK pr l3 p m K n) : EIOK pr l3 p m K n := by
   intro sc hb pt site t
-  unfold expandItemAt
+  unfold expandItemAt expandItemWith
   try dsimp only
   split
   · exact keeps_pure fun _ _ _ xs hx => by
@@ -442,7 +442,7 @@ theorem item_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Lookups 
 /-- A list's expansion at one depth, given its items'. -/
 theorem list_ok (F : Carried pr l3 p m K) {n : Nat} (ei : EIOK pr l3 p m K n) : EAOK pr l3 p m K n := by
   intro sc hb pt site items
-  unfold expandArgsAt
+  rw [expandArgsAt_eq]
   refine keeps_bind (keeps_mapM (R := ItemOK pr l3 p m K sc pt site) items
     fun t _ => ei sc hb pt site t) fun rs hrs => ?_
   refine keeps_pure fun G cov el xs hx => ?_
@@ -512,26 +512,26 @@ theorem resolve_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Looku
     intro xs
     induction xs with
     | nil =>
-      simp only [resolveFnsAt]
+      simp only [resolveFnsAt_nil]
       exact keeps_pure fun _ _ _ ys hy => by cases hy; exact F.nil
     | cons x rest ih =>
       cases x with
       | raw q items =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         exact keeps_pure fun _ _ _ ys hy => by cases hy
       | _ =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         exact plain F ih
   | succ f ihf =>
     intro xs
     induction xs with
     | nil =>
-      simp only [resolveFnsAt]
+      simp only [resolveFnsAt_nil]
       exact keeps_pure fun _ _ _ ys hy => by cases hy; exact F.nil
     | cons x rest ih =>
       cases x with
       | raw q items =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         split
         · rename_i target ht
           split
@@ -592,7 +592,7 @@ theorem resolve_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) (L : Looku
                       exact keeps_pure (raw_tail F hmore (harg a rfl))
         · exact keeps_pure fun _ _ _ ys hy => by cases hy
       | _ =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         exact plain F ih
 
 /-! ## A binding's entries -/
@@ -609,12 +609,12 @@ theorem entry_item {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
   unfold entryItem
   split
   case isFalse =>
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     refine keeps_pure fun xs hx => ?_
     first
       | (simp [elab_nil, Except.map] at hx; done)
       | (rw [elab_nil] at hx; cases hx)
-  simp only [entryStream, expandItemAt]
+  simp only [entryStream, expandItemAt, expandItemWith]
   split
   · split
     · split
@@ -638,7 +638,7 @@ theorem entries_ok {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
     (items : List TyW) (hitems : ∀ t ∈ items, ∃ e ∈ b.entries, t = entryItem e) :
     KeepsAll pr l3 p m K (expandArgsAt n sc pt site items)
       (fun out => ∀ xs, out.1 = some xs → EntryShape b xs) := by
-  unfold expandArgsAt
+  rw [expandArgsAt_eq]
   refine keeps_bind (keeps_mapM (R := fun _ res => ∀ xs, res = .ok xs → EntryShape b xs) items
     fun t ht => ?_) fun rs hrs => ?_
   · obtain ⟨e, he, rfl⟩ := hitems t ht
@@ -680,7 +680,7 @@ theorem bind_zero : BAOK pr l3 p m K 0 := by
 theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
     (rf : RFOK pr l3 p m K d) : BAOK pr l3 p m K (d + 1) := by
   intro sc hb r b
-  rw [bindingArgsAt]
+  rw [bindingArgsAt_succ]
   refine keeps_read ?_
   dsimp only
   split

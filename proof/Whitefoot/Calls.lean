@@ -312,6 +312,40 @@ def firstOverlap [DecidableEq T] (st : OverlapAt T) (pairs : List (CallEffect ×
   | some (a, b) => some ⟨a.access, b.access⟩
   | none => none
 
+/-- Offset reads keep the ordinal of the argument that evaluates them. -/
+def borrowOffsetEffects (offsets : List (Nat × CodePath)) : List CallEffect :=
+  offsets.map fun (i, p) => { arg := i, declared := none, access := { write := false, path := p } }
+
+/-- Compare each offset read with the writes supplied by other arguments. -/
+def offsetWritePairs (offsets effects : List CallEffect) : List (CallEffect × CallEffect) :=
+  offsets.flatMap fun read =>
+    (effects.filter fun e => e.arg != read.arg && e.access.write).map (read, ·)
+
+/-- OP-11 judges the two targets. EFF-5 still compares offset reads against
+the other argument's target writes. -/
+def exchangeEffects (exchange : ExchangeOperands) : List CallEffect :=
+  (exchange.targets.zipIdx).flatMap fun (paths, i) =>
+    paths.map fun p => { arg := i, declared := none, access := { write := true, path := p } }
+
+def exchangeOperandCheck [DecidableEq T] (st : OverlapAt T) (exchange : ExchangeOperands) : Option Eff5Fail :=
+  firstOverlap st (offsetWritePairs (borrowOffsetEffects exchange.offsets) (exchangeEffects exchange))
+
+-- spec EFF-5 c56b0b0ee2ed0a73
+/-- The EFF-5 pairs supplied by borrow offset reads and by field moves.
+The latter transfer the selected field and consume its whole owner. -/
+def callOperandCheck [DecidableEq T] [TypeSys T] [ContractReads K]
+    (st : OverlapAt T) (callee : Boundary T K) (site : CallSite) : Option Eff5Fail :=
+  let effects := callAccesses callee site.args
+  let offsets := borrowOffsetEffects site.borrowOffsets
+  let owners := (byValueEffects site.args).filterMap fun e =>
+    if e.access.write && !e.access.path.steps.isEmpty && !(site.updates && e.arg == 0) then
+      some { e with access := { e.access with path := { e.access.path with steps := [] } } }
+    else none
+  let other := effects ++ offsets ++ footprint callee site.args
+  let ownerPairs := owners.flatMap fun write =>
+    ((other.filter fun e => e.arg != write.arg) ++ keySetReads site).map (write, ·)
+  firstOverlap st (offsetWritePairs offsets effects ++ ownerPairs)
+
 -- spec EFF-5 d9a9027a5a09622f
 -- spec EFF-5 ef20ed75fd602de5
 -- spec EFF-5 6976b8d963d284c0
@@ -321,8 +355,8 @@ by different roots, for two reference parameters of the enclosing function only
 where its row or contract names a path at or above each (`rowApart`), by index and range positions proved apart, by page
 positions proved distinct, or by a position proved apart from a window's
 next or free part; a read/read pair is admitted. The built-in swap [OP-11]
-is the one operation whose two arguments may name the same place: it is an
-operation and no call, so it never meets this judgment. -/
+is the one operation whose two arguments may name the same place.
+Its offset reads are checked by `exchangeOperandCheck`. -/
 def eff5Check [DecidableEq T] [TypeSys T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K)
     (site : CallSite) : Option Eff5Fail :=
   firstOverlap st

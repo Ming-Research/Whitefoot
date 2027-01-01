@@ -201,13 +201,6 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
                       simp [selectorWord,ok])
               · exact (place _ _ here p).bind fun _ q _ => Gives.pure trivial
       · split <;> try simp only [*]
-        · rename_i b n _
-          apply (place _ _ here b).bind
-          intro _ q _
-          unfold Walk.wordOf
-          split <;> try simp only [*]
-          · rename_i ok; exact Gives.pure ok
-          · exact Gives.fault
         · rename_i b path _
           exact (place _ _ here b).bind fun _ q _ => Gives.read r (q.below path).place
         · split <;> try simp only [*]

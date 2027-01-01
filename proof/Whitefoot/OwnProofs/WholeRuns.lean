@@ -69,6 +69,13 @@ theorem run_passesAbove {R : Realized C P Ty} {s : StrandId} {d : Nat} {a b : Ma
     | refl => exact .refl _
     | step _ _ _ src first deep _ ih => exact .step _ _ _ src first deep ih
 
+/-- A path above a depth is one of the execution's. -/
+theorem _root_.Kernel.ReachesAbove.reaches {c : C} {env : Env} {s : StrandId} {d : Nat} {a b : Machine P}
+    (path : ReachesAbove c env s d a b) : Reaches c env a b := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ src first _ _ ih => exact .step _ _ _ src first ih
+
 /-- Each machine of an execution is one of its own. -/
 theorem run_calm {R : Realized C P Ty} {m : Machine P} : R.run.Calm m := fun _ _ _ _ _ => rfl
 
