@@ -423,6 +423,7 @@ public import Whitefoot.ThirdCaseChecks
 public import Whitefoot.ThirdCaseBodies
 public import Whitefoot.ThirdCaseStatements
 public import Whitefoot.ThirdCaseProof.Source
+public import Whitefoot.ThirdCaseProof.Records
 public import Whitefoot.ThirdCaseProof.Modules
 public import Whitefoot.ThirdCaseProof.Reading
 public import Whitefoot.ThirdCaseProof.Bodies

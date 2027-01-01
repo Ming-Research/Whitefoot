@@ -2,8 +2,7 @@ module
 
 public meta import Whitefoot.ThirdCase
 public import Whitefoot.ThirdCaseStatements
-public import Whitefoot.SyntaxProof.Compose
-public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.SecondCaseProof.Parses
 
 @[expose] public section
 
@@ -24,13 +23,11 @@ private def offsets : List Nat :=
 
 set_option maxHeartbeats 4000000 in
 private theorem facts : LitFacts thirdCaseBytes thirdCaseItems words offsets ranges cuts := by
-  constructor <;> decide +kernel
+  constructor
+  case tokensGood => exact tokensGood_of_texts (by decide +kernel)
+  all_goals decide +kernel
 
 theorem parses : ThirdCaseParses :=
   ⟨_, literal_derives recognitionExact grammarUnambiguous facts⟩
-
-theorem records : ThirdCaseRecords := by
-  unfold ThirdCaseRecords
-  exact ⟨by decide +kernel, by decide +kernel, by rfl⟩
 
 end Kernel.HeapCase
