@@ -619,15 +619,123 @@ theorem Base.tag_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E 
       rw [h2]
       rfl
 
+theorem condsApart_not {v : SValuation} {c d : Cond} (hc : v.holds c = true) (hd : v.holds d = true) :
+    condsApart c d = false := by
+  cases h : condsApart c d with
+  | false => rfl
+  | true =>
+    unfold condsApart at h
+    obtain ⟨t, ht, h⟩ := List.any_eq_true.1 h
+    obtain ⟨u, hu, h⟩ := List.any_eq_true.1 h
+    rw [Bool.and_eq_true] at h
+    unfold SValuation.holds at hc hd
+    have h1 : v.took t.join = some t.input := eq_of_beq (List.all_eq_true.1 hc t ht)
+    have h2 : v.took u.join = some u.input := eq_of_beq (List.all_eq_true.1 hd u hu)
+    have h3 : t.join = u.join := eq_of_beq h.1
+    rw [h3, h2] at h1
+    have h4 : u.input = t.input := Option.some.inj h1
+    have h5 := h.2
+    rw [h4] at h5
+    simp at h5
+
+/-- A target whose condition holds is the one taken where no other's holds
+beside it. -/
+theorem one_selected {v : SValuation} {memo : List (String × Option Held)} {ts : List RefTarget} {t : RefTarget}
+    (ht : t ∈ ts) (choice : t.choice.isNone = true)
+    (one : ((ts.filter fun u => !condsApart t.cond u.cond).length == 1) = true) (hv : v.holds t.cond = true) :
+    activeChoice v memo ts = true := by
+  have hsel : RefTarget.selected v memo t = true := by
+    unfold RefTarget.selected
+    rw [hv, Option.isNone_iff_eq_none.1 choice]
+    rfl
+  have hle : (ts.filter (RefTarget.selected v memo)).length ≤
+      (ts.filter fun u => !condsApart t.cond u.cond).length := by
+    rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter]
+    refine List.countP_mono_left fun u _ hu => ?_
+    unfold RefTarget.selected at hu
+    rw [Bool.and_eq_true] at hu
+    rw [condsApart_not hv hu.1]
+    rfl
+  have hpos := List.length_pos_of_mem (List.mem_filter.2 ⟨ht, hsel⟩)
+  have h1 := eq_of_beq one
+  unfold activeChoice
+  exact beq_iff_eq.2 (by omega)
+
+theorem filter_again {α : Type} (p : α → Bool) (o : Option α) : (o.filter p).filter p = o.filter p := by
+  cases o with
+  | none => rfl
+  | some a => cases h : p a <;> simp [Option.filter, h]
+
+/-- The length read through a joined reference is its element count under the
+condition of the range taken. -/
+theorem Base.guarded_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
+    (hn : n ∈ E.st.nodes) {fs : List (List Lit × Lit)} (h : guardedTr E n = .ok fs) :
+    ∀ g ∈ fs, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
+  obtain ⟨name, kind, ty⟩ := n
+  unfold guardedTr at h
+  dsimp only at h
+  split at h
+  · next ts y =>
+    split at h
+    · next x r ty' hy =>
+      split at h
+      · next hc =>
+        rw [Bool.and_eq_true] at hc
+        obtain ⟨hty, hd⟩ := hc
+        have hty := B.laws.same_ty _ _ hty
+        subst hty
+        obtain ⟨hm, hx⟩ := node?_mem hy
+        have hx : x = y := hx
+        intro g hg hcs
+        obtain ⟨t, ht, h1⟩ := tr_mapM_mem h hg
+        obtain ⟨ht, hone⟩ := List.mem_filter.1 ht
+        rw [Bool.and_eq_true] at hone
+        obtain ⟨ls, hls, h1⟩ := bind_ok h1
+        obtain ⟨k, hk, h1⟩ := bind_ok h1
+        obtain ⟨k', hk', h1⟩ := bind_ok h1
+        obtain ⟨a, ha, h1⟩ := bind_ok h1
+        obtain ⟨b, hb, h1⟩ := bind_ok h1
+        cases pure_ok h1
+        have hactive : activeChoice v (evalAll σ v E.st) ts = true :=
+          one_selected ht hone.1 hone.2 ((B.cond_iff hJ hls).1 hcs)
+        have hcont : contentIn (evalAll σ v E.st) name = contentIn (evalAll σ v E.st) x := by
+          have h2 := Growing.node_content B.wf v hn
+          have h3 := Growing.node_content B.wf v hm
+          dsimp only at h2 h3
+          rw [hx] at h3 ⊢
+          simp only [evalNode, nodeContent, hactive, ↓reduceIte] at h2
+          rw [h2, h3]
+          unfold evalNode
+          exact filter_again _ _
+        refine eq_holds ?_
+        rw [Der.Affine.eval_var, Der.Affine.eval_var, B.count_read hJ hn rfl hd hk ha,
+          B.count_read hJ hm rfl hd hk' hb]
+        simp only [frameHeld, hcont]
+      · cases h
+        intro g hg
+        cases hg
+    · cases h
+      intro g hg
+      cases hg
+  · cases h
+    intro g hg
+    cases hg
+
 theorem Base.link_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
     (hr : ∀ n ∈ E.reached, n ∈ E.st.nodes) : ∀ g ∈ E.links, (∀ c ∈ g.1, Lit.holds J c) → g.2.holds J := by
   intro g hg
   obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 hg
-  cases ht : tagTr E n with
-  | error m => rw [ht] at h; cases h
-  | ok l =>
-    rw [ht] at h
-    exact B.tag_facts hJ (hr n hn) ht g h
+  rcases List.mem_append.1 h with h | h
+  · cases ht : tagTr E n with
+    | error m => rw [ht] at h; cases h
+    | ok l =>
+      rw [ht] at h
+      exact B.tag_facts hJ (hr n hn) ht g h
+  · cases ht : guardedTr E n with
+    | error m => rw [ht] at h; cases h
+    | ok l =>
+      rw [ht] at h
+      exact B.guarded_facts hJ (hr n hn) ht g h
 
 /-! ## The atoms of conditions -/
 

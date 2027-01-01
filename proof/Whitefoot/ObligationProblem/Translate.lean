@@ -300,14 +300,15 @@ def Res.num (E : Env σ) (C : Ctx) (r : Res σ) : Tr σ Affine :=
   | .at v p _ => (E.readAt C v p).map Affine.var
 
 /-- What a part's range, or the numbers of its variants, state of it where it
-holds a value of its type, for the labels the problem has. -/
+holds a value of its type, for the labels the problem has. A type with no
+variant states nothing [STATE-2]. -/
 def rangeFacts (E : Env σ) (C : Ctx) (v : Nat) (p : List Der.Step) (ty : σ.Ty) : Tr σ (List Lit) :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ => do
     let a ← E.readAt C v p
     return [.le (Affine.ofConst lo - Affine.var a), .le (Affine.var a - Affine.ofConst hi)]
   | none, some vs =>
-    if (labelAt E.labels .tag).isSome then do
+    if !vs.isEmpty && (labelAt E.labels .tag).isSome then do
       let a ← E.endAt C v p .tag
       return [.le (Affine.ofConst 0 - Affine.var a), .le (Affine.var a - Affine.ofConst ((vs.length : Int) - 1))]
     else .ok []
@@ -1028,11 +1029,11 @@ def bindersTr (E : Env σ) (C : Ctx) (strict : Bool) (n : Nat) : List Binder →
       return ({ atom := a, lo := l, hi := some h } :: vs, C')
 
 /-- A fact's conclusion holds where its reads and the guards' are defined. A
-goal's is shown with its reads defined. -/
+goal's is shown with its reads defined, where what `guards` says holds too. -/
 def conclTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (r : Rel) : Tr σ (Lit × List Lit) := do
   let x ← relTr E { C with needs := true } r
   match x.need with
-  | some ds => return if goal then (Der.bandAll (ds ++ [x.lit]), x.facts) else (x.lit, guards ++ ds)
+  | some ds => return if goal then (Der.bandAll (ds ++ [x.lit]), guards ++ x.facts) else (x.lit, guards ++ ds)
   | none => .error .none
 
 def needOf (r : RelRes) : Tr σ (List Lit) :=
@@ -1054,10 +1055,11 @@ def evaluatedEach : Terms → List String
   | .cons t r => evaluated t ++ evaluatedEach r
 end
 
-/-- What a fact's guards need to have truth values. A goal's guards are true
-where they are used. -/
-def guardNeeds (goal : Bool) (gs : List RelRes) : Tr σ (List (List Lit)) :=
-  if goal then .ok [] else gs.mapM needOf
+/-- What a fact's guards `rs`, translated as `gs`, need to have truth values. A
+goal's guards are true where they are used, and there this is what the types of
+the parts they read or compare state. -/
+def guardNeeds (E : Env σ) (C : Ctx) (goal : Bool) (rs : List Rel) (gs : List RelRes) : Tr σ (List (List Lit)) :=
+  if goal then skipAll (fun r => (relTr E { C with needs := true } r).map (·.facts)) rs else gs.mapM needOf
 
 /-- A clause's conclusions; one of a fact with no translation is left out. -/
 def conclsTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (rs : List Rel) :
@@ -1073,7 +1075,7 @@ def clauseWith (E : Env σ) (cond : Cond) (goal shown : Bool) (route : List Lit)
     | [] => []
   let (vars, C) ← bindersTr E { cond, locals, read := if goal then [] else ends, needs := goal } (goal && !shown) 0 c.binders
   let gs ← c.guards.mapM (relTr E { C with needs := !goal })
-  let ds ← guardNeeds goal gs
+  let ds ← guardNeeds E C goal c.guards gs
   let concls ← conclsTr E C goal ds.flatten c.concl
   return { vars, guards := route ++ gs.map (·.lit), concls, reads := locals }
 
@@ -2067,6 +2069,31 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var b)]
   | none => .ok []
 
+/-- Whether no arrival takes the inputs of both conditions: they name two inputs
+of one join. -/
+def condsApart (c d : Cond) : Bool := c.any fun t => d.any fun u => t.join == u.join && t.input != u.input
+
+/-- The length read through a reference that joins gave one of several ranges is
+the reference's element count where one of those ranges is the one taken, that
+is under the condition of each of them that holds beside no other. -/
+def guardedTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
+  match n.kind with
+  | .val (.guarded ts (some y)) =>
+    match E.st.node? y with
+    | some ⟨x, .val (.extent r), ty⟩ =>
+      if σ.sameTy n.ty ty && (defaultHeld σ n.ty).isSome then
+        (ts.filter fun t => t.choice.isNone && (ts.filter fun u => !condsApart t.cond u.cond).length == 1).mapM
+          fun t => do
+            let ls ← condTr E t.cond
+            let v ← E.ver (E.countKey n)
+            let w ← E.ver (E.countKey ⟨x, .val (.extent r), ty⟩)
+            let a ← E.key (.read v [])
+            let b ← E.key (.read w [])
+            return (ls, .eq (Affine.var a - Affine.var b))
+      else .ok []
+    | _ => .ok []
+  | _ => .ok []
+
 /-- What a node's definition says of its integers with no version written: a
 literal's value, a measure's, the tag of a construction, and an element
 count's. -/
@@ -2469,6 +2496,7 @@ def Env.fill (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Sta
   let E := settleEach nodeFacts ns E
   let E := settleEach truthTr ns E
   let E := settleEach tagTr ns E
+  let E := settleEach guardedTr ns E
   let E := settleEach exTr ns E
   let E := settleEach presentTr E.st.facts E
   let E := settleEach copiedTr E.st.facts E
@@ -2487,8 +2515,10 @@ def Key.below (i : Nat) : Key → Bool
 /-- Whether each read's path and each literal names only atoms before it. -/
 def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
 
-/-- What ties the computed truth values to the relations they state. -/
-def Env.links (E : Env σ) : List (List Lit × Lit) := E.reached.flatMap fun n => orNone (tagTr E n)
+/-- What ties the computed truth values to the relations they state, and the
+lengths read through joined references to those references' element counts. -/
+def Env.links (E : Env σ) : List (List Lit × Lit) :=
+  E.reached.flatMap fun n => orNone (tagTr E n) ++ orNone (guardedTr E n)
 
 /-! What a value's type and a join's record say with no condition are no facts
 of the problem: DER-1 keeps the type ranges and the join bounds apart, and a

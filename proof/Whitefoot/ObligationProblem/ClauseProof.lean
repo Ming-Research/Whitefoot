@@ -1050,7 +1050,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
   obtain ⟨q, hb, hcl⟩ := bind_ok hcl
   obtain ⟨vars, C'⟩ := q
   obtain ⟨gs, hgs, hcl⟩ := bind_ok hcl
-  obtain ⟨ds, _, hcl⟩ := bind_ok hcl
+  obtain ⟨ds, hds, hcl⟩ := bind_ok hcl
   obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
   cases pure_ok hcl
   have hvars := binders_atoms hb
@@ -1072,14 +1072,22 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
     obtain ⟨x, hx, hc1⟩ := bind_ok hc1
     split at hc1
     · next ds1 hn =>
-      have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), x.facts) := (pure_ok hc1).symm
+      have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), ds.flatten ++ x.facts) := (pure_ok hc1).symm
       subst hcl'
       have D := relTr_den B.laws R r x hx
+      have hguard : ∀ l ∈ ds.flatten, l.holds _ := by
+        intro l hl
+        obtain ⟨d, hd, hl⟩ := List.mem_flatten.1 hl
+        obtain ⟨g0, _, hg0⟩ := skipAll_mem
+          (show skipAll (fun r => (relTr E { C' with needs := true } r).map (·.facts)) c.guards = .ok ds from hds) d hd
+        obtain ⟨y, hy, rfl⟩ := map_ok hg0
+        exact (relTr_den B.laws R g0 y hy).facts l hl
       have h1 := hs (fun _ hd => by cases hd) xs hlen hr (fun l hl => by
         have hl' : l ∈ gs.map (·.lit) := hl
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
         obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
-        exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl) _ hcl D.facts
+        exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl) _ hcl
+        (fun l hl => (List.mem_append.1 hl).elim (hguard l) (D.facts l))
       have h2 := holds_and.1 h1
       have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => h2 l (List.mem_append_left _ hl)
       obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet
