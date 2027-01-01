@@ -708,12 +708,15 @@ def MeasuredSteps (prm : RowParams) (source : Source) : Prop :=
 
 /-- What the cut where a place was found has of an ordinary root that holds a value of its
 own, where a later act uses the place. -/
-theorem own_base (given : OperandPremises env start received m prior s f K fn rd q written)
+theorem own_base_at (given : OperandPremises env start received m prior s f K fn rd q written)
     (measured : MeasuredSteps (R.params src) (R.source src))
     (settles : PayloadsSettled R src f rd)
     {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
-    {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) (direct : at_.through = none) (r : String)
+    {c : ArrivalAt (R.setting src)} {out : SValuation → Prop} (walkedOn : WalkedOn R src f fn rd q written p)
+    (cutActs : ∃ name fuel acts st0 b held, placeActs rd name fuel p = some (acts, at_) ∧
+      OnEdge R src m prior s f (acts ++ later) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
+        ActsTaken (R.setting src) st0 acts b c held out ∧ st = st0.applyAll acts)
+    (direct : at_.through = none) (r : String)
     (root : at_.root = some r) (use : at_.InUse st later) (v : SValuation) (holds : out v)
     (covers : CoversUnder (R.setting src) st c v) (kp : KeyedPlace)
     (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp) (w : Owned)
@@ -722,7 +725,7 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
       at_.path st c v ver base w := by
   obtain ⟨wit, permits, h⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
-  obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, is⟩ := cut.acts
+  obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, is⟩ := cutActs
   have edge1 : OnEdge R src m prior s f later st c out := by
     rw [is]
     exact onEdge_after edge taken
@@ -745,8 +748,8 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
       exact ⟨more, row w (ownedAt_get here), offsets⟩
     · rw [direct] at goes
       cases goes
-  obtain ⟨_, walked⟩ := cut.walked.1
-  obtain ⟨_, _, selects⟩ := edge1.own_selects h.accepts h.reads h.laws given.fn_ listed walked cut.walked.2 found direct root at_ver type
+  obtain ⟨_, walked⟩ := walkedOn.1
+  obtain ⟨_, _, selects⟩ := edge1.own_selects h.accepts h.reads h.laws given.fn_ listed walked walkedOn.2 found direct root at_ver type
   have selects : StepsSelected _ _ _ _ _ := ⟨_, selects⟩
   have settled := own_holds given settles found root edge is taken placed1 used own.1 holds covers offsets
     (by rw [covers.2.1]; exact place) here at_ver type typed
@@ -763,6 +766,21 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
     selects
     leads := selects.leads h.laws measured h.laws.count_words.slotted typed row settled
     holds := settled }⟩
+
+/-- So it has at the cut of a row that found the place. -/
+theorem own_base (given : OperandPremises env start received m prior s f K fn rd q written)
+    (measured : MeasuredSteps (R.params src) (R.source src))
+    (settles : PayloadsSettled R src f rd)
+    {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
+    {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) (direct : at_.through = none) (r : String)
+    (root : at_.root = some r) (use : at_.InUse st later) (v : SValuation) (holds : out v)
+    (covers : CoversUnder (R.setting src) st c v) (kp : KeyedPlace)
+    (reached : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp) (w : Owned)
+    (here : ownedAt c.store (Place.binding f.readAct r) = some w) :
+    ∃ ver base, OwnBase (R.setting src) (R.params src) (R.source src) f.readAct r (reachedSteps (p.kids.drop 1))
+      at_.path st c v ver base w :=
+  own_base_at given measured settles cut.walked cut.acts direct r root use v holds covers kp reached w here
 
 end Judged
 

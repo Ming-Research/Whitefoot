@@ -252,7 +252,7 @@ def RunTargets : Prop :=
 
 /-- The acts that form a run of storage name what the run is taken of and the run made, after
 its base and its endpoints (#2272). Of a run that a reference holds this is proved
-(`RunActsOf.of_run`). -/
+(`RunActsOf.of_run`), and of a place reached with no reference (`RunActsOf.of_root`). -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
@@ -266,7 +266,7 @@ def RunsNamed : Prop :=
     (∃ recorded, InRow R src m prior s f recorded (form ++ later) ((st.applyAll bs).applyAll (ls ++ us)) c out) →
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
     (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
-    (∀ rb es ks, h ≠ .range rb es ks) →
+    (∀ rb es ks, h ≠ .range rb es ks) → at1.through ≠ none →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
@@ -299,6 +299,15 @@ def MeasuredRootsHeld : Prop :=
     (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
     at_.through = none → at_.root = some r → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∃ w, ownedAt c.store (Place.binding f.readAct r) = some w
+
+/-- A binding of its own whose storage a run is formed of has not been moved from [OWN-17].
+The row reads no place where the storage is an array, whose slots are its offsets, so no
+access of the row says it (#2161). -/
+def DividedRootsHeld : Prop :=
+  ∀ {recorded name len root path ty mode lo hi e later st c out},
+    InRow R src m prior s f recorded (.formRange name len root path ty (.interval mode lo hi none) e :: later) st c out →
+      st.formal? root = none → ∀ v, out v → CoversUnder (R.setting src) st c v →
+        ∃ p w, v.place root = some p ∧ ownedAt c.store p = some w
 
 /-- Only the unique target at this valuation needs the property. -/
 def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : String)
@@ -463,6 +472,7 @@ structure PlacesPremises : Prop where
   valid : LengthsValid R src m prior s f
   entries : EntriesCounted R src m prior s f
   there : MeasuredRootsHeld R src m prior s f fn rd q written
+  divided : DividedRootsHeld R src m prior s f
 
 end Premises
 
