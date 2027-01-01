@@ -393,7 +393,8 @@ theorem start_gives (laws : StateLaws (R.setting src)) (accepts : R.Accepts src)
   obtain ⟨_, _, eq⟩ := RowResult.ok.inj (ran.symm.trans ran')
   injection eq with _ same _ _ _
   subst same
-  obtain ⟨rfl, rfl⟩ := alone acts info' given
+  obtain ⟨rfl, sameInfo⟩ := alone acts info' given
+  subst info'
   obtain ⟨i, here⟩ := List.mem_iff_getElem?.1 passed
   have name := (List.getElem?_zip_eq_some.1 here).1
   have keys : as.map Prod.fst = info.values.map Prod.fst := by
