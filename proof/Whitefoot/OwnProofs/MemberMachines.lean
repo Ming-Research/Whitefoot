@@ -87,6 +87,7 @@ def machine (p : P → Q) (frames : List (Frame P) → List (Frame Q)) (steps : 
   origins := m.origins
   members := m.members
   retiredOverlap := m.retiredOverlap
+  retiredTaken := m.retiredTaken
   endedBindings := m.endedBindings
   memberWindows := m.memberWindows
   launches := m.launches.map fun x => (x.1, p x.2)

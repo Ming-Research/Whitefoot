@@ -30,6 +30,13 @@ structure Obj where
   claims : Nat := 0
   deriving DecidableEq, Repr
 
+/-- Twice the steps strand `t` has taken, and one more while it has the host's
+outcome yet to take. -/
+def Strand.taken {P : Type} (t : Strand P) : Nat :=
+  2 * t.steps + match t.mode with
+    | .host _ _ _ _ (some _) => 1
+    | _ => 0
+
 /-- The machine's state.
 `record` keeps the trace of events, which happens-before and races read; a
 run that reads neither may leave it off. -/
@@ -61,6 +68,9 @@ structure Machine (P : Type) where
   members : List (StrandId × MemberKey) := []
   /-- Overlap in a retired attempt still counts for STATE-1. -/
   retiredOverlap : Bool := false
+  /-- Steps of completed members no longer in the lookup table. This
+  contributes to prefix induction, never to a newly installed strand. -/
+  retiredTaken : Nat := 0
   /-- Bindings whose current lifetime has ended in an activation still in
   the store. A whole-root write begins a new lifetime at a reused root. -/
   endedBindings : List Root := []

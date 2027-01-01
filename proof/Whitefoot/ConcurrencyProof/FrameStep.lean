@@ -575,6 +575,7 @@ activation it began is one `a`'s counts had not numbered. Retirement
 ends this interval of monotone allocation (`After.retry`). -/
 structure Rel (s : StrandId) (a m : Machine P) : Prop where
   old : Inv a
+  retired : m.retiredTaken = a.retiredTaken
   now : Inv m
   trace : a.trace.toList <+: m.trace.toList
   strands : ∀ t, t ≠ s → m.strand? t ≠ a.strand? t →
@@ -649,6 +650,7 @@ theorem Inv.congr (h : Inv m) (record : n.record = m.record) (store : n.store = 
 
 theorem Rel.refl (h : Inv a) : Rel s a a where
   old := h
+  retired := rfl
   now := h
   trace := List.prefix_refl _
   strands := fun _ _ ne => absurd rfl ne
@@ -690,10 +692,11 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
       ∃ act name, q.root = .binding act name ∧ act ∉ a.store.acts ∧ act ∈ n.store.acts)
     (walks : ∀ o, n.walk? o ≠ m.walk? o → o.1 = a.originOf s)
     (edits : ∀ r, (∀ act name, r = .binding act name → act ∈ a.store.acts) →
-      Edits (WrittenAt new) r m.store n.store := by exact fun _ _ => .same .refl rfl) :
+      Edits (WrittenAt new) r m.store n.store := by exact fun _ _ => .same .refl rfl)
+    (retired : n.retiredTaken = m.retiredTaken := by rfl) :
     Rel s a n := by
   have ev : stepEvents a n = stepEvents a m ++ new := stepEvents_extend h.trace trace
-  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r live => ?_⟩
+  refine ⟨h.old, retired.trans h.retired, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r live => ?_⟩
   · intro t ht hne
     by_cases same : n.strand? t = m.strand? t
     · obtain ⟨none, e, he, hk⟩ := h.strands t ht (by rwa [same] at hne)
@@ -740,7 +743,8 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
 /-- A machine that differs from `m` in nothing the relation reads. -/
 theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record = m.record)
     (store : n.store = m.store) (strands : n.strands = m.strands) (objects : n.objects = m.objects)
-    (origins : n.origins = m.origins) (members : n.members = m.members) (walks : n.walks = m.walks) :
+    (origins : n.origins = m.origins) (members : n.members = m.members) (walks : n.walks = m.walks)
+    (retired : n.retiredTaken = m.retiredTaken := by rfl) :
     Rel s a n := by
   have counts : ∀ y, n.counts y = m.counts y := fun y => by
     unfold Machine.counts
@@ -750,7 +754,7 @@ theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record
     (fun y hy => by rw [members]; exact hy) (fun act ha => by rw [store]; exact ha)
     (fun act ha hm => absurd (by rw [store] at ha; exact ha) hm) ?_
     (walks := fun o hne => absurd (by unfold Machine.walk?; rw [walks]) hne)
-    (edits := fun _ _ => by rw [store]; exact .refl)
+    (retired := retired) (edits := fun _ _ => by rw [store]; exact .refl)
   · intro t _ hne
     exact absurd (by unfold Machine.strand?; rw [strands]) hne
   · intro o hne
@@ -817,7 +821,7 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
 
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
-  refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
+  refine ⟨h.old, h.retired, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
     fun x hx => h.numbered x (mem_drop.mp hx).1, h.walks, fun r live => ?_⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
@@ -856,7 +860,7 @@ theorem Rel.record (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
-  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks,
+  refine ⟨h.old, h.retired, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks,
     h.edits⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
@@ -921,7 +925,8 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
     (grow : (m.counts o).acts ≤ c'.acts ∧ (m.counts o).started ≤ c'.started)
     (fresh : ¬ Allocated a act) (number : act.2 < (n.counts act.1).acts) (born : Reserved n act.1)
     (starts : ∀ z ∈ extra, Reserved n z.id ∧ (∀ g ∈ z.frames, Reserved n g.origin) ∧
-      ∃ e ∈ new, e.kind = .start z.id) :
+      ∃ e ∈ new, e.kind = .start z.id)
+    (retired : n.retiredTaken = m.retiredTaken := by rfl) :
     Rel s a n := by
   have counts := counts_of_origins origins
   have grows : ∀ y, (m.counts y).acts ≤ (n.counts y).acts ∧ (m.counts y).started ≤ (n.counts y).started := by
@@ -935,7 +940,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
   have res : ∀ z, Reserved m z → Reserved n z := fun z r => reservedGrow r (fun y => (grows y).2)
   obtain ⟨hacts, hroots⟩ := bindArgs_roots m.store act args
   have nacts : n.store.acts = act :: m.store.acts := by rw [store, hacts]
-  refine h.extend new trace ⟨by rw [record]; exact h.now.record, by rw [store]; exact bindArgs_bound h.now.bound _ _,
+  refine h.extend (retired := retired) new trace ⟨by rw [record]; exact h.now.record, by rw [store]; exact bindArgs_bound h.now.bound _ _,
       ?_, ?_, ?_, fun y => Nat.lt_of_lt_of_le (h.now.first y) (grows y).1⟩ ?_
     (fun o hne => absurd (show n.obj? o = m.obj? o by unfold Machine.obj?; rw [objects]) hne) ?_ grows
     members ?_ ?_ ?_ (walks := fun o hne => absurd (show n.walk? o = m.walk? o by unfold Machine.walk?; rw [walks]) hne)
@@ -1451,6 +1456,9 @@ theorem Rel.claims : ∀ (accs : List Access) {m : Machine P}, Rel s a m →
         (fun y hy => by rw [hm]; exact hy) (fun act ha => by rw [hs]; exact ha)
         (fun act ha hn => absurd (by rw [hs] at ha; exact ha) hn) ?_
         (walks := fun o hne => absurd (by unfold Machine.walk?; rw [hw]) hne)
+        (retired := by
+          simp only [Machine.noteClaims, List.foldl]
+          cases x.claim <;> cases x.place.root <;> simp only <;> first | rfl | (split <;> rfl))
         (edits := fun _ _ => by rw [hs]; exact .refl)
       · intro t _ hne
         exact absurd (by unfold Machine.strand?; rw [hst]) hne
@@ -1875,7 +1883,7 @@ theorem stepEvents_mark {a m : Machine P} (pre : a.trace.toList <+: m.trace.toLi
 theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   have ev := stepEvents_mark h.trace
   obtain ⟨es, eq⟩ := h.trace
-  refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
+  refine ⟨h.old, h.retired, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
     fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered, h.walks,
     fun r live => ?_⟩
   · intro t ht hne

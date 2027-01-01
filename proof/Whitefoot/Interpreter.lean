@@ -645,6 +645,7 @@ def GuardAttempt.retire (a : GuardAttempt P) (m : Machine P) : Machine P :=
   { m with
     origins := m.origins.filter fun x => !a.child x.1
     members := m.members.filter fun x => !a.child x.1
+    retiredTaken := m.retiredTaken + ((m.strands.filter fun t => a.child t.id).map Strand.taken).sum
     retiredOverlap := m.retiredOverlap || m.members.any fun x => a.child x.1 && x.2.taken
     strands := m.strands.filter fun x => !a.child x.id
     launches := m.launches.filter fun ((o, i), _) =>

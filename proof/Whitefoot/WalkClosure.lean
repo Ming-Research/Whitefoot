@@ -102,7 +102,7 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
     decide (m.origins = n.origins) && decide (m.members = n.members) &&
     decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches) && decide (m.memberWindows = n.memberWindows) &&
-    decide (m.retiredOverlap = n.retiredOverlap)
+    decide (m.retiredOverlap = n.retiredOverlap) && decide (m.retiredTaken = n.retiredTaken)
 
 private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
     (hf : ∀ {x y}, f x y = true → x = y) {xs ys : List α}
