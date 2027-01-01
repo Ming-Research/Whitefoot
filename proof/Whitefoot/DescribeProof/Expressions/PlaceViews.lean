@@ -206,14 +206,14 @@ theorem asked_bound (laws : StateLaws σ) {derives : State σ → Obligation →
 /-- The length of a base no run starts in is that of the value there. -/
 theorem lengthAt_whole {st : State σ} {base : PathBase} {path : SPath} {r : State σ × Term}
     (h : st.lengthAt ⟨base, path⟩ = some r) (whole : path ≠ [] ∨ st.startsInRun base = false) :
-    ∃ t ty, st.bindMeasured ⟨base, path⟩ "len" = some (r.1, t, ty) ∧
-      (fixedLen σ ty t = some r.2 ∨ r.2 = .measure t "len") := by
-  have go : ((st.bindMeasured ⟨base, path⟩ "len").bind fun (view, t, ty) =>
+    ∃ t ty, st.lengthBase ⟨base, path⟩ = some (r.1, t, ty) ∧
+      (fixedLen σ ty t = some r.2 ∨ fixedLen σ ty t = none ∧ r.2 = .measure t "len") := by
+  have go : ((st.lengthBase ⟨base, path⟩).bind fun (view, t, ty) =>
       match fixedLen σ ty t with
       | some n => some (view, n)
       | none => if σ.hasMeasure ty "len" then some (view, .measure t "len") else none) = some r →
-      ∃ t ty, st.bindMeasured ⟨base, path⟩ "len" = some (r.1, t, ty) ∧
-        (fixedLen σ ty t = some r.2 ∨ r.2 = .measure t "len") := by
+      ∃ t ty, st.lengthBase ⟨base, path⟩ = some (r.1, t, ty) ∧
+        (fixedLen σ ty t = some r.2 ∨ fixedLen σ ty t = none ∧ r.2 = .measure t "len") := by
     intro is_
     obtain ⟨⟨view, t, ty⟩, bound, is_⟩ := Option.bind_eq_some_iff.1 is_
     dsimp only at is_
@@ -223,7 +223,7 @@ theorem lengthAt_whole {st : State σ} {base : PathBase} {path : SPath} {r : Sta
       exact ⟨t, ty, bound, .inl fixed⟩
     · split at is_
       · cases is_
-        exact ⟨t, ty, bound, .inr rfl⟩
+        exact ⟨t, ty, bound, .inr ⟨by assumption, rfl⟩⟩
       · cases is_
   have quiet : ∀ ts : List RefTarget, ts.any (·.capture.isRun) = false → ts.isEmpty = false →
       ts.all (·.capture.isRun) = false ∧ ts.all (!·.capture.isRun) = true := by
@@ -273,7 +273,7 @@ theorem lengthAt_whole {st : State σ} {base : PathBase} {path : SPath} {r : Sta
 
 /-- The judgments of a subscript below a place read there a value of the type `ty` whose
 length is `n`, in a state that covers the arrival and has the operands' values. -/
-def LengthBased (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : ActPath) (n : Int)
+def MeasuredLength (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : ActPath) (n : Int)
     (ty : σ.Ty) : Prop :=
   ∃ (S : State σ) (w : SValuation) (name : String) (V : Owned), S.WellFormed = true ∧ CoversUnder σ S a w ∧
     contentIn (evalAll σ w S) (S.canon name) = some (.owned V) ∧ S.tyOf (S.canon name) = some ty ∧
@@ -286,7 +286,7 @@ def LengthBased (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVal
 theorem PlaceBased.length {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : ActPath} {U : Owned} {ty : σ.Ty}
     (based : PlaceBased σ st a v p U ty) (typed : σ.typed U ty = true) {n : Int}
     (long : σ.measure ty "len" U = some n) (same : st.bindMeasured p "len" = st.bindPlace p) :
-    LengthBased σ st a v p n ty := by
+    MeasuredLength σ st a v p n ty := by
   obtain ⟨S, w, name, well, covers, content, type, keeps, is_⟩ := based
   exact ⟨S, w, name, U, well, covers, content, type, keeps, typed, long, same.trans is_⟩
 
@@ -300,7 +300,7 @@ theorem length_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (long : σ.measure ty "len" V = some n) {p : ActPath}
     (is_ : st.bindMeasured p "len" = (S.tyOf (S.canon name)).map fun t =>
       ((S.bindOperand "the base" "the base's version" name).1,
-        (S.bindOperand "the base" "the base's version" name).2, t)) : LengthBased σ st a v p n ty := by
+        (S.bindOperand "the base" "the base's version" name).2, t)) : MeasuredLength σ st a v p n ty := by
   have type : S.tyOf (S.canon name) = some ty := by
     rw [← called, ← ofType]
     exact tyOf_of_mem (wf_parts wellS).1 mem
@@ -319,6 +319,16 @@ theorem length_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   · rw [named.spec.canon x apart, tyOf_cases well wellS named.spec.sub (.inl has_)]
     exact typeX
 
+/-- The ordinary measured view, or a bound fixed by the whole
+referent's type with no additional store read. -/
+def LengthBased (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : ActPath) (n : Int)
+    (ty : σ.Ty) : Prop :=
+  MeasuredLength σ st a v p n ty ∨
+    st.WellFormed = true ∧ CoversUnder σ st a v ∧
+    st.lengthBase p = some (st, .name "%array", ty) ∧
+    (fixedLen σ ty (.name "%array")).isSome = true ∧
+    ∃ w, σ.measure ty "len" w = some n
+
 /-- The judgments of a subscript below a root read the length of what the store has there. -/
 theorem length_root (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} (covers : CoversUnder σ st a v) {root : String} {path : SPath} {U : Owned} {ty : σ.Ty}
@@ -326,6 +336,7 @@ theorem length_root (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (long : σ.measure ty "len" U = some n) (subs : path.subscripts.all st.readsVal = true)
     (type : st.versionType root path = some ty) (held : MeasureHeld st v root path "len" U) :
     LengthBased σ st a v ⟨.root root, path⟩ n ty := by
+  left
   by_cases reads : (st.versionRead root path || !st.measureKnown root path "len") = true
   · refine based.length typed long ?_
     have same : st.readMeasured (st.unused "the base read") root path "len" =
@@ -360,8 +371,24 @@ theorem length_through (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     (version : VersionTyped st v t.root) {ty : σ.Ty} (type : pathTy σ rty (path.canonical st.canon) = some ty)
     (typed : σ.typed U ty = true) {n : Int} (long : σ.measure ty "len" U = some n)
     (based : (st.refReads ref path).isSome = true → PlaceBased σ st a v ⟨.through ref, path⟩ U ty)
-    (binds : (st.bindMeasured ⟨.through ref, path⟩ "len").isSome = true) :
+    (binds : (st.lengthBase ⟨.through ref, path⟩).isSome = true) :
     LengthBased σ st a v ⟨.through ref, path⟩ n ty := by
+  by_cases actual : st.bindMeasured ⟨.through ref, path⟩ "len" = none
+  ·
+    right
+    refine ⟨well, covers, ?_⟩
+    unfold State.lengthBase at binds ⊢
+    rw [actual] at binds ⊢
+    cases path with
+    | cons => cases binds
+    | nil =>
+      change some rty = some ty at type
+      cases type
+      cases fixed : (fixedLen σ rty (.name "%array")).isSome <;>
+        simp [refers, fixed, Option.orElse] at binds ⊢
+      exact ⟨U, long⟩
+  left
+  have binds : (st.bindMeasured ⟨.through ref, path⟩ "len").isSome = true := Option.isSome_iff_ne_none.mpr actual
   cases whole : st.refReads ref path with
   | some all =>
     refine (based (by rw [whole]; rfl)).length typed long ?_
@@ -420,15 +447,28 @@ theorem LengthBased.bound (laws : StateLaws σ) {derives : State σ → Obligati
     (len : st.lengthAt ⟨base, path⟩ = some r)
     (asked : askRel derives (r.1.bindOperand root ver x).1 (.cmp op (r.1.bindOperand root ver x).2 r.2) = []) :
     op.eval z n = true := by
-  obtain ⟨S, w, name, V, well, covers, content, type, keeps, typed, long, is_⟩ := based
   obtain ⟨t, ty', bound, term⟩ := lengthAt_whole len whole
-  rw [is_] at bound
-  obtain ⟨view, len⟩ := r
-  cases bound
-  exact asked_bound laws sound well covers folds content type typed (fun b s z same => by
-    subst same
-    rw [noInt b s z typed] at long
-    cases long) (keeps x _ holds) long made made' term asked
+  rcases based with measured | ⟨well, covers, baseEq, fixed, U, long⟩
+  · obtain ⟨S, w, name, V, well, covers, content, type, keeps, typed, long, is_⟩ := measured
+    have agree : st.lengthBase ⟨base, path⟩ = st.bindMeasured ⟨base, path⟩ "len" := by
+      unfold State.lengthBase
+      rw [is_]
+      cases base <;> cases path <;> rfl
+    rw [agree, is_] at bound
+    obtain ⟨view, len⟩ := r
+    cases bound
+    exact asked_bound laws sound well covers folds content type typed (fun b s z same => by
+      subst same
+      rw [noInt b s z typed] at long
+      cases long) (keeps x _ holds) long made made' (term.imp_right And.right) asked
+  · rw [baseEq] at bound
+    obtain ⟨view, len⟩ := r
+    simp only at bound term asked
+    cases bound
+    rcases term with h | ⟨h, _⟩
+    · exact asked_fixed laws sound well covers folds holds long made made' h asked
+    · rw [h] at fixed
+      cases fixed
 
 end FormsProof
 

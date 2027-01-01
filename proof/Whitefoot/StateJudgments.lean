@@ -183,6 +183,18 @@ def State.bindMeasured (st : State σ) (p : ActPath) (m : String) : Option (Stat
     let (view, t) := st.bindOperand "the base" "the base's version" name
     (view, t, ty)
 
+/-- An indexed write need not grant a read of the entire array or its
+length word. For a whole referent its type can still fix the bound.
+The probe is used only to extract a literal, never as a read. -/
+def State.lengthBase (st : State σ) (p : ActPath) : Option (State σ × Term × σ.Ty) :=
+  let bound := st.bindMeasured p "len"
+  match p.base, p.path with
+  | .through ref, [] => bound.orElse fun _ => do
+    let ty ← (st.tyOf (st.canon ref)).bind σ.referent
+    guard (fixedLen σ ty (.name "%array")).isSome
+    return (st, .name "%array", ty)
+  | _, _ => bound
+
 /-- The number of elements the offsets of a place select among, as a term of
 the state with the bindings the term reads: the length of the run a reference
 to one captured, a value of the reference alone [REF-4], and elsewhere the
@@ -196,7 +208,7 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
   let ofRun := fun (ref : String) =>
     let ts := st.targetsOf st.nodes.length ref
     if ts.isEmpty then none else some (ts.all (·.capture.isRun), ts.all (!·.capture.isRun))
-  let whole := (st.bindMeasured p "len").bind fun (view, t, ty) =>
+  let whole := (st.lengthBase p).bind fun (view, t, ty) =>
     match fixedLen σ ty t with
     | some n => some (view, n)
     | none => if σ.hasMeasure ty "len" then some (view, .measure t "len") else none

@@ -40,6 +40,47 @@ theorem fixedLen_named (laws : StateLaws σ) {ty : σ.Ty} {base : String} (apart
     · cases found
   · cases found
 
+/-- For a literal length only the offset needs a binding in the view. -/
+theorem asked_fixed (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
+    (folds : StoresFold a) {op : Cmp} {x root ver : String} {U : Owned} {ty : σ.Ty} {b : Nat} {g : Bool} {z n : Int}
+    (holds : OperandHolds σ st v x (.owned (.int b g z))) (measure : σ.measure ty "len" U = some n)
+    (made : MadeName root) (made' : MadeName ver) {len : Term}
+    (fixed : fixedLen σ ty (.name "%array") = some len)
+    (asked : askRel derives (st.bindOperand root ver x).1 (.cmp op (st.bindOperand root ver x).2 len) = []) :
+    op.eval z n = true := by
+  have V0 := OperandView.refl (σ := σ) well
+  obtain ⟨_, hasOffset, _⟩ := holds_in_view well V0 holds
+  obtain ⟨bs, V, grown, reads⟩ := bindOperandViews σ st st [] root ver x V0 made made' hasOffset
+  obtain ⟨content, _, _, type, _, typed⟩ := holds_in_view well V holds
+  have bound : BoundTyped σ st (st.bindOperand root ver x).1 v bs := by
+    intro e inside c t held isType
+    have which : e.2 = st.canon x := by
+      rcases grown.only e inside with old | new
+      · cases old
+      · simpa using new
+    rw [which, content] at held
+    rw [which, type] at isType
+    cases held
+    cases isType
+    exact typed
+  have described := view_models laws well covers folds V bound boundRoot
+  have offset := reads.holds V (a := a) (root := boundRoot) content type
+  let f := viewFrame σ st (st.bindOperand root ver x).1 v a boundRoot bs
+  have value : evalVal σ.toRelSetting f (st.bindOperand root ver x).2 = some (.int z) := offset.value
+  obtain ⟨bits, sign, rfl⟩ := fixedLen_named laws (by decide : "%array" ≠ lenProbe) fixed measure f
+  have holds_ := derived_holds sound described (askRel_nil asked) (by
+    intro t inside
+    rcases List.mem_append.1 (show t ∈ Term.reads _ ++ (Term.lit bits sign n).reads from inside) with h | h
+    · exact offset.reads _ h
+    · simp [Term.reads, Term.norm, Term.normAt, Term.formedReads] at h) (by
+    intro u inside
+    rcases List.mem_append.1 (show u ∈ Term.readUses [] _ ++ (Term.lit bits sign n).readUses [] from inside) with h | h
+    · exact offset.uses _ h
+    · simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn] at h)
+  dsimp only [f] at value
+  simpa [evalRel, evalVal, value] using holds_
+
 /-- A comparison of an operand with a measure of a value, asked in a view of both, holds
 of the operand's value and the value's measure `len`. -/
 theorem asked_measure_bound (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
