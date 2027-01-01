@@ -82,18 +82,18 @@ theorem SelectionOrigin.next_saved (origin : SelectionOrigin S v a ver t p el ev
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
     (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
-    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    (kept : h.keptByNexts E nexts = true)
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some ver)
     (root : t.root = l.root) (empty : l.suffix = []) :
     let T := headerSummaries E h
     let target := h.target (headerBases E h) r l
-    let arrived := h.atArrival E S a v (h.indexValues S v)
     NamesSelection T target (h.summaryName r) (v.place t.root)
       (t.projection.bind (contentIn (evalAll σ v S))) (T.tyOf target.ver) p el
-      [contentValue (evalAll σ arrived T) target.ver, ownedOf (rootContent S a t.root)] := by
-  have n := origin.next_selection laws wf wi cover formal formed kept next uncounted hr hl root
+      [contentValue (evalAll σ w T) target.ver, ownedOf (rootContent S a t.root)] := by
+  have n := origin.next_selection laws wf wi cover formal formed inputs kept next uncounted hr hl root
   have proj : E.projectionOf t.root = t.projection := by
     rw [← origin.2.1]
     unfold State.projectionOf

@@ -56,14 +56,14 @@ theorem SelectionOrigin.next_selection (origin : SelectionOrigin S v a ver t p e
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
     (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
-    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    (kept : h.keptByNexts E nexts = true)
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (root : t.root = l.root) :
     let T := headerSummaries E h
     let bv := ((headerBases E h).rootVer t.root).getD ""
-    let arrived := h.atArrival E S a v (h.indexValues S v)
     NamesSelection S t ver (v.place t.root) (t.projection.bind (contentIn (evalAll σ v S)))
-      (T.tyOf bv) p el [contentValue (evalAll σ arrived T) bv, ownedOf (rootContent S a t.root)] := by
+      (T.tyOf bv) p el [contentValue (evalAll σ w T) bv, ownedOf (rootContent S a t.root)] := by
   have ok := headerFormed_of formed
   obtain ⟨old, first⟩ := ok.located r ls hr l hl
   rw [← root] at first
@@ -81,7 +81,6 @@ theorem SelectionOrigin.next_selection (origin : SelectionOrigin S v a ver t p e
   obtain ⟨x, stored, _⟩ := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have unsummed := owned_unsummed laws wf wi formed next cover first typed origin.1 current finish
   obtain ⟨bv, base, type, summed⟩ := HeaderBinder.typed_base laws wf formed first typed
-  have inputs := (atArrival_inputs (input := S) ok (h.indexValues S v) cover.1 cover.2.1).1
   dsimp only
   rw [base, Option.getD_some, type]
   rw [current] at named
@@ -114,7 +113,8 @@ theorem SelectionOrigin.next_placed (origin : SelectionOrigin S v a ver t p el e
       target.placed σ l (v.place t.root)
         (t.projection.bind (contentIn (evalAll σ v S))) (T.tyOf bv)
         (contentValue (evalAll σ arrived T) bv) (some el) e = true := by
-  have named := origin.next_selection laws wf wi cover formal formed kept next uncounted hr hl root
+  have inputs := (atArrival_inputs (input := S) (headerFormed_of formed) (h.indexValues S v) cover.1 cover.2.1).1
+  have named := origin.next_selection laws wf wi cover formal formed inputs kept next uncounted hr hl root
   exact named.placed laws wi (headerFormed_of formed) describes hr hl hv root empty projection ordinary
     (origin.apart laws cover) (.inl rfl) keys selectors
 

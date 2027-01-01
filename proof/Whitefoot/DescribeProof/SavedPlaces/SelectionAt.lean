@@ -140,34 +140,33 @@ theorem SelectionOrigin.next_at (origin : SelectionOrigin S v a x t p el ev)
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
     (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
-    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    (kept : h.keptByNexts E nexts = true)
     (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
     (describes : h.describesInput S = true)
     (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some x)
     (root : t.root = l.root) (empty : l.suffix = []) :
-    let arrived := h.atArrival E S a v (h.indexValues S v)
     let T := headerSummaries E h
-    SelectionAt T arrived a (h.summaryName r) (h.target (headerBases E h) r l) p el :=
+    SelectionAt T w a (h.summaryName r) (h.target (headerBases E h) r l) p el :=
   origin.summaryAt laws wf wi formed (.inr next) cover
-    (HeaderSummary.atArrival_inputs (input := S) (HeaderSummary.headerFormed_of formed)
-      (h.indexValues S v) cover.1 cover.2.1).1
+    inputs
     (HeaderPlaces.backedge_nodes laws kept next) hr hl root
-    (origin.next_saved laws wf wi cover formal formed kept next uncounted describes hr hl hv root empty)
+    (origin.next_saved laws wf wi cover formal formed inputs kept next uncounted describes hr hl hv root empty)
 
 /-- Use the actual input check to find a location for the selected map.
 This works before proving the header's own coverage or summary inputs. -/
 theorem SelectionOrigin.atVisit (origin : SelectionOrigin S v a x t p el ev)
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    (kept : h.keptByNexts E nexts = true)
     (input : S = E ∨ S ∈ nexts) (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
     (uncounted : h.counted.map (·.root) ≠ some t.root)
     (describes : h.describesInput S = true) (empty : NoSuffix h)
     (hr : (r, ls) ∈ h.summaries) (hv : S.rootVer r = some x) :
-    let arrived := h.atArrival E S a v (h.indexValues S v)
     let T := headerSummaries E h
     ∃ l ∈ ls, l.describes t = true ∧
-      SelectionAt T arrived a (h.summaryName r) (h.target (headerBases E h) r l) p el := by
+      SelectionAt T w a (h.summaryName r) (h.target (headerBases E h) r l) p el := by
   have check := List.all_eq_true.1 describes (r, ls) hr
   dsimp only at check
   rw [hv] at check
@@ -181,10 +180,8 @@ theorem SelectionOrigin.atVisit (origin : SelectionOrigin S v a x t p el ev)
   refine ⟨l, hl, desc, ?_⟩
   rcases input with eq | next
   · subst E
-    have inputs := (HeaderSummary.atArrival_inputs (input := S) (HeaderSummary.headerFormed_of formed)
-      (h.indexValues S v) cover.1 cover.2.1).1
     exact origin.first_at laws wf cover formal formed inputs describes hr hl hv root (empty r ls hr l hl)
-  · exact origin.next_at laws wf wi cover formal formed kept next uncounted describes hr hl hv root
+  · exact origin.next_at laws wf wi cover formal formed inputs kept next uncounted describes hr hl hv root
       (empty r ls hr l hl)
 
 end Visits

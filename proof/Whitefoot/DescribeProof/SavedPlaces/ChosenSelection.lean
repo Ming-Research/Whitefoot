@@ -12,7 +12,7 @@ namespace Kernel.DescribeProof.SavedPlaces
 open StateProof StateProof.HeaderSummary StateProof.SavedInput StateProof.SavedPaths
 open StateProof.HeaderArrived StateProof.HeaderArrived.Arrived
 
-variable {σ : StateSetting} {E S : State σ} {v : SValuation} {a : ArrivalAt σ}
+variable {σ : StateSetting} {E S : State σ} {v w : SValuation} {a : ArrivalAt σ}
   {h : HeaderInfo} {nexts : List (State σ)} {ls : List HeaderLoc}
   {x r ev : String} {t : RefTarget} {p holder : Place} {el ty : σ.Ty}
 
@@ -21,7 +21,8 @@ target. Its choice contains the original keys in order, including the
 empty list, and the selectors on which the reference depends. -/
 theorem SelectionOrigin.chosenAtVisit (origin : SelectionOrigin S v a x t p el ev)
     (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
+    (from_ : SummaryFrom σ E S h v w a) (kept : h.keptByNexts E nexts = true)
     (input : S = E ∨ S ∈ nexts) (cover : CoversUnder σ S a v)
     (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
     (uncounted : h.counted.map (·.root) ≠ some t.root)
@@ -33,7 +34,6 @@ theorem SelectionOrigin.chosenAtVisit (origin : SelectionOrigin S v a x t p el e
     (typed : E.versionType r [] = some ty)
     (range : inTypeRange σ ((Sel.entries p keys).capture selectors) ty = true)
     (one : (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t]) :
-    let w := h.atArrival E S a v (h.indexValues S v)
     let T := headerSummaries E h
     let memo := evalAll σ w T
     ∃ l ∈ ls, SelectionAt T w a (h.summaryName r) (h.target (headerBases E h) r l) p el ∧
@@ -41,23 +41,22 @@ theorem SelectionOrigin.chosenAtVisit (origin : SelectionOrigin S v a x t p el e
       (T.targetsOf T.nodes.length (h.summaryName r)).filter (RefTarget.selected w memo) =
         [h.target (headerBases E h) r l] := by
   obtain ⟨l, hl, desc, named⟩ :=
-    origin.atVisit laws wf wi formed kept input cover formal uncounted describes empty hr hv
+    origin.atVisit laws wf wi formed inputs kept input cover formal uncounted describes empty hr hv
   unfold HeaderLoc.describes at desc
   have root : l.root = t.root := beq_iff_eq.1 (Bool.and_eq_true_iff.1 desc).1
-  let w := h.atArrival E S a v (h.indexValues S v)
   let T := headerSummaries E h
   have ok := headerFormed_of formed
   have ws := (headerExtends σ (fun _ _ => false) laws E h nexts wf formed).2.1
   have live : ((a.place r).any fun q => σ.refValid a.history q.root) = true := by
     rw [pos]
     exact valid
-  have choices := (atArrival_inputs (input := S) ok (h.indexValues S v) cover.1 cover.2.1).2
+  have choices := from_.2
   have value : ∀ d ∈ ls, contentIn (evalAll σ w T) (h.choiceName r d.root) =
       if t.root = d.root then some ((Sel.entries p keys).capture selectors) else none := by
     intro d hd
     have key : h.choiceName r d.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨d, hd, rfl⟩
     have node := (summariesShape ok).choices r ls hr _ key ty typed
-    unfold T w
+    unfold T
     rw [own_content ws _ node, choices r ls hr _ key, withSummaries_choice ok.apart hr hd,
       choice_taken (incoming_one hv one) live, hv, Option.bind_some, read]
     by_cases same : t.root = d.root
