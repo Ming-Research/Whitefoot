@@ -39,7 +39,9 @@ gives them, `rootTy` giving each binding's.
   (`referentName`) or one the code knows (`referentAt`).
 - `held`: the slot of a value a part move holds, whose type is that of the
   atom it was made from, where the reading types that atom.
-- `constants`: the storage of a constant that the body names. -/
+- `constants`: the storage of a constant that the body names.
+- `folded`: the storage of any constant has the type the setting gives the
+  constant. -/
 structure RootsTyped (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (rootTy : String → Option σ.Ty) (pos : SPos) (phase : Nat) (st : State σ) : Prop where
   bindings : ∀ b ∈ bindingRoots f, ∀ ver, st.rootVer b = some ver → st.tyOf ver = rootTy b
@@ -49,6 +51,7 @@ structure RootsTyped (prm : RowParams) (sp : SourceStateParams σ) (src : Source
     ∀ ver, st.rootVer (binderName x.1 pos) = some ver → st.tyOf ver = operandTy sp f pos (heldAtom x.2)
   constants : ∀ c, usesConstant σ prm src f c = true → ∀ ver, st.rootVer (State.constRootName c) = some ver →
     st.tyOf ver = rootTy (State.constRootName c)
+  folded : ∀ c ver, st.rootVer (State.constRootName c) = some ver → st.tyOf ver = (σ.constant c).map (·.1)
 
 end Roots
 

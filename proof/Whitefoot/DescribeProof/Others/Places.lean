@@ -440,7 +440,7 @@ theorem PlacedAt.bare {Q : Realized C SourcePt Ty} {st : Strand SourcePt} (at_ :
   intro x mem p place away v get
   rcases at_.roots state state_ x mem p place with rfl | ⟨o, _, rfl⟩ | ⟨z, points⟩
   · cases constant : constantOfRoot x.1 with
-    | none => exact absurd (by rw [rootPlace_binding _ constant]) (away x.1)
+    | none => exact absurd (by rw [rootPlace_binding _ constant] <;> rfl) (away x.1)
     | some c =>
       rw [rootPlace_of _ constant] at get
       rw [constant_owned (Realized.run_at.mp reach.2.2.1) get]

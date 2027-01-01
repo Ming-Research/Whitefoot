@@ -184,8 +184,14 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
     obtain rfl := Option.some.inj (H.state.symm.trans state_)
     refine ⟨readable r mem p place, fun root => ?_⟩
     rcases at_.roots st0 H.state r mem p place with rfl | ⟨_, _, rfl⟩ | ⟨y, points⟩
-    · rw [at_.own] at root
-      exact away r mem root
+    · cases constant : constantOfRoot r.1 with
+      | none =>
+        rw [rootPlace_binding _ constant, at_.own] at root
+        exact away r mem root
+      | some c =>
+        rw [rootPlace_of _ constant] at root
+        obtain ⟨_, _, eq⟩ := root
+        cases eq
     · obtain ⟨_, _, eq⟩ := root
       cases eq
     · obtain ⟨_, _, eq⟩ := root

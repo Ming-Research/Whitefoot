@@ -684,7 +684,8 @@ theorem Ended.recorded (reads : R.Reads src) {d : SourcePt} (plain : d.caller = 
     let base : SPt := { fn := g.name, pos := [], tag := "entry" }
     let chain := entryChain (σ := R.setting src) ((R.stateParams src).localInvariant g) g
     have whole : ∀ x ∈ ((base, Into.entry sig) :: chain.1 ++
-        [(SPt.of (entryOf g), Into.step chain.2.1.1 chain.2.1.2)]), SymCode.into (R.symbolic src) x.1 = x.2 := by
+        [(SPt.of (entryOf g), Into.step chain.2.1.1
+          (chain.2.1.2 ++ bodyConstants (R.setting src) (R.params src) (R.source src) g))]), SymCode.into (R.symbolic src) x.1 = x.2 := by
       intro x hx
       apply into_entry (table_nodup R src reads)
       rw [symbolic_table]

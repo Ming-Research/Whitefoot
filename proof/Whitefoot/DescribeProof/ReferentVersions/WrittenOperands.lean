@@ -36,7 +36,17 @@ theorem binding_change (laws : StateLaws σ) (wf : WF S)
   · rw [(perform_quiet laws wf act formed quiet).1.roots] at mem
     exact .inl mem
   cases act with
-  | constant => exact (Bool.false_ne_true edge).elim
+  | constant name k =>
+    have formed' : (S.fresh name && S.constantFormed k) = true := formed
+    obtain ⟨_, _, found, _, _, root, node⟩ := ValueActs.constantFormed_spec (Bool.and_eq_true_iff.1 formed').2
+    have made := ValueActs.constRoot_spec laws wf.wellFormed found root node
+    have grown : JoinStages.Grows (S.constRoot k) (S.perform (.constant name k)) :=
+      DescribeProof.RootTypes.constant_grows S name k
+    rw [grown.roots] at mem
+    rcases made.roots _ mem with old | new
+    · exact .inl old
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj new
+      exact .inr (.inl ⟨_, node?_of_mem wt.nodup (grown.nodes.subset made.node), trivial⟩)
   | leave => exact .inl (List.mem_filter.mp mem).1
   | through ref place wk ver =>
     obtain ⟨_, _, past⟩ := past_through (place := place) (wk := wk) wf (through_formed wf formed)

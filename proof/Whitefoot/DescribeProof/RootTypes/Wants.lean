@@ -257,7 +257,7 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     obtain ⟨ty, ht, want⟩ := at_ hv
     rw [ht, want.binding hb _ _ map]
   refine ⟨bindings, roots_referent reads hf map bindings fun b hb ver hv => ?_, fun m hm x hx mem ver hv => ?_,
-    fun c used ver hv => ?_⟩
+    fun c used ver hv => ?_, fun c ver hv => ?_⟩
   · obtain ⟨ty, ht, want⟩ := at_ hv
     obtain ⟨t, fixed, refers⟩ := want.referent b hb rfl
     rw [ht, fixed _ _ map, Option.bind_some, refers]
@@ -270,6 +270,8 @@ theorem roots_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     rw [ht, is mem]
   · obtain ⟨ty, ht, want⟩ := at_ hv
     rw [ht, map.constant used, want.constant c rfl]
+  · obtain ⟨ty, ht, want⟩ := at_ hv
+    rw [ht, want.constant c rfl]
 
 /-! ## The roots an act may give a type -/
 

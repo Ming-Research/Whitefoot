@@ -130,7 +130,8 @@ theorem built {sig : EntrySig σ} (entry : sp.entry f = some sig) :
   obtain ⟨first,last⟩ := chain (σ := σ) f (sp.localInvariant f) E "entry" (entryWith f).2
     (E,[]) 0 [] batch_nil table_nil
   refine table_append (table_append (table_append (table_append
-    (table_cons trivial (table_append first (table_cons last table_nil))) ?_) ?_) ?_) ?_
+    (table_cons trivial (table_append first (table_cons (batch_append last (batch_map fun _ => rfl)) table_nil)))
+      ?_) ?_) ?_) ?_
   · intro y hy
     have raw : ∀ e ∈ liveEdges prm sp src f, Table (chainOf f (sp.localInvariant f) e).2.1 :=
       fun e he => (on_chain (prm := prm) (sp := sp) (src := src) (f := f)

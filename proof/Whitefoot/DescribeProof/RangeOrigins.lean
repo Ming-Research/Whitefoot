@@ -155,7 +155,20 @@ theorem reading_own (accepts : R.Accepts src) (reads : R.Reads src) (laws : Stat
       rw [back none_] at at_
       cases at_
     obtain ⟨b, hb, eq⟩ : ∃ b ∈ bindingRoots f, r = referentName b := by
-      rcases AtomicPoints.root_open R src accepts reads laws hf fn caller state has
+      have off : constantOfRoot r = none := by
+        cases is' : constantOfRoot r with
+        | none => rfl
+        | some c =>
+          have root := constantOfRoot_some is'
+          subst root
+          have folded := typed.folded c ver at_
+          rw [ty] at folded
+          obtain ⟨⟨tc, k⟩, known, same⟩ := Option.map_eq_some_iff.1 folded.symm
+          have same : tc = t := same
+          subst same
+          rw [(reads.constants c tc k known).1] at refers
+          cases refers
+      rcases AtomicPoints.root_open R src accepts reads laws hf fn caller state has off
           (by rw [is]; exact Option.some_ne_none _) with ⟨x, hx, eq⟩ | ⟨q, ⟨s, x, target, stands, kind, targets, eq⟩, _⟩
       · exact ⟨x, List.mem_append_left _ hx, eq⟩
       · have own : atomicTargets s.stmt = atomicTargets s := by

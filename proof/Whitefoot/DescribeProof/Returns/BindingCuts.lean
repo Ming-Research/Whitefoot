@@ -101,19 +101,24 @@ private theorem through_value (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨_, walk⟩ := continuation_walks accepts reads laws at_
   exact walk.calm_of_not_declare mem fun _ _ _ _ eq => by cases eq
 
-/-- Direct writes never use a referent name. The caller's formal names
-survive argument evaluation, the call and the prefix before the write. -/
+/-- Direct writes never use a referent name, and a formed one reaches no constant. The
+caller's formal names survive argument evaluation, the call and the prefix before the write. -/
 private theorem direct_binding (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src))
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     {first rest : List (Act (R.setting src))} {r path kind ver}
     (cut : after = first ++ .write r path kind ver :: rest)
-    (prefixFormed : (callContinuation (R.setting src) (st.applyAll before) info).actsFormed first = true) :
+    (prefixFormed : (callContinuation (R.setting src) (st.applyAll before) info).actsFormed first = true)
+    (written : (Act.write r path kind ver).formedIn
+      ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) = true) :
     ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first).formal? r = none ∧
       referentBinding r = none := by
   obtain ⟨_, walk⟩ := continuation_walks accepts reads laws at_
   have mem : Act.write r path kind ver ∈ after := by rw [cut]; exact List.mem_append_right _ List.mem_cons_self
-  have binding : referentBinding r = none := (walk.writes mem).2.1
+  have plain : constantOfRoot r = none := by
+    simp only [Act.formedIn, Bool.and_eq_true] at written
+    exact State.writtenKept_plain written.1.2.2
+  have binding : referentBinding r = none := (walk.writes mem).2.1.own plain
   have wf := accepted_wellFormed R src accepts reads laws
   have known := FormsProof.states_referents laws (acceptedCodeFormed R src accepts reads) wf _ _ at_.state
   have w := StateProof.Extend.wellFormed_iff.mp (wf _ _ at_.state)
@@ -159,13 +164,13 @@ theorem whole_binding_destination (accepts : R.Accepts src) (reads : R.Reads src
   rw [cut] at closed
   have shut : Opening.Closed first := fun act mem => closed act (List.mem_append_left _ mem)
   have placed := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
-  obtain ⟨ordinary, binding⟩ := direct_binding accepts reads laws at_ cut formed.1
+  have ok := formed.2
+  rw [State.actsFormed, Bool.and_eq_true] at ok
+  obtain ⟨ordinary, binding⟩ := direct_binding accepts reads laws at_ cut formed.1 ok.1
   intro S
   refine ⟨binding, ?_⟩
   have here : u.place r = some (Place.binding g.readAct r) :=
     (congrFun (cov.2.1.trans placed) r).trans (FormsProof.reading_place binding)
-  have ok := formed.2
-  rw [State.actsFormed, Bool.and_eq_true] at ok
   have write : (Act.write r [] (.value x) ver).formedIn S = true := ok.1
   simp only [Act.formedIn, Bool.and_eq_true] at write
   obtain ⟨_, root⟩ := version_of_captured (st := S) (r := r) write.1.1.1.1.2
@@ -209,7 +214,7 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
   rw [cut] at closed
   have shut : Opening.Closed first := fun act mem => closed act (List.mem_append_left _ mem)
   have placed := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
-  obtain ⟨ordinary, binding⟩ := direct_binding h.accepts h.reads h.laws at_ cut formed.1
+  obtain ⟨ordinary, binding⟩ := direct_binding h.accepts h.reads h.laws at_ cut formed.1 written.1
   exact binding_writeback reaches outside (fun x => .inl (congrFun placed x)) h.laws cov
     (formed_rooted written.1 rfl) ordinary binding path kind ver
 

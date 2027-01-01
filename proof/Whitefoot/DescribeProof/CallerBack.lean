@@ -47,7 +47,11 @@ theorem ended_reference {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   | some ts =>
     obtain ⟨a, x, eq⟩ := StackOrder.referenceAfterRow (R := Q.run) owned (Realized.run_running.mpr run) ran root targets
     rcases origin.roots st state r mem p loc with own | ⟨o, _, rfl⟩ | ⟨z, points⟩
-    · exact own
+    · cases constant : constantOfRoot r.1 with
+      | none => rw [own, rootPlace_binding _ constant]
+      | some c =>
+        rw [own, rootPlace_of _ constant] at eq
+        cases eq
     · cases eq
     · obtain ⟨t, sel⟩ := ReferenceNames.selects_some targets
       have ne : a ≠ k.act := fun same => away x (by rw [eq, same])

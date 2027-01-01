@@ -135,14 +135,14 @@ variable (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : Sourc
 
 /-- Each act of the list is one an edge of the function's makes from there. -/
 def OfEdge (x : SPt × List (Act σ)) : Prop :=
-  ∀ a ∈ x.2, ∃ e, e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧ At e x.1 ∧ Makes e a
+  ∀ a ∈ x.2, (∃ name k, a = .constant name k) ∨ ∃ e, e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧ At e x.1 ∧ Makes e a
 
 variable {prm sp src f}
 
 theorem Lists.ofEdge {e : SymEdge σ} (mem : e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f))
     {x : SPt × List (Act σ)} (h : Lists (At e) (Makes e) x) : OfEdge prm sp src f x := by
   obtain ⟨here, fn, caller, _⟩ := edge_at prm sp src f mem
-  exact fun a ha => ⟨e, here, fn, caller, h.1, h.2 a ha⟩
+  exact fun a ha => .inr ⟨e, here, fn, caller, h.1, h.2 a ha⟩
 
 theorem ofEdge_none {x : SPt × List (Act σ)} (h : Lists (fun _ => True) (fun _ => False) x) : OfEdge prm sp src f x :=
   fun a ha => (h.2 a ha).elim
@@ -190,7 +190,11 @@ theorem part_acts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
         · exact (quiet { fn := f.name, pos := [], tag := "entry" } "entry" (entryWith f).2).1 t ht x hx
       · cases List.mem_singleton.1 ht
         cases List.mem_singleton.1 hx
-        exact (quiet { fn := f.name, pos := [], tag := "entry" } "entry" (entryWith f).2).2
+        intro a ha
+        rcases List.mem_append.1 ha with ha | ha
+        · exact (quiet { fn := f.name, pos := [], tag := "entry" } "entry" (entryWith f).2).2 a ha
+        · obtain ⟨_, _, rfl⟩ := List.mem_map.1 ha
+          exact .inl ⟨_, _, rfl⟩
     · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
       · exact ((chain e he).1 t raw x hx).ofEdge (live_edge he).1
       obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
@@ -285,7 +289,8 @@ end Function
 /-! ## The program's code -/
 
 /-- Each act of a list the code has at a point is one an edge of a function makes
-from there, or one after the edge's call. -/
+from there, or one after the edge's call, or one that gives a constant its root at
+the function's entry. -/
 theorem act_edge {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) {p : SPt} {st : Option (State (R.setting src))}
     {acts : List (Act (R.setting src))} (mem : (p, st, acts) ∈ (R.symbolic src).transfers (R.derives src)) :
@@ -334,7 +339,8 @@ theorem atomic_act {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) 
     {root ver : String} {ty : (R.setting src).Ty} {site : String} (act : Act.atomic root ver ty site ∈ acts) :
     ∃ x target, (x, target) ∈ atomicTargets s0.stmt ∧ root = rootOf p.pos x := by
   obtain ⟨g, hg, from_⟩ := act_edge accepts reads laws mem
-  obtain ⟨e, he, efn, ecaller, ⟨sameFn, samePos, samePhase⟩, makes⟩ := from_ _ act
+  rcases from_ _ act with ⟨_, _, other⟩ | ⟨e, he, efn, ecaller, ⟨sameFn, samePos, samePhase⟩, makes⟩
+  · cases other
   rw [SPt.of_plain caller, SPt.of_plain ecaller] at sameFn samePos samePhase
   have sameFn : p.fn = e.src.fn := sameFn
   have samePos : p.pos = e.src.pos := samePos

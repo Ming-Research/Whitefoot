@@ -29,7 +29,8 @@ theorem no_effect {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (
     ∀ act ∈ acts, writesEffect act = false := by
   obtain ⟨g, hg, from_⟩ := act_edge accepts reads laws mem
   intro act here
-  obtain ⟨e, he, _, _, _, makes⟩ := from_ act here
+  rcases from_ act here with ⟨_, _, rfl⟩ | ⟨e, he, _, _, _, makes⟩
+  · rfl
   rcases makes with made | ⟨c, called, after⟩
   · by_cases first : prodAt g.body e.src.pos = some "atomic_stmt" ∧ e.src.phase = 0
     · obtain ⟨s0, stands, kind⟩ := Option.map_eq_some_iff.1 first.1

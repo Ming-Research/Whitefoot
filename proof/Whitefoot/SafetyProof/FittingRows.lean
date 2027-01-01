@@ -221,6 +221,8 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
     under := fun {p} s fit => fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
     state := fun o => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
       fun _ eq => (by cases eq)⟩
+    constant := fun x => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
+      fun _ eq => (by cases eq)⟩
     homed := by
       intro n reached
       refine fit_binding ?_ fun own => own
@@ -344,6 +346,8 @@ theorem header_fits (fns : SourceNames.Fns c.base.source) (plain : f.point.calle
     { under := fun {p} s fit => fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
       own := ?_
       state := fun o => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
+        fun _ eq => (by cases eq)⟩
+      constant := fun x => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
         fun _ eq => (by cases eq)⟩
       hidden := fun _ _ => trivial
       slot := fun _ => trivial

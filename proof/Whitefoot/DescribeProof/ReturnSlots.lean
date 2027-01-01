@@ -440,8 +440,13 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have run : RunningFrame (R.started src start received) env m s now f :=
     ⟨reach, live, found, due, mode, callers, resumed⟩
   intro r mem p loc v get ref
-  rcases origin.roots st state r mem p loc with own | ⟨o, _, rfl⟩ | ⟨z, points⟩
-  · exact own
+  rcases origin.roots st state r mem p loc with rfl | ⟨o, _, rfl⟩ | ⟨z, points⟩
+  · cases constant : constantOfRoot r.1 with
+    | none => rw [rootPlace_binding _ constant]
+    | some c =>
+      rw [rootPlace_of _ constant] at get
+      rw [constant_owned (Realized.run_at.mp owned.2.2.1) get] at ref
+      cases ref
   · rw [StackOrder.object_owned owned (k := .shared) (o := o) get] at ref
     cases ref
   · rw [Parameters.pointed_owned owned (Realized.run_running.mpr run) resumed (origin.given z p points) get] at ref

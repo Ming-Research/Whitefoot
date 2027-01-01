@@ -228,7 +228,7 @@ theorem reached_of_edge {w : Witness R} {permits : HostPermits} {m : Machine Sou
         rw [eq_of_beq eq, ref] at name
         cases name
       rw [placeKept _ off, reading_place ref, own]
-      simp
+      exact Bool.or_eq_true_iff.2 (.inr (beq_self_eq_true _))
   -- The way.
   obtain ⟨used, took, to_, records, tookThere, carried⟩ := legs_way (act := f.readAct) (t := t) (ends := ends)
     known.laws known.formed known.states parts stays legs state taken leftIn placed holds

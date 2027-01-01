@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.AlikeContents
+public import Whitefoot.DescribeProof.ConstantsPlaced
 public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.DescribeProof.Forms.Acts
 public import Whitefoot.DescribeProof.Forms.Points
@@ -12,11 +13,14 @@ public import Whitefoot.StateProof.Measures
 
 An activation's first arrival stands at the first point of its function, and
 the code comes there from the function's entry past the invariant statements
-before that point (`buildFn`). None of those transfers has an act, so the way
-has one arrival, the machine's own (`entry_way`).
+before that point (`buildFn`). Of those transfers only the last has acts, which
+give the constants the body names their roots (`bodyConstants`) and change
+nothing of the arrival. So the way has one arrival, the machine's own
+(`entry_way`).
 
 - `entry_state`, `invariant_state`: each state on that way has the roots, the
-  names and the known references of the entry's (`QuietWF`).
+  names and the known references of the entry's (`QuietWF`), and the state at the
+  first point besides them the constants' roots (`ConstantsPlaced.EntryLike`).
 - `entry_follows`: each root there is at its version at entry, so the versions
   of the referents are what the store holds: the snapshot a formal's
   agreement compares is the entry store, and that is the store here.
@@ -137,13 +141,25 @@ theorem ordinary_follows {st : State σ} {a : ArrivalAt σ} {v : SValuation} {r 
 /-- At a point before the body's first act each version is what the store
 holds. -/
 theorem entry_follows {sig : EntrySig σ} (formed : sig.formed = true) {st : State σ}
-    (like : QuietWF (entryRoots σ sig) st) {a : ArrivalAt σ} {v : SValuation} (same : a.entry = a.store)
+    (like : ConstantsPlaced.EntryLike (entryRoots σ sig) st) {a : ArrivalAt σ} {v : SValuation}
+    (same : a.entry = a.store)
     (covers : CoversUnder σ st a v) : versionsFollow σ st v a = true := by
   rw [versionsFollow_eq]
   refine List.all_eq_true.2 fun x mem => ?_
   obtain ⟨r, ver⟩ := x
   obtain ⟨p, place, agrees⟩ := covers.2.2.2.1 (r, ver) mem
-  have version : ver = entryVerName r := (entryRoots_root_mem formed (like.1.roots ▸ mem)).1
+  rcases like.roots _ mem with own | ⟨c, root⟩
+  rotate_left
+  · have root : r = State.constRootName c := root
+    subst root
+    have formal := like.constant_own formed c
+    unfold rootFollows
+    dsimp only at place agrees ⊢
+    rw [formal]
+    dsimp only
+    rw [ordinary_follows place formal agrees]
+    rfl
+  have version : ver = entryVerName r := (entryRoots_root_mem formed own).1
   subst version
   unfold rootFollows
   dsimp only at place agrees ⊢
@@ -273,40 +289,51 @@ theorem moment_first {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 def entryPt (g : SourceFn) : SPt := { fn := g.name, pos := [], tag := "entry" }
 
 /-- Past the invariant statements a walk meets before the point `q`, with no
-act on the way, the arrival stays the one at its start, and the states stay
-like the first. -/
+act before the last transfer's, the arrival stays the one at its start, and the
+states stay like the first. `ends` says what the acts `last` of the last transfer
+make of such a state. -/
 theorem chain_way (laws : StateLaws (R.setting src)) (accepts : R.Accepts src) (reads : R.Reads src)
     {base : State (R.setting src)} {f : SourceFn} {inv : SPos → Option LocalInvariant} {b q : SPt}
     {stq : State (R.setting src)} (state : R.stateAt src q = some stq) {a : ArrivalAt (R.setting src)}
-    {passes : SPt → ArrivalAt (R.setting src) → Prop} (passing : ∀ p, passes p a) :
+    {passes : SPt → ArrivalAt (R.setting src) → Prop} (passing : ∀ p, passes p a)
+    {last : List (Act (R.setting src))} {Like : State (R.setting src) → Prop}
+    (ends : ∀ st inputs, QuietWF base st → st.actsFormed last = true →
+      Like (st.applyAll last) ∧ ∃ out, ActsTaken (R.setting src) st last a a inputs out)
+    (measured : ∀ st, Like st → Like st.readMeasures) :
     ∀ (passed : List Passed) (start : SPt) (j : Nat) (pts : List (SPt × Into (R.setting src) SPt)),
       (∀ x ∈ (passChain f inv b "entry" (start, []) passed j pts).1, x ∈ (R.symbolic src).table) →
       SymCode.into (R.symbolic src) q = .step (passChain f inv b "entry" (start, []) passed j pts).2.1.1
-        (passChain f inv b "entry" (start, []) passed j pts).2.1.2 →
+        ((passChain f inv b "entry" (start, []) passed j pts).2.1.2 ++ last) →
       ∃ st, R.stateAt src start = some st ∧ ∀ inputs, QuietWF base st →
-        QuietWF base stq ∧ ∃ to_, R.StepWay src passes start a inputs q a to_ := by
+        Like stq ∧ ∃ to_, R.StepWay src passes start a inputs q a to_ := by
   have ordered := (acceptedCodeFormed R src accepts reads).1
-  have stop : ∀ start, SymCode.into (R.symbolic src) q = .step start [] →
+  have stop : ∀ start, SymCode.into (R.symbolic src) q = .step start last →
       ∃ st, R.stateAt src start = some st ∧ ∀ inputs, QuietWF base st →
-        QuietWF base stq ∧ ∃ to_, R.StepWay src passes start a inputs q a to_ := by
+        Like stq ∧ ∃ to_, R.StepWay src passes start a inputs q a to_ := by
     intro start into
     have made := state_made ordered state
     rw [into] at made
     simp only [transfer, transferRule, Option.map_eq_some_iff] at made
     obtain ⟨_, ⟨st, there, rfl⟩, eq⟩ := made
-    refine ⟨st, there, fun inputs like => ⟨?_, inputs, .last _ _ _ _ _ _
-      (.step start q [] st a a inputs inputs into there (.nil _ _ _)) (passing q)⟩⟩
-    rw [← eq]
-    exact measures_state laws like
+    have formed : st.actsFormed last = true := by
+      obtain ⟨_, _, here⟩ := formed_into (acceptedCodeFormed R src accepts reads) state
+      rw [into] at here
+      change ((R.stateAt src start).map (·.actsFormed last)).getD true = true at here
+      rw [there] at here
+      exact here
+    refine ⟨st, there, fun inputs like => ?_⟩
+    obtain ⟨more, out, taken⟩ := ends st inputs like formed
+    exact ⟨eq ▸ measured _ more, out, .last _ _ _ _ _ _
+      (.step start q last st a a inputs out into there taken) (passing q)⟩
   intro passed
   induction passed with
   | nil =>
     intro start j pts _ into
-    exact stop start (by simpa only [passChain] using into)
+    exact stop start (by simpa only [passChain, List.nil_append] using into)
   | cons p rest ih =>
     intro start j pts listed into
     cases p with
-    | header q' => exact stop start (by simpa only [passChain] using into)
+    | header q' => exact stop start (by simpa only [passChain, List.nil_append] using into)
     | invariant ipos =>
       cases found : inv ipos with
       | none =>
@@ -338,9 +365,9 @@ theorem chain_way (laws : StateLaws (R.setting src)) (accepts : R.Accepts src) (
         simp only [transfer, transferRule, Option.map_eq_some_iff] at made
         obtain ⟨_, ⟨st, there, rfl⟩, eq⟩ := made
         refine ⟨st, there, fun inputs like => ?_⟩
-        obtain ⟨last, to_, way⟩ := more (FromInput (st.applyAll []) a inputs)
+        obtain ⟨like, to_, way⟩ := more (FromInput (st.applyAll []) a inputs)
           (eq ▸ invariant_state laws like i s!"invariant {ipos}")
-        exact ⟨last, to_, .more start v q a a a inputs _ to_
+        exact ⟨like, to_, .more start v q a a a inputs _ to_
           (.invariant v start [] i s!"invariant {ipos}" st a a inputs inputs here there (.nil _ _ _)) (passing v)
           tagged way⟩
 
@@ -387,10 +414,20 @@ theorem entry_way (laws : StateLaws (R.setting src)) (validity : ReadsTrace (R.s
   have last : SymCode.into (R.symbolic src) (SPt.of (entryOf g)) = _ :=
     into_entry (table_nodup R src reads) (listed (_, _) (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))))))
+  have reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m :=
+    ClauseReads.reaches_of_mem ex List.mem_cons_self
   obtain ⟨st, there, way⟩ := chain_way (base := entryRoots (R.setting src) sig) (f := g)
     (inv := (R.stateParams src).localInvariant g) (b := entryPt g) laws accepts reads state
     (a := R.reading src m prior s f) (passes := R.ValidIn src f.readAct m.view [])
-    (valid_newest validity m prior s f) (entryWith g).2 (entryPt g) 0 [] (fun x hx => listed x
+    (valid_newest validity m prior s f) (last := bodyConstants (R.setting src) (R.params src) (R.source src) g)
+    (Like := ConstantsPlaced.EntryLike (entryRoots (R.setting src) sig))
+    (fun st inputs like formed' => ConstantsPlaced.constants_taken laws formed (fun c => FormsProof.reading_constant c)
+      (fun k ty folded known => by
+        obtain ⟨-, w, bound, typed, int⟩ := reads.constants k ty folded known
+        exact ⟨w, typedConstant typed, int, ClauseReads.constants_stand reach bound⟩)
+      (fun x => "body constant " ++ x) (usedConstantNames (R.setting src) (R.params src) (R.source src) g) st inputs
+      (ConstantsPlaced.entryLike_quiet formed like) formed')
+    (fun _ like => ConstantsPlaced.entryLike_measures laws like) (entryWith g).2 (entryPt g) 0 [] (fun x hx => listed x
       (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_left _ (List.mem_cons_of_mem _ hx))))))) last
   have made := state_made (acceptedCodeFormed R src accepts reads).1 there

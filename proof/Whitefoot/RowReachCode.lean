@@ -28,6 +28,7 @@ variable {T : Place → Prop} {N : String → Prop} {Got : ObjId → Prop} {c : 
 structure Supplied (c : SiteCode) (T : Place → Prop) (N : String → Prop) (pt : SourcePt) (act : ActId) : Prop where
   under : ∀ {p : Place} (s : Path), T p → T ⟨p.root, p.path ++ s⟩
   state : ∀ o, T ⟨.state o, []⟩
+  constant : ∀ x, T ⟨.constant x, []⟩
   homed : Homed T pt.inside act N
   hidden : ∀ (x : String) (pos : SPos), N (hiddenName x pos)
   slot : ∀ i : Nat, N s!"#list{i}"
@@ -75,6 +76,7 @@ theorem Supplied.own (G : Supplied c T N pt act) (out : pt.inside = none) : Name
     have at_ := G.homed x h
     rw [out] at at_
     exact at_
+  constant := G.constant
   state := G.state
   hidden := G.hidden
   slot := G.slot
@@ -96,6 +98,7 @@ theorem Supplied.member (G : Supplied c T N pt act) {w : MemberAt} (role : pt.ca
     show T (w.place act (Place.binding act x))
     rw [place_own]
     exact at_
+  constant := G.constant
   state := G.state
   hidden := G.hidden
   slot := G.slot
@@ -133,7 +136,7 @@ theorem rowAt_reach {σ : StateSetting} {sp : SourceStateParams σ} {bound : Lis
           · split
             · rename_i first
               exact memberCallRow_reach reads fun f pi fn info =>
-                ⟨G.under, fun {x} listed => G.call a role (beq_iff_eq.mp first) f pi fn info x listed⟩
+                ⟨G.under, fun {x} listed => G.call a role (beq_iff_eq.mp first) f pi fn info x listed, G.constant⟩
             · exact source_outside role
         · exact source_outside role
       | member w =>

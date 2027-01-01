@@ -55,6 +55,25 @@ theorem pass_guard (f : SourceFn) (inv : SPos → Option LocalInvariant) (base :
           intro eq
           exact (h eq).partition (fun a ha => by cases a <;> first | rfl | exact absurd ha (by simp [lets]))
 
+/-- A chain from a point apart from `p`, past invariants apart from it, ends at a point
+apart from it. -/
+theorem pass_apart (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt)
+    (label : String) (apart : ∀ j : Nat, p ≠ { base with tag := s!"{label} invariant {j}" }) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+      p ≠ start.1 → p ≠ (passChain f inv base label start passed j pts).2.1.1 := by
+  intro passed
+  induction passed with
+  | nil => exact fun start j pts h => by simpa only [passChain] using h
+  | cons pass rest ih =>
+    intro start j pts h
+    cases pass with
+    | header q => simpa only [passChain] using h
+    | invariant ipos =>
+      rw [passChain]
+      cases inv ipos with
+      | none => exact ih _ _ _ h
+      | some i => exact ih _ (j + 1) _ (apart j)
+
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
 
 def GuardEdges (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (p : SPt) (r : String) : Prop :=
@@ -129,7 +148,10 @@ theorem table_guard (zero : tagClass p.tag = 0) (edges : GuardEdges prm sp src f
           exact True.intro
         · exact walked.1 _ ht
       · cases List.mem_singleton.1 ht
-        exact walked.2
+        exact fun same => absurd same (pass_apart (σ := σ) f (sp.localInvariant f)
+          { fn := f.name, pos := [], tag := "entry" } "entry"
+          (fun j => tagged_apart zero (tagClass_entryInvariant j) (by decide)) (entryWith f).2
+          ({ fn := f.name, pos := [], tag := "entry" }, []) 0 [] (tagged_apart zero tagClass_entry (by decide)))
     · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
       · exact (chain e he).1 t raw
       obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
