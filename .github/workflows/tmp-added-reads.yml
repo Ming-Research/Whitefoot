@@ -23,6 +23,7 @@ jobs:
           git diff --no-color
           git checkout -q -- compiler
       - name: Build the compilers
+        id: build
         run: |
           mkdir -p /tmp/wf
           for side in after lost judged unfixed; do
@@ -35,6 +36,7 @@ jobs:
             esac
             perl .github/run-check.pl probe/$side cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
             cp "$(find . -path '*gate/whitefootc' -type f | head -1)" /tmp/wf/$side
+            [ $side != after ] || /tmp/wf/after tests/programs/parallel/added_reads.wf -o /tmp/wf/checked
           done
           rm -rf compiler/src; git checkout -q HEAD -- compiler/src; git status --short
       - name: Shapes
@@ -62,13 +64,13 @@ jobs:
           ls tests/programs/*.wf tests/programs/*/*.wf | xargs -P 4 -n 1 sh /tmp/ledger.sh || true
           echo "COMPARED $(ls /tmp/wf/*.after.txt | wc -l), with lines $(find /tmp/wf -name '*.after.txt' -size +0 | wc -l)"
       - name: Test
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- added_reads lowering::rewrite ir::validate permission receipts indexed overlap parallel
       - name: Lint
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: perl .github/run-check.pl probe/lint make -C compiler lint
       - name: Marks withheld from nested loops
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           sed -i 's/(&indexed, &held, &sequential),/(\&indexed, \&held, \&[]),/' compiler/src/lowering/rewrite/expand/chunks.rs
           git diff --stat

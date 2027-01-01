@@ -440,7 +440,7 @@ fn callee_guarded() -> wrong: Bool pure {
   let cells = array_filled::<u64, 16>(value: 0_u64);
   for (i in 0_u64..16_u64) {
     append_gate(t: &t, i: i);
-    if i < 16_u64 {
+    if t[i].flags == 0_u64 {
       gated_row(t: &t, i: i);
     }
     field_row(cells: &cells, i: i);
