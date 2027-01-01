@@ -796,7 +796,7 @@ open Kernel Kernel.SiteSteps
 
 /-- Neither reading the endpoints nor installing the private counter
 adds a node that consults a root's placement. -/
-example {src : Source} (rules : SiteRules src) {s : SiteState src} (wf : StateProof.WF s)
+example {src : Source} (rules : SiteRules src) {s : SiteState src} (wf : StateProof.Extend.WF s)
     (derive : SiteState src → Obligation → Bool) (h : HeaderInfo) :
     (header _ derive s (alone h)).nodeRoots = s.nodeRoots :=
   MemberEntry.privateRoots rules wf derive h
