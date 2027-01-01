@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.EdgePoints
-public import Whitefoot.DescribeProof.Expressions.ExchangeComposition
+public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
 
 /-!
 # The operands of an exchange at the acts of its edge [OP-11]
@@ -80,6 +80,15 @@ end Acts
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+
+/-- The point information from the induction on transfers. The read
+has not yet happened. Neither its value nor its destination is an input. -/
+def ReadPoints (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → ∀ (q : PlaceAt) name act, q.reading name = some act →
+    ∀ acc rest st a held, InRow R src m prior s f acc (act :: rest) st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v →
+      (∃ A, AliveNumbers st v a A) ∧ HeldReferences.TypedAt st v a
 
 /-- The points of both reads, including selections reached through a call. -/
 theorem readPoints_of (covered : RunsCovered) (formed : AcceptedCodeFormed)

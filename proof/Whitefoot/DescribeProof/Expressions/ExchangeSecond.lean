@@ -209,7 +209,7 @@ theorem ExchangePrefix.settled (c : ExchangePrefix u)
     (one : (c.T.targetsOf c.T.nodes.length c.ref).filter
       (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
     (place : throughPlace (R.setting src) c.T c.v u.endWalk.store c.ref t u.r.path = some u.q) :
-    t.entriesLength = false ∧ c.T.placesKnown c.ref = true ∧ ∃ g tr ty,
+    t.writable = true ∧ c.T.placesKnown c.ref = true ∧ ∃ g tr ty,
       contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some g ∧
       c.T.tyOf (c.T.canon c.ref) = some tr ∧ (R.setting src).referent tr = some ty ∧
       selectedPlace (R.setting src) u.endWalk.store (contentIndex (evalAll (R.setting src) c.v c.T)) ty g
@@ -224,13 +224,13 @@ theorem ExchangePrefix.settled (c : ExchangePrefix u)
   have known := placesKnown_before h.laws wf (acts := [u.c]) (by simp [State.actsFormed,form]) typed
     (placesKnown_act (path := u.r.path) (ref := c.ref) rfl (RootTypes.formed_cons tail).1)
   have canon := canon_of_has wf (has_of_tyOf typed)
-  have unmarked := exchange_unmarked h.laws wf form c.via (RootTypes.formed_cons tail).1 typed one
+  have writable := exchange_second_writable h.laws wf form c.via (RootTypes.formed_cons tail).1 typed one
   obtain ⟨_,only,settled⟩ := tracked_name canon (tracked.ordinary (fun t' eq => by
     rw [targetsOf_canon _ canon,one] at eq
     cases eq
-    exact unmarked)) content typed refer known
+    exact writable_ordinary writable)) content typed refer known
   cases (List.cons.inj (one.symm.trans only)).1
-  exact ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩
+  exact ⟨writable,known,g,tr,ty,content,typed,refer,sel,settled⟩
 
 /-- Where the first write is of a whole root and the second place is below it, the second is
 that root too. The version holds the second value there, so it has a place for it. -/
@@ -328,7 +328,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
   have priorMem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
     (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
   by_cases same : t.root = c.root
-  · obtain ⟨unmarked,_,_,_,_,content',typed',refer',sel',settled⟩ :=
+  · obtain ⟨writable,_,_,_,_,content',typed',refer',sel',settled⟩ :=
       c.settled h (c.tracks h srcs.live srcs.tracked) only place
     obtain ⟨_,led⟩ := exchange_first_reached h.laws wf srcs.live u.wc form c.taken c.before c.cv dest
     have got := ownedAt_some u.qy
@@ -375,7 +375,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
       · rw [same,c.write.rooted.canon,exchange_range_same h.laws wf c.write loc u.safe has_ indices addr
           (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
             (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
-          (fun nil => c.whole_points h nil only same ne unmarked content' typed' settled.at_ addr)]
+          (fun nil => c.whole_points h nil only same ne (writable_ordinary writable) content' typed' settled.at_ addr)]
         rfl
       let U := c.T.perform u.c
       by_cases empty : (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs = []
@@ -412,7 +412,7 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u) (know : FormalsApart.Run
   obtain ⟨form,_⟩ := RootTypes.formed_cons acts
   obtain ⟨dest,second⟩ := c.named c.v c.before c.cv
   obtain ⟨⟨t,one,place⟩,valid,resolves⟩ := second.2 c.ref c.via
-  obtain ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩ :=
+  obtain ⟨writable,known,g,tr,ty,content,typed,refer,sel,settled⟩ :=
     c.settled h (c.tracks h srcs.live srcs.tracked) one place
   have temp : c.T.temporaryReference (c.T.canon c.ref) = true := by
     have reads := c.reads
@@ -447,7 +447,7 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u) (know : FormalsApart.Run
     exact kept
   by_cases own : c.T.formal? t.root = none
   · exact exchange_temporary_root h.laws wf c.write c.cv srcs.live c.put c.same u.safe empty resolves
-      valid known content typed refer one sel own unmarked slots
+      valid known content typed refer one sel own writable slots
   intro x mem
   obtain ⟨here,_⟩ := paths x mem
   have off : u.p.covers x.1 = true → u.p = x.1 := by

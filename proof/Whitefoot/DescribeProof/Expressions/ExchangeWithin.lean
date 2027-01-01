@@ -142,7 +142,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
     heldWithin (R.setting src) (c.T.perform u.c) c.z t (t.capture.source ((c.T.perform u.c).canon c.ref)) = true := by
   obtain ⟨wf, _⟩ := c.edge.formed h.accepts h.reads h.laws
   obtain ⟨⟨t', only, place⟩, valid, resolves⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
-  obtain ⟨unmarked, known, g, tr, ty, content, typed, refer, sel, settled⟩ := c.settled h tracked only place
+  obtain ⟨writable, known, g, tr, ty, content, typed, refer, sel, settled⟩ := c.settled h tracked only place
   have has_ := has_of_tyOf typed
   have canon := canon_of_has wf has_
   have keeps : KeepsInputs c.T c.v c.z := fun _ _ => by rw [c.memo]
@@ -157,7 +157,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
     rw [known_canon c.T _ canon]
     exact known
   have named := (names knows (by rw [typed, Option.bind_some, refer]; rfl) t
-    (by rw [targetsOf_canon _ canon]; exact only) g content).ordinary unmarked
+    (by rw [targetsOf_canon _ canon]; exact only) g content).ordinary writable
   have next : OnEdge R src m prior u.s u.f [u.d, .lit u.name .unit u.ty] (c.T.perform u.c) c.b c.after :=
     onEdge_after (xs := [u.c]) (ys := [u.d, .lit u.name .unit u.ty]) c.edge c.taken
   obtain ⟨_, _, later⟩ := SavedPlaces.edge_saved covered formed h free so ways waits plain next c.hz c.cz
@@ -176,7 +176,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : RunsCover
     (FollowsProof.coversUnder_same c.memo c.took c.places c.cv) c.cz
     (saved.captured.quiet wf wf (.refl _) keeps) later.captured c.put has_ spared present
   have same : (c.T.perform u.c).canon c.ref = c.T.canon c.ref := by rw [c.write.rooted.canon]
-  refine SavedPlaces.Sourced.heldWithin (a := c.b) (g := g) h.laws c.write.wf.wellFormed wrote.2 ?_ ?_ ?_ unmarked
+  refine SavedPlaces.Sourced.heldWithin (a := c.b) (g := g) h.laws c.write.wf.wellFormed wrote.2 ?_ ?_ ?_ (writable_ordinary writable)
   · rw [same]
     exact has_of_tyOf ((carry.type has_).trans typed)
   · rw [same]

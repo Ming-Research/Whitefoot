@@ -199,6 +199,30 @@ theorem filled_of_return_points (covered : RunsCovered) (formed : AcceptedCodeFo
   · exact (version_start_point covered formed ways h free so waits listed from_).2
   · exact returned _ _ _ _ origin from_
 
+/-- A continuation reached on return starts with the same typed reference
+information as the other transfers, including references to lengths. -/
+theorem filled_with_numbers (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (waits : ActiveCallTables R src (m :: prior)) : ThroughWritesFilled R src env start m prior := by
+  refine filled_of_return_points covered formed ways h free so waits ?_
+  intro p T b inputs origin outside
+  cases origin with
+  | standing s act state stands => exact (outside (.inl ⟨state, s, act, stands⟩)).elim
+  | inPlace s f edge => exact (outside (.inr ⟨s, f, rfl, edge⟩)).elim
+  | returned s act state trace ended into taken ret entry _ _ _ =>
+    have know := FormalsApart.runsKnown covered formed h.static
+    have keeps := ways R w permits src env start received h free m prior so
+    have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
+    have sources := arguments_held h covered formed free so.execution
+    have valid := returning_validity h covered formed free so.execution
+    have resume := returning_empty_tags h covered formed free so.execution
+    have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keeps) sources types valid
+    exact WithNumbers.continuation_points know h.accepts types (.of_ways keeps) sources valid resume trace ended
+      into state taken ret entry (WithNumbers.standing_points h covered free so know waits types returns
+        ⟨_, trace, .inl rfl⟩)
+
 /-- A surviving binding of the original capture, possibly distinct
 from the parameter that supplied it. -/
 def CaptureHolder {σ : StateSetting} (T : State σ) (u : SValuation) (b : ArrivalAt σ) (d : FormalReads) : Prop :=

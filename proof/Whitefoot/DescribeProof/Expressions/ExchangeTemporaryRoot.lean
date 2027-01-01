@@ -31,7 +31,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
     (typed : S.tyOf (S.canon ref) = some tr) (refer : σ.referent tr = some ty)
     (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [tg])
     (sel : selectedPlace σ a.store (contentIndex (evalAll σ v S)) ty g (path.canonical S.canon) = some q)
-    (ordinary : S.formal? tg.root = none) (length_ : tg.entriesLength = false)
+    (ordinary : S.formal? tg.root = none) (writable : tg.writable = true)
     (slots : ∀ run es ks, g = .range run es ks → ExchangeSlots run.toPlace es) :
     ∀ x ∈ g.typedPlaces ty, (ownedAt b.store x.1).isSome = true ∧
       ∃ u ∈ rootSpots σ T w b tg, LedFrom σ b.store u.1 u.2 x.1 x.2 := by
@@ -58,7 +58,7 @@ theorem exchange_temporary_root (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨u,value⟩ := Option.isSome_iff_exists.1 (paths x mem).1
   obtain ⟨value',there⟩ := exchange_occupied (a := a) (b := b) put (ownedAt_get value) off
   refine ⟨by rw [there]; rfl,(start,rt),spot,?_⟩
-  rcases number_reference_spots laws wf cv alive (has_of_tyOf typed) valid resolves known one content typed refer length_ x mem with
+  rcases number_reference_spots laws wf cv alive (has_of_tyOf typed) valid resolves known one content typed refer writable x mem with
     way | ⟨_,d,formal,_⟩
   · have above : start.covers x.1 = true := covers_iff.2 ⟨roots _ (.inr inRun),by rw [whole]; simp⟩
     obtain ⟨suffix,eq,steps'⟩ := aligned_leads laws alive.aligned atRoot way above
@@ -84,12 +84,12 @@ theorem exchange_temporary_run (laws : StateLaws σ) (wf : S.WellFormed = true)
     (sel : selectedPlace σ a.store (contentIndex (evalAll σ v S)) ty (.range run es ks)
       (path.canonical S.canon) = some q)
     (ordinary : S.formal? tg.root = none) (slots : ExchangeSlots run.toPlace es)
-    (length_ : tg.entriesLength = false)
+    (writable : tg.writable = true)
     (memo : evalAll σ w S = evalAll σ v S) (same : w.place = v.place) (took : w.took = v.took)
     {tp : σ.Ty} (led : HeldReferences.Reached σ a.store A p tp) :
     TemporaryResolves σ T w b ref := by
   have paths := exchange_temporary_root laws wf write cv alive put places safe empty resolves valid
-    known content typed refer one sel ordinary length_ (by rintro _ _ _ eq; cases eq; exact slots)
+    known content typed refer one sel ordinary writable (by rintro _ _ _ eq; cases eq; exact slots)
   obtain ⟨t,only,target,kept,_⟩ := resolves empty _ tr ty content typed refer
   cases (List.cons.inj (one.symm.trans only)).1
   have carry : Carried S T v w :=
@@ -117,7 +117,7 @@ theorem exchange_temporary_run (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases eq
     obtain ⟨_,_,_,_,runAt⟩ := targetAt_run target
     have anchor := spared_above safe (covers_through (runAt.each e inside).1 above)
-    refine targetAt_moved ?_ ?_ ?_ length_ target
+    refine targetAt_moved ?_ ?_ ?_ (writable_ordinary writable) target
     · intro start k rt parent q0 x hp hr ht hb ne found hx over
       rw [List.mem_singleton.1 hx] at over
       refine source_kept laws alive.aligned led put found ?_ (spared_above anchor over) (fun h => nomatch h)
