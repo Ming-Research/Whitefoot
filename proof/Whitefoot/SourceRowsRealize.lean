@@ -475,6 +475,32 @@ theorem passArgs_mode {ps : List (String × PassMode)} {hs : List Held} {args : 
     v.base.isSome = (m == .rangeRef) :=
   ((passArgs_ok ps hs args pass).2.2 k x m v param actual ref).2
 
+/-- Before any ownership comparison, the list passed to the target
+identifies the formal of a reference, including an empty range. -/
+theorem enterTarget_referenceAt {mk : SourcePt → List Passed → P} {target : CallTarget}
+    {hs : List Held} {dest : Place} {resume : Option P} {reach : StrandReach}
+    {s last : Store} {acc events : List RowEvent} {ctl : Control P} {b : Boundary T K}
+    (params : target.params = b.params.map fun p => (p.name, p.mode))
+    (ran : execRow reach (enterTarget mk target hs dest resume) s acc = .ok last events ctl)
+    {k : Nat} {u : Held} (hit : hs[k]? = some u) (ref : u.targets.isSome = true) :
+    ∃ p, b.params[k]? = some p ∧ p.mode ≠ .owned ∧ u.base.isSome = (p.mode == .rangeRef) := by
+  unfold enterTarget withPassed at ran
+  split at ran
+  · rename_i args pass
+    obtain ⟨names, values, modes⟩ := passArgs_ok _ _ _ pass
+    have len : hs.length = b.params.length := by
+      rw [← values, List.length_map]
+      rw [params] at names
+      simpa only [List.length_map] using congrArg List.length names
+    have small : k < b.params.length := by
+      rw [← len]
+      exact (List.getElem?_eq_some_iff.mp hit).1
+    have at_ : b.params[k]? = some b.params[k] := List.getElem?_eq_getElem small
+    refine ⟨_, at_, modes k b.params[k].name b.params[k].mode u ?_ hit ref⟩
+    rw [params, List.getElem?_map, at_]
+    rfl
+  · exact (outside_not_ok ran).elim
+
 /-- What a call binds (`boundArgs`) holds the reference arguments its site
 resolves, each at its parameter and once more at the parameter's entry
 target, where `refs` names each parameter passed one. -/

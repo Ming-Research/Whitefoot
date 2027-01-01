@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 public import Whitefoot.DescribeProof.Forms.ExchangedRows
+public import Whitefoot.SourceRowsRealize
 public import Whitefoot.OwnProofs.HostPlaces
 public import Whitefoot.DescribeProof.HostComparison
 public import Whitefoot.DescribeProof.HostPassed
@@ -98,6 +99,48 @@ theorem evaluatedCut {start : Row P} {entry last : Store} {records : List RowEve
   exact ⟨_, a, tail, fin, t, prior, after, more, (Nat.sub_add_cancel lower).symm,
     split, cut, cut.prefix path, one, (cut.next one).prefix path⟩
 
+private theorem typedReferenceAt {T : Type} [DecidableEq T] {tc : TypeCells T}
+    {b cb : Body T} {actuals : List (Arg T)} {off k i : Nat} {x : String} {t : T}
+    (typed : argsTyped tc b cb actuals off = true)
+    (param : cb.params[k]? = some (x, t, BindMode.ref)) (index : i + off = k) :
+    ∃ p, actuals[i]? = some (.ref p) := by
+  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at typed
+  have bound := (List.getElem?_eq_some_iff.mp param).1
+  have within : i < actuals.length := by
+    have count := typed.1
+    omega
+  have test := List.all_eq_true.mp typed.2 i (List.mem_range.mpr within)
+  rw [index, param] at test
+  cases arg : actuals[i]? with
+  | none => rw [arg] at test; cases test
+  | some a =>
+    cases a with
+    | own l => rw [arg] at test; cases test
+    | ref p => exact ⟨p, rfl⟩
+
+/-- Use the two projections of the selected declaration and the static
+event typing to locate the reference before building a RowDone. The
+caller accounts for any leading operand when it supplies the index. -/
+theorem passedReferenceAt {T K : Type} [DecidableEq T] {tc : TypeCells T}
+    {b cb : Body T} {boundary : Boundary T K} {actuals : List (Arg T)} {off k i : Nat}
+    {mk : SourcePt → List Passed → P} {target : CallTarget} {hs : List Held}
+    {dest : Place} {resume : Option P} {s last : Store} {events : List RowEvent}
+    {ctl : Control P} {u : Held}
+    (params : target.params = boundary.params.map fun p => (p.name, p.mode))
+    (body : cb.params = boundary.bodyParams)
+    (typed : argsTyped tc b cb actuals off = true)
+    (ran : execRow r (enterTarget mk target hs dest resume) s acc = .ok last events ctl)
+    (hit : hs[k]? = some u) (ref : u.targets.isSome = true) (index : k = i + off) :
+    ∃ formal p, boundary.params[k]? = some formal ∧
+      cb.params[k]? = some (formal.name, formal.type, BindMode.ref) ∧
+      u.base.isSome = (formal.mode == .rangeRef) ∧ actuals[i]? = some (.ref p) := by
+  obtain ⟨formal, found, mode, range⟩ := enterTarget_referenceAt params ran hit ref
+  have slot : cb.params[k]? = some (formal.name, formal.type, BindMode.ref) := by
+    rw [body, Boundary.bodyParams, List.getElem?_map, found, Option.map_some]
+    simp only [beq_eq_false_iff_ne.mpr mode, Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨p, path⟩ := typedReferenceAt typed slot index.symm
+  exact ⟨formal, p, found, slot, range, path⟩
+
 /-- A reference slot in the actual host declaration determines the
 last event's reference and its checked snapshot, including on update.
 This does not assume that the source value equals the event's value. -/
@@ -124,22 +167,9 @@ theorem referenceCut {C T : Type} [Code C P] [DecidableEq T] {d : RowDone C P T}
         simp [callArgsMatch, last, hc.body, param] at checked
   let i := k - callOffset hc.e
   have index : i + callOffset hc.e = k := Nat.sub_add_cancel lower
-  have typed := hc.check.typed
-  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at typed
-  have bound := (List.getElem?_eq_some_iff.mp param).1
-  have within : i < (callActuals hc.e).length := by
-    have count := typed.1
-    omega
-  have test := List.all_eq_true.mp typed.2 i (List.mem_range.mpr within)
-  rw [index, param] at test
-  cases arg : (callActuals hc.e)[i]? with
-  | none => rw [arg] at test; cases test
-  | some a =>
-    cases a with
-    | own l => rw [arg] at test; cases test
-    | ref p =>
-      refine ⟨i, p, index.symm, arg, ?_⟩
-      exact d.toRowWhole.referenceSource hc.last hc.callee hc.body arg (by rw [index]; exact param)
+  obtain ⟨p, arg⟩ := typedReferenceAt hc.check.typed param index
+  refine ⟨i, p, index.symm, arg, ?_⟩
+  exact d.toRowWhole.referenceSource hc.last hc.callee hc.body arg (by rw [index]; exact param)
 
 section Host
 
@@ -214,6 +244,7 @@ end Host
 
 #print axioms executedHostName
 #print axioms executedReferenceSlot
+#print axioms passedReferenceAt
 #print axioms evaluatedCut
 #print axioms referenceCut
 
