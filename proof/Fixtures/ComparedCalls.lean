@@ -130,7 +130,24 @@ def farApart (x y : Sel) : Bool :=
 
 theorem farApart_iff {x y : Sel} : farApart x y = true ↔ x.Apart y := by
   unfold farApart Sel.Apart
-  simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', Option.all_eq_true, and_assoc, Option.mem_def]
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', and_assoc]
+  constructor
+  · intro ⟨far, one, two⟩
+    refine ⟨far, fun w hw b hb => ?_, fun w hw b hb => ?_⟩
+    · have at_ := one w hw
+      rw [hb] at at_
+      exact (Bool.not_eq_true' _).mp at_
+    · have at_ := two w hw
+      rw [hb] at at_
+      exact (Bool.not_eq_true' _).mp at_
+  · intro ⟨far, one, two⟩
+    refine ⟨far, fun w hw => ?_, fun w hw => ?_⟩
+    · cases hb : y.base? with
+      | none => rfl
+      | some b => exact (Bool.not_eq_true' _).mpr (one w hw b hb)
+    · cases hb : x.base? with
+      | none => rfl
+      | some b => exact (Bool.not_eq_true' _).mpr (two w hw b hb)
 
 /-- What `f` decides of each compared pair one of which writes, in both orders. -/
 def everyPair (s : CallSite) (b : Boundary α β) (f : CallEffect → CallEffect → Bool) : Bool :=
@@ -208,6 +225,7 @@ theorem mem_readings {a : CodePath} {l' : Loc α} :
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ List.mem_cons_self
 
+omit [DecidableEq α] in
 theorem everyPair_of {f : CallEffect → CallEffect → Bool} (h : everyPair s b f = true) {x y : CallEffect}
     (pair : (x, y) ∈ comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s) ∨
       (y, x) ∈ comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s))
@@ -222,6 +240,7 @@ theorem everyPair_of {f : CallEffect → CallEffect → Bool} (h : everyPair s b
     have at_ : (f y x && f x y) = true := at_
     exact (Bool.and_eq_true_iff.mp at_).2
 
+omit [DecidableEq α] in
 theorem everyPair_decided {f : CallEffect → CallEffect → Bool}
     (h : ∀ x y, ((x, y) ∈ comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s) ∨
       (y, x) ∈ comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)) →
@@ -269,7 +288,8 @@ theorem walksApart_decided {l k : Loc α} (h : Loc.WalksApart (r.states "main" 0
     obtain ⟨tail, eq, some_⟩ := Loc.mem_cuts.mp hc
     have ne : tail ≠ [] := by
       rintro rfl
-      exact absurd some_ (by decide)
+      have bad : true = false := some_
+      cases bad
     show (walksOf r m true c).all (fun z => !Y.holds z.storage) = true
     exact List.all_eq_true.mpr fun z hz =>
       (Bool.not_eq_true' _).mpr ((h more Y (Loc.mem_walks.mp hY)).2 c tail z ne eq (Loc.mem_walks.mp hz))
@@ -675,7 +695,7 @@ theorem indexListed :
   selects := by
     intro r mem
     obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
-    exact ⟨⟨fun _ _ tc h => by cases h; rfl, fun _ _ => trivial⟩, fun _ _ => ⟨trivial, trivial⟩⟩
+    exact ⟨⟨fun _ _ tc h => by cases h; rfl, fun _ _ => trivial⟩, fun _ _ => trivial⟩
   ranges := by intro h; cases h
 
 theorem writesListed :
@@ -688,13 +708,13 @@ theorem writesListed :
     · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
           (({ path := [], selection := .window "next" } : RowRegion).region eval) [.part FTy.record .next] := by
         rw [RowRegion.region_window]
-        exact ⟨.window (w := .next) rfl (alike reads).toWindowAlike, .many (u := .u64) rfl rfl rfl rfl⟩
+        exact ⟨.group (.window (w := .next) rfl (alike reads).toWindowAlike) (.inr rfl) (.nil []),
+          .many (u := .u64) rfl rfl rfl rfl (.inr rfl) (fun _ h => absurd h List.not_mem_nil)⟩
       refine ⟨ent .writes "b" [.part .next], by decide +kernel, rfl, fun _ => rfl, rfl,
         [.part FTy.record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
       rw [RowRegion.region_window]
-      refine ⟨rfl, by simp, by simp, ?_, by simp⟩
-      intro i z b s h
-      cases i <;> simp at h
+      refine ⟨rfl, by simp, by simp, fun z h => ?_, by simp⟩
+      simp [observedOffsets] at h
     · cases List.mem_singleton.mp mem
       have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
           [.measure "len"] [.measure Layout.len] :=

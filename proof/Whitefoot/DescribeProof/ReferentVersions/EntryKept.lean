@@ -520,21 +520,9 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
     (KnownReferents.source_entry h.reads hg entry).known
   rw [listed] at mem
   obtain ⟨x, ty, rty, param, referent, rfl⟩ := EntryArguments.known_param formed mem
-  have ends : RegionReads.SelectionsEnd (formalReads (R.setting src) sig x) = true := by
-    obtain ⟨_, _, _, way⟩ := began.way
-    obtain ⟨_, into⟩ := began.into
-    obtain ⟨_, _, _, step⟩ := way_steps way (by rw [SPt.of_plain plain])
-    obtain ⟨st, state⟩ := symStep_state step
-    obtain ⟨acts, listed⟩ := EntryArguments.edge_listed h.reads into (edge_of_step step) state
-    obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg
-      ((way_fn h.reads way).trans (began.fn.symm.trans name))
-    refine h.ends _ st [] acts listed r _ ?_
-    show st.formal? r = _
-    rw [KnownReferents.formal_known wf, known]
-    exact found
   obtain ⟨t, inBody, _⟩ := h.entries f.point sig
     (List.mem_filterMap.2 ⟨g', hg, by simp only [entry, Option.map_some, point]⟩) i j K.node body fn b n o K.code K.view
-    x ty rty param referent ends
+    x ty rty param referent
   obtain ⟨v, one, two⟩ := copies i j body K.node K.code x t inBody
   rw [own] at one two
   exact two.trans one.symm

@@ -81,15 +81,16 @@ theorem whole_listed (I : ChapterInput) {b : Boundary Ty RelClause} {d : FormalR
     unfold RegionReads.Goes
     rw [mode]
     exact ⟨.cut _ _, .nil _⟩
-  have ends : ∀ val, Whole val ([] : ObservationPath) ([] : List (StepR Ty)) := fun val =>
-    ⟨rfl, fun _ => List.not_mem_nil, fun _ => List.not_mem_nil, fun i z a s h => by simp at h⟩
+  have ends : Whole ([] : ObservationPath) ([] : List (StepR Ty)) :=
+    ⟨rfl, fun _ => List.not_mem_nil, fun _ => List.not_mem_nil, fun _ h => absurd h List.not_mem_nil,
+      fun _ _ h => absurd h List.not_mem_nil⟩
   refine ⟨?_, ?_, ?_, fun h => by rw [mode] at h; cases h⟩
   · intro eval val _ r mem
     by_cases written : r ∈ d.writes
     · obtain ⟨rfl, e, inRow, root, steps, cat⟩ := writes r written
       exact ⟨e, inRow, root, fun _ => cat, (congrArg (writtenAs { path := [] }) steps).trans rfl, [],
         (congrArg (fun ss => (wholePlaces I).resolve ⟨.refParam d.parameter, ss⟩) steps).trans rfl, goes _ _,
-        fun _ => ⟨goes _ _, fun _ => ends val, fun h => nomatch h⟩⟩
+        fun _ => ⟨goes _ _, fun _ => ends, fun h => nomatch h⟩⟩
     · have read : r ∈ d.reads := (List.mem_append.mp mem).resolve_right written
       obtain ⟨rfl, e, inRow, root, steps⟩ := reads r read
       exact ⟨e, inRow, root, fun h => absurd h written, (congrArg (writtenAs { path := [] }) steps).trans rfl, [],
@@ -99,7 +100,7 @@ theorem whole_listed (I : ChapterInput) {b : Boundary Ty RelClause} {d : FormalR
     simp [FormalReads.regions, clausesOf, FormalReads.rows, requirements, postconditions] at mem
   · intro r mem
     rw [whole r mem]
-    exact RowRegion.selects_plain rfl rfl rfl _
+    exact RowRegion.selects_plain rfl rfl rfl rfl _
 
 variable {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
 

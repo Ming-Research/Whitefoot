@@ -177,20 +177,16 @@ theorem listed_of {d : FormalReads} (name : d.parameter = "b") (mode : d.mode = 
     intro eval val _ row mem
     obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
     refine ⟨ent .writes "b" [.field "hi"], List.mem_singleton_self _, name.symm, fun _ => rfl, by decide +kernel,
-      [.field 1], ?_, goes mode _ _, fun _ => ⟨goes mode _ _, fun _ => ⟨rfl, by simp, by simp [RowRegion.region, hi], ?_⟩,
-        fun no => by cases no⟩⟩
-    · rw [name]
-      exact resolved_hi
-    · intro i z b s step
-      have step : ([.field "hi"] : ObservationPath)[i]? = some (.index z) := step
-      cases i <;> simp at step
+      [.field 1], ?_, goes mode _ _, fun _ => ⟨goes mode _ _, fun _ => whole_hi _, fun no => by cases no⟩⟩
+    rw [name]
+    exact resolved_hi
   contracts := by
     intro eval val _ r mem
     simp [clausesOf, FormalReads.regions, FormalReads.rows, requirements, postconditions] at mem
   selects := by
     intro row mem
     obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
-    exact RowRegion.selects_plain rfl rfl rfl _
+    exact RowRegion.selects_plain rfl rfl rfl rfl _
   ranges := by
     intro ranged
     rw [mode] at ranged
@@ -201,7 +197,7 @@ def Listed (f : String) : Prop :=
   EntryRegionsListed fields cells [(point, signature)] (fun _ => some (0, 0)) [owned] [grow f] (fun _ _ => answers) names
 
 theorem holds : Listed "hi" := by
-  intro p sig mem fn j node body f b n o isBody view x ty rty param refers _
+  intro p sig mem fn j node body f b n o isBody view x ty rty param refers
   cases List.mem_singleton.1 mem
   cases node
   cases isBody
@@ -216,7 +212,6 @@ theorem refused : ¬ Listed "lo" := by
   intro h
   obtain ⟨_, _, listed⟩ := h point signature (List.mem_singleton_self _) 0 0 rfl owned (grow "lo") (oneNode []) 0
     answers rfl (viewed "lo") "b" (T.ref T.pair) T.pair (List.mem_singleton_self _) referent
-    (by simp [SelectionsEnd, FormalReads.rows, reads, writes, hi])
   have none_ : positionTerms fields (formalReads fields signature "b") = [] := List.isEmpty_iff.1 (by decide +kernel)
   obtain ⟨e, mem, -, -, written, -⟩ := listed.rows (fun _ => none) (fun _ => 0)
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ e he => by rw [none_] at he; cases he) hi
@@ -257,7 +252,8 @@ theorem cut_refused : ¬ EntryListed fields cells (grow "hi").boundary cut (form
   injection resolved with _ steps
   subst steps
   have length := ((counted written).2.1 rfl).1
-  simp [RowRegion.region, hi] at length
+  rw [region_hi] at length
+  simp [observedOffsets] at length
 
 end Regions
 

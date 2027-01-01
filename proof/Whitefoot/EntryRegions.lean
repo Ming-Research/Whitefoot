@@ -65,15 +65,14 @@ structure EntryListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : Ty
 
 /-- `EntryListed` of each reference parameter of each function that has a body, at the
 node the function begins in: `entries` gives the point and the signature of each. The
-parameter's type is the one its body of chapter 7 gives it. A row that goes on after a
-selection of many elements is left out, as `RegionsListed` leaves it out. Item #2170 owes
-it, with `RegionsListed`. -/
+parameter's type is the one its body of chapter 7 gives it. Item #2170 owes it, with
+`RegionsListed`. -/
 def EntryRegionsListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : TypeCells T)
     (entries : List (SourcePt × EntrySig σ)) (nodeOf : SourcePt → Option (Nat × Nat)) (bodies : OwnProgram T)
     (prog : Prog T K) (states : String → Nat → OverlapAt T) (vm : ViewMap) : Prop :=
   ∀ p sig, (p, sig) ∈ entries → ∀ fn j, nodeOf p = some (fn, j) → ∀ body f b n o, bodies[fn]? = some body →
     viewAt prog states vm fn j = some (f, b, n, o) →
-      ∀ x ty rty, (x, ty, true) ∈ sig.params → σ.referent ty = some rty → SelectionsEnd (formalReads σ sig x) = true →
+      ∀ x ty rty, (x, ty, true) ∈ sig.params → σ.referent ty = some rty →
         ∃ t, (x, t, BindMode.ref) ∈ body.params ∧ EntryListed σ tc f.boundary o (formalReads σ sig x) rty t
 
 /-- The value of each term a clause of the parameter `d` names a position by, as a caller

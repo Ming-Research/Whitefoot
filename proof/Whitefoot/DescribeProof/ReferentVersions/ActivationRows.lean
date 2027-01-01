@@ -102,7 +102,7 @@ theorem listed_at_entry (h : StaticPremises w permits src env start received)
   obtain rfl : ty = rty := Option.some.inj (refers.symm.trans referent)
   obtain ⟨_, member, region'⟩ := h.entries (entryOf g) sig
     (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
-    x t ty param referent (h.ends p st pre post listed r _ formal)
+    x t ty param referent
   exact ⟨_, member, region'⟩
 
 /-- Each written region of a state of the function is under an entry of the

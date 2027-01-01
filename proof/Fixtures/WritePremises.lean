@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 # What the premises of a function's own write admit, and what they refuse
 
 `WritesTakeActs` rests on what the views list of a parameter's regions
-(`RegionsListed`, `AllSelectionsEnd`), on one node and one value for a point in the
+(`RegionsListed`), on one node and one value for a point in the
 two views (`RunsAgree`), on where an arrival has its roots (`RootsPlaced`), on what a
 write has beside its place (`WriteStands`), on what a declaration gives a new binding
 (`WrittenAt`), and on the change the row makes (`RowMakes`, `KeepsReferences`). Each
@@ -110,6 +110,14 @@ theorem goes {d : FormalReads} (mode : d.mode = none) (idx : String → Option I
   rw [mode]
   exact And.intro (.field field_hi (.cut _ _)) (.field rfl rfl rfl rfl (.nil FTy.u64))
 
+theorem region_hi (eval : Term → Option Int) : hi.region eval = [.field "hi"] := rfl
+
+/-- The region and its path end together at a place. -/
+theorem whole_hi (eval : Term → Option Int) : Whole (hi.region eval) [StepR.field (Ty := FTy) 1] := by
+  rw [region_hi]
+  refine ⟨rfl, by simp, by simp, fun z h => ?_, by simp⟩
+  simp [observedOffsets] at h
+
 /-- The empty prefix of a write to `b.lo` goes the way of `b.hi`, but
 there is no compared write to the whole pair. -/
 theorem sibling (d : FormalReads) (mode : d.mode = none) (eval : Term → Option Int) (val : Valuation) :
@@ -124,7 +132,7 @@ theorem sibling (d : FormalReads) (mode : d.mode = none) (eval : Term → Option
 
 /-- The region `b.hi` is the path `b.hi`, and the path that region. -/
 theorem listed : Listed "hi" := by
-  intro p st pre post edge pt _ fn j node body f b n o isBody view r ver d ty root formal type _
+  intro p st pre post edge pt _ fn j node body f b n o isBody view r ver d ty root formal type
   obtain ⟨_, rfl, rfl, rfl⟩ : p = SPt.of point ∧ st = entered ∧ pre = [] ∧ post = [] := by simpa [edges] using edge
   cases node
   cases isBody
@@ -140,7 +148,7 @@ theorem listed : Listed "hi" := by
   refine ⟨.record, by rw [name]; exact List.mem_singleton_self _, ?_, ?_, ?_, ?_, ?_⟩
   · intro eval val _ region mem
     obtain rfl : region = [.field "hi"] := by
-      simpa [FormalReads.regions, FormalReads.rows, reads, writes, requirements, postconditions, RowRegion.region, hi]
+      simpa [FormalReads.regions, FormalReads.rows, reads, writes, requirements, postconditions, region_hi]
         using mem
     exact .inr ⟨true, path "hi", _, compared, way, goes mode _ _⟩
   · intro eval val _ row mem
@@ -152,15 +160,10 @@ theorem listed : Listed "hi" := by
     obtain rfl : c = path "hi" := by simpa using mem
     rw [way] at way'
     obtain rfl : [StepR.field 1] = ts := by simpa using way'
-    refine ⟨hi, by rw [writes]; exact List.mem_singleton_self _, goes mode _ _, fun _ => ?_, fun no => by cases no⟩
-    unfold Whole
-    refine ⟨rfl, by simp, by simp [RowRegion.region, hi], ?_⟩
-    intro i z b s step
-    have step : ([.field "hi"] : ObservationPath)[i]? = some (.index z) := step
-    cases i <;> simp at step
+    refine ⟨hi, by rw [writes]; exact List.mem_singleton_self _, goes mode _ _, fun _ => whole_hi _, fun no => by cases no⟩
   · intro row mem
     obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
-    exact RowRegion.selects_plain rfl rfl rfl _
+    exact RowRegion.selects_plain rfl rfl rfl rfl _
   · intro w c ts k r mem way' at_ byLength
     rw [covers_hi] at mem
     obtain ⟨-, rfl⟩ : w = true ∧ c = path "hi" := by simpa using mem
@@ -176,8 +179,9 @@ theorem seen_field {σ : StateSetting} {Ty : Type} {tc : TypeCells Ty} {Fit : Ty
     {idx : String → Option Int} {val : Valuation} {t : σ.Ty} {f : String} {i : Nat} {o : ObservationPath}
     {ts : List (StepR Ty)} (h : Seen σ tc Fit idx val t (.field f :: o) (.field i :: ts)) :
     ∃ u, σ.field t f = some (i, u) := by
-  cases h with
-  | field at_ _ => exact ⟨_, at_⟩
+  obtain ⟨_, _, _, same, at_, _⟩ := h.field_inv
+  cases same
+  exact ⟨_, at_⟩
 
 /-- With `writes(b.lo)` in chapter 9's row the region the state counts as written is
 the way of no written path. -/
@@ -187,10 +191,9 @@ theorem refused : ¬ Listed "lo" := by
   have root : ("b^", entryVerName "b^") ∈ entered.roots := by decide +kernel
   have type : entered.tyOf (entryVerName "b^") = some T.pair :=
     same_of (α := Option T) (by decide +kernel)
-  obtain ⟨_, mode, reads, writes, _, _, _⟩ := known root formal type
+  obtain ⟨_, mode, _, writes, _, _, _⟩ := known root formal type
   obtain ⟨_, _, listed⟩ := h (SPt.of point) entered [] [] (List.mem_singleton_self _) point rfl 0 0 rfl owned
     (grow "lo") (oneNode []) 0 answers rfl (viewed "lo") "b^" (entryVerName "b^") d T.pair root formal type
-    (by simp [SelectionsEnd, FormalReads.rows, reads, writes, hi])
   have noPositions : CoversRead (grow "lo").boundary answers (positionTerms fields d) (fun _ => none)
       (fun _ => 0) := by
     intro w c p mem way i r t n s _ at_ pair
@@ -215,35 +218,6 @@ theorem refused : ¬ Listed "lo" := by
   obtain ⟨u, at_⟩ := seen_field seen
   have index : some 0 = some 1 := congrArg (Option.map Prod.fst) (at_.symm.trans field_hi)
   exact absurd index (by decide)
-
-/-! ### An entry that goes on after a selection of many elements -/
-
-theorem mem_known {σ : StateSetting} {st : State σ} {r : String} {d : FormalReads} (h : st.formal? r = some d) :
-    (r, d) ∈ st.known := by
-  unfold State.formal? at h
-  split at h
-  · cases h
-  · exact StateProof.mem_of_lookup _ h
-
-theorem ends : AllSelectionsEnd fields edges := by
-  intro p st pre post edge r d formal
-  obtain ⟨_, rfl, rfl, rfl⟩ : p = SPt.of point ∧ st = entered ∧ pre = [] ∧ post = [] := by simpa [edges] using edge
-  have all : (entered.known.all fun x => SelectionsEnd x.2) = true := by decide +kernel
-  exact List.all_eq_true.mp all _ (mem_known formal)
-
-/-- `writes(b[i..j].lo)`, where `b` is an array of pairs. -/
-abbrev below : StateSetting :=
-  rows [] [("b", { path := [], selection := .interval "i" "j", suffix := [.field "lo"] })]
-
-def enteredBelow : State below := entryRoots below (one below (T.ref (T.arr T.pair)))
-
-theorem ends_refused : ¬ AllSelectionsEnd below [(SPt.of point, some enteredBelow, [])] := by
-  intro h
-  obtain ⟨d, formal⟩ : ∃ d, enteredBelow.formal? "b^" = some d := Option.isSome_iff_exists.mp (by decide +kernel)
-  have ends := h (SPt.of point) enteredBelow [] [] (List.mem_singleton_self _) "b^" d formal
-  have not : ((enteredBelow.formal? "b^").all fun d => !SelectionsEnd d) = true := by decide +kernel
-  rw [formal, Option.all_some, ends] at not
-  cases not
 
 /-! A part is compared along with the length it selects by. -/
 

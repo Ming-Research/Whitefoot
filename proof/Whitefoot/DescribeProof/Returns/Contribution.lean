@@ -273,7 +273,7 @@ theorem edge_authority_at (h : DescribePremises w permits src env start received
   have one := listed_at_cut pre listed
   rw [Act.writeListed, Bool.and_eq_true] at one
   obtain ⟨_, _, regions⟩ := h.regions _ initial pre _ transfer f.point rfl i j node.node body fn view n o
-    node.code node.view t.root ver d ty mem formal typed (h.ends _ initial pre _ transfer t.root d formal)
+    node.code node.view t.root ver d ty mem formal typed
   exact edge_authority node.eff2 node.bound regions one.2 only formal (node_declarations h node transfer)
 
 theorem call_authority_at (h : DescribePremises w permits src env start received)
@@ -301,7 +301,7 @@ theorem call_authority_at (h : DescribePremises w permits src env start received
   unfold contributedPaths at listed
   rw [node.view] at listed
   obtain ⟨_, _, regions⟩ := h.regions _ S before [] transfer f.point rfl i j node.node body fn view n o
-    node.code node.view t.root ver d ty mem formal typed (h.ends _ S before [] transfer t.root d formal)
+    node.code node.view t.root ver d ty mem formal typed
   exact call_authority node.eff2 node.bound regions listed actual only formal (node_declarations h node transfer)
 
 end AtTransfer

@@ -33,7 +33,6 @@ variable {σ : StateSetting} {T K : Type} [DecidableEq T] {tc : TypeCells T} {va
 
 /-! ## The roots a path leads to -/
 
-omit [DecidableEq T] in
 theorem walk_roots {st : Store} {more : Bool} {x y : Sel} {ts : List (StepR T)} {ok : Root → Prop}
     (h : WalkNow tc val st more x ts y) (nd : .deref ∉ ts) (hx : x.RootsIn ok) : ∀ e ∈ y.places, ok e.root :=
   (CallProof.roots_under (CallProof.walk_encloses nd h (RowComparison.encloses_self x)) hx).1

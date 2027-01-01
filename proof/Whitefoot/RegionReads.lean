@@ -17,9 +17,9 @@ state counts as written. It speaks of the program alone. A position is named in
 both, and the values it has are left open: whatever readings give a position one
 value in the two (`PositionsRead`), the two ways are one.
 
-A path that selects many elements, a range, a page, a segment or a part of a
-window, ends there in chapter 9: its steps after such a selection select no
-place. A region goes on [EFF-1]. `SelectionsEnd` leaves such regions out.
+Both go on after a selection of many elements, a range, a page, a segment or a
+part of a window: by what is taken of the run, and then below one element of it
+(`Seen.group`, `PathTyped.picked`) [EFF-1].
 -/
 
 @[expose] public section
@@ -275,6 +275,55 @@ theorem PathTyped.plain {b : T} {ts : List (StepR T)} (h : PathTyped tc b ts) : 
     rw [List.mem_singleton.1 hr]
     rfl
 
+/-- A path that begins with a field is typed from a struct. -/
+theorem PathTyped.field_inv {b : T} {i : Nat} {ts : List (StepR T)} (h : PathTyped tc b (.field i :: ts)) :
+    ∃ u, (tc.primitive b || tc.handle b) = false ∧ tc.elem b = none ∧ tc.variants b = [] ∧
+      (tc.fields b)[i]? = some u ∧ PathTyped tc u ts := by
+  cases h with
+  | field plain none_ variants at_ rest => exact ⟨_, plain, none_, variants, at_, rest⟩
+  | many _ _ _ base | picked _ _ _ base | counted _ _ _ _ base => cases base
+
+/-- A path that begins with a payload field is typed from an enum. -/
+theorem PathTyped.payload_inv {b : T} {v i : Nat} {ts : List (StepR T)} (h : PathTyped tc b (.payload v i :: ts)) :
+    ∃ fs u, (tc.primitive b || tc.handle b) = false ∧ tc.elem b = none ∧ (tc.variants b)[v]? = some fs ∧
+      fs[i]? = some u ∧ PathTyped tc u ts := by
+  cases h with
+  | payload plain none_ variant at_ rest => exact ⟨_, _, plain, none_, variant, at_, rest⟩
+  | many _ _ _ base | picked _ _ _ base | counted _ _ _ _ base => cases base
+
+/-- A path that begins with a measure is typed from a window. -/
+theorem PathTyped.measure_inv {b : T} {m : Nat} {ts : List (StepR T)} (h : PathTyped tc b (.measure m :: ts)) :
+    ∃ u, tc.elem b = some u := by
+  cases h with
+  | measure _ _ elem => exact ⟨_, elem⟩
+  | many _ _ _ base | picked _ _ _ base | counted _ _ _ _ base => cases base
+
+/-- An observation goes the way of a field by that field. -/
+theorem Seen.field_inv {Fit : T → Owned → Prop} {idx : String → Option Int} {val : Valuation} {t : σ.Ty}
+    {o : ObservationPath} {i : Nat} {ts : List (StepR T)} (h : Seen σ tc Fit idx val t o (.field i :: ts)) :
+    ∃ f u o', o = .field f :: o' ∧ σ.field t f = some (i, u) ∧ Seen σ tc Fit idx val u o' ts := by
+  cases h with
+  | field at_ rest => exact ⟨_, _, _, rfl, at_, rest⟩
+  | group seen | picked seen | counted _ seen => cases seen
+
+/-- An observation goes the way of a payload field by that field of the variant. -/
+theorem Seen.payload_inv {Fit : T → Owned → Prop} {idx : String → Option Int} {val : Valuation} {t : σ.Ty}
+    {o : ObservationPath} {v i : Nat} {ts : List (StepR T)} (h : Seen σ tc Fit idx val t o (.payload v i :: ts)) :
+    ∃ vn f vs u o', o = .payload vn f :: o' ∧ σ.variants t = some vs ∧ indexIn vn vs = some v ∧
+      σ.payloadField t vn f = some (i, u) ∧ Seen σ tc Fit idx val u o' ts := by
+  cases h with
+  | payload variants index at_ rest => exact ⟨_, _, _, _, _, rfl, variants, index, at_, rest⟩
+  | group seen | picked seen | counted _ seen => cases seen
+
+/-- An observation goes the way of a measure by a measure, which ends the path. -/
+theorem Seen.measure_inv {Fit : T → Owned → Prop} {idx : String → Option Int} {val : Valuation} {t : σ.Ty}
+    {o : ObservationPath} {k : Nat} {ts : List (StepR T)} (h : Seen σ tc Fit idx val t o (.measure k :: ts)) :
+    ts = [] ∧ ∃ m o', o = .measure m :: o' ∧ (∀ a p, σ.measurePath t a m = some p → p = [k]) ∧
+      WordsBesideSlots σ t := by
+  cases h with
+  | measure word words => exact ⟨rfl, _, _, rfl, word, words⟩
+  | group seen | picked seen | counted _ seen => cases seen
+
 /-- The steps from a range of values of type `u`: a subscript or a part by its
 ends counts the range's own elements. -/
 inductive RunTyped (tc : TypeCells T) (u : T) : List (StepR T) → Prop
@@ -352,11 +401,6 @@ def positionTerms (σ : StateSetting) (d : FormalReads) : List Term :=
     d.postconditions.flatMap fun u => keptValues (u.term.footSteps (u.position σ d false))
 
 /-! ## The regions of a parameter -/
-
-/-- No entry of a parameter's row goes on after a selection of many elements. Where
-one does, chapter 9's path selects nothing after the selection (`selStep`). -/
-def SelectionsEnd (d : FormalReads) : Bool :=
-  d.rows.all fun r => r.rest.isEmpty && (r.suffix.isEmpty || r.selection == .whole || r.measured)
 
 /-- An observation of what the parameter `d` refers to goes the way of the steps `ts`,
 which are of the types they are taken from, `t` being the parameter's type. A range is
@@ -454,14 +498,7 @@ def RegionsListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : TypeCe
       viewAt prog states vm fn j = some (f, b, n, o) →
       ∀ r ver d ty, (r, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).formal? r = some d →
         (st.applyAll pre).tyOf ver = some ty →
-        SelectionsEnd d = true →
-          ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ ParameterListed σ tc f.boundary o d ty t
-
-/-- `SelectionsEnd` of each parameter that a state of the symbolic code knows, after any
-of the acts of an edge. -/
-def AllSelectionsEnd (σ : StateSetting) (transfers : List (SPt × Option (State σ) × List (Act σ))) : Prop :=
-  ∀ p st pre post, (p, some st, pre ++ post) ∈ transfers → ∀ r d, (st.applyAll pre).formal? r = some d →
-    SelectionsEnd d = true
+        ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ ParameterListed σ tc f.boundary o d ty t
 
 end RegionReads
 end Kernel

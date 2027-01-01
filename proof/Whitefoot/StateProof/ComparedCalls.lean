@@ -254,7 +254,7 @@ private theorem of_any {α : Type} {o : Option α} {f : α → Bool} (h : o.any 
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 private theorem reached_during : ∀ l : Loc T, LocReached l l.duringCall
   | .path _ => .path (.inr rfl)
   | .cover .. => .cover (.inr rfl)

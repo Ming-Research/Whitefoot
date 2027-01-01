@@ -26,8 +26,7 @@ What it needs of each reference parameter is its `EntryAt`:
   (`passed_meets`), and binds the same reference again under the name chapter 9 reads
   (`entering_copies`);
 - the regions of its row and its contract are paths chapter 9 compares
-  (`DescribePremises.entries`), where no entry goes on after a selection of many
-  elements (`entry_ends`);
+  (`DescribePremises.entries`);
 - the positions of those regions have one value in both readings, and what it leads to
   has its type (`DescribePremises.entered`).
 
@@ -499,82 +498,6 @@ theorem incoming (extra : BoundReading w src env entryStart received) (passes : 
     actual, formal, path, tr, res, row, ⟨dests, resume, rfl⟩, gives, hv, cov, ordered, mem, loc, named, valid,
     order, token, selected, compared, binding, reg, by rw [cells]; exact lawful, read, judged, stores⟩
 
-/-! ## The entries of the function's row -/
-
-/-- A way of one step that comes to another point begins with a step. -/
-theorem way_begins {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
-    {before after : SValuation → Prop} (way : R.StepWay src passes p a before q b after) :
-    p = q ∨ ∃ r c out, SymStep (R.symbolic src) (R.derives src) p a before r c out := by
-  cases way with
-  | here => exact .inl rfl
-  | last _ _ _ _ _ _ step _ => exact .inr ⟨_, _, _, step⟩
-  | more _ _ _ _ _ _ _ _ _ step _ _ _ => exact .inr ⟨_, _, _, step⟩
-
-/-- An edge from a function's entry is among the transfers. -/
-theorem edge_listed (reads : R.Reads src) {p q : SPt} {sig : EntrySig (R.setting src)}
-    (begins : SymCode.into (R.symbolic src) p = .entry sig) (edge : R.EdgeTo src p q) {st : State (R.setting src)}
-    (state : R.stateAt src p = some st) :
-    ∃ acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) := by
-  have listed : ∃ acts, Kernel.DescribeProof.Formed.Listed (R.symbolic src).table (R.symbolic src).nexts (p, acts) := by
-    rcases edge with mem | ⟨acts, mem⟩
-    · generalize is : SymCode.into (R.symbolic src) q = i at mem
-      have there : (q, i) ∈ (R.symbolic src).table := into_listed reads is fun eq => by
-        subst eq
-        have same : p = q := List.mem_singleton.1 mem
-        rw [← same, begins] at is
-        cases is
-      cases i with
-      | entry => cases mem
-      | step p' acts =>
-        obtain rfl : p = p' := List.mem_singleton.1 mem
-        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
-      | header p' acts =>
-        obtain rfl : p = p' := List.mem_singleton.1 mem
-        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
-      | invariant p' acts =>
-        obtain rfl : p = p' := List.mem_singleton.1 mem
-        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
-      | continuation p' acts =>
-        obtain rfl : p = p' := List.mem_singleton.1 mem
-        exact ⟨acts, .inl ⟨_, there, List.mem_singleton.2 rfl⟩⟩
-      | join _ _ ins =>
-        obtain ⟨⟨p', acts⟩, one, rfl⟩ := List.mem_map.1 mem
-        exact ⟨acts, .inl ⟨_, there, one⟩⟩
-    · have mem : (p, acts) ∈ ((R.symbolic src).nexts.lookup q).getD [] := mem
-      cases found : (R.symbolic src).nexts.lookup q with
-      | none =>
-        rw [found] at mem
-        cases mem
-      | some l =>
-        rw [found] at mem
-        exact ⟨acts, .inr ⟨(q, l), Formed.mem_of_lookup _ _ _ found, mem⟩⟩
-  obtain ⟨acts, listed⟩ := listed
-  have one := listed_transfer (R.symbolic src) (R.derives src) listed
-  rw [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
-  exact ⟨acts, one⟩
-
-/-- No entry of the row of a function that has a point goes on after a selection of many
-elements, since none of a state's does (`AllSelectionsEnd`). -/
-theorem entry_ends (h : StaticPremises w permits src env entryStart received) {g : SourceFn}
-    (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
-    (formed : sig.formed = true) {passes : SPt → ArrivalAt (R.setting src) → Prop} {pt : SourcePt}
-    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
-    (way : R.StepWay src passes (entryPt g) a before (SPt.of pt) b after) {x : String} {ty : (R.setting src).Ty}
-    (mem : (x, ty, true) ∈ sig.params) : RegionReads.SelectionsEnd (formalReads (R.setting src) sig x) = true := by
-  have tag : (entryPt g).tag ≠ (SPt.of pt).tag := by
-    simp only [entryPt, SPt.of]
-    split <;> simp
-  rcases way_begins way with same | ⟨_, _, _, step⟩
-  · exact absurd (congrArg SPt.tag same) tag
-  · obtain ⟨st, state⟩ := symStep_state step
-    have into := entry_into h.reads hg entry
-    obtain ⟨acts, taken⟩ := edge_listed h.reads into (edge_of_step step) state
-    have made := FormsProof.state_made (acceptedCodeFormed R src h.accepts h.reads).1 state
-    rw [into] at made
-    simp only [transfer, transferRule, Option.map_some, Option.some.injEq] at made
-    have like : Extend.QuietWF (entryRoots (R.setting src) sig) st := made ▸ entry_state h.laws formed
-    exact h.ends _ st [] acts taken _ _ ((like.1.formal? _).trans (entry_formal formed mem).2)
-
 end Source
 
 end DescribeProof.EntryArguments
@@ -626,13 +549,6 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   have read : f.readAct = f.act := Others.read_ready runs.toLandsAt ready
   obtain ⟨atEntry, places⟩ := first_places so.execution arrives first
   have signature := entry_formed h.accepts h.reads hg entry
-  have entersAs := signed.entered
-  -- The way from the entry, of which the states' premises speak.
-  obtain ⟨_, _, ⟨_, _, _, way⟩, -⟩ := entry_way h.laws h.validity h.accepts h.reads hg entry signature so.execution
-    first point atEntry (by
-      rw [read]
-      exact hidden_empty h.reads bound hg entry signature
-        (fun b hb => by rw [← entersAs.named]; exact gives.names b hb) _ _)
   -- What the caller's row bound.
   obtain ⟨-, _, found, -, -, -, callers, frames⟩ := passed.ready
   obtain rfl := Option.some.inj (found.symm.trans passed.found)
@@ -654,7 +570,7 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   have inFrame := entryFrame_lookup signature mem place there
   obtain ⟨t, param, listed⟩ := h.entries f.point sig
     (List.mem_filterMap.2 ⟨fn', hg, by simp only [entry, Option.map_some, point]⟩) i j K.node body fn b n o K.code
-    K.view x ty rty mem referent (entry_ends h.static hg entry signature way mem)
+    K.view x ty rty mem referent
   obtain ⟨v, one, two⟩ := entering_copies (i := i) (k := j) passed.enters real
     (by rw [← point]; exact K.node) K.code param
   have copy : m.store.root? (.binding f.act (entryName x)) = some v := by

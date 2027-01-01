@@ -303,30 +303,24 @@ private theorem seen_alike {o o' : ObservationPath}
     cases step with
     | field i =>
       change Seen _ _ _ _ _ _ _ (.field i :: _) at seen
-      cases seen with
-      | field part rest =>
-        cases alike with
-        | same _ more => exact .field part (ih rest more)
-        | offsets bad => exact absurd bad Bool.false_ne_true
+      obtain ⟨_, _, _, rfl, part, rest⟩ := seen.field_inv
+      cases alike with
+      | same _ more => exact .field part (ih rest more)
+      | offsets bad => exact absurd bad Bool.false_ne_true
     | payload tag i =>
       change Seen _ _ _ _ _ _ _ (.payload tag i :: _) at seen
-      cases seen with
-      | payload vs tag part rest =>
-        cases alike with
-        | same _ more => exact .payload vs tag part (ih rest more)
-        | offsets bad => exact absurd bad Bool.false_ne_true
+      obtain ⟨_, _, _, _, _, rfl, vs, tag, part, rest⟩ := seen.payload_inv
+      cases alike with
+      | same _ more => exact .payload vs tag part (ih rest more)
+      | offsets bad => exact absurd bad Bool.false_ne_true
     | measure m =>
-      cases tail with
-      | cons =>
-        simp only [List.map_cons, RowStep.toStepR] at seen
-        cases seen
-      | nil =>
-        change Seen _ _ _ _ _ _ _ [.measure m] at seen
-        cases seen with
-        | measure word words =>
-          cases alike with
-          | same => exact .measure word words
-          | offsets bad => exact absurd bad Bool.false_ne_true
+      change Seen _ _ _ _ _ _ _ (.measure m :: tail.map RowStep.toStepR) at seen
+      change Seen _ _ _ _ _ _ _ (.measure m :: tail.map RowStep.toStepR)
+      obtain ⟨none_, _, _, rfl, word, words⟩ := seen.measure_inv
+      rw [none_]
+      cases alike with
+      | same => exact .measure word words
+      | offsets bad => exact absurd bad Bool.false_ne_true
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Recover a declaration region for a current observation at any frozen

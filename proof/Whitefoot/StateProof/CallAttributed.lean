@@ -179,16 +179,16 @@ theorem region_offset {row : RowRegion} {eval : Term → Option Int} {z : Int}
   obtain ⟨step, hs, hz⟩ := List.mem_flatMap.1 h
   unfold RowRegion.region at hs
   rcases List.mem_append.1 hs with hs | hs
-  · obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hs
+  · obtain ⟨s, inPath, rfl⟩ := List.mem_map.1 hs
     obtain ⟨x, hx, at_⟩ := one s hz
     obtain ⟨y, hy, e⟩ := List.mem_filterMap.1 hx
     rw [List.mem_singleton.1 hy] at e
-    exact ⟨x, RowRegion.positions_path (List.mem_filterMap.2 ⟨s, hs, e⟩), at_⟩
-  · obtain ⟨s, hs, rfl⟩ := List.mem_map.1 hs
+    exact ⟨x, RowRegion.positions_path (List.mem_filterMap.2 ⟨s, inPath, e⟩), at_⟩
+  · obtain ⟨s, inTail, rfl⟩ := List.mem_map.1 hs
     cases s with
     | step s =>
       obtain ⟨x, hx, at_⟩ := one s hz
-      exact ⟨x, RowRegion.positions_tail hs hx, at_⟩
+      exact ⟨x, RowRegion.positions_tail inTail hx, at_⟩
     | measure m => cases List.mem_singleton.1 (show some z ∈ [(none : Option Int)] from hz)
     | select sel picks =>
       rcases List.mem_cons.1 (show some z ∈ (none : Option Int) ::
@@ -198,7 +198,7 @@ theorem region_offset {row : RowRegion} {eval : Term → Option Int} {z : Int}
         obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hq
         cases p with
         | «at» n =>
-          exact ⟨n, RowRegion.positions_tail hs (List.mem_append_right _
+          exact ⟨n, RowRegion.positions_tail inTail (List.mem_append_right _
             (List.mem_flatMap.2 ⟨_, hp, List.mem_singleton.2 rfl⟩)), eq⟩
         | within => cases eq
         | count => cases eq

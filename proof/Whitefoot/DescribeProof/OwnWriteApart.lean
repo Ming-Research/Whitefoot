@@ -212,7 +212,7 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
       rw [← List.append_assoc]
       exact edge
     exact K.premises.regions _ st0 before _ edge f.point rfl i j K.node.node body fn b n o K.node.code K.node.view
-      r ver d ty mem hd F.verTy (K.premises.ends _ st0 before _ edge r d hd)
+      r ver d ty mem hd F.verTy
   have mode : heldRange c = d.mode.isSome := by
     have mode := Writes.capture_mode F.held
     cases c <;> exact mode

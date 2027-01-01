@@ -125,20 +125,20 @@ write nothing. So a write is listed for the caller by an entry that stands
 (`StandsUnderRow`), and `WritesStandAtEntry` asks for one only where the function
 writes. -/
 
+/-- What the steps select from `x` during a call, listed, each payload step of a value
+that holds its variant (`HeldWalk`). -/
+def heldWalks (tc : TypeCells OwnFixture.T) (S : Store) : Sel → List (StepR OwnFixture.T) → List Sel
+  | x, [] => [x]
+  | x, s :: ss =>
+    let tagged := match x, s with
+      | .one c, .payload k _ => (ownedAt S c).any (·.tag? == some k)
+      | _, _ => true
+    if tagged then (stepsAt tc values S true (!ss.isEmpty) x s).flatMap fun z => heldWalks tc S z ss else []
+
 /-- The writes entry `e` stands in `S` and leads over `d` (`StandsUnderRow`). -/
 def entryStands (o : OverlapAt OwnFixture.T) (S : Store) (act : ActId) (e : Entry) (d : Place) : Bool :=
   match o.resolve ⟨.refParam e.root, e.steps⟩, rootSel S act (.refParam e.root) with
-  | some (.path q), some x =>
-    let ts := stepsDuringCall q.steps
-    let lead := fun us => if stepsHeld o.tc values S x us then walkFrom o.tc values S (some x) us else none
-    let tagged := (List.range ts.length).all fun n =>
-      match walkFrom o.tc values S (some x) (ts.take n), ts[n]? with
-      | some (.one c), some (.payload k _) => (ownedAt S c).any (·.tag? == some k)
-      | _, _ => true
-    let cut := match ts.getLast? with
-      | some (.range t lo hi) => (lead ts.dropLast).bind (·.rangeBelow o.tc S t (values lo) (values hi))
-      | _ => none
-    tagged && ((lead ts).any (·.places.any (·.covers d)) || cut.any (·.places.any (·.covers d)))
+  | some (.path q), some x => (heldWalks o.tc S x (stepsDuringCall q.steps)).any (·.places.any (·.covers d))
   | _, _ => false
 
 /-- The machine in which the first call's function first runs, with what its row says

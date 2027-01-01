@@ -26,6 +26,7 @@ namespace Kernel
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {pr : Query T → Bool}
   {val : Valuation} {st : Store} {act : ActId} {w : Place}
 
+omit [DecidableEq T] in
 /-- Steps that select no slot select during a call what they select within their shape. -/
 private theorem steps_of_walk {ts : List (StepR T)} {more : Bool} (plain : ∀ a ∈ ts, a.isSlot = false) :
     ∀ {x y : Sel}, WalkNow tc val st more x ts y → stepsFrom tc val st x ts = some y := by

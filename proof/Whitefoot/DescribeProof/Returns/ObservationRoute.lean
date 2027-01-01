@@ -44,33 +44,31 @@ theorem active_steps {idx key : String → Option Int} {val : Valuation} {part :
     | measure i => exact (plain i List.mem_cons_self).elim
     | field i =>
       change RegionReads.Seen _ _ _ _ _ _ _ (.field i :: _) at seen
-      cases seen with
-      | field atField tail =>
-        rw [step_field idx _ _ _ _ _ _ _ _ atField] at mem
-        split at mem
-        · rename_i present
-          refine .field present (ih tail more (base := base ++ [i]) ?_)
-          rw [show ownedAt now (p.below [i]) = _ from ownedAt_suffix now p [i]]
-          exact mem
-        · rw [List.mem_singleton] at mem
-          subst part
-          cases terminal
+      obtain ⟨_, _, _, rfl, atField, tail⟩ := seen.field_inv
+      rw [step_field idx _ _ _ _ _ _ _ _ atField] at mem
+      split at mem
+      · rename_i present
+        refine .field present (ih tail more (base := base ++ [i]) ?_)
+        rw [show ownedAt now (p.below [i]) = _ from ownedAt_suffix now p [i]]
+        exact mem
+      · rw [List.mem_singleton] at mem
+        subst part
+        cases terminal
     | payload tag i =>
       change RegionReads.Seen _ _ _ _ _ _ _ (.payload tag i :: _) at seen
-      cases seen with
-      | payload variants index atField tail =>
-        rw [step_payload, List.mem_cons] at mem
-        rcases mem with eq | mem
-        · subst part
-          cases terminal
-        simp only [variants, atField, index] at mem
-        split at mem
-        · rename_i active
-          refine .payload (beq_iff_eq.mp (Bool.and_eq_true_iff.mp active).2).symm
-            (ih tail more (base := base ++ [i]) ?_)
-          rw [show ownedAt now (p.below [i]) = _ from ownedAt_suffix now p [i]]
-          exact mem
-        · cases mem
+      obtain ⟨_, _, _, _, _, rfl, variants, index, atField, tail⟩ := seen.payload_inv
+      rw [step_payload, List.mem_cons] at mem
+      rcases mem with eq | mem
+      · subst part
+        cases terminal
+      simp only [variants, atField, index] at mem
+      split at mem
+      · rename_i active
+        refine .payload (beq_iff_eq.mp (Bool.and_eq_true_iff.mp active).2).symm
+          (ih tail more (base := base ++ [i]) ?_)
+        rw [show ownedAt now (p.below [i]) = _ from ownedAt_suffix now p [i]]
+        exact mem
+      · cases mem
 
 theorem ActiveSteps.spares {suffix : List (StepR T)}
     (active : ActiveSteps now p steps)
@@ -91,25 +89,21 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
         (ov_covers_below p _) (ov_covers_refl _)
     | true =>
       change RegionReads.PathTyped tc t (.field i :: (tail.map RowStep.toStepR ++ suffix)) at typed
-      generalize ht : tail.map (RowStep.toStepR (Ty := T)) ++ suffix = ts at typed
-      cases typed with
-      | many _ _ _ impossible => cases impossible
-      | @field _ a _ _ plain none variants field more =>
-        subst ts
-        obtain ⟨x, eq⟩ := Option.isSome_iff_exists.mp present
-        have shapes := same p (ov_covers_refl p) over
-        rw [eq] at shapes
-        obtain ⟨v, held, _⟩ := Option.map_eq_some_iff.mp shapes.symm
-        obtain ⟨_, good⟩ := fit _ _ _ (ov_covers_refl p) addr held
-        have tagged := TypedPath.tagged_of_fit plain good
-        have target : partTy tc t v i = some a := by
-          cases v <;> try cases tagged
-          simpa only [partTy, variants] using field
-        have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain none target)
-        simp only [List.map_cons, RowStep.part] at off ⊢
-        rw [← List.singleton_append, ← below_twice] at off ⊢
-        exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h))
-          (fun _ h => same _ (ov_covers_trans (ov_covers_below p _) h)) off
+      obtain ⟨a, plain, none, variants, field, more⟩ := typed.field_inv
+      obtain ⟨x, eq⟩ := Option.isSome_iff_exists.mp present
+      have shapes := same p (ov_covers_refl p) over
+      rw [eq] at shapes
+      obtain ⟨v, held, _⟩ := Option.map_eq_some_iff.mp shapes.symm
+      obtain ⟨_, good⟩ := fit _ _ _ (ov_covers_refl p) addr held
+      have tagged := TypedPath.tagged_of_fit plain good
+      have target : partTy tc t v i = some a := by
+        cases v <;> try cases tagged
+        simpa only [partTy, variants] using field
+      have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain none target)
+      simp only [List.map_cons, RowStep.part] at off ⊢
+      rw [← List.singleton_append, ← below_twice] at off ⊢
+      exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h))
+        (fun _ h => same _ (ov_covers_trans (ov_covers_below p _) h)) off
   | @payload p tag i tail present _ ih =>
     cases over : p.covers c with
     | false =>
@@ -117,29 +111,25 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
         (ov_covers_below p _) (ov_covers_refl _)
     | true =>
       change RegionReads.PathTyped tc t (.payload tag i :: (tail.map RowStep.toStepR ++ suffix)) at typed
-      generalize ht : tail.map (RowStep.toStepR (Ty := T)) ++ suffix = ts at typed
-      cases typed with
-      | many _ _ _ impossible => cases impossible
-      | @payload _ a _ _ fs _ plain none variant field more =>
-        subst ts
-        obtain ⟨x, eq, hx⟩ := Option.bind_eq_some_iff.mp present
-        have shapes := same p (ov_covers_refl p) over
-        rw [eq] at shapes
-        obtain ⟨v, held, parts⟩ := Option.map_eq_some_iff.mp shapes.symm
-        have tagged := (shape_parts parts).1.trans hx
-        have target : partTy tc t v i = some a := by
-          cases v <;> try cases tagged
-          cases vs : tc.variants t with
-          | nil => rw [vs] at variant; cases variant
-          | cons =>
-            rw [vs] at variant
-            simp only [partTy, vs, variant, Option.getD_some]
-            exact field
-        have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain none target)
-        simp only [List.map_cons, RowStep.part] at off ⊢
-        rw [← List.singleton_append, ← below_twice] at off ⊢
-        exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h))
-          (fun _ h => same _ (ov_covers_trans (ov_covers_below p _) h)) off
+      obtain ⟨fs, a, plain, none, variant, field, more⟩ := typed.payload_inv
+      obtain ⟨x, eq, hx⟩ := Option.bind_eq_some_iff.mp present
+      have shapes := same p (ov_covers_refl p) over
+      rw [eq] at shapes
+      obtain ⟨v, held, parts⟩ := Option.map_eq_some_iff.mp shapes.symm
+      have tagged := (shape_parts parts).1.trans hx
+      have target : partTy tc t v i = some a := by
+        cases v <;> try cases tagged
+        cases vs : tc.variants t with
+        | nil => rw [vs] at variant; cases variant
+        | cons =>
+          rw [vs] at variant
+          simp only [partTy, vs, variant, Option.getD_some]
+          exact field
+      have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain none target)
+      simp only [List.map_cons, RowStep.part] at off ⊢
+      rw [← List.singleton_append, ← below_twice] at off ⊢
+      exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h))
+        (fun _ h => same _ (ov_covers_trans (ov_covers_below p _) h)) off
 
 open DescribeProof
 

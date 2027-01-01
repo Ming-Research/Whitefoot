@@ -73,56 +73,47 @@ theorem MeasureSupportAt.window (support : MeasureSupportAt σ part base w steps
   induction support generalizing b with
   | @measure pre a i j rest t m _ path slot len ne =>
     change RegionReads.PathTyped _ _ (.measure i :: suffix) at typed
-    cases typed with
-    | many _ _ _ impossible => cases impossible
-    | measure _ _ elem => exact ⟨pre, i, j, rest, _, _, rfl, path, slot, len, ne, addr, elem⟩
+    obtain ⟨_, elem⟩ := typed.measure_inv
+    exact ⟨pre, i, j, rest, _, _, rfl, path, slot, len, ne, addr, elem⟩
   | @field pre x i tail exists_ _ ih =>
     change RegionReads.PathTyped tc b (.field i :: (tail.map RowStep.toStepR ++ suffix)) at typed
-    generalize ht : tail.map (RowStep.toStepR (Ty := T)) ++ suffix = ts at typed
-    cases typed with
-    | many _ _ _ impossible => cases impossible
-    | @field _ u _ _ plain elem variants field more =>
-      subst ts
-      have same := shapes pre ⟨_, rfl⟩ (by simp [RowStep.part])
-      unfold shapeAt at same
-      rw [present] at same
-      obtain ⟨a, eq⟩ := Option.isSome_iff_exists.mp exists_
-      rw [eq] at same
-      obtain ⟨v, held, _⟩ := Option.map_eq_some_iff.mp same.symm
-      obtain ⟨_, good⟩ := fit _ _ _ (ov_covers_below p pre) addr held
-      have tagged := TypedPath.tagged_of_fit plain good
-      have target : partTy tc b v i = some u := by
-        cases v <;> try cases tagged
-        simpa only [partTy, variants] using field
-      have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain elem target)
-      rw [below_twice] at child
-      have next := ih more (by rw [at_append, present]) child (by
-        simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
-      simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
+    obtain ⟨u, plain, elem, variants, field, more⟩ := typed.field_inv
+    have same := shapes pre ⟨_, rfl⟩ (by simp [RowStep.part])
+    unfold shapeAt at same
+    rw [present] at same
+    obtain ⟨a, eq⟩ := Option.isSome_iff_exists.mp exists_
+    rw [eq] at same
+    obtain ⟨v, held, _⟩ := Option.map_eq_some_iff.mp same.symm
+    obtain ⟨_, good⟩ := fit _ _ _ (ov_covers_below p pre) addr held
+    have tagged := TypedPath.tagged_of_fit plain good
+    have target : partTy tc b v i = some u := by
+      cases v <;> try cases tagged
+      simpa only [partTy, variants] using field
+    have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain elem target)
+    rw [below_twice] at child
+    have next := ih more (by rw [at_append, present]) child (by
+      simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
+    simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
   | @payload pre x tag i tail active _ ih =>
     change RegionReads.PathTyped tc b (.payload tag i :: (tail.map RowStep.toStepR ++ suffix)) at typed
-    generalize ht : tail.map (RowStep.toStepR (Ty := T)) ++ suffix = ts at typed
-    cases typed with
-    | many _ _ _ impossible => cases impossible
-    | @payload _ u _ _ fs _ plain elem variant field more =>
-      subst ts
-      have same := shapes pre ⟨_, rfl⟩ (by simp [RowStep.part])
-      unfold shapeAt at same
-      rw [present] at same
-      obtain ⟨v, held, tagged⟩ := Option.bind_eq_some_iff.mp (tag_kept same active)
-      have target : partTy tc b v i = some u := by
-        cases v <;> try cases tagged
-        cases vs : tc.variants b with
-        | nil => rw [vs] at variant; cases variant
-        | cons =>
-          rw [vs] at variant
-          simp only [partTy, vs, variant, Option.getD_some]
-          exact field
-      have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain elem target)
-      rw [below_twice] at child
-      have next := ih more (by rw [at_append, present]) child (by
-        simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
-      simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
+    obtain ⟨fs, u, plain, elem, variant, field, more⟩ := typed.payload_inv
+    have same := shapes pre ⟨_, rfl⟩ (by simp [RowStep.part])
+    unfold shapeAt at same
+    rw [present] at same
+    obtain ⟨v, held, tagged⟩ := Option.bind_eq_some_iff.mp (tag_kept same active)
+    have target : partTy tc b v i = some u := by
+      cases v <;> try cases tagged
+      cases vs : tc.variants b with
+      | nil => rw [vs] at variant; cases variant
+      | cons =>
+        rw [vs] at variant
+        simp only [partTy, vs, variant, Option.getD_some]
+        exact field
+    have child := RowHeldFit.addressTy_below addr (RowHeldFit.route_field (held_of_owned held) plain elem target)
+    rw [below_twice] at child
+    have next := ih more (by rw [at_append, present]) child (by
+      simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using shapes)
+    simpa only [List.map_cons, RowStep.part, List.append_assoc, List.singleton_append] using next
 
 /-- A foreign entry meeting the auxiliary word and the measured
 entry together protect every parent of both words. This requires no
