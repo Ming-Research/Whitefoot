@@ -339,7 +339,7 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     CoversUnder (R.setting src) T a w →
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
     (∃ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll (R.setting src) w T)) = [t] ∧
-      (ExtendsSelection (st.canon parent) t → targetAt (R.setting src) T w a.store t (.ref p ks) base = true)) ∧
+      (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) t → targetAt (R.setting src) T w a.store t (.ref p ks) base = true)) ∧
     TargetKept (R.setting src) T w ref ∧ SpotPaths (R.setting src) T w a ref (.ref p ks) base := by
   intro T covers value
   obtain ⟨_, _, prem⟩ := given.premises
@@ -364,7 +364,7 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     exact P.live.held _ _ _ _ edge v admitted before parent g rt b content type refer known valid holders
   suffices origin : ∃ part, (T.targetsOf T.nodes.length ref).filter
       (RefTarget.selected w (evalAll (R.setting src) w T)) = [part] ∧
-      InputsKept T part.cond ∧ (ExtendsSelection (st.canon parent) part →
+      InputsKept T part.cond ∧ (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) part →
         targetAt (R.setting src) T w a.store part (.ref p ks) base = true) ∧ RunOrigins T w a part.root (.ref p ks) base by
     obtain ⟨actual, one, kept, hit, _, _, _, _, paths⟩ := origin
     refine ⟨⟨actual, one, hit⟩, ?_, ?_⟩
