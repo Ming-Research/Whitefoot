@@ -145,6 +145,7 @@ private theorem target_open {n : Row SourcePt} (h : n.TargetOpen) : (w.row own n
   | finish c => cases c <;> exact True.intro
   | _ => exact True.intro
 
+/-- A place a moved value names is one the value names, moved. -/
 theorem held_places {h : Held} {p : Place} (hp : p ∈ (w.held own h).places) :
     ∃ q ∈ h.places, p = w.place own q := by
   cases h with
@@ -197,7 +198,8 @@ private theorem outside_iff (c : Control SourcePt) : c.outsideCopies = true ↔
   refine and_congr Iff.rfl (and_congr Iff.rfl ?_)
   cases c <;> simp only [NamesOutside, List.all_eq_true]
 
-private theorem places_moved (c : Control SourcePt) :
+/-- So is each place a moved control names. -/
+theorem places_moved (c : Control SourcePt) :
     ∀ p ∈ (w.control own c).places, ∃ q ∈ c.places, p = w.place own q := by
   intro p hp
   cases c with
@@ -243,6 +245,7 @@ private theorem args_moved {as : List (String × Held)} {v : Held} (h : v ∈ (w
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
   exact ⟨y.2, List.mem_map_of_mem hy, rfl⟩
 
+/-- And each value it passes on is one the control passes on, moved. -/
 theorem passes_moved (c : Control SourcePt) :
     ∀ v ∈ (w.control own c).passes, ∃ u ∈ c.passes, v = w.held own u := by
   intro v hv

@@ -735,6 +735,8 @@ public import Whitefoot.ConcurrencyProof.TraceKinds
 public import Whitefoot.ConcurrencyProof.ReferencesOpen
 public import Whitefoot.ConcurrencyProof.CopiesUnnamed
 public import Whitefoot.SourceCopies
+public import Whitefoot.RowReach
+public import Whitefoot.RowReachRun
 public import Whitefoot.ConcurrencyProof.DeterminismSteps
 public import Whitefoot.ConcurrencyProof.StepActs
 public import Whitefoot.ConcurrencyProof.StepCounts
@@ -747,6 +749,7 @@ public import Whitefoot.ConcurrencyProof.StepUses
 public import Whitefoot.ConcurrencyProof.StepHistory
 public import Whitefoot.ConcurrencyProof.HandlePlaces
 public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.HandlesOrdered
 public import Whitefoot.ConcurrencyProof.HandleStores
 public import Whitefoot.ConcurrencyProof.HandleHolders
 public import Whitefoot.ConcurrencyProof.HandleTurns
@@ -754,6 +757,19 @@ public import Whitefoot.ConcurrencyProof.EndingSteps
 public import Whitefoot.ConcurrencyProof.HandleMoves
 public import Whitefoot.ConcurrencyProof.HolderJoins
 public import Whitefoot.ConcurrencyProof.HolderOrder
+public import Whitefoot.ConcurrencyProof.BorrowTake
+public import Whitefoot.ConcurrencyProof.BorrowCleanup
+public import Whitefoot.ConcurrencyProof.BorrowHome
+public import Whitefoot.ConcurrencyProof.BorrowLoan
+public import Whitefoot.ConcurrencyProof.BorrowEntry
+public import Whitefoot.ConcurrencyProof.EntryRoutes
+public import Whitefoot.ConcurrencyProof.BorrowOrder
+public import Whitefoot.ConcurrencyProof.BorrowCreation
+public import Whitefoot.ConcurrencyProof.BorrowLasting
+public import Whitefoot.ConcurrencyProof.BorrowDependencies
+public import Whitefoot.ConcurrencyProof.BorrowMember
+public import Whitefoot.ConcurrencyProof.BorrowReplay
+public import Whitefoot.ConcurrencyProof.BorrowBinding
 public import Whitefoot.ConcurrencyProof.HolderSources
 public import Whitefoot.ConcurrencyProof.HolderSteps
 public import Whitefoot.ConcurrencyProof.IndependentReads
@@ -1219,6 +1235,7 @@ public import Whitefoot.OwnProofs.ReleaseWalks
 public import Whitefoot.OwnProofs.HandleCount
 public import Whitefoot.OwnProofs.StrandJoins
 public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.CallerWrites
 public import Whitefoot.OwnProofs.ReturnPlaces
 public import Whitefoot.OwnProofs.HandleMoves
 public import Whitefoot.OwnProofs.StrandCount
@@ -1407,6 +1424,7 @@ public import Whitefoot.CallProof.Named
 public import Whitefoot.CallProof.Climb
 public import Whitefoot.CallProof.Touches
 public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.LaunchReadings
 public import Whitefoot.CallProof.Members
 public import Whitefoot.CallProof.ClosedStates
 public import Whitefoot.CallProof.RowWalks
@@ -1425,6 +1443,8 @@ public import Whitefoot.CallProof.HandBackHomes
 public import Whitefoot.CallProof.HandBackCaptures
 public import Whitefoot.CallProof.InputOperands
 public import Whitefoot.CallProof.InputReach
+public import Whitefoot.CallProof.InputSlots
+public import Whitefoot.CallProof.InputLinks
 public import Whitefoot.CallProof.StepValues
 public import Whitefoot.CallProof.CopyValues
 public import Whitefoot.CallProof.StateReach
@@ -1487,6 +1507,7 @@ public import Whitefoot.CallProof.MemberWriteTypes
 public import Whitefoot.CallProof.MemberChildren
 public import Whitefoot.CallProof.MemberOperands
 public import Whitefoot.CallProof.MemberRoots
+public import Whitefoot.CallProof.MemberRoutes
 public import Whitefoot.CallProof.CopyOrigins
 public import Whitefoot.CallProof.MemberInherited
 public import Whitefoot.CallProof.MemberLayer
@@ -2155,6 +2176,11 @@ public import Whitefoot.SafetyProof.Assembly
 public import Whitefoot.SafetyProof.Composition
 public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SafetyProof.FirstLayers
+public import Whitefoot.SafetyProof.EntryRetained
+public import Whitefoot.SafetyProof.BodyLoans
+public import Whitefoot.SafetyProof.RowDeliveries
+public import Whitefoot.SafetyProof.RowLocal
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.StatePath
 public import Whitefoot.SafetyProof.JointInduction
@@ -2170,6 +2196,7 @@ public import Whitefoot.SafetyProof.ArgumentWindows
 public import Whitefoot.SafetyProof.SelectedMoments
 public import Whitefoot.SafetyProof.SelectedPrefix
 public import Whitefoot.SafetyProof.SelectedLanding
+public import Whitefoot.SafetyProof.SelectedDeliveries
 public import Whitefoot.SafetyProof.LaunchCalls
 public import Whitefoot.SafetyProof.MemberOwnership
 public import Whitefoot.SafetyProof.MemberEntry
@@ -2215,6 +2242,14 @@ public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
 public import Whitefoot.SafetyProof.MemberArguments
+public import Whitefoot.DescribeProof.MemberScope
+public import Whitefoot.RowReachSites
+public import Whitefoot.RowReachCode
+public import Whitefoot.CallProof.TamePlaces
+public import Whitefoot.SafetyProof.FittingRows
+public import Whitefoot.SafetyProof.WaitingOutside
+public import Whitefoot.SafetyProof.LocalRows
+public import Whitefoot.SafetyProof.LocalSupplies
 public import Whitefoot.SafetyProof.MemberIteration
 public import Whitefoot.SafetyProof.MemberSelection
 public import Whitefoot.SafetyProof.MemberOldValue

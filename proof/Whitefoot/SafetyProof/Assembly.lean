@@ -238,6 +238,12 @@ structure Members : Prop where
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
+  /-- The layers of the routes read by the cells of the launches, where a
+  machine before the step's end took permission. -/
+  layered : ∀ m n src, Reaches i.code i.env (Machine.start i.code) m → ¬ Race m.trace →
+    stepAt i.code i.env m src = some n → ¬ Before i.code i.env NoneTaken n →
+    ∀ D, ReadAtLaunches i.code i.env (CallProof.physical i.code (R.views i.src) (launchDenotes (i.view d))) n D →
+      RowsKeptBy (FrozenBorrow.Order.Supported i.code i.env (viewsAt i.code (R.views i.src) n) D n) i.code i.env n
   taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
 
 /-- The checked source row belongs to the very pair used for progress.
@@ -446,6 +452,11 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
           b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut,
           CallProof.callReturnsInside callee run laid s.paths fun t _ => s.endsAt ms t⟩
       places := s.places
+      layered := by
+        intro m n src reach free step D read
+        by_cases none : Before i.code i.env NoneTaken n
+        · exact layeredOfNone none (s.places m n src reach free step) _ _
+        exact b.layered m n src reach free step none D read
       tellsWaits := s.tellsWaits
       callsWait := s.callsWait
       creations := s.creations

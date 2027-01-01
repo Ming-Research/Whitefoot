@@ -134,7 +134,7 @@ theorem childCover {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machin
     EnclosingCover V den u z a := by
   have sound := facts.obligations z k b.start birth
     (provedAt facts.faithful.sites facts.permitted launch starts) u run
-  exact sound.2.2.2 i e a record origin kind rel
+  exact sound.2.2.2.1 i e a record origin kind rel
 
 /-- An access of a direct child's solo run, made by the child, is covered
 by the child's own view. -/

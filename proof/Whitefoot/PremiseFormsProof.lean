@@ -281,22 +281,15 @@ theorem firstFrameChecks_tail {S : SitesOf Q} {c : C} {m : Machine P} (h : first
 
 /-! ## The places a step names -/
 
-theorem SelectsHandle.mono {s : Store} {st : Strand P} {f : Frame P} {src src' : Place → Prop}
-    (hs : ∀ p, src p → src' p) {o : ObjId} (h : SelectsHandle s st f src o) :
-    SelectsHandle s st f src' o := by
-  induction h with
-  | @selected p h o hsrc hloc hget hmem hroot => exact .selected (hs _ hsrc) hloc hget hmem hroot
-  | @frozen t p h o _ hsrc hroot hget hmem ih => exact .frozen ih (hs _ hsrc) hroot hget hmem
-
-theorem handleSource_of_handleSourceB {m : Machine P} {st : Strand P} {f : Frame P} {prior : List Access}
-    {seen : List ObjId} {p : Place} (hseen : ∀ o ∈ seen, SelectsHandle m.store st f (ReadIn prior) o)
-    (h : handleSourceB m seen p = true) : HandleSource m st f prior p := by
+theorem handleSource_of_handleSourceB {kept : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P} {prior : List Access}
+    {seen : List ObjId} {p : Place} (hseen : ∀ o ∈ seen, SelectsHandle kept m.store st f (ReadIn prior) o)
+    (h : handleSourceB m seen p = true) : HandleSource kept m st f prior p := by
   unfold handleSourceB at h
   unfold HandleSource
   cases hr : p.root with
   | frozen o =>
     simp only [hr, Bool.and_eq_true, List.contains_iff_mem] at h
-    exact And.intro (hseen o h.1) h.2
+    exact And.intro (.inl (hseen o h.1)) h.2
   | word o =>
     simp only [hr, Bool.and_eq_true, List.contains_iff_mem] at h
     exact And.intro (hseen o h.1) h.2
@@ -306,11 +299,11 @@ theorem handleSource_of_handleSourceB {m : Machine P} {st : Strand P} {f : Frame
 
 /-- The handles a read gives are selected through the frame, the read made
 the source. -/
-theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Access} {prior : List Access}
+theorem readFound_selects {kept : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P} {a : Access} {prior : List Access}
     {seen : List ObjId} (hloc : LocalTo [m.store] f.act st.reach.redirect a.place)
-    (hseen : ∀ o ∈ seen, SelectsHandle m.store st f (ReadIn prior) o)
+    (hseen : ∀ o ∈ seen, SelectsHandle kept m.store st f (ReadIn prior) o)
     (hsb : handleSourceB m seen a.place = true) :
-    ∀ o ∈ readFound m st.reach.holding a, SelectsHandle m.store st f (ReadIn (prior ++ [a])) o := by
+    ∀ o ∈ readFound m st.reach.holding a, SelectsHandle kept m.store st f (ReadIn (prior ++ [a])) o := by
   intro o ho
   unfold readFound at ho
   by_cases hcond : (readSourceB st.reach.holding a.place.root && a == { kind := .read, place := a.place }) = true
@@ -333,20 +326,20 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
       | frozen t =>
         unfold handleSourceB at hsb
         simp only [hr, Bool.and_eq_true, List.contains_iff_mem] at hsb
-        exact .frozen (SelectsHandle.mono (fun _ hq => List.mem_append_left _ hq) (hseen t hsb.1))
+        exact .frozen (SelectsHandle.mono (fun _ => id) (fun _ hq => List.mem_append_left _ hq) (hseen t hsb.1))
           hread hr hget hov
       | constant _ => simp [hr, readSourceB] at hsrc
       | word _ => simp [hr, readSourceB] at hsrc
   · rw [ite_eq_right hcond] at ho
     simp at ho
 
-theorem readHandles_sound {m : Machine P} {st : Strand P} {f : Frame P} :
+theorem readHandles_sound {kept : ObjId → Prop} {m : Machine P} {st : Strand P} {f : Frame P} :
     ∀ (accs prior : List Access) (seen out : List ObjId),
       (∀ a ∈ accs, LocalTo [m.store] f.act st.reach.redirect a.place) →
       readHandles? m st.reach.holding accs seen = some out →
-      (∀ o ∈ seen, SelectsHandle m.store st f (ReadIn prior) o) →
-      (∀ pre a rest, accs = pre ++ a :: rest → HandleSource m st f (prior ++ pre) a.place) ∧
-        ∀ o ∈ out, SelectsHandle m.store st f (ReadIn (prior ++ accs)) o
+      (∀ o ∈ seen, SelectsHandle kept m.store st f (ReadIn prior) o) →
+      (∀ pre a rest, accs = pre ++ a :: rest → HandleSource kept m st f (prior ++ pre) a.place) ∧
+        ∀ o ∈ out, SelectsHandle kept m.store st f (ReadIn (prior ++ accs)) o
   | [], prior, seen, out, _, h, hseen => by
     have e : out = seen := by simpa [readHandles?] using h.symm
     subst e
@@ -363,7 +356,7 @@ theorem readHandles_sound {m : Machine P} {st : Strand P} {f : Frame P} :
         (fun x hx => hloc x (List.mem_cons_of_mem a hx)) h (fun o ho => by
           rcases List.mem_append.mp ho with ho | ho
           · exact hfound o ho
-          · exact SelectsHandle.mono (fun _ hq => List.mem_append_left _ hq) (hseen o ho))
+          · exact SelectsHandle.mono (fun _ => id) (fun _ hq => List.mem_append_left _ hq) (hseen o ho))
       refine ⟨fun pre b rest' e => ?_, fun o ho => ?_⟩
       · cases pre with
         | nil =>
@@ -402,38 +395,47 @@ theorem places_of_accesses {evs : List RowEvent} {a : Access} (h : a ∈ RowEven
     simp
   | refBind _ _ _ => simp at hea
 
-theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand P} {f : Frame P}
-    {evs : List RowEvent} {ctl : Control P} (h : rowSourcesB env' m st f evs ctl = true)
-    (hin : ctl.readsInputs = false) : RowSources env m st f evs ctl := by
+/-- A row that passes the check reads the handle of every object it uses, so
+its sources do not depend on what is kept by a route. -/
+theorem rowHandles_of_rowSourcesB (kept : ObjId → Prop) {env' : Env} {m : Machine P} {st : Strand P} {f : Frame P}
+    {evs : List RowEvent} {ctl : Control P} (h : rowSourcesB env' m st f evs ctl = true) :
+    RowHandles kept m st f evs ctl := by
   unfold rowSourcesB at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨hrecv, hvalid⟩, hhandles⟩, hlocal⟩ := h
-  have hloc : ∀ p ∈ RowEvent.places evs ++ ctl.places ++
-      ctl.passes.flatMap (Held.sources m.store (ctl.argumentReads m f evs)),
-      LocalTo [m.store] f.act st.reach.redirect p :=
-    fun p hp => localTo_of_localB (List.all_eq_true.mp hlocal p hp)
-  unfold RowSources
+  obtain ⟨⟨_, hhandles⟩, hlocal⟩ := h
+  have hloc : ∀ p ∈ RowEvent.places evs, LocalTo [m.store] f.act st.reach.redirect p :=
+    fun p hp => localTo_of_localB (List.all_eq_true.mp hlocal p (List.mem_append_left _ (List.mem_append_left _ hp)))
+  unfold RowHandles
   cases hr : readHandles? m st.reach.holding (RowEvent.accesses evs) [] with
   | none => simp [hr] at hhandles
   | some seen =>
     simp only [hr, Option.any, Bool.and_eq_true, List.all_eq_true] at hhandles
     obtain ⟨hwords, hsel⟩ := hhandles
-    obtain ⟨hsrc, hout⟩ := readHandles_sound (m := m) (st := st) (f := f) (RowEvent.accesses evs) [] [] seen
-      (fun a ha => hloc a.place (List.mem_append_left _ (List.mem_append_left _ (places_of_accesses ha))))
-      hr (fun o ho => by cases ho)
+    obtain ⟨hsrc, hout⟩ := readHandles_sound (kept := kept) (m := m) (st := st) (f := f)
+      (RowEvent.accesses evs) [] [] seen
+      (fun a ha => hloc a.place (places_of_accesses ha)) hr (fun o ho => by cases ho)
     simp only [List.nil_append] at hsrc hout
-    refine ⟨?_, hvalid, And.intro (fun pre a rest e => hsrc pre a rest e)
-      (fun p hp => handleSource_of_handleSourceB hout (hwords p hp)), ?_, hloc⟩
-    · rw [receivesValue_env (env' := env') hin]
-      exact hrecv
-    · cases ctl with
-      | share o _ _ =>
-        simp only [List.contains_iff_mem] at hsel
-        exact hout o hsel
-      | atomicBegin o _ _ =>
-        simp only [List.all_eq_true, Bool.and_eq_true, List.contains_iff_mem] at hsel
-        exact fun i mem => And.intro (hout i (hsel i mem).1) (hsel i mem).2
-      | _ => trivial
+    refine ⟨And.intro (fun pre a rest e => hsrc pre a rest e)
+      (fun p hp => handleSource_of_handleSourceB hout (hwords p hp)), ?_⟩
+    cases ctl with
+    | share o _ _ =>
+      simp only [List.contains_iff_mem] at hsel
+      exact hout o hsel
+    | atomicBegin o _ _ =>
+      simp only [List.all_eq_true, Bool.and_eq_true, List.contains_iff_mem] at hsel
+      exact fun i mem => And.intro (hout i (hsel i mem).1) (hsel i mem).2
+    | _ => trivial
+
+theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand P} {f : Frame P}
+    {evs : List RowEvent} {ctl : Control P} (h : rowSourcesB env' m st f evs ctl = true)
+    (hin : ctl.readsInputs = false) : RowSources env m st f evs ctl := by
+  obtain ⟨sources, selected⟩ := rowHandles_of_rowSourcesB (FrozenBorrow.Order.Keeps m st.id) h
+  unfold rowSourcesB at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨⟨hrecv, hvalid⟩, _⟩, hlocal⟩ := h
+  refine ⟨?_, hvalid, sources, selected, fun p hp => localTo_of_localB (List.all_eq_true.mp hlocal p hp)⟩
+  rw [receivesValue_env (env' := env') hin]
+  exact hrecv
 
 theorem Strand.reach_redirect (st : Strand P) : st.reach.redirect = st.redirect := by
   unfold Strand.reach
@@ -497,14 +499,15 @@ theorem rowsStayLocalAt_word {c : C} {e : Env} {m : Machine P} (h : rowsStayLoca
 
 /-- What `rowsStayLocalAt` says of a guard's test: its reads name places
 the frame may name, and, where its strand takes its step under the form's
-environment, they read the handles they select from their sources. -/
-theorem rowsStayLocalAt_test {c : C} {e : Env} {m : Machine P} (h : rowsStayLocalAt c e m = true)
+environment, they read the handles they select from their sources, whatever is
+kept by a route. -/
+theorem rowsStayLocalAt_test (kept : ObjId → Prop) {c : C} {e : Env} {m : Machine P} (h : rowsStayLocalAt c e m = true)
     {st : Strand P} (hst : st ∈ m.strands) {f : Frame P} {callers : List (Frame P)} {o : ObjId}
     {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (hmode : st.mode = .atomic o hd seen next) (hf : st.frames = f :: callers)
     (hlen : seen.length = hd.words.length) {b : Bool} {reads : List Access}
     (htest : evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .ok (b, reads)) :
-    ((stepBy c e m st.id).isSome = true → HandleSources m { st with holding := hd.held o } f reads) ∧
+    ((stepBy c e m st.id).isSome = true → HandleSources kept m { st with holding := hd.held o } f reads) ∧
       ∀ r ∈ reads, LocalTo [m.store] f.act st.reach.redirect r.place := by
   have hx := List.all_eq_true.mp h st hst
   have hb : (seen.length == hd.words.length) = true := by simp [hlen]
@@ -524,7 +527,7 @@ theorem rowsStayLocalAt_test {c : C} {e : Env} {m : Machine P} (h : rowsStayLoca
     | some out =>
       have hredir : ({ st with holding := hd.held o } : Strand P).reach.redirect = st.reach.redirect := by
         simp only [Strand.reach_redirect]
-      obtain ⟨hsrc, _⟩ := readHandles_sound (m := m) (st := { st with holding := hd.held o }) (f := f) reads [] [] out
+      obtain ⟨hsrc, _⟩ := readHandles_sound (kept := kept) (m := m) (st := { st with holding := hd.held o }) (f := f) reads [] [] out
         (fun a ha => by rw [hredir]; exact hloc' a ha) (by rw [Strand.reach_holding_held]; exact hr)
         (fun o ho => by cases ho)
       simp only [List.nil_append] at hsrc
@@ -830,6 +833,20 @@ theorem soloRow_of_soloLocations {c : C} {env env' : Env} {m : Machine P} {st : 
     | frozen _ => simp [hr] at hsh
   · subst he
     simp at hend
+
+/-- The row of a strand that passes `soloLocations` passes the check of its
+sources. -/
+theorem rowSourcesB_of_soloLocations {c : C} {env' : Env} {m : Machine P} {st : Strand P}
+    (h : soloLocations c env' m st = true) (hnames : CopyNamesApart c m st.id)
+    (hst : m.strand? st.id = some st) {f : Frame P} {fs : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (hmode : st.mode = .run) (hp : st.pending = [])
+    (hf : st.frames = f :: fs)
+    (hrow : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
+    rowSourcesB env' m st f evs ctl = true := by
+  have hcheck := hnames st f fs store evs ctl hst hmode hp hf hrow
+  unfold soloLocations at h
+  simp only [hmode, hp, hf, hcheck, Bool.and_eq_true] at h
+  exact h.1.1.2
 
 /-! ## Finals, resources and orders -/
 
