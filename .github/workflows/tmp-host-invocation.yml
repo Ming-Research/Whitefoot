@@ -206,3 +206,16 @@ jobs:
           cat hostpaths
           head -n 1 hostpaths | grep -qx ready
           tail -n +3 hostpaths | diff -u - <(printf '%s\n' 'string x64' 'string x66' directory-pair opened 'read 2 x4100' unit unit unit directory-read opened 'read 2 x4100' unit unit directory-pair unit unit directory-read unit)
+          mkdir listing
+          cd listing
+          timeout 60 "$host" <<'IN' > ../batches
+          file x61 x
+          begin x x x 1 x61
+          fs.open_directory_source 1 0
+          fs.directory_next 1 1 256
+          fs.directory_next 1 7 256
+          fs.close_directory_source 1
+          end
+          IN
+          cat ../batches
+          tail -n +3 ../batches | diff -u - <(printf '%s\n' listing 'batch 5 1 x01010061 ok' 'batch 7 0 x end' unit)
