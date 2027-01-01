@@ -109,19 +109,6 @@ def runs : List Program := [
 references back. Selecting such a group is grounded only where its conditions
 hold, and they speak of the whole code, not of one group. -/
 
-/-- The conditions a code fails, with the statements at fault for those that
-judge one statement at a time. -/
-def ungrounded (c : SiteCode) : List String :=
-  let prm := c.base.params
-  let src := c.base.source
-  let at_ := fun (what : String) (bad : SourceFn → SPos → PosInfo → Bool) =>
-    src.fns.flatMap fun f => (bodyPositions f.body).filterMap fun p =>
-      (posInfo f p).bind fun pi =>
-        if bad f p pi then some s!"{what} at {f.name} {p}: {pi.stmt.prod}" else none
-  ReferenceHandBackTesting.refusals c ++
-    at_ "control" (fun f p pi => pi.stmt.prod != "return_stmt" &&
-      !ReferenceControls.statement prm src f.name f p pi)
-
 def grouped (src : Source) (sites : List Listed) : SiteCode :=
   ⟨codeOf src, sites.map fun (first, count, form) => { fn := "main", first, count, form }⟩
 
@@ -129,7 +116,7 @@ def grouped (src : Source) (sites : List Listed) : SiteCode :=
   let positive := (runs.map fun p => (p.name, p.source, p.among)) ++
     expectedRuns.filter fun (_, _, sites) => sites.any (· != lets)
   let problems := positive.filterMap fun (name, src, sites) =>
-    let why := ungrounded (grouped src sites)
+    let why := ReferenceHandBackTesting.refusals (grouped src sites)
     if why.isEmpty then none else some s!"{name}: {why}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 

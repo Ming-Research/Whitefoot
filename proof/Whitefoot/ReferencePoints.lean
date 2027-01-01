@@ -43,6 +43,23 @@ def FnReads.Onward (reads : FnReads) (node : FlowNode) (q : SourcePt) : Prop :=
 abbrev FnReads.Leads (reads : FnReads) (src : Source) (node : FlowNode) : Control SourcePt → Prop :=
   Control.LeadsTo (reads.Onward node) src.Enters (fun _ => False)
 
+/-- In its region a member goes on at the point to which its row goes on. -/
+theorem MemberAt.next_onward (v : MemberAt) {reads : FnReads} {node : FlowNode} {q : SourcePt}
+    (lead : reads.Onward node q) (name : v.fn = reads.f.name) (within : v.region.isPrefixOf q.pos = true) :
+    (v.next q).inside = some v ∧ (v.next q).fn = reads.f.name ∧ (v.next q).pos = q.pos ∧
+      (v.next q).phase = q.phase ∧ (∀ refs inside, (v.next q).caller ≠ some (.launch none refs inside)) ∧
+      (v.next q).Rooted := by
+  rcases lead.1 with plain | ⟨range, refs, launch, phase, _⟩
+  · have shape : v.next q = { q with fn := v.fn, caller := some (.member v) } := by
+      simp only [MemberAt.next, within, ↓reduceIte, plain]
+    rw [shape]
+    exact ⟨rfl, name, rfl, rfl, fun _ _ h => by cases h, fun x h => by cases h; rfl, fun _ _ _ h => by cases h⟩
+  · have shape : v.next q = { q with caller := some (.launch (some range) refs (some v)) } := by
+      simp only [MemberAt.next, within, ↓reduceIte, launch]
+    rw [shape]
+    exact ⟨rfl, lead.2.1, rfl, rfl, fun _ _ h => by cases h,
+      fun x h => by cases h; exact name.trans lead.2.1.symm, fun _ _ _ _ => phase⟩
+
 /-- The names of the values that a launch point holds are those it reads. -/
 theorem readRefs_named {Q : Control SourcePt → Prop} (home : String → ActId) {all : List String}
     {k : List (String × Held) → Row SourcePt}
@@ -91,6 +108,17 @@ theorem rows : ∀ s ∈ code.sites, s.HasRows code.base.source := by
     exact ⟨t, at_, by rw [← eq]; exact kind⟩
 
 end ReferenceSource
+
+/-- Where a member goes on from a point of the source's own. -/
+theorem MemberAt.next_plain (v : MemberAt) {q : SourcePt} (plain : q.caller = none) :
+    (v.next q).caller = some (.member v) ∧ (v.next q).fn = v.fn ∧ v.region <+: (v.next q).pos ∧
+      ((v.next q).phase ≠ memberReturnPhase → (v.next q).pos = q.pos ∧ (v.next q).phase = q.phase) := by
+  unfold MemberAt.next
+  split
+  · rename_i within
+    rw [plain]
+    exact ⟨rfl, rfl, List.isPrefixOf_iff_prefix.mp within, fun _ => ⟨rfl, rfl⟩⟩
+  · exact ⟨rfl, rfl, List.prefix_refl _, fun h => (h rfl).elim⟩
 
 /-! ## Where the rows go on -/
 
@@ -408,9 +436,10 @@ structure MemberRow (code : SiteCode) (v : MemberAt) (f : Frame SourcePt) (ctl :
   stands : ∃ t, stmtAt fn.body f.point.pos = some t
   control : ctl = v.control f.act raw
   goes : ReferenceDelivery.Continues ctl
-  leads : let reads := FnReads.of code.base.params code.base.source fn
-    raw.LeadsTo (fun q => reads.Onward (reads.node f.point.pos f.point.phase) q ∧ q.phase ≠ memberReturnPhase)
-      code.base.source.Enters (fun _ => False)
+  leads : raw.LeadsTo (fun q => (FnReads.of code.base.params code.base.source fn).Onward
+      ((FnReads.of code.base.params code.base.source fn).node f.point.pos f.point.phase) q ∧
+        q.phase ≠ memberReturnPhase)
+    code.base.source.Enters (fun _ => False)
 
 namespace ReferenceSource
 
@@ -501,9 +530,297 @@ theorem memberRow (ok : ReferenceSource c.code) (past : Followed c env m L)
       | exact (on _ _ _ _ rfl).elim
   · exact together leads keeps (onto_mono (fun _ h => h.2.2.1) onto)
 
+/-- The statement at which a site launches stands in the source. -/
+theorem siteStands {code : SiteCode} (ok : ReferenceSource code) {pt : SourcePt} {s : SourceSite} {fn : SourceFn}
+    (here : code.siteAt pt = some s) (found : code.base.source.fn? s.fn = some fn) :
+    ∃ t, stmtAt fn.body pt.pos = some t := by
+  have mem := List.mem_of_find?_eq_some here
+  have data := List.find?_some here
+  simp only [Bool.and_eq_true, beq_iff_eq] at data
+  have rows := ok.rows s mem fn found
+  obtain ⟨g, known, _, shape⟩ := ok.formed s mem
+  rw [← data.1.2]
+  cases form : s.form with
+  | run =>
+    simp only [form] at shape rows
+    obtain ⟨count, placed, _⟩ := shape
+    apply rows
+    refine List.mem_map.mpr ⟨0, List.mem_range.mpr (by omega), ?_⟩
+    obtain ⟨b, i, eq⟩ : ∃ b i, s.first = b ++ [i] := ⟨_, _, (List.dropLast_concat_getLast placed).symm⟩
+    rw [eq, List.dropLast_concat, List.getLast?_concat]
+    rfl
+  | loop | certified =>
+    simp only [form] at rows
+    obtain ⟨t, there, _⟩ := rows
+    exact ⟨t, there⟩
+
+/-- A frame in a member runs a member of a site of the code. -/
+theorem held (ok : ReferenceSource c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v)) :
+    c.code.hasMember v = true := by
+  rcases (ok.goodAt past run).roles away with none_ | ⟨_, call, _⟩ | ⟨w, tag, member, _⟩
+  · rw [role] at none_; cases none_
+  · rw [role] at call; cases call
+  · rw [role] at tag
+    cases tag
+    exact member
+
+/-- What holds of the next point of each frame away from a site. A member's
+last row ends its frame. Its other rows go on inside the member or at its
+return. No row away from a site launches a member. -/
+theorem moves (ok : ReferenceSource c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) {K : ActId → SourcePt → Prop} {old : List ActId}
+    {count : Counts} {added : List (StrandId × MemberKey)}
+    (outer : f.point.inside = none → ∀ q : SourcePt, q.inside = none → K f.act q)
+    (inner : ∀ v fn raw, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase →
+      MemberRow c.code v f ctl fn raw → ∀ q,
+      (FnReads.of c.code.base.params c.code.base.source fn).Onward
+        ((FnReads.of c.code.base.params c.code.base.source fn).node f.point.pos f.point.phase) q →
+      q.phase ≠ memberReturnPhase → K f.act (v.next q))
+    (fresh : ∀ (q : SourcePt) (a : ActId), q.caller = none → a ∉ old → firstAmong added a = false → K a q) :
+    StandingFrames.LeadsAt K f count old added ctl := by
+  apply StandingFrames.leadsAt_of_leadsTo
+  have good := ok.goodAt past run
+  have beside : f.point.inside = none → ctl.LeadsTo (K f.act)
+      (fun p => ∀ a, a ∉ old → firstAmong added a = false → K a p)
+      (fun p => ∀ a, a ∉ old → firstAmong added a = true → K a p) := fun none_ =>
+    (own_execRow_finishes t.reach (ok.outerRow (act := f.act) good away none_) run.row).mono
+      (fun q h => outer none_ q h) (fun q h a new_ other => fresh q a h.1 new_ other) (fun _ h => h.elim)
+  rcases good.roles away with role | ⟨_, role, _⟩ | ⟨v, role, member, _⟩
+  · exact beside (by simp [SourcePt.inside, role])
+  · exact beside (by simp [SourcePt.inside, role])
+  · by_cases last : f.point.phase = memberReturnPhase
+    · have row := run.row
+      change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+      simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
+      have ret := own_execRow_finishes t.reach
+        (v.handBack_finishes f.act (Q := fun k => k = .ret []) rfl) row
+      rw [ret]
+      trivial
+    · obtain ⟨fn, raw, source⟩ := ok.memberRow past run step live away role last
+      rw [source.control]
+      exact MemberAt.liftControl (fun q lead => inner v fn raw role last source q lead.1 lead.2)
+        (fun q enter a new_ other => fresh q a enter.1 new_ other) source.leads
+
+#print axioms held
+#print axioms moves
+#print axioms siteStands
 #print axioms good
 #print axioms outerRow
 #print axioms memberRow
+
+end ReferenceSource
+end Kernel
+
+namespace Kernel.ReferenceChecks
+
+/-- Retain the entry index even when different statements construct
+identical launch arguments. -/
+private theorem mappedEntry {A B E : Type} {buildEntry : A → Except E B} {xs : List A}
+    {ys : List B} {j : Nat} {y : B} (done : xs.mapM buildEntry = .ok ys) (atY : ys[j]? = some y) :
+    ∃ x, xs[j]? = some x ∧ buildEntry x = .ok y := by
+  induction xs generalizing j ys with
+  | nil =>
+    rw [List.mapM_nil] at done
+    cases done
+    simp at atY
+  | cons x xs ih =>
+    rw [List.mapM_cons] at done
+    cases first : buildEntry x with
+    | error => rw [first] at done; cases done
+    | ok b =>
+      cases rest : xs.mapM buildEntry with
+      | error => rw [first, rest] at done; cases done
+      | ok bs =>
+        rw [first, rest] at done
+        cases done
+        cases j with
+        | zero =>
+          have same : b = y := Option.some.inj atY
+          subst b
+          exact ⟨x, rfl, first⟩
+        | succ i => exact ih rest (j := i) atY
+
+/-- A successful run produces exactly the slots for its source list.
+This also covers a member which never takes its assignment branch. -/
+theorem runEntries {c : SiteCode} {s : SourceSite} {fn : SourceFn} {pt : SourcePt}
+    {act : ActId} {es : Launch.Entries SourcePt}
+    (form : s.form = .run)
+    (made : s.positions.mapM (siteMember c.base.params c.base.source s fn pt.inside act pt.refs) = .ok es) :
+    (∀ member ∈ s.solo, ∃ j : Nat, ∃ e, es[j]? = some e ∧ s.solo[j]? = some member) ∧
+    (∀ (j : Nat) e, es[j]? = some e → ∃ p, s.solo[j]? = some (SoloMember.statement s.first p) ∧
+      siteMember c.base.params c.base.source s fn pt.inside act pt.refs p = .ok e) := by
+  have len : es.length = s.solo.length := by
+    simp [mapM_ok_length made, SourceSite.solo, form]
+  constructor
+  · intro member mem
+    obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
+    have lt : j < es.length := by rw [len]; exact (List.getElem?_eq_some_iff.mp get).1
+    exact ⟨j, _, List.getElem?_eq_getElem lt, get⟩
+  · intro j e entry
+    obtain ⟨p, atP, created⟩ := mappedEntry made entry
+    exact ⟨p, by simp [SourceSite.solo, form, atP], created⟩
+
+#print axioms runEntries
+
+end Kernel.ReferenceChecks
+
+namespace Kernel
+
+open DescribeProof.Formed SourceJoins
+
+/-! ## The references a counted loop's launch point holds -/
+
+/-- The point at which a counted loop launches its iterations holds only
+references that the loop names. -/
+def SiteCode.RangeNames (code : SiteCode) (pt : SourcePt) : Prop :=
+  ∀ range refs inside, pt.caller = some (.launch (some range) refs inside) →
+    ∀ fn, code.base.source.fn? pt.fn = some fn → ∀ x ∈ refs, x.1 ∈ usedRefs fn [pt.pos]
+
+namespace SiteCode.RangeNames
+
+variable {code : SiteCode} {pt q : SourcePt}
+
+theorem quiet (none_ : ∀ range refs inside, pt.caller ≠ some (.launch (some range) refs inside)) :
+    code.RangeNames pt := fun _ _ _ eq => (none_ _ _ _ eq).elim
+
+theorem plain (role : pt.caller = none) : code.RangeNames pt :=
+  quiet fun _ _ _ eq => by rw [role] at eq; cases eq
+
+theorem next (v : MemberAt) (names : code.RangeNames q) : code.RangeNames (v.next q) := by
+  unfold MemberAt.next
+  split
+  · split
+    · rename_i range refs inside role
+      intro range' refs' _ eq
+      cases eq
+      exact names _ _ _ role
+    · exact quiet fun _ _ _ eq => by cases eq
+  · exact quiet fun _ _ _ eq => by cases eq
+
+theorem back (inside : Option MemberAt) (names : code.RangeNames q) : code.RangeNames (backTo inside q) := by
+  cases inside with
+  | none => exact names
+  | some v => exact next v names
+
+theorem onward {prm : RowParams} {fn : SourceFn} {node : FlowNode}
+    (known : code.base.source.fn? pt.fn = some fn)
+    (lead : (FnReads.of prm code.base.source fn).Onward node q) : code.RangeNames q := by
+  intro range refs inside eq g found x mem
+  have name : fn.name = pt.fn := by simpa using List.find?_some known
+  rcases lead.1 with plain | ⟨_, _, launch, _, _, names⟩
+  · rw [plain] at eq
+    cases eq
+  · rw [launch] at eq
+    cases eq
+    have same : q.fn = pt.fn := lead.2.1.trans name
+    rw [same, known] at found
+    cases found
+    exact names x mem
+
+end SiteCode.RangeNames
+
+namespace ReferenceSource
+
+theorem rangeRow {code : SiteCode} (ok : ReferenceSource code) {pt : SourcePt} {act : ActId}
+    (good : code.Good pt) :
+    RowFinishes (Control.LeadsTo code.RangeNames code.RangeNames code.RangeNames) (Code.rowAt code pt act) := by
+  change RowFinishes _ (code.rowAt pt act)
+  cases site : code.siteAt pt with
+  | some s =>
+    simp only [SiteCode.rowAt, site]
+    unfold siteRow
+    split
+    · exact .outside _
+    · split
+      · rename_i form
+        split
+        · split
+          · exact .outside _
+          · rename_i ms made
+            split
+            · exact .outside _
+            · refine .finish _ ⟨.back _ (.plain rfl), fun e he => ?_⟩
+              obtain ⟨j, entry⟩ := List.mem_iff_getElem?.mp he
+              obtain ⟨p, _, created⟩ := (ReferenceChecks.runEntries (c := code) form made).2 j e entry
+              obtain ⟨_, _, ⟨_, _, call⟩ | own⟩ := RowReasons.siteMember_entry created
+              · rw [call]
+                exact .quiet fun _ _ _ eq => by cases eq
+              · rw [own]
+                exact .next _ (.plain rfl)
+        · exact readRefs_finishes _ (fun refs => .finish _ (.quiet fun _ _ _ eq => by cases eq)) _ _
+      · split
+        · refine .finish _ ⟨.back _ (.plain rfl), fun e he => ?_⟩
+          obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
+          exact .next _ (.plain rfl)
+        · exact .outside _
+  | none =>
+    cases known : code.base.source.fn? pt.fn with
+    | none => exact FollowedRefs.unknown_row known trivial
+    | some fn =>
+      have fresh : ∀ q, code.base.source.Enters q → code.RangeNames q := fun _ h => .plain h.1
+      rcases good.roles site with role | ⟨a, role, run, stage⟩ | ⟨v, role, member, _⟩
+      · simp only [SiteCode.rowAt, site, role]
+        have edges := SiteCode.plainEdges (code := code) (pt := pt) (a := act) (prm := code.base.params)
+          rfl ok.rows ok.targets known
+        have eq : { pt with caller := none } = pt := by rw [← role]
+        rw [eq] at edges
+        exact edges.mono fun _ h => h.mono (fun _ lead => .onward known lead) fresh (fun _ h => h.elim)
+      · simp only [SiteCode.rowAt, site, role, run, ↓reduceIte]
+        split
+        · exact .finish _ trivial
+        · rename_i on
+          have entry : (pt.phase == 0) = true := by
+            rcases stage with zero | returned
+            · rw [zero]; decide
+            · exact (on returned).elim
+          simp only [entry, ↓reduceIte]
+          refine memberCallRow_edges.mono fun _ h => h.mono (fun q lead => ?_) fresh (fun _ h => h.elim)
+          obtain ⟨b, call⟩ := lead
+          exact .quiet fun _ _ _ eq => by rw [call] at eq; cases eq
+      · simp only [SiteCode.rowAt, site, role, member, ↓reduceIte]
+        split
+        · exact v.handBack_finishes act trivial
+        · exact v.row_finishes act
+            (fun _ h => MemberAt.liftControl (fun _ lead => .next v (.onward known lead)) fresh h)
+            (SiteCode.plainEdges (prm := code.base.params) (code := code.marking) (pt := pt) (a := act)
+              rfl ok.rows ⟨ok.targets.supplied⟩ known)
+
+/-- Every launch point of a counted loop that is reached holds only
+references that the loop names. -/
+theorem ranges {c : Started SiteCode} (ok : ReferenceSource c.code) {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (past : Followed c env m L) (live : m.ended = none) :
+    StandingFrames.On (fun _ p => c.code.RangeNames p) m := by
+  induction past with
+  | start =>
+    intro y hy
+    rw [List.mem_singleton.mp hy]
+    refine StandingFrames.at_run rfl fun g hg => ?_
+    rw [List.mem_singleton.mp hg]
+    exact .plain c.code.entry_caller
+  | @step u z R src before step ih =>
+    have active : u.ended = none := by
+      cases ended : u.ended with
+      | none => rfl
+      | some value =>
+        exfalso
+        cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
+    have points := ok.good before active
+    have both : StandingFrames.On (fun _ p => c.code.RangeNames p ∧ c.code.Good p) u :=
+      fun y hy g hg => ⟨ih active y hy g hg, points y hy g hg⟩
+    refine (StandingFrames.stepAtFrame (K' := fun _ p => c.code.RangeNames p)
+      before.reached step both (fun _ _ _ h => h.1) (fun _ _ _ _ _ _ h => h.1)
+      ?_).resolve_left (fun bad => bad live)
+    intro g _ _ stands _ _ st _ out events control row
+    have leads := own_execRow_finishes st.reach (ok.rangeRow (act := g.act) stands.2) row
+    apply StandingFrames.leadsAt_of_leadsTo
+    exact leads.mono (fun _ h => h) (fun _ h _ _ _ => h) (fun _ h _ _ _ => h)
+
+#print axioms rangeRow
+#print axioms ranges
 
 end ReferenceSource
 end Kernel

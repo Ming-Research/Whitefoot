@@ -9,9 +9,8 @@ kept (`LastBound.whole`) must select the slots stored there. [PAR-1] gives the
 end: that of the source run in order (`MemberProbe.wrongWithSkipped`), with the
 slots written here.
 
-No rule of the source checks is taken for granted. The programs with loops
-and calls lie outside what `ReferenceRun.listings` accepts, and the ledger must follow
-them all the same. -/
+No rule of the source checks is taken for granted. The ledger must follow
+the programs that the checks refuse as well. -/
 
 namespace ReferenceHandBackTesting
 
@@ -191,7 +190,9 @@ def called : Program :=
     sites := some [run [1] 2, { fn := "f", first := [2], count := 2 }, { fn := "f", first := [5], count := 2 }]
     watch := [("a", [0], cells [0, 0, 7, 0])], refers := true }
 
-def outside : List Case := [
+/-! ## Groups beside loops and calls -/
+
+def beside : List Case := [
   { program := looped "0_u64..3_u64" 2, returns := 1, launches := 1 },
   { program := looped "2_u64..2_u64" 0, returns := 1, launches := 1 },
   { program := aliased, returns := 3, launches := 2 },
@@ -201,7 +202,7 @@ def outside : List Case := [
   { program := laterSkip, returns := 2, launches := 3 },
   { program := called, returns := 1, launches := 1 }]
 
-/-! ## Groups that the source checks accept -/
+/-! ## Nested groups and several writers -/
 
 /-- Three layers, each handing the binding to the one that launched it. -/
 def threeLayers : Program :=
@@ -293,7 +294,7 @@ def ending : List Case := [
   { program := endingBare, returns := 2, launches := 1 }]
 
 #eval show IO Unit from do
-  let problems := (outside ++ within ++ ending).flatMap Case.wrong
+  let problems := (beside ++ within ++ ending).flatMap Case.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- Whether a launch notices that the starter lacks the header records named
@@ -323,32 +324,32 @@ def needsHeader (p : Program) (holder : String) : Bool :=
 
 /-- Every source condition of `ReferenceRun.listings` that is computed. -/
 def accepted (c : SiteCode) : Bool :=
-  c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies && (c.hasRunRows &&
-    (c.nestedOutputs && (c.localEntries && (ReferenceControls.checked c && c.visibleResume)))))))
+  c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies &&
+    (OuterReferencesRunTesting.sourceOk c && (c.nestedOutputs && (c.localEntries && c.visibleResume))))))
 
 /-- What `accepted` admits is what the listing theorem takes, with nothing
 left for the caller to supply. -/
 theorem listings {p : Program} (ok : accepted p.code = true) : ReferenceRun.Listings p.code := by
   simp only [accepted, Bool.and_eq_true] at ok
-  obtain ⟨sep, copies, pass, entry, rows, nested, near, ctl, vis⟩ := ok
+  obtain ⟨sep, copies, pass, entry, source, nested, near, vis⟩ := ok
   exact ReferenceRun.listings
-    ⟨⟨sep, copies, pass, entry⟩, rows, nested, near, OuterReferencesRunTesting.entries p⟩ ctl vis
+    ⟨⟨sep, copies, pass, entry⟩, OuterReferencesRunTesting.source source, nested, near⟩ vis
 
 #print axioms listings
 
 /-- The conditions that fail, by name. -/
 def refusals (c : SiteCode) : List String :=
   [("separateOutputs", c.separateOutputs), ("siblingCopies", c.siblingCopies), ("transfers", c.transfers),
-    ("entryCopies", c.entryCopies), ("hasRunRows", c.hasRunRows), ("nestedOutputs", c.nestedOutputs),
-    ("localEntries", c.localEntries), ("controls", ReferenceControls.checked c),
+    ("entryCopies", c.entryCopies), ("source", OuterReferencesRunTesting.sourceOk c),
+    ("nestedOutputs", c.nestedOutputs), ("localEntries", c.localEntries),
     ("visibleResume", c.visibleResume)].filterMap fun (name, ok) => if ok then none else some name
 
-#guard within.all fun x => accepted x.program.code
+#guard (beside ++ within).all fun x => accepted x.program.code
 #guard ending.all fun x => !accepted x.program.code
 
 -- Each group of `ending` fails one condition and meets all the others.
 #eval show IO Unit from do
-  let whole : List (Program × List String) := within.map fun x => (x.program, [])
+  let whole : List (Program × List String) := (beside ++ within).map fun x => (x.program, [])
   let one : List (Program × List String) :=
     [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]
   let problems := (whole ++ one).filterMap fun (p, expected) =>
@@ -356,16 +357,14 @@ def refusals (c : SiteCode) : List String :=
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
--- The proof does not follow loops or calls, so the source checks must refuse
--- the programs above that have them.
-#guard outside.all fun x => !accepted x.program.code
-
 /-- One line of a group changed at a time. Each breaks a condition that
 [REF-1] or [PAR-2] gives the group, so the checks must refuse it. -/
+def changedSource (writer sibling : String) : Source :=
+  mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
+    writer, sibling, "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;", "  let w = q^;"]
+
 def changed (writer sibling : String) : SiteCode :=
-  ({ twoWriters with
-      source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
-        writer, sibling, "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;", "  let w = q^;"] } : Program).code
+  ({ twoWriters with source := changedSource writer sibling } : Program).code
 
 #guard accepted (changed "  set r = &a[i];" "  set q = &a[2_u64];")
 -- Two writers of one name, in either order.
@@ -376,8 +375,11 @@ def changed (writer sibling : String) : SiteCode :=
 #guard !accepted (changed "  set r = &a[i];" "  let u = r^;")
 -- The first reads what the second hands back.
 #guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];")
--- The new binding names what the sibling declares.
-#guard !accepted (changed "  let u = 7_u64;" "  set q = &u;")
+-- The new binding names what the sibling declares. The ledger follows it, so
+-- the checks of the references accept it. The judgment of the group refuses
+-- it [PAR-2].
+#guard accepted (changed "  let u = 7_u64;" "  set q = &u;")
+#guard !(derived (changedSource "  let u = 7_u64;" "  set q = &u;")).contains ([4], 3, .run)
 
 /-- Both arms of a conditional deliver a reference, one through a local copy,
 and a later group rebinds it. -/

@@ -1,4 +1,5 @@
 import Fixtures.DerivedSites
+import Fixtures.ReaderConditions
 import Whitefoot.PremiseForms
 import Whitefoot.RaceByEvents
 import Whitefoot.WalkTests
@@ -44,9 +45,12 @@ def movedOut (f : SourceFn) : List String :=
 
 /-- A source's rows with the parameters of the derived sites, where every edge
 releases each binding it leaves but the reference variables and those moved
-out: none of a program here holds a handle. -/
+out: none of a program here holds a handle. A name that resolves to nothing
+and a propagation give a reason that the model lists (`ReaderTexts`). -/
 def codeOf (source : Source) : SourceCodeK :=
   { source, params := { DerivedSites.params with
+      callee := fun src path => Probe.ReaderConditions.listed (DerivedSites.params.callee src path)
+      outcome := fun _ _ => .error "a propagation with no expression"
       release := fun pt act gone =>
         let kept := match source.fn? pt.fn with
           | some f => gone.filter (isReference f 8) ++ f.refParams.map entryName ++ movedOut f

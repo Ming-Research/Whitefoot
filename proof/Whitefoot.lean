@@ -1909,7 +1909,6 @@ public import Whitefoot.ReferenceListing
 public import Whitefoot.ReferenceHistory
 public import Whitefoot.ReferenceProgress
 public import Whitefoot.ReferenceOrigins
-public import Whitefoot.ReferenceControls
 public import Whitefoot.ReferenceReceiver
 public import Whitefoot.ReferenceExits
 public import Whitefoot.StatementCover

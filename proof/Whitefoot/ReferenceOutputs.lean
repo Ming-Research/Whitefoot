@@ -65,6 +65,17 @@ theorem agreesOnOutputs.run {c : FnReads} {first p : SPos}
   rw [ok.1]
   exact ⟨rfl, fun r mem => by simpa using List.all_eq_true.mp ok.2 r mem⟩
 
+/-- An iteration hands back no reference. -/
+theorem agreesOnOutputs.loop {c : FnReads} {p : SPos} (ok : c.agreesOnOutputs (.iteration p) = true) :
+    c.outputs (.iteration p) = [] ∧ ∀ pi, posInfo c.f p = some pi → boundRefs c.f (p ++ [0]) pi.header = [] := by
+  unfold agreesOnOutputs at ok
+  dsimp only at ok
+  obtain ⟨pi, info, test⟩ := (Option.any_eq_true _ _).mp ok
+  obtain ⟨names, bound⟩ := Bool.and_eq_true_iff.mp test
+  refine ⟨List.isEmpty_iff.mp names, fun other eq => ?_⟩
+  cases Option.some.inj (info.symm.trans eq)
+  exact List.isEmpty_iff.mp bound
+
 end FnReads
 
 def SiteCode.separateOutputs (c : SiteCode) : Bool :=
@@ -73,6 +84,7 @@ def SiteCode.separateOutputs (c : SiteCode) : Bool :=
 
 #print axioms FnReads.separateOutputs.other
 #print axioms FnReads.agreesOnOutputs.run
+#print axioms FnReads.agreesOnOutputs.loop
 
 end Kernel
 
@@ -190,6 +202,28 @@ theorem outerNames.lookup_of_mem {r : String} {names : List String} (mem : r ∈
       · rename_i eq
         first | exact (same (eq_of_beq eq)).elim | exact (same (eq_of_beq eq).symm).elim
       · exact tail
+
+theorem outerNames.lookup_none {r : String} {names : List String} (absent : r ∉ names)
+    (inside : Option MemberAt) (starter : ActId) : (outerNames inside starter names).lookup r = none := by
+  induction names with
+  | nil => rfl
+  | cons n ns ih =>
+    have other : r ≠ n := fun same => absent (same ▸ List.mem_cons_self)
+    have tail := ih fun mem => absent (List.mem_cons_of_mem _ mem)
+    unfold outerNames
+    rw [List.map_cons, List.lookup]
+    split
+    · rename_i eq
+      first | exact (other (eq_of_beq eq)).elim | exact (other (eq_of_beq eq).symm).elim
+    · exact tail
+
+/-- Whether a member declares the variable: it is none of the names that the
+member reads where it was launched. -/
+def FnReads.hides (c : FnReads) (m : SoloMember) (r : String) : Bool :=
+  match m with
+  | .statement _ p => (posInfo c.f p).any fun pi => !(namesOutside c.f p pi.here).contains r
+  | .iteration q => (posInfo c.f q).any fun pi =>
+      !(namesOutside c.f (q ++ [0]) (pi.header.filter (· != loopBinder pi.stmt q))).contains r
 
 /-- For an output bound by the enclosing member, the inner row uses
 that member's activation even if the name has an older outer owner. -/

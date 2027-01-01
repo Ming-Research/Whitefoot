@@ -210,18 +210,61 @@ def indexedBranch (taken : Bool) : Program :=
 
 def indexed : Program := indexedBranch true
 
-/-- These programs use the default target reader. There is no supplied
-entry through which a caller could enter a source member. -/
-theorem entries (p : Program) : OwedRows.TargetEntries p.code.base.params p.code.base.source := by
-  constructor
-  intro caller pos t entry found
-  have absent : p.code.base.params.target caller pos = none := by
-    unfold Program.code
-    split <;> rfl
-  rw [absent] at found
-  cases found
+private theorem array_texts {targs : List String} {xs : List Owned} {why : String}
+    (h : arrayFilledRow targs xs = .error why) :
+    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts := by
+  unfold arrayFilledRow at h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+      · cases h
+        decide +kernel
+    · cases h
+      decide +kernel
+  · cases h
+    decide +kernel
 
-#print axioms entries
+/-- The parameters of these programs give only reasons that the model lists,
+and no target of a call. -/
+theorem texts (src : Source) : ReaderTexts (codeOf src).params src where
+  operation := by
+    intro row targs vs why h
+    simp only [codeOf, DerivedSites.params, secondCaseParams] at h
+    split at h
+    · cases h
+    · exact array_texts h
+    · exact Probe.ReaderConditions.table_texts h
+  callee := by
+    intro path why h
+    rw [Probe.ReaderConditions.listed_text (c := DerivedSites.params.callee src path) h]
+    decide +kernel
+  outcome := by
+    intro v why h
+    cases h
+    decide +kernel
+  supplied := by
+    intro caller at_ t entry given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
+  host := by
+    intro caller at_ t fn writes ends given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
+
+/-- What `ReferenceSource` asks of a code beside its parameters, decided. -/
+def sourceOk (c : SiteCode) : Bool :=
+  (sourceRejections c.base.params c.base.source firstCaseTyping).isEmpty &&
+    (Probe.SiteViews.formedB c && Probe.SiteViews.staysB c)
+
+theorem source {p : Program} (ok : sourceOk p.code = true) : ReferenceSource p.code := by
+  simp only [sourceOk, Bool.and_eq_true] at ok
+  refine ⟨⟨_, List.isEmpty_iff.mp ok.1⟩, Probe.SiteViews.sitesFormed_of_formedB ok.2.1,
+    Probe.SiteViews.membersStay_of_staysB ok.2.2, ?_⟩
+  unfold Program.code
+  split <;> exact texts _
+
+#print axioms source
 
 set_option maxRecDepth 8192 in
 theorem reboundFourOutputs : (rebound 4).code.separateOutputs = true := by decide +kernel
@@ -317,34 +360,19 @@ theorem indexedNested : indexed.code.nestedOutputs = true := by decide +kernel
 #print axioms indexedNested
 
 set_option maxRecDepth 16384 in
-theorem reboundFourRows : (rebound 4).code.hasRunRows = true := by decide +kernel
+theorem reboundFourSource : ReferenceSource (rebound 4).code := source (by decide +kernel)
 
-#print axioms reboundFourRows
-
-set_option maxRecDepth 16384 in
-theorem reboundFiveRows : (rebound 5).code.hasRunRows = true := by decide +kernel
-
-#print axioms reboundFiveRows
+#print axioms reboundFourSource
 
 set_option maxRecDepth 16384 in
-theorem indexedRows : indexed.code.hasRunRows = true := by decide +kernel
+theorem reboundFiveSource : ReferenceSource (rebound 5).code := source (by decide +kernel)
 
-#print axioms indexedRows
-
-set_option maxRecDepth 16384 in
-theorem reboundFourControls : ReferenceControls.checked (rebound 4).code = true := by decide +kernel
-
-#print axioms reboundFourControls
+#print axioms reboundFiveSource
 
 set_option maxRecDepth 16384 in
-theorem reboundFiveControls : ReferenceControls.checked (rebound 5).code = true := by decide +kernel
+theorem indexedSource : ReferenceSource indexed.code := source (by decide +kernel)
 
-#print axioms reboundFiveControls
-
-set_option maxRecDepth 16384 in
-theorem indexedControls : ReferenceControls.checked indexed.code = true := by decide +kernel
-
-#print axioms indexedControls
+#print axioms indexedSource
 
 set_option maxRecDepth 16384 in
 theorem reboundFourResume : (rebound 4).code.visibleResume = true := by decide +kernel
@@ -362,7 +390,7 @@ theorem indexedResume : indexed.code.visibleResume = true := by decide +kernel
 #print axioms indexedResume
 
 theorem reboundFourRun : ReferenceRun (rebound 4).code :=
-  ⟨reboundFourChecks, reboundFourRows, reboundFourNested, reboundFourLocal, entries (rebound 4)⟩
+  ⟨reboundFourChecks, reboundFourSource, reboundFourNested, reboundFourLocal⟩
 
 theorem reboundFourHistories : ReferenceRun.Histories (rebound 4).code :=
   reboundFourRun.histories
@@ -371,7 +399,7 @@ theorem reboundFourHistories : ReferenceRun.Histories (rebound 4).code :=
 #guard (rebound 4).code.noAccumulations
 
 theorem reboundFiveRun : ReferenceRun (rebound 5).code :=
-  ⟨reboundFiveChecks, reboundFiveRows, reboundFiveNested, reboundFiveLocal, entries (rebound 5)⟩
+  ⟨reboundFiveChecks, reboundFiveSource, reboundFiveNested, reboundFiveLocal⟩
 
 theorem reboundFiveHistories : ReferenceRun.Histories (rebound 5).code :=
   reboundFiveRun.histories
@@ -380,7 +408,7 @@ theorem reboundFiveHistories : ReferenceRun.Histories (rebound 5).code :=
 #guard (rebound 5).code.noAccumulations
 
 theorem indexedRun : ReferenceRun indexed.code :=
-  ⟨indexedChecks, indexedRows, indexedNested, indexedLocal, entries indexed⟩
+  ⟨indexedChecks, indexedSource, indexedNested, indexedLocal⟩
 
 theorem indexedHistories : ReferenceRun.Histories indexed.code :=
   indexedRun.histories
@@ -389,28 +417,28 @@ theorem indexedHistories : ReferenceRun.Histories indexed.code :=
 #guard indexed.code.noAccumulations
 
 theorem reboundFourListings : ReferenceRun.Listings (rebound 4).code :=
-  ReferenceRun.listings reboundFourRun reboundFourControls reboundFourResume
+  ReferenceRun.listings reboundFourRun reboundFourResume
 
 #print axioms reboundFourListings
 
 theorem reboundFiveListings : ReferenceRun.Listings (rebound 5).code :=
-  ReferenceRun.listings reboundFiveRun reboundFiveControls reboundFiveResume
+  ReferenceRun.listings reboundFiveRun reboundFiveResume
 
 #print axioms reboundFiveListings
 
 theorem indexedListings : ReferenceRun.Listings indexed.code :=
-  ReferenceRun.listings indexedRun indexedControls indexedResume
+  ReferenceRun.listings indexedRun indexedResume
 
 #print axioms indexedListings
 
-theorem reboundFourSteps : ReferenceChecks.RunSteps (rebound 4).code :=
-  reboundFourChecks.runSteps (by decide +kernel)
+theorem reboundFourSteps : ReferenceChecks.SiteSteps (rebound 4).code :=
+  reboundFourChecks.siteSteps reboundFourSource
 
-theorem reboundFiveSteps : ReferenceChecks.RunSteps (rebound 5).code :=
-  reboundFiveChecks.runSteps (by decide +kernel)
+theorem reboundFiveSteps : ReferenceChecks.SiteSteps (rebound 5).code :=
+  reboundFiveChecks.siteSteps reboundFiveSource
 
-theorem indexedSteps : ReferenceChecks.RunSteps indexed.code :=
-  indexedChecks.runSteps (by decide +kernel)
+theorem indexedSteps : ReferenceChecks.SiteSteps indexed.code :=
+  indexedChecks.siteSteps indexedSource
 
 #print axioms reboundFourSteps
 #print axioms reboundFiveSteps
