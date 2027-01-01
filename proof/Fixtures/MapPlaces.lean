@@ -3,8 +3,8 @@ import Whitefoot.TypeProof.Storage
 import Whitefoot.Interpreter
 import Whitefoot.Prelude.MapRows
 import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.Realize
-import Whitefoot.StartTyped
+import Whitefoot.Safety
+import Whitefoot.EventReads
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -489,11 +489,24 @@ private theorem sparseTyped {es : List Place}
     unfold startSelects
     exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inl ok), rfl⟩
 
+private theorem sparseStartFormed {es : List Place}
+    (ok : rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true) :
+    StartFormed tc (some viewBody) (sparseStart es) where
+  formed := sparseFormed ok
+  typed := ⟨_, _, sparseTyped ok, trivial⟩
+  kept b _ := by
+    intro x t h _ mem p hit o frozen
+    have admitted := (sparseFormed ok).refs (x, h) mem p hit
+    rw [frozen] at admitted
+    obtain ⟨i, z, _, found, _⟩ := admitted
+    simp [sparseStart] at found
+
 -- The typed start and both argument bindings pass their checks,
 -- even though the selection length cannot be represented in a word.
 private theorem sparseStartUncounted : ∃ es : List Place,
-    (sparseStart es).Formed ∧
-    StartTyped tc (some viewBody) [] (sparseStart es) (fun _ => mapOf Ty.u8) (fun _ => Ty.unit) ∧
+    StartFormed tc (some viewBody) (sparseStart es) ∧
+    Receives [("view", viewTy, true)] (sparseStart es).args ∧
+    referencesFormed [viewBody] (fun _ _ => some true) (sparseStart es).args = true ∧
     EntryArguments tc (callerStore es) (callerRoots es) viewBody
       (sparseStart es).act (sparseStart es).args ∧ ¬ (sparseArg es).counted := by
   obtain ⟨es, size, ok, reads⟩ := sparseSlots (2 ^ 64)
@@ -513,7 +526,8 @@ private theorem sparseStartUncounted : ∃ es : List Place,
     intro x t param v mem
     obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
     exact ⟨rfl, sparseBinding mem⟩
-  refine ⟨es, sparseFormed ok, sparseTyped ok, ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
+  refine ⟨es, sparseStartFormed ok, ⟨rfl, rfl⟩, rfl,
+    ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
     Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
   · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
   · intro x t param v mem
