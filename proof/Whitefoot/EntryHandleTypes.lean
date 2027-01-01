@@ -540,13 +540,13 @@ private theorem spared_edits {s t : Store} {q : Place} {k : ObjId} {chosen : Pla
     exact ⟨stable _ head, (RowEdit.addressTy_put (q := q) (tc := tc) (rt := rt)
       put (fun hit => (off hit).elim)).trans ih.2⟩
 
-/-- At each live machine along a direct entry call, writes in the caller
+/-- At each live machine along an entry call, writes in the caller
 binding are under the entry's saved writes. Transport the particular
 source path, including its address type, even across calls above it. -/
 theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine P}
     {b : Body T} {x : String} {v : Owned} {q : Place} {k : ObjId} {e : T} {rt : Root → Option T}
     (body : R.prog[0]? = some b) (reach : R.Reached n) (running : n.ended = none)
-    (path : CallWrites.RunDirectPath R [] 0 (Machine.start R.code) n)
+    (path : R.PassesAbove [] 0 (Machine.start R.code) n)
     (caller : (x, v) ∈ (Code.entryStart (P := P) R.code).caller)
     (root : q.root = .binding ([], 0) x)
     (free : ∀ w ∈ startWrites b (Code.entryStart R.code), w.covers q = false)
@@ -557,7 +557,7 @@ theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine
   have args := (StartState.realized initial.1).args b body
   have writes := entry_writes_eq_start (c := R.code) (CallWrites.reached_rows initial) body args.names args.copies
   have name : x ∈ (Code.entryStart (P := P) R.code).caller.map Prod.fst := List.mem_map_of_mem caller
-  have old : (CallWrites.starting R b).Old q.root := by
+  have old : (CallWrites.starting initial.2.2.1 b).Old q.root := by
     rw [root]
     change R.order.home [] = R.order.home (Code.entryStart (P := P) R.code).act.1 ∧
       R.order.rank ([], 0) < R.order.rank (Code.entryStart (P := P) R.code).act

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.MeasuredTrace
+public import Whitefoot.DescribeProof.Returns.History
 
 /-! # Coverage and measure typing along a path of symbolic edges
 
@@ -150,8 +151,8 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
       SymReturn c derive p a prior a1 args a2 q b out →
       (∀ before info after, SymCode.into c q = .continuation p before info after →
         ActsSupport row id s before a prior ∧
-        ∀ u params result, args u → CoversUnder σ (s.applyAll before) a1 u →
-          CallReturned σ (s.applyAll before) info u a1 a2 params result →
+        ∀ u params result view, args u → CoversUnder σ (s.applyAll before) a1 u →
+          CallReturned σ (s.applyAll before) info u a1 { a2 with history := view } params result →
           ReturnCuts row alive (s.applyAll before) info u a1 a2 ∧
           ActsSupport row id (callContinuation σ (s.applyAll before) info) after a2
             (FromCall (s.applyAll before) info a1 a2 result.held args)) →
@@ -451,7 +452,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     obtain rfl := Option.some.inj (h.lookup.symm.trans atP)
     have wf := h.measured.wf.wellFormed
     cases back with
-    | mk _ _ before after info st _ _ _ _ _ _ _ params result edge atS first call res posts invs last =>
+    | mk _ _ before after info st _ _ _ _ _ _ _ params result view edge atS first call res posts invs last =>
       obtain rfl := Option.some.inj (atS.symm.trans atP)
       have ok := rules.intoFormed atQ
       have shape := rules.shape q
@@ -460,12 +461,17 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
       obtain ⟨u, arg, traceBefore, argsBefore⟩ := h.measured.afterActs rules.laws rules.cells first ok.1.1
         (fun act mem => shape act (List.mem_append_left _ mem))
       obtain ⟨done, passed⟩ := call u arg.input arg.covered
-      obtain ⟨z, supply, ret, over⟩ := arg.returned rules.laws ok.1.2 done passed res posts invs
+      obtain ⟨z, supply, ret, over⟩ := arg.returned_to rules.laws ok.1.2 a2 view done passed res posts invs
       obtain ⟨w, raw, traceAfter, argsAfter⟩ := ret.afterActs rules.laws rules.cells last ok.2
         (fun act mem => shape act (List.mem_append_right _ mem))
       obtain ⟨support, rest⟩ := cuts _ _ _ edge
-      obtain ⟨cut, later⟩ := rest u params result arg.input arg.covered done
-      have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support) cut
+      obtain ⟨cut, later⟩ := rest u params result view arg.input arg.covered done
+      have values := supply.values arg rules.laws ok.1.2 done passed (argsBefore h.values support)
+        ⟨cut.apart, fun r d h old new ty formal tracked cap root typed ver diff => by
+          obtain ⟨there, paths⟩ := cut.changed r d h old new ty formal tracked cap root typed ver diff
+          refine ⟨there, fun w value p path => ?_⟩
+          have kept := paths w value p path
+          exact ⟨kept.physical, kept.replacement⟩, cut.window⟩
       obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
       have same := Option.some.inj (atQ.symm.trans lookup)
       have called := callContinuation_wf rules.laws arg.wf ok.1.2

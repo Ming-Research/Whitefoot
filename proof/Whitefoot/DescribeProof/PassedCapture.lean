@@ -69,8 +69,7 @@ theorem passed_names {Ty : Type} {b : Body Ty} {args : List (String × Held)} {n
   · obtain ⟨p, hp, eq⟩ := List.mem_map.1 copy
     exact ⟨p.1, List.mem_map.2 ⟨p, (List.mem_filter.1 hp).1, rfl⟩, .inr eq.symm⟩
 
-/-- A reference of a listed call must be passed by an ordinary calling
-row. A starting row checks all its arguments are owned values. -/
+/-- A reference of a listed call must be passed by a call or transfer. A starting row checks all its arguments are owned values. -/
 theorem reference_call {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
     {f : Frame SourcePt} {st : State (R.setting src)} {before : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
@@ -85,13 +84,19 @@ theorem reference_call {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some h)
     (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty) :
     (x, ty) ∈ info.ctx.params ∧ (x, h) ∈ args ∧ h.targets.isSome = true ∧
-      ∃ entry dests resume, c = .call entry args dests resume := by
+      ((∃ entry dests resume, c = .call entry args dests resume) ∨
+       ∃ entry rel, c = .tail entry args rel) := by
   cases c with
   | call entry xs dests resume =>
     cases passed
     obtain ⟨_, ret, bound⟩ := given.2.2.2.2.2 v hv covers
     obtain ⟨param, mem, targets⟩ := passed_binding formed ret bound ref content type
-    exact ⟨param, mem, targets, entry, dests, resume, rfl⟩
+    exact ⟨param, mem, targets, .inl ⟨entry, dests, resume, rfl⟩⟩
+  | tail entry xs rel =>
+    cases passed
+    obtain ⟨_, ret, bound⟩ := given.2.2.2.2.2 v hv covers
+    obtain ⟨param, mem, targets⟩ := passed_binding formed ret bound ref content type
+    exact ⟨param, mem, targets, .inr ⟨entry, rel, rfl⟩⟩
   | start entry xs dest next walk =>
     cases passed
     obtain ⟨_, ret, bound⟩ := given.2.2.2.2.2 v hv covers

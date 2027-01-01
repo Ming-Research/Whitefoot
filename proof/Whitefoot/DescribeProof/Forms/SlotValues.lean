@@ -188,20 +188,22 @@ theorem SlotOrigin.value {P : Held → Prop} (owns : ∀ u, P (.owned u))
     cases source with
     | made all mem => exact SlotValueWith.made all laws wf ok taken mem
     | step prev => exact SlotValueWith.acts laws taken wf ok (ih _ at_ prev)
-  | continuation q p before after info st a a1 a2 b prior args out params r into at_ _ pre _ entry _ _ post ih =>
-    intro state source
-    have came := from_ q T state
-    rw [into] at came source
-    obtain ⟨s, hs, wf, ok, call, tail, read⟩ := came
-    obtain rfl := Option.some.inj (hs.symm.trans at_)
-    have argWF := applyAll_wf laws wf ok
-    have callWF := (callContinuation_wf laws argWF call).2
-    refine SlotValueWith.measures laws (applyAll_wf laws callWF tail) read (SlotValueWith.acts laws post callWF tail ?_)
-    cases source with
-    | result eq =>
-      rw [← eq]
-      exact SlotValueWith.result owns laws argWF call entry
-    | call prev =>
-      exact SlotValueWith.through_call laws argWF call (SlotValueWith.acts laws pre wf ok (ih _ at_ prev)) r.held
+  | continuation q p a a1 a2 b prior args out _ back ih =>
+    cases back with
+    | mk _ _ before after info st _ _ _ _ _ _ _ params r _ into at_ pre _ entry _ _ post =>
+      intro state source
+      have came := from_ q T state
+      rw [into] at came source
+      obtain ⟨s, hs, wf, ok, call, tail, read⟩ := came
+      obtain rfl := Option.some.inj (hs.symm.trans at_)
+      have argWF := applyAll_wf laws wf ok
+      have callWF := (callContinuation_wf laws argWF call).2
+      refine SlotValueWith.measures laws (applyAll_wf laws callWF tail) read (SlotValueWith.acts laws post callWF tail ?_)
+      cases source with
+      | result eq =>
+        rw [← eq]
+        exact SlotValueWith.result owns laws argWF call entry
+      | call prev =>
+        exact SlotValueWith.through_call laws argWF call (SlotValueWith.acts laws pre wf ok (ih _ at_ prev)) r.held
 
 end Kernel.FormsProof

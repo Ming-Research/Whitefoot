@@ -120,6 +120,15 @@ theorem of_callRow {g : SourceFn} {as : List (String × Tree)} {dests : List Pla
     | dsimp only
     | split
 
+theorem of_tailRow {info : PosLookup} {pt : SourcePt} {f : SourceFn} {as : List Tree} :
+    Calm (tailRow (fun q _ => q) prm src info pt act scope fuel f as) := by
+  unfold tailRow
+  refine of_withAtoms fun _ => ?_
+  unfold withPassed
+  split
+  · exact .finish _
+  · exact .outside _
+
 theorem of_targetRow {t : CallTarget} {ts : List Tree} {dest : Place} {resume : Option SourcePt} :
     Calm (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) := by
   unfold targetRow
@@ -185,7 +194,7 @@ theorem stmtRow_calm : Calm (stmtRow (fun q _ => q) prm src info pt act f pi) :=
     | with_reducible exact Calm.of_updateRow
     | with_reducible exact Calm.of_targetUpdateRow
     | with_reducible exact Calm.of_quiet startTarget_quiet
-    | with_reducible exact Calm.of_quiet tail_quiet
+    | with_reducible exact Calm.of_tailRow
     | (with_reducible show Calm (ObjectOp.apply _ _ _ _)
        exact .of_quiet (finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro))
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
@@ -288,40 +297,39 @@ theorem put_none_gone {s t : Store} {p : Place} {ρ : Root} (h : s.put p none = 
 
 /-- A root empty before a calm row's call is empty at it. -/
 theorem calm_gone (r : StrandReach) {row : Row SourcePt} (h : Calm row) {ρ : Root} :
-    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {entry resume : SourcePt}
-      {args : List (String × Held)} {dests : List Place},
-      execRow r row s acc = .ok s' evs (.call entry args dests resume) → s.root? ρ = none → s'.root? ρ = none := by
+    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {ctl : Control SourcePt},
+      ¬ NoCall ctl → execRow r row s acc = .ok s' evs ctl → s.root? ρ = none → s'.root? ρ = none := by
   induction h with
   | read p k _ ih =>
-    intro s acc s' evs entry resume args dests h gone
+    intro s acc s' evs ctl calls h gone
     simp only [execRow] at h
     split at h <;> first
-      | exact ih _ h gone
+      | exact ih _ calls h gone
       | cases h
   | consume p k _ ih =>
-    intro s acc s' evs entry resume args dests h gone
+    intro s acc s' evs ctl calls h gone
     simp only [execRow] at h
     split at h
     · rename_i put
-      exact ih _ h (put_none_gone put gone)
+      exact ih _ calls h (put_none_gone put gone)
     · cases h
   | write p v next quiet =>
-    intro s acc s' evs entry resume args dests h gone
+    intro s acc s' evs ctl calls h gone
     simp only [execRow] at h
     split at h
-    · exact (own_execRow_finishes r quiet h).elim
+    · exact (calls (own_execRow_finishes r quiet h)).elim
     · cases h
   | claim p u k quiet =>
-    intro s acc s' evs entry resume args dests h gone
+    intro s acc s' evs ctl calls h gone
     simp only [execRow] at h
     split at h <;> (try split at h) <;> (try split at h) <;> first
-      | exact (own_execRow_finishes r (quiet _) h).elim
+      | exact (calls (own_execRow_finishes r (quiet _) h)).elim
       | cases h
   | outside why =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp [execRow] at h
   | finish c =>
-    intro s acc s' evs entry resume args dests h gone
+    intro s acc s' evs ctl calls h gone
     simp only [execRow, RowResult.ok.injEq] at h
     rw [← h.1]
     exact gone
@@ -329,63 +337,62 @@ theorem calm_gone (r : StrandReach) {row : Row SourcePt} (h : Calm row) {ρ : Ro
 /-- A calm row that consumes a whole root before its call leaves the root empty. -/
 theorem taken_gone (r : StrandReach) {pl : Place} {row : Row SourcePt} (h : Taken pl row) (calm : Calm row) {ρ : Root}
     (whole : pl.redirectBy r.redirect = ⟨ρ, []⟩) :
-    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {entry resume : SourcePt}
-      {args : List (String × Held)} {dests : List Place},
-      execRow r row s acc = .ok s' evs (.call entry args dests resume) → s'.root? ρ = none := by
+    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {ctl : Control SourcePt},
+      ¬ NoCall ctl → execRow r row s acc = .ok s' evs ctl → s'.root? ρ = none := by
   induction h with
   | here k mark =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     cases calm with
     | consume _ _ later =>
       simp only [execRow] at h
       split at h
       · rename_i put
-        refine calm_gone r (later _) h ?_
+        refine calm_gone r (later _) calls h ?_
         rw [whole] at put
         obtain ⟨w, rfl, all, _⟩ := Occupancy.put_root put
         rw [Store.root?_setRoot_self]
         exact all rfl
       · cases h
   | read p k _ ih =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     cases calm with
     | read _ _ later =>
       simp only [execRow] at h
       split at h <;> first
-        | exact ih _ (later _) h
+        | exact ih _ (later _) calls h
         | cases h
   | consume p k _ ih =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     cases calm with
     | consume _ _ later =>
       simp only [execRow] at h
       split at h <;> first
-        | exact ih _ (later _) h
+        | exact ih _ (later _) calls h
         | cases h
   | write p v next _ _ =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     cases calm with
     | write _ _ _ quiet =>
       simp only [execRow] at h
       split at h
-      · exact (own_execRow_finishes r quiet h).elim
+      · exact (calls (own_execRow_finishes r quiet h)).elim
       · cases h
   | claim p u k _ _ =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     cases calm with
     | claim _ _ _ quiet =>
       simp only [execRow] at h
       split at h <;> (try split at h) <;> (try split at h) <;> first
-        | exact (own_execRow_finishes r (quiet _) h).elim
+        | exact (calls (own_execRow_finishes r (quiet _) h)).elim
         | cases h
   | outside why =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp [execRow] at h
   | finish c hq =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow, RowResult.ok.injEq] at h
     rw [h.2.2] at hq
-    exact hq.elim
+    exact (calls hq).elim
 
 end Kernel.DescribeProof.MovedRows
 
@@ -399,10 +406,10 @@ theorem owed_gone {R : Reader} {src : SourceProgram} {p : SourcePt} {before : Li
     {info : CallInfo (R.setting src)} {root : String} (reads : R.Reads src) (caller : p.caller = none)
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) {act : ActId}
     {reach : StrandReach} (plain : reach.redirect = []) {store store' : Store} {events : List RowEvent}
-    {entry resume : SourcePt} {args : List (String × Held)} {dests : List Place}
+    {ctl : Control SourcePt} (calls : ¬ NoCall ctl)
     (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] =
-      .ok store' events (.call entry args dests resume)) :
+      .ok store' events ctl) :
     store'.root? (.binding act root) = none :=
-  taken_gone reach (owed_moves reads caller listed moved act) (sourceRow_calm caller) (by rw [plain]; rfl) ran
+  taken_gone reach (owed_moves reads caller listed moved act) (sourceRow_calm caller) (by rw [plain]; rfl) calls ran
 
 end Kernel.DescribeProof.OwedMoves

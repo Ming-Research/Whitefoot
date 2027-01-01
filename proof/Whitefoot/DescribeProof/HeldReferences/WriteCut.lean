@@ -63,10 +63,10 @@ theorem version_start_point (covered : RunsCovered) (formed : AcceptedCodeFormed
   have typed := typesReferents_of covered formed ways R w permits src env start received h free m prior so
     waits plain
   rcases origin with ⟨state, strand, act, stands⟩ | ⟨strand, frame, rfl, edge⟩
-  · exact ⟨know.states _ _ state, WithNumbers.standing_points h covered free so know waits plain types returns stands S state⟩
+  · exact ⟨know.states _ _ state, WithNumbers.standing_points h free so know waits plain types returns stands S state⟩
   · obtain ⟨wf, _, _, _, _, _, initial⟩ := WithNumbers.edge_origin env start know h.accepts plain h.validity
       (fun _ _ _ stands U state u hu cv =>
-        (WithNumbers.standing_points h covered free so know waits plain types returns stands U state u hu cv).1)
+        (WithNumbers.standing_points h free so know waits plain types returns stands U state u hu cv).1)
       listed edge
     refine ⟨wf, ?_⟩
     intro u hu cv
@@ -205,7 +205,7 @@ theorem filled_of_return_points (covered : RunsCovered) (formed : AcceptedCodeFo
       have types : True → WithNumbers.TypesStep R src := fun _ => WithNumbers.typed_steps know h.accepts
       have returns := WithNumbers.return_points h covered formed free so.execution keep sources plain types valid
       have run := WithNumbers.run_points h free
-        (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+        so.execution
         know waits plain types returns s act
       exact WithNumbers.continuation_points know h.accepts plain types keep sources valid
         (returning_empty_tags h covered formed free so.execution) trace ended into state args back entry

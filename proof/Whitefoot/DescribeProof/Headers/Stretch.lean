@@ -59,7 +59,7 @@ theorem return_good (h : StaticPremises w permits src env start received)
   have code := acceptedCodeFormed R src h.accepts h.reads
   have forms := acceptedTransfersFormed R src h.accepts h.reads h.laws
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into state taken returned _ _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result _ into state taken returned _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have grown := body_grows h.accepts h.reads h.laws outer stateE state here
     have g := Grows.acts h.laws grown.two okPre

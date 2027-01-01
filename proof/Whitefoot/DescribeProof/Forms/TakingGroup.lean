@@ -317,11 +317,20 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
           · have landed := h.first_landed reads first listed moved kinds edge_ noCall
             exact ⟨landed.2.1, taking_slots names reads h.mem h.fn_ h.stands ret
               (by rw [RootTypes.rowStmt_none moved]; exact passed) landed f.act⟩
-    · obtain ⟨pi, rd, fuel, written, is, read⟩ := h.past_read listed first other
+    · by_cases joined : f.point.phase = 16
+      · refine .inl ⟨EntryCalls.transfer_passes accepts reads h.caller h.state joined, fun why ran owner => ?_⟩
+        refine CallTaken.call_stops borrows targets H described h.ready inSource h.at_
+          (EntryCalls.transfer_passes accepts reads h.caller h.state joined) (by rw [joined]; decide) h.state standing
+          (fun g tree rd fuel written at_ => ?_) ran owner
+        rcases at_.phase with zero | eleven
+        · exact absurd zero first
+        · exact absurd eleven other
+      obtain ⟨pi, rd, fuel, written, is, read⟩ := h.past_read listed first other
       have later : laterAt s0.stmt.prod f.point.phase = true := by
         rcases CallEdges.symEdges_later h.stands (h.listed accepts reads).1 (by rw [← h.named]; exact listed) with
-          zero | later | ⟨second, _⟩
+          (zero | past) | later | ⟨second, _⟩
         · exact absurd zero first
+        · exact absurd past.1 joined
         · exact later
         · exact absurd second other
       have taken := read.group.trans group

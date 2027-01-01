@@ -65,15 +65,15 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
   obtain ⟨fn, hf, named, s0, atStmt, e, fired, placed⟩ :=
     EntryCalls.row_fired h.accepts h.reads plain b.at_.state
       (source_begins (ph := 0) plain (by exact fun no => no) b.row.row)
-  obtain ⟨names, _, _⟩ := EntryCalls.owed_enters h.reads plain hf named atStmt fired placed owed
+  obtain ⟨names, _, _⟩ := EntryCalls.owed_enters h.reads plain hf named atStmt fired placed (fun _ _ _ => fired.plain) owed
   have passed : EntryRows.PassedTo R src b.made b.earlier b.s b.g b.strand b.store b.events b.control b.entry
       b.passed b.st b.before b.info b.inputs b.a1 b.args :=
     ⟨b.row.ready, b.row.running, b.row.row, .inl ⟨b.dests, b.resume, rfl⟩, names, b.at_.state, b.at_.traced,
       owed, declared, b.given, well, folds, someValue⟩
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, outside, _⟩ := inst
   obtain ⟨under, n, later, below, callers, ret, after, frames, waits⟩ := b.ends.returns
-  obtain ⟨next, f, sub, ready, point, act, fresh, bound, stays⟩ :=
-    returned_entry h free covered so b.row ret after frames waits
+  obtain ⟨next, f, sub, ready, point, act, initial, fresh, bound, stays⟩ :=
+    returned_entry h free outside so b.row ret after frames waits
   have firstSo := soFar_before so (sub.trans ret.before)
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (b.made :: b.earlier) firstSo
@@ -87,7 +87,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   obtain ⟨v, hv, cov⟩ := someValue
   have args := return_args f.act bound.distinct (passed.arguments hv cov)
-  obtain ⟨arrived, kept⟩ := passed_arrived (h.lands free ex) ex bound passed gives ready arrives first signed
+  obtain ⟨arrived, kept⟩ := passed_arrived (h.lands free ex) ex bound.received passed gives ready arrives first signed
     hv cov args (at_entry (info := b.info) (passed := b.passed) f.act).2
   have checked := compared_at_entry signed.entered args arrived
     (apart (by simp) b.s f ready arrives first sig (by rw [point]; exact signed.signature.entersWith))
@@ -104,7 +104,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
       exact (same x ty k hk).trans ((there b.made reach).trans (there next (newest_reached ex)).symm))
   constructor
   · unfold BodyReturn.params
-    rw [← act, ← transfer]
+    rw [← initial, ← transfer]
     unfold comparedApart at checked ⊢
     rw [parts]
     exact checked
@@ -116,7 +116,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     refine ⟨⟨next, f, strand, ty, written, namedSig, n, later, under, sub, ret, stays, act, bound, run, ?_⟩⟩
     unfold Reader.enteredWith BodyReturn.params
     rw [← entry_reading ex arrives first, entry_roots signed.entered args arrived, comparison_rebind,
-      ← act, parts]
+      ← initial, parts]
 
 /-- Transport a supplied entry comparison through the declaration.
 Only the close case can add guarantees. It has no reference operands. -/

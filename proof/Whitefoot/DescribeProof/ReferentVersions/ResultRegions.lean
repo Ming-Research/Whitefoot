@@ -114,8 +114,9 @@ theorem result_regions (covered : RunsCovered) (formed : AcceptedCodeFormed)
   obtain ⟨_, _, listed⟩ := listed_at_entry (pre := []) (post := after) h.static hg posted name node K.code K.view
     formal (once.listed_ver mem) typed
   have known : (r, d) ∈ (entryRoots (R.setting src) sig).known := by
-    rw [← (KnownReferents.source_entry h.reads hg sigEntry).known,
-      ← (known_along (pre := []) (post := after) h hg posted name).2]
+    rw [← (KnownReferents.source_entry h.reads hg sigEntry).known]
+    change (r, d) ∈ knownOf R src fn
+    rw [← (known_along (pre := []) (post := after) h hg posted name).2]
     exact Growing.known_of_formal formal
   have offsets : EntryOffsets (R.setting src) d (entryIndex (R.setting src) sig first.store
       (entryFrame (R.setting src) sig (R.reading src first prev s g)).roots d) := by

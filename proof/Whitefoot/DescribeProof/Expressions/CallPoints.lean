@@ -1,6 +1,9 @@
 module
 
+public import Whitefoot.SourceRowsRealize
 public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.TransferRows
 public import Whitefoot.DescribeProof.Expressions.HeldOrigins
 public import Whitefoot.DescribeProof.Expressions.OperandTrees
 public import Whitefoot.DescribeProof.Expressions.CallShape
@@ -37,12 +40,12 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
 
 /-- The statement a row carries out is the source's, once the held values' moves
 are written back. -/
-theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+theorem rewritten_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
-    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
+    (rowed : Rewritten fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
     ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧ s.prod = s0.stmt.prod ∧
       s0.stmt.kids = s.kids.map m.written := by
-  rcases rowed with ⟨_, none_, rfl⟩ | ⟨_, m, moved, rfl⟩
+  rcases rowed with ⟨none_, rfl⟩ | ⟨m, moved, rfl⟩
   · have own : ∀ t, (PartMove.mk [] [] s0).written t = t := written_none rfl
     rcases named with ⟨_, _, rfl⟩ | ⟨m, some_, _⟩
     · exact ⟨⟨[], [], s0⟩, .nil, fun t => (own t).symm, rfl, (List.map_id'' own _).symm⟩
@@ -82,6 +85,13 @@ theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
           rw [is]
           decide
       rw [← kids_back other.1 other.2, whole]
+
+theorem rowed_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+    (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
+    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
+    ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧ s.prod = s0.stmt.prod ∧
+      s0.stmt.kids = s.kids.map m.written :=
+  rewritten_back reads hf stands stage (rewritten_of_row rowed) named at_
 
 /-- The call an expression of a row is, is a node of the statement's own. -/
 theorem call_own {m : PartMove} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms m.held) (prod : s.prod = s0.stmt.prod)
@@ -159,11 +169,11 @@ theorem call_own {m : PartMove} (R : RootTypes.Root s0.stmt) (atoms : HeldAtoms 
     exact ⟨isExpr, inner (direct _ mem (.inl isExpr)) isExpr call⟩
 
 /-- The reading types the call the row of a statement makes. -/
-theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+theorem rewritten_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
-    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
+    (rowed : Rewritten fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
     (call : e.kids = [.node "call" ck]) : (pt.pos, written e) ∈ typedExprs fn := by
-  obtain ⟨m, atoms, back, prod, kids⟩ := rowed_back reads hf stands stage rowed named at_
+  obtain ⟨m, atoms, back, prod, kids⟩ := rewritten_back reads hf stands stage rowed named at_
   have derived := stmt_derived reads hf stands
   obtain ⟨other, node, is, own⟩ := call_own (RootTypes.root_of derived) atoms prod kids at_ call
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
@@ -174,6 +184,12 @@ theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ sour
   rw [Listed.no_guard node (RootTypes.no_when derived other)]
   exact Listed.trees_atom own (.inr (written_prod atoms _))
 
+theorem call_inside (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
+    (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
+    (rowed : Rowed fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) {ck : List Tree}
+    (call : e.kids = [.node "call" ck]) : (pt.pos, written e) ∈ typedExprs fn :=
+  rewritten_inside reads hf stands stage (rewritten_of_row rowed) named at_ call
+
 end Trees
 
 /-! ## The row of the point -/
@@ -182,6 +198,30 @@ section Row
 
 variable {prm : RowParams} {src : Source} {fn : SourceFn} {p : SourcePt} {s0 s : Tree} {σ : StateSetting}
   {rd : ActReads σ} {written : Tree → Tree}
+
+/-- Reading an unstaged statement chooses exactly its original tree
+or its part-move rewrite, including at the successor of a join. -/
+theorem read_rewritten {pi : PosInfo} {names : List (String × String)} {fuel : Nat}
+    (stands : stmtAt fn.body p.pos = some s0) (info : posInfo fn p.pos = some pi)
+    (stage : listStage? prm src p.fn pi.stmt p.phase = none)
+    (reading : statementRead prm src fn p = some (s, names, fuel)) :
+    listStage? prm src p.fn s0.stmt p.phase = none ∧ Rewritten fn p s0 s := by
+  unfold statementRead at reading
+  simp only [info, Option.bind_eq_bind, Option.bind_some, stage] at reading
+  unfold posInfo at info
+  rw [stands] at info
+  have stmt : pi.stmt = s0.stmt := congrArg PosInfo.stmt (Option.some.inj info).symm
+  have scope : pi.scope = scopeAt fn p.pos := congrArg PosInfo.scope (Option.some.inj info).symm
+  rw [stmt] at stage reading
+  rw [scope] at reading
+  refine ⟨stage, ?_⟩
+  cases move : partMove? (scopeAt fn p.pos) s0.stmt with
+  | none =>
+    simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
+    exact .inl ⟨move, reading.1.symm⟩
+  | some m =>
+    simp only [move, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at reading
+    exact .inr ⟨m, move, reading.1.symm⟩
 
 /-- The row at the point of a statement is the first row of the tree the edges
 read, over the names they read by. -/
@@ -271,12 +311,143 @@ def Stage (R : Reader) (src : SourceProgram) (p : SourcePt) (f : SourceFn) (e : 
     ∃ s0 es i second, stmtAt f.body p.pos = some s0 ∧
       listStage? (R.params src) (R.source src) f.name s0.stmt p.phase = some (es, i, second)
 
+/-- The row that carries out a self-tail transfer, over the names its edge
+reads the operands by: the return's first row where the function starts no call
+as a whole statement, or the row past the join of those it starts. -/
+structure Transfer (R : Reader) (src : SourceProgram) (p : SourcePt) (fn : SourceFn) (s : Tree)
+    (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) (e : Tree) (dc : DeclaredCall (R.setting src))
+    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) : Prop where
+  mem : fn ∈ (R.source src).fns
+  found : (R.source src).fn? p.fn = some fn
+  kind : s.prod = "return_stmt"
+  sole : s.kids.filter (·.prod == "expr") = [e]
+  made : declaredTail? (R.params src) (R.stateParams src) (R.source src) fn e = some dc
+  outside : atomicAround fn.body p.pos = none
+  listed : (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn p
+  phase : (At R src p fn s rd fuel written ∧ startsWhole fn.body = false) ∨
+    (p.phase = 16 ∧ ∃ pi fuel', posInfo fn p.pos = some pi ∧
+      listStage? (R.params src) (R.source src) p.fn pi.stmt p.phase = none ∧
+      statementRead (R.params src) (R.source src) fn p = some (s, rd.names, fuel'))
+  stands : ∃ s0, stmtAt fn.body p.pos = some s0 ∧ NamedAt fn p s0 rd written
+  origin : ∀ ck, e.kids = [.node "call" ck] → HeldOrigin.FromRow (R.params src) (R.source src) fn p s written e
+  args : ∃ nm result site, callInfoOf rd fuel dc nm result site = some (before, info)
+  opens : (R.symbolic src).opens p = []
+
+/-- The expression of a transfer is no operation that its own row runs. -/
+theorem Transfer.no_operation {p : SourcePt} {fn : SourceFn} {s tree e x : Tree} {rd : ActReads (R.setting src)}
+    {fuel n : Nat} {written : Tree → Tree} {dc made : DeclaredCall (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {scope : List (String × String)}
+    (call : Transfer R src p fn s rd fuel written e dc before info)
+    (read : statementRead (R.params src) (R.source src) fn p = some (tree, scope, n))
+    (first : (rowExprs tree).head? = some x)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name x = some made) : False := by
+  have same : tree = s := by
+    rcases call.phase with ⟨at_, _⟩ | ⟨_, _, _, _, _, actual⟩
+    · obtain ⟨_, _, _, actual, _⟩ := at_.row
+      exact congrArg Prod.fst (Option.some.inj (read.symm.trans actual))
+    · exact congrArg Prod.fst (Option.some.inj (read.symm.trans actual))
+  subst tree
+  obtain rfl : e = x := by simpa [rowExprs, call.kind, call.sole] using first
+  cases decl.symm.trans (tail_plain (CallEdges.declared_tail call.made).2.2.2 fn.name).2
+
+/-- The row at a point, where a reading of its first row is of its statement. -/
+theorem at_rowed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) (edgeFn : p.fn = f.name) {s0 s : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} (stands : stmtAt f.body p.pos = some s0)
+    (stage : listStage? (R.params src) (R.source src) f.name s0.stmt p.phase = none) (rowed : Rowed f p s0 s)
+    (named : NamedAt f p s0 rd written)
+    (listed : (SPt.of p).phase = p.phase →
+      (s, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p) :
+    At R src p f s rd fuel written := by
+  have found : (R.source src).fn? p.fn = some f := by
+    rw [edgeFn]
+    exact found_fn reads hf
+  have count : ∀ {marked e t as}, (marked = none ∧ RowCall s e ∨ marked = some "spawn" ∧ RowStart s e) →
+      instanceOf? (R.params src) (R.source src) f.name marked e = some (t, as) → as.length = t.params.length := by
+    intro marked e t as form inst
+    obtain ⟨pi, pos, st, sc⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt f p.pos := by
+      unfold posInfo
+      rw [stands]
+      exact ⟨_, rfl, rfl, rfl⟩
+    refine reads.instanceArguments (pt := p) (marked := marked) (e := e) found pos ?_ (by rw [edgeFn]; exact inst)
+    unfold InstanceExpression
+    rw [edgeFn, st, sc, stage]
+    exact ⟨s, rowed, form⟩
+  exact ⟨hf, found, edgeFn, count, listed (by rw [SPt.of_plain caller]),
+    Or.imp (fun h => h.1) (fun h => h.1) rowed,
+    (by
+      obtain ⟨pi, pos, st⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt := by
+        unfold posInfo
+        rw [stands]
+        exact ⟨_, rfl, rfl⟩
+      exact ⟨pi, pos, by rw [edgeFn, st]; exact stage⟩), rowed_side (stmt_derived reads hf stands) rowed,
+    row_at caller found edgeFn stands stage rowed named,
+    fun _ _ at_ call => HeldOrigin.call stands rowed named at_ call,
+    fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
+    (fun _ at_ => by
+      obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed named at_
+      exact ⟨m, atoms, back, fun k hk => (stmt_derived reads hf stands).kid
+        (by rw [kids]; exact List.mem_map.2 ⟨k, hk, rfl⟩)⟩),
+    fun shut => SiteEdges.opens_none reads found (CallCloses.symEdges_shut stands stage rowed shut)⟩
+
+/-- Past the join, each edge is a transfer's, which opens no state. -/
+theorem joined_shut {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {f : SourceFn}
+    {p : SourcePt} {s0 : Tree} (stands : stmtAt f.body p.pos = some s0) (joined : p.phase = 16) :
+    CallCloses.Shut (symEdgesOf prm sp source f p) := by
+  intro x hx
+  have has := (symEdges_ended stands joined x hx).1
+  rcases symEdges_sited stands hx (.inl has) with tail | ⟨five, _⟩ | ⟨_, _, _, _, rowed, _⟩ | ⟨es, i, second, stage⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, read, _⟩ := tail
+    exact SiteEdges.closed_rootless (SiteEdges.call_rootless read)
+  · rw [joined] at five
+    exact absurd five (by decide)
+  · rcases rowed with ⟨zero, _⟩ | ⟨eleven, _⟩
+    · rw [joined] at zero
+      exact absurd zero (by decide)
+    · rw [joined] at eleven
+      exact absurd eleven (by decide)
+  · rw [stage_joined joined] at stage
+    cases stage
+
+/-- A transfer's edge is of the row that evaluates its operands. -/
+theorem transfer_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) (edgeFn : p.fn = f.name) {s0 : Tree} (stands : stmtAt f.body p.pos = some s0)
+    {x : SymEdge (R.setting src)} (tail : TailEdge (R.params src) (R.stateParams src) (R.source src) f p s0 x) :
+    x.start = none ∧ ∃ s rd fuel written e dc c, Transfer R src p f s rd fuel written e dc x.acts c.info ∧
+      x.call = some c := by
+  obtain ⟨stage, s, rd, fuel, written, rowed, _, _, named, listed, kind, outside, iff, quiet,
+    e, dc, c, nm, result, site, sole, made, called, read, _⟩ := tail
+  have found : (R.source src).fn? p.fn = some f := by
+    rw [edgeFn]
+    exact found_fn reads hf
+  have plain : (SPt.of p).phase = p.phase := by rw [SPt.of_plain caller]
+  have origin : ∀ ck, e.kids = [.node "call" ck] →
+      HeldOrigin.FromRow (R.params src) (R.source src) f p s written e := fun _ kids =>
+    HeldOrigin.rewritten_call stands rowed.rewritten named (.returned kind sole) kids
+  refine ⟨quiet, s, rd, fuel, written, e, dc, c, ⟨hf, found, kind, sole, made, outside, listed plain, ?_,
+    ⟨s0, stands, named⟩, origin, ⟨nm, result, site, read⟩, ?_⟩, called⟩
+  · by_cases joined : p.phase = 16
+    · obtain ⟨pi, info, unlisted, reading⟩ := rewritten_read (prm := R.params src) (src := R.source src)
+        rowed.rewritten stands joined
+      rw [← named.names] at reading
+      exact .inr ⟨joined, pi, pi.fuel, info, unlisted, reading⟩
+    · have first : Rowed f p s0 s := rowed.resolve_right fun h => joined h.1
+      exact .inl ⟨at_rowed reads caller hf edgeFn stands stage first named listed,
+        Bool.eq_false_iff.2 fun h => joined (iff.2 h)⟩
+  · by_cases joined : p.phase = 16
+    · exact SiteEdges.opens_none reads found (joined_shut stands joined)
+    · have first : Rowed f p s0 s := rowed.resolve_right fun h => joined h.1
+      exact (at_rowed reads caller hf edgeFn stands stage first named listed).opens
+        fun _ _ _ zero => CallCloses.return_shut kind zero
+
 /-- What an edge of the point `p` with a call or a start says of its row. -/
 theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
     (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
       e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) (lies : SPt.of p = SPt.of e.src)
     (has : e.call ≠ none ∨ e.start ≠ none) :
+    (e.start = none ∧ ∃ s rd fuel written x dc c, Transfer R src p f s rd fuel written x dc e.acts c.info ∧
+      e.call = some c) ∨
     ((p.phase = 5 ∨ Stage R src p f e) ∧ e.start = none) ∨ ∃ s rd fuel written, At R src p f s rd fuel written ∧
       ∃ x : SymEdge (R.setting src), Sited (R.params src) (R.stateParams src) (R.source src) f.name rd fuel s 0 x ∧
         x.start = e.start ∧ x.call.map (·.info) = e.call.map (·.info) ∧ (e.call ≠ none → x.acts = e.acts) := by
@@ -293,41 +464,13 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       unfold symEdgesOf at here
       rw [h] at here
       cases here
-  rcases symEdges_sited stands here has with five | ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ |
-      ⟨es, i, second, stage⟩
-  · exact .inl ⟨.inl five.1, five.2.1⟩
-  · have found : (R.source src).fn? p.fn = some f := by
-      rw [edgeFn]
-      exact found_fn reads hf
-    have count : ∀ {marked e t as}, (marked = none ∧ RowCall s e ∨ marked = some "spawn" ∧ RowStart s e) →
-        instanceOf? (R.params src) (R.source src) f.name marked e = some (t, as) → as.length = t.params.length := by
-      intro marked e t as form inst
-      obtain ⟨pi, pos, st, sc⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt f p.pos := by
-        unfold posInfo
-        rw [stands]
-        exact ⟨_, rfl, rfl, rfl⟩
-      refine reads.instanceArguments (pt := p) (marked := marked) (e := e) found pos ?_ (by rw [edgeFn]; exact inst)
-      unfold InstanceExpression
-      rw [edgeFn, st, sc, stage]
-      exact ⟨s, rowed, form⟩
-    exact .inr ⟨s, rd, fuel, written, ⟨hf, found, edgeFn, count, listed (by rw [SPt.of_plain caller]),
-      Or.imp (fun h => h.1) (fun h => h.1) rowed,
-      (by
-        obtain ⟨pi, pos, st⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = s0.stmt := by
-          unfold posInfo
-          rw [stands]
-          exact ⟨_, rfl, rfl⟩
-        exact ⟨pi, pos, by rw [edgeFn, st]; exact stage⟩), rowed_side (stmt_derived reads hf stands) rowed,
-      row_at caller found edgeFn stands stage rowed named,
-      fun _ _ at_ call => HeldOrigin.call stands rowed named at_ call,
-      fun e ck at_ call => call_inside reads hf stands stage rowed named at_ call,
-      (fun _ at_ => by
-        obtain ⟨m, atoms, back, _, kids⟩ := rowed_back reads hf stands stage rowed named at_
-        exact ⟨m, atoms, back, fun k hk => (stmt_derived reads hf stands).kid
-          (by rw [kids]; exact List.mem_map.2 ⟨k, hk, rfl⟩)⟩),
-      fun shut => SiteEdges.opens_none reads found (CallCloses.symEdges_shut stands stage rowed shut)⟩, x, sited⟩
-  · exact .inl ⟨.inr ⟨edgeFn, here, s0, es, i, second, stands, stage⟩,
-      (symEdges_stage stands stage here).1⟩
+  rcases symEdges_sited stands here has with tail | five |
+      ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ | ⟨es, i, second, stage⟩
+  · exact .inl (transfer_at reads caller hf edgeFn stands tail)
+  · exact .inr (.inl ⟨.inl five.1, five.2.1⟩)
+  · exact .inr (.inr ⟨s, rd, fuel, written, at_rowed reads caller hf edgeFn stands stage rowed named listed, x, sited⟩)
+  · exact .inr (.inl ⟨.inr ⟨edgeFn, here, s0, es, i, second, stands, stage⟩,
+      (symEdges_stage stands stage here).1⟩)
 
 /-- The call of a continuation is the one the row at its point evaluates the
 arguments of, but at a point that joins a started call. -/
@@ -336,13 +479,18 @@ theorem call_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) :
     p.phase = 5 ∨ (∃ f ∈ (R.source src).fns, ∃ e, Stage R src p f e ∧
       before = e.acts ∧ ∃ c, e.call = some c ∧ info = c.info) ∨
+      (∃ fn s rd fuel written e dc, Transfer R src p fn s rd fuel written e dc before info) ∨
       ∃ fn s rd fuel written, At R src p fn s rd fuel written ∧
       ∃ e dc, RowCall s e ∧ declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc ∧
         ReadBy (R.params src) (R.source src) fn.name rd fuel s dc before info := by
   obtain ⟨f, hf, e, he, lies, acts, c, called, given⟩ := continuation_edge reads into
   have some_ : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases edge_at reads caller hf he lies (.inl some_) with ⟨five, _⟩ |
-    ⟨s, rd, fuel, written, at_, x, sited, _, callEq, actsEq⟩
+  rcases edge_at reads caller hf he lies (.inl some_) with ⟨_, s, rd, fuel, written, x, dc, c', transfer, called'⟩ |
+    ⟨five, _⟩ | ⟨s, rd, fuel, written, at_, x, sited, _, callEq, actsEq⟩
+  · rw [called] at called'
+    cases called'
+    rw [← acts, ← given] at transfer
+    exact .inr (.inr (.inl ⟨f, s, rd, fuel, written, x, dc, transfer⟩))
   · rcases five with five | stage
     · exact .inl five
     · exact .inr (.inl ⟨f, hf, e, stage, acts, c, called, given⟩)
@@ -352,7 +500,7 @@ theorem call_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     · cases five
     · have infoEq : c'.info = info := infoEq.trans given.symm
       rw [actsEq some_, infoEq, ← acts] at read
-      exact .inr (.inr ⟨f, s, rd, fuel, written, at_, y, dc, aty, made, read⟩)
+      exact .inr (.inr (.inr ⟨f, s, rd, fuel, written, at_, y, dc, aty, made, read⟩))
 
 /-- A start the code lists is the one the row at its point evaluates the
 arguments of. -/
@@ -364,7 +512,9 @@ theorem start_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
         result site = some (before, info) := by
   obtain ⟨f, hf, e, he, lies, started⟩ := start_edge listed
   rcases edge_at reads caller hf (.inl he) lies (.inr (by rw [started]; exact Option.some_ne_none _)) with
-    ⟨_, none_⟩ | ⟨s, rd, fuel, written, at_, x, sited, startEq, _⟩
+    ⟨none_, _⟩ | ⟨_, none_⟩ | ⟨s, rd, fuel, written, at_, x, sited, startEq, _⟩
+  · rw [started] at none_
+    cases none_
   · rw [started] at none_
     cases none_
   · obtain ⟨_, _, read, form, _⟩ := sited.2 before info (startEq.trans started)

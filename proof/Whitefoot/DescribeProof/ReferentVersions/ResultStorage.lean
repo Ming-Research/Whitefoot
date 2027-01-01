@@ -41,11 +41,13 @@ theorem result_storage (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (row : CallRow R src prior s f.readAct made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g q before info (.through ref path kind ver :: rest) st inputs a1 args)
     (argued : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
+    {view : (R.setting src).History}
     (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
-      result atEnd)
+      result atEnd view)
+    (contract : ClauseReads.ContractAt R src (m :: prior) s made earlier g atEnd c view)
     (body : ∀ entry passed dests resume, c = .call entry passed dests resume →
       R.BodyStore src prior s earlier g c store atEnd a2)
-    (given : ResultGiven R src info a1 a2 params result)
+    (given : ResultGiven R src info a1 { a2 with history := view } params result)
     {u : SValuation} (from_ : FromCall (st.applyAll before) info a1 a2 result.held args u)
     (cover : CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u) :
     let T := callContinuation (R.setting src) (st.applyAll before) info
@@ -53,9 +55,9 @@ theorem result_storage (covered : RunsCovered) (formed : AcceptedCodeFormed)
     ∀ t dest, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected u (evalAll (R.setting src) u T)) = [t] →
       throughPlace (R.setting src) T u a2.store ref t path = some dest → TargetStorage T a2 u ref t.root := by
   intro T valid resolves t dest only selected
-  have attr := write_back_apart apart reads ready arrives row at_ argued kept given rfl from_ cover
+  have attr := write_back_apart apart reads ready arrives row at_ argued kept contract given rfl from_ cover
   have authority := writes_of_attribution (attr t dest only selected).1
-  obtain ⟨trace, leaves, back⟩ := return_arguments reads row at_ (fun _ => argued) kept given
+  obtain ⟨trace, leaves, back⟩ := return_arguments reads row at_ (fun _ => argued) kept contract given
   have ended := call_ended row at_ (fun _ => argued) kept body leaves
   have keep := ways R w permits src env start received h free m prior so
   have know := runsKnown covered formed h.static
@@ -64,7 +66,7 @@ theorem result_storage (covered : RunsCovered) (formed : AcceptedCodeFormed)
   have validity := returning_validity h covered formed free so.execution
   have returns := WithNumbers.return_points h covered formed free so.execution (.of_ways keep) sources plain types validity
   have run := WithNumbers.run_points h free
-    (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+    so.execution
     know (waits m prior so) plain types returns s f.readAct
   obtain ⟨⟨A, alive⟩, typed⟩ := WithNumbers.continuation_points know h.accepts plain types (.of_ways keep)
     sources validity (returning_empty_tags h covered formed free so.execution) trace ended at_.into at_.state
