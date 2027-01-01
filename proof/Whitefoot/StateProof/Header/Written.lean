@@ -911,14 +911,13 @@ theorem within_loc {src : RangeSource} {base : Option Place} {parent : Option He
 
 /-- Both ordinary and selected elements give the steps to the precise
 slot. No old stored-key membership is required for a selected entry. -/
-theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
+theorem within_element (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
     {b : RunBase} {es ks : List Place} {refTy : Option σ.Ty} {ty : σ.Ty} {w : Owned}
-    {row : RowRegion} {cs : List ChangedPlace}
     (within : src.within σ base parent (some (.range b es ks)) refTy (some ty) (some w) = true)
-    (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
-    {p : Place} (mem : p ∈ es) {q : Path} (path : src.versionPath base parent p = some q) :
-    ∃ el, ∃ l : HeaderLoc, ∃ root c, (refTy.bind σ.referent).bind σ.element = some el ∧ c ∈ cs ∧
-      l.mode.isSome = true ∧ l.changed row = some (root, c) ∧
+    (some_ : src.locs.isEmpty = false)
+    {p : Place} (mem : p ∈ es) :
+    ∃ el, ∃ l ∈ src.locs, ∃ q, (refTy.bind σ.referent).bind σ.element = some el ∧
+      src.versionPath base parent p = some q ∧ l.mode.isSome = true ∧
       LocSteps σ l (if l.mode.isSome then [.index "*"] else []) src.projection.isSome ty (tagsTo (some w) q) el := by
   rw [RangeSource.within, some_, Bool.false_or, Option.any_some] at within
   have one := List.all_eq_true.mp within p mem
@@ -926,6 +925,19 @@ theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Plac
     src.placed σ l base parent (some ty) (some w) ((refTy.bind σ.referent).bind σ.element) p) &&
     (src.versionPath base parent p).all fun q => (some w).all (·.unmapped q)) ||
     src.entryWithin σ base parent (refTy.bind σ.referent) (some ty) (some w) p) = true at one
+  obtain ⟨q, path⟩ : ∃ q, src.versionPath base parent p = some q := by
+    cases h : src.versionPath base parent p with
+    | some q => exact ⟨q, rfl⟩
+    | none =>
+      rcases Bool.or_eq_true_iff.mp one with ordinary | entry
+      · obtain ⟨_, _, good⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ordinary).1
+        have placed := (Bool.and_eq_true_iff.mp good).2
+        unfold RangeSource.placed at placed
+        rw [h] at placed
+        cases placed
+      · unfold RangeSource.entryWithin at entry
+        rw [h] at entry
+        cases entry
   rcases Bool.or_eq_true_iff.mp one with plain | selected
   · obtain ⟨l, hl, good⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp plain).1
     obtain ⟨mode, placed⟩ := Bool.and_eq_true_iff.mp good
@@ -935,8 +947,7 @@ theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Plac
     | none => rw [he] at placed; cases placed
     | some el =>
       rw [he] at placed
-      obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
-      exact ⟨el, l, root, c, rfl, hc, beq_iff_eq.mp mode, changed, names_steps laws placed⟩
+      exact ⟨el, l, hl, q, rfl, path, beq_iff_eq.mp mode, names_steps laws placed⟩
   · unfold RangeSource.entryWithin at selected
     rw [path] at selected
     cases hv : refTy.bind σ.referent with
@@ -954,10 +965,23 @@ theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Plac
         have viewed := hu.trans (congrArg some (laws.same_ty _ _ same).symm)
         obtain ⟨l, hl, names⟩ := List.any_eq_true.mp found
         have mode : l.mode.isSome = true := (Bool.and_eq_true_iff.mp names).1
-        obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
-        refine ⟨el, l, root, c, rfl, hc, mode, changed, ?_⟩
+        refine ⟨el, l, hl, q, rfl, path, mode, ?_⟩
         rw [ite_eq_left mode]
         exact namesEntry_loc laws names viewed he fun h => by simpa [h] using projected
+
+theorem within_run (laws : StateLaws σ) {src : RangeSource} {base : Option Place} {parent : Option Held}
+    {b : RunBase} {es ks : List Place} {refTy : Option σ.Ty} {ty : σ.Ty} {w : Owned}
+    {row : RowRegion} {cs : List ChangedPlace}
+    (within : src.within σ base parent (some (.range b es ks)) refTy (some ty) (some w) = true)
+    (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
+    {p : Place} (mem : p ∈ es) {q : Path} (path : src.versionPath base parent p = some q) :
+    ∃ el, ∃ l : HeaderLoc, ∃ root c, (refTy.bind σ.referent).bind σ.element = some el ∧ c ∈ cs ∧
+      l.mode.isSome = true ∧ l.changed row = some (root, c) ∧
+      LocSteps σ l (if l.mode.isSome then [.index "*"] else []) src.projection.isSome ty (tagsTo (some w) q) el := by
+  obtain ⟨el, l, hl, r, elem, addr, mode, steps⟩ := within_element laws within some_ mem
+  obtain rfl := Option.some.inj (addr.symm.trans path)
+  obtain ⟨root, c, hc, changed⟩ := location_changed changes hl
+  exact ⟨el, l, root, c, elem, hc, mode, changed, steps⟩
 
 theorem changed_path (p : SPath) : ({ path := p } : RowRegion).changed [] = some { path := p } := by
   simp [RowRegion.changed]

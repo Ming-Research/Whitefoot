@@ -382,7 +382,10 @@ theorem rangeAddress_spec {st : State σ} {v : SValuation} {src : RangeSource} {
     src.address σ (contentIndex (evalAll σ v st)) (v.place src.root) (src.projection.bind (contentIn (evalAll σ v st)))
         (contentIn (evalAll σ v st) src.ref) (st.tyOf src.ref)
         ((st.rootVer src.root).bind (contentValue (evalAll σ v st))) path = some (p, q) ∧
-      ((st.rootVer src.root).bind (contentValue (evalAll σ v st))).any (·.partAt q) = true := by
+      ((st.rootVer src.root).bind (contentValue (evalAll σ v st))).any (fun w =>
+        w.partAt q || (src.projection != some src.ref && src.entryPart σ (contentIndex (evalAll σ v st)) (v.place src.root)
+          (src.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) src.ref)
+          (st.tyOf src.ref) path w q)) = true := by
   unfold rangeAddress at h
   obtain ⟨r, h1, h2⟩ := Option.bind_eq_some_iff.1 h
   split at h2
@@ -2759,24 +2762,35 @@ theorem writeAt_eq (w : Owned) (q : Path) (x : Option Owned) :
 theorem writeAt_some {w z : Owned} {q : Path} {x : Option Owned} (h : w.writeAt q x = some z) :
     w.setAt q x = some z := h
 
-/-- Where a path ends at a part of an aggregate, one content fits as another
-does. -/
-theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (hp : w.partAt q = true)
-    (h : (w.setAt q x).isSome = true) (y : Option Owned) : (w.setAt q y).isSome = true := by
+/-- Only the final step needs a check on the replacement. A path may
+cross sparse slots on its way to an ordinary payload field. -/
+theorem setAt_fits {w : Owned} {q : Path} {x y : Option Owned}
+    (h : (w.setAt q x).isSome = true)
+    (fits : ∀ p i s, q = p ++ [i] → w.at? p = some (.keyed s) →
+      (Sparse.pack s.numbers i y).isSome = true) : (w.setAt q y).isSome = true := by
   cases q with
   | nil => cases w <;> simp [Owned.setAt] at h
   | cons k q =>
     obtain ⟨q', i, he⟩ := snoc_of_ne (List.cons_ne_nil k q)
-    rw [he] at hp h ⊢
+    rw [he] at h ⊢
     obtain ⟨c, h1, h2⟩ := (setAt_isSome q' w i x).1 h
     refine (setAt_isSome q' w i y).2 ⟨c, h1, ?_⟩
-    unfold Owned.partAt at hp
-    replace hp := (Bool.and_eq_true_iff.1 hp).1
-    rw [List.dropLast_concat, h1] at hp
+    have final := fits q' i
+    rw [he] at final
     cases c
     case agg hp' tg ps =>
       exact setAt_lt (c := .agg hp' tg ps) (by simpa [Owned.setAt, Owned.partCount, set?_isSome] using h2) y
-    all_goals simp at hp
+    case keyed s =>
+      simpa only [Owned.setAt, List.isEmpty_nil, ↓reduceIte, Sparse.set?, Option.isSome_map] using final s rfl h1
+    all_goals cases h2
+
+/-- Where a path ends at a part of an aggregate, one content fits as another
+does. -/
+theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (hp : w.partAt q = true)
+    (h : (w.setAt q x).isSome = true) (y : Option Owned) : (w.setAt q y).isSome = true := by
+  refine setAt_fits h ?_
+  intro p i s eq slot
+  exact absurd slot (unmapped_iff.mp (partAt_unmapped hp) p [i] eq (List.cons_ne_nil _ _) s)
 
 theorem setAt_below {w c : Owned} {p t : Path} {y : Option Owned} (h : w.at? p = some c)
     (hs : (c.setAt t y).isSome = true) : (w.setAt (p ++ t) y).isSome = true := by

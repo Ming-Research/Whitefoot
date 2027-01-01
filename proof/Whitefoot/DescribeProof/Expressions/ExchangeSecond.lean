@@ -508,16 +508,25 @@ def ExchangeSourceFacts : Prop :=
       ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
       ∀ {u : ExchangeSite R src m prior} (c : ExchangePrefix u), ∃ A, ExchangeSources w c A
 
-theorem exchange_second_of_sources (sources : ExchangeSourceFacts) : ExchangeSecondTarget := by
-  intro covered formed typed ways select refs known led keys written R w permits src env start received h free
-    m prior so u S T mid out put reads sx sy named b after taken store same next z hz cz v hv cv memo places took
+/-- Use only the source witnesses of the actual intermediate prefix. -/
+theorem exchange_second_at (covered : RunsCovered) (formed : AcceptedCodeFormed)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (sources : ∀ {site : ExchangeSite R src m prior} (c : ExchangePrefix site), ∃ A, ExchangeSources w c A) :
+    SecondTargetAt R src env start m prior := by
+  intro u S T mid out put reads sx sy named b after taken store same next z hz cz v hv cv memo places took
     root old ty base path write indirect
   obtain ⟨ref,via⟩ := Option.ne_none_iff_exists'.1 indirect
   let c : ExchangePrefix u :=
     ⟨S,rfl,T,rfl,out,reads,sx,sy,named,b,after,taken,by rw [store]; exact put,same,next,z,hz,cz,v,hv,cv,
       memo,places,took,root,old,ty,base,path,write,ref,via⟩
-  obtain ⟨A,srcs⟩ := sources covered formed typed ways select refs known led keys written
-    R w permits src env start received h free m prior so c
+  obtain ⟨A,srcs⟩ := sources c
   exact c.target covered formed h free so srcs
+
+theorem exchange_second_of_sources (sources : ExchangeSourceFacts) : ExchangeSecondTarget := by
+  intro covered formed typed ways select refs known led keys written R w permits src env start received h free m prior so
+  exact exchange_second_at covered formed h free so
+    (sources covered formed typed ways select refs known led keys written R w permits src env start received h free m prior so)
 
 end Kernel.DescribeProof

@@ -272,12 +272,42 @@ theorem heldWithin_at {st : State σ} {v : SValuation} {t : RefTarget} {ref ver 
   rw [hr] at h
   exact h
 
+/-- The machine and version use the same packing rule at a terminal
+sparse slot. A write under the slot needs no such hypothesis. -/
+theorem backed_fits {w : Owned} {s s' : Store} {p : Place} {q : Path} {h : Option Held}
+    (backed : slotBacked (some w) s p q = true) (put : s.put p h = some s')
+    (at_ : (w.setAt q none).isSome = true) : (w.setAt q (ownedOf h)).isSome = true := by
+  refine setAt_fits at_ ?_
+  rintro pre i slots rfl parent
+  unfold slotBacked at backed
+  simp only [Option.bind_some, List.dropLast_concat, parent, List.getLast?_concat] at backed
+  obtain ⟨index, backed⟩ := Bool.and_eq_true_iff.1 backed
+  obtain ⟨root, path⟩ := p
+  cases path with
+  | nil => cases (show some i = none from eq_of_beq index)
+  | cons k tail =>
+    obtain ⟨x, v, v', eq, old, written, _⟩ := put_part put
+    obtain ⟨before, j, last⟩ := snoc_of_ne (List.cons_ne_nil k tail)
+    simp only [old, last, List.dropLast_concat] at backed
+    simp only [last, List.getLast?_concat] at index
+    rw [last] at written
+    obtain ⟨c, there, can⟩ := (setAt_isSome before v j x).1 (Option.isSome_iff_exists.2 ⟨v', written⟩)
+    rw [there] at backed
+    cases c <;> try contradiction
+    case keyed actual =>
+      have same : i = j := Option.some.inj (eq_of_beq index)
+      have numbers : slots.numbers = actual.numbers := of_decide_eq_true backed
+      rw [numbers, same, eq, ownedOf_map]
+      simpa only [Owned.setAt, List.isEmpty_nil, ↓reduceIte, Sparse.set?, Option.isSome_map] using can
+
 theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {name old root ref : String}
     {path : SPath} {wk : WriteKind} {ty : σ.Ty} {p : Place} {q : Path} {h : Option Held} {locs : List HeaderLoc}
     (hr : st.rootVer root = some old) (hold : st.has old = true)
     (href : ∀ y ∈ (st.rangeSource root ref).ref :: (st.rangeSource root ref).projection.toList, st.has y = true)
     (hpath : ∀ x ∈ path.subscripts, st.has x = true) (hh : Leaves u (evalAll σ u S) name h wk)
     (ha : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q))
+    (backed : st.projectionOf root ≠ some (st.canon ref) →
+      ∃ s s', slotBacked (contentValue (evalAll σ v st) old) s p q = true ∧ s.put p h = some s')
     (hin : RangeSource.within { st.rangeSource root ref with locs } σ (v.place root)
       ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ v st)))
       (contentIn (evalAll σ v st) (st.rangeSource root ref).ref) (st.tyOf (st.rangeSource root ref).ref)
@@ -349,7 +379,15 @@ theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {
     cases q with
     | nil => exact absurd rfl hq
     | cons _ _ => rfl
-  obtain ⟨w', hs⟩ := Option.isSome_iff_exists.1 (setAt_any hpart (hset.resolve_left hq) (ownedOf h))
+  have fits : (w.setAt q (ownedOf h)).isSome = true := by
+    rw [Option.any_some] at hpart
+    rcases Bool.or_eq_true_iff.1 hpart with plain | entry
+    · exact setAt_any plain (hset.resolve_left hq) _
+    have diff : (st.projectionOf root != some (st.canon ref)) = true := (Bool.and_eq_true_iff.1 entry).1
+    obtain ⟨s, s', actual, put⟩ := backed (by simpa using diff)
+    rw [hw'] at actual
+    exact backed_fits actual put (hset.resolve_left hq)
+  obtain ⟨w', hs⟩ := Option.isSome_iff_exists.1 fits
   refine Or.inr ⟨w, w', hq, contentValue_some hw', ?_, hs⟩
   have key : ∀ y, y = ownedOf h → (w.setAt q y).map Held.owned = some (.owned w') := by
     rintro _ rfl
@@ -402,7 +440,8 @@ theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed
           exact has_of_isVal (wf_known hw (root, d) (known_of_formal hf)).2
     have href : ∀ y ∈ (st.rangeSource root c).ref :: (st.rangeSource root c).projection.toList, st.has y = true :=
       rangeSource_has (wellFormed_iff.1 hw) root (by rw [canon_of_has hw hcap]; exact hcap)
-    exact ⟨q, rangeAddress_lands hp0 ha, slots_written (locs := []) C hr hold href hpath hh ha rfl⟩
+    exact ⟨q, rangeAddress_lands hp0 ha, slots_written (locs := []) C hr hold href hpath hh ha
+      (fun diff => absurd (hc.trans (congrArg some (canon_of_has hw hcap).symm)) diff) rfl⟩
   | none =>
     rw [hc] at hp
     dsimp only at hp ⊢

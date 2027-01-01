@@ -73,7 +73,7 @@ partial def dependsOn (env : Lean.Environment) (start target : Lean.Name) : Bool
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
-  let premises := [``ExchangesAtTheirEvents, ``OwnershipPremises]
+  let premises := [``ExchangesAtTheirEvents, ``OwnershipPremises, ``ReferentVersions.ParameterUsesChecked]
   for n in premises do
     unless env.contains n do throwError "{n} is missing"
   unless dependsOn env ``OwnershipPremises ``ExchangesAtTheirEvents do
@@ -104,6 +104,12 @@ run_cmd do
       throwError "missing parameter-use control at {n}"
     for later in [``ExpressionsTakeActs, ``RowTakesActs] do
       if dependsOn env n later then throwError "{n} depends on {later}"
-  for n in [``ExchangeSourceFacts, ``ExchangeSecondTarget, ``exchange_second_of_sources] do
+  unless dependsOn env ``exchanges_of_found ``WrittenPlacesLed do
+    throwError "missing conditional write-path control"
+  for n in [``ordinary_exchange_paths, ``exchange_second_at, ``exchanges_at_cuts, ``exchanges_of_prefixes,
+            ``values_of_prefixes, ``expressions_of_prefixes] do
+    unless env.contains n do throwError "{n} is missing"
+    if dependsOn env n ``WrittenPlacesLed then throwError "{n} depends on WrittenPlacesLed"
+  for n in [``ExchangeSourceFacts, ``ExchangeSecondTarget, ``exchange_second_of_sources, ``exchange_second_at] do
     unless env.contains n do throwError "{n} is missing"
     if dependsOn env n uses then throwError "{n} depends on {uses}"

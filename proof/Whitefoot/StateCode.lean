@@ -130,17 +130,41 @@ def intIn (memo : List (String × Option Held)) (x : String) : Option Int :=
   | some (.owned (.int _ _ z)) => some z
   | _ => none
 
+/-- The ordinary part test stops at sparse storage. For an Entries
+capture, check the selected slot in the backing version and restart
+the ordinary test below that slot. A terminal slot may still have its
+default value. This checks an address, not the replacement value. -/
+def RangeSource.entryPart (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+    (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
+    (path : SPath) (w : Owned) (q : Path) : Bool :=
+  match capture, path, ty.bind σ.referent with
+  | some (.range _ es _), .index x :: rest, some view =>
+    (σ.entryElement view).any fun el =>
+      (σ.element view).any (σ.sameTy el) &&
+      (idx x).any fun (z : Int) => decide (0 ≤ z) &&
+        es[z.toNat]?.any fun p =>
+          (src.versionPath base parent p).any fun slot =>
+            match w.at? slot.dropLast with
+            | some (.keyed s) =>
+              decide (s.numbers = .map false) && !slot.isEmpty &&
+                q.take slot.length == slot &&
+                (if rest.isEmpty then q == slot
+                 else (w.at? slot).any fun entry => entry.partAt (q.drop slot.length))
+            | _ => false
+  | _, _, _ => false
+
 /-- Match a range offset with the path in the version used by
-the transfer. For a formal the backing path starts with a logical
-slot. For an ordinary root it starts with the machine layout. The path
-ends at a part of an aggregate, never at a map's entry (`Owned.partAt`). -/
+the transfer. A projected formal starts with a logical slot. Captured
+entries of a map use their physical slots, including absent keys. -/
 def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
     (src : RangeSource) (path : SPath) : Option (Place × Path) :=
   let memo := evalAll σ v st
   let ver := (st.rootVer src.root).bind (contentValue memo)
   (src.address σ (contentIndex memo) (v.place src.root) (src.projection.bind (contentIn memo))
     (contentIn memo src.ref) (st.tyOf src.ref) ver path).bind fun r =>
-      if ver.any (·.partAt r.2) then some r else none
+      if ver.any (fun w => w.partAt r.2 || (src.projection != some src.ref && src.entryPart σ (contentIndex memo) (v.place src.root)
+          (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref) path w r.2))
+      then some r else none
 
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
@@ -214,6 +238,22 @@ theorem heldWithin_ordinary {σ : StateSetting} {st : State σ} {v : SValuation}
     {t : RefTarget} {ref : String} (h : heldWithin σ st v t ref = true) : t.entriesLength = false :=
   by simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 
+/-- A whole sparse entry can hold only replacements its representation
+can encode. Match the terminal slot with the store before using the
+machine write as evidence for the version write. Interior fields have
+ordinary aggregate parents and do not require this comparison. -/
+def slotBacked (ver : Option Owned) (s : Store) (p : Place) (q : Path) : Bool :=
+  match ver.bind (·.at? q.dropLast) with
+  | some (.keyed slots) =>
+    q.getLast? == p.path.getLast? &&
+    match s.root? p.root with
+    | some (.owned w) =>
+      match w.at? p.path.dropLast with
+      | some (.keyed actual) => decide (slots.numbers = actual.numbers)
+      | _ => false
+    | _ => false
+  | _ => true
+
 /-- Resolve both the symbolic path and the actual capture. A difference
 in the offset, the layout or the suffix cannot justify a write, and neither
 can a captured place that no location of the reference names (`heldWithin`). -/
@@ -227,7 +267,8 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   let path := path.canonical st.canon
   let p ← selectedPlace σ s (contentIndex memo) ty h path
   let q ← if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path)
-    else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).map Prod.fst
+    else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source r)) (t.capture.below ++ path)).bind fun a =>
+      if slotBacked ((st.rootVer t.root).bind (contentValue memo)) s a.1 a.2 then some a.1 else none
   guard (p = q)
   guard (t.capture == .plain || heldWithin σ st v t (t.capture.source r))
   return p

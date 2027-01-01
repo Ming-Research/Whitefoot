@@ -796,12 +796,13 @@ theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {target
 
 /-- The place a write through a reference changes is the one its target's
 version names. -/
-theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
+theorem throughPlace_backed {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
     {p : Place} (h : throughPlace σ st v s ref t path = some p) :
     (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
       (t.capture == .plain) = false ∧ heldWithin σ st v t (t.capture.source (st.canon ref)) = true ∧
         ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-          (t.capture.below ++ path.canonical st.canon) = some (p, q) := by
+          (t.capture.below ++ path.canonical st.canon) = some (p, q) ∧
+          slotBacked ((st.rootVer t.root).bind (contentValue (evalAll σ v st))) s p q = true := by
   unfold throughPlace at h
   dsimp only at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -826,10 +827,23 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     have hin := (Bool.or_eq_true_iff.1 (of_guard_some hin)).resolve_left Bool.false_ne_true
     have h1 : p1 = q := of_guard_some hg
     have h2 : p1 = p := Option.some.inj h
-    obtain ⟨⟨p2, r⟩, hr, h3⟩ := Option.map_eq_some_iff.1 hq
-    have h4 : p2 = q := h3
-    refine Or.inr ⟨rfl, hin, r, ?_⟩
-    rw [hr, h4, ← h1, h2]
+    obtain ⟨⟨p2, r⟩, hr, h3⟩ := Option.bind_eq_some_iff.1 hq
+    split at h3
+    · next backed =>
+      have h4 : p2 = p := (Option.some.inj h3).trans (h1.symm.trans h2)
+      subst p2
+      exact Or.inr ⟨rfl, hin, r, hr, backed⟩
+    · cases h3
+
+theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
+    {p : Place} (h : throughPlace σ st v s ref t path = some p) :
+    (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
+      (t.capture == .plain) = false ∧ heldWithin σ st v t (t.capture.source (st.canon ref)) = true ∧
+        ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+          (t.capture.below ++ path.canonical st.canon) = some (p, q) := by
+  rcases throughPlace_backed h with plain | ⟨other, inside, q, addr, _⟩
+  · exact .inl plain
+  · exact .inr ⟨other, inside, q, addr⟩
 
 theorem rangeAddress_val {st : State σ} {u v : SValuation} (hp : u.place = v.place)
     (he : evalAll σ u st = evalAll σ v st) (src : RangeSource) (path : SPath) :
@@ -898,11 +912,11 @@ theorem through_formed {st : State σ} {ref ver : String} {place : SPath} {w : W
 valuation `u` with the contents and choices that `v`, by which the act is
 taken, gives the state. -/
 theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref ver : String} {place : SPath}
-    {w : WriteKind} {p : Place} {c : Option Held} {s s' : Store} {pre post : List RefTarget} {t : RefTarget}
+    {w : WriteKind} {p : Place} {c : Option Held} {s' : Store} {pre post : List RefTarget} {t : RefTarget}
     (hw : st.WellFormed = true) (hcu : CoversUnder σ st a u) (hf : (Act.through ref place w ver).formedIn st = true)
     (hts : st.targetsOf st.nodes.length ref = pre ++ t :: post) (hsel : t.selected v (evalAll σ v st) = true)
     (hno : ∀ x ∈ pre ++ post, x.selected v (evalAll σ v st) = false) (he : evalAll σ u st = evalAll σ v st)
-    (hpl : u.place = v.place) (hholds : u.holds = v.holds) (hp : throughPlace σ st v s ref t place = some p)
+    (hpl : u.place = v.place) (hholds : u.holds = v.holds) (hp : throughPlace σ st v a.store ref t place = some p)
     (hg : WriteGives st (evalAll σ v st) c w)
     (hown : w = .effect → u.own (State.writtenVersion ver pre.length) = c) (hput : a.store.put p c = some s') :
     ∃ old ty p0 q, Wrote st (st.perform (.through ref place w ver)) a u t.root old ty p0 p q c := by
@@ -954,7 +968,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
       (nodeContent σ u (evalAll σ u S) S.tyOf ⟨State.writtenVersion ver pre.length,
         .ver (throughVersion ref (place.canonical st.canon) (st.canonWrite w) { locs := st.locationsOf } st t old), ty⟩) := by
     unfold throughVersion
-    rcases throughPlace_at hp with ⟨h6, h7⟩ | ⟨h6, hin, q, h7⟩
+    rcases throughPlace_backed hp with ⟨h6, h7⟩ | ⟨h6, hin, q, h7, backed⟩
     · rw [← placeAtPath_val hpl he] at h7
       simp only [h6, ↓reduceIte]
       refine version_written hw C hpu hr hty (fun i hi => ?_) hleaves hput h7
@@ -987,7 +1001,9 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
           rw [subscripts_append] at hi
           rcases List.mem_append.1 hi with hi | hi
           · exact hok.below i hi
-          · exact hplace i hi) hleaves h7 hin'⟩
+          · exact hplace i hi) hleaves h7 (fun _ => ⟨a.store, s', by
+            rw [hr, Option.bind_some, ← he] at backed
+            exact backed, hput⟩) hin'⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine ⟨old, ty, p0, q, { rooted := I.inv.rooted, wf := I.inv.wf, facts := I.facts, entries := hent, new := I.inv.new
                             same := C, rootVer := hr, oldTy := hty, place := hp0', lands := hl, keeps := I.rooted

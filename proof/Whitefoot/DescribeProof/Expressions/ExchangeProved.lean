@@ -44,14 +44,15 @@ def ExchangeInputs (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ExchangeCuts u.l (u.st.applyAll u.as) u.b u.mid ((u.st.applyAll u.as).applyAll u.bs) u.endWalk u.out
 
 /-- A row that exchanges two places and its acts take the exchange together. -/
-theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem exchanges_at_cuts (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
-    (written_ : WrittenPlacesLed)
+    (paths : EveryDescribed fun R src _ _ m prior =>
+      ∀ s f, Ready m s f → OrdinaryExchangePaths R src m prior s f)
     (read : EveryDescribed PlacesRead) (inputs : EveryDescribed ExchangeInputs)
-    (target : ExchangeSecondTarget) : EveryDescribed RowExchanges := by
+    (target : EveryDescribed SecondTargetAt) : EveryDescribed RowExchanges := by
   intro R w permits src env start received h free m prior so s f strand ready found plain fn fn_ tree rd fuel q written
     listed e inside origin ck kids swap name acts result gives st a held acc row k stands takes
   have reach := newest_reached so.execution
@@ -73,10 +74,7 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entri
     right firstActs secondActs ri rj wc wd
   simp only [State.applyAll_append] at writesTyped
   have typedUnit := exchange_result_type h.accepts h.reads h.laws fn_ row.1 listed inside kids swap unit
-  have ordinary : OrdinaryExchangePaths R src m prior s f :=
-    fun ref steps right ver st a held edge v hv cover valid resolves t only c ty hc hty _ =>
-      (written_ covered formed ways selects R w permits src env start received h free m prior so s f ready ref steps (.value right) ver st a held edge
-        v hv cover valid resolves t only c ty hc hty).2.1
+  have ordinary := paths R w permits src env start received h free m prior so s f ready
   refine exchange_of_located (h := h) (reach := reach) (free := free) places forms entries selections given listed inside origin kids swap args left right
     firstSingle secondSingle firstActs secondActs ri rj wc wd
     row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ firstBegins secondBegins po qo existsP there one two => ?_
@@ -126,8 +124,23 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entri
     one two safe runs found₂
     (fun out' next z hz cover is_ => reads r _ j rj _ _ _ _ _ next z hz cover p' y is_ qo) tc td typedUnit
     fun out' taken sx sy named =>
-      target covered formed typed ways selects refs known led keys written_
-        R w permits src env start received h free m prior so site _ out' one taken sx sy named
+      target R w permits src env start received h free m prior so site _ out' one taken sx sy named
+
+/-- Conditional application when the caller has the general path theorem. -/
+theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (written_ : WrittenPlacesLed)
+    (read : EveryDescribed PlacesRead) (inputs : EveryDescribed ExchangeInputs)
+    (target : ExchangeSecondTarget) : EveryDescribed RowExchanges := by
+  refine exchanges_at_cuts places forms entries selections whole covered formed typed ways selects refs known led keys others
+    ?_ read inputs (target covered formed typed ways selects refs known led keys written_)
+  intro R w permits src env start received h free m prior so s f ready
+  exact fun ref steps right ver st a held edge v hv cover valid resolves t only c ty hc hty _ =>
+    (written_ covered formed ways selects R w permits src env start received h free m prior so s f ready
+      ref steps (.value right) ver st a held edge v hv cover valid resolves t only c ty hc hty).2.1
 
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
