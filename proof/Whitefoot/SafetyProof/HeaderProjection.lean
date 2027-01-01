@@ -336,7 +336,8 @@ private theorem entryStorage (real : EntryRealized code tc prog nodes)
   have root : RowEdit.addressTy tc (Machine.start code).store rt ⟨q.root, []⟩ = some u := by
     simp only [RowEdit.addressTy, rt, declared, Option.bind_some, RowEdit.route]
   have full := TargetAt.of_fit bound root (entryRootFit real constants declared)
-  refine (full.follow law root (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) addr ?_).1
+  have above : (Place.mk q.root []).covers q = true := ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩
+  refine (full.follow (d := q) law root above addr ?_).1
   obtain ⟨v, got, _⟩ := slot.value
   intro p covers
   exact slotsReady_of_exists slot.present (.inl (by simp [Store.holds, got]))

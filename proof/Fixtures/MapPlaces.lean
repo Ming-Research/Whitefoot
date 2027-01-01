@@ -2,6 +2,7 @@ import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Interpreter
 import Whitefoot.Prelude.MapRows
+import Whitefoot.OwnProofs.RowPrefixReferences
 
 /-! # PRE-1 entry places and the lifetime of a captured selection -/
 
@@ -20,6 +21,35 @@ The initial capacity is zero. The guard and the row must each do just one read. 
 private def initial : Store :=
   let empty := Owned.emptyMap 0
   { roots := [(base.root, .owned empty)], acts := [act] }
+
+-- Sparse defaults make arbitrarily many distinct slots readable. These
+-- local checks alone give no bound on the size of a caller's selection.
+private theorem sparseSlots (n : Nat) :
+    ∃ es : List Place, es.length = n ∧
+      rangeHeldOk (base.root, .range base.keyedBase es []) = true ∧
+      ∀ p ∈ es, initial.placeExists p = true ∧ initial.get? p = some (.owned missing) := by
+  refine ⟨(List.range n).map (fun i => base.below [Layout.slots, i]), by simp, ?_, ?_⟩
+  · apply Bool.and_eq_true_iff.mpr
+    constructor
+    · apply List.all_eq_true.mpr
+      intro p mem
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+      apply beq_iff_eq.mpr
+      rfl
+    · apply RowPrefixReferencesProof.distinct_of_nodup
+      refine ov_nodup_map_on _ _ ?_ List.nodup_range
+      intro i _ j _ eq
+      exact congrArg (fun p : Place => p.path.getLastD 0) eq
+  · intro p mem
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+    exact ⟨rfl, rfl⟩
+
+example : ∃ es : List Place,
+    rangeHeldOk (base.root, .range base.keyedBase es []) = true ∧
+    (∀ p ∈ es, initial.placeExists p = true ∧ initial.get? p = some (.owned missing)) ∧
+    ¬ (Held.range base.keyedBase es []).counted := by
+  obtain ⟨es, size, ok, reads⟩ := sparseSlots (2 ^ 64)
+  exact ⟨es, ok, reads, Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
 
 private def readMissing : Bool :=
   let r : Row Unit := .read entry fun v =>
