@@ -190,7 +190,14 @@ def popped : State (windows false) := step before "take_back" "pop" [("w", "rr")
   [eq (.add (len (deref "w")) (lit 1)) (.entry (len (deref "w")))]
 #guard popped.WellFormed && derived popped (filled (row "i") (len (row "i")) 5)
 #guard derived popped (filled (row "j") (len (row "j")) 7)
-#guard !derived popped (filled (row "i") (n "n") 5)
+-- REL-4 restricts the conclusion to existing slots. The old endpoint
+-- still covers all survivors, but it no longer bounds an actual read.
+#guard derived popped (filled (row "i") (n "n") 5)
+#guard !derived popped (filled (row "i") (n "n") 7)
+def readsThrough (top : Term) : Bool :=
+  ObligationProblem.derives popped (.scopedDefined .localInvariant 0
+    [{ var := "a", lo := lit 0, hi := top }] (.index (row "i") (n "a")))
+#guard readsThrough (len (row "i")) && !readsThrough (n "n")
 
 end Element
 

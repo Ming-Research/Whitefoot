@@ -2258,7 +2258,10 @@ impl<'unit> Checker<'_, 'unit> {
             }
         };
         path.push(step);
-        let identity = reference.paths.single().unwrap_or(ResolvedPlace { root, path });
+        let identity = reference
+            .paths
+            .single()
+            .unwrap_or(ResolvedPlace { root, path });
         let resolved = ResolvedPlaceSet {
             identity,
             members: reference.paths,
