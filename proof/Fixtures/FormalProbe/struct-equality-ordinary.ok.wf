@@ -1,0 +1,14 @@
+struct Two {
+  low: u64;
+  high: u64;
+}
+
+fn same(pair: &Two) -> r: unit pure contract {
+  ensures pair^ == pair^;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

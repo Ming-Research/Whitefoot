@@ -1,0 +1,22 @@
+struct Two {
+  low: u64;
+  high: u64;
+}
+
+fn act(pair: &Two) -> r: unit pure {
+  return unit;
+}
+
+fn first(pair: &Two, n: &u64) -> r: unit reads(pair), writes(n) contract {
+  ensures n^ == 0_u64;
+} {
+  let a = pair^;
+  act(pair: pair);
+  invariant kept: a == pair^;
+  set n^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

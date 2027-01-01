@@ -30,7 +30,7 @@ def say (name : String) (p : SourceProgram) (full : Bool := true) : IO String :=
   let t ← IO.monoMsNow
   let a := R p
   let unread := match readParallel (inputs p none 64) p with
-    | .ok r => s!"unread {reprStr (r.unread.map (·.form))}, members {r.memberFailures.map (·.map (·.form))}, contracts {r.contractFailures.map (·.form)}, fit {r.declarationsFit} {r.referencesFit} {r.repeatableAbsent}"
+    | .ok r => s!"unread {reprStr (r.unread.map fun u => u.form)}, members {(r.memberFailures.map fun fs => fs.map fun (f : Failure) => f.form)}, contracts {r.contractFailures.map fun (f : Failure) => f.form}, fit {r.declarationsFit} {r.referencesFit} {r.repeatableAbsent}"
     | .error es => s!"error {reprStr es}"
   let bs := (bindingRejections (a.derives p) (a.bindings p)).map fun (s, f) => s ++ " " ++ Kernel.ReadProgram.Fixtures.faultText f
   let why := if full then reprStr (checks a p) else "light"
