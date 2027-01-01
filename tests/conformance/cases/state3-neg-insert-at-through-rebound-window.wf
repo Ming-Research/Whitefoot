@@ -1,0 +1,26 @@
+struct Windows {
+  left: Slots<u64, 4>;
+  right: Slots<u64, 4>;
+  mark: u64;
+}
+
+fn edit(b: &Windows, a: u64) -> r: unit writes(b) contract {
+  requires b^.left.len == 0_u64;
+  requires b^.mark == 7_u64;
+} {
+  let x = &b^.left;
+  for (i in 0_u64..2_u64) {
+    if i == a {
+      set x = &b^.right;
+    }
+  }
+  if x^.len < x^.cap {
+    insert_at(window: x, index: 0_u64, value: 1_u64);
+  }
+  invariant kept: b^.left.len == 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

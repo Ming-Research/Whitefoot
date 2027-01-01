@@ -4,7 +4,7 @@
 
 ## 区间事实的 `use` 按声明给出实参
 
-局部不变式可用 `use` 把区间事实实例化到需要的下标。这个实例把取出的 `t` 限在第二张表的下标范围内。
+局部不变式用 `use` 在指定下标实例化区间事实，证明 `t` 是第二张表的有效下标。
 
 能过：
 
@@ -671,6 +671,56 @@ fn spread<T: copy>(a: &[T]) -> r: unit writes(a) contract {
 
 fn call(a: &Array<Id, 2>) -> r: unit writes(a) {
   spread::<Id>(a: &a^[0_u64..2_u64]);
+  return unit;
+}
+```
+
+## 经引用写入，未波及处保留事实
+
+`x` 指向 `a` 或 `b`，写入不会改变 `mark`。引用整个数组时，循环后写首元素也不影响第二个。
+
+能过：
+
+```whitefoot
+struct Row {
+  a: u64;
+  b: u64;
+  mark: u32;
+}
+
+fn edit(r: &Row, n: u64) -> done: unit writes(r) contract {
+  requires r^.mark == 7_u32;
+  requires r^.a == 2_u64;
+} {
+  let x = &r^.a;
+  for (i in 0_u64..n) {
+    set x = &r^.b;
+  }
+  set x^ = 5_u64;
+  invariant kept: r^.mark == 7_u32;
+  return unit;
+}
+```
+
+被拒：循环可能一次也没执行，这时写到的就是 `a`。
+
+```whitefoot reject REL-6
+struct Row {
+  a: u64;
+  b: u64;
+  mark: u32;
+}
+
+fn edit(r: &Row, n: u64) -> done: unit writes(r) contract {
+  requires r^.mark == 7_u32;
+  requires r^.a == 2_u64;
+} {
+  let x = &r^.a;
+  for (i in 0_u64..n) {
+    set x = &r^.b;
+  }
+  set x^ = 5_u64;
+  invariant kept: r^.a == 2_u64;
   return unit;
 }
 ```

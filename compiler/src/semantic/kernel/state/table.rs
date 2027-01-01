@@ -22,6 +22,7 @@
 //! two as the state after the row (`StorageRow::changes`); it keeps no slot
 //! for the third, since a header's subscript stands for any offset [STATE-5].
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::super::number::Num;
@@ -796,7 +797,7 @@ impl State<'_> {
         };
         let value = self.class(value)?;
         self.apply(
-            content,
+            (content, root),
             (previous, None),
             path,
             vec![(written, Written::Value(value))],
@@ -841,11 +842,15 @@ impl State<'_> {
 
     /// Whether `writes` give `path` a value that is nothing it held before,
     /// as [`Self::apply`] compares them.
-    fn renews(&mut self, path: &[Step], writes: &[(Path, Written)]) -> Result<bool, StateFailure> {
+    fn renews(
+        &mut self,
+        root: IrRootId,
+        path: &[Step],
+        writes: &[(Path, Written)],
+    ) -> Result<bool, StateFailure> {
         for (written, _) in writes {
-            let read = self.read_beside(path, written)?;
-            let renewed = match compare(&read, written) {
-                Overlap::Disjoint => false,
+            let renewed = match self.beside(root, path, written)?.1 {
+                Overlap::Disjoint | Overlap::Alternatives(_) => false,
                 Overlap::Possible => true,
                 Overlap::Meet { conditions, .. } => conditions.is_empty(),
             };
@@ -856,11 +861,135 @@ impl State<'_> {
         Ok(false)
     }
 
+    /// `path`, a read's below `root`, as it is compared with `written`, and
+    /// how the two stand. Unknown steps of a written path are any path to a
+    /// place of the type they end at, so a read that no such place meets is
+    /// apart from it [STATE-3, STATE-5].
+    fn beside<'p>(
+        &mut self,
+        root: IrRootId,
+        path: &'p [Step],
+        written: &[Step],
+    ) -> Result<(Cow<'p, [Step]>, Overlap), StateFailure> {
+        let read = self.read_beside(path, written)?;
+        let mut overlap = compare(&read, written);
+        // An earlier pair of subscripts can make the overlap conditional
+        // before comparison stops at the tail.
+        if matches!(
+            overlap,
+            Overlap::Possible
+                | Overlap::Meet {
+                    meet: Meet::Stop,
+                    ..
+                }
+        ) && let Some(at) = written
+            .iter()
+            .position(|step| matches!(step, Step::Tail(_)))
+        {
+            let place = self.places.path(root, written);
+            for form in self.read_forms(path)? {
+                let Some(tails) = self.tail_positions(root, &form, place)? else {
+                    continue;
+                };
+                if !may_change(&mut self.places, root, &form, place, &tails) {
+                    overlap = Overlap::Disjoint;
+                    break;
+                }
+                if let Some(answer) = self.after_tail(&form, written, at, &tails)? {
+                    overlap = answer;
+                    if overlap == Overlap::Disjoint {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok((read, overlap))
+    }
+
+    /// A header forgets all offsets [STATE-5]. At a write the steps on either
+    /// side of its unknown tail retain their conditions [REF-1, STATE-3].
+    /// A path into the read itself can change it without aligning a suffix.
+    fn after_tail(
+        &mut self,
+        read: &[Step],
+        written: &[Step],
+        at: usize,
+        tails: &Tails,
+    ) -> Result<Option<Overlap>, StateFailure> {
+        if tails.below || read.len() <= at || written.len() == at + 1 {
+            return Ok(None);
+        }
+        let Overlap::Meet {
+            conditions: prefix,
+            meet: Meet::Equal,
+        } = compare(&read[..at], &written[..at])
+        else {
+            // The comparison stopped before the tail, as at two pages.
+            return Ok(None);
+        };
+        let Step::Tail(id) = written[at] else {
+            return Ok(None);
+        };
+        let suffix = &written[at + 1..];
+        let mut alternatives = Vec::new();
+        let Some(positions) = tails.stands.get(&id) else {
+            return Ok(None);
+        };
+        for &depth in positions {
+            if depth < at {
+                continue;
+            }
+            let rest = self.read_beside(&read[depth..], suffix)?;
+            // A run starts at an unknown offset. Its first index may be
+            // any slot of the base, but steps inside that slot still align.
+            let answer = match (self.values.named(id), rest.as_ref(), suffix) {
+                (Some(Named::Run(_)), [Step::Index(_), r @ ..], [Step::Index(_), w @ ..]) => {
+                    compare(r, w)
+                }
+                (Some(Named::Run(_)), _, _) => return Ok(None),
+                _ => compare(&rest, suffix),
+            };
+            let mut guard = prefix.clone();
+            match answer {
+                Overlap::Disjoint => continue,
+                Overlap::Meet { conditions, .. } => guard.extend(conditions),
+                Overlap::Possible | Overlap::Alternatives(_) => return Ok(None),
+            }
+            if guard.is_empty() {
+                return Ok(None);
+            }
+            if !guard.iter().any(|c| never_holds(&self.values, c)) {
+                alternatives.push(guard);
+            }
+        }
+        Ok(Some(if alternatives.is_empty() {
+            Overlap::Disjoint
+        } else {
+            Overlap::Alternatives(alternatives)
+        }))
+    }
+
+    /// All alignments of one write give the same fresh read where they
+    /// meet it. Only where every alignment misses does the old read survive.
+    fn changed_under(
+        &mut self,
+        content: IrValueId,
+        path: &[Step],
+        alternatives: Vec<Vec<Condition>>,
+        mut old: ValueId,
+    ) -> Result<ValueId, StateFailure> {
+        let new = self.fresh(content, path)?;
+        for guard in alternatives {
+            old = self.conditional(guard, new, old);
+        }
+        Ok(old)
+    }
+
     /// Writes at exact paths, all reading what `path` held before them:
     /// `before` where it is given, and otherwise what `previous` holds there.
     fn apply(
         &mut self,
-        content: IrValueId,
+        (content, root): (IrValueId, IrRootId),
         (previous, before): (Option<IrValueId>, Option<ValueId>),
         path: &[Step],
         writes: Writes,
@@ -876,8 +1005,8 @@ impl State<'_> {
         let mut outcomes = Vec::with_capacity(writes.len());
         let mut reads = Vec::with_capacity(writes.len());
         for (written, _) in &writes {
-            let read = self.read_beside(path, written)?;
-            outcomes.push(compare(&read, written));
+            let (read, overlap) = self.beside(root, path, written)?;
+            outcomes.push(overlap);
             reads.push(read);
         }
         if outcomes.iter().all(|outcome| *outcome == Overlap::Disjoint) {
@@ -915,6 +1044,11 @@ impl State<'_> {
             .zip(reads)
             .skip(replaced.unwrap_or(0))
         {
+            if let Overlap::Alternatives(guards) = outcome {
+                let old = value.ok_or_else(|| StateFailure("missing prior read".to_owned()))?;
+                value = Some(self.changed_under(content, path, guards, old)?);
+                continue;
+            }
             let Overlap::Meet { conditions, meet } = outcome else {
                 continue;
             };
@@ -1123,7 +1257,7 @@ impl State<'_> {
                     None => return Ok(Looked::Value(self.fresh(content, path)?)),
                 }
             }
-            return self.apply(content, (previous, None), path, writes);
+            return self.apply((content, root), (previous, None), path, writes);
         }
         // Each written argument names its place on its own, and what a row
         // path is written with is read as it stood before the call, so one
@@ -1197,7 +1331,7 @@ impl State<'_> {
                     }
                     _ => Vec::new(),
                 };
-                let held = if state.renews(path, &writes)? {
+                let held = if state.renews(root, path, &writes)? {
                     None
                 } else {
                     match state.after_arguments(of, (point, call), path, before, known)? {
@@ -1206,7 +1340,7 @@ impl State<'_> {
                         Looked::Over => return Ok(None),
                     }
                 };
-                match state.apply(content, (previous, held), path, writes)? {
+                match state.apply((content, root), (previous, held), path, writes)? {
                     Looked::Over => Ok(None),
                     looked => state.looked(looked, path).map(Some),
                 }
@@ -1642,7 +1776,7 @@ impl State<'_> {
                 if writes.is_empty() {
                     return Ok(None);
                 }
-                self.apply(content, (previous, None), path, writes)
+                self.apply((content, root), (previous, None), path, writes)
                     .map(Some)
             }
             StorageRow::PlaceBack
@@ -1696,7 +1830,7 @@ impl State<'_> {
                         writes
                     }
                 };
-                self.apply(content, (previous, None), path, writes)
+                self.apply((content, root), (previous, None), path, writes)
                     .map(Some)
             }
             StorageRow::InsertAt
@@ -1706,9 +1840,13 @@ impl State<'_> {
                 let Some(old) = previous.filter(|_| window_root == root) else {
                     return Ok(None);
                 };
-                let read = self.read_beside(path, &window)?;
-                let looked = match compare(&read, &window) {
+                let (read, overlap) = self.beside(root, path, &window)?;
+                let looked = match overlap {
                     Overlap::Disjoint => Looked::Through(old),
+                    Overlap::Alternatives(guards) => {
+                        let before = self.counted_leaf(old, path.to_vec())?;
+                        Looked::Value(self.changed_under(content, path, guards, before)?)
+                    }
                     Overlap::Possible => Looked::Value(self.fresh(content, path)?),
                     // What a row over no part of the path shifts is not read.
                     Overlap::Meet { conditions, .. }
@@ -1912,7 +2050,12 @@ impl State<'_> {
                     // write changes keeps it.
                     let mut kept = false;
                     for form in &forms {
-                        kept = kept || self.kept_by(root, form, *written)?;
+                        if let Some(tails) = self.tail_positions(root, form, *written)?
+                            && !may_change(&mut self.places, root, form, *written, &tails)
+                        {
+                            kept = true;
+                            break;
+                        }
                     }
                     if !kept {
                         return Ok(false);
@@ -1924,22 +2067,20 @@ impl State<'_> {
         })
     }
 
-    /// Whether no place of `written`, whose unknown steps stand for every
-    /// path from the known ones to a place of the type they end at, may
-    /// change what `path` below `root` finds [STATE-5].
-    fn kept_by(
+    /// The possible ends of unknown steps beside this read [STATE-3].
+    fn tail_positions(
         &mut self,
         root: IrRootId,
         path: &[Step],
         written: PlaceId,
-    ) -> Result<bool, StateFailure> {
+    ) -> Result<Option<Tails>, StateFailure> {
         // Unknown steps of the read itself have no position a written step
         // can be compared at.
         if path.iter().any(|step| matches!(step, Step::Tail(_))) {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(start) = self.root_named(root)? else {
-            return Ok(false);
+            return Ok(None);
         };
         let mut named = vec![start];
         let mut last = start;
@@ -1965,7 +2106,7 @@ impl State<'_> {
                 continue;
             };
             let Some(end) = self.values.named(identity) else {
-                return Ok(false);
+                return Ok(None);
             };
             let mut positions = Vec::new();
             for (position, at) in named.iter().enumerate() {
@@ -1977,13 +2118,7 @@ impl State<'_> {
             }
             stands.insert(identity, positions);
         }
-        Ok(!may_change(
-            &mut self.places,
-            root,
-            path,
-            written,
-            &Tails { stands, below },
-        ))
+        Ok(Some(Tails { stands, below }))
     }
 
     /// The places an instruction of `header`'s loop changes through an access
