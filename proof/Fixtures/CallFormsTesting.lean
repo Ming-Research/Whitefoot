@@ -1,4 +1,6 @@
 import Whitefoot.Attempts
+import Whitefoot.Arrivals
+import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.Calls
 import Fixtures.CallForms
 
@@ -292,6 +294,34 @@ private def filledEntries (text : String) (record : Bool) : Option (List (ActId 
   | some [(a, x), (b, y), (c, z)] =>
     a == b && b != c && x == .owned (codeV 0) && y == .owned (codeV 1) && z == y
   | _ => false
+
+/-- At each actual supplied entry, compare the prefix immediately before
+installation with the record just made. The caller stays suspended. -/
+private def recordedArguments (record : Bool) : Option (List Held) := do
+  let env := answering [(([], 0), statusV 1)]
+  let l ← link retryText retryPicks retryHandles env
+  let ms := (picked l.code env 4000 (Machine.start l.code record)).map LinkedPoints.machineOf
+  let states := arrivalRecords { terminal := fun _ => none } (fun _ => []) (fun _ => []) ms
+  let entries := (ms.zipIdx).filterMap fun (m, i) => do
+    let f :: caller :: _ := (← m.strand? []).frames | none
+    guard (f.point == LinkedPoints.pointOf (.enter 0))
+    return (i, f, caller)
+  entries.mapM fun (i, f, caller) => do
+    let prior ← states[i - 1]?
+    let after ← states[i]?
+    let key := recordKey [] f
+    guard ((ArrivalState.get prior key).isNone)
+    let callerKey := recordKey [] caller
+    let beforeCall ← ArrivalState.get prior callerKey
+    let suspended ← ArrivalState.get after callerKey
+    guard (beforeCall.last == suspended.last && beforeCall.took == suspended.took &&
+      beforeCall.opened == suspended.opened)
+    let r ← ArrivalState.get after key
+    guard (r.last == f.point && r.took.isEmpty && r.opened.isEmpty)
+    r.entry.get? (Place.binding f.act "value")
+
+#guard [false, true].all fun record =>
+  recordedArguments record == some ([0, 1, 1].map fun n => Held.owned (codeV n))
 
 private def recursiveGuard (marker : String) : String := "fn check(n: u64, p: &u8) -> result: Bool reads(p) repeatable {
   if n == 0_u64 {

@@ -1187,10 +1187,13 @@ def finishGuard (env : Env) (m : Machine P) (st : Strand P) (a : GuardAttempt P)
       .next ((m.emit st.id (a.header.effects a.target)).setStrand
         { st with readOnly := a.header.readOnly }) [.shared]
     else
-      let retry := { st with frames := a.frames, mode := .atomic a.target a.header [] a.entry,
-                            holding := [], readOnly := false,
-                            waitStates := if answer then none else some (guardStates m st.holding),
-                            waitTurn := if answer then some m.shared else none }
+      let retry := { st with
+        frames := a.frames
+        mode := .atomic a.target a.header [] a.entry
+        holding := []
+        readOnly := false
+        waitStates := if answer then none else some (guardStates m st.holding)
+        waitTurn := if answer then some m.shared else none }
       .next ((a.retire m).setStrand retry) []
 
 -- spec SHARE-3 60b70ff63f40e83f
@@ -1238,8 +1241,13 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
             { target := o, header := h, entry := next, frames := st.frames,
               result := .binding f.act name, origin := f.origin, base := m.counts f.origin,
               windows := st.windows }
-          let running := { st with mode := .run, holding := h.held o, readOnly := true,
-                                   attempt := some a, waitStates := none, waitTurn := none }
+          let running := { st with
+            mode := .run
+            holding := h.held o
+            readOnly := true
+            attempt := some a
+            waitStates := none
+            waitTurn := none }
           .next (m.setStrand (running.goto next)) []
     else
       match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
