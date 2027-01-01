@@ -165,7 +165,7 @@ variable {m b : Machine SourcePt} {row : Row SourcePt}
 arrival uses the residual store even when the prefix has written to it. -/
 theorem FirstCut.modelsAfter (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
-    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {pt : SPt} {z : SValuation}
     {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
@@ -173,22 +173,17 @@ theorem FirstCut.modelsAfter (c : FirstCut w src start received env m b y k row)
     (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
       (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
     (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
-    (initial : SitePoint table alive st a prior v)
-    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out) :
-    ∃ z, SitePoint table alive (siteActs st pre) { finish with store := c.t } out z ∧
-      KeepsInputs st v z ∧ (∀ n ∈ st.nodes, n ∈ (siteActs st pre).nodes) ∧
-      (∀ d : OperationInput ctx, d.here = siteActs st pre → d.LocalModel z) ∧
+    (cut : Measured (siteActs st pre) { finish with store := c.t } out z) :
+    (∀ d : OperationInput ctx, d.here = siteActs st pre → d.LocalModel z) ∧
       (∀ d : RangeInput ctx, d.here = siteActs st pre → d.toAct.LocalModel z) ∧
       (∀ d : ActInput ctx, siteActs d.start d.pre = siteActs st pre → d.LocalModel z) := by
-  obtain ⟨z, point, keep, nodes⟩ := SitePoint.acts rules initial ran
   have pub := edge.published reads rules.laws hf starts formed
-  have cut := point.measured
   have actions : ∀ d : ActInput ctx, siteActs d.start d.pre = siteActs st pre → d.LocalModel z := by
     intro d eq
     simp only [ActInput.LocalModel, eq]
     exact ⟨rules.laws, fun _ ask => SoloMember.Instances.ofPublished (pub.rows (askedRows ask)),
       cut.wf.wellFormed, _, cut.covered, cut.stores⟩
-  refine ⟨z, point, keep, nodes, ?_, fun d eq => actions d.toAct eq, actions⟩
+  refine ⟨?_, fun d eq => actions d.toAct eq, actions⟩
   intro d eq
   simp only [OperationInput.LocalModel, eq]
   exact ⟨rules.laws, SoloMember.Instances.ofPublished (pub.rows (operandRows _ d.args)),
@@ -207,7 +202,7 @@ private theorem sameRunElements {σ : StateSetting} {s t : State σ}
 whose base and index were fixed before the remaining actions. -/
 theorem FirstCut.readingsAfter (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
-    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {pt : SPt} {z : SValuation}
     {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
     (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
     (hf : ctx.f ∈ ctx.src.fns)
@@ -215,12 +210,11 @@ theorem FirstCut.readingsAfter (c : FirstCut w src start received env m b y k ro
     (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
       (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
     (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
-    (initial : SitePoint table alive st a prior v)
-    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out)
+    (cut : Measured (siteActs st pre) { finish with store := c.t } out z)
     {ordinary : SiteState ctx.src} {held : SValuation → Prop}
     (beside : SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t })
     (fn : pt.fn = c.f.point.fn) (pos : pt.pos = c.f.point.pos) :
-    ∃ z, held z ∧ CoversUnder _ ordinary { finish with store := c.t } z ∧ KeepsInputs st v z ∧
+    held z ∧ CoversUnder _ ordinary { finish with store := c.t } z ∧
       ∀ val : CutValuation w src start received env m b y k, val _ c pt = z →
       (∀ (d : OperationInput ctx), d.point = pt → d.here = siteActs st pre →
         d.LocalModel (val _ c d.point) ∧
@@ -238,10 +232,9 @@ theorem FirstCut.readingsAfter (c : FirstCut w src start received env m b y k ro
           (∃ init last, d.pre = init ++ [last] ∧ names.any last.gives = true) →
           (∀ act ∈ d.rest, ∀ n ∈ names, act.gives n = false) →
           UndefinedBefore _ (siteActs d.start d.pre) (val _ c d.point) d.pre d.rest d.act) := by
-  obtain ⟨z, point, keep, _, ops, ranges, acts⟩ :=
-    c.modelsAfter reads rules hf starts formed edge initial ran
-  obtain ⟨input, cover⟩ := beside.beside.left z point.measured.input point.measured.covered
-  refine ⟨z, input, cover, keep, ?_⟩
+  obtain ⟨ops, ranges, acts⟩ := c.modelsAfter reads rules hf starts formed edge cut
+  obtain ⟨input, cover⟩ := beside.beside.left z cut.input cut.covered
+  refine ⟨input, cover, ?_⟩
   have diff := beside.beside.differ.facts
   have operand : ∀ u x, OperandHolds _ ordinary z u x → OperandHolds _ (siteActs st pre) z u x := by
     intro u x h
@@ -526,9 +519,9 @@ theorem FirstCut.measuredAt (c : FirstCut w src start received env m b y k row)
 #print axioms FirstCut.measuredPrefix
 #print axioms FirstCut.measuredAt
 
-/-- The evaluation of a prefix from the state a member starts in gives what
-`readingsAfter` asks of the edge. The evaluation speaks of the starting
-valuation alone. -/
+/-- The evaluation of a prefix from the state a member starts in gives the
+edge that `SitePoint.acts` takes the point across. The evaluation speaks of
+the starting valuation alone. -/
 theorem FirstCut.startedEdge (c : FirstCut w src start received env m b y k row)
     {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
     {pt : SPt} {table : List RowEntry} {alive : String → Prop}
