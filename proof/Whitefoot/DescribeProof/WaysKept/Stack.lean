@@ -395,7 +395,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
               frames := { g with point := next } :: callers
               mode := .host ((made.afterRow s store events).counts g.origin).hostCalls dest writes next none },
               set_ ?_ sid, ?_⟩
-            · rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
+            · (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
             · unfold stackActs
               rw [← own]
               exact List.suffix_refl _

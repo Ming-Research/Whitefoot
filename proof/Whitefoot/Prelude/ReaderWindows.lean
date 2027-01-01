@@ -37,16 +37,10 @@ theorem execution_window {R : Reader} {src : SourceProgram} {inv : Inventory} {i
       apps[i]? = some app ∧ keys[i]? = some key ∧ pt = suppliedPt i ∧
       target = suppliedTarget (executionCells inv inputs) app i { sel.fn with name := app.id } ∧
       (row.admits (sel.fn.boundary.params.map (·.type))).isSome = true ∧
-      ∃ hs es u vs ws reads out,
-        ArgumentSteps (executionCells inv inputs) f.act st.reach m.store sel.fn.boundary.params hs es u ∧
-        OperandReads st.reach u hs vs ws reads ∧
-        row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-        out.windows.length = ws.length ∧
-        execRow st.reach (windowEdits (executionCells inv inputs) row
-          (sel.fn.boundary.params.map (·.type)) f.act vs ws out (resumePt i)) u (([] ++ es) ++ reads) =
-            .ok t events ctl ∧
-        WindowExit (executionCells inv inputs) f.act (sel.fn.boundary.params.map (·.type)) row out
-          (resumePt i) ctl := by
+      ∃ hs es u, ArgumentSteps (executionCells inv inputs) f.act st.reach m.store sel.fn.boundary.params hs es u ∧
+        ∃ words edit vs writes result v fs gs,
+          WindowRun (executionCells inv inputs) row (sel.fn.boundary.params.map (·.type)) f.act hs (resumePt i)
+            st.reach u ([] ++ es) t events ctl words edit vs writes result v fs gs := by
   obtain ⟨apps, i, other, spec, _, read, linked, index, keyAt, point, decode, selected, _, targetEq, _⟩ :=
     execution_selection prepared resolved supplied named actual
   have appEq := Option.some.inj (decode.symm.trans decoded)

@@ -34,7 +34,7 @@ theorem Edit.pending (h : Sound m st) (ps : List Pending) (done : Bool)
     (draining : done = false → st.frames = [] → ∃ qs act, ps = qs ++ [.drop act])
     (ok : Queue st.origin (st.frames.map Frame.act) ps) :
     Edit m st { st with steps := st.steps + 1, pending := ps, completed := done } :=
-  ⟨⟨rfl, rfl, wasLive, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within, h.empty,
+  ⟨⟨rfl, rfl, wasLive, fun _ => rfl, rfl⟩, h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty,
     h.stack, draining, finished, ok, h.host, h.atomic, h.joining⟩
 
 theorem Edit.prependPending (h : Sound m st) {p : Pending} (work : st.pending = p :: ps)
@@ -47,6 +47,17 @@ theorem Edit.prependPending (h : Sound m st) {p : Pending} (work : st.pending = 
   · exact ⟨new ++ qs, act, by rw [eq, List.append_assoc]⟩
   · exact (keepsDrop act eq).elim
 
+theorem Sound.withWindows (h : Sound m st) (ws : List (ActId × List WindowExtent))
+    (owners : ∀ e ∈ ws, Owner m st.id e.1.1) :
+    Sound m { st with windows := ws } :=
+  ⟨h.used, owners, h.result, h.redirects, h.within, h.empty, h.stack, h.draining, h.finished,
+    h.pending, h.host, h.atomic, h.joining⟩
+
+theorem Edit.withWindows (h : Edit m st t) (ws : List (ActId × List WindowExtent))
+    (owners : ∀ e ∈ ws, Owner m st.id e.1.1) :
+    Edit m st { t with windows := ws } :=
+  ⟨⟨h.same.id, h.same.member, h.same.completed, h.same.inheritReach, h.same.starter⟩, h.sound.withWindows ws (by rw [h.same.id]; exact owners)⟩
+
 theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
     (queue : Queue f.origin ((f :: fs).map Frame.act) ps) :
     Edit m st { st with
@@ -54,7 +65,7 @@ theorem Edit.go (h : Sound m st) (frames : st.frames = f :: fs) (next : P)
       frames := { f with point := next } :: fs } := by
   have stack := h.stack
   rw [frames] at stack
-  refine ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within,
+  refine ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.windowOwners, h.result, h.redirects, h.within,
     h.empty, stack.point next, by simp, ?_, queue, ?_, ?_, ?_⟩
   · intro done
     have bad := h.finished done
@@ -80,7 +91,7 @@ theorem Edit.mode (h : Sound m st) (mode : Mode P)
     (joining : ∀ js cells next, mode = .joining js cells next →
       (∀ j ∈ js, Child m st.origin j) ∧ (∀ cl ∈ cells, Local st.origin cl.cell)) :
     Edit m st { st with steps := st.steps + 1, mode := mode } :=
-  ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.result, h.redirects, h.within, h.empty,
+  ⟨⟨rfl, rfl, fun e => e, fun _ => rfl, rfl⟩, h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty,
     h.stack, h.draining, h.finished, h.pending, host, atomic, joining⟩
 
 theorem Edit.atomic (h : Sound m st) (ctx : st.member = false) (o : ObjId)
@@ -99,7 +110,7 @@ theorem Edit.hold (h : Sound m st) (frames : st.frames = f :: fs)
       steps := st.steps + 1, mode := .run, pending := ps, holding := holding, readOnly := ro,
       frames := { f with point := next } :: fs } := by
   have go := (Edit.go h frames next queue).sound
-  refine ⟨⟨rfl, rfl, fun e => e, ?_, rfl⟩, h.used, h.result, h.redirects, h.within, empty,
+  refine ⟨⟨rfl, rfl, fun e => e, ?_, rfl⟩, h.used, h.windowOwners, h.result, h.redirects, h.within, empty,
     go.stack, go.draining, go.finished, queue, go.host, go.atomic, go.joining⟩
   intro mem
   simp [Strand.reach, empty mem, h.empty mem]

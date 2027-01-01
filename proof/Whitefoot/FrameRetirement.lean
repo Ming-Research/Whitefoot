@@ -28,7 +28,7 @@ theorem pop (step : stepBy c env m s = some n) (found : m.strand? s = some st)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok out events (.ret results))
     (inner : s ≠ [] ∨ below ≠ []) :
     ∃ next, n.strand? s = some next ∧ next.frames = below := by
-  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
+  obtain ⟨_, windows, z, e, control, rfl⟩ := ReplaySteps.rowNextOfWith step found empty mode stack row
   rw [ExitOthers.commit_strand?]
   have put : ∀ x : Strand P, z.strands = setL m.strands x → st.id = x.id → z.strand? s = some x := by
     intro x changed id
@@ -38,15 +38,15 @@ theorem pop (step : stepBy c env m s = some n) (found : m.strand? s = some st)
   cases below with
   | cons g rest =>
     obtain ⟨y, wrote, changed, _, _⟩ := applyControl_ret_cons control
-    refine ⟨{ st with steps := st.steps + 1, frames := g :: rest }, put _ ?_ rfl, rfl⟩
+    refine ⟨{ st with steps := st.steps + 1, windows, frames := g :: rest }, put _ ?_ rfl, rfl⟩
     rw [changed, setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands,
-      Machine.emit_strands, ReplaySteps.rowMachine_strands]
+      Machine.emit_strands, ReplaySteps.stamped_strands]
   | nil =>
     rcases (StrandJoins.ret_last control).2 with ⟨main, _⟩ | ⟨res, changed, _⟩ | ⟨walk, changed⟩
     · exact (inner.elim (fun h => h ((ExitOthers.strand_id found).symm.trans main)) (fun h => h rfl)).elim
-    · rw [ReplaySteps.rowMachine_strands] at changed
+    · rw [ReplaySteps.stamped_strands] at changed
       exact ⟨_, put _ changed rfl, rfl⟩
-    · rw [ReplaySteps.rowMachine_strands] at changed
+    · rw [ReplaySteps.stamped_strands] at changed
       exact ⟨_, put _ changed rfl, rfl⟩
 
 /-- The first cut after the pop interrupts the interval. In particular,
@@ -101,7 +101,7 @@ theorem tail_birth {entry : P} {args : List (String × Held)}
     rw [same] at numbered
     exact (Nat.lt_irrefl _ numbered)
   have absent := other_top (f := next) found stack diff
-  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
+  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOfPlain step found empty mode stack row rfl
   have changed := tail_strands control
   rw [ReplaySteps.rowMachine_strands, ReplaySteps.rowMachine_counts] at changed
   have after : ∃ x, (commit z e).strand? s = some x ∧ x.frames = next :: below := by

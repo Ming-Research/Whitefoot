@@ -73,9 +73,14 @@ theorem first_phase (h : DescribePremises w permits src env start received)
   | cons made earlier =>
     have ex := (execution_tail so.execution).2
     have described : R.Described src env start (made :: earlier) := so.before _ (List.suffix_refl _)
-    have began := first_began (h.lands free so.execution) so.execution ready
-      (fun n later sub => EntryRows.never_tails ((h.lands free so.execution).earlier so.execution sub) covered
-        (so.before _ sub)) first
+    have lands := h.lands free so.execution
+    rcases first_origin lands so.execution ready first with began | ⟨y, _, path⟩
+    rotate_left
+    · obtain ⟨past, older, _, _, _, _, _, _, _, _, _, sub, row, _⟩ :=
+        EntryRows.clearing_received path lands so.execution ready.1
+      obtain ⟨g, _, eq, _⟩ := EntryRows.transfer_entry (lands.earlier so.execution sub) covered (so.before _ sub) row
+      rw [eq]
+      exact Formed.entry_phase _
     cases began with
     | call row _ _ => exact entering_phase h covered free ex described row source (.inl ⟨_, _, _, rfl⟩)
     | start row _ _ => exact entering_phase h covered free ex described row source (.inr ⟨_, _, _, _, rfl⟩)

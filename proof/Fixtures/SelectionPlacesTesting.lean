@@ -65,6 +65,9 @@ private def types : List (String × MT) :=
    ("grid^[0_u64]", .owned (Ty.option mapT)), ("shelved", .owned (Ty.prelude "Array" [mapT] [.lit 2])), ("mapped", one mapT),
    ("tables^", .owned (.run false mapT)), ("states", .ref (.run false stateT)), ("grid^.len", .owned Ty.u64),
    ("&grid^.len", one Ty.u64)] ++
+  ["nums", "bare"].flatMap (fun x => [(x, one (Ty.prelude "Entries" [Ty.u64])), (x ++ "^.len", .owned Ty.u64), ("&" ++ x ++ "^.len", one Ty.u64),
+    (x ++ "^[0_u64]", .owned (Ty.option Ty.u64)), ("&" ++ x ++ "^[0_u64]", one (Ty.option Ty.u64)), (s!"0_u64<{x}^.len", .owned Ty.bool)]) ++
+  [("r", one Ty.u64), ("r^", .owned Ty.u64), ("v", one Ty.u64), ("sum", .owned Ty.u64), ("sum+wrapr^", .owned Ty.u64)] ++
   ["run", "&tables^[0_u64..2_u64]", "&tables^[1_u64..2_u64]", "&shelved[0_u64..2_u64]"].map (·, .ref (.run false mapT))
 
 private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
@@ -114,7 +117,7 @@ private def isRef : MT → Bool
 
 private def rangeOf : MT → Option RangeMode
   | .ref (.run false _) => some .contiguous
-  | t => if [Ty.u8, keysT, mapT].any fun e => t.same (one (Ty.prelude "Entries" [e])) then some .run else none
+  | t => if [Ty.u8, Ty.u64, keysT, mapT].any fun e => t.same (one (Ty.prelude "Entries" [e])) then some .run else none
 
 private def reading : SourceStateParams σ where
   entry f := (f.params.mapM fun x => (bindingTy x).map fun t => (x, t, isRef t)).map fun params =>
@@ -151,7 +154,7 @@ private def signatures : List (String × String) :=
   [("m", "&ConcurrentHashMap<u8>"), ("first", "&KeySet"), ("second", "&KeySet"), ("spare", "KeySet"), ("extra", "KeySet"),
    ("maps", "ConcurrentHashMap<u8>"), ("s", "&State"), ("sets", "&[KeySet]"), ("i", "u64"), ("j", "u64"), ("flag", "Bool"),
    ("es", "&Entries<u8>"), ("more", "&Entries<u8>"), ("key", "&[u8]"),
-   ("groups", "&Entries<KeySet>"), ("grid", "&Entries<ConcurrentHashMap<u8>>"), ("tables", "&[ConcurrentHashMap<u8>]"), ("mark", "Bool"),
+   ("groups", "&Entries<KeySet>"), ("grid", "&Entries<ConcurrentHashMap<u8>>"), ("nums", "&Entries<u64>"), ("bare", "&Entries<u64>"), ("tables", "&[ConcurrentHashMap<u8>]"), ("mark", "Bool"),
    ("states", "&[State]"), ("shelved", "Array<ConcurrentHashMap<u8>, 2>")]
 
 /-- A function `main` with the parameters `names` and this body. -/
@@ -179,6 +182,7 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       ("shelf", ChapterSettingCases.storage 2 2 0 [some single.owned, some two.owned]),
       ("raw", ChapterSettingCases.storage 2 2 0 (ChapterSettingCases.full [97, 98])),
       ("bank", holding two.owned), ("atlas", holding (.emptyMap 0)), ("lone", single.owned),
+      ("abacus", holding (.int 64 false 7)), ("blank", ({} : Prelude.KeySet).owned),
       ("rack", ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]),
       ("yard", ChapterSettingCases.storage 2 2 0 ([0, 1].map fun _ => some (.agg false 0 (Parts.ofList
         [some (.emptyMap 0), some (.emptyMap 0), some two.owned, some single.owned]))))],
@@ -197,6 +201,8 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       | "mark" => some (.owned (Owned.bool !flag))
       | "groups" => some ((Sel.entries (lent "bank") single).capture [lent "solo"])
       | "grid" => some ((Sel.entries (lent "atlas") single).capture [lent "lone"])
+      | "nums" => some ((Sel.entries (lent "abacus") single).capture [lent "solo"])
+      | "bare" => some ((Sel.entries (lent "abacus") {}).capture [lent "blank"])
       | "shelved" => some (.owned (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]))
       | "tables" => some (.range (lent "rack").run ([0, 1].map fun i => (lent "rack").below [Layout.slots, i]) [])
       | "states" => some (.range (lent "yard").run ([0, 1].map fun i => (lent "yard").below [Layout.slots, i]) [])
@@ -445,14 +451,60 @@ private def savedInner : List (List String × List String × String) :=
    (["states", "first", "second", "i", "j"],
       round (taken "states^[i].users[first^]") (again "states^[j].other[second^]"), "1")]
 
+-- [REF-1] The parameter's own count arrives only on a conditional back edge.
+-- The inner selection has two keys and the outer one has one.
+#eval OwnFixture.expectEq "a nested length before the parameter count"
+  ([false, true].map fun flag =>
+    judged ["grid", "first", "flag"]
+      (within "grid^[0_u64]" "table"
+        (round (taken "table^[first^]") ["if flag {", "  set length = &grid^.len;", "}"]) ++ ["return 9_u64;"]) flag)
+  [("2", []), ("1", [])]
+
 #eval OwnFixture.expectEq "saved lengths of what entries and runs hold"
   (savedInner.map fun (names, body, _) => judged names body) (savedInner.map fun (_, _, n) => (n, []))
 
--- A saved name that may be the length of a parameter itself or one of a map below its entries has no
--- location the header can give: that parameter's version does not hold its own length. It is refused.
+-- A saved name that may be the length of a parameter itself or one of a map below its entries: the
+-- parameter's version does not hold its own length, so the header gives that length a location of its own.
 #eval OwnFixture.expectEq "a parameter's own length saved beside one below it"
   ([[], within "grid^[0_u64]" "table" (again "table^[first^]")].map fun next =>
-    (lacks ["grid", "first"] (round ["let length = &grid^.len;"] next)).isEmpty) [true, false]
+    judged ["grid", "first"] (round ["let length = &grid^.len;"] next)) [("1", []), ("2", [])]
+
+/-- A name that holds the number of a parameter's entries on entering a loop, and the payload of an entry
+on going round where there is one, as in `read_two` (#1872). `use` follows the loop. -/
+private def readTwo (x : String) (use : List String) : List String :=
+  [s!"let r = &{x}^.len;", "let sum = 0_u64;", "for @each (k in 0_u64..2_u64) {", "  set sum = sum +wrap r^;",
+    s!"  if 0_u64 < {x}^.len \{", s!"    match &{x}^[0_u64] \{", "      Some(value: v) => {", "        set r = v;", "      }",
+    "      None() => {", "      }", "    }", "  }", "}"] ++ use ++ ["return sum;"]
+
+-- One entry that holds 7, and no entry: the number is read on both incoming edges of the second.
+#eval OwnFixture.expectEq "a parameter's length and a payload in one name"
+  (["nums", "bare"].map fun x => judged [x] (readTwo x [])) [("8", []), ("0", [])]
+
+/-- The first unformed act must be the write, with the parameter's own
+number among the targets that rule it out. -/
+private def refusesNumber (st : State σ) : List (Act σ) → Bool
+  | [] => false
+  | a :: rest =>
+    if a.formedIn st then refusesNumber (st.perform a) rest else
+    match a with
+    | .through ref [] _ _ => (st.targetsOf st.nodes.length ref).any fun t => t.numbered && !t.writable
+    | _ => false
+
+private def refusedWrite (x : String) : Bool := Id.run do
+  let some src := sourceOf [x] (readTwo x ["set r^ = 3_u64;"]) | return false
+  let F := spec src
+  let states := Kernel.statesOf F.sym F.derives
+  return F.sym.table.any fun (q, edge) => match edge with
+    | .step p acts => p == { fn := "main", pos := [3] } && q == { fn := "main", pos := [4] } &&
+        !SymCode.formedAt F.sym F.derives (fun pt => states.lookup pt) q &&
+        (states.lookup p).any fun st => refusesNumber st acts
+    | _ => false
+
+#eval OwnFixture.expectEq "a write through a name that may be the number of entries"
+  (["nums", "bare"].map refusedWrite) [true, true]
+#eval OwnFixture.expectEq "a write through a saved payload"
+  (judged ["nums"] (within "&nums^[0_u64]" "v" ["let r = v;", "for @each (k in 0_u64..2_u64) {", "  set r = v;", "}",
+    "set r^ = 3_u64;", "return r^;"] ++ ["return 9_u64;"])) ("3", [])
 
 /-- Lengths of maps below the elements of a parameter, taken of a part of the run that starts past its
 first element, of a selection that a header or a branch joined, beside one of another parameter, and

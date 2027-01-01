@@ -203,7 +203,7 @@ def stateTest (base : Ty) (v : Owned) (sel : RunSelector) (index : Nat) (slots :
   let a : ArrivalAt σ :=
    { store := store v index, entry := store v index, place,
      took := fun _ => none, history := ([] : ValidityDigest) }
-  let h := Held.range p.run (slots.map fun j => p.below (Layout.slotPath j)) []
+  let h := Held.range (p.run.advance (slots.headD 0)) (slots.map fun j => p.below (Layout.slotPath j)) []
   let val : SValuation :=
    { base := fun _ => some v, place, took := a.took,
      own := fun x => ([("r",h),("i",.owned (u64V index)),("r extent",.owned (u64V slots.length))] :

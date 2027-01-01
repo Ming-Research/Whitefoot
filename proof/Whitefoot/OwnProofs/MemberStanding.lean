@@ -397,18 +397,20 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
             simp [rowStep, frames] at raw
           | cons f fs =>
             obtain ⟨store, evs, ctl, m2, e, row, control, eq⟩ := ReplaySteps.rowNext step here owes run frames
+            generalize rowStamp R.code u store x f fs ctl = stamp at control
+            generalize windowBoundary R.code u.store store x f fs ctl = boundary at control
             have there : y ∈ m2.strands := by
               rw [eq] at mem
               exact mem
             have runs : RunningFrame R.code R.env u x.id x f := ⟨path, going, here, owes, run, fs, frames⟩
             obtain ⟨entryOwn, conts⟩ := points u path more before _ _ _ _ runs frames store evs ctl row
-            have same := ReplaySteps.rowMachine_counts u x.id store evs
-            have same_ := ReplaySteps.rowMachine_strands u x.id store evs
+            have same := ReplaySteps.stamped_counts u x.id store evs stamp
+            have same_ := ReplaySteps.stamped_strands u x.id store evs stamp
             have fMem : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
             have owner := StrandOrigins.frameOwner path here fMem
             rw [frames] at stand
             have ran := CallProof.control_ran (c := R.code) (new := fun a => ¬ FrameStep.Allocated u a)
-              (st := { x with steps := x.steps + 1 }) frames run ⟨_, _, _, _, row⟩ (fun a no al => no
+              (st := windowStrand { x with steps := x.steps + 1 } fs ctl boundary) frames run ⟨_, _, _, _, row⟩ (fun a no al => no
                 ⟨by rw [same]; exact al.1, FrameStep.reservedGrow al.2 fun y => Nat.le_of_eq (by rw [same])⟩)
               control y there
             have ordinary (own_ : f.readAct = f.act)
@@ -444,7 +446,7 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                   · exact born.1
                   rw [one]
                   exact .own (entryOwn _) (fun _ => rfl) .nil
-            rcases rows u path more before old _ _ _ _ runs frames with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
+            rcases (rows u path more before old _ _ _ _ runs frames).2 with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
             · rw [show R.result u x f = .ok store evs ctl from row] at ok
               obtain ⟨seen, read, _⟩ := checked_control ok
               by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
@@ -472,10 +474,10 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                   simp only [MemberControl.launch, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at check
                   have first : f.act.2 = 0 → f.act.1 = x.id := stand.first f List.mem_cons_self check.1.1.1
                   have queue := MemberControl.queued (store := store)
-                    (site := ((ReplaySteps.rowMachine u x.id store evs).counts f.origin).sites) ms
-                    ((ReplaySteps.rowMachine u x.id store evs).setCounts f.origin
-                      { (ReplaySteps.rowMachine u x.id store evs).counts f.origin with
-                        sites := ((ReplaySteps.rowMachine u x.id store evs).counts f.origin).sites + 1 }) 0 node
+                    (site := ((u.afterStampedRow x.id store evs stamp).counts f.origin).sites) ms
+                    ((u.afterStampedRow x.id store evs stamp).setCounts f.origin
+                      { (u.afterStampedRow x.id store evs stamp).counts f.origin with
+                        sites := ((u.afterStampedRow x.id store evs stamp).counts f.origin).sites + 1 }) 0 node
                     (by rw [StepWalk.counts_setCounts, same]; exact check.2)
                   have split : ∀ (A : List (Frame P)) (g : Frame P), A ++ g :: fs = (A ++ [g]) ++ fs := by simp
                   have apart : (((inOrderMembers _ _ _ _ _).2 ++ ({ f with point := next } :: fs)).map
@@ -507,7 +509,7 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                     · exact run
                     · have some_ := inv.first f.origin
                       rw [← same] at some_
-                      exact absurd (show ((ReplaySteps.rowMachine u x.id store evs).counts f.origin).acts = 0 from zero)
+                      exact absurd (show ((u.afterStampedRow x.id store evs stamp).counts f.origin).acts = 0 from zero)
                         (by omega)
                     · by_cases own_ : f.readAct = f.act
                       · exact stand.goes_on own_ rfl (conts own_ resume List.mem_cons_self)
@@ -623,7 +625,7 @@ theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Mach
               have some_ : ms.isEmpty = false := by
                 have runs : RunningFrame R.code R.env u x.id x f :=
                   ⟨path, going, here, ran.owes, ran.mode, fs, ran.frames⟩
-                rcases rows u path more before _ _ _ _ runs ran.frames with
+                rcases (rows u path more before _ _ _ _ runs ran.frames).2 with
                   ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
                 · rw [show R.result u x f = .ok store evs (.overlap ms cells nx) from ran.row] at ok
                   obtain ⟨seen, read, _⟩ := checked_control ok

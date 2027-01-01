@@ -3,7 +3,7 @@ module
 public import Whitefoot.Prelude.LinkedSites
 public import Whitefoot.OpProof.WindowFacts
 
-/-! # Window evaluation at the selected supplied entry -/
+/-! # The window row run at the selected supplied entry -/
 
 @[expose] public section
 
@@ -87,16 +87,10 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
     {a : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow reach (Code.rowAt c (suppliedPt i) a) s [] = .ok t events ctl) :
     (row.admits (sel.fn.boundary.params.map (·.type))).isSome = true ∧
-    ∃ hs es u vs ws reads out,
-      ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
-      OperandReads reach u hs vs ws reads ∧
-      row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧
-      execRow reach (windowEdits (executionCells inv inputs) row
-        (sel.fn.boundary.params.map (·.type)) a vs ws out (resumePt i)) u (([] ++ es) ++ reads) =
-          .ok t events ctl ∧
-      WindowExit (executionCells inv inputs) a
-        (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl := by
+    ∃ hs es u, ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
+      ∃ words edit vs writes result v fs gs,
+      WindowRun (executionCells inv inputs) row (sel.fn.boundary.params.map (·.type)) a hs (resumePt i)
+        reach u ([] ++ es) t events ctl words edit vs writes result v fs gs := by
   obtain ⟨orig, built, hd⟩ := linkDefinitions_selected linked index chosen
   have one : sel.fn.boundary.results.length = 1 := by
     have count := (sourceDefinition_boundary linked hd).2
@@ -110,8 +104,7 @@ theorem LinkedSites.window_entry {c : LinkedSites} {inv : Inventory} {inputs : I
     rfl
   rw [dispatch, first] at ran
   obtain ⟨hs, es, u, args, body⟩ := takeArgs_ran ran
-  obtain ⟨vs, ws, reads, out, got, evaluated, count, edits, exit⟩ := window_evaluated body
-  exact ⟨admits, hs, es, u, vs, ws, reads, out, args, got, evaluated, count, edits, exit⟩
+  exact ⟨admits, hs, es, u, args, window_ran body⟩
 
 /-- Keep the logical order, including on a ring with a nonzero head. -/
 theorem clear_result {tys : List Ty} {vs : List Owned} {out : WinResult}

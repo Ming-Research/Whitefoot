@@ -47,8 +47,9 @@ def Wrote (evs : List Event) (q : Place) : Prop :=
 
 theorem Wrote.alike {l l' : List Event} {q : Place} (h : EventsAlike l l') (w : Wrote l' q) : Wrote l q := by
   obtain ⟨e', he', x, k, wr, cv⟩ := w
-  obtain ⟨e, he, al⟩ := h.mem he'
-  exact ⟨e, he, x, al.kind k (by simp), wr, cv⟩
+  obtain ⟨e, he, al⟩ := h.mem he' (congrArg EvKind.records k)
+  obtain ⟨_, k⟩ := al.access k
+  exact ⟨e, he, _, k, wr, cv⟩
 
 theorem overlaps_self (q : Place) : q.overlaps q = true := by
   simp [Place.overlaps, ov_covers_refl]
@@ -85,10 +86,11 @@ theorem kept (reach : Reaches c env (Machine.start c) ma) (hab : stepAt c env ma
   refine Classical.byContradiction fun ne => ?_
   rcases frameWrites C P c env ma mab b ⟨.binding act name, []⟩ reach hab ne with
     ⟨e', he', x, k, _, ov⟩ | ⟨act', name', eq, diff⟩
-  · obtain ⟨e, he, ale⟩ := al.symm.mem he'
+  · obtain ⟨e, he, ale⟩ := al.symm.mem he' (congrArg EvKind.records k)
     refine (spares.2 e he).2.2.2.2.1 act hA name ?_
+    obtain ⟨_, k⟩ := ale.access k
     unfold Event.names
-    rw [ale.kind k (by simp)]
+    rw [k]
     have ov : (x.place.covers ⟨.binding act name, []⟩ || Place.covers ⟨.binding act name, []⟩ x.place) = true := ov
     rcases Bool.or_eq_true _ _ ▸ ov with h | h
     · exact ((ov_covers_iff.mp h).1).symm
@@ -98,60 +100,82 @@ theorem kept (reach : Reaches c env (Machine.start c) ma) (hab : stepAt c env ma
 
 /-! ## What alike events make of a value -/
 
-theorem alike_head {e e' : Event} {l l' : List Event} (h : EventsAlike (e :: l) (e' :: l')) :
-    e.key = e'.key ∧ (∀ r, e.scopeRoots.count r = e'.scopeRoots.count r) ∧ EventsAlike l l' := by
-  have keys := h.1
-  rw [List.map_cons, List.map_cons, List.cons.injEq] at keys
-  exact ⟨keys.1, fun r => by simpa using h.2 0 r, keys.2, fun i r => by simpa using h.2 (i + 1) r⟩
+/-- What a fold over events makes of alike lists, where it passes over window
+records. -/
+theorem alike_fold {β : Type} {f : β → Event → β} (same : ∀ x e e', Event.Alike e e' → f x e = f x e')
+    (skip : ∀ x e, e.kind.records = true → f x e = x) {l l' : List Event} (h : EventsAlike l l') :
+    ∀ x, l.foldl f x = l'.foldl f x := by
+  induction h using EventsAlike.induct with
+  | empty => exact fun _ => rfl
+  | left some_ ih =>
+    intro x
+    rw [List.foldl_cons, skip _ _ some_]
+    exact ih x
+  | right some_ ih =>
+    intro x
+    rw [List.foldl_cons, skip _ _ some_]
+    exact ih x
+  | both _ _ shape _ ih =>
+    intro x
+    rw [List.foldl_cons, List.foldl_cons, same x _ _ (Event.alike_of_shape shape)]
+    exact ih _
 
-theorem alike_fold {β : Type} {f : β → Event → β} (same : ∀ x e e', Event.Alike e e' → f x e = f x e') :
-    ∀ {l l' : List Event}, EventsAlike l l' → ∀ x, l.foldl f x = l'.foldl f x
-  | [], [], _, _ => rfl
-  | [], _ :: _, h, _ => by have := h.1; simp at this
-  | _ :: _, [], h, _ => by have := h.1; simp at this
-  | e :: l, e' :: l', h, x => by
-    obtain ⟨key, roots, rest⟩ := alike_head h
-    have al : e.Alike e' := by
-      obtain ⟨u, hu, al⟩ := (FrameReads.alike_cons key roots (.refl [])).mem (List.mem_singleton_self e')
-      rw [List.mem_singleton.mp hu] at al
-      exact al
-    rw [List.foldl_cons, List.foldl_cons, same x e e' al]
-    exact alike_fold same rest _
+/-- A test of events that is false of a window record and reads neither what a
+window record gives an access nor the roots a scope's end names. -/
+structure Counted (p : Event → Bool) : Prop where
+  scope : ∀ (e : Event) (rs : List Root), e.kind = .scopeEnd rs → p { e with kind := .scopeEnd [] } = p e
+  clear : ∀ e : Event, p e.clear = p e
+  window : ∀ e : Event, e.kind.records = true → p e = false
 
-/-- What reads no root a scope's end names is one of two events with one
-key. -/
-theorem key_same {β : Type} (p : Event → β)
-    (keep : ∀ (e : Event) (rs : List Root), e.kind = .scopeEnd rs → p { e with kind := .scopeEnd [] } = p e)
-    {e e' : Event} (h : e.key = e'.key) : p e = p e' := by
-  have k : ∀ e : Event, p e.key = p e := by
-    intro e
-    unfold Event.key
-    split
-    · rename_i rs hk
-      exact keep e rs hk
-    · rfl
-  rw [← k e, h, k]
+theorem Counted.key {p : Event → Bool} (h : Counted p) (e : Event) : p e.key = p e := by
+  unfold Event.key
+  split
+  · rename_i rs hk
+    exact h.scope e rs hk
+  · rfl
 
-theorem alike_filter {p : Event → Bool} (same : ∀ {e e' : Event}, e.key = e'.key → p e = p e') :
-    ∀ {l l' : List Event}, EventsAlike l l' → EventsAlike (l.filter p) (l'.filter p)
-  | [], [], h => h
-  | [], _ :: _, h => by have := h.1; simp at this
-  | _ :: _, [], h => by have := h.1; simp at this
-  | e :: l, e' :: l', h => by
-    obtain ⟨key, roots, rest⟩ := alike_head h
-    have ih := alike_filter same rest
-    cases hp : p e' with
-    | true =>
-      rw [List.filter_cons_of_pos (by rw [same key, hp]), List.filter_cons_of_pos hp]
-      exact FrameReads.alike_cons key roots ih
-    | false =>
-      rw [List.filter_cons_of_neg (by rw [same key, hp]; simp), List.filter_cons_of_neg (by rw [hp]; simp)]
-      exact ih
+private theorem counted_kind {p : Event → Bool} {q : EvKind → Bool} (h : ∀ e, p e = q e.kind)
+    (scope : ∀ rs, q (.scopeEnd rs) = q (.scopeEnd [])) (clear : ∀ k : EvKind, q k.clear = q k)
+    (window : ∀ b, q (.window b) = false) : Counted p where
+  scope e rs k := by rw [h, h, k, scope rs]
+  clear e := by rw [h, h]; exact clear e.kind
+  window e some_ := by
+    rw [h]
+    cases k : e.kind with
+    | window b => exact window b
+    | _ => rw [k] at some_; cases some_
 
-theorem alike_count {p : Event → Bool} (same : ∀ {e e' : Event}, e.key = e'.key → p e = p e')
-    {l l' : List Event} (h : EventsAlike l l') : l.countP p = l'.countP p := by
-  rw [List.countP_eq_length_filter, List.countP_eq_length_filter]
-  simpa using congrArg List.length (alike_filter same h).1
+theorem endsCounted (o : ObjId) : Counted fun e => e.kind == .handleEnd o :=
+  counted_kind (q := fun k => k == .handleEnd o) (fun _ => rfl) (fun _ => rfl) (fun k => by cases k <;> rfl)
+    fun _ => rfl
+
+theorem sharedCounted : Counted Event.shared :=
+  counted_kind (q := fun k => Event.shared { strand := [], kind := k, origin := [] })
+    (fun ⟨_, k, _, _⟩ => by cases k <;> rfl) (fun _ => rfl) (fun k => by cases k <;> rfl) fun _ => rfl
+
+theorem hostCounted : Counted Event.host :=
+  counted_kind (q := fun k => Event.host { strand := [], kind := k, origin := [] })
+    (fun ⟨_, k, _, _⟩ => by cases k <;> rfl) (fun _ => rfl) (fun k => by cases k <;> rfl) fun _ => rfl
+
+theorem endingCounted : Counted Event.ending :=
+  counted_kind (q := fun k => Event.ending { strand := [], kind := k, origin := [] })
+    (fun ⟨_, k, _, _⟩ => by cases k <;> rfl) (fun _ => rfl) (fun k => by cases k <;> rfl) fun _ => rfl
+
+theorem alike_count {p : Event → Bool} (c : Counted p) {l l' : List Event} (h : EventsAlike l l') :
+    l.countP p = l'.countP p := by
+  have shown : ∀ l : List Event, l.countP p = ((shapes l).filter fun x => p x.1).length := by
+    intro l
+    have all : (l.filter p).filter (fun e => !e.kind.records) = l.filter p := by
+      refine List.filter_eq_self.mpr fun e he => ?_
+      cases some_ : e.kind.records with
+      | true =>
+        have yes := (List.mem_filter.mp he).2
+        rw [c.window e some_] at yes
+        cases yes
+      | false => rfl
+    rw [← shapes_filter p c.clear c.key, shapes, List.length_map, unrecorded, List.length_map, all,
+      List.countP_eq_length_filter]
+  rw [shown l, shown l', eventsAlike_iff.mp h]
 
 /-! ## Two lists of events whose effects commute -/
 
@@ -228,9 +252,17 @@ theorem after_comm {o : ObjId} {e e' : Event}
 
 theorem after_alike {o : ObjId} (ob : Obj) (e e' : Event) (h : e.Alike e') :
     Obj.after o ob e = Obj.after o ob e' := by
-  rcases h with rfl | ⟨rs, rs', h, h', _⟩
-  · rfl
+  have clear : ∀ e : Event, Obj.after o ob e.clear = Obj.after o ob e := by
+    rintro ⟨_, k, _, _⟩
+    cases k <;> rfl
+  rcases h with same | ⟨rs, rs', h, h', _⟩
+  · rw [← clear e, ← clear e', same]
   · simp [Obj.after, h, h']
+
+/-- A window record changes no object. -/
+theorem after_skip {o : ObjId} (ob : Obj) (e : Event) (h : e.kind.records = true) : Obj.after o ob e = ob := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> first | rfl | cases h
 
 /-! ## The bindings out of scope -/
 
@@ -257,8 +289,8 @@ theorem noted (r : Root) (l : List Root) (e : Event) :
       · cases eq
         exact .inr h
   | access a =>
-    obtain ⟨kind, ⟨root, path⟩, claim, target⟩ := a
-    have only : r ∈ Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target⟩) ↔
+    obtain ⟨kind, ⟨root, path⟩, claim, target, deferred⟩ := a
+    have only : r ∈ Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target, deferred⟩) ↔
         (r ∈ l ∧ ¬ (kind = .write ∧ (⟨root, path⟩ : Place) = ⟨r, []⟩)) := by
       by_cases hk : kind = .write
       · subst hk
@@ -274,7 +306,7 @@ theorem noted (r : Root) (l : List Root) (e : Event) :
         | cons i is =>
           show r ∈ l ↔ _
           exact ⟨fun h => ⟨h, fun e => by cases congrArg Place.path e.2⟩, fun h => h.1⟩
-      · have off : Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target⟩) = l := by
+      · have off : Machine.noteBindingEvent l (.access ⟨kind, ⟨root, path⟩, claim, target, deferred⟩) = l := by
           simp [Machine.noteBindingEvent, hk]
         rw [off]
         exact ⟨fun h => ⟨h, fun e => hk e.1⟩, fun h => h.1⟩
@@ -308,14 +340,27 @@ theorem noted_all (r : Root) : ∀ (es : List Event) (l : List Root),
     rw [List.map_cons, List.foldl_cons, List.foldl_cons, noted_all r es, propext (noted r l e)]
 
 theorem Closes.alike {r : Root} {e e' : Event} (h : e.Alike e') (cl : Closes r e') : Closes r e := by
-  rcases h with rfl | ⟨rs, rs', h, h', same⟩
-  · exact cl
-  · obtain ⟨ts, k, mem, b⟩ := cl
-    obtain rfl : rs' = ts := EvKind.scopeEnd.inj (h'.symm.trans k)
+  obtain ⟨ts, k, mem, b⟩ := cl
+  rcases h with same | ⟨rs, rs', h, h', same⟩
+  · have same : e'.kind.clear = e.kind.clear := congrArg Event.kind same
+    rw [k] at same
+    exact ⟨ts, EvKind.of_clear same.symm (by simp), mem, b⟩
+  · obtain rfl : rs' = ts := EvKind.scopeEnd.inj (h'.symm.trans k)
     exact ⟨rs, h, (same r).mpr mem, b⟩
 
 theorem outAfter_alike {r : Root} (x : Prop) (e e' : Event) (h : e.Alike e') : outAfter r x e = outAfter r x e' :=
   propext (or_congr (and_congr Iff.rfl (not_congr ⟨h.symm.rebinds, h.rebinds⟩)) ⟨.alike h.symm, .alike h⟩)
+
+/-- A window record leaves every binding in or out of scope. -/
+theorem outAfter_skip {r : Root} (x : Prop) (e : Event) (h : e.kind.records = true) : outAfter r x e = x := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k with
+  | window b =>
+    refine propext ⟨?_, fun hx => .inl ⟨hx, fun f => f⟩⟩
+    rintro (⟨hx, _⟩ | ⟨_, eq, _⟩)
+    · exact hx
+    · cases eq
+  | _ => cases h
 
 theorem reorder {x k k' n n' : Prop} (h : ¬ (k ∧ n')) (h' : ¬ (k' ∧ n)) :
     ((((x ∧ ¬ n) ∨ k) ∧ ¬ n') ∨ k') ↔ ((((x ∧ ¬ n') ∨ k') ∧ ¬ n) ∨ k) := by
@@ -486,11 +531,10 @@ theorem guard_same {m m' n : Machine P} {s : StrandId} (h : stepAt c env m (.str
     (ag : ReadsAgree env m n m' s) : n.guardReads s = m.guardReads s := by
   have read := ag.guard
   unfold Machine.guardReads at read ⊢
-  rw [ag.strand]
-  cases hs : m.strand? s with
-  | none => rfl
-  | some st =>
-    rw [hs] at read
+  rcases ag.strand.out with ⟨hn, hs⟩ | ⟨st, _, hn, hs⟩
+  · rw [hn, hs]
+  · rw [hn]
+    rw [hs] at read ⊢
     cases hp : st.pending with
     | cons p ps => cases hm : st.mode <;> simp only [hp, hm]
     | nil =>
@@ -509,8 +553,8 @@ theorem guard_same {m m' n : Machine P} {s : StrandId} (h : stepAt c env m (.str
 
 /-- The step of source `a` from `m` to `m'` taken alike from `n`, to `n'`:
 what `FrameRepeats` and `StepActs.stepActs_same` say of the two. The records
-the step leaves of its strand are related by `E`: they are equal where the two
-machines agree on all the step reads, and may differ in the ends of objects'
+the step leaves of its strand are related by `E`: they are the same
+(`SameStrand`) where the two machines agree on all the step reads, and may differ in the ends of objects'
 lives owed where the machines count an object's handles differently. -/
 structure Side (E : Option (Strand P) → Option (Strand P) → Prop) (c : C) (env : Env) (a : StepSource)
     (m m' n n' : Machine P) : Prop where
@@ -518,7 +562,7 @@ structure Side (E : Option (Strand P) → Option (Strand P) → Prop) (c : C) (e
   reachN : Reaches c env.unordered (Machine.start c) n
   step : stepAt c env.unordered m a = some m'
   stepN : stepAt c env.unordered n a = some n'
-  before : n.strand? a.concerns = m.strand? a.concerns
+  before : SameStrand (n.strand? a.concerns) (m.strand? a.concerns)
   activations : ∀ act ∈ m.stepActs m' a.concerns, (act ∈ n.store.acts ↔ act ∈ m.store.acts) ∧
     ∀ name, n.store.root? (.binding act name) = m.store.root? (.binding act name) ∧
       (Root.binding act name ∈ n.endedBindings ↔ Root.binding act name ∈ m.endedBindings)
@@ -537,12 +581,12 @@ structure Side (E : Option (Strand P) → Option (Strand P) → Prop) (c : C) (e
   created : ∀ e ∈ stepEvents m m', ∀ o, e.kind = .create o → n'.obj? o = m'.obj? o ∧ n'.walk? o = m'.walk? o
   members : ∀ y, (y ∈ m'.members → y ∈ m.members ∨ y ∈ n'.members) ∧
     (y ∈ n'.members → y ∈ n.members ∨ y ∈ m'.members)
-  started : ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → t ≠ a.concerns → n'.strand? t = m'.strand? t
+  started : ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → t ≠ a.concerns → SameStrand (n'.strand? t) (m'.strand? t)
 
 theorem side (frame : FrameRepeats) {m m' n : Machine P} {a : StepSource}
     (reach : Reaches c env.unordered (Machine.start c) m) (reachN : Reaches c env.unordered (Machine.start c) n)
     (step : stepAt c env.unordered m a = some m') (agree : ReadsAgree env.unordered m n m' a.concerns) :
-    ∃ n', Side Eq c env a m m' n n' := by
+    ∃ n', Side SameStrand c env a m m' n n' := by
   obtain ⟨n', stepN, events, strand, counts, ended, written, compared, created, members, started⟩ :=
     frame C P c env m m' n a reach reachN trivial step agree
   refine ⟨n', reach, reachN, step, stepN, agree.strand, agree.activations, agree.claims, ?_,
@@ -557,15 +601,15 @@ variable {E : Option (Strand P) → Option (Strand P) → Prop}
   {m m' n n' : Machine P} {o : ObjId} {t : StrandId} {r : Root}
 
 /-- An event of the step from `n` is alike one of the step from `m`. -/
-theorem event (A : Side E c env a m m' n n') {k : EvKind} (no : ∀ rs, k ≠ .scopeEnd rs)
+theorem event (A : Side E c env a m m' n n') {k : EvKind} (some_ : k.records = false)
+    (no : (∀ rs, k ≠ .scopeEnd rs) ∧ ∀ a, k ≠ .access a)
     (h : ∃ e ∈ stepEvents n n', e.kind = k) : ∃ e ∈ stepEvents m m', e.kind = k := by
   obtain ⟨e, he, hk⟩ := h
-  obtain ⟨e', he', al⟩ := A.events.symm.mem he
+  obtain ⟨e', he', al⟩ := A.events.symm.mem he ((congrArg EvKind.records hk).trans some_)
   exact ⟨e', he', al.kind hk no⟩
 
 theorem origin (A : Side E c env a m m' n n') : n.originOf a.concerns = m.originOf a.concerns := by
-  unfold Machine.originOf
-  rw [A.before]
+  exact A.before.origin
 
 theorem label (A : Side E c env a m m' n n') : (stepLabelOf n n' a).Alike (stepLabelOf m m' a) := by
   refine ⟨rfl, A.events, ?_, A.acts⟩
@@ -576,7 +620,7 @@ theorem label (A : Side E c env a m m' n n') : (stepLabelOf n n' a).Alike (stepL
 
 theorem starts (A : Side E c env a m m' n n') (ne : t ≠ a.concerns) (d : n'.strand? t ≠ n.strand? t) :
     ∃ e ∈ stepEvents m m', e.kind = .start t :=
-  A.event (by simp) ((frameRecords C P c _ n n' a A.reachN A.stepN).1 t ne d).2
+  A.event rfl (by simp) ((frameRecords C P c _ n n' a A.reachN A.stepN).1 t ne d).2
 
 /-- A strand the step adds at either machine is one its running origin
 started. -/
@@ -603,7 +647,7 @@ theorem record (A : Side E c env a m m' n n') : m.record = true ∧ n.record = t
 theorem creates (A : Side E c env a m m' n n')
     (new : (n.obj? o = none ∧ n'.obj? o ≠ none) ∨ n'.walk? o ≠ n.walk? o) :
     ∃ e ∈ stepEvents m m', e.kind = .create o :=
-  A.event (by simp) (ObjectBirths.created A.record.2.1 A.stepN new)
+  A.event rfl (by simp) (ObjectBirths.created A.record.2.1 A.stepN new)
 
 /-- An object that `m` does not have changes over the step from `n` only
 where the step creates it, given that the step uses none that `n` has. -/
@@ -616,25 +660,22 @@ theorem creates_only (A : Side E c env a m m' n n') (absent : m.obj? o = none)
     exfalso
     have unused := unused (by rw [here]; simp)
     obtain ⟨e, he, mem⟩ := (frameRecords C P c _ n n' a A.reachN A.stepN).2.1 o d
-    obtain ⟨e', he', al⟩ := A.events.symm.mem he
     unfold Event.objects at mem
     rcases List.mem_append.mp mem with mem | mem
     · split at mem
       · rename_i x u hu
         rw [← List.mem_singleton.mp mem] at hu
-        have same : e'.kind.objectUse = some (o, u) := by
-          rcases al with rfl | ⟨_, _, _, k, _⟩
-          · exact hu
-          · rw [k] at hu
-            cases hu
-        exact unused e' he' u same
+        obtain ⟨e', he', al⟩ := A.events.symm.mem he (EvKind.records_of_use hu)
+        exact unused e' he' u (al.objectUse.trans hu)
       · cases mem
     · split at mem
       · rename_i x hx
         split at mem
         · rename_i w hw
           rw [← List.mem_singleton.mp mem] at hw
-          have := A.claims e' he' x o (al.kind hx (by simp)) hw
+          obtain ⟨e', he', al⟩ := A.events.symm.mem he (congrArg EvKind.records hx)
+          obtain ⟨_, hx⟩ := al.access hx
+          have := A.claims e' he' _ o hx hw
           rw [here, absent] at this
           cases this
         · cases mem
@@ -642,7 +683,7 @@ theorem creates_only (A : Side E c env a m m' n n') (absent : m.obj? o = none)
 
 theorem scope (A : Side E c env a m m' n n') (no : ∀ act name, r = .binding act name → act ∉ m.stepActs m' a.concerns) :
     r ∈ n'.endedBindings ↔ (stepEvents m m').foldl (outAfter r) (r ∈ n.endedBindings) := by
-  rw [← alike_fold outAfter_alike A.events]
+  rw [← alike_fold outAfter_alike outAfter_skip A.events]
   exact scopes A.reachN A.stepN fun act name e h => no act name e ((A.acts act).mp h)
 
 theorem keeps (A : Side E c env a m m' n n') {y : StrandId × MemberKey} :
@@ -751,7 +792,7 @@ theorem acts (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab) (
   rw [(A.compared act hA).1, (B.compared act hB).1, (A.activations act hA).1, (B.activations act hB).1]
 
 theorem strands (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
-    (refl : ∀ x, E x x) (symm : ∀ x y, E x y → E y x) (ne : a.concerns ≠ b.concerns)
+    (same : ∀ x y, SameStrand x y → E x y) (symm : ∀ x y, E x y → E y x) (ne : a.concerns ≠ b.concerns)
     (spB : (stepLabelOf m mb b).Spares (stepLabelOf m ma a))
     (spA : (stepLabelOf m ma a).Spares (stepLabelOf m mb b)) (la : a ≠ .terminate) (lb : b ≠ .terminate)
     (origins : m.originOf a.concerns ≠ m.originOf b.concerns) (t : StrandId) :
@@ -770,11 +811,12 @@ theorem strands (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab
         (spA.2 e he).1 k
     rw [tb, same]
     exact B.strand
-  suffices same : mab.strand? t = mba.strand? t by
-    rw [same]
-    exact refl _
-  refine square (x := m.strand? t) (A := ma.strand? t ≠ m.strand? t ∨ mba.strand? t ≠ mb.strand? t)
-    (B := mb.strand? t ≠ m.strand? t ∨ mab.strand? t ≠ ma.strand? t) .inl .inr ?_ .inl .inr ?_ fun hA hB => ?_
+  refine same _ _ ?_
+  have apart : ∀ {x y : Option (Strand P)}, x.map Strand.unrecorded ≠ y.map Strand.unrecorded → x ≠ y :=
+    fun d e => d (congrArg _ e)
+  refine square (x := (m.strand? t).map Strand.unrecorded) (A := ma.strand? t ≠ m.strand? t ∨ mba.strand? t ≠ mb.strand? t)
+    (B := mb.strand? t ≠ m.strand? t ∨ mab.strand? t ≠ ma.strand? t) (fun d => .inl (apart d)) (fun d => .inr (apart d))
+    ?_ (fun d => .inl (apart d)) (fun d => .inr (apart d)) ?_ fun hA hB => ?_
   · intro d
     obtain ⟨e, he, k⟩ : ∃ e ∈ stepEvents m ma, e.kind = .start t :=
       d.elim (fun d => ((frameRecords C P c _ m ma a A.reach A.step).1 t ta d).2) (A.starts ta)
@@ -818,8 +860,8 @@ theorem objects (old : ∀ o ob, m.obj? o = some ob →
     have ea := ((frameFromEvents C P c _ m ma a A.reach A.step).1 o ob ho).1
     have eb := ((frameFromEvents C P c _ m mb b B.reach B.step).1 o ob ho).1
     rw [((frameFromEvents C P c _ ma mab b B.reachN B.stepN).1 o _ ea).1,
-      ((frameFromEvents C P c _ mb mba a A.reachN A.stepN).1 o _ eb).1, alike_fold after_alike B.events,
-      alike_fold after_alike A.events]
+      ((frameFromEvents C P c _ mb mba a A.reachN A.stepN).1 o _ eb).1, alike_fold after_alike after_skip B.events,
+      alike_fold after_alike after_skip A.events]
     exact congrArg some (old o ob ho)
   | none =>
     have madeA : ma.obj? o ≠ none → ∃ e ∈ stepEvents m ma, e.kind = .create o :=
@@ -902,8 +944,7 @@ theorem histories (stay : EventsStayWithTheirStrand) (A : Side E c env a m ma mb
     rw [traced reach h, List.filter_append]
   have own : ∀ {l l' : List Event}, EventsAlike l l' →
       EventsAlike (l.filter (·.source == .strand s)) (l'.filter (·.source == .strand s)) :=
-    alike_filter fun h => by
-      rw [key_same Event.source (fun e rs k => by simp [Event.source, k]) h]
+    fun h => h.source (.strand s)
   by_cases ha : StepSource.strand s = a
   · have hb : StepSource.strand s ≠ b := fun h => ne (by rw [← ha, ← h])
     rw [still B.stepN hb, grown A.reach A.step, grown A.reachN A.stepN, still B.step hb]
@@ -937,7 +978,7 @@ place both, neither of which creates an object the other uses, that change the
 objects there are to one record in either order and that spare each other
 (`StepLabel.Spares`), lead to alike machines in either order. -/
 theorem closes (stay : EventsStayWithTheirStrand) (A : Side E c env a m ma mb mba) (B : Side E c env b m mb ma mab)
-    (refl : ∀ x, E x x) (symm : ∀ x y, E x y → E y x) (ne : a.concerns ≠ b.concerns)
+    (same : ∀ x y, SameStrand x y → E x y) (symm : ∀ x y, E x y → E y x) (ne : a.concerns ≠ b.concerns)
     (apart : ∀ e ∈ stepEvents m ma, ∀ e' ∈ stepEvents m mb, ∀ (x y : Access),
       e.kind = .access x → e'.kind = .access y → x.overlaps y = true → x.writes = false ∧ y.writes = false)
     (use : ∀ e ∈ stepEvents m ma, ∀ e' ∈ stepEvents m mb, ∀ (o : ObjId) (u u' : Bool),
@@ -970,21 +1011,20 @@ theorem closes (stay : EventsStayWithTheirStrand) (A : Side E c env a m ma mb mb
   have cb := stepCountsFromEvents C P c _ m mb b B.reach B.step
   have cba := stepCountsFromEvents C P c _ mb mba a A.reachN A.stepN
   have cab := stepCountsFromEvents C P c _ ma mab b B.reachN B.stepN
-  have total : ∀ {p : Event → Bool},
-      (∀ (e : Event) (rs : List Root), e.kind = .scopeEnd rs → p { e with kind := .scopeEnd [] } = p e) →
+  have total : ∀ {p : Event → Bool}, Counted p →
       (stepEvents mb mba).countP p = (stepEvents m ma).countP p ∧
         (stepEvents ma mab).countP p = (stepEvents m mb).countP p :=
-    fun keep => ⟨alike_count (key_same _ keep) A.events, alike_count (key_same _ keep) B.events⟩
-  have ts := total (p := Event.shared) fun e rs k => by simp [Event.shared, k]
-  have th := total (p := Event.host) fun e rs k => by simp [Event.host, k]
-  have te := total (p := Event.ending) fun e rs k => by simp [Event.ending, k]
+    fun counted => ⟨alike_count counted A.events, alike_count counted B.events⟩
+  have ts := total sharedCounted
+  have th := total hostCounted
+  have te := total endingCounted
   exact {
     store := sameStore A B apart spB spA
     acts := acts A B
     bindingEnds := bindingEnds A B spB spA
     objects := objects A B use old
     walks := walks A B use
-    strands := strands A B refl symm ne spB spA la lb origins
+    strands := strands A B same symm ne spB spA la lb origins
     counts := counts A B origins
     members := fun _ => ⟨members A B, members B A⟩
     record := B.record.2.2.trans A.record.2.2.symm
@@ -1008,7 +1048,7 @@ theorem commute (frame : FrameRepeats) (stay : EventsStayWithTheirStrand)
   obtain ⟨mba, A⟩ := side frame r (r.tail hb) ha ra
   obtain ⟨mab, B⟩ := side frame r (r.tail ha) hb rb
   obtain ⟨ne, places, use, spB, spA, _⟩ := ind
-  have al := closes stay A B (fun _ => rfl) (fun _ _ h => h.symm) ne places
+  have al := closes stay A B (fun _ _ h => h) (fun _ _ h => h.symm) ne places
     (fun e he e' he' o u u' k k' => by
       obtain ⟨rfl, rfl⟩ := use e he e' he' o u u' k k'
       constructor

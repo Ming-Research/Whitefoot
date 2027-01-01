@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.SharedStateSteps
 public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.OwnProofs.RecordlessRows
 
 @[expose] public section
 

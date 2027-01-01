@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.CountReturns
 public import Whitefoot.OwnProofs.Receivers
 public import Whitefoot.OwnProofs.RowTyped
 public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # Every machine of a run counts its handles
@@ -966,6 +967,7 @@ theorem step (keeps : R.RowsKeepHandlesAt m) (bare : ∀ u, R.PassesThrough m u 
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have res : R.result m st f = .ok store evs ctl := ran
           simp only [frames, ran] at hss
+          replace hss := reach.plain running frames hss
           obtain ⟨fn, j, b, node, T⟩ := row_taken keeps joins reach run count listed names running frames res
           have none_ := bare m ⟨reach.2.2.1, .refl _⟩ st.id st f store evs ctl running res
           have recording : (m.afterRow st.id store evs).record = true :=

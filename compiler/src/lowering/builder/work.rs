@@ -103,6 +103,11 @@ fn quotient(value: Work, divisor: u64) -> Work {
     }
 }
 
+/// What a price reads of a value. The lengths are read at the split, where the
+/// source may read none, and need no comparison with the other writes: they
+/// are an array's or a range's own, never a window's, and an array's changes
+/// only when the `Box` around it is replaced, which the permission compares
+/// with every use of the array.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum Observation {
     Scalar,

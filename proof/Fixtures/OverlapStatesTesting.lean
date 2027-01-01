@@ -503,18 +503,18 @@ def handBackTargets : Bool := Id.run do
   unless redirected.place == copy && physical == copy.root &&
     sameHeld (moved.root? dest) (some old) && sameHeld (moved.root? physical) (some kept) do
     return false
-  -- Both values survive the departure test. Only the empty range
-  -- supplies a reference, even though it records no selected elements.
+  -- An empty range is a reference, even though it records no selected
+  -- elements. A value that is none leaves the receiver as it was.
   let source := Root.binding own "r"
   let empty := Held.range (Place.binding parent "b").run []
   let .ok ranged [.access _ none, .access _ none, .refBind root [] _, .access _ none] (.ret []) :=
     execRow {} row (t.setRoot source (some empty)) [] | return false
   unless root == dest && (ranged.dropActivation own).holdsReference dest do return false
   let scalar := Held.owned (.int 64 false 7)
-  let .ok raw [.access _ none, .access _ none, .access _ none] (.ret []) :=
+  let .ok raw [.access first none, .access second none] (.ret []) :=
     execRow {} row (t.setRoot source (some scalar)) [] | return false
-  unless sameHeld (raw.root? dest) (some scalar) && !(raw.dropActivation own).holdsReference dest do
-    return false
+  unless first == HandBack.read own "r" && second == HandBack.read own "q" &&
+    sameHeld (raw.root? dest) (some old) do return false
   return sameHeld (u.root? (.binding parent "r")) (some kept) &&
     sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
 
@@ -661,7 +661,7 @@ private def prefixChecks : Bool := Id.run do
     a.place == bad && (row.storeBefore {} 0 initial 4).isNone &&
     (claim.claimed {} now).any (·.same (.owned (.int 64 false 1))) &&
     v.same (.ref (y.renamed g)) && !v.same (.ref (x.renamed g)) &&
-    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, true⟩ [] &&
+    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, none⟩ [] &&
     same pair x.run [x, y] && !same pair x.run [y, x]
 
 #eval show IO Unit from do

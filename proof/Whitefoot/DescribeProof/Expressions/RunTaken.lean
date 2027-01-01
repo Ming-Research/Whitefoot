@@ -193,17 +193,17 @@ theorem selects_part {tc : TypeCells σ.Ty} {s : Store} {ty : σ.Ty} {mode : Ran
     (upper : get hi = some (.owned (.int 64 false u))) (least : 0 ≤ z) (order : z ≤ u) (most : u.toNat ≤ es.length)
     (keys : List Place) :
     selectionAt tc s r.toPlace ty get (.interval mode lo hi (some parent)) keys =
-      some (.range r ((es.drop z.toNat).take (u.toNat - z.toNat)) ks) := by
+      some (.range (r.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) ks) := by
   have ordered : z.toNat ≤ u.toNat ∧ u.toNat ≤ es.length := by omega
   have picks : selectorPlaces tc s r.toPlace ty get (.interval mode lo hi (some parent)) =
-      some (.elems r ((es.drop z.toNat).take (u.toNat - z.toNat))) := by
+      some (.elems (r.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat))) := by
     have source : intervalSource tc s r.toPlace ty get mode (some parent) = some (Sel.elems r es, es.length) := by
       unfold intervalSource
       dsimp only
       rw [held]
       exact ite_eq_left rfl
     have step : selStep tc (fun i => if i == 0 then z.toNat else u.toNat) s (.elems r es) (.range ty 0 1) =
-        some (.elems r ((es.drop z.toNat).take (u.toNat - z.toNat))) := by
+        some (.elems (r.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat))) := by
       show (if r.keyed then none else some _) = _
       rw [stored]
       rfl
@@ -252,13 +252,13 @@ theorem Storage.selects (laws : StateLaws σ) (cells : σ.rangeCells = some tc) 
     {b : Place} {base : σ.Ty} {w : Owned} (h : Storage tc s b base el mode u w) {v : SValuation}
     (ends : EndsHold st v lo hi z u) (least : 0 ≤ z) (order : z ≤ u) (keys : List Place) :
     selectionAt tc s b base (contentIn (evalAll σ v st)) (.interval mode (st.canon lo) (st.canon hi) none) keys =
-      some (.range b.run ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) :=
+      some (.range (b.run.advance z.toNat) ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) :=
   selects_slots laws cells h.kind h.element h.stored h.typed ends.lower ends.upper least order h.within keys
 
 theorem Storage.captures (laws : StateLaws σ) (cells : σ.rangeCells = some tc) {s : Store}
     {b : Place} {base : σ.Ty} {w : Owned} (h : Storage tc s b base el mode u w) (elements : σ.element target = some el)
     (ordinary : σ.entryElement target = none) (least : 0 ≤ z) (order : z ≤ u) (m : RangeMode) (keys : List Place) : captureTyped σ target (some m) s b
-      (.range b.run ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) = true :=
+      (.range (b.run.advance z.toNat) ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) = true :=
   captured_slots laws cells h.ranges h.element elements ordinary h.stored h.typed
     (fun n measure => by have := h.within n measure; omega) m keys
 

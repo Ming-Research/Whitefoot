@@ -58,7 +58,7 @@ def DescriptorChecks (d : DescriptorBorrow) (input : DescriptorInput) (name root
         a.store.get? (input.1.place.below [Layout.cap]) = some (.owned (.int 64 false c))) →
       (d.sub.reads = false → h = 0 ∧ c = 0) →
       ∀ v, next (hi-lo) v → CoversUnder σ cut a v →
-        CaptureChecks cut a name root path ty d.selector i input.1.place.run
+        CaptureChecks cut a name root path ty d.selector i (input.1.place.run.advance lo)
           (slotPlaces d.sub input.1.place h.toNat c.toNat (offsets lo hi)) input.1.keys v
 
 /-- The obligation at one occurrence, with the same continuation and

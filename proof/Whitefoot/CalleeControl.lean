@@ -60,9 +60,10 @@ private theorem listed {more before : Ledger} {o : StrandId} {d len : Nat}
   exact ⟨k, future.includes _ (by rw [eq]; exact List.mem_append_right _ mem)⟩
 
 theorem Moving.control (mv : Moving ms c m x p) {ctl : Control SourcePt} {accs : List Access}
-    {eff e : List Effect} (same : u.strands = m.strands) (run : x.mode = .run) (empty : x.pending = [])
+    {eff e : List Effect} {windows : List (ActId × List WindowExtent)}
+    (same : u.strands = m.strands) (run : x.mode = .run) (empty : x.pending = [])
     (frames : x.frames = f :: fs)
-    (h : applyControl env u {x with steps := x.steps + 1} f fs ctl accs eff = .next n e)
+    (h : applyControl env u {x with steps := x.steps + 1, windows} f fs ctl accs eff = .next n e)
     (known : Known m) (future : Future ms n)
     (grow : ∀ o, (m.counts o).started ≤ (n.counts o).started)
     (counts : u.counts f.origin = m.counts f.origin) (members : u.members = m.members)

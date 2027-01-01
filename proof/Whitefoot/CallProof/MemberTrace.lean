@@ -5,6 +5,7 @@ public import Whitefoot.CallProof.AccessCauses
 public import Whitefoot.ConcurrencyProof.StrandTrace
 public import Whitefoot.ContextParts
 public import Whitefoot.ConcurrencyProof.RunningFrames
+public import Whitefoot.ConcurrencyProof.HandleWitness
 
 /-!
 # Following the launch chosen for a trace access [PAR-1]
@@ -110,24 +111,23 @@ theorem MemberLaunch.before_access (run : RunTo c env ms p) {j : Nat} {st : Stra
 structure TraceCut (m : Machine P) (before : Array Event) (s : StrandId) : Prop where
   free : ¬ Race before
   initial : before.toList <+: m.trace.toList
-  suffix : ∀ i e a, before.size ≤ i → m.trace[i]? = some e → e.kind = .access a → e.strand = s
+  suffix : ∀ i e, before.size ≤ i → m.trace[i]? = some e → e.kind.isUse = true → e.strand = s
 
 theorem traceCut (reach : Reaches c env (Machine.start c) m) (free : ¬ Race m.trace)
     {src : StepSource} (step : stepAt c env m src = some m') : TraceCut m' m.trace src.concerns := by
   refine ⟨free, prefix_of_reaches reach (.step _ _ _ _ step (.refl _)), ?_⟩
-  intro i e a fresh seen kind
-  obtain ⟨_, listed⟩ := event_access (StrandTrace.mem_events fresh seen) kind
-  exact (cause reach step listed).1.symm
+  intro i e fresh seen use
+  exact (HandleOrder.own_use step fresh seen use).1
 
 omit [Code C P] in
 theorem TraceCut.earlier {before : Array Event} {s : StrandId} (cut : TraceCut m before s)
-    {j : Nat} {d : Event} {b : Access} (first : m.trace[i]? = some e) (last : m.trace[j]? = some d)
-    (one : e.kind = .access a) (two : d.kind = .access b) (lt : i < j) (ne : e.strand ≠ d.strand) :
+    {j : Nat} {d : Event} (first : m.trace[i]? = some e) (last : m.trace[j]? = some d)
+    (one : e.kind.isUse = true) (two : d.kind.isUse = true) (lt : i < j) (ne : e.strand ≠ d.strand) :
     before[i]? = some e := by
   have old : i < before.size := by
     apply Nat.lt_of_not_ge
     intro h
-    exact ne ((cut.suffix i e a (by omega) first one).trans (cut.suffix j d b (by omega) last two).symm)
+    exact ne ((cut.suffix i e (by omega) first one).trans (cut.suffix j d (by omega) last two).symm)
   exact (getElem?_of_prefix cut.initial old).symm.trans first
 
 theorem append_step {u v : Machine P} {src : StepSource} (run : RunTo c env ms p)

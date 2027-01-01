@@ -1684,9 +1684,10 @@ def canonWrite (st : State σ) : WriteKind → WriteKind
   | w => w
 
 /-- A term with each name of a value it reads replaced by the value the name
-stands for. A fact names values and not the names given them again. -/
+stands for, an integer literal by its constant. A fact names values and not the
+names given them again, and what bounds a fact opens no node [STATE-4]. -/
 def canonTerm (st : State σ) (t : Term) : Term :=
-  t.substMany (t.names.map fun x => (x, .name (st.canon x)))
+  t.substMany (t.names.map fun x => (x, st.termOf x))
 
 -- spec STATE-2 a4926a6a26dc2751
 /-- A step's transfer. A fact enters only by one of STATE-2's rows, at the

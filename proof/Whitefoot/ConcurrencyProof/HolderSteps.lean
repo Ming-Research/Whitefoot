@@ -101,8 +101,8 @@ theorem creation_of_row {f : Frame P} {callers : List (Frame P)} {store : Store}
     (look : m.strand? s = some x) (ran : Ran c m x f callers store evs (.create kind walk value dest next)) :
     ∃ o hd t, Creation m n evs o kind value hd t := by
   have recs := recording reach
-  obtain ⟨u, es, raw, done⟩ := ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode
-    ran.frames ran.row
+  obtain ⟨u, es, raw, done⟩ := ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some n) look ran.owes
+    ran.mode ran.frames ran.row rfl
   have lists := row_lists recs x.id store evs (RowEvent.accesses evs)
   have rec' : (ReplaySteps.rowMachine m x.id store evs).record = true := by
     unfold ReplaySteps.rowMachine
@@ -123,7 +123,9 @@ theorem Creation.kinds {evs : List RowEvent} {kind : ObjKind} {value : Owned} {d
   rw [made] at at'
   by_cases row : l - m.trace.size < evs.length
   · rw [List.getElem?_append_left (by simpa using row)] at at'
-    exact absurd (List.mem_of_getElem? at') (row_clean evs w)
+    have clean := row_clean ⟨none, [], none⟩ evs w
+    rw [WindowStamp.kinds_none] at clean
+    exact absurd (List.mem_of_getElem? at') clean
   · rw [List.getElem?_append_right (by simpa using Nat.le_of_not_lt row), List.length_map] at at'
     cases g : l - m.trace.size - evs.length with
     | zero =>
@@ -495,8 +497,9 @@ theorem ends_last (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
     cases raw
     obtain ⟨ks, ls, lists, rest⟩ := released_last recs done
     exact ⟨ks, ls, lists.same rfl, rest⟩
-  · obtain ⟨u, es, raw, done⟩ := ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode
-      ran.frames ran.row
+  · have plain : ctl.endsWindow = false := by cases ctl <;> first | rfl | cases ends
+    obtain ⟨u, es, raw, done⟩ := ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some n) look ran.owes
+      ran.mode ran.frames ran.row plain
     have base := row_lists recs x.id store evs (RowEvent.accesses evs)
     have rec' : (ReplaySteps.rowMachine m x.id store evs).record = true := by
       unfold ReplaySteps.rowMachine
@@ -710,7 +713,7 @@ theorem claimed_word (reach : Reaches c env (Machine.start c) m) (step : stepAt 
     obtain rfl : x = x' := Option.some.inj (look.symm.trans look')
     rw [ran.owes] at owes
     cases owes
-  have same := ObjectPlaces.rowLeaves ok (Lineage.lookupSelf look) ran.frames raw
+  have same := ObjectPlaces.rowLeaves (c := c) ok (Lineage.lookupSelf look) ran.frames raw
     (by simp [ObjectPlaces.life, found])
     (by
       have here : u.obj? w = n.obj? w := by rw [done]; rfl
@@ -742,12 +745,11 @@ theorem word_next (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
       have := q w
       rw [access_uses (.inr root')] at this
       cases this
-    | row ran split _ =>
+    | row _ ran split _ =>
       obtain ⟨_, valid, sources, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
         (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
-      have source := sources.1 _ _ _ split
-      simp only [HandleSource, root'] at source
-      exact (claimed_word reach step look ran valid (live_of_root source.2) root h)
+      have source := (sources.1 _ _ _ split).live (.inr root')
+      exact (claimed_word reach step look ran valid (live_of_root source) root h)
     | made kind' after _ ran =>
       obtain ⟨given, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
         (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row

@@ -1,4 +1,5 @@
 import Fixtures.DerivedSites
+import Fixtures.ReaderConditions
 import Whitefoot.PremiseForms
 import Whitefoot.RaceByEvents
 import Whitefoot.WalkTests
@@ -23,9 +24,12 @@ def movedOut (f : SourceFn) : List String :=
 
 /-- A source's rows with the parameters of the derived sites, where every edge
 releases each binding it leaves but the reference variables and those moved
-out: none of a program here holds a handle. -/
+out: none of a program here holds a handle. A name that resolves to nothing
+and a propagation give a reason that the model lists (`ReaderTexts`). -/
 def codeOf (source : Source) : SourceCodeK :=
   { source, params := { DerivedSites.params with
+      callee := fun src path => Probe.ReaderConditions.listed (DerivedSites.params.callee src path)
+      outcome := fun _ _ => .error "a propagation with no expression"
       release := fun pt act gone =>
         let kept := match source.fn? pt.fn with
           | some f => gone.filter (isReference f 8) ++ f.refParams.map entryName ++ movedOut f
@@ -211,7 +215,7 @@ def wrongWithSkipped (p : Program) (skipped : List Listed) : List String :=
         else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
       (let explicit := (p.sites.getD []).map fun s => (s.first, s.count, s.form)
        let required := p.among ++ explicit.filter fun x => !skipped.contains x
-       let modes := if (p.sites.getD []).length > 1 then
+       let modes := if (p.sites.getD []).length > 1 || p.among.any (fun x => x.1.length > 1) then
            [(false, false), (true, true), (true, false), (false, true)]
          else [(false, false), (true, true)]
        modes.flatMap fun (outer, inner) =>
@@ -412,16 +416,19 @@ def guardedPair : Source :=
   mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
     "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"])
 
-def programs : List Program := arrayRuns ++ [
-  -- The final target is unchanged. Only the write between the inner join
-  -- and the outer return shows which copy received the inner binding [REF-1].
+-- The final target is unchanged. Only the write between the inner join
+-- and the outer return shows which copy received the inner binding [REF-1].
+def innerWrite : Program :=
   { name := "the enclosing member writes through the inner result before rebinding again",
     source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;", "  let r = &x;", "  if x == 1_u64 {",
       "    set r = &y;", "    let k = 4_u64;", "    set r^ = 7_u64;", "    set r = &x;", "  }",
       "  let z = 3_u64;", "  let v = r^;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 7), ("r", [2], .ref (Place.binding ([], 0) (binderName "x" [0]))),
       ("v", [5], u64V 1)], every := true,
-    sites := some [{ fn := "main", first := [3], count := 2 }, { fn := "main", first := [3, 0, 0], count := 2 }] },
+    sites := some [{ fn := "main", first := [3], count := 2 }, { fn := "main", first := [3, 0, 0], count := 2 }] }
+
+def programs : List Program := arrayRuns ++ [
+  innerWrite,
   delivered,
   { name := "two members copy one reference across an independent declaration",
     source := mainOf (words ++ ["  let r = &x;", "  let q = r;", "  let z = 2_u64;", "  let t = r;"]),
@@ -526,11 +533,11 @@ def programs : List Program := arrayRuns ++ [
   { name := "the original prefix and rebound suffix of a slice at a nonzero offset",
     source := programOf ["alias exit_status = std::process::exit_status;",
       "fn paint(r: &[u64]) -> result: unit writes(r) contract {", "  requires 4_u64 <= r^.len;", "} {",
-      "  let q = &r^[0_u64..2_u64];", "  set r = &r^[2_u64..4_u64];",
+      "  let q = &r^[0_u64..2_u64];", "  set r = &r^[2_u64..4_u64];", "  let n = q^[1_u64];",
       "  set q^[1_u64] = 3_u64;", "  set r^[0_u64] = 4_u64;", "  return unit;", "}",
       "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  paint(r: &a[1_u64..5_u64]);",
       "  return exit_status(code: 0_u8);", "}"],
-    watch := [("a", [0], cells [0, 0, 3, 4, 0, 0])], among := [([2], 2, .run)] },
+    watch := [("a", [0], cells [0, 0, 3, 4, 0, 0])], among := [([3], 2, .run)] },
   { name := "two calls that read through a reference",
     source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
@@ -561,7 +568,7 @@ def programs : List Program := arrayRuns ++ [
   { name := "a sum of what a reference parameter leads to", source := totalling, watch := [("t", [1], u64V 21)] },
   { name := "a site beside a binding its member reads",
     source := beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
-    watch := [("s", [1], u64V 2), ("y", [2], u64V 2), ("z", [3], u64V 2)] },
+    watch := [("s", [1], u64V 2), ("y", [2], u64V 2), ("z", [4], u64V 2)] },
   { name := "beside one its member writes otherwise",
     source := beside [addOne, "    set s = z;"] ["  let k = 2_u64;"], watch := [("s", [1], u64V 5)] },
   { name := "beside one its member reads through an outer reference",
@@ -592,7 +599,7 @@ def programs : List Program := arrayRuns ++ [
   { name := "a copy of a reference rebound since beside the element that one leads to",
     source := six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
       "  set a[0_u64] = 2_u64;"],
-    watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])], among := [([5], 2, .run)] },
+    watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])], among := [([4], 3, .run)] },
   { name := "a loop through a reference that each round rebinds alike",
     source := turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
     watch := [("a", [0], cells [0, 1, 2, 0, 1, 2])], among := [([3, 0, 0, 0, 0], 1, .loop)] },
@@ -658,7 +665,12 @@ def differs (p : Program) (site : SourceSite) : Bool :=
   !sitePermitted DerivedSites.params p.source site && (ends {}).any (·.all (· == expected)) &&
     (ends taking).any (·.any (· != expected))
 
-/-- Whether a site written by hand, which the judgment refuses, leaves some
+/-- Whether the selection refuses a site written by hand, by the judgment or
+by what its members hand back. -/
+def refused (p : Program) (site : SourceSite) : Bool :=
+  (p.source.fn? site.fn).any fun f => !fits DerivedSites.params p.source f [] site
+
+/-- Whether a site written by hand, which the selection refuses, leaves some
 reference valid where the source's is not, or the other way round: under each
 schedule tried, in order too, or, where the overlap makes the difference, only
 overlapped, with the source's values and no race. -/
@@ -672,7 +684,7 @@ def losesValidity (p : Program) (site : SourceSite) (overlapped : Bool) : Bool :
   | none => false
   | some (vs, ref) =>
     let same := fun (s : Seen × Machine SourcePt) => s.1.valid == vs.valid
-    !sitePermitted DerivedSites.params p.source site && ref.ended.isSome && vs.values == p.watch.map (fun x => some x.2.2) &&
+    refused p site && ref.ended.isSome && vs.values == p.watch.map (fun x => some x.2.2) &&
       [({} : Env), taking].all (fun env => (ends env).length == picks.length && (ends env).all (·.2.ended.isSome)) &&
       if overlapped then
         (ends {}).all same && (ends taking).any (!same ·) &&

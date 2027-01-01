@@ -336,7 +336,7 @@ def EntriesWord.held (w : EntriesWord) := Held.ref w.place w.keys
 def EntriesWord.ofView (σ : StateSetting) (ty : σ.Ty) (h : Held) (path : SPath) :
     Option EntriesWord := do
   guard (σ.entriesLength ty path)
-  let .range ⟨m, true⟩ es ks := h | none
+  let .range ⟨m, none⟩ es ks := h | none
   guard (es.length < 2 ^ 64)
   return ⟨m, es.length, ks⟩
 
@@ -471,7 +471,7 @@ def underParts {τ β : Type} (o : Owned) (parts : List (Path × τ)) (f : Path 
     | none => []
 
 /-- The values at and below `o`, at any depth, with their types: what an
-unknown tail may lead to [REF-1, STATE-5]. The steps are those of the types,
+unknown tail may lead to [REF-1, STATE-3, STATE-5]. The steps are those of the types,
 the walk is over the value, so a recursive type needs no bound on the depth.
 `n` steps suffice where `n` is the size of `o`. -/
 def tailValues (σ : StateSetting) : Nat → Bool → Owned → σ.Ty → List (Path × Owned × σ.Ty)
@@ -577,7 +577,7 @@ holds. In either order of the entries the element is what `post` holds. -/
 def takeShared (post w : Owned) (q : Path) : Owned :=
   if writesAlike w post q then (post.takePart q w).getD w else w
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- The content `o` with the parts of it that a changed place names taken from
 `h`, and nothing else [STATE-5]. -/
 def overlayPlace (σ : StateSetting) (projected : Bool) (o h : Owned) (ty : σ.Ty) (c : ChangedPlace) : Owned :=
@@ -1000,10 +1000,10 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
   | .interval _ lo hi (some ref), .range b es _ =>
     match contentIn memo ref, idx lo, idx hi with
     | some (.range b' es' _), some l, some u =>
-      decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
+      decide (b = b'.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
         es = (es'.drop l.toNat).take (u.toNat - l.toNat))
     | some (.ref p _), some l, some u =>
-      decide (b.toPlace = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
+      decide (b = p.run.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
   | .interval _ lo hi none, .range _ es _ =>
     match idx lo, idx hi with
@@ -1415,9 +1415,9 @@ def TableCall.lacks (σ : StateSetting) (v : SValuation) (memo : List (String ×
 
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 903a84450cbeb198
--- spec STATE-3 079f469e2396537b
+-- spec STATE-3 850e716528c9f866
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- The contents of a version along a resolved path. -/
 def readContent (σ : StateSetting) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held :=
@@ -2165,7 +2165,7 @@ structure ThroughSource where
   locs : RefTarget → String → List HeaderLoc
   entry : Option (RowRegion × List (String × String)) := none
 
--- spec STATE-3 079f469e2396537b
+-- spec STATE-3 850e716528c9f866
 /-- A write through a reference whose value is several paths: each target's
 root gets the new version under the condition that selects that target, and
 keeps its old version under the others. -/
@@ -2238,7 +2238,7 @@ def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget �
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map fun l =>
             if l.cover then { l with suffix := l.suffix ++ path.shape, mode := none, lengths := l.lengths || t.entriesLength }
-            else { l with steps := l.steps ++ path.shape, mode := none }, seen)
+            else { l with steps := l.steps ++ path.shape, mode := none, number := t.numbered }, seen)
         | _, some parent =>
           let (ps, seen) := st.locationsIn keep saved n parent seen
           (ls ++ (ps.filter (·.root == t.root)).map below, seen)

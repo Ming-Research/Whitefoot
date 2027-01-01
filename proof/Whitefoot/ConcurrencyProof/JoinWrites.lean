@@ -1044,16 +1044,26 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
             · cases raw
             · next store evs ctl row =>
               obtain ⟨checked, now⟩ := facts.rows f fs store evs ctl hm hp stack' row
+              let boundary := windowBoundary c u.store store t f fs ctl
+              let stamp := rowStamp c u store t f fs ctl
               have log : Log (Fits R z t.reach) u.trace
                   ((({ u with store } : Machine P).emit t.id
-                    (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).trace := by
+                    (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)).trace := by
                 apply Log.claims
                 refine Log.emit (by rfl) _ _ ?_
                 intro k hk
-                exact (rowNamed _ _ checked (by simp) k hk).mono (fun _ n => Or.inl n)
+                rcases List.mem_append.mp hk with rowEvent | delivery
+                · obtain ⟨ev, mem, rfl⟩ := List.mem_map.mp rowEvent
+                  have named := rowNamed _ _ checked (by simp) ev.toEvKind (List.mem_map_of_mem mem)
+                  have wide : Checks (Fits R z t.reach) ev.toEvKind := named.mono (fun _ n => Or.inl n)
+                  cases ev <;> exact wide
+                · obtain ⟨_, _, rfl⟩ := List.mem_map.mp delivery
+                  trivial
               have top := facts.frames f (by rw [stack']; exact List.mem_cons_self)
-              obtain ⟨l, rest⟩ := controlMoves (st := { t with steps := t.steps + 1 })
-                ⟨facts.good.steps _, stack', hp, top.1, top.2,
+              obtain ⟨l, rest⟩ := controlMoves
+                (st := windowStrand { t with steps := t.steps + 1 } fs ctl boundary)
+                ⟨⟨facts.good.dests, facts.good.mode, facts.good.queue, facts.good.result,
+                  facts.good.member, facts.good.holding⟩, stack', hp, top.1, top.2,
                   own_execRow_finishes _ (checkedControl _) checked, now⟩ raw
               refine ⟨Log.step (log.trans l), fun x hx => ?_⟩
               rcases rest x hx with old | g

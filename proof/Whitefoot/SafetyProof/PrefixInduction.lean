@@ -4,7 +4,7 @@ public import Whitefoot.ArgumentPaths
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.ConcurrencyProof.StrandSteps
 public import Whitefoot.ConcurrencyProof.RaceFree
-public import Whitefoot.ConcurrencyProof.HolderOrder
+public import Whitefoot.ConcurrencyProof.HandlesOrdered
 public import Whitefoot.ConcurrencyProof.StateAccesses
 public import Whitefoot.ConcurrencyProof.StrandOrder
 
@@ -125,11 +125,12 @@ theorem orderStep {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     (sound : SeparationSound J V den) (choice : PermittedChoice J V env) (values : StartArgsAreValues c)
     (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn c J V den env m) (localRows : RowsStayLocalIn c env m)
+    (layered : RowsKeptBy (FrozenBorrow.Order.Supported c env V den m) c env m)
     (tails : FirstFrameTailsIn c V env m) (names : CopiesUnnamedIn c env m)
     (past : Before c env HandlesCountedIn m)
     (now : HandlesCountedIn m) : ¬ Race m.trace ∧ HandlesInOrder m := by
   have faith : StepsFaithful c env J V den m :=
-    ⟨covered, positions, sites, localRows, past.inclusive now, tails, names⟩
+    ⟨covered, positions, sites, localRows, layered, past.inclusive now, tails, names⟩
   exact raceFreeAndOrdered_step bindingsOrdered statesOrdered HolderOrder.handlesOrdered
     HolderOrder.frozenWordsOrdered sound choice values reach step faith free order
 

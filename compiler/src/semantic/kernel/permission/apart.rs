@@ -36,13 +36,15 @@ use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, Tags, accumulating};
 use super::alone::Judged;
-use super::judge::{Decide, Members, iteration_roots, mets, pairs, shared_cells};
+use super::judge::{
+    Decide, Early, Members, early_reads, iteration_roots, mets, pairs, shared_cells,
+};
 use super::members::Tree;
 use super::{AccessSite, Apart, Disposition, Overlapping, Read, Verdict};
 use crate::NodePath;
 use crate::ir::{IrRegionId, IrRootId};
 use crate::semantic::model::CheckedLoopId;
-use crate::semantic::overlap::SharedWrite;
+use crate::semantic::overlap::{AddedConflict, SharedWrite};
 use crate::semantic::range_facts::CheckedApart;
 
 /// The verdict of the certificate the loop of `region` carries, if it carries
@@ -57,20 +59,32 @@ pub(super) fn judge(
 ) -> Option<Apart> {
     let certificate = read.function.range_facts.loops.get(&id)?.apart.as_ref()?;
     Some(contained(
-        attempt(read, tree, region, judged, certificate, false).map(|(verdict, _)| verdict),
+        attempt(read, tree, region, judged, certificate, None).map(|(verdict, _)| verdict),
     ))
 }
 
-/// The writes that accumulate a cell two iterations of the loop of `region`
-/// may both access, with what its certificate's steps separate; none where the
-/// certificate does not hold in the state `judged`.
-/// A call's accesses are no such write, as the certificate separates them all.
+/// What a loop whose certificate holds is asked with its steps.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct Answered {
+    /// The writes that accumulate a cell two iterations may both access. A
+    /// call's accesses are no such write, as the certificate separates them
+    /// all.
+    pub(super) shared: Vec<SharedWrite>,
+    /// The reads asked of that are not shown apart from a write of another
+    /// iteration.
+    pub(super) added: Vec<AddedConflict>,
+}
+
+/// What the loop of `region` is asked, of the reads `early` too, with what its
+/// certificate's steps separate; none where the certificate does not hold in
+/// the state `judged`.
 pub(super) fn shared(
     read: Read<'_>,
     tree: &Tree<'_>,
     (region, id): (IrRegionId, CheckedLoopId),
     judged: &mut Judged<'_, '_, '_>,
-) -> Result<Option<Vec<SharedWrite>>, StateFailure> {
+    early: &[Early],
+) -> Result<Option<Answered>, StateFailure> {
     let Some(certificate) = read
         .function
         .range_facts
@@ -80,8 +94,8 @@ pub(super) fn shared(
     else {
         return Ok(None);
     };
-    let (verdict, shared) = attempt(read, tree, region, judged, certificate, true)?;
-    Ok(shared.filter(|_| verdict == Apart::Holds))
+    let (verdict, answered) = attempt(read, tree, region, judged, certificate, Some(early))?;
+    Ok(answered.filter(|_| verdict == Apart::Holds))
 }
 
 /// The verdict of a certificate from the result of judging it in
@@ -104,15 +118,15 @@ fn refuted(verdict: &Verdict) -> bool {
 
 /// The verdict of a certificate, judged in the state of the function's fact
 /// sources [PRF-1], where a failure of that state is the caller's to contain,
-/// and, where `asks`, the shared cells of one that holds.
+/// and, where `asks` gives reads to ask of, the answers of one that holds.
 fn attempt(
     read: Read<'_>,
     tree: &Tree<'_>,
     region: IrRegionId,
     judged: &mut Judged<'_, '_, '_>,
     certificate: &CheckedApart,
-    asks: bool,
-) -> Result<(Apart, Option<Vec<SharedWrite>>), StateFailure> {
+    asks: Option<&[Early]>,
+) -> Result<(Apart, Option<Answered>), StateFailure> {
     let gap = |why: String| Ok((Apart::Gap(why), None));
     let function = read.function;
     // The table holds a certificate where steps are written.
@@ -144,7 +158,7 @@ fn attempt(
         first: None,
         refuted: false,
         asks,
-        shared: None,
+        answered: None,
     };
     let mut derivation = One::over_iterations(Shortcuts::On, counted.clone());
     let outcome = certificate::judge_owed(
@@ -156,14 +170,14 @@ fn attempt(
         read.names.judged_at_template,
     )?;
     let unformed = judged.unformed.first().map(|gap| format!("{:?}", gap.why));
-    let shared = owed.shared.take();
+    let answered = owed.answered.take();
     Ok((
         settled(
             outcome,
             unformed,
             (&certificate.node, owed.first, owed.refuted),
         ),
-        shared,
+        answered,
     ))
 }
 
@@ -234,10 +248,11 @@ struct Separation<'a, 'f> {
     first: Option<Overlapping>,
     /// Whether the last derivation left a pair refuted.
     refuted: bool,
-    /// Whether the cells two iterations may share are asked for.
-    asks: bool,
-    /// Those of the last derivation, where it held.
-    shared: Option<Vec<SharedWrite>>,
+    /// The reads asked of, where the cells two iterations may share are asked
+    /// for too.
+    asks: Option<&'a [Early]>,
+    /// What the last derivation answered, where it held.
+    answered: Option<Answered>,
 }
 
 impl Owed for Separation<'_, '_> {
@@ -285,16 +300,26 @@ impl Owed for Separation<'_, '_> {
         )?;
         self.refuted = refuted(&judged.verdict);
         self.first = judged.first;
-        if self.asks && self.first.is_none() {
-            let asked = (self.tags, Decide::WithSteps(&added));
-            self.shared = Some(shared_cells(
+        if let Some(early) = self.asks
+            && self.first.is_none()
+        {
+            let shared = shared_cells(
                 state,
                 self.tree,
                 self.counted,
                 self.own,
                 self.member,
-                asked,
-            )?);
+                (self.tags, Decide::WithSteps(&added)),
+            )?;
+            let added = early_reads(
+                state,
+                self.tree,
+                (self.counted, self.own),
+                early,
+                self.member,
+                (self.tags, Decide::WithSteps(&added)),
+            )?;
+            self.answered = Some(Answered { shared, added });
         }
         Ok(if self.first.is_none() {
             certificate::Outcome::Holds

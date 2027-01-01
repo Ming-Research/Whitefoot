@@ -42,6 +42,10 @@ reduced cell holds at a join, which `ContextPremises` adds.
   the providers and outstanding reader obligations. L4's `EffectCover` stops at the first taken launch,
   so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
+- `layered`: a frozen value a step uses by a borrow, with no read of its
+  handle, is kept by a route whose holders the views around the step leave
+  alone. Before the first launch that takes its permission no site is taken,
+  so `places` alone gives it (#2288). #2118 owes it thereafter.
 - `tellsWaits` and `callsWait`: members' views
   retain the waiting flags by index, and calls obey WAIT-1 with terminating
   host instances declared waiting (#2169). Together with acceptance and
@@ -100,6 +104,8 @@ structure ContextFacts : Prop where
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
           (w.realization src) (R.judges src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
+  layered : RoutesLayered (R.started src start received) env (R.views src)
+    (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src)))
   tellsWaits : ViewsTellWaits (R.code src) (R.views src)
   callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
   creations : WordOrigins.WordInputs (R.started src start received) env (R.judges src) (R.views src) (R.cells src)

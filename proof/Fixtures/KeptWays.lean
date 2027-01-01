@@ -50,21 +50,26 @@ structure Case where
 /-- What a call does to each reference to an element of a window its caller
 holds: whether an event of the call ends it, and whether its offset leads to
 its slot still. None where the call has no execution. -/
-def refs (c : Case) : Option (List (Bool × Bool)) := do
-  let (_, m) ← exec c.name c.types (c.roots.map fun (x, _, w) => (x, w)) c.args
-  -- The caller's own writes of its bindings come first.
-  let events := (m.trace.toList.filter fun e =>
-    match e.kind with
-    | .access a => a.writes
-    | _ => false).drop c.roots.length
-  return c.roots.flatMap fun (x, t, w) => (List.range 8).filterMap fun z =>
-    (way t w z).map fun q =>
+def refs (c : Case) : Option (List (Bool × Bool)) :=
+  (c.roots.flatMap fun (x, t, w) => (List.range 8).filterMap fun z => (way t w z).map (x, t, w, z, ·)).mapM
+    fun (x, t, w, z, q) => do
       let at_ := (here x).below q
-      let ended := events.any fun e => (invEvOf (fun _ => none) e).any fun ev => invalidates machineRel ev at_
+      -- The caller holds the reference in a binding of its own: a window
+      -- operation ends the references of the bindings its record names.
+      let (_, m) ← exec c.name c.types (c.roots.map fun (x, _, w) => (x, w)) c.args
+        (form := .write (here "way") (.ref at_))
+      -- The caller's own writes of its bindings come first.
+      let events := (m.trace.toList.filter fun e =>
+        match e.kind with
+        | .access a => a.writes
+        | .window _ => true
+        | _ => false).drop (c.roots.length + 1)
+      let ended := events.any fun e =>
+        !survivesWith (fun _ => none) (here "way").root [at_] (Held.ref at_).support e
       let there := match m.store.get? (here x) with
         | some (.owned w') => way t w' z == some q && tagsKept w w' q
         | _ => false
-      (ended, there)
+      return (ended, there)
 
 /-- Whether no reference strays: each is ended or leads to its slot. The first
 number is how many references there are, the second how many are kept. -/

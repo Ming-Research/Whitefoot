@@ -171,82 +171,14 @@ private theorem lengths_ends (ps : List Place) (k : List Nat → Row P) (h : ∀
     row_ends
     exact ih _ fun _ => h _
 
-private theorem operands_ends (hs : List Held) (k : List Owned → List (Place × Owned) → Row P)
-    (h : ∀ vs ws, Fine ctl (k vs ws)) : Fine ctl (operands hs k) := by
-  induction hs generalizing k with
-  | nil => exact h [] []
+private theorem fetchSlots_ends (ps : List (Place × Bool)) (k : List Owned → Row P)
+    (h : ∀ vs, Fine ctl (k vs)) : Fine ctl (fetchSlots ps k) := by
+  induction ps generalizing k with
+  | nil => exact h []
   | cons x xs ih =>
-    cases x with
-    | owned v =>
-      unfold operands
-      exact ih _ fun _ _ => h _ _
-    | ref p ks =>
-      unfold operands
-      refine .read _ _ fun _ => ?_
-      split
-      · exact ih _ fun _ _ => h _ _
-      · row_ends
-    | range =>
-      unfold operands
-      row_ends
-
-private theorem extendWindow_ends (q : Place) (a b : Owned) (i : Option Nat) (next : Row P)
-    (h : Fine ctl next) : Fine ctl (extendWindow q a b i next) := by
-  unfold extendWindow
-  split
-  · refine foldr_ends (fun _ rest hr => ?_) (.write _ _ _ h) _
-    dsimp only
-    split
-    · exact .write _ _ _ hr
-    · row_ends
-  · row_ends
-
-private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
-    (h : Fine ctl next) : Fine ctl (shortenWindow q a b next) := by
-  unfold shortenWindow
-  split
-  · exact foldr_ends (fun _ _ hr => .consume _ _ fun _ => hr) (.write _ _ _ h) _
-  · row_ends
-
-private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
-    ∀ (i : Nat) (vs : List Owned) (next : Row P), (vs.length = ws.length → Fine ctl next) →
-      Fine ctl (writeWindows op at_ i ws vs next) := by
-  induction ws with
-  | nil =>
-    intro i vs next h
-    cases vs with
-    | nil => simpa only [writeWindows] using h rfl
-    | cons =>
-      unfold writeWindows
-      row_ends
-  | cons w ws ih =>
-    intro i vs next h
-    cases vs with
-    | nil =>
-      unfold writeWindows
-      row_ends
-    | cons v vs =>
-      have rest := ih (i + 1) vs next (fun eq => h (congrArg Nat.succ eq))
-      unfold writeWindows
-      dsimp only
-      split
-      · exact .write _ _ _ rest
-      · split
-        · exact shortenWindow_ends _ _ _ _ rest
-        · exact extendWindow_ends _ _ _ _ _ rest
-
-/-- A mismatch stops before the final row, independently of what that
-row does and of which windows use incremental writes. -/
-theorem writeWindows_count {op : WinOp} {index : Option Nat} {i : Nat}
-    {ws : List (Place × Owned)} {vs : List Owned} {last : Row P}
-    {reach : StrandReach} {s t : Store} {acc events : List RowEvent} {c : Control P}
-    (ran : execRow reach (writeWindows op index i ws vs last) s acc = .ok t events c) :
-    vs.length = ws.length := by
-  by_cases same : vs.length = ws.length
-  · exact same
-  exfalso
-  exact RowEnds.exec (writeWindows_ends (ctl := fun _ => False) op index ws i vs last
-    (fun eq => (same eq).elim)) ran
+    obtain ⟨q, take⟩ := x
+    cases take <;> simp only [fetchSlots, Bool.false_eq_true, ↓reduceIte] <;> row_ends
+    all_goals exact ih _ fun _ => h _
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg
@@ -316,130 +248,177 @@ theorem takeArgs_ran {tc : TypeCells Ty} {a : ActId} {reach : StrandReach}
         · simpa only [List.append_assoc, List.singleton_append] using last
       · cases ran
 
-/-- The values and window addresses collected in argument order. The
-address used for a read is redirected by the running strand. The write
-builder receives the original address so it redirects it just once. -/
-inductive OperandReads (reach : StrandReach) (s : Store) :
-    List Held → List Owned → List (Place × Owned) → List RowEvent → Prop where
-  | nil : OperandReads reach s [] [] [] []
-  | value {hs vs ws es v} : OperandReads reach s hs vs ws es →
-      OperandReads reach s (.owned v :: hs) (v :: vs) ws es
-  | window {hs vs ws es} {p : Place} {ks v} :
-      s.get? (p.redirectBy reach.redirect) = some (.owned v) →
-      OperandReads reach s hs vs ws es →
-      OperandReads reach s (.ref p ks :: hs) (v :: vs) ((p, v) :: ws)
+/-- The descriptor words a row reads first, from the store it starts in. -/
+inductive WordReads (reach : StrandReach) (s : Store) :
+    List Place → List Nat → List RowEvent → Prop where
+  | nil : WordReads reach s [] [] []
+  | cons {p : Place} {ps ns es} {n : Int} :
+      s.get? (p.redirectBy reach.redirect) = some (.owned (.int 64 false n)) → 0 ≤ n ∧ n < 2^64 →
+      WordReads reach s ps ns es →
+      WordReads reach s (p :: ps) (n.toNat :: ns)
         (.access { kind := .read, place := p.redirectBy reach.redirect } none :: es)
 
-/-- Transport actual reads back to the saved entry. Only referenced
-operands need a store comparison. A consumed value comes from the
-argument list itself. -/
-theorem OperandReads.at_entry {σ : StateSetting} {reach : StrandReach} {s entry : Store}
-    {hs : List Held} {vs : List Owned} {ws : List (Place × Owned)} {es : List RowEvent}
-    (reads : OperandReads reach s hs vs ws es) {params : List (RootEntry σ.toRelSetting)}
-    (args : params.map (·.held) = hs)
-    (refs : ∀ e ∈ params, ∀ p ks, e.held = .ref p ks →
-      (∃ ty, σ.referent e.ty = some ty) ∧ entry.get? p = s.get? (p.redirectBy reach.redirect)) :
-    ∃ os, params.mapM (storeOperand σ entry) = some os ∧ os.map (·.2) = vs ∧
-      windowPlaces (σ := σ) params = ws.map Prod.fst := by
-  induction reads generalizing params with
-  | nil =>
-    cases params with
-    | nil => exact ⟨[], rfl, rfl, rfl⟩
-    | cons => cases args
-  | @value _ _ _ _ v _ ih =>
-    cases params with
-    | nil => cases args
-    | cons e ps =>
-      simp only [List.map_cons, List.cons.injEq] at args
-      obtain ⟨held, tail⟩ := args
-      obtain ⟨os, found, values, places⟩ := ih tail (fun x hx => refs x (List.mem_cons_of_mem _ hx))
-      refine ⟨(e.ty, v) :: os, ?_, ?_, ?_⟩
-      · rw [List.mapM_cons, found]
-        simp [storeOperand, held]
-      · simp only [List.map_cons, values]
-      · simpa [windowPlaces, held] using places
-  | @window _ _ _ _ _ _ v got _ ih =>
-    cases params with
-    | nil => cases args
-    | cons e ps =>
-      simp only [List.map_cons, List.cons.injEq] at args
-      obtain ⟨held, tail⟩ := args
-      obtain ⟨⟨ty, referent⟩, same⟩ := refs e (List.mem_cons_self ..) _ _ held
-      obtain ⟨os, found, values, places⟩ := ih tail (fun x hx => refs x (List.mem_cons_of_mem _ hx))
-      refine ⟨(ty, v) :: os, ?_, ?_, ?_⟩
-      · rw [List.mapM_cons, found]
-        simp [storeOperand, held, referent, ownedAt, same, got]
-      · simp only [List.map_cons, values]
-      · simpa [windowPlaces, held] using places
+/-- The slots a row takes its values from, in order. A consumed slot is
+empty for all later ones. -/
+inductive SlotReads (reach : StrandReach) :
+    Store → List (Place × Bool) → List Owned → List RowEvent → Store → Prop where
+  | nil {s} : SlotReads reach s [] [] [] s
+  | cons {s t u : Store} {qs vs es v} {q p : Place} {take : Bool} {kind : AccessKind} :
+      p = q.redirectBy reach.redirect → s.get? p = some (.owned v) →
+      (if take then kind = .consume ∧ s.put p none = some t else kind = .read ∧ t = s) →
+      SlotReads reach t qs vs es u →
+      SlotReads reach s ((q, take) :: qs) (v :: vs) (.access { kind, place := p } none :: es) u
 
-theorem operands_ran {reach : StrandReach} {s t : Store} {acc events : List RowEvent}
-    {c : Control P} {args : List Held} {k : List Owned → List (Place × Owned) → Row P}
-    (ran : execRow reach (operands args k) s acc = .ok t events c) :
-    ∃ vs ws es, OperandReads reach s args vs ws es ∧
-      execRow reach (k vs ws) s (acc ++ es) = .ok t events c := by
-  induction args generalizing k acc with
-  | nil => exact ⟨[], [], [], .nil, by simpa only [operands, List.append_nil] using ran⟩
+theorem lengths_ran {reach : StrandReach} {s t : Store} {acc events : List RowEvent}
+    {c : Control P} {ps : List Place} {k : List Nat → Row P}
+    (ran : execRow reach (lengths ps k) s acc = .ok t events c) :
+    ∃ ns es, WordReads reach s ps ns es ∧ execRow reach (k ns) s (acc ++ es) = .ok t events c := by
+  induction ps generalizing k acc with
+  | nil => exact ⟨[], [], .nil, by simpa only [lengths, List.append_nil] using ran⟩
+  | cons p ps ih =>
+    simp only [lengths, execRow] at ran
+    split at ran
+    · split at ran
+      · split at ran
+        · rename_i range
+          obtain ⟨ns, es, reads, rest⟩ := ih ran
+          exact ⟨_, _, .cons (by assumption) range reads,
+            by simpa only [List.append_assoc, List.singleton_append] using rest⟩
+        · simp [execRow] at ran
+      · simp [execRow] at ran
+    · cases ran
+
+theorem fetchSlots_ran {reach : StrandReach} {s t : Store} {acc events : List RowEvent}
+    {c : Control P} {ps : List (Place × Bool)} {k : List Owned → Row P}
+    (ran : execRow reach (fetchSlots ps k) s acc = .ok t events c) :
+    ∃ vs es u, SlotReads reach s ps vs es u ∧ execRow reach (k vs) u (acc ++ es) = .ok t events c := by
+  induction ps generalizing s k acc with
+  | nil => exact ⟨[], [], s, .nil, by simpa only [fetchSlots, List.append_nil] using ran⟩
   | cons x xs ih =>
-    cases x with
-    | range => simp [operands, execRow] at ran
-    | owned v =>
-      unfold operands at ran
-      obtain ⟨vs, ws, es, reads, rest⟩ := ih ran
-      exact ⟨v :: vs, ws, es, .value reads, rest⟩
-    | ref p ks =>
-      simp only [operands, execRow] at ran
+    obtain ⟨q, take⟩ := x
+    cases take with
+    | false =>
+      simp only [fetchSlots, Bool.false_eq_true, ↓reduceIte, execRow] at ran
       split at ran
-      · rename_i h _ held
+      · rename_i h _ got
         cases h with
         | owned v =>
-          obtain ⟨vs, ws, es, reads, rest⟩ := ih ran
-          exact ⟨v :: vs, (p, v) :: ws, _, .window held reads,
+          obtain ⟨vs, es, u, steps, rest⟩ := ih ran
+          exact ⟨v :: vs, _, u, .cons (kind := .read) rfl got (by simp) steps,
             by simpa only [List.append_assoc, List.singleton_append] using rest⟩
         | ref => simp [execRow] at ran
         | range => simp [execRow] at ran
       · cases ran
+    | true =>
+      simp only [fetchSlots, ↓reduceIte, execRow] at ran
+      split at ran
+      · rename_i h _ _ got put
+        cases h with
+        | owned v =>
+          obtain ⟨vs, es, u, steps, rest⟩ := ih ran
+          exact ⟨v :: vs, _, u, .cons (kind := .consume) rfl got (by simpa using put) steps,
+            by simpa only [List.append_assoc, List.singleton_append, Bool.false_eq_true, ↓reduceIte] using rest⟩
+        | ref => simp [execRow] at ran
+        | range => simp [execRow] at ran
+      · cases ran
 
-/-- Only clear stages releases. Other non-consuming rows return the
-evaluator's own result in the same step. -/
+/-- Whether a row can take an operand as it is held: no operation takes a
+range. -/
+def _root_.Kernel.Held.operand : Held → Bool
+  | .range .. => false
+  | _ => true
+
+private theorem mapM_operands {f : Held → Option Owned} (ok : ∀ h v, f h = some v → h.operand = true) :
+    ∀ {hs : List Held} {vs : List Owned}, hs.mapM f = some vs → hs.all Held.operand = true := by
+  intro hs
+  induction hs with
+  | nil => exact fun _ => rfl
+  | cons h hs ih =>
+    intro vs eq
+    rw [List.mapM_cons] at eq
+    obtain ⟨v, head, eq⟩ := Option.bind_eq_some_iff.mp eq
+    obtain ⟨_, tail, _⟩ := Option.bind_eq_some_iff.mp eq
+    simp [List.all_cons, ok h v head, ih tail]
+
+/-- A row with an edit has each operand as a value or as a window's place. -/
+theorem windowEdit_operands {row : WindowRow} {tys : List Ty} {hs : List Held} {words : List Nat}
+    {edit : WindowEdit} (edited : windowEdit row tys hs words = some edit) : hs.all Held.operand = true := by
+  unfold windowEdit at edited
+  split at edited
+  all_goals first
+    | (cases edited; done)
+    | rfl
+    | (obtain ⟨_, got, _⟩ := Option.bind_eq_some_iff.mp edited
+       have tail := mapM_operands (fun h v eq => by cases h <;> first | rfl | cases eq) got
+       simp [Held.operand, tail])
+
+/-- Operands that each are in the store are in it together. -/
+theorem operands_stored {σ : StateSetting} {entry : Store} {params : List (RootEntry σ.toRelSetting)}
+    (each : ∀ e ∈ params, ∃ o, storeOperand σ entry e = some o) :
+    ∃ os, params.mapM (storeOperand σ entry) = some os := by
+  induction params with
+  | nil => exact ⟨[], rfl⟩
+  | cons e ps ih =>
+    obtain ⟨o, one⟩ := each e (List.mem_cons_self ..)
+    obtain ⟨os, rest⟩ := ih fun x hx => each x (List.mem_cons_of_mem _ hx)
+    refine ⟨o :: os, ?_⟩
+    rw [List.mapM_cons, one, rest]
+    rfl
+
+/-- Only clear stages releases, of the values it took from the slots. Other
+non-consuming rows return the edit's own result in the same step. -/
 def WindowExit (tc : TypeCells Ty) (a : ActId) (tys : List Ty) (row : WindowRow)
-    (out : WinResult) (next : P) (ctl : Control P) : Prop :=
+    (vs : List Owned) (result : Owned) (next : P) (ctl : Control P) : Prop :=
   if row.op == .clear then
-    let owners := clearedOwners out.released
+    let owners := clearedOwners (vs.filter Owned.releaseWork)
     ∃ elem, tys.head?.bind winElem = some elem ∧
       ctl = .scopeExit (owners.map (·.1))
         (owners.map fun x => (Place.binding a x.1, releaseWalk tc elem)) next
-  else ctl = .ret [out.result]
+  else ctl = .ret [result]
 
-/-- The actual non-consuming operation ran its evaluator on precisely
-the operands it read, and installed one output per window parameter.
-This includes clear before its deferred releases. -/
-theorem window_evaluated {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
+/-- What the row of a non-consuming operation did from the store `s`, whose
+operands are `args`: it read the descriptor `words`, found the `edit`, took the
+values `vs` from its slots, which left the store `u`, and executed the edit's
+`writes` before its exit. That the edit is what the operation table's evaluator
+gives is a fact of each operation, and no part of this (#2379). -/
+structure WindowRun (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId) (args : List Held)
+    (next : P) (reach : StrandReach) (s : Store) (acc : List RowEvent) (t : Store) (events : List RowEvent)
+    (c : Control P) (words : List Nat) (edit : WindowEdit) (vs : List Owned) (writes : List (Place × Owned))
+    (result : Owned) (u : Store) (es fs : List RowEvent) : Prop where
+  reads : WordReads reach s (descriptorPlaces row.op args) words es
+  edited : windowEdit row tys args words = some edit
+  slots : SlotReads reach s edit.inputs vs fs u
+  finished : edit.finish vs = some (writes, result)
+  rest : execRow reach (windowWrites tc row tys a vs writes result next) u ((acc ++ es) ++ fs) = .ok t events c
+  exit : WindowExit tc a tys row vs result next c
+
+theorem window_ran {tc : TypeCells Ty} {row : WindowRow} {tys : List Ty}
     {a : ActId} {args : List Held} {next : P} {reach : StrandReach}
     {s t : Store} {acc events : List RowEvent} {c : Control P}
     (ran : execRow reach (window tc row tys a args next) s acc = .ok t events c) :
-    ∃ vs ws es out, OperandReads reach s args vs ws es ∧
-      row.eval Layouts.machine tys vs = some out ∧ out.windows.length = ws.length ∧
-      execRow reach (windowEdits tc row tys a vs ws out next) s (acc ++ es) = .ok t events c ∧
-      WindowExit tc a tys row out next c := by
+    ∃ words edit vs writes result u es fs,
+      WindowRun tc row tys a args next reach s acc t events c words edit vs writes result u es fs := by
   unfold window at ran
-  obtain ⟨vs, ws, es, reads, rest⟩ := operands_ran ran
+  obtain ⟨words, es, reads, rest⟩ := lengths_ran ran
   split at rest
   · cases rest
-  · rename_i out evaluated
-    refine ⟨vs, ws, es, out, reads, evaluated, ?_, rest, ?_⟩
-    · unfold windowEdits at rest
-      exact writeWindows_count rest
-    unfold windowEdits at rest
-    refine RowEnds.exec (writeWindows_ends (ctl := WindowExit tc a tys row out next) _ _ _ _ _ _ ?_) rest
-    intro _
-    unfold WindowExit
-    split
-    · split
-      · rename_i elem found
-        unfold clearExit
-        exact foldr_ends (fun _ _ h => .write _ _ _ h) (.finish _ ⟨elem, found, rfl⟩) _
-      · row_ends
-    · exact .finish _ rfl
+  · rename_i edit edited
+    obtain ⟨vs, fs, u, slots, rest⟩ := fetchSlots_ran rest
+    split at rest
+    · cases rest
+    · rename_i writes result finished
+      refine ⟨words, edit, vs, writes, result, u, es, fs, reads, edited, slots, finished, rest, ?_⟩
+      simp only [windowWrites] at rest
+      refine RowEnds.exec (foldr_ends (ctl := WindowExit tc a tys row vs result next)
+        (fun _ _ h => .write _ _ _ h) ?_ _) rest
+      unfold WindowExit
+      split
+      · split
+        · rename_i elem found
+          unfold clearExit
+          exact foldr_ends (fun _ _ h => .write _ _ _ h) (.finish _ ⟨elem, found, rfl⟩) _
+        · row_ends
+      · exact .finish _ rfl
 
 /-- Freeing consumes the owner through the scope exit. The evaluator
 already succeeded on the value read before that exit. -/
@@ -594,17 +573,20 @@ private theorem clearExit_ends (hc : cont) (a : ActId) (walk : Owned → List Ob
 private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId) (args : List Held)
     (hc : (row.op == .clear) = true → cont) : Fine (Ends next cont a) (window tc row tys a args next) := by
   unfold window
-  refine operands_ends _ _ fun vs ws => ?_
+  refine lengths_ends _ _ fun words => ?_
   split
   · row_ends
-  · unfold windowEdits
-    refine writeWindows_ends _ _ _ _ _ _ fun _ => ?_
+  · refine fetchSlots_ends _ _ fun vs => ?_
     split
-    next clear =>
+    · row_ends
+    · unfold windowWrites
+      refine foldr_ends (fun _ _ h => .write _ _ _ h) ?_ _
       split
-      · exact clearExit_ends (hc clear) _ _ _
-      · row_ends
-    · exact ret_ends _
+      next clear =>
+        split
+        · exact clearExit_ends (hc clear) _ _ _
+        · row_ends
+      · exact ret_ends _
 
 private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) :
     Fine (Ends next cont a) (freeEmpty tc t a x next) := by
@@ -686,10 +668,10 @@ private theorem once_stays {tc : TypeCells Ty} {fn : Fn Ty RelClause} (one : fn.
       · exact z.elim
       · exact .inr r) (h a hs), fun _ h => nomatch h⟩
 
-private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
+private theorem two_stays (windowOp : Option WinOp) {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1)
     {first after : ActId → Row P} (entry next : P) (h : ∀ a, Fine (Ends next True a) (first a))
     (k : ∀ a, Fine (Ends next False a) (after a)) :
-    Stays { fn, entry, first, after := some after } fn entry next :=
+    Stays { fn, entry, first, after := some after, windowOp } fn entry next :=
   ⟨rfl, rfl, one, fun a => RowEnds.weaken (by
       rintro c (⟨x, _⟩ | r)
       · exact .inl ⟨x, rfl⟩
@@ -707,14 +689,14 @@ private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Bo
     exact object_stays one _ _ _ _
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => .write _ _ _
+    exact two_stays none one _ _ (fun _ => .write _ _ _
       (.finish _ (.inl ⟨.close, trivial⟩))) takeResult_ends
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => single_exit trivial _ _ _) leave_ends
+    exact two_stays none one _ _ (fun _ => single_exit trivial _ _ _) leave_ends
   split at h
   · obtain rfl := Option.some.inj h
-    exact two_stays one _ _ (fun _ => .read _ _ fun _ => clearMap_ends trivial _ _ _) leave_ends
+    exact two_stays none one _ _ (fun _ => .read _ _ fun _ => clearMap_ends trivial _ _ _) leave_ends
   · cases h
 
 private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types : List Ty} {row : WindowRow}
@@ -726,11 +708,11 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
   · split at h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
+        exact two_stays (some row.op) one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
       · cases h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => takeArgs_ends _ _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial)
+        exact two_stays (some row.op) one _ _ (fun _ => takeArgs_ends _ _ _ _ fun _ => window_ends _ _ _ _ _ fun _ => trivial)
           leave_ends
       · rename_i other
         obtain rfl := Option.some.inj h
@@ -754,7 +736,7 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
         first := fun a => Row.finish (.input (resultPlace a) next)
         after := some fun a => Row.consume (resultPlace a) fun report =>
           takeArgs tc a fn.boundary.params fun args => withReport inputs fn.name args report } fn entry next :=
-    two_stays one _ _ (fun _ => .finish _ (.inl ⟨.input, trivial⟩))
+    two_stays none one _ _ (fun _ => .finish _ (.inl ⟨.input, trivial⟩))
       fun _ => .consume _ _ fun _ => takeArgs_ends _ _ _ _ fun _ => withReport_ends _ _ _ _
   unfold supplyNamed at h
   split at h
@@ -764,7 +746,7 @@ private theorem named_supply {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty R
     · exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (ret_ends _))
     · row_ends
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact two_stays one _ _ (fun _ => .finish _ (.inl ⟨.create, trivial⟩)) takeResult_ends
+    exact two_stays none one _ _ (fun _ => .finish _ (.inl ⟨.create, trivial⟩)) takeResult_ends
   · obtain rfl := Option.some.inj h
     exact claimed none
   · obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -1167,7 +1149,7 @@ theorem linkDefinitions_object {defs : List (Definition P)}
 linker renamed the definition. The index is the one in the call point. -/
 theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
-    (h : LinkedCode.ofInstances inv inputs start apps source = some code)
+    {indirect : P → Bool} (h : LinkedCode.ofInstances inv inputs start apps source indirect = some code)
     {i : Nat} {d : Definition (CallPoint P)} (hd : code.definitions[i]? = some d) :
     ∃ (app : Application) (selected : Specialization) (orig : Definition (CallPoint P)),
       apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
@@ -1216,7 +1198,7 @@ theorem linkedRows {code : LinkedCode P} {i : Nat} {d : Definition (CallPoint P)
 
 private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
     {source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)} {code : LinkedCode P}
-    (h : LinkedCode.ofInstances inv inputs start apps source = some code) :
+    {indirect : P → Bool} (h : LinkedCode.ofInstances inv inputs start apps source indirect = some code) :
     ∀ i d, code.definitions[i]? = some d → Stays d d.fn (CallPoint.enter i) (CallPoint.resume i) := by
   intro i d hd
   obtain ⟨_, selected, d', _, _, built, rfl⟩ := linkedDefinition h hd
@@ -1239,7 +1221,7 @@ theorem supply_control {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClau
   · exact ((stays.after row after a).exec ran).imp_left fun h => ⟨h.1, by rw [after]; rfl⟩
 
 theorem linkedEntriesConfined : LinkedEntriesConfined := by
-  intro P inv inputs start apps source code src val linked
+  intro P inv inputs start apps source indirect code src val linked
   have stays := linked_stays linked
   constructor
   · intro pt h

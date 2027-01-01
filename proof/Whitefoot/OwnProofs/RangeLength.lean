@@ -165,13 +165,13 @@ and `cap`. Then `k` is still below the page count, and the captured elements
 start the page selected there [REF-4, OP-10]. -/
 theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t : Ty} {k : Sym}
     {held b : RPlace Ty} {q : Place} {es : List Place} {n n' head cap : Nat}
-    (captured : selStep tc v st (.one q) (.page t k) = some (.elems q.run es)) (ne : es ≠ [])
+    (captured : selStep tc v st (.one q) (.page t k) = some (.elems (q.run.advance (v k * tc.pageSize t)) es)) (ne : es ≠ [])
     (before : descriptor st q = some (n, head, cap)) (after : descriptor st' q = some (n', head, cap))
     (window : concretize tc v st' act b = some (.one q))
-    (holds : concretize tc v st' act held = some (.elems q.run es))
+    (holds : concretize tc v st' act held = some (.elems (q.run.advance (v k * tc.pageSize t)) es))
     (filled : (Query.pageFilled t k (.whole held) b).holds tc v st' act = true) :
     Sel.pageBound tc st' t (v k) (.one q) = true ∧
-      ∃ now, selStep tc v st' (.one q) (.page t k) = some (.elems q.run now) ∧ es <+: now := by
+      ∃ now, selStep tc v st' (.one q) (.page t k) = some (.elems (q.run.advance (v k * tc.pageSize t)) now) ∧ es <+: now := by
   simp only [selStep, before, Option.map_some, Option.some.injEq, Sel.elems.injEq, true_and] at captured
   have next : (v k + 1) * tc.pageSize t = v k * tc.pageSize t + tc.pageSize t := Nat.succ_mul _ _
   have len : es.length = min ((v k + 1) * tc.pageSize t) n - v k * tc.pageSize t := by
@@ -183,7 +183,7 @@ theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t 
     exact slotPlaces_prefix _ _ _ _ _ (by omega)
   have nonempty : es.isEmpty = false := by simpa using ne
   have reach : v k * tc.pageSize t + es.length ≤ n' := by
-    simpa [Query.holds, window, holds, after, page, nonempty, Place.run] using filled
+    simpa [Query.holds, window, holds, after, page, nonempty, RunBase.advance, Place.run] using filled
   constructor
   · have size : 0 < tc.pageSize t := by omega
     have count : v k < pageCount (tc.pageSize t) n' := by

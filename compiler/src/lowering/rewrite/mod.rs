@@ -32,7 +32,8 @@ pub(crate) use storage::Storages;
 
 use super::builder::{ProgramSetup, lower_program_with};
 use crate::ir::validate::{
-    IrViolation, validate_function, validate_rewritten, validate_unnamed_parameters,
+    IrViolation, validate_function, validate_rewritten, validate_sequential_calls,
+    validate_unnamed_parameters,
 };
 use crate::semantic::{
     CheckedBodyDisposition, CheckedProgram, FunctionId, ProgramAnalysis, SemanticCompilerFailure,
@@ -275,18 +276,20 @@ pub(crate) fn validated(function: &IrFunction) -> Result<(), RewriteFailure> {
     })
 }
 
-/// Checks that a completed function uses no reference parameter its declared
-/// effects leave out, in a build with debug assertions.
+/// Check sequential calls after numbering in every build. Debug builds
+/// also check that no reference parameter omitted from the row is used.
 pub(crate) fn validated_uses(function: &IrFunction) -> Result<(), RewriteFailure> {
-    if !cfg!(debug_assertions) {
-        return Ok(());
-    }
-    validate_unnamed_parameters(function).map_err(|violation| {
+    let invalid = |violation| {
         RewriteFailure::Stop(RewriteStop::Invalid {
             phase: function.phase,
             violation,
         })
-    })
+    };
+    validate_sequential_calls(function).map_err(invalid)?;
+    if cfg!(debug_assertions) {
+        validate_unnamed_parameters(function).map_err(invalid)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

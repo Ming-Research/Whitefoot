@@ -153,7 +153,7 @@ theorem taken (link : Entry c tc f.point) (run : RunningFrame c env m s st f)
       cases ss
       have put := create_ok_store made
       have walks := WalkOrder.create_walks made
-      simp only [RowEvent.accesses, List.filterMap_nil, List.map_nil, Machine.noteClaims, List.foldl_nil,
+      simp only [RowEvent.accesses, List.filterMap_nil, Machine.noteClaims, List.foldl_nil,
         Machine.emit_store, WalkOrder.emit_walks, Machine.counts, Machine.emit_origins] at put walks
       refine ⟨?_, walks, put⟩
       simp [commit, Machine.counts, Machine.setStrand, Machine.setCounts, Machine.noteClaims,

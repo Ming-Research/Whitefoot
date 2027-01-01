@@ -176,6 +176,7 @@ def EvKind.objectUse : EvKind → Option (ObjId × Bool)
   | .hostNow _ _ _ _ _ _ => none
   | .free _ => none
   | .refBind _ _ _ => none
+  | .window _ => none
   | .scopeEnd _ => none
   | .ended => none
   | .hostTermination _ => none
@@ -351,8 +352,9 @@ def Machine.stepActs {P : Type} (m m' : Machine P) (s : StrandId) : List ActId :
 
 /-- Machine `n` agrees with `m` on what the step from `m` to `m'` reads, of a
 source that concerns strand `s` (`StepSource.concerns`), under `env`: the
-end; whether the trace is kept; the record of `s` and the counts of its
-origin; the records of the strands it joins, and of the strands its frames
+end; whether the trace is kept; the record of `s`, but for the window changes
+it carries (`SameStrand`), and the counts of its origin; the records of the
+strands it joins in the same way, and of the strands its frames
 started only where each one's result goes, which a join of one binding reads
 to find its strand; every place under one its accesses name, whether that
 place exists and whether it is an entry of a map, which takes an `Option`
@@ -371,9 +373,9 @@ takes. -/
 structure ReadsAgree {P : Type} (env : Env) (m n m' : Machine P) (s : StrandId) : Prop where
   ended : n.ended = m.ended
   record : n.record = m.record
-  strand : n.strand? s = m.strand? s
+  strand : SameStrand (n.strand? s) (m.strand? s)
   counts : n.counts (m.originOf s) = m.counts (m.originOf s)
-  joined : ∀ st, m.strand? s = some st → ∀ t, st.mode.joins t = true → n.strand? t = m.strand? t
+  joined : ∀ st, m.strand? s = some st → ∀ t, st.mode.joins t = true → SameStrand (n.strand? t) (m.strand? t)
   children : ∀ st, m.strand? s = some st → ∀ f ∈ st.frames, ∀ t ∈ f.children,
     (n.strand? t).map (·.resultTo) = (m.strand? t).map (·.resultTo)
   places : ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a →
@@ -445,7 +447,7 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
     cls (sourceClass c m s) → stepAt c env.unordered m s = some m' →
     ReadsAgree env.unordered m n m' s.concerns →
     ∃ n', stepAt c env.unordered n s = some n' ∧ EventsAlike (stepEvents n n') (stepEvents m m') ∧
-      n'.strand? s.concerns = m'.strand? s.concerns ∧
+      SameStrand (n'.strand? s.concerns) (m'.strand? s.concerns) ∧
       n'.counts (m.originOf s.concerns) = m'.counts (m.originOf s.concerns) ∧
       n'.ended = m'.ended ∧
       (∀ q, (∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧ a.place.covers q = true) →
@@ -456,7 +458,7 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
       (∀ e ∈ stepEvents m m', ∀ o, e.kind = .create o → n'.obj? o = m'.obj? o ∧ n'.walk? o = m'.walk? o) ∧
       (∀ y, (y ∈ m'.members → y ∈ m.members ∨ y ∈ n'.members) ∧
         (y ∈ n'.members → y ∈ n.members ∨ y ∈ m'.members)) ∧
-      ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
+      ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → SameStrand (n'.strand? t) (m'.strand? t)
 
 /-- A step is taken alike from a machine that agrees on what it reads. -/
 def FrameRepeats : Prop := FrameRepeatsFor fun _ => True
@@ -641,7 +643,7 @@ def FrozenWordsOrdered : Prop :=
 
 /-! ## The orders a handle carries (#1931)
 
-`ConcurrencyProof/HandleOrder.lean` proves `HandlesOrdered` and
+`ConcurrencyProof/HandlesOrdered.lean` proves `HandlesOrdered` and
 `FrozenWordsOrdered` from the statements below. An object is reached through
 its handles, and a handle moves between bindings, states, frozen values,
 results and atomic statements. `HandlesMove` says how one step moves them, and
@@ -711,10 +713,6 @@ inductive HandleHolder where
   | statement (s : StrandId)
   | status
   deriving DecidableEq
-
-/-- Whether object `o` exists and its life has not ended. -/
-def Machine.liveAt {P : Type} (m : Machine P) (o : ObjId) : Bool :=
-  (m.obj? o).any (·.live)
 
 /-- Whether a holder holds a handle of object `o`. -/
 def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Bool
@@ -866,8 +864,9 @@ def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjI
 /-- At a machine that has not ended, of an execution that meets the premises
 of `ChapterTwelveRaceFree`, whose trace has no race and orders each object's
 uses: for each live object, its creation, where a step made it, is settled for
-every holder of its handles, and each leading use of a step that used it is
-seen at one of them or comes before the end of one of its handles. An object the start brings was
+every holder of its handles, and each leading use of a step that used it has a
+holder left after it or comes before the end of one of its handles. A borrowed
+use reads no holder, so none is said to have seen the use. An object the start brings was
 created before every later event, and no step put its handles where the start
 holds them. -/
 def HoldersKeepOrder : Prop :=
@@ -880,7 +879,7 @@ def HoldersKeepOrder : Prop :=
       e.kind = .create o → ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
     ∀ (m₀ m₁ : Machine P) (src : StepSource) (i : Nat), StepOn c env m m₀ m₁ src →
       (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
-      (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
+      (∃ h, m.heldAt o h = true) ∨
         ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
 
 /-! ## The exchange of two steps -/
@@ -983,14 +982,53 @@ def StepLabel.Independent (x y : StepLabel) : Prop :=
     e.kind = .access a → e'.kind = .access b → a.place.root = .word w → b.place.root = .word w →
       a.claim = false ∧ b.claim = false
 
-/-- An event and one alike it are one event, or two scope ends of the same
-bindings. -/
+/-- What a kind that is no access is, from it without what a window record
+gives. -/
+theorem EvKind.of_clear {k k' : EvKind} (h : k.clear = k') (no : ∀ a, k' ≠ .access a) : k = k' := by
+  cases k with
+  | access a => exact absurd h.symm (no _)
+  | _ => exact h
+
+/-- An access is another but for the holders it defers the loss of a slot
+for, where they are the same without what a window record gives. -/
+theorem EvKind.access_of_clear {k : EvKind} {a : Access} (h : k.clear = (EvKind.access a).clear) :
+    ∃ d, k = .access { a with deferred := d } := by
+  cases k with
+  | access b =>
+    refine ⟨b.deferred, congrArg EvKind.access ?_⟩
+    have h : ({ b with deferred := [] } : Access) = { a with deferred := [] } := EvKind.access.inj h
+    have same := congrArg (fun x : Access => ({ x with deferred := b.deferred } : Access)) h
+    exact same
+  | _ => cases h
+
+theorem EvKind.clear_of_other {k : EvKind} (no : ∀ a, k ≠ .access a) : k.clear = k := by
+  cases k with
+  | access a => exact absurd rfl (no a)
+  | _ => rfl
+
+/-- An event that is no access is among a list's where it is among those left
+once the window records are left out. -/
+theorem kind_of_unrecorded {l : List Event} {x : Event} (h : x ∈ unrecorded l) {k : EvKind} (hk : x.kind = k)
+    (no : ∀ a, k ≠ .access a) : ∃ e ∈ l, e.kind = k := by
+  obtain ⟨e, he, rfl⟩ := mem_unrecorded h
+  exact ⟨e, he, EvKind.of_clear hk no⟩
+
+/-- An event that names an object is no window record. -/
+theorem EvKind.records_of_use {k : EvKind} {u : ObjId × Bool} (h : k.objectUse = some u) : k.records = false := by
+  cases k <;> first | rfl | cases h
+
+theorem EvKind.objectUse_clear (k : EvKind) : k.clear.objectUse = k.objectUse := by cases k <;> rfl
+
+/-- An event and one alike it are one event but for what a window record gives
+an access, or two scope ends of the same bindings. -/
 def Event.Alike (e e' : Event) : Prop :=
-  e' = e ∨ ∃ rs rs', e.kind = .scopeEnd rs ∧ e'.kind = .scopeEnd rs' ∧ ∀ r, r ∈ rs ↔ r ∈ rs'
+  e'.clear = e.clear ∨ ∃ rs rs', e.kind = .scopeEnd rs ∧ e'.kind = .scopeEnd rs' ∧ ∀ r, r ∈ rs ↔ r ∈ rs'
+
+theorem Event.Alike.refl (e : Event) : e.Alike e := .inl rfl
 
 theorem Event.Alike.symm {e e' : Event} (h : e.Alike e') : e'.Alike e := by
-  rcases h with rfl | ⟨rs, rs', h, h', same⟩
-  · exact .inl rfl
+  rcases h with same | ⟨rs, rs', h, h', same⟩
+  · exact .inl same.symm
   · exact .inr ⟨rs', rs, h', h, fun r => (same r).symm⟩
 
 /-- Events with one key are one event, or two scope ends. -/
@@ -1024,49 +1062,80 @@ theorem Event.key_cases {e e' : Event} (h : e.key = e'.key) :
     · rw [plain no, plain fun rs k' => he' ⟨rs, k'⟩] at h
       exact .inl h.symm
 
-/-- Each event of a list alike another's is alike one of the other's. -/
-theorem EventsAlike.mem {l l' : List Event} (h : EventsAlike l l') {e' : Event} (he : e' ∈ l') :
-    ∃ e ∈ l, e.Alike e' := by
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  have keys : (l.map Event.key)[i]? = (l'.map Event.key)[i]? := by rw [h.1]
-  rw [List.getElem?_map, List.getElem?_map, hi] at keys
-  cases hl : l[i]? with
-  | none => simp [hl] at keys
-  | some e =>
-    simp only [hl, Option.map_some, Option.some.injEq] at keys
-    refine ⟨e, List.mem_of_getElem? hl, ?_⟩
-    rcases Event.key_cases keys with same | ⟨rs, rs', k, k'⟩
-    · exact .inl same
-    · refine .inr ⟨rs, rs', k, k', fun r => ?_⟩
-      have count := h.2 i r
-      rw [List.getElem?_map, List.getElem?_map, hi, hl] at count
-      simp only [Option.map_some, Option.getD_some, Event.scopeRoots, k, k'] at count
-      rw [← List.count_pos_iff, ← List.count_pos_iff, count]
+/-- Events of one shape once what a window record gives is left out are
+alike. -/
+theorem Event.alike_of_shape {e e' : Event} (h : e.clear.shape = e'.clear.shape) : e.Alike e' := by
+  rcases Event.key_cases (congrArg Prod.fst h) with same | ⟨rs, rs', k, k'⟩
+  · exact .inl same
+  · refine .inr ⟨rs, rs', EvKind.of_clear k (by simp), EvKind.of_clear k' (by simp), fun r => ?_⟩
+    have count := congrFun (congrArg Prod.snd h) r
+    simp only [Event.shape, Event.scopeRoots, k, k'] at count
+    rw [← List.count_pos_iff, ← List.count_pos_iff, count]
+
+/-- Each event of a list alike another's that is no window record is alike one
+of the other's. -/
+theorem EventsAlike.mem {l l' : List Event} (h : EventsAlike l l') {e' : Event} (he : e' ∈ l')
+    (some_ : e'.kind.records = false) : ∃ e ∈ l, e.Alike e' := by
+  have there : e'.clear.shape ∈ shapes l' :=
+    List.mem_map_of_mem (List.mem_map_of_mem (List.mem_filter.mpr ⟨he, by rw [some_]; rfl⟩))
+  rw [← eventsAlike_iff.mp h] at there
+  obtain ⟨x, hx, shape⟩ := List.mem_map.mp there
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  exact ⟨e, (List.mem_filter.mp he).1, Event.alike_of_shape shape⟩
 
 theorem Event.Alike.kind {e e' : Event} (h : e.Alike e') {k : EvKind} (hk : e'.kind = k)
-    (no : ∀ rs, k ≠ .scopeEnd rs) : e.kind = k := by
-  rcases h with rfl | ⟨_, rs', _, h', _⟩
-  · exact hk
-  · exact absurd (hk.symm.trans h') (no rs')
+    (no : (∀ rs, k ≠ .scopeEnd rs) ∧ ∀ a, k ≠ .access a) : e.kind = k := by
+  rcases h with same | ⟨_, rs', _, h', _⟩
+  · subst hk
+    have same : e'.kind.clear = e.kind.clear := congrArg Event.kind same
+    exact EvKind.of_clear (same.symm.trans (EvKind.clear_of_other no.2)) no.2
+  · exact absurd (hk.symm.trans h') (no.1 rs')
+
+/-- An event alike an access makes that access, but for the holders it defers
+the loss of a slot for. -/
+theorem Event.Alike.access {e e' : Event} (h : e.Alike e') {a : Access} (hk : e'.kind = .access a) :
+    ∃ d, e.kind = .access { a with deferred := d } := by
+  rcases h with same | ⟨_, _, _, h', _⟩
+  · have same : e'.kind.clear = e.kind.clear := congrArg Event.kind same
+    rw [hk] at same
+    exact EvKind.access_of_clear same.symm
+  · cases hk.symm.trans h'
+
+theorem Event.Alike.objectUse {e e' : Event} (h : e.Alike e') : e.kind.objectUse = e'.kind.objectUse := by
+  rcases h with same | ⟨rs, rs', h, h', _⟩
+  · rw [← e.kind.objectUse_clear, ← e'.kind.objectUse_clear]
+    exact congrArg (fun x : Event => x.kind.objectUse) same.symm
+  · rw [h, h']
+    rfl
+
+theorem Event.names_clear (e : Event) (r : Root) : e.clear.names r = e.names r := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> rfl
+
+theorem Event.rebinds_clear (e : Event) (r : Root) : e.clear.rebinds r = e.rebinds r := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> rfl
 
 theorem Event.Alike.names {e e' : Event} (h : e.Alike e') {r : Root} (n : e'.names r) : e.names r := by
-  rcases h with rfl | ⟨rs, rs', h, h', same⟩
-  · exact n
+  rcases h with same | ⟨rs, rs', h, h', same⟩
+  · rw [← Event.names_clear, same, Event.names_clear] at n
+    exact n
   · unfold Event.names at n ⊢
     rw [h'] at n
     rw [h]
     exact (same r).mpr n
 
 theorem Event.Alike.rebinds {e e' : Event} (h : e.Alike e') {r : Root} (n : e'.rebinds r) : e.rebinds r := by
-  rcases h with rfl | ⟨rs, rs', h, h', _⟩
-  · exact n
+  rcases h with same | ⟨rs, rs', h, h', _⟩
+  · rw [← Event.rebinds_clear, same, Event.rebinds_clear] at n
+    exact n
   · unfold Event.rebinds at n
     rw [h'] at n
     exact False.elim n
 
 theorem Event.Alike.ending {e e' : Event} (h : e.Alike e') : e'.ending = e.ending := by
-  rcases h with rfl | ⟨rs, rs', h, h', _⟩
-  · rfl
+  rcases h with same | ⟨rs, rs', h, h', _⟩
+  · rw [← Event.ending_clear, same, Event.ending_clear]
   · simp [Event.ending, h, h']
 
 theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y.Alike y')
@@ -1074,45 +1143,61 @@ theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y
   obtain ⟨kept, h⟩ := h
   refine ⟨fun g eq b hb act ha => kept g (hx.2.2.1.trans eq) b hb act ((hy.2.2.2 act).mpr ha), ?_⟩
   intro e' he'
-  obtain ⟨e, he, al⟩ := hy.2.1.mem he'
-  obtain ⟨hs, hj, hend, hg, hn, hr⟩ := h e he
-  rw [← hx.1]
-  refine ⟨fun k => hs (al.kind k (by simp)), fun k => hj (al.kind k (by simp)), al.ending.trans hend, ?_, ?_, ?_⟩
-  · intro g eq
-    obtain ⟨h1, h3⟩ := hg g (hx.2.2.1.trans eq)
-    exact ⟨fun i mem => ⟨fun point k => (h1 i mem).1 point (al.kind k (by simp)), fun k => (h1 i mem).2 (al.kind k (by simp))⟩,
-      fun a k => h3 a (al.kind k (by simp))⟩
-  · exact fun act ha name n => hn act ((hx.2.2.2 act).mpr ha) name (al.names n)
-  · intro f' hf' rs' k' r mem n
-    obtain ⟨f, hf, alf⟩ := hx.2.1.mem hf'
-    rcases alf with rfl | ⟨ts, ts', t, t', same⟩
-    · exact hr _ hf rs' k' r mem (al.rebinds n)
-    · have eq : ts' = rs' := EvKind.scopeEnd.inj (t'.symm.trans k')
-      subst eq
-      exact hr f hf ts t r ((same r).mpr mem) (al.rebinds n)
+  cases some_ : e'.kind.records with
+  | true =>
+    obtain ⟨b, kb⟩ : ∃ b, e'.kind = .window b := by
+      cases k : e'.kind with
+      | window b => exact ⟨b, rfl⟩
+      | _ => rw [k] at some_; cases some_
+    refine ⟨by simp [kb], by simp [kb], by simp [Event.ending, kb], ?_, ?_, ?_⟩
+    · exact fun g _ => ⟨fun i _ => ⟨fun point => by simp [kb], by simp [kb]⟩, fun a k => by simp [kb] at k⟩
+    · exact fun act _ name n => by simp [Event.names, kb] at n
+    · exact fun f' _ rs' _ r _ n => by simp [Event.rebinds, kb] at n
+  | false =>
+    obtain ⟨e, he, al⟩ := hy.2.1.mem he' some_
+    obtain ⟨hs, hj, hend, hg, hn, hr⟩ := h e he
+    rw [← hx.1]
+    refine ⟨fun k => hs (al.kind k (by simp)), fun k => hj (al.kind k (by simp)), al.ending.trans hend, ?_, ?_, ?_⟩
+    · intro g eq
+      obtain ⟨h1, h3⟩ := hg g (hx.2.2.1.trans eq)
+      refine ⟨fun i mem => ⟨fun point k => (h1 i mem).1 point (al.kind k (by simp)),
+        fun k => (h1 i mem).2 (al.kind k (by simp))⟩, fun a k => ?_⟩
+      obtain ⟨d, k⟩ := al.access k
+      have out := h3 _ k
+      exact out
+    · exact fun act ha name n => hn act ((hx.2.2.2 act).mpr ha) name (al.names n)
+    · intro f' hf' rs' k' r mem n
+      obtain ⟨f, hf, alf⟩ := hx.2.1.mem hf' (congrArg EvKind.records k')
+      rcases alf with same | ⟨ts, ts', t, t', same⟩
+      · have same : f'.kind.clear = f.kind.clear := congrArg Event.kind same
+        rw [k'] at same
+        exact hr f hf rs' (EvKind.of_clear same.symm (by simp)) r mem (al.rebinds n)
+      · have eq : ts' = rs' := EvKind.scopeEnd.inj (t'.symm.trans k')
+        subst eq
+        exact hr f hf ts t r ((same r).mpr mem) (al.rebinds n)
 
 theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y.Alike y')
     (h : x.Independent y) : x'.Independent y' := by
   obtain ⟨hs, ha, ho, hyx, hxy, hw⟩ := h
   refine ⟨by rw [← hx.1, ← hy.1]; exact hs, ?_, ?_, hyx.congr hx hy, hxy.congr hy hx, ?_⟩
   · intro e' he' f' hf' a b ka kb
-    obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
-    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
-    exact ha e he f hf a b (ale.kind ka (by simp)) (alf.kind kb (by simp))
+    obtain ⟨e, he, ale⟩ := hx.2.1.mem he' (congrArg EvKind.records ka)
+    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf' (congrArg EvKind.records kb)
+    obtain ⟨_, ka⟩ := ale.access ka
+    obtain ⟨_, kb⟩ := alf.access kb
+    have out := ha e he f hf _ _ ka kb
+    exact out
   · intro e' he' f' hf' o b b' ub ub'
-    obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
-    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
-    have use : ∀ {g g' : Event} {u : ObjId × Bool}, g.Alike g' → g'.kind.objectUse = some u →
-        g.kind.objectUse = some u := by
-      intro g g' u al hu
-      rcases al with rfl | ⟨_, _, _, t', _⟩
-      · exact hu
-      · simp [t', EvKind.objectUse] at hu
-    exact ho e he f hf o b b' (use ale ub) (use alf ub')
+    obtain ⟨e, he, ale⟩ := hx.2.1.mem he' (EvKind.records_of_use ub)
+    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf' (EvKind.records_of_use ub')
+    exact ho e he f hf o b b' (ale.objectUse.trans ub) (alf.objectUse.trans ub')
   · intro e' he' f' hf' a b w ka kb
-    obtain ⟨e, he, ale⟩ := hx.2.1.mem he'
-    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf'
-    exact hw e he f hf a b w (ale.kind ka (by simp)) (alf.kind kb (by simp))
+    obtain ⟨e, he, ale⟩ := hx.2.1.mem he' (congrArg EvKind.records ka)
+    obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf' (congrArg EvKind.records kb)
+    obtain ⟨_, ka⟩ := ale.access ka
+    obtain ⟨_, kb⟩ := alf.access kb
+    have out := hw e he f hf _ _ w ka kb
+    exact out
 
 /-- Under the environment with every order open, from a machine an execution
 reaches: the second of two steps that do not depend on each other, taken one
@@ -1546,12 +1631,53 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
-/-- Storage the isolated step may need. A frozen access selects its
-handle through the frame, including through other frozen values. -/
+/-- What the rows and guard tests of an execution keep with no read of a
+handle, by routes alone. -/
+theorem RowsStayLocalIn.keptBy {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (h : RowsStayLocalIn c env m) : RowsKeptBy FrozenBorrow.Order.Keeps c env m := by
+  refine ⟨fun m₀ st f callers s' evs ctl taken mem run idle frames row => ?_,
+    fun m₀ st f callers o hd seen next b reads taken mem mode frames len eq => ?_⟩
+  · have here := h.1 m₀ st f callers s' evs ctl taken mem run idle frames row
+    exact ⟨here.2.2.1, here.2.2.2.1⟩
+  · obtain ⟨reached, v, step, rest⟩ := id taken
+    exact (h.2.2.2 m₀ st f callers o hd seen next b reads
+      ⟨reached, .step _ _ _ (.strand st.id) step rest⟩ mem mode frames len eq).1 taken
+
+/-- An object with a live root is live. -/
+theorem Machine.liveAt_of_root {P : Type} {m : Machine P} {o : ObjId} {r : Root}
+    (h : m.liveRoot o r = true) : m.liveAt o = true := by
+  unfold Machine.liveRoot at h
+  unfold Machine.liveAt
+  cases found : m.obj? o with
+  | none => simp [found] at h
+  | some ob =>
+    simp only [found, Option.any_some, Bool.and_eq_true] at h ⊢
+    exact h.1.2
+
+/-- A handle at a place of a route is one the store holds. -/
+theorem FrozenBorrow.Link.stored {l : FrozenBorrow.Link} {s : Store} (at_ : l.atStore s) :
+    ∃ q h, s.get? q = some h ∧ l.obj ∈ h.handleList :=
+  ⟨l.place, .owned (.handle l.obj), at_, List.mem_cons_self⟩
+
+/-- The object that a route keeps alive has a handle in the store. -/
+theorem FrozenBorrow.Order.Keeps.stored {P : Type} {m : Machine P} {actor : StrandId} {o : ObjId}
+    (h : FrozenBorrow.Order.Keeps m actor o) : ∃ q h, m.store.get? q = some h ∧ o ∈ h.handleList := by
+  obtain ⟨ls, route⟩ := h
+  obtain ⟨l, mem, rfl⟩ := route.path.chain.last
+  exact FrozenBorrow.Link.stored (route.path.links l mem).1
+
+theorem FrozenBorrow.Order.Keeps.live {P : Type} {m : Machine P} {actor : StrandId} {o : ObjId}
+    (h : FrozenBorrow.Order.Keeps m actor o) : m.liveAt o = true := by
+  obtain ⟨ls, route⟩ := h
+  obtain ⟨l, mem, rfl⟩ := route.path.chain.last
+  exact (route.path.links l mem).2
+
+/-- Storage the isolated step may need. The object of a frozen access has a
+handle in the store, whether the frame reads it or a caller keeps it. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
-  | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
+  | .frozen o => ∃ q h, n.store.get? q = some h ∧ o ∈ h.handleList
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
 
@@ -1682,14 +1808,6 @@ def MemberPlaceFrame : Prop :=
     Reaches c env (Machine.start c) u → stepAt c env u src = some v → ¬ InFootprint u v p →
       PlaceAgrees u.store v.store p
 
-/-- A direct child and its index at the launch, even when the launching
-frame itself runs in order on another origin's strand. -/
-def MemberSite.Starts (b : MemberSite P) (z : StrandId) (k : MemberKey) : Prop :=
-  k.origin = b.frame.origin ∧ k.site = (b.before.counts k.origin).sites ∧
-  k.taken = true ∧ k.index < b.entries.length ∧
-  z = k.origin ++ [(b.before.counts k.origin).started + k.index] ∧
-  (z, k) ∉ b.before.members ∧ (z, k) ∈ b.start.members
-
 /-- The starter remains suspended with its frames and their activations.
 The child's redirects include the starter's and reach the member under
 comparison through any intervening launches. -/
@@ -1767,8 +1885,10 @@ def MemberRowPlace (c : C) (m n next : Machine P) (t : Strand P) (a : Access) : 
   ∃ f fs store evs ctl, t.frames = f :: fs ∧ t.pending = [] ∧
     execRow t.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl ∧
     ((∃ p prior rest, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect a.place ∧
-        RowEvent.accesses evs = prior ++ a :: rest ∧ HandleSource n t f prior a.place ∧
-        (∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access r)) ∨
+        (let stamp := rowStamp c n store t f fs ctl
+         ∃ raw, RowEvent.accesses evs = prior ++ raw :: rest ∧ stamp.access raw = a ∧
+           HandleSource (FrozenBorrow.Order.Keeps n t.id) n t f prior a.place ∧
+           ∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access (stamp.access r))) ∨
      (∃ p ∈ ctl.places, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect p ∧
         a.kind = .write ∧ a.claim = false ∧ a.admitted t.writes = true) ∨
      (∃ kind walk value dest resume, ctl = .create kind walk value dest resume ∧
@@ -1794,10 +1914,6 @@ def MemberSources (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
 def OutsideFootprint (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
   ∀ u v src, Reaches c env start u → stepAt c env u src = some v → Reaches c env v m →
     ¬ y <+: u.originOf src.concerns → ¬ InFootprint u v p
-
-def OrdinaryRoot : Root → Prop
-  | .binding .. | .constant _ | .state _ => True
-  | .frozen _ | .word _ => False
 
 /-- A root that is not ordinary, a frozen value or a word, is no binding. -/
 theorem OrdinaryRoot.not_binding {r : Root} (h : ¬ OrdinaryRoot r) (act : ActId) (name : String) :
@@ -2332,9 +2448,34 @@ def Pending.onStack (b : MemberSite P) (z : StrandId) : Pending → Pending
   | .release p walk => .release (b.onStack z p) walk
   | x => x
 
+namespace ReplayPlaces
+
+/-- Pending changes owed outside the replayed member's subtree. The
+activation receiving a change determines its owner, even for a change
+to storage that the starter and the member both reach. -/
+def outsideWindow (z : StrandId) (entry : ActId × List WindowExtent) : Bool :=
+  !z.isPrefixOf entry.1.1
+
+/-- A pending change belongs to a frame waiting for a call of its own
+origin. Adjacent in-order members do not form such a pair. -/
+inductive WaitingWindow (a : ActId) : List (Frame P) → Prop
+  | here {f g : Frame P} {gs : List (Frame P)} (same : f.origin = g.origin)
+      (receiver : a = g.act) : WaitingWindow a (f :: g :: gs)
+  | under {f : Frame P} {fs : List (Frame P)} (waiting : WaitingWindow a fs) :
+      WaitingWindow a (f :: fs)
+
+/-- The starter keeps its entries in order, and every local entry is
+owed to a waiting frame in the member stack. -/
+def WindowStack (z : StrandId) (current s t : Strand P) : Prop :=
+  s.windows.filter (outsideWindow z) = current.windows ∧
+    ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 t.frames
+
+end ReplayPlaces
+
 /-- The child still runs, as strand `t` at `u`. Its frames sit above the
 suffix on the starter, which keeps every other part of its record but the
-mode, the queue, the objects its own statement holds and the steps. The two
+mode, the queue, the objects its own statement holds, the steps and
+the temporary changes owed to its waiting frames. The two
 reach the same objects and the same places but the child's copies, and their
 queues agree but for the cleanup of objects older than the replay, each step
 the child owes standing for one the starter owes (`Pending.onStack`). The
@@ -2346,8 +2487,9 @@ structure ReplayRunning (b : MemberSite P) (z : StrandId) (q : Machine P) (curre
   stack : ∃ s, w.strand? b.starter.id = some s ∧
     s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps } ∧
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows } ∧
     s.reach.holding = t.reach.holding ∧ s.reach.readOnly = t.reach.readOnly ∧
+    ReplayPlaces.WindowStack z current s t ∧
     s.pending.filter (Pending.replayed z w) =
       (t.pending.filter (Pending.replayed z u)).map (Pending.onStack b z)
   member : t.member = true

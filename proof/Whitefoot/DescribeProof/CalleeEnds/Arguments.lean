@@ -41,7 +41,7 @@ theorem arguments_mem {σ : StateSetting} {st : State σ} {info : CallInfo σ} {
 variable {R : Reader} {src : SourceProgram} {info : CallInfo (R.setting src)}
   {params : List (RootEntry (R.setting src).toRelSetting)} {sig : EntrySig (R.setting src)}
   {v : SValuation} {act : ActId} {a a1 a2 : ArrivalAt (R.setting src)}
-  {m atEnd : Machine SourcePt} {store : Store} {passed : List (String × Held)}
+  {m : Machine SourcePt} {fnName : String} {finish store : Store} {view : (R.setting src).History} {passed : List (String × Held)}
 
 theorem entry_agrees {st : State (R.setting src)} {before : List (Act (R.setting src))}
     {prior : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop} {entry : SourcePt}
@@ -66,11 +66,11 @@ theorem exit_frame {f : SourceFn} (reads : R.Reads src) (hf : f ∈ (R.source sr
     (entry : (R.stateParams src).entry f = some sig) (entered : EntryFrame.Entered sig info)
     (contract : info.contract = sig.contract)
     {caller st : State (R.setting src)} {w : SValuation} (args : ReturnArgs (R.setting src) caller info w params)
-    (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Bound m store act passed)
+    (mem : ∀ e ∈ params, (e.name, e.held) ∈ passed) (bound : EntryRows.Received m store act passed)
     {n : Machine SourcePt} {later : List (Machine SourcePt)} {s : StrandId} {h : Frame SourcePt}
-    (own : h.readAct = act) (endReads : R.EndReads src act h.point.fn a (R.reading src n later s h) atEnd)
+    (own : h.readAct = act) (endReads : R.EndReadsIn src act fnName a (R.reading src n later s h) finish view)
     (first : a.entry = m.store) {start : SPt} (into : SymCode.into (R.symbolic src) start = .entry sig)
-    (fn : start.fn = h.point.fn) {r : String} {result : RootEntry (R.setting src).toRelSetting}
+    (fn : start.fn = fnName) {r : String} {result : RootEntry (R.setting src).toRelSetting}
     (named : result.name = info.contract.result) (content : contentIn (evalAll (R.setting src) v st) (st.canon r) =
       some result.held) (ty : st.tyOf (st.canon r) = some result.ty)
     (typed : typedHeld (R.setting src) result.held result.ty = true) :
@@ -86,21 +86,21 @@ theorem exit_frame {f : SourceFn} (reads : R.Reads src) (hf : f ∈ (R.source sr
   · rw [(endReads.2 start sig into fn e.name param).1]
     unfold Reader.reading arrivalRead
     simp only [own, EntryRows.parameter_place plain]
-  · rw [first, bound.stored]
-    exact bindArgs_lookup store act passed bound.distinct (mem e he)
+  · rw [first]
+    exact (Store.get?_root _ _).trans (bound.bindings.placed _ _ (mem e he))
 
 theorem body_agrees {caller : State (R.setting src)} (formed : info.formedIn caller = true)
     (entered : EntryFrame.Entered sig info) (args : ReturnArgs (R.setting src) caller info v params)
     {n : Machine SourcePt} {later : List (Machine SourcePt)} {s : StrandId} {h : Frame SourcePt}
-    (endReads : R.EndReads src h.act h.point.fn a (R.reading src n later s h) atEnd)
-    {start : SPt} (into : SymCode.into (R.symbolic src) start = .entry sig) (fn : start.fn = h.point.fn)
+    (endReads : R.EndReadsIn src act fnName a (R.reading src n later s h) finish view)
+    {start : SPt} (into : SymCode.into (R.symbolic src) start = .entry sig) (fn : start.fn = fnName)
     {st : State (R.setting src)} {w : SValuation} {r : String} {result : RootEntry (R.setting src).toRelSetting}
     (frame : ExitReturnFrame (R.setting src) sig st r a w params result)
-    (atEntry : ParametersAtEntry h.act params)
+    (atEntry : ParametersAtEntry act params)
     (old : ∀ e ∈ params, HeldAgree a.entry a1.store e.held)
     (history : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true →
-      a2.history = R.history src atEnd.trace)
-    (now : ∀ e ∈ params, info.readsThrough e.name → HeldAgree a2.store atEnd.store e.held) :
+      a2.history = view)
+    (now : ∀ e ∈ params, info.readsThrough e.name → HeldAgree a2.store finish e.held) :
     ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true → info.readsThrough e.name →
       (R.setting src).refValid a.history e.root = (R.setting src).refValid a2.history e.root ∧
       HeldAgree a.entry a1.store e.held ∧ HeldAgree a.store a2.store e.held := by

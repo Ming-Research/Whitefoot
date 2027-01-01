@@ -136,7 +136,7 @@ theorem row_root {r : Root} (target : Target o r) (reach : StrandReach) (act : A
           · simp [Access.defined, Access.admitted, ← atRoot, frozen] at ok
           · exact word
         obtain ⟨more, eq⟩ := own_execRow_extends reach (k old) _ _ _ _ _ run
-        have origin := valid (.access ⟨.write, p.redirectBy reach.redirect, true, false⟩ (some new))
+        have origin := valid (.access ⟨.write, p.redirectBy reach.redirect, true, false, []⟩ (some new))
           (by rw [eq]; simp)
         obtain ⟨w, rfl, free⟩ : Plain new := by
           simp only [RowEvent.validOrigin, ← atRoot, word] at origin
@@ -819,17 +819,17 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
         have unique : Unique u.store := (Reachability.reached path).1.1
         have counts := (made.rows u x f callers store evs ctl taken mem mode hp frames run).1
         refine h.through path dead fun o => ?_
-        have keep : Keeps o ({ u with store := store } : Machine P)
-            ((({ u with store := store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-              (RowEvent.accesses evs)) := (Keeps.emit _ _ _).trans (.claims _ _)
-        have found : (((({ u with store := store } : Machine P).emit x.id
-            (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))).strand? s = some x := by
+        obtain ⟨stamp, windows, raw⟩ := Machine.stamped raw
+        have keep : Keeps o ({ u with store := store } : Machine P) (u.afterStampedRow x.id store evs stamp) := by
+          rw [Machine.afterStampedRow_eq]
+          exact (Keeps.emit _ _ _).trans (.claims _ _)
+        have found : (u.afterStampedRow x.id store evs stamp).strand? s = some x := by
           unfold Machine.strand?
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+          rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
           exact look
         refine ⟨store, _, fun k w z => ∃ dest next, ctl = .create k w z dest next, keep,
           (control (follow_start path keep) (fun k w z dest next eq => ⟨dest, next, eq⟩) found frames hp mode
-            active rfl raw).keep (commits o),
+            active ⟨windows, rfl⟩ raw).keep (commits o),
           fun k w ne own => own.row ne unique run valid, fun r target none_ => ?_, ?_⟩
         · rcases row_root target x.reach f.act _ unique run valid (fun _ h at_ => by
             rw [none_] at at_

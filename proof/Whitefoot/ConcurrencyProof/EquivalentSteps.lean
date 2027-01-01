@@ -89,25 +89,31 @@ def Lives (m : Machine P) : Prop :=
 theorem lives_alike (h : Machine.AlikeButCleanup d x) (lives : Lives x) : Lives d := by
   intro s e he o r kind
   rw [h.objects o]
-  rcases split_mem d (strandEvents d.trace s) none e he with own | clean
-  · obtain ⟨e', he', al⟩ := (h.events s).symm.mem (show e ∈ d.ownEvents s from own)
-    exact lives s e' ((split_from x (strandEvents x.trace s) none).1 e' he') o r (al.kind kind (by simp))
+  have real : e.kind.records = false := congrArg EvKind.records kind
+  have clear : e.clear.kind = .endOfLife o r := congrArg EvKind.clear kind
+  rcases split_mem d (unrecorded (strandEvents d.trace s)) none e.clear (clear_mem he real) with own | clean
+  · obtain ⟨e', he', al⟩ := (h.events s).symm.mem (show e.clear ∈ d.ownEvents s from own)
+      (congrArg EvKind.records clear)
+    obtain ⟨e', he', kind'⟩ := kind_of_unrecorded
+      ((split_from x (unrecorded (strandEvents x.trace s)) none).1 e' he') (al.kind clear (by simp)) (by simp)
+    exact lives s e' he' o r kind'
   · have named : s ∈ (d.trace.toList.map (·.strand)).eraseDups := by
       obtain ⟨mem, src⟩ := List.mem_filter.mp he
       rw [List.mem_eraseDups]
       exact List.mem_map.mpr ⟨e, mem, source_strand (by simpa using src)⟩
-    have mem : e.kind ∈ d.cleanupEvents := List.mem_flatMap.mpr ⟨s, named, clean⟩
-    have pos : 0 < x.cleanupEvents.count e.kind := by
+    have mem : e.clear.kind ∈ d.cleanupEvents := List.mem_flatMap.mpr ⟨s, named, clean⟩
+    have pos : 0 < x.cleanupEvents.count e.clear.kind := by
       rw [← h.cleanups]
       exact List.count_pos_iff.mpr mem
     obtain ⟨s', _, hk⟩ := List.mem_flatMap.mp (List.count_pos_iff.mp pos)
-    obtain ⟨e', he', same⟩ := (split_from x (strandEvents x.trace s') none).2 _ hk
-    exact lives s' e' he' o r (same.trans kind)
+    obtain ⟨e', he', same⟩ := (split_from x (unrecorded (strandEvents x.trace s')) none).2 _ hk
+    obtain ⟨e', he', kind'⟩ := kind_of_unrecorded he' (same.trans clear) (by simp)
+    exact lives s' e' he' o r kind'
 
 /-! ## The two machines -/
 
 theorem lookup_untimed {u v : Option (Strand P)} (h : u.map Strand.untimed = v.map Strand.untimed) :
-    StepCongr.Lookup (fun _ _ => True) u v := by
+    StepCongr.Lookup (fun _ _ => True) (fun _ _ => True) u v := by
   cases u with
   | none =>
     cases v with
@@ -117,11 +123,12 @@ theorem lookup_untimed {u v : Option (Strand P)} (h : u.map Strand.untimed = v.m
     cases v with
     | none => cases h
     | some t =>
-      have same : s = { t with steps := s.steps } := by
-        have h := congrArg (fun u : Strand P => ({ u with steps := s.steps } : Strand P)) (Option.some.inj h)
+      have same : s = { t with steps := s.steps, windows := s.windows } := by
+        have h := congrArg (fun u : Strand P => ({ u with steps := s.steps, windows := s.windows } : Strand P))
+          (Option.some.inj h)
         exact h
       rw [same]
-      exact .found t s.steps trivial
+      exact .found t s.steps s.windows trivial trivial
 
 /-- Two equivalent machines neither of which lists a name twice list the same
 in some order. -/
@@ -150,11 +157,12 @@ theorem like (h : Machine.AlikeButCleanup a b) (da : a.Distinct) (db : b.Distinc
   ends := h.ends
   trace := ⟨[], [], (List.append_nil _).symm, (List.append_nil _).symm, rfl⟩
 
-/-- A strand of the one is one of the other but for its count of steps. -/
+/-- A strand of the one is one of the other but for its count of steps and the
+window changes it carries. -/
 theorem mate (h : Like ok ta tb a b) {t : Strand P} (ht : t ∈ a.strands) :
-    ∃ u ∈ b.strands, t = { u with steps := t.steps } := by
+    ∃ u ∈ b.strands, t = { u with steps := t.steps, windows := t.windows } := by
   obtain ⟨u, hu, same⟩ := List.mem_map.mp (h.order.mem_iff.mp (List.mem_map_of_mem ht))
-  have eq := congrArg (fun u : Strand P => ({ u with steps := t.steps } : Strand P)) same.symm
+  have eq := congrArg (fun u : Strand P => ({ u with steps := t.steps, windows := t.windows } : Strand P)) same.symm
   exact ⟨u, hu, eq⟩
 
 theorem owed_same (h : Like ok ta tb a b) : (owedAll a).Perm (owedAll b) := by
@@ -256,29 +264,15 @@ theorem cleanable (h : Like ok ta tb a b) (g : b.Cleanable) (lives : Lives a)
 /-! ## One step from both -/
 
 /-- The events of a step, read by a strand, are alike where they all are. -/
-theorem filter_alike {l l' : List Event} (h : l.map Event.shape = l'.map Event.shape) (s : StrandId) :
-    EventsAlike (l.filter fun e => e.source == .strand s) (l'.filter fun e => e.source == .strand s) := by
-  have hk : ∀ e : Event, (e.key.source == StepSource.strand s) = (e.source == .strand s) := fun e => by
-    rw [Event.source_key]
-  refine eventsAlike_iff.mpr ?_
-  rw [shapes_filter (fun e => e.source == .strand s) hk l, shapes_filter (fun e => e.source == .strand s) hk l', h]
+theorem filter_alike {l l' : List Event} (h : shapes l = shapes l') (s : StrandId) :
+    EventsAlike (l.filter fun e => e.source == .strand s) (l'.filter fun e => e.source == .strand s) :=
+  (eventsAlike_iff.mpr h).source (.strand s)
 
 /-- Alike steps to machines with the same objects end the last handles of the
 same shared objects. -/
 theorem last_same (h : EventsAlike (stepEvents d d₁) (stepEvents x x₁)) (objects : ∀ o, d₁.obj? o = x₁.obj? o) :
-    lastSharedEnds d d₁ = lastSharedEnds x x₁ := by
-  unfold lastSharedEnds
-  simp only [objects]
-  generalize names : (fun e : Event => _) = f
-  have key : ∀ e : Event, f e.key = f e := by
-    intro e
-    subst names
-    obtain ⟨_, k, _, _⟩ := e
-    cases k <;> rfl
-  have through : ∀ l : List Event, l.filterMap f = (l.map Event.key).filterMap f := fun l => by
-    rw [List.filterMap_map]
-    exact congrArg (fun g => l.filterMap g) (funext fun e => (key e).symm)
-  exact (through _).trans ((congrArg (List.filterMap f) h.1).trans (through _).symm)
+    lastSharedEnds d d₁ = lastSharedEnds x x₁ :=
+  DrainedSquare.last_same h fun o _ => by rw [objects o]
 
 section
 variable [Code C P] {c : C} {env : Env} {src : StepSource}
@@ -346,7 +340,7 @@ theorem taken (premises : CleanupPremises c env) (reach : Reaches c env.unordere
     rw [trD, List.filter_append] at he
     rcases List.mem_append.mp he with old | new
     · exact dead_stays (invD.step stepD).life (livesD s e old o r kind)
-    · obtain ⟨e', he', al⟩ := (filter_alike shapes s).symm.mem new
+    · obtain ⟨e', he', al⟩ := (filter_alike shapes s).symm.mem new (congrArg EvKind.records kind)
       rw [after.objects o]
       refine goodX.lives s e' ?_ o r (al.kind kind (by simp))
       unfold strandEvents
@@ -361,13 +355,14 @@ theorem taken (premises : CleanupPremises c env) (reach : Reaches c env.unordere
     { store := after.store.root?, acts := after.store.acts, bindingEnds := after.bindingEnds,
       objects := after.objects, walks := after.walks,
       strands := fun s => by
-        rcases (after.strands s).out with ⟨hd, hx⟩ | ⟨_, _, _, hd, hx⟩ <;> rw [hd, hx]
+        rcases (after.strands s).out with ⟨hd, hx⟩ | ⟨_, _, _, _, hd, hx⟩ <;> rw [hd, hx]
         rfl
       counts := after.counts, members := after.members, record := after.record, ended := after.ended,
       shared := after.shared, hostDone := after.hostDone, ends := after.ends,
       events := fun s => by
         rw [readD.1 s, readX.1 s]
-        exact FrameReads.alike_append (h.events s) (filter_alike shapes s)
+        exact FrameReads.alike_append (h.events s) ((alike_unrecorded _).trans
+          ((filter_alike shapes s).trans (alike_unrecorded _).symm))
       cleanups := fun k => (readD.2 k).trans ((h.cleanups k).trans (readX.2 k).symm) }
   have events : EventsAlike (stepEvents d d₁) (stepEvents m.drain x₁) := by
     rw [StepCounts.stepEvents_append trD, StepCounts.stepEvents_append trX]
