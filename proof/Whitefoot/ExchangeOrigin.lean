@@ -268,7 +268,7 @@ theorem Site.ordinary_put (s : Site σ) {prior : SValuation → Prop}
   unfold PlaceAt.writing at made
   split at made
   · rename_i name via
-    cases made
+    rw [← Option.some.inj made]
     exact fun v hv cover => ((captured v hv cover).leftPlace.2 name via).2.1
   · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 made
     rw [← eq]
