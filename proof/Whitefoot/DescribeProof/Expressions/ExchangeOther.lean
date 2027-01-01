@@ -106,6 +106,17 @@ private theorem entry_nonempty {src : RangeSource} {idx : String → Option Int}
     · cases check
   · cases entry
 
+/-- A sparse entry consumes at least one slot, so an empty version
+path always passed the ordinary aggregate check. -/
+theorem exchange_empty_part {src : RangeSource}
+    (addr : rangeAddress σ S v src path = some (q,[])) :
+    ((S.rootVer src.root).bind (contentValue (evalAll σ v S))).any (·.partAt []) = true := by
+  obtain ⟨x, ver, check⟩ := (Option.any_eq_true _ _).1 (rangeAddress_spec addr).2
+  refine (Option.any_eq_true _ _).2 ⟨x,ver,?_⟩
+  rcases Bool.or_eq_true_iff.1 check with plain | entry
+  · exact plain
+  exact (entry_nonempty (Bool.and_eq_true_iff.1 entry).2 rfl).elim
+
 theorem exchange_backed {s u : Store} {h : Option Held} {src : RangeSource} {k : Path}
     (put : s.put p h = some u) (safe : p.covers q = true → p = q)
     (addr : rangeAddress σ S v src path = some (q,k))

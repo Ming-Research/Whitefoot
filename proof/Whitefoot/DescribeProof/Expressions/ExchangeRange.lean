@@ -327,4 +327,43 @@ theorem exchange_range_same (laws : StateLaws σ) {T : State σ} {a : ArrivalAt 
     exact Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨different,exchange_entry_part edit off ok⟩))
   exact Bool.or_eq_true_iff.2 (.inl (whole nil))
 
+/-- Both checks use the same path and the same intermediate store.
+Only a capture with recorded header locations needs a separate proof
+that its locations still contain the selection. -/
+theorem exchange_range_version (laws : StateLaws σ) {T : State σ} {a : ArrivalAt σ} {w : SValuation}
+    {old ref : String} {ty : σ.Ty} {steps : SPath} {t : RefTarget} {store : Store}
+    (wf : S.WellFormed = true)
+    (write : Wrote S T a w root old ty base p path (some (.owned y)))
+    (loc : w.place root = some base) (safe : p.covers q = true → p = q)
+    (put : a.store.put p (some (.owned y)) = some store)
+    (same : t.root = root) (other : (t.capture == .plain) = false)
+    (inside : heldWithin σ S w t (t.capture.source (S.canon ref)) = true)
+    (has_ : S.has (t.capture.source (S.canon ref)) = true)
+    (indices : ∀ x ∈ SPath.subscripts (t.capture.below ++ steps.canonical S.canon), S.has x = true)
+    (found : rangeAddress σ S w (S.rangeSource root (t.capture.source (S.canon ref)))
+      (t.capture.below ++ steps.canonical S.canon) = some (q,k))
+    (backed : slotBacked ((S.rootVer root).bind (contentValue (evalAll σ w S))) a.store q k = true)
+    (types : ∀ A, contentValue (evalAll σ w S) old = some A →
+      let name := t.capture.source (S.canon ref)
+      ExchangeChildTypes σ A path k (contentIndex (evalAll σ w S)) (t.capture.below ++ steps.canonical S.canon)
+        (S.tyOf name) (S.rangeSource root name) (w.place root)
+        ((S.projectionOf root).bind (contentIn (evalAll σ w S))) (contentIn (evalAll σ w S) name))
+    (whole : path = [] → y.partAt [] = true)
+    (within : (T.writeSource (T.locationsOf t) t.root (t.capture.source (T.canon ref))).locs ≠ [] →
+      heldWithin σ T w t (t.capture.source (T.canon ref)) = true) :
+    ExchangeVersion T w store ref t steps q := by
+  refine .inr ⟨other, ?held, k, ?address, ?slot⟩
+  case address =>
+    rw [same,write.rooted.canon]
+    exact exchange_range_same laws wf write loc safe has_ indices found types whole
+  case slot =>
+    rw [same]
+    exact exchange_same_backed write loc safe put found backed whole
+  by_cases empty : (T.writeSource (T.locationsOf t) t.root (t.capture.source (T.canon ref))).locs = []
+  · obtain ⟨_,now⟩ := Option.isSome_iff_exists.1 (write.keeps t.root (by rw [same,write.rootVer]; rfl))
+    unfold heldWithin
+    simp only [heldWithin_ordinary inside,now,Option.any_some,RangeSource.within,Bool.not_false]
+    exact Bool.and_eq_true_iff.2 ⟨rfl,Bool.or_eq_true_iff.2 (.inl (by rw [empty]; rfl))⟩
+  exact within empty
+
 end Kernel.DescribeProof

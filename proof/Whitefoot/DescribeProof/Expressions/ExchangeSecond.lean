@@ -281,7 +281,8 @@ theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (h : DescribePremises
         have none_ := modeless d (by rw [← same]; exact is)
         exact (other (capture.trans (by simp [none_]))).elim
   rw [← same] at found
-  obtain ⟨address,part⟩ := rangeAddress_spec found
+  have address := (rangeAddress_spec found).1
+  have part := exchange_empty_part found
   rw [c.memo,c.places] at address
   rw [c.memo] at part
   have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ mem
@@ -294,37 +295,19 @@ theorem ExchangePrefix.whole_points (c : ExchangePrefix u) (h : DescribePremises
   obtain rfl : V = u.y := Option.some.inj ((show V.at? [] = some V by simp [Owned.at?]).symm.trans at_)
   exact part
 
-theorem ExchangePrefix.address (c : ExchangePrefix u)
+/-- Version resolution depends on the captured operand and the actual
+first edit, including when that edit ended the reference. -/
+theorem ExchangePrefix.version (c : ExchangePrefix u)
     (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A)
-    {t : RefTarget} {g : Held} {tr ty : (R.setting src).Ty}
-    (one : ((c.T.perform u.c).targetsOf (c.T.perform u.c).nodes.length c.ref).filter
-      (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) = [t])
-    (value : contentIn (evalAll (R.setting src) c.z (c.T.perform u.c)) ((c.T.perform u.c).canon c.ref) = some g)
-    (type : (c.T.perform u.c).tyOf ((c.T.perform u.c).canon c.ref) = some tr)
-    (refer : (R.setting src).referent tr = some ty)
-    (sel : selectedPlace (R.setting src) c.b.store (contentIndex (evalAll (R.setting src) c.z (c.T.perform u.c)))
-      ty g (u.r.path.canonical (c.T.perform u.c).canon) = some u.q)
-    (valid : referenceValid (c.T.perform u.c) c.b c.z c.ref = true)
-    (resolves : TemporaryResolves (R.setting src) (c.T.perform u.c) c.z c.b c.ref) :
-    ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
-  refine ⟨fun _ bad => (nomatch bad), fun ref eq => ?_⟩
-  obtain rfl : c.ref = ref := Option.some.inj (c.via.symm.trans eq)
-  refine ⟨⟨t,one,?_⟩,valid,resolves⟩
+    {t : RefTarget}
+    (only : (c.T.targetsOf c.T.nodes.length c.ref).filter
+      (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
+    (place : throughPlace (R.setting src) c.T c.v u.endWalk.store c.ref t u.r.path = some u.q) :
+    ExchangeVersion (c.T.perform u.c) c.z c.b.store c.ref t u.r.path u.q := by
   obtain ⟨wf,acts⟩ := c.edge.formed h.accepts h.reads h.laws
   obtain ⟨form,_⟩ := RootTypes.formed_cons acts
-  obtain ⟨dest,second⟩ := c.named c.v c.before c.cv
-  obtain ⟨⟨tg,only,place⟩,_⟩ := second.2 c.ref c.via
+  have dest := (c.named c.v c.before c.cv).1
   obtain ⟨_,_,_,content,typed,_⟩ := HeldReferences.through_parts place
-  have carry : Carried c.T (c.T.perform u.c) c.v c.z :=
-    ⟨wf,c.write.wf.wellFormed,c.write.rooted.adds,c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],
-      fun _ _ => by rw [c.memo],c.took,c.places⟩
-  have agree := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans only
-  cases (List.cons.inj (one.symm.trans agree)).1
-  obtain ⟨mem,chosen⟩ := List.mem_filter.1 (show t ∈
-      ((c.T.perform u.c).targetsOf (c.T.perform u.c).nodes.length c.ref).filter
-        (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) by rw [one]; simp)
-  have tyEq : ((c.T.perform u.c).tyOf ((c.T.perform u.c).canon c.ref)).bind (R.setting src).referent =
-      some ty := by rw [type]; exact refer
   have priorMem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
     (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
   by_cases same : t.root = c.root
@@ -335,8 +318,8 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
     have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ priorMem
     have loc : c.z.place c.root = some c.base := by rw [c.places,c.cv.2.1,c.write.place]
     rcases Writes.throughPlace_at place with ⟨plain,was⟩ | ⟨other,_⟩
-    · refine through_ways chosen value tyEq sel ?_ (by rw [plain]; rfl)
-      rw [plain,ite_eq_left rfl,c.write.rooted.canon,same]
+    · refine .inl ⟨plain,?_⟩
+      rw [c.write.rooted.canon,same]
       rw [same] at was
       refine exchange_plain_address h.laws wf c.cv c.write c.memo c.places srcs.live.aligned led u.safe settled
         (by simpa using plain) same sel' got (fun x hx => ?_) was
@@ -347,7 +330,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
     · have ne : t.capture ≠ .plain := by simpa using other
       have holds : c.z.holds = c.v.holds := by funext x; unfold SValuation.holds; rw [c.took]
       have old := (Writes.throughPlace_val c.places holds c.memo u.endWalk.store c.ref t u.r.path).trans place
-      rcases Writes.throughPlace_at old with ⟨bad,_⟩ | ⟨_,inside,k,addr⟩
+      rcases Writes.throughPlace_backed old with ⟨bad,_⟩ | ⟨_,inside,k,addr,backed⟩
       · exact (ne (by simpa using bad)).elim
       have has_ : c.T.has (t.capture.source (c.T.canon c.ref)) = true := by
         cases capture : t.capture with
@@ -369,22 +352,50 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
               exact List.mem_append_left _ hx)))
           | _ => rw [capture] at hx; cases hx
         · exact (known_subscripts (selectedPlace_indexed sel')).2 x hx
-      rw [same] at addr
+      rw [same] at addr backed
       have off := exchange_lands c.write.lands (Writes.rangeAddress_lands loc addr) u.safe
-      refine FormsProof.through_led ne chosen value tyEq sel ?_ ?_
-      · rw [same,c.write.rooted.canon,exchange_range_same h.laws wf c.write loc u.safe has_ indices addr
-          (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
-            (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
-          (fun nil => c.whole_points h nil only same ne (writable_ordinary writable) content' typed' settled.at_ addr)]
-        rfl
-      let U := c.T.perform u.c
-      by_cases empty : (U.writeSource (U.locationsOf t) t.root (t.capture.source (U.canon c.ref))).locs = []
-      · obtain ⟨new,now⟩ := Option.isSome_iff_exists.1 (c.write.keeps t.root (by rw [same,c.write.rootVer]; rfl))
-        unfold heldWithin
-        simp only [heldWithin_ordinary inside,now,Option.any_some,RangeSource.within,Bool.not_false]
-        exact Bool.and_eq_true_iff.2 ⟨rfl,Bool.or_eq_true_iff.2 (.inl (by unfold U at empty; rw [empty]; rfl))⟩
-      exact srcs.within t one same ne inside empty
-  exact exchange_other_address (b := c.b) wf c.write c.memo c.places c.took c.put u.safe same priorMem place chosen value tyEq sel
+      apply exchange_range_version (ref := c.ref) (steps := u.r.path) h.laws wf c.write loc u.safe c.put same other inside has_ indices addr backed
+        (fun _ _ => exchange_capture_types h.laws srcs.live.aligned led c.memo settled ne content'
+          (by rw [typed']; exact refer') sel' got loc c.write.lands addr off)
+        (fun nil => c.whole_points h nil only same ne (writable_ordinary writable) content' typed' settled.at_ addr)
+      have carry : Carried c.T (c.T.perform u.c) c.v c.z :=
+        ⟨wf,c.write.wf.wellFormed,c.write.rooted.adds,c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],
+          fun _ _ => by rw [c.memo],c.took,c.places⟩
+      exact srcs.within t ((filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans only)
+        same ne inside
+  exact exchange_other_version_at (b := c.b) wf c.write c.memo c.places c.took c.put u.safe same priorMem place
+
+theorem ExchangePrefix.address (c : ExchangePrefix u)
+    (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A)
+    {t : RefTarget} {g : Held} {tr ty : (R.setting src).Ty}
+    (one : ((c.T.perform u.c).targetsOf (c.T.perform u.c).nodes.length c.ref).filter
+      (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) = [t])
+    (value : contentIn (evalAll (R.setting src) c.z (c.T.perform u.c)) ((c.T.perform u.c).canon c.ref) = some g)
+    (type : (c.T.perform u.c).tyOf ((c.T.perform u.c).canon c.ref) = some tr)
+    (refer : (R.setting src).referent tr = some ty)
+    (sel : selectedPlace (R.setting src) c.b.store (contentIndex (evalAll (R.setting src) c.z (c.T.perform u.c)))
+      ty g (u.r.path.canonical (c.T.perform u.c).canon) = some u.q)
+    (valid : referenceValid (c.T.perform u.c) c.b c.z c.ref = true)
+    (resolves : TemporaryResolves (R.setting src) (c.T.perform u.c) c.z c.b c.ref) :
+    ({u.r with root := none} : PlaceAt).Is (c.T.perform u.c) c.b c.z u.q := by
+  refine ⟨fun _ bad => (nomatch bad), fun ref eq => ?_⟩
+  obtain rfl : c.ref = ref := Option.some.inj (c.via.symm.trans eq)
+  refine ⟨⟨t,one,?_⟩,valid,resolves⟩
+  obtain ⟨wf,_⟩ := c.edge.formed h.accepts h.reads h.laws
+  have second := (c.named c.v c.before c.cv).2
+  obtain ⟨⟨tg,only,place⟩,_⟩ := second.2 c.ref c.via
+  obtain ⟨_,_,_,content,typed,_⟩ := HeldReferences.through_parts place
+  have carry : Carried c.T (c.T.perform u.c) c.v c.z :=
+    ⟨wf,c.write.wf.wellFormed,c.write.rooted.adds,c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],
+      fun _ _ => by rw [c.memo],c.took,c.places⟩
+  have agree := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans only
+  cases (List.cons.inj (one.symm.trans agree)).1
+  obtain ⟨_,chosen⟩ := List.mem_filter.1 (show t ∈
+      ((c.T.perform u.c).targetsOf (c.T.perform u.c).nodes.length c.ref).filter
+        (RefTarget.selected c.z (evalAll (R.setting src) c.z (c.T.perform u.c))) by rw [one]; simp)
+  have tyEq : ((c.T.perform u.c).tyOf ((c.T.perform u.c).canon c.ref)).bind (R.setting src).referent =
+      some ty := by rw [type]; exact refer
+  exact (exchange_selected (path := u.r.path) chosen value tyEq sel).2 (c.version h srcs only place)
 
 /-- The elements of the run the second operand goes through are slots of
 one place, whether or not a binding holds the run. -/
