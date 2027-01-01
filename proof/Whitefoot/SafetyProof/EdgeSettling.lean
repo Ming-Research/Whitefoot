@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.MemberResults
+public import Whitefoot.SafetyProof.MemberReturnRows
 public import Whitefoot.DescribeProof.Forms.Routes
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.ConcurrencyProof.ObjectEvents
@@ -295,6 +296,40 @@ theorem MemberReturns.of_selected {env : Env} {start : EntryStart} {received : s
       rows i lt, tails i lt same under k rs atEnd ret⟩
 
 #print axioms MemberReturns.of_selected
+
+/-- Read a pending return through the ownership projection, including
+when a call member on another strand prevents a plain stack reading. -/
+theorem MemberReturns.of_projected {env : Env} {start : EntryStart} {received : start.Formed}
+    (wit : Witness R) (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m)
+    (earlier :
+      letI := R.bodyTypes src
+      let A := wit.realized src env start received
+      ∀ u n later, u :: n :: later <:+ xs → u.strand? s = n.strand? s →
+        ∀ under k rs atEnd, FrameReturns R src (n :: later) s under n later k rs atEnd →
+        RowsRealizeAt A.code A.env A.tc A.pr A.prog A.nodeOf A.val n ∧
+        InOrder.Stood A.nodeOf A.prog n ∧ DecisionEndsAt A.run n k ∧
+        ∃ clock ord goes, (InOrder.run A clock ord goes).ReachedWith (fun _ => True)
+          (InOrder.project clock A.nodeOf n)) :
+    MemberReturns R src m xs s f := by
+  letI := R.bodyTypes src
+  let A := wit.realized src env start received
+  constructor
+  intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
+    under k rs ret t evs ran _ v w ys _ _ _
+  subst prior
+  obtain ⟨rows, stood, tail, clock, ord, goes, reach⟩ := earlier u n later prev same under k rs atEnd ret
+  have sub := (List.suffix_cons u (n :: later)).trans (prev.trans (List.suffix_cons m xs))
+  have startAt := newest_reached (execution_suffix _ n later ex sub)
+  have ordered := none_.before startAt (ObjectsMade.reaches_between xs m ex sub)
+  obtain ⟨live, st, lookup, _, pending, mode, fs, frames⟩ := ret.ready
+  have eqSt := Option.some.inj (lookup.symm.trans ret.running)
+  subst st
+  have running : OrderedFrame A.code A.env n s under k :=
+    ⟨⟨startAt, live, ret.running, pending, mode, fs, frames⟩, ordered⟩
+  exact ReturnSeparation.of_projected reach running rows stood (rs := rs) (t := t) ran tail
+
+#print axioms MemberReturns.of_projected
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: xs))
