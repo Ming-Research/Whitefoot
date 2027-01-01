@@ -5534,7 +5534,7 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
     ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves,
-    savedAfter_none (by cases r <;> rfl), fun _ => by cases r <;> rfl⟩
+    markKept_none (by cases r <;> rfl), fun _ => by cases r <;> rfl⟩
   case leaves =>
     intro g eq
     obtain rfl : o 9 = g := Option.some.inj eq

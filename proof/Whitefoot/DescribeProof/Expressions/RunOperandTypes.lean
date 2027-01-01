@@ -665,7 +665,7 @@ private theorem run_typed
   have rowC := reached_renamed (st.applyAll (bs ++ ls ++ us)).canon (st.applyAll (bs ++ ls ++ us)).canon pathNe reachG
   rw [split] at rowC
   have typedBase := known_base (T := T) (e := last) h.types tables.within law here
-    (i := (st.applyAll (bs ++ ls ++ us)).canon i) (tail := more.canonical (st.applyAll (bs ++ ls ++ us)).canon) rowC
+    (i := (st.applyAll (bs ++ ls ++ us)).canon i) (tail := SPath.canonical more (st.applyAll (bs ++ ls ++ us)).canon) rowC
     (fun e => pathNe (StateProof.canonical_nil e)) sel3
     (unindexed_canonical fields _) ((pathTy_canonical _ _ _).trans leadsF) ((pathTy_canonical _ _ _).trans leadsL) elemU
     slotEq over (fun u same => by rw [size_canonical]; exact deep u same) ((left _ after3.store).above overB)
@@ -720,6 +720,9 @@ theorem runs_typed
     (content : contentIn (evalAll (R.setting src) v (st.applyAll (as ++ tail)))
       ((st.applyAll (as ++ tail)).canon name) = some (.range rb elems rks)) :
     ElementsTyped (R.cells src) (R.ownType src) placeTy T last target zp elems pl := by
+  have law := CountRows.cells_lawful ((h.runsAt free reach).owned).1
+  induction depth using Nat.strongRecOn generalizing name above rest step run as tail made zp tr target rb elems rks with
+  | ind depth ih =>
   have original := formed
   obtain ⟨_, begin_⟩ := begin_
   cases depth with
@@ -766,7 +769,8 @@ theorem runs_typed
   -- the base goes on from another run
   clear single_ original
   have before : RunStart run.base.prod x front s1 rest1 :=
-    RunStart.of_place parts.base (baseKids.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) is_)) cut
+    RunStart.of_place parts.base (baseKids.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) is_))
+      (by rw [← is_]; exact cut)
   subst is_ acts_ whole
   rw [baseProd] at before borrows1 formed1
   have elem := begin_.index range1 range
@@ -869,12 +873,11 @@ theorem runs_typed
   have split2 : (as1 ++ bs1 ++ ls ++ us ++ form) ++ tail = as1 ++ (bs1 ++ ls ++ us ++ form ++ tail) := by
     simp only [List.append_assoc]
   rw [split2] at edge taken0 covers content1
-  obtain ⟨el1, elemR, each⟩ := runs_typed (depth := depth) places forms entries selections h free reach ready found plain
-    given listed map types rooted back atom mem origin refers single measure descriptor key
+  obtain ⟨el1, elemR, each⟩ := ih depth (by omega)
     (above := front) (step := s1) (rest := (k1 :: mid1) ++ step :: rest)
-    (kids.trans (by simp only [List.append_assoc, List.cons_append])) scope ⟨_, before⟩ range1 borrows1 formed1 tails1
+    (kids.trans (by simp only [List.append_assoc, List.cons_append])) ⟨_, before⟩ range1 borrows1 formed1 tails1
     (fun act mem => (allEmpty.append tailEmpty) act (by rw [split2]; exact List.mem_append_right _ mem))
-    edge placed taken0 begins holds covers there live tables roots rootsLast tags left at_ expr1 refers1 content1
+    edge taken0 covers expr1 refers1 content1
   refine ⟨el, elemT, fun i more y split memY over deep => ?_⟩
   obtain ⟨n, slotEq⟩ := slots y memY
   have overP : p1.covers pl = true := by
@@ -908,8 +911,6 @@ theorem runs_typed
     obtain rfl := List.mem_singleton.1 mem
     exact typed1) goes leadsR ((left _ after3.store).above overP)
   exact slots_typed h.types tables.within law typedP elem1 ⟨n, slotEq⟩
-termination_by depth
-decreasing_by omega
 
 /-- An operand below range steps: the type of its path is the one chapter 7 has at its place,
 in a store of the row with the same types of roots and the same tags above the place. -/
@@ -976,7 +977,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     cases first with
     | index j =>
       have split : (SStep.index ((st.applyAll (as ++ tail)).canon j) ::
-        tail_.canonical (st.applyAll (as ++ tail)).canon : SPath) = .index i :: more := split
+        SPath.canonical tail_ (st.applyAll (as ++ tail)).canon : SPath) = .index i :: more := split
       obtain ⟨_, rfl⟩ := List.cons.inj split
       refine each j tail_ y path memY (selected_over goes) fun u same => ?_
       rw [selected_size h.types tables.within same goes, size_canonical]

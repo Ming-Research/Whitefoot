@@ -583,7 +583,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [Bool.and_eq_true] at c
       obtain ⟨⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩ := c
       exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5, c6,
-        leavesB_sound c7, savedAfter_none rfl, fun _ => rfl⟩
+        leavesB_sound c7, markKept_none rfl, fun _ => rfl⟩
     · cases h
   | through ref place w ver =>
     simp only [takeAct] at h
@@ -601,7 +601,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
           exact List.mem_singleton.mpr rfl
         obtain ⟨hm, sel⟩ := List.mem_filter.mp hm
         exact ⟨t, p, written st v w, hm, sel, ht, .inl c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3,
-          c4, c5, resolvesB_sound c6, leavesB_sound c7, savedAfter_none rfl, fun _ => rfl⟩
+          c4, c5, resolvesB_sound c6, leavesB_sound c7, markKept_none rfl, fun _ => rfl⟩
       · cases h
     · cases h
   | declare y root x ver =>

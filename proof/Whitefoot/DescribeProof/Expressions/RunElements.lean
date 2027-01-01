@@ -308,6 +308,7 @@ theorem refPart_of_run (laws : StateLaws σ) (wf : S.WellFormed = true) {name re
     isVal_iff.2 ⟨_, _, node?_of_mem (wf_parts well.wellFormed).1 node, rfl⟩
   have at_ := Writes.throughPlace_at through
   have source : (S.tyOf (S.canon ref)).bind σ.referent = some target := by rw [typed', Option.bind_some, refers]
+  have asPart := isPart
   unfold State.partTarget at isPart
   obtain ⟨ver', hr', eq⟩ := Option.map_eq_some_iff.1 isPart
   obtain rfl := Option.some.inj (hr.symm.trans hr')
@@ -339,7 +340,7 @@ theorem refPart_of_run (laws : StateLaws σ) (wf : S.WellFormed = true) {name re
       obtain ⟨_, _, same⟩ := (Option.any_eq_true _ _).1 full
       obtain ⟨ub, refersB, _⟩ := (Option.any_eq_true _ _).1 same
       refine ⟨ub, refersB, ?_, fun h given => ?_⟩
-      · rw [RootTypes.pathTy_canonical]
+      · rw [pathTy_canonical]
         exact any_typed laws full refersB
       · subst eq
         exact given_part (par := S.canon ref) (below := SPath.canonical (.index i :: rest) S.canon) (t := { tg with
@@ -349,7 +350,7 @@ theorem refPart_of_run (laws : StateLaws σ) (wf : S.WellFormed = true) {name re
     tyOf_of_mem (wf_parts well.wellFormed).1 node, fun h content => holds h ?_⟩
   refine given_of_node wf well.wellFormed q.adds.nodes node (output.2 name isVal).symm
     (partTarget_ok (wellFormed_iff.1 wf) isRef sub) ?_ content
-  rw [filter_changed changed, one, List.filterMap_cons_some isPart]
+  rw [filter_changed changed, one, List.filterMap_cons_some asPart]
   rfl
 
 /-- A run taken of a reference to one place has slots of that place for its elements. -/
@@ -422,9 +423,9 @@ theorem run_below_run (laws : StateLaws σ) (wf : S.WellFormed = true) {inner ba
       ∀ h, contentIn (evalAll σ w N) name = some h → h = .range b es js := by
   obtain ⟨formedA, rest⟩ := Bool.and_eq_true_iff.1 good
   have formedB := (Bool.and_eq_true_iff.1 rest).1
-  obtain ⟨c1, mid, one, two⟩ := taken_split [.refPart base inner path baseTy] taken
-  obtain ⟨u, batchB, before, _, freshB, stepB, outB⟩ := from_one two w holds
-  obtain ⟨v0, batchA, _, _, _, stepA, outA⟩ := from_one one u before
+  obtain ⟨c1, mid, one, two⟩ := FormsProof.taken_split [.refPart base inner path baseTy] taken
+  obtain ⟨u, batchB, before, _, freshB, stepB, outB⟩ := FormsProof.from_one two w holds
+  obtain ⟨v0, batchA, _, _, _, stepA, outA⟩ := FormsProof.from_one one u before
   have addsA := perform_addsWF laws (wellFormed_iff.1 wf) _ formedA
   have wfA : (S.perform (.refPart base inner path baseTy)).WellFormed = true := wellFormed_iff.2 addsA.2
   have addsB := perform_addsWF laws addsA.2 _ formedB
