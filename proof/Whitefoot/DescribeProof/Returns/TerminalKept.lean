@@ -76,9 +76,12 @@ private theorem child_kept {o : ObservationPath} {base q r : Path} {el : σ.Ty} 
       exact tne (List.append_eq_nil_iff.1 (List.self_eq_append_right.1 e)).1
     cases here : a.at? q with
     | none =>
-      unfold headIn at head
-      rw [here, Option.map_none] at head
-      rw [Option.map_eq_none_iff.1 head]
+      have gone : (b.at? q).map (fun w => (w.tag?, w.partCount)) = none := by
+        refine Eq.trans head ?_
+        show (a.at? q).map (fun w => (w.tag?, w.partCount)) = none
+        rw [here]
+        rfl
+      rw [Option.map_eq_none_iff.1 gone]
       rw [here] at mem
       exact ⟨x, mem, terminal, rfl⟩
     | some c =>
@@ -417,7 +420,7 @@ theorem unmeasured_backed : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty)
         rw [step_index idx z o base ty el w projected he] at h
         rcases List.mem_append.1 h with h | h
         · exact words_backed x h
-        · cases slot : slotOf σ projected ty w z with
+        · cases slot : StateProof.slotOf σ projected ty w z with
           | none =>
             rw [slot] at h
             rw [List.mem_singleton.1 h]
@@ -499,8 +502,7 @@ theorem region_each (row : RowRegion) (eval : Term → Option Int) : .every ∉ 
     | field => cases eq
     | payload => cases eq
     | index x =>
-      dsimp only at eq
-      cases eval (.name x) <;> cases eq
+      cases he : eval (.name x) <;> simp [he] at eq
   intro mem
   unfold RowRegion.region at mem
   rcases List.mem_append.1 mem with mem | mem
