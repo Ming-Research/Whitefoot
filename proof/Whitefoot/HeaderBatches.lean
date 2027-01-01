@@ -201,6 +201,24 @@ theorem selection_plain (k : PlaceKind) (i : Nat) (r : ScopedRead) : Plain (r.ob
   unfold ScopedRead.obligation
   split <;> exact nofun
 
+/-- An obligation of a batch is one the invariant owes alone, but for its number. -/
+theorem owed_alone {k : PlaceKind} {o : Obligation} : ∀ {ss : List Stated} {n : Nat}, o ∈ owedFrom k n ss →
+    ∃ s ∈ ss, ∃ o' ∈ owedFrom k 0 [s], Plain o ∧ Plain o' ∧ ∀ st : SiteState src, rowDerives st o = rowDerives st o'
+  | [], _, mem => by cases mem
+  | s :: ss, n, mem => by
+    rcases List.mem_append.1 mem with here | later
+    · rcases List.mem_append.1 here with sel | last
+      · obtain ⟨r, from_, rfl⟩ := List.mem_map.1 sel
+        refine ⟨s, List.mem_cons_self, r.obligation k 0, List.mem_append_left _ (List.mem_append_left _
+          (List.mem_map.2 ⟨r, from_, rfl⟩)), selection_plain _ _ r, selection_plain _ _ r, fun st => ?_⟩
+        unfold ScopedRead.obligation
+        split <;> rfl
+      · obtain rfl := List.mem_singleton.1 last
+        exact ⟨s, List.mem_cons_self, .holds k 0 s none,
+          List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.2 rfl)), nofun, nofun, fun _ => rfl⟩
+    · obtain ⟨s', among, rest⟩ := owed_alone later
+      exact ⟨s', List.mem_cons_of_mem _ among, rest⟩
+
 private theorem all_same {α : Type} {f g : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.all f = l.all g
   | [], _ => rfl
   | x :: l, each => by
@@ -222,10 +240,14 @@ theorem transfer_agrees {derive derive' : SiteState src → Obligation → Bool}
         derive st (.holds .headerInvariant 0 (.rel (.cmp .le (.name x) (.name y))) none) =
           derive' st (.holds .headerInvariant 0 (.rel (.cmp .le (.name x) (.name y))) none) :=
       fun st x y => plain st _ nofun
+    have batch : ∀ st : SiteState src, h.batch.all (derive st) = h.batch.all (derive' st) := fun st =>
+      all_same fun o mem => by
+        obtain ⟨_, _, _, _, owes, _⟩ := owed_alone (src := src) mem
+        exact plain st o owes
     have same : ∀ st : SiteState src, header _ derive st h = header _ derive' st h := by
       intro st
       unfold header headerValues
-      simp only [ends]
+      simp only [ends, batch]
     simp only [siteTransfer, siteTransferRule, same]
   | invariant q acts inv site =>
     cases found : lookup q with
@@ -386,24 +408,6 @@ theorem walk_whole (stable : underived src fn m c final = final) (mine : ∀ x �
 
 /-! ## What the table gives of the invariants kept -/
 
-/-- An obligation of a batch is one the invariant owes alone, but for its number. -/
-theorem owed_alone {k : PlaceKind} {o : Obligation} : ∀ {ss : List Stated} {n : Nat}, o ∈ owedFrom k n ss →
-    ∃ s ∈ ss, ∃ o' ∈ owedFrom k 0 [s], Plain o ∧ Plain o' ∧ ∀ st : SiteState src, rowDerives st o = rowDerives st o'
-  | [], _, mem => by cases mem
-  | s :: ss, n, mem => by
-    rcases List.mem_append.1 mem with here | later
-    · rcases List.mem_append.1 here with sel | last
-      · obtain ⟨r, from_, rfl⟩ := List.mem_map.1 sel
-        refine ⟨s, List.mem_cons_self, r.obligation k 0, List.mem_append_left _ (List.mem_append_left _
-          (List.mem_map.2 ⟨r, from_, rfl⟩)), selection_plain _ _ r, selection_plain _ _ r, fun st => ?_⟩
-        unfold ScopedRead.obligation
-        split <;> rfl
-      · obtain rfl := List.mem_singleton.1 last
-        exact ⟨s, List.mem_cons_self, .holds k 0 s none,
-          List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton.2 rfl)), nofun, nofun, fun _ => rfl⟩
-    · obtain ⟨s', among, rest⟩ := owed_alone later
-      exact ⟨s', List.mem_cons_of_mem _ among, rest⟩
-
 /-- **Each invariant a header keeps is derived in the table itself**, in the
 state on entering the loop and in each next-header input. -/
 theorem kept_batches {e : SPt} {acts : List (Act (siteStateSetting src))} {h info : HeaderInfo}
@@ -534,7 +538,7 @@ theorem kept_accepted {c : SrcCode (siteStateSetting src)} {e : SPt} {acts : Lis
       (siteStatesOf (enterAlone src fn c m) (siteDerivationFor src (enterAlone src fn c m))).lookup q = some t ∧
       s = siteActs t back) :
     headerRejection (siteDerivationFor src (enterAlone src fn c m)) info (siteActs st acts) nexts = none := by
-  rw [entered_without] at *
+  rw [entered_without] at ordered inside edge at_ from_ ⊢
   have stable := headers_stable src fn m (m.code fn c) []
   have mine : ∀ x ∈ undrawn src fn m (m.code fn c) (innerInvariants fn m (m.code fn c) + 1) [],
       m.holds fn x.1 = true := by
