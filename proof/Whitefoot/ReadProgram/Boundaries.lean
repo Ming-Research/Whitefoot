@@ -57,7 +57,7 @@ reads of the invariants a type carries. A constant's name in a clause is that
 of the source, which no binding has. -/
 @[reducible] def Built.typeSys (b : Built) : TypeSys Ty :=
   L3.typeSys b.inv fun t x requirement =>
-    (b.carrying.carries (.owned t)).flatMap (Lifted.reads b.constantNames x requirement)
+    (b.carrying.carries (.owned t)).flatMap (Lifted.reads b.constantNames (t matches .run ..) x requirement)
 
 /-! ## The functions the build supplies -/
 

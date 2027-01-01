@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.Delivery
 public import Whitefoot.Prelude.LinkedSource
-public import Whitefoot.ReadProgram.Callables
+public import Whitefoot.ReadProgram.Carries
 
 /-!
 # The functions with no source body that a program calls (FN-2, FN-6, PRE-1)
@@ -25,31 +25,14 @@ namespace Kernel.ReadProgram
 open Modules (DeclRef Inst FileId ModId DeclView CallW)
 open ReadRecords (Unread child? nodeSpan)
 
-/-- The relations' setting of the program's types and constants, which is all
-that reading the measure of a clause asks for. -/
-def Built.relationInput (b : Built) : ChapterInput where
-  inv := b.inv
-  symbolicLayout _ := (1, 1)
-  order := {}
-  consts := constantTable b.constants
-  rowPaths _ _ := []
-  rowWrites _ := []
-  rowOp _ := none
-  constructed _ _ := none
-  rowRefs _ := []
-  component _ := []
-  Carried := Empty
-  carries _ := []
-  carriedClause := Empty.elim
-  accessible _ _ := true
-  partDepth := 0
-
-/-- The names of the program's constants in the source. -/
-def Built.constantNames (b : Built) : List String := b.constants.map (constantName ·.id)
+/-- The setting of the program's relations with the invariants its types carry, as the
+states have it. -/
+def Built.contractSetting (b : Built) : RelSetting :=
+  { b.relationInput.relSetting with Carried := Lifted MT, carries := fun t => b.carrying.carries t }
 
 /-- The boundary chapter 9 reads of a function of the program. -/
 def Built.boundary? (b : Built) (c : Callable) : Option (Boundary Ty RelClause) :=
-  c.boundary b.relationInput.relSetting some b.constantNames
+  c.boundary b.parts b.contractSetting some b.constantNames
 
 /-! ## The calls -/
 

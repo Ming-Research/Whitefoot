@@ -29,7 +29,7 @@ local instance : TypeSys Ty where
   variants _ := none
   resultParts _ := none
   step _ _ := none
-  invariantReads t x requirement := carriedReads base inputs [] t x requirement
+  invariantReads t x requirement := carriedReads base inputs [] (t matches .arr _) t x requirement
 
 def param (name : String) (type : Ty) (mode : PassMode := .ref) : BoundaryParam Ty := { name, mode, type }
 
@@ -166,7 +166,7 @@ def types (carries : Bool) : TypeSys Whitefoot.Ty where
   step _ _ := none
   invariantReads t x requirement :=
     if carries && t == zeroes then
-      Lifted.reads [] x requirement (⟨[], zeroes, 0, CarryProbe.zero⟩ : Lifted Whitefoot.Ty)
+      Lifted.reads [] false x requirement (⟨[], zeroes, 0, CarryProbe.zero⟩ : Lifted Whitefoot.Ty)
     else []
 
 def helper (first second : String) : Boundary Whitefoot.Ty RelClause :=

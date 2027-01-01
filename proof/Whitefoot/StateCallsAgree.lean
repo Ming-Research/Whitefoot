@@ -20,9 +20,9 @@ two that both views name the same parameters, row entries and regions, and contr
 that agree.
 The paths of the two are compared by the tokens that write them, as `RowsRead`
 compares the rows, and the entries also by what each selects.
-A contract's reads agree up to what EFF-5's path covers: a state also reads the length
-that a subscript is below, and of a value whose variant a carried invariant tests the tag
-alone (`contractsAgree`).
+A contract's reads are compared by what a write may spare: a state also reads the length
+that a subscript is below, and of a value whose variant a clause tests the tag alone
+(`sparedAlong`).
 -/
 
 @[expose] public section
@@ -31,17 +31,6 @@ alone (`contractsAgree`).
 namespace Kernel
 
 /-! ## Paths by the tokens that write them -/
-
-/-- The tokens that write a suffix of an effect path [EFF-1]. -/
-def EffStep.rowTokens : EffStep → List String
-  | .dot f => [".", f]
-  | .payload v f => [".", v, ".", f]
-  | .index i => ["[", i, "]"]
-  | .range lo hi => ["[", lo, "..", hi, "]"]
-
-/-- The tokens that write the steps of a path of chapter 9's. -/
-def stepTokens (steps : List RStep) : List String :=
-  (steps.flatMap RStep.spell).flatMap EffStep.rowTokens
 
 /-- EFF-1 compares reads at the descriptor word supporting the measure.
 The original region still gives the spelling and the value of a page count. -/
@@ -108,7 +97,7 @@ theorem formalReads_postconditions (sig : EntrySig σ) (x : String) :
 /-- What EFF-5 reads of a position of a contract read, as the states' view
 decides whether to keep it (`ReadUse.keepPosition`). -/
 def ReadUse.position (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadUse) (t : Term) : PosFacts :=
-  { values := [t], boundOrResult := t.names.any fun x => x == d.result || u.scope.any (·.var == x),
+  { values := [t], boundOrResult := t.names.any fun x => (!req && x == d.result) || u.scope.any (·.var == x),
     inRequirement := req, closedArithmetic := t.positionArithmetic σ d.byValue }
 
 /-- A position is kept in one view exactly where it is in the other. -/
@@ -208,27 +197,14 @@ its referent [REL-3]. -/
 def writtenSig (d : Tree) (sig : EntrySig σ) : EntrySig σ :=
   { sig with ctx := writtenCtx d sig }
 
-/-- A path `q` of the states' that reads a value's tag alone: a variant's name with no
-field after it (`Rel.readUses`). -/
-def tagPath (q : List String) : Bool := q.getLast? == some ""
-
 /-- Whether a write that spares what chapter 9 compares along `p` spares what a state
-reads along `q`: the paths are one; or `q` reads a length or a tag at or below `p`; or
-`p` goes on into the payload whose tag `q` reads. A length that chapter 9 takes as
-captured, so that it compares no write with it, is one the state takes so. -/
-def comparedAlong (p q : Bool × List String) : Bool :=
-  (!p.1 || q.1) && (p.2 == q.2 || ((q.2.getLast? == some "len" || tagPath q.2) && p.2.isPrefixOf q.2) ||
-    (tagPath q.2 && q.2.dropLast.isPrefixOf p.2))
+reads along `q` (`sparedAlong`). A length that chapter 9 takes as captured, so that it
+compares no write with it, is one the state takes so. -/
+def comparedAlong (p q : Bool × List String) : Bool := (!p.1 || q.1) && sparedAlong p.2 q.2
 
-/-- Whether a state that reads along `q` reads what chapter 9 compares along `p`: the
-paths are one, with the length captured in both or in neither, or `q` reads the tag of
-the value at `p`, which is all a test of a variant reads of it. -/
-def readAlong (q p : Bool × List String) : Bool :=
-  p == q || (!p.1 && tagPath q.2 && p.2.isPrefixOf q.2 && q.2.length == p.2.length + 4)
-
-/-- The contract reads `qs` of the states and `ps` of chapter 9 name one another. -/
-def contractsAgree (qs ps : List (Bool × List String)) : Bool :=
-  (qs.all fun q => ps.any fun p => comparedAlong p q) && ps.all fun p => qs.any fun q => readAlong q p
+/-- Chapter 9 compares, along `ps`, what the states read along `qs`. -/
+def contractsCompared (qs ps : List (Bool × List String)) : Bool :=
+  qs.all fun q => ps.any fun p => comparedAlong p q
 
 /-- Whether a state takes the parameter `p` for a reference to a run: one of
 TYPE-8's range kinds, or a reference to the entries of a map that a key set
@@ -288,11 +264,11 @@ setting's.
   from a declaration with such an entry (`RowsRead`), though EFF-2 asks a
   function that reads the length of a segment for `reads(s[i].len)`. The reading
   of a program owes the clause (#762).
-- `contract`: below each reference parameter the paths EFF-5 compares as
-  contract reads are those of the clauses the declaration writes and of the
-  invariants its parameters take. Beside those a state reads only the lengths and the
-  tags on the way to them, and of a value whose variant a carried invariant tests the tag alone
-  (`contractsAgree`). -/
+- `contract`: below each reference parameter, a write that spares the paths EFF-5
+  compares as contract reads spares each read that a state makes of the clauses the
+  declaration writes and of the invariants its parameters take (`contractsCompared`).
+  A chapter 9 that compared more would refuse a call, and no proof asks that it does
+  not. `Fixtures/CarriedReads.lean` compares the two lists in both directions. -/
 structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) : Prop where
   params : b.params.map (·.name) = (readFn d).params
   modes : ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
@@ -305,7 +281,7 @@ structure BoundaryRead [TypeSys T] [ContractReads K] (d : Tree) (sig : EntrySig 
   writes : b.rowEntries .writes = writtenEffects d "writes"
   regions : b.regionsRead σ (readFn d).name = true
   contract : ((readFn d).refParams.all fun x =>
-    contractsAgree ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true
+    contractsCompared ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true
 
 instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
     Decidable (BoundaryRead d sig tyOf b) :=
@@ -320,7 +296,7 @@ instance [TypeSys T] [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : Ent
       (b.rowEntries .reads = writtenEffects d "reads") ∧ (b.rowEntries .writes = writtenEffects d "writes") ∧
       (b.regionsRead σ (readFn d).name = true) ∧
       ((readFn d).refParams.all fun x =>
-        contractsAgree ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true)
+        contractsCompared ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true)
     ⟨fun ⟨a, b, c, d, e, f, g, h, i⟩ => ⟨a, b, c, d, e, f, g, h, i⟩,
       fun ⟨a, b, c, d, e, f, g, h, i⟩ => ⟨a, b, c, d, e, f, g, h, i⟩⟩
 
@@ -428,11 +404,10 @@ private theorem agree_of {d : Tree} (hd : d ∈ src.decls) (hp : d.prod = "fn_de
       rw [← at_.params]
       exact List.mem_map.mpr ⟨p, hp', rfl⟩
     have same := List.all_eq_true.mp at_.contract p.name isRef
-    have sub := (Bool.and_eq_true_iff.mp same).1
     have inWritten : path ∈ (writtenSig d sig).contractPaths p.name :=
       EntrySig.contractPaths_mono (sig := sig') (sig' := writtenSig d sig) contract
         params (positions p.name isParam) path hpath
-    exact List.any_eq_true.mp (List.all_eq_true.mp sub path inWritten)
+    exact List.any_eq_true.mp (List.all_eq_true.mp same path inWritten)
 
 /-- Chapter 9's boundary of a function agrees with the signature the symbolic
 code enters it by, and with the one its calls are compared by. -/

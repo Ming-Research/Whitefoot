@@ -100,7 +100,7 @@ theorem outcomesOfCalls (read : readParallel g program = .ok r)
   rw [decl,h]
   exact PlacesRead.outcomes r.built r.outer (selectedOf r.built) r.input r.calls
     (fun t x requirement => (r.built.carrying.carries (.owned t)).flatMap
-      (Lifted.reads r.built.constantNames x requirement))
+      (Lifted.reads r.built.constantNames (t matches .run ..) x requirement))
     (inventory read) ok nodes f hf x hx e ty form typed w fit
 
 end Kernel.ReadProgram.Laws

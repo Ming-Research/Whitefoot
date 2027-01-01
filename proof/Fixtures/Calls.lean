@@ -151,7 +151,7 @@ instance : TypeSys FTy where
     | _, .below _ _ => none
     | .record, _ => some .record
     | _, _ => none
-  invariantReads t param requirement := t.invariants.flatMap (Lifted.reads ["limit"] param requirement)
+  invariantReads t param requirement := t.invariants.flatMap (Lifted.reads ["limit"] (t matches .run) param requirement)
 
 /-- A fixture contract clause: the places it reads through reference
 parameters. -/
@@ -699,7 +699,7 @@ def itemAt (i : Term) : Term := .index (.field (.name "b") "items") i
 #guard
   let i := Term.name "i"
   let initial := Term.index (.field (.name "before") "items") i
-  (Rel.paired (itemAt i) initial).wholeReads.map termKey ==
+  ((Rel.paired (itemAt i) initial).comparedUses []).map (termKey ·.term) ==
     ["b.items[i]", "i", "before.items[i]", "i"]
 
 /-- `requires b.items[i] == 0`, `i` a by-value parameter. -/
@@ -832,9 +832,9 @@ private def cursorWrites : EffRow := [ent .writes "part" [.field "at"], ent .wri
 
 -- What the reads of a carried invariant are: the element's subscript is a
 -- bound variable, and the field's a value read through the parameter.
-#guard FTy.marks.invariants.flatMap (Lifted.reads [] "part" true) ==
+#guard FTy.marks.invariants.flatMap (Lifted.reads [] false "part" true) ==
   [⟨"part", [.position (.index "#0") ⟨[.name "#0"], true, true, false⟩, .plain (.field "value")]⟩]
-#guard FTy.cursor.invariants.flatMap (Lifted.reads [] "part" false) ==
+#guard FTy.cursor.invariants.flatMap (Lifted.reads [] false "part" false) ==
   [⟨"part", [.plain (.field "items"),
       .position (.index "part^.at") ⟨[.field (.deref (.name "part")) "at"], false, false, false⟩,
       .plain (.field "value")]⟩,

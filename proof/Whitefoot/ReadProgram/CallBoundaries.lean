@@ -382,7 +382,6 @@ theorem boundaryParams {b : Built} {c : Callable} {bd : Boundary Ty RelClause} (
   obtain ⟨ps, params, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   cases h
   refine ⟨rfl, fun k => ?_⟩
   have each := read_at _ _ params k

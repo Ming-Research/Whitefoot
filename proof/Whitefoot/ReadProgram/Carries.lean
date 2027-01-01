@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.CarriedLimit
 public import Whitefoot.DeclaredInvariants
-public import Whitefoot.ReadProgram.Applications
+public import Whitefoot.ReadProgram.RelationInput
 
 /-!
 # The invariants the program's types carry (INV-1, INV-2, REL-3)

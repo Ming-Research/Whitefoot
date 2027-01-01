@@ -1749,7 +1749,7 @@ def Term.positionArithmetic (σ : StateSetting) (xs : List String) : Term → Bo
   | _ => false
 
 def ReadUse.keepPosition (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadUse) (t : Term) : Bool :=
-  !(t.names.any fun x => x == d.result || u.scope.any (·.var == x)) &&
+  !(t.names.any fun x => (!req && x == d.result) || u.scope.any (·.var == x)) &&
     (req || t.positionArithmetic σ d.byValue)
 
 /-- This is the frame of evaluated arguments for computing a frozen

@@ -228,9 +228,10 @@ def Callable.unreadContract (c : Callable) : List Unread :=
     if c.results.length != 1 && block.ensures.any (·.route.isSome) then [{ site := c.site, form := .routedResult }] else []
   | none => []
 
-/-- The boundary chapter 9 reads. A clause names the results as they are
-written, and a constant is no place, as a value parameter is none [EFF-5]. -/
-def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants : List String) (c : Callable) :
+/-- The boundary chapter 9 reads. Its clauses are those of the contract a caller reads
+(`Callable.contract`), a postcondition over the one value the call gives. A constant is
+no place, as a value parameter is none [EFF-5]. -/
+def Callable.boundary (b : Parts) (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants : List String) (c : Callable) :
     Option (Boundary Ty RelClause) := do
   let params ← c.params.mapM fun (x : String × MT) =>
     match x.2 with
@@ -239,21 +240,13 @@ def Callable.boundary (σ : RelSetting) (toTy : MT → Option σ.Ty) (constants 
     | .ref (.run p e) => some { name := x.1, mode := .rangeRef, type := .run p e }
     | _ => none
   let results ← c.results.mapM fun x => MT.ownedTy? x.2
-  let block ← c.tree.bind writtenBlock
-  let typed ← (c.params ++ c.results).mapM fun (x, t) => (toTy t).map fun u => (x, u)
-  let one := match c.results with
-    | [r] => toTy r.2
-    | _ => none
-  let block : ContractBlock :=
-               { defines := [],
-                 requires := block.requires.map fun s => (s.expand block.defines).measures σ (namesTy σ typed),
-                 ensures := block.ensures.map fun e =>
-                   let routed := (e.route.map (Route.names σ one)).getD []
-                   { e with body := (e.body.expand block.defines).measures σ (namesTy σ (routed ++ typed)) } }
+  let contract ← c.contract b σ toTy
   let closed := ((c.params.filter fun x => !x.2.isRef).map (·.1)) ++ constants
+  let runs := (c.params.filter fun x => x.2 matches .ref (.run ..)).map (·.1)
   return { params, results, row := c.row.map (·.entry), waits := c.waits, supplied := !c.bodied,
-           requires := block.requires.map (RelClause.ofRequires block closed),
-           ensures := block.ensures.map (RelClause.ofEnsures block closed (c.results.map (·.1))) }
+           requires := contract.requires.map fun stated => { requirement := true, stated, closed, runs },
+           ensures := contract.ensures.map fun e =>
+             { requirement := false, stated := (e.atResult contract.result).1, results := [contract.result], closed, runs } }
 
 /-! ## The program's -/
 

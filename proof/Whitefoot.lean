@@ -2177,6 +2177,7 @@ public import Whitefoot.SafetyProof.Rows
 public import Whitefoot.SafetyProof.SequentialArrivals
 public import Whitefoot.SafetyProof.ArrivalOrder
 public import Whitefoot.StateCallsAgree
+public import Whitefoot.ContractReadsProof
 public import Whitefoot.StateCallLengths
 public import Whitefoot.WindowRecords
 public import Whitefoot.CallPlaces
@@ -3509,6 +3510,7 @@ public import Whitefoot.SafetyProof.MemberIntervals
 public import Whitefoot.ReadProgram.Occurrences
 public import Whitefoot.ReadProgram.Carries
 public import Whitefoot.ReadProgram.ClauseAccess
+public import Whitefoot.ReadProgram.RelationInput
 public import Whitefoot.ReadProgram.Constants
 public import Whitefoot.ReadProgram.Instances
 public import Whitefoot.ReadProgram.InstancesProof

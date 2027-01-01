@@ -25,35 +25,6 @@ namespace Kernel
 
 variable {T K : Type}
 
-/-- The spelling of the value a kept position stands for: its first, or a
-range's second. -/
-def PosFacts.spelled (f : PosFacts) (k : Nat) : String :=
-  (f.values[k]?.map termKey).getD ""
-
-/-- Whether EFF-5 keeps a position (`keepOrWiden`). -/
-def PosFacts.kept (f : PosFacts) : Bool :=
-  !f.boundOrResult && (f.inRequirement || f.closedArithmetic)
-
--- spec EFF-5 77a6247353fe9a68
-/-- A position on a footprint path is kept, standing for its value at the
-call, when it depends on neither a clause-bound variable nor the result and
-either lies in a requirement or is formed by arithmetic from literals, named
-constants, const generics and whole by-value parameters; otherwise it is
-widened, standing for the whole run at that position, so the path ends
-before it: a path through element `k` of a field, with `k` bound by the
-clause, contributes the whole field. -/
-def keepOrWiden : List FootStep → List RStep
-  | [] => []
-  | .plain s :: rest => s :: keepOrWiden rest
-  | .position s f :: rest =>
-    if f.kept then
-      (match s with
-       | .index _ => RStep.index (f.spelled 0)
-       | .range _ _ => RStep.range (f.spelled 0) (f.spelled 1)
-       | .page _ => RStep.page (f.spelled 0)
-       | other => other) :: keepOrWiden rest
-    else []
-
 /-- Only REF-4 range parameters carry a count independent of storage. -/
 def BoundaryParam.capturesLength [TypeSys T] (p : BoundaryParam T) : Bool :=
   p.mode == .rangeRef && TypeSys.rangeReferent p.type

@@ -292,7 +292,6 @@ theorem callableAt_regionsRead (b : Built) (o : Outer) (prm : RowParams) (fn : S
     obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
     obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
     obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
-    obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
     cases boundary
     rfl
 

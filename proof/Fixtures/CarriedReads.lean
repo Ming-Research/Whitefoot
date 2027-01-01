@@ -1,4 +1,5 @@
 import Fixtures.CallBoundaries
+import Fixtures.ContractPaths
 import Whitefoot.StateCallsAgree
 import Whitefoot.EntryRegions
 
@@ -10,7 +11,7 @@ clause of its own (`Lifted.clause`). Its bound variable for a subscript ranges
 below the length of what is selected, and a payload selection is guarded by the
 variant, of which a state reads the tag alone (`Rel.readUses`). EFF-5's footprint
 has the reads of the declared invariant alone (`Lifted.reads`), and a write that
-spares them spares the length and the tag too (`contractsAgree`).
+spares them spares the length and the tag too (`sparedAlong`).
 -/
 
 namespace Kernel.ReadProgram.Fixtures.CarriedReads
@@ -86,6 +87,8 @@ def read (p : SourceProgram) : Bool :=
 
 -- So the boundary of each declaration is what its source writes.
 #guard parameters.all fun p => read (over p)
+-- And chapter 9 compares nothing that no state reads.
+#guard parameters.all fun p => (paths (over p)).any fun (state, chapter9) => contractsAgree state chapter9
 
 -- A written test of a variant. EFF-5 compares the whole value, and the state knows it whole.
 def tested : SourceProgram :=

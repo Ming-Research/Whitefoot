@@ -658,6 +658,7 @@ import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
 import Fixtures.CapturedReturn
 import Fixtures.CapturedFootprint
+import Fixtures.ContractPaths
 import Fixtures.ScopedCountExit
 import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites

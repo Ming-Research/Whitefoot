@@ -77,13 +77,15 @@ def oneAt : Modules.Inst := ⟨.decl (bundleModuleOf contracts) "one", [[.const 
 
 def boundaryOf_ (src : SourceProgram) (fn : String) : Option (Boundary Ty RelClause) :=
   let b := builtOf given src
-  (b.callables.find? (·.inst.fn.name == fn)).bind fun c =>
-    c.boundary (b.relationInput.relSetting) some (b.constants.map (constantName ·.id))
+  (b.callables.find? (·.inst.fn.name == fn)).bind b.boundary?
 
--- chapter 9 has each result as an own ordinal, and the names the clauses bind
+-- chapter 9 has each result as an own ordinal, and its clauses read them from the one value a call gives
 #guard (boundaryOf_ contracts "two").map (fun d => (d.params.map (·.mode), d.results.length, d.requires.length, d.supplied)) ==
   some ([.ref], 2, 1, false)
-#guard (boundaryOf_ contracts "two").map (fun d => d.ensures.map (·.results)) == some [["a", "b"]]
+#guard (boundaryOf_ contracts "two").any fun d => d.ensures.length == 1 && d.ensures.all fun e =>
+  match e.stated with
+  | .rel (.cmp .lt (.field (.name x) "a") (.field (.name y) "b")) => e.results == [x] && x == y
+  | _ => false
 #guard (boundaryOf_ contracts "one").any fun d => d.requires.any fun r =>
   r.closed.contains "x" && r.closed.contains (constantName (.parameter oneAt "n"))
 

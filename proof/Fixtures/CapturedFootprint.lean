@@ -1,5 +1,6 @@
 import Fixtures.ChapterSetting
 import Fixtures.Calls
+import Fixtures.ContractPaths
 import Whitefoot.StateCallsAgree
 import Whitefoot.TypeProof.ActualCells
 
