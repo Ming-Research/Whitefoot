@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Forms.Returning.SecondCalls
 public import Whitefoot.DescribeProof.Forms.Returning.SecondRow
 
@@ -51,7 +52,7 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
       Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
         (R.reading src m prior s f) inputs →
       HeldSpent R src m s f strand move ∧
-      Takes R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
+      OpeningTakes R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
         (secondReads R src fn f.point move) fuel m.store [] ∧
       ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩
           pi.stmt (secondReads R src fn f.point move) fuel, e.call = none →
@@ -70,13 +71,37 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [code] at stood
     exact stood)
   refine ⟨fun t events c ok _ => ?_, fun why stuck owner => ran.2 why (by rw [← code]; exact stuck) owner⟩
-  obtain ⟨e, mem, call, exit, opens, made, own, extra, roots, aside, a, out, going⟩ :=
-    ran.1 t events c (by rw [← code]; exact ok)
+  have ranAt := ran.1 t events c (by rw [← code]; exact ok)
   have numbered : Numbered move.held :=
     (partMove_restored moves fun e he => row_written (root_of (stmt_derived premises.reads h.mem h.stands)) he).1
   have bound : ∀ x ∈ heldNames move f.point.pos, referentBinding x = none := fun x mem => by
     obtain ⟨z, _, rfl⟩ := held_name mem
     exact binder_own _ _
+  rcases ranAt with went | saved
+  case inr =>
+    obtain ⟨_, e, mem, call, exit, finish⟩ := saved
+    obtain ⟨pi0, info, _, scope, _⟩ := position_info h.stands
+    have ends : savedOperandEnds posInfo fn f.point.pos
+        (move.names f.point.pos ++ scopeAt fn f.point.pos) = (heldNames move f.point.pos).reverse := by
+      simp only [savedOperandEnds, info, scope, List.length_append, Nat.add_sub_cancel, List.take_left]
+      rfl
+    dsimp only [secondReads] at finish
+    rw [ends, List.reverse_reverse] at finish
+    have landed := lands e mem call
+    obtain ⟨e', he', call', exit', acts, dst⟩ := image e mem call (landed_unjoined landed)
+    rw [exit] at exit'
+    obtain ⟨z, hz, _, _, opens, made, own, extra, roots, aside, a, out, going⟩ :=
+      finish e' call' exit' acts dst (fun x hx => bound x (List.mem_reverse.1 hx))
+    obtain rfl := List.mem_singleton.1 hz
+    have actual : TakeLanded fn f.point e := ⟨landed.1.trans h.named.symm, landed.2⟩
+    have empty := taking_slots premises.contexts.names.source premises.reads h.mem h.fn_ h.stands
+      (fun is => ret ((Formed.partMove_prod moves).trans is)) (by rw [rowStmt_some moves]; exact passed) actual f.act
+    refine .inl ⟨_, he', call', exit', opens, by rw [dst]; exact landed.2.1,
+      made, own, extra, roots, aside, a, out, going, ?_⟩
+    intro v holds covers
+    rw [dst, h.own, empty]
+    rfl
+  obtain ⟨e, mem, call, exit, opens, made, own, extra, roots, aside, a, out, going⟩ := went
   have landed := lands e mem call
   have actual : TakeLanded fn f.point e := ⟨landed.1.trans h.named.symm, landed.2⟩
   have empty := taking_slots premises.contexts.names.source premises.reads h.mem h.fn_ h.stands

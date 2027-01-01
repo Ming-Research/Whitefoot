@@ -196,7 +196,7 @@ theorem Here.second_apart_step (h : Here R src m prior s f strand fn s0 st0 inpu
   refine h.second_noncall H.base expressions H.writes none_ moves second ret passed jumps ?_
   intro pi fuel stmt enough row begun
   refine ⟨h.spent_apart H.base H.free H.reach expressions H.writes none_ moves second kind mem place form jumps,
-    h.second_apart H.base none_ moves kind mem place stmt enough row
+    opening_of_takes <| h.second_apart H.base none_ moves kind mem place stmt enough row
       (placeReads now _ _ _ inputs _ _ _ _ _ _ row.atReads fuel (Nat.le_refl _)) begun, ?_⟩
   rw [stmt]
   exact first_lands (by simp [Formed.prodAt, h.stands, Formed.partMove_prod moves]) rfl
