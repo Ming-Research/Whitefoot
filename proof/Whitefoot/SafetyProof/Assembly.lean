@@ -13,6 +13,8 @@ public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.CreationTypes
+public import Whitefoot.EntryOccurrences
 public import Whitefoot.StateCallLengths
 public import Whitefoot.ViewsProof.Arguments
 
@@ -141,10 +143,9 @@ theorem Static.made (s : i.Static d) :
     have listed : (p.name, p.type, if p.mode == .owned then BindMode.own else .ref) ∈ b.params := by
       rw [params]
       exact List.mem_map.mpr ⟨p, member, rfl⟩
-    by_contra bad
     rcases shape with empty | ⟨x, one⟩
     · simp [empty] at listed
-    · simp [one, bad] at listed
+    · cases mode : p.mode <;> simp [one, mode] at listed ⊢
   have checked := (ViewsProof.accepted_function i.accepts.calls
     (ViewsProof.fn_name node.fn).1 node.body).2.1
   have row : f.boundary.row = [] := by
@@ -162,6 +163,31 @@ theorem Static.made (s : i.Static d) :
   apply CallProof.process_made node owned row
   intro x h mem
   exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
+
+/-- The same declarations type the original arguments, caller and objects
+and seed the execution's creation history. Only the invocation uses the
+value restriction. Later creation sites still need their checked types. -/
+theorem Static.initialCreations (s : i.Static d) (initial : i.Initial d)
+    {table : TypeTable} {number : R.BodyTy → Nat} {valid : R.BodyTy → Prop} {decision : R.BodyTy}
+    (flag : ∀ e u, (R.cells i.src).object e = some u → (R.cells i.src).handle e = true)
+    (agree : HandleTypeAgreement (R.cells i.src) table number valid decision)
+    (safe : HandleOrigin.FrozenContents i.start) (last : Event)
+    (rows : ActualCreationFacts i.code i.env last (R.cells i.src) d.nodes (R.bodies i.src)
+      (HandleTypes.Trail (i.real d).run) table number valid) :
+    let H := i.start.creations d.nodes.object
+    HandleTypes.Trail (i.real d).run (Machine.start i.code) H ∧
+    CreationTypesAt (Machine.start i.code : Event) H ∧
+    FrozenHoldsNoShared (Machine.start i.code : Event) ∧ CreationsListHandles i.code i.env last := by
+  obtain ⟨b, _, _, _, first, _, modes, _⟩ := s.process
+  obtain ⟨sig, named, received, _⟩ := i.base.entry.1
+  obtain ⟨ct, ot, typed, _, _, objects⟩ := initial.received.declarations
+  rw [first] at typed
+  have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
+    EntryCreationTypes.canonical objects
+  have held := EntryBindings.handles flag (modes sig named) received i.base.entry.2.formed typed types
+  exact ⟨(CreationHistory.of_run (i.real d) last).first, CreationTypesAt.start (c := i.code) types,
+    HandleOrigin.initial_frozen (c := i.code) agree typed types held safe,
+    (i.real d).creationLists last initial.cells agree typed types held safe rows⟩
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src
