@@ -858,6 +858,7 @@ import Fixtures.HostSamples
 import Fixtures.HostNativeTesting
 import Fixtures.HostTextTesting
 import Fixtures.HostDeadlineTesting
+import Fixtures.HostDescriptionTesting
 import Fixtures.HostSleepTesting
 import Fixtures.HostExitTesting
 import Fixtures.HostFileTesting

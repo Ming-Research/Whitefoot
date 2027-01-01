@@ -163,3 +163,20 @@ jobs:
           grep -qx 'wall-clock' calendar
           grep -Eq '^calendar [0-9]+$' calendar
           grep -qx 'offset 0' calendar
+          timeout 60 "$host" <<'IN' > reversed
+          begin x726576 x726576 x 1 x61
+          io.write_once 1 x4242 0 2 0 0
+          io.write_once 0 x4141 0 2 0 0
+          end
+          IN
+          test "$(cat rev)" = BBAA
+          test "$(cat rev)" != "$(cat combined)"
+          timeout 60 "$host" <<'IN' > descriptions
+          begin x x x 1 x61
+          io.error_copy_description 13 0 0 2 10
+          io.error_copy_description 13 0 0 2 11
+          io.error_copy_class_description 12 0 0 0 64
+          end
+          IN
+          cat descriptions
+          tail -n +2 descriptions | diff -u - <(printf '%s\n' 'required 9' 'read 11 x43616e63656c6c6564' invalid-copy)
