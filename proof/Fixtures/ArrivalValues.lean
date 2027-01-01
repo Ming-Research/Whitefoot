@@ -10,6 +10,7 @@ import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.StateProof.Header.CapturePositions
 import Whitefoot.WalkClosure
+import Whitefoot.MachineKeyProof
 
 /-! # Reading captured values at an arrival -/
 
@@ -125,11 +126,35 @@ theorem assignment (need : Machine P → Frame P → Sym → Nat → Prop) :
     refine ⟨fun m f i => pick (need m f i), ?_, ?_⟩
     · intro m f i n hn
       have ex : ∃ k, need m f i k := ⟨n, hn⟩
-      unfold pick
-      rw [dif_pos ex]
+      change pick (need m f i) = n
+      simp only [pick, dite_eq_left ex]
       exact unique m f i _ n (Classical.choose_spec ex) hn
     · intro m f i m' f' i' same
       exact congrArg pick (funext fun n => propext (same n))
+
+private def plain (m : Machine Pt) : Bool :=
+  m.walks.isEmpty && m.strands.all fun x =>
+    x.mode.sameB .run && x.pending.isEmpty && x.resultRelease.isNone
+
+private theorem fixed (m : Machine Pt) (h : plain m = true) :
+    m.fixUp (fun _ _ => {}) (fun _ => []) = m := by
+  simp only [plain, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true,
+    Option.isNone_iff_eq_none] at h
+  apply MachineKey.Fixed.equal
+  constructor
+  · simp [h.1]
+  · intro x hx
+    rw [Mode.eq_of_sameB (h.2 x hx).1.1]
+    trivial
+  · intro x hx
+    simp [MachineKey.Queue, (h.2 x hx).1.2]
+  · intro x hx
+    simp [MachineKey.ResultWalk, (h.2 x hx).2]
+
+theorem endpoint : turn true 3 = turn false 3 := by
+  have key : (turn true 3).sameKeyB (turn false 3) = true := by decide +kernel
+  exact (fixed _ (show plain (turn true 3) = true by decide +kernel)).symm.trans
+    ((fixUp_of_sameKeyB _ _ key).trans (fixed _ (show plain (turn false 3) = true by decide +kernel)))
 
 /-- The two schedules have the very same endpoint. The earlier trace
 sizes are deliberately artificial requirements, not captured operands. -/
@@ -137,7 +162,6 @@ theorem conflicting (f : Frame Pt) (i : Sym) :
     ¬ ∃ v : Machine Pt → Frame Pt → Valuation,
       ∀ first, v (turn first 3) f i = (turn first 2).trace.size := by
   rintro ⟨v, h⟩
-  have endpoint : turn true 3 = turn false 3 := by rfl
   have left := h true
   rw [endpoint] at left
   exact (show (turn true 2).trace.size ≠ (turn false 2).trace.size by decide +kernel)
