@@ -845,3 +845,70 @@ theorem rangeFromReads {src : Source} (rules : SiteRules src) {row : List RowEnt
 #print axioms rangeFromReads
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open SiteSteps StateProof
+
+private theorem addNodeRoots {σ : StateSetting} (s : State σ) (name : String) (kind : NodeKind)
+    (ty : σ.Ty) (empty : (⟨name, kind, ty⟩ : SNode σ).placeRoots = []) :
+    (s.addNode name kind ty).nodeRoots = s.nodeRoots := by
+  unfold State.addNode
+  split
+  · rfl
+  · simp only [State.nodeRoots, List.flatMap_cons, empty, List.nil_append]
+
+/-- Endpoint reads name whole versions. The private header has no
+summaries or carried writes and both binder nodes use values alone. -/
+theorem privateRoots {src : Source} (rules : SiteRules src) {s : SiteState src} (wf : Extend.WF s)
+    (derive : SiteState src → Obligation → Bool) (h : HeaderInfo) :
+    (header _ derive s (alone h)).nodeRoots = s.nodeRoots := by
+  change (headerValues _ derive s (alone h)).nodeRoots = s.nodeRoots
+  unfold headerValues
+  rw [show headerSummaries s (alone h) = s from rfl]
+  dsimp only
+  split
+  · rename_i n _
+    have same := (Extend.valuesFor_empty rules.laws wf [n.lower, n.upper]).places
+    generalize s.valuesFor [n.lower, n.upper] (fun _ => none) (some []) = read at same ⊢
+    split
+    · split
+      · rename_i ty _
+        have own (t : (siteStateSetting src).Ty) :
+            (read.1.addValue n.value .own t).nodeRoots = s.nodeRoots := by
+          rw [State.nodeRoots, addValue_nodes]
+          exact (addNodeRoots read.1 n.value (.val .own) t rfl).trans same
+        split
+        · rw [State.nodeRoots, addFact_nodes, addFact_nodes]
+          exact (addNodeRoots (read.1.addValue n.value .own ty) n.ver (.ver (.value n.value)) ty rfl).trans (own ty)
+        · rw [State.nodeRoots, addFact_nodes]
+          exact (addNodeRoots (read.1.addValue n.value .own ty) n.ver (.ver (.value n.value)) ty rfl).trans (own ty)
+      · exact same
+    · exact same
+  · rfl
+
+theorem declaredRange {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
+    {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop}
+    {v : SValuation} (derive : SiteState src → Obligation → Bool) {h : HeaderInfo} {n : Counted}
+    {pre : List (Act (siteStateSetting src))} {value ver : String} {gone : List String}
+    (counter : h.counted = some n) (kept : n.root ∉ gone) {lo hi : Int} :
+    let acts := pre ++ .declare n.name n.root value ver :: gone.map Act.leave
+    let enter := siteActs s acts
+    Performs s acts a b prior out → SitePoint row alive enter b out v →
+    (alone h).formedIn enter [] = true →
+    ((enter.names.lookup n.lower).bind b.place).bind b.store.get? = some (.owned (.int 64 false lo)) →
+    ((enter.names.lookup n.upper).bind b.place).bind b.store.get? = some (.owned (.int 64 false hi)) →
+    CountedRange derive enter b h n lo hi := by
+  intro acts enter run point formed lower upper
+  obtain ⟨_, absent, off⟩ := declaredCounter kept run
+  refine rangeFromReads rules point derive formed counter lower upper absent ?_
+  intro node mem used
+  have priorRoot : n.root ∈ enter.nodeRoots := by
+    rw [← privateRoots rules point.measured.wf derive h]
+    exact List.mem_flatMap.mpr ⟨node, mem, used⟩
+  obtain ⟨old, listed, usedBefore⟩ := List.mem_flatMap.mp priorRoot
+  exact off old listed usedBefore
+
+#print axioms privateRoots
+#print axioms declaredRange
+
+end Kernel.MemberEntry
