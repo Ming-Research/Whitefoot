@@ -2936,6 +2936,7 @@ public import Whitefoot.DescribeProof.ArgumentBlocks
 public import Whitefoot.DescribeProof.ArgumentCaptures
 public import Whitefoot.DescribeProof.ArgumentExtent
 public import Whitefoot.DescribeProof.ArgumentNodes
+public import Whitefoot.DescribeProof.ArgumentOffsets
 public import Whitefoot.DescribeProof.ArgumentReads
 public import Whitefoot.DescribeProof.ArgumentReplay
 public import Whitefoot.DescribeProof.ArgumentVersions

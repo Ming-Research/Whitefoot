@@ -100,10 +100,10 @@ theorem Replayable.of_single_steps (args : ArgumentActs xs)
   induction xs with
   | nil => exact Replayable.nil
   | cons act acts ih =>
-    have first := Replayable.one (args act List.mem_cons_self) (by
+    have first : Replayable [act] := Replayable.one (args act List.mem_cons_self) (by
       intro x ty eq
       exact single x ty (List.mem_cons.mpr (.inl eq.symm)))
-    exact first.append (ih (fun a ha => args a (List.mem_cons_of_mem _ ha))
+    exact Replayable.append first (ih (fun a ha => args a (List.mem_cons_of_mem _ ha))
       (fun x ty h => single x ty (List.mem_cons_of_mem _ h)))
 
 theorem Replayable.flat {α : Type} {l : List α} {f : α → List (Act σ)}
