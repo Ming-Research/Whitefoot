@@ -274,13 +274,13 @@ def functionWriter (b : Parts) (i : Inst) : Option BindingWriter := do
 
 /-- The declarations that write arguments: each function with a body at each of
 some instances, and each other declaration without parameters. -/
-def writersOf (b : Built) (is : List Inst) : List BindingWriter :=
-  let others := match Modules.boundUnit b.parts.raw with
-    | .ok u => u.modules.flatMap fun m => (moduleDecls b.parts.raw m).filterMap fun (f, d) =>
+def writersOf (b : Parts) (is : List Inst) : List BindingWriter :=
+  let others := match Modules.boundUnit b.raw with
+    | .ok u => u.modules.flatMap fun m => (moduleDecls b.raw m).filterMap fun (f, d) =>
         if d.kind == .func || d.generic then none
-        else some { scope := .of b.parts.given.modules b.parts.given.types b.parts.raw m f d }
+        else some { scope := .of b.given.modules b.given.types b.raw m f d }
     | _ => []
-  is.filterMap (functionWriter b.parts) ++ others
+  is.filterMap (functionWriter b) ++ others
 
 /-! ## Generic types at the instances a program reaches [FN-2]
 
@@ -338,9 +338,9 @@ def typeWriters (b : Parts) (ws : List BindingWriter) : List BindingWriter × Bo
 
 /-- The bindings written at some instances and at the types they lead to, and
 whether all those types were reached. -/
-def bindingsAt (b : Built) (is : List Inst) : List BoundAt × Bool :=
+def bindingsAt (b : Parts) (is : List Inst) : List BoundAt × Bool :=
   let plain := writersOf b is
-  let (generic, all) := typeWriters b.parts plain
+  let (generic, all) := typeWriters b plain
   ((plain ++ generic).flatMap fun w => entriesBound w.scope ++ w.all, all)
 
 /-- The instances of the program's functions that some bindings bind. -/
@@ -353,13 +353,13 @@ def functionsBound (bs : List BoundAt) : List Inst :=
 /-- The bindings written at some instances, at those that their bindings name
 and at those that these call, until a round names no other; and whether all
 were reached within the rounds. -/
-def bindingsReached (b : Built) : Nat → List Inst → List BoundAt × Bool
+def bindingsReached (b : Parts) : Nat → List Inst → List BoundAt × Bool
   | 0, is => ((bindingsAt b is).1, false)
   | n + 1, is =>
     let (bs, types) := bindingsAt b is
     let new := (Modules.dedup (functionsBound bs)).filter (!is.contains ·)
     if new.isEmpty then (bs, types) else
-      let (more, calls) := Modules.closureLoop b.parts.given.modules b.parts.typed b.parts.given.fuel
+      let (more, calls) := Modules.closureLoop b.given.modules b.typed b.given.fuel
         ((List.range new.length).map (· + is.length)) ((is ++ new).map (·, none))
       let (all, rest) := bindingsReached b n (more.map (·.1))
       (all, calls && rest)
@@ -367,7 +367,7 @@ def bindingsReached (b : Built) : Nat → List Inst → List BoundAt × Bool
 /-- Every binding of the program. Where its instances or their types do not
 end, one that does not read stands for the rest. -/
 def bindingsWritten (b : Built) : List BoundAt :=
-  let (bs, all) := bindingsReached b b.parts.given.fuel b.parts.instances
+  let (bs, all) := bindingsReached b.parts b.parts.given.fuel b.parts.instances
   bs ++ if all then [] else [{ site := programSite b.parts.raw, pair := none }]
 
 /-! ## Calls through a formal [FN-5]

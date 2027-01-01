@@ -100,7 +100,7 @@ def onlyBound (actual op more : String) : SourceProgram := bundle
 #eval binds "a binding in a function that only such a function calls" (onlyBound tight "keep" "") 2
   [("Kernel.PlaceKind.requirement 0", "fn act>();")]
 #eval binds "a function that an entry names and a call reaches, once" (onlyBound wide "hold"
-  "fn use() -> r: u64 pure {\n  return hold::<u64>(v: 1_u64);\n}\n\n") 2 []
+  "fn caller() -> r: u64 pure {\n  return hold::<u64>(v: 1_u64);\n}\n\n") 2 []
 
 /-! ## Bindings a generic type writes [FN-2] -/
 
