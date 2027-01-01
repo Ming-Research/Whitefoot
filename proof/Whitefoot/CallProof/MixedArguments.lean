@@ -463,6 +463,36 @@ structure MixedInputs (prog : Prog T K) (c : Started SiteCode) (env : Env)
   align : ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
     ¬ Race (ms j).trace → ComparisonAt prog r J view (ms j) g
 
+/-- What `MixedInputs` asks of one execution that neither the program, its
+realization nor the row inputs (`RowInputsAt`) give. The table of inputs in
+`S5-PREMISES/2307.md` names who owes each. -/
+structure MixedReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (J : Judges Q) (view : LaunchReading SourcePt Q T) (e : EntryCall T)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
+  changes : ∀ q, q < p → StorageChangesNamedAt c env prog r e ms q
+  formed : ∀ q, q ≤ p → FramesHoldReferencesAt (ms q)
+  missed : ∀ q, q ≤ p → ParametersMissOpenedStatesAt c env prog r (ms q)
+  opened : ∀ q, q ≤ p → OpenedStatesApartAt c env r (ms q)
+  answers : ∀ n, n < p → CallsJudgedTrulyAt c env prog r (ms n)
+  passes : ∀ n, n < p → MembersPassNoStateAt c env prog r ms n
+  shut : ∀ n, n < p → DescendantStatesAt c env prog r ms n
+  listed : ∀ n, n < p → ContributionsAt prog c env r view ms n
+  align : ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
+    ¬ Race (ms j).trace → ComparisonAt prog r J view (ms j) g
+
+theorem MixedReads.inputs (reads : MixedReads prog c env r J view e ms p) (run : RunTo c env ms p)
+    (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)
+    (values : StartArgsAreValues (P := SourcePt) c) (rows : RowsStayLocalIn c env (ms p))
+    (names : NamesAlong prog r c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (passed : PassedPathsStandAt c env prog r (ms p)) (states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q)
+    (made : EntryCallMade c prog r e) (consts : ConstArgsUnwritten prog)
+    (cells : ∀ fn i, LawfulCells (r.states fn i).tc)
+    (positions : ∀ q, q ≤ p → CoverPositionsKeptAt c env prog r (ms q)) :
+    MixedInputs prog c env r J view ms p :=
+  ⟨run, laid, paths, written, values, rows, names, refs, passed, states, ⟨e, made, reads.changes⟩, consts, cells,
+    reads.formed, fun n le => ⟨positionsOn run le (positions n le), reads.missed n le, reads.opened n le⟩,
+    reads.answers, reads.passes, reads.shut, reads.listed, reads.align⟩
+
 /-- What the launches of one execution before machine `p` supply: the cells
 they name, and the facts of their views. No other execution is asked. -/
 structure RunLaunchFacts (c : Started SiteCode) (env : Env) (J : Judges Q)
