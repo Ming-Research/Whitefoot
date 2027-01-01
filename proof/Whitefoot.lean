@@ -707,6 +707,8 @@ public import Whitefoot.ConcurrencyProof.TraceKinds
 public import Whitefoot.ConcurrencyProof.ReferencesOpen
 public import Whitefoot.ConcurrencyProof.CopiesUnnamed
 public import Whitefoot.SourceCopies
+public import Whitefoot.RowReach
+public import Whitefoot.RowReachRun
 public import Whitefoot.ConcurrencyProof.DeterminismSteps
 public import Whitefoot.ConcurrencyProof.StepActs
 public import Whitefoot.ConcurrencyProof.StepCounts
