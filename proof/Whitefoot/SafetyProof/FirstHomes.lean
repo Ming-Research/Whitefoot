@@ -358,7 +358,7 @@ private theorem initialHost {prm : RowParams} {src : Source} {pt : SourcePt} {w 
     obtain ⟨x,there,ok⟩ := Option.bind_eq_some_iff.mp listed
     split at ok
     · cases ok
-      exact ⟨_,there,host⟩
+      exact ⟨_,there,host.1⟩
     · cases ok
 
 /-- Locate the actual host declaration at the callee token, before

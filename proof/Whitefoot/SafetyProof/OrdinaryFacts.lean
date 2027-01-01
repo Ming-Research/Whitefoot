@@ -413,7 +413,8 @@ theorem binderEdge (s : State σ) (x upper : String) (inside : Bool) {site : Str
       induction l with
       | nil => exact fun a _ => refl a.1
       | cons x l ih => exact fun a none_ => (nameStep _ none_ x).1.trans (ih _ (nameStep _ none_ x).2)
-    exact go _ _ ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
+    refine go _ (s, _) ?_
+    exact ⟨rfl, rfl, fun _ => rfl, fun _ => rfl⟩
   unfold State.binderEdge
   generalize s.valuesFor [x, upper] (fun _ => none) (some []) = a at read ⊢
   obtain ⟨t, m⟩ := a
@@ -448,12 +449,14 @@ theorem perform_ordinary (s : State σ) {act : Act σ} (site : OrdinarySite act)
   | entries => exact .selectEntries _ _ _ _ _ _ _
   | declare => exact .declare _ _ _ _ _
   | write => exact .write _ _ _ _ _
-  | through => exact .writeThrough _ _ _ _ _ _ _
+  | through =>
+    dsimp only [State.perform]
+    exact .writeThrough _ _ _ _ _ _ _
   | branch => exact .addFact _ site _ _ _ _
   | arm => exact .arm _ _ _ _ site
   | atomic => exact .atomicEntry _ _ _ _ _
   | binder => exact .binderEdge _ _ _ _ site
-  | leave => exact .refl s
+  | leave => exact .same rfl
 
 end StateProof
 end Kernel
