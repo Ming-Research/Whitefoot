@@ -50,7 +50,7 @@ def captured : Program :=
     source := mainOf [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let n = r^;",
       "  set n = 3_u64;", "  set r = &a[i];", "  set i = 2_u64;", "  let j = i;", "  let v = r^;"]
     watch := [("r", [2], refToElement [0] 1), ("j", [7], u64V 2), ("v", [8], u64V 0)]
-    among := [([4], 2, .run), ([7], 2, .run)] }
+    among := [lets, ([4], 2, .run), ([7], 2, .run)] }
 
 /-- Inspect the row that actually starts the readers. A waiting frame
 can already face this position with the old binding. -/
