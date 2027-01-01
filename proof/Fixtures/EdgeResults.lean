@@ -1,0 +1,35 @@
+import Whitefoot.SafetyProof.EdgeResults
+
+/-! # The operations of an edge a site judges have their rows' types [OP-17, STATE-3, PAR-1] -/
+
+namespace Kernel.SiteEdges
+
+open StateProof StateProof.SourceEdges StateProof.Extend DescribeProof
+
+variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember} {D : SPt → Prop} {p : SPt}
+  {st : SiteState src} {bound : List (String × Owned)}
+
+/-- An operation anywhere on a judged edge has its row's type, with no run in
+hand and nothing said of the operation. -/
+example
+    (undeclared : ∀ path row, prm.callee src path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared src row = none)
+    (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (hf : f ∈ src.fns)
+    (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode prm src f ms) (siteJudge prm src f ms) D)
+    {pre post : List (Act (siteStateSetting src))} {name r : String} {args : List String} {ty : MT}
+    (edge : SiteEdge prm src f ms D p st (pre ++ .row name r args ty :: post)) {occ : Occurrence} {row : ScalarRow}
+    {rt : Ty} (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? (st.applyAll pre) r args = some occ)
+    (selected : occ.op.select? (Inventory.of []) [] occ.targs occ.tys = some (row, rt))
+    (loud : QuotientProof.silent occ.op rt = false) : ty = MT.owned rt :=
+  site_results undeclared reads laws hf starts F edge pre name r args ty post occ row rt rfl read selected loud
+
+/-- A counted binder's step that states another type than its literal's is no such step. -/
+example {ty : MT} {root a one next : String} (other : ty ≠ MT.owned (.int 64 false)) :
+    ¬ RowBlocks.Counted (siteSourceParams src prm) [.read a root [], .lit one (.int 64 false 1) (MT.owned (.int 64 false)),
+      .row next (rowKeyOf "+" []) [a, one] ty] := by
+  rintro ⟨_, _, _, _, _, _, eq⟩
+  cases eq
+  exact other rfl
+
+end Kernel.SiteEdges
