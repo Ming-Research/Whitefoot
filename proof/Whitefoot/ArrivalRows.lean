@@ -26,7 +26,32 @@ def controlAway (m : Machine P) (st : Strand P) (k : Frame P) (a : ActId) (x : S
     st.redirect = [] ∧ d.root ≠ .binding a x
   | .host _ _ true .. => True
   | .host _ _ false d writes _ => st.redirect = [] ∧ ∀ q ∈ d :: writes, q.root ≠ .binding a x
-  | .overlap .. => False
+  | .overlap .. => ∀ i, a ≠ (k.origin ++ [i], 0)
+
+private theorem orderedBinding {a : ActId} {o : StrandId} {x : String}
+    (apart : ∀ i, a ≠ (o ++ [i], 0)) (site : Nat) :
+    ∀ (es : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+      Same (.binding a x) m.store (inOrderMembers m o site i es).1.store
+  | [], _, _ => rfl
+  | (_, args) :: rest, m, i => by
+    rw [inOrderMembers_cons]
+    refine Same.trans ?_ (orderedBinding apart site rest (inOrderNext m o site i args) (i + 1))
+    exact bindArgs_same m.store (o ++ [(m.counts o).started], 0) args
+      (fun _ eq => apart _ (Root.binding.inj eq).1)
+
+private theorem parallelBinding {a : ActId} {o : StrandId} {x : String}
+    (apart : ∀ i, a ≠ (o ++ [i], 0)) (s : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+    ∀ (es : List (P × List (String × Held))) (m : Machine P) (i : Nat),
+      Same (.binding a x) m.store (startMembers m s o site cells r i es).1.store
+  | [], _, _ => rfl
+  | (entry, args) :: rest, m, i => by
+    rw [startMembers_cons]
+    refine Same.trans ?_ (parallelBinding apart s site cells r rest
+      (startNext m s o site cells r i entry args) (i + 1))
+    unfold startNext
+    rw [Machine.emit_store]
+    apply bindArgs_same
+    exact fun _ eq => apart _ (Root.binding.inj eq).1
 
 private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k : Frame P}
     {fs : List (Frame P)} {ctl : Control P} {store : Store} {evs : List RowEvent}
@@ -77,7 +102,18 @@ private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k 
     · cases step
     · cases step
       exact .of_eq (by simp only [ControlSame.setCounts_store, Machine.emit_store])
-  | overlap => exact False.elim away
+  | overlap members cells next =>
+    let base := m.afterStampedRow st.id store evs stamp
+    let counts := base.counts k.origin
+    let launched := base.setCounts k.origin { counts with sites := counts.sites + 1 }
+    simp only [applyControl] at step
+    split at step
+    · cases step
+      rw [ControlSame.setStrand_store, Machine.noteLaunch_store]
+      exact parallelBinding (o := k.origin) away st.id counts.sites cells st.reach members launched 0
+    · cases step
+      rw [ControlSame.setStrand_store, Machine.noteLaunch_store, Machine.emit_store]
+      exact orderedBinding (o := k.origin) away counts.sites members launched 0
 
 def pendingAway (a : ActId) (x : String) : Pending → Prop
   | .release q _ => q.root ≠ .binding a x
