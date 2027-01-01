@@ -1,0 +1,28 @@
+# TEMPORARY: one wrong variant, and where the new test's time goes.
+name: tmp-extended
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, f64-timeout]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.variant != 'none'
+        run: python3 .github/tmp-control.py ${{ matrix.variant }}
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - name: Build the tests
+        run: perl .github/run-check.pl tests-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --no-run --test corpus > build.log 2>&1 || { tail -c 6000 build.log; exit 1; }
+      - name: Compare
+        run: |
+          export WHITEFOOT_TEST_TIMINGS="$RUNNER_TEMP/timings.tsv"
+          perl .github/run-check.pl tests-run cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- programs::float_text programs::extended_float --test-threads=1 -Zunstable-options --report-time > run.log 2>&1 || echo "exit $?"
+          grep -E '^test |panicked|^[a-z]+: |expected' run.log | cut -c1-400
+          cat "$WHITEFOOT_TEST_TIMINGS"
