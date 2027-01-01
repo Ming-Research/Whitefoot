@@ -54,10 +54,24 @@ theorem unsound {src : Source} (c : SrcCode (siteStateSetting src)) {st : SiteSt
     · have one := List.all_eq_true.mp true_ g mem
       simp only [simple, Bool.and_eq_true, decide_eq_true_eq] at one
       exact ⟨fun _ => decideStated_holds one.2, fun type_ => absurd type_ one.1.2⟩
-  have holds := sound st (.entails [] never) _ v ((plain_entails c st [] never).trans derived) model rfl
-    ⟨fun r mem => by rw [roots] at mem; cases mem, fun u mem => by cases mem⟩
-    (fun x _ _ is => absurd (is.symm.trans (show (siteStateSetting src).constant x = none from rfl))
-      (Option.some_ne_none _))
+  let frame : RelFrame (siteStateSetting src).toRelSetting :=
+    { entry := {}, now := {}, history, roots := [] }
+  have sources : FrameSources (siteStateSetting src) st v frame (Obligation.entails [] never).readUses := by
+    constructor
+    · intro r mem
+      rw [roots] at mem
+      cases mem
+    · intro u mem
+      change u ∈ ([] : List ReadUse) at mem
+      cases mem
+  have constants : ConstantsInStore (siteStateSetting src).toRelSetting frame := by
+    intro x ty k _
+    refine ⟨rfl, ?_⟩
+    intro z h _ found
+    change none = some h at found
+    cases found
+  have holds := sound st (.entails [] never) frame v ((plain_entails c st [] never).trans derived) model rfl
+    sources constants
   have met := holds fun p mem => by cases mem
   have : decideStated (siteStateSetting src).toRelSetting
       { entry := {}, now := {}, history, roots := [] } never = true := by
@@ -85,6 +99,9 @@ def truths (facts : List Fact) (history : (siteStateSetting source).History) : B
 
 -- Both facts are true of `q = 5`, and the false relation is derived from them.
 #guard truths [least, family 6] ([] : ValidityDigest)
+#guard (rowProblem (holding source [least, family 6]) (.entails [] never)).any fun selected =>
+  selected.facts.any fun g => g.id == "bound at 4" &&
+    !(simple (frameOf _ selected (evalAll _ five selected) {} {} ([] : ValidityDigest)) g)
 #guard rowDerives (holding source [least, family 6]) (.entails [] never)
 #guard !(decideStated (siteStateSetting source).toRelSetting
   { entry := {}, now := {}, history := ([] : ValidityDigest), roots := [] } never)
