@@ -188,7 +188,7 @@ private theorem unlisted_cut (closed : ∀ r s, N r → N (r ++ s))
     (room : MatchedRoomy R z x) (mix : Mix o x z) (value : y.at? cut = x.at? cut)
     (named : ¬ N (tagsTo (some z) cut)) (compatible : ∀ p, CompatibleKeys y x (cut ++ p)) :
     z.at? cut = x.at? cut := by
-  have tags := (laid.tags_both closed cut).resolve_left fun both => named both.2
+  have tags := (laid.listed_or_tags closed cut).resolve_left fun both => named both.2
   have out : ¬ placesBelow N (tagsTo (some o) cut) [] := by simpa [placesBelow, tags] using named
   have localChange := (ends.at_ closed cut).resolve_left out
   rw [value] at localChange
@@ -269,7 +269,7 @@ theorem cut_overlay (closed : ∀ r s, N r → N (r ++ s))
         have shorter := Nat.lt_of_le_of_ne le.length_le (fun eq => diff (le.eq_of_length eq))
         exact ih q (by omega) (le.trans pre) (fun eq =>
           (Nat.ne_of_lt (Nat.lt_of_lt_of_le shorter pre.length_le)) (congrArg List.length eq))
-      have tags := (laid.tags_both closed p).resolve_left fun both => named both.2
+      have tags := (laid.listed_or_tags closed p).resolve_left fun both => named both.2
       have out : ¬ placesBelow N (tagsTo (some o) p) [] := by simpa [placesBelow, tags] using named
       have same := parents p pre ne
       rcases (ends.at_ closed p).resolve_left out with ⟨ho, hy⟩ | ⟨a, b, ho, hy, d⟩

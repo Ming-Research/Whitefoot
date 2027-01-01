@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.ThroughFound
 public import Whitefoot.DescribeProof.LedRuns
 
 /-!
@@ -28,7 +29,8 @@ private theorem slot_address {st : State σ} {v : SValuation} {root ver cap ref 
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some ty) (element : σ.element ty = some el)
     (apart : placesApart es = true) (offset : contentIndex (evalAll σ v st) i = some z)
     (low : 0 ≤ z) (picked : es[z.toNat]? = some p) :
-    (rangeAddress σ st v (st.rangeSource root ref) [.index i]).map Prod.fst = some p := by
+    (rangeAddress σ st v (st.rangeSource root ref) [.index i]) = some (p, [z.toNat]) ∧
+      V.partAt [z.toNat] = true := by
   have loc := versionPath_projected (src := st.rangeSource root ref) projection (v.place root)
     (b := b) (ks := ks) apart picked
   have room : z.toNat < V.partCount := by
@@ -83,8 +85,9 @@ theorem through_slot (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
   · unfold placeUnder placeAtPath
     rw [placed, at_]
     simp only [projection]
-    exact slot_address (ref := d.capture) projection at_ value count saved
+    have addr := slot_address (ref := d.capture) projection at_ value count saved
       (by rw [fixed]; exact saved) (by rw [fixed]; exact parent) element apart offset low picked
+    exact congrArg (Option.map Prod.fst) addr.1
   · obtain ⟨n, mem, name⟩ := node_of_content held
     have hasRef := has_of_mem mem
     rw [name] at hasRef
@@ -92,7 +95,8 @@ theorem through_slot (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     have addr := slot_address (ref := st.canon ref) projection at_ value count saved
       (by rw [fixedRef]; exact held) (by rw [fixedRef]; exact refers) element apart offset low picked
     simp [throughPlace, selected, guard, held, refers, SPath.canonical, selectedPlace,
-      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, within, addr]
+      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, within, addr.1,
+      at_, value, FormsProof.part_backed addr.2]
 
 /-- Continuing below a slot needs a populated version element. The same
 suffix walk works for both the parameter's capture and a copy of it. -/
@@ -108,8 +112,8 @@ private theorem child_address (laws : StateLaws σ) {st : State σ} {v : SValuat
     (low : 0 ≤ z) (picked : es[z.toNat]? = some p)
     (clear : V.unmapped [z.toNat] = true) (first : V.at? [z.toNat] = some W) (fits : σ.typed W el = true) (more : rest ≠ [])
     (walk : walkPath σ (contentIndex (evalAll σ v st)) W el rest = some (q, out)) :
-    (rangeAddress σ st v (st.rangeSource root ref) (.index i :: rest)).map Prod.fst =
-      some ⟨p.root, p.path ++ q⟩ := by
+    (rangeAddress σ st v (st.rangeSource root ref) (.index i :: rest)) =
+      some (⟨p.root, p.path ++ q⟩, z.toNat :: q) ∧ V.partAt (z.toNat :: q) = true := by
   have loc := versionPath_projected (src := st.rangeSource root ref) projection (v.place root)
     (b := b) (ks := ks) apart picked
   have address := address_of (σ := σ) (b := b) (ks := ks) offset low picked loc refers element
@@ -171,9 +175,10 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
   · unfold placeUnder placeAtPath
     rw [placed, at_]
     simp only [projection]
-    exact child_address laws (ref := d.capture) projection at_ value saved
+    have addr := child_address laws (ref := d.capture) projection at_ value saved
       (by rw [fixed]; exact saved) (by rw [fixed]; exact parent) element apart offset low picked
       (slot_clear room) first fits steps (alike.trans walk)
+    exact congrArg (Option.map Prod.fst) addr.1
   · obtain ⟨n, mem, name⟩ := node_of_content held
     have hasRef := has_of_mem mem
     rw [name] at hasRef
@@ -184,7 +189,8 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     have canon : SPath.canonical (.index i :: rest) st.canon =
         .index (st.canon i) :: rest.canonical st.canon := rfl
     simp [throughPlace, selected, guard, held, refers, canon, selectedPlace,
-      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, within, addr,
+      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, within, addr.1,
+      at_, value, FormsProof.part_backed addr.2,
       steps, actual, walk]
 
 end Kernel.LedAlike

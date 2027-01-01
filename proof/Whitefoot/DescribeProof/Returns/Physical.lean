@@ -198,7 +198,7 @@ theorem takes_part {r : Path} (clear : a.unmapped r = true)
     have notMap := unmapped_iff.mp clear y (i :: rest) rfl (List.cons_ne_nil _ _)
     obtain ⟨b, write⟩ := Option.isSome_iff_exists.mp (room (by simp))
     obtain ⟨parent, _, found, _, step⟩ := setAt_above y i rest a b none write
-    rw [CallWrites.shapeAt_some, found]
+    rw [CallWrites.writeShapeAt_some, found]
     cases parent with
     | agg => rfl
     | keyed m => exact absurd found (notMap m)

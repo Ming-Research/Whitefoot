@@ -111,7 +111,7 @@ theorem placed_of_version_read (laws : StateLaws σ) {st : State σ} (well : st.
       unfold State.rangeSource
       rw [projection, canon_of_has well has_]
     have captured : contentIn (evalAll σ v st) d.capture = some parent := isParent
-    simp only [source, rangeAddress, at_, Option.bind_some, value, captured, address, Option.any_some, inside,
+    simp only [source, rangeAddress, at_, Option.bind_some, value, captured, address, Option.any_some, inside, Bool.true_or,
       ↓reduceIte, Option.map_some]
 
 /-- A plain target of a formed read has a readable path with canonical offsets. -/

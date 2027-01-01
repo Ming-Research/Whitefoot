@@ -33,6 +33,22 @@ open DescribeProof StateProof StateProof.Growing StateProof.ValueActs StateProof
 
 variable {σ : StateSetting}
 
+/-- An indirect access also checks the physical slot of a sparse entry. -/
+def backedAddress (store : Store) (σ : StateSetting) (st : State σ) (v : SValuation)
+    (src : RangeSource) (path : SPath) : Option Place :=
+  (rangeAddress σ st v src path).bind fun pair =>
+    if slotBacked ((st.rootVer src.root).bind (contentValue (evalAll σ v st))) store pair.1 pair.2
+    then some pair.1 else none
+
+theorem part_backed {V : Owned} {k : Path} (inside : V.partAt k = true) (store : Store) (p : Place) :
+    slotBacked (some V) store p k = true := by
+  have parent := (Bool.and_eq_true_iff.1 inside).1
+  unfold slotBacked
+  rw [Option.bind_some]
+  split
+  · next m bad => rw [bad] at parent; cases parent
+  · rfl
+
 /-! ## Parts of aggregates -/
 
 /-- The part a path leads to in a value of a type is a part of an aggregate, never an entry
@@ -129,7 +145,7 @@ theorem own_address {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers 
     (got : ownedAt a.store p = some u) (below : ∀ e ∈ heldPlaces h, ∃ k, e = ⟨p0.root, p0.path ++ k⟩)
     (clear : ∀ V k, ownedAt a.store p0 = some V → p = ⟨p0.root, p0.path ++ k⟩ → V.partAt k = true)
     (strict : ∀ b es ks, h = .range b es ks → p0 ∉ es) :
-    (rangeAddress σ st v (st.rangeSource root s) path).map Prod.fst = some p := by
+    backedAddress a.store σ st v (st.rangeSource root s) path = some p := by
   have plain : (st.rangeSource root s).projection = none := unprojected own
   suffices address : ∃ V k, (st.rootVer (st.rangeSource root s).root).bind (contentValue (evalAll σ v st)) = some V ∧
       V.partAt k = true ∧ (st.rangeSource root s).address σ (contentIndex (evalAll σ v st))
@@ -138,10 +154,10 @@ theorem own_address {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers 
         (contentIn (evalAll σ v st) (st.rangeSource root s).ref) (st.tyOf (st.rangeSource root s).ref) (some V) path =
           some (p, k) by
     obtain ⟨V, k, version, part, address⟩ := address
-    unfold rangeAddress
+    unfold backedAddress rangeAddress
     dsimp only
     rw [version, address, Option.bind_some]
-    simp only [Option.any_some, part, ↓reduceIte, Option.map_some]
+    simp only [Option.any_some, part, Bool.true_or, ↓reduceIte, Option.bind_some, part_backed part]
   have root_ : (st.rangeSource root s).root = root := rfl
   have ref_ : (st.rangeSource root s).ref = st.canon s := rfl
   rw [root_, ref_, here, content]
@@ -188,8 +204,8 @@ theorem through_ways {st : State σ} {S : Store} {v : SValuation} {ref : String}
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty)
     (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) rty h (path.canonical st.canon) = some p)
     (version : (if t.capture == .plain then placeAtPath σ st v t.root (t.path ++ path.canonical st.canon)
-      else (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-        (t.capture.below ++ path.canonical st.canon)).map Prod.fst) = some p)
+      else backedAddress S σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+        (t.capture.below ++ path.canonical st.canon)) = some p)
     (within : (t.capture == .plain || heldWithin σ st v t (t.capture.source (st.canon ref))) = true) :
     throughPlace σ st v S ref t path = some p := by
   unfold throughPlace
@@ -275,8 +291,8 @@ theorem through_led {st : State σ} {S : Store} {v : SValuation} {ref : String} 
     (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty)
     (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) rty h (path.canonical st.canon) = some p)
-    (address : (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-      (t.capture.below ++ path.canonical st.canon)).map Prod.fst = some p)
+    (address : backedAddress S σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+      (t.capture.below ++ path.canonical st.canon) = some p)
     (within : heldWithin σ st v t (t.capture.source (st.canon ref)) = true) :
     throughPlace σ st v S ref t path = some p := by
   have is_ : (t.capture == .plain) = false := by simpa using other
@@ -323,8 +339,8 @@ theorem through_own (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     exact canon_of_has well has_
   have itself : t.capture.source (st.canon ref) = st.canon ref → t.capture.below = [] →
       (∀ e ∈ heldPlaces h, ∃ k, e = ⟨p0.root, p0.path ++ k⟩) →
-      (rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
-        (t.capture.below ++ path.canonical st.canon)).map Prod.fst = some p := by
+      backedAddress a.store σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+        (t.capture.below ++ path.canonical st.canon) = some p := by
     intro same short below
     rw [same, short, List.nil_append]
     refine own_address covers own at_ here (by rw [fixed]; exact content) (by rw [fixed]; exact refers) selected got
