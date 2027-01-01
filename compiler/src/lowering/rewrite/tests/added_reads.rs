@@ -77,6 +77,9 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
         ("ancestor_scalar", 2),
         ("own_windows", 1),
         ("own_row", 1),
+        ("empty_prefix", 1),
+        ("empty_prefix_certified", 1),
+        ("prefix_row", 1),
         ("window_row", 1),
         ("field_row", 1),
     ] {
@@ -90,13 +93,13 @@ fn a_loop_whose_split_reads_what_another_iteration_writes_runs_in_order() {
     for (name, read, write) in [
         (
             "replaced_box",
-            "`set cells.inner[0_u64] = cells.inner[0_u64] +wrap x;`",
-            "`set cells = move fresh;`",
+            "`set cells^.inner[0_u64] = cells^.inner[0_u64] +wrap x;`",
+            "`set cells^ = move fresh;`",
         ),
         (
             "replaced_box_certified",
-            "`set cells.inner[0_u64] = cells.inner[0_u64] +wrap x;`",
-            "`set cells = move fresh;`",
+            "`set cells^.inner[0_u64] = cells^.inner[0_u64] +wrap x;`",
+            "`set cells^ = move fresh;`",
         ),
         (
             "conditional_helper",
@@ -156,6 +159,38 @@ fn the_outer_loop_is_the_one_kept() {
     }
 }
 
+/// The length of a window that no iteration but the appending one counts an
+/// element of is read by the split in `prefix_row` alone. The outer loop
+/// stays, and its calls of `prefix_row` enter the sequential clone; a call
+/// elsewhere enters the splitting one.
+#[test]
+fn a_call_whose_split_reads_what_another_iteration_writes_runs_it_in_order() {
+    let calls = |program: &IrProgram, name: &str| {
+        parts(program, name)
+            .iter()
+            .map(|function| function.sequential_calls.len())
+            .sum::<usize>()
+    };
+    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
+    for name in ["empty_prefix", "empty_prefix_certified"] {
+        assert!(calls(&program, name) > 0, "{name}");
+        let line = line(
+            &program,
+            &[&format!("  {name}  "), "`prefix_row(w: w, n: 0_u64)`"],
+        );
+        for part in ["first reads the length", "`place_back(window: w, value: 0_u64)`"] {
+            assert!(line.contains(part), "{part:?}: {line}");
+        }
+    }
+    assert_eq!(calls(&program, "own_windows"), 0);
+    let alone = changed(&[(
+        "  let w = slots_new::<u64, 64>();\n  empty_prefix(w: &w);\n",
+        "  let w = slots_new::<u64, 64>();\n  prefix_row(w: &w, n: 0_u64);\n  empty_prefix(w: &w);\n",
+    )]);
+    assert_eq!(calls(&alone, "empty_prefix_wrong"), 0);
+    assert!(calls(&alone, "empty_prefix") > 0);
+}
+
 /// Without the write the same loops both split.
 #[test]
 fn nested_loops_both_split_where_nothing_writes_what_a_split_reads() {
@@ -188,7 +223,8 @@ fn nested_loops_both_split_where_nothing_writes_what_a_split_reads() {
 fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() {
     let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
     assert_eq!(groups(&program, "append_beside_split"), [0_usize; 0]);
-    assert_eq!(groups(&program, "sibling_window"), [3]);
+    // Its first group makes the two containers.
+    assert_eq!(groups(&program, "sibling_window"), [2, 3]);
     for call in [
         "`window_row(w: &w, i: 0_u64)`",
         "`window_row(w: &w, i: 1_u64)`",
@@ -208,22 +244,34 @@ fn a_group_ends_before_a_statement_that_writes_what_a_split_in_a_callee_reads() 
             "fn append_beside_split() -> wrong: Bool pure {\n",
             "fn through(w: &Slots<u64, 1024>, i: u64) -> result: unit writes(w[i]) contract {\n  requires i < w^.len;\n} {\n  window_row(w: w, i: i);\n  return unit;\n}\n\nfn append_beside_split() -> wrong: Bool pure {\n",
         ),
-        ("    window_row(w: &w, i: 0_u64);\n", "    through(w: &w, i: 0_u64);\n"),
-        ("    window_row(w: &w, i: 1_u64);\n", "    through(w: &w, i: 1_u64);\n"),
+        (
+            "    window_row(w: &w, i: 0_u64);\n",
+            "    through(w: &w, i: 0_u64);\n",
+        ),
+        (
+            "    window_row(w: &w, i: 1_u64);\n",
+            "    through(w: &w, i: 1_u64);\n",
+        ),
     ]);
     assert_eq!(groups(&deeper, "append_beside_split"), [0_usize; 0]);
     assert_eq!(splits(&deeper, "window_row"), 1);
     // No split reads the length where the callee has no loop.
     let whole = "  for (j in 0_u64..200000_u64) {\n    let x = j *wrap 11400714819323198485_u64;\n    set w^[i] = w^[i] +wrap x;\n  }\n  return unit;\n}\n\nfn field_row(";
-    let plain = changed(&[(whole, "  set w^[i] = w^[i] +wrap 1_u64;\n  return unit;\n}\n\nfn field_row(")]);
+    let plain = changed(&[(
+        whole,
+        "  set w^[i] = w^[i] +wrap 1_u64;\n  return unit;\n}\n\nfn field_row(",
+    )]);
     assert_eq!(groups(&plain, "append_beside_split"), [3]);
     // Two updates of two elements write no length.
-    let elements = changed(&[(
-        "    window_row(w: &w, i: 0_u64);\n    place_back(window: &w, value: 0_u64);\n",
-        "    window_row(w: &w, i: 0_u64);\n",
-    ), (
-        "    invariant low: 2_u64 + i == w.len,\n",
-        "    invariant low: 2_u64 == w.len,\n",
-    )]);
+    let elements = changed(&[
+        (
+            "    window_row(w: &w, i: 0_u64);\n    place_back(window: &w, value: 0_u64);\n",
+            "    window_row(w: &w, i: 0_u64);\n",
+        ),
+        (
+            "    invariant low: 2_u64 + i == w.len,\n",
+            "    invariant low: 2_u64 == w.len,\n",
+        ),
+    ]);
     assert_eq!(groups(&elements, "append_beside_split"), [2]);
 }

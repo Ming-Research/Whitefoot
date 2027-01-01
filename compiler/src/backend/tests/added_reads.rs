@@ -155,10 +155,12 @@ fn gated_wrong() -> wrong: Bool pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  if inline_outer() != 2088960_u64 {
+  let inline_outer_sum = inline_outer();
+  if inline_outer_sum != 2088960_u64 {
     return std::process::exit_status(code: 1_u8);
   }
-  if buffer_outer() != 2088960_u64 {
+  let buffer_outer_sum = buffer_outer();
+  if buffer_outer_sum != 2088960_u64 {
     return std::process::exit_status(code: 2_u8);
   }
   if gated_wrong() {
@@ -203,7 +205,11 @@ fn a_sequential_clone_reads_only_what_its_source_reads() {
     let clones = definitions(&module, "_par_seq_");
     let rows = clones
         .iter()
-        .filter(|body| body.lines().next().is_some_and(|head| head.contains("inline_row")))
+        .filter(|body| {
+            body.lines()
+                .next()
+                .is_some_and(|head| head.contains("inline_row"))
+        })
         .collect::<Vec<_>>();
     assert!(!rows.is_empty(), "`inline_row` has a sequential clone");
     let read = rows.iter().flat_map(|body| loads(body)).collect::<Vec<_>>();

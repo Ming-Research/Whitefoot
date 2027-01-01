@@ -1,0 +1,31 @@
+fn row(cells: &Box<Array<u64>>, n: u64) -> result: unit writes(cells.inner[0_u64..n]) contract {
+  requires n <= cells^.inner.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    if 0_u64 < n {
+      let x = j *wrap 11400714819323198485_u64;
+      set cells^.inner[0_u64] = cells^.inner[0_u64] +wrap x;
+    }
+  }
+  return unit;
+}
+
+fn work(cells: &Box<Array<u64>>) -> result: unit writes(cells) {
+  for (i in 0_u64..16_u64) {
+    if i == 8_u64 {
+      let fresh = box_array_filled::<u64>(count: 512_u64, value: 0_u64);
+      set cells^ = move fresh;
+    }
+    row(cells: cells, n: 0_u64);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = box_array_filled::<u64>(count: 1024_u64, value: 1_u64);
+  work(cells: &cells);
+  if cells.inner.len != 512_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

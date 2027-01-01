@@ -112,13 +112,18 @@ fn reference_step(
     }
 }
 
-fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure> {
+/// Whether a value of type `ty` has a word that `words` names.
+fn keeps(program: &IrProgram, ty: IrType, words: &Words<'_>) -> Result<bool, BackendFailure> {
+    if words.is_empty() {
+        return Ok(false);
+    }
     match ty {
         IrType::Buffer { .. } | IrType::Window { .. } | IrType::KeySet => Ok(true),
         IrType::Array { element, length } => Ok(length != 0
-            && has_measures(
+            && keeps(
                 program,
                 program.element(element).ok_or(BackendFailure::InvalidIr)?,
+                &words_below(words, KeptStep::Element),
             )?),
         IrType::Nominal(nominal) => match program
             .nominal(nominal)
@@ -129,8 +134,14 @@ fn has_measures(program: &IrProgram, ty: IrType) -> Result<bool, BackendFailure>
             // This also terminates the type walk at recursive owner edges.
             IrNominalKind::Box { .. } => Ok(true),
             IrNominalKind::Struct { fields } => {
-                for field in fields {
-                    if has_measures(program, field.ty)? {
+                for (index, field) in fields.iter().enumerate() {
+                    let ordinal =
+                        u32::try_from(index).map_err(|_| BackendFailure::CounterOverflow)?;
+                    if keeps(
+                        program,
+                        field.ty,
+                        &words_below(words, KeptStep::Field(ordinal)),
+                    )? {
                         return Ok(true);
                     }
                 }
@@ -156,7 +167,7 @@ impl FunctionEmitter<'_, '_> {
         words: &Words<'_>,
         prefix: &str,
     ) -> Result<(), BackendFailure> {
-        if words.is_empty() || !has_measures(self.program, ty)? {
+        if !keeps(self.program, ty, words)? {
             return Ok(());
         }
         if ty == IrType::KeySet {
@@ -190,7 +201,7 @@ impl FunctionEmitter<'_, '_> {
                         let ordinal =
                             u32::try_from(index).map_err(|_| BackendFailure::CounterOverflow)?;
                         let below = words_below(words, KeptStep::Field(ordinal));
-                        if !below.is_empty() && has_measures(self.program, field)? {
+                        if keeps(self.program, field, &below)? {
                             let from = self.aggregate_field_pointer(ty, source, index)?;
                             let to = self.aggregate_field_pointer(ty, destination, index)?;
                             self.emit_indexed_measures(
@@ -260,7 +271,7 @@ impl FunctionEmitter<'_, '_> {
             .program
             .element(element)
             .ok_or(BackendFailure::InvalidIr)?;
-        if below.is_empty() || !has_measures(self.program, element)? {
+        if !keeps(self.program, element, &below)? {
             return Ok(());
         }
         let count = fixed_length.map_or_else(|| measures[0].clone(), |length| length.to_string());
