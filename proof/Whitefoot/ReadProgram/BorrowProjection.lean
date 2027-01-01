@@ -22,14 +22,12 @@ private theorem noBorrow {a : At Ty} {atom : Tree} {fuel : Nat} {v : Leaf Ty} {b
   | succ fuel =>
     cases eq
     simp only [atomOf,Tree.kids] at owned
-    split at owned
+    rw [StateT.run_bind] at owned
+    cases e : (placeOf a fuel q).run before <;> rw [e] at owned
     · cases owned
-    · rw [StateT.run_bind] at owned
-      cases e : (placeOf a fuel q).run before <;> rw [e] at owned
-      · cases owned
-      · rename_i out
-        rcases out with ⟨_,_⟩
-        cases owned
+    · rename_i out
+      rcases out with ⟨_,_⟩
+      cases owned
 
 variable (b : Built) (o : Outer) (p : RowParams) (I : ChapterInput)
 local notation "sp" => stateParams b o p I

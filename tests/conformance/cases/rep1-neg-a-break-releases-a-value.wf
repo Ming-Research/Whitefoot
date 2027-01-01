@@ -1,0 +1,11 @@
+fn once() -> result: unit pure repeatable {
+  loop {
+    let spare = None<Box<u64>>();
+    break;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

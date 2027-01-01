@@ -302,11 +302,12 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   obtain ⟨well, folds, u, hu, cu⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
-  obtain ⟨_, ordinary, _, bare, plain⟩ := agree.host fn names false kind
+  obtain ⟨_, ordinary, _, bare, _⟩ := agree.host fn names false kind
   have same : info.contract = sig.contract := by
     rw [contract, agree.contract, ordinary]
     simp [Contract.promising]
-  have noReads := host_no_reads (info := info) (by rw [ctx]; exact agree.supplied) same plain
+  have noReads := host_no_reads (info := info) (by rw [ctx]; exact agree.supplied) same
+    (agree.hostStable fn names false kind)
   by_cases empty : (R.setting src).rowWrites info.callee = []
   · have noneWritten : writes = [] := by rw [places, empty, List.flatMap_nil]
     have unchanged : a2 = { a1 with history := R.history src atEnd.trace } := by
@@ -396,7 +397,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
         (callPlaces (R.setting src) state info v a1.store) a1 a2 params atEnd := by
     intro v hv cov
     exact taken_after_writes h free reach row initially ended (order v hv cov) kept actual
-  refine ⟨(taken u hu cu).same, given, ?_, ended, rfl, fun e _ read => (noReads e.name read).elim,
+  refine ⟨(taken u hu cu).same, given, ?_, ended, rfl, fun e _ read => (noReads.through e.name read).elim,
     fun v hv cov => (taken v hv cov).taken⟩
   intro v hv cov available
   have here := taken v hv cov
@@ -412,10 +413,9 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   have observations := call.observations h covered free so frames reachRows hv cov here
   refine Returns.returned apart ready arrived row at_ hv cov ?_ here (checked v) (one v hv cov)
     (Returns.shown_alike h.laws cov (CallWriteApart.formed_roots formed) observations) typed
-    (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    (fun x ty z hz => (folds x ty z hz).1) (host_read_sources noReads available state v)
   · intro op hop
     rw [callee, agree.hostNoRow fn names false kind] at hop
     cases hop
-  · exact fun cl tag hc use mem => (host_read_sources noReads available state v cl tag hc use mem).2
 
 end Kernel.DescribeProof.HostCalls

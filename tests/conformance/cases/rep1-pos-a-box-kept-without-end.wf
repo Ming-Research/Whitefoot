@@ -1,0 +1,10 @@
+fn kept(cell: Box<u64>) -> result: Bool pure repeatable {
+  let count = 0_u64;
+  loop {
+    set count = count +wrap cell.inner;
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

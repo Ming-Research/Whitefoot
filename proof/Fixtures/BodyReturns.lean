@@ -80,7 +80,8 @@ theorem keptB_sound {s : StrandId} {held : List ObjId} {act : ActId} {t u : Stor
 
 /-- `CallInfo.readsThrough`, decided. -/
 def readsThroughB (info : CallInfo σ) (x : String) : Bool :=
-  info.returnClauses.any fun c => c.1.readUses.any fun u => u.root == x && u.selection.isSome
+  info.returnClauses.any fun c => c.1.readUses.any fun u =>
+    u.root == x && (u.selection.isSome && info.capturedCount u == false)
 
 theorem readsThroughB_iff {info : CallInfo σ} {x : String} : readsThroughB info x = true ↔ info.readsThrough x := by
   unfold readsThroughB CallInfo.readsThrough

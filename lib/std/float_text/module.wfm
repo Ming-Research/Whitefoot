@@ -1,3 +1,5 @@
+alias Extended = pkg::extended::Extended;
+
 public enum NonFinite {
   Infinite(public negative: Bool);
   NotANumber();
@@ -16,21 +18,30 @@ public struct FloatDigits {
   invariant exponent_ceiling(d): d.exponent <= 400_i64;
 }
 
-public enum ReadError {
+public enum ReadError<T> {
   ReadSyntax();
-  ReadOverflow(public value: f64);
-  ReadUnderflow(public value: f64);
+  ReadOverflow(public value: T);
+  ReadUnderflow(public value: T);
 }
 
 public enum WriteError {
   WriteTooSmall(public required: u64);
 }
 
+public enum FixedError {
+  FixedTooSmall(public required: u64);
+  FixedNotFinite(public value: NonFinite);
+}
+
 public const float_text_max: u64 = 24_u64;
 
 public const integer_text_max: u64 = 20_u64;
 
-public fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError> reads(input) contract {
+public const extended_places_max: u64 = 16445_u64;
+
+public const extended_text_max: u64 = 21380_u64;
+
+public fn f64_read(input: &[u8], start: u64, end: u64) -> value: Result<f64, ReadError<f64>> reads(input) contract {
   requires start <= end;
   requires end <= input^.len;
 } doc "Reads the whole window as an optional sign, a significand containing at least one decimal digit and at most one point, and an optional e or E followed by an optional sign and at least one decimal digit. No spaces, non-finite names or hexadecimal forms are admitted. Rounds the denoted number to nearest binary64 with ties to even. A zero retains its sign. ReadSyntax reports any other text; ReadOverflow and ReadUnderflow carry the signed infinity or zero when a nonzero number rounds to one.";
@@ -57,3 +68,16 @@ public fn i64_write(value: i64, destination: &[u8], start: u64, end: u64) -> nex
   ensures when Ok(value: after): start <= after;
   ensures when Ok(value: after): after <= end;
 } doc "Writes value in decimal into destination from start: a minus sign when value is negative, then the digits of its magnitude without leading zeros, or 0 for zero. Ok carries the index after the text and nothing outside start up to that index changes; a window shorter than the text gets WriteTooSmall carrying the length the text needs and no byte is written. Every text has at most integer_text_max bytes.";
+
+public fn extended_read(input: &[u8], start: u64, end: u64) -> value: Result<Extended, ReadError<Extended>> reads(input) contract {
+  requires start <= end;
+  requires end <= input^.len;
+} doc "Reads the whole window as C's strtold reads a number in the C locale, rounded to the nearest 80-bit extended number with ties to even: an optional sign, then a decimal number as f64_read reads it; or 0x or 0X, hexadecimal digits with at most one point among them, at least one digit, and an optional p or P followed by an optional sign and at least one decimal digit, a power of two; or inf, infinity or nan, with letters in either case. Leading spaces and a parenthesized NaN payload, which strtold also takes, are not admitted. A zero retains its sign and nan is the one NaN. ReadSyntax reports any other text; ReadOverflow and ReadUnderflow carry the signed infinity or zero when a nonzero number rounds to one. A number that rounds to a subnormal one is read without an error.";
+
+public fn extended_write_fixed(value: Extended, places: u64, destination: &[u8], start: u64, end: u64) -> next: Result<u64, FixedError> writes(destination) contract {
+  requires places <= 16445_u64;
+  requires start <= end;
+  requires end <= destination^.len;
+  ensures when Ok(value: after): start <= after;
+  ensures when Ok(value: after): after <= end;
+} doc "Writes value with places digits after the point, as C's %Lf conversion does at that precision, into destination from start: a minus sign when the value's sign is negative, a zero's included, the integer digits without leading zeros or one 0, and, when places is not zero, a point and places digits. The exact value is rounded to that place with ties to even; extended_places_max places write every number exactly. Ok carries the index after the text and nothing outside start up to that index changes. A window shorter than the text gets FixedTooSmall carrying the length the text needs, and an infinity or NaN gets FixedNotFinite; neither writes a byte. Every text has at most extended_text_max bytes.";
