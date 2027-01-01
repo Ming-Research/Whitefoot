@@ -11,6 +11,7 @@
 use std::io::Write as _;
 
 use super::support::{build_program, compile_program, compile_sources};
+use super::timing::{Case, Judged, require};
 
 /// Identities are assigned on the first actual guard/join park, so child
 /// numbering can follow either driver's schedule. Source descriptions remain
@@ -131,7 +132,10 @@ fn a_context_polling_an_object_lets_the_producer_run_on_one_driver() {
 /// and the driver serves its timers and its ring before it resumes anyone. A
 /// driver that served nothing after a yield would make every sleep about 64
 /// yields late, so eight runs a configuration find it;
-/// `driver_service_test.c` isolates that service pass.
+/// `driver_service_test.c` isolates that service pass. A run over the limit by
+/// no more than the host withheld does not count among the eight (`timing`);
+/// the byte's delay is part of that, and since the status is the larger of
+/// the sleeps' and the read's lateness it may also account for a late sleep.
 ///
 /// On macOS the runtime has one driver and no ring whatever the settings say,
 /// so the three configurations are one, and the host delays timers and waits
@@ -146,18 +150,36 @@ fn a_periodic_sleeping_reader_progresses_beside_one_busy_writer() {
     let each_run = !cfg!(target_os = "macos");
     let mut latenesses = Vec::new();
     for (native_ring, drivers) in [(true, "1"), (false, "1"), (true, "2")] {
-        for round in 0..8 {
-            let output = program.run_with_input_after_first_output(
+        let run = || {
+            program.run_with_input_after_output(
                 b"z",
+                1,
                 std::time::Duration::from_millis(20),
                 native_ring,
-                &[("WF_DRIVERS", drivers)],
-            );
+                &[("WF_DRIVERS", drivers), ("WF_SCHED_REPORT", "2")],
+            )
+        };
+        if each_run {
+            let name = format!("lone writer, native ring {native_ring}, drivers {drivers}");
+            let case = Case {
+                name: &name,
+                wanted: 8,
+                limit: LIMIT_MS,
+                judged: Judged::Every,
+                not_begun: None,
+            };
+            if let Some(failure) = require(&case, run, |_| true) {
+                panic!("{failure}");
+            }
+            continue;
+        }
+        for round in 0..8 {
+            let output = run().0;
             // The status is a lateness up to 250; 251 to 253, or no status,
             // is a wrong outcome on every host.
             let late = output.status.code().filter(|late| (0..=250).contains(late));
             assert!(
-                matches!(late, Some(late) if !each_run || late <= LIMIT_MS),
+                late.is_some(),
                 "native ring {native_ring}, drivers {drivers}, round {round}: {output:?}"
             );
             latenesses.extend(late);

@@ -264,7 +264,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
         Holds σ.toRelSetting { returnFrame σ params result a.entry a.store a.history with history := h } e.body := by
     intro h revalidated i e hi hr
     have ho := owed_holds (ex := ex) (variantOf := variantOf) hi hr
-    have hd := hder.ordinary (List.mem_append_left _ ho) (fun _ => rfl)
+    have hd := hder _ (List.mem_append_left _ ho)
     have hs := (hgoal _ ho rfl).2
     have hes : exitState sig st r (.holds .postcondition i e.body none) = exitView sig st r := rfl
     unfold ExitSources at hs
@@ -308,14 +308,14 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
         rw [← hisv]
         simp [ExitInfo.selects, hm, hmn]
     have ho := owed_routed (ex := ex) hi hr hn hs
-    have hd := hder.ordinary (List.mem_append_left _ ho) (fun _ => rfl)
+    have hd := hder _ (List.mem_append_left _ ho)
     obtain ⟨hrd, hso⟩ := hgoal _ ho rfl
     have hes : exitState sig st r (.routed i n e.body) =
         (exitView sig st r).onRoute r rt.variant rt.binds s!"exit route {i}" := by
       simp only [exitState, hx]
     unfold ExitSources at hso
     rw [hes] at hd hso
-    simp only [exitReads, ExitOccurrence.readsHeld, exitCheck, hx, hisv] at hrd
+    simp only [exitReads, exitCheck, hx, hisv] at hrd
     cases hg : payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt with
     | none =>
       rw [hg] at hrd

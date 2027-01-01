@@ -171,7 +171,8 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     nodes := fun q le =>
       let here := upto q le
       ⟨here.positions, missOpened here.states, here.opened⟩
-    answers := fun q lt => (before q lt).judged }
+    answers := fun q lt => (before q lt).judged
+    names := .own }
 
 /-- Separation precedes the destination's state answers. Only earlier
 judgments are available when constructing this stage. -/
@@ -391,7 +392,7 @@ private theorem passedAt {m u : Machine P} {g : Frame P} {gn : String} {k : Nat}
     {callee : Boundary T K} {args : List CallArg} {act : ActId}
     (eq : v m = r.val m) (old : PassedPathsStand r m g gn k callee args u act) :
     PassedPathsStand { r with val := v } m g gn k callee args u act := by
-  unfold PassedPathsStand PassedPaths Realization.selectedAt Realization.StillSelects at old
+  unfold PassedPathsStand PassedPaths Realization.selectedSeen Realization.StillSelects at old
   rw [← eq] at old
   exact old
 
@@ -404,8 +405,8 @@ theorem SelectedCallArrival.replaceValues
     SelectedCallArrival prog c { r with val := v } J R env e tc pr nodeOf v ms n sources runs := by
   refine ⟨⟨a.rows, ⟨a.refs.entries, a.refs.referents, ?_⟩, ?_, a.states, a.opened, ?_, a.formed, ?_,
     ?_, a.separates, a.permitted⟩, ?_⟩
-  · intro j s st g act gn k gf gb x u begins lt at_
-    exact a.refs.members j s st g act gn k gf gb x u begins lt ⟨at_.site,at_.fn,at_.body⟩
+  · intro j s st g act gn k gf gb a' x u begins lt at_
+    exact a.refs.members j s st g act gn k gf gb a' x u begins lt ⟨at_.site,at_.fn,at_.body⟩
   · intro j eq s st g act gn k gf gb site callee begins source at_ call boundary
     exact passedAt (same j (by omega))
       (a.passed j eq s st g act gn k gf gb site callee begins source ⟨at_.site,at_.fn,at_.body⟩ call boundary)
@@ -417,7 +418,7 @@ theorem SelectedCallArrival.replaceValues
     · rintro u t x g z gn k gf gb site ch w cv q y ts l us begins ⟨j,lt,rfl,rfl,src⟩ node call callee paths
       have eq := same j (Nat.le_of_lt lt)
       have before : PassedPaths r (ms j) g gn k f.boundary site.args (ms (j+1)) fr.act ch := by
-        unfold PassedPaths Realization.selectedAt
+        unfold PassedPaths Realization.selectedSeen
         rw [← eq]
         exact paths
       intro compared root here there tail
@@ -468,7 +469,7 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
   · intro act used j s st g gn k gf gb site f b begins lt at_ call fn body
     have old := h.paths.called act used j s st g gn k gf gb site f b begins lt
       ⟨at_.site, at_.fn, at_.body⟩ call fn body
-    unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
+    unfold PassedPaths Realization.selectedSeen Realization.StillSelects at old
     rw [← same j (Nat.le_of_lt lt)] at old
     exact old
   · have old := h.keptRows
@@ -481,7 +482,7 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     refine ⟨?_, ?_, first⟩
     · intro j t x g gn k gf gb site begins lt node call callee
       have old := calls j t x g gn k gf gb site begins lt ⟨node.site, node.fn, node.body⟩ call callee
-      unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
+      unfold PassedPaths Realization.selectedSeen Realization.StillSelects at old
       rw [← same j (Nat.le_trans (Nat.le_of_lt lt) le)] at old
       exact old
     · intro j t x g k begins lt node
