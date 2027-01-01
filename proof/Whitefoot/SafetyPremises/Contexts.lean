@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.PrefixComparison
+public import Whitefoot.ConcurrencyProof.MemberConsequences
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.ConcurrencyProof.WaitCalls
 public import Whitefoot.SafetyPremises.Common
@@ -114,7 +115,6 @@ structure ContextFacts : Prop where
   apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
   spared : WritesSpareWords (R.started src start received) env (w.launchReading src)
   launchCells : CallProof.CellsAtLaunch (R.started src start received) env (w.launchReading src)
-  compare : MemberPrefixesMatch
   prior :
     ∀ ms p, RunTo (R.started src start received) env ms p →
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
@@ -150,7 +150,7 @@ theorem ContextFacts.locals {R : Reader} {w : Witness R} {src : SourceProgram} {
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
           (w.realization src) (w.launchReading src) ms p :=
   fun ms p run endpoint before last cut =>
-    h.members ms p run endpoint before last cut h.compare (h.prior ms p run endpoint before last cut)
+    h.members ms p run endpoint before last cut memberPrefixesMatch (h.prior ms p run endpoint before last cut)
 
 /-- `ContextFacts`, with the one premise of a reason of chapter 12's.
 

@@ -899,6 +899,7 @@ public import Whitefoot.OverlapCaseTrees
 public import Whitefoot.ConcurrencyProof.MemberOtherSteps
 public import Whitefoot.ConcurrencyProof.MemberPrefixes
 public import Whitefoot.ConcurrencyProof.MemberPrefixInduction
+public import Whitefoot.ConcurrencyProof.MemberConsequences
 public import Whitefoot.ConcurrencyProof.MemberDefined
 public import Whitefoot.ConcurrencyProof.AdjacentRace
 public import Whitefoot.ConcurrencyProof.TakenTurns

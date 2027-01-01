@@ -237,7 +237,6 @@ structure Members : Prop where
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
-  compare : MemberPrefixesMatch
   taken : ∃ D : CellDomain,
     TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
       (Earlier i.code i.env (R.judges i.src) (i.view d) D) ∧
@@ -446,7 +445,6 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       apart := s.grounds.apart
       spared := s.grounds.words
       launchCells := b.cells
-      compare := b.compare
       prior := by
         intro ms p _ _ _ _ _
         refine ⟨D, ?_⟩

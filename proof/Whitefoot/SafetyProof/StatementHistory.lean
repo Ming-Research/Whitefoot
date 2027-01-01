@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.PrefixComparison
+public import Whitefoot.ConcurrencyProof.MemberConsequences
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.StatementCover
 public import Whitefoot.CalleeCover
@@ -124,9 +125,8 @@ theorem callees_iff : CalleeStatementsCovered c env ↔ EveryStep c env (CalleeS
     intro y k u m s f now run free member called step
     exact (each u m (.strand s) (reachesOf run) free step).run s rfl y k f now run member called
 
-/-- The single step supplied by #2410. `#2363` proves `MemberPrefixesMatch`, which
-stands here as it stands on main. The cover of a join's own accesses at this
-step is #2409's and is a further premise where the step joins. -/
+/-- The single step supplied by #2410 receives the proved member comparison.
+At a join, #2409 also supplies coverage of the join's own accesses. -/
 def StepOwed (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T) (D : CellDomain)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop :=
   MemberPrefixesMatch → ∀ u m src, Reaches c env (Machine.start c) u → stepAt c env u src = some m →
@@ -137,13 +137,14 @@ def StepOwed (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReadin
 /-- The two statements about every execution follow once the joint induction
 has the facts at every machine. -/
 theorem compose {den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace}
-    (step : StepOwed c env J r D den) (compare : MemberPrefixesMatch)
+    (step : StepOwed c env J r D den)
     (finished : ∀ m, Reaches c env (Machine.start c) m → Finished c env J r m)
     (facts : ∀ m, Reaches c env (Machine.start c) m → m ≠ Machine.start c → PrefixRoom.Cut env m → FactsAt c env J r D m) :
     StatementsCovered c env den ∧ CalleeStatementsCovered c env := by
   have each (u m : Machine SourcePt) (src : StepSource) (reach : Reaches c env (Machine.start c) u)
       (edge : stepAt c env u src = some m) :=
-    step compare u m src reach edge (fun a _ _ first _ _ => finished a first) (fun a _ _ first _ _ => facts a first)
+    step memberPrefixesMatch u m src reach edge
+      (fun a _ _ first _ _ => finished a first) (fun a _ _ first _ _ => facts a first)
   exact ⟨statements_iff.mpr fun u m src reach _ edge => (each u m src reach edge).1,
     callees_iff.mpr fun u m src reach _ edge => (each u m src reach edge).2⟩
 
@@ -158,7 +159,7 @@ theorem statements {X : TraceProperty} {J : Judges SitePlace} {r : LaunchReading
     (h : SiteInputs c env J r) (g : Grounds c env J r)
     (rules : OrderedRules c env J r X)
     (taken : TakenRules c env J r X (Earlier c env J r D))
-    (step : StepOwed c env J r D (launchDenotes r)) (compare : MemberPrefixesMatch)
+    (step : StepOwed c env J r D (launchDenotes r))
     (supply : ∀ u m src, Reaches c env (Machine.start c) u → stepAt c env u src = some m →
       Before c env (Finished c env J r) m → Before c env (Earlier c env J r D) m →
       Finished c env J r m → StatementsCoveredAt c env (launchDenotes r) u m src →
@@ -169,9 +170,9 @@ theorem statements {X : TraceProperty} {J : Judges SitePlace} {r : LaunchReading
     obtain ⟨xs, run⟩ := execution_of_reaches reach
     refine fullHistoryWith h g rules taken (fun ne => False.elim (ne rfl)) ?_ run
     intro u z s prev edge before earlier done cover _ cut
-    obtain ⟨rows, calls⟩ := step compare u z s prev edge before earlier
+    obtain ⟨rows, calls⟩ := step memberPrefixesMatch u z s prev edge before earlier
     exact memberFacts h g prev edge before done cover
       (supply u z s prev edge before earlier done rows calls) cut
-  exact compose step compare (fun m reach => (all m reach).1) (fun m reach => (all m reach).2)
+  exact compose step (fun m reach => (all m reach).1) (fun m reach => (all m reach).2)
 
 end Kernel.PrefixInduction.StatementHistory
