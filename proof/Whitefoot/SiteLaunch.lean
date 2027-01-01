@@ -1357,7 +1357,7 @@ theorem formalEntryRoot {σ : StateSetting} {s : State σ} {d : FormalReads} {me
           simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
           have placed : p = base.toPlace := typed.1.1.1.2
           cases es with
-          | nil => exact .inr ⟨base, keys, capture, placed⟩
+          | nil => exact .inr ⟨base, keys, rfl, placed⟩
           | cons q qs =>
             have all := typed.2
             cases el : σ.element ty with
