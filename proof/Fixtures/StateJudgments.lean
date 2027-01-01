@@ -522,4 +522,55 @@ def windowProblems (what : String) (unknown : WindowVerdict)
 #eval FirstCaseCorners.expectNone "a page count only a requirement knows"
   (windowProblems "a page selection" .missingBound pageSelection)
 
+/-! ## The two sides of a self call [FN-10, REL-3, REL-6, CALL-6] -/
+
+/-- With a = &3 and b = &7, exchanging the arguments can neither prove
+the next requirement about 7 nor use a promise about 7 to return 3.
+Keep an identity call in a sibling branch to check the two sites separately. -/
+private def exchangeProblems (mark : String) (swap : Bool) : List String := Id.run do
+  let args := if swap then "a: b, b: a" else "a: a, b: b"
+  let what := s!"{mark}pick, swap = {swap}"
+  let text := fnProgram "pick(n: u64, a: &u8, b: &u8) -> r: u8 reads(a), reads(b)"
+    ["requires a^ == 3_u8", "ensures r == a^"]
+    ["if n == 0_u64 {", "  return a^;", "}",
+     "if n == 1_u64 {", s!"  return {mark}pick(n: 0_u64, a: a, b: b);", "}",
+     s!"return {mark}pick(n: 0_u64, {args});"]
+  let some tree := treeOf text | return [s!"{what} did not parse"]
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let prm := paramsFor []
+  let c := Kernel.srcCode prm sp src
+  let states := statesOf c srcDerives
+  let missing := missingCalls prm sp src c
+  let stopped := incompleteFlow prm src c states
+  let req := (callRejections c srcDerives).length
+  let got := refusalsOf sp src c srcDerives
+  let expected := if swap then 1 else 0
+  return FirstCaseCorners.problem (missing.isEmpty && stopped.isEmpty)
+      s!"{what} missing {missing.length}, stopped {stopped.length}" ++
+    FirstCaseCorners.problem (req == expected && got == { exit := expected })
+      s!"{what} requirements {req}, refusals {reprStr got}"
+
+#eval FirstCaseCorners.expectNone "ordinary reference substitution"
+  (exchangeProblems "" false ++ exchangeProblems "" true)
+#eval FirstCaseCorners.expectNone "self transfer reference substitution"
+  (exchangeProblems "musttail " false ++ exchangeProblems "musttail " true)
+
+/-- Check that the marked occurrence was found but gained no call edge
+in a result list [FN-10] or inside an atomic block (the L8 boundary). -/
+private def missingPick (body : List String) (pos : SPos) : Bool := Id.run do
+  let some tree := treeOf (fnProgram "pick(n: u64) -> r: u64 pure" [] body) | return false
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let prm := paramsFor []
+  let c := Kernel.srcCode prm sp src
+  return (missingCalls prm sp src c).any fun (p, g) =>
+    p.fn == "pick" && p.pos == pos && g == "pick"
+
+#guard missingPick ["return musttail pick(n: n), n;"] [0]
+#guard missingPick ["let cell = shared_new::<u64>(value: n);", "atomic value = &cell {",
+  "  return musttail pick(n: n);", "}"] [1, 0, 0]
+
 end StateJudgmentsProbe
