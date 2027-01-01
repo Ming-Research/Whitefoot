@@ -1,0 +1,144 @@
+module
+
+public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
+public import Whitefoot.DescribeProof.Forms.ExchangedRows
+public import Whitefoot.OwnProofs.HostPlaces
+
+/-! # The two cuts of a host reference argument
+
+Keep the source occurrence even when its evaluation makes no access.
+Independently locate the formation checked by chapter 7 at the full
+parameter index. Identification of the two selections requires the reading.
+-/
+
+@[expose] public section
+
+namespace Kernel.DescribeProof.HostCalls
+
+open FormsProof CallAccess
+
+variable {P : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
+  {names : List (String × String)} {fuel : Nat} {args : List Tree} {cont : List Held → Row P}
+  {initial : Store} {acc : List RowEvent}
+
+private theorem operandCut {rest : List Tree} {fin : List Held → Row P} {s : Store}
+    {es : List RowEvent} {values : List Held} {last : Store} {records : List RowEvent}
+    (cut : ArgumentCut r prm src act names fuel args cont initial acc rest fin s es)
+    (walk : Walks (Q := P) r s (withAtoms prm src act names fuel rest) (.gives last records values))
+    {j : Nat} {u : Held} (hit : values[j]? = some u) :
+    ∃ a tail k t prior after more, rest.drop j = a :: tail ∧
+      ArgumentCut r prm src act names fuel args cont initial acc (a :: tail) k t prior ∧
+      Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives after more u) := by
+  induction rest generalizing fin s es values j with
+  | nil =>
+    have empty : Walks (Q := P) r s (withAtoms prm src act names fuel [])
+        (.gives s [] []) := fun _ _ => by rw [List.append_nil]; rfl
+    obtain ⟨_, _, rfl⟩ := WalkEnd.gives.inj (Walks.unique walk empty)
+    simp at hit
+  | cons a tail ih =>
+    obtain ⟨one, first, _⟩ := ends_atom (P := P) (r := r) prm src act names fuel a s
+    cases one with
+    | stops why =>
+      have stop : Walks (Q := P) r s (withAtoms prm src act names fuel (a :: tail))
+          (.stops why) := fun k evs =>
+        first (fun x => withAtoms prm src act names fuel tail (ArgumentTail k x)) evs
+      cases Walks.unique walk stop
+    | gives t more h =>
+      obtain ⟨end_, later, _⟩ := ends_atoms (P := P) (r := r) prm src act names fuel tail t
+      cases end_ with
+      | stops why =>
+        have stop : Walks (Q := P) r s (withAtoms prm src act names fuel (a :: tail))
+            (.stops why) := fun k evs =>
+          (first (fun x => withAtoms prm src act names fuel tail (ArgumentTail k x)) evs).trans
+            (later (ArgumentTail k h) _)
+        cases Walks.unique walk stop
+      | gives final events hs =>
+        have both : Walks (Q := P) r s (withAtoms prm src act names fuel (a :: tail))
+            (.gives final (more ++ events) (h :: hs)) := by
+          intro k evs
+          exact (first (fun x => withAtoms prm src act names fuel tail (ArgumentTail k x)) evs).trans
+            ((later (ArgumentTail k h) (evs ++ more)).trans
+              (congrArg (execRow r (k (h :: hs)) final) (List.append_assoc evs more events)))
+        obtain ⟨_, _, rfl⟩ := WalkEnd.gives.inj (Walks.unique walk both)
+        cases j with
+        | zero =>
+          have same : h = u := Option.some.inj hit
+          subst u
+          exact ⟨a, tail, fin, s, es, t, more, rfl, cut, first⟩
+        | succ j =>
+          rw [List.drop_succ_cons]
+          exact ih (.next cut first) later (j := j) hit
+
+/-- The source list starts after any owned update target. Its index
+counts arguments, including those that made no reads. -/
+theorem evaluatedCut {start : Row P} {entry last : Store} {records : List RowEvent}
+    {lead : List Owned} {values : List Held} {k : Nat} {u : Held}
+    (path : RowPrefix r start entry (withAtoms prm src act names fuel args cont) initial acc)
+    (walk : Walks (Q := P) r initial (withAtoms prm src act names fuel args) (.gives last records values))
+    (hit : (lead.map Held.owned ++ values)[k]? = some u) (ref : u.targets.isSome = true) :
+    ∃ j a tail fin t prior after more, k = j + lead.length ∧ args.drop j = a :: tail ∧
+      ArgumentCut r prm src act names fuel args cont initial acc (a :: tail) fin t prior ∧
+      RowPrefix r start entry (withAtoms prm src act names fuel (a :: tail) fin) t prior ∧
+      Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives after more u) ∧
+      RowPrefix r start entry (withAtoms prm src act names fuel tail (ArgumentTail fin u)) after
+        (prior ++ more) := by
+  have lower : (lead.map Held.owned).length ≤ k := by
+    apply Nat.le_of_not_gt
+    intro short
+    rw [List.getElem?_append_left short, List.getElem?_map] at hit
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hit
+    cases ref
+  rw [List.getElem?_append_right lower, List.length_map] at hit
+  rw [List.length_map] at lower
+  obtain ⟨a, tail, fin, t, prior, after, more, split, cut, one⟩ :=
+    operandCut (ArgumentCut.first (k := cont) (acc := acc)) walk hit
+  exact ⟨_, a, tail, fin, t, prior, after, more, (Nat.sub_add_cancel lower).symm,
+    split, cut, cut.prefix path, one, (cut.next one).prefix path⟩
+
+/-- A reference slot in the actual host declaration determines the
+last event's reference and its checked snapshot, including on update.
+This does not assume that the source value equals the event's value. -/
+theorem referenceCut {C T : Type} [Code C P] [DecidableEq T] {d : RowDone C P T}
+    {dest : Place} {writes : List Place} (hc : HostPlaces.HostCall d dest writes)
+    {k : Nat} {x : String} {t : T} (param : hc.cb.params[k]? = some (x, t, BindMode.ref)) :
+    let s := d.captures d.node.evs.dropLast
+    ∃ i p, k = i + callOffset hc.e ∧ (callActuals hc.e)[i]? = some (.ref p) ∧
+      ∃ now z, d.snapshot (argumentStart d.widths d.context s hc.e +
+        (earlierAccesses d.widths d.context s.input (callActuals hc.e) i).length) = some now ∧
+        RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
+          d.f.act s.refs p = some z ∧ RowEdit.selectionPlaced d.R.tc now (d.R.rootTy d.st.frames now) t z = true := by
+  have lower : callOffset hc.e ≤ k := by
+    rcases hc.kind with ⟨_, _, eq, _⟩ | ⟨p, actual, _, eq, _⟩
+    · rw [eq]; exact Nat.zero_le _
+    · rw [eq]
+      cases k with
+      | succ k => exact Nat.succ_le_succ (Nat.zero_le _)
+      | zero =>
+        obtain ⟨_, _, _, _, ctl⟩ := hc.control
+        have checked := (stepLeaves_parts d.toRowWhole.stepChecks.2).callArgsMatch
+        rw [ctl] at checked
+        have last := hc.last.trans (congrArg some eq)
+        simp [callArgsMatch, last, hc.body, param] at checked
+  let i := k - callOffset hc.e
+  have index : i + callOffset hc.e = k := Nat.sub_add_cancel lower
+  have typed := hc.check.typed
+  simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at typed
+  have bound := (List.getElem?_eq_some_iff.mp param).1
+  have within : i < (callActuals hc.e).length := by
+    have count := typed.1
+    omega
+  have test := List.all_eq_true.mp typed.2 i (List.mem_range.mpr within)
+  rw [index, param] at test
+  cases arg : (callActuals hc.e)[i]? with
+  | none => rw [arg] at test; cases test
+  | some a =>
+    cases a with
+    | own l => rw [arg] at test; cases test
+    | ref p =>
+      refine ⟨i, p, index.symm, arg, ?_⟩
+      exact d.toRowWhole.referenceSource hc.last hc.callee hc.body arg (by rw [index]; exact param)
+
+#print axioms evaluatedCut
+#print axioms referenceCut
+
+end Kernel.DescribeProof.HostCalls
