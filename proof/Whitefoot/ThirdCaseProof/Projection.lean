@@ -19,32 +19,38 @@ open Modules
 
 set_option maxHeartbeats 4000000
 
+private theorem singletonTree (bs : Bytes) (t : Tree) (ts : List Tok)
+    (h : judgeRecord .source bs = .derived t ts) :
+    ReadRecords.treesOf { bundle with records := [(file, .source, bs)] } .source = [(file, t)] := by
+  have tree : ReadRecords.treeOf .source bs = some t := by
+    unfold ReadRecords.treeOf
+    rw [h]
+  simp [ReadRecords.treesOf, tree]
+
 /-- Reuse the derivation from the bytes when projecting the module records. -/
 theorem sourceTrees : ReadRecords.treesOf bundle .source = [(file, thirdCaseTree)] := by
   obtain ⟨tokens, derived⟩ := parses
-  have tree : ReadRecords.treeOf .source thirdCaseBytes = some thirdCaseTree := by
-    unfold ReadRecords.treeOf
-    rw [derived]
-  simp [ReadRecords.treesOf, bundle, tree]
+  exact singletonTree thirdCaseBytes thirdCaseTree tokens derived
 
-def projected : Program :=
+private def project (trees : List (FileId × Tree)) : Program :=
   let frame := ReadRecords.frameOf bundle
   let own := L3.SourceRecord.projectRecords ReadRecords.readItem
-    ([(file, thirdCaseTree)].filter fun a => ReadRecords.belongs bundle frame a.1)
+    (trees.filter fun a => ReadRecords.belongs bundle frame a.1)
   { frame with graphs := [(std, { rows := [{ path := ⟨.pkg, ["process"]⟩, deps := [], site := default }] })],
                records := own ++ [(process, processRecord)] }
 
-theorem projected_eq : program = projected := by
-  simp only [program, ReadRecords.readProgram, sourceTrees, projected]
+def projected := project [(file, thirdCaseTree)]
+
+theorem projected_eq : program = projected :=
+  congrArg project sourceTrees
 
 def typed := projected.typed moduleParams types
 
 /-- There is no generic declaration in either record requiring an
 additional instance visit. The polymorphic operations belong to the prelude. -/
 theorem recordDeclarations :
-    program.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
+    projected.records.map (fun r => (r.2.decls.map fun d => (d.name, d.generic))) =
       [[("total", false), ("main", false)], [("ExitStatus", false), ("exit_status", false)]] := by
-  rw [projected_eq]
   decide +kernel
 
 end Kernel.HeapCase

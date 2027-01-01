@@ -53,7 +53,7 @@ private theorem transfer {α : Type} {s t : Select} (same : ∀ xs, s xs = none 
     · rename_i ended
       split at h <;> try contradiction
       rename_i doneQuiet
-      simp only [ended, if_true, same _ doneQuiet]
+      simp only [ended, ite_true, same _ doneQuiet]
     · contradiction
 
 /-- The choice of which rejection to report cannot affect acceptance. -/
