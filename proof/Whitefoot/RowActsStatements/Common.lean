@@ -476,14 +476,14 @@ private theorem reading_selectors {pt : SourcePt} {tree : Tree} {rd : ActReads �
   · dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      ⟨rfl, rfl⟩
+      exact ⟨rfl, rfl⟩
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
         cases is
-        ⟨rfl, rfl⟩
+        exact ⟨rfl, rfl⟩
       · split at listed
         · cases List.mem_singleton.1 listed
-          ⟨rfl, rfl⟩
+          exact ⟨rfl, rfl⟩
         · cases listed
 
 theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
@@ -507,6 +507,11 @@ theorem withSteps_frozen {Q : Type} {pt : SourcePt} {tree : Tree} {rd : ActReads
         | _ => .outside "a frozen projection requires a handle" := by
   rw [reading_frozen listed] at cell
   simp only [withSteps, shape, withField, cell, ↓reduceIte]
+  congr 1
+  funext h
+  cases h with
+  | owned v => cases v <;> rfl
+  | ref | range => rfl
 
 #print axioms withSteps_frozen
 
