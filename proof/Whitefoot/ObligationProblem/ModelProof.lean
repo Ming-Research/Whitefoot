@@ -779,7 +779,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
     intro t a h hb
     rw [B.key_val U.toBelow h, U.unbound_int rfl hb]
     simp only [keyVal]
-    cases (evalInt σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) t).isSome <;> simp
+    cases (evalInt σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) (t.fill J.val)).isSome <;> simp
   name := by
     intro c x k ty typed hc hx h
     have holds : v.holds c = true := by
