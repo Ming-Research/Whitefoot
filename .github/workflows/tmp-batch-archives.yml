@@ -1,0 +1,22 @@
+name: Check batch archive boundaries
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  boundaries:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 13bb129a3b5f8e750424f91fc348d61ce158a993
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          base=bc264b2b9ea3f3dc6f1357cd09077e8161d97cc4
+          moved=238683a54756140b98ee598d803411b691bd47f5
+          manifest=$(python3 -c 'import runpy,sys; f=runpy.run_path(".github/direct-check")["landings"]; m=f(sys.argv[1]); assert m and m==f(sys.argv[2]); print(m)' "$base" "$moved")
+          export WHITEFOOT_LOT_MANIFEST="$manifest" REVIEW_BASE="$base" DESIGN_REVIEW_BASE="$base"
+          perl .github/run-check.pl archives make spec-archives design-ready
