@@ -166,8 +166,8 @@ private theorem map_error_ok {ε δ α : Type} {x : Except ε α} {f : ε → δ
   | error => cases h
   | ok => cases h; rfl
 
-theorem number_life {f : SourceFn} {sig : Body Ty} {pts : Drafts Ty} {m : Made Ty} {b : ReadBody Ty}
-    (numbered : number f sig pts m = .ok b) : b.life = lifeOf b.body := by
+theorem number_life {applies : Ev Ty → Bool} {f : SourceFn} {sig : Body Ty} {pts : Drafts Ty} {m : Made Ty} {b : ReadBody Ty}
+    (numbered : number applies f sig pts m = .ok b) : b.life = lifeOf b.body := by
   unfold number at numbered
   obtain ⟨_, _, nodes⟩ := bind_ok numbered
   obtain ⟨_, _, result⟩ := bind_ok nodes
@@ -179,8 +179,8 @@ returns. The final pass computes scope anew over the retained points. -/
 theorem readBody_passes {inp : Inputs Ty} {f : SourceFn} {place : Placing Ty} {b : ReadBody Ty}
     (read : readBody inp f place = .ok b) :
     b.life = lifeOf b.body ∧ ∃ sig pts m kept,
-      readDrafts inp f place = .ok (sig, pts, m) ∧ number f sig pts m = .ok kept ∧
-      kept.life = lifeOf kept.body ∧ number f sig (kept.returnsAtOnce pts) m = .ok b := by
+      readDrafts inp f place = .ok (sig, pts, m) ∧ number inp.appliesRow f sig pts m = .ok kept ∧
+      kept.life = lifeOf kept.body ∧ number inp.appliesRow f sig (kept.returnsAtOnce pts) m = .ok b := by
   unfold readBody at read
   obtain ⟨⟨sig, pts, m⟩, drafts, numbered⟩ := bind_ok read
   obtain ⟨kept, first, last⟩ := bind_ok numbered

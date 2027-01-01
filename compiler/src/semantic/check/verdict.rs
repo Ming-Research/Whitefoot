@@ -744,7 +744,9 @@ impl TypeContext<'_> {
                     &self.render_open_place(&open.left, names)?,
                     &self.render_open_place(&open.right, names)?,
                 ),
-                mechanical_fix: if *exchange {
+                mechanical_fix: if open.borrow_offset {
+                    repairs::BIND_CALL_OFFSET
+                } else if *exchange {
                     repairs::EXCHANGE_SEPARATION
                 } else {
                     repairs::call_separation(open.form, open.one_argument)

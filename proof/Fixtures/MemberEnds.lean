@@ -121,13 +121,13 @@ theorem memberCtl_in {r : Realization FTy Pt} {fn : String} {pt : Pt} {ctl : Con
 /-- A run's step follows the structural graph. -/
 theorem structural_run {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat} {ctl : Control Pt}
     (es : List Pt) (n : Pt) (j : Nat) (hm : ctl.memberEntries = es) (hc : ctl.continuations = [n])
-    (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i)
+    (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i ∧ j < b.nodes.length)
     (he : ∀ x ∈ es, (∃ k, r.site x = some (fn, k) ∧ k ∈ reachableVertices b) ∨ r.memberEnd x = some fn) :
     StructuralCtl r fn b i ctl := by
   refine ⟨fun x hx => ?_, by rw [hm]; exact he⟩
   rw [hc, List.mem_singleton] at hx
   rw [hx]
-  exact .inl ⟨j, hs, hj⟩
+  exact .inl ⟨j, hs, j, hj.1, .here hj.2⟩
 
 /-- A step to a member's end follows the structural graph. -/
 theorem structural_toEnd {r : Realization FTy Pt} {fn : String} {b : BodyView FTy} {i : Nat}
