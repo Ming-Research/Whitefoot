@@ -504,8 +504,12 @@ computed there over their forms alone, each a form `F <= c`, so a bound
 holds no combination, disequality or exclusion to split); the range of each
 value's type; its range facts; the reads it names; the definitions of the
 versions they are of; its computed truth values; its joins; the obligation;
-the first atom it does not use; and, for each domain predicate by its number,
-the truth value its row gives at integers [OP-17], where that is known. -/
+the first atom it does not use; for each domain predicate by its number,
+the truth value its row gives at integers [OP-17], where that is known; and the
+versions that are no content of a root but an operation table row. What a row
+gives is written as the read of that version along its operands' values, so its
+results at operands written alike are one value [STATE-3]. It is no read: it
+selects no instance, and step 4 tries no case of two rows' operands. -/
 structure Problem where
   facts : List (List Lit × Lit)
   -- spec DER-2 930eac6552869c6c
@@ -519,6 +523,11 @@ structure Problem where
   goal : Goal
   next : Atom
   domains : List (List Int → Option Bool) := []
+  rows : List Nat := []
+
+/-- The reads among `reads`, the results of rows left out. -/
+def Problem.storage (p : Problem) (reads : List Read) : List Read :=
+  reads.filter fun r => !p.rows.contains r.ver
 
 /-! ## What a problem means -/
 

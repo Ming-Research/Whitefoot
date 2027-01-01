@@ -3216,6 +3216,11 @@ theorem allLits_lb {n : Nat} {st : St} (hB : Bnd n st) : LB n st.allLits := by
     · exact implLits_lb (fun i hi => hB.impls i (List.mem_append_left _ hi)) l hl
   · exact implLits_lb (fun i hi => hB.impls i (List.mem_append_right _ hi)) l hl
 
+/-- The second round reads only reads of the problem. -/
+theorem secondReads_sub {p : Problem} {st : St} {named : List Atom} {r : Read}
+    (h : r ∈ secondReads p st named) : r ∈ st.reads :=
+  (List.mem_filter.mp (List.mem_filter.mp h).1).1
+
 /-- Steps 1 and 2 complete a problem made true into one made true at an
 extended valuation. -/
 theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
@@ -3226,9 +3231,9 @@ theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (h
   try dsimp only
   obtain ⟨J1, hE1⟩ := openAll_ext' hW hM h0
   have h1 := h0.ext hE1
-  rcases h2 : instRound schemas (openAll p st0) (openAll p st0).reads (openAll p st0).allLits
+  rcases h2 : instRound schemas (openAll p st0) (p.storage (openAll p st0).reads) (openAll p st0).allLits
     with ⟨st2, inst1⟩
-  obtain ⟨J2, hE2, hb2⟩ := instRound_ext hok h1 (fun r hr => (h1.good.bnd.reads r hr).2)
+  obtain ⟨J2, hE2, hb2⟩ := instRound_ext hok h1 (fun r hr => (h1.good.bnd.reads r (List.mem_filter.mp hr).1).2)
     (allLits_lb h1.good.bnd) h2
   have h2' := h1.ext hE2
   try dsimp only
@@ -3246,19 +3251,17 @@ theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (h
   have h3 := h2b'.ext hE3
   have hE23 := hE2b.trans hE3
   rcases h4 : instRound schemas (openAll p st2b)
-    ((openAll p st2b).reads.filter
-      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    (secondReads p (openAll p st2b) (implAtoms ((inst1 ++ below1).map (·.2))))
     (openAll p st2b).allLits
     with ⟨st4, inst2⟩
   obtain ⟨J4, hE4, hb4⟩ := instRound_ext hok h3
-    (fun r hr => (h3.good.bnd.reads r (List.mem_filter.mp hr).1).2)
+    (fun r hr => (h3.good.bnd.reads r (secondReads_sub hr)).2)
     (allLits_lb h3.good.bnd) h4
   have h4' := h3.ext hE4
   try dsimp only
   have hE24 := hE23.trans hE4
   rcases h4b : belowRound (statedImpls p schemas.length ++ inst1 ++ inst2) st4
-    ((openAll p st2b).reads.filter
-      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    (secondReads p (openAll p st2b) (implAtoms ((inst1 ++ below1).map (·.2))))
     with ⟨st4b, x⟩
   obtain ⟨J4b, hE4b, _⟩ := belowRound_ext h4'.good (fun f hf => by
       rcases List.mem_append.mp hf with hf | hf
@@ -3267,7 +3270,7 @@ theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (h
         · exact (hb2 f hf).ext hE24.agree hE24.le
       · exact hb4 f hf)
     (fun r hr a ha => Nat.lt_of_lt_of_le
-      ((h3.good.bnd.reads r (List.mem_filter.mp hr).1).2 a ha) hE4.le) h4b
+      ((h3.good.bnd.reads r (secondReads_sub hr)).2 a ha) hE4.le) h4b
   have h4b' := h4'.ext hE4b
   simp only [h4, h4b]
   obtain ⟨J5, hE5⟩ := openAll_ext' hW hM h4b'

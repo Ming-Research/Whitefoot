@@ -6,10 +6,6 @@ permissions:
   contents: read
 jobs:
   lean:
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [kernel, past]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -30,17 +26,7 @@ jobs:
             fast-proof-v3-Linux-555511418b966b3755e69f78cc155626e59e3bec7f83316f8ee1b0ee7809a1c4-f2abd37985e6b6aca0c1de753fb543199bba12a0
             proof-lake-v2-Linux-555511418b966b3755e69f78cc155626e59e3bec7f83316f8ee1b0ee7809a1c4-97ec14f0c4d859e3f6928ea1df8052910c82089b
             proof-lake-v2-Linux-555511418b966b3755e69f78cc155626e59e3bec7f83316f8ee1b0ee7809a1c4-
-      - name: Evaluate with the kernel
-        if: matrix.what == 'kernel'
-        working-directory: proof
-        run: |
-          lake build +Whitefoot.SecondCaseStatements > "$RUNNER_TEMP/build.log" 2>&1 || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
-          for stack in 8192 65536; do
-            echo "== stack $stack"
-            timeout 5400 lake env lean -s "$stack" Probe2093.lean || true
-          done
       - name: Compile past every failed module
-        if: matrix.what == 'past'
         env:
           WHITEFOOT_PROOF_PAST_SECONDS: 18000
         run: |

@@ -107,14 +107,42 @@ def implAtoms (ims : List Impl) : List Atom :=
 
 def casesAtoms (cs : List (List Lit)) : List Atom := cs.flatMap litAtoms
 
+/-- The atoms reached from `from_`, each edge leading from an atom to those it
+names; each pass but the last adds one, so as many passes as edges are
+enough. -/
+def reachedBy (edges : List (Atom × List Atom)) : Nat → List Atom → List Atom
+  | 0, from_ => from_
+  | n + 1, from_ =>
+    let more := (edges.filter (fun e => from_.contains e.1)).flatMap (·.2)
+    let fresh := (dedup more).filter (fun a => !from_.contains a)
+    if fresh.isEmpty then from_ else reachedBy edges n (from_ ++ fresh)
+
+/-- What each read names: its subscripts, a row's result its operands. -/
+def St.pathEdges (st : St) : List (Atom × List Atom) :=
+  st.reads.map (fun r => (r.atom, pathAtoms r.path))
+
+/-- What each opened definition or join choice names, by the value it is of. -/
+def St.caseEdges (st : St) : List (Atom × List Atom) :=
+  st.defs.map (fun d => (d.atom, casesAtoms d.cases)) ++
+    st.choices.map (fun c => (c.atom, casesAtoms c.cases))
+
+-- spec DER-1 2173bf3b155b8056
+/-- The operands of the results of the rows `rows` among the atoms `as`. -/
+def St.operandsOf (st : St) (rows : List Nat) (as : List Atom) : List Atom :=
+  (st.reads.filter (fun r => rows.contains r.ver && as.contains r.atom)).flatMap (fun r => pathAtoms r.path)
+
 /-- The atoms a value of the problem is reached through: named by its
 literals, its facts and instances, or a definition or join choice already
-opened, and the subscripts of the reads among them. -/
-def St.named (st : St) : List Atom :=
+opened, and the subscripts of the reads among them; and behind a row's result
+its operands, as if each were named, with the operands and the subscripts of
+those in turn. -/
+def St.named (st : St) (rows : List Nat := []) : List Atom :=
   let direct := litAtoms st.lits ++ implAtoms st.facts ++ implAtoms st.insts ++
     st.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     st.choices.flatMap (fun c => c.atom :: casesAtoms c.cases)
-  direct ++ (st.reads.filter (fun r => direct.contains r.atom)).flatMap (fun r => pathAtoms r.path)
+  let all := direct ++ (st.reads.filter (fun r => direct.contains r.atom)).flatMap (fun r => pathAtoms r.path)
+  if rows.isEmpty then all
+  else all ++ reachedBy st.pathEdges (st.reads.length + 1) (st.operandsOf rows all)
 
 -- spec DER-2 0064a22f8fb4f7f0
 -- spec DER-2 4f141ed97f649734
@@ -253,7 +281,7 @@ def TruthDef.opened (t : TruthDef) : Def :=
 /-- One pass of step 2: every read, computed truth value and joined value
 reached and not yet opened is opened. -/
 def openPass (p : Problem) (st : St) : St :=
-  let named := st.named
+  let named := st.named p.rows
   let st := st.reads.foldl (fun st r =>
     if st.seen.contains r.atom || !named.contains r.atom then st
     else openRead p { st with seen := r.atom :: st.seen } r) st
@@ -350,11 +378,9 @@ def matchAt (s : Schema) (t : Read) (k : Nat) (r : Read) : Option Affine :=
 
 -- spec DER-1 2173bf3b155b8056
 /-- The values the reads `reads` select for the bound variable `x` through
-the fact's own reads whose subscript is `x` bare. `reads` are those the
-translation of the problem keys. It keys a row's term as one atom without its
-operands' terms (`ObligationProblem.opaqueTerm`), so a read that only such an
-operand comes down to is not among them by this way, and a clause whose row
-term names a bound variable has no translation (#2093). -/
+the fact's own reads whose subscript is `x` bare. A row's result is none of
+`reads` (`Problem.storage`), so none of the fact's rows selects through an
+operand that is `x`. -/
 def triggerValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
   s.reads.foldl (fun acc t =>
     acc ++ (List.range t.path.length).foldl (fun acc2 k =>
@@ -540,6 +566,19 @@ def St.allLits (st : St) : List Lit :=
     st.choices.flatMap (fun c => c.cases.flatMap id)).flatMap (Lit.clos true) ++
     implLits st.facts ++ implLits st.insts
 
+-- spec DER-1 2173bf3b155b8056
+/-- The reads of the second round: those the first round's instances name by
+the atoms `named`, and those named if each operand of a row's result were a
+value the problem reaches, where the row's result is one the instances name or
+one that a definition opened from them does. What such an operand's own
+definition names, and the subscripts of the reads so named, are reached too;
+what any other definition names is not read by an instance. -/
+def secondReads (p : Problem) (st : St) (named : List Atom) : List Read :=
+  let behind := if p.rows.isEmpty then []
+    else reachedBy (st.caseEdges ++ st.pathEdges) (st.defs.length + st.choices.length + st.reads.length + 1)
+      (st.operandsOf p.rows (reachedBy st.caseEdges (st.defs.length + st.choices.length + 1) named))
+  (p.storage st.reads).filter (fun r => named.contains r.atom || behind.contains r.atom)
+
 -- spec DER-1 1ac792e7dda657f9
 -- spec DER-1 83e95701dff776aa
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
@@ -557,12 +596,12 @@ def complete (p : Problem) (u : Use) : St × Nat :=
   let (st0, schemas) := St.init p u
   let st1 := openAll p st0
   let stated := statedImpls p schemas.length
-  let (st2, inst1) := instRound schemas st1 st1.reads st1.allLits
+  let (st2, inst1) := instRound schemas st1 (p.storage st1.reads) st1.allLits
   let (st2b, below1) := belowRound (stated ++ inst1) st2 st1.reads
   let first := (inst1 ++ below1).map (·.2)
   let st3 := openAll p st2b
   let named1 := implAtoms first
-  let reads1 := st3.reads.filter (fun r => named1.contains r.atom)
+  let reads1 := secondReads p st3 named1
   let lits2 := st3.allLits
   let (st4, inst2) := instRound schemas st3 reads1 lits2
   let (st4b, _) := belowRound (stated ++ inst1 ++ inst2) st4 reads1

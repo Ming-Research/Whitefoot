@@ -151,7 +151,7 @@ theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (
     exact truthTags_tv hM ha)
   have hAJ := hA.trans (hA'.mono hle)
   obtain ⟨hr, hl, hi, hd, hc⟩ := hH
-  refine ⟨J', ⟨hr, fun l hm => ?_, hi, hd, hc⟩, hAJ⟩
+  refine ⟨J', ⟨fun r hr' => hr r (List.mem_filter.1 hr').1, fun l hm => ?_, hi, hd, hc⟩, hAJ⟩
   rcases List.mem_append.1 hm with h1 | h1
   · exact hl l (List.mem_append_left _ h1)
   · rcases List.mem_append.1 h1 with h1 | h1

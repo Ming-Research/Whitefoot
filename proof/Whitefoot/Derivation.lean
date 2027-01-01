@@ -44,11 +44,13 @@ def Elab.ceiling (e : Elab) : Option Ceiling := ceilingOf e.atomCount e.mostInst
 /-- The problem steps 1 and 2 complete, its combinations named, with its
 size. The domain atoms whose operands the state fixes have their truth values
 beside the bounds [OP-17]; they name no atom the problem did not have, and are
-not counted. -/
+not counted. The results of rows are left out of the reads, for step 3 makes one
+value of two reads alone and step 4 takes up only pairs of reads. -/
 def elaborate (p : Problem) (u : Use) : Elab :=
   let c := (complete p u).1
   let st := c.name (truthTags p.ranges)
-  ⟨{ st with bounds := st.bounds ++ p.domainValues c.reads c.allLits }, st.atomCount, (complete p u).2⟩
+  ⟨{ st with bounds := st.bounds ++ p.domainValues c.reads c.allLits, reads := p.storage st.reads }, st.atomCount,
+    (complete p u).2⟩
 
 /-! ## Step 4: the decision -/
 
@@ -467,10 +469,10 @@ def basis (ch : TheoryChoice) (p : Problem) : Bool :=
   match p.goal with
   | .rel g =>
     let known := Names.conj T (St.init p .absent).1.lits start
-    let ask := fun w => theory ch st.reads (p.basisBounds ++ (known.1 ++ w))
+    let ask := fun w => theory ch (p.storage st.reads) (p.basisBounds ++ (known.1 ++ w))
     let r := Names.row T g.neg true known.2
     (rowWays r.1).all ask || byMembers T known.1 ask r
-  | .clause _ => theory ch st.reads (p.basisBounds ++ (Names.conj T st.lits start).1)
+  | .clause _ => theory ch (p.storage st.reads) (p.basisBounds ++ (Names.conj T st.lits start).1)
 
 -- spec DER-3 d9b4280d707d87fd
 /-- A branch condition is decided [OP-5] and a certificate is redundant

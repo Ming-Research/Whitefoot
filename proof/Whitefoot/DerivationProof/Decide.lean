@@ -863,7 +863,7 @@ theorem complete_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (complete
   rcases hinit : St.init p u with ⟨st0, schemas⟩
   try dsimp only
   have g1 : Grows st0 (openAll p st0) := openAll_grows' p (grows_refl st0)
-  rcases h2 : instRound schemas (openAll p st0) (openAll p st0).reads (openAll p st0).allLits
+  rcases h2 : instRound schemas (openAll p st0) (p.storage (openAll p st0).reads) (openAll p st0).allLits
     with ⟨st2, inst1⟩
   have g2 : Grows st0 st2 := instRound_grows_eq h2 g1
   try dsimp only
@@ -873,15 +873,13 @@ theorem complete_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (complete
   try dsimp only
   have g3 : Grows st0 (openAll p st2b) := openAll_grows' p g2b
   rcases h4 : instRound schemas (openAll p st2b)
-    ((openAll p st2b).reads.filter
-      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    (secondReads p (openAll p st2b) (implAtoms ((inst1 ++ below1).map (·.2))))
     (openAll p st2b).allLits
     with ⟨st4, inst2⟩
   have g4 : Grows st0 st4 := instRound_grows_eq h4 g3
   try dsimp only
   rcases h4b : belowRound (statedImpls p schemas.length ++ inst1 ++ inst2) st4
-    ((openAll p st2b).reads.filter
-      (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
+    (secondReads p (openAll p st2b) (implAtoms ((inst1 ++ below1).map (·.2))))
     with ⟨st4b, x⟩
   have g4b : Grows st0 st4b := belowRound_grows_eq h4b g4
   simp only [h4, h4b]
@@ -1080,15 +1078,18 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
   obtain ⟨T, hTe⟩ : ∃ T, truthTags p.ranges = T := ⟨_, rfl⟩
   have hst : (elaborate p .negated).st = { (complete p .negated).1.name T with
       bounds := (complete p .negated).1.bounds ++
-        p.domainValues (complete p .negated).1.reads (complete p .negated).1.allLits } := by
+        p.domainValues (complete p .negated).1.reads (complete p .negated).1.allLits
+      reads := p.storage (complete p .negated).1.reads } := by
     rw [← hTe]
     rfl
   generalize hce : (elaborate p .negated).ctx s = c
-  have hcr : c.reads = (St.init p .negated).1.reads ++ rs := by
+  have hcr : c.reads = p.storage (St.init p .negated).1.reads ++ p.storage rs := by
     rw [← hce]
     show (elaborate p .negated).st.reads = _
     rw [hst]
-    exact hrs
+    show p.storage (complete p .negated).1.reads = _
+    rw [hrs]
+    exact List.filter_append _ _
   have hcb : ∀ l ∈ p.basisBounds, l ∈ c.bounds := by
     intro l hl
     rw [← hce]
@@ -1153,11 +1154,11 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
     -- what the theory step finds of settled literals and a way, it finds of
     -- all settled literals with that way
     have hcon : ∀ ls w, (∀ l ∈ ls, l ∈ N) →
-        theory s.theory (St.init p .negated).1.reads
+        theory s.theory (p.storage (St.init p .negated).1.reads)
           (p.basisBounds ++ (ls ++ w)) = true →
         c.clash (N ++ w) = true := by
       intro ls w hls hb'
-      have h2 := hM s.theory _ rs _ [] hb'
+      have h2 := hM s.theory _ (p.storage rs) _ [] hb'
       unfold Ctx.clash
       rw [hcs, hcr]
       refine hSet _ _ _ _ _ ?_ h2
@@ -1205,14 +1206,14 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
       have hm1 : ∀ m ∈ (Names.absorb T false (Names.row T g.neg true a.2)).1, m ∈ N :=
         fun m hm => hmem m (List.mem_append_right _ hm)
       have hd2 : AnyDef (Names.row T g.neg true a.2).2 := (row_keeps T g.neg true a.2).1 hd1
-      have hask : ∀ w, theory s.theory (St.init p .negated).1.reads
+      have hask : ∀ w, theory s.theory (p.storage (St.init p .negated).1.reads)
           (p.basisBounds ++ (a.1 ++ w)) = true → c.clash (N ++ w) = true :=
         fun w hw => hcon a.1 w hknown hw
       dsimp only at hdef hgain
       clear hmem
       generalize Names.row T g.neg true a.2 = r at hb hm1 hdef hgain hd2
       have hkeep := (absorb_keeps T false r).2
-      have hdead : ∀ k m, dead (fun w => theory s.theory (St.init p .negated).1.reads
+      have hdead : ∀ k m, dead (fun w => theory s.theory (p.storage (St.init p .negated).1.reads)
           (p.basisBounds ++ (a.1 ++ w))) r.2.defs k m = true →
           ∀ w ∈ sides m, c.clash (N ++ w) = true :=
         dead_sides hS hSet hN (fun d hd => hdef d (hkeep d hd)) (fun d hd => hgain d (hkeep d hd)) hask
