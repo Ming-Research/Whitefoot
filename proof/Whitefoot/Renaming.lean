@@ -166,7 +166,7 @@ def Test.rename (r : Renaming) : Test → Test
   | .outside why => .outside why
 
 def Atomic.rename (r : Renaming) (a : Atomic) : Atomic :=
-  { resultBinding := a.resultBinding, readOnly := a.readOnly, words := a.words.map (Place.rename r),
+  { readOnly := a.readOnly, words := a.words.map (Place.rename r),
     test := fun seen => (a.test (seen.map (Held.rename r.symm))).rename r,
     beside := a.beside.map r.obj }
 

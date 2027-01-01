@@ -123,7 +123,7 @@ def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (t
           match ks with
           | k :: _ =>
             let arrivals := stepArrivals k.prev m
-            factsAdvance F k (withReturns code sym k arrivals) arrivals m :: ks
+            factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
           | [] => []).reverse
     let ended := (ks.getLast?.bind (·.prev.ended)).bind resultStatus
     if ended != some 0 then .error s!"the run ends with {ended}" else

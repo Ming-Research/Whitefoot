@@ -78,12 +78,12 @@ theorem windowBoundary_unapplied [Code C P] (c : C) (before after : Store) {st :
       unfold windowBoundary
       dsimp only
       rw [app, bare]
-      cases f.origin == g.origin <;> cases st.attempt.all (fun a => a.localAct g.act) <;> rfl
+      cases f.origin == g.origin <;> rfl
     | scopeExit ends rel next =>
       unfold windowBoundary
       dsimp only
       rw [app, bare]
-      cases f.origin == g.origin <;> cases st.attempt.all (fun a => a.localAct g.act) <;> rfl
+      cases f.origin == g.origin <;> rfl
     | _ => rfl
 
 theorem windowBoundary_bare [Code C P] [RecordFree C P] (c : C) (before after : Store) {st : Strand P}
@@ -386,10 +386,6 @@ theorem leftCongr (t : List Event) (s : StrandId) :
     cases b.strand? x with
     | none => exact .absent
     | some st => exact .found st st.steps [] rfl rfl
-  privateUses h g := by
-    have he := h.view (fun m : Machine P => m.strands.any g.usesPrivate)
-    simp only [Machine.unrecorded, List.any_map] at he
-    exact he
   busy h x o := by
     have he := h.view fun m : Machine P => m.strands.any fun y => y.id != x && y.holding.contains o
     simp only [Machine.unrecorded, List.any_map] at he
@@ -426,12 +422,6 @@ theorem leftCongr (t : List Event) (s : StrandId) :
     obtain ⟨_, rfl⟩ := activationEnd_scope mem
     rfl
   drops h acts := ⟨h.view (·.dropActivations acts), h.trace⟩
-  retryWindows _ {_ _} h := by cases h; rfl
-  retire h g := by
-    refine ⟨?_, h.trace⟩
-    have eq := h.view (fun m => g.retire m)
-    simp only [GuardAttempt.retire, List.any_map, Machine.setCounts, Machine.unrecorded, List.filter_map, List.map_map] at eq ⊢
-    exact eq
   commits h es := ⟨h.view fun m : Machine P => commit m es, h.trace⟩
 
 theorem leftRows [Code C P] [Code D P] [RecordFree D P] {d : D} {c : C}

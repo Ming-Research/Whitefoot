@@ -7,10 +7,10 @@ public import Whitefoot.ConcurrencyProof.OwnStep
 
 At every machine an execution reaches, two strands of different ids hold no
 object in common (`heldApart`), whatever the code: the first half of
-[SHARE-3]'s exclusive access (`AtomicExclusive`). A strand can acquire the objects
-when reserving them for a guard or taking effect directly. Neither step
-can acquire an object another strand holds. A successful guard keeps the
-reservation and a retry releases it. A new strand holds nothing.
+[SHARE-3]'s exclusive access (`AtomicExclusive`). A strand comes to hold an
+object only at the step where its atomic statement takes effect, and only
+where no other strand holds that object; every other record a step sets holds
+what the strand held or nothing, and a strand a step starts holds nothing.
 
 The step function's cases are those of the walk over every kind of step
 (`StepWalk`), of which `movesWalk` and `movesHost` are an instance. The
@@ -120,16 +120,6 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   ended := fun h => h.same rfl
   drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
-  guardReturn := by
-    intro a m n x st g f eff es h hs hid _ _ _ _ _ _ _ held _ _ _ ok
-    obtain ⟨u, y, rfl, id, _, holds, kept, _⟩ := StepWalk.finish_records ok
-    have prior : Moves s a u := fun z hz => h z (kept z hz)
-    refine prior.set hs (id.trans hid) ?_
-    rcases holds with same | free
-    · exact takes_same (same.trans held)
-    · intro o mem
-      rw [free] at mem
-      cases mem
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by

@@ -819,7 +819,7 @@ def linkedCarries {σ : StateSetting} (l : Linked) (F : FactsSpec σ) (ms : List
         let arrivals := stepArrivals k.prev next
         let results := arrivals.filterMap (resultWitness l F k next)
         let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
-        factsAdvance F k wits arrivals next :: ks).reverse
+        factsFrom F k.records wits k.problems arrivals next :: ks).reverse
 
 def Prog.carried_ (p : Prog) (l : Linked) (c : SrcCode p.setting) (ms : List (Machine SourcePt)) : List FactsCarry :=
   linkedCarries l (p.facts l c) ms

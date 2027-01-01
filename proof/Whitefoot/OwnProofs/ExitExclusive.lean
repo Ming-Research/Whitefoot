@@ -186,7 +186,7 @@ theorem started_home {home : StrandId → StrandId} {env : Env} {m n : Machine P
 /-! ## A step at an atomic statement keeps the strand's frames -/
 
 /-- A step of a strand waiting at an atomic statement keeps the strand's
-frames, or acquires the objects and runs rows at the
+frames, or takes the statement's effect and then runs rows at the
 statement's next point. -/
 theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
@@ -196,42 +196,24 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
     (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧
       (st'.frames = st.frames ∨ st'.frames = { g with point := next } :: rest) := by
-  obtain ⟨t, set, hid, _, _, _, _, _, outcome⟩ := atomic_strands hend hs hc hx hp hm hfr h
-  exact ⟨t, set, hid, outcome.imp (fun h => h.2.1) (fun h => h.2.2)⟩
-
-theorem Own.restore {i : StrandId} {fs gs : List (Frame P)} (h : Own ord i fs)
-    (acts : fs.map Frame.act = gs.map Frame.act)
-    (origins : fs.map Frame.origin = gs.map Frame.origin) : Own ord i gs := by
-  constructor
-  · intro g hg
-    have ha : g.act ∈ fs.map Frame.act := by rw [acts]; exact List.mem_map.mpr ⟨g, hg, rfl⟩
-    have ho : g.origin ∈ fs.map Frame.origin := by rw [origins]; exact List.mem_map.mpr ⟨g, hg, rfl⟩
-    obtain ⟨f, hf, eq⟩ := List.mem_map.mp ha
-    obtain ⟨p, hp, same⟩ := List.mem_map.mp ho
-    unfold OwnFrame
-    rw [← eq, ← same]
-    exact ⟨(h.1 f hf).1, (h.1 p hp).2⟩
-  · intro g hg
-    have last := congrArg List.getLast? acts
-    rw [List.getLast?_map, List.getLast?_map, hg] at last
-    cases e : fs.getLast? with
-    | none => rw [e] at last; cases last
-    | some f =>
-      rw [e] at last
-      have eq : f.act = g.act := Option.some.inj last
-      rw [← eq]
-      exact h.2 f e
-
-theorem FramesKept.returned {xs ys : List (Strand P)} {st : Strand P}
-    (inv : FramesKept ord xs) (own : Own ord st.id st.frames)
-    (resume : Resumes xs st ys) : FramesKept ord ys := by
-  cases resume with
-  | ordinary => exact inv.set (st := st) rfl own
-  | success a active => exact inv.set (st := st) rfl own
-  | retry a active acts origins privateOnly states turn _ _ =>
-    have kept : FramesKept ord (xs.filter fun t => !a.child t.id) :=
-      fun t ht => inv t (List.mem_filter.mp ht).1
-    exact kept.set (st := st) rfl (own.restore acts origins)
+  simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
+  simp only [atomicStep] at h
+  split at h
+  · split at h
+    · cases h
+      exact pick (Machine.emit_strands _ _ _) ⟨rfl, .inl rfl⟩
+    · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        refine pick (Machine.emit_strands _ _ _) ?_
+        refine ⟨?_, .inr ?_⟩ <;> simp [Strand.goto, hfr]
+      · split at h
+        · cases h
+          exact pick rfl ⟨rfl, .inl rfl⟩
+        · cases h
 
 /-! ## Every step keeps the invariant -/
 
@@ -342,8 +324,8 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
             · rw [h2, hM1s]
               exact hinv.set (st := st) rfl .nil
             · subst hcn
-              rw [hM1s] at h2
-              exact FramesKept.returned hinv (resume := h2) hFf.tail
+              rw [h2, hM1s]
+              exact hinv.set (st := st) rfl hFf.tail
           | create kind w v dest n =>
             have h2 := ctlCreate_strands hss
             rw [h2, hM1s]

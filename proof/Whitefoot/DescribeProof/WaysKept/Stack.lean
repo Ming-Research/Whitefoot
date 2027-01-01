@@ -194,7 +194,7 @@ theorem step_frames {u v : Machine P} {src : StepSource} {s : StrandId} {x : Str
       · have live : n.ended = none := live
         rw [live] at done
         cases done
-      · obtain ⟨t', found, _⟩ := StrandSteps.stepCount reach (src := .strand s) step get (fun ne => (ne rfl).elim)
+      · obtain ⟨t', found, _⟩ := StrandSteps.stepCount reach (src := .strand s) step get
         have mem : t' ∈ Strands.setL M.strands y := (Strands.strandAt_some (xs := Strands.setL M.strands y) found).1
         have tid : t'.id = s := (Strands.strandAt_some (xs := Strands.setL M.strands y) found).2
         have yid : y.id = s := id.trans (strand?_id get)

@@ -275,8 +275,6 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl
   reduce := fun h ok _ => h.reductions ok
   results := fun h ok _ => h.results ok
-  guardReturn := fun h _ _ _ _ _ _ _ _ _ _ _ _ _ ok =>
-    h.keep (StepWalk.finish_tables ok).1 (StepWalk.finish_tables ok).2
   commit := fun h => h.keep rfl rfl
 
 theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where

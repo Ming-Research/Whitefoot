@@ -217,7 +217,7 @@ entries that predate this replay. -/
 theorem returnWindows
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w)
-    {t : Strand P} (look : u.strand? z = some t) (s : Strand P) (clear : s.attempt = none)
+    {t : Strand P} (look : u.strand? z = some t) (s : Strand P)
     {f g : Frame P} {gs : List (Frame P)} (frames : t.frames = f :: g :: gs)
     (afterStore : Store) (results : List Owned)
     (kept : s.windows.filter (ReplayPlaces.outsideWindow z) = current.windows)
@@ -232,7 +232,7 @@ theorem returnWindows
   have inside := (child.origins g (by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self)).1
   rw [frames] at waiting
   exact ⟨(rowWindows child frames apart c w.store afterStore s (.ret results)).trans kept,
-    ReplayPlaces.waitingWindowReturn c w.store afterStore s clear f g gs rest results inside apart waiting⟩
+    ReplayPlaces.waitingWindowReturn c w.store afterStore s f g gs rest results inside apart waiting⟩
 
 /-- The objects the starter's statement holds live along its run from `q`. -/
 theorem starterHeld (held : SoloHeldObjectsLive)
@@ -490,9 +490,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
   obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, windows, queue₀⟩ := run₁.stack
   have sameS : s₀ = s₁ := Option.some.inj (lookS₀.symm.trans look₁)
   rw [sameS] at hs₀ holdS₀ roS₀ windows queue₀
-  obtain ⟨s₂, lookS₂, modeS, holdC, roC, marked, clear⟩ := ReplayControl.memberKeepsAt given pathQ₁
+  obtain ⟨s₂, lookS₂, modeS, holdC, roC⟩ := ReplayControl.keepsAt given pathQ₁
   have sameS₂ : s₂ = s₁ := Option.some.inj (lookS₂.symm.trans look₁)
-  rw [sameS₂] at modeS holdC roC marked clear
+  rw [sameS₂] at modeS holdC roC
   have modeT : t.mode = .run := by
     have h := congrArg Strand.mode hs₀
     exact h.symm.trans modeS
@@ -544,9 +544,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
     cases fs with
     | cons g gs =>
       -- A return within the child.
-      obtain ⟨childless, strandsU, countsU, actsU⟩ := ReplayEffects.ret_cons ctlStep rfl crec.member
+      obtain ⟨childless, strandsU, countsU, actsU⟩ := ReplayEffects.ret_cons ctlStep rfl
       obtain ⟨_, strandsW, countsW, actsW⟩ :=
-        ReplayEffects.ret_cons (g := g) (gs := gs ++ rest) ctlStepS rfl marked
+        ReplayEffects.ret_cons (g := g) (gs := gs ++ rest) ctlStepS rfl
       simp only [ReplaySteps.stamped_strands] at strandsU strandsW
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW
@@ -563,7 +563,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         fun d => (notDone active d).elim⟩ ?_ storage'
       · exact ReplayPlaces.stackMove (F := (g :: gs) ++ rest) (tf := g :: gs) hs₀ rfl rfl
           (s₁.steps + 1) s₁.pending _
-      · exact returnWindows given pos₁ look s₁ clear hfr store' r windows.1 windows.2
+      · exact returnWindows given pos₁ look s₁ hfr store' r windows.1 windows.2
       · show s₁.pending.filter _ = (t.pending.filter _).map _
         simp only [idle, hp, List.filter_nil, List.map_nil]
       · intro a pre
@@ -614,7 +614,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         rfl
       rw [unchanged] at ctlStepS
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
-        ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest) marked
+        ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest)
       simp only [ReplaySteps.stamped_strands] at strandsU strandsW
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
       simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW

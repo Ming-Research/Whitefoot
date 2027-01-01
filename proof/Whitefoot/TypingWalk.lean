@@ -886,6 +886,20 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
     if (enclosingLoop f.body pt.pos (labelOf s.kids)).isSome then pure () else outside "a break outside its loop"
   | "continue_stmt", _ =>
     if (enclosingLoop f.body pt.pos (labelOf s.kids)).isSome then pure () else outside "a continue outside its loop"
+  | "atomic_stmt", 2 =>
+    match guardCall? prm src pt.fn s with
+    | some g =>
+      match callOf prm src g, instanceOf? prm src pt.fn none g with
+      | some (_, as), _ => discard (args x tc prm src (guardScope pi pt) fuel as)
+      | none, some (t, as) => target x tc prm src (guardScope pi pt) fuel t as
+      | none, none => outside "no row at this point"
+    | none => outside "no row at this point"
+  | "atomic_stmt", 3 =>
+    match guardCall? prm src pt.fn s, enterWith f.body pt.pos 0 with
+    | some _, some _ => do
+      let κ ← next
+      if κ = .value x.truth then pure () else outside "a guard that is no Bool"
+    | _, _ => outside "no row at this point"
   | "atomic_stmt", _ =>
     let targets := atomicTargets s
     match atomicChoice prm src pt targets.length with
@@ -1029,9 +1043,9 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   | none => pure ()
   | some pi =>
     match atomicGuard? pi.stmt with
-    | some g => do
-      let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
-      let κ ← Walk.expr x tc prm src (bound ++ pi.scope) pi.fuel g
+    | some g =>
+      if callsFunction prm src pt.fn g then pure () else do
+      let κ ← Walk.expr x tc prm src (guardScope pi pt) pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
     | none => pure ()
 

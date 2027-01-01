@@ -263,38 +263,20 @@ def FrameWrites : Prop :=
     Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
     m'.store.get? q ≠ m.store.get? q → InFootprint m m' q
 
-/-- The frame law on records in the history of a step, including all
-members of the current attempt through their last cleanup. -/
-def RecordChanges {P : Type} (m m' : Machine P) (s : StrandId) : Prop :=
-    (∀ t, t ≠ s → m'.strand? t ≠ m.strand? t →
-      m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
-    (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
-    (∀ x, x ≠ m.originOf s → m'.counts x = m.counts x) ∧
-    ∀ y ∈ m.members, y ∈ m'.members
-
-/-- A step keeps the ordinary record law through its last event.
-The only further operation is removal of the exact private subtree of
-the stepping strand's reservation. Keep the machine before that removal
-so the entire historical record remains available. -/
-def StepRecords {P : Type} (m n : Machine P) (s : StrandId) : Prop :=
-  RecordChanges m n s ∨
-    ∃ (u : Machine P) (x st : Strand P) (g : GuardAttempt P),
-      RecordChanges m u s ∧ m.strand? s = some x ∧ x.attempt = some g ∧
-      g.canRetire u s = true ∧ st.id = s ∧ st.frames = g.frames ∧ st.attempt = none ∧
-      st.mode = .atomic g.target g.header [] g.entry ∧ st.holding = [] ∧
-      n = (g.retire u).setStrand st
-
-theorem StepRecords.noAttempt {P : Type} {m n : Machine P} {s : StrandId}
-    (h : StepRecords m n s) (absent : ∀ x, m.strand? s = some x → x.attempt = none) :
-    RecordChanges m n s := by
-  rcases h with ok | ⟨_, x, _, _, _, found, attempt, _⟩
-  · exact ok
-  · rw [absent x found] at attempt
-    contradiction
-
+/-- What a step changes of the records it does not own: from a machine an
+execution reaches, a source's step changes no record of a strand other than
+the one it concerns (`StepSource.concerns`) but those it starts, which did
+not exist; no object's record but those its events name (`Event.objects`);
+no origin's counts but that strand's origin's; and it removes no member of an
+overlap site. -/
 def FrameRecords : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
-    Reaches c env (Machine.start c) m → stepAt c env m s = some m' → StepRecords m m' s.concerns
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
+    (∀ t, t ≠ s.concerns → m'.strand? t ≠ m.strand? t →
+      m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
+    (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
+    (∀ x, x ≠ m.originOf s.concerns → m'.counts x = m.counts x) ∧
+    ∀ y ∈ m.members, y ∈ m'.members
 
 /-- At every machine an execution reaches, the activation of each frame of
 each strand exists. -/
@@ -1724,9 +1706,6 @@ structure MemberPosition (c : C) (env : Env) (m : Machine P) (y : StrandId) (k :
   strand : m.strand? y = some st
   id : st.id = y
   counts : ∀ o, y <+: o → m.counts o = n.counts o
-  /-- The birth remains historical after a retry. A simulation position
-  also needs the key in the machine being compared. -/
-  currentKey : (y, k) ∈ m.members
   control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
     ∀ p, MemberRetained m n t p → OutsidePreserves c env start m y p →
       PlaceAgrees m.store n.store p
@@ -3163,8 +3142,7 @@ def MemberFactsRestrict : Prop :=
     (T : CellDomain) (m : Machine P), MemberFacts c env J V den T m →
     ∀ u, PassesThrough c env m u → MemberFacts c env J V den T u
 
-/-- #1134. Old entries persist through the step up to any private retirement.
-Host production adds none.
+/-- #1134. Each step of an unended prefix keeps old entries. Host production adds none.
 New taken members start at the successor itself. Only a taken launch
 requires all its new entries to be taken, since in-order frames also
 have member keys. -/
@@ -3173,7 +3151,7 @@ def MemberBirths : Prop :=
     (T : CellDomain) (m next : Machine P) (src : StepSource),
     MemberFacts c env J V den T m → MemberFacts c env J V den T next →
     m.ended = none → next.ended = none → stepAt c env m src = some next →
-      StepRecords m next src.concerns ∧
+      (∀ pair ∈ m.members, pair ∈ next.members) ∧
       (∀ y k, (y, k) ∈ next.members → (y, k) ∉ m.members → k.taken = true →
         m.strand? y = none ∧ ∃ st : Strand P, st.completed = false ∧
           MemberPosition c env next y k st next next) ∧
@@ -3203,8 +3181,7 @@ structure MemberSuspension [Code C P] (c : C) (env : Env) (m : Machine P)
   saved : MemberWaiting c env b.start y k st b ids n
   path : Reaches c env b.start m
   paused : MemberPosition c env b.before y k b.starter (birth y k) n
-  /-- Only the children in this join belong to the suspended batch. -/
-  added : ∀ z ∈ ids, ∀ key, (z, key) ∈ b.start.members → (z, key) ∉ b.before.members →
+  added : ∀ z key, (z, key) ∈ b.start.members → (z, key) ∉ b.before.members →
     (z, key) ∈ m.members ∧ key.taken = true ∧ birth z key = b.start
 
 /-- One assignment of launches for the whole prefix, including children

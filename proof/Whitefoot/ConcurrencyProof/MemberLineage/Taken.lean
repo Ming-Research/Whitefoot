@@ -38,12 +38,11 @@ theorem New.sound {s : StrandId} {reach : StrandReach} (h : New s cells reach t)
 theorem New.waiting (h : New b.starter.id b.cells b.starter.reach t)
     (get : n.strand? b.starter.id = some (suspended b.starter ids b.cells b.next))
     (active : b.starter.completed = false) (listed : t.id ∈ ids)
-    (all : ∀ w ∈ ids, ∃ l, b.Starts w l) (start : n = b.start) :
+    (all : ∀ w ∈ ids, ∃ l, b.Starts w l) :
     Waiting b n t (suspended b.starter ids b.cells b.next) ids := by
   obtain ⟨entry, eq⟩ := h
   rw [eq]
-  refine ⟨rfl, get, active, rfl, rfl, listed, all,
-    fun _ _ _ starts => by rw [start]; exact starts.2.2.2.2.2.2, rfl, rfl, rfl, rfl,
+  refine ⟨rfl, get, active, rfl, rfl, listed, all, rfl, rfl, rfl, rfl,
     ⟨copies t.id b.cells, rfl⟩, ?_, rfl⟩
   intro i cl hi
   exact List.mem_append_left _ (copy_mem t.id hi)
@@ -136,7 +135,7 @@ theorem Executing.take
       rw [e]
     have listedChild : child.id ∈ ids := (listed _).mpr (fresh child inExtra).1
     exact ⟨b, occ, rfl, start, child, parent, ids, get, member,
-      New.waiting (b := b) init upd.here r.turn.live listedChild starts rfl⟩
+      New.waiting (b := b) init upd.here r.turn.live listedChild starts⟩
 
 theorem Executing.overlap {accs : List Access}
     (r : Executing c env last m n u st f fs (.overlap entries cells pt))

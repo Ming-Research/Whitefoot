@@ -26,7 +26,10 @@ theorem checked {A : Type} {w : Walk T A} (ok : Walk.sound w tape = true)
     | ok => exact l
     | error why => cases why <;> first | exact ⟨rfl,l⟩ | cases ok
 
-abbrev guardResult := guardAnswer
+def guardResult : Held → Row Bool
+  | .owned (.agg false 1 .nil) => .finish (.goto true)
+  | .owned (.agg false 0 .nil) => .finish (.goto false)
+  | _ => .outside "a guard that is no Bool"
 
 variable [DecidableEq T] {R : WalkState T → Test → Prop}
 abbrev Tests (R : WalkState T → Test → Prop) (t : WalkState T) (k : Unit → Row Bool) := R t (rowTest (k ()))
@@ -63,7 +66,10 @@ theorem header (sound : x.Sound tc code.base.params code.base.source)
   split <;> try exact result _ _
   simp only [*, Option.bind_some, atomicHeader] at h ⊢
   split <;> try exact result _ _
-  simp only [*] at h
+  split
+  · exact result _ _
+  rename_i plain
+  simp only [*, Bool.false_eq_true, ↓reduceIte] at h
   exact guardExpr sound law _ _ _ h r result
 
 omit [Journal T] in
@@ -136,7 +142,7 @@ theorem guard (sound : x.Sound tc code.base.params code.base.source)
     split <;> try rfl
     split <;> try rfl
     split <;> try rfl
-    simp only [atomicHeader,markedExpr]
+    simp only [atomicHeader,markedExpr] <;> rfl
   · exact unmarked
 
 end Kernel.RowProgress

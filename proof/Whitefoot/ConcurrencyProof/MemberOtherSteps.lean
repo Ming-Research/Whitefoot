@@ -7,7 +7,7 @@ public import Whitefoot.ConcurrencyProof.OwnStep
 /-! # Steps other than a taken member's own keep its comparison
 
 A step of another strand, a host production or the host's termination
-keeps the member record or retires a completed private member (`frameRecords`). A taken member never
+leaves the member's record as it is (`frameRecords`). A taken member never
 waits at a host call (`Lineage.Sound.host`), so no production concerns it,
 and the termination ends the execution. For a running or completed position
 the step must also be outside the member's subtree: an unfinished strand
@@ -633,15 +633,6 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   ended := fun h => h.same rfl rfl
   drop := fun h _ _ => h.same rfl rfl
   write := fun h ok _ => h.calm (calm_write ok)
-  guardReturn := by
-    intro a m n x st g f eff es h _ _ _ _ _ empty _ _ _ _ _ _ _ ok
-    refine h.objects (StepWalk.finish_tables ok).1 ?_
-    intro t ht
-    rcases StepWalk.finish_pending empty ok t ht with old | none_
-    · exact h.owes t old
-    · intro q hq
-      rw [none_] at hq
-      cases hq
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
   start := by
@@ -924,16 +915,6 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
   ended := fun h => h.of (h.rel.same rfl rfl) rfl
   drop := fun h _ _ => h.of (h.rel.same rfl rfl) rfl
   write := fun h ok _ => h.calm (calm_write ok)
-  guardReturn := by
-    intro a m n x st g f eff es h hs hid cur att frames empty steps mode rel hold ctx origins dest ok
-    refine ⟨(relWalk c env s).guardReturn h.rel hs hid cur att frames empty steps mode rel hold
-      ctx origins dest ok, ?_⟩
-    intro t ht
-    rcases StepWalk.finish_pending empty ok t ht with old | none_
-    · exact h.queued t old
-    · intro q hq
-      rw [none_] at hq
-      cases hq
   counts := fun h _ _ _ _ => h.of (h.rel.counts _ _) rfl
   call := fun h ho hx => h.of ((relWalk c env s).call h.rel ho hx) (Machine.emit_strands _ _ _)
   start := by
@@ -1248,84 +1229,24 @@ end OtherStep
 
 open OtherStep
 
-/-- A surviving strand outside the stepping origin retains its entire
-subtree of counters. A retry resets only the saved origin and children
-above the saved starting ordinal. -/
-private theorem countsBelow {C P : Type} [Code C P] {c : C} {env : Env}
-    {last m n : Machine P} {src : StepSource} {y : StrandId} {st : Strand P}
-    (reached : Reaches c env (Machine.start c) m) (state : Lineage.State c env last m)
-    (step : stepAt c env m src = some n) (current : m.strand? y = some st)
-    (kept : n.strand? y = some st) (outside : ¬ y <+: m.originOf src.concerns)
-    (o : StrandId) (pre : y <+: o) : n.counts o = m.counts o := by
-  have ne : o ≠ m.originOf src.concerns := fun eq => outside (eq ▸ pre)
-  cases FrameStep.stepAt_rel (FrameStep.inv_reaches reached (FrameStep.inv_start c)) step with
-  | ordinary rel => exact rel.counts o ne
-  | @retry u x t g rel found attempt id _ _ _ _ ready origins =>
-    obtain ⟨_, saved⟩ := reached.savedCaller x (List.mem_of_find?_eq_some found) g attempt
-    obtain ⟨f, fs, stack, _, origin⟩ := saved.head
-    have mem : g.origin ∈ x.frames.tail.map Frame.origin := by
-      rw [← origins, stack, origin]
-      exact List.mem_cons_self
-    obtain ⟨p, hp, eq⟩ := List.mem_map.mp mem
-    have owner := ((state.get found).stack.frame p (List.mem_of_mem_tail hp)).owner
-    rw [eq] at owner
-    have away : ¬ y <+: g.origin := by
-      intro under
-      exact outside (Lineage.chain (owner.longest y ⟨_, current⟩ under) (by
-        unfold Machine.originOf
-        rw [found]
-        exact (state.get found).owner.under))
-    have diff : y ≠ t.id := fun e => away (by
-      rw [e, id]
-      have sub := owner.under
-      rw [StepWalk.found_id found] at sub
-      exact sub)
-    have safe : g.child y ≠ true := by
-      intro hit
-      rw [FrameStep.strand?_setStrand_other _ diff, StepWalk.strand_retire, ite_eq_left hit] at kept
-      cases kept
-    have untouched : g.child o ≠ true := by
-      intro hit
-      obtain ⟨i, bound, sub⟩ := (StepWalk.child_iff g o).mp hit
-      by_cases le : y.length ≤ g.origin.length
-      · exact away (Lineage.shorter pre ((List.prefix_append _ [i]).trans sub) le)
-      · exact safe ((StepWalk.child_iff g y).mpr ⟨i, bound,
-          Lineage.shorter sub pre (by simp; omega)⟩)
-    change (g.retire u).counts o = _
-    rw [StepWalk.counts_retire, ite_eq_right untouched, ite_eq_right (show o ≠ g.origin from
-      fun e => away (e ▸ pre)), rel.counts o ne]
-
 /-- A step that is not of a taken member, by a strand that has not completed,
-keeps its positions or removes a completed member with no pending work. -/
+keeps the member's record and each of its positions. The execution may end
+with the step. -/
 theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Machine P} {src : StepSource}
     {y : StrandId} {k : MemberKey} {st x : Strand P} (reached : Reaches c env (Machine.start c) m)
     (counted : HandlesCountedIn m) (state : Lineage.State c env last m) (h : stepAt c env m src = some next)
     (hx : m.strand? src.concerns = some x) (active : x.completed = false) (mem : (y, k) ∈ m.members)
     (taken : k.taken = true) (notY : src.concerns ≠ y) (current : m.strand? y = some st) :
-    (next.strand? y = some st ∧
-      ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n) ∨
-    ((y, k) ∉ next.members ∧ next.strand? y = none ∧ st.completed = true ∧ st.pending = []) := by
+    next.strand? y = some st ∧
+      ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n := by
   have records := frameRecords C P c env m next src reached h
-  by_cases same : next.strand? y = m.strand? y
-  case neg =>
-    rcases records.other (Ne.symm notY) same with ⟨missing, _⟩ | ⟨gone, z, old, _, done_, empty⟩
-    · rw [current] at missing
-      cases missing
-    · cases Option.some.inj (old.symm.trans current)
-      refine .inr ⟨?_, gone, done_, empty⟩
-      rcases records with rel | ⟨u, x, t, g, rel, _, _, _, id, _, _, _, _, rfl⟩
-      · exact absurd (rel.1 y (Ne.symm notY) same).1 (by rw [current]; simp)
-      intro present
-      have outside := (List.mem_filter.mp (show (y, k) ∈ u.members.filter
-        (fun e => !g.child e.1) from present)).2
-      have free : g.child y = false := by simpa using outside
-      have diff : y ≠ t.id := by rw [id]; exact Ne.symm notY
-      rw [FrameStep.strand?_setStrand_other _ diff, StepWalk.strand_retire, free, ite_eq_right (by decide : ¬ false = true)] at gone
-      have changed : u.strand? y ≠ m.strand? y := by rw [gone, current]; simp
-      rw [(rel.1 y (Ne.symm notY) changed).1] at current
-      cases current
-  have kept := same.trans current
-  refine .inl ⟨kept, ?_⟩
+  have kept : next.strand? y = some st := by
+    by_cases e : next.strand? y = m.strand? y
+    · rw [e, current]
+    · have gone := (records.1 y (Ne.symm notY) e).1
+      rw [current] at gone
+      cases gone
+  refine ⟨kept, ?_⟩
   intro start n pos
   obtain ⟨b, a, past, launch, path, fresh, member, chosen⟩ := pos.birth
   obtain ⟨t, solo, ctrl, agree⟩ := pos.control
@@ -1347,14 +1268,9 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
     unfold handlesHeld at counted
     omega
   refine ⟨⟨b, a, past, launch, path.tail h, fresh, member, chosen⟩, pos.alone, kept, pos.id,
-    ?_, ?_, t, solo, ⟨frames, done, reach, ?_, head, run, rest⟩, ?_⟩
+    ?_, t, solo, ⟨frames, done, reach, ?_, head, run, rest⟩, ?_⟩
   · intro o pre
-    exact (countsBelow reached state h current kept outside o pre).trans (pos.counts o pre)
-  · apply Classical.byContradiction
-    intro gone
-    have absent := (records.retiredKey mem gone).2
-    rw [kept] at absent
-    contradiction
+    exact (records.2.2.1 o (fun e => outside (e ▸ pre))).trans (pos.counts o pre)
   · exact (filter_kept rel.life inv.dead (inv.owes st (List.mem_of_find?_eq_some current)) held).trans
       pending
   · intro p retained stable
@@ -1364,41 +1280,16 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
     exact ⟨last.1.symm.trans old.1, fun q cover =>
       (last.2 q cover).symm.trans (old.2 q cover)⟩
 
-/-- The other-step law with explicit evidence of retirement. A waiting
-starter or any other unfinished member must take the first branch. -/
-def MemberOtherStepCases : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : CellDomain) (m next : Machine P) (src : StepSource),
-    MemberFacts c env J V den T m → MemberFacts c env J V den T next →
-    m.ended = none → next.ended = none → stepAt c env m src = some next →
-    ∀ y k st, (y, k) ∈ m.members → k.taken = true →
-      StepSource.strand y ≠ src → m.strand? y = some st →
-      (next.strand? y = some st ∧
-      ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n) ∨
-      ((y, k) ∉ next.members ∧ next.strand? y = none ∧ st.completed = true ∧ st.pending = [])
-
-theorem memberOtherSteps : MemberOtherStepCases := by
+theorem memberOtherSteps : MemberOtherSteps := by
   intro C P Q code c env J V den T m next src before after live still h y k st mem taken ne current
-  have state := (Lineage.trackedPrefix (n := m) after.faithful.stayLocal after.faithful.sites
-    after.permitted still ⟨before.reached, .step _ _ _ src h (.refl _)⟩).state
-  have source : Lineage.Active m src.concerns := by
-    cases src with
-    | strand s =>
-      obtain ⟨t, rfl, turn⟩ := Lineage.turnOfStep (s := s) state before.reached h (.refl _)
-      exact ⟨t, turn.get, turn.live⟩
-    | host s =>
-      obtain ⟨t, get, ready, _⟩ := (Lineage.production (s := s) after.faithful.stayLocal
-        state before.reached h (.refl _)).stepping
-      exact ⟨t, get, ready⟩
-    | terminate =>
-      simp only [stepAt] at h
-      split at h <;> try contradiction
-      unfold terminateStep at h
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      cases h
-      cases still
-  obtain ⟨x, hx, active⟩ := source
+  have steps : Lineage.Preserves c env next := by
+    apply Lineage.preservesOfRows after.faithful.stayLocal still
+    intro u v t turn mode pending run
+    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
+      (Lineage.controls c env still) mode pending run
+  have state : Lineage.State c env next m :=
+    steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
+  obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
   exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
     taken (concerns_ne state h still mem taken ne) current
 

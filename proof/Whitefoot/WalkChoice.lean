@@ -113,7 +113,6 @@ theorem applyControl_overlap {e₁ e₂ : Env} {m : Machine P} {st : Strand P} {
   simp only [applyControl, h]
 
 theorem rowStep_choice {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
-    (order : e₁.inputs.sharedOrder = e₂.inputs.sharedOrder)
     (hin : rowReadsInputs c m st = false)
     (hk : ∀ k, rowChoiceKey c m st = some k → e₁.overlap k.1 k.2 = e₂.overlap k.1 k.2) :
     rowStep c e₁ m st = rowStep c e₂ m st := by
@@ -125,7 +124,7 @@ theorem rowStep_choice {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
     | ok store evs ctl =>
       simp only [rowStep, hf, hr]
       cases hov : ctl.readsEnv with
-      | false => exact applyControl_env order hov
+      | false => exact applyControl_env hov
       | true =>
         cases ctl with
         | overlap ms cells next =>
@@ -165,7 +164,7 @@ theorem stepStrand_choice {env₁ env₂ : Env} {m : Machine P} {s : StrandId}
               simp [choiceKey, he, hc, hp, hm]
             simp only [stepStrand, he, hst, hc, hp, hm, exhausted_unordered, Bool.false_eq_true,
               ite_false]
-            exact rowStep_choice rfl hrow fun k h => hk st hst k (by rw [hkey]; exact h)
+            exact rowStep_choice hrow fun k h => hk st hst k (by rw [hkey]; exact h)
           | joining _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]
           | host _ _ _ _ _ => simp [readsInputs, he, hst, hc, hm] at hin
           | atomic _ _ _ _ => simp [stepStrand, he, hst, hc, hp, hm, exhausted_unordered]

@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.ConcurrencyLemmas
-public import Whitefoot.ConcurrencyProof.MemberBirths
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberLineage
 public import Whitefoot.OwnProofs.Strands
@@ -111,32 +110,26 @@ def Keeps (y : StrandId) (current : Strand P) (x : Machine P) : Prop :=
   ∃ s, x.strand? y = some s ∧ s.mode = .run ∧ s.holding = current.holding ∧
     s.readOnly = current.readOnly
 
-/-- A solo run simulating a taken member remains a member even when
-it pushes nested in-order frames. -/
-def MemberKeeps (y : StrandId) (current : Strand P) (x : Machine P) : Prop :=
-  ∃ s, x.strand? y = some s ∧ s.mode = .run ∧ s.holding = current.holding ∧
-    s.readOnly = current.readOnly ∧ s.member = true ∧ s.attempt = none
-
 /-- A step of the starter whose rows do not wait keeps its mode and its
 statement. -/
 theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandId}
-    {current : Strand P} (keeps : MemberKeeps y current x) (rows : SoloRow c env x y)
-    (step : stepBy c env.solo x y = some x') : MemberKeeps y current x' := by
-  obtain ⟨s, look, mode, holding, readOnly, member, clear⟩ := keeps
+    {current : Strand P} (keeps : Keeps y current x) (rows : SoloRow c env x y)
+    (step : stepBy c env.solo x y = some x') : Keeps y current x' := by
+  obtain ⟨s, look, mode, holding, readOnly⟩ := keeps
   obtain ⟨n', e, raw, rfl⟩ := soloStepBy step
   obtain ⟨hend, ⟨s', look', active⟩, room⟩ := stepStrand_next_shape raw
   obtain rfl : s = s' := Option.some.inj (look.symm.trans look')
   have done : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
-      X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly → X.member = true → X.attempt = s.attempt →
-      MemberKeeps y current (commit n' e) :=
-    fun X eq id md hd ro marked same => ⟨X, ReplaySteps.found look (id.trans (ReplaySteps.foundId look)) eq,
-      md.trans mode, hd.trans holding, ro.trans readOnly, marked, same.trans clear⟩
+      X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly →
+      Keeps y current (commit n' e) :=
+    fun X eq id md hd ro => ⟨X, ReplaySteps.found look (id.trans (ReplaySteps.foundId look)) eq,
+      md.trans mode, hd.trans holding, ro.trans readOnly⟩
   cases hp : s.pending with
   | cons p ps =>
     rw [stepStrand_pending hend look active room hp] at raw
     rcases ReplaySteps.pending_strands raw with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
-    · exact done _ eq rfl rfl rfl rfl member rfl
-    · exact done _ eq rfl rfl rfl rfl member rfl
+    · exact done _ eq rfl rfl rfl rfl
+    · exact done _ eq rfl rfl rfl rfl
   | nil =>
     rw [stepStrand_row hend look active room hp mode] at raw
     unfold rowStep at raw
@@ -147,14 +140,12 @@ theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
       · cases raw
       · rename_i store evs ctl row
         obtain ⟨now, _, _, notEnd⟩ := rows s f fs store evs ctl look mode hp frames row
-        let running := windowStrand { s with steps := s.steps + 1 } fs ctl
-          (windowBoundary c x.store store s f fs ctl)
-        rcases ReplaySteps.controlKeeps (env := env.solo) (st := running) member now notEnd (fun _ _ => rfl) raw with
-          same | ⟨X, eq, id, md, hd, ro, marked, saved⟩
+        rcases ReplaySteps.controlKeeps (env := env.solo) now notEnd (fun _ _ => rfl) raw with
+          same | ⟨X, eq, id, md, hd, ro⟩
         · rw [Machine.noteClaims_strands, Machine.emit_strands] at same
-          exact ⟨s, (strand?_congr same y).trans look, mode, holding, readOnly, member, clear⟩
+          exact ⟨s, (strand?_congr same y).trans look, mode, holding, readOnly⟩
         · rw [Machine.noteClaims_strands, Machine.emit_strands] at eq
-          exact done X eq id md hd ro marked saved
+          exact done X eq id md hd ro
 
 /-- The child's record on its run from its launch: a member with a frame
 until it completes, each frame an activation of its own origin in the
@@ -431,8 +422,9 @@ theorem starterBirth
       reachesAppend suffix (.step _ _ _ (.strand b.starter.id) launchStep later),
       absent, mem, taken⟩
   refine ⟨birth, ?_⟩
-  obtain ⟨_, occurs, _, origin, site, _, index, _⟩ :=
-    Lineage.launchAtBirth given.facts given.ready.live birth
+  have history := memberLineage C P Q c env J V den T m given.facts y k st start given.ready.member
+    given.ready.taken given.ready.live given.ready.wait.current given.ready.running birth
+  obtain ⟨b', occurs, _, origin, site, _, index, _⟩ := history.launch
   have free := MemberSite.unbarred occurs given.facts.faithful.sites given.facts.permitted index
   simp [Member.barred] at free
   rw [site, origin]
@@ -461,59 +453,28 @@ theorem starterRows
   have sound := given.facts.obligations y k start birth proved w (starterPath given path)
   exact ⟨sound.1, sound.2.1, sound.2.2.1⟩
 
-/-- The obligations at the starter's actual birth cover every row
-of its isolated path, including nested in-order launches. -/
+/-- The starter keeps its mode and statement along its run from `q`. -/
 theorem starterKeeps
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {u w : Machine P} {t : Strand P} (path : StepsAlone c env.solo y (fun _ => True) u w)
-    (pre : StepsAlone c env.solo y (fun _ => True) start u) (kept : MemberKeeps y t u) :
-    MemberKeeps y t w := by
-  obtain ⟨birth, proved⟩ := starterBirth given
+    {inside : Machine P → Prop} :
+    ∀ {x w : Machine P}, StepsAlone c env.solo b.starter.id inside x w →
+      StepsAlone c env.solo b.starter.id inside q x → Keeps b.starter.id current x →
+      Keeps b.starter.id current w := by
+  intro x w path
   induction path with
-  | refl => exact kept
+  | refl => exact fun _ keeps => keeps
   | step a _ _ here move _ ih =>
-    have rows := (given.facts.obligations y k start birth proved a pre).2.1
-    exact ih (snoc pre here move) (keepsStep kept rows move)
-
-theorem memberKeepsAt
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {inside : Machine P → Prop} {w : Machine P}
-    (path : StepsAlone c env.solo b.starter.id inside q w) : MemberKeeps b.starter.id current w := by
-  have earlier := given.input.earlier
-  have running := given.input.running.1
-  rw [given.paused.id] at earlier running path ⊢
-  have first : StepsAlone c env.solo y (fun _ => True) n after := .step _ _ _ trivial given.first (.refl _)
-  have pre := first.trans (weaken earlier)
-  obtain ⟨before, src, reached, step, _, absent, present, taken⟩ := (starterBirth given).1
-  have move : stepAt c env before (.strand src) = some start := step
-  obtain ⟨t, look, id, _, _, mode, marked, _⟩ := Birth.bornInitial reached move present absent taken
-  have clear : t.attempt = none := by
-    cases active : t.attempt with
-    | none => rfl
-    | some g =>
-      have nd := strandIds_nodup reached
-      have prior := (OwnStep.keptWalk c env src).step
-        (.initial _ (FrameStep.inv_reaches reached (FrameStep.inv_start c)) nd) step
-      obtain ⟨x, mem, eq, _⟩ := prior.attempts t (List.mem_of_find?_eq_some look) g active
-      have old : before.strand? y = some x := by
-        rw [← id, eq]
-        exact OwnStep.find?_of_nodup nd mem
-      rw [Birth.bornAbsent reached move present absent taken] at old
-      cases old
-  have initial : MemberKeeps y t start := ⟨t, look, mode, rfl, rfl, marked, clear⟩
-  obtain ⟨s, hs, _, _, _, flag, plain⟩ :=
-    starterKeeps given (given.paused.alone.trans pre) (.refl _) initial
-  have same : s = current := Option.some.inj (hs.symm.trans running)
-  rw [same] at flag plain
-  have atQ : MemberKeeps y current q := ⟨current, running, given.input.running.2.1, rfl, rfl, flag, plain⟩
-  exact starterKeeps given (weaken path) (given.paused.alone.trans pre) atQ
+    intro pre keeps
+    have rows := (starterRows given pre).2.1
+    rw [← given.paused.id] at rows
+    exact ih (snoc pre here move) (keepsStep keeps rows move)
 
 theorem keepsAt
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {inside : Machine P → Prop} {w : Machine P}
-    (path : StepsAlone c env.solo b.starter.id inside q w) : Keeps b.starter.id current w := by
-  obtain ⟨d, hd, run, hold, ro, _⟩ := memberKeepsAt given path
-  exact ⟨d, hd, run, hold, ro⟩
+    (path : StepsAlone c env.solo b.starter.id inside q w) : Keeps b.starter.id current w :=
+  starterKeeps given path (.refl _)
+    ⟨current, given.input.running.1, given.input.running.2.1, rfl, rfl⟩
 
 /-- The child's record at its launch. -/
 theorem childStart

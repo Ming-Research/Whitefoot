@@ -67,6 +67,28 @@ theorem statement (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc pr
   case h_27 =>
     split
     · simp only [*] at ok
+      split <;> simp only [*] at ok
+      · exact call final r sound law ok
+      · exact targetCall final r sound law ok
+      · exact r.out (by decide +kernel)
+    · exact r.out (by decide +kernel)
+  case h_28 =>
+    split
+    · simp only [*] at ok
+      rw [bind] at ok
+      apply (Gives.read r.toRules _).use ok
+      intro a t good v fit
+      split at good
+      · subst a
+        obtain ⟨v,rfl,is⟩ := Kind.admits_value fit
+        rcases sound.truth v is with rfl | rfl
+        · exact r.out (by decide +kernel)
+        · exact r.finish _ _
+      · exact absurd (by decide +kernel) ((outside ..).mp good).1
+    · exact r.out (by decide +kernel)
+  case h_29 =>
+    split
+    · simp only [*] at ok
       exact r.stop ok
     · exact r.out (by decide +kernel)
     · simp only [*] at ok

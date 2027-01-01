@@ -262,7 +262,7 @@ theorem recordsAt_one (m : Machine P) :
 
 theorem recordsAt_cons {m m0 : Machine P} {before : List (Machine P)} {r : ArrivalState P}
     (h : recordsAt joinOf preds opens (m0 :: before) = some r) :
-    recordsAt joinOf preds opens (m :: m0 :: before) = some (arrivalsInto joinOf preds opens (r.surviving m0 m) (stepArrivals m0 m) m) := by
+    recordsAt joinOf preds opens (m :: m0 :: before) = some (arrivalsInto joinOf preds opens r (stepArrivals m0 m) m) := by
   have len : (fromStart (m0 :: before)).length = before.length + 1 := by simp [fromStart]
   have h0 : (fromStart (m :: m0 :: before))[before.length]? = some m0 := by
     rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]
@@ -356,7 +356,7 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
         obtain ⟨hend, st', hst, hid, hc, hp, hmode, rest, hf⟩ := mem_stepArrivals ha
         rw [← hid]
         exact ready_of_mem nd hst hend hc hp hmode hf
-      have get := into_get_self (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) _ (w.surviving m0 m)
+      have get := into_get_self (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) _ w
         (stepArrivals_strands nd) ha
       rw [step_get_self] at get
       rw [es, ea] at h'
@@ -370,10 +370,8 @@ theorem left_from : ∀ (before : List (Machine P)) (m : Machine P), Execution c
         rw [get]
         split <;> rfl
     · have kept := into_get_other (joinOf := joinOf) (preds := preds) (opens := opens) (m := m) (s := s) (act := act)
-        _ (w.surviving m0 m) fun a ha e => arr ⟨a, ha, e⟩
-      rw [kept, ArrivalState.get_surviving] at h'
-      split at h'
-      · cases h'
+        _ w fun a ha e => arr ⟨a, ha, e⟩
+      rw [kept] at h'
       have h0 : (recordsAt joinOf preds opens (m0 :: before)).bind (·.get (s, act)) = some r := by
         rw [hw, Option.bind_some]
         exact h'
@@ -508,8 +506,9 @@ theorem row_ran {m m' : Machine P} {s : StrandId} {f : Frame P} {st : Strand P} 
   have own : from_.concerns = s := by
     by_cases own : from_.concerns = s
     · exact own
-    · exact absurd ((frameRecords C P c env m m' from_ reach step).active
-        (Ne.symm own) running hc) changed
+    · have := ((frameRecords C P c env m m' from_ reach step).1 s (Ne.symm own) changed).1
+      rw [running] at this
+      cases this
   cases from_ with
   | host t =>
     have ts : t = s := own

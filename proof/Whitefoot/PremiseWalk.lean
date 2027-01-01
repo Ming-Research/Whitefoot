@@ -482,11 +482,8 @@ theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
 
 theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) : StepsFaithful c env J S.view S.denotes m where
-  coverage := by
-    suffices all : ∀ u, Reaches c env (Machine.start c) u → CoveredIn S.view S.denotes u from
-      ⟨all m hr, fun u path => all u path.1⟩
-    intro u reach
-    rcases hw.reached reach with hm | ⟨x, _, hm, ht⟩
+  covered := by
+    rcases hw.reached hr with hm | ⟨x, _, hm, ht⟩
     · obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts hm
       exact coveredIn_of_coveredInB hcov
     · obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts hm

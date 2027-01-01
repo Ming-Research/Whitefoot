@@ -97,10 +97,10 @@ theorem prefixes (X : Machine P → List (Machine P) → Prop)
     intro z zs run none bound
     apply prove z zs run none
     intro u v s reach step path ys past
-    have sub := none.before reach (.step u v z s step path)
+    have sub := members_of_reaches reach (.step u v z s step path)
     have lt := StrandSteps.taken_lt reach step
     have le := StrandSteps.taken_le (reach.tail step) path
-    exact ih u ys past sub (by omega)
+    exact ih u ys past (fun x hx => none x (sub hx)) (by omega)
 
 /-- A caller can keep the very same sequence at each earlier turn, even
 when its witnesses depend on the entry call or the activation. -/
@@ -123,7 +123,7 @@ theorem orderStep {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u s = some m)
     (free : ¬ Race u.trace) (order : HandlesInOrder u)
     (sound : SeparationSound J V den) (choice : PermittedChoice J V env) (values : StartArgsAreValues c)
-    (covered : CoveredThrough c env V den m) (positions : PositionReadsApart J V den)
+    (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn c J V den env m) (localRows : RowsStayLocalIn c env m)
     (layered : RowsKeptBy (FrozenBorrow.Order.Supported c env V den m) c env m)
     (tails : FirstFrameTailsIn c V env m) (names : CopiesUnnamedIn c env m)

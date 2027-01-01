@@ -342,11 +342,11 @@ theorem outsideWindows_step {z : StrandId} (s : Strand P) (ctl : Control P)
   | nil =>
     cases ctl <;> first | rfl | exact keep
   | cons p ps =>
-    by_cases stop : (receiver.origin != p.origin || b.changes.isEmpty || s.attempt.any (fun a => !a.localAct p.act)) = true
+    by_cases stop : (receiver.origin != p.origin || b.changes.isEmpty) = true
     · cases ctl <;> first | rfl | (simp only [windowStrand, ite_eq_left stop]; exact keep)
     · have same : receiver.origin = p.origin := by
         exact Classical.byContradiction fun diff =>
-          stop (by simp [diff])
+          stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
       have localAct := parent p ps rfl same
       have add (ws : List WindowExtent) :
           ((p.act, ws) :: pending.filter (·.1 != p.act)).filter (outsideWindow z) =
@@ -361,19 +361,14 @@ private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Sto
     f.origin = g.origin ∧ b.caller = g.act := by
   by_cases same : f.origin = g.origin
   · refine ⟨same, ?_⟩
-    cases allowed : s.attempt.all (fun a => a.localAct g.act) with
-    | false =>
-      cases ctl <;> simp [windowBoundary, same, guard, allowed] at recorded <;>
-        (change none = some b at recorded; cases recorded)
-    | true =>
-      cases entry : windowApplication c before s f g with
-      | none =>
-        cases ctl <;> simp [windowBoundary, Control.returnsWindow, same, guard, allowed, entry, Option.bind_eq_some_iff] at recorded
-        obtain ⟨_, _, rfl⟩ := recorded
-        rfl
-      | some desc =>
-        obtain ⟨op, operands, direct⟩ := desc
-        cases ctl <;> simp [windowBoundary, same, guard, allowed, entry] at recorded <;> subst b <;> rfl
+    cases entry : windowApplication c before s f g with
+    | none =>
+      cases ctl <;> simp [windowBoundary, Control.returnsWindow, same, guard, entry, Option.bind_eq_some_iff] at recorded
+      obtain ⟨_, _, rfl⟩ := recorded
+      rfl
+    | some desc =>
+      obtain ⟨op, operands, direct⟩ := desc
+      cases ctl <;> simp [windowBoundary, same, guard, entry] at recorded <;> subst b <;> rfl
   · cases ctl <;> simp [windowBoundary, same, guard] at recorded <;>
       (change none = some b at recorded; cases recorded)
 
@@ -453,7 +448,7 @@ private theorem effectWindowKey {C : Type} [Code C P] (c : C) (before after : St
         cases gs with
         | nil => exact .inl mem
         | cons p ps =>
-          by_cases stop : (g.origin != p.origin || b.changes.isEmpty || s.attempt.any (fun a => !a.localAct p.act)) = true
+          by_cases stop : (g.origin != p.origin || b.changes.isEmpty) = true
           · simp only [windowStrand, ite_eq_left stop] at mem
             exact .inl mem
           · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
@@ -461,7 +456,7 @@ private theorem effectWindowKey {C : Type} [Code C P] (c : C) (before after : St
             · have eq : g.origin = p.origin := by
                 apply Classical.byContradiction
                 intro diff
-                exact stop (by simp [diff])
+                exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
               exact .inr ⟨g, p, ps, rfl, (windowReceiver h).1, eq, rfl⟩
             · exact .inl (List.mem_filter.mp old).1
 
@@ -499,7 +494,7 @@ theorem waitingWindowEffect {C : Type} [Code C P] {z : StrandId} (c : C)
 The only possible insertion is for its own caller. This also covers a
 supplied final row following an earlier operation in the same call. -/
 theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
-    (s : Strand P) (clear : s.attempt = none) (f g : Frame P) (gs : List (Frame P)) (results : List Owned)
+    (s : Strand P) (f g : Frame P) (gs : List (Frame P)) (results : List Owned)
     (same : f.origin = g.origin) (x : ActId × List WindowExtent)
     (mem : x ∈ (windowStrand { s with steps := s.steps + 1 } (g :: gs) (.ret results)
       (windowBoundary c before after s f (g :: gs) (.ret results))).windows) :
@@ -514,10 +509,10 @@ theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
       | none =>
         cases prior : s.windows.lookup g.act with
         | none => rfl
-        | some old => simp [windowBoundary, same, guard, clear, app, Control.returnsWindow, prior] at h
+        | some old => simp [windowBoundary, same, guard, app, Control.returnsWindow, prior] at h
       | some desc =>
         obtain ⟨op, operands, direct⟩ := desc
-        simp [windowBoundary, same, guard, clear, app] at h
+        simp [windowBoundary, same, guard, app] at h
     left
     refine ⟨mem, fun eq => ?_⟩
     have off := List.lookup_eq_none_iff.mp absent x mem
@@ -532,7 +527,7 @@ theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
     cases gs with
     | nil => exact .inl (kept mem)
     | cons p ps =>
-      by_cases stop : (g.origin != p.origin || b.changes.isEmpty || s.attempt.any (fun a => !a.localAct p.act)) = true
+      by_cases stop : (g.origin != p.origin || b.changes.isEmpty) = true
       · simp only [windowStrand, ite_eq_left stop] at mem
         exact .inl (kept mem)
       · simp only [windowStrand, ite_eq_right stop, List.mem_cons] at mem
@@ -540,7 +535,7 @@ theorem returnWindowKey {C : Type} [Code C P] (c : C) (before after : Store)
         · have eq : g.origin = p.origin := by
             apply Classical.byContradiction
             intro diff
-            exact stop (by simp [diff])
+            exact stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
           exact .inr ⟨p, ps, rfl, eq, rfl⟩
         · exact .inl (kept (List.mem_filter.mp old).1)
 
@@ -558,7 +553,7 @@ theorem windowBoundary_other {C : Type} [Code C P] (c : C) (before after : Store
 alone. Within the same origin, a newly propagated entry must have a
 waiting frame in the member stack, since the suffix lies outside it. -/
 theorem waitingWindowReturn {C : Type} [Code C P] {z : StrandId} (c : C)
-    (before after : Store) (s : Strand P) (clear : s.attempt = none) (f g : Frame P) (gs rest : List (Frame P))
+    (before after : Store) (s : Strand P) (f g : Frame P) (gs rest : List (Frame P))
     (results : List Owned) (inside : z <+: g.origin)
     (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
     (prior : ∀ x ∈ s.windows, z <+: x.1.1 → WaitingWindow x.1 (f :: g :: gs))
@@ -567,7 +562,7 @@ theorem waitingWindowReturn {C : Type} [Code C P] {z : StrandId} (c : C)
       (windowBoundary c before after s f (g :: (gs ++ rest)) (.ret results))).windows)
     (localKey : z <+: x.1.1) : WaitingWindow x.1 (g :: gs) := by
   by_cases same : f.origin = g.origin
-  · rcases returnWindowKey c before after s clear f g (gs ++ rest) results same x mem with
+  · rcases returnWindowKey c before after s f g (gs ++ rest) results same x mem with
       ⟨old, diff⟩ | ⟨p, ps, tail, joined, key⟩
     · exact (prior x old localKey).pop (fun _ => diff)
     · cases gs with
@@ -621,7 +616,7 @@ theorem outsideWindows_back {z : StrandId} {s current : Strand P}
 /-- When the last helper returns to the member's only frame, all local
 entries are owed to that frame. No change can pass into the paused suffix. -/
 theorem lastHelperWindows {C : Type} [Code C P] {z : StrandId} (c : C)
-    (before after : Store) (s current : Strand P) (clear : s.attempt = none) (f g : Frame P) (rest : List (Frame P))
+    (before after : Store) (s current : Strand P) (f g : Frame P) (rest : List (Frame P))
     (results : List Owned) (same : f.origin = g.origin) (inside : z <+: g.origin)
     (act : g.act.1 = g.origin) (apart : ∀ p ∈ rest, ¬ z <+: p.origin)
     (kept : s.windows.filter (outsideWindow z) = current.windows)
@@ -638,7 +633,7 @@ theorem lastHelperWindows {C : Type} [Code C P] {z : StrandId} (c : C)
     · exact act.symm ▸ inside
     · exact (away p tail (same.symm.trans eq)).elim
   · intro x hx localKey
-    rcases returnWindowKey c before after s clear f g rest results same x hx with
+    rcases returnWindowKey c before after s f g rest results same x hx with
       ⟨old, diff⟩ | ⟨p, ps, tail, eq, _⟩
     · exact diff (owed x old localKey)
     · exact away p (by rw [tail]; exact List.mem_cons_self) eq

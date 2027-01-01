@@ -153,8 +153,7 @@ theorem advanced (facts : MemberFacts c env J V den T m)
   obtain ⟨t₀, look₀, _, agree⟩ := pos.control
   obtain rfl := Option.some.inj (look₀.symm.trans look)
   exact ⟨⟨before, s, reached, step, path.tail (s := .strand y) stepM, new, mem, taken⟩,
-    ReplayControl.snoc pos.alone trivial stepN, lookS, ReplaySteps.foundId lookS, counts,
-    (frameRecords _ _ c env m u (.strand y) facts.reached stepM).ownKey pos.currentKey, t', lookT,
+    ReplayControl.snoc pos.alone trivial stepN, lookS, ReplaySteps.foundId lookS, counts, t', lookT,
     control, MemberEdits.agreesAfter (OtherStep.Inv.path facts.reached (OtherStep.Inv.start c)) inv
       (.step _ _ _ (.strand y) stepM (.refl _)) (.step _ _ _ (.strand y) stepN (.refl _)) holding
       edited agree⟩
@@ -184,8 +183,8 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   · obtain ⟨r, rfl⟩ := isRet
     cases fs with
     | cons g gs =>
-      obtain ⟨_, strandsS, countsS, _⟩ := ReplayEffects.ret_cons ctlS rfl both.control.2.2.2.2.2.2.2.2.1
-      obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl both.control.2.2.2.2.2.2.2.2.2.1
+      obtain ⟨_, strandsS, countsS, _⟩ := ReplayEffects.ret_cons ctlS rfl
+      obtain ⟨_, strandsT, countsT, _⟩ := ReplayEffects.ret_cons ctlT rfl
       rw [ReplaySteps.stamped_strands] at strandsS strandsT
       have lookS := ReplayAdvance.foundAt e strandsS both.lookS rfl
       have lookT := ReplayAdvance.foundAt e₂ strandsT both.lookT rfl

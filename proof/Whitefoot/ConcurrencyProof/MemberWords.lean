@@ -212,12 +212,10 @@ theorem side {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Cell
 
 /-! ## A member beside a step outside it -/
 
-theorem membersAlong (path : Reaches c env u n) (reach : Reaches c env (Machine.start c) u)
-    (p : StrandId × MemberKey) (old : p ∈ u.members)
-    (live : ∀ a, Reaches c env u a → Reaches c env a n → Lineage.Active a p.1) : p ∈ n.members := by
+theorem membersAlong (path : Reaches c env u n) (reach : Reaches c env (Machine.start c) u) :
+    ∀ p ∈ u.members, p ∈ n.members :=
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
-  have ok := (ObjectPlaces.reachedFacts law reach).2 ([], 0) (.frozen ([], 0)) (Or.inl rfl)
-  exact (ObjectPlaces.along law ok path).2.1 (FrameStep.inv_reaches reach (FrameStep.inv_start c)) p old live
+  (ObjectPlaces.along law ((ObjectPlaces.reachedFacts law reach).2 ([], 0) (.frozen ([], 0)) (Or.inl rfl)) path).2.1
 
 /-- Member `z` of a taken site has not completed, strand `s` runs under it and
 strand `t` outside it. -/
@@ -317,13 +315,14 @@ theorem unbarred (faithful : StepsFaithful c env J V den m) (permitted : Permitt
 
 /-- A word that an event made under the member uses is confined to it. -/
 theorem confined (facts : MemberFacts c env J V den T N) (path : Reaches c env m N)
-    (mem : (z, k) ∈ N.members) (he : e ∈ N.trace.toList) (under : z <+: e.origin)
+    (he : e ∈ N.trace.toList) (under : z <+: e.origin)
     (use : (e.kind = .create o ∧ (N.obj? o).any (·.kind == .word) = true) ∨
       ∃ a, e.kind = .access a ∧ a.shared = true ∧ a.place.root = .word o) : N.privateWord z (.word o) = true := by
   have calls := facts.faithful.sites.2.2 N ⟨facts.reached, .refl _⟩
   unfold wordCallsIn at calls
   have here := List.all_eq_true.mp calls e he
   have free := B.unbarred (MemberRestriction.faithful ⟨B.reach, path⟩ facts.faithful) facts.permitted
+  have mem : (z, k) ∈ N.members := membersAlong path B.reach _ B.mem
   have visible : (N.members.all fun (y, k) => !y.isPrefixOf e.origin || N.privateWord y (.word o) ||
       J.reachesWord ((V k.origin k.site).member k.index).calls) = true := by
     rcases use with ⟨made, word⟩ | ⟨a, kind, shared, root⟩
@@ -390,7 +389,6 @@ variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDoma
 to clean it up, was created under the member. -/
 theorem Beside.wordInside (B : Beside c env m z k s t) (facts : MemberFacts c env J V den T n)
     (path : Reaches c env m u) (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
-    (key : (z, k) ∈ u.members) (busy : Lineage.Active u z)
     (eq : src.concerns = s) (origin : z <+: u.originOf s) (own : u.sourceCleans src = false)
     (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (root : a.place.root = .word o) : z <+: o.1 := by
   have origin' : e.origin = u.originOf s := by
@@ -398,11 +396,8 @@ theorem Beside.wordInside (B : Beside c env m z k s t) (facts : MemberFacts c en
     · rw [eo, eq]
     · rw [kind] at other
       cases other
-  obtain ⟨owner, found, live⟩ := busy
-  have records := (FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step).records
   have shared (h : a.shared = true) : z <+: o.1 :=
-    private_own (B.confined facts (path.tail step) (records.activeKey key found live)
-      (List.mem_of_mem_drop he) (by rw [origin']; exact origin)
+    private_own (B.confined facts (path.tail step) (List.mem_of_mem_drop he) (by rw [origin']; exact origin)
       (.inr ⟨a, kind, h, root⟩))
   cases valueUse reach step facts.faithful.stayLocal facts.faithful.stayLocal.keptBy own he kind (.inr root) with
   | made own' _ _ => rw [own', eq]; exact origin
@@ -436,7 +431,7 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
     simp only [made, word, Bool.not_true, Bool.false_or] at here
     have free := B.unbarred (MemberRestriction.faithful ⟨B.reach, path⟩ faithful) facts.permitted
     have pref : z.isPrefixOf d.origin = true := List.isPrefixOf_iff_prefix.mpr (by rw [from']; exact inside)
-    simpa [pref, free] using List.all_eq_true.mp here (z, k) (keeps.members _ B.mem)
+    simpa [pref, free] using List.all_eq_true.mp here (z, k) (membersAlong path B.reach _ B.mem)
   have under : ∀ {d : Event}, d ∈ stepEvents u n → (∀ v, d.kind ≠ .hostTermination v) →
       d ∈ n.trace.toList ∧ d.strand = t ∧ t <+: d.origin := by
     intro d hd no

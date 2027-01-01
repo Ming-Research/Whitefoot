@@ -378,14 +378,13 @@ theorem atomicHeader_settled (texts : ReaderTexts prm src) {pt : SourcePt} {pi :
   refine ⟨rfl, fun _ => ?_⟩
   simp only [atomicHeader]
   split
-  · have fine : ∀ h, RowEnds (fun _ => True) RowFine (guardAnswer h) := by
-      intro h
-      unfold guardAnswer
-      split <;> first | exact .finish _ True.intro | exact .outside _ (by decide +kernel)
-    apply rowTest_fine (K := fun _ => True)
-    split
-    · exact .read _ _ fine
-    · exact ends_withExpr texts fine
+  · split
+    · exact True.intro
+    refine rowTest_fine (K := fun _ => True) (ends_withExpr texts fun h => ?_)
+    repeat' first
+      | exact .finish _ True.intro
+      | exact .outside _ (by decide +kernel)
+      | split
   · exact True.intro
 
 end Operands

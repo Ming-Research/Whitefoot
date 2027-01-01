@@ -140,7 +140,7 @@ theorem queued_step (F : ReplaySides.SoloFacts c env J V den k u z) (quiet : Rep
           | cons _ _ => rfl)
         exact set _ strands rfl (none _ hp)
       | cons g gs =>
-        obtain ⟨_, strands, _⟩ := ReplayEffects.ret_cons ctlT rfl ok.member
+        obtain ⟨_, strands, _⟩ := ReplayEffects.ret_cons ctlT rfl
         exact set _ strands rfl (none _ hp)
     case atomicEnd next => exact absurd rfl (noEnd next)
     all_goals exact absurd waits (by simp [Control.waits])

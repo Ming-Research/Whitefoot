@@ -63,11 +63,7 @@ def statementStops : List String :=
 def guardStops : List String :=
   ["a guard's word read of a place that is no live one-word cell's word",
    "a guard's test reads a one-word cell at the point",
-   "a guard that writes, consumes or claims",
-   "a guard call without a caller",
-   "a guard call without a result binding",
-   "a guard call without a target",
-   "a guard retry before private cleanup"]
+   "a guard that writes, consumes or claims"]
 
 /-- The reasons of the reduction at an overlap site's join [WAIT-2]. -/
 def reduceStops : List String := ["a member's copy holds no value", "a reduced cell that holds no value"]
@@ -126,8 +122,8 @@ abbrev Fine (why : String) : Prop := stuckOwner why ≠ none ∧ why ∉ codeSto
 
 /-- The reasons of chapter 12 that no row gives where its statement stands as
 an accepted source's does (`RowStands`). The machine gives the others of them,
-at the row's control, at a join or at a guard. These include failures
-of guard call dispatch and cleanup as well as the inline test. -/
+at the row's control, at a join or at a guard. The third of `guardStops` is a
+guard's row's alone (`rowTest`). -/
 def machineStops : List String := statementStops ++ guardStops ++ (joinStops ++ reduceStops)
 
 /-- A reason a row of a source's code gives itself. -/

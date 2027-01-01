@@ -54,7 +54,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     (free : RaceFreeRuns (R.started src start received) env)
     (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
-      ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
+      ∀ s why, stepStrand (R.started src start received) env m s = .stop (.stuck why) → why = whyFalseGuard := by
   have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken := by
     by_cases never : LaunchesNone (R.started src start received) env
     · exact owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free never)
@@ -86,19 +86,21 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
-    exact (siteCode_stops (c := R.started src start received) (sourceJudged accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
-      h.rows.texts h.rows.once reach (noMemberWaits accepts h.rows.texts choice h.contexts plain free reach s) stuck).1 owner
+    exact absurd owner (siteCode_stops (c := R.started src start received) (sourceJudged accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
+      h.rows.texts h.rows.once reach (noMemberWaits accepts h.rows.texts choice h.contexts plain free reach s) stuck).1
   | some o =>
     cases o with
+    | falseGuard => exact falseGuard_reason owner
     | form =>
+      refine absurd owner ?_
       exact formStopsExcluded (b := R.started src start received) formedRowsEnd env
-        h.rows.formed h.contexts.sites h.contexts.permitted m s why reach stuck owner
-    | typing => exact typings.1 m s why reach stuck owner
-    | unmodeled => exact h.rows.modeled m s why reach stuck owner
-    | ownership => exact own m s why reach stuck owner
-    | contexts => exact ctx m s why reach stuck owner
+        h.rows.formed h.contexts.sites h.contexts.permitted m s why reach stuck
+    | typing => exact absurd owner (typings.1 m s why reach stuck)
+    | unmodeled => exact absurd owner (h.rows.modeled m s why reach stuck)
+    | ownership => exact absurd owner (own m s why reach stuck)
+    | contexts => exact absurd owner (ctx m s why reach stuck)
     | operations =>
-      exact operationsExcluded paths accepts definitions h.states free m s why reach stuck owner
+      exact absurd owner (operationsExcluded paths accepts definitions h.states free m s why reach stuck)
     | calls =>
       have noRelease : ReturnsLeaveNoReleaseWork (R.started src start received) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
@@ -108,13 +110,14 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       have joined : ChildrenJoinedBeforeLeave (R.started src start received) env := fun m s reach =>
         ⟨fun e => ctx m s _ reach e contexts_own.1, fun e => ctx m s _ reach e contexts_own.2⟩
       letI := R.bodyTypes src
+      refine absurd (l6Stuck_of_owner owner) ?_
       exact progress R.BodyTy R.Clause (Started SiteCode) SourcePt (R.cells src) (R.functions src)
         (R.started src start received) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural h.calls.members
         (suppliedCodeConfined w supplied)
         typings.2
         h.calls.cells.exact
-        noRelease dests joined reach stuck (l6Stuck_of_owner owner)
+        noRelease dests joined reach stuck
 
 /-- Where every ready strand of an execution is covered, as the source's
 statements read it, so is every arrival. -/

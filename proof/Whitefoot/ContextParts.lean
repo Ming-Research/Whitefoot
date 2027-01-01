@@ -58,7 +58,7 @@ def LaunchWordsApart : Prop :=
 external immutable root, or has a listed cover (`FootAccess.Covers`), including
 reads of words that select the view's places. -/
 def MemberAccessesCovered : Prop :=
-  AfterRaceFree c env fun m => CoveredThrough c env (viewsAt c views m) (denotesAt c env den m) m
+  AfterRaceFree c env fun m => CoveredIn (viewsAt c views m) (denotesAt c env den m) m
 
 /-- Each launch has as many members as its view, more than one where it is
 taken, and the cells its view accumulates. -/
@@ -169,7 +169,7 @@ theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P →
     (names : CopiesAreUnnamed (P := P) c env) :
     AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
   fun m m' src reach free step =>
-    { coverage := covered m m' src reach free step
+    { covered := covered m m' src reach free step
       positions := positions m m' src reach free step
       sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
       stayLocal := places m m' src reach free step

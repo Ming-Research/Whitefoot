@@ -415,14 +415,13 @@ theorem Current.atomicWait (cur : Current m u a) {o : ObjId} {header : Atomic}
   · simp [pending]
 
 theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header : Atomic}
-    (ro : Bool) (attempt : Option (GuardAttempt P)) (states : Option (List (Option Held))) (turn : Option Nat)
     (pending : a.pending = []) (data : Built m u a v)
     (free : (header.held o).any (fun i => u.strands.any fun x => x.id != a.id && x.holding.contains i) = false) :
     Move m u (v.setStrand (Strand.goto { a with
       steps := a.steps + 1
       mode := .run
       holding := header.held o
-      readOnly := ro, attempt, waitStates := states, waitTurn := turn } next)) a.id := by
+      readOnly := header.readOnly } next)) a.id := by
   have stage := data.stage cur.state.index
   have exclusive : ∀ d ∈ u.strands, ∀ q ∈ header.held o, q ∈ d.holding → a.id = d.id := by
     intro d hd q hq held
@@ -439,7 +438,7 @@ theorem Current.atomicEffect (cur : Current m u a) {o : ObjId} {header : Atomic}
         steps := a.steps + 1
         mode := .run
         holding := header.held o
-        readOnly := ro, attempt, waitStates := states, waitTurn := turn } := by
+        readOnly := header.readOnly } := by
     refine cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result ?_ exclusive
     simp [pending]
   have stack := cur.stack stage
@@ -485,27 +484,20 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
     rename_i free
     have alone := Bool.eq_false_iff.mpr free
     split at step
+    · cases step
+    · rename_i reads run
+      cases step
+      apply cur.atomicEffect pending _ alone
+      apply cur.base.emit
+      intro k hk
+      rcases List.mem_append.mp hk with effect | read
+      · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+        trivial
+      · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp read
+        exact ⟨test _ _ full run r hr, by simp [testReads run r hr]⟩
     · split at step
       · cases step
-      · split at step
-        · cases step
-        · cases step
-          exact cur.atomicEffect true _ none none pending cur.base alone
-    · split at step
+        exact cur.atomicWait pending framed (Nat.zero_le _) cur.base
       · cases step
-      · rename_i reads run
-        cases step
-        apply cur.atomicEffect header.readOnly a.attempt a.waitStates a.waitTurn pending _ alone
-        apply cur.base.emit
-        intro k hk
-        rcases List.mem_append.mp hk with effect | read
-        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
-          trivial
-        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp read
-          exact ⟨test _ _ full run r hr, by simp [testReads run r hr]⟩
-      · split at step
-        · cases step
-          exact cur.atomicWait pending framed (Nat.zero_le _) cur.base
-        · cases step
 
 end Kernel.Ordinary

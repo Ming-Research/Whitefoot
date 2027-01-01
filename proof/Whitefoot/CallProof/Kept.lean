@@ -1006,7 +1006,7 @@ theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : 
 turn, so none began before one that lists none. -/
 theorem none_began {n : Nat} (run : RunTo c env ms n) (ordered : NoneTaken (ms n)) {j : Nat} {s : StrandId} {st : Strand P}
     {g : Frame P} {y : StrandId} {key : MemberKey} (h : MemberBegins c env ms n j s st g y key) : False := by
-  have no := (ordered.before (run.started h.lt) (run.reaches h.lt (Nat.le_refl _))).2 _ h.listed
+  have no := ordered _ (members_of_reaches (run.started h.lt) (run.reaches h.lt (Nat.le_refl _)) h.listed)
   exact Bool.noConfusion (no.symm.trans h.taken)
 
 /-- What a member calls has no state open. -/
@@ -1017,8 +1017,8 @@ theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c 
   exact calleesOpenNoState G.laid G.paths.selfTail G.run (G.launched ordered) (G.runs ordered)
 
 theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q := by
-  have persist : ¬ NoneTaken (ms q) → ¬ NoneTaken (ms p) := fun taken ordered => taken
-    (ordered.before (G.run.started le) (G.run.reaches le (Nat.le_refl _)))
+  have persist : ¬ NoneTaken (ms q) → ¬ NoneTaken (ms p) := fun taken ordered => taken fun x hx =>
+    ordered x (members_of_reaches (G.run.started le) (G.run.reaches le (Nat.le_refl _)) hx)
   exact {
     toArgumentPrefix := G.toArgumentPrefix.before le
     launched := fun taken j st g members cells next lt => G.launched (persist taken) j st g members cells next (Nat.lt_of_lt_of_le lt le)

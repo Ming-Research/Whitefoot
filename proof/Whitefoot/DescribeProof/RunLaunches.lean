@@ -193,9 +193,11 @@ theorem launched_of {b : Started SiteCode} {env : Env} {a n : Machine SourcePt} 
   have mine : from_.concerns = s := by
     by_cases here : from_.concerns = s
     · exact here
-    · obtain ⟨_, x, hx, active, _⟩ := ready
-      exact absurd ((frameRecords (Started SiteCode) SourcePt b env a n from_ reach step).active
-        (Ne.symm here) hx active) changed
+    · have none_ := ((frameRecords (Started SiteCode) SourcePt b env a n from_ reach step).1 s (Ne.symm here)
+        changed).1
+      obtain ⟨_, x, hx, _⟩ := ready
+      rw [hx] at none_
+      cases none_
   cases from_ with
   | terminate =>
     have ended := terminate_ended step

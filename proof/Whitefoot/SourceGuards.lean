@@ -482,14 +482,13 @@ theorem atomicHeader_onlyReads (texts : ReaderTexts prm src) {pt : SourcePt} {pi
   simp only [atomicHeader]
   split
   · rename_i g guard
-    have safe : ∀ h, OnlyReads (guardAnswer h) := by
-      intro h
-      unfold guardAnswer
-      split <;> first | exact .goto _ | exact .outside _ (by decide +kernel)
-    apply rowTest_onlyReads
     split
-    · exact .read _ _ safe
-    · exact withExpr_onlyReads texts (keeps g guard) (ordinary g guard) safe
+    · exact True.intro
+    refine rowTest_onlyReads (withExpr_onlyReads texts (keeps g guard) (ordinary g guard) fun h => ?_)
+    repeat' first
+      | exact .goto _
+      | exact .outside _ (by decide +kernel)
+      | split
   · exact True.intro
 
 end Operands

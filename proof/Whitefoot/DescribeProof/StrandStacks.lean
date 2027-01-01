@@ -997,7 +997,7 @@ theorem goodFor {env : Env} {last : Machine SourcePt} (known : Keeps K c env las
     (fun m : Machine SourcePt => Reaches c env m last → NoneTaken m → GoodFor K m)
     (fun _ _ => start_good c known.entry) ?_ reach rest
   intro a n src before_ ih step rest none_
-  have was := ih (.step a n last src step rest) (none_.before before_ ((Reaches.refl a).tail step))
+  have was := ih (.step a n last src step rest) fun x hx => none_ x (members_of_reaches before_ ((Reaches.refl a).tail step) hx)
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step

@@ -332,10 +332,6 @@ theorem likeCongr (w : Counting ok) (s : StrandId) :
   walk h := h.walks
   counts h := h.counts
   lookup h := h.strands
-  privateUses h g := by
-    have all := any_of_perm h.order g.usesPrivate
-    rw [List.any_map, List.any_map] at all
-    exact all
   busy h x o := by
     have all := any_of_perm h.order fun y => y.id != x && y.holding.contains o
     rw [List.any_map, List.any_map] at all
@@ -394,23 +390,6 @@ theorem likeCongr (w : Counting ok) (s : StrandId) :
       rw [List.flatMap_cons, List.flatMap_cons]
       exact (h.leaves act).append ih
   drops h := h.drops
-  retryWindows _ {_ _} _ := trivial
-  retire {a b} h g :=
-    { h with
-      counts := fun o => by rw [StepWalk.counts_retire, StepWalk.counts_retire, h.counts]
-      strands := fun x => by
-        rw [StepWalk.strand_retire, StepWalk.strand_retire]
-        split
-        · exact .absent
-        · exact h.strands x
-      order := by
-        have perm := h.order.filter (fun st => !g.child st.id)
-        simp only [List.filter_map] at perm
-        exact perm
-      members := fun x => by
-        change x ∈ a.members.filter (fun y => !g.child y.1) ↔
-          x ∈ b.members.filter (fun y => !g.child y.1)
-        rw [List.mem_filter, List.mem_filter, h.members] }
   commits h := h.commits
 
 theorem likeRows [Code C P] (w : Counting ok) (s : StrandId) (c : C) :

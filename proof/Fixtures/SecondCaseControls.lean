@@ -28,7 +28,7 @@ def atNode (p : Pt) : Option Moment :=
   moments.find? fun k => (readyOf k.current).any fun x => decide (x.2.point = p)
 
 def recordsAt (k : Moment) (m : M) : ArrivalState Pt :=
-  arrivalsInto reading.joinOf reading.preds reading.opens (k.records.surviving k.current m) (stepArrivals k.current m) m
+  arrivalsInto reading.joinOf reading.preds reading.opens k.records (stepArrivals k.current m) m
 
 /-- The evidence at the machine `m` after the moment `k`, where `prev` gave
 what a call returned. -/

@@ -617,10 +617,12 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
 /-! ## The three statements -/
 
 /-- No machine the program's execution reaches from `start` under `env` has a
-stuck strand. -/
+strand stuck but at a guard whose call returned false. The statement waits
+there, and an execution takes the evaluation back: with that step, no strand
+is stuck (`GuardRetry.lean`) [SHARE-3, WAIT-2]. -/
 def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ m, Reaches (R.code src) env (R.startOf src start) m →
-    ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
+    ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) → why = whyFalseGuard
 
 /-- Every arrival in a function of the source, in every execution of the program
 from `start` under `env` that overlaps no members (`NoneTaken`), is at a point
@@ -675,17 +677,17 @@ def RaceFree : Prop :=
   ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.RaceFreeAt src env start
 
 /-- Where no strand is stuck, a strand that has not completed and takes no
-further step waits legally, has met resource exhaustion, or belongs to an
-execution that has ended [SAFE-1, EXEC-8]. -/
+further step waits legally, at a false guard among the rest, has met resource
+exhaustion, or belongs to an execution that has ended [SAFE-1, EXEC-8]. -/
 theorem stops_legally {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     (h : R.NeverStuckAt src env start) {m : Machine SourcePt} (hr : Reaches (R.code src) env (R.startOf src start) m)
     {s : StrandId} {x : Stop} (hx : stepStrand (R.code src) env m s = .stop x) :
-    (∃ w, x = .waits w) ∨ x = .exhausted ∨ x = .ended := by
+    (∃ w, x = .waits w) ∨ x = .stuck whyFalseGuard ∨ x = .exhausted ∨ x = .ended := by
   cases x with
   | waits w => exact .inl ⟨w, rfl⟩
-  | exhausted => exact .inr (.inl rfl)
-  | ended => exact .inr (.inr rfl)
-  | stuck why => exact absurd hx (h m hr s why)
+  | exhausted => exact .inr (.inr (.inl rfl))
+  | ended => exact .inr (.inr (.inr rfl))
+  | stuck why => exact .inr (.inl (by rw [h m hr s why hx]))
 
 end Reader
 

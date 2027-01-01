@@ -822,7 +822,8 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
     by_cases same : y = s
     · subst same
       have kept := (OwnStep.keptWalk c env y).step
-        (.initial _ (FrameStep.inv_reaches reach (FrameStep.inv_start c)) (strandIds_nodup reach)) (show stepBy c env u y = some v from step)
+        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
+          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u y = some v from step)
       obtain ⟨t', found, grows⟩ := kept.own st get
       rcases grows with rfl | adv
       · exact found
@@ -832,7 +833,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
         cases last
         rw [adv.1] at le
         omega
-    · exact StrandSteps.otherKeeps reach step get same ready.running
+    · exact StrandSteps.otherKeeps reach step get same
   | host s =>
     by_cases same : y = s
     · subst same
@@ -841,7 +842,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
       unfold produceStep at step
       rw [get] at step
       simp [ready.wait.waiting] at step
-    · exact StrandSteps.otherKeeps reach step get same ready.running
+    · exact StrandSteps.otherKeeps reach step get same
 
 private theorem starterStill (ready : JoinReady c env m y k st b ids n) {u w : Machine P}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
@@ -1670,7 +1671,7 @@ private theorem soloFrame {z : StrandId} {start u : Machine P}
       obtain ⟨tail, last, kept⟩ := ih (pre.trans (.step _ _ _ trivial step (.refl _))) progress.valid
       refine ⟨head ++ tail, by rw [last, first, List.append_assoc], ?_⟩
       intro clean
-      refine PlaceFrame.chain (PlaceFrame.Finished.finish progress ?_)
+      refine PlaceFrame.chain (PlaceFrame.Progress.finish progress ?_)
         (kept fun e he => clean e (List.mem_append_right _ he))
       rintro (⟨e, he, access, kind, _, over⟩ | ⟨i, name, root, diff⟩)
       · unfold stepEvents at he

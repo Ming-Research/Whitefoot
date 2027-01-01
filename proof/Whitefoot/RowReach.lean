@@ -1244,21 +1244,28 @@ private theorem stateWrites (S : Names T act N) {pos : SPos} (at_ : PointNames N
   exact ⟨S.own (at_.block _ 0 (SourceNames.atomicTargets hc t (List.of_mem_zip ht).1)),
     ref_within (S.state o) fun _ no => (by cases no)⟩
 
+/-- The names of a guard's scope: the bindings of its statement's block, and
+those the statement has. -/
+theorem guard_names {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
+    (hc : pi.stmt.Clean) (hs : ScopeOf N pi.scope) : ScopeOf N (guardScope pi pt) := by
+  intro e he
+  rcases List.mem_append.mp he with he | he
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    exact at_.block x 0 (SourceNames.bindsIn hc 0 x (List.mem_reverse.mp hx))
+  · exact hs e he
+
 /-- The guard of an atomic statement reads in the scope of the statement's
 block. -/
 theorem header_reach (S : Names T act N) {pt : SourcePt} {pi : PosInfo} (at_ : PointNames N f pt.pos)
     (hc : pi.stmt.Clean) (hs : ScopeOf N pi.scope) {readOnly : Bool} (vs : List Held) :
     TestReach T ((atomicHeader prm src pt act pi readOnly).test vs) := by
-  have bound : ScopeOf N (boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope) := by
-    intro e he
-    rcases List.mem_append.mp he with he | he
-    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
-      exact at_.block x 0 (SourceNames.bindsIn hc 0 x (List.mem_reverse.mp hx))
-    · exact hs e he
+  have bound : ScopeOf N (guardScope pi pt) := guard_names at_ hc hs
   unfold atomicHeader
   dsimp only
   split
-  · refine rowTest_reach (fresh := true) (reach_withExpr S bound fun after h _ => ?_)
+  · split
+    · exact .result _
+    refine rowTest_reach (fresh := true) (reach_withExpr S bound fun after h _ => ?_)
     split
     · exact finishQuiet rfl rfl rfl trivial trivial
     · exact finishQuiet rfl rfl rfl trivial trivial
@@ -1352,9 +1359,12 @@ private theorem stmtRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
          | exact hiddens S
          | exact listBindings S at_ hc
          | exact oneDest (by place_reach S at_ give))
+    | with_reducible exact reach_callRow S (guard_names at_ hc hs) (oneDest (by place_reach S at_ give))
     | with_reducible exact reach_updateRow S hs
     | with_reducible exact reach_tailRow S rd hs at_
     | (with_reducible refine reach_targetRow S hs ?_
+       place_reach S at_ give)
+    | (with_reducible refine reach_targetRow S (guard_names at_ hc hs) ?_
        place_reach S at_ give)
     | (with_reducible refine reach_startTargetRow S hs ?_
        first

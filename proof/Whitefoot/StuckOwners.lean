@@ -52,6 +52,11 @@ inductive StopOwner where
   accepts and a form the document admits both give is here, since the text
   does not tell them apart. `stopTable` names the item that owes each. -/
   | unmodeled
+  /-- No chapter: the guard of an atomic statement called a function that
+  returned false, and the statement waits [SHARE-3, WAIT-2]. An execution then
+  takes the evaluation back (`GuardRetry.lean`), so no strand of one is stuck
+  here. -/
+  | falseGuard
   deriving DecidableEq, Repr
 
 /-- The text of a reason: fixed, or fixed but for the name between a prefix
@@ -101,10 +106,6 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "an atomic statement on an object every handle of which has ended",
      .exact "an atomic statement on no object",
      .exact "an atomic statement naming two objects that may change more than once",
-     .exact "a guard retry before private cleanup",
-     .exact "a guard call without a caller",
-     .exact "a guard call without a result binding",
-     .exact "a guard call without a target",
      .exact "a guard's word read of a place that is no live one-word cell's word",
      .exact "a guard's test reads a one-word cell at the point",
      .exact "a guard that writes, consumes or claims",
@@ -208,6 +209,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "" " is called through its record",
      .around "" " names no row of the operation table",
      .around "no function " ""]),
+   (.falseGuard, [.exact whyFalseGuard]),
    (.unmodeled,
     -- What the reader gives (`RowParams`, and a source whose generic functions
     -- are their instances), a measure's read among it, and the place of a
@@ -252,6 +254,17 @@ no part. -/
 def stuckOwner (why : String) : Option StopOwner :=
   if why ∈ l6Reasons then some .calls
   else (stopTable.find? fun x => x.2.any (·.matches why)).map (·.1)
+
+/-- The one reason of no chapter's is a false guard's. -/
+theorem falseGuard_reason {why : String} (h : stuckOwner why = some .falseGuard) : why = whyFalseGuard := by
+  unfold stuckOwner at h
+  split at h
+  · cases h
+  · obtain ⟨x, hx, owner⟩ := Option.map_eq_some_iff.mp h
+    have table : ∀ x ∈ stopTable, x.1 = .falseGuard → x.2 = [.exact whyFalseGuard] := by decide +kernel
+    have found := List.find?_some hx
+    rw [table x (List.mem_of_find?_eq_some hx) owner] at found
+    simpa [ReasonText.matches] using found
 
 /-- The reasons given to chapter 9 are those its own statement
 `CallStepsProgress` excludes. -/

@@ -27,15 +27,25 @@ open _root_.Kernel.InOrder.Numbering
 section
 variable {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {u v x y z : Machine P} {src : StepSource}
 
+/-- What `extra` numbers from machine `x` on, `extra'` numbers so too. -/
+def Keeps (c : C) (env : Env) (x : Machine P) (extra extra' : Extra) : Prop :=
+  ∀ y src z, Reaches c env x y → Timed c env extra y src z → Timed c env extra' y src z
+
+theorem Keeps.path {extra extra' : Extra} (keeps : Keeps c env x extra extra') (reach : Reaches c env x y)
+    (path : StepPath (Timed c env extra) y z) : StepPath (Timed c env extra') y z := by
+  induction path with
+  | refl => exact .refl _
+  | step a b d src first _ ih => exact .step _ _ _ src (keeps _ _ _ reach first) (ih (reach.tail first.1))
+
 omit [PointReading P] in
-/-- A strand counts no fewer steps later in an ordered execution. -/
+/-- A strand counts no fewer steps later in an execution. -/
 theorem counted_along {s : StrandId} {i : Nat} (reach : Reaches c env (Machine.start c) v) (path : Reaches c env v y)
-    (limit : NoneTaken y) (past : v.ended.isSome = true ∨ ∃ st, v.strand? s = some st ∧ i < st.steps) :
+    (past : v.ended.isSome = true ∨ ∃ st, v.strand? s = some st ∧ i < st.steps) :
     y.ended.isSome = true ∨ ∃ st, y.strand? s = some st ∧ i < st.steps := by
   induction path with
   | refl => exact past
-  | step a b d src step rest ih =>
-    refine ih (reach.tail step) limit ?_
+  | step a b d src step _ ih =>
+    refine ih (reach.tail step) ?_
     have now : a.ended = none := by
       cases src with
       | strand t =>
@@ -47,8 +57,59 @@ theorem counted_along {s : StrandId} {i : Nat} (reach : Reaches c env (Machine.s
         | none => rfl
         | some status => simp [stepAt, Machine.hostMay, eq] at step
     obtain ⟨st, found, earlier⟩ := past.resolve_left (by simp [now])
-    obtain ⟨st', found', le⟩ := StrandSteps.orderedCount reach step found (limit.before (reach.tail step) rest)
+    obtain ⟨st', found', le⟩ := StrandSteps.stepCount reach step found
     exact .inr ⟨st', found', Nat.lt_of_lt_of_le earlier le⟩
+
+/-- A numbering of what follows a step can number the step too. -/
+theorem timedStep (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (extra : Extra) : ∃ extra', Timed c env extra' u src v ∧ Keeps c env v extra extra' := by
+  cases src with
+  | host t => exact ⟨extra, ⟨step, by intro s eq; cases eq⟩, fun _ _ _ _ h => h⟩
+  | terminate => exact ⟨extra, ⟨step, by intro s eq; cases eq⟩, fun _ _ _ _ h => h⟩
+  | strand s =>
+    cases found : u.strand? s with
+    | none =>
+      refine ⟨extra, ⟨step, ?_⟩, fun _ _ _ _ h => h⟩
+      intro t eq st h
+      cases eq
+      rw [found] at h
+      cases h
+    | some st =>
+      have past : v.ended.isSome = true ∨ ∃ x, v.strand? s = some x ∧ st.steps < x.steps := by
+        rcases StrandSteps.ownCount (s := s) reach step found with done | ⟨x, look, inc⟩
+        · exact .inl done
+        · exact .inr ⟨x, look, by omega⟩
+      refine ⟨fun t k => if t = s ∧ k = st.steps then extraSteps c u st else extra t k, ⟨step, ?_⟩, ?_⟩
+      · intro t eq x look
+        cases eq
+        rw [found] at look
+        cases look
+        simp
+      · intro y src' z path timed
+        refine ⟨timed.1, fun t eq x look => ?_⟩
+        have ne : ¬ (t = s ∧ x.steps = st.steps) := by
+          rintro ⟨rfl, same⟩
+          subst eq
+          rcases counted_along (reach.tail step) path past with done | ⟨x', look', lt⟩
+          · have taken := timed.1
+            cases ended : y.ended with
+            | none => rw [ended] at done; cases done
+            | some status => simp [stepAt, stepBy, stepStrand, ended] at taken
+          · obtain rfl := Option.some.inj (look.symm.trans look')
+            omega
+        simp only [ite_eq_right ne]
+        exact timed.2 t eq x look
+
+/-- So can one number the steps before a machine. -/
+theorem timedBefore (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u x) (extra : Extra) :
+    ∃ extra', StepPath (Timed c env extra') u x ∧ Keeps c env x extra extra' := by
+  induction path with
+  | refl => exact ⟨extra, .refl _, fun _ _ _ _ h => h⟩
+  | step u v x src step path ih =>
+    obtain ⟨mid, tail, keeps⟩ := ih (reach.tail step)
+    obtain ⟨extra', first, more⟩ := timedStep reach step mid
+    exact ⟨extra', .step _ _ _ src first (more.path (.refl _) tail),
+      fun y src z after timed => more y src z (Lineage.append path after) (keeps y src z after timed)⟩
 
 end
 
@@ -677,7 +738,7 @@ theorem facts_of_runs
     (facts : ∀ sizes, Ordered R sizes last →
       (inOrder R sizes last).MachineFacts (project (ofExtra sizes) R.nodeOf last)) :
     MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf last := by
-  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach limit
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
   have h := rows path
   have known := facts sizes h
   refine ⟨(live_view last).mp known.statementsLive, fun s st f fn j running at_ => ?_,
@@ -717,14 +778,11 @@ theorem facts_of_runs
       made, origin, key, step, later⟩
     · exact (typed h).2 t (.inl start)
     · have reach' := run.1
-      have ordered := limit.before (reach'.tail (s := .strand s') step) later
-      obtain ⟨_, after, existsAfter, build⟩ := timed_before (K := fun _ => True)
-        (reach'.tail (s := .strand s') step) later limit (fun _ _ _ _ _ _ => trivial) ⟨fun _ _ => 0, trivial⟩
-      obtain ⟨prior, existsPrior⟩ := timed_step (src := .strand s') reach' step ordered after existsAfter
-      obtain ⟨_, _, ⟨e₂, chosen⟩, prefixPath⟩ := timed_before (.refl _) reach'
-        (ordered.before reach' (.step _ _ _ (.strand s') step (.refl _))) prior existsPrior
-      obtain ⟨first, one, laterSizes⟩ := prefixPath e₂ chosen
-      have tail := (build e₂ laterSizes).1
+      obtain ⟨e₀, tail⟩ := timedPath (reach'.tail (s := .strand s') step) later
+      obtain ⟨e₁, one, keeps₁⟩ := timedStep (src := .strand s') reach' step e₀
+      obtain ⟨e₂, first, keeps₂⟩ := timedBefore (.refl _) reach' e₁
+      have one := keeps₂ _ _ _ (.refl _) one
+      have tail := keeps₂.path (.step _ _ _ _ one.1 (.refl _)) (keeps₁.path (.refl _) tail)
       have joined : StepPath (Timed R.code R.env e₂) (Machine.start R.code) last := by
         have join : ∀ {l r t : Machine P}, StepPath (Timed R.code R.env e₂) l r → StepPath (Timed R.code R.env e₂) r t →
             StepPath (Timed R.code R.env e₂) l t := by

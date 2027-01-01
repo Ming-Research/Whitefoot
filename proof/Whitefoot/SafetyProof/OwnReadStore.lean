@@ -48,7 +48,7 @@ private theorem noFirst {m : Machine SourcePt} {s : StrandId} {st : Strand Sourc
   have launch : Launch.Running b env m st f fs store events (.overlap (e :: es) cells next) :=
     ⟨here, lookup, active, room, pending, mode, fr, row⟩
   have reached := reach.tail (s := .strand st.id) step
-  have noneN : NoneTaken n := limit.before reached rest
+  have noneN : NoneTaken n := fun x hx => limit x (members_of_reaches reached rest hx)
   have choice := ((InOrder.launch_choice launch step rfl).mp noneN).2
   have after := (Launch.orderedLaunch (Launch.reachedValid reach) launch choice step).2
   have same := own n ⟨reached, rest⟩ st.id _ (Launch.childFrame f.origin (m.counts f.origin).started e)

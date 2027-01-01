@@ -87,7 +87,7 @@ theorem parameters (launch : LaunchingAt c env (ms n) f)
 taken member record. -/
 theorem earlier {u : Machine SourcePt} (start : Reaches c env (Machine.start c) u)
     (path : Reaches c env u m) (order : NoneTaken m) : NoneTaken u :=
-  order.before start path
+  fun x hx => order x (members_of_reaches start path hx)
 
 /-- Inputs available to the joint induction at a site. Each row judgment
 is for a machine already reached, including the current one. -/

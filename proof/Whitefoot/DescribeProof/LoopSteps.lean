@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.LoopLaunch
-public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.DescribeProof.WaysKept.Stack
 public import Whitefoot.SafetyProof.PrefixInduction
 
@@ -124,19 +123,6 @@ theorem Installed.entry (h : Installed d (ms j) (ms (j+1)) st g next fs)
   refine ⟨PrefixInduction.actual run, (sub.eq_of_length depth.symm).symm.trans
     (d.splitAt g.origin base tail index), ?_⟩
   obtain ⟨mem, _, _, bound⟩ := h.childAt apart index
-  have parked : ∀ i, j+1 ≤ i → i ≤ n → ∃ z ∈ (ms i).strands, f ∈ z.frames := by
-    intro i lo hi
-    have open_ : (ms i).ended = none := by
-      rcases Nat.eq_or_lt_of_le hi with rfl | lt'
-      · exact live
-      obtain ⟨_, step⟩ := run.2 i lt'
-      exact running_of_stepAt step
-    obtain ⟨w, here, suffix⟩ := waiting (run.before hi) open_ lo start
-      (fun p l u => deeper p l (Nat.lt_of_lt_of_le u hi))
-    refine ⟨w, List.mem_of_find?_eq_some here, suffix.subset ?_⟩
-    change f ∈ d.remaining g.origin base tail k
-    rw [d.splitAt g.origin base tail index]
-    exact List.mem_cons_self
   clear sub found get depth deeper live
   have le : j+1 ≤ n := lt
   clear lt
@@ -146,10 +132,7 @@ theorem Installed.entry (h : Installed d (ms j) (ms (j+1)) st g next fs)
     obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
     obtain ⟨known, value⟩ := ih (run.before (Nat.le_succ p))
       (fun i l h' => keeps i l (Nat.lt_succ_of_lt h'))
-      (fun i l u => parked i l (Nat.le_succ_of_le u))
-    obtain ⟨w, here, frame⟩ := parked (p+1) (Nat.le_succ_of_le le) (Nat.le_refl _)
-    have records := frameRecords _ _ b env _ _ src (run.started (Nat.le_succ p)) step
-    exact ⟨records.frameKey known here frame (List.prefix_refl _),
+    exact ⟨(Launch.progressAt (Launch.reachedValid (run.started (Nat.le_succ p))) step).2 _ known,
       (keeps p le (Nat.lt_succ_self p)).trans value⟩
 
 theorem arguments (s : SourceSite) (fn : SourceFn) (pi : PosInfo) (first : Arrival) (lo hi : Int)

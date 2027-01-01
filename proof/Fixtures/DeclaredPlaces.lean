@@ -171,7 +171,7 @@ def coverProblems {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ) (ms
     let last := rest.foldl (init := factsStart F m) fun k next =>
       let arrivals := stepArrivals k.prev next
       let wits := withReturns code F.sym k arrivals
-      let after := factsAdvance F k wits arrivals next
+      let after := factsFrom F k.records wits k.problems arrivals next
       let unheld : List FactsProblem := arrivals.filterMap fun sa => do
         let [x] := F.sym.arrive (← wits.lookup sa.frame.act).last sa.frame.point | none
         let a := arrivalRead σ F.hist F.referent (some after.records) sa.strand sa.frame next

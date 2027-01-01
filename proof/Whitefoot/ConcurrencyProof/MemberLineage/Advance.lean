@@ -131,7 +131,7 @@ theorem Turn.finish (d : Turn c env last m n st) (upd : Update m n t extra)
     · exact ⟨st, by rw [same.id]; exact d.get, same⟩
     · exact ⟨v, ha, .refl _⟩
     · contradiction
-  refine ⟨g, growth, ?_, ?_, ⟨st, d.get, d.live, d.clear⟩, ?_, ?_⟩
+  refine ⟨g, ?_, ?_, ⟨st, d.get, d.live, d.clear⟩, ?_, ?_⟩
   · refine ⟨roots, fun o => Nat.lt_of_lt_of_le (d.state.positive o) (growth.numbers o),
       ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro v hv

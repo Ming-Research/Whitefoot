@@ -1,5 +1,6 @@
 import Whitefoot.FirstCase
 import Whitefoot.Front
+import Whitefoot.GuardRetry
 
 /-! Shared source, execution and diagnostic helpers for the concurrent and linked call fixtures. -/
 
@@ -33,6 +34,40 @@ def picked {C P : Type} [Code C P] (c : C) (env : Env) : Nat → Machine P → L
       match pick c env m with
       | some m' => m :: picked c env n m'
       | none => [m]
+
+/-- The next step of an execution with retried guards, chosen as `pick`
+chooses: a false guard's evaluation is taken back, then a step without an
+ordered effect is taken, then one whose turn it is, then the host's. A strand
+that waits for its guard's states to change takes none. -/
+def nextSource {C P : Type} [Code C P] (c : C) (env : Env) (w : Running P) : Option StepSource :=
+  let m := w.machine
+  if terminates env m then some .terminate
+  else
+    match m.strands.find? fun st => m.atFalseGuard c env st.id with
+    | some st => some (.strand st.id)
+    | none =>
+      let steps := m.strands.filterMap fun st =>
+        if w.waits st.id then none
+        else match stepStrand c env m st.id with
+          | .next _ e => some (st.id, e)
+          | _ => none
+      match steps.find? fun (_, e) => e.all (· == .inner) with
+      | some (s, _) => some (.strand s)
+      | none =>
+        match steps.find? fun (s, e) => stepInTurn env m s e with
+        | some (s, _) => some (.strand s)
+        | none => (m.strands.find? fun st => (stepAt c env m (.host st.id)).isSome).map fun st => .host st.id
+
+/-- The moments of an execution with retried guards, from `w`, at most `fuel`
+steps, those of evaluations that are taken back among them. -/
+def retried {C P : Type} [Code C P] (c : C) (env : Env) : Nat → Running P → List (Running P)
+  | 0, w => [w]
+  | n + 1, w =>
+    if w.machine.ended.isSome then [w]
+    else
+      match (nextSource c env w).bind (w.step c env) with
+      | some u => w :: retried c env n u
+      | none => [w]
 
 /-- Fails the module's build with `what` and each problem, unless there is
 none. -/

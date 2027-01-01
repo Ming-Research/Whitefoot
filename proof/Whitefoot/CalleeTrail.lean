@@ -28,7 +28,7 @@ theorem structural (old : FrameReach.Struct m) (step : stepAt c env m src = some
     cases src with
     | strand s =>
       have k := (OwnStep.keptWalk c env s).step
-        (.initial _ old.inv (old.nd)) step
+        ⟨FrameStep.Rel.refl old.inv, old.nd, fun x hx => ⟨x, hx, .inl rfl⟩⟩ step
       exact k.ids
     | host | terminate =>
       rw [OwnStep.host_ids (fun _ eq => by cases eq) step]

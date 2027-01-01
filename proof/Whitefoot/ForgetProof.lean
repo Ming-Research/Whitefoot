@@ -131,10 +131,6 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   walk h o := h.view (fun m : Machine P => m.walk? o)
   counts h x := h.view (fun m : Machine P => m.counts x)
   lookup h := h.lookup
-  privateUses h g := by
-    have he := h.view (fun m : Machine P => m.strands.any g.usesPrivate)
-    simp only [Machine.forget, List.any_map] at he
-    exact he
   busy h := h.busy
   ended h := h.view Machine.ended
   shared h := h.view Machine.shared
@@ -155,12 +151,6 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   emit h ks _ := h.emit s ks
   emitEnds h := h.emitEnds s
   drops h acts := ⟨h.view (·.dropActivations acts), h.2⟩
-  retryWindows g {_ _} h := congrArg g.survivingWindows h
-  retire h g := by
-    refine ⟨?_, h.2⟩
-    have eq := h.view (fun m => { g.retire m with retiredTaken := 0 })
-    simp only [GuardAttempt.retire, List.any_map, Machine.setCounts, Machine.forget, List.filter_map] at eq ⊢
-    exact eq
   commits h es := ⟨h.view (fun m : Machine P => commit m es), h.2⟩
 
 private theorem forgetRows [Code C P] (T U : Array Event) (s : StrandId) (c : C) :

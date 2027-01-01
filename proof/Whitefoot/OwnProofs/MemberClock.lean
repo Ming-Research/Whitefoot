@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.OwnProofs.MemberMachines
 public import Whitefoot.ConcurrencyProof.StrandSteps
-public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # Numbering the steps of an in-order execution
@@ -11,7 +10,7 @@ A strand's launch takes one step to reach the first node, one to record
 the launch, one per member to install its bindings and one to enter the
 first origin. A member's empty return retires it and enters the next
 origin. Intermediate steps have no corresponding scheduling decision.
-Each finite in-order execution path has one numbering for all its strands. Another
+Each finite execution path has one numbering for all its strands. Another
 path reaching the same machine need not have used the same numbering.
 -/
 
@@ -126,7 +125,7 @@ def Unaffected (K : Extra → Prop) (m : Machine P) : Prop :=
 /-- Sizes that suit what comes after a step can be made to suit the step too: an
 earlier step of the same strand has a strictly smaller count. -/
 theorem timed_step {src : StepSource} {K : Extra → Prop} (reach : Reaches c env (Machine.start c) m)
-    (step : stepAt c env m src = some n) (limit : NoneTaken n) (later : Unaffected K n) (some_ : ∃ extra, K extra) :
+    (step : stepAt c env m src = some n) (later : Unaffected K n) (some_ : ∃ extra, K extra) :
     Unaffected (fun extra => Timed c env extra m src n ∧ K extra) m ∧ ∃ extra, Timed c env extra m src n ∧ K extra := by
   constructor
   · rintro extra s i value past ⟨timed, rest⟩
@@ -142,7 +141,7 @@ theorem timed_step {src : StepSource} {K : Extra → Prop} (reach : Reaches c en
         | none => rfl
         | some status => simp [stepAt, Machine.hostMay, eq] at h
     obtain ⟨st, found, earlier⟩ := past.resolve_left (by simp [now])
-    obtain ⟨st', found', le⟩ := StrandSteps.orderedCount reach step found limit
+    obtain ⟨st', found', le⟩ := StrandSteps.stepCount reach step found
     refine ⟨⟨step, ?_⟩, later extra s i value (.inr ⟨st', found', Nat.lt_of_lt_of_le earlier le⟩) rest⟩
     intro t source x atX
     have ne : ¬ (t = s ∧ x.steps = i) := by
@@ -179,54 +178,45 @@ theorem timed_step {src : StepSource} {K : Extra → Prop} (reach : Reaches c en
 /-- Choose the sizes from the end of the path backwards, before a part whose
 sizes are chosen. -/
 theorem timed_before {K : Extra → Prop} (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
-    (limit : NoneTaken n) (later : Unaffected K n) (some_ : ∃ extra, K extra) :
+    (later : Unaffected K n) (some_ : ∃ extra, K extra) :
     ∃ K' : Extra → Prop, Unaffected K' m ∧ (∃ extra, K' extra) ∧
       ∀ extra, K' extra → StepPath (Timed c env extra) m n ∧ K extra := by
   induction path with
   | refl => exact ⟨K, later, some_, fun _ h => ⟨.refl _, h⟩⟩
-  | step u v w src step rest ih =>
-    obtain ⟨K', later', some', all⟩ := ih (reach.tail step) limit later
-    obtain ⟨here, there⟩ := timed_step reach step (limit.before (reach.tail step) rest) later' some'
+  | step u v w src step _ ih =>
+    obtain ⟨K', later', some', all⟩ := ih (reach.tail step) later
+    obtain ⟨here, there⟩ := timed_step reach step later' some'
     exact ⟨_, here, there, fun extra h => ⟨.step u v w src h.1 (all extra h.2).1, (all extra h.2).2⟩⟩
-
-omit [PointReading P] in
-private theorem aboveReaches {s : StrandId} {d : Nat} (path : ReachesAbove c env s d m n) :
-    Reaches c env m n := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ src step _ _ ih => exact .step _ _ _ src step ih
 
 /-- The same of a path on which strand `s` stays above `d` frames. -/
 theorem timed_above {s : StrandId} {d : Nat} (reach : Reaches c env (Machine.start c) m)
-    (path : ReachesAbove c env s d m n) (limit : NoneTaken n) :
+    (path : ReachesAbove c env s d m n) :
     ∃ K' : Extra → Prop, Unaffected K' m ∧ (∃ extra, K' extra) ∧
       ∀ extra, K' extra → PathAbove (Timed c env extra) s d m n := by
   induction path with
   | refl => exact ⟨fun _ => True, fun _ _ _ _ _ _ => trivial, ⟨fun _ _ => 0, trivial⟩, fun _ _ => .refl _⟩
-  | step u v w src step deep rest ih =>
-    obtain ⟨K', later', some', all⟩ := ih (reach.tail step) limit
-    obtain ⟨here, there⟩ := timed_step reach step (limit.before (reach.tail step) (aboveReaches rest)) later' some'
+  | step u v w src step deep _ ih =>
+    obtain ⟨K', later', some', all⟩ := ih (reach.tail step)
+    obtain ⟨here, there⟩ := timed_step reach step later' some'
     exact ⟨_, here, there, fun extra h => .step u v w src h.1 deep (all extra h.2)⟩
 
 /-- One choice of sizes for a whole path. -/
-theorem timedPath (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
-    (limit : NoneTaken n) :
+theorem timedPath (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
     ∃ extra, StepPath (Timed c env extra) m n := by
   obtain ⟨_, _, ⟨extra, h⟩, all⟩ :=
-    timed_before (K := fun _ => True) reach path limit (fun _ _ _ _ _ _ => trivial) ⟨fun _ _ => 0, trivial⟩
+    timed_before (K := fun _ => True) reach path (fun _ _ _ _ _ _ => trivial) ⟨fun _ _ => 0, trivial⟩
   exact ⟨extra, (all extra h).1⟩
 
 /-- One choice of sizes for the way to a call, the call's step and the call's
 duration up to a machine. -/
 theorem timed_call {a b : Machine P} {src : StepSource} {s : StrandId} {d : Nat}
     (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some b)
-    (path : ReachesAbove c env s d b n) (limit : NoneTaken n) :
+    (path : ReachesAbove c env s d b n) :
     ∃ extra, StepPath (Timed c env extra) (Machine.start c) a ∧ Timed c env extra a src b ∧
       PathAbove (Timed c env extra) s d b n := by
-  obtain ⟨K₁, later₁, some₁, all₁⟩ := timed_above (reach.tail step) path limit
-  have ordered := limit.before (reach.tail step) (aboveReaches path)
-  obtain ⟨later₂, some₂⟩ := timed_step reach step ordered later₁ some₁
-  obtain ⟨_, _, ⟨extra, h⟩, all⟩ := timed_before (.refl _) reach (ordered.before reach (.step _ _ _ src step (.refl _))) later₂ some₂
+  obtain ⟨K₁, later₁, some₁, all₁⟩ := timed_above (reach.tail step) path
+  obtain ⟨later₂, some₂⟩ := timed_step reach step later₁ some₁
+  obtain ⟨_, _, ⟨extra, h⟩, all⟩ := timed_before (.refl _) reach later₂ some₂
   obtain ⟨before, here, after⟩ := all extra h
   exact ⟨extra, before, here, all₁ extra after⟩
 

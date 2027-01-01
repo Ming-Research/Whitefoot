@@ -66,17 +66,6 @@ def redirectSameB : CellPlaces × Place → CellPlaces × Place → Bool
   | (⟨p, none⟩, q), (⟨p', none⟩, q') => decide (p = p') && decide (q = q')
   | _, _ => false
 
-/-- Compare a suspended header at the frame where the statement began.
-The running frame may be in an arbitrarily deep helper. -/
-def sameAttempt [DecidableEq P] (mode : List (Frame P) → Mode P → Mode P → Bool) :
-    Option (GuardAttempt P) → Option (GuardAttempt P) → Bool
-  | none, none => true
-  | some a, some b =>
-    decide (a.frames = b.frames) && decide (a.receiver = b.receiver) && decide (a.name = b.name) &&
-      decide (a.origin = b.origin) && decide (a.base = b.base) &&
-      mode a.frames (.atomic a.target a.header [] a.entry) (.atomic b.target b.header [] b.entry)
-  | _, _ => false
-
 /-- The fields shared by the raw and normalized strand comparisons. -/
 def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mode P → Bool)
     (pending : Pending → Pending → Bool)
@@ -88,8 +77,7 @@ def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mod
     listSameB redirectSameB x.redirect y.redirect && decide (x.within = y.within) &&
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
     decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps) &&
-    decide (x.windows = y.windows) && sameAttempt mode x.attempt y.attempt &&
-    decide (x.waitStates = y.waitStates) && decide (x.waitTurn = y.waitTurn)
+    decide (x.windows = y.windows)
 
 /-- Compare all machine fields, specifying how to compare the two that can hold functions. -/
 def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool)
@@ -101,8 +89,7 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.endedByHost = n.endedByHost) && decide (m.shared = n.shared) &&
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
     decide (m.origins = n.origins) && decide (m.members = n.members) &&
-    decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches) && decide (m.memberWindows = n.memberWindows) &&
-    decide (m.retiredOverlap = n.retiredOverlap) && decide (m.retiredTaken = n.retiredTaken)
+    decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches) && decide (m.memberWindows = n.memberWindows)
 
 private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
     (hf : ∀ {x y}, f x y = true → x = y) {xs ys : List α}

@@ -8,8 +8,8 @@ public import Whitefoot.PartUpdates
 
 Proves `FrameRecords` and `FrameWrites` (`ConcurrencyLemmas.lean`): a step of
 strand `s` changes no other strand's record but those it starts, no object's
-record but those its events name, and no other counts or members through
-cleanup. A retry then retires its own private subtree. A step changes what a place holds only under a place one of its events
+record but those its events name, no origin's counts but its own, removes no
+member, and changes what a place holds only under a place one of its events
 writes or consumes or in a binding of an activation it begins or ends.
 
 The proof is one instance of the walk over every kind of step
@@ -350,78 +350,6 @@ theorem strand?_setStrand_self (m : Machine P) {st y : Strand P} {t : StrandId} 
   rw [mapped, hy']
   simp
 
-/-- Ordinary returns and successful guards keep the remaining stack
-exactly. A retry restores the saved points, with the very same activation
-and origin at each depth. -/
-def ReturnedTo (attempt : Option (GuardAttempt P)) (below : List (Frame P)) (next : Strand P) : Prop :=
-  next.frames = below ∨ ∃ g, attempt = some g ∧ next.frames = g.frames ∧
-    next.mode = .atomic g.target g.header [] g.entry ∧ next.attempt = none ∧ next.holding = [] ∧
-    below.map Frame.act = g.frames.map Frame.act ∧ below.map Frame.origin = g.frames.map Frame.origin
-
-theorem ReturnedTo.length {a : Option (GuardAttempt P)} {fs : List (Frame P)} {next : Strand P}
-    (h : ReturnedTo a fs next) : next.frames.length = fs.length := by
-  rcases h with eq | ⟨g, _, eq, _, _, _, acts, _⟩
-  · rw [eq]
-  · rw [eq]
-    simpa using congrArg List.length acts.symm
-
-theorem ReturnedTo.ordinary {fs : List (Frame P)} {next : Strand P}
-    (h : ReturnedTo none fs next) : next.frames = fs := by
-  rcases h with eq | ⟨_, bad, _⟩
-  · exact eq
-  · cases bad
-
-theorem resume_stack {m n : Machine P} {st x : Strand P} {s : StrandId}
-    {order : List StrandId} {eff es : List Effect} {ds : List Place}
-    (found : m.strand? s = some x) (id : st.id = s)
-    (ok : resumeCaller order eff m st ds = .next n es) :
-    ∃ y, n.strand? s = some y ∧ ReturnedTo st.attempt st.frames y := by
-  unfold resumeCaller at ok
-  split at ok
-  · rename_i g active
-    split at ok
-    · rename_i test
-      have pair := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).1).2
-      obtain ⟨acts, origins⟩ := Bool.and_eq_true_iff.mp pair
-      split at ok <;> try contradiction
-      unfold finishGuard at ok
-      split at ok
-      · cases ok
-      · rename_i answer reads evaluated
-        let v := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
-          (g.resultEvents reads)
-        have here : v.strand? s = some x := by
-          unfold Machine.strand? v
-          rw [Machine.emit_strands]
-          exact found
-        simp only [settleGuard] at ok
-        split at ok
-        · cases ok
-          have keep : (v.emit st.id (g.header.effects g.target)).strand? s = some x := by
-            unfold Machine.strand?
-            rw [Machine.emit_strands]
-            exact here
-          refine ⟨_, strand?_setStrand_self _ ?_ keep, .inl rfl⟩
-          exact id
-        · by_cases ready : g.canRetire v st.id = true
-          · rw [ite_eq_left ready] at ok
-            cases ok
-            have keep : (g.retire v).strand? s = some x := by
-              simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
-              have outside : g.child s = false := by rw [← id]; exact ready.1.1.1.2
-              rw [StepWalk.strand_retire, outside]
-              exact here
-            refine ⟨_, strand?_setStrand_self _ ?_ keep, .inr ⟨g, active, rfl, rfl, rfl, rfl, ?_, ?_⟩⟩
-            · exact id
-            · exact beq_iff_eq.mp acts
-            · exact beq_iff_eq.mp origins
-          · rw [ite_eq_right ready] at ok
-            cases ok
-    · cases ok
-      exact ⟨st, strand?_setStrand_self _ id found, .inl rfl⟩
-  · cases ok
-    exact ⟨st, strand?_setStrand_self _ id found, .inl rfl⟩
-
 theorem setStrand_mem {m : Machine P} {st y : Strand P} (h : y ∈ (m.setStrand st).strands) :
     y = st ∨ y ∈ m.strands := by
   obtain ⟨z, hz, e⟩ := List.mem_map.mp h
@@ -521,40 +449,6 @@ has reserved: every activation of a machine the invariant holds of is. -/
 def Allocated (m : Machine P) (act : ActId) : Prop :=
   act.2 < (m.counts act.1).acts ∧ Reserved m act.1
 
-/-- A surviving origin keeps all its edges. At the issuer the edge
-must precede the reservation. Below it no counter on the path is reset. -/
-theorem reserved_retire {m : Machine P} {g : GuardAttempt P} {t : StrandId}
-    (old : Reserved m t) (outside : g.child t = false) : Reserved (g.retire m) t := by
-  intro o i pre
-  have outsideO : g.child o = false := by
-    cases hit : g.child o with
-    | false => rfl
-    | true =>
-      have bad := StepWalk.child_below hit ((List.prefix_append o [i]).trans pre)
-      rw [outside] at bad
-      contradiction
-  rw [StepWalk.counts_retire, outsideO, ite_eq_right (by decide : ¬ false = true)]
-  split
-  · subst o
-    apply Nat.lt_of_not_ge
-    intro bound
-    have bad := (StepWalk.child_iff g t).mpr ⟨i, bound, pre⟩
-    rw [outside] at bad
-    contradiction
-  · exact old o i pre
-
-theorem allocated_retire {m : Machine P} {g : GuardAttempt P} {act : ActId}
-    (old : Allocated m act) (outside : g.localAct act = false) : Allocated (g.retire m) act := by
-  simp only [GuardAttempt.localAct, Bool.or_eq_false_iff] at outside
-  refine ⟨?_, reserved_retire old.2 outside.1⟩
-  rw [StepWalk.counts_retire, outside.1, ite_eq_right (by decide : ¬ false = true)]
-  split
-  · rename_i same
-    have small := outside.2
-    simp [same] at small
-    exact small
-  · exact old.1
-
 /-- An event among `new` writes the content `w` at the place `p`, or consumes
 it: only a consumption leaves the place with no value. -/
 def WrittenAt (new : List Event) (p : Place) (w : Option Held) : Prop :=
@@ -572,11 +466,10 @@ theorem WrittenAt.right {new more : List Event} (p : Place) (w : Option Held) (h
 
 /-- Machine `m`, built by strand `s`'s step from `a`, differs from `a` only
 where the step's events so far or the activations it began or ended say. An
-activation it began is one `a`'s counts had not numbered. Retirement
-ends this interval of monotone allocation (`After.retry`). -/
+activation it began is one `a`'s counts had not numbered, so an activation
+that has ended is never begun again. -/
 structure Rel (s : StrandId) (a m : Machine P) : Prop where
   old : Inv a
-  retired : m.retiredTaken = a.retiredTaken
   now : Inv m
   trace : a.trace.toList <+: m.trace.toList
   strands : ∀ t, t ≠ s → m.strand? t ≠ a.strand? t →
@@ -595,60 +488,6 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
     Edits (WrittenAt (stepEvents a m)) r a.store m.store
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
-
-/-- A surviving strand keeps the same lookup for each outstanding child,
-including children of a suspended caller. -/
-theorem retire_child_lookup {g : GuardAttempt P} (ready : g.canRetire m s = true)
-    (mem : st ∈ m.strands) (outside : g.child st.id = false)
-    {i : StrandId} (named : i ∈ st.childIds) :
-    (g.retire m).strand? i = m.strand? i := by
-  rw [StepWalk.strand_retire]
-  split
-  · rename_i hit
-    have bad : m.strands.any g.usesPrivate = true := by
-      refine List.any_eq_true.mpr ⟨st, mem, ?_⟩
-      simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte]
-      exact Bool.or_eq_true_iff.mpr (.inr (Bool.or_eq_true_iff.mpr
-        (.inl (List.any_eq_true.mpr ⟨i, named, hit⟩))))
-    simp [GuardAttempt.canRetire, bad] at ready
-  · rfl
-
-theorem retire_saved_child {g : GuardAttempt P} (ready : g.canRetire m s = true)
-    (mem : st ∈ m.strands) (outside : g.child st.id = false) (saved : st.attempt = some g)
-    {i : StrandId} (named : i ∈ g.frames.flatMap Frame.children) :
-    i ∈ st.frames.flatMap Frame.children := by
-  apply Classical.byContradiction
-  intro missing
-  have bad : m.strands.any g.usesPrivate = true := by
-    refine List.any_eq_true.mpr ⟨st, mem, ?_⟩
-    simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte, saved, Option.any_some]
-    exact Bool.or_eq_true_iff.mpr (.inr (Bool.or_eq_true_iff.mpr
-      (.inr (List.any_eq_true.mpr ⟨i, named, by simp [missing]⟩))))
-  simp [GuardAttempt.canRetire, bad] at ready
-
-/-- The precise cleanup obligations at retirement. In particular a
-surviving strand must not retain a frame running in a private origin. -/
-theorem Inv.retire (h : Inv m) (g : GuardAttempt P)
-    (positive : 0 < g.base.acts)
-    (gone : ∀ act ∈ m.store.acts, g.localAct act = false)
-    (outside : ∀ y ∈ m.strands, g.child y.id = false →
-      ∀ f ∈ y.frames, g.child f.origin = false) : Inv (g.retire m) := by
-  refine ⟨h.record, h.bound, fun act mem => allocated_retire (h.acts act mem) (gone act mem), ?_, ?_, ?_⟩
-  · intro y mem
-    change y ∈ m.strands.filter (fun z => !g.child z.id) at mem
-    obtain ⟨old, keep⟩ := List.mem_filter.mp mem
-    exact reserved_retire (h.ids y old) (by simpa only [Bool.not_eq_true'] using keep)
-  · intro y mem f hf
-    change y ∈ m.strands.filter (fun z => !g.child z.id) at mem
-    obtain ⟨old, keep⟩ := List.mem_filter.mp mem
-    exact reserved_retire (h.frames y old f hf) (outside y old (by simpa only [Bool.not_eq_true'] using keep) f hf)
-  · intro t
-    rw [StepWalk.counts_retire]
-    split
-    · exact Nat.zero_lt_succ _
-    · split
-      · exact positive
-      · exact h.first t
 
 theorem Inv.origin (h : Inv a) (hs : a.strand? s = some x) : Reserved a (a.originOf s) := by
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
@@ -681,7 +520,6 @@ theorem Inv.congr (h : Inv m) (record : n.record = m.record) (store : n.store = 
 
 theorem Rel.refl (h : Inv a) : Rel s a a where
   old := h
-  retired := rfl
   now := h
   trace := List.prefix_refl _
   strands := fun _ _ ne => absurd rfl ne
@@ -723,11 +561,10 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
       ∃ act name, q.root = .binding act name ∧ act ∉ a.store.acts ∧ act ∈ n.store.acts)
     (walks : ∀ o, n.walk? o ≠ m.walk? o → o.1 = a.originOf s)
     (edits : ∀ r, (∀ act name, r = .binding act name → act ∈ a.store.acts) →
-      Edits (WrittenAt new) r m.store n.store := by exact fun _ _ => .same .refl rfl)
-    (retired : n.retiredTaken = m.retiredTaken := by rfl) :
+      Edits (WrittenAt new) r m.store n.store := by exact fun _ _ => .same .refl rfl) :
     Rel s a n := by
   have ev : stepEvents a n = stepEvents a m ++ new := stepEvents_extend h.trace trace
-  refine ⟨h.old, retired.trans h.retired, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r live => ?_⟩
+  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r live => ?_⟩
   · intro t ht hne
     by_cases same : n.strand? t = m.strand? t
     · obtain ⟨none, e, he, hk⟩ := h.strands t ht (by rwa [same] at hne)
@@ -774,8 +611,7 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
 /-- A machine that differs from `m` in nothing the relation reads. -/
 theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record = m.record)
     (store : n.store = m.store) (strands : n.strands = m.strands) (objects : n.objects = m.objects)
-    (origins : n.origins = m.origins) (members : n.members = m.members) (walks : n.walks = m.walks)
-    (retired : n.retiredTaken = m.retiredTaken := by rfl) :
+    (origins : n.origins = m.origins) (members : n.members = m.members) (walks : n.walks = m.walks) :
     Rel s a n := by
   have counts : ∀ y, n.counts y = m.counts y := fun y => by
     unfold Machine.counts
@@ -785,7 +621,7 @@ theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record
     (fun y hy => by rw [members]; exact hy) (fun act ha => by rw [store]; exact ha)
     (fun act ha hm => absurd (by rw [store] at ha; exact ha) hm) ?_
     (walks := fun o hne => absurd (by unfold Machine.walk?; rw [walks]) hne)
-    (retired := retired) (edits := fun _ _ => by rw [store]; exact .refl)
+    (edits := fun _ _ => by rw [store]; exact .refl)
   · intro t _ hne
     exact absurd (by unfold Machine.strand?; rw [strands]) hne
   · intro o hne
@@ -852,7 +688,7 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
 
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
-  refine ⟨h.old, h.retired, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
+  refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
     fun x hx => h.numbered x (mem_drop.mp hx).1, h.walks, fun r live => ?_⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
@@ -891,7 +727,7 @@ theorem Rel.record (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
-  refine ⟨h.old, h.retired, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks,
+  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks,
     h.edits⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
@@ -956,8 +792,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
     (grow : (m.counts o).acts ≤ c'.acts ∧ (m.counts o).started ≤ c'.started)
     (fresh : ¬ Allocated a act) (number : act.2 < (n.counts act.1).acts) (born : Reserved n act.1)
     (starts : ∀ z ∈ extra, Reserved n z.id ∧ (∀ g ∈ z.frames, Reserved n g.origin) ∧
-      ∃ e ∈ new, e.kind = .start z.id)
-    (retired : n.retiredTaken = m.retiredTaken := by rfl) :
+      ∃ e ∈ new, e.kind = .start z.id) :
     Rel s a n := by
   have counts := counts_of_origins origins
   have grows : ∀ y, (m.counts y).acts ≤ (n.counts y).acts ∧ (m.counts y).started ≤ (n.counts y).started := by
@@ -971,7 +806,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
   have res : ∀ z, Reserved m z → Reserved n z := fun z r => reservedGrow r (fun y => (grows y).2)
   obtain ⟨hacts, hroots⟩ := bindArgs_roots m.store act args
   have nacts : n.store.acts = act :: m.store.acts := by rw [store, hacts]
-  refine h.extend (retired := retired) new trace ⟨by rw [record]; exact h.now.record, by rw [store]; exact bindArgs_bound h.now.bound _ _,
+  refine h.extend new trace ⟨by rw [record]; exact h.now.record, by rw [store]; exact bindArgs_bound h.now.bound _ _,
       ?_, ?_, ?_, fun y => Nat.lt_of_lt_of_le (h.now.first y) (grows y).1⟩ ?_
     (fun o hne => absurd (show n.obj? o = m.obj? o by unfold Machine.obj?; rw [objects]) hne) ?_ grows
     members ?_ ?_ ?_ (walks := fun o hne => absurd (show n.walk? o = m.walk? o by unfold Machine.walk?; rw [walks]) hne)
@@ -1487,9 +1322,6 @@ theorem Rel.claims : ∀ (accs : List Access) {m : Machine P}, Rel s a m →
         (fun y hy => by rw [hm]; exact hy) (fun act ha => by rw [hs]; exact ha)
         (fun act ha hn => absurd (by rw [hs] at ha; exact ha) hn) ?_
         (walks := fun o hne => absurd (by unfold Machine.walk?; rw [hw]) hne)
-        (retired := by
-          simp only [Machine.noteClaims, List.foldl]
-          cases x.claim <;> cases x.place.root <;> simp only <;> first | rfl | (split <;> rfl))
         (edits := fun _ _ => by rw [hs]; exact .refl)
       · intro t _ hne
         exact absurd (by unfold Machine.strand?; rw [hst]) hne
@@ -1601,245 +1433,9 @@ theorem Rel.row {stamp : WindowStamp} (h : Rel s a a) {r : StrandReach} {code : 
     (List.mem_append_left _ (List.mem_map.mpr ⟨_, hv, rfl⟩) : EvKind.access (stamp.access x) ∈ stamp.kinds evs)
   exact ⟨e, he, objects_access_word hk hw⟩
 
-/-- Removing the result in the caller is charged to its own consumption.
-The read events precede that consumption and the scope end follows it. -/
-theorem Rel.clearResult (h : Rel s a m) (g : GuardAttempt P) (reads : List Access) :
-    Rel s a (({ m with store := m.store.setRoot g.result none } : Machine P).emit s
-      (g.resultEvents reads)) := by
-  have put : m.store.put ⟨g.result, []⟩ none = some (m.store.setRoot g.result none) := rfl
-  refine h.stores _ _ _ (put_acts put) (put_bound put h.now.bound (.inl rfl)) ?_
-  exact Edits.of_put put ⟨_, List.mem_append_right _ List.mem_cons_self, rfl, rfl, fun _ => rfl⟩
-
-/-- Ordinary steps and publication obey the frame relation. For a retry
-keep the full relation up to the cut where only the reservation remains
-to be retired. The attempt is the one installed on the stepping strand. -/
-inductive After (s : StrandId) (a : Machine P) : Machine P → Prop where
-  | ordinary {n : Machine P} : Rel s a n → After s a n
-  | retry {m : Machine P} {x st : Strand P} {g : GuardAttempt P} :
-      Rel s a m → a.strand? s = some x → x.attempt = some g →
-      st.id = s → st.frames = g.frames → st.attempt = none →
-      st.mode = .atomic g.target g.header [] g.entry → st.holding = [] →
-      g.canRetire m s = true → g.frames.map Frame.origin = x.frames.tail.map Frame.origin →
-      After s a ((g.retire m).setStrand st)
-
-/-- A retirement always puts its own strand back at the atomic header. -/
-theorem After.of_running (h : After s a m) {t : Strand P} (look : m.strand? s = some t)
-    (run : t.mode = .run) : Rel s a m := by
-  cases h with
-  | ordinary rel => exact rel
-  | @retry u x st g _ _ _ id _ _ mode _ _ _ =>
-    have mem : t ∈ ((g.retire u).setStrand st).strands := List.mem_of_find?_eq_some look
-    have key : t.id = s := StepWalk.found_id look
-    obtain ⟨w, _, eq⟩ := List.mem_map.mp mem
-    change (if w.id == st.id then st else w) = t at eq
-    split at eq
-    · rw [← eq, mode] at run
-      cases run
-    · rename_i diff
-      exact (diff (beq_iff_eq.mpr ((congrArg Strand.id eq).trans (key.trans id.symm)))).elim
-
-/-- Retirement changes the counters but does not install storage.
-Every new activation was fresh at the beginning of this step. -/
-theorem After.numbered (h : After s a m) (act : ActId) (mem : act ∈ m.store.acts) :
-    act ∈ a.store.acts ∨ ¬ Allocated a act := by
-  cases h with
-  | ordinary rel => exact rel.numbered act mem
-  | retry rel _ _ _ _ _ _ _ _ _ => exact rel.numbered act mem
-
-theorem Rel.allocated (h : Rel s a m) {act : ActId} (old : Allocated a act) :
-    Allocated m act :=
-  ⟨Nat.lt_of_lt_of_le old.1 (h.grow _).1, reservedGrow old.2 fun y => (h.grow y).2⟩
-
-/-- If numbering is lost, identify the retry that released the number.
-This includes the bases of retired child origins. -/
-theorem After.allocation (h : After s a m) {act : ActId} (old : Allocated a act) :
-    Allocated m act ∨ ∃ x g u, a.strand? s = some x ∧ x.attempt = some g ∧
-      Rel s a u ∧ g.canRetire u s = true ∧ g.localAct act = true ∧ act ∉ m.store.acts := by
-  cases h with
-  | ordinary rel => exact .inl (rel.allocated old)
-  | @retry u x st g rel found attempt _ _ _ _ _ ready _ =>
-    cases hit : g.localAct act with
-    | false => exact .inl (allocated_retire (rel.allocated old) hit)
-    | true =>
-      refine .inr ⟨x, g, u, found, attempt, rel, ready, hit, ?_⟩
-      intro mem
-      have bad : u.store.acts.any g.localAct = true := List.any_eq_true.mpr ⟨act, mem, hit⟩
-      simp [GuardAttempt.canRetire, bad] at ready
-
-theorem After.ownBase (h : After s a m) (old : Allocated a (s, 0)) :
-    Allocated m (s, 0) := by
-  rcases h.allocation old with kept | ⟨_, g, _, _, _, _, ready, hit, _⟩
-  · exact kept
-  · simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ready
-    have pos : 0 < g.base.acts := ready.1.1.1.1.2
-    have outside : g.child s = false := ready.1.1.1.2
-    simp only [GuardAttempt.localAct, outside, Bool.false_or, Bool.and_eq_true,
-      decide_eq_true_eq] at hit
-    exact (Nat.not_le_of_lt pos hit.2).elim
-
-theorem After.committed (h : After s a m) (es : List Effect) : After s a (commit m es) := by
-  cases h with
-  | ordinary rel => exact .ordinary (rel.congr rfl rfl rfl rfl rfl rfl rfl rfl)
-  | @retry u x st g rel hs attempt hid frames clear mode free ready saved =>
-    have kept : Rel s a (commit u es) := rel.congr rfl rfl rfl rfl rfl rfl rfl rfl
-    exact .retry kept hs attempt hid frames clear mode free ready saved
-
-theorem Rel.records (h : Rel s a m) : RecordChanges a m s :=
-  ⟨h.strands, h.objects, h.counts, h.members⟩
-
-theorem After.records (h : After s a m) : StepRecords a m s := by
-  cases h with
-  | ordinary rel => exact .inl rel.records
-  | @retry u x st g rel hs attempt hid frames clear mode free ready _ =>
-    exact .inr ⟨u, x, st, g, rel.records, hs, attempt, ready, hid, frames, clear, mode, free, rfl⟩
-
-theorem After.now (h : After s a m) : Inv m := by
-  cases h with
-  | ordinary rel => exact rel.now
-  | @retry u x st g rel found attempt hid frames clear mode free ready saved =>
-    simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ready
-    obtain ⟨⟨⟨⟨⟨_, positive⟩, issuer⟩, callers⟩, storage⟩, strands⟩ := ready
-    have retired : Inv (g.retire u) := by
-      apply rel.now.retire g positive
-      · intro act mem
-        cases hit : g.localAct act with
-        | false => rfl
-        | true => exact absurd (show u.store.acts.any g.localAct = true from List.any_eq_true.mpr ⟨act, mem, hit⟩) (by simp [storage])
-      · intro y mem keep f hf
-        cases hit : g.child f.origin with
-        | false => rfl
-        | true =>
-          have bad : g.usesPrivate y = true := by
-            simp only [GuardAttempt.usesPrivate, keep, Bool.false_eq_true, ↓reduceIte]
-            exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨f, hf, hit⟩))
-          exact absurd (show u.strands.any g.usesPrivate = true from List.any_eq_true.mpr ⟨y, mem, bad⟩) (by simp [strands])
-    have present := List.mem_of_find?_eq_some found
-    have grow : ∀ t, (a.counts t).started ≤ (u.counts t).started := fun t => (rel.grow t).2
-    refine ⟨retired.record, retired.bound, retired.acts, ?_, ?_, retired.first⟩
-    · intro y hy
-      rcases setStrand_mem hy with rfl | mem
-      · rw [hid]
-        have old := rel.old.ids x present
-        rw [StepWalk.found_id found] at old
-        exact reserved_retire (reservedGrow old grow) issuer
-      · exact retired.ids y mem
-    · intro y hy f hf
-      rcases setStrand_mem hy with rfl | mem
-      · rw [frames] at hf
-        have outside : g.child f.origin = false := by
-          cases hit : g.child f.origin with
-          | false => rfl
-          | true => exact absurd (show g.frames.any (fun z => g.child z.origin) = true from List.any_eq_true.mpr ⟨f, hf, hit⟩) (by simp [callers])
-        have old : f.origin ∈ x.frames.tail.map Frame.origin := saved ▸ List.mem_map_of_mem hf
-        obtain ⟨f', mem, eq⟩ := List.mem_map.mp old
-        have reserved := rel.old.frames x present f' (List.mem_of_mem_tail mem)
-        rw [eq] at reserved
-        exact reserved_retire (reservedGrow reserved grow) outside
-      · exact retired.frames y mem f hf
-
-/-- Retirement removes no edit from the history and makes no further
-change to storage. This applies to the failed attempt's own accesses. -/
-theorem After.store (h : After s a m) (q : Place) (changed : m.store.get? q ≠ a.store.get? q) :
-    InFootprint a m q := by
-  cases h with
-  | ordinary rel => exact rel.store q changed
-  | retry rel _ _ _ _ _ _ _ _ _ => exact rel.store q changed
-
-theorem After.edits (h : After s a m) (r : Root)
-    (live : ∀ act name, r = .binding act name → act ∈ a.store.acts ∧ act ∈ m.store.acts) :
-    Edits (WrittenAt (stepEvents a m)) r a.store m.store := by
-  cases h with
-  | ordinary rel => exact rel.edits r live
-  | retry rel _ _ _ _ _ _ _ _ _ => exact rel.edits r live
-
-theorem After.trace (h : After s a m) : a.trace.toList <+: m.trace.toList := by
-  cases h with
-  | ordinary rel => exact rel.trace
-  | retry rel _ _ _ _ _ _ _ _ _ => exact rel.trace
-
-theorem After.objects (h : After s a m) (o : ObjId) (changed : m.obj? o ≠ a.obj? o) :
-    ∃ e ∈ stepEvents a m, o ∈ e.objects := by
-  cases h with
-  | ordinary rel => exact rel.objects o changed
-  | retry rel _ _ _ _ _ _ _ _ _ => exact rel.objects o changed
-
-/-- Recover the full ordinary relation whenever the source has no
-reservation. In particular, this covers every step of a call-free guard. -/
-theorem After.ordinary_of_absent (h : After s a m)
-    (absent : ∀ x, a.strand? s = some x → x.attempt = none) : Rel s a m := by
-  cases h with
-  | ordinary rel => exact rel
-  | retry _ found someGuard _ _ _ _ _ _ _ =>
-    rw [absent _ found] at someGuard
-    contradiction
-
-/-- A missing member still has its record at the cleanup cut. Its
-first private edge witnesses why it is no longer available for lookup. -/
-theorem After.removed (h : After s a m) {y : StrandId × MemberKey}
-    (old : y ∈ a.members) (gone : y ∉ m.members) :
-    ∃ x g, a.strand? s = some x ∧ x.attempt = some g ∧
-      ∃ i, g.base.started ≤ i ∧ g.origin ++ [i] <+: y.1 := by
-  cases h with
-  | ordinary rel => exact False.elim (gone (rel.members y old))
-  | @retry u x st g rel found attempt _ _ _ _ _ _ _ =>
-    refine ⟨x, g, found, attempt, (StepWalk.child_iff g y.1).mp ?_⟩
-    cases hit : g.child y.1 with
-    | true => rfl
-    | false =>
-      apply False.elim
-      apply gone
-      change y ∈ u.members.filter (fun z => !g.child z.1)
-      exact List.mem_filter.mpr ⟨rel.members y old, by simp [hit]⟩
-
-theorem After.otherCounts (h : After s a m) {t : StrandId} (ne : t ≠ a.originOf s)
-    (changed : m.counts t ≠ a.counts t) :
-    ∃ x g, a.strand? s = some x ∧ x.attempt = some g ∧
-      ((g.child t = true ∧ m.counts t = {}) ∨ (t = g.origin ∧ m.counts t = g.base)) := by
-  cases h with
-  | ordinary rel => exact False.elim (changed (rel.counts t ne))
-  | @retry u x st g rel found attempt _ _ _ _ _ _ _ =>
-    refine ⟨x, g, found, attempt, ?_⟩
-    change (g.retire u).counts t ≠ _ at changed
-    have eq : ((g.retire u).setStrand st).counts t = (g.retire u).counts t := rfl
-    rw [eq, StepWalk.counts_retire]
-    rw [StepWalk.counts_retire, rel.counts t ne] at changed
-    split at changed
-    · rename_i hit
-      exact .inl ⟨hit, ite_eq_left hit⟩
-    · rename_i miss
-      rw [ite_eq_right miss]
-      split at changed
-      · rename_i same
-        exact .inr ⟨same, ite_eq_left same⟩
-      · exact False.elim (changed rfl)
-
-theorem Rel.guardReturn (h : Rel s a m) {g : GuardAttempt P} {f : Frame P}
-    {order : List StrandId} {eff es : List Effect} (hs : a.strand? s = some x)
-    (hid : st.id = s) (attempt : x.attempt = some g) (stack : x.frames = f :: st.frames)
-    (origins : st.frames.map Frame.origin = g.frames.map Frame.origin)
-    (ok : finishGuard order eff m st g = .next n es) : After s a n := by
-  subst s
-  unfold finishGuard at ok
-  split at ok
-  · cases ok
-  · rename_i answer reads test
-    have cleared := h.clearResult g reads
-    simp only [settleGuard] at ok
-    split at ok
-    · cases ok
-      exact .ordinary ((cleared.emit _ _).set hs rfl (.tail stack))
-    · let u := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
-        (g.resultEvents reads)
-      by_cases ready : g.canRetire u st.id = true
-      · rw [ite_eq_left ready] at ok
-        cases ok
-        exact .retry cleared hs attempt rfl rfl rfl rfl rfl ready (by rw [stack]; exact origins.symm)
-      · rw [ite_eq_right ready] at ok
-        cases ok
-
 /-! ## The walk -/
 
-theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) (After s) where
+theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Rel (P := P) s) where
   pending := by
     intro a n x st p es h hs ok hid _ hfr _ _ _
     cases p with
@@ -1850,7 +1446,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         obtain ⟨b, more⟩ := res
         simp only [pendingStep, hr] at ok
         cases ok
-        exact .ordinary ((h.release hr).set hs hid (.of_eq hfr))
+        exact (h.release hr).set hs hid (.of_eq hfr)
     | endOfLife o r =>
       cases hr : endOfLife a st.id o r with
       | error _ => simp [pendingStep, hr] at ok
@@ -1858,15 +1454,15 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         obtain ⟨b, more⟩ := res
         simp only [pendingStep, hr] at ok
         cases ok
-        exact .ordinary ((h.life hr).set hs hid (.of_eq hfr))
+        exact (h.life hr).set hs hid (.of_eq hfr)
     | drop act =>
       simp only [pendingStep] at ok
       split at ok
       · cases ok
       · cases ok
-        exact .ordinary (((h.emit _ _).drop act).set hs hid (.of_eq hfr))
+        exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
   row := fun h ok _ => h.row ok
-  set := fun h hs hid _ fr _ _ _ _ => .ordinary (h.set hs hid fr)
+  set := fun h hs hid _ fr _ _ _ _ => h.set hs hid fr
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
   drop := fun h _ _ => h.drop _
@@ -1879,15 +1475,12 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   create := fun h ho ok _ _ _ => (h.create ho.symm ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
   share := fun h ok _ _ => h.share ok
-  close := fun h ok hs hid _ fr _ _ _ _ _ _ => .ordinary ((h.close ok).set hs hid fr)
+  close := fun h ok hs hid _ fr _ _ _ _ _ _ => (h.close ok).set hs hid fr
   begin := fun h ok _ => h.begin ok
-  complete := fun h ok hs hid _ fr _ _ _ _ => .ordinary ((Rel.complete h ok).set hs hid fr)
+  complete := fun h ok hs hid _ fr _ _ _ _ => (Rel.complete h ok).set hs hid fr
   reduce := fun h ok _ => Rel.reduceAll h ok
   results := fun h ok _ => Rel.results h ok
-  guardReturn := fun h hs hid attempt _ stack _ _ _ _ _ _ origins _ ok =>
-    h.guardReturn hs hid attempt stack origins ok
-  commit := fun h => h.committed _
-  finish := fun h => .ordinary h
+  commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
   note := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine P) where
@@ -1930,7 +1523,7 @@ theorem stepEvents_mark {a m : Machine P} (pre : a.trace.toList <+: m.trace.toLi
 theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   have ev := stepEvents_mark h.trace
   obtain ⟨es, eq⟩ := h.trace
-  refine ⟨h.old, h.retired, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
+  refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
     fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered, h.walks,
     fun r live => ?_⟩
   · intro t ht hne
@@ -1969,7 +1562,7 @@ theorem frameHost (s : StrandId) : HostWalk s (Rel (P := P) s) where
 /-- A step of any source from a machine that keeps the invariant changes only
 what the relation allows. -/
 theorem stepAt_rel {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
-    (h : Inv m) (step : stepAt c env m src = some m') : After src.concerns m m' :=
+    (h : Inv m) (step : stepAt c env m src = some m') : Rel src.concerns m m' :=
   (frameWalk c env src.concerns).source (frameHost src.concerns) (Rel.refl h) step
 
 theorem inv_reaches {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
@@ -1981,179 +1574,11 @@ theorem inv_reaches {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
 end FrameStep
 
 open FrameStep in
-/-- A changed record of another strand is either freshly installed or
-retired. Only a completed member with no pending work can disappear. -/
-theorem StepRecords.other {P : Type} {a m : Machine P} {s t : StrandId}
-    (h : StepRecords a m s) (ne : t ≠ s) (changed : m.strand? t ≠ a.strand? t) :
-    (a.strand? t = none ∧ ∃ e ∈ stepEvents a m, e.kind = .start t) ∨
-    (m.strand? t = none ∧ ∃ y, a.strand? t = some y ∧
-      y.member = true ∧ y.completed = true ∧ y.pending = []) := by
-  rcases h with rel | ⟨u, x, st, g, rel, _, _, ready, hid, _, _, _, _, rfl⟩
-  · exact .inl (rel.1 t ne changed)
-  have other : t ≠ st.id := by rwa [hid]
-  have lookup := (strand?_setStrand_other (g.retire u) other).trans (StepWalk.strand_retire g u t)
-  cases child : g.child t with
-  | false =>
-    rw [lookup, child, ite_eq_right (by decide : ¬ false = true)] at changed
-    exact .inl (rel.1 t ne changed)
-  | true =>
-    rw [child, ite_eq_left rfl] at lookup
-    rw [lookup] at changed
-    obtain ⟨y, old⟩ := Option.ne_none_iff_exists'.mp (Ne.symm changed)
-    have kept : u.strand? t = some y := by
-      by_cases same : u.strand? t = a.strand? t
-      · exact same.trans old
-      · exact absurd (rel.1 t ne same).1 (Ne.symm changed)
-    have free : g.usesPrivate y = false := by
-      cases hit : g.usesPrivate y with
-      | false => rfl
-      | true =>
-        have bad : u.strands.any g.usesPrivate = true :=
-          List.any_eq_true.mpr ⟨y, List.mem_of_find?_eq_some kept, hit⟩
-        simp [GuardAttempt.canRetire, bad] at ready
-    have finished : y.member = true ∧ y.completed = true ∧ y.pending = [] := by
-      simpa [GuardAttempt.usesPrivate, StepWalk.found_id old, child, and_assoc] using free
-    exact .inr ⟨lookup, y, old, finished⟩
-
-theorem StepRecords.started {P : Type} {a m : Machine P} {s t : StrandId} {y : Strand P}
-    (h : StepRecords a m s) (ne : t ≠ s) (changed : m.strand? t ≠ a.strand? t)
-    (present : m.strand? t = some y) :
-    a.strand? t = none ∧ ∃ e ∈ stepEvents a m, e.kind = .start t :=
-  (h.other ne changed).resolve_right fun gone => by rw [gone.1] at present; cases present
-
-theorem StepRecords.active {P : Type} {a m : Machine P} {s t : StrandId} {y : Strand P}
-    (h : StepRecords a m s) (ne : t ≠ s) (found : a.strand? t = some y)
-    (live : y.completed = false) : m.strand? t = a.strand? t := by
-  refine Classical.byContradiction fun changed => ?_
-  rcases h.other ne changed with ⟨missing, _⟩ | ⟨_, z, old, _, done_, _⟩
-  · rw [found] at missing
-    cases missing
-  · obtain rfl := Option.some.inj (old.symm.trans found)
-    rw [live] at done_
-    cases done_
-
-open FrameStep in
-/-- Removing a key also removes its strand. The retrying caller is
-outside the retired subtree, even when the key was an ordered member. -/
-theorem StepRecords.retiredKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
-    (h : StepRecords a m s) (old : (t, k) ∈ a.members) (gone : (t, k) ∉ m.members) :
-    t ≠ s ∧ m.strand? t = none := by
-  rcases h with rel | ⟨u, x, st, g, rel, _, _, ready, hid, _, _, _, _, rfl⟩
-  · exact (gone (rel.2.2.2 _ old)).elim
-  have child : g.child t = true := by
-    cases hit : g.child t with
-    | true => rfl
-    | false =>
-      apply False.elim
-      apply gone
-      change (t, k) ∈ u.members.filter (fun e => !g.child e.1)
-      exact List.mem_filter.mpr ⟨rel.2.2.2 _ old, by simp [hit]⟩
-  have ne : t ≠ s := by
-    intro eq
-    subst t
-    simp [GuardAttempt.canRetire, child] at ready
-  have other : t ≠ st.id := by rwa [hid]
-  refine ⟨ne, ?_⟩
-  simp only [strand?_setStrand_other _ other, StepWalk.strand_retire, child, ite_true]
-
-/-- No origin with an object record is private to a retiring attempt. -/
-theorem GuardAttempt.outsideObject {P : Type} {u : Machine P} {s : StrandId} {o : ObjId}
-    {g : GuardAttempt P} (ready : g.canRetire u s = true) (present : u.obj? o ≠ none) :
-    g.child o.1 = false := by
-  apply Bool.eq_false_iff.mpr
-  intro hit
-  unfold Machine.obj? at present
-  cases found : u.objects.find? (·.1 == o) with
-  | none => simp [found] at present
-  | some pair =>
-    have eq : pair.1 = o := by simpa using List.find?_some found
-    have bad : u.objects.any (fun e => g.privateObject e.1) = true := by
-      refine List.any_eq_true.mpr ⟨pair, List.mem_of_find?_eq_some found, ?_⟩
-      simp [eq, GuardAttempt.privateObject, hit]
-    simp [GuardAttempt.canRetire, bad] at ready
-
-theorem FrameStep.After.objectReserved {P : Type} {a m : Machine P} {s : StrandId}
-    {o : ObjId} (h : FrameStep.After s a m) (old : Lineage.Reserved a o.1)
-    (present : m.obj? o ≠ none) : Lineage.Reserved m o.1 := by
-  cases h with
-  | ordinary rel => exact FrameStep.reservedGrow old fun y => (rel.grow y).2
-  | @retry u x st g rel _ _ _ _ _ _ _ ready _ =>
-    have outside := GuardAttempt.outsideObject (o := o) ready present
-    exact FrameStep.reserved_retire (m := u) (g := g)
-      (FrameStep.reservedGrow old fun y => (rel.grow y).2) outside
-
-/-- An object record, even for an ended object, prevents retirement of
-any member above its origin. This also covers ordered members. -/
-theorem StepRecords.objectKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
-    {o : ObjId} (h : StepRecords a m s) (old : (t, k) ∈ a.members)
-    (below : t <+: o.1) (present : m.obj? o ≠ none) : (t, k) ∈ m.members := by
-  rcases h with rel | ⟨u, _, st, g, rel, _, _, ready, _, _, _, _, _, rfl⟩
-  · exact rel.2.2.2 _ old
-  change (t, k) ∈ u.members.filter (fun e => !g.child e.1)
-  refine List.mem_filter.mpr ⟨rel.2.2.2 _ old, ?_⟩
-  change (!g.child t) = true
-  cases hit : g.child t with
-  | false => rfl
-  | true =>
-    have outside := GuardAttempt.outsideObject (o := o) ready present
-    exact absurd (StepWalk.child_below hit below) (by simp [outside])
-
-/-- An ordered member can be represented by a frame on its starter
-rather than by a separate strand. A surviving frame excludes retirement
-of its origin and every ancestor of that origin. -/
-theorem StepRecords.frameKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
-    {z : Strand P} {f : Frame P} (h : StepRecords a m s) (old : (t, k) ∈ a.members)
-    (present : z ∈ m.strands) (frame : f ∈ z.frames) (pre : t <+: f.origin) :
-    (t, k) ∈ m.members := by
-  rcases h with rel | ⟨u, x, st, g, rel, _, _, ready, _, saved, _, _, _, rfl⟩
-  · exact rel.2.2.2 _ old
-  change (t, k) ∈ u.members.filter (fun e => !g.child e.1)
-  refine List.mem_filter.mpr ⟨rel.2.2.2 _ old, ?_⟩
-  change (!g.child t) = true
-  cases hit : g.child t with
-  | false => rfl
-  | true =>
-    have inside := StepWalk.child_below hit pre
-    simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
-    obtain ⟨w, hw, eq⟩ := List.mem_map.mp present
-    split at eq
-    · subst z
-      rw [saved] at frame
-      have bad : g.frames.any (fun q => g.child q.origin) = true :=
-        List.any_eq_true.mpr ⟨f, frame, inside⟩
-      rw [ready.1.1.2] at bad
-      contradiction
-    · subst z
-      obtain ⟨mem, out⟩ := List.mem_filter.mp hw
-      have outside : g.child w.id = false := by simpa using out
-      have bad : u.strands.any g.usesPrivate = true := by
-        refine List.any_eq_true.mpr ⟨w, mem, ?_⟩
-        simp only [GuardAttempt.usesPrivate, outside, Bool.false_eq_true, ↓reduceIte]
-        exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨f, frame, inside⟩))
-      rw [ready.2] at bad
-      contradiction
-
-/-- The issuer cannot be one of the members retired by its own step. -/
-theorem StepRecords.ownKey {P : Type} {a m : Machine P} {s : StrandId} {k : MemberKey}
-    (h : StepRecords a m s) (old : (s, k) ∈ a.members) : (s, k) ∈ m.members :=
-  Classical.byContradiction fun gone => (h.retiredKey old gone).1 rfl
-
-/-- A running member keeps its launch record across every source,
-including a retry by another strand. -/
-theorem StepRecords.activeKey {P : Type} {a m : Machine P} {s t : StrandId}
-    {k : MemberKey} {y : Strand P} (h : StepRecords a m s) (old : (t, k) ∈ a.members)
-    (found : a.strand? t = some y) (live : y.completed = false) : (t, k) ∈ m.members := by
-  refine Classical.byContradiction fun gone => ?_
-  obtain ⟨ne, absent⟩ := h.retiredKey old gone
-  rw [h.active ne found live, found] at absent
-  cases absent
-
-open FrameStep in
 /-- A step changes only its own records and those it starts or names. -/
 theorem frameRecords : FrameRecords := by
   intro C P _ c env m m' s reach step
   have h := stepAt_rel (inv_reaches reach (inv_start c)) step
-  exact h.records
+  exact ⟨h.strands, h.objects, h.counts, h.members⟩
 
 open FrameStep in
 /-- A step changes what a place holds only under its footprint. -/
@@ -2179,10 +1604,10 @@ theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : Li
 
 /-- A step of a run changes only what the relation allows. -/
 theorem SeqRun.Steps.rel {src : StepSource} (inv : FrameStep.Inv m) (step : R.Steps m src m') :
-    FrameStep.After src.concerns m m' :=
+    FrameStep.Rel src.concerns m m' :=
   StepWalk.goes (FrameStep.frameWalk R.code R.env src.concerns) (FrameStep.frameHost src.concerns)
     (FrameStep.Rel.refl inv) rfl rfl step (fun _ act k => k.drop act)
-    fun _ _ _ _ _ turn => .ordinary (turn.rel inv)
+    fun _ _ _ _ _ turn => turn.rel inv
 
 theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m :=
   h.invariant FrameStep.Inv (FrameStep.inv_start R.code) fun _ _ _ here inv goes => ((here.steps goes).rel inv).now
@@ -2190,8 +1615,13 @@ theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m :=
 /-- What a step of a source leaves of the strands, objects, counts and members
 that are not its own (`FrameRecords`). -/
 theorem SeqRun.At.records {src : StepSource} (h : R.At m) (step : stepAt R.code R.env m src = some m') :
-    StepRecords m m' src.concerns :=
-  (FrameStep.stepAt_rel h.inv step).records
+    (∀ t, t ≠ src.concerns → m'.strand? t ≠ m.strand? t →
+      m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
+    (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
+    (∀ x, x ≠ m.originOf src.concerns → m'.counts x = m.counts x) ∧
+    ∀ y ∈ m.members, y ∈ m'.members :=
+  have rel := FrameStep.stepAt_rel h.inv step
+  ⟨rel.strands, rel.objects, rel.counts, rel.members⟩
 
 end
 

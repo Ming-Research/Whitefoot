@@ -76,35 +76,26 @@ theorem get_payload {s : Store} {r : Root} {e : Sparse} (h : s.root? r = some (.
 section
 variable {C P : Type} [Code C P] {c : C} {env : Env} {z : StrandId} {inside : Machine P → Prop}
 
-/-- A number remains reserved along this interval. A retired number may
-be installed again even when both endpoints contain the same raw id. -/
-def ReservedAlong (c : C) (env : Env) (z : StrandId) (inside : Machine P → Prop)
-    (a d : Machine P) (act : ActId) : Prop :=
-  ∀ u v, StepsAlone c env z inside a u → inside u → stepBy c env u z = some v →
-    StepsAlone c env z inside v d → FrameStep.After z u v →
-    FrameStep.Allocated u act → FrameStep.Allocated v act
-
-theorem ReservedAlong.tail {a m d : Machine P} {act : ActId}
-    (h : ReservedAlong c env z inside a d act) (here : inside a)
-    (step : stepBy c env a z = some m) : ReservedAlong c env z inside m d act :=
-  fun u v pre => h u v (.step a m u here step pre)
-
+/-- An activation numbered at the start of a strand's run and there at its end
+is there throughout: none that ended begins again. -/
 theorem act_there {a d : Machine P} {act : ActId} (path : StepsAlone c env z inside a d)
-    (inv : FrameStep.Inv a) (numbered : FrameStep.Allocated a act) (last : act ∈ d.store.acts)
-    (kept : ReservedAlong c env z inside a d act) : act ∈ a.store.acts := by
+    (inv : FrameStep.Inv a) (numbered : FrameStep.Allocated a act) (last : act ∈ d.store.acts) :
+    act ∈ a.store.acts := by
   induction path with
   | refl => exact last
-  | step a m d here first rest ih =>
+  | step a m d _ first _ ih =>
     have rel := FrameStep.stepAt_rel (src := .strand z) inv first
-    have later := kept a m (.refl _) here first rest rel numbered
-    have mem := ih rel.now later last (kept.tail here first)
-    exact (rel.numbered act mem).resolve_right fun h => h numbered
+    have later : FrameStep.Allocated m act :=
+      ⟨Nat.lt_of_lt_of_le numbered.1 (rel.grow _).1,
+        FrameStep.reservedGrow numbered.2 fun y => (rel.grow y).2⟩
+    exact (rel.numbered act (ih rel.now later last)).resolve_right fun h => h numbered
 
-/-- An uncovered binding keeps its observation across the same installation. -/
-theorem observe_during {a d : Machine P} {act : ActId} {name : String} {x : Place}
+/-- Along one strand's run, a place at a binding of an activation that is
+there at both ends keeps its observation where no event of the run writes at
+or above it. -/
+theorem own_observe {a d : Machine P} {act : ActId} {name : String} {x : Place}
     (path : StepsAlone c env z inside a d) (inv : FrameStep.Inv a) (valid : PlaceFrame.Valid a)
     (root : x.root = .binding act name) (first : act ∈ a.store.acts) (last : act ∈ d.store.acts)
-    (reserve : ReservedAlong c env z inside a d act)
     (clear : ∀ e ∈ stepEvents a d, ∀ y, e.kind = .access y → y.writes = true → y.place.covers x = false) :
     a.store.observe x = d.store.observe x := by
   have run : ∃ es, d.trace.toList = a.trace.toList ++ es ∧
@@ -113,15 +104,16 @@ theorem observe_during {a d : Machine P} {act : ActId} {name : String} {x : Plac
     clear clear
     induction path with
     | refl => exact ⟨[], (List.append_nil _).symm, fun _ => rfl⟩
-    | step a m d here move rest ih =>
+    | step a m d _ move rest ih =>
       have progress := PlaceFrame.step (src := .strand z) valid move
       have rel := FrameStep.stepAt_rel (src := .strand z) inv move
       have numbered := inv.acts act first
-      have later := reserve a m (.refl _) here move rest rel numbered
-      have suffix := reserve.tail here move
-      have mid := act_there rest rel.now later last suffix
+      have later : FrameStep.Allocated m act :=
+        ⟨Nat.lt_of_lt_of_le numbered.1 (rel.grow _).1,
+          FrameStep.reservedGrow numbered.2 fun y => (rel.grow y).2⟩
+      have mid := act_there rest rel.now later last
       obtain ⟨head, grown, _⟩ := progress.2.2.2
-      obtain ⟨tail, ended, kept⟩ := ih rel.now progress.valid mid last suffix
+      obtain ⟨tail, ended, kept⟩ := ih rel.now progress.valid mid last
       refine ⟨head ++ tail, by rw [ended, grown, List.append_assoc], fun clean => ?_⟩
       refine (progress.observes (fun ev he y kind hw => ?_) (fun act' name' root' => ?_)).trans
         (kept fun ev he => clean ev (List.mem_append_right _ he))
@@ -135,33 +127,6 @@ theorem observe_during {a d : Machine P} {act : ActId} {name : String} {x : Plac
   unfold stepEvents at clear
   rw [trace, show a.trace.size = a.trace.toList.length by simp, List.drop_left] at clear
   exact kept clear
-
-/-- A change without a covering write exhibits the actual retirement
-between the observations, including the cut where storage is absent. -/
-theorem changed_installation {a d : Machine P} {act : ActId} {name : String} {x : Place}
-    (path : StepsAlone c env z inside a d) (inv : FrameStep.Inv a) (valid : PlaceFrame.Valid a)
-    (root : x.root = .binding act name) (first : act ∈ a.store.acts) (last : act ∈ d.store.acts)
-    (clear : ∀ e ∈ stepEvents a d, ∀ y, e.kind = .access y → y.writes = true → y.place.covers x = false)
-    (changed : a.store.observe x ≠ d.store.observe x) :
-    ∃ u v, StepsAlone c env z inside a u ∧ inside u ∧ stepBy c env u z = some v ∧
-      StepsAlone c env z inside v d ∧ ∃ t g w, u.strand? z = some t ∧ t.attempt = some g ∧
-        FrameStep.Rel z u w ∧ g.canRetire w z = true ∧ g.localAct act = true ∧ act ∉ v.store.acts := by
-  refine Classical.byContradiction fun none_ => changed
-    (observe_during path inv valid root first last ?_ clear)
-  intro u v pre here move rest rel old
-  rcases rel.allocation old with kept | retired
-  · exact kept
-  · exact (none_ ⟨u, v, pre, here, move, rest, retired⟩).elim
-
-/-- The member's copy lives in its own base activation. Even a retry
-cannot return that number to the pool of fresh activations. -/
-theorem own_observe {a d : Machine P} {name : String} {x : Place}
-    (path : StepsAlone c env z inside a d) (inv : FrameStep.Inv a) (valid : PlaceFrame.Valid a)
-    (root : x.root = .binding (z, 0) name) (first : (z, 0) ∈ a.store.acts)
-    (last : (z, 0) ∈ d.store.acts)
-    (clear : ∀ e ∈ stepEvents a d, ∀ y, e.kind = .access y → y.writes = true → y.place.covers x = false) :
-    a.store.observe x = d.store.observe x :=
-  observe_during path inv valid root first last (fun _ _ _ _ _ _ rel => rel.ownBase) clear
 
 end
 

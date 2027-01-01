@@ -2,6 +2,7 @@ import Whitefoot.Attempts
 import Whitefoot.Arrivals
 import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.Calls
+import Whitefoot.GuardRetry
 import Fixtures.CallForms
 
 /-!
@@ -261,6 +262,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 private def retryText := retryProgram "ready(p: value)"
 
+/-- The moments of an execution that evaluates a false guard again. -/
+private def moments (l : Linked) (env : Env) (record : Bool := true) : List (Running (CallPoint SourcePt)) :=
+  retried l.code env 4000 { machine := Machine.start l.code record }
+
 private def retryPicks : List Pick :=
   [("array_filled", [u8], [.lit 1]), ("shared_new", [u8], []), ("shared_share", [u8], [])]
 
@@ -270,12 +275,16 @@ private def retryHandles : List (String × String) := [("put", "cell"), ("main",
   (ends (retryProgram "value^ != 0_u8") retryPicks 1 retryHandles (allEnded 1))
 
 #eval expectNone "a linked call before and after wakeup"
-  (ends retryText retryPicks 1 retryHandles (allEnded 1))
+  (let env := answering [(([], 0), statusV 1)]
+   match (link retryText retryPicks retryHandles env).bind fun l => (moments l env).getLast? with
+   | some w => problem (w.machine.ended == some [.owned (statusV 1)] && allEnded 1 w.machine && !races w.machine.trace)
+      "the machine at the end"
+   | none => ["it does not link"])
 
 private def filledEntries (text : String) (record : Bool) : Option (List (ActId × Held)) := do
   let env := answering [(([], 0), statusV 1)]
   let l ← link text retryPicks retryHandles env
-  let ms := picked l.code env 4000 (Machine.start l.code record)
+  let ms := (moments l env record).map (·.machine)
   let last ← ms.getLast?
   guard (last.ended == some [.owned (statusV 1)] && last.record == record && allEnded 1 last)
   return ms.filterMap fun m => do
@@ -295,20 +304,22 @@ private def filledEntries (text : String) (record : Bool) : Option (List (ActId 
     a == b && b != c && x == .owned (codeV 0) && y == .owned (codeV 1) && z == y
   | _ => false
 
-/-- At each actual supplied entry, compare the prefix immediately before
-installation with the record just made. The caller stays suspended. -/
+/-- At each supplied entry, compare the records just before it with the one it
+makes, over the steps the execution has then. The caller stays suspended. An
+entry after a false guard has the number of the one that was taken back, and
+finds no record of it. -/
 private def recordedArguments (record : Bool) : Option (List Held) := do
   let env := answering [(([], 0), statusV 1)]
   let l ← link retryText retryPicks retryHandles env
-  let ms := (picked l.code env 4000 (Machine.start l.code record)).map LinkedPoints.machineOf
-  let states := arrivalRecords { terminal := fun _ => none } (fun _ => []) (fun _ => []) ms
-  let entries := (ms.zipIdx).filterMap fun (m, i) => do
-    let f :: caller :: _ := (← m.strand? []).frames | none
+  let entries := (moments l env record).filterMap fun w => do
+    let f :: caller :: _ := (← (LinkedPoints.machineOf w.machine).strand? []).frames | none
     guard (f.point == LinkedPoints.pointOf (.enter 0))
-    return (i, f, caller)
-  entries.mapM fun (i, f, caller) => do
-    let prior ← states[i - 1]?
-    let after ← states[i]?
+    return (w, f, caller)
+  entries.mapM fun (w, f, caller) => do
+    let ms := ((w.past.map (·.2)).reverse ++ [w.machine]).map LinkedPoints.machineOf
+    let states := arrivalRecords { terminal := fun _ => none } (fun _ => []) (fun _ => []) ms
+    let after ← states.getLast?
+    let prior ← states[states.length - 2]?
     let key := recordKey [] f
     guard ((ArrivalState.get prior key).isNone)
     let callerKey := recordKey [] caller

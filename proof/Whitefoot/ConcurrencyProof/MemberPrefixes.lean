@@ -74,7 +74,7 @@ theorem MemberSuspension.waiting (pause : MemberSuspension c env m birth y k st 
     exact ⟨before, lookup, mode, pending, frames, row, taken, step, pause.path⟩
   · intro z childId
     obtain ⟨_, key, _, atLaunch, fresh, _⟩ := saved.children z childId
-    obtain ⟨member, taken, assigned⟩ := pause.added z childId key atLaunch fresh
+    obtain ⟨member, taken, assigned⟩ := pause.added z key atLaunch fresh
     obtain ⟨child, lookup, _⟩ := family z key member taken
     refine ⟨child, key, lookup, atLaunch, fresh, ?_⟩
     intro done

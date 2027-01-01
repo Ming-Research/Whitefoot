@@ -520,7 +520,6 @@ inductive TestAlong (f : Root → Root) : Test → Test → Prop
 
 /-- An atomic statement's header, its places under their other names. -/
 structure HeaderAlong (f : Root → Root) (h h' : Atomic) : Prop where
-  resultBinding : h'.resultBinding = h.resultBinding
   beside : h'.beside = h.beside
   readOnly : h'.readOnly = h.readOnly
   words : h'.words = h.words.map (Place.renamed f)
@@ -751,33 +750,24 @@ theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .bi
     (src : Source) (pt : SourcePt) (pi : PosInfo) (readOnly : Bool) (beside : List ObjId) :
     HeaderAlong f { atomicHeader prm src pt act pi readOnly with beside }
       { atomicHeader prm src pt act' pi readOnly with beside } where
-  resultBinding := rfl
   beside := rfl
   readOnly := rfl
   words := rfl
   test _ := by
     simp only [atomicHeader]
     split
-    · have answer : ∀ h : Held, Follows f (guardAnswer h) (guardAnswer (h.renamed f)) := by
-        intro h
-        cases h with
-        | ref _ _ => exact .outside _
-        | range _ _ _ => exact .outside _
-        | owned v =>
-          simp only [Held.renamed]
-          unfold guardAnswer
-          split
-          · exact .finish (.goto _)
-          · exact .finish (.goto _)
-          · exact .outside _
-      apply rowTest_along
-      split
-      · rename_i name _
-        have eq : Place.binding act' name = (Place.binding act name).renamed f := by
-          simp only [Place.binding, Place.renamed, names]
-        rw [eq]
-        exact .read _ fun v _ => answer v
-      · exact expr_along names _ answer
+    · split
+      · exact .result true
+      refine rowTest_along (expr_along names _ fun h => ?_)
+      cases h with
+      | ref _ _ => exact .outside _
+      | range _ _ _ => exact .outside _
+      | owned v =>
+        simp only [Held.renamed]
+        split
+        · exact .finish (.goto _)
+        · exact .finish (.goto _)
+        · exact .outside _
     · exact .result true
 
 section Statements
@@ -1002,9 +992,7 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
   have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
     intro i
     simp only [listSlot, own]
-  have binding : ∀ ro, (atomicHeader prm src pt act' pi ro).resultBinding =
-      (atomicHeader prm src pt act pi ro).resultBinding := fun _ => rfl
-  simp only [stmtRow, routeReturn, own, slot, binding, rd.release names, rd.displaced src pt act act', releases_isEmpty,
+  simp only [stmtRow, routeReturn, own, slot, rd.release names, rd.displaced src pt act act', releases_isEmpty,
     List.length_map]
   repeat' first
     | with_reducible exact .outside _

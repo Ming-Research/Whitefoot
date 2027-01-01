@@ -15,9 +15,9 @@ the live roots through the intermediate stores of one successful step of
 any source, a strand's or the host's, by the walk over every kind of step
 (`StepWalk`, `HostWalk`). The walk keeps what a store shows at a path
 (`Store.observe`) wherever no write covers the path, a write below it
-included (`Finished.observes`); equal observations under a place give
+included (`Progress.observes`); equal observations under a place give
 agreement there (`observe_agrees`), so a place outside the footprint agrees
-(`Finished.finish`).
+(`Progress.finish`).
 -/
 
 @[expose] public section
@@ -1005,25 +1005,10 @@ def Uncovered (ks : List EvKind) (p : Place) : Prop :=
 /-- We only need to compare live roots. A place no event of the step writes
 at or above keeps its observation; at the end, unchanged activation
 membership and populated roots' liveness also settle absent bindings. -/
-def Observed (b m : Machine P) : Prop :=
-  ∃ es : List Event, m.trace.toList = b.trace.toList ++ es ∧
+def Progress (b m : Machine P) : Prop :=
+  Valid b ∧ Valid m ∧ Grows b m ∧ ∃ es : List Event, m.trace.toList = b.trace.toList ++ es ∧
     ∀ p, b.store.rootExists p.root = true → m.store.rootExists p.root = true →
       Uncovered (es.map Event.kind) p → b.store.observe p = m.store.observe p
-
-def Progress (b m : Machine P) : Prop :=
-  Valid b ∧ Valid m ∧ Grows b m ∧ Observed b m
-
-/-- The counters grow up to the final retirement, which changes neither
-the store nor the trace. Keep the cut so both bounds remain available. -/
-def Finished (b m : Machine P) : Prop :=
-  Valid b ∧ Valid m ∧ (Grows b m ∨ ∃ (v : Machine P) (g : GuardAttempt P),
-    Progress b v ∧ m.counts = (g.retire v).counts ∧ m.store = v.store ∧ m.trace = v.trace) ∧
-    Observed b m
-
-theorem Finished.valid (h : Finished b m) : Valid m := h.2.1
-
-theorem Progress.doneStep (h : Progress b m) : Finished b m :=
-  ⟨h.1, h.2.1, .inl h.2.2.1, h.2.2.2⟩
 
 theorem Progress.base (h : Progress b m) : Valid b := h.1
 
@@ -1075,7 +1060,7 @@ theorem Progress.strand (h : Progress b m) (x : Strand P) : Progress b (m.setStr
 /-- A step keeps the observation of a place none of its writes covers and
 whose binding's activation neither begins nor ends (the second part of
 `MemberJoinPaths`). -/
-theorem Finished.observes (h : Finished b m)
+theorem Progress.observes (h : Progress b m)
     (uncovered : ∀ e ∈ stepEvents b m, ∀ a, e.kind = .access a → a.writes = true →
       a.place.covers p = false)
     (acts : ∀ act name, p.root = .binding act name → (act ∈ b.store.acts ↔ act ∈ m.store.acts)) :
@@ -1098,7 +1083,7 @@ theorem Finished.observes (h : Finished b m)
 
 /-- Outside the footprint no write covers a place under `p`, so every
 observation there is kept, and they give agreement. -/
-theorem Finished.finish (h : Finished b m) (out : ¬ InFootprint b m p) :
+theorem Progress.finish (h : Progress b m) (out : ¬ InFootprint b m p) :
     PlaceAgrees b.store m.store p := by
   apply observe_agrees
   intro q hq
@@ -1114,17 +1099,6 @@ theorem Finished.finish (h : Finished b m) (out : ¬ InFootprint b m p) :
       | true => simp [Place.overlaps, hc] at apart
   · intro act name e
     exact Classical.byContradiction fun hn => out (.inr ⟨act, name, hr.symm.trans e, hn⟩)
-
-theorem Progress.observes (h : Progress b m)
-    (uncovered : ∀ e ∈ stepEvents b m, ∀ a, e.kind = .access a → a.writes = true →
-      a.place.covers p = false)
-    (acts : ∀ act name, p.root = .binding act name → (act ∈ b.store.acts ↔ act ∈ m.store.acts)) :
-    b.store.observe p = m.store.observe p :=
-  h.doneStep.observes uncovered acts
-
-theorem Progress.finish (h : Progress b m) (out : ¬ InFootprint b m p) :
-    PlaceAgrees b.store m.store p :=
-  h.doneStep.finish out
 
 theorem emit_trace (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
     (m.emit y ks).trace.toList =
@@ -1666,95 +1640,11 @@ theorem Progress.pending (h : Progress m m) {owed : Pending}
     | (rename_i he; cases ok; exact (h.life he).strand _)
     | (cases ok; apply Progress.strand; apply Progress.drop; exact h.emit _ _)
 
-theorem Progress.retire (h : Progress b m) {g : GuardAttempt P} {s : StrandId}
-    (ready : g.canRetire m s = true) (t : Strand P) :
-    Finished b ((g.retire m).setStrand t) := by
-  refine ⟨h.base, ⟨h.recorded, h.roots, ?_⟩, .inr ⟨m, g, h, rfl, rfl, rfl⟩, h.2.2.2⟩
-  change Bounds m.store.acts (g.retire m).counts
-  simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ready
-  have outside : ∀ a ∈ m.store.acts, g.localAct a = false := by
-    intro a mem
-    cases hit : g.localAct a with
-    | false => rfl
-    | true =>
-      have bad : m.store.acts.any g.localAct = true := List.any_eq_true.mpr ⟨a, mem, hit⟩
-      rw [ready.1.2] at bad
-      contradiction
-  constructor
-  · intro o
-    rw [StepWalk.counts_retire]
-    split
-    · exact Nat.zero_lt_succ _
-    · split
-      · exact ready.1.1.1.1.2
-      · exact h.bounds.pos o
-  · intro a mem
-    have safe := outside a mem
-    simp only [GuardAttempt.localAct, Bool.or_eq_false_iff] at safe
-    rw [StepWalk.counts_retire, safe.1, ite_eq_right (by decide : ¬ false = true)]
-    split
-    · rename_i same
-      simpa [same] using safe.2
-    · exact h.bounds.number a mem
-  · intro o i mem
-    have safe : g.child (o ++ [i]) = false :=
-      (Bool.or_eq_false_iff.mp (outside _ mem)).1
-    have parent : g.child o = false := by
-      cases hit : g.child o with
-      | false => rfl
-      | true =>
-        have bad := StepWalk.child_below hit (List.prefix_append o [i])
-        rw [safe] at bad
-        contradiction
-    rw [StepWalk.counts_retire, parent, ite_eq_right (by decide : ¬ false = true)]
-    split
-    · subst o
-      apply Nat.lt_of_not_ge
-      intro bound
-      have bad := (StepWalk.child_iff g _).mpr ⟨i, bound, List.prefix_refl (g.origin ++ [i])⟩
-      rw [safe] at bad
-      contradiction
-    · exact h.bounds.child o i mem
-
-theorem Progress.guardReturn (h : Progress b m) {g : GuardAttempt P}
-    {order : List StrandId} {eff : List Effect}
-    (ok : finishGuard order eff m st g = .next n effects) : Finished b n := by
-  unfold finishGuard at ok
-  split at ok
-  · cases ok
-  · rename_i answer reads evaluated
-    have cleared : Progress b (({ m with store := m.store.setRoot g.result none } :
-        Machine P).emit st.id (g.resultEvents reads)) := by
-      refine h.written _ _ (h.roots.set (fun _ eq => by cases eq)) rfl ?_
-      intro p away
-      have ne : p.root ≠ g.result := by
-        intro eq
-        have miss := away { kind := .consume, place := ⟨g.result, []⟩ }
-          (List.mem_append_right _ List.mem_cons_self) rfl
-        have hit : Place.covers ⟨g.result, []⟩ p = true :=
-          ov_covers_iff.mpr ⟨eq, ⟨p.path, rfl⟩⟩
-        exact Bool.noConfusion (hit.symm.trans miss)
-      apply agrees_observe
-      apply by_root
-      · cases p.root <;> rfl
-      · exact (Store.root?_setRoot_other _ _ ne).symm
-    simp only [settleGuard] at ok
-    split at ok
-    · cases ok
-      apply Progress.doneStep
-      apply Progress.strand
-      exact cleared.emit _ _
-    · split at ok
-      · rename_i ready
-        cases ok
-        exact cleared.retire ready _
-      · cases ok
-
 /-- The invariant is closed under every operation a strand's step composes. -/
-theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) Finished where
-  pending := fun h _ ok _ _ _ _ _ _ => (h.pending ok).doneStep
+theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
+  pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := fun h exec _ => h.row _ exec
-  set := fun h _ _ _ _ _ _ _ _ => (h.strand _).doneStep
+  set := fun h _ _ _ _ _ _ _ _ => h.strand _
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ _ => h.drop _
@@ -1782,14 +1672,12 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
     exact hn.countFrom eq (o := o) (d := { m.counts o with creations := (m.counts o).creations + 1 })
       rfl rfl
   share := fun h ok _ _ => h.shareObj ok
-  close := fun h ok _ _ _ _ _ _ _ _ _ _ => ((h.closeObj ok).strand _).doneStep
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.closeObj ok).strand _
   begin := fun h ok _ => h.beginAtomic ok
-  complete := fun h ok _ _ _ _ _ _ _ _ => ((h.complete ok).strand _).doneStep
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).strand _
   reduce := fun h ok _ => h.reductions ok
   results := fun h ok _ => h.results ok
-  guardReturn := fun h _ _ _ _ _ _ _ _ _ _ _ _ _ ok => h.guardReturn ok
-  finish := fun h => h.doneStep
-  commit := fun h => h
+  commit := fun h => h.keep rfl rfl rfl rfl
   note := fun h => h.keep rfl rfl rfl rfl
 
 /-- The invariant is closed under what the host's two steps add. -/
@@ -1798,7 +1686,7 @@ theorem hostWalk (s : StrandId) : HostWalk s (Progress (P := P)) where
   produced := fun _ h _ _ _ => h.strand _
   hostEnded := fun h => h.hostEnded _
 
-theorem step (h : Valid m) {src : StepSource} (ok : stepAt c env m src = some n) : Finished m n :=
+theorem step (h : Valid m) {src : StepSource} (ok : stepAt c env m src = some n) : Progress m n :=
   (stepWalk c env src.concerns).source (hostWalk src.concerns) (entry h) ok
 
 theorem started (c : C) : Valid (Machine.start c : Machine P) := by
@@ -1869,7 +1757,7 @@ variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 theorem SeqRun.At.placed (h : R.At m) : PlaceFrame.Valid m := by
   refine h.invariant PlaceFrame.Valid (PlaceFrame.started R.code) fun u v src here old goes => ?_
   exact (StepWalk.goes (PlaceFrame.stepWalk R.code R.env src.concerns) (PlaceFrame.hostWalk src.concerns)
-    (PlaceFrame.entry old) rfl rfl (here.steps goes) (fun _ act k => k.drop act) fun _ _ _ _ _ _ => ((PlaceFrame.entry old).strand _).doneStep).valid
+    (PlaceFrame.entry old) rfl rfl (here.steps goes) (fun _ act k => k.drop act) fun _ _ _ _ _ _ => (PlaceFrame.entry old).strand _).valid
 
 end
 

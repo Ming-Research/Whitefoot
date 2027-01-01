@@ -7,7 +7,7 @@ public import Whitefoot.LedPlaces
 
 /-! # What a step keeps above a place it does not write
 
-A root whose activation stays allocated throughout changes by the writes the events name
+A root there throughout changes by the writes the events name
 (`FrameStep.Rel.edits`), and between two machines of one execution so does it
 by those of the whole trace between them (`reaches_path`). The step of a type
 [PRE-1] reads less of the values above a place than what they hold: which
@@ -54,9 +54,9 @@ variable {P : Type} {s : StrandId} {m n : Machine P}
 def Covered (new : List Event) (q : Place) : Prop :=
   ∃ e ∈ new, ∃ x, e.kind = .access x ∧ x.writes = true ∧ x.place.covers q = true
 
-/-- The activation that holds `q`, where one does, is in both machines and belongs to the path’s allocation scope. -/
-def Alive (a m : Machine P) (q : Place) (keep : ActId → Prop := fun _ => True) : Prop :=
-  ∀ act name, q.root = .binding act name → (act ∈ a.store.acts ∧ act ∈ m.store.acts) ∧ keep act
+/-- The activation that holds `q`, where one does, is in both machines. -/
+def Alive (a m : Machine P) (q : Place) : Prop :=
+  ∀ act name, q.root = .binding act name → act ∈ a.store.acts ∧ act ∈ m.store.acts
 
 /-- Writes none of which covers a place keep its head. -/
 theorem edits_head {S : Place → Option Held → Prop} {r : Root} {s t : Store} {q : Place} (ed : Edits S r s t)
@@ -71,39 +71,26 @@ theorem edits_head {S : Place → Option Held → Prop} {r : Root} {s t : Store}
 
 /-! ## An execution -/
 
-/-- A retry can reuse private activation numbers. Only compose binding
-edits for numbers whose allocations survive the intervening steps. -/
-structure Path (m n : Machine P) (keep : ActId → Prop := fun _ => True) : Prop where
+/-- What the machines between `m` and `n` keep of the trace, the activations
+and the roots. -/
+structure Path (m n : Machine P) : Prop where
   trace : m.trace.toList <+: n.trace.toList
-  numbered : ∀ act ∈ n.store.acts, keep act → act ∈ m.store.acts ∨ ¬ Allocated m act
-  grow : ∀ act, keep act → Allocated m act → Allocated n act
-  edits : ∀ r, (∀ act name, r = .binding act name → (act ∈ m.store.acts ∧ act ∈ n.store.acts) ∧ keep act) →
+  numbered : ∀ act ∈ n.store.acts, act ∈ m.store.acts ∨ ¬ Allocated m act
+  grow : ∀ act, Allocated m act → Allocated n act
+  edits : ∀ r, (∀ act name, r = .binding act name → act ∈ m.store.acts ∧ act ∈ n.store.acts) →
     Edits (FrameStep.WrittenAt (stepEvents m n)) r m.store n.store
 
-variable {keep : ActId → Prop}
-
 theorem Path.refl (m : Machine P) : Path m m :=
-  ⟨List.prefix_refl _, fun _ ha _ => .inl ha, fun _ _ al => al, fun _ _ => .refl⟩
+  ⟨List.prefix_refl _, fun _ ha => .inl ha, fun _ al => al, fun _ _ => .refl⟩
 
-theorem Path.restrict {scope : ActId → Prop} (p : Path m n scope)
-    (sub : ∀ act, keep act → scope act) : Path m n keep where
-  trace := p.trace
-  numbered := fun a mem ok => p.numbered a mem (sub a ok)
-  grow := fun a ok => p.grow a (sub a ok)
-  edits := fun r live => p.edits r fun a x eq => ⟨(live a x eq).1, sub a (live a x eq).2⟩
-
-theorem Path.of_after (h : FrameStep.After s m n) :
-    Path m n (fun a => Allocated m a → Allocated n a) where
+theorem Path.of_rel (h : FrameStep.Rel s m n) : Path m n where
   trace := h.trace
-  numbered := fun a mem _ => h.numbered a mem
-  grow := fun _ ok => ok
-  edits := fun r live => h.edits r fun a x eq => (live a x eq).1
-
-theorem Path.of_rel (h : FrameStep.Rel s m n) : Path m n :=
-  (Path.of_after (.ordinary h)).restrict fun _ _ old => h.allocated old
+  numbered := h.numbered
+  grow := fun _ al => ⟨Nat.lt_of_lt_of_le al.1 (h.grow _).1, reservedGrow al.2 (fun y => (h.grow y).2)⟩
+  edits := h.edits
 
 /-- The events of two ways, one after the other. -/
-theorem Path.events {k : Machine P} {scope : ActId → Prop} (p : Path m n keep) (r : Path n k scope) :
+theorem Path.events {k : Machine P} (p : Path m n) (r : Path n k) :
     stepEvents m k = stepEvents m n ++ stepEvents n k := by
   obtain ⟨es, eq⟩ := r.trace
   have later : stepEvents n k = es := by
@@ -112,75 +99,41 @@ theorem Path.events {k : Machine P} {scope : ActId → Prop} (p : Path m n keep)
   rw [later]
   exact stepEvents_extend p.trace eq.symm
 
-theorem Path.trans {k : Machine P} (h : Inv m) (p : Path m n keep) (r : Path n k keep) : Path m k keep := by
-  refine ⟨p.trace.trans r.trace, ?_, fun act ok al => r.grow act ok (p.grow act ok al), ?_⟩
-  · intro act ha ok
-    rcases r.numbered act ha ok with mid | new
-    · exact p.numbered act mid ok
-    · exact .inr fun al => new (p.grow act ok al)
+theorem Path.trans {k : Machine P} (h : Inv m) (p : Path m n) (r : Path n k) : Path m k := by
+  refine ⟨p.trace.trans r.trace, ?_, fun act al => r.grow act (p.grow act al), ?_⟩
+  · intro act ha
+    rcases r.numbered act ha with mid | new
+    · exact p.numbered act mid
+    · exact .inr fun al => new (p.grow act al)
   · intro root live
     have mid : ∀ act name, root = .binding act name → act ∈ n.store.acts := fun act name eq => by
-      obtain ⟨⟨old, now⟩, ok⟩ := live act name eq
-      rcases r.numbered act now ok with yes | new
+      obtain ⟨old, now⟩ := live act name eq
+      rcases r.numbered act now with yes | new
       · exact yes
-      · exact absurd (p.grow act ok (h.acts act old)) new
+      · exact absurd (p.grow act (h.acts act old)) new
     rw [p.events r]
-    exact ((p.edits root fun a x eq => ⟨⟨(live a x eq).1.1, mid a x eq⟩, (live a x eq).2⟩).mono
-      FrameStep.WrittenAt.left).trans
-      ((r.edits root fun a x eq => ⟨⟨mid a x eq, (live a x eq).1.2⟩, (live a x eq).2⟩).mono
-        FrameStep.WrittenAt.right)
+    exact ((p.edits root fun act name eq => ⟨(live act name eq).1, mid act name eq⟩).mono FrameStep.WrittenAt.left).trans
+      ((r.edits root fun act name eq => ⟨mid act name eq, (live act name eq).2⟩).mono FrameStep.WrittenAt.right)
 
-section
-variable {C : Type} [Code C P] {c : C} {env : Env}
-
-/-- No step in this interval releases this activation number. -/
-def Continuous (c : C) (env : Env) (m n : Machine P) (act : ActId) : Prop :=
-  ∀ a b src, Reaches c env m a → stepAt c env a src = some b → Reaches c env b n →
-    Allocated a act → Allocated b act
-
-/-- Failure of continuity requires an actual deciding return that retired
-the number, with the activation absent immediately afterwards. -/
-theorem retirement_of_break (h : Inv m) {act : ActId} (broken : ¬ Continuous c env m n act) :
-    ∃ a b src x g u, Reaches c env m a ∧ stepAt c env a src = some b ∧ Reaches c env b n ∧
-      Allocated a act ∧ ¬ Allocated b act ∧ a.strand? src.concerns = some x ∧ x.attempt = some g ∧
-      FrameStep.Rel src.concerns a u ∧ g.canRetire u src.concerns = true ∧
-      g.localAct act = true ∧ act ∉ b.store.acts := by
-  apply Classical.byContradiction
-  intro absent
-  apply broken
-  intro a b src early step late old
-  apply Classical.byContradiction
-  intro lost
-  obtain ⟨x, g, u, witness⟩ := ((stepAt_rel (inv_reaches early h) step).allocation old).resolve_left lost
-  exact absent ⟨a, b, src, x, g, u, early, step, late, old, lost, witness⟩
-
-theorem reaches_path_of (path : Reaches c env m n) (h : Inv m)
-    (safe : ∀ act, keep act → Continuous c env m n act) : Path m n keep := by
+theorem reaches_path {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (path : Reaches c env m n) (h : Inv m) : Path m n := by
   induction path with
-  | refl => exact (Path.refl _).restrict fun _ _ => trivial
-  | step m u n src first rest ih =>
+  | refl => exact .refl _
+  | step m m' m'' src first _ ih =>
     have rel := stepAt_rel h first
-    have one : Path m u keep := (Path.of_after rel).restrict fun a ok =>
-      safe a ok m u src (.refl _) first rest
-    exact one.trans h (ih rel.now fun a ok b d i early =>
-      safe a ok b d i (.step _ _ _ src first early))
-
-theorem reaches_path (path : Reaches c env m n) (h : Inv m) : Path m n (Continuous c env m n) :=
-  reaches_path_of path h fun _ ok => ok
-
-end
+    exact (Path.of_rel rel).trans h (ih rel.now)
 
 /-- The machine just after a row's events is on the way too. -/
-theorem Path.row (h : Inv m) (p : Path m n keep) (now : Inv n) {r : StrandReach} {code : Row P} {t : Store}
+theorem Path.row (h : Inv m) (p : Path m n) (now : Inv n) {r : StrandReach} {code : Row P} {t : Store}
     {evs : List RowEvent} {ctl : Control P} (ok : execRow r code n.store [] = .ok t evs ctl) (y : StrandId) :
-    Path m (n.afterRow y t evs) keep :=
-  p.trans h ((Path.of_rel (by
+    Path m (n.afterRow y t evs) :=
+  p.trans h (Path.of_rel (by
     have rel := (FrameStep.Rel.refl (s := y) now).row (y := y) (stamp := ⟨none, [], none⟩) ok
     rw [WindowStamp.kinds_none] at rel
-    exact rel)).restrict fun _ _ => trivial)
+    exact rel))
 
 /-- `n` keeps the head of every place of `m` that no event since covers. -/
-theorem Path.heads (p : Path m n keep) (q : Place) (live : Alive m n q keep) :
+theorem Path.heads (p : Path m n) (q : Place) (live : Alive m n q) :
     SameHead (m.store.get? q) (n.store.get? q) ∨ Covered (stepEvents m n) q := by
   by_cases covered : Covered (stepEvents m n) q
   · exact .inr covered
@@ -219,7 +172,7 @@ theorem covered_ends (r : Root) (ts : List Place) (base : RefSupport) {e : Event
 
 /-- On the way from one machine to another, the head of every place above `z` is
 kept where no event between them ends a reference to `z`. -/
-theorem Path.above {binding : Option (Root × List Place × RefSupport)} (path : Path m n keep) {z : Place} (live : Alive m n z keep)
+theorem Path.above {binding : Option (Root × List Place × RefSupport)} (path : Path m n) {z : Place} (live : Alive m n z)
     (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e binding = some ev →
       invalidates machineRel ev z = false)
     {q : Place} (above : q.covers z = true) (lt : q.path.length < z.path.length) :
@@ -269,9 +222,9 @@ theorem spared_apart {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
 
 /-- A reference that a root had at the machine `m` and that is valid at a later
 one keeps the head of every value above each place it refers to. -/
-theorem Path.valid (path : Path m n keep) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
-    {z : Place} (mem : z ∈ ts) (live : Alive m n z keep) {q : Place} (above : q.covers z = true)
+    {z : Place} (mem : z ∈ ts) (live : Alive m n z) {q : Place} (above : q.covers z = true)
     (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) :=
   path.above live (spared_since valid last old mem) above lt
 
@@ -324,9 +277,9 @@ theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport
 
 /-- A write at the base of a range or a selecting set itself ends the
 reference, even when the range has no elements [REF-2]. -/
-theorem Path.support (path : Path m n keep) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+theorem Path.support (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
-    {z : Place} (mem : z ∈ base.places) (live : Alive m n z keep) {q : Place} (above : q.covers z = true) :
+    {z : Place} (mem : z ∈ base.places) (live : Alive m n z) {q : Place} (above : q.covers z = true) :
     SameHead (m.store.get? q) (n.store.get? q) := by
   have root := (ov_covers_iff.mp above).1
   rcases path.heads q (fun act name eq => live act name (root.trans eq)) with

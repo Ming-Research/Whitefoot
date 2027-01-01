@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.LoopRows
 public import Whitefoot.DescribeProof.RunLaunches
 public import Whitefoot.CallProof.Launches
-public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! Recover an ordered installation from its member record on this execution.
 Keep the launch turn, including the origin's count before installation. -/
@@ -25,10 +24,10 @@ variable {b : Started SiteCode} {env : Env} {ms : History} {n j : Nat}
 theorem earlier (run : RunTo b env ms n) (ordered : NoneTaken (ms n)) (le : j ≤ n) : NoneTaken (ms j) := by
   induction le with
   | refl => exact ordered
-  | @step p lt ih =>
-    obtain ⟨src, step⟩ := run.2 p (Nat.lt_succ_self p)
-    exact ih (run.before (Nat.le_succ p))
-      (ordered.before (run.started (Nat.le_succ p)) (.step _ _ _ src step (.refl _)))
+  | step lt ih =>
+    obtain ⟨src, step⟩ := run.2 _ (Nat.lt_succ_self _)
+    exact ih (run.before (Nat.le_succ _)) fun x hx =>
+      ordered x ((Launch.progressAt (Launch.reachedValid (run.started (Nat.le_succ _))) step).2 x hx)
 
 private theorem running (site : AtSite b (ms j) st g es cells next)
     (step : stepBy b env (ms j) st.id = some (ms (j+1))) :
@@ -52,7 +51,7 @@ theorem choice (site : AtSite b (ms j) st g es cells next)
   have pos : 0 < es.length := List.length_pos_iff.mpr nonempty
   have first := Launch.recordAt g.origin ((ms j).counts g.origin).sites true
     ((Launch.prepare (ms j) st.id g.origin t evs).counts g.origin).started 0 es.length 0 pos
-  have no := ordered.2 _ (by rw [all, batch.members]; exact List.mem_append_right _ (List.mem_of_getElem? first))
+  have no := ordered _ (by rw [all, batch.members]; exact List.mem_append_right _ (List.mem_of_getElem? first))
   cases no
 
 /-- The running frame and the key belong to one and the same step. -/
@@ -93,7 +92,7 @@ theorem origin (run : RunTo b env ms n) (ordered : NoneTaken (ms n)) (mem : (y, 
       rw [Launch.recordSize] at lt
       rw [Launch.recordAt _ _ _ _ _ _ _ lt, Nat.zero_add] at hi
       obtain ⟨id_, eq⟩ := Prod.mk.inj (Option.some.inj hi)
-      have no : key.taken = false := ordered.2 _ mem
+      have no : key.taken = false := ordered _ mem
       cases eq
       exact ⟨rfl, site, step', lt, id_.symm, rfl, rfl, no⟩
     refine ⟨n, Nat.lt_succ_self _, st, g, es, cells, next, ?_⟩

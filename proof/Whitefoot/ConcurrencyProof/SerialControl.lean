@@ -159,7 +159,7 @@ theorem kind_read {env : Env} {m₁ m₂ : Machine P} {old st y : Strand P} {f :
       have fr : y.frames = [] := congrArg Strand.frames (found _ strands rfl)
       exact (kind_calls (same (counts _)).1 (.inr (by rw [fr]; exact Nat.succ_pos _))).symm
     | cons g gs =>
-      obtain ⟨_, strands, counts, _⟩ := ReplayEffects.ret_cons h rfl member
+      obtain ⟨_, strands, counts, _⟩ := ReplayEffects.ret_cons h rfl
       have fr : y.frames = g :: gs := congrArg Strand.frames (found _ strands rfl)
       exact (kind_calls (same (counts _)).1 (.inr (by rw [fr]; exact Nat.lt_succ_self _))).symm
   case start entry args dest next walk =>

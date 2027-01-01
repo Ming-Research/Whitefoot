@@ -123,7 +123,7 @@ def waitsOf (prm : RowParams) (text : String) (order : List StrandId) (s : Stran
           match ks with
           | k :: _ =>
             let arrivals := stepArrivals k.prev m
-            factsAdvance F k (withReturns code sym k arrivals) arrivals m :: ks
+            factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
           | [] => []).reverse
     let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
       arrivalRead σ F.hist F.referent (some k.records) s f k.prev

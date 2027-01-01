@@ -401,8 +401,6 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   walk : ∀ {a b : Machine P}, R a b → ∀ o, a.walk? o = b.walk? o
   counts : ∀ {a b : Machine P}, R a b → ∀ x, a.counts x = b.counts x
   lookup : ∀ {a b : Machine P}, R a b → ∀ x, Lookup ok wk (a.strand? x) (b.strand? x)
-  privateUses : ∀ {a b : Machine P}, R a b → ∀ g : GuardAttempt P,
-    a.strands.any g.usesPrivate = b.strands.any g.usesPrivate
   busy : ∀ {a b : Machine P}, R a b → ∀ (x : StrandId) (o : ObjId),
     (a.strands.any fun y => y.id != x && y.holding.contains o) =
       (b.strands.any fun y => y.id != x && y.holding.contains o)
@@ -431,9 +429,6 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   emitEnds : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId,
     R (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b)))
   drops : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId, R (a.dropActivations acts) (b.dropActivations acts)
-  retryWindows : ∀ (g : GuardAttempt P) {ws vs}, wk ws vs →
-    wk (g.survivingWindows ws) (g.survivingWindows vs)
-  retire : ∀ {a b : Machine P}, R a b → ∀ g : GuardAttempt P, R (g.retire a) (g.retire b)
   commits : ∀ {a b : Machine P}, R a b → ∀ es : List Effect, R (commit a es) (commit b es)
 
 variable {R : Machine P → Machine P → Prop} {a b : Machine P} {s : StrandId} (c : Congr s R T ok wk)
@@ -843,91 +838,6 @@ omit c in
 theorem changeSteps_reached (st : Strand P) (k : Nat) (ws : Carried) :
     ({ st with steps := k, windows := ws } : Strand P).reached = st.reached := rfl
 
-theorem Congr.states (h : R a b) (os : List ObjId) : guardStates a os = guardStates b os := by
-  simp only [guardStates, (c.like h).root?]
-
-omit c in
-private theorem privateObject_iff (m : Machine P) (g : GuardAttempt P) :
-    m.objects.any (fun e => g.privateObject e.1) = true ↔
-      ∃ i, m.obj? i ≠ none ∧ g.privateObject i = true := by
-  rw [List.any_eq_true]
-  constructor
-  · rintro ⟨⟨i, v⟩, mem, hit⟩
-    refine ⟨i, ?_, hit⟩
-    unfold Machine.obj?
-    cases hf : m.objects.find? (·.1 == i) with
-    | none => exact absurd (by simp : (i == i) = true) (List.find?_eq_none.mp hf _ mem)
-    | some => simp
-  · rintro ⟨i, present, hit⟩
-    unfold Machine.obj? at present
-    cases hf : m.objects.find? (·.1 == i) with
-    | none => simp [hf] at present
-    | some pair =>
-      have eq : pair.1 = i := by simpa using List.find?_some hf
-      exact ⟨pair, List.mem_of_find?_eq_some hf, by rw [eq]; exact hit⟩
-
-theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
-    (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
-    (hk : ok k st.steps) (hw : wk ws st.windows) (g : GuardAttempt P) (answer : Bool) :
-    StepLike R (settleGuard order es a { st with steps := k, windows := ws } g answer)
-      (settleGuard order es b st g answer) := by
-  subst hid
-  have acts : a.store.acts.any g.localAct = b.store.acts.any g.localAct := by
-    rw [Bool.eq_iff_iff]
-    simp only [List.any_eq_true, (c.like h).acts]
-  have objects : a.objects.any (fun e => g.privateObject e.1) =
-      b.objects.any (fun e => g.privateObject e.1) := by
-    rw [Bool.eq_iff_iff, privateObject_iff, privateObject_iff]
-    simp only [c.obj h]
-  simp only [settleGuard, GuardAttempt.canRetire, c.states h, c.shared h, acts, objects, c.privateUses h]
-  split
-  · have point : Plain (g.header.effects g.target) := by
-      intro e mem
-      obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
-      rfl
-    refine c.install (c.emit h _ point) ?_ ?_
-    · exact ⟨k, ws, rfl, hk, hw⟩
-    · rfl
-  · split
-    · refine c.install (c.retire h g) ?_ ?_
-      · exact ⟨k, g.survivingWindows ws, rfl, hk, c.retryWindows g hw⟩
-      · rfl
-    · exact .stop _
-
-theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
-    (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
-    (hk : ok k st.steps) (hw : wk ws st.windows) (g : GuardAttempt P) :
-    StepLike R (finishGuard order es a { st with steps := k, windows := ws } g)
-      (finishGuard order es b st g) := by
-  subst hid
-  simp only [finishGuard, (c.like h).test]
-  split
-  · exact .stop _
-  · rename_i answer reads eq
-    have plain : Plain (g.resultEvents reads) := by
-      unfold GuardAttempt.resultEvents
-      refine .append ?_ (.cons rfl (.cons rfl .nil))
-      intro e mem
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
-      show x.deferred.isEmpty = true
-      rw [evalTest_plain eq (fun _ hm => by cases hm) x hx]
-      rfl
-    have cleared := c.withStore h (c.stores.setRoot (c.store h) g.result none)
-    exact c.settle (c.emit cleared _ plain) order es st rfl k ws hk hw g answer
-
-theorem Congr.resume (h : R a b) (order : List StrandId) (es : List Effect)
-    {x y : Strand P} (hs : Steps ok wk x y) (hid : y.id = s) (dests : List Place) :
-    StepLike R (resumeCaller order es a x dests) (resumeCaller order es b y dests) := by
-  obtain ⟨k, ws, rfl, hk, hw⟩ := hs
-  simp only [resumeCaller]
-  split
-  · split
-    · split
-      · exact c.finishTest h _ _ _ hid _ _ hk hw _
-      · exact .stop _
-    · exact c.install h ⟨_, _, rfl, hk, hw⟩ hid
-  · exact c.install h ⟨_, _, rfl, hk, hw⟩ hid
-
 set_option maxHeartbeats 2000000 in
 theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
     (hk : ok k st.steps) (hw : wk ws st.windows) (f : Frame P) (fs : List (Frame P)) (ctl : Control P) (xs : List Access)
@@ -962,10 +872,7 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
-        | (rename_i hx _ _ hy
-           refine c.resume (y := { st with frames := g :: rest })
-            ((c.writePairs hd _ _).ok_ok hx hy) _ _ ?_ rfl _
-           exact ⟨_, _, rfl, hk, hw⟩)
+        | (rename_i hx _ _ hy; exact c.install ((c.writePairs hd _ _).ok_ok hx hy) ⟨_, _, rfl, hk, hw⟩ rfl)
         | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).ok_error hx hy).elim)
         | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).error_ok hx hy).elim)
         | (rename_i hx _ _ hy; obtain rfl := (c.writePairs hd _ _).error_error hx hy; exact .stop _)
@@ -1183,8 +1090,7 @@ theorem Congr.atomic (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (ws
     (hk : ok k st.steps) (hw : wk ws st.windows) (o : ObjId) (hd : Atomic) (seen : List (Held × Nat)) (p : P) :
     StepLike R (atomicStep a { st with steps := k, windows := ws } o hd seen p) (atomicStep b st o hd seen p) := by
   subst hid
-  simp only [atomicStep, (c.like h).defined, (c.like h).get, (c.like h).test, c.obj h, c.busy h,
-    c.states h, c.shared h, c.counts h]
+  simp only [atomicStep, (c.like h).defined, (c.like h).get, (c.like h).test, c.obj h, c.busy h]
   split
   · split
     · exact c.install (c.emit h _ (by exact .cons rfl .nil)) ⟨_, _, rfl, hk, hw⟩ rfl
@@ -1192,19 +1098,13 @@ theorem Congr.atomic (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (ws
   · split
     · exact .stop _
     · split
+      · exact .stop _
+      · rename_i eq
+        have point := Plain.point hd o (evalTest_plain eq fun _ mem => by cases mem)
+        exact c.install (c.emit h _ point) (Steps.goto ⟨_, _, rfl, hk, hw⟩) (goto_id _ _)
       · split
+        · exact c.install h ⟨_, _, rfl, hk, hw⟩ rfl
         · exact .stop _
-        · split
-          · exact .stop _
-          · exact c.install h (Steps.goto ⟨_, _, rfl, hk, hw⟩) (goto_id _ _)
-      · split
-        · exact .stop _
-        · rename_i eq
-          have point := Plain.point hd o (evalTest_plain eq fun _ mem => by cases mem)
-          exact c.install (c.emit h _ point) (Steps.goto ⟨_, _, rfl, hk, hw⟩) (goto_id _ _)
-        · split
-          · exact c.install h ⟨_, _, rfl, hk, hw⟩ rfl
-          · exact .stop _
 
 /-! ## A strand and its turn -/
 

@@ -223,9 +223,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
        first
          | exact True.intro
          | exact good _ _ (by first | rfl | exact plain)
-         | (refine ⟨atomicHeader_settled texts, ?_⟩
-            try split
-            all_goals exact good _ _ (by first | rfl | exact plain))
+         | exact ⟨atomicHeader_settled texts, good _ _ (by first | rfl | exact plain)⟩
          | exact ⟨good _ _ (entry_caller (by assumption)), resume_map (by assumption) fun _ => good _ _ rfl⟩
          | exact ⟨good _ _ (entryWith_caller _), resume_map (by assumption) fun _ => good _ _ rfl⟩)
     | with_reducible exact ends_edge good

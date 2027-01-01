@@ -27,7 +27,7 @@ theorem pop (step : stepBy c env m s = some n) (found : m.strand? s = some st)
     (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok out events (.ret results))
     (inner : s ≠ [] ∨ below ≠ []) :
-    ∃ next, n.strand? s = some next ∧ FrameStep.ReturnedTo st.attempt below next := by
+    ∃ next, n.strand? s = some next ∧ next.frames = below := by
   obtain ⟨_, windows, z, e, control, rfl⟩ := ReplaySteps.rowNextOfWith step found empty mode stack row
   rw [ExitOthers.commit_strand?]
   have put : ∀ x : Strand P, z.strands = setL m.strands x → st.id = x.id → z.strand? s = some x := by
@@ -37,21 +37,17 @@ theorem pop (step : stepBy c env m s = some n) (found : m.strand? s = some st)
     exact strandAt_setL_self found id
   cases below with
   | cons g rest =>
-    obtain ⟨y, wrote, resume, _⟩ := applyControl_ret_cons control
-    have present : y.strand? s = some st := by
-      unfold Machine.strand?
-      rw [writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
-        ReplaySteps.stamped_strands]
-      exact found
-    exact FrameStep.resume_stack (st := { st with steps := st.steps + 1, windows, frames := g :: rest })
-      present (ExitOthers.strand_id found) resume
+    obtain ⟨y, wrote, changed, _, _⟩ := applyControl_ret_cons control
+    refine ⟨{ st with steps := st.steps + 1, windows, frames := g :: rest }, put _ ?_ rfl, rfl⟩
+    rw [changed, setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands,
+      Machine.emit_strands, ReplaySteps.stamped_strands]
   | nil =>
     rcases (StrandJoins.ret_last control).2 with ⟨main, _⟩ | ⟨res, changed, _⟩ | ⟨walk, changed⟩
     · exact (inner.elim (fun h => h ((ExitOthers.strand_id found).symm.trans main)) (fun h => h rfl)).elim
     · rw [ReplaySteps.stamped_strands] at changed
-      exact ⟨_, put _ changed rfl, .inl rfl⟩
+      exact ⟨_, put _ changed rfl, rfl⟩
     · rw [ReplaySteps.stamped_strands] at changed
-      exact ⟨_, put _ changed rfl, .inl rfl⟩
+      exact ⟨_, put _ changed rfl, rfl⟩
 
 /-- The first cut after the pop interrupts the interval. In particular,
 even an identical ready frame in a later cut is a different invocation. -/
@@ -65,8 +61,7 @@ theorem pop_breaks {before later : List (Machine P)}
   have liveAt := same.present n (m :: before) (List.suffix_cons _ _) suffix
   obtain ⟨next, look, frames⟩ := pop step found empty mode stack row inner
   rw [stack, List.tail_cons] at liveAt
-  simp [live, frame?, look, List.getElem?_eq_none (show next.frames.reverse.length ≤ below.length by
-    rw [List.length_reverse, frames.length])] at liveAt
+  simp [live, frame?, look, frames] at liveAt
 
 /-- No extension of this very history can reuse the old installation.
 The row-visible number and the stack depth may both recur. -/

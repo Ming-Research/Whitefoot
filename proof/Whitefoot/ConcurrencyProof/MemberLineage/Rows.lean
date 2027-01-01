@@ -117,21 +117,18 @@ theorem Turn.firstFrameKept (d : Turn c env last m n st) (facts : MemberFacts c 
 
 /-- Each case of applyControl sees the same pre-row strand and the
 accesses emitted by the successful row. -/
-def Controls (c : C) (env : Env) (last : Machine P)
-    (outcome : Machine P → Machine P → Strand P → Prop) : Prop :=
+def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
   ∀ m n u st f fs ctl accs eff (b : Option WindowBoundary), Executing c env last m n u st f fs ctl →
     Yields n (applyControl env u (windowStrand (running st) fs ctl b) f fs ctl accs eff) →
-      outcome m n st
-
-variable {outcome : Machine P → Machine P → Strand P → Prop}
+      Advance c env last m n st.id
 
 theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     (waits : ∀ f fs, st.frames = f :: fs → ∀ store evs ctl,
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
       ctl.waits = true → st.member = false)
-    (controls : Controls c env last outcome) (mode : st.mode = .run) (pending : st.pending = [])
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
-    outcome m n st := by
+    Advance c env last m n st.id := by
   obtain ⟨f, fs, frames⟩ := d.ok.running d.live pending
   have current : { st with steps := st.steps + 1 } = running st := by
     unfold running
@@ -159,9 +156,9 @@ theorem Turn.rowWithWait (d : Turn c env last m n st) (localRows : RowsStayLocal
 
 theorem Turn.rowOfWaitingRows (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     (fit : LaunchesFitIn c J V den env last) (waits : WaitingRowsIn c V env last) (permitted : PermittedChoice J V env)
-    (controls : Controls c env last outcome) (mode : st.mode = .run) (pending : st.pending = [])
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
-    outcome m n st :=
+    Advance c env last m n st.id :=
   d.rowWithWait localRows
     (fun _ _ frames _ _ _ row =>
       d.state.contextOfWaitingRows d.get d.live d.path fit waits permitted mode pending frames row)
@@ -169,9 +166,9 @@ theorem Turn.rowOfWaitingRows (d : Turn c env last m n st) (localRows : RowsStay
 
 theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
-    (controls : Controls c env last outcome) (mode : st.mode = .run) (pending : st.pending = [])
+    (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
-    outcome m n st :=
+    Advance c env last m n st.id :=
   d.rowOfWaitingRows localRows sites.1 sites.2.1 permitted controls mode pending run
 
 end Kernel.Lineage

@@ -109,20 +109,6 @@ structure MemberKey where
   taken : Bool
   deriving DecidableEq, Repr
 
-/-- A caller suspended at a guard. Its original frames resume at a retry.
-The origin's counters delimit the identities local to this evaluation. -/
-structure GuardAttempt (P : Type) where
-  target : ObjId
-  header : Atomic
-  entry : P
-  frames : List (Frame P)
-  receiver : ActId
-  name : String
-  origin : StrandId
-  base : Counts
-
-def GuardAttempt.result {P : Type} (a : GuardAttempt P) : Root := .binding a.receiver a.name
-
 -- spec WAIT-2 3d9627450e19ec2f
 /-- A strand: a context, the entry executing in the root context `[]` and
 each start beginning one further context, or a member of an overlap site
@@ -136,13 +122,8 @@ structure Strand (P : Type) where
   frames : List (Frame P)
   mode : Mode P := .run
   pending : List Pending := []
-  attempt : Option (GuardAttempt P) := none
-  /-- The states at a false answer, or the order position at a deferred
-  true answer. A change allows a new evaluation. -/
-  waitStates : Option (List (Option Held)) := none
-  waitTurn : Option Nat := none
   /-- The objects its atomic statement holds, the statement's target first,
-  through guard evaluation and the successful block. -/
+  from the step at which the statement takes effect until it completes. -/
   holding : List ObjId := []
   /-- Whether the handle of that statement's target is read-only. -/
   readOnly : Bool := false

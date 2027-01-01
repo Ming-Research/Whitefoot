@@ -58,6 +58,7 @@ public import Whitefoot.Objects
 public import Whitefoot.RowPrefix
 public import Whitefoot.StampedRow
 public import Whitefoot.Interpreter
+public import Whitefoot.GuardRetry
 public import Whitefoot.Statements
 public import Whitefoot.HappensBefore
 public import Whitefoot.RaceByEvents
@@ -651,7 +652,6 @@ public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 public import Whitefoot.ConcurrencyProof.MemberLineage.History
-public import Whitefoot.ConcurrencyProof.MemberLineage.GuardResults
 public import Whitefoot.ConcurrencyProof.MemberLineage
 public import Whitefoot.ConcurrencyProof.MembersNeverWait
 public import Whitefoot.ConcurrencyProof.MemberScopes
@@ -2084,7 +2084,6 @@ public import Whitefoot.TableOperands
 public import Whitefoot.PartReadsListed
 public import Whitefoot.RegionReads
 public import Whitefoot.EntryRegions
-public import Whitefoot.LaunchRecords
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles

@@ -163,7 +163,7 @@ theorem orderedHistoryWithWaits (h : OrderedSites c env J r X)
   have before : Before c env (Histories c env (fun u zs => X u zs ∧ Prior c env J r u)) z := by
     intro u v s reach edge path zs priorRun
     obtain ⟨priorX, done, _⟩ := past u v s reach edge path zs priorRun
-    have none : NoneTaken u := clean.before reach (.step u v z s edge path)
+    have none : NoneTaken u := fun x mem => clean x (members_of_reaches reach (.step u v z s edge path) mem)
     exact ⟨priorX, none, done.count, done.order, atLaunch_of h.own fun f launch =>
       ⟨done.facts f launch, h.apart u zs priorRun none priorX done.order f launch,
         h.words u zs priorRun none priorX done.order f launch⟩⟩

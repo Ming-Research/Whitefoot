@@ -131,7 +131,7 @@ def covers (c : Coded) (sym : SrcCode σ1) (ms : List (Machine SourcePt)) : List
       let arrivals := stepArrivals k.prev next
       let results := arrivals.filterMap (DeclaredPlaces.returnedWitness c.code c.sym k)
       let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
-      factsAdvance F k wits arrivals next
+      factsFrom F k.records wits k.problems arrivals next
     last.problems.map FirstCaseStates.problemText
 
 /-- The points where the symbolic code stops short. -/

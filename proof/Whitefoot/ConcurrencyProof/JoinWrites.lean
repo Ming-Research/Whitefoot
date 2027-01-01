@@ -3,7 +3,7 @@ module
 public import Whitefoot.ConcurrencyLemmas
 public import Whitefoot.ConcurrencyProof.StepWalk
 public import Whitefoot.ConcurrencyProof.OwnStep
-public import Whitefoot.ConcurrencyProof.MemberLineage.History
+public import Whitefoot.ConcurrencyProof.MemberLineage
 public import Whitefoot.OwnProofs.Strands
 
 /-! # Accesses of the strands below a launch's children (#1128, #830)
@@ -780,10 +780,10 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       | ok v =>
         dsimp only at step
         have eq : w = v.setStrand { st with frames := g :: rest } := by
-          simp only [resumeCaller, h.good.member, Bool.not_true, Bool.false_and,
-            Bool.false_eq_true, ↓reduceIte] at step ⊢
           repeat' split at step
-          all_goals cases step <;> rfl
+          all_goals first
+            | (cases step; done)
+            | (cases step; rfl)
         subst eq
         obtain ⟨l, same⟩ := pairsLog (W := Fits R z st.reach) hw (by
           intro x hx
@@ -1189,32 +1189,6 @@ theorem launch {y o : StrandId} (ho : a.originOf s = o) (site : Nat) (cells : Li
     obtain ⟨new, e, hid⟩ := OwnStep.startNext_strands m y o site cells r i entry args
     exact h.append e ⟨(m.counts o).started, by rw [hid, ho]⟩
 
-/-- A retry can discard private strands. Every surviving record other
-than the returning caller still comes from the pre-return machine. -/
-theorem guardReturn (h : Origins s a m) {st : Strand P} {g : GuardAttempt P}
-    {order : List StrandId} {eff es : List Effect} (hid : st.id = s)
-    (ok : finishGuard order eff m st g = .next n es) : Origins s a n := by
-  unfold finishGuard at ok
-  split at ok
-  · cases ok
-  · rename_i answer reads _
-    have cut : Origins s a (({ m with store := m.store.setRoot g.result none } :
-        Machine P).emit st.id (g.resultEvents reads)) :=
-      h.same (Machine.emit_strands _ _ _)
-    simp only [settleGuard] at ok
-    split at ok
-    · cases ok
-      refine Origins.set ?_ ?_
-      · exact cut.same (Machine.emit_strands _ _ _)
-      · exact hid
-    · split at ok
-      · cases ok
-        refine Origins.set ?_ ?_
-        · intro x hx
-          exact cut x (List.mem_filter.mp hx).1
-        · exact hid
-      · cases ok
-
 end Origins
 
 theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
@@ -1251,7 +1225,6 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
-  guardReturn := fun h _ hid _ _ _ _ _ _ _ _ _ _ _ ok => h.guardReturn hid ok
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
     intro a m y o entry args dest walk h ho hx source

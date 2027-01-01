@@ -291,17 +291,6 @@ def Subject.passes (S : Subject σ) (prev : Option (Machine SourcePt)) (m : Mach
 /-- The arrivals of the run in order. -/
 def Subject.run (S : Subject σ) : Carried :=
   (inOrder S.code).foldl (init := {}) fun k m =>
-    let k := match k.prev with
-      | none => k
-      | some prev =>
-        match retiredAttempt? prev m with
-        | none => k
-        | some a => { k with
-            records := k.records.surviving prev m
-            actualRecords := k.actualRecords.surviving prev m
-            wits := survivingWits k.wits prev m
-            owed := k.owed.filter fun x => !a.localAct x.1
-            kept := k.kept.filter fun x => !a.localAct x.1 }
     let as := match k.prev with
       | none => startArrivals m
       | some prev => stepArrivals prev m

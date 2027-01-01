@@ -58,6 +58,12 @@ private theorem guard_expr {ks : List Tree} (h : Within fuel (.node "atomic_stmt
     subst g
     exact (h.child (r := "expr") (js := es) (List.mem_append_right _ (by simp))).expression
 
+/-- The guard of an atomic statement that calls a function is an expression of
+the statement. -/
+theorem guard_call {caller : String} {ks : List Tree} {g : Tree} (h : Within fuel (.node "atomic_stmt" ks))
+    (found : guardCall? prm src caller (.node "atomic_stmt" ks) = some g) : Expression fuel g :=
+  guard_expr h (Option.filter_eq_some_iff.mp found).1
+
 private theorem test_ends {row : Row Bool} (h : RowEnds (fun _ => True) Other row) :
     TestEnds Other (rowTest row) := by
   have refused : Other "a guard that writes, consumes or claims" := by decide +kernel
@@ -73,7 +79,9 @@ theorem header_ends {pi : PosInfo} {ks : List Tree} (formed : SourceFormed prm s
   rw [stmt] at h
   simp only [atomicHeader, stmt]
   split
-  · refine test_ends (Expression.ends formed (guard_expr h (by assumption)) fun v => ?_)
+  · split
+    · exact .result _
+    refine test_ends (Expression.ends formed (guard_expr h (by assumption)) fun v => ?_)
     repeat' first | exact .finish _ True.intro | exact .outside _ (by decide +kernel) | split
   · exact .result _
 

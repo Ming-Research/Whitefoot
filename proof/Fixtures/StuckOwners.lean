@@ -90,13 +90,9 @@ def textOf : ReasonText → String
 #guard stuckOwner "no function main" == some .form
 #guard stuckOwner "a site in no function of the source" == some .contexts
 
--- A staged guard needs its caller, target and result binding, and
--- may only retry after the temporary storage is gone.
-#guard ["a guard call without a caller", "a guard call without a result binding",
-    "a guard call without a target", "a guard retry before private cleanup"].all
-  (stuckOwner · == some .contexts)
-
--- Calls without a continuation and missing supplied definitions.
+-- A form the document admits and no row runs is no chapter's to exclude: a
+-- call in a guard, a supplied definition the code does not link, and the
+-- name of a constant.
 #guard ["a function call outside a call position",
     whyUnlinked, "the name LIMIT is not in scope",
     "an atomic statement that may write a settled state beside its target"].all (stuckOwner · == some .unmodeled)

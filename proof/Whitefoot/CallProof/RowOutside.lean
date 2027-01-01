@@ -719,7 +719,7 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
   · exact ⟨mine, named⟩
   · have lt' := Nat.lt_trans less lt
     have le' := Nat.le_of_lt lt'
-    have no := (none_.before (run.started le') (run.reaches le' (Nat.le_refl p))).2 _ mem
+    have no := none_ _ (members_of_reaches (run.started le') (run.reaches le' (Nat.le_refl p)) mem)
     exact absurd (no.symm.trans taken) Bool.false_ne_true
 
 end

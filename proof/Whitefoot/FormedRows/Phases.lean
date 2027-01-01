@@ -54,6 +54,12 @@ theorem Phase.counted (kind : prodAt f.body p = some "for_stmt") : Phase prm src
   rw [prod_info info, expr] at kind
   contradiction
 
+theorem Phase.guardTest (kind : prodAt f.body p = some "atomic_stmt") : Phase prm src f p guardTestPhase := by
+  refine ⟨fun _ _ _ ge => absurd ge (by decide), ?_, fun eq => absurd eq (by decide)⟩
+  intro _ pi info expr
+  rw [prod_info info, expr] at kind
+  contradiction
+
 theorem Phase.leaving {k : Nat} (kind : prodAt f.body p ≠ some "return_stmt") :
     Phase prm src f p (leavePhase k) := by
   refine ⟨?_, ?_, ?_⟩

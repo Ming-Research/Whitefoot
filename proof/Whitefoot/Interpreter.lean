@@ -70,6 +70,11 @@ def whyNormalExit : String := "arrival at a body's normal exit"
 which ERR-2 excludes. -/
 def whyNoArm : String := "no arm of a match selects the value"
 
+/-- Why no step follows a guard's call that returned false. The statement
+waits, and an execution goes on by taking the evaluation back
+(`GuardRetry.lean`). -/
+def whyFalseGuard : String := "a guard that is false"
+
 /-- Why a step of the forwarding construct is not defined: its operand is no
 value of the success-or-failure enum, which ERR-3's judgment excludes. -/
 def whyForwarded : String := "a forwarded operand that is no success-or-failure value"
@@ -635,118 +640,6 @@ def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
       | none, _ => joinResults m s r is
     | none => joinResults m s r is
 
-/-- Every child first numbered during the attempt, including descendants
-of members that ran in order. Older children may still be executing. -/
-def GuardAttempt.child (a : GuardAttempt P) (s : StrandId) : Bool :=
-  a.origin.isPrefixOf s && (s[a.origin.length]?).any fun i => decide (a.base.started ≤ i)
-
-def GuardAttempt.localAct (a : GuardAttempt P) (act : ActId) : Bool :=
-  a.child act.1 || (act.1 == a.origin && decide (a.base.acts ≤ act.2))
-
-/-- Retire only this attempt's numbering and member records. Joined
-activations and ordinary returns have already dropped their storage. -/
-def GuardAttempt.retire (a : GuardAttempt P) (m : Machine P) : Machine P :=
-  let m := m.setCounts a.origin a.base
-  { m with
-    origins := m.origins.filter fun x => !a.child x.1
-    members := m.members.filter fun x => !a.child x.1
-    retiredTaken := m.retiredTaken + ((m.strands.filter fun t => a.child t.id).map Strand.taken).sum
-    retiredOverlap := m.retiredOverlap || (m.members.any fun x => a.child x.1 && x.2.taken) ||
-      m.strands.any (fun t => a.child t.id)
-    strands := m.strands.filter fun x => !a.child x.id
-    launches := m.launches.filter fun ((o, i), _) =>
-      !(a.child o || (o == a.origin && decide (a.base.sites ≤ i)))
-    memberWindows := m.memberWindows.filter fun (act, p) =>
-      !a.localAct act && match p.root with
-        | .binding owner _ => !a.localAct owner
-        | _ => true }
-
-def guardStates (m : Machine P) (objects : List ObjId) : List (Option Held) :=
-  objects.map fun o => m.store.root? (.state o)
-
-/-- A suspended frame and a pending join both keep child identities live.
-Include the saved caller because rollback restores its frames. -/
-def Strand.childIds (st : Strand P) : List StrandId :=
-  let waiting := match st.mode with
-    | .joining ids _ _ => ids
-    | _ => []
-  (st.frames.flatMap Frame.children ++ waiting) ++
-    st.attempt.toList.flatMap (fun a => a.frames.flatMap Frame.children)
-
-/-- A retry cannot reuse a number while storage or a surviving
-strand still uses it. This also applies to arbitrary script rows. -/
-def GuardAttempt.usesPrivate (g : GuardAttempt P) (st : Strand P) : Bool :=
-  if g.child st.id then !(st.member && st.completed && st.pending.isEmpty)
-  else st.frames.any (fun f => g.child f.origin) ||
-    (st.childIds.any g.child || st.attempt.any fun saved =>
-      (saved.frames.flatMap Frame.children).any fun i => !(st.frames.flatMap Frame.children).contains i)
-
-/-- Even a dead object keeps its creation identity in the object table.
-REP-1 forbids creation, but arbitrary script rows may have created one. -/
-def GuardAttempt.privateObject (g : GuardAttempt P) (i : ObjId) : Bool :=
-  g.child i.1 || (i.1 == g.origin && decide (g.base.creations ≤ i.2))
-
-def GuardAttempt.canRetire (g : GuardAttempt P) (m : Machine P) (s : StrandId) : Bool :=
-  !m.objects.any (fun e => g.privateObject e.1) &&
-    decide (0 < g.base.acts) && !g.child s && !g.frames.any (fun f => g.child f.origin) &&
-    !m.store.acts.any g.localAct && !m.strands.any g.usesPrivate
-
-/-- Pending changes belong to the installation of their recipient.
-A retry keeps suspended callers and removes recipients whose activation
-numbers are about to become available again. -/
-def GuardAttempt.survivingWindows (a : GuardAttempt P)
-    (ws : List (ActId × List WindowExtent)) :=
-  ws.filter fun e => !a.localAct e.1
-
-/-- Publish the reservation or restore the waiting caller after the
-result binding has been removed. -/
-def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
-    (st : Strand P) (a : GuardAttempt P) (answer : Bool) : StrandStep P :=
-  let st := { st with attempt := none }
-  if answer && (order[m.shared + eff.count .shared]?).all (· == a.origin) then
-    .next ((m.emit st.id (a.header.effects a.target)).setStrand
-      { st with readOnly := a.header.readOnly }) (eff ++ [.shared])
-  else if a.canRetire m st.id then
-    let retry := { st with
-      windows := a.survivingWindows st.windows
-      frames := a.frames
-      mode := .atomic a.target a.header [] a.entry
-      holding := []
-      readOnly := false
-      waitStates := if answer then none else some (guardStates m st.holding)
-      waitTurn := if answer then some m.shared else none }
-    .next ((a.retire m).setStrand retry) eff
-  else .stop (.stuck "a guard retry before private cleanup")
-
-/-- The result is a temporary in the surviving caller. Clearing it is
-a consumption of that binding, even when the guard fails. -/
-def GuardAttempt.resultEvents (a : GuardAttempt P) (reads : List Access) : List EvKind :=
-  reads.map EvKind.access ++
-    [.access { kind := .consume, place := ⟨a.result, []⟩ }, .scopeEnd [a.result]]
-
-/-- The caller has received the guard result. A true answer out of turn
-must release the reservation so the ordered winner can take effect. -/
-def finishGuard (order : List StrandId) (eff : List Effect) (m : Machine P) (st : Strand P) (a : GuardAttempt P) : StrandStep P :=
-  match evalTest st.holding (a.header.test []) m.store [] with
-  | .error e => .stop (.stuck e)
-  | .ok (answer, reads) =>
-    let cleared := { m with store := m.store.setRoot a.result none }
-    settleGuard order eff (cleared.emit st.id (a.resultEvents reads)) st a answer
-
-/-- A return to the guard's result binding decides the attempt. Every other
-return, including one nested inside the guard, resumes its caller. -/
-def resumeCaller (order : List StrandId) (eff : List Effect) (m : Machine P)
-    (st : Strand P) (dests : List Place) : StrandStep P :=
-  match st.attempt with
-  | some a =>
-    if !st.member && (st.frames.map Frame.act == a.frames.map Frame.act &&
-        st.frames.map Frame.origin == a.frames.map Frame.origin) &&
-        dests.any (fun d => d.root == a.result) then
-      if st.holding == a.header.held a.target then finishGuard order eff m st a
-      else .stop (.stuck "a guard returned without its reserved objects")
-    else .next (m.setStrand st) eff
-  | none => .next (m.setStrand st) eff
-
 -- spec WAIT-2 6bb521decb5702e9
 -- spec WAIT-2 37c1d559b090ed8b
 -- spec WAIT-3 b831ecc6b88c2509
@@ -867,8 +760,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         let m : Machine P := m.emit s (activationEnd m f.act)
         let m := m.dropActivation f.act
         match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
-        | .ok m =>
-          resumeCaller env.inputs.sharedOrder eff m { st with frames := g :: rest } dests
+        | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
       | [] =>
         .next ((m.lastReturn s f.act).setStrand
@@ -1072,9 +964,6 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
   | .ret .. | .scopeExit .. => do
     let g :: rest := callers | none
     guard (f.origin == g.origin)
-    -- Returning to the guard owner cannot discharge a pending change
-    -- belonging to the suspended caller.
-    guard (st.attempt.all fun a => a.localAct g.act)
     let starter := before.windowStarter st.id st.member g.origin
     let nested := rest.head?.any fun h => h.origin == g.origin
     let holders := before.windowHolders g.act ++
@@ -1219,8 +1108,7 @@ def windowStrand (st : Strand P) (callers : List (Frame P)) (ctl : Control P)
       match rest with
       | [] => pending
       | parent :: _ =>
-        if receiver.origin != parent.origin || b.changes.isEmpty ||
-            st.attempt.any (fun a => !a.localAct parent.act) then pending else
+        if receiver.origin != parent.origin || b.changes.isEmpty then pending else
         let old := (pending.lookup parent.act).getD []
         (parent.act, mergeExtents old b.changes) :: pending.filter (·.1 != parent.act)
     | _, _, _ => st.windows }
@@ -1303,24 +1191,6 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     | _, _, _ => .stop (.stuck "a guard's word read of a place that is no live one-word cell's word")
   | none =>
     if (h.held o).any (fun i => m.strands.any fun x => x.id != s && x.holding.contains i) then .stop (.waits (.atomic o))
-    else if let some name := h.resultBinding then
-      if st.waitStates == some (guardStates m (h.held o)) || st.waitTurn == some m.shared then
-        .stop (.waits (.atomic o))
-      else
-        match st.frames with
-        | [] => .stop (.stuck "a guard call without a caller")
-        | f :: _ =>
-          let a : GuardAttempt P :=
-            { target := o, header := h, entry := next, frames := st.frames,
-              receiver := f.act, name, origin := f.origin, base := m.counts f.origin }
-          let running := { st with
-            mode := .run
-            holding := h.held o
-            readOnly := true
-            attempt := some a
-            waitStates := none
-            waitTurn := none }
-          .next (m.setStrand (running.goto next)) []
     else
       match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .error e => .stop (.stuck e)

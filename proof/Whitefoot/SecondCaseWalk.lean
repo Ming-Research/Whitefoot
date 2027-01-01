@@ -58,7 +58,7 @@ def advanceWith (code : SourceCodeK) (c : SrcCode secondCaseStateSetting) (k : F
   let arrivals := stepArrivals k.prev next
   let results := arrivals.filterMap (returnedWitness code c k)
   let wits := results ++ k.wits.filter (fun w => (results.lookup w.1).isNone)
-  factsAdvance { spec c with src := code.source } k wits arrivals next
+  factsFrom { spec c with src := code.source } k.records wits k.problems arrivals next
 
 def advance := advanceWith secondCaseCode
 
@@ -120,7 +120,7 @@ private theorem clean {n : Nat} {k : FactsCarry} {m : Machine SourcePt}
     | cons x xs =>
       simp only [he, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.all_cons, Bool.and_eq_true] at h
       have hx := ih h.1
-      simp only [advance, advanceWith, factsAdvance, factsFrom, List.append_eq_nil_iff] at hx
+      simp only [advance, advanceWith, factsFrom, List.append_eq_nil_iff] at hx
       exact hx.1
 
 /-- The carry after a step, including the start arrivals, has checked
@@ -163,7 +163,7 @@ private theorem atIndex {env : Env} {ms : List (Machine SourcePt)} (ex : Executi
       have hw' := walk_step (s := .strand s) hw step
       refine ⟨n, advance secondCaseSym k next, hw', rfl, ?_, ready (clean hw')⟩
       rw [arrivalRecords_succ hm hn hr]
-      simp only [advance, advanceWith, factsAdvance, factsFrom, spec, hp]
+      simp only [advance, advanceWith, factsFrom, spec, hp]
 
 end SecondCaseWalk
 

@@ -523,7 +523,7 @@ omit context in
 theorem next (strand : src ≠ .terminate) : Guarded v b o := by
   have pre := append zone.reach from'
   obtain ⟨y, there, running, holds⟩ := guarded.there
-  refine ⟨⟨y, StrandSteps.otherKeeps pre step there (concerns ▸ zone.ne) running, running, holds⟩, ?_⟩
+  refine ⟨⟨y, StrandSteps.otherKeeps pre step there (concerns ▸ zone.ne), running, holds⟩, ?_⟩
   intro r hr owns
   refine Classical.byContradiction fun ne => ?_
   have quiet : ¬ StepKeeps.Told u v o := by
@@ -542,7 +542,7 @@ theorem Zone.back (zone : Zone c env last m p z a b k) (from' : Reaches c env m 
   have pre := append zone.reach from'
   obtain ⟨y, look⟩ := there
   obtain ⟨y', look', running, holds⟩ := guarded.there
-  have kept := StrandSteps.otherFound pre step look (concerns ▸ zone.ne) look'
+  have kept := StrandSteps.otherKeeps pre step look (concerns ▸ zone.ne)
   obtain rfl : y = y' := Option.some.inj (kept.symm.trans look')
   refine ⟨⟨y, look, running, holds⟩, fun r hr owns => ?_⟩
   refine Classical.byContradiction fun ne => ?_

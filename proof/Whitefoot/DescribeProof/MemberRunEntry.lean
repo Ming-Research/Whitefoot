@@ -121,9 +121,7 @@ theorem firstTurn {m u : Machine SourcePt} {before : ReadOrigins.History}
   refine ⟨changed, ?_⟩
   by_cases own : s = from_.concerns
   · exact .inl own
-  obtain ⟨_, ⟨_, _, found, _⟩, _⟩ := ready_viewed sites ready
-  exact .inr ((frameRecords (Started SiteCode) SourcePt _ _ _ _ _ (newest_reached path) step).started
-    own changed found)
+  exact .inr ((frameRecords (Started SiteCode) SourcePt _ _ _ _ _ (newest_reached path) step).1 s own changed)
 
 #print axioms unseen
 #print axioms firstTurn

@@ -26,7 +26,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {m start : Machine P}
 theorem taken (birth : MemberStart c env m y k start) : ¬ NoneTaken start := by
   obtain ⟨_, _, _, _, _, _, mem, yes⟩ := birth
   intro none
-  exact Bool.noConfusion (yes.symm.trans (none.2 (y, k) mem))
+  exact Bool.noConfusion (yes.symm.trans (none (y, k) mem))
 
 /-- Unlike the sequential history induction, this includes taken sites.
 The step case must itself establish any new race-freedom fact it needs. -/

@@ -523,10 +523,7 @@ theorem privateCreations {track : Machine P → CreationList T → Prop} {initia
     (exports : MembersExport c env last tc track J V node) (path : PassesThrough c env last m) :
     PrivateCreations J V m := by
   intro y k member silent o word under
-  have present : m.obj? o ≠ none := by
-    obtain ⟨_, get, _⟩ := word
-    simp [get]
-  obtain ⟨still, X⟩ := exports y k (ObjectPlaces.keyOfObject path.1 path.2 member under present) silent
+  obtain ⟨still, X⟩ := exports y k (MemberWords.membersAlong path.2 path.1 _ member) silent
   obtain ⟨H, tracked, types, conf⟩ :=
     X.confined R made nodes silent rows still (member_nonempty path.1 member) path
   obtain ⟨roots, states⟩ := R.roots m path H tracked types

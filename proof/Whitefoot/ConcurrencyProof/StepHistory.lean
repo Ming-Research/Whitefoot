@@ -197,13 +197,6 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   ended := fun h => h.keep rfl
   drop := fun h _ _ => h.keep rfl
   write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
-  guardReturn := by
-    intro a m n x st g f eff es h _ _ _ _ _ empty _ _ _ _ _ _ _ ok t ht
-    rcases StepWalk.finish_pending empty ok t ht with old | free
-    · exact h t old
-    · intro p w mem
-      rw [free] at mem
-      cases mem
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [Strands.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by

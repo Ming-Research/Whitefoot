@@ -1287,55 +1287,15 @@ theorem hostEnded (h : Told s a m) (v : Held) :
   show (if m.record then m.trace.push _ else m.trace).toList = _
   rw [ite_eq_left h.record, Array.toList_push]
 
-/-- The facts needed at the end of the step. Creation counts are used
-during the walk for freshness, but a retry restores private counters
-after the last event. -/
-structure Report (s : StrandId) (a m : Machine P) : Prop where
-  objects : ∀ o ob, a.obj? o = some ob →
-    m.obj? o = some ((stepEvents a m).foldl (Obj.after o) ob) ∧ m.walk? o = a.walk? o
-  scopes : ∀ r, (∀ act name, r = .binding act name → ¬ Gone s a m act) →
-    (r ∈ m.endedBindings ↔ r ∈ ((stepEvents a m).map (·.kind)).foldl Machine.noteBindingEvent a.endedBindings)
-
-theorem report (h : Told s a m) : Report s a m :=
-  ⟨h.objects, h.scopes⟩
-
-theorem guardReturn (h : Told s a m) {g : GuardAttempt P}
-    {order : List StrandId} {eff es : List Effect}
-    (ok : finishGuard order eff m st g = .next n es) : Report s a n := by
-  unfold finishGuard at ok
-  split at ok
-  · cases ok
-  · rename_i answer reads evaluated
-    have cut := h.stores (m.store.setRoot g.result none) st.id (ks := g.resultEvents reads)
-      (setRoot_acts _ _ _) (by
-        intro k hk
-        rcases List.mem_append.mp hk with access | cleanup
-        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp access
-          exact StepWalk.testReads_claim evaluated (by simp) r hr
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at cleanup
-          rcases cleanup with rfl | rfl <;> rfl)
-    simp only [settleGuard] at ok
-    split at ok
-    · cases ok
-      have published := cut.emit st.id (ks := g.header.effects g.target) (by
-        intro k hk
-        obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
-        rfl)
-      exact ⟨published.objects, published.scopes⟩
-    · split at ok
-      · cases ok
-        exact ⟨cut.objects, cut.scopes⟩
-      · cases ok
-
 end Told
 
 /-- The walk of the records and scopes the events decide, beside the frame of
 a step's own changes, which says that an activation it begins is new. -/
 theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
-    StepWalk c env s (fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m) (Told.Report s) where
+    StepWalk c env s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where
   pending := by
     intro a n x st p es h hs ok hid hp hfr hst hm hr
-    apply Told.report
+    refine ⟨(frameWalk c env s).pending h.1 hs ok hid hp hfr hst hm hr, ?_⟩
     obtain ⟨_, h⟩ := h
     cases p with
     | release q w =>
@@ -1356,7 +1316,8 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       cases ok
       exact ((h.emit _ (StepWalk.fixedExit _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).set _
   row := fun h ok _ => ⟨h.1.row ok, h.2.row h.1 ok⟩
-  set := fun h _ _ _ _ _ _ _ _ => (h.2.set _).report
+  set := fun h hs hid ow fr ad av fu take =>
+    ⟨(frameWalk c env s).set h.1 hs hid ow fr ad av fu take, h.2.set _⟩
   emit := fun h quiet _ => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
   ended := fun h => ⟨(frameWalk c env s).ended h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
@@ -1375,14 +1336,15 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   create := fun h ho ok from_ own first => ⟨(frameWalk c env s).create h.1 ho ok from_ own first,
     (h.2.create ok).setCounts (by rw [StepWalk.create_counts ok]; exact Nat.le_succ _)⟩
   share := fun h ok _ _ => ⟨h.1.share ok, h.2.share ok⟩
-  close := fun h ok _ _ _ _ _ _ _ _ _ _ => ((h.2.close ok).set _).report
+  close := fun h ok hs hid hp fr av hm hr own reach take =>
+    ⟨(frameWalk c env s).close h.1 ok hs hid hp fr av hm hr own reach take, (h.2.close ok).set _⟩
   begin := fun h ok _ => ⟨h.1.begin ok, h.2.begin ok⟩
-  complete := fun h ok _ _ _ _ _ _ _ _ => ((h.2.complete ok).set _).report
+  complete := fun h ok hs hid hp fr av hm hr take =>
+    ⟨(frameWalk c env s).complete h.1 ok hs hid hp fr av hm hr take, (h.2.complete ok).set _⟩
   reduce := fun h ok _ => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
   results := fun h ok _ => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
-  guardReturn := fun h _ _ _ _ _ _ _ _ _ _ _ _ _ ok => h.2.guardReturn ok
-  finish := fun h => h.2.report
-  commit := fun h => ⟨h.objects, h.scopes⟩
+  commit := fun h => ⟨(frameWalk c env s).commit h.1,
+    h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
   note := fun h => ⟨(frameWalk c env s).note h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
 
@@ -1431,8 +1393,8 @@ theorem frameFromEvents : FrameFromEvents := by
     obtain ⟨z, hz, _⟩ := Option.map_eq_some_iff.mp ho
     have e : z.1 = o := by simpa using List.find?_some hz
     exact e ▸ (Reachability.reached reach).bound z.1 z.2 (List.mem_of_find?_eq_some hz)
-  have told := (toldWalk c env s.concerns).source (toldHost s.concerns)
-    ⟨FrameStep.Rel.refl inv, Told.refl inv.record numbered⟩ step
+  have told := ((toldWalk c env s.concerns).source (toldHost s.concerns)
+    ⟨FrameStep.Rel.refl inv, Told.refl inv.record numbered⟩ step).2
   exact ⟨told.objects, fun r no => told.scopes r fun act name e g => no act name e (gone_acts inv g)⟩
 
 end Kernel

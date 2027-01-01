@@ -117,9 +117,6 @@ SHARE-2 admits no guard that reads a one-word cell, so the header of a source's 
 machine runs headers wider than the language's. A statement with no guard
 reads no word and tests `true`. -/
 structure Atomic where
-  /-- For a guard evaluated by call rows, the caller binding that receives
-  its Boolean. The point after acquisition starts the call. -/
-  resultBinding : Option String := none
   readOnly : Bool := false
   words : List Place := []
   test : List Held → Test := fun _ => .result true

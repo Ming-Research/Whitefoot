@@ -90,48 +90,37 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
     split at run
     · cases run
     · split at run
+      · cases run
+      · rename_i reads test
+        obtain ⟨f, fs, frames⟩ := d.ok.running d.live pending
+        have len : seen.length = h.words.length := by
+          have le := List.getElem?_eq_none_iff.mp noneSeen
+          exact Nat.le_antisymm bound le
+        have selected := (localRows.2.2.2 m st f fs o h seen next true reads d.path
+          (List.mem_of_find?_eq_some d.get) mode frames len test).2
+        have origin : st.origin = f.origin := by rw [Strand.origin, frames]
+        have act := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
+        have queue := d.ok.pending
+        rw [origin, frames] at queue
+        have go : Edit m st (Strand.goto
+            { st with steps := st.steps + 1, mode := .run, holding := h.held o, readOnly := h.readOnly }
+            next) := by
+          unfold Strand.goto
+          simp only [frames]
+          exact Edit.hold d.ok frames _ _ _ (by simp [ctx]) queue
+        refine d.quiet (.emit m st.id (h.effects o ++ reads.map EvKind.access) ?_) go run
+        intro k hk
+        rcases List.mem_append.mp hk with taken | tail
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of taken
+          trivial
+        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp tail
+          left
+          have safe := d.ok.safe
+          rw [origin, ← act] at safe ⊢
+          exact d.state.roots.localTo safe (selected r hr)
       · split at run
+        · exact d.quiet (.refl m) (.atomic d.ok ctx o h [] next (by simp)) run
         · cases run
-        · split at run
-          · cases run
-          · rename_i f fs frames
-            have queue := d.ok.pending
-            simp only [Strand.origin, frames, pending] at queue
-            simp only [Strand.goto, frames, pending, Yields] at run
-            exact d.quiet (.refl m)
-              (Edit.hold d.ok frames _ _ _ _ _ _ (by simp [ctx]) queue) run
-      · split at run
-        · cases run
-        · rename_i reads test
-          obtain ⟨f, fs, frames⟩ := d.ok.running d.live pending
-          have len : seen.length = h.words.length := by
-            have le := List.getElem?_eq_none_iff.mp noneSeen
-            exact Nat.le_antisymm bound le
-          have selected := (localRows.2.2.2 m st f fs o h seen next true reads d.path
-            (List.mem_of_find?_eq_some d.get) mode frames len test).2
-          have origin : st.origin = f.origin := by rw [Strand.origin, frames]
-          have act := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
-          have queue := d.ok.pending
-          rw [origin, frames] at queue
-          have go : Edit m st (Strand.goto
-              { st with steps := st.steps + 1, mode := .run, holding := h.held o, readOnly := h.readOnly }
-              next) := by
-            unfold Strand.goto
-            simp only [frames]
-            exact Edit.hold d.ok frames _ _ _ _ _ _ (by simp [ctx]) queue
-          refine d.quiet (.emit m st.id (h.effects o ++ reads.map EvKind.access) ?_) go run
-          intro k hk
-          rcases List.mem_append.mp hk with taken | tail
-          · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of taken
-            trivial
-          · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp tail
-            left
-            have safe := d.ok.safe
-            rw [origin, ← act] at safe ⊢
-            exact d.state.roots.localTo safe (selected r hr)
-        · split at run
-          · exact d.quiet (.refl m) (.atomic d.ok ctx o h [] next (by simp)) run
-          · cases run
 
 theorem Turn.dispatch (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
     (row : st.mode = .run → st.pending = [] →

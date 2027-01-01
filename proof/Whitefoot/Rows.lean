@@ -2343,81 +2343,39 @@ def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Exce
           .ok (target, readOnly[target]? == some true)
         else .error "an atomic statement that may write a settled state beside its target"
 
-/-- A guard call runs before entry to the block, in the scope of its bindings. -/
-def guardCallPhase : Nat := 17
+/-- The phases of an atomic statement whose guard calls functions: its call
+runs at the first, and the row at the second tests what the call returned.
+Both run after the statement's point, in its exclusive hold on its objects, so
+the guard's reads come after the event of its effect [SHARE-2, SHARE-3]. -/
+def guardCallPhase : Nat := 2
 
+def guardTestPhase : Nat := 3
+
+/-- The names a guard may use: those of its statement and its bindings. -/
 def guardScope (pi : PosInfo) (pt : SourcePt) : List (String × String) :=
   boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope
 
-/-- Inline guards and returned guard calls accept exactly the same
-two nullary variants. -/
-def guardAnswer : Held → Row Bool
-  | .owned (.agg false 1 .nil) => .finish (.goto true)
-  | .owned (.agg false 0 .nil) => .finish (.goto false)
-  | _ => .outside "a guard that is no Bool"
+/-- The guard of a statement, when it calls a function. -/
+def guardCall? (prm : RowParams) (src : Source) (caller : String) (s : Tree) : Option Tree :=
+  (atomicGuard? s).filter (callsFunction prm src caller)
 
 /-- The header depends on the statement and activation. Reading the handles
 determines the target and the objects beside it independently of this test.
 The guard is read in the scope of the statement's block, so it may name each
-of the statement's bindings [SHARE-2]. -/
+of the statement's bindings [SHARE-2]. A guard that calls a function is no
+test of the header: its rows follow the statement's point. -/
 def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (pi : PosInfo) (readOnly : Bool) : Atomic :=
-  let resultBinding := (atomicGuard? pi.stmt).bind fun g =>
-    if callsFunction prm src pt.fn g then some (hiddenName "guard" pt.pos) else none
   let test : Test := match atomicGuard? pi.stmt with
     | some g =>
-      rowTest (match resultBinding with
-        | some name => .read (Place.binding act name) guardAnswer
-        | none => withExpr prm src act (guardScope pi pt) pi.fuel g guardAnswer)
+      if callsFunction prm src pt.fn g then .result true
+      else rowTest (withExpr prm src act (guardScope pi pt) pi.fuel g fun h =>
+        match h with
+        | .owned (.agg false 1 .nil) => .finish (.goto true)
+        | .owned (.agg false 0 .nil) => .finish (.goto false)
+        | _ => .outside "a guard that is no Bool")
     | none => .result true
-  { readOnly, resultBinding, test := fun _ => test }
-
-/-- Even without a typing or liveness premise, any successful decision
-of a call guard has just the read of its result binding. -/
-theorem atomicHeader_result_read {prm : RowParams} {src : Source} {pt : SourcePt}
-    {act : ActId} {pi : PosInfo} {ro : Bool} {name : String} {store : Store} {b : Bool}
-    {holding : List ObjId} {seen : List Held} {reads : List Access}
-    (selected : (atomicHeader prm src pt act pi ro).resultBinding = some name)
-    (run : evalTest holding ((atomicHeader prm src pt act pi ro).test seen) store [] =
-      .ok (b, reads)) :
-    reads = [{ kind := .read, place := Place.binding act name }] := by
-  simp only [atomicHeader] at selected
-  cases hg : atomicGuard? pi.stmt with
-  | none => simp [hg] at selected
-  | some g =>
-    rw [hg] at selected
-    simp only [atomicHeader, hg, selected, rowTest] at run
-    rw [evalTest] at run
-    split at run <;> try contradiction
-    unfold guardAnswer at run
-    split at run <;> simp only [rowTest, evalTest] at run <;> cases run <;> rfl
-
-/-- The decision reads the delivered Boolean exactly once. No argument
-or guard operand is re-evaluated at the point of effect. -/
-theorem atomicHeader_delivered {prm : RowParams} {src : Source} {pt : SourcePt}
-    {act : ActId} {pi : PosInfo} {ro : Bool} {name : String} {store : Store} {b : Bool}
-    (selected : (atomicHeader prm src pt act pi ro).resultBinding = some name)
-    (live : act ∈ store.acts)
-    (value : store.get? (Place.binding act name) = some (.owned (.bool b)))
-    (holding : List ObjId) (seen : List Held) :
-    evalTest holding ((atomicHeader prm src pt act pi ro).test seen) store [] =
-      .ok (b, [{ kind := .read, place := Place.binding act name }]) := by
-  have defined : Access.defined { kind := .read, place := Place.binding act name } store holding = true := by
-    have held : store.holds (Place.binding act name) = true := by simp [Store.holds, value]
-    have exists_ : store.placeExists (Place.binding act name) = true := by
-      change (store.acts.contains act && true && true) = true
-      simp [live]
-    simp only [Access.defined, exists_, held, Bool.or_true, Bool.true_and]
-    rfl
-  simp only [atomicHeader] at selected
-  cases hg : atomicGuard? pi.stmt with
-  | none => simp [hg] at selected
-  | some g =>
-    rw [hg] at selected
-    simp only [atomicHeader, hg, selected, rowTest]
-    rw [evalTest]
-    simp only [defined, value]
-    cases b <;> rfl
+  { readOnly, test := fun _ => test }
 
 /-- Recover the header at a point, but for the objects beside its target,
 which the row reads from the handles. A point without a header cannot begin
@@ -3004,6 +2962,26 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       else jump (enterWith f.body q 0)
     | none => .outside "a continue outside its loop"
   | "invariant_stmt", _ => jump next
+  | "atomic_stmt", 2 =>
+    match guardCall? prm src pt.fn s with
+    | some g =>
+      let resume := some (mk { pt with phase := guardTestPhase } [])
+      match callOf prm src g, instanceOf? prm src pt.fn none g with
+      | some (fn, args), _ =>
+        callRow mk prm src act (guardScope pi pt) fuel fn args [Place.binding act (hiddenName "guard" pt.pos)] resume
+      | none, some (t, args) =>
+        targetRow mk prm src act (guardScope pi pt) fuel t args (Place.binding act (hiddenName "guard" pt.pos)) resume
+      | none, none => .outside "no row at this point"
+    | none => .outside "no row at this point"
+  | "atomic_stmt", 3 =>
+    match guardCall? prm src pt.fn s, enterWith f.body pt.pos 0 with
+    | some _, some entry =>
+      .read (Place.binding act (hiddenName "guard" pt.pos)) fun h =>
+        match h with
+        | .owned (.agg false 1 .nil) => .finish (.goto (point entry))
+        | .owned (.agg false 0 .nil) => .outside whyFalseGuard
+        | _ => .outside "a guard that is no Bool"
+    | _, _ => .outside "no row at this point"
   | "atomic_stmt", _ =>
     -- The statement reads its handles in the order written, binds for each a
     -- reference to the whole state of the object it names, and begins on its
@@ -3014,26 +2992,18 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | .error why, _ => .outside why
     | .ok _, none => .outside "an atomic statement whose block goes nowhere"
     | .ok (k, readOnly), some entry =>
-      let header := atomicHeader prm src pt act pi readOnly
-      if pt.phase == guardCallPhase then
-        match atomicGuard? s, header.resultBinding with
-        | some g, some name =>
-          let dest := Place.binding act name
-          let resume := some (point entry)
-          let bound := guardScope pi pt
-          match callOf prm src g, instanceOf? prm src pt.fn none g with
-          | some (fn, args), _ => callRow mk prm src act bound fuel fn args [dest] resume
-          | _, some (t, args) => targetRow mk prm src act bound fuel t args dest resume
-          | _, _ => .outside "a guard call without a target"
-        | _, _ => .outside "a guard call without a result binding"
-      else
-      let first := if header.resultBinding.isSome then mk { pt with phase := guardCallPhase } [] else point entry
       withHandles prm src act scope fuel (targets.map (·.2)) fun os =>
         match os[k]? with
         | some o =>
           writeAll ((targets.zip os).map fun t =>
               (Place.binding act (binderName t.1.1 (pt.pos ++ [0])), .ref ⟨.state t.2, []⟩))
-            (.finish (.atomicBegin o { header with beside := os.eraseIdx k } first))
+            (match guardCall? prm src pt.fn s with
+            | some _ =>
+              .finish (.atomicBegin o { atomicHeader prm src pt act pi readOnly with beside := os.eraseIdx k }
+                (mk { pt with phase := guardCallPhase } []))
+            | none =>
+              .finish (.atomicBegin o { atomicHeader prm src pt act pi readOnly with beside := os.eraseIdx k }
+                (point entry)))
         | none => .outside "an atomic statement that names no handle"
   | _, _ => .outside "no row at this point"
 

@@ -104,7 +104,7 @@ theorem realizes {m : Machine SourcePt}
       · exact ⟨reach, .refl _⟩
     obtain ⟨_, ex⟩ := execution_of_reaches route.1
     exact (joint localSteps (rules.code sound) ex
-      (none_.before route.1 route.2)).outgoing.1
+      (fun x mem => none_ x (members_of_reaches route.1 route.2 mem))).outgoing.1
   refine ⟨checks.accepted, checks.formed, checks.apart, checks.calls, checks.tails, checks.cover,
     checks.writes, checks.refs, checks.names, ⟨checks.point, entry⟩, checks.arguments,
     fun u hu => (turn u hu).rows, ⟨fun u hu => (turn u hu).walks, fun u hu => (turn u hu).host⟩,
@@ -112,9 +112,9 @@ theorem realizes {m : Machine SourcePt}
   · rintro u v source ⟨startU, taken, rest⟩
     obtain ⟨ys, ex⟩ := execution_of_reaches startU
     have earlier : NoneTaken u :=
-      none_.before startU (.step u v m source taken rest)
+      fun x mem => none_ x (members_of_reaches startU (.step u v m source taken rest) mem)
     exact carries u ys source v ex (joint localSteps (rules.code sound) ex earlier).outgoing taken
-      (none_.before (startU.tail taken) rest)
+      (fun x mem => none_ x (members_of_reaches (startU.tail taken) rest mem))
 
 #print axioms coverage
 #print axioms separation

@@ -1082,25 +1082,15 @@ private theorem atomicInv {st : Strand P} {o : ObjId} {hdr : Atomic} {seen : Lis
     exact h.finish b l (emit _ _) _ rfl fl fs (by simp [empty])
   · split at step <;> try contradiction
     split at step
+    · contradiction
+    · cases step
+      refine h.finish b l (emit _ _) _ (gotoId _ _)
+        (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
+      unfold Strand.goto
+      split <;> simp [empty]
     · split at step <;> try contradiction
-      split at step <;> try contradiction
       cases step
-      refine h.finish b l (.refl _) _ (gotoId _ _)
-        (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) ?_ ?_
-      · apply framesGoto
-        exact fs
-      · unfold Strand.goto
-        split <;> simp [empty]
-    · split at step
-      · contradiction
-      · cases step
-        refine h.finish b l (emit _ _) _ (gotoId _ _)
-          (fun k hk tk => by rw [gotoMember]; exact fl k hk tk) (framesGoto fs) ?_
-        unfold Strand.goto
-        split <;> simp [empty]
-      · split at step <;> try contradiction
-        cases step
-        exact h.finish b l (.refl _) _ rfl fl fs (by simp [empty])
+      exact h.finish b l (.refl _) _ rfl fl fs (by simp [empty])
 
 variable [Code C P] {c : C} {env : Env}
 
@@ -2049,10 +2039,10 @@ private theorem retOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     | ok w =>
       dsimp only at step
       have eq : n = w.setStrand { st with frames := g :: rest } := by
-        simp only [resumeCaller, member, Bool.not_true, Bool.false_and, Bool.false_eq_true,
-          ↓reduceIte] at step ⊢
         repeat' split at step
-        all_goals cases step <;> rfl
+        all_goals first
+          | (cases step; done)
+          | (cases step; rfl)
       subst eq
       refine popOutput run hw ?_
       intro x hx

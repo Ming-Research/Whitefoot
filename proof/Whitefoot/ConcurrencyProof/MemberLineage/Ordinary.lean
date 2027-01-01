@@ -105,11 +105,9 @@ theorem Edit.atomic (h : Sound m st) (ctx : st.member = false) (o : ObjId)
 
 theorem Edit.hold (h : Sound m st) (frames : st.frames = f :: fs)
     (holding : List ObjId) (ro : Bool) (next : P)
-    (attempt : Option (GuardAttempt P)) (states : Option (List (Option Held))) (turn : Option Nat)
     (empty : st.member = true → holding = []) (queue : Queue f.origin ((f :: fs).map Frame.act) ps) :
     Edit m st { st with
       steps := st.steps + 1, mode := .run, pending := ps, holding := holding, readOnly := ro,
-      attempt := attempt, waitStates := states, waitTurn := turn,
       frames := { f with point := next } :: fs } := by
   have go := (Edit.go h frames next queue).sound
   refine ⟨⟨rfl, rfl, fun e => e, ?_, rfl⟩, h.used, h.windowOwners, h.result, h.redirects, h.within, empty,

@@ -358,7 +358,7 @@ theorem callsOnPrefixes (B : CallBasis prog c r e tc pr vm nodeOf val)
     intro le
     have before := fun q (lt : q < j) => ih q lt (Nat.le_trans (Nat.le_of_lt lt) le)
     exact callsStep B (path.cut le).run
-      (ordered.before (path.cut le).reaches (path.run.reaches le (Nat.le_refl _)))
+      (fun y hy => ordered y (members_of_reaches (path.cut le).reaches (path.run.reaches le (Nat.le_refl _)) hy))
       before (arrive j le before)
 
 /-- A newly framed activation identifies the selected source, even when
@@ -384,7 +384,7 @@ theorem beginningSource {sources : Nat → StepSource} (path : SelectedPrefix c 
     · apply Classical.byContradiction
       intro ne
       rw [own] at found
-      have eq := Option.some.inj (found.symm.trans (StrandSteps.otherFound reach step here ne found))
+      have eq := Option.some.inj (found.symm.trans (StrandSteps.otherKeeps reach step here ne))
       subst y
       obtain ⟨h, hh, e⟩ := mem_framed.mp ha
       exact b.fresh st (List.mem_of_find?_eq_some here) h hh e

@@ -30,7 +30,7 @@ variable {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {u n : Mac
 /-- The numbering of a path says nothing of the step a strand would take at its
 end. -/
 theorem cleared (reach : Reaches c env (Machine.start c) u) (path : StepPath (Timed c env extra) u n)
-    (limit : NoneTaken n) (live : n.ended = none) (found : n.strand? s = some st) :
+    (live : n.ended = none) (found : n.strand? s = some st) :
     StepPath (Timed c env (fun t k => if t = s ∧ k = st.steps then 0 else extra t k)) u n := by
   have forget : ∀ {a b : Machine P}, StepPath (Timed c env extra) a b → Reaches c env a b := by
     intro a b p
@@ -40,7 +40,7 @@ theorem cleared (reach : Reaches c env (Machine.start c) u) (path : StepPath (Ti
   induction path with
   | refl => exact .refl _
   | step a b d src first rest ih =>
-    refine .step a b d src ⟨first.1, ?_⟩ (ih (reach.tail first.1) limit live found)
+    refine .step a b d src ⟨first.1, ?_⟩ (ih (reach.tail first.1) live found)
     intro t eq x look
     have ne : ¬ (t = s ∧ x.steps = st.steps) := by
       rintro ⟨here, same⟩
@@ -50,7 +50,7 @@ theorem cleared (reach : Reaches c env (Machine.start c) u) (path : StepPath (Ti
         rcases StrandSteps.ownCount (s := s) reach first.1 look with done | ⟨y, there, inc⟩
         · exact .inl done
         · exact .inr ⟨y, there, by omega⟩
-      rcases counted_along (reach.tail first.1) (forget rest) limit past with done | ⟨y, there, lt⟩
+      rcases counted_along (reach.tail first.1) (forget rest) past with done | ⟨y, there, lt⟩
       · rw [live] at done
         cases done
       · obtain rfl := Option.some.inj (found.symm.trans there)

@@ -1030,6 +1030,22 @@ private theorem stateWrites {s : Tree} (h : s.Clean) {act : ActId} {pos : SPos} 
 private theorem spawnedOf {s : Tree} {x : String} {ck : List Tree} (e : spawnBinding? s = some (x, ck))
     (h : s.Clean) : OpenName x := spawned h e
 
+/-- The scope of a guard is of plain names, and the guard of a clean
+statement is clean. -/
+private theorem guard_scope {pi : PosInfo} {pt : SourcePt} (h : pi.stmt.Clean) (hs : ScopePlain pi.scope) :
+    ScopePlain (guardScope pi pt) := ScopePlain.append (SourceNames.boundIn h 0 _) hs
+
+private theorem guard_clean {caller : String} {s g : Tree} (e : guardCall? prm src caller s = some g) (h : s.Clean) :
+    g.Clean := by
+  have guard : atomicGuard? s = some g := (Option.filter_eq_some_iff.mp e).1
+  unfold atomicGuard? at guard
+  split at guard
+  · rename_i w g' rest eq
+    cases guard
+    have mem : g ∈ s.stmt.kids := (List.dropWhile_sublist _).subset (by rw [eq]; simp)
+    exact kid (SourceNames.stmt h) mem
+  · cases guard
+
 /-! The side conditions of the walk below. A name the table makes for itself
 is a string built from a position, so comparing two of them by unfolding is
 costly: each condition is first tried without unfolding. -/
@@ -1159,10 +1175,16 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     | (with_reducible refine plain_callRow hs ?_ ?_
        · exact call fns (by lightly assumption) (by tree_clean)
        · dests_plain)
+    | (with_reducible refine plain_callRow (guard_scope hc hs) ?_ ?_
+       · exact call fns (by lightly assumption) (guard_clean (by assumption) hc)
+       · exact oneDest (by place_plain))
     | (with_reducible refine plain_updateRow hs ?_
        exact update fns hc (by lightly assumption))
     | with_reducible exact plain_tailRow rd hf hs
     | (with_reducible refine plain_targetRow hs ?_ ?_
+       · target_plain rd
+       · place_plain)
+    | (with_reducible refine plain_targetRow (guard_scope hc hs) ?_ ?_
        · target_plain rd
        · place_plain)
     | (with_reducible refine plain_startTargetRow hs ?_ ?_
