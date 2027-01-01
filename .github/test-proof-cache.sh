@@ -226,6 +226,12 @@ section
 local instance (priority := high) detourCoe : Coe (Option (Fin 3)) Nat := ⟨fun _ => 7⟩
 theorem detourCoe_changed (n : Fin 3) : (n : Nat) = 7 := rfl
 end
+-- The library coerces `Fin n` to Int through Nat for every n. This leads from that
+-- Nat through an Option, so the way it changes has an open parameter.
+section
+local instance detourFin : Coe (Option Nat) Int := ⟨fun _ => 7⟩
+theorem detourFin_changed (n : Fin 3) : (n : Int) = 7 := rfl
+end
 end Hidden
 -- The library makes these from one instance for each component, and has none for
 -- the second component, so they replace nothing.
@@ -240,10 +246,20 @@ instance pairText {α : Type} [ToString α] : ToString (Nat × Tree α) := ⟨fu
 -- The library lifts nothing else through Option into this monad.
 instance liftNew : MonadLift Option (ReaderT Q (StateT Nat (Except String))) :=
   ⟨fun | some a => pure a | none => throw "none"⟩
+-- Each leads a search of the library another way, to the same value.
+section
+local instance optionValue : Coe (Option Nat) Int := ⟨fun x => x.getD 0⟩
+example (n : Fin 3) : (n : Int) = ((n : Nat) : Int) := rfl
+end
+section
+local instance sameState : MonadLift (OptionT (StateM Nat)) (ExceptT Unit (StateM Nat)) :=
+  ⟨fun x s => match x s with | (some a, s) => (.ok a, s) | (none, s) => (.error (), s)⟩
+example : ((get : ExceptT Unit (StateM Nat) Nat).run.run 1).1 = .ok 1 := rfl
+end
 end Lacking
 LEAN
 replaced=(otherMember otherElement otherState otherReader liftTwo liftAny functorTwo anyProp rowHash
-    elementUniverse sortUniverse sortAny detour detourState detourFunctor detourGet detourCoe)
+    elementUniverse sortUniverse sortAny detour detourState detourFunctor detourGet detourCoe detourFin)
 {
     echo 'import Whitefoot'
     echo 'def ordinary := (1 : Nat)'
@@ -256,7 +272,7 @@ cat result
 for name in "${replaced[@]}"; do
     grep -qF "prohibited Whitefoot Hidden.$name " result || { echo "not rejected: Hidden.$name"; failed=1; }
 done
-for name in pairDefault pairHash pairText liftNew; do
+for name in pairDefault pairHash pairText liftNew optionValue sameState; do
     if grep -qF "prohibited Whitefoot Lacking.$name " result; then echo "rejected, but replaces nothing: Lacking.$name"; failed=1; fi
 done
 exit "$failed"
