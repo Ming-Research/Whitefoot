@@ -187,6 +187,7 @@ structure Effects : Prop where
   constants : constantsHeld (R.cells i.src) (R.bodies i.src)
     (Machine.start i.code : Machine SourcePt).store = true
   attempts : RaceFreeRuns i.code i.env → RowsAttemptTheirNode (i.real d)
+  exchanges : RaceFreeRuns i.code i.env → ExchangesAtTheirEvents (i.real d)
   keys : RaceFreeRuns i.code i.env →
     KeysFollowTheirNode i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src)
       d.nodes d.types d.ownVal d.keyOrigins
@@ -400,6 +401,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       counted := a.counted
       constants := a.constants
       attempts := a.attempts
+      exchanges := a.exchanges
       keys := a.keys
       borrows := a.borrows
       headers := a.headers

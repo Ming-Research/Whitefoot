@@ -45,7 +45,7 @@ theorem exchange_starts_cover {s : Store} {idx : String → Option Int} {ty : σ
 
 /-- A place that steps lead to lies below no word. -/
 theorem exchange_anchor {s : Store} (led : HeldReferences.Reached σ s A p tp) {y : Place × σ.Ty}
-    (placed : Placed σ s A y) (over : y.1.covers p = true) : A y.1 y.2 := by
+    (placed : HeldReferences.Placed σ s A y) (over : y.1.covers p = true) : A y.1 y.2 := by
   rcases placed with one | word
   · exact one
   · exact (Bool.eq_false_iff.1 (word.beside _ _ led) over).elim
@@ -101,10 +101,10 @@ theorem exchange_child_clear (laws : StateLaws σ) (al : Aligned σ a.store A)
       cases at'.symm.trans at0
       cases refers.symm.trans elem
       have same : r = tail := List.append_cancel_left (congrArg Place.path (eq.symm.trans qe))
-      refine ⟨X, t', atX, same ▸ walkX, placed (e', _) ?_ over
+      refine ⟨X, t', atX, same ▸ walkX, placed (e, _) ?_ over
         (.inr ⟨rb, es, ks, x, n, rest, rfl, rfl, index, at'⟩)⟩
       exact List.mem_flatMap.2 ⟨_, by rw [refers]; exact List.mem_singleton.2 rfl,
-        List.mem_map.2 ⟨e', List.mem_of_getElem? at', rfl⟩⟩
+        List.mem_map.2 ⟨e, List.mem_of_getElem? at', rfl⟩⟩
   obtain ⟨d', eq, way⟩ := aligned_leads laws al known led over
   have same : d' = d := List.append_cancel_left (congrArg Place.path (eq.symm.trans pe))
   rw [same, tagsAt_owned atX] at way
@@ -156,7 +156,7 @@ theorem exchange_capture_types (laws : StateLaws σ) (al : Aligned σ a.store A)
     have below : t.capture.below = way := by rw [capture]; rfl
     rw [source, below] at found ⊢
     refine exchange_child_clear laws al led loc lands found (by rw [memo]; exact held) refers
-      (by rw [memo]; exact selected_join first typed sel got) got ?_ safe
+      (by rw [memo]; exact FormsProof.selected_join first typed sel got) got ?_ safe
     intro y mem over start
     rw [memo] at start
     exact exchange_anchor led (settled.source par way sty c capture refers held y mem
@@ -209,7 +209,7 @@ theorem exchange_plain_address (laws : StateLaws σ) (wf : S.WellFormed = true) 
   obtain ⟨q0, ks, rfl, leads, first⟩ := parts
   obtain ⟨rty', typed, same⟩ := (Option.any_eq_true _ _).1 leads
   rw [← laws.same_ty _ _ same] at typed
-  have whole := selected_join first typed sel got
+  have whole := FormsProof.selected_join first typed sel got
   have known : ∀ y ∈ parent.typedPlaces ty, y.1.covers p = true →
       ExchangeStarts (contentIndex (evalAll σ v S)) (t.path ++ rest) parent y.1 → A y.1 y.2 := by
     intro y mem over start
