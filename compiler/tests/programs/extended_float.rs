@@ -99,20 +99,6 @@ fn extended_numbers_agree_with_the_exact_rational_oracle() {
     });
 }
 
-/// TEMPORARY: the part of the library test whose families are new or extended.
-#[test]
-fn the_added_families_agree_with_the_exact_rational_oracle() {
-    let directory = fixture_directory();
-    let families = ["corners", "redis", "rounding", "text_corners", "windows"];
-    let mut arguments = vec!["generate".as_ref(), directory.path().as_os_str()];
-    arguments.extend(families.map(std::ffi::OsStr::new));
-    run_oracle(&arguments);
-    let program = build_program(&compile_program("extended_float/driver.wf"));
-    for family in families {
-        compare_family(&program, directory.path(), family);
-    }
-}
-
 /// Answers one family's requests with the driver and compares every reply.
 fn compare_family(program: &CompiledProgram, directory: &Path, family: &str) {
     let (asked, expected) = requests_and_replies(directory, family);
