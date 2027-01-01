@@ -12,6 +12,7 @@ public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.EdgeReleases
+public import Whitefoot.OwnProofs.BoundValues
 public import Whitefoot.OwnProofs.StackOrder
 public import Whitefoot.OwnProofs.ExitGuards
 public import Whitefoot.OwnProofs.Cover
@@ -524,6 +525,35 @@ theorem ReturnSeparation.of_return {C P Ty : Type} [Code C P] [DecidableEq Ty]
   simp
 
 #print axioms ReturnSeparation.of_return
+
+/-- Only the node at this return, with the widths used to compare
+this execution, needs a check after a leading decision. -/
+def DecisionEndsAt {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (Q : SeqRun C P Ty) (a : Machine P) (g : Frame P) : Prop :=
+  ∀ fn j (b : Body Ty) (node : Node Ty) input,
+    Q.nodeOf g.point = some (fn, j) → Q.prog[fn]? = some b →
+    b.nodes[j]? = some node → Q.stateAt fn j = some input →
+    ∀ h claim post, node.evs = .decide h claim :: post →
+      let c := ctxAt Q.tc (Q.pr fn) b j
+      nodeAccessesFrom (keyWidths (Q.val a g)) c 1 (evStep c input (.decide h claim)).1 post = []
+
+theorem ReturnSeparation.of_running {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {Q : SeqRun C P Ty} {a : Machine P} {st : Strand P} {g : Frame P}
+    {t : Store} {es : List RowEvent} {K : Machine P → Prop} {v w : Machine SourcePt}
+    (reach : Q.ReachedWith K a) (run : Q.Running a s st g)
+    (res : Q.result a st g = .ok t es (.ret rs)) (tail : DecisionEndsAt Q a g) :
+    ReturnSeparation n v w s es := by
+  refine BoundValues.whole_row reach run res fun d hQ ha hst hg ht he => ?_
+  subst hQ ha hst hg ht he
+  have actual := d.result
+  rw [d.starts] at actual
+  unfold Realized.result at res
+  have ret := (RowResult.ok.inj (actual.symm.trans res)).2.2
+  exact ReturnSeparation.of_return d ret
+    (tail d.fn d.j d.b d.node d.input d.point d.body
+      (d.atWhole.trans (congrArg some d.full)) d.state)
+
+#print axioms ReturnSeparation.of_running
 
 /-- Both rows access the first place on which their input stores
 disagree. A conflicting write unordered with that prefix would

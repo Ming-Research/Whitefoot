@@ -7,6 +7,7 @@ public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.HostPrefix
+public import Whitefoot.SafetyProof.SelectedLanding
 
 /-! # Validity at the last machine or moment of a walk
 
@@ -229,6 +230,36 @@ structure MemberReturns (R : Reader) (src : SourceProgram)
       .ok t evs (.ret rs) → atEnd = n.afterRow s t evs →
     ∀ v w ys, w :: v :: ys <:+ m :: xs → StillRunning s under (n :: later) (v :: ys) →
     w.strand? s ≠ v.strand? s → ReturnSeparation n v w s evs
+
+/-- Use the return row in the strict past, even if the next step
+was by another strand. No ownership facts at the current machine
+or at the eventual replay are needed. -/
+theorem MemberReturns.of_earlier {env : Env} {start : EntryStart} {received : start.Formed}
+    (wit : Witness R) {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {limit : Nat}
+    (earlier :
+      letI := R.bodyTypes src
+      let Q := (wit.realized src env start received).selected ms ss limit
+      ∀ u n later, u :: n :: later <:+ xs → u.strand? s = n.strand? s →
+        ∀ under k rs atEnd, FrameReturns R src (n :: later) s under n later k rs atEnd →
+        Q.Arrived n ∧ Q.RealizesAt n ∧ DecisionEndsAt Q n k) :
+    MemberReturns R src m xs s f := by
+  letI := R.bodyTypes src
+  let Q := (wit.realized src env start received).selected ms ss limit
+  constructor
+  intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
+    under k rs ret t evs ran _ v w ys _ _ _
+  subst prior
+  obtain ⟨arrived, row, tail⟩ := earlier u n later prev same under k rs atEnd ret
+  have reach : Q.ReachedWith (fun _ => True) n :=
+    arrived.source row trivial (fun _ _ _ _ _ _ => trivial)
+  obtain ⟨live, st, lookup, _, pending, mode, fs, frames⟩ := ret.ready
+  have eqSt := Option.some.inj (lookup.symm.trans ret.running)
+  subst st
+  have run : Q.Running n s under k :=
+    ⟨⟨reach.2.2.1, rfl, fun _ _ _ _ _ => rfl⟩, live, ret.running, pending, mode, fs, frames⟩
+  exact ReturnSeparation.of_running reach run (rs := rs) (t := t) ran tail
+
+#print axioms MemberReturns.of_earlier
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: xs))
