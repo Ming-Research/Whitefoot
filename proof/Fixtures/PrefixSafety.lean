@@ -117,7 +117,7 @@ theorem retainedScalar (b : Body Ty) (params : b.params = [])
 /-- The older premise of the entry, that each initial object is a shared
 one, excludes this start. `TrustedStarts.scalar_realized` gives the present
 `EntryRealized` of it, which takes each object's own kind. -/
-theorem noScalarEntry : ¬ ∀ i x, (retained false).objects[i]? = some x → x.kind = .shared := by
+theorem noScalarEntry : ¬ ∀ (i : Nat) (x : StartObject), (retained false).objects[i]? = some x → x.kind = .shared := by
   intro every
   let obj : StartObject := ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
   have kind : ObjKind.frozen = .shared := every 0 obj rfl
