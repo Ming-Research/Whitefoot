@@ -717,6 +717,7 @@ import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
+import Fixtures.OuterRangeWrites
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
 import Fixtures.ConstantInvariants

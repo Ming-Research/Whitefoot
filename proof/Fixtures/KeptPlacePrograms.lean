@@ -1,22 +1,16 @@
 import Fixtures.ProgramCalls
 import Whitefoot.ReadProgram.Parallel.Defs
 
-/-! Source controls for OWN-7, REF-1 and the conditional calls of #2445.
+/-! Source controls for REF-1 and the conditional calls of #2445.
 State failures and ownership failures are checked separately. -/
 
 namespace Kernel.ReadProgram.Fixtures.KeptPlacePrograms
-
-private def held := [("state", "invariant held: v[0_u64] is Held;")]
-
-#eval judged "1a" (processBundle (include_str "../../research/investigations/kept-place-facts/programs/1a-original.wf")) held
-#eval judged "1c" (processBundle (include_str "../../research/investigations/kept-place-facts/programs/1c-join-no-nesting.wf")) []
-#eval judged "1e" (processBundle (include_str "../../research/investigations/kept-place-facts/programs/1e-one-range-element.wf")) held
 
 private def payload := include_str "../../research/investigations/kept-place-facts/programs/3d-direct-payload-write.wf"
 
 local instance : DecidableEq Ty := Ty.decEq
 
-private def reselected (text : String) : IO Unit := do
+private def reselected (text expectedLine : String) : IO Unit := do
   let src := processBundle text
   let b := builtOf given src
   let o := outerOf b
@@ -34,7 +28,7 @@ private def reselected (text : String) : IO Unit := do
   let states := refused src
   let unread := unreadSource given src ++ b.unread o (selectedOf b)
   unless issues.map (·.1) == ["REF-1"] &&
-      issues.all (fun x => x.2.1 == some "let last = &b.side.Held.cells[2_u64];") &&
+      issues.all (fun x => x.2.1 == some expectedLine) &&
       states.isEmpty && unread.isEmpty do
     throw (IO.userError s!"3d: {reprStr issues}, {states}, {reprStr unread}")
 
@@ -53,8 +47,15 @@ private def saved (text : String) : IO Unit := do
   unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do
     throw (IO.userError s!"3d: {reprStr (r.unread.map (·.form))} {reprStr issues} {states}")
 
-#eval reselected payload
+#eval reselected payload "let last = &b.side.Held.cells[2_u64];"
 #eval saved (payload.replace "&b.side.Held.cells[2_u64]" "&p^[2_u64]")
+
+-- Writing through the selected binder leaves the binder usable, but
+-- does not authorize selecting the same payload again from the root.
+private def overwritten := include_str "../../tests/conformance/cases/ref1-neg-body-payload-field-written.wf"
+
+#eval reselected overwritten "let direct = cell^.Some.value;"
+#eval saved (overwritten.replace "let direct = cell^.Some.value;" "let direct = inner^;")
 
 private def explain : Obligation → String
   | .holds .requirement i _ _ => s!"requirement {i}"

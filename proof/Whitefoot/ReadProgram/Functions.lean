@@ -89,7 +89,12 @@ theorem FunctionInput.failure_origin {ps : Points} (a : FunctionInput ps) (issue
     (pt : Option SourcePt) :
     (issue, pt) ∈ a.failures ↔ issue ∈ a.points.flow.analysis.rejections ∧
       ps.sourcePoint a.number issue.node = pt := by
-  simp [failures]
+  simp only [failures, List.mem_map, Prod.mk.injEq]
+  constructor
+  · rintro ⟨other, member, rfl, located⟩
+    exact ⟨member, located⟩
+  · rintro ⟨member, located⟩
+    exact ⟨issue, member, rfl, located⟩
 
 /-- A call's ordinal in the record selects the corresponding occurrence
 in the shared numbering. Only its location and event offset come from
