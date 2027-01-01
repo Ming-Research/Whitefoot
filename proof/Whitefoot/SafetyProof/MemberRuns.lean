@@ -252,6 +252,174 @@ theorem next (G : RunGround prm src f ms derive D row alive base bound) {loop : 
 
 end MemberRun
 
+/-- One point between edges. Its loop stack records the latest header
+arrivals. No prior run or interpretation of the state is part of a cut. -/
+structure EdgeCut (src : Source) where
+  point : SPt
+  arrival : ArrivalAt (siteStateSetting src)
+  prior : SValuation → Prop
+  loops : List (OpenLoop src)
+
+/-- The local evidence consumed by each member edge. In particular a
+back edge asks for readings conditional on preservation, and does not
+itself assert that the loop has preserved anything. -/
+inductive MemberEdge (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry) (alive : String → Prop)
+    (id : ActId) (base : Option (Entered src)) : EdgeCut src → EdgeCut src → Prop where
+  | leave {p a prior loop loops} : MemberEdge prm src f ms derive D row alive id base
+      ⟨p, a, prior, loop :: loops⟩ ⟨p, a, prior, loops⟩
+  | step {p r : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior out : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      {acts : List (Act (siteStateSetting src))} (inside : r ∈ (soloCode prm src f ms).order)
+      (into : SymCode.into (soloCode prm src f ms) r = .step p acts) (look : codeAt prm src f ms derive p = some st)
+      (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+      (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loops⟩
+        ⟨r, b, out, loops⟩
+  | invariant {p r : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior out : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      {acts : List (Act (siteStateSetting src))} {inv : LocalInvariant} {site : String}
+      (inside : r ∈ (soloCode prm src f ms).order)
+      (into : SymCode.into (soloCode prm src f ms) r = .invariant p acts inv site)
+      (look : codeAt prm src f ms derive p = some st) (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+      (apart : (siteActs st acts).bindingsApart (Stated.rel inv.rel).names = true)
+      (available : ReadsAvailable _ (siteActs st acts) b [.rel inv.rel] out)
+      (held : ReadsHeld _ (siteActs st acts) b ((siteActs st acts).readsFor [.rel inv.rel]))
+      (tracked : ClauseSelections (siteActs st acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+        (TracksSelection row alive (siteActs st acts)))
+      (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loops⟩
+        ⟨r, b, (FromInput (siteActs st acts) b out), loops⟩
+  | join {p r : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior out : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      {acts : List (Act (siteStateSetting src))} {j : String} {fork : SPt} {fs : SiteState src}
+      {inputs : List (SPt × List (Act (siteStateSetting src)))} {sts : List (SiteState src)} {i : Nat}
+      (inside : r ∈ (soloCode prm src f ms).order) (into : SymCode.into (soloCode prm src f ms) r = .join j fork inputs)
+      (atFork : codeAt prm src f ms derive fork = some fs)
+      (states : edgeStates (soloCode prm src f ms) derive inputs = some sts) (formed : joinFormed j fs sts = true)
+      (wfs : ∀ s ∈ sts, s.WellFormed = true) (rooted : ∀ s ∈ sts, s.knownRooted = true)
+      (selected : inputs[i]? = some (p, acts)) (look : codeAt prm src f ms derive p = some st)
+      (free : (siteActs st acts).namesJoin j = false) (held : ∀ m, base = some m → m.region r)
+      (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+      (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loops⟩
+        ⟨r, joinArrival b j i,
+          (fun w => ∃ v, out v ∧ CoversUnder _ (siteActs st acts) b v ∧ w = v.atJoin (siteActs st acts) b j i), loops⟩
+  | returned {p r : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior out : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      {a1 a2 : ArrivalAt (siteStateSetting src)} {args : SValuation → Prop}
+      {before after : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+      {params : List (RootEntry (siteRelSetting src))} {result : RootEntry (siteRelSetting src)}
+      (inside : r ∈ (soloCode prm src f ms).order)
+      (into : SymCode.into (soloCode prm src f ms) r = .continuation p before info after)
+      (look : codeAt prm src f ms derive p = some st)
+      (edge : SiteSteps.SiteEdge row id st before a a1 prior args) (formed : info.formedIn (siteActs st before) = true)
+      (back : ∀ v, args v → CoversUnder _ (siteActs st before) a1 v →
+        CallReturned _ (siteActs st before) info v a1 a2 params result ∧ ReturnArgs _ (siteActs st before) info v params ∧
+          ReturnCuts row alive (siteActs st before) info v a1 a2)
+      (promised : ResultEntry _ info result ∧
+        PostconditionsAtReturn _ info (returnFrame _ params result a1.store a2.store a2.history) ∧
+        InvariantsAtReturn _ info (returnFrame _ params result a1.store a2.store a2.history))
+      (finish : SiteSteps.SiteEdge row id (callContinuation _ (siteActs st before) info) after a2 b
+        (FromCall (siteActs st before) info a1 a2 result.held args) out)
+      (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loops⟩
+        ⟨r, b, out, loops⟩
+  | others {p : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      (look : codeAt prm src f ms derive p = some st) (entry : b.entry = a.entry) (place : b.place = a.place)
+      (took : b.took = a.took)
+      (away : ∀ st, codeAt prm src f ms derive p = some st → ∀ v, prior v → CoversUnder _ st a v →
+        Untouched _ st v a b) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loops⟩
+        ⟨p, b, (fun v => prior v ∧ ∀ st, codeAt prm src f ms derive p = some st → CoversUnder _ st a v), loops⟩
+  | enter {p r : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior out : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {H : SiteState src}
+      (inside : r ∈ (soloCode prm src f ms).order)
+      (into : SymCode.into (soloCode prm src f ms) r = .header p acts info) (clear : Clear f.name ms r)
+      (judged : ∀ x, x = r ∨ BodyOf prm src f r x → D x) (look : codeAt prm src f ms derive p = some st)
+      (at_ : codeAt prm src f ms derive r = some H) (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+      (formed : HeaderFormed derive (siteActs st acts) info (nextStates (soloCode prm src f ms) derive r))
+      (binder : BinderHolds _ info (siteActs st acts) b false)
+      (asked : ReadsHeld _ (siteActs st acts) b ((siteActs st acts).valueReads info.endpoints) ∧
+        VisitReads row alive derive (siteActs st acts) (siteActs st acts) (baseBatchState (siteActs st acts) info) info
+          (nextStates (soloCode prm src f ms) derive r) b out
+          ((baseBatchState (siteActs st acts) info).readsFor info.stated))
+      (within : ∀ loop ∈ loops, BodyOf prm src f loop.point r) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loops⟩
+        ⟨r, b,
+          (FromHeader (siteActs st acts) (siteActs st acts) info b out),
+          (⟨r, siteActs st acts, info, b, FromHeader (siteActs st acts) (siteActs st acts) info b out⟩ :: loops)⟩
+  | next {p : SPt} {a b : ArrivalAt (siteStateSetting src)}
+      {prior out : SValuation → Prop} {loops : List (OpenLoop src)} {st : SiteState src}
+      {acts : List (Act (siteStateSetting src))} {loop : OpenLoop src}
+      (mem : (p, acts) ∈ SymCode.nextInputs (soloCode prm src f ms) loop.point)
+      (look : codeAt prm src f ms derive p = some st) (edge : SiteSteps.SiteEdge row id st acts a b prior out)
+      (names : ∀ t ∈ nextStates (soloCode prm src f ms) derive loop.point, ∀ y ∈ loop.info.endpoints,
+        t.names.lookup y = loop.enter.names.lookup y)
+      (live : ∀ c, loop.info.counted = some c → RootLive _ (siteActs st acts) b c.next false)
+      (asked : UnwrittenKept _ loop.enter loop.info loop.at_ b → BinderHolds _ loop.info loop.enter b true →
+        (∀ v, out v → CoversUnder _ (siteActs st acts) b v →
+          ∃ u a0 v0, FromFirst loop.enter loop.info a0 v0 loop.at_ u ∧ KeepsInputs loop.enter u v) →
+        VisitReads row alive derive loop.enter (siteActs st acts) (nextBatchState (siteActs st acts) loop.info) loop.info
+          (nextStates (soloCode prm src f ms) derive loop.point) b out
+          ((nextBatchState (siteActs st acts) loop.info).readsFor loop.info.stated ++
+            (nextBatchState (siteActs st acts) loop.info).valueReads loop.info.endpoints)) :
+      MemberEdge prm src f ms derive D row alive id base ⟨p, a, prior, loop :: loops⟩
+        ⟨loop.point, b,
+          (FromHeader loop.enter (siteActs st acts) loop.info b out),
+          ({ loop with at_ := b, last := FromHeader loop.enter (siteActs st acts) loop.info b out } :: loops)⟩
+
+variable {row : List RowEntry} {alive : String → Prop} {id : ActId} {base : Option (Entered src)}
+  {bound : List (String × Owned)} {x y : EdgeCut src}
+
+def EdgeCut.Reached (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry) (alive : String → Prop)
+    (id : ActId) (base : Option (Entered src)) (x : EdgeCut src) : Prop :=
+  MemberRun prm src f ms derive D row alive id base x.point x.arrival x.prior x.loops
+
+theorem MemberEdge.advance (G : RunGround prm src f ms derive D row alive base bound)
+    (edge : MemberEdge prm src f ms derive D row alive id base x y)
+    (h : x.Reached prm f ms derive D row alive id base) :
+    y.Reached prm f ms derive D row alive id base := by
+  cases edge with
+  | leave => exact MemberRun.leave h
+  | step inside into look edge within =>
+    exact MemberRun.step G h inside into look edge within
+  | invariant inside into look edge apart available held tracked within =>
+    exact MemberRun.invariant G h inside into look edge apart available held tracked within
+  | join inside into atFork states formed wfs rooted selected look free held edge within =>
+    exact MemberRun.join G h inside into atFork states formed wfs rooted selected look free held edge within
+  | returned inside into look edge formed back promised finish within =>
+    exact MemberRun.returned G h inside into look edge formed back promised finish within
+  | others look entry place took away =>
+    exact MemberRun.others G h look entry place took away
+  | enter inside into clear judged look at_ edge formed binder asked within =>
+    exact MemberRun.enter G h inside into clear judged look at_ edge formed binder asked within
+  | next mem look edge names live asked =>
+    exact MemberRun.next G h mem look edge names live asked
+
+/-- A machine step can cross several symbolic points, or remain in a
+callee without advancing the caller. No ledger update occurs here. -/
+inductive Segment (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry) (alive : String → Prop)
+    (id : ActId) (base : Option (Entered src)) (start : EdgeCut src) : EdgeCut src → Prop where
+  | nil : Segment prm src f ms derive D row alive id base start start
+  | snoc {a b} : Segment prm src f ms derive D row alive id base start a →
+      MemberEdge prm src f ms derive D row alive id base a b →
+      Segment prm src f ms derive D row alive id base start b
+
+theorem Segment.advance (G : RunGround prm src f ms derive D row alive base bound)
+    (steps : Segment prm src f ms derive D row alive id base x y)
+    (h : x.Reached prm f ms derive D row alive id base) :
+    y.Reached prm f ms derive D row alive id base := by
+  induction steps with
+  | nil => exact h
+  | snoc _ edge ih => exact edge.advance G ih
+
+#print axioms Segment.advance
+
 #print axioms judged_formed
 #print axioms MemberRun.returned
 #print axioms MemberRun.next
