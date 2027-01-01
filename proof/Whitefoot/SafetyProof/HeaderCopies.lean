@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.RowFormedStep
 public import Whitefoot.SafetyProof.HeaderValues
 public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.SafetyProof.LaunchInputs
+public import Whitefoot.SafetyProof.LaunchPrepared
 
 /-! # The endpoint and holder reads of one edge into a counted launch -/
 
@@ -294,21 +295,30 @@ theorem orderedLaunchCounts {code : Started SiteCode} {env : Env}
 
 #print axioms orderedLaunchCounts
 
+theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
+    (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
+    (phase : pt.phase = 2) : code.siteAt pt = none := by
+  apply List.find?_eq_none.mpr
+  intro site _
+  rcases role with plain | ⟨w, member, _⟩
+  · cases site.form <;> simp [plain, phase]
+  · cases site.form <;> simp [member, phase]
+
 /-- At the ordered installation after a counted header, recover preparation
 from the actual earlier row, even for a member inside another loop. -/
 theorem headerLaunchCounts {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {n j : Nat} {parent st : Strand SourcePt} {f g : Frame SourcePt} {fs callers : List (Frame SourcePt)}
     {fn : SourceFn} {pi : PosInfo} {after : List RowEvent} {es : Entries} {cs : List Cell} {q : SourcePt}
     (run : RunTo code env ms j) (earlier : n < j)
-    (lookup : (ms n).strand? st.id = some parent) (stack : parent.frames = f :: fs)
-    (step : stepBy code env (ms n) st.id = some (ms (n+1)))
-    (kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st)
-    (absent : code.code.siteAt f.point = none)
+    {dest : SourcePt}
+    (header : Launch.Running code env (ms n) parent f fs (ms n).store after (.goto dest))
+    (same : parent.id = st.id)
+    (step : stepBy code env (ms n) parent.id = some (ms (n+1)))
+    (others : ∀ l, n < l → l < j → ∃ src, src ≠ .strand parent.id ∧
+      stepAt code env (ms l) src = some (ms (l+1)))
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.code.hasMember w = true)
     (body : code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
     (site : code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
-    (ran : execRow parent.reach (Code.rowAt code f.point f.act) (ms n).store [] =
-      .ok (ms n).store after (.goto g.point))
     (running : Launch.Running code env (ms j) st g callers (ms j).store [] (.overlap es cs q))
     (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
     (install : stepBy code env (ms j) st.id = some (ms (j+1)))
@@ -318,11 +328,25 @@ theorem headerLaunchCounts {code : Started SiteCode} {env : Env} {ms : Nat → M
   by_cases empty : g.point.refs = []
   · intro x v mem
     simp [empty] at mem
-  obtain ⟨next, leave, shape, exit, routes⟩ := headerRoutes f.act absent role body phase site info
+  have stays := gotoPreserved (run.started (Nat.le_of_lt earlier)) header.lookup header.empty
+    header.mode header.frames header.row step others
+  have lookup := header.lookup
+  rw [same] at stays lookup step
+  have eq := Option.some.inj (running.lookup.symm.trans (stays j earlier (Nat.le_refl j)))
+  have kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st := by
+    intro l above below
+    exact (stays l above (Nat.le_of_lt below)).trans (congrArg some eq.symm)
+  have top : { f with point := dest } :: fs = g :: callers :=
+    (congrArg Strand.frames eq).symm.trans running.frames
+  have target : dest = g.point := congrArg Frame.point (List.cons.inj top).1
+  have ran := header.row
+  rw [target] at ran
+  obtain ⟨next, leave, shape, exit, routes⟩ :=
+    headerRoutes f.act (noHeaderLaunch role phase) role body phase site info
   have launch : leave ≠ g.point := fun eq => empty (eq ▸ exit)
   rcases routes with saves | outside
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, prep, _⟩ :=
-      headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup stack step kept shape ran launch saves
+      headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup header.frames step kept shape ran launch saves
     exact prep
   · obtain ⟨lo, hi, _, _, _, _, _, done⟩ := headerCut shape ran launch
     obtain ⟨vs, dest, _⟩ := prepared done

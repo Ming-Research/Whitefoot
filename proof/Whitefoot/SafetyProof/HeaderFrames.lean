@@ -47,15 +47,6 @@ theorem headerPlacesAtTop {code : Started SiteCode} {env : Env}
 
 #print axioms headerPlacesAtTop
 
-theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
-    (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
-    (phase : pt.phase = 2) : code.siteAt pt = none := by
-  apply List.find?_eq_none.mpr
-  intro site _
-  rcases role with plain | ⟨w, member, _⟩
-  · cases site.form <;> simp [plain, phase]
-  · cases site.form <;> simp [member, phase]
-
 private theorem headerFrameParts {code : SiteCode} (m : Machine SourcePt) {f : Frame SourcePt}
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ code.hasMember w = true)
     (phase : f.point.phase = 2) :
