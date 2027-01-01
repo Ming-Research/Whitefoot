@@ -452,7 +452,7 @@ theorem plain_invariant (rules : SiteRules src) (named : NamedCode c) {D : SPt �
     {p q : SPt} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
     {site : String} {inv : LocalInvariant} (plain : inv.certificate = none)
     (listed : q ∈ c.order) (judged : D q) (edge : SymCode.into c q = .invariant p acts inv site)
-    (look : siteAt c (siteDerivationFor src c) p = some st)
+    (look : SiteSteps.siteAt c (siteDerivationFor src c) p = some st)
     {row : List RowEntry} {alive : String → Prop} {b : ArrivalAt (siteStateSetting src)}
     {out : SValuation → Prop} {v : SValuation}
     (point : SitePoint row alive (siteActs st acts) b out v)
