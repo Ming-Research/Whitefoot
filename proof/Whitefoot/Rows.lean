@@ -410,6 +410,14 @@ inductive TargetValue where
   | held (walk : Owned → List ObjId)
   | vacant
 
+/-- How a point takes a value apart: whether the value's type has copy, so
+that a read takes it and nothing is owed [OWN-16], and the fields `..` covers
+of one that is consumed, each with the temporary that holds its value and the
+walk of its release [OWN-13, PROV-7]. -/
+structure TakenParts where
+  copy : Bool
+  covered : List (Nat × Place × (Owned → List ObjId)) := []
+
 /-- How a measure of a place is read [OP-15]: it is the number of elements of
 the run the place's last step reaches; it is the number of selected entries of
 a map the place's last step reaches, which the map keeps (`Layout.lengths`); or
@@ -498,6 +506,10 @@ structure RowParams where
   names no measure of that type or one that a field declares, which is that
   field [MSR-1] and has its path step (`step`). -/
   measure : Source → Tree → Option MeasureRead := fun _ _ => none
+  /-- Part L4, the value a point takes its parts from [OWN-13, OWN-16,
+  PROV-7]: what a chosen arm or outcome, or a destructuring, does with it;
+  none, which the row reports, until that part gives it. -/
+  parts : SourcePt → ActId → Option TakenParts := fun _ _ => none
   /-- Part L6, `propagate` [ERR-3]: whether an operand's value is a success,
   and its payload on success or the failure to return; part L6's
   `forwardOutcome` with the enum's two tags, on which the forwarding row
@@ -1155,7 +1167,8 @@ def leavePhase (k : Nat) : Nat := 20 + k
 
 /-- The bindings in scope at a point, by a lookup: on edge `k` of a test
 (`leavePhase k`), those of the test, with the payload binders of the arm the
-edge enters and without what a value initializer has yet to bind; at the join point of a
+edge enters and without what a value initializer has yet to bind or a failed
+propagation never binds; at the join point of a
 starting call and after its join (phases 5 and 6), those of its join site; at
 the completion of an atomic statement on an edge that leaves its block, and
 after it (phases 12 and 13), those of the statement's own end; at a return
@@ -1167,7 +1180,7 @@ def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : 
     | some i =>
       if i.stmt.prod == "for_stmt" then i.header
       else (boundIn i.stmt (phase - leavePhase 0) (pos ++ [phase - leavePhase 0])).map (·.2) ++
-        i.here.drop (if (valueForm? i.stmt).isSome then (bindsAfter i.stmt).length else 0)
+        i.here.drop (if (valueForm? i.stmt).isSome || leavePhase 0 < phase then (bindsAfter i.stmt).length else 0)
     | none => scopeOfPoint f pos phase
   else match if [4, 9, 12, 13, 14].contains phase then atomicAround f.body pos else none with
   | some a =>
@@ -1487,6 +1500,31 @@ where
     | .nil => []
     | .vacant r => none :: partsList r
     | .full v r => some v :: partsList r
+
+/-- The fields of a declaration a pattern names, each binder with its field's
+number, and the numbers of those it leaves to `..`, in declaration order
+[OWN-13, PROV-7]. -/
+def fieldSplit (fields : List String) (binds : List (String × String)) : List (String × Nat) × List Nat :=
+  let named := binds.filterMap fun (fld, b) => (fields.findIdx? (· == fld)).map (b, ·)
+  (named, (List.range fields.length).filter fun i => !named.any (·.2 == i))
+
+/-- The writes of a value's covered fields to their temporaries, with the
+releases those owe. The pattern says which fields it leaves, `left`, and the
+point's analysis must name the same ones. -/
+def TakenParts.covering (p : TakenParts) (left : List Nat) (v : Owned) :
+    Option (List (Place × Held) × List (Place × (Owned → List ObjId))) := do
+  guard (p.covered.map (·.1) == left)
+  let writes ← p.covered.mapM fun (i, q, _) => ((partsOf v)[i]?.bind id).map fun pv => (q, Held.owned pv)
+  return (writes, p.covered.map (·.2))
+
+/-- Go on with the writes and the releases of the fields `left` that a
+consumed value leaves to `..`; none is owed where no field is left. -/
+def withCovered {Q : Type} (parts : Option TakenParts) (left : List Nat) (v : Owned)
+    (k : List (Place × Held) → List (Place × (Owned → List ObjId)) → Row Q) : Row Q :=
+  if left.isEmpty then k [] [] else
+    match parts.bind (·.covering left v) with
+    | some (writes, rel) => k writes rel
+    | none => .outside "the fields a pattern leaves to `..` wait for part L4"
 
 /-- The tag of an aggregate value. -/
 def tagOf : Owned → Option Nat
@@ -2268,20 +2306,40 @@ def testTarget (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) (est
     if (leavingRootsBy info f pos phase t.1.1 t.1.2 established).isEmpty && arrivesApart pos s k t.1.1 then t
     else ((pos, leavePhase k), [])
 
-/-- The binding a statement's value comes through where a call returns it or
-an object operation makes it: in scope at the statement's phase 1. -/
+/-- Whether a statement chooses a continuation that takes its subject's value
+apart: a match whose arms name variants [OWN-13] or a propagation [ERR-3]. An
+arm of an integer takes nothing. -/
+def selects (s : Tree) : Bool :=
+  (propagated? s).isSome || (armsOf s).any fun a => (firstLeaf? a.kids).any (·.shape == .upper)
+
+/-- The place a match reaches its scrutinee at through a reference, where its
+arms bind references to the payloads [OWN-13]. A propagation takes a value. -/
+def matchedThrough? (s : Tree) : Option Tree :=
+  if (propagated? s).isSome then none else (rowExprs s).head?.bind scrutineeThrough?
+
+/-- The binding that keeps the subject of such a statement from the choice to
+the chosen point, so that the subject is evaluated once [GRAM-13]: a reference
+to the place where it is reached through one, which keeps the offsets and the
+key sets that selected it [REF-1, REF-2], else its value. -/
+def savedName (s : Tree) (pos : SPos) : String :=
+  hiddenName (if (matchedThrough? s).isSome then "scrutinee" else "result") pos
+
+/-- The binding a statement's value comes through: where a call returns it or
+an object operation makes it, in scope at the statement's phase 1, and where a
+chosen point takes it, in scope there (`savedName`). -/
 def takenNames (prm : RowParams) (src : Source) (caller : String) (s : Tree) (pos : SPos) : List String :=
+  if selects s then [savedName s pos] else
   match rowExprs s with
   | [e] => if callsFunction prm src caller e || (objectOf prm src e).isSome then [hiddenName "result" pos] else []
   | _ => []
 
 /-- What of `takenNames` leaves scope on a return from a phase of the
-statement `s` of the function `caller`, whose body is `body`: the binding itself at phase 1, and
+statement `s` of the function `caller`, whose body is `body`: the binding itself at phase 1 and at a chosen point, and
 at phase 9 after a join of whole-statement starts, which ends no scope. A
 return out of an atomic block has ended it on the way to phase 12. -/
 def takenAt (prm : RowParams) (src : Source) (caller : String) (body : List Tree) (s : Tree) (pos : SPos)
     (phase : Nat) : List String :=
-  if phase == 1 || (phase == 9 && (atomicAround body pos).isNone) then takenNames prm src caller s pos else []
+  if phase == 1 || leavePhase 0 ≤ phase || (phase == 9 && (atomicAround body pos).isNone) then takenNames prm src caller s pos else []
 
 /-- Take a value back out of the binding that holds it: by a read where the
 value's type has copy and by consuming it where it has not [OWN-16]. -/
@@ -2498,9 +2556,16 @@ delivery evaluates its operand, consuming a moved
 place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
-once and enters the arm `selectArm` gives [GRAM-12]; through a reference it
-reads the value where it is and binds references to its payloads [OWN-13]; a
-measure read through one is an integer, of which it copies the value [GRAM-12].
+once and chooses the arm `selectArm` gives [GRAM-12]. Where the arms name
+variants it keeps the scrutinee in a binding of its own (`savedName`), its
+value or a reference to the place it is reached at through one, and the chosen
+arm binds its payloads from there at its `leavePhase`, their values or
+references to their places, with the release of what `..` covers of a consumed
+value [OWN-13]. A propagation does the same with its operand: the point of its
+success binds the payload, and the point of its failure returns it [ERR-3]. A
+measure read through a reference is an integer, of which the match copies the
+value [GRAM-12]. A destructuring that consumes its value releases what `..`
+covers too [PROV-7].
 A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
@@ -2596,36 +2661,38 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | some (.held walk) =>
       let old := Place.binding act displacedName
       .read q fun o => .write old o (.write q h (go [(old, walk)]))
-  -- The value of a match enters its arm, which binds each payload it
-  -- names: its value, or a reference to its place where the value
-  -- stays at `through`, selected through a reference [OWN-13].
-  let dispatch : Option KeyedPlace → Held → Row Q := fun through h =>
-    match h with
-    | .owned v =>
-      let arms := armsOf s
-      match selectArm prm src arms v with
+  -- A subject that is taken apart is kept (`savedName`), and the row goes to
+  -- the point of the arm or outcome its value selects, which takes it there.
+  let saved := Place.binding act (savedName s pt.pos)
+  let chosen : Nat → Row Q := fun k => .finish (.goto (mk { pt with phase := leavePhase k } []))
+  let select : Owned → Row Q := fun v =>
+    if (propagated? s).isSome then
+      match prm.outcome src v with
+      | .ok (good, _) => chosen (if good then 0 else 1)
       | .error why => .outside why
-      | .ok k =>
-        let binders : List (Place × Held) := match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
-          | some a, some _ =>
-            match prm.arm src a with
-            | some (_, fields) =>
-              (armBinders a).filterMap fun (fld, b) =>
-                (fields.findIdx? (· == fld)).bind fun i =>
-                  ((partsOf v)[i]?.bind id).map fun pv =>
-                    (Place.binding act (binderName b (pt.pos ++ [k])), match through with
-                      | some q => (q.below [i]).borrowed
-                      | none => Held.owned pv)
-            | _ => []
-          | _, _ => []
-        writeAll binders (choose ((boundIn s k (pt.pos ++ [k])).map (·.2)) k)
-    | _ => .outside "a scrutinee that is a reference its expression does not form"
+    else
+      match selectArm prm src (armsOf s) v with
+      | .ok k => if selects s then chosen k else choose [] k
+      | .error why => .outside why
+  let dispatch : Held → Row Q := fun h =>
+    match h with
+    | .owned v => select v
+    | _ => .outside (if (propagated? s).isSome then whyForwarded else "a scrutinee that is a reference its expression does not form")
+  let keep : Held → Row Q := fun h => if selects s then .write saved h (dispatch h) else dispatch h
+  -- The value an earlier row or a callee's return left in the binding.
+  let again? : Row Q := if selects s then .read saved dispatch else resumed dispatch
   let matchOn : Tree → Row Q := fun e =>
     match scrutineeThrough? e with
     | some p =>
-      if (measured? prm src p).isSome then withExpr prm src act scope fuel (dispatchedExpr e) (dispatch none)
-      else withPlace prm src act scope fuel p fun q => .read q.place (dispatch (some q))
-    | none => evalThen e (dispatch none)
+      if (measured? prm src p).isSome then withExpr prm src act scope fuel (dispatchedExpr e) dispatch
+      else withPlace prm src act scope fuel p fun q =>
+        if selects s then
+          .write saved q.borrowed (.read saved fun r =>
+            match r with
+            | .ref q _ => .read q dispatch
+            | _ => .outside "a scrutinee's reference that selects no place")
+        else .read q.place dispatch
+    | none => evalThen e keep
   -- A return whose scopes owe a release holds its values in places of its
   -- own, ends the scopes with their releases, and then, at phase 4, takes
   -- the values back and returns them [GRAM-13, STOR-3]. One that owes none
@@ -2648,7 +2715,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   let returnWith : List Held → Row Q := fun hs =>
     if hs.length != kept.length then .outside "a return of another number of values than its function declares"
     else routeReturn f.body pt.pos
-      (fun ph => writeAll (kept.zip hs) ((if pt.phase == 1 then jumpTaken else jump) (some ((pt.pos, ph), []))))
+      (fun ph => writeAll (kept.zip hs) ((if pt.phase == 1 || leavePhase 0 ≤ pt.phase then jumpTaken else jump) (some ((pt.pos, ph), []))))
       (fun ph => writeAll (kept.zip hs) (.finish (.goto (mk { pt with phase := ph } []))))
       (if owed.isEmpty then giveBack hs else writeAll (kept.zip hs) leave)
   let startTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
@@ -2673,8 +2740,47 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       let key := siteKey ss (joinSiteOf f.body b ss (pt.pos.getLast?.getD 0) x)
       some (x, joinsAt f.body b ss key, key)
     | _, _ => none
+  -- The point of arm or outcome `k`. An arm binds each payload it names: its
+  -- value, or a reference to its place where the value stays there, selected
+  -- through a reference [OWN-13]. A success binds the payload and goes on, a
+  -- failure is returned [ERR-3].
+  let takeSaved : (Held → Row Q) → Row Q := fun k =>
+    match prm.parts pt act with
+    | some p => takeOne saved (some p.copy) k
+    | none => .outside "whether a chosen value's type has copy waits for part L4"
+  let takeArm : Nat → Row Q := fun k =>
+    let target := testEdge f.body pt.pos s next k
+    match (armsOf s)[k]? with
+    | none => .outside "a chosen arm the match has not"
+    | some a =>
+      match prm.arm src a with
+      | none => .outside "a variant arm waits for part L3"
+      | some (_, fields) =>
+        let (named, left) := fieldSplit fields (armBinders a)
+        let at_ := fun (b : String) => Place.binding act (binderName b (pt.pos ++ [k]))
+        if (matchedThrough? s).isSome then
+          .read saved fun h =>
+            match h with
+            | .ref q keys => writeAll (named.map fun (b, i) => (at_ b, (KeyedPlace.below ⟨q, keys⟩ [i]).borrowed)) (jumpTaken target)
+            | _ => .outside "a scrutinee's reference that selects no place"
+        else takeSaved fun h =>
+          match h with
+          | .owned v =>
+            withCovered (prm.parts pt act) (if (prm.parts pt act).any (·.copy) then [] else left) v fun writes rel =>
+              writeAll (named.filterMap fun (b, i) => ((partsOf v)[i]?.bind id).map fun pv => (at_ b, Held.owned pv))
+                (writeAll writes (edge mk prm info f act pt.pos pt.phase taken target rel))
+          | _ => .outside "a matched value that is a reference"
+  let takeOutcome : Nat → Row Q := fun k =>
+    takeSaved (propagateCont (prm.outcome src)
+      (fun x => if k = 0 then
+          .write (Place.binding act (binderName ((bindsAfter s).headD "") pt.pos)) (.owned x) (jumpTaken next)
+        else .outside "a success at the point of a failure")
+      (fun h => if k = 0 then .outside "a failure at the point of a success" else returnWith [h]))
   if leavePhase 0 ≤ pt.phase then
-    jumpTaken (testEdge f.body pt.pos s next (pt.phase - leavePhase 0))
+    let k := pt.phase - leavePhase 0
+    if (propagated? s).isSome then takeOutcome k
+    else if selects s then takeArm k
+    else jumpTaken (testEdge f.body pt.pos s next k)
   else match s.prod, pt.phase with
   | _, 4 => takeKept giveBack
   | _, 5 =>
@@ -2742,23 +2848,18 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
           take q.place fun h =>
             match h, prm.callee src ty with
             | .owned v, .construction _ fields =>
-              let fbs : List (String × String) := match s.kids.find? (·.prod == "fieldbind_list") with
-                | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb =>
-                    match fb.kids with
-                    | [.leaf fld, _, .leaf b] => some (fld.text, b.text)
-                    | _ => none
-                | none => []
-              let writes : List (Place × Held) := fbs.filterMap fun (fld, b) =>
-                (fields.findIdx? (· == fld)).bind fun i =>
-                  ((partsOf v)[i]?.bind id).map fun pv => (Place.binding act (binderName b pt.pos), Held.owned pv)
-              writeAll writes (jump next)
+              let (named, left) := fieldSplit fields (armBinders s)
+              withCovered (prm.parts pt act) (if hasLeaf s.kids "move" then left else []) v fun writes rel =>
+                writeAll (named.filterMap fun (b, i) =>
+                    ((partsOf v)[i]?.bind id).map fun pv => (Place.binding act (binderName b pt.pos), Held.owned pv))
+                  (writeAll writes (edge mk prm info f act pt.pos pt.phase [] next rel))
             | _, _ => .outside "a destructuring whose type resolves to no struct"
     | _, some v =>
       if ph == 0 then
         match expr? v with
         | some c => if v.prod == "value_if" then evalThen c branch else matchOn c
         | none => .outside "a value form with no condition"
-      else resumed (if v.prod == "value_if" then branch else dispatch none)
+      else if v.prod == "value_if" then resumed branch else again?
     | _, none =>
       let x : String := match s.kids with
         | _ :: .leaf t :: _ => t.text
@@ -2781,14 +2882,11 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
               | none, none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
           | none => .outside "a binding with no expression"
       | none, some rhs =>
-        let settle : Held → Row Q :=
-          propagateCont (prm.outcome src)
-            (fun x => .write place (.owned x) ((if pt.phase == 1 then jumpTaken else jump) next)) fun h => returnWith [h]
         if ph == 0 then
           match expr? rhs with
-          | some e => evalThen e settle
+          | some e => evalThen e keep
           | none => .outside "a propagation with no expression"
-        else resumed settle
+        else again?
       | none, none => .outside "a binding of no form"
   | "value_if", ph =>
     if ph == 0 then
@@ -2900,7 +2998,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       match expr? s with
       | some c => matchOn c
       | none => .outside "a match with no scrutinee"
-    else resumed (dispatch none)
+    else again?
   | "loop_stmt", _ => jump (enterWith f.body pt.pos 0)
   | "for_stmt", ph =>
     let binder := Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))

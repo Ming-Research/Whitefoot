@@ -94,10 +94,29 @@ def ReadBodies.displaced (r : ReadBodies Ty) (tc : TypeCells Ty) (pt : SourcePt)
   if p.steps.isEmpty && (rootOf b.body p).any (!s.live.contains ·) then return .vacant
   return .held (releaseWalk tc (← b.body.placeTy tc p))
 
-/-- The rows' parameters with the three that the bodies give. -/
+/-- How the point of an arm, an outcome or a destructuring takes its value: as
+the event of its node that uses it does, with the fields it covers, each at
+the temporary of that event [OWN-13, PROV-7]. -/
+def ReadBodies.taken (r : ReadBodies Ty) (tc : TypeCells Ty) (pt : SourcePt) (act : ActId) : Option TakenParts := do
+  let pick : Ev Ty → Option (Leaf Ty × Option Nat × List Nat) := fun
+    | .select l v _ cov => some (l, some v, cov)
+    | .destructure l _ cov => some (l, none, cov)
+    | .init _ (.op _ [l]) | .ret [.op _ [l]] _ => some (l, none, [])
+    | _ => none
+  let (b, j, _, l, v, cov) ← r.eventAt pt pick
+  let node ← b.body.nodes[j]?
+  let k := (node.evs.takeWhile fun e => (pick e).isNone).length
+  let types := coveredTypes { tc, pr := fun _ _ => false, body := b.body, node := j } l v
+  let covered ← if l.consumes then cov.mapM fun i => (types[i]?).map fun t =>
+      (i, Place.binding act (coverName k i), releaseWalk tc t)
+    else some []
+  return { copy := !l.consumes, covered }
+
+/-- The rows' parameters with the four that the bodies give. -/
 def ReadBodies.params (r : ReadBodies Ty) (tc : TypeCells Ty) (prm : RowParams) : RowParams :=
   { prm with
     release := releaseParam tc r.edge
+    parts := r.taken tc
     remaining := fun pt act _ => r.remaining tc pt act
     displaced := fun _ pt _ => r.displaced tc pt }
 

@@ -10,9 +10,9 @@ by case after `stmtRow`, `listRow` and `holdRow`, and takes every edge from the
 functions the rows take it from (`throughCompletion`, `leavingRootsBy`,
 `testTarget`, `stmtContinuation`).
 
-A match that consumes its scrutinee or binds a payload, and a propagation,
-test the value in the point's node and take or bind it in a node for each arm
-or outcome [OWN-13, ERR-3]. The point stands at the first of these nodes.
+A match whose arms name variants, and a propagation, keep their subject in a
+binding at the point that tests it. Each arm or outcome takes it from there at
+a point of its own [OWN-13, ERR-3].
 -/
 
 @[expose] public section
@@ -269,13 +269,6 @@ def testValue (at_ : At Ty) (e : Tree) : Rd Ty Unit := do
 def branches (at_ : At Ty) (established : List String) : Rd Ty Unit := do
   finish [← choice at_ established 0, ← choice at_ established 1]
 
-/-- What a match tests: a place reached through a reference, which stays where
-it is; an operand, which an arm takes; or a value no place holds. -/
-inductive Scrutinee (Ty : Type) where
-  | through (p : RPlace Ty)
-  | operand (l : Leaf Ty)
-  | value
-
 /-- The variant an arm names, with its number and its fields. -/
 def armVariant (at_ : At Ty) (t : Ty) (arm : Tree) : Rd Ty (Option (Nat × List String)) :=
   match firstLeaf? arm.kids with
@@ -284,88 +277,113 @@ def armVariant (at_ : At Ty) (t : Ty) (arm : Tree) : Rd Ty (Option (Nat × List 
     else return none
   | none => return none
 
-/-- The fields a pattern binds, by number, and those it leaves out. -/
+/-- The fields a pattern binds, by number, and those it leaves out, as the
+rows split them (`fieldSplit`). -/
 def patternOf (fields : List String) (binds : List (String × String)) : Rd Ty (List (String × Nat) × List Nat) := do
-  let bs ← binds.mapM fun (fld, b) => do
-    return (b, ← need (indexIn fld fields) (.untyped s!"the field {fld}"))
-  return (bs, (List.range fields.length).filter fun i => !bs.any (·.2 == i))
+  binds.forM fun (fld, _) => do
+    if !fields.contains fld then throw (.untyped s!"the field {fld}")
+  return fieldSplit fields binds
 
-/-- The edges of a match [OWN-13]: straight to an arm that takes nothing, else
-through the node that takes the arm's payload. -/
-def arms (at_ : At Ty) (established : List String) (s : Scrutinee Ty) (t : Ty)
-    (temporary : List String := []) : Rd Ty Unit := do
-  let consumes := match s with
-    | .operand (.use _ .move) => true
-    | _ => false
-  let first := (← get).done.length
-  let as := armsOf at_.stmt
-  let mut next : List Next := []
-  let mut parts : List (Rd Ty Unit) := []
-  for (arm, k) in as.zipIdx do
-    let binds := armBinders arm
-    if !consumes && binds.isEmpty && temporary.isEmpty then next := next ++ [← choice at_ established k]
-    else
-      let blk := at_.pos ++ [k]
-      next := next ++ [.part (first + 1 + parts.length)]
-      parts := parts ++ [do
-        let (v, fields) ← need (← armVariant at_ t arm) (.form "an arm of no variant that takes a value")
-        let (bs, cov) ← patternOf fields binds
-        let bs ← bs.mapM fun (x, i) => do
-          let _ ← declareSource at_ blk x
-          return (binderName x blk, i)
-        match s with
-        | .through p => emit (.selectRef p v bs)
-        | .operand l => emit (.select l v bs cov)
-        | .value => throw (.form "an arm that binds a part of a value no place holds")
-        if !temporary.isEmpty || (consumes && !cov.isEmpty) then emit (ends temporary)
-        finish [← choice at_ ((boundIn at_.stmt k blk).map (·.2) ++ established) k]]
-  finish next
-  parts.forM id
+/-- The edges of a test whose arms take nothing. -/
+def plainArms (at_ : At Ty) (established : List String) : Rd Ty Unit := do
+  finish (← (List.range (armsOf at_.stmt).length).mapM (choice at_ established))
 
-/-- Hold a computed enum once across dispatch. Each outcome takes it at
-its own type and ends the temporary before continuing [OWN-13, ERR-3]. -/
-def holdEnum (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Leaf Ty) := do
-  declare at_.result t .own
-  emit (.init at_.result s)
-  return takeWhole at_ at_.result t
+/-- The edges of the point that keeps a subject: one to the point of each arm
+or outcome [OWN-13, ERR-3]. -/
+def choose (at_ : At Ty) : Rd Ty Unit :=
+  finish ((List.range (if (propagated? at_.stmt).isSome then 2 else (armsOf at_.stmt).length)).map fun k =>
+    .point at_.pos (leavePhase k) [])
 
-/-- A match's scrutinee (`matchOn`), with its type. -/
+/-- The type of the subject a statement takes apart. A place is typed by its
+steps, and a value an earlier row holds by its binding. -/
+def subjectTy (at_ : At Ty) (e : Tree) : Rd Ty Ty := do
+  match matchedThrough? at_.stmt with
+  | some p => (·.1) <$> at_.placeTy p (p.kids.length - 1)
+  | none =>
+    match e.kids with
+    | [.node "atom" [.leaf _, .node _ [.node "pbase" [.leaf x]]]] =>
+      if x.text.startsWith "#" then
+        match at_.scope.lookup x.text with
+        | some y => declared y
+        | none => throw (.untyped "a scrutinee")
+      else at_.exprTy e
+    | _ => at_.exprTy e
+
+/-- The binding that keeps a subject (`savedName`). -/
+def At.saved (at_ : At Ty) : String := savedName at_.stmt at_.pos
+
+/-- Keep a subject's value, which a call or an object operation leaves in the
+same binding, and go to the point its value selects. The bare and the moved
+spelling are judged where the value is taken [OWN-16]. -/
+def keepValue (at_ : At Ty) (e : Tree) : Rd Ty Unit :=
+  evalThen at_ e do
+    let t ← subjectTy at_ e
+    let .src s ← valueOf at_ e | throw (.form "a scrutinee that is a reference its expression does not form")
+    if let .leaf (.use p sp) := s then checkUse at_ p t sp
+    declare at_.saved t .own
+    emit (.init at_.saved s)
+    choose at_
+
+/-- A match's scrutinee (`matchOn`). One reached through a reference is kept as
+a reference, through which its tag is read, so that what selects its place is
+evaluated once [REF-1]. -/
 def scrutinee (at_ : At Ty) (e : Tree) : Rd Ty Unit := do
   match scrutineeThrough? e with
   | some p =>
     let q ← placeOf at_ (fuelOf p) p
-    emit (.read q)
-    let (t, _) ← at_.placeTy p (p.kids.length - 1)
-    arms at_ [] (.through q) t
-  | none => evalThen at_ e do
-    let t ← match e.kids with
-      | [.node "atom" [.leaf _, .node _ [.node "pbase" [.leaf x]]]] =>
-        if x.text.startsWith "#" then
-          (match at_.scope.lookup x.text with
-           | some y => declared y
-           | none => throw (.untyped "a scrutinee"))
-        else at_.exprTy e
-      | _ => at_.exprTy e
-    match e.kids with
-    | [.node "atom" ak] =>
-      match ← atomOf at_ (fuelOf e) (.node "atom" ak) with
-      | .val (.use p sp) =>
-        checkUse at_ p t sp
-        emit (.read p)
-        -- Integer arms have no variant. The dispatch itself copies the integer.
-        if (at_.inp.tc.variants t).isEmpty then arms at_ [] .value t
-        else arms at_ [] (.operand (.use p sp)) t
-      | .val (.lit _) => arms at_ [] .value t
-      | .ref _ => throw (.form "a scrutinee that is a reference its expression does not form")
-    | _ =>
-      if !(at_.inp.tc.variants t).isEmpty &&
-          (!at_.inp.tc.copy t || (armsOf at_.stmt).any fun a => !(armBinders a).isEmpty) then
-        let .src src ← valueOf at_ e | throw (.form "a match on a non-value")
-        let l ← holdEnum at_ t src
-        arms at_ [] (.operand l) t [at_.result]
-      else
-        spendAll at_ (operandsOf e)
-        arms at_ [] .value t
+    if selects at_.stmt then
+      declare at_.saved (← subjectTy at_ e) .ref
+      emit (.formRef at_.saved q)
+      emit (.read ⟨.binding at_.saved, [.deref]⟩)
+      choose at_
+    else
+      emit (.read q)
+      plainArms at_ []
+  | none =>
+    if selects at_.stmt then keepValue at_ e else evalThen at_ e do
+      match e.kids with
+      | [.node "atom" ak] =>
+        match ← atomOf at_ (fuelOf e) (.node "atom" ak) with
+        | .val (.use p sp) =>
+          checkUse at_ p (← subjectTy at_ e) sp
+          emit (.read p)
+        | .val (.lit _) => pure ()
+        | .ref _ => throw (.form "a scrutinee that is a reference its expression does not form")
+      | _ => spendAll at_ (operandsOf e)
+      plainArms at_ []
+
+/-- The point after a call gave a match or a propagation its subject. The
+value of one taken apart stays in its binding, and its tag is read there. -/
+def resumedChoice (at_ : At Ty) (taken : List String) : Rd Ty Unit := do
+  if selects at_.stmt then
+    emit (.read (wholeOf at_.saved))
+    choose at_
+  else
+    let (l, _) ← resumed at_
+    match l with
+    | .use p _ => emit (.read p)
+    | .lit _ => pure ()
+    plainArms at_ taken
+
+/-- The point of arm `k`: it takes its payloads from the kept subject, which
+ends here, and enters its block [OWN-13]. -/
+def takeArm (at_ : At Ty) (k : Nat) (taken : List String) : Rd Ty Unit := do
+  let e ← need (rowExprs at_.stmt).head? (.form "a match with no scrutinee")
+  let t ← subjectTy at_ e
+  let arm ← need (armsOf at_.stmt)[k]? (.form "a chosen arm the match has not")
+  let (v, fields) ← need (← armVariant at_ t arm) (.form "an arm of no variant that takes a value")
+  let blk := at_.pos ++ [k]
+  let (bs, cov) ← patternOf fields (armBinders arm)
+  let bs ← bs.mapM fun (x, i) => do
+    let _ ← declareSource at_ blk x
+    return (binderName x blk, i)
+  let mut owes := false
+  if (matchedThrough? at_.stmt).isSome then emit (.selectRef ⟨.binding at_.saved, [.deref]⟩ v bs)
+  else
+    let l := takeWhole at_ at_.saved t
+    emit (.select l v bs cov)
+    owes := l.consumes && !cov.isEmpty
+  go at_ (testEdge at_.f.body at_.pos at_.stmt at_.next k) taken (owes := owes)
 
 /-! ## Returns -/
 
@@ -434,20 +452,23 @@ def tailCall (at_ : At Ty) (as : List Tree) : Rd Ty Unit := do
   emit (ends (pointScopeBy at_.inp.info at_.f at_.pos at_.phase))
   finish []
 
-/-- The outcomes of a propagation [ERR-3]: its success binds the payload and
-goes on, and its failure is returned, each in a node of its own. -/
-def outcomes (at_ : At Ty) (x : String) (l : Leaf Ty) (t : Ty) (taken : List String)
-    (temporary : List String := []) : Rd Ty Unit := do
-  let n := (← get).done.length
-  finish [.part (n + 1), .part (n + 2)]
-  -- The success is the variant whose payload the binding takes.
-  let (xt, _) ← need (at_.types.binding at_.pos x) (.untyped s!"the binding {x}")
-  let ok ← need (at_.types.variant t "Ok") (.untyped "a propagation's success")
-  declare (binderName x at_.pos) xt .own
-  emit (.select l ok.1 [(binderName x at_.pos, 0)] [])
-  go at_ at_.next taken temporary
-  let r ← need (← at_.results).head? (.form "a propagation in a function of no result")
-  returnWith at_ [.op r [l]] taken
+/-- The point of an outcome of a propagation [ERR-3]: the success binds the
+payload and goes on, and the failure is returned. Each takes the kept value. -/
+def takeOutcome (at_ : At Ty) (k : Nat) (taken : List String) : Rd Ty Unit := do
+  let e ← need (rowExprs at_.stmt).head? (.form "a propagation with no expression")
+  let t ← subjectTy at_ e
+  let l := takeWhole at_ at_.saved t
+  if k == 0 then
+    let x ← need (bindsAfter at_.stmt).head? (.form "a binding of no form")
+    -- The success is the variant whose payload the binding takes.
+    let (xt, _) ← need (at_.types.binding at_.pos x) (.untyped s!"the binding {x}")
+    let ok ← need (at_.types.variant t "Ok") (.untyped "a propagation's success")
+    declare (binderName x at_.pos) xt .own
+    emit (.select l ok.1 [(binderName x at_.pos, 0)] [])
+    go at_ at_.next taken
+  else
+    let r ← need (← at_.results).head? (.form "a propagation in a function of no result")
+    returnWith at_ [.op r [l]] taken
 
 /-! ## Assignments -/
 
@@ -618,14 +639,11 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
           testValue at_ c
           branches at_ []
       else scrutinee at_ c
-    else
-      let (l, t) ← resumed at_
-      if v.prod == "value_if" then
-        spendTest l
-        branches at_ taken
-      else
-        spendRead l
-        arms at_ taken (.operand l) t
+    else if v.prod == "value_if" then
+      let (l, _) ← resumed at_
+      spendTest l
+      branches at_ taken
+    else resumedChoice at_ taken
   | _, none =>
     let x ← need (bindsAfter s).head? (.form "a binding of no form")
     match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids.find? (·.prod == "propagate_let_rhs") with
@@ -646,28 +664,11 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
             go at_ at_.next
     | none, some rhs =>
       let e ← need (expr? rhs) (.form "a propagation with no expression")
-      if at_.phase == 0 then
-        evalThen at_ e do
-          match ← valueOf at_ e with
-          | .src (.leaf (.use p sp)) =>
-            emit (.read p)
-            outcomes at_ x (.use p sp) (← at_.exprTy e) []
-          | .src src =>
-            let t ← at_.exprTy e
-            let l ← holdEnum at_ t src
-            outcomes at_ x l t [] [at_.result]
-          | _ => throw (.form "a propagation of a non-value")
-      else
-        let (l, t) ← resumed at_
-        spendRead l
-        outcomes at_ x l t taken
+      if at_.phase == 0 then keepValue at_ e else resumedChoice at_ taken
     | none, none => throw (.form "a binding of no form")
 where
   spendTest : Leaf Ty → Rd Ty Unit
     | .use p _ => emit (.branch p)
-    | .lit _ => pure ()
-  spendRead : Leaf Ty → Rd Ty Unit
-    | .use p _ => emit (.read p)
     | .lit _ => pure ()
 
 /-- A counted loop's points [GRAM-13]: its preheader, its header and its
@@ -712,7 +713,10 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
       some (x, joinsAt at_.f.body block ss key, key)
     | _, _ => none
   if leavePhase 0 ≤ at_.phase then
-    go at_ (testEdge at_.f.body at_.pos s at_.next (at_.phase - leavePhase 0)) taken
+    let k := at_.phase - leavePhase 0
+    if (propagated? s).isSome then takeOutcome at_ k taken
+    else if selects s then takeArm at_ k taken
+    else go at_ (testEdge at_.f.body at_.pos s at_.next k) taken
   else match s.prod, at_.phase with
   | _, 4 =>
     emit (.ret (← at_.keptBack) none)
@@ -751,10 +755,7 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
     letNodes.spendTest l
     branches at_ taken
   | "match_stmt", 0 => scrutinee at_ (← need expr? (.form "a match with no scrutinee"))
-  | "match_stmt", _ =>
-    let (l, t) ← resumed at_
-    letNodes.spendRead l
-    arms at_ taken (.operand l) t
+  | "match_stmt", _ => resumedChoice at_ taken
   | "set_stmt", ph =>
     match updateOf at_.inp.prm at_.inp.src s, targetUpdateOf? at_.inp.prm at_.inp.src at_.f.name s with
     | some u, _ => if ph == 0 then update at_ u.fn.name u.place u.moves (u.rest.map (·.2)) else go at_ at_.next

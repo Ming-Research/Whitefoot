@@ -219,6 +219,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     let mut remaining := calls
     let mut first : Option Nat := none
     let mut last : Option Nat := none
+    let mut chosen : Option Nat := none
     for ((p, phase), _) in part.points do
       if p != pos then continue
       let pt : SourcePt := { fn := f.name, pos, phase }
@@ -258,6 +259,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
           let accesses ← r.contributions use.places i stmt true false
           effects := (j, accesses) :: effects
         last := some j
+        if (← r.controlPoint (p, phase)).2.isNone then chosen := some j
         if prior.isSome then
           let c :: rest := remaining | none
           remaining := rest
@@ -267,8 +269,17 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
         else
           sites := (j, stmt.site) :: sites
     guard (remaining.isEmpty && !pending)
-    let j ← last
+    let end_ ← last
     let finish ← r.finishNode pos tree i stmt
+    -- The choice of an arm or an outcome stands where its subject's value is
+    -- known, before the branches. The failure of a propagation ends like a
+    -- return, at the last node of its branch [ERR-3, FN-1].
+    let j ← match finish with
+      | .matchOn .. | .propagate .. => chosen
+      | _ => some end_
+    if let .propagate .. := finish then
+      guard (end_ != j)
+      nodes := nodes.set end_ (.ret (self.results.map (.owned, ·)))
     match finish, nodes[j]? with
     | .other, _ | .ret _, some (.tail ..) => pure ()
     | _, some .other => nodes := nodes.set j finish

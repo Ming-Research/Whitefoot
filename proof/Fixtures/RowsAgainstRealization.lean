@@ -36,9 +36,26 @@ structure RowNodes (T : Type := String) where
   values : Machine SourcePt → Frame SourcePt → Valuation
   plain : T
 
+/-- The temporaries a node's consuming arms and destructurings fill with the
+fields `..` covers, by event and field [OWN-13, PROV-7]. -/
+def coverNames {T : Type} (evs : List (Ev T)) : List String :=
+  evs.zipIdx.flatMap fun (e, k) => match e with
+    | .select l _ _ cov | .destructure l _ cov => if l.consumes then cov.map (coverName k) else []
+    | _ => []
+
+/-- Whether a row's access is the write of a covered field that its node has
+at the same ordinal: of that event's temporary for that field, whole, in the
+activation of the row. -/
+def coveredWrite {T : Type} (evs : List (Ev T)) (act : ActId) (x : Access) (want : Option (SAccess T)) : Bool :=
+  match want with
+  | some ⟨.write, [.path ⟨.binding y, []⟩], false, none, none⟩ =>
+    (coverNames evs).contains y && x.kind == .write && x.place == Place.binding act y
+  | _ => false
+
 /-- What the row of `code` at the frame of strand `st` fails of its node: the
 names of the checks, with the machine's own names the row accesses beside
-chapter 7's own temporary of an assignment. -/
+chapter 7's own temporaries, an assignment's and those of covered fields
+(`coveredWrite`). -/
 def rowDifferences {T : Type} [DecidableEq T] (n : RowNodes T) (code : SourceCodeK)
     (m : Machine SourcePt) (st : Strand SourcePt) :
     List (String × List String) :=
@@ -56,8 +73,9 @@ def rowDifferences {T : Type} [DecidableEq T] (n : RowNodes T) (code : SourceCod
         let before := rowStoreBefore code m st f
         let accs := RowEvent.accesses evs
         let want := nodeAccesses (keyWidths v) c a node.evs
-        let names := (accs.filterMap fun x => match x.place.root with
-          | .binding _ y => if machineName y && y != tempName "old" 0 then some y else none
+        let names := (accs.zipIdx.filterMap fun (x, n) => match x.place.root with
+          | .binding _ y =>
+            if machineName y && y != tempName "old" 0 && !coveredWrite node.evs f.act x want[n]? then some y else none
           | _ => none).eraseDups
         let walk := match ctl with
           | .create _ w _ _ _ => w heldHandle != releaseWalk n.cells n.plain heldHandle

@@ -38,7 +38,9 @@ def controlTargets (ss : List Modules.StmtW) : List RecordTarget :=
     | _ => none
 
 /-- A statement can occupy several nodes. Keep the counted header and
-update apart so an iteration cannot repeat the preheader. -/
+update apart so an iteration cannot repeat the preheader. A propagation's
+success and failure are its two branches, and the points that save the failure,
+end the scopes and return are the failure's [ERR-3, STOR-3]. -/
 def RecordBody.controlPoint (r : RecordBody) (pt : ReadBodies.BodyPt) : Option (RecordTarget × Option Nat) := do
   let (i, s) ← r.statement pt.1
   let phase := pt.2
@@ -50,6 +52,9 @@ def RecordBody.controlPoint (r : RecordBody) (pt : ReadBodies.BodyPt) : Option (
     if phase == 3 then return (.update i, none)
     return (.stmt i, none)
   | .ifS .. | .matchS .. => return (.stmt i, branch)
+  | .letProp .. =>
+    let fails := [12, 13, 14, 9, 4].contains phase
+    return (.stmt i, if fails then some 1 else branch)
   | _ => return (.stmt i, none)
 
 /-- Local invariants have no execution node. Insert them before the next
