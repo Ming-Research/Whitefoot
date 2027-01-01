@@ -88,6 +88,12 @@ theorem Link.previous {st : State σ} {act : Act σ} {a b : ArrivalAt σ}
 /-- Both values and the right address belong to the same covered
 valuation, after the right read and before either store edit. -/
 structure Captured (s : Site σ) (v : SValuation) : Prop where
+  leftRoot : ∀ r, s.left.root = some r → placeUnder σ s.read v r s.left.path = some s.p
+  leftThrough : ∀ r, s.left.through = some r →
+    referenceValid s.read s.atReads v r = true ∧ TemporaryResolves σ s.read v s.atReads r ∧
+    ∃ t, (s.read.targetsOf s.read.nodes.length r).filter (RefTarget.selected v (evalAll σ v s.read)) = [t] ∧
+      throughPlace σ s.read v s.atReads.store r t s.left.path = some s.p
+  rightRoot : ∀ r, s.right.root = some r → placeUnder σ s.read v r s.right.path = some s.q
   leftType : s.read.tyOf (s.read.canon (s.name ++ " operand 0")) = some s.ty
   rightType : s.read.tyOf (s.read.canon (s.name ++ " operand 1")) = some s.ty
   left : contentIn (evalAll σ v s.read) (s.read.canon (s.name ++ " operand 0")) = some (.owned s.x)
@@ -112,7 +118,7 @@ structure Pending (s : Site σ) (mid : ArrivalAt σ) (out : SValuation → Prop)
 
 theorem Pending.before {s : Site σ} {mid : ArrivalAt σ} {out : SValuation → Prop}
     (pending : Pending s mid out) {z : SValuation} (hz : out z) :
-    ∃ v (batch : List (String × Option Held)), pending.afterRight v ∧ CoversUnder σ s.read s.atReads v ∧ Captured s v ∧
+    ∃ v, ∃ batch : List (String × Option Held), pending.afterRight v ∧ CoversUnder σ s.read s.atReads v ∧ Captured s v ∧
       (∀ n ∈ s.read.nodes, batch.lookup n.name = none) ∧
       ActTaken σ s.read (v.supply batch) s.atReads mid s.put ∧ ActOutput s.read s.put (v.supply batch) z := by
   obtain ⟨v, batch, input, cover, fresh, step, output⟩ := pending.firstWrite.previous hz
@@ -149,23 +155,195 @@ theorem Matches.action {s : Site σ} {st : State σ} {a : ArrivalAt σ} {prior :
   cases h
   rfl
 
-/-- Only an ordinary input can start another occurrence. Consumption
-returns to ordinary input, even if its output predicate is unchanged.
-The local write and its output constraint must be checked separately. -/
-inductive Advance : {st : State σ} → {a : ArrivalAt σ} → {prior : SValuation → Prop} →
-    Origin σ st a prior → (act : Act σ) → {b : ArrivalAt σ} → {out : SValuation → Prop} →
-    Origin σ (st.perform act) b out → Prop where
+/-- At the intermediate cut the address must still resolve in the
+actual store. The only use of earlier validity is in Pending.before. -/
+structure SecondWrite (s : Site σ) (st : State σ) (v : SValuation) (mid b : ArrivalAt σ) : Prop where
+  address : ∃ t, (st.targetsOf st.nodes.length s.ref).filter
+    (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+    throughPlace σ st v mid.store s.ref t s.right.path = some s.q ∧
+    attributedWrite st mid t.root s.q true = true ∧ PlaceApart st mid t.root s.q
+  resolves : TemporaryResolves σ st v mid s.ref
+  saved : WriteGives st (evalAll σ v st) (some (.owned s.x)) (.value (s.name ++ " operand 0"))
+  typed : ((st.tyOf (st.canon s.ref)).bind σ.referent).bind (pathTy σ · s.right.path) = some s.ty
+  value : typedHeld σ (.owned s.x) s.ty = true
+  put : mid.store.put s.q (some (.owned s.x)) = some b.store
+  kept : mid.sameBut b
+  store : StoreTyped σ (st.perform s.last) b
+  history : historyAfter st mid b s.q (some (.owned s.x)) (.write s.q) = true
+
+/-- The tag carries the occurrence, including both source operands and
+the row position. Erasing it gives the original state transformation. -/
+inductive Instruction (σ : StateSetting) where
+  | act (a : Act σ)
+  | finish (s : Site σ)
+
+def Instruction.raw : Instruction σ → Act σ
+  | .act a => a
+  | .finish s => s.last
+
+def Instruction.taken (op : Instruction σ) (st : State σ) (v : SValuation) (a b : ArrivalAt σ) : Prop :=
+  match op with
+  | .act act => ActTaken σ st v a b act
+  | .finish s => SecondWrite s st v a b
+
+structure Cut (σ : StateSetting) where
+  st : State σ
+  arrival : ArrivalAt σ
+  admits : SValuation → Prop
+  origin : Origin σ st arrival admits
+
+def Cut.plain (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) : Cut σ :=
+  ⟨st, a, prior, .ordinary⟩
+
+def Pending.cut {s : Site σ} {mid out} (p : Pending s mid out) : Cut σ :=
+  ⟨s.read.perform s.put, mid, out, .pending s mid out p⟩
+
+/-- The exact predecessor, fresh supply and output constraint, with
+the same known-content refinement as FromKnown. -/
+def From (a : Cut σ) (op : Instruction σ) (b : ArrivalAt σ) (w : SValuation) : Prop :=
+  ∃ v, ∃ batch : List (String × Option Held), a.admits v ∧ CoversUnder σ a.st a.arrival v ∧
+    (∀ n ∈ a.st.nodes, batch.lookup n.name = none) ∧
+    op.taken a.st (v.supply batch) a.arrival b ∧ ActOutput a.st op.raw (v.supply batch) w
+
+def Known (a : Cut σ) (op : Instruction σ) (b : ArrivalAt σ) (x : String) (h : Held) (w : SValuation) : Prop :=
+  From a op b w ∧ contentIn (evalAll σ w (a.st.perform op.raw)) x = some h
+
+/-- Only the first write can leave a pending cut. Its only successor
+is the matching finish, which clears the origin. -/
+inductive Advance : Cut σ → Instruction σ → Cut σ → Prop where
   | ordinary {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop} {act : Act σ}
       (link : Link st act a b prior out) :
-      Advance (.ordinary (st := st) (a := a) (prior := prior)) act (.ordinary (a := b) (prior := out))
+      Advance (.plain st a prior) (.act act) (.plain (st.perform act) b out)
   | first (s : Site σ) {prior left} (i : Link s.start s.i s.atReads s.atReads prior left) :
-      Advance (.ordinary (st := s.start) (a := s.atReads) (prior := prior)) s.i (.left s prior left i)
+      Advance (.plain s.start s.atReads prior) (.act s.i)
+        ⟨s.start.perform s.i, s.atReads, left, .left s prior left i⟩
   | second (s : Site σ) {prior left both} (i : Link s.start s.i s.atReads s.atReads prior left)
       (j : Link (s.start.perform s.i) s.j s.atReads s.atReads left both) :
-      Advance (.left s prior left i) s.j (.both s prior left both i j)
+      Advance ⟨s.start.perform s.i, s.atReads, left, .left s prior left i⟩ (.act s.j)
+        ⟨s.read, s.atReads, both, .both s prior left both i j⟩
   | write (s : Site σ) {mid out} (p : Pending s mid out) :
-      Advance (.both s p.prior p.afterLeft p.afterRight p.firstRead p.secondRead) s.put (.pending s mid out p)
+      Advance ⟨s.read, s.atReads, p.afterRight, .both s p.prior p.afterLeft p.afterRight p.firstRead p.secondRead⟩
+        (.act s.put) p.cut
   | finish (s : Site σ) {mid out} (p : Pending s mid out) (b : ArrivalAt σ) (last : SValuation → Prop) :
-      Advance (.pending s mid out p) s.last (.ordinary (a := b) (prior := last))
+      Advance p.cut (.finish s) (.plain (p.cut.st.perform s.last) b last)
+
+def Prepare (a : Cut σ) (op : Instruction σ) (b : ArrivalAt σ) (extra : SValuation → Prop) : Prop :=
+  ∀ v, a.admits v → CoversUnder σ a.st a.arrival v → ∃ batch : List (String × Option Held),
+    (∀ n ∈ a.st.nodes, batch.lookup n.name = none) ∧ op.taken a.st (v.supply batch) a.arrival b ∧
+    extra (v.supply batch)
+
+/-- Both forms check the incoming origin even for an empty set of
+covered valuations. Splitting the list retains the entire cut. -/
+inductive Runs : Cut σ → List (Instruction σ) → Cut σ → Prop where
+  | nil (a : Cut σ) : Runs a [] a
+  | cons {a b c : Cut σ} {op : Instruction σ} {rest : List (Instruction σ)}
+      (origin : Advance a op b) (output : b.admits = From a op b.arrival)
+      (step : Prepare a op b.arrival (fun _ => True)) (tail : Runs b rest c) :
+      Runs a (op :: rest) c
+  | known {a b c : Cut σ} {op : Instruction σ} {rest : List (Instruction σ)}
+      (x : String) (h : Held) (origin : Advance a op b) (output : b.admits = Known a op b.arrival x h)
+      (value : (a.st.perform op.raw).isVal x = true)
+      (step : Prepare a op b.arrival (fun v => contentIn (evalAll σ v (a.st.perform op.raw)) x = some h))
+      (tail : Runs b rest c) : Runs a (op :: rest) c
+
+variable {a b c : Cut σ} {xs ys : List (Instruction σ)} {op : Instruction σ}
+
+theorem Runs.append (one : Runs a xs b) (two : Runs b ys c) : Runs a (xs ++ ys) c := by
+  induction one with
+  | nil => exact two
+  | cons origin output step _ ih => exact .cons origin output step (ih two)
+  | known x h origin output value step _ ih => exact .known x h origin output value step (ih two)
+
+theorem Runs.split (xs : List (Instruction σ)) (run : Runs a (xs ++ ys) c) :
+    ∃ mid, Runs a xs mid ∧ Runs mid ys c := by
+  induction xs generalizing a with
+  | nil => exact ⟨a, .nil a, run⟩
+  | cons x xs ih =>
+    cases run with
+    | cons origin output step tail =>
+      obtain ⟨mid, one, two⟩ := ih tail
+      exact ⟨mid, .cons origin output step one, two⟩
+    | known y h origin output value step tail =>
+      obtain ⟨mid, one, two⟩ := ih tail
+      exact ⟨mid, .known y h origin output value step one, two⟩
+
+theorem Runs.head (run : Runs a (op :: xs) c) : ∃ mid, Advance a op mid ∧ Runs mid xs c := by
+  cases run with
+  | cons origin _ _ tail | known _ _ origin _ _ _ tail => exact ⟨_, origin, tail⟩
+
+theorem Runs.prepare_one (run : Runs a [op] b) : Prepare a op b.arrival (fun _ => True) := by
+  cases run with
+  | cons _ _ step tail => cases tail; exact step
+  | known _ _ _ _ _ step tail =>
+    cases tail
+    intro v input cover
+    obtain ⟨batch, fresh, taken, _⟩ := step v input cover
+    exact ⟨batch, fresh, taken, trivial⟩
+
+theorem Runs.taken_one (origin : Advance a op b) (output : b.admits = From a op b.arrival)
+    (step : Prepare a op b.arrival (fun _ => True)) : Runs a [op] b :=
+  .cons origin output step (.nil b)
+
+
+/-- Replay an ordinary link at the two exact origins it connects. -/
+theorem Link.run {st : State σ} {act : Act σ} {u v : ArrivalAt σ} {prior out : SValuation → Prop}
+    (link : Link st act u v prior out) {before : Origin σ st u prior}
+    {after : Origin σ (st.perform act) v out}
+    (advance : Advance ⟨st, u, prior, before⟩ (.act act) ⟨st.perform act, v, out, after⟩) :
+    Runs ⟨st, u, prior, before⟩ [.act act] ⟨st.perform act, v, out, after⟩ := by
+  cases link with
+  | step take =>
+    refine .cons advance rfl ?_ (.nil _)
+    intro w hw cover
+    obtain ⟨batch, fresh, step⟩ := take w hw cover
+    exact ⟨batch, fresh, step, trivial⟩
+  | known x h value take => exact .known x h advance rfl value take (.nil _)
+
+theorem Pending.prefix_run {s : Site σ} {mid out} (p : Pending s mid out) :
+    Runs (.plain s.start s.atReads p.prior) [.act s.i, .act s.j, .act s.put] p.cut := by
+  have i := p.firstRead.run (Advance.first s p.firstRead)
+  have j := p.secondRead.run (Advance.second s p.firstRead p.secondRead)
+  have put := p.firstWrite.run (Advance.write s p)
+  exact i.append (j.append put)
+
+theorem Advance.matches {s : Site σ} (h : Advance a (.finish s) b) :
+    Matches s a.origin s.last ∧ b.origin = .ordinary := by
+  cases h
+  exact ⟨.second _, rfl⟩
+
+theorem Runs.from_one (run : Runs a [op] b) {w : SValuation} (hw : b.admits w) :
+    From a op b.arrival w := by
+  cases run with
+  | cons _ output _ tail =>
+    cases tail
+    rw [output] at hw
+    exact hw
+  | known _ _ _ output _ _ tail =>
+    cases tail
+    rw [output] at hw
+    exact hw.1
+
+def Origin.expected {st : State σ} {u : ArrivalAt σ} {prior : SValuation → Prop} :
+    Origin σ st u prior → Option (Site σ)
+  | .pending s _ _ _ => some s
+  | _ => none
+
+theorem Advance.expected (h : Advance a op b) :
+    a.origin.expected = (match op with | .act _ => none | .finish s => some s) := by
+  cases h <;> rfl
+
+/-- Existing ordinary executions, including known outputs, can run
+with their predicates unchanged and no exchange in progress. -/
+theorem Runs.ordinary {st : State σ} {acts : List (Act σ)} {u v : ArrivalAt σ}
+    {prior out : SValuation → Prop} (run : ActsTaken σ st acts u v prior out) :
+    Runs (.plain st u prior) (acts.map Instruction.act) (.plain (st.applyAll acts) v out) := by
+  induction run with
+  | nil => exact .nil _
+  | cons st act acts u m v prior out take _ ih =>
+    have link : Link st act u m prior (FromAct st act u m prior) := .step take
+    exact (link.run (.ordinary link)).append ih
+  | known st act acts u m v prior x h out value take _ ih =>
+    have link : Link st act u m prior (FromKnown st act u m prior x h) := .known x h value take
+    exact (link.run (.ordinary link)).append ih
 
 end Kernel.ExchangeOrigin

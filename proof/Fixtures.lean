@@ -527,6 +527,7 @@ import Fixtures.Review2416Descriptors
 import Fixtures.Review2416Ended
 import Fixtures.Review2416Events
 import Fixtures.Review2416Origin
+import Fixtures.Review2416Pending
 import Fixtures.Review2416Proof
 import Fixtures.Review2416Reconstruction
 import Fixtures.Review2416Spare

@@ -1,0 +1,65 @@
+import Whitefoot.ExchangeOrigin
+
+namespace Review2416Pending
+
+open Kernel Kernel.ExchangeOrigin
+
+variable {σ : StateSetting} {s : Site σ} {mid : ArrivalAt σ} {out : SValuation → Prop}
+  (p : Pending s mid out) (b : ArrivalAt σ)
+
+theorem finish (step : Prepare p.cut (.finish s) b (fun _ => True)) :
+    Runs p.cut [.finish s] (.plain (p.cut.st.perform s.last) b (From p.cut (.finish s) b)) :=
+  Runs.taken_one (.finish s p b _) rfl step
+
+theorem finish_known (x : String) (h : Held) (value : (p.cut.st.perform s.last).isVal x = true)
+    (step : Prepare p.cut (.finish s) b (fun v => contentIn (evalAll σ v (p.cut.st.perform s.last)) x = some h)) :
+    Runs p.cut [.finish s] (.plain (p.cut.st.perform s.last) b (Known p.cut (.finish s) b x h)) :=
+  .known x h (.finish s p b _) rfl value step (.nil _)
+
+/-- This excludes both constructors for every output predicate, even
+when the input still supplies every batch needed by the local step. -/
+theorem missing (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop)
+    (last : Cut σ) (rest : List (Instruction σ)) :
+    ¬ Runs (.plain st a prior) (.finish s :: rest) last := by
+  intro run
+  obtain ⟨_, advance, _⟩ := run.head
+  exact ordinary_rejected s st a prior s.last advance.matches.1
+
+theorem strip (last : Cut σ) (run : Runs p.cut [.finish s] last) (v : SValuation) :
+    Prepare p.cut (.finish s) last.arrival (fun _ => True) ∧
+    ¬ Runs (.plain p.cut.st mid out) [.finish s] last ∧
+    ¬ Runs (.plain p.cut.st mid (fun w => w = v)) [.finish s] last :=
+  ⟨run.prepare_one, missing _ _ _ _ _, missing _ _ _ _ _⟩
+
+theorem no_intervening (act : Act σ) (rest : List (Instruction σ)) (last : Cut σ) :
+    ¬ Runs p.cut (.act act :: rest) last := by
+  intro run
+  obtain ⟨_, advance, _⟩ := run.head
+  exact Option.noConfusion (show some s = none from advance.expected)
+
+theorem different_site (other : Site σ) (diff : s ≠ other) (last : Cut σ) :
+    ¬ Runs p.cut [.finish other] last := by
+  intro run
+  obtain ⟨_, advance, _⟩ := run.head
+  exact diff (Option.some.inj (show some s = some other from advance.expected))
+
+theorem no_reuse (last : Cut σ) : ¬ Runs p.cut [.finish s, .finish s] last := by
+  intro run
+  obtain ⟨cut, first, tail⟩ := run.head
+  obtain ⟨_, second, _⟩ := tail.head
+  have bad := second.matches.1
+  rw [first.matches.2] at bad
+  exact ordinary_rejected s cut.st cut.arrival cut.admits s.last bad
+
+#print axioms finish
+#print axioms finish_known
+#print axioms strip
+#print axioms no_intervening
+#print axioms different_site
+#print axioms no_reuse
+#print axioms Pending.prefix_run
+#print axioms Runs.ordinary
+#print axioms Runs.split
+#print axioms Runs.append
+
+end Review2416Pending
