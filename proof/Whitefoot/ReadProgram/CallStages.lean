@@ -77,14 +77,14 @@ theorem written_list_call {prm : RowParams} {src : Source} {f : SourceFn} {pos :
   · unfold evaluatesWritten at evaluated
     split at evaluated
     · rename_i plain
-      obtain ⟨check, sameTree⟩ := Bool.and_eq_true.mp evaluated
-      obtain ⟨different, _⟩ := Bool.and_eq_true.mp check
+      obtain ⟨check, sameTree⟩ := Bool.and_eq_true_iff.mp evaluated
+      obtain ⟨different, _⟩ := Bool.and_eq_true_iff.mp check
       have ne : ph ≠ 21 + 2 * i := by simpa using different
       cases second
       · exact .inl ⟨rfl, time, plain, (sameTree_eq sameTree).symm⟩
       · exact absurd time ne
     · rename_i m moved
-      obtain ⟨atPhase, test⟩ := Bool.and_eq_true.mp evaluated
+      obtain ⟨atPhase, test⟩ := Bool.and_eq_true_iff.mp evaluated
       have when_ : ph = 21 + 2 * i := eq_of_beq atPhase
       have yes : second = true := by
         cases second
@@ -105,9 +105,33 @@ theorem written_list_call {prm : RowParams} {src : Source} {f : SourceFn} {pos :
         simp only [Option.any_some] at test
         split at test <;> try contradiction
         rename_i generated single
-        obtain ⟨sameExpr, restored⟩ := Bool.and_eq_true.mp test
+        obtain ⟨sameExpr, restored⟩ := Bool.and_eq_true_iff.mp test
         cases sameTree_eq sameExpr
         exact .inr ⟨yes, when_, m, moved, single, sameTree_eq restored⟩
+
+/-- The expression selected by the row and the expression recovered
+from the source have the same result ordinal, even if two items are
+calls of the same function with equal arguments. -/
+theorem written_list_evaluation {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos}
+    {s expr written : Tree} {es : List Tree} {ph i : Nat} {second : Bool}
+    (here : stmtAt f.body pos = some s)
+    (start : listStage? prm src f.name s.stmt 0 = some (es, 0, false))
+    (stage : listStage? prm src f.name s.stmt ph = some (es, i, second))
+    (found : writtenCallAt prm src f pos ph expr = some written) :
+    es[i]? = some written ∧
+    DescribeProof.listedExpr (scopeAt f pos) es i second = some expr := by
+  obtain ⟨k, resumed, active, item, _, how⟩ := written_list_call here start found
+  rw [stage] at active
+  cases active
+  refine ⟨item, ?_⟩
+  unfold DescribeProof.listedExpr
+  rw [item, Option.bind_some]
+  rcases how with ⟨rfl, _, plain, rfl⟩ | ⟨rfl, _, m, held, row, _⟩
+  · rw [plain]
+  · rw [held]
+    change some ((rowExprs m.stmt).headD written) = some expr
+    rw [row]
+    rfl
 
 /-- Collection has no operand. This applies even when the whole
 statement would have a part move outside a result list. -/
