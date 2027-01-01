@@ -26,7 +26,7 @@ private theorem ordinaryStep (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s
 
 private theorem typedStepKinds {tc : TypeCells Ty} {bt : BodyTypes Ty} {pos : SPos}
     {t : Ty} {s : Tree} {v : StepRead} (hit : typedStep tc bt pos t s = some v) :
-    v.key = none ∨ v.subscript = none := by
+    v.key = none ∨ v = { key := v.key } := by
   unfold typedStep at hit
   repeat' first
     | contradiction
@@ -36,7 +36,7 @@ private theorem typedStepKinds {tc : TypeCells Ty} {bt : BodyTypes Ty} {pos : SP
 
 private theorem placeStepKinds {tc : TypeCells Ty} {bt : BodyTypes Ty} {pos : SPos}
     {place s : Tree} {v : StepRead} (mem : (s, some v) ∈ placeReads tc bt pos place) :
-    v.key = none ∨ v.subscript = none := by
+    v.key = none ∨ v = { key := v.key } := by
   unfold placeReads at mem
   obtain ⟨⟨i, step⟩, _, eq⟩ := List.mem_map.mp mem
   dsimp only at eq
@@ -50,13 +50,8 @@ private theorem placeStepKinds {tc : TypeCells Ty} {bt : BodyTypes Ty} {pos : SP
     obtain ⟨t, _, found⟩ := Option.bind_eq_some_iff.mp hit
     exact typedStepKinds found
 
-/-- A numerical subscript and a key offset cannot be installed together,
-even if several source occurrences are looked up at the same offset. -/
-theorem subscript_unkeyed {s : Tree} {sub : Subscript}
-    (cell : (indexedStep r s).bind StepRead.subscript = some sub) :
-    (indexedStep r s).bind StepRead.key = none := by
-  obtain ⟨v, hit, slot⟩ := Option.bind_eq_some_iff.mp cell
-  rw [hit, Option.bind_some]
+private theorem indexedStepKinds {s : Tree} {v : StepRead} (hit : indexedStep r s = some v) :
+    v.key = none ∨ v = { key := v.key } := by
   unfold indexedStep at hit
   obtain ⟨i, _, lookup⟩ := Option.bind_eq_some_iff.mp hit
   have mem := Modules.Selection.lookup_mem lookup
@@ -73,11 +68,24 @@ theorem subscript_unkeyed {s : Tree} {sub : Subscript}
     cases same
     obtain ⟨place, _, step⟩ := List.mem_flatMap.mp path
     split at step
-    · exact (placeStepKinds step).resolve_right (by rw [slot]; contradiction)
+    · exact placeStepKinds step
     · obtain ⟨_, _, bad⟩ := List.mem_map.mp step
       cases bad
   · obtain ⟨_, _, bad⟩ := List.mem_map.mp arms
     cases bad
+
+/-- A numerical subscript and a key offset cannot be installed together,
+even if several source occurrences are looked up at the same offset. -/
+theorem subscript_unkeyed {s : Tree} {sub : Subscript}
+    (cell : (indexedStep r s).bind StepRead.subscript = some sub) :
+    (indexedStep r s).bind StepRead.key = none := by
+  obtain ⟨v, hit, slot⟩ := Option.bind_eq_some_iff.mp cell
+  rw [hit, Option.bind_some]
+  rcases indexedStepKinds r hit with no | onlyKey
+  · exact no
+  · have absent : v.subscript = none := congrArg StepRead.subscript onlyKey
+    rw [slot] at absent
+    cases absent
 
 #print axioms subscript_unkeyed
 
@@ -135,6 +143,21 @@ theorem keyCell {g : Given} {program : SourceProgram} (read : readParallel g pro
     (s : Tree) : (p).key src s = (indexedStep r s).bind StepRead.key := by
   obtain ⟨tc,h⟩ := releases read
   rw [h]; rfl
+
+/-- A key classification observed by the execution row recovers the
+whole step record required by PrefixCell.map at the same token. -/
+theorem installedKey {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
+    {s : Tree} {k : KeyOffset} (key : (p).key src s = some k) :
+    indexedStep r s = some { key := some k } := by
+  rw [keyCell r read] at key
+  obtain ⟨v, hit, value⟩ := Option.bind_eq_some_iff.mp key
+  rcases indexedStepKinds r hit with no | onlyKey
+  · rw [no] at value
+    cases value
+  · rw [value] at onlyKey
+    exact hit.trans (congrArg some onlyKey)
+
+#print axioms installedKey
 
 /-- Storage words satisfy their declared bounds. Only needed at a word
 measure, never for a descriptor, a constant or a run. -/
@@ -300,6 +323,13 @@ inductive PrefixCell (t : Ty) (s : Tree) : Prop
   | map (k : KeyOffset) (shape : ∃ a n ks rest, s.kids = .leaf a :: .node n ks :: rest)
       (cell : indexedStep r s = some { key := some k })
       (keyed : (I).cells.keyed t = true) (entry : ∃ e, (I).cells.elem t = some e)
+
+theorem mapPrefixOfKey {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
+    {t : Ty} {s : Tree} {k : KeyOffset}
+    (shape : ∃ a n ks rest, s.kids = .leaf a :: .node n ks :: rest)
+    (key : (p).key src s = some k) (keyed : (I).cells.keyed t = true)
+    (entry : ∃ e, (I).cells.elem t = some e) : PrefixCell r t s :=
+  .map k shape (installedKey r read key) keyed entry
 
 theorem prefixSelects {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
     (laws : SlotBounds r.input) {t : Ty} {s : Tree} (cell : PrefixCell r t s) (last : Bool) :
