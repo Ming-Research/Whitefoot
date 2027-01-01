@@ -127,7 +127,7 @@ theorem Selected.at_launch (S : Selected get x.toFnReads p act t target r d) (g 
     have loc : (x.name p r).loc = .path (x.name p r).place := by
       unfold SitePlace.loc
       rw [show (x.name p r).current = none from current]
-    refine path_selected (y := .one (d.renamed g)) (ds := ds ++ S.ds.map (Place.renamed g)) loc ?_ ?_ ?_ ?_
+    refine path_selected (x := z) (y := .one (d.renamed g)) (ds := ds ++ S.ds.map (Place.renamed g)) loc ?_ ?_ ?_ ?_
     · show ReferenceSelection.RootAt _ _ r.place.root z
       rw [place]
       exact root
@@ -148,7 +148,7 @@ theorem Selected.at_launch (S : Selected get x.toFnReads p act t target r d) (g 
       unfold SitePlace.loc
       rw [current]
       simp only [outside, Bool.false_eq_true, ite_false]
-    refine cover_selected (y := .one (d.renamed g)) (ds := ds ++ S.ds.map (Place.renamed g)) loc saved
+    refine cover_selected (x := z) (y := .one (d.renamed g)) (ds := ds ++ S.ds.map (Place.renamed g)) loc saved
       (before.append walk) ?_ ?_
     · intro w mem
       exact (List.mem_append.mp mem).elim (known w) (reads w)

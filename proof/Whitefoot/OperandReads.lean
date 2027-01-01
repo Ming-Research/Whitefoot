@@ -275,7 +275,7 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
     (unkeyed : ∀ y b es keys, through? x.f q.pos (.node "place" ks) = some y →
       seenBy st s q act (Place.binding act y) = some (.range b es keys) → b.keyed = false)
     (ran : execRow st.reach (c.operandRow q act pi (.node "atom" [.node "place" ks])) s [] = .ok out events ctl) :
-    ∃ ds, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
+    ∃ ds : List Place, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
       ∀ d ∈ ds, ∃ r, x.access q.pos .read r ∈ x.plainAccesses q.pos t ∧ x.cellOf r = none ∧
         Reads (seenBy st s q act) x q.pos act now (.node "place" ks) d r := by
   obtain ⟨n, listed⟩ := operand_listed mem rfl expr
@@ -300,7 +300,7 @@ theorem operand_reads (mem : Tree.node "atom" [.node "place" ks] ∈ x.operandsA
 the row read through it. -/
 theorem operand_covered {R : PlaceReading SitePlace} {i : Nat} {m : Machine SourcePt} {own : Root → Prop}
     (stmt : x.stmt? q.pos = some t)
-    (reads : ∃ ds, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
+    (reads : ∃ ds : List Place, RowEvent.accesses events = ds.map (IndependentOperand.readAt st q act) ∧
       ∀ d ∈ ds, ∃ r, x.access q.pos .read r ∈ x.plainAccesses q.pos t ∧ x.cellOf r = none ∧
         Reads (seenBy st s q act) x q.pos act now (.node "place" ks) d r)
     (covers : ∀ d r, x.access q.pos .read r ∈ x.plainAccesses q.pos t → x.cellOf r = none →
