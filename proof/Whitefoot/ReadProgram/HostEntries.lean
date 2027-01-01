@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.Rows
 public import Whitefoot.RelMeaning
-public import Whitefoot.StateSetting
+public import Whitefoot.StateSources
 
 @[expose] public section
 
