@@ -86,8 +86,8 @@ theorem retain_row (args : start.args = []) {r : StrandReach} {row : Row P}
       obtain ⟨prior, replay⟩ := ih v ran
       rw [List.all_append, Bool.and_eq_true, List.all_cons, List.all_nil, Bool.and_true] at prior
       refine ⟨prior.1, ?_⟩
-      rw [local_defined args (a := {kind := .consume, place := p.redirectBy r.redirect,
-        updateTarget := mark}) prior.2, local_get args (p := p.redirectBy r.redirect) prior.2,
+      let a : Access := { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
+      rw [local_defined args (a := a) prior.2, local_get args (p := p.redirectBy r.redirect) prior.2,
         local_put args prior.2 put, defn, get]
       exact replay
     · cases ran
