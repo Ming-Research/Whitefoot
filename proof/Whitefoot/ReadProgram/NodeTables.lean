@@ -238,38 +238,41 @@ theorem tables (read : readParallel g program = .ok r) (clean : (selectedOf r.bu
   flat u h a b j := by
     rw [S.cells] at h ⊢
     rw [ChapterInput.plain_slot h, ChapterInput.plain_slot h]
-  field mine based there shape past type field := by
-    have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types _ _) (source mine based) there
+  field := by
+    intro whole s n i dot x u mode mine based there shape past type field
+    have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types u s) (source mine based) there
       ⟨_, _, shape⟩ past type fun s' same => by
         cases same with
         | same => unfold typedStep; rw [shape]
         | bracket here _ _ _ => rw [shape] at here; cases here
-    obtain ⟨one, _, three⟩ := stepCells r read _
+    obtain ⟨one, _, three⟩ := stepCells r read s
     rw [S.prm, S.src, one, three, answer, Option.bind_some, Option.bind_some]
     unfold stepRead
     rw [shape]
     refine ⟨field, ?_⟩
-    cases how : at_.types.measure _ _ with
+    cases how : at_.types.measure u x.text with
     | none => rfl
-    | some how' => rw [measure_apart S.types how] at field; cases field
-  measure mine based there shape past type field measure := by
-    have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types _ _) (source mine based) there
+    | some how' => rw [measure_apart S.types _ _ _ how] at field; cases field
+  measure := by
+    intro whole s n dot x u mode how mine based there shape past type _ measure
+    have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types u s) (source mine based) there
       ⟨_, _, shape⟩ past type fun s' same => by
         cases same with
         | same => unfold typedStep; rw [shape]
         | bracket here _ _ _ => rw [shape] at here; cases here
-    obtain ⟨_, _, three⟩ := stepCells r read _
+    obtain ⟨_, _, three⟩ := stepCells r read s
     rw [S.prm, S.src, three, answer, Option.bind_some]
     unfold stepRead
     rw [shape]
     exact measure
-  payload mine based there shape past type payload := by
-    have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types _ _) (source mine based) there
+  payload := by
+    intro whole s n v i dot tag dot' x u mode mine based there shape past type payload
+    have answer := S.answer clean (a := stepRead r.built.relationInput.cells at_.types u s) (source mine based) there
       ⟨_, _, shape⟩ past type fun s' same => by
         cases same with
         | same => unfold typedStep; rw [shape]
         | bracket here _ _ _ => rw [shape] at here; cases here
-    obtain ⟨one, _, _⟩ := stepCells r read _
+    obtain ⟨one, _, _⟩ := stepCells r read s
     rw [S.prm, S.src, one, answer, Option.bind_some]
     unfold stepRead
     rw [shape]
@@ -298,7 +301,7 @@ theorem tables (read : readParallel g program = .ok r) (clean : (selectedOf r.bu
       cases same with
       | same => exact cell shape
       | bracket _ there' _ _ => exact cell there'
-    rw [S.prm, S.src, S.cells, (stepCells r read _).2.1, keyCell r read, answer]
+    rw [S.prm, S.src, S.cells, (stepCells r read s).2.1, keyCell r read s, answer]
     exact ⟨rfl, rfl⟩
 
 end Agreement
