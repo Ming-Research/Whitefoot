@@ -508,10 +508,6 @@ theorem withSteps_frozen {Q : Type} {pt : SourcePt} {tree : Tree} {rd : ActReads
   rw [reading_frozen listed] at cell
   simp only [withSteps, shape, withField, cell, ↓reduceIte]
   congr 1
-  funext h
-  cases h with
-  | owned v => cases v <;> rfl
-  | ref | range => rfl
 
 #print axioms withSteps_frozen
 
