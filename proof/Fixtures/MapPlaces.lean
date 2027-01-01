@@ -476,7 +476,9 @@ private theorem sparseTyped {es : List Place}
   objects i x hit := by simp [sparseStart] at hit
   caller x v mem := by
     obtain ⟨rfl, rfl⟩ : x = "table" ∧ v = Owned.emptyMap 0 := by simpa [sparseStart] using mem
-    exact ⟨rfl, rfl, by decide +kernel⟩
+    refine ⟨rfl, Bool.eq_false_iff.mpr ?_, by decide +kernel⟩
+    rw [machineName, Bool.or_eq_true_iff, String.startsWith_string_iff, String.startsWith_string_iff]
+    decide +kernel
   args b eq := by cases eq; simp [viewBody]
   refs b eq x t param h mem := by
     cases eq
@@ -488,7 +490,7 @@ private theorem sparseTyped {es : List Place}
 
 -- The typed start and both argument bindings pass their checks,
 -- even though the selection length cannot be represented in a word.
-example : ∃ es : List Place,
+private theorem sparseStartUncounted : ∃ es : List Place,
     (sparseStart es).Formed ∧
     StartTyped tc (some viewBody) [] (sparseStart es) (fun _ => mapOf Ty.u8) (fun _ => Ty.unit) ∧
     EntryArguments tc (callerStore es) (callerRoots es) viewBody
@@ -534,6 +536,8 @@ example : ∃ es : List Place,
     cases mem
   · intro q mem
     cases mem
+
+#print axioms sparseStartUncounted
 
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
 private def viewStore : Store :=
