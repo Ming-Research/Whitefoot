@@ -785,6 +785,7 @@ import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
 import Fixtures.ArgumentCuts
 import Fixtures.PrefixDescription
+import Fixtures.OuterMember
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits

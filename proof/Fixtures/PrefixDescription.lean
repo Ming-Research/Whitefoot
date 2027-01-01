@@ -235,7 +235,7 @@ private theorem all_some {α : Type} {o : Option α} {p : α → Bool} {a : α} 
   subst eq
   exact h
 
-private theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ a, o = some a ∧ p a = true := by
+theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ a, o = some a ∧ p a = true := by
   cases o with
   | none => cases h
   | some a => exact ⟨a, rfl, h⟩
@@ -290,7 +290,7 @@ private theorem after_reaches {c : Started SiteCode} {env : Env} : ∀ {k : Nat}
 def passes (c : Started SiteCode) (env : Env) (test : Machine SourcePt → Machine SourcePt → Bool) : Bool :=
   (List.range 20).any fun k => (after c env k).any fun a => (stepAt c env a (.strand [])).any fun n => test a n
 
-private theorem edge_of {c : Started SiteCode} {env : Env} {test : Machine SourcePt → Machine SourcePt → Bool}
+theorem edge_of {c : Started SiteCode} {env : Env} {test : Machine SourcePt → Machine SourcePt → Bool}
     (h : passes c env test = true) :
     ∃ a n, Reaches c env (Machine.start c) a ∧ stepAt c env a (.strand []) = some n ∧
       test a n = true := by
@@ -301,7 +301,7 @@ private theorem edge_of {c : Started SiteCode} {env : Env} {test : Machine Sourc
 
 def inOrder (m : Machine SourcePt) : Bool := m.members.all fun x => !x.2.taken
 
-private theorem inOrder_iff {m : Machine SourcePt} : inOrder m = true ↔ NoneTaken m :=
+theorem inOrder_iff {m : Machine SourcePt} : inOrder m = true ↔ NoneTaken m :=
   ⟨fun h x hx => by simpa using List.all_eq_true.mp h x hx,
     fun h => List.all_eq_true.mpr fun x hx => by simp [h x hx]⟩
 
@@ -644,7 +644,7 @@ private theorem outer_derived : ∀ s ∈ outerSites, s ∈ sitesOf listedParams
   decide +kernel
 
 -- For any source: checking the terms would otherwise unfold this one's tree.
-private theorem formed_of {source : Source} {sites : List SourceSite} (derived : ∀ s ∈ sites, s ∈ sitesOf listedParams source) :
+theorem formed_of {source : Source} {sites : List SourceSite} (derived : ∀ s ∈ sites, s ∈ sitesOf listedParams source) :
     SitesFormed ⟨{ source, params := listedParams }, sites⟩ := fun s hs =>
   sitesFormed_of_sitesOf { source, params := listedParams } s (derived s hs)
 
