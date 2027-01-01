@@ -114,10 +114,7 @@ theorem argument_in {x : MemberCtx} {p : SPos} {ck : List Tree} {label : Option 
   simp only [show passesThrough "call" = false from by decide +kernel,
     show ("call" == "ordinary_let_rhs") = false from rfl, show ("call" == "set_stmt") = false from rfl,
     beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true]
-  split
-  · rename_i name is
-    exact (none_ name is).elim
-  · exact inside
+  exact inside
 
 section Rows
 
@@ -220,7 +217,6 @@ theorem expr_told {size : Nat} {e : Tree} (shape : Expression size e) (given : G
     · rename_i is
       obtain ⟨tail, start⟩ := marks ck rfl is
       exact .every (exchange_any is tail start (all.part whole)).told
-    · exact .stop
     · exact .stop
     · exact .stop
     · exact .stop

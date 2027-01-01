@@ -517,8 +517,8 @@ theorem StmtTells.test_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.
   simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
   rcases kind with kind | kind | kind <;> simp only [stmtRow, kind]
   all_goals repeat' first
-    | rowStep h
     | armStep h
+    | rowStep h
 
 set_option maxHeartbeats 8000000 in
 theorem StmtTells.give_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
@@ -607,8 +607,8 @@ theorem StmtTells.let_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.p
                 exact h.own _ (.field found (List.mem_filter.mp inside).1 kids)
               · cases got
             · cases from_))
-    | rowStep h
     | armStep h
+    | rowStep h
 
 set_option maxHeartbeats 8000000 in
 theorem StmtTells.for_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.pos pi.scope pi.fuel pi.stmt)
