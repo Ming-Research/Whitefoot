@@ -41,10 +41,20 @@ inductive Operand (st : Store) : Held → StepR String → Held → List Place �
       Operand st (.range b ps ks) (.range t (.at l) (.at u))
         (.range (b.advance l) ((ps.drop l).take (u - l)) ks) []
 
+theorem Operand.keys {st : Store} {a b : Held} {s : StepR String} {ds : List Place}
+    (op : Operand st a s b ds) : b.selectors = a.selectors := by
+  cases op <;> rfl
+
 inductive Operands (st : Store) : Held → List (StepR String) → Held → List Place → Prop
   | nil (h : Held) : Operands st h [] h []
   | cons {a b c : Held} {s : StepR String} {ss : List (StepR String)} {ds es : List Place}
       (head : Operand st a s b ds) (tail : Operands st b ss c es) : Operands st a (s :: ss) c (ds ++ es)
+
+theorem Operands.keys {st : Store} {a b : Held} {ss : List (StepR String)} {ds : List Place}
+    (ops : Operands st a ss b ds) : b.selectors = a.selectors := by
+  induction ops with
+  | nil => rfl
+  | cons head _ ih => exact ih.trans head.keys
 
 variable {st next : Store} {a b : Held} {x : Sel} {ds : List Place}
 
@@ -94,11 +104,18 @@ structure Request where
   path : RPlace String
   bases : List Place
 
+/-- The key sets a stored reference depends on are those of the entry copy
+that its path starts at. No step of a path selects by keys. -/
+def KeysAt (st : Store) (home : Homes) : SRoot → List Place → Prop
+  | .refParam r, ks => ∃ h, st.root? (.binding (home.act (entryName r)) (entryName r)) = some h ∧ h.selectors = ks
+  | _, ks => ks = []
+
 /-- The stored value and the walk to it originate at the same binding.
 A structural write may make the descriptors unavailable. -/
 def Backed (st : Store) (d : Request) : Prop :=
   ∃ h x y, st.root? d.holder = some h ∧ Holds h y ∧
-    RootAt st d.home d.path.root x ∧ Walk literal x d.path.steps y d.bases
+    RootAt st d.home d.path.root x ∧ Walk literal x d.path.steps y d.bases ∧
+    KeysAt st d.home d.path.root h.selectors
 
 /-- An actual argument and the saved copy with which its path starts. -/
 inductive Argument (st : Store) : Request → Prop
@@ -113,8 +130,8 @@ theorem Argument.backed {d : Request} (input : Argument st d) : Backed st d := b
   | received home act r h arg copy ref =>
     cases h with
     | owned => exact absurd rfl ref
-    | ref p ks => exact ⟨_, .one p, .one p, arg, rfl, .parameter r _ _ copy rfl, .nil _⟩
-    | range b ps ks => exact ⟨_, .elems b ps, .elems b ps, arg, rfl, .parameter r _ _ copy rfl, .nil _⟩
+    | ref p ks => exact ⟨_, .one p, .one p, arg, rfl, .parameter r _ _ copy rfl, .nil _, _, copy, rfl⟩
+    | range b ps ks => exact ⟨_, .elems b ps, .elems b ps, arg, rfl, .parameter r _ _ copy rfl, .nil _, _, copy, rfl⟩
 
 /-- The home of the underlying binding, the value of the entry copy or the
 opened object is kept when a holder changes. Other names may change freely. -/
@@ -136,14 +153,22 @@ theorem RootAt.keep {before after : Homes} {r : SRoot}
   | parameter r h _ copy held => exact .parameter r h _ (Eq.trans keep copy) held
   | state r o opening => exact .state r o (Eq.trans keep opening)
 
+theorem KeysAt.keep {before after : Homes} {r : SRoot} {ks : List Place}
+    (keys : KeysAt st before r ks) (keep : KeepsRoot st next before after r) : KeysAt next after r ks := by
+  cases r with
+  | refParam r =>
+    obtain ⟨h, copy, eq⟩ := keys
+    exact ⟨h, Eq.trans keep copy, eq⟩
+  | binding _ | constant _ | state _ => exact keys
+
 /-- The data needed from a single edge for each still required binding.
 A transfer reads the actual old holder. A projection reads a suffix only.
 An ending scope or activation owes no evidence for discarded bindings. -/
 inductive Change (st next : Store) (before : Request → Prop) : Request → Prop
   | argument {d : Request} (input : Argument next d) : Change st next before d
-  | opened (holder : Root) (home : Homes) (r : String) (o : ObjId) (ks : List Place)
+  | opened (holder : Root) (home : Homes) (r : String) (o : ObjId)
       (opening : home.opened r = some ⟨.state o, []⟩)
-      (read : next.root? holder = some (.ref ⟨.state o, []⟩ ks)) :
+      (read : next.root? holder = some (.ref ⟨.state o, []⟩)) :
       Change st next before ⟨holder, home, ⟨.state r, []⟩, []⟩
   | transfer (old : Request) (holder : Root) (home : Homes) (prior : before old)
       (read : next.root? holder = st.root? old.holder)
@@ -164,18 +189,18 @@ theorem Change.backed {before : Request → Prop} {d : Request} (edge : Change s
     (prior : ∀ old, before old → Backed st old) : Backed next d := by
   cases edge with
   | argument input => exact input.backed
-  | opened holder home r o ks opening read =>
-    exact ⟨_, .one ⟨.state o, []⟩, .one ⟨.state o, []⟩, read, rfl, .state r o opening, .nil _⟩
+  | opened holder home r o opening read =>
+    exact ⟨_, .one ⟨.state o, []⟩, .one ⟨.state o, []⟩, read, rfl, .state r o opening, .nil _, rfl⟩
   | transfer old holder home used read keep =>
-    obtain ⟨h, x, y, binding, held, root, walk⟩ := prior old used
-    exact ⟨h, x, y, read.trans binding, held, root.keep keep, walk⟩
+    obtain ⟨h, x, y, binding, held, root, walk, keys⟩ := prior old used
+    exact ⟨h, x, y, read.trans binding, held, root.keep keep, walk, keys.keep keep⟩
   | form holder home r ss h ds ops written =>
     obtain ⟨y, held, walk, _⟩ := ops.walk (x := .one (Place.binding (home.act r) r)) rfl
-    exact ⟨_, _, _, written, held, .localRoot r, walk⟩
+    exact ⟨_, _, _, written, held, .localRoot r, walk, ops.keys⟩
   | project old holder home ss h result ds used read ops written keep =>
-    obtain ⟨h', x, y, binding, held, root, walk⟩ := prior old used
+    obtain ⟨h', x, y, binding, held, root, walk, keys⟩ := prior old used
     cases Option.some.inj (binding.symm.trans read)
     obtain ⟨z, resultHeld, suffix, _⟩ := ops.walk held
-    exact ⟨_, x, z, written, resultHeld, root.keep keep, walk.append suffix⟩
+    exact ⟨_, x, z, written, resultHeld, root.keep keep, walk.append suffix, by rw [ops.keys]; exact keys.keep keep⟩
 
 end Kernel.ReferenceSelection

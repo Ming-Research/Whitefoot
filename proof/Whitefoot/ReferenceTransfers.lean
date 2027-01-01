@@ -31,35 +31,35 @@ theorem copiedCapture {c : SiteCode} {m n : M} {s : StepSource} {f : Frame Sourc
 /-- A newly saved key travels with the record. For a key inherited from
 the launcher, only that key's compatibility is needed. -/
 theorem deliveredHeader {e : LastBound} {key : String}
-    (writes : v.delivers own st r = true) (record : L.refs own r = some e)
+    (sent : L.sends v own r = true) (record : L.refs own r = some e)
     (uses : e.usesHeader key = true)
     (compatible : L.saved own key = false → L.headers (v.owner own r) key = L.headers own key) :
-    (L.deliver v own st).headers (v.owner own r) key = L.headers own key := by
+    (L.deliver v own).headers (v.owner own r) key = L.headers own key := by
   cases saved : L.saved own key with
-  | true => exact (Ledger.sent_header writes record uses saved).1
+  | true => exact (Ledger.sent_header sent record uses saved).1
   | false => exact (Ledger.inherited_header saved).trans (compatible saved)
 
 /-- A hand-back reads the member's binding before removal and writes to
 the immediate receiver. Captured numbers come from the delivered record.
 Header names need not be the name now being delivered. -/
 theorem deliveredChange {before : Request → Prop} {home dest : Homes} {ds : List Place}
-    (writes : v.delivers own st r = true)
+    (sent : L.sends v own r = true)
     (actual : (L.now w.reads own r).target.place = some q) (decoded : capture L own q = some p)
     (captured : ∀ x pos holder, .captured x pos holder ∈ q.offsets → holder = r)
     (keys : ∀ loop holder, (∃ root i, .header loop holder root i ∈ q.offsets) ∨
         (∃ t, q.current = some t ∧ t.loop = loop ∧ t.holder = holder) →
-      (L.deliver v own st).headers (v.owner own r) (targetName loop holder) =
+      (L.deliver v own).headers (v.owner own r) (targetName loop holder) =
         L.headers own (targetName loop holder))
     (counted : ∀ t, q.current = some t → ∀ e, L.headers own (targetName t.loop t.holder) = some e →
       ∀ b, e.whole = some b → ∀ o ∈ b.offsets, ∃ i, o = SiteOffset.lit i)
     (prior : before ⟨.binding own r, home, p, ds⟩)
     (read : next.root? (.binding (v.owner own r) r) = st.root? (.binding own r))
     (keep : KeepsRoot st next home dest p.root) :
-    ((L.deliver v own st).now w.reads (v.owner own r) r).target.place = some q ∧
-      capture (L.deliver v own st) (v.owner own r) q = some p ∧
+    ((L.deliver v own).now w.reads (v.owner own r) r).target.place = some q ∧
+      capture (L.deliver v own) (v.owner own r) q = some p ∧
       Change st next before ⟨.binding (v.owner own r) r, dest, p, ds⟩ := by
   refine ⟨?_, ?_, .transfer _ _ _ prior read keep⟩
-  · rw [Ledger.delivered writes]
+  · rw [Ledger.delivered sent]
     exact actual
   refine Eq.trans (capture_transferred ?_ ?_ ?_) decoded
   · intro o mem
@@ -67,7 +67,7 @@ theorem deliveredChange {before : Request → Prop} {home dest : Homes} {ds : Li
     | lit | value => rfl
     | captured x pos holder =>
       rw [captured x pos holder mem]
-      simp [launchOffset, Ledger.deliver, writes]
+      simp [launchOffset, Ledger.deliver, sent]
     | header loop holder root i =>
       simp only [launchOffset, keys loop holder (.inl ⟨root, i, mem⟩)]
   · intro t cur
@@ -77,7 +77,10 @@ theorem deliveredChange {before : Request → Prop} {home dest : Homes} {ds : Li
     rfl
 
 /-- The actual hand-back runs before activation removal. Removal must
-preserve the receiver, but the row's result is derived from its execution. -/
+preserve the receiver, but the row's result is derived from its execution.
+The row tests the stored places and the ledger tests the recorded target.
+`ReturnRow.change` takes both results, and `handBackAgrees` derives the first
+from the second and the evidence of the prefix. -/
 structure ReturnRow (c : SiteCode) (pt : SourcePt) (v : MemberAt) (own : ActId) (st next : Store) (r : String)
     (L : Ledger) (p : RPlace String) : Prop where
   execution : ∃ reach mid evs ctl,
@@ -90,20 +93,21 @@ structure ReturnRow (c : SiteCode) (pt : SourcePt) (v : MemberAt) (own : ActId) 
     (∀ x pos holder, .captured x pos holder ∈ q.offsets → holder = r) ∧
     (∀ loop holder, (∃ root i, .header loop holder root i ∈ q.offsets) ∨
         (∃ t, q.current = some t ∧ t.loop = loop ∧ t.holder = holder) →
-      (L.deliver v own st).headers (v.owner own r) (targetName loop holder) =
+      (L.deliver v own).headers (v.owner own r) (targetName loop holder) =
         L.headers own (targetName loop holder)) ∧
     (∀ t, q.current = some t → ∀ e, L.headers own (targetName t.loop t.holder) = some e →
       ∀ b, e.whole = some b → ∀ o ∈ b.offsets, ∃ i, o = SiteOffset.lit i)
 
 theorem ReturnRow.change {c : SiteCode} {pt : SourcePt} {before : Request → Prop} {home dest : Homes} {ds : List Place}
     (row : ReturnRow c pt v own st next r L p) (writes : v.delivers own st r = true)
+    (sent : L.sends v own r = true)
     (prior : before ⟨.binding own r, home, p, ds⟩) (keep : KeepsRoot st next home dest p.root) :
     Change st next before ⟨.binding (v.owner own r) r, dest, p, ds⟩ := by
   obtain ⟨_, _, _, _, direct, ok, survives⟩ := row.execution
   have read := (MemberAt.handBack_lookup direct ok (v.owner own r) r).2
   simp [writes] at read
   obtain ⟨flow, _, _, actual, decoded, captured, keys, counted⟩ := row.record
-  exact (deliveredChange (w := flow) writes actual decoded captured keys counted prior
+  exact (deliveredChange (w := flow) sent actual decoded captured keys counted prior
     (survives.trans read) keep).2.2
 
 #print axioms copiedCapture

@@ -2072,7 +2072,7 @@ counted binder's. -/
 def HeaderInfo.hasRoot {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (r : String) : Prop :=
   (∃ ver, (r, ver) ∈ entering.roots) ∨ ∃ b, h.counted = some b ∧ b.root = r
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- An arrival at a loop's header in a later iteration has each root of the
 header (`HeaderInfo.hasRoot`) where an earlier one has it: a root the body
 opens may be elsewhere in each iteration, as the state of an atomic statement

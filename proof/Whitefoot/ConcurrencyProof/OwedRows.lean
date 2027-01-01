@@ -204,7 +204,7 @@ theorem goes_whole (fn : src.fn? n.fn = some f) (plain : n.caller = none) (g : G
 /-- A point past the joins of a return, at the same statement. -/
 theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBinding? t = none)
     (empty : ∀ x, ¬ Owed f.body pt.pos 0 x) {ph : Nat}
-    (h : (ph = 4 ∨ ph = 9) ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
+    (h : (ph = 4 ∨ ph = 9) ∧ ReturnsAt t ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
       ph = 14 ∧ startsWhole f.body = true ∧ ReturnsAt t) : Next src pt0 { pt with phase := ph } := by
   have phases : ph = 4 ∨ ph = 9 ∨ ph = 14 := by
     rcases h with ⟨h | h, _⟩ | ⟨h, _⟩
@@ -215,7 +215,7 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
     show ph ≠ 10
     omega
   have fits : Fits f.body pt.pos ph := by
-    refine ⟨fun t' r at' start => ?_, fun is => ?_, fun _ => empty, fun is => ?_, fun is => ?_⟩
+    refine ⟨fun t' r at' start => ?_, fun is => ?_, fun _ => empty, fun is => ?_, fun is => ?_, fun is t' at' => ?_⟩
     · rw [C.at'] at at'
       cases at'
       rw [other] at start
@@ -228,13 +228,18 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
         cases at'
         exact h.2.2
     · omega
+    · rw [C.at'] at at'
+      cases at'
+      rcases h with ⟨_, h, _⟩ | ⟨h, _⟩
+      · exact h
+      · omega
   refine ⟨⟨fun k => ?_, fun whole => ?_, C.fn.trans C.fn0.symm⟩, C.plain, ten, fun f' fn' => ?_⟩
   · rw [C.owes five six, owes_point (n := { pt with phase := ph }) C.fn C.plain ten]
     refine and_congr_left fun _ => ?_
     exact owed_plain (phase := ph) (by omega) (by omega)
   · have starts := C.starts_whole whole
     obtain ⟨_, _, not4, not9, _⟩ := whole
-    rcases h with ⟨_, four | nine | no⟩ | ⟨rfl, _⟩
+    rcases h with ⟨_, _, four | nine | no⟩ | ⟨rfl, _⟩
     · refine absurd ?_ not4
       rcases C.phase with eq | ⟨zero, _⟩ <;> omega
     · refine absurd ?_ not9
@@ -250,7 +255,7 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
 /-- A join of every context goes on at phase 9 of a return, or at phase 16 of
 a self-tail transfer. -/
 theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body pt.pos 0 x) {ph : Nat}
-    (at_ : ph = 9 ∨ ph = 16) : Onward src pt0 act (.join { pt with phase := ph }) := by
+    (at_ : ph = 9 ∧ ReturnsAt t ∨ ph = 16) : Onward src pt0 act (.join { pt with phase := ph }) := by
   have ten : ph ≠ memberReturnPhase := by
     show ph ≠ 10
     omega
@@ -260,7 +265,7 @@ theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body p
   · have fn' : src.fn? pt.fn = some f' := fn'
     rw [C.fn] at fn'
     cases fn'
-    refine ⟨fun t' r at' start => ?_, fun h => ?_, fun _ => empty, fun h => ?_, fun h => ?_⟩
+    refine ⟨fun t' r at' start => ?_, fun h => ?_, fun _ => empty, fun h => ?_, fun h => ?_, fun h t' at' => ?_⟩
     · have at' : stmtAt f.body pt.pos = some t' := at'
       rw [C.at'] at at'
       cases at'
@@ -272,6 +277,13 @@ theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body p
       omega
     · have h : ph = 12 ∨ ph = 13 := h
       omega
+    · have at' : stmtAt f.body pt.pos = some t' := at'
+      rw [C.at'] at at'
+      cases at'
+      have h : ph = 4 ∨ ph = 9 := h
+      rcases at_ with ⟨_, at_⟩ | at_
+      · exact at_
+      · omega
 
 /-- A return where nothing is owed. -/
 theorem returns (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (empty : ∀ x, ¬ Owed f.body pt.pos 0 x)
@@ -608,7 +620,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
   have afterEnd : pt.phase = 12 → Next src pt0 { pt with phase := 13 } := fun twelve =>
     C.next five six C.fn C.plain (goes_leaving others (.inr rfl) (C.fits.leaves (.inl twelve)))
   have ended : (∀ x, ¬ Owed f.body pt.pos 0 x) → ∀ {ph : Nat},
-      ((ph = 4 ∨ ph = 9) ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
+      ((ph = 4 ∨ ph = 9) ∧ ReturnsAt t ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
         ph = 14 ∧ startsWhole f.body = true ∧ ReturnsAt t) → Next src pt0 { pt with phase := ph } :=
     fun empty => C.ended five six other empty
   have toJoin (h : returning) (starts : startsWhole f.body = true) :
@@ -629,7 +641,8 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     have point : ({ fn := pt.fn, pos := pt.pos, phase := ph } : SourcePt) = { pt with phase := ph } := by
       rw [C.plain]
     rw [point]
-    exact ended empty.2 (h.elim (fun h => .inr ⟨h.1, h.2, empty.1⟩) fun h => .inl ⟨.inr h.1, .inr (.inr h.2)⟩)
+    exact ended empty.2 (h.elim (fun h => .inr ⟨h.1, h.2, empty.1⟩) fun h =>
+      .inl ⟨.inr h.1, empty.1, .inr (.inr h.2)⟩)
   have atEnd : (pt.phase = 4 ∨ pt.phase = 9 ∨ pt.phase = 14) → ∀ x, ¬ Owed f.body pt.pos 0 x := C.fits.ends
   -- The starts.
   have noStart : pi.stmt.prod = "let_stmt" → ∀ {rhs e}, pi.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
@@ -733,13 +746,17 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact C.returns five six (atEnd (.inr (.inl (by assumption)))) (.inr (.inl (by assumption)))
          | exact C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption)))
          | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
-         | exact C.joined other (atEnd (.inr (.inr (by assumption)))) (.inl rfl)
+         | exact C.joined other (atEnd (.inr (.inr (by assumption))))
+             (.inl ⟨rfl, (C.fits.whole (by assumption)).2 t C.at'⟩)
          | exact C.joined other (leaves (.inl (by assumption))) (.inr rfl)
          | exact toJoin (.inl (by assumption)) (by assumption)
          | exact toJoin (.inr ⟨by assumption, _, by assumption⟩) (by assumption)
-         | exact ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩)
-         | exact ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
-         | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
+         | exact ended (atEnd (.inr (.inl (by assumption))))
+             (.inl ⟨.inl rfl, C.fits.final (.inr (by assumption)) t C.at', .inr (.inl (by assumption))⟩)
+         | exact ended (leaves (.inl (by assumption)))
+             (.inl ⟨.inl rfl, origin (.inl (by assumption)), .inr (.inr (by assumption))⟩)
+         | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩))
+             (.inl ⟨.inl rfl, origin (.inr ⟨by assumption, _, by assumption⟩), .inr (.inr (by assumption))⟩)
          | exact started (spawnOf_fn (by assumption)) (by first | assumption | rfl)
              (standing (by assumption) (by assumption) (spawnOf_marked (by assumption)))
              (map_whole (by assumption) (wholeStart (by assumption) (by assumption) (spawnOf_marked (by assumption)))))
