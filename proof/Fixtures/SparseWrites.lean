@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.SavedPlaces.Projected
 import Whitefoot.DescribeProof.SavedPlaces.MapTypes
 import Whitefoot.DescribeProof.Returns.PassedLocations
 import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
@@ -79,17 +80,25 @@ example (laws : StateLaws ChapterSettingCases.input.chapterSetting) {view : MT}
       ∃ s, projectedMap.at? [0, Layout.slots] = some (.keyed s) := by
   let l : HeaderLoc := { root := "grid", steps := [.place (.index "*")] }
   have n : NamedPlaces.Named ChapterSettingCases.input.chapterSetting l true projectedMap view [] byteMap [0] := by
-    constructor
-    · change ([0], byteMap) ∈ wildParts ChapterSettingCases.input.chapterSetting true (some projectedMap) view [.index "*"]
-      rw [wildParts, StateSetting.wild_of_element elem]
-      exact List.mem_cons_self
-    · intro r i s eq
-      exact (Reaches.one (hp := false) (t := 0) (ps := .full (.emptyMap 0) .nil)
-        (i := 0) (by decide)) r i ⟨s, by rw [eq, List.append_assoc]; rfl⟩
+    have named := DescribeProof.SavedPlaces.projected_element
+      (σ := ChapterSettingCases.input.chapterSetting) (w := projectedMap) (k := 0) (i := "*")
+      (by decide) elem
+    exact ⟨named.1, named.2⟩
   have typed := n.typed_at laws based (fun _ => List.cons_ne_nil _ _)
     (m := .emptyMap 0) rfl
   exact ChapterInput.typed_entry_at (I := ChapterSettingCases.input) (w := projectedMap) (ty := byteMap)
     (el := MT.owned (Ty.option Ty.u8)) (q := [0]) rfl ⟨_, rfl, typed⟩
+
+/- An ordinary projection may stop at the map. Continuing through
+its sparse table needs the keyed location proof for any index. -/
+example (k : Nat) (tail : Path) :
+    ¬ NamedPlaces.Stands (some projectedMap) ([0, Layout.slots] ++ k :: tail) := by
+  intro stands
+  obtain ⟨_, _, _, parent, _⟩ := stands [0, Layout.slots] k tail rfl
+  have keyed : ∃ s, projectedMap.at? [0, Layout.slots] = some (.keyed s) := ⟨_, rfl⟩
+  obtain ⟨s, atSlots⟩ := keyed
+  rw [Option.bind_some, atSlots] at parent
+  cases parent
 
 /-- The empty selection has a capture. A missing argument has neither
 kind of location, even if there would be no entries to enumerate. -/

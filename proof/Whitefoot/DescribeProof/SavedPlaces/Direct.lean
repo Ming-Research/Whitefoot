@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.Projected
 public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
 
 /-!
@@ -20,19 +21,6 @@ open StateProof StateProof.Growing StateProof.Extend StateProof.Iterations State
 open StateProof.NamedPlaces StateProof.SavedInput HeldReferences ReferencesSelect
 
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a : ArrivalAt σ}
-
-/-- An index into a run's content names the part it numbers, and what the rest of
-the path names from there. -/
-theorem wild_index {y : Owned} {u el e : σ.Ty} {i : String} {rest : SPath} {k : Nat} {r : Path}
-    (inside : k < y.partCount) (element : σ.element u = some el)
-    (below : (r, e) ∈ wildParts σ false (y.at? [k]) el rest) :
-    ([k] ++ r, e) ∈ wildParts σ true (some y) u (.index i :: rest) := by
-  have slots : (some y).bind (·.at? (slotsBelow σ true u)) = some y := Writes.at_nil y
-  rw [wildParts, StateSetting.wild_of_element element, slots]
-  refine List.mem_flatMap.2 ⟨k, ?_, List.mem_map.2 ⟨(r, e), below, rfl⟩⟩
-  cases y with
-  | agg _ _ ps => exact List.mem_range.2 inside
-  | _ => exact absurd inside (Nat.not_lt_zero _)
 
 /-- What a root's paths start from: the root's place, or the captured run. -/
 def Starts (S : State σ) (v : SValuation) (root : String) (g : Held) : Prop :=
