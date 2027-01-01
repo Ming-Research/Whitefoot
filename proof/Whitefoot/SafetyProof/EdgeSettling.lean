@@ -377,7 +377,8 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   letI := R.bodyTypes i.src
   let A := i.real d
   have atRow := past.rows_before ex plain members
-  have entry := entry_reads_act (src := i.src) (start := i.start) (received := i.base.entry.2.formed)
+  have entry := entry_reads_act (R := R) (src := i.src) (start := i.start)
+    (received := i.base.entry.2.formed)
   obtain ⟨sizes, timed, boundaries⟩ := member_boundaries (A := A) entry ex none_ atRow
   constructor
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same

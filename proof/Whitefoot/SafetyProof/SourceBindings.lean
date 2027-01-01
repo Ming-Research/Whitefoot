@@ -16,7 +16,7 @@ the parameter's reference in place (`FixedSteps.of_source`). -/
 namespace Kernel.SafetyAssembly.Input
 
 open DescribeProof DescribeProof.FormalsApart ReferentVersions StateProof PrefixInduction ReadyArrivalsProof
-open SourceJoins (RowsSettle siteCode_rowsSettle sitesFollow_of_formed)
+open SourceJoins
 
 variable {R : Reader} {src : SourceProgram} {m : Event} {xs : Path} {s : StrandId} {act : ActId}
 

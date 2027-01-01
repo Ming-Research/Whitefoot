@@ -38,7 +38,7 @@ section Source
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (param : x ∈ f.params)
 include reads hf param
 
-private theorem made_other {n : String} (made : Made n) : n ≠ x := by
+private theorem made_other {n : String} (made : RowTargets.Made n) : n ≠ x := by
   rintro rfl
   cases made with
   | binder y pos => exact RootTypes.param_binder reads hf param y pos rfl
@@ -50,7 +50,7 @@ private theorem made_other {n : String} (made : Made n) : n ≠ x := by
     exact List.mem_append_left _ (by decide)
   | displaced => exact RootTypes.param_char reads hf param (c := '$') (by decide) (by decide)
 
-theorem puts_besides : Puts (Besides act x) act (Others act x) where
+theorem puts_besides : Puts (Besides act x) act (Elsewhere act x) where
   made _ made _ is := made_other reads hf param made (Root.binding.inj is).2
   reached _ ok _ is := (ok _ _ is).2 ⟨rfl, rfl⟩
 
@@ -59,7 +59,7 @@ private theorem target_besides {q : SPos} {s p : Tree} {s0 : Tree} {scope : List
     (hs : stmtAt f.body q = some s0) (is : s0.stmt.prod = "set_stmt")
     (found : s0.stmt.kids.find? (·.prod == "place") = some p) (fixed : rebindsRoot f (fnPositions f) x = false)
     (names : ∀ t, scope.lookup t = some x → (scopeAt f q).lookup t = some x) {k : KeyedPlace}
-    (only : Only (fun b n => Others act x b n ∨ (b = act ∧ Base scope p n)) k.borrowed)
+    (only : Only (fun b n => Elsewhere act x b n ∨ (b = act ∧ Base scope p n)) k.borrowed)
     (below : PlacePaths.Below p k.place) : Besides act x k.place := by
   intro path root
   rcases (Only.place only act x root).2 with out | ⟨_, y, ss, kids, direct, look⟩
@@ -75,7 +75,7 @@ private theorem target_besides {q : SPos} {s p : Tree} {s0 : Tree} {scope : List
     exact Bool.noConfusion (yes.symm.trans fixed)
 
 theorem point_besides {pt : SourcePt} {pi : PosInfo} (info : posInfo f pt.pos = some pi)
-    (fixed : rebindsRoot f (fnPositions f) x = false) : PointPuts (Besides act x) act (Others act x) pt pi := by
+    (fixed : rebindsRoot f (fnPositions f) x = false) : PointPuts (Besides act x) act (Elsewhere act x) pt pi := by
   unfold posInfo at info
   obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp info
   have R := root_of (stmt_derived reads hf hs)
@@ -165,7 +165,7 @@ theorem row_unbinding (texts : ReaderTexts b.code.base.params b.code.base.source
       simp only [SiteCode.rowAt, site, role] at ran
       have act : g.readAct = g.act := by
         simp [Frame.readAct, PointReading.act, SourcePt.callAct?, SourcePt.inside, role]
-      have only : StoreOnly (Others g.act x) m.store := fun r h look free =>
+      have only : StoreOnly (Elsewhere g.act x) m.store := fun r h look free =>
         (old r h look free).mono fun a n declared => by
           rintro ⟨rfl, rfl⟩
           have at_ : (g.act, placeOf b.code g.point) ∈ MemberRoles.rolesBy (placeOf b.code) y.mode y.frames := by
@@ -175,7 +175,7 @@ theorem row_unbinding (texts : ReaderTexts b.code.base.params b.code.base.source
           have known : fnOf b.code g.point = some f :=
             (fnOf_here whole uncalled (good_steady whole role).2.1).trans found
           exact Bool.noConfusion (ref.symm.trans (declared y hy _ at_ f known).1)
-      have forms : Forms (Foreign b.code) (Others g.act x) (Besides g.act x) (b.code.plainRow g.point g.act) := by
+      have forms : Forms (Foreign b.code) (Elsewhere g.act x) (Besides g.act x) (b.code.plainRow g.point g.act) := by
         refine plain_forms lib names.source (puts_besides reads hf param) (fun fn is pi info => ?_)
           fun _ fn is pi info => ?_
         · cases is.symm.trans found
