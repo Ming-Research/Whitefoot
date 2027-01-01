@@ -519,16 +519,14 @@ private theorem sparseStartUncounted : ∃ es : List Place,
   obtain ⟨es, size, ok, apart, reads⟩ := sparseSlots (2 ^ 64)
   have capture : captureTyped sparseSetting (MT.owned viewTy) (some .run)
       (callerStore es) localMap (sparseArg es) = true := by
-    unfold sparseArg captureTyped
-    rw [apart]
-    change es.all (fun q => localMap.covers q && (ownedAt (callerStore es) q).any
-      (fun w => typedHeld sparseSetting (.owned w) (MT.owned item))) = true
+    change (placesApart es && true &&
+      es.all (fun q => localMap.covers q && (ownedAt (callerStore es) q).any
+        (fun w => typedHeld sparseSetting (.owned w) (MT.owned item)))) = true
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨apart, rfl⟩, ?_⟩
     apply List.all_eq_true.mpr
     intro q mem
-    unfold ownedAt
-    rw [(reads q mem).2]
     obtain ⟨i, rfl⟩ := (ov_range_ok ok).1 q mem
-    exact Bool.and_eq_true_iff.mpr ⟨ov_covers_below localMap _, rfl⟩
+    exact Bool.and_eq_true_iff.mpr ⟨ov_covers_below localMap [Layout.slots, i], rfl⟩
   have ref : ReferenceAt tc (callerStore es) (callerRoots es) viewTy (sparseArg es) := by
     refine ⟨ok, item, by decide, ?_⟩
     intro p mem
