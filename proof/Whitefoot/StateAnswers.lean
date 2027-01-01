@@ -164,10 +164,25 @@ def rootTerm (st : State σ) : SRoot → Option (Term × σ.Ty)
     | _, _ => none
   | _ => none
 
+/-- Recover a field's spelling from its physical ordinal. The part list
+also contains payloads, so use the field cell to check the ordinal and
+to supply the selected type. -/
+def fieldAtOrdinal (σ : StateSetting) (ty : σ.Ty) (i : Nat) : Option (String × σ.Ty) :=
+  (σ.partSteps ty).findSome? fun
+    | (.field f, _) => do
+      let (k, child) ← σ.field ty f
+      guard (k == i)
+      return (f, child)
+    | _ => none
+
 /-- Each subscript below a base selects its element at the captured offset
 [OP-4]. A descriptor step names the type's measure [WIN-1, TYPE-12]. -/
 def stepsTerm (b : Body T) (j : Nat) (st : State σ) : Term × σ.Ty → List (StepR T) → Option (Term × σ.Ty)
   | acc, [] => some acc
+  | (t, ty), .field i :: rest =>
+    match fieldAtOrdinal σ ty i with
+    | some (f, child) => stepsTerm b j st (.field t f, child) rest
+    | none => none
   | (t, ty), .index _ i :: rest =>
     match symTerm b j st i, σ.element ty with
     | some it, some ety => stepsTerm b j st (Term.index t it, ety) rest
