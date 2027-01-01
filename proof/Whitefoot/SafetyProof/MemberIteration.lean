@@ -215,12 +215,36 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof StateProof StateProof.HeaderBinder StateProof.Extend StateProof.Growing StateProof.ValueActs
 
+private def UpperNamed (c : Option Counted) : Prop := ∀ n, c = some n → n.upper = "#upper"
+
+private theorem openedUpper {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {q : SPos} {head : SourcePt} {edges : List (SymEdge σ)}
+    {o : OpenHeader σ} (opened : Kernel.headerOf prm sp src fn q head edges = some o) :
+    UpperNamed o.info.counted := by
+  unfold Kernel.headerOf at opened
+  split at opened
+  · dsimp only at opened
+    split at opened
+    · cases opened
+      intro n counter
+      cases counter
+    · split at opened
+      · split at opened
+        · cases opened
+          intro n counter
+          cases counter
+          rfl
+        · cases opened
+      · cases opened
+  · cases opened
+
 open DescribeProof.Formed DescribeProof.RootTypes in
 private theorem tableCounts {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {src : Source} {fn : SourceFn} {hs : List (SPt × HeaderInfo)} {y e : SPt}
     {acts : List (Act σ)} {h : HeaderInfo} (counts : AllCount fn hs)
+    (upper : Heads (fun _ _ => UpperNamed) hs)
     (mem : (y, .header e acts h) ∈ (buildFn prm sp src fn hs).table) :
-    DescribeProof.RootTypes.Counts fn y.pos h := by
+    DescribeProof.RootTypes.Counts fn y.pos h ∧ UpperNamed h.counted := by
   cases entry : sp.entry fn with
   | none =>
     unfold buildFn at mem
@@ -236,28 +260,50 @@ private theorem tableCounts {σ : StateSetting} {prm : RowParams} {sp : SourceSt
     rw [own]
     dsimp only
     rw [is]
-    exact headerInfo_counts counts opened
+    refine ⟨headerInfo_counts counts opened, ?_⟩
+    unfold headerInfo
+    cases found : hs.lookup {fn := fn.name, pos := q, tag := "header"} with
+    | none => exact openedUpper opened
+    | some info => exact upper _ (lookup_mem found)
 
 open DescribeProof.RootTypes in
 /-- The site table uses the site's own signature and settling rounds.
 Its counted binding comes from the loop at the selected position. -/
-theorem siteCounts {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
+private theorem siteEndpoints {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
     {acts : List (Act (siteStateSetting src))} {h : HeaderInfo}
     (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h)) :
-    DescribeProof.RootTypes.Counts fn y.pos h := by
+    DescribeProof.RootTypes.Counts fn y.pos h ∧ UpperNamed h.counted := by
   have mem := lookup_mem lookup
   have empty : AllCount fn [] := fun _ h => by cases h
+  have none_ : Heads (fun _ _ => UpperNamed) [] := fun _ h => by cases h
   change (y, Into.header e acts h) ∈
     (settledFn prm (siteStateParams src prm) src (stepBound fn) fn).table at mem
   unfold settledFn at mem
   dsimp only at mem
   split at mem
-  · exact tableCounts empty mem
+  · exact tableCounts empty none_ mem
   · split at mem
     · rename_i hs settled
-      exact tableCounts (settle_counts (headers_count _ _ _ fn []) settled) mem
-    · exact tableCounts (prm := prm) (sp := siteStateParams src prm) (src := src) empty mem
+      refine tableCounts (settle_counts (headers_count _ _ _ fn []) settled) ?_ mem
+      refine settle_heads (P := fun _ _ => UpperNamed) ?_ settled
+      intro x hx
+      obtain ⟨_, opened⟩ := headers_opened prm (siteStateParams src prm) src fn [] x hx
+      exact openedUpper opened
+    · exact tableCounts (prm := prm) (sp := siteStateParams src prm) (src := src) empty none_ mem
 
+theorem siteCounts {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h)) :
+    DescribeProof.RootTypes.Counts fn y.pos h :=
+  (siteEndpoints lookup).1
+
+theorem siteUpper {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) : n.upper = "#upper" :=
+  (siteEndpoints lookup).2 n counter
+
+#print axioms siteUpper
 #print axioms siteCounts
 
 /-- The chapter's scalar checker admits the entire unsigned counter range. -/
