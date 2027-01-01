@@ -117,6 +117,16 @@ theorem linkReader {r : Parallel} {R : Reader} {formal : String → Nat → Opti
   obtain ⟨_, raw⟩ := modulesAccepted (p := ReadRecords.readProgram src) content checked entered
   exact linkAccepted read library ⟨raw, ReadRecords.readProgram_format src⟩ inputs
 
+/-- A reader gives an empty library where the build names no entry. Nothing
+starts such a program, and its code still links. -/
+theorem linkEmpty {R : Reader} (empty : (R.library src).applications = []) (inputs : Inputs) :
+    ∃ c, R.codeFor src inputs = some c := by
+  unfold Reader.codeFor Reader.executionCode
+  dsimp only
+  rw [empty]
+  exact ⟨_, rfl⟩
+
+#print axioms linkEmpty
 #print axioms linkReader
 
 end Kernel.ReadProgram
