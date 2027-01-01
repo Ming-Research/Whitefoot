@@ -76,10 +76,14 @@ theorem agreed_fits {ty : Ty → T} (cells : RunCells tc ty) {b : Body T} {m n :
             | ref p =>
               have formal : t = ty u := formal
               obtain ⟨whole, place⟩ := actual
-              refine ⟨ty u, place, ?_⟩
-              unfold tyAgrees
-              rw [whole, formal]
-              simp
+              cases selected : p.formsEntries with
+              | false =>
+                rw [selected] at place
+                exact ⟨ty u, place, by simp [tyAgrees, whole, selected, formal]⟩
+              | true =>
+                rw [selected] at place
+                obtain ⟨w, e, atMap, keyed, elem, view, target⟩ := place
+                exact ⟨w, atMap, by simp [tyAgrees, whole, selected, formal, keyed, elem, view, target]⟩
         | run paged u =>
           cases k' with
           | one _ => cases same
@@ -95,15 +99,12 @@ theorem agreed_fits {ty : Ty → T} (cells : RunCells tc ty) {b : Body T} {m n :
             | ref p =>
               have formal : t = ty (.run paged u) := formal
               have actual : if p.formsRange then ∃ t, b.placeTy tc p = some t ∧ tc.elem t = some (ty u)
-                else b.placeTy tc p = some (ty (.run paged u)) := actual
+                else p.formsEntries = false ∧ b.placeTy tc p = some (ty (.run paged u)) := actual
               cases range : p.formsRange with
               | false =>
                 rw [range] at actual
-                have actual : b.placeTy tc p = some (ty (.run paged u)) := actual
-                refine ⟨_, actual, ?_⟩
-                unfold tyAgrees
-                rw [range, formal]
-                simp
+                obtain ⟨plain, place⟩ := actual
+                exact ⟨_, place, by simp [tyAgrees, range, plain, formal]⟩
               | true =>
                 rw [range] at actual
                 have actual : ∃ t, b.placeTy tc p = some t ∧ tc.elem t = some (ty u) := actual

@@ -58,19 +58,26 @@ theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some 
 
 /-- A one-place selection cannot be the result of a range-forming step.
 This applies to both a written prefix and the argument passed. -/
-theorem single_not_range [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
-    (hc : concretize tc val store act p = some (.one q)) (hr : p.formsRange = true) : False := by
+theorem single_not_selection [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
+    (hc : concretize tc val store act p = some (.one q)) (hr : p.formsRange = true ∨ p.formsEntries = true) : False := by
   obtain ⟨r, steps⟩ := p
-  simp only [RPlace.formsRange] at hr
+  simp only [RPlace.formsRange, RPlace.formsEntries] at hr
   cases hl : steps.getLast? with
-  | none => rw [hl] at hr; cases hr
+  | none => simp [hl] at hr
   | some s =>
     rw [hl] at hr
     rw [split_last hl, ov_conc_snoc] at hc
     obtain ⟨sel, _, hs⟩ := Option.bind_eq_some_iff.mp hc
     cases s <;> simp at hr
     all_goals cases sel <;> simp [selStep, Option.map_eq_some_iff] at hs
-    all_goals split at hs <;> simp [Option.map_eq_some_iff] at hs
+    all_goals split at hs <;> try simp [Option.map_eq_some_iff] at hs
+    all_goals unfold entriesAt at hs
+    all_goals split at hs <;> try contradiction
+    all_goals split at hs <;> contradiction
+
+theorem single_not_range [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
+    (hc : concretize tc val store act p = some (.one q)) (hr : p.formsRange = true) : False :=
+  single_not_selection hc (.inl hr)
 
 /-- A place's type is read on through the steps appended to it. -/
 theorem placeTy_extend {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {t : Ty}
@@ -92,11 +99,11 @@ theorem placeTy_extend {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {t : Ty
 /-- A range is formed from an aggregate, whose type the range keeps. -/
 theorem range_base {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {u : Ty}
     (layout : argumentLayoutTyped tc b p = true) (type : b.placeTy tc p = some u)
-    (range : p.formsRange = true) : tc.primitive u = false := by
+    (range : p.formsRange = true ∨ p.formsEntries = true) : tc.primitive u = false := by
   unfold argumentLayoutTyped at layout
-  simp only [RPlace.formsRange] at range
+  simp only [RPlace.formsRange, RPlace.formsEntries] at range
   cases last : p.steps.getLast? with
-  | none => rw [last] at range; cases range
+  | none => simp [last] at range
   | some s =>
     rw [last] at range
     have atLast : p.steps[p.steps.length - 1]? = some s := by
@@ -136,14 +143,14 @@ theorem substituted {tc : TypeCells Ty} {b cb : Body Ty} {path : RowPath} {p : R
   unfold Body.structural at parts ⊢
   rw [below]
   rw [here] at parts
-  by_cases range : p.formsRange = true
+  by_cases range : p.formsRange = true ∨ p.formsEntries = true
   · have none : path.steps = [] := by
       cases v with
       | owned => cases held
       | ref x =>
         have eq : Sel.one x = sel := Option.some.inj held
         rw [← eq] at conc
-        exact (single_not_range conc range).elim
+        exact (single_not_selection conc range).elim
       | range base es =>
         rw [heldRowPlaces_range] at hq
         cases steps : path.steps with
@@ -151,7 +158,7 @@ theorem substituted {tc : TypeCells Ty} {b cb : Body Ty} {path : RowPath} {p : R
         | cons s ss => simp [steps] at hq
     rw [none]
     simp [stepsTy, range_base layout type range]
-  · simp only [tyAgrees, ite_eq_right range, beq_iff_eq] at agrees
+  · simp only [tyAgrees, ite_eq_right (not_or.mp range).1, ite_eq_right (not_or.mp range).2, beq_iff_eq] at agrees
     rw [agrees]
     exact parts
 

@@ -545,7 +545,11 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
       rename_i hg
       cases next
       exact ⟨e, he, (key_fit hf.1 he ht.1.1 hg (val j)).ifPresent, trivial⟩
-  | keys => simp [slotStepTyped, hp, hs] at ht
+  | keys j =>
+    simp only [slotStepTyped, hp, hs, Bool.and_eq_true, beq_iff_eq] at ht
+    have terminal : n + 1 = p.steps.length := ht.1.2
+    rw [List.getLast?_eq_getElem?, ← terminal, Nat.add_sub_cancel, hs] at last
+    contradiction
   | index a j =>
     obtain ⟨e, he, tag⟩ := slot_type (u := a) ht hs rfl hp hf
     have seg : ∀ q, sel = .one q → tc.segmented t = false := by

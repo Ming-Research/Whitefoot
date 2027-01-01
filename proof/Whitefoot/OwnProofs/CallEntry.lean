@@ -921,21 +921,27 @@ private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
 theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
     (hv : ReferenceAt c.tc store rt u v) (h : ArgumentWalk c val store act p v)
     (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
-  by_cases hr : p.formsRange = true
+  by_cases hr : p.formsRange = true ∨ p.formsEntries = true
   case neg =>
-    simp only [tyAgrees, ite_eq_right hr, beq_iff_eq] at ht
+    simp only [tyAgrees, ite_eq_right (not_or.mp hr).1, ite_eq_right (not_or.mp hr).2, beq_iff_eq] at ht
     subst t
     exact hv
-  simp only [tyAgrees, ite_eq_left hr, Bool.and_eq_true, beq_iff_eq] at ht
+  have elem : c.tc.elem u = c.tc.rangeElem? t := by
+    unfold tyAgrees at ht
+    split at ht
+    · exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp ht).2
+    · rename_i plain
+      rw [ite_eq_left (hr.resolve_left plain)] at ht
+      exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp ht).2
   cases v with
   | owned _ => exact False.elim hv
   | ref q =>
     obtain ⟨sel, eq, hc⟩ := h.concrete
     rw [← eq] at hc
-    exact False.elim (single_not_range (q := q) hc hr)
+    exact False.elim (StructuralRow.single_not_selection (q := q) hc hr)
   | range b es =>
     obtain ⟨hok, e, hu, hall⟩ := hv
-    exact ⟨hok, e, rangeElem_eq (ht.2.symm.trans hu), hall⟩
+    exact ⟨hok, e, rangeElem_eq (elem.symm.trans hu), hall⟩
 
 theorem fold_prefix {α β : Type} (step : α → β → Option α)
     (xs : List β) (root : Option α) {a : α}
@@ -1106,14 +1112,15 @@ theorem TypedArgument.slotBase {p : RPlace Ty} {t u a : Ty} {n : Nat}
   subst w
   exact ⟨he, hbase⟩
 
-/-- A key set's selection is introduced by a formation's record of entries,
-never written in a place an argument names [REF-4]. -/
-theorem TypedArgument.noKeys {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
+/-- A direct selection uses a map with a declared entry type. -/
+theorem TypedArgument.entriesBase {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
     (ht : TypedArgument c t p) (hs : p.steps[n]? = some (.keys i))
-    (hp : ArgumentPoint c val store act (p.take n) u sel) : False := by
+    (hp : ArgumentPoint c val store act (p.take n) u sel) :
+    c.tc.keyed u = true ∧ (c.tc.elem u).isSome = true := by
   have check := (slot_path_typed ht.storage (List.any_eq_true.mpr ⟨_, List.mem_of_getElem? hs, rfl⟩)).2 n
     (List.getElem?_eq_some_iff.mp hs).1
-  simp [slotStepTyped, hp.type, hs] at check
+  simp only [slotStepTyped, hp.type, hs, Bool.and_eq_true] at check
+  exact check.1.1.1
 
 /-- A byte key steps from a map [PRE-1]. -/
 theorem TypedArgument.keyedBase {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
@@ -1131,7 +1138,7 @@ theorem TypedArgument.element {p : RPlace Ty} {t u : Ty} {n : Nat}
     (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ e, c.tc.elem u = some e := by
   cases s with
-  | keys _ => exact (ht.noKeys hs hp).elim
+  | keys _ => exact Option.isSome_iff_exists.mp (ht.entriesBase hs hp).2
   | range | page | segment | segAll | part =>
     exact Option.isSome_iff_exists.mp (ht.slotBase hs rfl hp).1
   | _ => simp [StepR.selectsElems] at he
@@ -1933,7 +1940,40 @@ theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
       rw [pick] at hx
       obtain rfl := Option.some.inj hx
       exact TargetAt.project h get read inner (by simp [typeAtPath, hpr, hh, el])
-  | keys i => exact (ht.noKeys hs hp).elim
+  | keys i =>
+    have ew : u = w := Option.some.inj hw
+    subst w
+    cases sel with
+    | elems => cases hx
+    | one q =>
+      obtain ⟨keyed, elem⟩ := ht.entriesBase hs hp
+      obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp elem
+      obtain ⟨hpr, hh⟩ := hp.elemBase ht.layout hs rfl
+      obtain ⟨heap, tag, ps, get, fit⟩ := TargetAt.aggregate h hpr hh
+      simp only [selStep, get, entriesAt] at hx
+      cases hk : Prelude.KeySet.capturedKeys (val i) with
+      | none => simp [hk] at hx
+      | some keys =>
+        simp only [hk] at hx
+        split at hx
+        · rename_i nd
+          obtain rfl := Option.some.inj hx
+          refine ⟨?_, e, he, ?_⟩
+          · simp only [rangeHeldOk, Bool.and_eq_true]
+            refine ⟨List.all_eq_true.mpr ?_, RowPrefixReferencesProof.distinct_of_nodup nd⟩
+            intro entry member
+            obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
+            have last (xs : Path) (j : Nat) : (xs ++ [Layout.slots, j]).getLastD 0 = j := by
+              induction xs with
+              | nil => rfl
+              | cons x xs ih => cases xs <;> exact ih
+            exact beq_iff_eq.mpr (congrArg (fun j => q.below [Layout.slots, j])
+              (last q.path (Sparse.index k)).symm)
+          · intro entry member
+            obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
+            obtain ⟨x, read, inner⟩ := keyed_present fit he keyed (Sparse.index k)
+            exact TargetAt.project h get read inner (by simp [typeAtPath, hpr, hh, he])
+        · contradiction
   | range a lo hi =>
     have ew : u = w := Option.some.inj hw
     subst w

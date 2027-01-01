@@ -1034,11 +1034,19 @@ def RPlace.formsRange (p : RPlace Ty) : Bool :=
   | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
   | _ => false
 
+/-- Direct selection keeps the map type while stepping, but passes an Entries view. -/
+def RPlace.formsEntries (p : RPlace Ty) : Bool :=
+  match p.steps.getLast? with
+  | some (.keys _) => true
+  | _ => false
+
 /-- A reference formation or argument agrees with its declaration [TYPE-8].
 A page, segment or slice retains the base type in `stepTy`, so even equal
 types must pass the range check when the place forms a range [REF-4]. -/
 def tyAgrees (tc : TypeCells Ty) (p : RPlace Ty) (tp tk : Ty) : Bool :=
   if p.formsRange then (tc.entryView tk).isNone && (tc.elem tp).isSome && tc.elem tp == tc.rangeElem? tk
+  else if p.formsEntries then tc.keyed tp && (tc.elem tp).isSome &&
+    tc.entryView tk == tc.elem tp && tc.elem tp == tc.rangeElem? tk
   else tp == tk
 
 /-- The root of a path selecting slots, and of a reference formation's or a

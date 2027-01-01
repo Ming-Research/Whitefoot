@@ -57,6 +57,16 @@ example (p : RPlace Ty) (range : p.formsRange = true) :
   simp only [tyAgrees, range, ↓reduceIte]
   exact ⟨rfl, rfl⟩
 
+/-- Selecting by a key set passes Entries, even when an ordinary run
+would have exactly the same element type. -/
+example (i : Sym) :
+    let p : RPlace Ty := ⟨.binding "m", [.deref, .keys i]⟩
+    let base := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+    tyAgrees input.cells p base (Ty.entries Ty.u8) = true ∧
+      tyAgrees input.cells p base (.run false (Ty.option Ty.u8)) = false ∧
+      tyAgrees input.cells p base base = false := by
+  exact ⟨rfl, rfl, rfl⟩
+
 #guard startValue input.cells [] (fun _ => Ty.u8) Ty.u8 (byte 4)
 #guard typedHeld input.chapterSetting (.owned (byte 4)) (.owned Ty.u8)
 #guard !startValue input.cells [] (fun _ => Ty.u8) Ty.u8 (.int 16 false 256)

@@ -51,10 +51,13 @@ def MT.passes (ty : Ty → T) (tc : TypeCells T) (b : Body T) (m : MT) (a : Arg 
   m.reads = true ∧
     match m, a with
     | .owned u, .own l => ∀ p sp t, l = .use p sp → b.placeTy tc p = some t → t = ty u
-    | .ref (.one u), .ref p => p.formsRange = false ∧ b.placeTy tc p = some (ty u)
+    | .ref (.one u), .ref p => p.formsRange = false ∧
+      if p.formsEntries then ∃ t e, b.placeTy tc p = some t ∧ tc.keyed t = true ∧
+        tc.elem t = some e ∧ tc.entryView (ty u) = some e ∧ tc.rangeElem? (ty u) = some e
+      else b.placeTy tc p = some (ty u)
     | .ref (.run paged u), .ref p =>
       if p.formsRange then ∃ t, b.placeTy tc p = some t ∧ tc.elem t = some (ty u)
-      else b.placeTy tc p = some (ty (.run paged u))
+      else p.formsEntries = false ∧ b.placeTy tc p = some (ty (.run paged u))
     | _, _ => False
 
 /-- The cells of the referent of a run reference [TYPE-8, REF-4]: its elements
