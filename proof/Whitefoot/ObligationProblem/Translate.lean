@@ -1909,6 +1909,16 @@ def wordReaders (σ : StateSetting) (L : Labels) (ty : Option σ.Ty) (m : String
     | .measure m' | .measured m' => if reads (some m') then some (some n) else none
     | _ => none
 
+/-- A write below a payload ends the refinement of its enclosing enum
+[REF-1]. Do not transport the entering tag through a loop header. -/
+def payloadTags (L : Labels) (p : SPath) : List Der.Shape :=
+  match labelAt L .tag with
+  | none => []
+  | some tag => p.zipIdx.filterMap fun (s, i) =>
+    match s with
+    | .payload .. => some (shapeOf L (p.take i) ++ [some tag])
+    | _ => none
+
 /-- The paths a changed place of a root of type `ty` changes the integers of:
 those at and below the place, and for a measure's word those that read it.
 What type a value below an unknown tail has is not known. -/
@@ -1916,7 +1926,9 @@ def changedShapes (σ : StateSetting) (L : Labels) (ty : σ.Ty) (c : ChangedPlac
   let ends : List Der.Shape := match c.word with
     | none => [[]]
     | some m => (wordReaders σ L (if c.above.isNone then pathTy σ ty c.path else none) m).map ([·])
-  ends.map fun e => { above := c.above.map (shapeOf L), path := shapeOf L c.path ++ e }
+  let paths := (ends.map (shapeOf L c.path ++ ·)) ++ payloadTags L c.path
+  let fixed := (payloadTags L (c.above.getD [])).map fun path => ({ path } : Der.ChangedShape)
+  (paths.map fun path => { above := c.above.map (shapeOf L), path }) ++ fixed
 
 /-- The version a loop header's version keeps the content of, and the places
 where it does not [STATE-5]. A version of a changed root keeps nothing, and a

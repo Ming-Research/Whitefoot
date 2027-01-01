@@ -956,7 +956,8 @@ theorem place_covered (hL : L.Nodup) {ty : σ.Ty} {c : ChangedPlace} {T : SPath}
   have hmem : ({ above := c.above.map (shapeOf L), path := shapeOf L c.path ++ e } : ChangedShape) ∈
       changedShapes σ L ty c := by
     unfold changedShapes
-    refine List.mem_map.2 ⟨e, ?_, rfl⟩
+    refine List.mem_append.mpr (.inl (List.mem_map.2 ⟨shapeOf L c.path ++ e, ?_, rfl⟩))
+    refine List.mem_append.mpr (.inl (List.mem_map.2 ⟨e, ?_, rfl⟩))
     cases hw : c.word with
     | none =>
       rw [hw] at h1
@@ -1000,8 +1001,8 @@ theorem any_touches {cs : List ChangedShape} (h : ∀ c ∈ cs, c.ranges = []) (
 /-- The shapes of a changed place have no ranges. -/
 theorem changedShapes_ranges {ty : σ.Ty} {p : ChangedPlace} : ∀ c ∈ changedShapes σ L ty p, c.ranges = [] := by
   intro c hc
-  obtain ⟨e, _, rfl⟩ := List.mem_map.1 hc
-  rfl
+  unfold changedShapes at hc
+  rcases List.mem_append.mp hc with h | h <;> obtain ⟨_, _, rfl⟩ := List.mem_map.1 h <;> rfl
 
 /-- A header's overlay holds the entering content's integers along each path
 that no changed place covers. -/

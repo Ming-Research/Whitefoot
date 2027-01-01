@@ -1,4 +1,5 @@
 import Fixtures.StateCounterexamples
+import Whitefoot.ObligationProblem.Translate
 import Whitefoot.StateProof.Header.Windows
 
 /-!
@@ -261,6 +262,27 @@ def listedKept (w w' : Owned) : Bool :=
 #guard !listedKept (window [u 7] 4) (window [] 4)
 
 end GrownBeside
+
+section Payloads
+
+open Kernel.ObligationProblem
+
+-- REF-1. A write through an arm binding changes the payload. At the
+-- next iteration the entering tag cannot justify selecting it again.
+private def changedAt (write : ChangedPlace) (read : Der.Shape) : Bool :=
+  (changedShapes cells [.tag, .field "cell", .payload "Some" "value", .field "other"] T.pair write).any
+    (·.covers read)
+
+private def innerWrite : ChangedPlace := { path := [.field "cell", .payload "Some" "value"] }
+
+#guard changedAt innerWrite [some 1, some 0]
+#guard changedAt innerWrite [some 1, some 2]
+#guard !changedAt innerWrite [some 3, some 0]
+#guard !changedAt { path := [.field "other"] } [some 1, some 0]
+#guard changedAt { above := some innerWrite.path, path := [.field "other"] } [some 1, some 0]
+#guard changedAt { above := some [.field "cell"], path := [.payload "Some" "value"] } [some 1, some 0]
+
+end Payloads
 
 end HeaderChanges
 
