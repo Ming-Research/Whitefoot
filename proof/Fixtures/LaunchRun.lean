@@ -1713,7 +1713,7 @@ the header for all edges reaching it. -/
 example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
     (settled : List (SPt × HeaderInfo)) {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn)
     (opened : ∀ q, entryLoop fn.body e.dst.pos e.dst.phase = some q →
-      ∃ part, fnHeaderPart prm sp src fn settled q = some part ∧ part.2.2.2.1.1 = e.dst) :
+      ∃ part, fnHeaderPart prm sp src fn settled q = some part) :
     e.dst = entryOf fn ∨ SPt.of e.dst ∈
       (((fnLoops prm sp src fn).filterMap (fnHeaderPart prm sp src fn settled)).flatMap (·.1) ++
         (fnJoined prm sp src fn).map (·.1)).map (·.1) :=
