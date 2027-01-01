@@ -26,6 +26,7 @@ theorem signature_keys {b : Built} {o : Outer} {prm : RowParams} {I : ChapterInp
     {inp : ReadBodies.Inputs Ty} (read : bodyInputs b o prm I = some inp) :
     inp.sigs.map Prod.fst = (functionsOf b o (fun _ => none)).map Fn.name := by
   unfold bodyInputs at read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, signatures, eq⟩ := Option.bind_eq_some_iff.mp read
   cases eq
   refine keys Fn.name ?_ signatures

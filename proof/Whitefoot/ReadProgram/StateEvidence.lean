@@ -3,6 +3,7 @@ module
 public import Whitefoot.ReadProgram.ReadingEvidence
 public import Whitefoot.ReadProgram.LiteralOrigins
 public import Whitefoot.ReadProgram.JudgedKeys
+public import Whitefoot.ReadProgram.InstalledConstants
 
 /-! # Assembly of the state reading for an accepted body and judged transfers -/
 
@@ -12,8 +13,7 @@ public import Whitefoot.ReadProgram.JudgedKeys
 namespace Kernel.ReadProgram.Laws
 
 /-- The projections outside the expression, place and operation reading. -/
-structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
-    (bound : List (String × Owned)) : Prop where
+structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   instanceResults : InstanceResultsRead src prm sp
   parts : PartsMovedDirectly src
   returned : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, x.2.stmt.prod = "return_stmt" →
@@ -40,9 +40,6 @@ structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : 
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
   separations : SeparationsRead src prm sp
-  constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
-    σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
-      ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
   words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true
   step : sp.litTy (.int 64 false 1) = some (σ.int 64 false)
   arguments : ArgumentsWritten src prm
@@ -89,10 +86,12 @@ theorem stateReading (read : readParallel g program = .ok r)
     (states : stateRejections sp src r.symbolic derives = [])
     (t : TypeLinks (r := r)) (p : PlaceLinks (r := r)) (s : StateLinks (r := r) program derives)
     (types : OtherTypes (r := r)) (places : OtherPlaces (r := r))
-    {bound : List (String × Owned)} (other : OtherState src prm sp bound) :
-    Kernel.StateReading src prm sp bound := by
+    (typed : ∀ c ∈ r.built.constants, fitsTy r.input.cells c.type c.value = true)
+    (other : OtherState src prm sp) :
+    Kernel.StateReading src prm sp (Code.consts r.code) := by
   refine {
     other with
+    constants := stateConstants read (installation read).1 typed
     table := ?_
     operation := ?_
     instanceArguments := StateReading.instanceArguments _ _ _ r.calls ok s.boundary
@@ -180,14 +179,23 @@ theorem readsOfAccepted (read : readParallel g program = .ok r)
       ⟨Ty,Ty.decEq,r.built.typeSys,RelClause,inferInstance,r.calls.functions,r.calls.nodeStates⟩)
     (t : TypeLinks (r := r)) (p : PlaceLinks (r := r)) (s : StateLinks (r := r) program derives)
     (types : OtherTypes (r := r)) (places : OtherPlaces (r := r))
-    (other : OtherState r.built.source r.code.base.params r.params
-      (Code.consts (P := SourcePt) (R.code program))) :
+    (typed : ∀ c ∈ r.built.constants, fitsTy r.input.cells c.type c.value = true)
+    (other : OtherState r.built.source r.code.base.params r.params) :
     R.Reads program := by
   have ok : (callView R program).judged := accepts.calls
   have judged : (stateView R program).judged := accepts.states
   change StateView.reads (Code.consts (P := SourcePt) (R.code program)) (stateView R program)
   rw [calls] at ok
   rw [code] at judged ⊢
-  exact stateReading read derives ok judged t p s types places other
+  have source : R.source program = r.code.base.source := by
+    have same : R.source program = r.built.source := congrArg StateView.source code
+    exact same.trans ((congrArg Built.source (parallelSource read).1).trans (parallelSource read).2.2.1.symm)
+  have params : R.params program = r.code.base.params := congrArg StateView.params code
+  have bound : Code.consts (R.code program) = Code.consts r.code := by
+    change (R.params program).installed (R.source program) =
+      r.code.base.params.installed r.code.base.source
+    rw [params, source]
+  rw [bound]
+  exact stateReading read derives ok judged t p s types places typed other
 
 end Kernel.ReadProgram.Laws

@@ -166,6 +166,7 @@ private theorem input_fields (ok : (reader g std).Accepts p) {prm : RowParams} {
     inp.sigs.map Prod.fst = (functionsOf r.built r.outer (fun _ => none)).map Fn.name ∧
     inp.sigs.map (fun x => bodyFields x.2) = (functionsOf r.built r.outer (fun _ => none)).map fnFields := by
   unfold bodyInputs at read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_,signatures,eq⟩ := Option.bind_eq_some_iff.mp read
   cases eq
   constructor

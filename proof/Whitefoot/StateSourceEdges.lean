@@ -314,6 +314,19 @@ def heldAtTransfer {σ : StateSetting} (f : SourceFn) (pos : SPos) : List (Act �
   let held := ((stmtAt f.body pos).bind fun s => partMove? (scopeAt f pos) s.stmt).toList
   (held.flatMap fun m => m.names pos).map fun (_, r) => .leave r
 
+/-- Resolved declarations used in a body, in installation order. Keep only
+names known both to the machine and to the symbolic setting. -/
+def usedConstantNames (σ : StateSetting) (prm : RowParams) (src : Source) (trees : List Tree) : List String :=
+  let used := (trees.flatMap Tree.tokens).map (·.text)
+  (prm.installed src).filterMap fun (x, _) =>
+    if used.contains x && (σ.constant x).isSome then some x else none
+
+/-- A constant place in an initializer uses the version installed at body
+entry. Local bindings still win, and the write scope stays unchanged. -/
+def ActReads.withConstants {σ : StateSetting} (rd : ActReads σ) (prm : RowParams) (src : Source)
+    (e : Tree) : ActReads σ :=
+  { rd with names := rd.names ++ (usedConstantNames σ prm src [e]).map fun x => (x, State.constRootName x) }
+
 -- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
@@ -591,7 +604,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | none, some _, _ => startEdge next e
       | none, none, some _ => objectEdge resume e (nm "object") root (bind (nm "object"))
       | none, none, none =>
-        match exprActs prm sp src rd σ.truth fuel (nm "value") e with
+        match exprActs prm sp src (rd.withConstants prm src e) σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ bind v) none []
         | none => []
     | _, _ => []

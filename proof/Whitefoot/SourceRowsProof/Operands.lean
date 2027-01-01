@@ -180,7 +180,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
     · intro n k l hk
       rw [withPlace, withPlace]
       split
-      · split <;> first | exact steps _ _ _ _ hk | exact rel.outside _
+      · repeat' first | exact steps _ _ _ _ hk | exact rel.outside _ | split
       · exact rel.outside _
     · intro p ss k l hk
       cases ss with

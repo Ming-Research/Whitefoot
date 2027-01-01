@@ -604,7 +604,7 @@ def params : RowParams where
   -- The fragment uses only direct offsets into array storage.
   subscript := fun _ _ => some directSubscript
   outcome := outcome
-  constant := integerConst
+  constants := integerValues
 
 /-- The code of a source under the provisional parameters. -/
 def codeOf (src : Source) : SourceCode := { source := src, params }

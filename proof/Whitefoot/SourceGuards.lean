@@ -293,7 +293,9 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
       · rename_i x ss kids
         split
         · exact steps _ _ k (by simpa only [placeKeepsStore, kids, List.tail_cons] using safe) hk
-        · exact .outside _ (name_reason _)
+        · split
+          · exact steps _ _ k (by simpa only [placeKeepsStore, kids, List.tail_cons] using safe) hk
+          · exact .outside _ (name_reason _)
       · exact .outside _ (by decide +kernel)
     · intro p ss k safe hk
       cases ss with

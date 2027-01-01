@@ -230,6 +230,7 @@ attribute [local irreducible] project
 private theorem input_cells {b : Built} {o : Outer} {prm : RowParams} {I : ChapterInput}
     {inp : ReadBodies.Inputs Ty} (read : bodyInputs b o prm I = some inp) : inp.tc = I.cells := by
   unfold bodyInputs at read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp read
   cases eq
   rfl
@@ -524,6 +525,7 @@ theorem point_source {b : Built} {o : Outer} {ss : List SourceSite} {ps : Points
   · rename_i inp eq
     have src : inp.src = b.source := by
       unfold bodyInputs at eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp eq
       cases h
       rfl

@@ -260,7 +260,8 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
       simp only [Walk.place, withPlace]
       split <;> try simp only [*]
       · split <;> try simp only [*]
-        · exact Gives.stop r _ _
+        · split <;> try simp only [*]
+          · exact Gives.stop r _ _
       · exact Gives.stop r _ _
     · intro p ss
       cases ss with

@@ -49,6 +49,8 @@ def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (k : Nat) :
 
 def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
     Option (ReadBodies.Inputs Ty) := do
+  -- An invalid installation is an incomplete reading, even for unused constants.
+  guard ((prm.installed b.source).length == (prm.constants b.source).length)
   let parts := b.parts
   let sigs ← (functionsOf b o (fun _ => none)).mapM fun f => do
     if let some d := b.source.fnDecl? f.name then
@@ -220,9 +222,90 @@ def captureTerm (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (k : Sym) : Option Term :=
   facts.terms.lookup k <|> literalCapture part k <|> symTerm part.body j st k
 
+/-- Literal endpoints are immutable captures. Each range is relative
+to the previous run, including a run with a nonzero lower endpoint. -/
+def literalSpan (n lo hi : Int) : Option Int :=
+  if 0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ n then some (hi - lo) else none
+
+theorem literalSpan_bounds {n lo hi size : Int} (h : literalSpan n lo hi = some size) :
+    0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ n ∧ size = hi - lo ∧ 0 ≤ size ∧ size ≤ n := by
+  unfold literalSpan at h
+  split at h
+  · cases h
+    refine ⟨?_, ?_, ?_, rfl, ?_, ?_⟩ <;> omega
+  · cases h
+
+/-- A constant has no activation version. For a fixed extent, require the
+ownership operand and the expanded declaration to agree on its type. -/
+def constantProjection (I : ChapterInput) (body : Body Ty) (x : String) : Option (Term × MT) := do
+  let t ← body.consts.lookup x
+  let (.owned u, _) ← I.consts x | none
+  if t = u then some (.name x, .owned t) else none
+
+theorem constantProjection_origin {I : ChapterInput} {body : Body Ty} {x : String}
+    {out : Term × MT} (h : constantProjection I body x = some out) :
+    ∃ t k, body.consts.lookup x = some t ∧ I.consts x = some (.owned t, k) ∧
+      out = (.name x, .owned t) := by
+  unfold constantProjection at h
+  obtain ⟨t, localTy, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨ty, k⟩, declared, h⟩ := Option.bind_eq_some_iff.mp h
+  cases ty with
+  | owned u =>
+    by_cases eq : t = u
+    · subst u
+      exact ⟨t, k, localTy, declared, by simpa using h.symm⟩
+    · simp [eq] at h
+  | ref | unread => cases h
+
+/-- Walk declared fields and payloads in their actual layout order.
+Only a type-fixed length can start this calculation. Never carry that
+length across a slice, or replace a nonliteral capture by a new read. -/
+def projectedLength (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
+    (st : State I.chapterSetting) (p : RPlace Ty) : Option Term := do
+  let (base, mode) ← match p.root with
+    | .constant x => constantProjection I part.body x
+    | _ => rootTerm st p.root
+  let mut t := base
+  let mut ty : MT := mode
+  let mut ranges := p.steps
+  for step in p.steps do
+    match step with
+    | .field i =>
+      let .owned u := ty | none
+      let field ← (← I.inv.declOf u).fields[i]?
+      let (ordinal, next) ← I.field ty field.name
+      guard (ordinal == i)
+      ty := next
+      t := .field t field.name
+    | .payload v i =>
+      let variant ← (← I.tagged ty)[v]?
+      let field ← variant.fields[i]?
+      let (ordinal, next) ← I.payloadField ty variant.name field.name
+      guard (ordinal == i)
+      ty := next
+      t := .payload t variant.name field.name
+    | .range .. => break
+    | _ => none
+    ranges := ranges.drop 1
+  let .lit 64 false n ← fixedLen I.chapterSetting ty t | none
+  let mut size := n
+  for step in ranges do
+    let .range u lo hi := step | none
+    let .owned current := ty | none
+    guard (current == u)
+    let .lit 64 false a ← literalCapture part lo | none
+    let .lit 64 false b ← literalCapture part hi | none
+    size ← literalSpan size a b
+    ty := .owned (← rangeReference I.inv u)
+  return .lit 64 false size
+
 def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
-  q.translate (captureTerm I part j st facts) part.body j st
+  let term := captureTerm I part j st facts
+  q.translate term part.body j st <|> match q with
+    | .ltLen i p => cmpObligation .lt (term i) (projectedLength I part st p)
+    | .leLen i p => cmpObligation .le (term i) (projectedLength I part st p)
+    | _ => none
 
 structure PointInputs where
   facts : Nat → PositionFacts

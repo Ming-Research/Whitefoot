@@ -1220,12 +1220,13 @@ private def before : Store := { roots := (pair false).roots, acts := (pair false
 
 /-- The contradiction uses the two resolved covers alone. In particular
 it does not choose the caller's paths, answers, or valuation. -/
-theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
+theorem no_call_with_constants (cs : List (String × Owned)) {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
     {o : OverlapAt Ty} (cells : o.tc = actual)
     (read : o.CoverAt b false "v" [])
     (write : o.CoverAt b true "w" [.part window .last])
     (val : Valuation) (e : EntryCall Ty) :
-    ¬ e.Made b o val before (pair false).act := by
+    ¬ e.Made b o val { before with roots := before.roots ++
+      cs.map (fun x => (.constant x.1, .owned x.2)) } (pair false).act := by
   intro made
   have lawful : LawfulCells o.tc := cells.symm ▸ actualCells_lawful (Inventory.of []) L3.segmentsLengths
   have apart := CallProof.entry_apart made lawful made.selects (fun _ _ => trivial)
@@ -1234,6 +1235,14 @@ theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
     (by simp [PlainSteps]) ⟨rfl, rfl⟩
   have same : first = a := outside.1 rfl
   exact (by decide : first ≠ a) same
+
+theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
+    {o : OverlapAt Ty} (cells : o.tc = actual)
+    (read : o.CoverAt b false "v" [])
+    (write : o.CoverAt b true "w" [.part window .last])
+    (val : Valuation) (e : EntryCall Ty) :
+    ¬ e.Made b o val before (pair false).act :=
+  no_call_with_constants [] cells read write val e
 
 /-- The entry node must actually be present. Its two covers suffice
 regardless of which valuation the realization gives the arguments. -/
@@ -1246,7 +1255,7 @@ theorem no_entry_call {K : Type} [TypeSys Ty] [ContractReads K]
     (write : (r.states "main" body.entry).CoverAt f.boundary true "w" [.part window .last]) :
     ¬ ∃ e, EntryCallMade (⟨c, pair false, formed⟩ : Started SiteCode) prog r e := by
   rintro ⟨e, made⟩
-  exact no_call cells read write _ e (made "main" f body atMain)
+  exact no_call_with_constants (Code.consts c) cells read write _ e (made "main" f body atMain)
 
 open Probe.Calls in
 private def shrink (reqs : List RelClause) : Boundary Ty RelClause :=

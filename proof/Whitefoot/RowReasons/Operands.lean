@@ -181,7 +181,9 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
       split
       · split
         · exact steps _ _ _ hk
-        · exact .outside _ (fine_name _)
+        · split
+          · exact steps _ _ _ hk
+          · exact .outside _ (fine_name _)
       · exact .outside _ (by decide +kernel)
     · intro p ss k hk
       cases ss with

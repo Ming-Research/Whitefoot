@@ -173,8 +173,8 @@ theorem mapEntries_along (m s : KeyedPlace) {k l : Held → Row P}
 
 section Operands
 
-variable {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n)
-include names
+variable {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n) (map : RootMap f)
+include names map
 
 /-- An atom may use a place or a run, and a step of the place may use an
 atom. Each call decreases the same fuel. -/
@@ -237,13 +237,17 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
     · intro n k l hk
       rw [withPlace, withPlace]
       split
-      · split
+      · rename_i x ss kids
+        split
         · rename_i r _
           have at_ : Place.binding act' r = (Place.binding act r).renamed f := by
             simp only [Place.binding, Place.renamed, names]
           rw [at_]
           exact steps ⟨Place.binding act r, []⟩ _ _ _ hk
-        · exact .outside _
+        · split
+          · simpa only [KeyedPlace.renamed, Place.renamed, map.constant, List.map_nil] using
+              steps ⟨⟨.constant x.text, []⟩, []⟩ ss k l hk
+          · exact .outside _
       · exact .outside _
     · intro p ss k l hk
       cases ss with
@@ -343,7 +347,7 @@ theorem atoms_along (ns : List Tree) {k l : List Held → Row P}
   | nil => exact hk []
   | cons n ns ih =>
     simp only [withAtoms]
-    exact (operands_along names prm src scope fuel).1 _ _ _ fun h => ih fun hs => hk (h :: hs)
+    exact (operands_along names map prm src scope fuel).1 _ _ _ fun h => ih fun hs => hk (h :: hs)
 
 /-- Changing binding names leaves each handle's object unchanged, in order. -/
 theorem handles_along (ps : List Tree) {k l : List ObjId → Row P}
@@ -353,7 +357,7 @@ theorem handles_along (ps : List Tree) {k l : List ObjId → Row P}
   | nil => exact hk []
   | cons p ps ih =>
     simp only [withHandles]
-    refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => .read q.place fun h _ => ?_
+    refine (operands_along names map prm src scope fuel).2.1 _ _ _ fun q => .read q.place fun h _ => ?_
     cases h with
     | ref _ _ => exact .outside _
     | range _ _ _ => exact .outside _
@@ -363,7 +367,7 @@ theorem handles_along (ps : List Tree) {k l : List ObjId → Row P}
       · exact ih fun os => hk (_ :: os)
       · exact .outside _
 
-omit names in
+omit names map in
 /-- Named arguments under their other names. -/
 theorem zip_renamed (xs : List String) (hs : List Held) :
     xs.zip (hs.map (Held.renamed f)) = (xs.zip hs).map fun a => (a.1, a.2.renamed f) := by
@@ -378,11 +382,11 @@ theorem args_along (as : List (String × Tree)) {k l : List (String × Held) →
     (hk : ∀ hs, Along f C (k hs) (l (hs.map fun a => (a.1, a.2.renamed f)))) :
     Along f C (withArgs prm src act scope fuel as k) (withArgs prm src act' scope fuel as l) := by
   unfold withArgs
-  refine atoms_along names _ fun hs => ?_
+  refine atoms_along names map _ fun hs => ?_
   rw [zip_renamed]
   exact hk _
 
-omit names in
+omit names map in
 theorem ownedAll_renamed (hs : List Held) : ownedAll (hs.map (Held.renamed f)) = ownedAll hs := by
   induction hs with
   | nil => rfl
@@ -392,7 +396,7 @@ theorem ownedAll_renamed (hs : List Held) : ownedAll (hs.map (Held.renamed f)) =
     | ref _ _ => rfl
     | range _ _ _ => rfl
 
-omit names in
+omit names map in
 private theorem field_renamed (xs : List (Option String)) (hs : List Held) (x : String) :
     ((xs.zip (hs.map (Held.renamed f))).find? (·.1 == some x)).map (·.2) =
       (((xs.zip hs).find? (·.1 == some x)).map (·.2)).map (Held.renamed f) := by
@@ -407,21 +411,21 @@ private theorem field_renamed (xs : List (Option String)) (hs : List Held) (x : 
       | true => rfl
       | false => exact ih hs
 
-omit names in
+omit names map in
 private theorem fields_renamed (xs : List (Option String)) (hs : List Held) (fields : List String) :
     (fields.map fun x => ((xs.zip (hs.map (Held.renamed f))).find? (·.1 == some x)).map (·.2)) =
       (fields.map fun x => ((xs.zip hs).find? (·.1 == some x)).map (·.2)).map (Option.map (Held.renamed f)) := by
   rw [List.map_map]
   exact List.map_congr_left fun x _ => field_renamed xs hs x
 
-omit names in
+omit names map in
 private theorem missing_renamed (ps : List (Option Held)) :
     (ps.map (Option.map (Held.renamed f))).any (·.isNone) = ps.any (·.isNone) := by
   induction ps with
   | nil => rfl
   | cons p ps ih => cases p <;> simp only [List.map_cons, List.any_cons, ih] <;> rfl
 
-omit names in
+omit names map in
 private theorem given_renamed (ps : List (Option Held)) :
     (ps.map (Option.map (Held.renamed f))).filterMap id = (ps.filterMap id).map (Held.renamed f) := by
   induction ps with
@@ -448,19 +452,19 @@ theorem expr_along (e : Tree) {k l : Held → Row P} (hk : ∀ h, Along f C (k h
     · exact .outside _
   simp only [withExpr]
   split
-  · exact atoms_along names _ fun hs => operate _ _ hs
-  · exact (operands_along names prm src scope fuel).1 _ _ _ hk
-  · exact atoms_along names _ fun hs => operate _ _ hs
+  · exact atoms_along names map _ fun hs => operate _ _ hs
+  · exact (operands_along names map prm src scope fuel).1 _ _ _ hk
+  · exact atoms_along names map _ fun hs => operate _ _ hs
   · split
-    · exact atoms_along names _ fun hs => operate _ _ hs
-    · refine atoms_along names _ fun hs => ?_
+    · exact atoms_along names map _ fun hs => operate _ _ hs
+    · refine atoms_along names map _ fun hs => ?_
       rw [fields_renamed, missing_renamed, given_renamed, ownedAll_renamed]
       split
       · exact .outside _
       · split
         · exact hk (.owned _)
         · exact .outside _
-    · refine atoms_along names _ fun hs => ?_
+    · refine atoms_along names map _ fun hs => ?_
       rcases hs with _ | ⟨x, _ | ⟨y, _ | ⟨z, zs⟩⟩⟩
       · exact .outside _
       · cases x <;> exact .outside _
@@ -481,9 +485,9 @@ theorem exprs_along (es : List Tree) {k l : List Held → Row P}
   | nil => exact hk []
   | cons e es ih =>
     simp only [withExprs]
-    exact expr_along names e fun h => ih fun hs => hk (h :: hs)
+    exact expr_along names map e fun h => ih fun hs => hk (h :: hs)
 
-omit names in
+omit names map in
 theorem boundArgs_renamed (refs : List String) (args : List (String × Held)) :
     boundArgs refs (args.map fun a => (a.1, a.2.renamed f)) =
       (boundArgs refs args).map fun a => (a.1, a.2.renamed f) := by
@@ -499,7 +503,7 @@ theorem callRow_along {mk : SourcePt → List Passed → P} (g : SourceFn) (as :
     Along f C (callRow mk prm src act scope fuel g as dests resume)
       (callRow mk prm src act' scope fuel g as (dests.map (Place.renamed f)) resume) := by
   unfold callRow
-  refine args_along names _ fun args => ?_
+  refine args_along names map _ fun args => ?_
   cases resume with
   | none => exact .outside _
   | some r =>
@@ -746,7 +750,7 @@ theorem ownedAll_args (args : List (String × Held)) :
   simp only [argsRenamed, List.map_map]
   rfl
 
-theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n) (prm : RowParams)
+theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n) (map : RootMap f) (prm : RowParams)
     (src : Source) (pt : SourcePt) (pi : PosInfo) (readOnly : Bool) (beside : List ObjId) :
     HeaderAlong f { atomicHeader prm src pt act pi readOnly with beside }
       { atomicHeader prm src pt act' pi readOnly with beside } where
@@ -756,7 +760,7 @@ theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .bi
   test _ := by
     simp only [atomicHeader]
     split
-    · refine rowTest_along (expr_along names _ fun h => ?_)
+    · refine rowTest_along (expr_along names map _ fun h => ?_)
       cases h with
       | ref _ _ => exact .outside _
       | range _ _ _ => exact .outside _
@@ -770,32 +774,32 @@ theorem header_along {act act' : ActId} (names : ∀ n, f (.binding act n) = .bi
 
 section Statements
 
-variable {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n)
+variable {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n) (map : RootMap f)
   {prm : RowParams} (rd : ReaderFollows prm) {src : Source} {scope : List (String × String)} {fuel : Nat}
   {mk : SourcePt → List Passed → P} {info : PosLookup}
 
-include names in
+include names map in
 theorem call_along (g : SourceFn) (as : List (String × Tree)) (resume : Option P) {dests dests' : List Place}
     (hd : dests' = dests.map (Place.renamed f)) :
     Follows f (callRow mk prm src act scope fuel g as dests resume)
       (callRow mk prm src act' scope fuel g as dests' resume) := by
   subst hd
-  exact callRow_along names g as dests resume fun e args r => .call e args dests r
+  exact callRow_along names map g as dests resume fun e args r => .call e args dests r
 
-include names in
+include names map in
 theorem target_along (t : CallTarget) (as : List Tree) (dest : Place) (resume : Option P) :
     Follows f (targetRow mk prm src act scope fuel t as dest resume)
       (targetRow mk prm src act' scope fuel t as (dest.renamed f) resume) :=
-  atoms_along names as fun hs => enterTarget_along mk t hs dest resume
+  atoms_along names map as fun hs => enterTarget_along mk t hs dest resume
 
-include names in
+include names map in
 theorem startTarget_along (t : CallTarget) (as : List Tree) (resume : Option P) {dest dest' : Option Place}
     (hd : dest' = dest.map (Place.renamed f)) :
     Follows f (startTargetRow mk prm src act scope fuel t as dest resume)
       (startTargetRow mk prm src act' scope fuel t as dest' resume) := by
   subst hd
   unfold startTargetRow
-  refine atoms_along names as fun hs => passed_along _ hs fun args => ?_
+  refine atoms_along names map as fun hs => passed_along _ hs fun args => ?_
   rw [ownedAll_args, Option.isNone_map]
   split
   · exact .outside _
@@ -804,20 +808,20 @@ theorem startTarget_along (t : CallTarget) (as : List Tree) (resume : Option P) 
     · exact .outside _
     · exact .outside _
 
-include names in
+include names map in
 theorem takeUpdated_along (place : Tree) (moves : Bool) {k l : Place → Held → Row P}
     (hk : ∀ q h, Along f C (k q h) (l (q.renamed f) (h.renamed f))) :
     Along f C (takeUpdated prm src act scope fuel place moves k) (takeUpdated prm src act' scope fuel place moves l) := by
   unfold takeUpdated
-  refine (operands_along names prm src scope fuel).2.1 _ _ _ fun q => ite_along ?_ ?_
+  refine (operands_along names map prm src scope fuel).2.1 _ _ _ fun q => ite_along ?_ ?_
   · exact .consume q.place true fun v _ => hk q.place v
   · exact .read q.place fun v _ => hk q.place v
 
-include names in
+include names map in
 theorem update_along (u : UpdateCall) (resume : Option P) :
     Follows f (updateRow mk prm src act scope fuel u resume) (updateRow mk prm src act' scope fuel u resume) := by
   unfold updateRow
-  refine takeUpdated_along names _ _ fun q v => args_along names _ fun args => ?_
+  refine takeUpdated_along names map _ _ fun q v => args_along names map _ fun args => ?_
   cases resume with
   | none => exact .outside _
   | some r =>
@@ -826,19 +830,19 @@ theorem update_along (u : UpdateCall) (resume : Option P) :
       ((u.param, v) :: args).map fun a => (a.1, a.2.renamed f) from rfl, boundArgs_renamed]
     exact .finish (.call _ _ [q] r)
 
-include names in
+include names map in
 theorem targetUpdate_along (u : TargetUpdate) (resume : Option P) :
     Follows f (targetUpdateRow mk prm src act scope fuel u resume)
       (targetUpdateRow mk prm src act' scope fuel u resume) := by
   unfold targetUpdateRow
-  exact takeUpdated_along names _ _ fun q v => atoms_along names _ fun hs =>
+  exact takeUpdated_along names map _ _ fun q v => atoms_along names map _ fun hs =>
     enterTarget_along mk u.target (v :: hs) q resume
 
-include names rd in
+include names map rd in
 theorem tail_along (pt : SourcePt) (fn : SourceFn) (as : List Tree) :
     Follows f (tailRow mk prm src info pt act scope fuel fn as) (tailRow mk prm src info pt act' scope fuel fn as) := by
   unfold tailRow
-  refine atoms_along names as fun hs => passed_along _ hs fun args => ?_
+  refine atoms_along names map as fun hs => passed_along _ hs fun args => ?_
   rw [rd.release names]
   exact .finish (.tail _ args _)
 
@@ -1000,18 +1004,18 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible exact .finish (.joinOne _ _)
     | with_reducible exact .finish (.atomicEnd _)
     | with_reducible exact .finish (.scopeExit _ _ _)
-    | with_reducible exact .finish (.atomicBegin _ _ (header_along names _ _ _ _ _ _))
+    | with_reducible exact .finish (.atomicBegin _ _ (header_along names map _ _ _ _ _ _))
     | exact .finish (.scopeExit _ [(_, _)] _)
     | (with_reducible refine edge_along names rd _ _ _ _ _ _ ?_
        listed)
-    | (with_reducible refine call_along names _ _ _ ?_
+    | (with_reducible refine call_along names map _ _ _ ?_
        listed)
-    | with_reducible exact target_along names _ _ _ _
-    | (with_reducible refine startTarget_along names _ _ _ ?_
+    | with_reducible exact target_along names map _ _ _ _
+    | (with_reducible refine startTarget_along names map _ _ _ ?_
        rfl)
-    | with_reducible exact update_along names _ _
-    | with_reducible exact targetUpdate_along names _ _
-    | with_reducible exact tail_along names rd _ _ _
+    | with_reducible exact update_along names map _ _
+    | with_reducible exact targetUpdate_along names map _ _
+    | with_reducible exact tail_along names map rd _ _ _
     | with_reducible exact apply_along _ _ _ _
     | (with_reducible refine propagate_along _ ?_ ?_ _ <;> intro _)
     | with_reducible refine write_states map _ _ _ ?_
@@ -1028,13 +1032,13 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible refine takeOne_along _ _ fun h => ?_
     | with_reducible refine take_along _ fun h => ?_
     | with_reducible refine .read _ fun h _ => ?_
-    | with_reducible refine handles_along names _ fun os => ?_
-    | with_reducible refine args_along names _ fun args => ?_
-    | (with_reducible refine (operands_along names _ _ _ _).2.1 _ _ _ fun q => ?_
+    | with_reducible refine handles_along names map _ fun os => ?_
+    | with_reducible refine args_along names map _ fun args => ?_
+    | (with_reducible refine (operands_along names map _ _ _ _).2.1 _ _ _ fun q => ?_
        try dsimp only [KeyedPlace.renamed])
-    | with_reducible refine (operands_along names _ _ _ _).1 _ _ _ fun h => ?_
-    | with_reducible refine expr_along names _ fun h => ?_
-    | with_reducible refine exprs_along names _ fun hs => ?_
+    | with_reducible refine (operands_along names map _ _ _ _).1 _ _ _ fun h => ?_
+    | with_reducible refine expr_along names map _ fun h => ?_
+    | with_reducible refine exprs_along names map _ fun hs => ?_
     | with_reducible refine ite_along ?_ ?_
     | with_reducible refine iteTo_along ?_ ?_
     | simp only [ownedAll_one, ownedAll_renamed, ownedAll_pairs, List.length_map, List.length_cons, List.length_nil,
@@ -1042,7 +1046,7 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | (cases ‹Held› <;> simp only [Held.renamed])
     | split
 
-include names rd in
+include names map rd in
 private theorem holdRow_along (pt : SourcePt) (pi : PosInfo) (m : PartMove) (second : Nat) :
     Follows f (holdRow mk prm src pt act pi m second) (holdRow mk prm src pt act' pi m second) := by
   unfold holdRow
@@ -1057,14 +1061,14 @@ private theorem holdRow_along (pt : SourcePt) (pi : PosInfo) (m : PartMove) (sec
     | cons entry held ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
-      refine (operands_along names _ _ _ _).1 _ _ _ fun v => ?_
+      refine (operands_along names map _ _ _ _).1 _ _ _ fun v => ?_
       have at_ : ∀ n, Place.binding act' n = (Place.binding act n).renamed f := fun n => by
         simp only [Place.binding, Place.renamed, names]
       rw [at_]
       exact .write _ v trivial ih
 
 set_option maxHeartbeats 1000000 in
-include names rd in
+include names map rd in
 private theorem listRow_along (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) :
     Follows f (listRow mk prm src pt act pi es i second) (listRow mk prm src pt act' pi es i second) := by
   have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
@@ -1073,14 +1077,14 @@ private theorem listRow_along (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i
   simp only [listRow, slot]
   repeat' first
     | with_reducible exact .outside _
-    | (with_reducible refine call_along names _ _ _ ?_
+    | (with_reducible refine call_along names map _ _ _ ?_
        rfl)
-    | with_reducible exact target_along names _ _ _ _
-    | with_reducible exact holdRow_along names rd _ _ _ _
+    | with_reducible exact target_along names map _ _ _ _
+    | with_reducible exact holdRow_along names map rd _ _ _ _
     | with_reducible exact apply_along _ _ _ _
     | with_reducible exact .write _ _ trivial (.finish (.goto _))
-    | with_reducible refine (operands_along names _ _ _ _).1 _ _ _ fun h => ?_
-    | with_reducible refine expr_along names _ fun h => ?_
+    | with_reducible refine (operands_along names map _ _ _ _).1 _ _ _ fun h => ?_
+    | with_reducible refine expr_along names map _ fun h => ?_
     | with_reducible refine ite_along ?_ ?_
     | split
 
@@ -1091,9 +1095,9 @@ theorem sourceRow_along (map : RootMap f) (pt : SourcePt) :
   simp only [sourceRowWith]
   repeat' first
     | with_reducible exact .outside _
-    | with_reducible exact listRow_along names rd _ _ _ _ _
+    | with_reducible exact listRow_along names map rd _ _ _ _ _
     | with_reducible exact stmt_along names rd map _ _ _
-    | with_reducible exact holdRow_along names rd _ _ _ _
+    | with_reducible exact holdRow_along names map rd _ _ _ _
     | with_reducible refine ite_along ?_ ?_
     | split
 

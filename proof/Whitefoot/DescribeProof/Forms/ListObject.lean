@@ -113,6 +113,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
     simp only [sourceRowOf, sourceRowWith, show pt.caller = none from rfl, named, info, listed]
     refine begins_list ?_ (by intro eq; cases eq)
     rw [scope]
+    refine ⟨?_, fun _ h => nomatch h⟩
     intro y r found same
     cases same
     have own := reads_unhashed reads (List.mem_of_find?_eq_some fn_)

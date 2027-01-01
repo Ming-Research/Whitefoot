@@ -18,6 +18,7 @@ private theorem header_input {b : Built} {o : Outer} {prm : RowParams} {I : Chap
     ∃ f ∈ functionsOf b o (fun _ => none), f.name = name ∧
       ∀ e ∈ body.row, ∃ x ∈ f.boundary.row, x.root = e.path.param := by
   unfold bodyInputs at read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨_,sigs,eq⟩ := Option.bind_eq_some_iff.mp read
   cases eq
   obtain ⟨f,hf,row⟩ := ObligationProblem.mapM_mem sigs _ mem

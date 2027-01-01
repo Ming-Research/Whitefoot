@@ -100,7 +100,7 @@ theorem changeIdent (m : Nominal) (a : Around) (read : Bool) {t : Tok} (sat : sa
   split
   · rename_i c _
     have head : (constantName c).toList.head? = some '@' := by cases c <;> simp [constantName]
-    split <;> exact ⟨_,rfl,good _ rfl head⟩
+    exact ⟨_,rfl,good _ rfl head⟩
   · exact ⟨_,rfl,plainToken sat rfl,(sym_canon t).symm⟩
 
 theorem closure : ∀ q ∈ group, onRhs q (fun e => (refsE e).all fun x =>

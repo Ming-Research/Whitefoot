@@ -158,10 +158,107 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
     !post (writtenCtx d s) && post s.ctx && (r.params.declared f.name).any (post ·.ctx)
 
 #guard [scalar, constants, carrying "4_u64", pathName].all fun p => testRead p fun r =>
-  (Code.consts r.code).isEmpty && r.built.constants.any fun c =>
+  !r.built.constants.isEmpty &&
+  Code.consts r.code == r.built.constants.map (fun c => (constantName c.id, c.value)) &&
+  r.built.constants.all fun c =>
     let x := constantName c.id
     (r.input.chapterSetting.constant x).any (fun t => r.input.chapterSetting.typed c.value t.1) &&
-      ((Machine.start r.code).store.get? ⟨.constant x, []⟩).isNone
+      (Machine.start r.code).store.get? ⟨.constant x, []⟩ == some (.owned c.value)
+
+-- The range starts at one, so index one in the callee denotes the third byte.
+private def constantSlice := bundle
+  ("const data: Array<u8, 3> =[10_u8, 20_u8, 30_u8];\n\n" ++
+   "fn at(p: &[u8], k: u64) -> r: u8 reads(p[k]) contract {\n  requires k < p^.len;\n} {\n  return p^[k];\n}\n\n" ++
+   "fn main() -> r: u8 pure {\n  let x = at(p: &data[1_u64..3_u64], k: 1_u64);\n  return x;\n}\n")
+
+#eval show IO Unit from do
+  let r ← IO.ofExcept ((readParallel given constantSlice).mapError fun es => reprStr es)
+  unless r.unread.isEmpty do throw (IO.userError (reprStr r.unread))
+  let result := execute constantSlice
+  unless result == "30" do throw (IO.userError s!"constant slice returned {result}")
+
+-- Holding the slice across statements requires the formation proof before
+-- the call can resolve its actual argument.
+private def heldSlice (hi : Nat) := bundle
+  ("const data: Array<u8, 3> =[10_u8, 20_u8, 30_u8];\n\n" ++
+   "fn at(p: &[u8], k: u64) -> r: u8 reads(p[k]) contract {\n  requires k < p^.len;\n} {\n  return p^[k];\n}\n\n" ++
+   "fn main() -> r: u8 pure {\n  let part = &data[1_u64.." ++ toString hi ++
+   "_u64];\n  let x = at(p: part, k: 1_u64);\n  return x;\n}\n")
+
+private def checkHeld (hi : Nat) : IO Unit := do
+  let p := heldSlice hi
+  let b := builtOf given p
+  let o := outerOf b
+  let ps ← IO.ofExcept ((readPointsChecked b o (programSites b o)).mapError reprStr)
+  let inputs := ps.inputs b o (chapterInput b o ps.code.base.params)
+  let some f := b.source.fn? "main" | throw (IO.userError "missing main")
+  let some a := prepareFunction ps b inputs f | throw (IO.userError "missing analysis")
+  let issues := a.failures.map fun (issue, pt) => (issue.rule, pt.map (·.pos))
+  if hi == 3 then
+    unless issues.isEmpty do throw (IO.userError s!"valid slice {reprStr issues}")
+    let prm := ps.code.base.params
+    let I := chapterInput b o prm
+    let code := srcCode prm (stateParams b o prm I) b.source
+    let states := statesOf code (localDerives b o prm I)
+    let some st := states.lookup { fn := "main", pos := [1] } |
+      throw (IO.userError "no incoming state after the constant slice")
+    let key := constantName (.named (.decl (bundleModuleOf p) "data"))
+    unless st.rootVer (State.constRootName key) == some (State.constVersion key) do
+      throw (IO.userError "constant slice lost its declaration version")
+    let result := execute p
+    unless result == "30" do throw (IO.userError s!"held slice returned {result}")
+  else
+    unless issues.contains ("REF-4", some [0]) do throw (IO.userError s!"bad slice {reprStr issues}")
+
+#eval checkHeld 3
+#eval checkHeld 4
+
+-- A bad table must stop the reading even when its values are never addressed.
+private def invalidTable (values : List (String × Owned)) : Bool :=
+  let b := builtOf given scalar
+  let o := outerOf b
+  let prm := { rowInputs b o (selectedOf b) with constants := fun _ => values }
+  (prm.installed b.source).isEmpty && (prm.constant b.source "n").isNone &&
+    (bodyInputs b o prm (chapterInput b o prm)).isNone
+
+#guard invalidTable [("n", .int 64 false 3), ("n", .int 64 false 4)]
+#guard invalidTable [("n", .agg true 0 .nil)]
+
+def borrowLimit := bundle
+  ("const limit: u64 = 2_u64;\n\n" ++
+   "fn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return a^;\n}\n\n" ++
+   "fn main() -> result: u64 pure {\n  let b = 9_u64;\n  return g(a: &limit, b: b);\n}\n")
+
+-- The record spells the bare name. Only the expanded declaration's
+-- qualified root is a valid argument, and forming it has no read of its own.
+def limitArgument : Option (List CodePath × List PathAccess) := do
+  let b := builtOf given borrowLimit
+  let o := outerOf b
+  let r ← recordBody b (← b.source.fn? "main")
+  let (i, stmt) ← r.statement [1]
+  let sc := r.places [1] i (fun _ => none) (fun a => some (toString a.site.start))
+  let [(_, site)] ← r.callsAt o (functionsOf b o (fun _ => none)) sc i stmt | none
+  let [.ref paths, .byValue false (some ⟨.binding _, []⟩) [] _] := site.args | none
+  return (paths, ← r.contributions sc i stmt)
+
+#guard limitArgument == some ([⟨.constant (constantName (.named (.decl (bundleModuleOf borrowLimit) "limit"))), []⟩], [])
+#eval show IO Unit from do
+  match readParallel given borrowLimit with
+  | .error why => throw (IO.userError s!"constant argument: {reprStr why}")
+  | .ok r =>
+    unless r.unread.isEmpty && r.built.constants.length == 1 do
+      throw (IO.userError s!"constant argument: {reprStr r.unread}, {r.built.constants.length} constants")
+    let result := execute borrowLimit
+    unless result == "2" do throw (IO.userError s!"borrowed limit returned {result}, expected 2")
+
+#guard testRead scalar fun r =>
+  let st := (Machine.start r.code).store
+  let allowed (kind : AccessKind) (x : String) :=
+    Access.defined { kind, place := ⟨.constant x, []⟩ } st []
+  r.built.constants.any fun c =>
+    let x := constantName c.id
+    allowed .read x && !allowed .write x && !allowed .consume x && !allowed .read "unknown"
+
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
   let x := constantName c.id

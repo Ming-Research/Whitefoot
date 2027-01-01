@@ -111,9 +111,9 @@ def integerConsts (src : Source) : List ConstItem :=
         value.map fun value => ({ name := x.text, ty := .int bits signed, value } : ConstItem)
     | _ => none
 
-/-- The value of an integer const of the source, as part L3 evaluates it. -/
-def integerConst (src : Source) (x : String) : Option Owned :=
-  ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
+/-- The integer constants of the source, as part L3 evaluates it. -/
+def integerValues (src : Source) : List (String × Owned) :=
+  (evalConsts (Inventory.of []) [] (integerConsts src)).map fun c => (c.1, c.2.2)
 
 /-- Whether a declared result is taken back by a read: by the spelling of its
 type, for the primitive types. A value of any other type is consumed, which

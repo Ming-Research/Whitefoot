@@ -30,11 +30,19 @@ structure LinkedSites where
 
 instance : Code LinkedSites SourcePt where
   entry c := c.sites.base.source.entryPt
+  consts c := Code.consts c.sites
+  consts_names c := Code.consts_names c.sites
+  consts_static c := Code.consts_static c.sites
   windowEntry c pt resume := do
     let (i, true) ← suppliedPoint? pt | none
     let d ← c.definitions[i]?
     d.windowEntry !c.indirect resume
   rowAt c := linkedRow c.definitions c.sites.rowAt
+
+theorem LinkedSites.start_constant {c : LinkedSites} {x : String} {v : Owned} (record : Bool)
+    (found : c.sites.base.params.constant c.sites.base.source x = some v) :
+    (Machine.start c record).store.root? (.constant x) = some (.owned v) :=
+  Machine.start_root?_of_mem (c := c) (RowParams.constant_mem found)
 
 /-- Resolve calls, declarations and executable rows from one table.
 An empty table is a successful link. A failed specialization has no code. -/

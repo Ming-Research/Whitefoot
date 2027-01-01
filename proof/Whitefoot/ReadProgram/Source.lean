@@ -211,15 +211,11 @@ structure Around where
 def clauseProductions : List String :=
   ["contract_block", "type_invariant", "header_invariant", "invariant_stmt", "apart_clause", "effects"]
 
-/-- A constant's name where it stands. The rows read a place at a binding, so
-one they would read a constant at is reported. -/
-def constantOut (e : Setting) (a : Around) (read : Bool) (t : Tok) : Out :=
+/-- Keep the resolved name for a constant used as a place or label. -/
+def constantOut (e : Setting) (a : Around) (_read : Bool) (t : Tok) : Out :=
   if a.bound.contains t.text then { toks := [t] } else
     match constantAt e t with
-    | some c =>
-      let out := inPlace [t] [(.lower, constantName c)]
-      if read && !a.clause then { out with unread := [{ site := ReadRecords.tokSpan e.scope.f t, form := .constantPlace }] }
-      else out
+    | some c => inPlace [t] [(.lower, constantName c)]
     | none => { toks := [t] }
 
 /-- The name an atom reads whole. -/
@@ -264,9 +260,8 @@ def afterArguments : List Tree → List Tree
   | ks => ks
 
 /-- A node of a declaration with its names resolved. An integer constant that a
-body reads whole is its literal: the read copies the value [CONST-2], and no
-row knows a constant's storage. A factor of a relation keeps the name, which
-the table of constants holds. -/
+body reads whole is its literal [CONST-2]. A borrow, a projection and a
+factor of a relation keep the name in the table of constants. -/
 def rewrite (e : Setting) : Nat → Around → Tree → Out
   | _, _, .leaf t => leafOut e t
   | 0, _, n => e.report .unbuiltDeclaration n

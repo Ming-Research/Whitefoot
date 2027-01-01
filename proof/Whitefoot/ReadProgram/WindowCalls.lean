@@ -91,6 +91,7 @@ private theorem applies_window {b : Built} {o : Outer} {prm : RowParams} {I : Ch
     inp.appliesRow e = true ↔ AppliesWindow (inp.sigs.map Prod.fst) o e := by
   have row : inp.windowRow = fun n => (o.app? n).any fun (a,s) => (windowRow? a s).isSome := by
     unfold bodyInputs at read
+    obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
     obtain ⟨_,_,read⟩ := Option.bind_eq_some_iff.mp read
     cases read
     rfl

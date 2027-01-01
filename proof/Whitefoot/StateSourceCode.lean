@@ -787,6 +787,18 @@ def joinedOf {σ : StateSetting} (prm : RowParams) (src : Source) (f : SourceFn)
 def joinTargets {σ : StateSetting} (e0 : SourcePt) (chains : List (EdgeChain σ)) : List SourcePt :=
   (chains.filterMap fun (e, _, _, hdr) => if hdr.isNone && e.dst != e0 then some e.dst else none).eraseDups
 
+/-- Establish each installed declaration mentioned in this body once.
+The operand walks can then form references without changing the root set.
+The symbolic setting must resolve the same declaration. -/
+def bodyConstants (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) : List (Act σ) :=
+  (usedConstantNames σ prm src f.body).map fun x => .constant ("body constant " ++ x) x
+
+theorem bodyConstants_no_leave (σ : StateSetting) (prm : RowParams) (src : Source) (f : SourceFn) (z : String) :
+    Act.leave z ∉ bodyConstants σ prm src f := by
+  intro mem
+  obtain ⟨_, _, h⟩ := List.mem_map.mp mem
+  cases h
+
 /-- The symbolic code of one function: its points with how each state
 arises, its headers' next-header inputs, how an arrival over each edge from a
 point its runs reach sets the valuation, its join points, each machine
@@ -816,7 +828,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let E : SPt := { fn := f.name, pos := [], tag := "entry" }
     let (entryVs, entryLast, _) := passChain f inv E "entry" (E, []) passed0 0 []
     let entryPts : List (SPt × Into σ SPt) :=
-      (E, .entry sig) :: entryVs ++ [(SPt.of e0, .step entryLast.1 entryLast.2)]
+      (E, .entry sig) :: entryVs ++ [(SPt.of e0, .step entryLast.1 (entryLast.2 ++ bodyConstants σ prm src f))]
     let joined := (joinTargets e0 walks).filterMap (joinedOf prm src f distinct)
     let joinOf := fun (e : SymEdge σ) (p : SPt) =>
       (joined.filterMap (·.2.2)).findSome? fun (q, j, _) =>
