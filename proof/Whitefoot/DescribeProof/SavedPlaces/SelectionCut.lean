@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.RowBase
 public import Whitefoot.DescribeProof.Returns.PassedLocations
 public import Whitefoot.DescribeProof.SavedPlaces.MapTypes
+public import Whitefoot.DescribeProof.SavedPlaces.ObservedMap
 public import Whitefoot.DescribeProof.SavedPlaces.StoreView
 
 /-! # The map behind a selected reference at a covered cut [PRE-1, STATE-5]
@@ -103,7 +104,8 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
     (under : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
       ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root)
         (t.projection.bind (contentIn (evalAll σ v S))) p q →
-        (t.projection.isSome = true → ∀ i, q ≠ [i]) → AlongCut row d c q) :
+        (t.projection.isSome = true → ∀ i, q ≠ [i]) →
+          AlongCut row d c q ∨ ObservedAlong S v a d ty c q) :
     FormalSelection S v a t p ev d := by
   refine origin.of_referent laws cover caps formal ?_ ?_ ?_
   · intro h u actual type
@@ -114,9 +116,7 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
     exact value.base tracked
   intro different q nonempty lands
   by_cases deeper : t.projection.isSome = true → ∀ i, q ≠ [i]
-  · obtain ⟨e, mem, cat, param, cut, z, path, along⟩ := under different q nonempty lands deeper
-    apply (value.compared e mem cat param).present path along
-    have view := root_storeView cover caps origin.1
+  · have view := root_storeView cover caps origin.1
     rw [origin.2.1] at view
     have phys := landed_content lands a.store
     rw [← view] at phys
@@ -124,8 +124,13 @@ theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : 
     rw [formal] at phys
     dsimp only at phys
     rw [capture, Option.bind_some] at phys
-    cases eq : captureContents a.store c <;> rw [eq] at phys <;>
-      exact (congrArg Option.isSome phys).trans origin.2.2.1
+    have actual : ((captureContents a.store c).bind (·.at? q)).isSome = true := by
+      cases eq : captureContents a.store c <;> rw [eq] at phys <;>
+        exact (congrArg Option.isSome phys).trans origin.2.2.1
+    rcases under different q nonempty lands deeper with ⟨e, mem, cat, param, cut, z, path, along⟩ | seen
+    · exact (value.compared e mem cat param).present path along actual
+    have read := (caps _ _ _ (mem_of_lookup _ origin.1) formal).trans capture
+    exact seen.present laws cover origin.1 formal read typed there (value.base tracked) actual
   obtain ⟨projected, short⟩ := Classical.not_imp.mp deeper
   obtain ⟨i, single⟩ := Classical.not_forall.mp short
   have one : q = [i] := Classical.byContradiction single

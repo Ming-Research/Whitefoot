@@ -28,6 +28,7 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.argument
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.ordinary_within
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.of_referent
+#print axioms DescribeProof.SavedPlaces.ObservedAlong.present
 #print axioms ReferentVersions.BelowCut.along
 #print axioms ReferentVersions.ComparedAt.present
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_from_row
