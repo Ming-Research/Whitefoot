@@ -4,7 +4,6 @@ public import Whitefoot.DescribeProof.Expressions.Calls
 public import Whitefoot.DescribeProof.Expressions.OperationRest
 public import Whitefoot.DescribeProof.Forms.ArgumentPresence
 public import Whitefoot.DescribeProof.Forms.Start
-public import Whitefoot.DescribeProof.HeldReferences.CallTakes
 public import Whitefoot.RowActsStatements.InPlaceTargets
 
 /-!
@@ -454,7 +453,7 @@ theorem instance_row_stops (borrows : ArgumentBorrowsPresent) (H : Known w permi
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   have same : dc.args.map Prod.snd = ((t.params.map Prod.fst).zip ts).map Prod.snd := by
-    rw [HeldReferences.instance_args declared inst, judgedArgs_operands]
+    rw [declared_instance_args declared inst, judgedArgs_operands]
   have values : dc.args.map Prod.snd = ts := same.trans (List.map_snd_zip (by simp [count]))
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   have typed := call_typed H.base.reads mem reading kids inside
@@ -518,7 +517,7 @@ theorem updated_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits sr
   obtain ⟨_, ck, kids, sub⟩ := callOf_args is
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside _ ck call kids)
   have origins := call_origins ((at_.origin _ ck call kids).origin (f := f) at_.listed) kids
-  have same := HeldReferences.source_args declared is
+  have same := declared_source_args declared is
   obtain ⟨param, others, args, values⟩ := update_names same
   rw [show dc.firstParam u.param = param by unfold DeclaredCall.firstParam; rw [args]; rfl] at read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
@@ -565,7 +564,7 @@ theorem instance_update_stops (borrows : ArgumentBorrowsPresent) (H : Known w pe
   obtain ⟨e', a, expr, inst, updated, test⟩ := target_update update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   have count := at_.arity (.inl ⟨rfl, call⟩) inst
-  have same := HeldReferences.instance_args declared inst
+  have same := declared_instance_args declared inst
   obtain ⟨p, ps, head⟩ := List.exists_cons_of_ne_nil (show u.target.params ≠ [] from by
     intro empty
     rw [empty] at first
@@ -684,7 +683,7 @@ theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src 
   rcases declared_cases declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
       ⟨ck, op, d, as, none_, inst, kids, _, resolved, _, eq⟩
   · have same : dc.args.map Prod.snd = as.map Prod.snd := by
-      rw [HeldReferences.source_args declared called, judgedArgs_operands]
+      rw [declared_source_args declared called, judgedArgs_operands]
     obtain ⟨_, ck, kids, sub⟩ := callOf_args called
     rw [← same] at sub
     have typed := call_typed H.base.reads mem reading kids call.inside
@@ -771,7 +770,7 @@ theorem call_stops_with (borrows : ArgumentBorrowsPresent)
     · rcases declared_cases declared with ⟨g, as, _, is, _, eq⟩ | ⟨t, ts, _, _, inst, _⟩ |
           ⟨ck, op, d, as, _, _, kids, _, resolved, _, eq⟩
       · exact entered_stops borrows H described ready found at_ alone state stands listed call is
-          (by rw [HeldReferences.source_args declared is, judgedArgs_operands])
+          (by rw [declared_source_args declared is, judgedArgs_operands])
           (fun kind => (not_updated (plain kind)).1) read ran owner
       · refine instance_stops borrows H described ready found at_ alone state stands listed call declared inst
           (fun kind => ?_) read ran owner
@@ -785,7 +784,7 @@ theorem call_stops_with (borrows : ArgumentBorrowsPresent)
           cases count
       · have callee : dc.callee = op := by rw [eq]; exact judgedName_direct (H.base.reads.direct _ _) _
         exact operation at_ alone listed call (by rw [at_.name]; exact declared) kids
-          (by rw [callee]; exact resolved) (by rw [eq]; rfl) read
+          (by rw [callee]; exact resolved) (by rw [callee, eq]; rfl) read
     · cases source_ : updateOf (R.params src) (R.source src) tree with
       | some v =>
         unfold updatedBy? at update

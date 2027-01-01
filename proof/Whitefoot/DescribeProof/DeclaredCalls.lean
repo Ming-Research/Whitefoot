@@ -231,6 +231,26 @@ theorem declared_cases {dc : DeclaredCall σ} (h : declaredCall? prm sp src call
           · cases h
       · cases h
 
+theorem declared_source_args {dc : DeclaredCall σ} {g : SourceFn} {as : List (String × Tree)} (h : declaredCall? prm sp src caller e = some dc)
+    (call : callOf prm src e = some (g, as)) : dc.args = sp.judgedArgs caller e as := by
+  unfold declaredCall? at h
+  simp only [call] at h
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
+  subst eq
+  rfl
+
+theorem declared_instance_args {dc : DeclaredCall σ} {t : CallTarget} {as : List Tree} (h : declaredCall? prm sp src caller e = some dc)
+    (found : instanceOf? prm src caller none e = some (t, as)) :
+    dc.args = sp.judgedArgs caller e ((t.params.map (·.1)).zip as) := by
+  cases call : callOf prm src e with
+  | some x => cases (callOf_instance call).symm.trans found
+  | none =>
+    unfold declaredCall? at h
+    simp only [call, found] at h
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
+    subst eq
+    rfl
+
 /-- Only a declared operation evaluated in place needs its own name here.
 Targets entered through a formal resolve as functions or external calls. -/
 def OperationsDirect (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : Prop :=

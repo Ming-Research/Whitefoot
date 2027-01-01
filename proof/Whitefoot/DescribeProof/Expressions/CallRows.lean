@@ -303,7 +303,7 @@ theorem withArgs_ordinal {Q : Type} {prm : RowParams} {source : Source} {act : A
   apply atoms_continue
   intro hs len
   have size : hs.length = (formal.map Prod.fst).length := by rw [len, List.length_map, List.length_map]
-  rw [List.map_snd_zip (Nat.le_of_eq size)]
+  exact congrArg (fun vs => k ((actual.map Prod.fst).zip vs)) (List.map_snd_zip (Nat.le_of_eq size)).symm
 
 theorem update_ordinal {Q : Type} {prm : RowParams} {source : Source} {act : ActId}
     {scope : List (String × String)} {fuel : Nat} {formal actual : List (String × Tree)}

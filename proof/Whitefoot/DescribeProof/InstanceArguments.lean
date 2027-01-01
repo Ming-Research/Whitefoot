@@ -22,14 +22,8 @@ theorem instance_operands {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     (direct : sp.formalOf caller e = none) (inst : instanceOf? prm src caller none e = some (t, as))
     (read : declaredCall? prm sp src caller e = some dc) (arity : as.length = t.params.length) :
     dc.args.map (·.2) = as ∧ dc.args.map (·.1) = t.params.map (·.1) := by
-  rcases declared_direct direct read with ⟨_, _, _, called, _⟩ | ⟨_, _, _, _, inst', _, rfl⟩ | ⟨_, _, _, _, _, none_, _⟩
-  · rw [callOf_instance (caller := caller) called] at inst
-    cases inst
-  · rw [inst] at inst'
-    cases inst'
-    exact ⟨List.map_snd_zip (by simp [arity]), List.map_fst_zip (by simp [arity])⟩
-  · rw [inst] at none_
-    cases none_
+  rw [declared_instance_args read inst, judgedArgs_direct direct]
+  exact ⟨List.map_snd_zip (by simp [arity]), List.map_fst_zip (by simp [arity])⟩
 
 /-- For a call, including a result-list stage or an update, the row and
 the symbolic reading see the same operands in the same order. -/
@@ -38,10 +32,13 @@ theorem instance_operands_of_reading {σ : StateSetting} {prm : RowParams} {sp :
     {dc : DeclaredCall σ} {t : CallTarget} {as : List Tree}
     (arity : InstanceArgumentsWritten src prm) (fn_ : src.fn? pt.fn = some f)
     (pos : posInfo f pt.pos = some pi) (at_ : InstanceExpression prm src pt pi none e)
-    (direct : sp.formalOf pt.fn e = none) (inst : instanceOf? prm src pt.fn none e = some (t, as))
+    (inst : instanceOf? prm src pt.fn none e = some (t, as))
     (read : declaredCall? prm sp src pt.fn e = some dc) :
-    dc.args.map (·.2) = as ∧ dc.args.map (·.1) = t.params.map (·.1) :=
-  instance_operands direct inst read (arity fn_ pos at_ inst)
+    dc.args.map (·.2) = as ∧ dc.args = sp.judgedArgs pt.fn e ((t.params.map (·.1)).zip as) := by
+  have count := arity fn_ pos at_ inst
+  have order := declared_instance_args read inst
+  refine ⟨?_, order⟩
+  rw [order, judgedArgs_operands, List.map_snd_zip (by simp [count])]
 
 /-- A start pairs the instance's names with all of its operands as well. -/
 theorem start_operands_of_reading {prm : RowParams} {src : Source} {pt : SourcePt} {f : SourceFn}

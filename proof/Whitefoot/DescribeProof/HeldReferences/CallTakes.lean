@@ -63,41 +63,6 @@ section Arguments
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {e s : Tree}
   {dc : DeclaredCall σ}
 
-/-- A call of a function of the source is of no instance. -/
-theorem instance_alone {x : SourceFn × List (String × Tree)} (h : callOf prm src e = some x) :
-    instanceOf? prm src caller none e = none := by
-  unfold callOf at h
-  split at h
-  · rename_i ck kids
-    split at h
-    · cases h
-    · split at h
-      · rename_i name resolved
-        unfold instanceOf?
-        simp only [kids, resolved, ite_self]
-      · cases h
-  · cases h
-
-theorem source_args {g : SourceFn} {as : List (String × Tree)} (h : declaredCall? prm sp src caller e = some dc)
-    (call : callOf prm src e = some (g, as)) : dc.args = sp.judgedArgs caller e as := by
-  unfold declaredCall? at h
-  simp only [call] at h
-  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
-  subst eq
-  rfl
-
-theorem instance_args {t : CallTarget} {as : List Tree} (h : declaredCall? prm sp src caller e = some dc)
-    (found : instanceOf? prm src caller none e = some (t, as)) :
-    dc.args = sp.judgedArgs caller e ((t.params.map (·.1)).zip as) := by
-  cases call : callOf prm src e with
-  | some x => cases (instance_alone call).symm.trans found
-  | none =>
-    unfold declaredCall? at h
-    simp only [call, found] at h
-    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 h
-    subst eq
-    rfl
-
 /-- The arguments of an operation the row applies are the call's own. -/
 theorem operation_args {ck : List Tree} {row : String} (h : declaredCall? prm sp src caller e = some dc)
     (call : callOf prm src e = none) (found : instanceOf? prm src caller none e = none)
@@ -117,11 +82,11 @@ theorem operation_args {ck : List Tree} {row : String} (h : declaredCall? prm sp
 theorem args_call {c : Taking SourcePt} (h : declaredCall? c.prm sp c.src caller e = some dc)
     (has : ∃ x ∈ dc.args, c.Atom x.2) : CallTakes c caller e := by
   refine ⟨fun g as call => ?_, fun t as found => ?_, fun ck row call found kids resolved => ?_⟩
-  · rw [source_args h call] at has
+  · rw [declared_source_args h call] at has
     obtain ⟨x, mem, atom⟩ := has
     obtain ⟨y, there, same⟩ := judgedArgs_from mem
     exact ⟨y, there, same ▸ atom⟩
-  · rw [instance_args h found] at has
+  · rw [declared_instance_args h found] at has
     obtain ⟨x, mem, atom⟩ := has
     obtain ⟨⟨n, a⟩, there, same⟩ := judgedArgs_from mem
     have same : a = x.2 := same
@@ -192,7 +157,7 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
           cases params : u.target.params with
           | nil => rfl
           | cons p ps => simp [updatedBy?, source, is, params] at none_
-        rw [instance_args declared found, empty] at has
+        rw [declared_instance_args declared found, empty] at has
         obtain ⟨_, mem, _⟩ := has
         obtain ⟨_, there, _⟩ := judgedArgs_from mem
         cases there
@@ -205,7 +170,7 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
       obtain ⟨rfl, rfl⟩ := updated
       refine has.imp id fun ⟨x, mem, other, atom⟩ => ?_
       obtain ⟨p, rest, eq, others⟩ := judgedArgs_cons (sp := sp) (caller := caller) (e := e) u.param a u.rest
-      have args := (source_args declared call).trans eq
+      have args := (declared_source_args declared call).trans eq
       rw [args] at mem
       rcases List.mem_cons.1 mem with rfl | mem
       · exact absurd (by unfold DeclaredCall.firstParam; rw [args]; rfl) other
@@ -217,7 +182,7 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
       | some u' =>
         obtain ⟨e'', _, expr', call⟩ := update_parts source
         obtain rfl := Option.some.inj (expr.symm.trans expr')
-        cases (instance_alone call).symm.trans found
+        cases (callOf_instance call).symm.trans found
       | none =>
         cases params : u.target.params with
         | nil => simp [updatedBy?, source, is, params] at updated
@@ -228,7 +193,7 @@ theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : Ac
           refine has.imp id fun ⟨x, mem, other, atom⟩ => ?_
           obtain ⟨q, rest, eq, others⟩ := judgedArgs_cons (sp := sp) (caller := caller) (e := e) p.1 a
             ((ps.map (·.1)).zip u.rest)
-          have args := instance_args declared found
+          have args := declared_instance_args declared found
           rw [params, List.map_cons, List.zip_cons_cons, eq] at args
           rw [args] at mem
           rcases List.mem_cons.1 mem with rfl | mem
