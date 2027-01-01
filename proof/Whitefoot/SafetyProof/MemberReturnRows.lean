@@ -36,7 +36,7 @@ theorem stood_on_history {Ty : Type} [DecidableEq Ty]
     have old := ih prev (limit.before path (.step _ _ _ _ step (.refl _)))
       (fun v zs sub => rows v zs (sub.trans (List.suffix_cons u ys)))
     have read := rows u ys (List.suffix_refl _)
-    have checks := InOrder.rows_of_turns (R := A) old.1 (InOrder.turns_of_read read)
+    have checks := InOrder.rows_of_turns (R := A) (reached_bare path) old.1 (InOrder.turns_of_read read)
     exact ⟨InOrder.Stood.step (R := A) old.1 path step limit checks (InOrder.points_of_read read),
       InOrder.PlainJoins.step (R := A) old.2 path step limit checks⟩
 
@@ -76,7 +76,7 @@ theorem member_boundaries {m : Machine SourcePt} {xs : List (Machine SourcePt)}
     (fun v zs before => rows v zs (before.trans ((List.suffix_cons u ys).trans sub)))
   have read := rows u ys sub
   exact ⟨(timed.suffix part).path, none_, stand,
-    InOrder.rows_of_turns (R := A) stand (InOrder.turns_of_read read),
+    InOrder.rows_of_turns (R := A) (reached_bare (newest_reached earlier)) stand (InOrder.turns_of_read read),
     stand.readings (R := A) (InOrder.points_of_read read),
     fun x mem => stand.waits mem (joins x mem)⟩
 

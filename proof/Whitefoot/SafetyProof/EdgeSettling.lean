@@ -948,7 +948,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     have same : c = a2 ∧ ExcludesInPlace R src q ∧ ∃ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
         .continuation q pre info [] := by
       cases ret with
-      | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken =>
+      | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken _ =>
         obtain ⟨empty, excludes⟩ := member_empty accepts know.reads formed good policy member state into
         subst post
         cases taken
@@ -1113,7 +1113,7 @@ theorem BindingHistory.at_walk {x : String} (h : BindingHistory R src m xs s f x
     by_cases member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true
     · exact h.member member ms sub q b before prev a1 args a2 c out ret ended now
     cases ret with
-    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ =>
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ _ _ =>
       obtain ⟨fn, mem, _, part⟩ := RootsLive.in_function reads into (fun eq => by cases eq)
       obtain ⟨_, table, _, _⟩ := part_nexts R src fn
       obtain ⟨_, entry, _⟩ := reads.entry fn mem

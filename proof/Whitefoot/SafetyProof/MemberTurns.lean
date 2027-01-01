@@ -58,9 +58,9 @@ theorem history_turn (sub : v :: u :: ys <:+ last :: xs)
     exact history_pieces A sizes last xs sub (t := t) <|
       launch_passes (fun _ _ _ h => h) before.path edge finish running body check
         after.limit before.stacks after.stacks
-  · intro edge g below tail running exposed ends
+  · intro edge g below tail running plain exposed ends
     exact history_pieces A sizes last xs sub (t := t) <|
-      retire_passes A sizes last (fun _ _ _ h => h) before.path edge finish running exposed ends
+      retire_passes A sizes last (fun _ _ _ h => h) before.path edge finish running plain exposed ends
         (before.stacks t (List.mem_of_find?_eq_some running.lookup)).1
 
 #print axioms history_turn
