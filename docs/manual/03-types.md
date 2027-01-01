@@ -772,7 +772,7 @@ fn check(a: &Array<u8, 4097>, b: &Array<u8, 4097>) -> r: unit pure contract {
 
 ## 构造常量也检查整个区间
 
-有一个元素不满足就不行。
+有一个元素不满足就不行。不变式括号里的名字是值本身，直接写 `v.cells[k]`；写 `v^.cells[k]` 按 TYPE-7 被拒。
 
 能过：
 
