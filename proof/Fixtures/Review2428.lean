@@ -295,8 +295,9 @@ def hostTrace (dir : String) (adjacent : Bool) : Bool := Id.run do
   let p := hostProgram dir adjacent
   let .ok r := readParallel (choose p) p | return false
   let word := Owned.int 64 false
-  let env : Env := { inputs := { hostOutcome := fun o k =>
-    .owned (word (if o == [1] || k == 1 then 19 else 11)) } }
+  let outcome := fun (o : StrandId) (k : Nat) =>
+    Held.owned (word (if o == [1] || k == 1 then 19 else 11))
+  let env : Env := { inputs := { hostOutcome := outcome } }
   let .ended [.owned (.int 64 false 19)] m := Kernel.runFrom r.code env 500 (startWith r.code {}) | return false
   let calls := m.trace.toList.filterMap fun e => match e.kind with
     | .hostNow fn args k v ws _ => some (e.origin, fn, args, k, v, ws)
