@@ -63,8 +63,10 @@ theorem callRowsListed {w : Witness R} {env : Env} {start : EntryStart} {receive
     have only : Code.rowAt (R.code src) g.point g.act = .finish (.ret []) := only
     rw [only, execRow] at ran
     cases ran
-    cases ends
-    rename_i inside _ _ _
+    have inside : ∃ callee targs t own r, CalledInPlace R src made s g callee targs t own r := by
+      cases ends with
+      | inPlace _ callee targs t own r _ _ inside => exact ⟨callee, targs, t, own, r, inside⟩
+    obtain ⟨_, _, _, _, _, inside⟩ := inside
     have there := List.mem_of_find?_eq_some found
     have head : g ∈ found_.frames := by rw [frames]; exact List.mem_cons_self
     have here := (calls made (past.subset List.mem_cons_self) found_ there g head).1

@@ -191,7 +191,7 @@ theorem FnRow.call_listed (row : FnRow R w src g body) (accepts : R.Accepts src)
     (views : letI := R.bodyTypes src
       ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
     (callees : CalleesNamed w src)
-    (callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
+    (listed : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
       (contributedPaths (R.functions src) (R.nodeStates src) w.views))
     (hg : g ∈ (R.source src).fns) {p q : SPt} (name : p.fn = g.name) {pt : SourcePt} (point : SPt.of pt = p)
     {i' j' : Nat} (node : w.nodeOf.node pt = some (i', j')) {code : Body R.BodyTy} {at' : Node R.BodyTy}
@@ -211,7 +211,7 @@ theorem FnRow.call_listed (row : FnRow R w src g body) (accepts : R.Accepts src)
     rfl
   have eff := (ViewsProof.accepted_function accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
   obtain ⟨path, contributed, root⟩ := write_contributed
-    (callWrites p _ info (continuation_listed into state) pt point i' j' node) mem target formal
+    (listed p _ info (continuation_listed into state) pt point i' j' node) mem target formal
   obtain ⟨x, hx, cat, param⟩ := contributed_entry view eff (ViewsProof.node_at views hb hn view).bound contributed root
   obtain ⟨i, j, fn, b, n, o, nodeE, _, viewE, same⟩ := row
   have atEntry : g.name = w.views.name i :=
