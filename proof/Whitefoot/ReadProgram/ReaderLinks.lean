@@ -548,4 +548,128 @@ theorem declared_process_name {pr : Modules.Params} {l3 : L3Params} {p : Modules
 
 #print axioms declared_process_name
 
+/-- The identity used by chapter 6 for a declaration of std::process. -/
+def processType (p : Modules.Program) (name : String) : Ty :=
+  .named (DeclId.ofRef p.stdRoot (.decl ⟨p.stdRoot, ["process"]⟩ name)) [] [] []
+
+private theorem processSlot {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {m : ModId} {f : FileId} {d : DeclView} {x : Modules.Param} {name : String}
+    (side : L3.Side pr l3 p m f d) (plain : d.header.generics = [])
+    (valid : x.kind = "" ∧ L3.SourceRecord.typeTokens x.ty = true)
+    (image : L3.typeStream (Modules.identity pr p m f) d.header x.ty =
+      [.ident (Modules.declarationKey ⟨p.stdRoot, ["process"]⟩ name)])
+    (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    let t := (paramMT (NameScope.of pr l3 p m f d) x).subst σ ρ φ
+    t = .owned (processType p name) ∨ t = .unread false := by
+  obtain ⟨mode, tokens⟩ := valid
+  obtain ⟨q, written, path⟩ : ∃ q, x.ty = [.name q 0] ∧ L3.SourceRecord.typePath q = true := by
+    cases eq : x.ty with
+    | nil => rw [eq] at tokens; contradiction
+    | cons a rest =>
+      rw [eq] at tokens image
+      cases a with
+      | const | fnArg | run => contradiction
+      | prim => cases image
+      | name q k =>
+        obtain ⟨path, args⟩ := Bool.and_eq_true_iff.mp tokens
+        cases k with
+        | zero =>
+          simp only [L3.SourceRecord.arguments, List.isEmpty_iff] at args
+          subst rest
+          exact ⟨q, rfl, path⟩
+        | succ => cases image
+  rw [written] at image
+  unfold paramMT
+  rw [written, mode]
+  cases read : declaredTy (NameScope.of pr l3 p m f d) [.name q 0] with
+  | none => exact Or.inr rfl
+  | some t =>
+    rw [declared_process_name side plain path image read]
+    exact Or.inl rfl
+
+/-- Recover both nominal types from the callable before result packing.
+The source format supplies the mode of a result, which normalization
+does not retain. -/
+theorem callable_exact {b : Parts} {i : Modules.Inst} {m : ModId} {k f : FileId}
+    {h d : DeclView} {bodied : Bool} {tree : Option Tree} {c : Callable}
+    (side : L3.Side b.given.modules b.given.types b.raw m f d)
+    (fit : Modules.processSignature b.given.modules b.raw m k h = true)
+    (headers : Modules.normalize (Modules.identity b.given.modules b.raw m k) h.header =
+      Modules.normalize (Modules.identity b.given.modules b.raw m f) d.header)
+    (made : callableAt b i m f d bodied tree = some c) :
+    (c.params = [] ∨ ∃ x t, c.params = [(x, t)] ∧
+      (t = .owned (processType b.raw "Inputs") ∨ t = .unread false)) ∧
+    ∃ y u, c.results = [(y, u)] ∧
+      (u = .owned (processType b.raw "ExitStatus") ∨ u = .unread false) := by
+  obtain ⟨gens, args, y, result⟩ := definition_process fit headers
+  have plain : d.header.generics = [] := List.map_eq_nil_iff.mp gens
+  have source := side.shape
+  simp only [L3.SourceRecord.shape, Bool.and_eq_true, and_assoc] at source
+  have sig := source.2.1
+  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).2
+  obtain ⟨out, single, output⟩ := List.map_eq_singleton_iff.mp result
+  unfold callableAt at made
+  split at made <;> try contradiction
+  cases made
+  constructor
+  · rcases args with empty | ⟨x, one⟩
+    · have none := List.map_eq_nil_iff.mp empty
+      left
+      simp only [none, List.map_nil]
+    · obtain ⟨a, params, eq⟩ := List.map_eq_singleton_iff.mp one
+      have mode : a.kind = "" := congrArg Modules.NParam.kind eq
+      have valid := List.all_eq_true.mp pars a (by simp [params])
+      have tokens : L3.SourceRecord.typeTokens a.ty = true := by
+        unfold L3.SourceRecord.parameter at valid
+        split at valid
+        · simp [mode] at valid
+        · exact (Bool.and_eq_true_iff.mp valid).2
+      right
+      simp only [params, List.map_cons, List.map_nil]
+      exact ⟨_, _, rfl, processSlot (x := a) side plain ⟨mode, tokens⟩
+        (congrArg Modules.NParam.ty eq) _ _ _⟩
+  · have valid := List.all_eq_true.mp results out (by simp [single])
+    simp only [Bool.and_eq_true, beq_iff_eq] at valid
+    simp only [single, List.map_cons, List.map_nil]
+    exact ⟨_, _, rfl, processSlot (x := out) side plain valid
+      (congrArg Modules.NParam.ty output) _ _ _⟩
+
+#print axioms callable_exact
+
+theorem exact_boundary {b : Parts} {i : Modules.Inst} {m : ModId} {k f : FileId}
+    {h d : DeclView} {bodied : Bool} {tree : Option Tree} {c : Callable}
+    {σ : RelSetting} {toTy : MT → Option σ.Ty} {constants : List String} {bd : Boundary Ty RelClause}
+    (side : L3.Side b.given.modules b.given.types b.raw m f d)
+    (fit : Modules.processSignature b.given.modules b.raw m k h = true)
+    (headers : Modules.normalize (Modules.identity b.given.modules b.raw m k) h.header =
+      Modules.normalize (Modules.identity b.given.modules b.raw m f) d.header)
+    (made : callableAt b i m f d bodied tree = some c)
+    (boundary : c.boundary σ toTy constants = some bd) :
+    (bd.params = [] ∨ ∃ x, bd.params = [⟨x, .owned, processType b.raw "Inputs"⟩]) ∧
+    bd.results = [processType b.raw "ExitStatus"] := by
+  obtain ⟨args, y, u, single, result⟩ := callable_exact side fit headers made
+  unfold Callable.boundary at boundary
+  obtain ⟨ps, params, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨rs, results, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  cases boundary
+  constructor
+  · rcases args with empty | ⟨x, t, one, mode⟩
+    · rw [empty] at params
+      have eq : [] = ps := Option.some.inj params
+      exact Or.inl eq.symm
+    · rw [one] at params
+      rcases mode with rfl | rfl
+      · have eq : [⟨x, .owned, processType b.raw "Inputs"⟩] = ps := Option.some.inj params
+        exact Or.inr ⟨x, eq.symm⟩
+      · cases params
+  · rw [single] at results
+    rcases result with rfl | rfl
+    · have eq : [processType b.raw "ExitStatus"] = rs := Option.some.inj results
+      exact eq.symm
+    · cases results
+
+#print axioms exact_boundary
+
 end Kernel.ReadProgram.Declarations
