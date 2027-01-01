@@ -253,8 +253,8 @@ theorem Initial.installed_on {R : Reader} {i : Input R} {d : Reading R}
     (decls : DeclarationsAgree R i.src)
     (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
     (nodes : ∀ n u ys, n :: u :: ys <:+ m :: xs → (i.real d).run.EntryNodes n)
-    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
-      RanRow i.code u s st h rest store events (.call entry args dests resume) →
+    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events ctl entry args},
+      RanRow i.code u s st h rest store events ctl → Compares ctl entry args →
       ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
     {s : StrandId} {act : ActId} {p e : SPt} {a : ArrivalAt (R.setting i.src)}
     {n : Event} {prior : Path} {f : Frame SourcePt}
@@ -275,20 +275,29 @@ theorem Initial.installed_on {R : Reader} {i : Input R} {d : Reading R}
     have know := FormalsApart.runsKnown_of_rules runsCovered acceptedCodeFormed i.accepts reads laws sound
     have settle := siteCode_rowsSettle (c := i.code) i.accepts.contexts formed
       (sitesFollow_of_formed formed) texts once
-    have noTail := Past.no_transfer past ex plain know formed settle
-    have step := first_began_on (R := R) (src := i.src) (start := i.start)
+    have step := first_installed_on (R := R) (src := i.src) (start := i.start)
       (received := i.base.entry.2.formed) settle ⟨R.typing i.src, i.accepts.contexts, texts, once⟩
-      (fun v zs part => noTail v zs (part.trans sub)) (execution_suffix _ _ _ ex began.sub)
-      (noneTaken_suffix _ _ _ _ ex none_ began.sub) began.ready role began.first
-    have bound : ∃ k st h rest store events ctl args,
-        RanRow i.code u k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
-        n.store = bindArgs store f.act args := by
-      cases step with
-      | call row stored _ => exact ⟨_, _, _, _, _, _, _, _, row, .inl ⟨_, _, rfl⟩, stored⟩
-      | start row stored _ => exact ⟨_, _, _, _, _, _, _, _, row, .inr ⟨_, _, _, rfl⟩, stored⟩
-    obtain ⟨_, _, _, _, _, _, _, _, row, enters, stored⟩ := bound
-    obtain ⟨_, _, _, real⟩ := Past.entering_row past ex plain members sub row enters
-    have point := Past.entered_function past ex plain know formed settle decls sub row enters member
+      (execution_suffix _ _ _ ex began.sub) (noneTaken_suffix _ _ _ _ ex none_ began.sub)
+      began.ready role began.first
+    have bound : ∃ v zs k st h rest store events ctl args, v :: zs <:+ u :: ys ∧
+        RanRow i.code v k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
+        ∀ x, n.store.root? (.binding f.act x) = (bindArgs store f.act args).root? (.binding f.act x) := by
+      rcases step with direct | ⟨_, _, path⟩
+      · cases direct with
+        | call row stored _ => exact ⟨_, _, _, _, _, _, _, _, _, _, List.suffix_refl _, row,
+            .inl ⟨_, _, rfl⟩, fun x => by rw [stored]⟩
+        | start row stored _ => exact ⟨_, _, _, _, _, _, _, _, _, _, List.suffix_refl _, row,
+            .inr (.inl ⟨_, _, _, rfl⟩), fun x => by rw [stored]⟩
+      have run := execution_suffix _ n (u :: ys) ex began.sub
+      obtain ⟨⟨source, taken⟩, before⟩ := execution_tail run
+      have rows := places u n source (newest_reached before) (earlier u ys sub) taken
+      obtain ⟨_, _, _, _, _, _, _, _, _, within, row, stored, _⟩ :=
+        clearing_bindings path run began.ready.1 rows
+      exact ⟨_, _, _, _, _, _, _, _, _, _, within, row, .inr (.inr ⟨_, rfl⟩), stored⟩
+    obtain ⟨v, zs, _, _, _, _, _, _, _, _, within, row, enters, stored⟩ := bound
+    have part := within.trans sub
+    obtain ⟨_, _, _, real⟩ := Past.entering_row past ex plain members part row enters
+    have point := Past.entered_function past ex plain know formed settle decls part row enters member
       (began.fn.symm.trans name)
     rw [point] at enters
     refine ⟨point, ?_⟩
@@ -302,10 +311,9 @@ theorem Initial.installed_on {R : Reader} {i : Input R} {d : Reading R}
     have code : (R.bodies i.src)[k]? = some b := List.getElem?_eq_getElem inside
     obtain ⟨live, st, found, _, empty, mode, rest, frames⟩ := began.ready
     refine ⟨b, code, nodes n u ys began.sub live found empty mode frames node code, ?_⟩
-    intro dests resume call
-    rw [← point] at call
-    rw [call] at row
-    exact compared u ys sub row k b node code
+    intro passes
+    rw [← point] at passes
+    exact compared v zs part row passes k b node code
 
 /-- Each trace on this one history uses the row of its installation.
 Keep the body for the argument and return proofs, even after choosing
@@ -358,8 +366,8 @@ theorem Initial.history_rows {R : Reader} {i : Input R} {d : Reading R}
     (decls : DeclarationsAgree R i.src)
     (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
     (nodes : ∀ n u ys, n :: u :: ys <:+ m :: xs → (i.real d).run.EntryNodes n)
-    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
-      RanRow i.code u s st h rest store events (.call entry args dests resume) →
+    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events ctl entry args},
+      RanRow i.code u s st h rest store events ctl → Compares ctl entry args →
       ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
     (cuts : ∀ s act ms p a inputs, ms <:+ m :: xs → R.Traced i.src s act ms p a inputs →
       ∀ fn ∈ (R.source i.src).fns, p.fn = fn.name → ∀ body, FnRow R d.witness i.src fn body →
@@ -410,8 +418,8 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     (decls : DeclarationsAgree R i.src)
     (listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length)
     (nodes : ∀ n u ys, n :: u :: ys <:+ m :: xs → (i.real d).run.EntryNodes n)
-    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events entry args dests resume},
-      RanRow i.code u s st h rest store events (.call entry args dests resume) →
+    (compared : ∀ u ys, u :: ys <:+ xs → ∀ {s st h rest store events ctl entry args},
+      RanRow i.code u s st h rest store events ctl → Compares ctl entry args →
       ∀ k b, d.nodes entry = some (k, 0) → (R.bodies i.src)[k]? = some b → PassedRowsApart b args)
     (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
       ∀ body, FnRow R d.witness i.src fn body →

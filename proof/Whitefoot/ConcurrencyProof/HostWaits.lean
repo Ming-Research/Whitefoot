@@ -110,8 +110,10 @@ theorem strandStep_one [Code C P] {c : C} {env : Env} {x : Strand P} {es : List 
       · contradiction
       · split at ok
         · contradiction
-        · refine controls_one (st := { x with steps := x.steps + 1, completed := false }) (base.same ?_) calm empty ok
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+        · obtain ⟨_, windows, ok⟩ := Machine.stamped ok
+          refine controls_one (st := { x with steps := x.steps + 1, completed := false, windows }) (base.same ?_)
+            calm empty ok
+          rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
     · split at ok
       · contradiction
       · split at ok

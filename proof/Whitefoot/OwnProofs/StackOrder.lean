@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.RowPrefixBindings
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.RowSnapshots
 
@@ -478,7 +479,8 @@ private theorem location_of [Named] {act : ActId} {l : Loc Ty} {ts : List Place}
       · rename_i b' es he
         change Selected ord a (concretize tc val s act p) at hp
         rw [he] at hp
-        rw [← beq_iff_eq.mp hb]
+        have same : b'.toPlace = b.toPlace := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hb).1
+        rw [← same]
         exact hp.1
       · cases hb
 
@@ -2793,14 +2795,17 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
         | ok t evs ctl =>
           have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res, h.2.2.1.calm hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           simp only [hfr, res] at hu
+          replace hu := h.plain run hfr hu
           have post := (rowRecords h run (idle h run) inv.1 (fun o hd n eq i held => by
             rw [eq] at hu
             exact named m h.known i (noted_recorded (begun_recorded hu held))) res).1
           have pushed := pushRow h run res post
           have fresh : ∀ z v, (Root.binding (f.origin, (m.counts f.origin).acts) z, v) ∉ t.roots := by
             intro z v mem
-            have now : FrameStep.Inv (m.afterRow st.id t evs) := ((FrameStep.Rel.refl (s := st.id)
-              h.2.2.1.inv).row (y := st.id) res).now
+            have now : FrameStep.Inv (m.afterRow st.id t evs) := by
+              have rel := (FrameStep.Rel.refl (s := st.id) h.2.2.1.inv).row (y := st.id) (stamp := ⟨none, [], none⟩) res
+              rw [WindowStamp.kinds_none] at rel
+              exact rel.now
             have live : (t.root? (.binding (f.origin, (m.counts f.origin).acts) z)).isSome = true := by
               unfold Store.root?
               rw [Option.isSome_map, List.find?_isSome]
@@ -3440,6 +3445,18 @@ theorem tail_outside (d : RowWhole C P Ty) {entry : P} {args : List (String × H
   have roots := (pushed z hz).2 ts ht
   exact ⟨List.all_eq_true.mpr fun q hq => (roots.1 q hq).outside,
     List.all_eq_true.mpr fun q hq => (roots.2 q hq).outside⟩
+
+/-- What a self-tail transfer passes selects bindings of activations below the
+one it replaces, so none begun since the callers stopped [FN-10]. -/
+theorem tail_below {m : Machine P} {K : Machine P → Prop} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (h : R.ReachedWith K m) (run : R.Running m sid st f)
+    (res : R.result m st f = .ok store evs (.tail entry args rel)) :
+    ∀ z ∈ args, ∀ ts, z.2.targets = some ts →
+      ExitFacts.rootsOf ts z.2.support (Below R.order f.act) := by
+  have pushed := pushed_at h run res
+  intro z hz ts ht
+  exact (pushed z hz).2 ts ht
 
 /-- Only bindings hold references in the store a row leaves, and each selects
 places its activation can reach, a range's base and each key set it depends on

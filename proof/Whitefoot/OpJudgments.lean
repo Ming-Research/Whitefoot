@@ -405,7 +405,7 @@ subscript (`page`). -/
 def subscriptSelectsRun (inv : Inventory) (page : Bool) (t : Ty) : Bool :=
   page || (rowOf inv t).subscript.contains .segmentOffset
 
--- spec OP-4 7e48e39d79f30bd8
+-- spec OP-4 32334c7c4079a9bb
 -- spec OP-4 338848a7866c96ea
 /-- OP-4's conditions on a subscript's position, with where the failure is and
 what it is: a run selector (`run`) used otherwise than as a borrow's complete
@@ -449,7 +449,7 @@ def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
   else rLt s.offsetTerm (s.lenTerm.getD (.measure s.baseTerm "len"))
 
 -- spec OP-4 1dc188f6a7405639
--- spec OP-4 7e48e39d79f30bd8
+-- spec OP-4 32334c7c4079a9bb
 -- spec OP-4 e76b1d35fbf6bcd0
 -- spec OP-4 df12ec22157d6592
 -- spec OP-4 072ad8df9353bf66
@@ -689,10 +689,10 @@ theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
     (hb : s.get? (q.redirectBy r.redirect) = some b)
     (hp : s.put (p.redirectBy r.redirect) (some b) = some mid)
     (hq : mid.put (q.redirectBy r.redirect) (some a) = some after)
-    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false⟩ s r.holding = true)
-    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false⟩ s r.holding = true)
-    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false⟩ s r.writeHolding = true)
-    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false⟩ mid r.writeHolding = true) :
+    (rp : Access.defined ⟨.read, p.redirectBy r.redirect, false, false, []⟩ s r.holding = true)
+    (rq : Access.defined ⟨.read, q.redirectBy r.redirect, false, false, []⟩ s r.holding = true)
+    (wp : Access.defined ⟨.write, p.redirectBy r.redirect, false, false, []⟩ s r.writeHolding = true)
+    (wq : Access.defined ⟨.write, q.redirectBy r.redirect, false, false, []⟩ mid r.writeHolding = true) :
     exchange s (p.redirectBy r.redirect) (q.redirectBy r.redirect) = some after ∧
     ∃ es, execRow r (.exchange p q next) s acc = execRow r next after es := by
   constructor

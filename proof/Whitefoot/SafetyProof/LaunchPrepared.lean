@@ -123,9 +123,6 @@ theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
   have named : parent.id = id := ExitOthers.strand_id found
   subst named
   have after : (ms (n + 1)).strand? parent.id = some st := by
-    obtain ⟨m', e, taken, made⟩ := ConsumeKeeps.stepBy_commit step
-    obtain ⟨_, ⟨x, there, active⟩, room⟩ := stepStrand_next_shape taken
-    obtain rfl := Option.some.inj (found.symm.trans there)
     have result : execRow parent.reach (Code.rowAt b f.point f.act) (ms n).store [] =
         .ok (ms n).store (names.map fun x =>
           RowEvent.access (holderRead parent.reach (homeIn f.point.inside f.act) x) none)
@@ -133,10 +130,8 @@ theorem SavedReads.preparation {b : Started SiteCode} {env : Env}
       change execRow parent.reach (b.code.rowAt f.point f.act) (ms n).store [] = _
       rw [row]
       exact ran
-    rw [stepStrand_row live found active room pending mode] at taken
-    unfold rowStep at taken
-    rw [show ({ parent with steps := parent.steps + 1 } : Strand SourcePt).reach = parent.reach from rfl] at taken
-    simp only [frames, result, applyControl] at taken
+    obtain ⟨m', e, taken, made⟩ := ReplaySteps.rowNextOfPlain step found pending mode frames result rfl
+    simp only [applyControl] at taken
     injection taken with eq _
     rw [made, ← eq]
     rw [ExitOthers.commit_strand?]

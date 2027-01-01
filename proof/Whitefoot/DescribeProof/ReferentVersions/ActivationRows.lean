@@ -398,7 +398,7 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
       exact so
     · exact soFar_before so sub
   have outside := EntryRecords.reading_outside (h.lands free so0.execution)
-    (EntryRows.noTransfer_before (h.lands free so0.execution) covered so0) so0.execution began.ready
+    so0.execution began.ready
   rw [began.read, began.act_] at outside
   rw [own] at apart elements
   have node : w.nodeOf.node (entryOf g) = some (i, j) := by

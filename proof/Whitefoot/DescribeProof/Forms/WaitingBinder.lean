@@ -111,7 +111,7 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
     exact pointed_owned from_.1 (Realized.run_running.mpr (ready_running reach H.ready H.at_).1) ran.frames pointed got
   · obtain ⟨_, y, begins, at_⟩ := records _
       (List.mem_filterMap.2 ⟨_, wrote z hz, rfl⟩ : (⟨.write,
-        Place.binding f.act (binderName z.1 (f.point.pos ++ [0])), false, false⟩ : Access) ∈ RowEvent.accesses evs)
+        Place.binding f.act (binderName z.1 (f.point.pos ++ [0])), false, false, []⟩ : Access) ∈ RowEvent.accesses evs)
       fun no => by cases no
     have same : binderName z.1 (f.point.pos ++ [0]) = y := (Root.binding.inj (congrArg Place.root at_)).2
     rw [same]
@@ -173,7 +173,7 @@ theorem waiting_named (h : DescribePremises w permits src env start received)
   · exact .inl own
   · rw [empty] at holds
     cases holds
-  · have pointed := (at_.given z q points).1
+  · have pointed := at_.given z q points
     refine .inr ⟨pointed.away, ?_⟩
     rw [empty, at_.own] at pointed
     exact (waiting_binder h covered free so others look owes mode frames fn_ stands bound).2 q pointed

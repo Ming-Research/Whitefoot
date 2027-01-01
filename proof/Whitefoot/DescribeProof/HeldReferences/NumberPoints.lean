@@ -125,7 +125,6 @@ theorem entry_points {w : Witness R} {permits : HostPermits}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src)
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
@@ -133,7 +132,7 @@ theorem entry_points {w : Witness R} {permits : HostPermits}
     (begins : R.BeginsAt src s act (m :: prior) p a) :
     HoldsInState R src (NumberPoint P) p a (fun _ => True) := by
   intro S state v hv cover
-  obtain ⟨A, al, _⟩ := numberEntry_holds h free noTail ex know into arrival begins S state v hv cover
+  obtain ⟨A, al, _⟩ := numberEntry_holds h free ex know into arrival begins S state v hv cover
   exact ⟨⟨A, al⟩, fun _ => typed_entry_holds know into arrival S state v hv cover⟩
 
 theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
@@ -283,7 +282,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned _ _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result view into at_ taken returned _ _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -310,11 +309,11 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, fun hp => typed_call laws grown call keeps (survives_typed kept cv al callBack.1.2.1 valid hp)⟩
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
-      params result v A hv callBack cv al
-    have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+      params result view v A hv callBack cv al
+    have restored := restore_numbers (b := a2) grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
       (fun r x z g root formal own place before still content => by
         obtain rfl := Option.some.inj (place.symm.trans (binding r own))
-        exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result returned
+        exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result view returned
           v A hv cv al written r x g root place ((ordinary_held cv root formal place).1.trans content)
           before still content).2)
     exact ⟨_, aliveNumbers_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))

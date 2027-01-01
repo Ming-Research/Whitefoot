@@ -391,7 +391,7 @@ def SymEdge.throughs {σ : StateSetting} (e : SymEdge σ) : List (HeaderWrite σ
     | _ => none
   of (SPt.of e.src, e.acts) e.acts ++ e.call.toList.flatMap fun c => of (e.callPoint, []) c.after
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- The writes of the assignments and exchanges in the block that are on a path
 to the loop's next header. A step that returns or leaves the loop, and reaches no
 next-header input, writes nothing for the header [STATE-5]. A statement the
@@ -426,7 +426,7 @@ def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) (head : 
         .known root { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step }
       | none => .through (SPt.of e.src, e.acts) ref row
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- Whether a path reaches the next header of the loop at `q` over its counted
 update, which gives the binder its next value. -/
 def countsOn {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) : Bool :=
@@ -464,7 +464,7 @@ def OpenHeader.readsStates {σ : StateSetting} (o : OpenHeader σ) : Bool :=
     | .through .. => true
     | _ => false
 
--- spec STATE-5 3d121cdac1098a25
+-- spec STATE-5 220f88e98b3655f9
 /-- The header with the places its changes are to. `resolve` gives those of a
 change through a reference value, or nothing where it does not know them, and
 the change may then be to any of `anywhere`. A change of a part below a known

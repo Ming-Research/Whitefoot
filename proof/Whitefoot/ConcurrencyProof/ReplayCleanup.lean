@@ -42,7 +42,7 @@ the record it had on entry reaches. -/
 theorem starterReach {s t current : Strand P} {rest : List (Frame P)}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps })
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows })
     (holding : s.holding = current.holding) (readOnly : s.readOnly = current.readOnly) :
     s.reach = current.reach := by
   rw [hs, holding, readOnly]
@@ -994,14 +994,14 @@ theorem keptPosition {u w w₁ : Machine P} {t s : Strand P} {x : Pending} {ys p
   obtain ⟨t₀, look₀, running, _⟩ := pos.child
   obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
   have R := running active
-  obtain ⟨s₀, lookS₀, eqS, holdS, roS, filterS⟩ := R.stack
+  obtain ⟨s₀, lookS₀, eqS, holdS, roS, windows, filterS⟩ := R.stack
   obtain rfl : s = s₀ := Option.some.inj (lookS.symm.trans lookS₀)
   have filter₁ : (pend ++ ys).filter (Pending.replayed z w₁) =
       (t.pending.filter (Pending.replayed z u)).map (Pending.onStack b z) := by
     rw [List.filter_append, filterNone queued, List.nil_append, List.filter_congr kept, ← filterS, owes]
     simp [skip]
   refine ⟨pos.begun, pos.remaining, ⟨t, look, fun _ => ?_, fun done => ?_⟩, ?_, pos.entry, storage⟩
-  · refine ⟨⟨_, lookS₁, ?_, holdS, roS, filter₁⟩, R.member, R.redirect, ?_, ?_, R.frames⟩
+  · refine ⟨⟨_, lookS₁, ?_, holdS, roS, windows, filter₁⟩, R.member, R.redirect, ?_, ?_, R.frames⟩
     · (rw [eqS]) <;> rfl
     · intro a h
       rw [acts]
@@ -1475,7 +1475,7 @@ theorem matched (held : SoloHeldObjectsLive) (release : MemberReplayRelease)
   obtain ⟨t₀, look₀, running, _⟩ := pos.child
   obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
   have R := running active
-  obtain ⟨s₀, lookS₀, eqS, _, _, filterS⟩ := R.stack
+  obtain ⟨s₀, lookS₀, eqS, _, _, _, filterS⟩ := R.stack
   obtain rfl : s = s₀ := Option.some.inj (lookS.symm.trans lookS₀)
   obtain ⟨t₂, look₂, record⟩ := ReplayControl.childAt given pos.begun
   obtain rfl : t = t₂ := Option.some.inj (look.symm.trans look₂)

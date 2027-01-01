@@ -69,6 +69,13 @@ theorem run_passesAbove {R : Realized C P Ty} {s : StrandId} {d : Nat} {a b : Ma
     | refl => exact .refl _
     | step _ _ _ src first deep _ ih => exact .step _ _ _ src first deep ih
 
+/-- A path above a depth is one of the execution's. -/
+theorem _root_.Kernel.ReachesAbove.reaches {c : C} {env : Env} {s : StrandId} {d : Nat} {a b : Machine P}
+    (path : ReachesAbove c env s d a b) : Reaches c env a b := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ src first _ _ ih => exact .step _ _ _ src first ih
+
 /-- Each machine of an execution is one of its own. -/
 theorem run_calm {R : Realized C P Ty} {m : Machine P} : R.run.Calm m := fun _ _ _ _ _ => rfl
 
@@ -304,8 +311,9 @@ theorem run_rowsRealizeAt (free : R.MemberFree)
   have on := free.ordered running
   have own := free.own running
   obtain ⟨rest, frames⟩ := on.1.2.2.2.2.2
+  have named := (rows.1 on.2 s st f rest on.1 frames).1.2
   rcases RowsRealizeAt.turn rows on frames with ⟨fn, j, at_, ok, joins, grounds⟩ | ⟨below, tail, _, ends⟩
-  · refine ⟨fn, j, at_, ?_, joins, fun p q yes => ?_⟩
+  · refine ⟨fn, j, at_, ?_, joins, by rw [frames]; exact named, fun p q yes => ?_⟩
     · unfold frameRealizes frameRealizesAt at ok
       obtain ⟨here, found, ok⟩ := (Option.any_eq_true _ _).mp ok
       obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok

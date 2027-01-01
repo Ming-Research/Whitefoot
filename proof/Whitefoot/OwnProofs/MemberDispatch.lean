@@ -95,7 +95,7 @@ theorem group_turn {u v : Machine P} {s : StrandId}
       R.env.overlap g.origin (u.counts g.origin).sites = false → Turns R sizes pieces u (.strand t.id) v)
     (retire : Timed R.code R.env sizes u (.strand t.id) v →
       ∀ g below tail, Launch.Running R.code R.env u t g (below :: tail) u.store [] (.ret []) →
-      Exposes R.nodeOf g below tail →
+      RowUnapplied R.code u t g (below :: tail) → Exposes R.nodeOf g below tail →
       MemberControl.ends R.nodeOf g below (Code.rowAt R.code g.point g.act) = true →
       Turns R sizes pieces u (.strand t.id) v) :
     Turns R sizes pieces u (.strand s) v := by
@@ -104,7 +104,8 @@ theorem group_turn {u v : Machine P} {s : StrandId}
   obtain ⟨atNode, expose, points⟩ := readings t.id t f rest runs frames
   have running : Launch.Running R.code R.env u t f rest store events ctl :=
     ⟨runs.2.1, runs.2.2.1, active, ready, runs.2.2.2.1, runs.2.2.2.2.1, frames, ran⟩
-  rcases checks t.id t f rest runs frames with
+  obtain ⟨plain, checked⟩ := checks t.id t f rest runs frames
+  rcases checked with
     ⟨fn, j, c, _, node, found, body, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
   · have top := atNode (by rw [found]; simp)
     rw [ran] at ok
@@ -131,19 +132,19 @@ theorem group_turn {u v : Machine P} {s : StrandId}
       have checked := SingleControl.of_read read single
       have one := no_extra R runs frames ran checked
       apply direct
-      apply row_scheduled R.nodeOf timed runs frames active ready top ran one
+      apply row_scheduled R.nodeOf timed runs frames plain active ready top ran one
       exact same_checked _ _ _ _ _ _ _ _ _ top checked entry continues
   · have endRow := (MemberControl.handover ends).1
     unfold Realized.result at ran
     rw [endRow] at ran
     cases ran
-    exact retire timed f below tail running (expose below tail rfl ends) ends
+    exact retire timed f below tail running plain (expose below tail rfl ends) ends
   · obtain ⟨kind, one⟩ := lib.ends ran
     have top : speaks R.nodeOf f rest := .inl lib.own
     have checked : SingleControl R.nodeOf f rest ctl := SingleControl.of_supplied lib.own kind one
     obtain ⟨entry, continues⟩ := points store events ctl ran
     apply direct
-    exact row_scheduled R.nodeOf timed runs frames active ready top ran (no_extra R runs frames ran checked)
+    exact row_scheduled R.nodeOf timed runs frames plain active ready top ran (no_extra R runs frames ran checked)
       (same_checked _ _ _ _ _ _ _ _ _ top checked entry continues)
 
 theorem simulateGroups (limit : NoneTaken last)
@@ -162,7 +163,7 @@ theorem simulateGroups (limit : NoneTaken last)
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
       ∀ f below tail, Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []) →
-      Exposes R.nodeOf f below tail →
+      RowUnapplied R.code u t f (below :: tail) → Exposes R.nodeOf f below tail →
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true →
       Turns R sizes (scheduled) u (.strand t.id) v) :
     Simulation R sizes last (scheduled) := by

@@ -197,10 +197,27 @@ theorem argument_reads {tc : TypeCells Ty} {act : ActId} {r : StrandReach} {s u 
       exact (stable z (fun x mem => outside x (List.mem_cons_of_mem _ mem))).trans
         (kept z (outside p (List.mem_cons_self ..)))
 
+/-- What is left to prove of each operation (#2379), at the operands `params`
+of one call: the values its row takes from the slots that the descriptor words
+select, and its result, are those of the table's evaluator. The evaluator reads
+the whole windows from the store at the call's entry. The row reads the
+operands' places in the store `u`, at which its arguments have been taken. -/
+def EditEvaluated (I : ChapterInput) (row : WindowRow) (tys : List Ty) (reach : StrandReach) (entry : Store)
+    (params : List (RootEntry I.chapterSetting.toRelSetting)) : Prop :=
+  ∀ u os words edit vs writes result v fs gs,
+    (∀ e ∈ params, ∀ p ks, e.held = .ref p ks → entry.get? p = u.get? (p.redirectBy reach.redirect)) →
+    params.mapM (storeOperand I.chapterSetting entry) = some os →
+    Prelude.WordReads reach u (Prelude.descriptorPlaces row.op (params.map (·.held))) words fs →
+    Prelude.windowEdit row tys (params.map (·.held)) words = some edit →
+    Prelude.SlotReads reach u edit.inputs vs gs v → edit.finish vs = some (writes, result) →
+    ∃ out, row.eval Layouts.machine tys (os.map Prod.snd) = some out ∧ out.result = result ∧
+      out.windows.length = (windowPlaces (σ := I.chapterSetting) params).length
+
 /-- The evaluation of this very entry row supplies the state result.
-The caller still owes correspondence with the installed arguments and
-preservation up to the operand reads. Neither assumption mentions the
-result, the post-store, or another execution of the operation. -/
+The caller still owes correspondence with the installed arguments,
+preservation up to the operand reads, and what the operation itself owes
+(`EditEvaluated`). None of these mentions the post-store or another
+execution of the operation. -/
 theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
     {apps : List Prelude.Application} {i : Nat} {app : Prelude.Application}
     {sel : Prelude.Specialization} {row : WindowRow}
@@ -224,25 +241,21 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
       a.entry.get? p = s.get? (p.redirectBy reach.redirect) ∧
       ∀ b ∈ sel.fn.boundary.params, (b.mode == .owned &&
         !(Prelude.executionCells I.inv inputs).copy b.type) = true →
-        ((Place.binding act b.name).redirectBy reach.redirect).overlaps (p.redirectBy reach.redirect) = false) :
+        ((Place.binding act b.name).redirectBy reach.redirect).overlaps (p.redirectBy reach.redirect) = false)
+    (agrees : EditEvaluated I row (sel.fn.boundary.params.map (·.type)) reach a.entry
+      (entryFrame I.chapterSetting sig a).roots) :
     ∃ os out, (entryFrame I.chapterSetting sig a).roots.mapM (storeOperand I.chapterSetting a.entry) = some os ∧
       row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) (os.map Prod.snd) = some out ∧
       storeGives I.chapterSetting sel.fn.name a.entry (entryFrame I.chapterSetting sig a).roots =
         some (out.windows, out.result) ∧
       out.windows.length = (windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots).length ∧
-      (∃ ws : List (Place × Owned), ∃ u es reads,
-        Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s sel.fn.boundary.params
+      ∃ u es, Prelude.ArgumentSteps (Prelude.executionCells I.inv inputs) act reach s sel.fn.boundary.params
           ((entryFrame I.chapterSetting sig a).roots.map (·.held)) es u ∧
-        Prelude.OperandReads reach u ((entryFrame I.chapterSetting sig a).roots.map (·.held))
-          (os.map Prod.snd) ws reads ∧
-        windowPlaces (σ := I.chapterSetting) (entryFrame I.chapterSetting sig a).roots =
-          ws.map Prod.fst ∧
-        execRow reach (Prelude.windowEdits (Prelude.executionCells I.inv inputs) row
-          (sel.fn.boundary.params.map (·.type)) act (os.map Prod.snd) ws out (Prelude.resumePt i))
-          u (([] ++ es) ++ reads) = .ok t events ctl) ∧
-      Prelude.WindowExit (Prelude.executionCells I.inv inputs) act
-        (sel.fn.boundary.params.map (·.type)) row out (Prelude.resumePt i) ctl := by
-  obtain ⟨admits, hs, es, u, vs, ws, reads, out, steps, got, evaluated, count, edits, exit⟩ :=
+        ∃ words edit vs writes v fs gs,
+          Prelude.WindowRun (Prelude.executionCells I.inv inputs) row (sel.fn.boundary.params.map (·.type)) act
+            ((entryFrame I.chapterSetting sig a).roots.map (·.held)) (Prelude.resumePt i) reach u ([] ++ es)
+            t events ctl words edit vs writes out.result v fs gs := by
+  obtain ⟨admits, hs, es, u, steps, words, edit, vs, writes, result, v, fs, gs, run⟩ :=
     Prelude.LinkedSites.window_entry linked index chosen lookup kept ran
   subst sig
   obtain ⟨initial, stable⟩ := argument_reads steps apart
@@ -254,28 +267,38 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
     simp only [List.map_map, Function.comp_def] at names ⊢
     rw [← initial, ← names]
     exact List.map_inj_left.mpr fun e mem => (bindings e mem).symm
+  subst args
   have refs : ∀ e ∈ (entryFrame I.chapterSetting (d.sig name) a).roots, ∀ p ks, e.held = .ref p ks →
-      (∃ ty, I.chapterSetting.referent e.ty = some ty) ∧ a.entry.get? p = u.get? (p.redirectBy reach.redirect) := by
+      a.entry.get? p = u.get? (p.redirectBy reach.redirect) := by
     intro e mem p ks eq
-    obtain ⟨ty, _, ref, _⟩ := (entry_held met mem).2 p ks eq
     obtain ⟨before, sep⟩ := targets e mem p ks eq
-    exact ⟨⟨ty, ref⟩, before.trans (stable _ sep).symm⟩
-  obtain ⟨os, read, values, places⟩ := Prelude.OperandReads.at_entry
-    (σ := I.chapterSetting) (entry := a.entry) got args refs
+    exact before.trans (stable _ sep).symm
+  have operand : ∀ e ∈ (entryFrame I.chapterSetting (d.sig name) a).roots,
+      ∃ o, storeOperand I.chapterSetting a.entry e = some o := by
+    intro e mem
+    have taken := List.all_eq_true.mp (Prelude.windowEdit_operands run.edited) e.held (List.mem_map_of_mem mem)
+    cases held : e.held with
+    | owned w => exact ⟨(e.ty, w), by simp [storeOperand, held]⟩
+    | ref p ks =>
+      obtain ⟨ty, w, referent, got, _⟩ := (entry_held met mem).2 p ks held
+      exact ⟨(ty, w), by simp [storeOperand, held, referent, got]⟩
+    | range =>
+      rw [held] at taken
+      cases taken
+  obtain ⟨os, read⟩ := Prelude.operands_stored operand
+  obtain ⟨out, evaluated, same, count⟩ := agrees u os words edit vs writes result v fs gs refs read
+    run.reads run.edited run.slots run.finished
+  subst same
   obtain ⟨fits, types⟩ := entry_operand_types met read
   have ordered := congrArg (List.map Prod.snd) order
   simp only [List.map_map, Function.comp_def] at ordered
   rw [ordered] at types
   have elements := selectable_of_eval (I := I) (List.mem_of_find?_eq_some lookup) admits evaluated legal
   have stored := stored_eval lookup fits types admits elements
-  subst args values
-  have result : row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) (os.map Prod.snd) =
-      some out := evaluated
-  refine ⟨os, out, read, result, ?_, ?_, ⟨ws, u, es, reads, steps, got, places, edits⟩, exit⟩
-  · unfold storeGives
-    rw [read, Option.bind_some]
-    exact stored.trans (congrArg (Option.map fun out => (out.windows, out.result)) result)
-  · rw [places, List.length_map, count]
+  refine ⟨os, out, read, evaluated, ?_, count, u, es, steps, words, edit, vs, writes, v, fs, gs, run⟩
+  unfold storeGives
+  rw [read, Option.bind_some]
+  exact stored.trans (congrArg (Option.map fun out => (out.windows, out.result)) evaluated)
 
 /-- The consuming entry leaves no retained window. Its release runs
 between the two rows. The return implication applies to any store after

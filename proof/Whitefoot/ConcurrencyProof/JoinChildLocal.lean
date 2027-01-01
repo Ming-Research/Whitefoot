@@ -552,14 +552,13 @@ theorem pendingQuiet {u v : Machine P} {t : Strand P} {p : Pending} {e : List Ef
 /-! ## The row of a step -/
 
 /-- The events the row appends are the kinds the row gave. -/
-theorem rowGrow (u : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    ∃ more, ((({ u with store } : Machine P).emit s (evs.map RowEvent.toEvKind)).noteClaims
-        (RowEvent.accesses evs)).trace.toList = u.trace.toList ++ more ∧
-      ∀ e ∈ more, e.kind ∈ evs.map RowEvent.toEvKind := by
-  rw [PlaceFrame.trace_note]
+theorem rowGrow (u : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) (stamp : WindowStamp) :
+    ∃ more, (u.afterStampedRow s store evs stamp).trace.toList = u.trace.toList ++ more ∧
+      ∀ e ∈ more, e.kind ∈ stamp.kinds evs := by
+  rw [Machine.afterStampedRow_eq, PlaceFrame.trace_note]
   unfold Machine.emit
   split
-  · refine ⟨(evs.map RowEvent.toEvKind).map
+  · refine ⟨(stamp.kinds evs).map
       (fun k => ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } :
         Event)), by simp, ?_⟩
     intro e he
@@ -568,15 +567,12 @@ theorem rowGrow (u : Machine P) (s : StrandId) (store : Store) (evs : List RowEv
   · exact ⟨[], by simp, by simp⟩
 
 /-- A row's access is at a place the row named. -/
-theorem rowPlace {evs : List RowEvent} {x : Access} (h : EvKind.access x ∈ evs.map RowEvent.toEvKind) :
+theorem rowPlace {evs : List RowEvent} {stamp : WindowStamp} {x : Access} (h : EvKind.access x ∈ stamp.kinds evs) :
     x.place ∈ RowEvent.places evs := by
-  obtain ⟨ev, hev, eq⟩ := List.mem_map.mp h
-  cases ev with
-  | access a mark =>
-    simp only [RowEvent.toEvKind, EvKind.access.injEq] at eq
-    subst eq
-    exact List.mem_flatMap.mpr ⟨_, hev, by simp⟩
-  | refBind r ts b => simp [RowEvent.toEvKind] at eq
+  obtain ⟨raw, mem, rfl⟩ := stamp.mem.mp h
+  obtain ⟨ev, hev, eq⟩ := List.mem_filterMap.mp mem
+  cases ev <;> cases eq
+  exact List.mem_flatMap.mpr ⟨_, hev, by simp [WindowStamp.access]⟩
 
 theorem RowSources.solo {m : Machine P} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     {ctl : Control P} (h : RowSources env m st f evs ctl) :
@@ -664,13 +660,16 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
   split at step
   · cases step
   rename_i store events ctl run
+  rw [← Machine.afterStampedRow_eq] at step
+  generalize rowStamp c _ _ _ _ _ _ = stamp at step
+  generalize windowBoundary c _ _ _ _ _ _ = boundary at step
   have rr : Ordinary.RowStart r u a g gs := ⟨cur, frames, mode, pending⟩
   have exec : execRow a.reach (Code.rowAt c g.point g.act) u.store [] = .ok store events ctl := run
   obtain ⟨nw, src, _, ne⟩ := rows a g gs store events ctl found mode pending frames exec
   have src' := RowSources.solo src
   have loc := RowLocal.ofSources src' cur.state.refs
     (by rw [rr.frame.act]; exact rr.frame.same) cur.ok.copies
-  have data := Built.row cur.state.refs loc exec
+  have data := Built.stampedRow stamp cur.state.refs loc exec
   have plain := ctlQuiet (env := env.solo) (fun _ _ => rfl) nw ne step
   have above : z <+: g.origin := by
     have h := rr.frame.above
@@ -679,7 +678,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
   have compat : Ordinary.Compatible r v := by
     intro x k hx ctx
     rcases plain.members (x, k) hx with old | ⟨i, hi⟩
-    · have old' : (x, k) ∈ (u.afterRow a.id store events).members := old
+    · have old' : (x, k) ∈ (u.afterStampedRow a.id store events stamp).members := old
       rw [data.members] at old'
       rcases inv.members _ old' with o0 | zx
       · exact su.compat x k o0 ctx
@@ -687,15 +686,17 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
     · have hi' : x = g.origin ++ [i] := hi
       exact su.ctx x ctx (by rw [hi']; exact ov_prefix_trans above ⟨[i], rfl⟩)
   have mv : Ordinary.Move r u v a.id := by
-    refine rr.control data loc src' ?_ step compat running
+    refine rr.control
+      (wins := (windowStrand { a with steps := a.steps + 1 } gs ctl boundary).windows)
+      data loc src' ?_ step compat running
     intro e args d k walk eq
     subst eq
     exact values g.point g.act a.reach _ _ _ e args d k walk exec
-  obtain ⟨rowMore, req, rkinds⟩ := rowGrow u a.id store events
+  obtain ⟨rowMore, req, rkinds⟩ := rowGrow u a.id store events stamp
   obtain ⟨ctlMore, ceq, cno⟩ := plain.trace
   have total : v.trace.toList = u.trace.toList ++ (rowMore ++ ctlMore) := by
-    have h1 : v.trace.toList = (u.afterRow a.id store events).trace.toList ++ ctlMore := ceq
-    have h2 : (u.afterRow a.id store events).trace.toList = u.trace.toList ++ rowMore := req
+    have h1 : v.trace.toList = (u.afterStampedRow a.id store events stamp).trace.toList ++ ctlMore := ceq
+    have h2 : (u.afterStampedRow a.id store events stamp).trace.toList = u.trace.toList ++ rowMore := req
     rw [h1, h2, List.append_assoc]
   obtain ⟨tot, teq, tloc⟩ := traceLocal mv id total cno (by
     intro e he x hk
@@ -709,7 +710,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
   refine ⟨mv.state, ?_, ?_, ⟨tail0 ++ tot, ?_, ?_⟩⟩
   · intro x hx
     rcases plain.members x hx with old | ⟨i, hi⟩
-    · have old' : x ∈ (u.afterRow a.id store events).members := old
+    · have old' : x ∈ (u.afterStampedRow a.id store events stamp).members := old
       rw [data.members] at old'
       exact inv.members x old'
     · right
@@ -717,7 +718,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
       exact ov_prefix_trans above ⟨[i], rfl⟩
   · intro y hy hid
     rcases plain.strands y hy with old | ⟨_, hm⟩
-    · have old' : y ∈ (u.afterRow a.id store events).strands := old
+    · have old' : y ∈ (u.afterStampedRow a.id store events stamp).strands := old
       rw [data.strands] at old'
       exact inv.mode y old' hid
     · exact hm.trans mode

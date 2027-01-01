@@ -356,19 +356,19 @@ def sameStrand (s t : Strand Pt) : Bool :=
     s.completed == t.completed && s.member == t.member && s.starter == t.starter &&
     s.redirect.isEmpty && t.redirect.isEmpty && s.within == t.within && s.withinReadOnly == t.withinReadOnly &&
     s.resultTo == t.resultTo && s.result == t.result && s.resultRelease.isNone &&
-    t.resultRelease.isNone && s.steps == t.steps
+    t.resultRelease.isNone && s.steps == t.steps && s.windows == t.windows
 
 theorem eq_of_sameStrand {s t : Strand Pt} (h : sameStrand s t = true) : s = t := by
   obtain ⟨id, frames, mode, pending, holding, readOnly, completed, member, starter, redirect,
-    within, withinReadOnly, resultTo, result, resultRelease, steps⟩ := s
+    within, withinReadOnly, resultTo, result, resultRelease, steps, windows⟩ := s
   obtain ⟨id', frames', mode', pending', holding', readOnly', completed', member', starter',
-    redirect', within', withinReadOnly', resultTo', result', resultRelease', steps'⟩ := t
+    redirect', within', withinReadOnly', resultTo', result', resultRelease', steps', windows'⟩ := t
   simp only [sameStrand, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
-    hred'⟩, hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
+    hred'⟩, hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩, hwin⟩ := h
   have e := mode_eq hm
-  subst hid hfr e hp hp' hh hr hc hmem hs hred hred' hw hwr hrt hres hrr hrr' hst
+  subst hid hfr e hp hp' hh hr hc hmem hs hred hred' hw hwr hrt hres hrr hrr' hst hwin
   rfl
 
 /-- The fields `MemberControl` compares, both strands running with nothing owed. -/
@@ -805,7 +805,14 @@ theorem resumes : MemberResume prog takeEnv starterId starterKey site (mach oute
 namespace Old
 variable {C P Q : Type} [Code C P]
 
-/-- `MemberPosition` as it was: protected storage chosen by `MemberStorage`. -/
+/-- `MemberStorage` as it was: a frozen object counts only where a frame of the
+strand can select its handle. -/
+def Storage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
+  match p.root with
+  | .frozen o => ∃ f ∈ t.frames, SelectsHandle (fun _ => False) n.store t f (fun _ => True) o
+  | _ => MemberStorage n t p
+
+/-- `MemberPosition` as it was: protected storage chosen by `Storage`. -/
 structure Position (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
     (st : Strand P) (start n : Machine P) : Prop where
   birth : MemberStart c env m y k start
@@ -814,7 +821,7 @@ structure Position (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : Membe
   id : st.id = y
   counts : ∀ o, y <+: o → m.counts o = n.counts o
   control : ∃ t, n.strand? y = some t ∧ MemberControl m n st t ∧
-    ∀ p, MemberStorage n t p → OutsidePreserves c env start m y p →
+    ∀ p, Storage n t p → OutsidePreserves c env start m y p →
       PlaceAgrees m.store n.store p
 
 /-- `MemberWaiting` as it was, over the old positions. -/
@@ -851,11 +858,11 @@ def JoinTransfers : Prop :=
 end Old
 
 theorem no_storage {n : Machine Pt} {t : Strand Pt} {p : Place} (hp : p.root = objectValue.root)
-    (frames : t.frames = []) : ¬ MemberStorage n t p := by
+    (frames : t.frames = []) : ¬ Old.Storage n t p := by
   intro h
-  unfold MemberStorage at h
+  unfold Old.Storage at h
   rw [hp] at h
-  change ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) firstObject at h
+  change ∃ f ∈ t.frames, SelectsHandle (fun _ => False) n.store t f (fun _ => True) firstObject at h
   obtain ⟨f, hf, _⟩ := h
   rw [frames] at hf
   cases hf
@@ -962,7 +969,7 @@ theorem solo_facts {u : Machine Pt} {s : Strand Pt} (h : soloCheck u = true)
 theorem storage_of {u : Machine Pt} {s : Strand Pt} {f : Frame Pt} (frame : f ∈ s.frames)
     (refers : u.store.root? (.binding f.act "r") = some (.ref JoinHandle.other))
     (has : u.store.get? JoinHandle.other = some (.owned (.handle firstObject))) :
-    MemberStorage u s objectValue := by
+    Old.Storage u s objectValue := by
   refine ⟨f, frame, .selected (p := JoinHandle.other) trivial ?_ has ?_ (.inl ⟨([], 0), "b", rfl⟩)⟩
   · intro _ _ _
     exact .inr (.inr ⟨u.store, by simp, "r", .ref JoinHandle.other, refers, JoinHandle.other,
@@ -974,7 +981,7 @@ the frozen value, which the old comparison requires. -/
 theorem mismatch {u : Machine Pt} (alone : StepsAlone prog takeEnv.solo starterId (fun _ => True) soloLaunch u)
     {s : Strand Pt} (present : u.strand? starterId = some s)
     (control : MemberControl (mach joinedS) u resumedAt s) (running : resumedAt.completed = false) :
-    MemberStorage u s objectValue ∧
+    Old.Storage u s objectValue ∧
       (mach joinedS).store.get? objectValue ≠ u.store.get? objectValue := by
   have frames : s.frames = resumedAt.frames := control.1.symm
   obtain ⟨has, ⟨f, hf, refers⟩, differs⟩ :=

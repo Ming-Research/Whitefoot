@@ -8,16 +8,10 @@ public import Whitefoot.DescribeProof.Others
 /-!
 # The step that starts an activation (part L8, #1992)
 
-An activation executes a row for the first time at the start of the program,
-or in the machine the row of a call or a start leads to (`first_began`). A step
-keeps the activation of each frame of each strand but for the frame a call
-puts on its strand and the frame of a strand a start adds, which execute their
-first rows next (`step_frames`). So every frame of a strand is of an activation
-that has executed a row, or does so next (`frames_arrived`). A self-tail
-transfer and an overlap site begin activations too. No row of a described
-program begins a site (`DescribePremises.unlaunched`). That no row transfers
-is a hypothesis here: chapter 8's acceptance gives it at a described machine
-(`EntryRows.never_tails`).
+A call or start can execute its first row immediately. A transfer installs
+the frame with releases and a drop pending. `first_origin` follows the
+frame back to its creation, including intervening steps of other strands.
+The overlap exclusion is the existing `DescribePremises.unlaunched`.
 -/
 
 @[expose] public section
@@ -63,24 +57,58 @@ theorem ActsKept.goto {x X : Strand P} (h : ActsKept x X) (n : P) : ActsKept x (
     · exact h.2 g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
   · exact h
 
-/-- What a step gives of a record `y` it leaves: its activations are those of a
-record before, or its top frame is of an activation the step starts, and it
-executes a row next. -/
+/-- The machine binds a replacement before it processes the old
+activation's releases. Even an empty release list leaves a drop [FN-10]. -/
+inductive Replaced (c : C) (m m' : Machine P) : StrandId → Frame P → List Pending → List ObjId → Prop
+  | tail {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
+      {events : List RowEvent} {entry : P} {args : List (String × Held)}
+      {rel : List (Place × (Owned → List ObjId))}
+      (row : RanRow c m s st f callers store events (.tail entry args rel))
+      (stored : m'.store = bindArgs store (f.origin, (m.counts f.origin).acts) args)
+      (valid : m.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
+        refValid m'.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true) :
+      Replaced c m m' s
+        { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
+        ((rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++ [.drop f.act]) st.holding
+
+theorem Replaced.pending {g : Frame P} {ps : List Pending} {held : List ObjId} (h : Replaced c m m' s g ps held) : ps ≠ [] := by
+  cases h
+  simp
+
+theorem Replaced.ran {g : Frame P} {ps : List Pending} {held : List ObjId} (h : Replaced c m m' s g ps held) :
+    ∃ st f callers store events entry args rel, RanRow c m s st f callers store events (.tail entry args rel) := by
+  cases h with
+  | tail row _ _ => exact ⟨_, _, _, _, _, _, _, _, row⟩
+
+theorem Replaced.stores {n : Machine P} {g : Frame P} {ps : List Pending} {held : List ObjId} (h : Replaced c m m' s g ps held)
+    (same : n.store = m'.store) (trace : n.trace = m'.trace) : Replaced c m n s g ps held := by
+  cases h with
+  | tail row stored valid => exact .tail row (same.trans stored) (by rw [trace]; exact valid)
+
+/-- A strand still clearing a previous frame cannot change its stack. -/
+def Frozen (x y : Strand P) : Prop :=
+  x.pending ≠ [] → x.mode = .run → y.frames = x.frames ∧ y.mode = .run ∧ (x.frames ≠ [] → y.completed = x.completed)
+
+theorem Frozen.refl (x : Strand P) : Frozen x x := fun _ run => ⟨rfl, run, fun _ => rfl⟩
+
+/-- The step preserves the old activations or installs one new top frame.
+Only a replacement can leave pending work on the new frame's strand. -/
 def FramesFrom (c : C) (m m' : Machine P) (y : Strand P) : Prop :=
-  (∃ x ∈ m.strands, ActsKept x y) ∨
-    ∃ g below, y.frames = g :: below ∧ y.completed = false ∧ y.pending = [] ∧ y.mode = .run ∧
-      Began c m m' y.id g ∧ ∀ h ∈ below, ∃ x ∈ m.strands, x.id = y.id ∧ ∃ k ∈ x.frames, k.act = h.act
+  (∃ x ∈ m.strands, ActsKept x y ∧ Frozen x y) ∨
+    ∃ g below, y.frames = g :: below ∧ y.completed = false ∧ y.mode = .run ∧
+      ((y.pending = [] ∧ Began c m m' y.id g) ∨ Replaced c m m' y.id g y.pending y.holding) ∧
+      ∀ h ∈ below, ∃ x ∈ m.strands, x.id = y.id ∧ x.pending = [] ∧ ∃ k ∈ x.frames, k.act = h.act
 
 theorem from_set {x X : Strand P} (look : m.strand? s = some x) (hs : m'.strands = setL m.strands X)
-    (kept : ActsKept x X) : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
+    (kept : ActsKept x X) (still : Frozen x X) : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
   intro y hy
   rw [hs] at hy
   rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
-  · exact .inl ⟨x, List.mem_of_find?_eq_some look, kept⟩
-  · exact .inl ⟨y, old, .refl y⟩
+  · exact .inl ⟨x, List.mem_of_find?_eq_some look, kept, still⟩
+  · exact .inl ⟨y, old, .refl y, .refl y⟩
 
 theorem from_same (hs : m'.strands = m.strands) : ∀ y ∈ m'.strands, FramesFrom c m m' y :=
-  fun y hy => .inl ⟨y, hs ▸ hy, .refl y⟩
+  fun y hy => .inl ⟨y, hs ▸ hy, .refl y, .refl y⟩
 
 /-- A call binds each reference it passes, and nothing ends one after. -/
 theorem call_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry resume : P}
@@ -90,6 +118,22 @@ theorem call_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : L
     (refers : v.targets = some ts) :
     refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true := by
   simp only [applyControl] at h
+  cases h
+  exact bindEvents_valid
+    ({ m with store := bindArgs m.store (f.origin, (m.counts f.origin).acts) args } : Machine P) _ _ args _ record
+    (.inr ⟨x, v, ts, mem, refers, rfl⟩)
+
+theorem transfer_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry : P}
+    {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f callers (.tail entry args rel) accs eff = .next m₂ e)
+    (record : m.record = true) {x : String} {v : Held} {ts : List Place} (mem : (x, v) ∈ args)
+    (refers : v.targets = some ts) :
+    refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true := by
+  simp only [applyControl] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
   cases h
   exact bindEvents_valid
     ({ m with store := bindArgs m.store (f.origin, (m.counts f.origin).acts) args } : Machine P) _ _ args _ record
@@ -174,14 +218,12 @@ theorem atomic_kept {m₂ : Machine P} {st : Strand P} {e : List Effect} {o : Ob
 /-- Retain the actual launch and its result for histories that can
 execute the members in order. -/
 def LaunchStep (c : C) (env : Env) (m n : Machine P) : Prop :=
-  ∃ s x f callers store events ms cells next accs eff u e,
+  ∃ s x f callers store events ms cells next stamp windows accs eff u e,
     RanRow c m s x f callers store events (.overlap ms cells next) ∧
-    applyControl env (m.afterRow s store events) { x with steps := x.steps + 1 } f callers
+    applyControl env (m.afterStampedRow s store events stamp) { x with steps := x.steps + 1, windows } f callers
       (.overlap ms cells next) accs eff = .next u e ∧ n = commit u e
 
-theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry args rel},
-      ¬ RanRow c m s st f callers store events (.tail entry args rel))
-    (step : stepBy c env m s = some m') :
+theorem own_frames_or_launch (step : stepBy c env m s = some m') :
     LaunchStep c env m m' ∨ ∀ y ∈ m'.strands, FramesFrom c m m' y := by
   by_cases site : LaunchStep c env m m'
   · exact .inl site
@@ -192,8 +234,11 @@ theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry ar
   suffices all : ∀ y ∈ m₂.strands, FramesFrom c m m₂ y by
     intro y hy
     refine (all y hy).imp_right ?_
-    rintro ⟨g, below, frames, done, owes, mode, began, rest⟩
-    exact ⟨g, below, frames, done, owes, mode, began.stores rfl rfl, rest⟩
+    rintro ⟨g, below, frames, done, mode, began, rest⟩
+    refine ⟨g, below, frames, done, mode, ?_, rest⟩
+    rcases began with ⟨owes, direct⟩ | tail
+    · exact .inl ⟨owes, direct.stores rfl rfl⟩
+    · exact .inr (tail.stores rfl rfl)
   obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
   have same : ∀ {X : Strand P}, X.id = x.id → X.frames = x.frames → ActsKept x X :=
     fun id_ frames => ⟨id_, fun g hg => ⟨g, frames ▸ hg, rfl⟩⟩
@@ -201,17 +246,21 @@ theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry ar
   | cons p rest =>
     rw [stepStrand_pending hend look active room hp] at raw
     rcases ReplaySteps.pending_strands raw with ⟨pend, _, _, hs⟩ | ⟨act, _, hs⟩
-    · exact from_set look hs (same rfl rfl)
-    · exact from_set look hs (same rfl rfl)
+    · exact from_set look hs (same rfl rfl) (fun _ run => ⟨rfl, run, fun _ => rfl⟩)
+    · refine from_set look hs (same rfl rfl) (fun _ run => ⟨rfl, run, ?_⟩)
+      intro frames
+      change (x.completed || (x.frames.isEmpty && rest.isEmpty)) = x.completed
+      simp [List.isEmpty_iff, frames]
   | nil =>
+    have cleared : ∀ {y : Strand P}, Frozen x y := fun due => (due hp).elim
     cases hm : x.mode with
     | joining ids cells next =>
-      refine from_set look (ReplaySteps.joining_strands hend look active room hp hm raw) (.goto (same ?_ ?_) _) <;> rfl
+      refine from_set look (ReplaySteps.joining_strands hend look active room hp hm raw) (.goto (same ?_ ?_) _) cleared <;> rfl
     | host k dest writes next produced =>
-      refine from_set look (ReplaySteps.resume_strands hend look active room hp hm raw) (.goto (same ?_ ?_) _) <;> rfl
+      refine from_set look (ReplaySteps.resume_strands hend look active room hp hm raw) (.goto (same ?_ ?_) _) cleared <;> rfl
     | atomic o hd seen next =>
       obtain ⟨X, hs, kept⟩ := atomic_kept hend look active room hp hm raw
-      exact from_set look hs kept
+      exact from_set look hs kept cleared
     | run =>
       obtain rfl := ReplaySteps.foundId look
       rw [stepStrand_row hend look active room hp hm] at raw
@@ -225,12 +274,13 @@ theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry ar
       rename_i store events ctl ran
       have row : RanRow c m x.id x f callers store events ctl :=
         ⟨⟨hend, x, look, active, hp, hm, callers, frames⟩, look, frames, ran⟩
+      obtain ⟨stamp, windows, raw⟩ := Machine.stamped raw
       obtain ⟨accs, eff, raw⟩ : ∃ (accs : List Access) (eff : List Effect),
-          applyControl env (m.afterRow x.id store events) { x with steps := x.steps + 1 } f callers ctl accs eff =
-            .next m₂ e := ⟨_, _, raw⟩
-      have keep : ∀ {X : Strand P}, m₂.strands = setL (m.afterRow x.id store events).strands X → ActsKept x X →
+          applyControl env (m.afterStampedRow x.id store events stamp) { x with steps := x.steps + 1, windows } f callers
+            ctl accs eff = .next m₂ e := ⟨_, _, raw⟩
+      have keep : ∀ {X : Strand P}, m₂.strands = setL (m.afterStampedRow x.id store events stamp).strands X → ActsKept x X →
           ∀ y ∈ m₂.strands, FramesFrom c m m₂ y :=
-        fun hs kept => from_set look (hs.trans (by rw [Machine.afterRow_strands])) kept
+        fun hs kept => from_set look (hs.trans (by rw [Machine.afterStampedRow_strands])) kept cleared
       cases ctl with
       | goto n => exact keep (Strands.goto_strands raw) (.top frames rfl rfl rfl)
       | call entry args dests resume =>
@@ -239,45 +289,62 @@ theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry ar
         have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
             refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) y) = true := by
           intro record y v ts mem refers
-          have now := call_valid raw (afterRow_record record _ _ _) mem refers
-          rwa [Machine.afterRow_counts] at now
-        rw [Machine.afterRow_strands] at hs
-        rw [Machine.afterRow_store] at stored
-        rw [Machine.afterRow_counts] at hs stored
+          have now := call_valid raw ((Machine.afterStampedRow_record _ _ _ _ _).trans record) mem refers
+          rwa [Machine.afterStampedRow_counts] at now
+        rw [Machine.afterStampedRow_strands] at hs
+        rw [Machine.afterStampedRow_store] at stored
+        rw [Machine.afterStampedRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
         rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
-        · refine .inr ⟨_, _, rfl, active, hp, hm, .call row stored valid, fun h hh => ?_⟩
-          refine ⟨x, List.mem_of_find?_eq_some look, rfl, ?_⟩
+        · refine .inr ⟨_, _, rfl, active, hm, .inl ⟨hp, .call row stored valid⟩, fun h hh => ?_⟩
+          refine ⟨x, List.mem_of_find?_eq_some look, rfl, hp, ?_⟩
           rcases List.mem_cons.1 hh with rfl | hh
           · exact ⟨f, by rw [frames]; exact List.mem_cons_self, rfl⟩
           · exact ⟨h, by rw [frames]; exact List.mem_cons_of_mem _ hh, rfl⟩
-        · exact .inl ⟨y, old, .refl y⟩
+        · exact .inl ⟨y, old, .refl y, .refl y⟩
       | ret results =>
         rcases Strands.ret_strands raw with hs | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩ | ⟨g, rest, eq, hs⟩
-        · exact from_same (hs.trans (Machine.afterRow_strands _ _ _ _))
+        · exact from_same (hs.trans (Machine.afterStampedRow_strands _ _ _ _ _))
         · exact keep hs ⟨rfl, fun _ hg => absurd hg List.not_mem_nil⟩
         · exact keep hs ⟨rfl, fun _ hg => absurd hg List.not_mem_nil⟩
         · exact keep hs ⟨rfl, fun h hh => ⟨h, by rw [frames, eq]; exact List.mem_cons_of_mem _ hh, rfl⟩⟩
-      | tail entry args rel => exact (noTail row).elim
+      | tail entry args rel =>
+        have hs := Strands.tail_strands raw
+        have stored := Strands.tail_store raw
+        have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
+            refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) y) = true := by
+          intro record y v ts mem refers
+          have now := transfer_valid raw ((Machine.afterStampedRow_record _ _ _ _ _).trans record) mem refers
+          rwa [Machine.afterStampedRow_counts] at now
+        rw [Machine.afterStampedRow_strands, Machine.afterStampedRow_counts] at hs
+        rw [Machine.afterStampedRow_store, Machine.afterStampedRow_counts] at stored
+        intro y hy
+        rw [hs] at hy
+        rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
+        · refine .inr ⟨_, _, rfl, active, hm, .inr ?_, fun g hg =>
+            ⟨x, List.mem_of_find?_eq_some look, rfl, hp, g, by rw [frames]; exact List.mem_cons_of_mem _ hg, rfl⟩⟩
+          simp only [hp, List.nil_append]
+          exact Replaced.tail (st := x) row stored valid
+        · exact .inl ⟨y, old, .refl y, .refl y⟩
       | start entry args dest next walk =>
         obtain ⟨stored, hs⟩ := start_grown raw
         have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
             refValid m₂.trace (.binding (f.origin ++ [(m.counts f.origin).started], 0) y) = true := by
           intro record y v ts mem refers
-          have now := start_valid raw (afterRow_record record _ _ _) mem refers
-          rwa [Machine.afterRow_counts] at now
-        rw [Machine.afterRow_strands] at hs
-        rw [Machine.afterRow_store] at stored
-        rw [Machine.afterRow_counts] at hs stored
+          have now := start_valid raw ((Machine.afterStampedRow_record _ _ _ _ _).trans record) mem refers
+          rwa [Machine.afterStampedRow_counts] at now
+        rw [Machine.afterStampedRow_strands] at hs
+        rw [Machine.afterStampedRow_store] at stored
+        rw [Machine.afterStampedRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
         rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
-        · exact .inl ⟨x, List.mem_of_find?_eq_some look, .top frames rfl rfl rfl⟩
+        · exact .inl ⟨x, List.mem_of_find?_eq_some look, .top frames rfl rfl rfl, cleared⟩
         · rcases List.mem_append.1 old with old | new
-          · exact .inl ⟨y, old, .refl y⟩
+          · exact .inl ⟨y, old, .refl y, .refl y⟩
           · obtain rfl := List.mem_singleton.1 new
-            exact .inr ⟨_, _, rfl, rfl, rfl, rfl, .start row stored valid, fun _ hh => absurd hh List.not_mem_nil⟩
+            exact .inr ⟨_, _, rfl, rfl, rfl, .inl ⟨rfl, .start row stored valid⟩, fun _ hh => absurd hh List.not_mem_nil⟩
       | join next => exact keep (Strands.join_strands raw) (.top frames rfl rfl rfl)
       | joinOne dest next =>
         obtain ⟨_, _, _, _, _, hs⟩ := Strands.joinOne_strands raw
@@ -300,7 +367,7 @@ theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry ar
         cases hw : waits
         · exact keep (ReplaySteps.hostNow_strands hw raw) (.top frames rfl rfl rfl)
         · obtain ⟨X, hs, kept⟩ : ∃ X : Strand P,
-              m₂.strands = setL (m.afterRow x.id store events).strands X ∧ ActsKept x X := by
+              m₂.strands = setL (m.afterStampedRow x.id store events stamp).strands X ∧ ActsKept x X := by
             subst hw
             simp only [applyControl] at raw
             repeat' split at raw
@@ -312,22 +379,21 @@ theorem own_frames_or_launch (noTail : ∀ {s st f callers store events entry ar
           exact keep hs kept
       | input dest next => exact keep (ReplaySteps.input_strands raw) (.top frames rfl rfl rfl)
       | endExecution fn args status =>
-        have hs : m₂.strands = (m.afterRow x.id store events).strands := by
+        have hs : m₂.strands = (m.afterStampedRow x.id store events stamp).strands := by
           simp only [applyControl] at raw
           split at raw
           · cases raw
           · cases raw
             simp only [Strands.setCounts_strands, Machine.emit_strands]
-        exact from_same (hs.trans (Machine.afterRow_strands _ _ _ _))
+        exact from_same (hs.trans (Machine.afterStampedRow_strands _ _ _ _ _))
 
 /-- A strand's own step: one case split over every kind of step. -/
-theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
-      ¬ RanRow c m s st f callers store events (.tail entry args rel))
+theorem own_frames
     (noSite : ∀ {s st f callers store events ms cells next},
       ¬ RanRow c m s st f callers store events (.overlap ms cells next))
     (step : stepBy c env m s = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
-  rcases own_frames_or_launch noTail step with launch | all
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, row, _⟩ := launch
+  rcases own_frames_or_launch step with launch | all
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, row, _⟩ := launch
     exact (noSite row).elim
   exact all
 
@@ -355,18 +421,17 @@ theorem host_frames (step : produceStep env m s = some m') : ∀ y ∈ m'.strand
       show w.strands = m.strands
       rw [writePairs_strands hpairs, Machine.emit_strands]
     refine from_set (X := { a with mode := .host k dest writes pt (some (env.inputs.hostOutcome a.origin k)) }) found
-      ?_ ⟨rfl, fun g hg => ⟨g, hg, rfl⟩⟩
+      ?_ ⟨rfl, fun g hg => ⟨g, hg, rfl⟩⟩ (fun _ run => by rw [mode] at run; cases run)
     show setL (w.markHost m.trace.size).strands _ = _
     rw [strands]
 
 /-- A step keeps the activation of each frame, but for the one it starts. -/
-theorem step_frames (noTail : ∀ {s st f callers store events entry args rel},
-      ¬ RanRow c m s st f callers store events (.tail entry args rel))
+theorem step_frames
     (noSite : ∀ {s st f callers store events ms cells next},
       ¬ RanRow c m s st f callers store events (.overlap ms cells next))
     {from_ : StepSource} (step : stepAt c env m from_ = some m') : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
   cases from_ with
-  | strand s => exact own_frames noTail noSite step
+  | strand s => exact own_frames noSite step
   | host s =>
     simp only [stepAt] at step
     split at step
@@ -374,18 +439,35 @@ theorem step_frames (noTail : ∀ {s st f callers store events entry args rel},
     · cases step
   | terminate => exact from_same (HeldLive.terminateStrands step)
 
-/-- Each frame of each strand is of an activation that executed a row in an
-earlier machine, or does so next. -/
+/-- The suffix back to installation, including steps of other strands.
+The new frame is at the top throughout. Each machine before the last
+still owes pending work. -/
+inductive Clearing (c : C) [Code C P] (env : Env) (g : Frame P) :
+    Machine P → List (Machine P) → Strand P → Prop
+  | installed {m n : Machine P} {prior : List (Machine P)} {y : Strand P} {below : List (Frame P)}
+      {src : StepSource} (step : stepAt c env m src = some n)
+      (mem : y ∈ n.strands) (top : y.frames = g :: below)
+      (row : Replaced c m n y.id g y.pending y.holding) : Clearing c env g n (m :: prior) y
+  | more {m n : Machine P} {prior : List (Machine P)} {x y : Strand P} {src : StepSource}
+      (before : Clearing c env g m prior x) (due : x.pending ≠ [])
+      (step : stepAt c env m src = some n) (mem : y ∈ n.strands)
+      (id_ : y.id = x.id) (frames : y.frames = x.frames) : Clearing c env g n (m :: prior) y
+
+def SeenFrame (ms : List (Machine P)) (s : StrandId) (g : Frame P) : Prop :=
+  ∃ n later h, (n :: later) <:+ ms ∧ Ready n s h ∧ h.act = g.act
+
+/-- A frame that has never been ready is the top frame installed by
+a transfer, waiting for cleanup of the previous activation. -/
 theorem frames_arrived
     : ∀ (prior : List (Machine P)) (m : Machine P),
-      (∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events entry args rel},
-        ¬ RanRow c n s st f callers store events (.tail entry args rel)) →
       (∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events ms cells next},
         ¬ RanRow c n s st f callers store events (.overlap ms cells next)) →
       Execution c env (m :: prior) → m.ended = none →
       ∀ y ∈ m.strands, ∀ g ∈ y.frames,
-        ∃ n later h, (n :: later) <:+ (m :: prior) ∧ Ready n y.id h ∧ h.act = g.act
-  | [], m, _, _, ex, live, y, hy, g, hg => by
+        SeenFrame (m :: prior) y.id g ∨
+        (y.pending ≠ [] ∧ y.mode = .run ∧ y.completed = false ∧
+          (∃ rest, y.frames = g :: rest) ∧ Clearing c env g m prior y)
+  | [], m, _, ex, live, y, hy, g, hg => by
     have start : m = Machine.start c := ex
     have nd := strandIds_nodup (newest_reached ex)
     have eq := hy
@@ -393,27 +475,41 @@ theorem frames_arrived
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at eq
     subst eq
     obtain rfl := List.mem_singleton.1 hg
-    exact ⟨m, [], _, List.suffix_refl _, ReadyArrivalsProof.ready_of_mem nd hy live rfl rfl rfl rfl, rfl⟩
-  | m0 :: before, m, noTail, noSite, ex, live, y, hy, g, hg => by
+    exact .inl ⟨m, [], _, List.suffix_refl _, ReadyArrivalsProof.ready_of_mem nd hy live rfl rfl rfl rfl, rfl⟩
+  | m0 :: before, m, noSite, ex, live, y, hy, g, hg => by
     obtain ⟨⟨from_, step⟩, ex0⟩ := execution_tail ex
     have ih := frames_arrived before m0
-      (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _)))
       (fun n later sub => noSite n later (sub.trans (List.suffix_cons _ _))) ex0 (ReadyArrivalsProof.running_of_stepAt step)
-    have old : ∀ x ∈ m0.strands, x.id = y.id → ∀ k ∈ x.frames, k.act = g.act →
-        ∃ n later h, (n :: later) <:+ (m :: m0 :: before) ∧ Ready n y.id h ∧ h.act = g.act := by
-      intro x hx id_ k hk act_
-      obtain ⟨n, later, h, sub, ready, eq⟩ := ih x hx k hk
+    have old : ∀ {x : Strand P} {k : Frame P}, x.id = y.id → k.act = g.act →
+        SeenFrame (m0 :: before) x.id k → SeenFrame (m :: m0 :: before) y.id g := by
+      rintro x k id_ act_ ⟨n, later, h, sub, ready, eq⟩
       exact ⟨n, later, h, sub.trans (List.suffix_cons _ _), id_ ▸ ready, eq.trans act_⟩
-    rcases step_frames (noTail m0 before (List.suffix_refl _)) (noSite m0 before (List.suffix_refl _)) step y hy with
-      ⟨x, hx, id_, kept⟩ | ⟨h, below, frames, done, owes, mode, _, rest⟩
-    · obtain ⟨k, hk, act_⟩ := kept g hg
-      exact old x hx id_.symm k hk act_
+    rcases step_frames (noSite m0 before (List.suffix_refl _)) step y hy with
+      ⟨x, hx, ⟨id_, kept⟩, still⟩ | ⟨h, below, frames, done, mode, installed, rest⟩
+    · by_cases waits : x.pending ≠ [] ∧ x.mode = .run
+      · obtain ⟨same, mode, active⟩ := still waits.1 waits.2
+        rcases ih x hx g (same ▸ hg) with seen | ⟨due, _, going, ⟨rest, top⟩, path⟩
+        · exact .inl (old (x := x) (k := g) id_.symm rfl seen)
+        have done := (active (by rw [top]; simp)).trans going
+        by_cases empty : y.pending = []
+        · exact .inl ⟨m, _, g, List.suffix_refl _,
+            ReadyArrivalsProof.ready_of_mem (strandIds_nodup (newest_reached ex)) hy live done empty mode
+              (same.trans top), rfl⟩
+        exact .inr ⟨empty, mode, done, ⟨rest, same.trans top⟩, .more path due step hy id_ same⟩
+      obtain ⟨k, hk, act_⟩ := kept g hg
+      rcases ih x hx k hk with seen | ⟨due, run, _⟩
+      · exact .inl (old id_.symm act_ seen)
+      · exact (waits ⟨due, run⟩).elim
     · rw [frames] at hg
       rcases List.mem_cons.1 hg with rfl | hg
-      · exact ⟨m, _, g, List.suffix_refl _,
-          ReadyArrivalsProof.ready_of_mem (strandIds_nodup (newest_reached ex)) hy live done owes mode frames, rfl⟩
-      · obtain ⟨x, hx, id_, k, hk, act_⟩ := rest g hg
-        exact old x hx id_ k hk act_
+      · rcases installed with ⟨owes, _⟩ | replaced
+        · exact .inl ⟨m, _, g, List.suffix_refl _,
+            ReadyArrivalsProof.ready_of_mem (strandIds_nodup (newest_reached ex)) hy live done owes mode frames, rfl⟩
+        · exact .inr ⟨replaced.pending, mode, done, ⟨below, frames⟩, .installed step hy frames replaced⟩
+      · obtain ⟨x, hx, id_, empty, k, hk, act_⟩ := rest g hg
+        rcases ih x hx k hk with seen | ⟨due, _⟩
+        · exact .inl (old id_ act_ seen)
+        · exact (due empty).elim
 
 end Steps
 
@@ -449,33 +545,44 @@ theorem never_overlaps {w : Witness R} {permits : HostPermits}
   obtain ⟨_, _, _, real⟩ := row.realized h
   exact PlainPoints.overlap_unrealized real
 
-/-- An activation that executes its first row in a machine after the start was
-started by the step to that machine, where no row before transferred. -/
-theorem first_began {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {made : Machine SourcePt}     {earlier : List (Machine SourcePt)}
+/-- The first ready machine either follows a call or start directly,
+or ends the actual suffix from a self-tail transfer. -/
+theorem first_origin {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {made : Machine SourcePt}     {earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f)
-    (noTail : ∀ n later, (n :: later) <:+ (made :: earlier) → ∀ {s st f callers store events entry args rel},
-      ¬ RanRow (R.started src entryStart received) n s st f callers store events (.tail entry args rel))
-    (first : R.lastPoint src (made :: earlier) s f = none) : Began (R.started src entryStart received) made m s f := by
+    (first : R.lastPoint src (made :: earlier) s f = none) :
+    Began (R.started src entryStart received) made m s f ∨
+    ∃ st, m.strand? s = some st ∧ Clearing (R.started src entryStart received) env f m (made :: earlier) st := by
   obtain ⟨⟨from_, step⟩, ex0⟩ := execution_tail ex
   have runs := h.earlier ex (List.suffix_refl _)
   have own := Others.read_ready h ready
-  obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
+  obtain ⟨live, st, found, _, empty, _, rest, frames⟩ := ready
   have id_ : st.id = s := ReplaySteps.foundId found
-  rcases step_frames (noTail made earlier (List.suffix_refl _)) (never_overlaps runs) step st
-    (List.mem_of_find?_eq_some found) with ⟨x, hx, same, kept⟩ | ⟨g, below, frames', _, _, _, began, _⟩
-  · obtain ⟨k, hk, act_⟩ := kept f (by rw [frames]; exact List.mem_cons_self)
-    obtain ⟨n, later, g, sub, there, eq⟩ := frames_arrived earlier made
-      (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _)))
-      (fun n later sub => never_overlaps (h.earlier ex (sub.trans (List.suffix_cons _ _)))) ex0
-      (ReadyArrivalsProof.running_of_stepAt step) x hx k hk
-    rw [← same, id_] at there
-    refine absurd first (arrived_before ex sub there ?_)
-    rw [own, Others.read_ready (h.earlier ex sub).toLandsAt there, eq, act_]
+  rcases step_frames (never_overlaps runs) step st
+    (List.mem_of_find?_eq_some found) with ⟨x, hx, ⟨same, kept⟩, still⟩ | ⟨g, below, frames', _, _, began, _⟩
+  · have unseen : ∀ k ∈ x.frames, k.act = f.act →
+        x.pending ≠ [] ∧ x.mode = .run ∧ Clearing (R.started src entryStart received) env k made earlier x := by
+      intro k hk act_
+      rcases frames_arrived earlier made
+        (fun n later sub => never_overlaps (h.earlier ex (sub.trans (List.suffix_cons _ _)))) ex0
+        (ReadyArrivalsProof.running_of_stepAt step) x hx k hk with
+          ⟨n, later, g, sub, there, eq⟩ | ⟨due, mode, _, _, path⟩
+      · rw [← same, id_] at there
+        refine absurd first (arrived_before ex sub there ?_)
+        rw [own, Others.read_ready (h.earlier ex sub).toLandsAt there, eq, act_]
+      · exact ⟨due, mode, path⟩
+    obtain ⟨k, hk, act_⟩ := kept f (by rw [frames]; exact List.mem_cons_self)
+    obtain ⟨due, run, _⟩ := unseen k hk act_
+    have eq := (still due run).1
+    have path := (unseen f (by rw [← eq, frames]; exact List.mem_cons_self) rfl).2.2
+    exact .inr ⟨st, found, .more path due step (List.mem_of_find?_eq_some found) same eq⟩
   · rw [frames] at frames'
     injection frames' with top _
-    rw [top, ← id_]
-    exact began
+    rcases began with ⟨_, direct⟩ | replacement
+    · left
+      rw [top, ← id_]
+      exact direct
+    · exact (replacement.pending empty).elim
 
 /-- The one frame that executes a row next at the start of the program. -/
 theorem first_start {m : Machine SourcePt} (ex : Execution (R.started src entryStart received) env [m])

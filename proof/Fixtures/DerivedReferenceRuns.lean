@@ -1,0 +1,127 @@
+import Fixtures.MemberProbe
+import Fixtures.ReferenceHandBackTesting
+import Whitefoot.SiteLaunches
+
+/-! # Automatically selected runs with reference outputs [PAR-1, REF-1, REF-2]
+
+Compare the whole list of sites, then check the actual launches and values
+in both execution modes. The explicit runs in MemberProbe exercise the
+transfer independently of selection. -/
+
+namespace DerivedReferenceRuns
+
+open Kernel DerivedSites MemberProbe
+
+def expectedRuns : List (String × Source × List Listed) := [
+  ("a delivered reference and its next binding each precede a read of the result",
+    mainOf (words ++ ["  let r = if x == 0_u64 {", "    let t = &x;", "    give t;", "  } else {",
+      "    give &y;", "  }", "  let k = 1_u64;", "  let v = r^;", "  set r = &y;", "  let j = 2_u64;",
+      "  let w = r^;"]), [lets, ([2], 2, .run), ([5], 2, .run)]),
+  ("a statement that declares a reference",
+    mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"]), [lets, ([2], 2, .run)]),
+  ("one that rebinds a reference",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = 1_u64;"]), [lets, ([3], 2, .run)]),
+  ("one that rebinds it in a branch",
+    mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }", "  let z = 1_u64;"]),
+    [lets, ([3], 2, .run)]),
+  ("two members rebind the same reference",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  set r = &x;"]), [lets]),
+  ("a sibling would form an alias from the old copy",
+    mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let q = r;"]), [lets]),
+  ("a declaration beside a use of its result", mainOf (words ++ ["  let r = &x;", "  let z = r^;"]), [lets]),
+  ("a delivery may name a binding that ends with the member",
+    mainOf (words ++ ["  let r = if x == 0_u64 {", "    let t = 1_u64;", "    give &t;", "  } else {",
+      "    give &y;", "  }", "  let z = 1_u64;"]), [lets]),
+  ("a reference to an element beside a write of that element",
+    mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 1_u64;"], [([1], 2, .run)]),
+  ("a reference formed before replacement (#2118)",
+    mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a = array_filled::<u64, 3>(value: 1_u64);"], []),
+  ("a reference formed after replacement (#2118)",
+    mainOf [array "a" 3, "  set a = array_filled::<u64, 3>(value: 1_u64);", "  let r = &a[0_u64];"], [])]
+
+def automatic (p : Program) (sites : List Listed) : Program :=
+  { p with sites := none, among := sites, every := p.observeDelivery }
+
+/-- The assignment to n forces the binding into the second member.
+Reading i in j forces a fresh launch after i changes. All elements have
+the same value, so reading v alone cannot identify the selected slot. -/
+def captured : Program :=
+  { name := "a second member captures slot one before i changes"
+    source := mainOf [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let n = r^;",
+      "  set n = 3_u64;", "  set r = &a[i];", "  set i = 2_u64;", "  let j = i;", "  let v = r^;"]
+    watch := [("r", [2], refToElement [0] 1), ("j", [7], u64V 2), ("v", [8], u64V 0)]
+    among := [lets, ([4], 2, .run), ([7], 2, .run)] }
+
+/-- Inspect the row that actually starts the readers. A waiting frame
+can already face this position with the old binding. -/
+def resumed (c : SiteCode) (env : Env) : Nat → Ledger → Machine SourcePt → Bool
+  | 0, _, _ => false
+  | n + 1, L, m => Id.run do
+    let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
+      | return false
+    let go := resumed c env n (L.step c m s after) after
+    if after.launches.length == m.launches.length then return go
+    let some f := rowFrame? m s | return false
+    if f.point.pos != [7] then return go
+    let some site := c.siteAt f.point | return false
+    let [(name, [some q])] := c.outerReferences site | return false
+    let some w := flowOf c.base.params c.base.source f.point | return false
+    let here := L.atLaunch c.base.params c.base.source f
+    let r := binderName "r" [2]
+    let e := here.now w.reads f.act r
+    let st := launchStore m f
+    let slot := (Place.binding f.act (binderName "a" [0])).below (Layout.slotPath 1)
+    let root := Place.binding f.act r
+    return name == r && w.closed && countIn m.store f (binderName "i" [1]) == some 2 &&
+      st.get? root == some (.ref slot) && refValid m.trace root.root && st.placeExists slot &&
+      e.target.formed == some [5] && e.values == [some 1] && e.whole.map (·.offsets) == some [.lit 1] &&
+      e.target.place == some q.toTargetPlace && formedTargets here st f.act q == some [slot]
+
+/-- For these programs all selected sites launch. List them in selection
+order, with the enclosing block's runs before the runs in its branches. -/
+def runs : List Program := [
+  captured,
+  automatic innerWrite [lets, ([3], 2, .run), ([3, 0, 0], 2, .run)],
+  automatic delivered [lets, ([2], 2, .run)],
+  automatic (branched 1 2 (refTo "y" [1])) [lets, ([3], 2, .run)],
+  automatic (branched 0 1 (refTo "x" [0])) [lets, ([3], 2, .run)],
+  automatic exchanged [lets, ([2], 2, .run), ([4], 2, .run), ([6], 2, .run), ([4, 0, 0], 2, .run)],
+  { name := "the next launch uses the delivered alias", source := localDelivery,
+    watch := [("r", [3], refTo "y" [1]), ("v", [5], u64V 2)]
+    among := [lets, ([2], 3, .run), ([5], 2, .run), ([3, 0, 0], 2, .run)] },
+  { name := "a new reference is read after a content write",
+    source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 7_u64;", "  let v = r^;"],
+    watch := [("r", [1], refToElement [0] 0), ("v", [3], u64V 7)], among := [([1], 2, .run)] }]
+
+#eval show IO Unit from do
+  let sites := expectedRuns.filterMap fun (what, src, expected) =>
+    let got := derived src
+    if got == expected then none else some s!"{what}: {reprStr got}"
+  let c := captured.code
+  let launches := [taking.inOrder, taking.unordered].filterMap fun env =>
+    if resumed c env fuel {} (Machine.start c) then none
+    else some s!"{captured.name}: missing launch or wrong slot, table or ledger (overlap {env.overlap [] 0})"
+  let selected := runs.filterMap fun p =>
+    let got := p.code.sites.map fun s => (s.first, s.count, s.form)
+    if got == p.among then none else some s!"{p.name}: selected {reprStr got}, expected {reprStr p.among}"
+  let problems := sites ++ selected ++ launches ++ runs.flatMap wrong
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-! ## The source conditions of the hand-back proof on these groups
+
+`ReferenceRun.listings` proves the ledger of a code whose groups hand
+references back. Selecting such a group is grounded only where its conditions
+hold, and they speak of the whole code, not of one group. -/
+
+def grouped (src : Source) (sites : List Listed) : SiteCode :=
+  ⟨codeOf src, sites.map fun (first, count, form) => { fn := "main", first, count, form }⟩
+
+#eval show IO Unit from do
+  let positive := (runs.map fun p => (p.name, p.source, p.among)) ++
+    expectedRuns.filter fun (_, _, sites) => sites.any (· != lets)
+  let problems := positive.filterMap fun (name, src, sites) =>
+    let why := ReferenceHandBackTesting.refusals (grouped src sites)
+    if why.isEmpty then none else some s!"{name}: {why}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+end DerivedReferenceRuns

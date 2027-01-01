@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.BesideObjects
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.StampedRow
 public import Whitefoot.OwnProofs.RowFound
 
 /-!
@@ -54,7 +55,7 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
   have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
   unfold rowStep at taken
   rw [same] at taken
-  simp only [frames, res, applyControl] at taken
+  simp only [frames, res, rowStamp_create, WindowStamp.kinds_none, applyControl] at taken
   have fresh : (m.afterRow st.id store es).obj? (f.origin, (m.counts f.origin).creations) = none := by
     cases look : (m.afterRow st.id store es).obj? (f.origin, (m.counts f.origin).creations) with
     | none => rfl

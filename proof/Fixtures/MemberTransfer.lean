@@ -545,14 +545,9 @@ theorem prospective (p : Place) (need : MemberNeeds code env releasedH Y p) :
         exact localPlace "R"
     · exact False.elim (changed Iff.rfl)
 
-/-- Selection without a read sees A in the isolated execution. -/
-theorem stillSelected : MemberStorage releasedH yReleased frozen := by
-  refine ⟨frame Y .host, List.mem_cons_self, ?_⟩
-  refine SelectsHandle.selected (p := A) (h := handle) trivial ?_ rfl List.mem_cons_self
-    (.inl ⟨([], 0), "A", rfl⟩)
-  intro _ _ _
-  exact .inr (.inr ⟨releasedH.store, List.mem_cons_self, "R", .ref A, rfl, A,
-    List.mem_cons_self, rfl⟩)
+/-- The isolated execution still stores the object's handle in A. -/
+theorem stillStored : MemberStorage releasedH yReleased frozen :=
+  ⟨A, handle, rfl, List.mem_cons_self⟩
 
 theorem missing : ¬ PlaceAgrees consumed.store releasedH.store frozen := by
   intro same
@@ -569,7 +564,7 @@ theorem mismatch {start n : M} {st t : S}
       ¬ PlaceAgrees consumed.store n.store p := by
   obtain ⟨rfl, _⟩ := only_launch launch
   obtain ⟨rfl, rfl⟩ := only_solo launch path actual solo ctl
-  exact ⟨frozen, stillSelected, frozen_protected, missing⟩
+  exact ⟨frozen, stillStored, frozen_protected, missing⟩
 
 #print axioms candidate
 #print axioms mismatch
@@ -768,16 +763,16 @@ theorem own_local (s : Store) (act : ActId) (name : String) :
   cases eq
   exact .inl rfl
 
-theorem no_handles (m : M) (st : S) (f : Frame Point) :
-    HandleSources m st f [] [] := by
+theorem no_handles {kept : ObjId → Prop} (m : M) (st : S) (f : Frame Point) :
+    HandleSources kept m st f [] [] := by
   constructor
   · intro prior a rest h
     simp at h
   · simp
 
-theorem binding_source (m : M) (st : S) (f : Frame Point) (a : Access)
+theorem binding_source {kept : ObjId → Prop} (m : M) (st : S) (f : Frame Point) (a : Access)
     (act : ActId) (name : String) (eq : a.place = v act name) :
-    HandleSources m st f [a] [] := by
+    HandleSources kept m st f [a] [] := by
   constructor
   · intro prior b rest h
     have mem : b ∈ [a] := by rw [h]; simp
@@ -881,6 +876,49 @@ theorem Ready.facts {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
     · intro _ h; cases h
     · intro _ _ _ h; cases h
 
+/-- Each row reads the handle it shares, so nothing depends on what a route
+keeps. -/
+theorem Ready.handles (kept : ObjId → Prop) {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
+    {store : Store} {evs : List RowEvent} {ctl : Control Point}
+    (h : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl) :
+    RowHandles kept m st f evs ctl := by
+  cases ready with
+  | create =>
+    change RowResult.ok initial.store [] (.create .frozen Owned.handles .unit A Point.share) =
+      .ok store evs ctl at h
+    cases h
+    exact ⟨no_handles _ _ _, trivial⟩
+  | share =>
+    change execRow {} (Code.rowAt code .share ([], 0)) made.store [] = _ at h
+    rw [share_row] at h
+    cases h
+    exact ⟨binding_source _ _ _ readA ([], 0) "A" rfl,
+      SelectsHandle.selected (p := A) (h := handle) List.mem_cons_self
+        (own_local _ _ _) rfl List.mem_cons_self (.inl ⟨([], 0), "A", rfl⟩)⟩
+  | launch =>
+    change execRow {} (Code.rowAt code .launch ([], 0)) shared.store [] = _ at h
+    rw [launch_row] at h
+    cases h
+    exact ⟨binding_source _ _ _ takeB ([], 0) "B" rfl, trivial⟩
+  | x _ =>
+    change RowResult.ok _ [] (.scopeExit [] [(A, Owned.handles)] Point.host) =
+      .ok store evs ctl at h
+    cases h
+    exact ⟨no_handles _ _ _, trivial⟩
+  | y =>
+    change RowResult.ok _ [] (.scopeExit [] [(H, Owned.handles)] Point.host) =
+      .ok store evs ctl at h
+    cases h
+    exact ⟨no_handles _ _ _, trivial⟩
+  | @host m s n =>
+    change RowResult.ok m.store [] (.host "write" [] false (R s) [] Point.done) = .ok store evs ctl at h
+    cases h
+    exact ⟨no_handles _ _ _, trivial⟩
+  | @done m s =>
+    change RowResult.ok m.store [] (.ret [] : Control Point) = .ok store evs ctl at h
+    cases h
+    exact ⟨no_handles _ _ _, trivial⟩
+
 theorem Ready.names {m : M} {st : S} {f : Frame Point} (ready : Ready m st f)
     {store : Store} {evs : List RowEvent} {ctl : Control Point}
     (h : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl) :
@@ -950,6 +988,15 @@ theorem locality (m : M) : RowsStayLocalIn code env m := by
     · rw [r] at mode; cases mode
     · cases mode
 
+theorem rowsKept (kept : M → StrandId → ObjId → Prop) (m : M) : RowsKeptBy kept code env m := by
+  refine ⟨?_, ?_⟩
+  · intro n st f fs store evs ctl took mem run pending frames row
+    exact (reachable_row took.1 mem run pending frames).handles _ row
+  · intro n st f fs o h seen next b reads took mem mode
+    rcases modes took.1 mem with r | rfl
+    · rw [r] at mode; cases mode
+    · cases mode
+
 theorem sitesFaithful (m : M) : SitesFaithfulIn code pathJudges view den env m := by
   refine ⟨?_, ?_, ?_⟩
   · intro n st f fs store evs es cells next pass mem run pending frames row
@@ -978,7 +1025,11 @@ theorem cellsLawful (m : M) : CellsLawfulIn code types env m := by
 
 def SoloFacts (s : StrandId) (m : M) : Prop :=
   (∀ why, stepStrand code env.solo m s ≠ .stop (.stuck why)) ∧
-  SoloRow code env m s ∧ CopyNamesApart code m s ∧ CoveredIn view den m
+  SoloRow code env m s ∧ CopyNamesApart code m s ∧ CoveredIn view den m ∧
+  ∀ (kept : S → ObjId → Prop) st f fs store evs ctl, m.strand? s = some st → st.mode = .run →
+    st.pending = [] → st.frames = f :: fs →
+    execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok store evs ctl →
+    RowHandles (kept st) m st f evs ctl
 
 theorem soloFactsOf {s : StrandId} {m : M} {st : S}
     (current : m.strand? s = some st) (ready : ReadyAt m st)
@@ -987,7 +1038,7 @@ theorem soloFactsOf {s : StrandId} {m : M} {st : S}
   have id : st.id = s := by
     unfold Machine.strand? at current
     simpa using List.find?_some current
-  refine ⟨safe, ?_, ?_, cover⟩
+  refine ⟨safe, ?_, ?_, cover, ?_⟩
   · intro t f fs store evs ctl lookup run pending frames row
     have same := Option.some.inj (lookup.symm.trans current)
     subst t
@@ -997,6 +1048,10 @@ theorem soloFactsOf {s : StrandId} {m : M} {st : S}
     have same := Option.some.inj (lookup.symm.trans current)
     subst t
     exact (ready run pending f fs frames).names row
+  · intro kept t f fs store evs ctl lookup run pending frames row
+    have same := Option.some.inj (lookup.symm.trans current)
+    subst t
+    exact (ready run pending f fs frames).handles _ row
 
 theorem defined_of_step {s : StrandId} {m n : M} (step : stepBy code env.solo m s = some n)
     (why : String) : stepStrand code env.solo m s ≠ .stop (.stuck why) := by
@@ -1051,8 +1106,8 @@ theorem all_solo {s : StrandId} {k : MemberKey} {n : M} (member : (s, k) ∈ mem
 theorem obligations (m : M) : ObligationsSound code pathJudges view den env m := by
   intro s k start launch _ n path
   obtain ⟨rfl, member⟩ := only_launch launch
-  obtain ⟨safe, rows, names, cover⟩ := all_solo member path
-  exact ⟨safe, rows, names, soloCover cover⟩
+  obtain ⟨safe, rows, names, cover, handles⟩ := all_solo member path
+  exact ⟨safe, rows, names, soloCover cover, handles _⟩
 
 theorem stored_of {m : M} (checked : storedLive m = true) : StoredHandlesLive m := by
   intro h mem o present
@@ -1136,7 +1191,7 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
     faithful := ⟨cover, ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ word => word.elim⟩,
-      sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
+      sitesFaithful m, locality m, rowsKept _ m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
     lawful := cellsLawful m
     sites := site_facts
     resources := ?_

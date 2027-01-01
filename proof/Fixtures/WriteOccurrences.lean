@@ -173,7 +173,7 @@ example {P : Type} (st : Strand P) (q : Place) (v w : Held) (ne : v ≠ w) :
 example {P : Type} {m u n : Machine P} {env : Env} {st : Strand P}
     {f g : Frame P} {gs : List (Frame P)} {q : Place} {v w : Owned}
     {row : List RowEvent} {eff es : List Effect} {a : Access}
-    (prefixEvents : StepUses.Lists m u (row.map RowEvent.toEvKind))
+    {stamp : WindowStamp} (prefixEvents : StepUses.Lists m u (stamp.kinds row))
     (record : u.record = true) (dests : f.dests = [q, q])
     (step : applyControl env u st f (g :: gs) (.ret [v, w]) (RowEvent.accesses row) eff = .next n es)
     (hit : (stepAccesses m n)[(RowEvent.accesses row).length + 1]? = some (st.id, a)) :

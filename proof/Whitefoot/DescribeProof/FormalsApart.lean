@@ -365,7 +365,7 @@ theorem return_apart (laws : StateLaws σ) (formed : CodeFormed σ c derives)
   subst eq
   obtain ⟨w, from_⟩ := some_
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken returned _ _ _ rest =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn

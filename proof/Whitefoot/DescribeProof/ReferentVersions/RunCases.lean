@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.EntryFrame
 public import Whitefoot.DescribeProof.MeasureCallInputs
 public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 
@@ -112,11 +113,11 @@ def CallsUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
     ∀ alive, Lasting known used alive a2 → ValuesUnder row alive (st.applyAll pre) a1 args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-    ReturnWrites row alive (st.applyAll pre) info v a1 a2
+    ReturnWrites row alive (st.applyAll pre) info v a1 { a2 with history := view }
 
 /-- What is left to show of a run of one activation: the entry a loop's back edge
 goes back to, the headers the run passed, the parameters that end in a call, and
@@ -148,15 +149,16 @@ theorem call_cuts (h : DescribePremises w permits src env start received) (cover
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (ret : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (st.applyAll pre) info v params) {alive : String → Prop}
     (lasts : Lasting (knownOf R src g) (UsedIn R src g.name) alive a2)
     (before : ValuesUnder body.row alive (st.applyAll pre) a1 args) :
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (st.applyAll pre) info v params ∧
-      ReturnCuts body.row alive (st.applyAll pre) info v a1 a2 := by
+      ReturnCuts body.row alive (st.applyAll pre) info v a1 { a2 with history := view } := by
   intro v given cover
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
   have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
@@ -168,7 +170,7 @@ theorem call_cuts (h : DescribePremises w permits src env start received) (cover
   obtain ⟨back, args_⟩ := ret v given cover
   exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
     (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-      alive lasts before params result ret v given cover)⟩
+      alive lasts before params result view ret v given cover)⟩
 
 /-- Keep the three backward comparisons separate. A caller can then
 follow the parameters live at the return, before the post-call acts. -/
@@ -185,14 +187,15 @@ theorem return_transfers (know : RunsKnown R src) (accepts : R.Accepts src)
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (ret : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (st.applyAll pre) info v params)
     (entry : ResultEntry (R.setting src) info result)
     (posts : PostconditionsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
+      (returnFrame (R.setting src) params result a1.store a2.store view))
     (invs : InvariantsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
+      (returnFrame (R.setting src) params result a1.store a2.store view))
     {b : ArrivalAt (R.setting src)} {after : SValuation → Prop}
     (rest : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
       (FromCall (st.applyAll pre) info a1 a2 result.held args) after) (some_ : ∃ v, after v) :
@@ -211,7 +214,7 @@ theorem return_transfers (know : RunsKnown R src) (accepts : R.Accepts src)
   have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by simpa using edge
   have known := (known_along_source accepts know.reads know.laws hg whole name).2
   have argsRow := startRow.acts know.laws formed known taken ⟨first, holds⟩
-  obtain ⟨kept, place, _⟩ := (ret first holds cover).1.1
+  obtain ⟨kept, place, _⟩ : a1.sameBut a2 := (ret first holds cover).1.1
   obtain ⟨postSupport, since⟩ := supported_transfer know accepts ends entries fills row hg name
     (argsRow.called know.laws call kept place)
     (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩)
@@ -249,7 +252,7 @@ theorem trace_cases_on (know : RunsKnown R src) (accepts : R.Accepts src)
     exact ⟨cuts.entered L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter,
       cuts.header L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge⟩
   returned := by
-    intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken params result ret
+    intro ms p a inputs within trace name q a1 args a2 ended pre post info st into state taken params result view ret
       entry posts invs b after rest some_
     obtain ⟨n, later, rfl⟩ := traced_some trace
     have startRow := begins _ _ _ _ within trace name st state
@@ -258,12 +261,15 @@ theorem trace_cases_on (know : RunsKnown R src) (accepts : R.Accepts src)
         trace within name ended into state taken ret entry posts invs rest some_
     have call := (call_transfer accepts know.reads into state).2.2
     refine ⟨⟨support, postSupport⟩, (earlier.trans across).trans since, fun alive lasts before => ?_⟩
-    refine call_from_inputs (params := params) know.laws argsRow.wf.wellFormed call before ?_
+    intro u hu cu
+    have valid := (Extend.callContinuation_wf know.laws argsRow.wf call).2
+    refine call_from_inputs (b := { a2 with history := view }) (params := params) (result := result)
+      know.laws argsRow.wf.wellFormed call before ?_ u hu (ExitProof.covers_history valid.wellFormed cu view)
     intro v given cov
     obtain ⟨back, actual⟩ := ret v given cov
     exact ⟨back, actual, argsRow.returned know.laws selected call cov back (before v given cov)
       (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-        alive (lasts.back since) before params result ret v given cov)⟩
+        alive (lasts.back since) before params result view ret v given cov)⟩
 
 #print axioms trace_cases_on
 

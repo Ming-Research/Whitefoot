@@ -223,7 +223,7 @@ theorem Ordered.creation_own (h : Ordered R sizes last) {u : Machine P} {s : Str
     (p : Passed R sizes last u) (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store es (.create kind w x d q)) :
     f.readAct = f.act := by
-  rcases h.rows u p.reach p.finish (h.untaken p) s st f rest running frames with
+  rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest running frames).2 with
     ⟨_, _, _, _, _, _, _, ok⟩ | ⟨_, _, _, ends⟩ | lib
   · rw [show R.result u st f = .ok store es (.create kind w x d q) from row] at ok
     obtain ⟨_, read, _⟩ := checked_control ok

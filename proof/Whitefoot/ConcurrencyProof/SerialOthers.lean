@@ -258,7 +258,7 @@ theorem terminated_open {status : Held} (all : Everywhere (P := P) c env J T)
     (reach : Reaches c env (Machine.start c) n) (step : stepAt c env n .terminate = some (terminated n status))
     (site : o.Open c env T n) : o.Open c env T (terminated n status) := by
   refine ⟨?_, site.waiting, site.reach, site.children, site.ordered, site.used, site.whole, site.stored,
-    site.idle, fun z later first => ?_⟩
+    site.idle, (fun z later first => ?_), site.carried⟩
   · obtain ⟨a, b, c', d, e, f, g, h, rest⟩ := site.launch
     exact ⟨a, b, c', d, e, f, g, h, rest.tail step⟩
   · obtain ⟨rest, ⟨k, starts, pos⟩, copies, r, cs, red, hold, alone, record, trace, fits⟩ :=

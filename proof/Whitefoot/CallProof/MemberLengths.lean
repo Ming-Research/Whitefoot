@@ -128,7 +128,7 @@ theorem MemberInputs.length_kept (I : MemberInputs c env r J view ms p)
     have same := Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm)
     rw [same] at V
     exact ne (congrArg MemberKey.index (L.same run V).2.2.2.2.2.2.symm)
-  have pre := cut.before_other run lt less made prior distinct (Nat.le_refl u)
+  have pre := cut.before_other run lt less (acts_of_made made) prior distinct (Nat.le_refl u)
   have bound := Nat.lt_trans less lt
   obtain ⟨src, step⟩ := run.2 u bound
   have reach := run.started (Nat.le_of_lt bound)

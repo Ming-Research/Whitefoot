@@ -213,14 +213,15 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (ret : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (st.applyAll pre) info v params)
     (entry : ResultEntry (R.setting src) info result)
     (posts : PostconditionsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
+      (returnFrame (R.setting src) params result a1.store a2.store view))
     (invs : InvariantsAtReturn (R.setting src) info
-      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
+      (returnFrame (R.setting src) params result a1.store a2.store view))
     {b : ArrivalAt (R.setting src)} {after : SValuation → Prop}
     (rest : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
       (FromCall (st.applyAll pre) info a1 a2 result.held args) after) (some_ : ∃ v, after v) :
@@ -232,7 +233,7 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
   obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := (unplaced_kept rest some_).1
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
   have known := (known_along (post := []) h hg (by rw [List.append_nil]; exact edge) name).2
-  obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
+  obtain ⟨kept, place, _⟩ : a1.sameBut a2 := (ret v given cover).1.1
   have S := ((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place
   exact listed_back (post := []) (runsKnown covered acceptedCodeFormed h.static) h.accepts hg name S
     (by rw [List.append_nil]; exact listed) (by

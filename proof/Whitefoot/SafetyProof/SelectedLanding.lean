@@ -453,8 +453,8 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
     exact (normal (.inl ⟨_, by rw [traced record, Array.toList_push]
                                exact List.mem_append_right _ List.mem_cons_self, status, rfl⟩)).elim
   rw [src] at step
-  obtain ⟨m₂, e, control, eq⟩ :=
-    ReplaySteps.rowNextOf (show stepBy Q.code Q.env (ms i) s = some (ms (i+1)) from step)
+  obtain ⟨stamp, windows, m₂, e, control, eq⟩ :=
+    ReplaySteps.rowNextOfWith (show stepBy Q.code Q.env (ms i) s = some (ms (i+1)) from step)
       look pending mode frames exec
   rcases how with ⟨rfl, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
   · have root := ReplaySteps.foundId look
@@ -462,11 +462,11 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
     have strands : (ms (i+1)).strands = (ms i).strands := by
       rw [eq]
       change m₂.strands = _
-      rw [ret, Machine.emit_strands, ReplaySteps.rowMachine_strands]
+      rw [ret, Machine.emit_strands, ReplaySteps.stamped_strands]
     have last : (ms (i+1)).store = store := by
       rw [eq]
       change m₂.store = _
-      rw [ret, Machine.emit_store, ReplaySteps.rowMachine_store]
+      rw [ret, Machine.emit_store, ReplaySteps.stamped_store]
     have mem : st ∈ (ms (i+1)).strands := by
       rw [strands]
       exact List.mem_of_find?_eq_some look
@@ -475,8 +475,9 @@ theorem normalReturn (lt : i < n) (done : (ms (i+1)).ended.isSome = true)
       rfl, run_calm (R := Q) (m := ms i)⟩, live, look, pending, mode, [], frames⟩, frames, pending, kids, held, ?_⟩
     rw [last]
     exact exec
-  · have recd : (ReplaySteps.rowMachine (ms i) st.id store evs).record = true :=
-      ((ms i).afterRow_record st.id store evs).trans record
+  · have recd : ((ms i).afterStampedRow st.id store evs stamp).record = true := by
+      rw [Machine.afterStampedRow_eq, Machine.noteClaims_record, Machine.emit_record]
+      exact record
     apply False.elim
     apply normal
     rw [eq]

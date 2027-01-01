@@ -1,0 +1,47 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+enum Side {
+  Bare();
+  Held(cells: Array<Pair, 3>);
+  Spare(rest: Array<Pair, 3>);
+}
+
+struct Crate {
+  first: Array<Pair, 3>;
+  side: Side;
+  mark: u64;
+}
+
+fn keep(b: &Crate, a: u64) -> r: unit writes(b) contract {
+  requires b^.mark == 7_u64;
+  requires b^.first[0_u64].right == 2_u64;
+} {
+  match b^.side {
+    Bare() => {
+    }
+    Held(cells: p) => {
+      let x = &b^.first[0_u64..1_u64];
+      for (i in 0_u64..2_u64) {
+        if i == a {
+          let tail = &p^[i..3_u64];
+          set x = &tail^[0_u64..1_u64];
+        }
+      }
+      if 0_u64 < x^.len {
+        set x^[0_u64] = Pair(left: 3_u64, right: 5_u64);
+      }
+      invariant held: b^.side is Held;
+      invariant kept: b^.mark == 7_u64;
+    }
+    Spare(rest: o) => {
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

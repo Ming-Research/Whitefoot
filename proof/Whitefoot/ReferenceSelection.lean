@@ -30,13 +30,13 @@ inductive Hop (v : Valuation) : Sel → StepR String → Sel → List Place → 
       Hop v (.one p) (.index t i) (.one (p.below (Layout.slotPath (v i)))) [p]
   | range (p : Place) (t : String) (l h : Sym) (known : (siteRangeKind t).isSome = true) :
       Hop v (.one p) (.range t l h)
-        (.elems p.run ((offsets (v l) (v h)).map fun i => p.below (Layout.slotPath i))) [p]
+        (.elems (p.run.advance (v l)) ((offsets (v l) (v h)).map fun i => p.below (Layout.slotPath i))) [p]
   | element (b : RunBase) (ps : List Place) (t : String) (i : Sym) (p : Place)
       (known : (siteRangeKind t).isSome = true) (atIndex : ps[v i]? = some p) :
       Hop v (.elems b ps) (.index t i) (.one p) []
   | slice (b : RunBase) (ps : List Place) (t : String) (l h : Sym)
       (known : (siteRangeKind t).isSome = true) (run : b.keyed = false) :
-      Hop v (.elems b ps) (.range t l h) (.elems b ((ps.drop (v l)).take (v h - v l))) []
+      Hop v (.elems b ps) (.range t l h) (.elems (b.advance (v l)) ((ps.drop (v l)).take (v h - v l))) []
 
 variable {v : Valuation} {x y z : Sel} {s : StepR String} {ss ts : List (StepR String)}
   {ds es : List Place} {st : Store}
@@ -135,7 +135,7 @@ theorem coverTargets {L : Ledger} {q : ResolvedPlace} {t : CurrentTarget} (cover
 
 def rename (g : Root → Root) : Sel → Sel
   | .one p => .one (p.renamed g)
-  | .elems b ps => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (ps.map (Place.renamed g))
+  | .elems b ps => .elems ⟨b.toPlace.renamed g, b.start⟩ (ps.map (Place.renamed g))
 
 theorem Hop.rename (g : Root → Root) (h : Hop v x s y ds) :
     Hop v (ReferenceSelection.rename g x) s (ReferenceSelection.rename g y) (ds.map (Place.renamed g)) := by

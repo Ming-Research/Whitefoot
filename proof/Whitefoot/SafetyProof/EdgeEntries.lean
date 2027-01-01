@@ -78,16 +78,20 @@ theorem PassedRowsApart.of_checked {Ty : Type} [DecidableEq Ty] {c : Ctx Ty}
 
 #print axioms PassedRowsApart.of_checked
 
+/-- The control passes its arguments to parameters that can be references: a
+call or a self-tail transfer. A start passes only values. -/
+def Compares (ctl : Control SourcePt) (entry : SourcePt) (args : List (String × Held)) : Prop :=
+  (∃ dests resume, ctl = .call entry args dests resume) ∨ ∃ rel, ctl = .tail entry args rel
+
 theorem apart_of_passed {T : Type} [DecidableEq T] {tc : TypeCells T}
     {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {i : Nat} {b : Body T}
     (formed : programFormed tc pr prog = true)
     (code : prog[i]? = some b) {ctl : Control SourcePt} {entry : SourcePt}
     {args : List (String × Held)} {store : Store} {fresh : ActId}
     (copies : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-      (∃ dests resume, ctl = .call entry args dests resume) ∧
-      ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args)
+      Compares ctl entry args ∧ ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args)
     (distinct : (args.map Prod.fst).Nodup)
-    (compared : ∀ dests resume, ctl = .call entry args dests resume → PassedRowsApart b args) :
+    (compared : Compares ctl entry args → PassedRowsApart b args) :
     rowsApartHeld (bindArgs store fresh args) b fresh = true := by
   have rows : rowsOnRefParams prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
@@ -109,11 +113,11 @@ theorem apart_of_passed {T : Type} [DecidableEq T] {tc : TypeCells T}
     · simp [same]
     obtain ⟨t, left⟩ := param e he
     obtain ⟨u, right⟩ := param other ho
-    obtain ⟨⟨dests, resume, call⟩, v, actual, saved⟩ := copies _ t left
+    obtain ⟨passes, v, actual, saved⟩ := copies _ t left
     obtain ⟨w, second, kept⟩ := (copies _ u right).2
     simp only [beq_eq_false_iff_ne.mpr same, Bool.false_or,
       bindArgs_lookup store fresh args distinct saved, bindArgs_lookup store fresh args distinct kept]
-    exact List.all_eq_true.mpr (compared dests resume call e he write other ho same v w actual second)
+    exact List.all_eq_true.mpr (compared passes e he write other ho same v w actual second)
   · simp [write]
 
 theorem installed_of_entering
@@ -127,22 +131,25 @@ theorem installed_of_entering
     (enters : EntryRows.Entering ctl (entryOf g) args)
     (real : stepRealizes (R.cells src) val (R.bodies src) w.nodeOf (R.answers src)
       caller j st act before frames (.ok store events ctl) = true)
-    {m : Machine SourcePt} (stored : m.store = bindArgs store fresh args)
+    {m : Machine SourcePt}
+    (stored : ∀ x, m.store.root? (.binding fresh x) = (bindArgs store fresh args).root? (.binding fresh x))
     (entry : ∀ i, w.nodeOf (entryOf g) = some (i, 0) →
       ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧
-        ∀ dests resume, ctl = .call (entryOf g) args dests resume → PassedRowsApart b args) :
+        (Compares ctl (entryOf g) args → PassedRowsApart b args)) :
     EntryRowFacts w src g m.store fresh := by
   obtain ⟨i, node, _⟩ := EntryRows.entering_names enters real
   obtain ⟨b, code, inside, compared⟩ := entry i node
   have distinct := EntryRows.entering_distinct names enters real
   have apart : rowsApartHeld m.store b fresh = true := by
-    rw [stored]
+    have same : rowsApartHeld m.store b fresh = rowsApartHeld (bindArgs store fresh args) b fresh := by
+      simp only [rowsApartHeld, stored]
+    rw [same]
     exact apart_of_passed formed code
       (fun _ _ param => EntryArguments.entering_reference enters real node code param) distinct compared
   refine ⟨b, FnRow.of_node (w := w) views node code inside, parameterWritesApart apart, elementsKept apart, ?_⟩
   intro x t param
   obtain ⟨v, one, two⟩ := EntryArguments.entering_copies enters real node code param
-  rw [stored]
+  rw [stored, stored]
   exact (bindArgs_lookup store fresh args distinct two).trans (bindArgs_lookup store fresh args distinct one).symm
 
 /-- A call member can resume at the point of the frame below.
@@ -153,7 +160,7 @@ theorem entering_read {store : Store} {caller started : Nat} {b : Body R.BodyTy}
     (enters : EntryRows.Entering ctl entry args)
     (read : MemberControl.read store b caller w.nodeOf f rest started node ctl = some seen) :
     EntryRows.Entering seen entry args := by
-  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
+  rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩ | ⟨rel, rfl⟩
   · cases dests with
     | nil =>
       cases rest with
@@ -181,7 +188,12 @@ theorem entering_read {store : Store} {caller started : Nat} {b : Body R.BodyTy}
   · simp only [MemberControl.read] at read
     split at read
     · cases read
-      exact .inr ⟨_, _, _, rfl⟩
+      exact .inr (.inl ⟨_, _, _, rfl⟩)
+    · cases read
+  · simp only [MemberControl.read] at read
+    split at read
+    · cases read
+      exact .inr (.inr ⟨_, rfl⟩)
     · cases read
 
 /-- Apply the comparison to the actual successful frame, even when
@@ -197,10 +209,11 @@ theorem installed_of_frame
     (enters : EntryRows.Entering ctl (entryOf g) args)
     (real : frameRealizes (R.cells src) val (R.bodies src) w.nodeOf (R.answers src)
       caller j st before f rest started (.ok store events ctl) = true)
-    {m : Machine SourcePt} (stored : m.store = bindArgs store fresh args)
+    {m : Machine SourcePt}
+    (stored : ∀ x, m.store.root? (.binding fresh x) = (bindArgs store fresh args).root? (.binding fresh x))
     (entry : ∀ i, w.nodeOf (entryOf g) = some (i, 0) →
       ∃ b, (R.bodies src)[i]? = some b ∧ 0 < b.nodes.length ∧
-        ∀ dests resume, ctl = .call (entryOf g) args dests resume → PassedRowsApart b args) :
+        (Compares ctl (entryOf g) args → PassedRowsApart b args)) :
     EntryRowFacts w src g m.store fresh := by
   unfold frameRealizes frameRealizesAt at real
   obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp real
@@ -216,12 +229,13 @@ theorem installed_of_frame
   intro i node
   obtain ⟨b, code, inside, compare⟩ := entry i node
   refine ⟨b, code, inside, ?_⟩
-  intro dests resume call
-  rcases enters with ⟨ds, r, eq⟩ | ⟨_, _, _, rfl⟩
-  · exact compare ds r eq
+  intro passes
+  rcases enters with ⟨ds, r, eq⟩ | ⟨_, _, _, rfl⟩ | ⟨rel, eq⟩
+  · exact compare (.inl ⟨ds, r, eq⟩)
   · simp only [MemberControl.read] at read
     split at read <;> cases read
-    cases call
+    rcases passes with ⟨_, _, eq⟩ | ⟨_, eq⟩ <;> cases eq
+  · exact compare (.inr ⟨rel, eq⟩)
 
 #print axioms installed_of_frame
 #print axioms installed_of_entering
@@ -290,17 +304,15 @@ theorem Past.entering_row {read : Event → Store} {m u : Event} {xs ys : Path}
     split at ends
     · rename_i eq
       rw [eq, execRow] at ran
-      rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases ran
+      rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> cases ran
     · cases ends
 
 #print axioms Past.entering_row
 
-/-- A row of a strict predecessor identifies the entry it takes.
-A self-tail would replace an installation without a fresh call. -/
+/-- A row of a strict predecessor identifies the entry it takes. -/
 def EntryOrigin (i : Input R) (p : SourcePt) : Control SourcePt → Prop
-  | .call entry .. | .start entry .. =>
+  | .call entry .. | .start entry .. | .tail entry .. =>
     ∃ name, EntryOf (R.params i.src) (R.source i.src) p.fn entry name
-  | .tail .. => False
   | _ => True
 
 private theorem member_origins (i : Input R) (pt : SourcePt) (act : ActId) :
@@ -368,20 +380,13 @@ theorem Past.entry_origin {u : Event} {ys : Path} (sub : u :: ys <:+ xs)
     obtain ⟨inputs, walk, _⟩ := described.1 k h row.ready source
     obtain ⟨_, _, state, _⟩ := know.covered _ _ inputs (traced_run walk.traced)
     cases ctl with
-    | call | start =>
+    | call | start | tail =>
       obtain ⟨name, origin, _⟩ := EntryCalls.row_begins i.accepts know.reads caller state
         (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
       exact ⟨name, origin⟩
-    | tail =>
-      exact EntryCalls.row_begins i.accepts know.reads caller state
-        (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
     | _ => exact True.intro
   · exact member_origin settle (newest_reached (execution_suffix _ u ys ex
       (sub.trans (List.suffix_cons _ _)))) row caller
-
-theorem Past.no_transfer : EntryRecords.NoTransfer R i.src i.start i.base.entry.2.formed xs := by
-  intro u ys sub k st h rest store events entry args rel row
-  exact Past.entry_origin past ex plain know formed settle sub row
 
 theorem Past.entered_function (decls : DeclarationsAgree R i.src)
     {u : Event} {ys : Path} (sub : u :: ys <:+ xs)
@@ -391,7 +396,7 @@ theorem Past.entered_function (decls : DeclarationsAgree R i.src)
     entry = entryOf fn := by
   have origin := Past.entry_origin past ex plain know formed settle sub row
   have named : ∃ n, EntryOf (R.params i.src) (R.source i.src) h.point.fn entry n := by
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact origin
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact origin
   rcases named with ⟨_, ⟨g, hg, rfl, _⟩ | ⟨_, _, there, kind, _⟩⟩
   · obtain rfl := Formed.function_same know.reads hg mem ((Formed.entry_point g).1.symm.trans name)
     rfl
@@ -402,7 +407,6 @@ theorem Past.entered_function (decls : DeclarationsAgree R i.src)
 
 end Origins
 
-#print axioms Past.no_transfer
 #print axioms Past.entered_function
 
 /-- An empty predecessor list identifies the actual program entry,

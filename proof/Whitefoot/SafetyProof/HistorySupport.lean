@@ -68,8 +68,8 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
       ∀ a1 args a2 q b out, SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 q b out →
       R.CallEnded src s act (n :: ys) p q a a1 args a2 →
       ∀ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post →
-      ∀ u params result, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
-      CallReturned (R.setting src) (st.applyAll pre) info u a1 a2 params result →
+      ∀ u params result view, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
+      CallReturned (R.setting src) (st.applyAll pre) info u a1 { a2 with history := view } params result →
       FillsAt (callContinuation (R.setting src) (st.applyAll pre) info) post a2
         (FromCall (st.applyAll pre) info a1 a2 result.held args))
     (ex : Execution (R.started src start received) env (m :: xs))
@@ -124,12 +124,12 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     intro pre info post into
     obtain ⟨prefixActs, compare, _, rest⟩ := support pre info post into
     refine ⟨prefixActs, ?_⟩
-    intro u params result given cover returned
+    intro u params result view given cover returned
     let t : FormalTracking := ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩
     have lasts : Lasting t.known t.used (t.live a2) a2 := fun _ d live => live.2 d
     exact ⟨compare _ lasts u given cover, rest result.held (.inr
       (writes s act p a before st walk state a1 args a2 q b out ret ended pre info post into
-        u params result given cover returned))⟩
+        u params result view given cover returned))⟩
   · intro s f ready act same a inputs walk settles
     subst act
     apply rows.settlement know accepts ex validity sub walk settles.2.1

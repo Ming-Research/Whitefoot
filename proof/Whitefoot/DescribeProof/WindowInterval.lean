@@ -27,10 +27,10 @@ theorem LinkedSites.window_returning {c : LinkedSites} {inv : Inventory} {inputs
   refine ⟨empty, mode, stack, inner, ?_⟩
   intro store out ev ctl ran
   rw [entry] at ran
-  obtain ⟨_, _, _, _, _, _, _, result, _, _, _, _, _, exit⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, result, _, _, _, run⟩ :=
     window_entry (c := c) linked index chosen lookup kept ran
-  refine ⟨[result.result], ?_⟩
-  simpa only [WindowExit, direct, Bool.false_eq_true, ↓reduceIte] using exit
+  refine ⟨[result], ?_⟩
+  simpa only [WindowExit, direct, Bool.false_eq_true, ↓reduceIte] using run.exit
 
 end Kernel.Prelude
 
@@ -242,8 +242,9 @@ theorem LinkedSites.releasing_window {c : LinkedSites} {env : Env} {inv : Invent
   · have lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some winClear := by
       rw [clear]
       rfl
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, exit⟩ :=
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, run⟩ :=
       window_entry (c := c) linked index chosen lookup rfl ran
+    have exit := run.exit
     have isClear : (winClear.op == .clear) = true := rfl
     simp only [WindowExit, isClear, ↓reduceIte] at exit
     obtain ⟨_, _, rfl⟩ := exit

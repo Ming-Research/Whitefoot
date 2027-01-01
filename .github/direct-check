@@ -685,6 +685,16 @@ def landings(base):
     the merge of a work."""
     works, previous = [], base
     listed = git("rev-list", "--first-parent", "--reverse", "--parents", base + "..HEAD").splitlines()
+    # A focused check can name the main merged into the batch, a second
+    # parent. Recover the original first parent only for that recorded merge.
+    if listed and listed[0].split()[1] != base:
+        original = listed[0].split()[1]
+        for line in listed:
+            commit, _, *merged = line.split()
+            if merged == [base] and git("show", "-s", "--format=%s", commit) == f"Merge main at {base}":
+                if git("merge-base", original, base) == original:
+                    base = previous = original
+                break
     for number, line in enumerate(listed, 1):
         commit, parent, *merged = line.split()
         if parent != previous or not (works or merged):
@@ -814,6 +824,10 @@ def record_built(state, log):
     atomic(record, "".join(f"{sha} {path}\n" for path, sha in sorted(lines.items())))
 
 
+def input_readers(rows, touched):
+    return {("" if "/" in name else "Fixtures/") + name + ".lean" for path, *names in rows if path in touched for name in names}
+
+
 def proof(q, state):
     table = Path("proof/fixture-inputs")
     rows = [line.removeprefix("?").split() for line in table.read_text().splitlines()] if table.exists() else []
@@ -821,7 +835,7 @@ def proof(q, state):
                "proof", *(row[0] for row in rows))
     touched = set(diff.split("\0"))
     files = {p[6:] for p in touched if p.startswith("proof/")}
-    files.update("Fixtures/" + name + ".lean" for path, *names in rows if path in touched for name in names)
+    files.update(input_readers(rows, touched))
     state["building"] = ", ".join(sorted(files))
     if files:
         print("proof build of " + state["building"], file=sys.stderr, flush=True)

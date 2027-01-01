@@ -35,6 +35,13 @@ theorem parts_rootless {fuel : Nat} {N : Nat → String} {es : List Tree} {parts
   exact Formed.gives_mapM (P := fun x : List (Act σ) × String => Rootless x.1) _
     (fun ⟨_, _⟩ _ ⟨_, _⟩ e => expr_rootless e) parts h x hx
 
+/-- The releases before a transfer give no root a type. -/
+theorem held_silent (f : SourceFn) (pos : SPos) : Silent (σ := σ) (heldAtTransfer f pos) := by
+  intro a mem st r ty gives
+  unfold heldAtTransfer at mem
+  obtain ⟨⟨_, root⟩, _, rfl⟩ := List.mem_map.1 mem
+  exact gives
+
 set_option maxHeartbeats 4000000 in
 theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (fuel : Nat)
     (X : RowAt prm sp src f pt P rd B W s st) :
@@ -386,18 +393,33 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
   · split
     · split
       · split
-        · exact hCallQuiet _ _ _ _ rootless_nil
-        · exact hReturningCall _ _ _ fun _ => trivial
-      · exact hObjectQuiet _ _ _ _
-      · split
-        · next made => exact hReturningQuiet _ _ (expr_rootless made)
         · exact good_nil
+        · split
+          · exact hQuiet _ _ _ _ rootless_nil
+          · exact hReturningCall _ _ _ fun _ => trivial
+      · split
+        · split
+          · exact hCallQuiet _ _ _ _ rootless_nil
+          · exact hReturningCall _ _ _ fun _ => trivial
+        · exact hObjectQuiet _ _ _ _
+        · split
+          · next made => exact hReturningQuiet _ _ (expr_rootless made)
+          · exact good_nil
     · split
       · next made =>
         dsimp only
         exact hReturningQuiet _ _ (rootless_append
           (parts_rootless (N := fun i => nm s!"value {i}") made) (toList_rootless fun _ => rfl))
       · exact good_nil
+  -- A transfer that waited for a join.
+  · split
+    · split
+      · split
+        · exact hReturningCall _ _ _ fun _ => silent_wanted
+            (held_silent f pt.pos)
+        · exact good_nil
+      · exact good_nil
+    · exact good_nil
   -- A match, on what it evaluates and on the result of its call.
   · have now := X.now at_
     split

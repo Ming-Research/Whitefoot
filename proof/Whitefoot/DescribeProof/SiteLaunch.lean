@@ -262,6 +262,7 @@ private theorem launch_own {b : Started SiteCode} {last : Machine SourcePt} (kno
     split at h
     · rename_i mode
       have mode : x.mode = .run := mode
+      have whole := h
       simp only [rowStep] at h
       split at h
       · cases h
@@ -270,13 +271,16 @@ private theorem launch_own {b : Started SiteCode} {last : Machine SourcePt} (kno
         split at h
         · cases h
         · rename_i store evs ctl row
+          have held := reached_bare reach
+          have bareRow := (rowStep_bare b env (Machine.bare_members held)
+            (st := { x with steps := x.steps + 1, completed := false }) (Machine.bare_strand (st := x) held hs) fr row).symm.trans whole
           replace h : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = store ∧
               (evs = [] → M.trace = a.trace) ∧
               applyControl env M { x with steps := x.steps + 1, completed := false } f callers ctl
                 (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
                   .next n e :=
-            ⟨_, by rw [Machine.noteClaims_strands, Machine.emit_strands],
-              by rw [Machine.noteClaims_store, Machine.emit_store], fun silent => by
+            ⟨_, Machine.afterRow_strands _ _ _ _, Machine.afterRow_store _ _ _ _, fun silent => by
+                unfold Machine.afterRow
                 rw [ExitSeparate.noteClaims_trace]
                 obtain ⟨new, eq, among⟩ := OtherSteps.emit_appends ({ a with store := store } : Machine SourcePt) x.id
                   (evs.map RowEvent.toEvKind)
@@ -286,7 +290,7 @@ private theorem launch_own {b : Started SiteCode} {last : Machine SourcePt} (kno
                   cases this
                 refine eq.trans ?_
                 rw [none_]
-                simp, h⟩
+                simp, bareRow⟩
           obtain ⟨M, strands, stored, quiet, h⟩ := h
           have running : RunningFrame b env a s x f := ⟨reach, live, hs, owes, mode, callers, fr⟩
           cases caller : f.point.callAct? with

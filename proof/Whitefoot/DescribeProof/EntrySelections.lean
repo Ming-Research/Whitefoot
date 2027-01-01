@@ -53,7 +53,7 @@ theorem entering_reference {tc : TypeCells Ty} {val : Valuation} {prog : OwnProg
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store events c) = true) {i k : Nat}
     {body : Body Ty} (at_ : nodeOf entry = some (i, k)) (code : prog[i]? = some body) {x : String} {t : Ty}
     (param : (x, t, BindMode.ref) ∈ body.params) :
-    (∃ dests resume, c = .call entry args dests resume) ∧
+    ((∃ dests resume, c = .call entry args dests resume) ∨ ∃ rel, c = .tail entry args rel) ∧
     ∃ v, (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
   have paired : ∀ {f : Nat}, nodeOf entry = some (f, 0) →
       args.map (·.1) = ((prog[f]?).map Body.boundNames).getD [] → (match prog[f]? with
@@ -69,16 +69,17 @@ theorem entering_reference {tc : TypeCells Ty} {val : Valuation} {prog : OwnProg
   unfold stepRealizes stepRealizesAt at h
   split at h
   · cases h
-  · rename_i c0 st1 node _
+  · rename_i c0 st1 node ctx
     simp only [Bool.and_eq_true] at h
     have acts := h.1.1
     have passed := (stepLeaves_parts h.1.2).callArgsMatch
     simp only [stepActs, Bool.and_eq_true] at acts
     have control := acts.2
+    have matched := control
     unfold controlMatches at control
     generalize nodeReleases c0 st1 node.evs = pair at control
     obtain ⟨_, _⟩ := pair
-    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
     · dsimp only at control
       rw [Bool.and_eq_true] at control
       have control := control.2
@@ -88,13 +89,13 @@ theorem entering_reference {tc : TypeCells Ty} {val : Valuation} {prog : OwnProg
         unfold callArgsMatch at passed
         rw [last] at passed
         dsimp only at passed
-        exact ⟨⟨_, _, rfl⟩, paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2⟩
+        exact ⟨.inl ⟨_, _, rfl⟩, paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2⟩
       · rename_i last
         simp only [Bool.and_eq_true, beq_iff_eq] at control
         unfold callArgsMatch at passed
         rw [last] at passed
         dsimp only at passed
-        exact ⟨⟨_, _, rfl⟩, paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2⟩
+        exact ⟨.inl ⟨_, _, rfl⟩, paired control.1.1.1 control.1.1.2 (Bool.and_eq_true_iff.1 passed).2⟩
       · cases control
     · dsimp only at control
       rw [Bool.and_eq_true] at control
@@ -117,6 +118,14 @@ theorem entering_reference {tc : TypeCells Ty} {val : Valuation} {prog : OwnProg
         simp only [Option.map_some, Option.getD_some, Body.boundNames, List.length_map, List.length_append] at names types
         omega
       · cases control
+    · obtain ⟨_, here, names, _⟩ := controlMatches_tail matched
+      obtain ⟨b, hb, _, _, rfl⟩ := nodeAt?_some ctx
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans here))
+      obtain rfl := Option.some.inj (code.symm.trans hb)
+      simp only [callArgsMatch] at passed
+      obtain ⟨_, _, holds⟩ := (Option.any_eq_true _ _).mp passed
+      obtain ⟨v, one, two, _⟩ := entry_pair names (Bool.and_eq_true_iff.1 holds).2 param
+      exact ⟨.inr ⟨_, rfl⟩, v, one, two⟩
 
 theorem entering_copies {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store} {act : ActId} {before : Nat → Option Store}

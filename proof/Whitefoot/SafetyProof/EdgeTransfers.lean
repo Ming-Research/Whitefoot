@@ -97,7 +97,7 @@ theorem return_occupancy {fn : SourceFn}
     FillsAt (callContinuation (R.setting src) (st.applyAll pre) info) post a2
       (FromCall (st.applyAll pre) info a1 a2 value args) := by
   cases returned with
-  | mk _ _ _ _ _ original _ _ _ _ _ _ _ params result into at_ taken ret _ _ _ _ =>
+  | mk _ _ _ _ _ original _ _ _ _ _ _ _ params result view into at_ taken ret _ _ _ _ _ =>
     have eq : original = st := Option.some.inj (at_.symm.trans state)
     subst original
     rw [listed] at into
@@ -153,7 +153,7 @@ theorem walked_return {w : Witness R} {env : Env} {start : EntryStart}
   have trace := walk.traced
   obtain ⟨_, v, _, input, _⟩ := know.covered _ _ _ (return_run (traced_run trace) returned)
   cases returned with
-  | mk _ _ pre post info original _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
+  | mk _ _ pre post info original _ _ _ _ _ _ _ params result view into at_ taken ret entry posts invs rest _ =>
     have eq : original = st := Option.some.inj (at_.symm.trans state)
     subst original
     obtain ⟨support, continuation, earlier, across, since, argsRow, selected⟩ :=
@@ -168,13 +168,18 @@ theorem walked_return {w : Witness R} {env : Env} {start : EntryStart}
     · intro alive lasts u given cov
       have source := steps.traced know trace sub name ((lasts.back across).back earlier)
       have values := support.apply know.laws (know.states _ _ state) formed taken (source st state)
-      exact argsRow.returned know.laws selected call cov (ret u given cov).1 (values u given cov)
+      have cut := argsRow.returned know.laws selected call cov (ret u given cov).1 (values u given cov)
         (cuts.returned _ _ _ _ sub trace name q a1 args a2 ended pre post info st into state taken
-          alive lasts values params result ret u given cov)
+          alive lasts values params result view ret u given cov)
+      exact ⟨cut.apart, fun r d h old new ty formal tracked cap root typed ver diff => by
+        obtain ⟨there, paths⟩ := cut.changed r d h old new ty formal tracked cap root typed ver diff
+        refine ⟨there, fun w value p path => ?_⟩
+        have kept := paths w value p path
+        exact ⟨kept.physical, kept.replacement⟩, cut.window⟩
     · rintro value (rfl | fills)
       · exact continuation
       obtain ⟨_, ⟨first, holds, cover, _⟩, _⟩ := (unplaced_kept rest ⟨v, input⟩).1
-      obtain ⟨kept, place, _⟩ := (ret first holds cover).1.1
+      obtain ⟨kept, place, _⟩ : a1.sameBut a2 := (ret first holds cover).1.1
       have edge := post_listed into state
       refine (argsRow.called know.laws call kept place).support know.laws
         (transfers_formed R src accepts know.reads _ _ _ edge) ?_ fills
@@ -209,8 +214,8 @@ theorem walked_return_of_points {w : Witness R} {env : Env} {start : EntryStart}
     track.before a a1 ∧ track.before a1 a2 ∧ track.before a2 b ∧
     ∀ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post →
       ActsSupport track.row act st pre a before ∧
-      ∀ u params result, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
-        CallReturned (R.setting src) (st.applyAll pre) info u a1 a2 params result →
+      ∀ u params result view, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
+        CallReturned (R.setting src) (st.applyAll pre) info u a1 { a2 with history := view } params result →
         ReturnCuts track.row (track.live a2) (st.applyAll pre) info u a1 a2 ∧
         ActsSupport track.row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
           (FromCall (st.applyAll pre) info a1 a2 result.held args) := by
@@ -220,7 +225,7 @@ theorem walked_return_of_points {w : Witness R} {env : Env} {start : EntryStart}
   intro pre info post into
   obtain ⟨support, compare, _, continuation⟩ := transfers pre info post into
   refine ⟨support, ?_⟩
-  intro u params result given cover _
+  intro u params result _ given cover _
   let t : FormalTracking := ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩
   have lasts : Lasting t.known t.used (t.live a2) a2 := fun _ d live => live.2 d
   refine ⟨compare _ lasts u given cover, continuation result.held (.inr ?_)⟩

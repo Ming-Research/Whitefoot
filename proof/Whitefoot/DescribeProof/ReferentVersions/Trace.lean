@@ -222,12 +222,12 @@ structure TraceCases (R : Reader) (src : SourceProgram) (s : StrandId) (id : Act
     R.CallEnded src s id ms p q a a1 args a2 →
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
     ResultEntry (R.setting src) info result →
-    PostconditionsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
-    InvariantsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+    PostconditionsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store view) →
+    InvariantsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store view) →
     ∀ b after, ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
       (FromCall (st.applyAll pre) info a1 a2 result.held args) after → (∃ v, after v) →
     (ActsSupport row id st pre a prior ∧
@@ -357,7 +357,7 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
     obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts formedCode state
     subst eq
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret entry posts invs rest =>
       rw [into] at made formed
       simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
       simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -366,7 +366,7 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
       have called := ((transfersExtend _ (R.derives src) laws).2.2.2.2.1 _ info grown formed.1.2).2
       have wf := acts_wellFormed laws called formed.2
       obtain ⟨⟨first, continuation⟩, since, call⟩ := cases_.returned _ _ _ _ sub trace before _ _ _ _ ended pre post info
-        st into at_ taken params result ret entry posts invs _ _ rest ⟨w, given⟩
+        st into at_ taken params result view ret entry posts invs _ _ rest ⟨w, given⟩
       have argsHeld := first.apply laws (states _ _ at_) formed.1.1 taken
         ((all _ earlier.newest).values alive (lasts.back since) st at_)
       have values := continuation.apply laws called formed.2 rest (call alive lasts argsHeld)

@@ -147,7 +147,7 @@ structure MomentSteps (R : Reader) (src : SourceProgram) (env : Env) (start : En
   reads : ∀ {u : Machine SourcePt} {xs} {st : Strand SourcePt} {g : Frame SourcePt},
     (u :: xs) <:+ (m :: prior) → u.strand? s = some st → g ∈ st.frames → g.readAct = g.act
   leaves : ∀ {u xs g st store events c}, CallRow R src prior s f.readAct u xs g st store events c →
-    u.record = true ∧ ∃ v, (v :: u :: xs) <:+ (m :: prior) ∧ stepBy (R.started src start received) env u s = some v
+    u.record = true ∧ u.unrecorded = u ∧ ∃ v, (v :: u :: xs) <:+ (m :: prior) ∧ stepBy (R.started src start received) env u s = some v
   running : ∀ {u : Machine SourcePt} {xs : List (Machine SourcePt)} {st : Strand SourcePt} {g : Frame SourcePt} {callers},
     u.strand? s = some st → st.mode = .run → st.frames = g :: callers →
     g.act = f.readAct → (u :: xs) <:+ (m :: prior) →
@@ -254,10 +254,10 @@ theorem moment_back_of_steps {m : Machine SourcePt} {prior : List (Machine Sourc
   by_cases exits : ∃ names rel next, c = .scopeExit names rel next
   · obtain ⟨names, rel, next, rfl⟩ := exits
     obtain ⟨rfl, rfl⟩ := what
-    obtain ⟨record, n1, sub, mine⟩ := h.leaves row
+    obtain ⟨record, bare, n1, sub, mine⟩ := h.leaves row
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     obtain ⟨st1, callers, found1, mode1, frames1, due1, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
-      exit_step record row.ready row.running row.row mine
+      exit_step record bare row.ready row.running row.row mine
     have owes : ∀ x ∈ rel, Pending.release (x.1.redirectBy strand.reach.redirect) x.2 ∈ st1.pending := fun x mem => by
       rw [due1]
       exact List.mem_map.mpr ⟨x, mem, rfl⟩
@@ -339,7 +339,8 @@ theorem moment_back {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     exact read_own (h.suffix ex sub) found mem
   · intro u xs g st store events c row
     obtain ⟨v, sub, step, _, _⟩ := left_by h ex ready arrives row
-    exact ⟨ExitHistory.recording (h.earlier ex row.before).source, v, sub, step⟩
+    exact ⟨ExitHistory.recording (h.earlier ex row.before).source,
+      SeqRun.ReachedOver.unrecorded (h.earlier ex row.before).source, v, sub, step⟩
   · intro u xs st g callers found mode frames own sub none_
     exact runs_since (R := w.realized src env start received) found mode frames own prior m ex h.landed sub ready.1 none_
   · intro n earlier g strand store events next n1 row sub
