@@ -212,6 +212,26 @@ theorem Stands.add_distinct {k : Kept} {m : Machine P} (h : k.Stands m.store)
   objects := once.objects
   strands := once.strands
 
+/-- Kept references contribute no handles. Distinctness on both sides
+turns equality of lookups into a permutation, preserving multiplicities. -/
+theorem Stands.handles {k : Kept} {m q : Machine P} (h : k.Stands m.store)
+    (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) (o : ObjId) :
+    (storeHandles q.store).count o = (storeHandles m.store).count o := by
+  have empty : (k.roots.flatMap fun x => x.2.handleList) = [] := by
+    apply List.flatMap_eq_nil_iff.mpr
+    rintro ⟨r, v⟩ mem
+    have ref := h.reference _ mem
+    cases v with
+    | owned => cases ref
+    | _ => rfl
+  have perm := (carries.symm.like once' (h.add_distinct once)).store.roots
+  have eq := (perm.flatMap_right (fun x => x.2.handleList)).count_eq o
+  change _ = ((m.store.roots ++ k.roots).flatMap fun x => x.2.handleList).count o at eq
+  rw [List.flatMap_append, empty, List.append_nil] at eq
+  exact eq
+
+#print axioms Stands.handles
+
 /-- The names in scope agree, and only the kept references are added. -/
 theorem Stands.relation {k : Kept} {m q : Machine P} {scope : Root → Prop} (h : k.Stands m.store)
     (apart : k.Unreached m.store scope) (carries : k.Carries m q) (once : m.Distinct) (once' : q.Distinct) :

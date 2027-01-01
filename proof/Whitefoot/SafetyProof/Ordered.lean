@@ -456,11 +456,27 @@ theorem Follows.chain {i : Input R} {sizes taken m xs} (h : i.Follows sizes take
   | start => exact .refl _
   | next _ _ edge ih => exact ih.tail edge
 
+/-- Renaming a root or reference preserves every occurrence of an owned handle. -/
+theorem statementHandles (c : SiteCode) (m : Machine SourcePt) :
+    storeHandles (m.asStatements c).store = storeHandles m.store := by
+  unfold Machine.asStatements
+  split
+  · rfl
+  · change storeHandles (m.store.renamed (viewNames m.running)) = storeHandles m.store
+    unfold storeHandles Store.renamed
+    rw [List.flatMap_map]
+    refine congrArg (List.flatMap · m.store.roots) ?_
+    funext x
+    obtain ⟨r, v⟩ := x
+    cases v <;> rfl
+
+#print axioms statementHandles
+
 open InOrder in
 theorem projectionReads (sizes : Extra) (m : Event) :
     SequentialArrivals.Reads (strand Point.own (stack d.nodes) (ofExtra sizes).number) m
       (InOrder.project (ofExtra sizes) d.nodes m) := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
+  refine ⟨fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
   · intro x o
     change (mode Point.own x.mode).begun o = x.mode.begun o
     cases x.mode <;> rfl
