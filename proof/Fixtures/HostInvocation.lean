@@ -1,3 +1,4 @@
+import Std.Data.HashSet
 import Fixtures.HostIdentities
 import Whitefoot.Prelude.ReaderCode
 import Cases
@@ -24,6 +25,9 @@ structure Answer where
   writes : List InputValue := []
 
 structure Frozen where
+  id : String
+  reading : Modules.Program
+  arrange : Conformance.Arrangement
   entry : List (String × InputValue)
   schedule : Array StepSource
   answers : Array Answer
@@ -101,6 +105,9 @@ def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mod
     (limit : Nat) (inputs : Inputs := {}) : IO Frozen := do
   let id := inv.id
   let b := inv.built
+  if let .replay f := mode then
+    unless f.id == id && f.reading == b.parts.raw && f.arrange == inv.arrange do
+      throw (IO.userError s!"{id}: invocation mismatch")
   let c ← checked id (inv.prepare inputs)
   let base := c.sites.base
   let probe := { c with sites := { c.sites with base := { base with params := captureParams base.params } } }
@@ -178,10 +185,33 @@ def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mod
   let _ ← checked id ((finish t.current order replies.toList).mapError reprStr)
   let code ← checked id (reported ids result)
   if let some f := saved then
+    unless f.steps == t.steps && f.repeated == t.repeated do
+      throw (IO.userError s!"{id}: tracking counts")
     unless code == f.exit do throw (IO.userError s!"{id}: reported exit mismatch")
-  return ⟨entry, schedule, answers, order, obs, code, t.steps, t.repeated⟩
+  return ⟨id, b.parts.raw, inv.arrange, entry, schedule, answers, order, obs, code, t.steps, t.repeated⟩
 
 def verify (inv : Invocation) (record : Frozen) : IO Frozen :=
   execute inv record.entry (.replay record) record.steps { hostOrder := record.order }
+
+/-- Only the final comparison takes a verdict. -/
+def compareExit (id : String) (expected : Int) (result : Frozen) : Except String Unit := do
+  unless result.id == id do throw s!"{id}: wrong case {result.id}"
+  unless expected == Int.ofNat result.exit.toNat do
+    throw s!"{id}: expected exit {expected}, got {result.exit}"
+
+/-- Both lists must be unique, including the manifest side. -/
+def coverage (cases : List Conformance.Case) (results : List String) : Except String Unit := do
+  let mut ids : Std.HashSet String := {}
+  for c in cases do
+    if c.kind == "run" then
+      if ids.contains c.id then throw s!"duplicate run case {c.id}"
+      ids := ids.insert c.id
+  let mut seen : Std.HashSet String := {}
+  for id in results do
+    if seen.contains id then throw s!"duplicate result {id}"
+    unless ids.contains id do throw s!"unexpected result {id}"
+    seen := seen.insert id
+  for c in cases do
+    if c.kind == "run" && !seen.contains c.id then throw s!"missing result {c.id}"
 
 end Kernel.HostReplay
