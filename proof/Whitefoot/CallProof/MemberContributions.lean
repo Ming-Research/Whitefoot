@@ -64,17 +64,20 @@ at member entry. The companion is another contribution of the same
 node and is needed only for the two length-dependent steps. -/
 theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
-    (free : ¬ Race (ms j).trace) {s : StrandId} {z : Strand SourcePt} {f : Fn T K}
+    {s : StrandId} {z : Strand SourcePt} {f : Fn T K}
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
     (qp : q ≤ p) (run : RunningFrame c env (ms q) s z fr) (first : fr.act = (y, 0))
     (at_ : AtNode prog r fr.point fn i f b)
     (C : ContributionAt prog r view ms j q g fr k.index fn i b X arg whole)
     (route : Route (r.states fn i).tc whole l)
-    (start : RouteAtStart prog r view ms j q g fr k.index fn i b arg whole l) :
+    (start : RouteAtStart prog r view ms j q g fr k.index fn i b arg whole l)
+    {later : Store} {write : Bool}
+    (hit : Hit (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall later fr.act)
+      fr.act (r.targets (ms q) fr) write a.place l.duringCall) :
     CutGrounds view ms p j g y k a.place (r.states fn i).tc (r.val (ms q) fr)
       (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l) := by
-  obtain ⟨held, target, ⟨_, selected⟩, lengths⟩ := start
+  obtain ⟨held, target, ⟨actual, selected⟩, lengths⟩ := start
   have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
   have same : walkBase (ms (j + 1)).store fr.act (r.targets (ms q) fr) l =
       walkBase (ms q).store fr.act (r.targets (ms q) fr) l := by
@@ -91,16 +94,37 @@ theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
   · obtain ⟨_, _, _, _, _, listed, _, _, together⟩ := C.reading
     have before := R.initial_walk I.rows L qp run first at_ (C.named f) C.root C.resolved
       (.inl rfl) C.held C.target selected
-    have launch : LaunchingAt c env (ms j) g :=
-      ⟨L.begins.begins.running.1, free, _, _, _, _, L.site⟩
-    have nf := (I.spared _ _ launch).2 _ _ _ _ _ ⟨_, listed.mem, listed.resolved⟩ listed.named listed.value
-      listed.stands listed.selected
-    refine listed.base together route held target selected before ?_ here cut
-    unfold Sel.inFrozen at nf ⊢
-    have storage := (together.path _ before).1
-    simp only [id_eq] at storage
-    rw [← storage, view.frozen]
-    exact nf
+    obtain ⟨lastSel, lastHit, over⟩ := hit
+    have nd : .deref ∉ walkSteps l := by
+      have plain := route.plain (R.parts fn f b i X.path whole at_.fn at_.body (C.named f) C.resolved).1
+      cases l with
+      | path => exact deref_during plain
+      | cover => exact deref_during (fun h => plain (List.mem_append_right _ h))
+    have laterWalk : (walkSteps l).foldl (ovStep (r.states fn i).tc (r.val (ms q) fr)
+        ((ms q).store.recall later fr.act))
+        (walkBase (ms (j + 1)).store fr.act (r.targets (ms q) fr) l) = some lastSel := by
+      rw [same]
+      cases l with
+      | cover => exact lastHit
+      | path path =>
+        simp only [walkBase]
+        rw [← rootSel_recall (ms q).store later fr.act path.root]
+        exact lastHit
+    have nc := no_cross passed.unfrozen nd laterWalk (over_accessed over)
+    have nf := (ov_frozen_covers covers).symm.trans passed.unfrozen
+    rcases route with rfl | word
+    · exact listed.base together (.inl rfl) held target selected before
+        (cut_ordinary (actual := actual) nd nc nf cut (walk_selected selected)) here cut
+    · obtain ⟨p, early⟩ := Route.word_start word held target selected nd laterWalk
+      have launchWord := R.initial_walk I.rows L qp run first at_ (C.named f) C.root C.resolved
+        (.inr word) C.held C.target early
+      obtain ⟨wl, mem, ws, seen, agree⟩ := together.words l word _ launchWord
+      obtain ⟨z, hz, eq⟩ := agree.point (write := false) (z := p) (List.mem_singleton.mpr rfl)
+      have coversWord := cut_storage (sel := .one p) nd cut (walk_selected early)
+        (cut_ordinary (actual := .one p) nd nc nf cut (walk_selected early))
+      exact ⟨_, listed.mem, listed.external, _, _, _, _, listed.resolved, listed.named,
+        listed.value, listed.stands, listed.selected,
+        .inr ⟨p, (listed.word mem ⟨ws, seen, z, hz, eq.symm⟩).1, coversWord⟩⟩
   · intro needs
     obtain ⟨plain, nd, valid, _, _, D, names⟩ := lengths h step here needs
     have root := (ov_covers_iff.mp covers).1
@@ -137,7 +161,7 @@ theorem MemberInputs.listed_contribution (I : MemberInputs c env r J view ms p)
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k d := by
   have path : Route (r.states fn i).tc whole l := route.imp_right And.right
   have tp := Nat.le_of_lt lt
-  have grounds := I.cutGrounds (a := a) R L free passed refers (Nat.le_trans qu (Nat.le_trans ut tp)) run first at_ C path start
+  have grounds := I.cutGrounds (a := a) R L passed refers (Nat.le_trans qu (Nat.le_trans ut tp)) run first at_ C path start hit
   have found := I.member_hit R cut lt made named history L ys fresh outer from_ passed refers free
     qu ut run live first at_ (C.named f) C.root C.resolved path C.held C.target grounds hit
   obtain ⟨_, _, _, _, _, listed, ordinary, writes, together⟩ := C.reading

@@ -47,14 +47,16 @@ theorem _root_.Kernel.LaunchReading.reflects_cover {P : Type} (view : LaunchRead
     exact absurd overlap (Bool.eq_false_iff.mp (ov_below_apart b [] is [] (Nat.ne_of_lt (Nat.lt_succ_self i))))
 
 /-- A non-private entry and its actual selection. The selection may be
-an empty range. The place is a machine ancestor of its base or sole place. -/
+an empty range. The cut is over the base, the sole place, or a word
+read on the way to the selection before crossing a handle. -/
 def ListedBase (r : LaunchReading SourcePt Q T) (m : Machine SourcePt) (g : Frame SourcePt)
     (k : Nat) (w : Place) : Prop :=
   ∃ u ∈ ((r.views g.point).member k).accesses, u.own = false ∧
     ∃ q loc val sel, u.place = some q ∧ r.loc g.point q = some loc ∧ r.value m g k q val ∧
       r.Stands m g val loc.duringCall ∧
       loc.duringCall.select (r.cells g.point) val (r.store m g) g.act (r.targets m g) = some sel ∧
-      w.covers (r.place g.point g.act sel.storage) = true
+      (w.covers (r.place g.point g.act sel.storage) = true ∨
+        ∃ word, (launchDenotes r m g).words k q word ∧ w.covers word = true)
 
 /-- Any cut through one storage is above the resulting selection,
 including the base of an empty range, when the result is ordinary. -/
@@ -87,10 +89,10 @@ theorem ListedBase.of_cut {m : Machine SourcePt} {i index : Nat} {w : Place}
     (same : r.place g.point g.act sel.storage = actual.storage) (nf : actual.inFrozen = false) :
     ListedBase r m g index w :=
   ⟨u, mem, external, q, loc, v, sel, place, named, value, stands, selected,
-    same.symm ▸ cut_storage nd cut walk nf⟩
+    .inl (same.symm ▸ cut_storage nd cut walk nf)⟩
 
 theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
-    (grounds : LaunchGroundsAt J r (ms j) g)
+    (grounds : LaunchGroundsAt J r (ms j) g) (spared : WritesSpareWordsAt r (ms j) g)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (R : MemberLaunch c env ms p j st g members cells next z l)
     (ne : k.index ≠ l.index) {w : Place} (base : ListedBase r (ms j) g k.index w)
@@ -108,6 +110,13 @@ theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
   · simp [pairOk, un, vn, hw, ordinary, uq, unknown] at pair
   simp [pairOk, un, vn, hw, ordinary, uq, vb] at pair
   have back := proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary uq vb (backs u hu v hv)
+  rcases under with under | ⟨word, read, covered⟩
+  case inr =>
+    have clear := word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
+      valid ne read ht ⟨v, hv, vn, vb, hw⟩ pair back
+    have apart := ov_unfrozen_right nf (ov_clear_covers clear (ov_covers_refl word) cd)
+    exact Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp apart
+      (Bool.or_eq_true_iff.mpr (.inr (ov_covers_trans over covered)))
   obtain ⟨listed, loc', val', name', value', stands', sel, selected', place, mem, rfl⟩ := ht
   have lists : (r.views g.point).Lists k.index q := ⟨u, hu, uq⟩
   have apart : x.Apart sel := by

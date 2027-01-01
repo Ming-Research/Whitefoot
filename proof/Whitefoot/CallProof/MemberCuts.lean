@@ -100,8 +100,99 @@ theorem ListedSelection.base {view : LaunchReading SourcePt Q T} {m : Machine So
     (at_ : (walkSteps l)[i]? = some step)
     (cut : ((walkSteps l).take i).foldl (ovStep tc val S) (walkBase S act tg l) = some (.one w)) :
     ListedBase view m g k w := by
-  refine ⟨u, H.mem, H.external, q, loc, v, sel, H.resolved, H.named, H.value, H.stands, H.selected, ?_⟩
+  refine ⟨u, H.mem, H.external, q, loc, v, sel, H.resolved, H.named, H.value, H.stands, H.selected, .inl ?_⟩
   rw [(same.path actual before).1]
   exact route.storage held target selected nf at_ cut
+
+
+/-- A successful read of a descriptor in the later store requires a
+single owner. Its prefix has the same kind at entry, even if an offset
+selects a different slot. -/
+private theorem word_at_start {ss ws : List (StepR T)} {start : Option Sel}
+    {E : Store} {x : Sel} (mem : ws ∈ positionSteps tc ss)
+    (nd : .deref ∉ stepsDuringCall ws)
+    (prefixes : ∀ n, n < ss.length → ∃ z, (ss.take n).foldl (ovStep tc val S) start = some z)
+    (hit : (stepsDuringCall ws).foldl (ovStep tc val E) start = some x) :
+    ∃ p, (stepsDuringCall ws).foldl (ovStep tc val S) start = some (.one p) := by
+  obtain ⟨k, a, d, at_, hd, rfl⟩ := ViewsProof.mem_positionSteps.mp mem
+  have same : stepsDuringCall (ss.take k ++ [.measure d]) = ss.take k ++ [.measure d] :=
+    during_append (List.cons_ne_nil _ []) _
+  rw [same] at nd hit ⊢
+  obtain ⟨z, early⟩ := prefixes k (List.getElem?_eq_some_iff.mp at_).1
+  rw [List.foldl_append] at hit ⊢
+  rw [early]
+  cases start with
+  | none => rw [ov_none] at early; cases early
+  | some u =>
+    have plain : .deref ∉ ss.take k := fun h => nd (List.mem_append_left _ h)
+    cases late : (ss.take k).foldl (ovStep tc val E) (some u) with
+    | none => rw [late] at hit; cases hit
+    | some b =>
+      rw [late] at hit
+      have kind := (RowComparison.walk_kind plain early).trans (RowComparison.walk_kind plain late).symm
+      cases b with
+      | one p =>
+        cases z with
+        | one q => exact ⟨q.below [d], rfl⟩
+        | elems => cases kind
+      | elems base es =>
+        change selStep tc val E (.elems base es) (.measure d) = some x at hit
+        simp [selStep, (ViewsProof.word_index hd).2] at hit
+
+omit [DecidableEq T] in
+private theorem wide_prefix {ss : List (StepR T)} {start : Option Sel} {x : Sel}
+    (walk : (stepsDuringCall ss).foldl (ovStep tc val S) start = some x)
+    (n : Nat) (lt : n < ss.length) : ∃ z, (ss.take n).foldl (ovStep tc val S) start = some z := by
+  have ne : ss.drop n ≠ [] := fun h => by have := List.drop_eq_nil_iff.mp h; omega
+  rw [← List.take_append_drop n ss, during_append ne, List.foldl_append] at walk
+  cases h : (ss.take n).foldl (ovStep tc val S) start with
+  | some z => exact ⟨z, rfl⟩
+  | none => rw [h, ov_none] at walk; cases walk
+
+theorem walk_selected (sel : l.duringCall.select tc val S act tg = some actual) :
+    (walkSteps l).foldl (ovStep tc val S) (walkBase S act tg l) = some actual := by
+  cases l <;> exact sel
+
+theorem Route.word_start {E : Store} {x : Sel} (mem : l ∈ whole.positionReads tc)
+    (held : whole.duringCall.heldAt tc val S act tg = true)
+    (target : whole.duringCall.targetHeld tc val S act tg = true)
+    (selected : whole.duringCall.select tc val S act tg = some actual)
+    (nd : .deref ∉ walkSteps l)
+    (hit : (walkSteps l).foldl (ovStep tc val E) (walkBase S act tg l) = some x) :
+    ∃ p, l.duringCall.select tc val S act tg = some (.one p) := by
+  cases whole with
+  | path a =>
+    obtain ⟨ws, word, rfl⟩ := List.mem_map.mp mem
+    exact word_at_start (val := val) (E := E) (start := rootSel S act a.root) word nd
+      (wide_prefix (S := S) (x := actual) selected) hit
+  | cover a t ss m =>
+    rcases List.mem_append.mp mem with front | back
+    · obtain ⟨ws, word, rfl⟩ := List.mem_map.mp front
+      exact word_at_start (val := val) (S := S) (E := E) (start := rootSel S act a.root) word nd
+        (fun n _ => ViewsProof.selected_at_cut (ViewsProof.cut_of_held held target selected n)) hit
+    · obtain ⟨ws, word, rfl⟩ := List.mem_map.mp back
+      exact word_at_start (val := val) (E := E) (start := tg t) word nd
+        (wide_prefix (S := S) (x := actual) selected) hit
+
+omit [DecidableEq T] in
+/-- The actual access has an ordinary root. The part of its route
+after this cut therefore contains no crossing. -/
+theorem cut_ordinary {ss : List (StepR T)} {start : Option Sel}
+    (nd : .deref ∉ ss) (nc : .content ∉ ss) (nf : w.root.isFrozen = false)
+    (cut : (ss.take i).foldl (ovStep tc val S) start = some (.one w))
+    (finish : ss.foldl (ovStep tc val S) start = some actual) : actual.inFrozen = false := by
+  rw [← List.take_append_drop i ss, List.foldl_append, cut] at finish
+  have roots : (Sel.one w).RootsIn (fun r => r.isFrozen = false) := by
+    constructor
+    · intro p hp
+      cases List.mem_singleton.mp hp
+      exact nf
+    · intro b hb
+      cases hb
+  have kept := fold_roots roots (fun h => nd (List.mem_of_mem_drop h)) finish
+    (fun h => False.elim (nc (List.mem_of_mem_drop h)))
+  cases actual with
+  | one p => exact kept.1 p List.mem_cons_self
+  | elems b es => exact kept.2 b rfl
 
 end Kernel.CallProof
