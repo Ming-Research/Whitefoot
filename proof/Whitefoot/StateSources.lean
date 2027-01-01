@@ -132,6 +132,36 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
       | none => st
   | none => st
 
+/-- Arithmetic over values of this state. Reading it requires no store,
+including the store of a named constant. -/
+def scalarInput (σ : StateSetting) : Term → Bool
+  | .lit .. => true
+  | .name x => (σ.constant x).isNone
+  | .add a b | .sub a b | .mul a b => scalarInput σ a && scalarInput σ b
+  | _ => false
+
+/-- Plain comparisons available before the row applies. -/
+def productBounds (st : State σ) : List Rel :=
+  (st.facts.filter (·.plain)).filterMap fun f =>
+    match f.stated with
+    | .rel (.cmp op a b) =>
+      if scalarInput σ a && scalarInput σ b then some (.cmp op a b) else none
+    | _ => none
+
+/-- OP-17 gives the exact product an affine result fact when a factor
+has a singleton interval. Ask for both bounds before adding the result. -/
+def fixedFactor (st : State σ) (r x : String) : Option Int :=
+  if r != "*" then none else
+    let fs := st.productBounds
+    match σ.theorySup fs (.name x), σ.theorySup fs (.sub (.lit 128 true 0) (.name x)) with
+    | some hi, some neg => if hi == -neg then some hi else none
+    | _, _ => none
+
+def rowOperand (st : State σ) (r x : String) : Term :=
+  match st.fixedFactor r x with
+  | some z => .lit 128 true z
+  | none => st.termOf x
+
 -- spec STATE-2 b9a36ec5455ea8a4
 -- spec STATE-3 615ddf22e2e33a95
 /-- An application of an operation table row, its result named `name`, at
@@ -151,8 +181,9 @@ def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
   match same with
   | some m => st.alias name m.name
   | none =>
+    let terms := args.map (st.rowOperand r)
     let st := st.addValue name (.row r args) ty
-    (σ.rowFacts r (args.map st.termOf) (.name name)).zipIdx.foldl
+    (σ.rowFacts r terms (.name name)).zipIdx.foldl
       (fun st (f, i) => st.addFact s!"{name}:row{i}" [] (.rel f) .row) st
 
 -- spec STATE-2 d7ebf074b0e86428

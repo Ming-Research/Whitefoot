@@ -354,13 +354,13 @@ structure RowSpec (st : State σ) (name r : String) (args : List String) (ty : �
   facts : ∀ f ∈ T.facts, f ∈ st.facts ∨
     ((⟨name, .val (.row r (args.map st.canon)), ty⟩ : SNode σ) ∈ T.nodes ∧
       (f.stated ∈ typeFacts σ name ty ∨
-        ∃ rel ∈ σ.rowFacts r ((args.map st.canon).map T.termOf) (.name name),
+        ∃ rel ∈ σ.rowFacts r ((args.map st.canon).map (st.rowOperand r)) (.name name),
           f.stated = .rel rel ∧ f.source = .row))
 
 theorem rowSpec_of_rels {st : State σ} {name r : String} {args : List String} {ty : σ.Ty} {T : State σ}
     (hhas : st.has name = false) (hne : ∀ x, name ≠ entryVerName x)
     (h : RelsAdded (st.addValue name (.row r (args.map st.canon)) ty)
-      (σ.rowFacts r ((args.map st.canon).map (st.addValue name (.row r (args.map st.canon)) ty).termOf)
+      (σ.rowFacts r ((args.map st.canon).map (st.rowOperand r))
         (.name name)).zipIdx .row T) : RowSpec st name r args ty T := by
   refine ⟨(addValue_kept st name _ ty hne).trans h.kept, fun f hf => ?_⟩
   have hm : (⟨name, .val (.row r (args.map st.canon)), ty⟩ : SNode σ) ∈ T.nodes := by
@@ -371,7 +371,6 @@ theorem rowSpec_of_rels {st : State σ} {name r : String} {args : List String} {
     · exact Or.inl h1
     · exact Or.inr ⟨hm, Or.inl h1⟩
   · refine Or.inr ⟨hm, Or.inr ⟨rel, ?_, h1, h2⟩⟩
-    rw [termOf_of_nodes h.nodes h.aliases]
     exact mem_of_mem_zipIdx hi
 
 theorem applyRow_spec (st : State σ) (name r : String) (args : List String) (ty : σ.Ty)
@@ -386,12 +385,13 @@ theorem applyRow_spec (st : State σ) (name r : String) (args : List String) (ty
   · exact rowSpec_of_rels hhas hne (foldl_relsAdded (src := .row) (fun s r i => ⟨_, rfl⟩) _ _)
 
 /-- The operands' terms have the values the row reads. -/
-theorem mapM_termOf {st : State σ} {f : RelFrame σ.toRelSetting} {memo : List (String × Option Held)} :
+theorem mapM_operand {operand : String → Term} {f : RelFrame σ.toRelSetting}
+    {memo : List (String × Option Held)} :
     ∀ (xs : List String) (ws : List Owned),
       (∀ y ∈ xs, ∀ w, contentValue memo y = some w →
-        evalVal σ.toRelSetting f (st.termOf y) = some (Val.ofOwned w)) →
+        evalVal σ.toRelSetting f (operand y) = some (Val.ofOwned w)) →
       xs.mapM (contentValue memo) = some ws →
-      (xs.map st.termOf).mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned)
+      (xs.map operand).mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned)
   | [], ws, _, h => by
     have hw : [] = ws := by simpa using h
     subst hw
@@ -406,7 +406,7 @@ theorem mapM_termOf {st : State σ} {f : RelFrame σ.toRelSetting} {memo : List 
       | some ws' =>
         have hw : w :: ws' = ws := by simpa [h1, h2] using h
         subst hw
-        have ih := mapM_termOf xs ws' (fun y hy => hx y (List.mem_cons_of_mem _ hy)) h2
+        have ih := mapM_operand xs ws' (fun y hy => hx y (List.mem_cons_of_mem _ hy)) h2
         have h3 := hx x List.mem_cons_self w h1
         rw [List.map_cons, List.mapM_cons]
         simp only [h3, ih]
@@ -445,6 +445,73 @@ theorem sameOperands_content (hl : StateLaws σ) {g : String → Option Owned} {
       first
       | (simp [ha, hb]; done)
       | (simp [ha, hb]; exact hl.row_commutes r _ _ hc)
+
+/-- Arithmetic over state values alone gives the same answer with empty
+stores. A row's coverage does not assume a store of folded constants. -/
+private theorem scalar_input (f : RelFrame σ.toRelSetting) :
+    ∀ t, State.scalarInput σ t = true →
+      evalVal σ.toRelSetting { f with entry := {}, now := {} } t = evalVal σ.toRelSetting f t
+  | .lit .., _ => rfl
+  | .name x, h => by
+    have none : σ.constant x = none := Option.isNone_iff_eq_none.mp h
+    simp only [evalVal, RelFrame.lookup, constRead, none]
+  | .add a b, h | .sub a b, h | .mul a b, h => by
+    simp only [State.scalarInput, Bool.and_eq_true] at h
+    rw [evalVal, evalVal σ.toRelSetting f, scalar_input f a h.1, scalar_input f b h.2]
+  | .flt .., h | .field .., h | .payload .., h | .index .., h | .entry .., h
+  | .measure .., h | .row .., h | .deref .., h => by cases h
+
+private theorem fixedFactor_value (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
+    {v : SValuation} {n : SNode σ} {sv : SVal} {w : Owned} {r : String} {z : Int}
+    (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (hn : n ∈ st.nodes) (hk : n.kind = .val sv)
+    (content : contentIn (evalAll σ v st) n.name = some (.owned w))
+    (fixed : st.fixedFactor r n.name = some z) : Val.ofOwned w = .int z := by
+  let fr := frameOf σ st (evalAll σ v st) {} {} a.history
+  have constants : ConstantsRead σ.toRelSetting fr := by
+    apply Bounds.constants_read hw
+    intro x ty k _
+    exact ⟨rfl, fun _ _ _ bad => by cases bad⟩
+  have truth : ∀ p ∈ st.productBounds, evalRel σ.toRelSetting fr p = some true := by
+    intro p hp
+    obtain ⟨fact, hf, e⟩ := List.mem_filterMap.mp hp
+    obtain ⟨mem, plain⟩ := List.mem_filter.mp hf
+    obtain ⟨cond, route⟩ := Bool.and_eq_true_iff.mp plain
+    have holds := (hc.2.2.2.2 fact mem (by rw [List.isEmpty_iff.mp cond]; rfl)).1
+      (by unfold Fact.Selected; rw [Option.isNone_iff_eq_none.mp route]; trivial)
+    split at e
+    · rename_i op x y eq
+      split at e
+      · rename_i both
+        cases e
+        rw [eq] at holds
+        let old := frameOf σ st (evalAll σ v st) a.entry a.store a.history
+        obtain ⟨hx, hy⟩ := Bool.and_eq_true_iff.mp both
+        change evalRel σ.toRelSetting { old with entry := {}, now := {} } (.cmp op x y) = _
+        rw [evalRel, scalar_input old x hx, scalar_input old y hy]
+        exact holds
+      · cases e
+    · cases e
+  unfold State.fixedFactor at fixed
+  split at fixed
+  · cases fixed
+  split at fixed
+  · rename_i hi neg upper lower
+    split at fixed
+    · rename_i same
+      cases fixed
+      have up := hl.sup_holds _ _ _ fr constants upper truth
+      have lo := hl.sup_holds _ _ _ fr constants lower truth
+      have val : evalVal σ.toRelSetting fr (.name n.name) = some (Val.ofOwned w) :=
+        evalVal_node hw hn hk content {} {} a.history
+      have he := eq_of_beq same
+      cases h : Val.ofOwned w with
+      | other obj => simp [evalRel, val, h] at up
+      | int k =>
+        simp [evalRel, val, h, evalVal, Cmp.eval, Val.asInt] at up lo
+        congr 1
+        omega
+    · cases fixed
+  · cases fixed
 
 theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name r : String} {args : List String} {ty : σ.Ty} (hw : st.WellFormed = true)
@@ -485,13 +552,25 @@ theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {
         rw [hz] at hcont'
         have hh : Held.owned z = h0 := Option.some.inj hcont'
         subst hh
-        refine hl.row_facts r _ (.name name) ws z _ hz (mapM_termOf _ ws ?_ (operandValues_some _ ws hws).1)
+        refine hl.row_facts r _ (.name name) ws z _ hz (mapM_operand _ ws ?_ (operandValues_some _ ws hws).1)
           (evalVal_node hw' hm rfl hh0 a'.entry a'.store a'.history) rel hrel
         intro y hy w hyw
         obtain ⟨x, hxm, rfl⟩ := List.mem_map.1 hy
         obtain ⟨n, hnm, hname, sv, hk⟩ := isVal_mem (List.all_eq_true.1 hargs x hxm)
         rw [← hname] at hyw ⊢
-        exact evalVal_termOf hw' (hsub n hnm) hk (contentValue_some hyw) a'.entry a'.store a'.history
+        have old := (content_sub v hw hw' hsub n hnm).symm.trans (contentValue_some hyw)
+        unfold State.rowOperand
+        split
+        · rename_i fixed
+          have eq := fixedFactor_value hl hw hc hnm hk old fixed
+          rw [eq]
+          rfl
+        · have same : T.termOf n.name = st.termOf n.name := by
+            unfold State.termOf
+            rw [wf_canon hw' _ (hsub n hnm), wf_canon hw _ hnm,
+              node?_of_mem (wf_parts hw').1 (hsub n hnm), node?_of_mem (wf_parts hw).1 hnm]
+          rw [← same]
+          exact evalVal_termOf hw' (hsub n hnm) hk (contentValue_some hyw) a'.entry a'.store a'.history
 
 /-! ### A measure's read -/
 

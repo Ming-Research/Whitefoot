@@ -4791,4 +4791,27 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
       exact ⟨hmem, hcon⟩
     · cases hf
 
+namespace StateProof.Bounds
+
+variable {σ : StateSetting} {v : SValuation} {entry now : Store} {history : σ.History}
+
+theorem no_const {s : State σ} (hw : s.WellFormed = true) {y : String} (h : (σ.constant y).isSome = true) :
+    s.has y = false := by
+  cases hh : s.has y
+  · rfl
+  · obtain ⟨n, hn, e⟩ := node_of_has hh
+    have h1 := (wf_parts hw).2.2.1 n hn
+    rw [e] at h1
+    rw [Option.isNone_iff_eq_none.1 h1] at h
+    cases h
+
+theorem constants_read {s : State σ} (hw : s.WellFormed = true)
+    (hc : ConstantsInStore σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now history)) :
+    ConstantsRead σ.toRelSetting (frameOf σ s (evalAll σ v s) entry now history) := by
+  refine ⟨hc, fun x hx => ⟨rfl, ?_⟩⟩
+  rw [frame_lookup _ _ _ _ (wf_parts hw).1, node?_none_of_has (no_const hw hx)]
+  rfl
+
+end StateProof.Bounds
+
 end Kernel

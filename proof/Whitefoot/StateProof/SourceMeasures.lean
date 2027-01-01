@@ -16,12 +16,12 @@ variable {σ : StateSetting}
 namespace NoDemand
 
 private theorem row_empty (st : State σ) (args : List String) (op x : String) (r : Rel)
-    (mem : r ∈ exactRowFacts op (args.map st.termOf) (.name x)) :
+    (mem : r ∈ exactRowFacts op (args.map (st.rowOperand op)) (.name x)) :
     r.valueMeasures = [] := by
   match args with
   | [a,b] =>
     simp only [List.map_cons, List.map_nil] at mem
-    unfold State.termOf at mem
+    unfold State.rowOperand State.termOf at mem
     repeat' split at mem
     all_goals
       unfold exactRowFacts at mem

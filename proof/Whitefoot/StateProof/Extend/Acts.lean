@@ -535,11 +535,14 @@ theorem applyRow_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name r : St
       hn.node (fun y hy => has_of_isVal (hargs y hy)) hk
     have hname : (st.addValue name (.row r (args.map st.canon)) ty).isVal name = true := addValue_isVal hn.value
     generalize st.addValue name (.row r (args.map st.canon)) ty = S at h1 hname ⊢
-    have hterm : ∀ t ∈ (args.map st.canon).map S.termOf, ValueTerm S t := by
+    have hterm : ∀ t ∈ (args.map st.canon).map (st.rowOperand r), ValueTerm S t := by
       intro t ht
       obtain ⟨y, hy, he⟩ := List.mem_map.1 ht
       rw [← he]
-      exact termOf_value_ok h1.2 (h1.1.adds.kept.isVal (hargs y hy))
+      unfold State.rowOperand
+      split
+      · exact lit_ok _ _ _ _
+      · exact (termOf_value_ok w (hargs y hy)).mono h1.1.adds.kept
     refine h1.trans (addRels_wf h1.2 (fun i => s!"{name}:row{i}") .row fun rel hrel => ⟨?_, fun y hy => ?_⟩).quiet
     · exact hl.row_facts_stable _ _ _ (List.all_eq_true.2 fun t ht => (hterm t ht).stable) rfl rel hrel
     · rcases hl.row_facts_names _ _ _ rel hrel y hy with h | h
