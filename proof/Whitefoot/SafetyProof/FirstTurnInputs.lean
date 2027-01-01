@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SitePoints
+import Whitefoot.StateProof.AlikeViews
 public import Whitefoot.SafetyProof.EntryPaths
 public import Whitefoot.SafetyProof.MemberAttempt
 public import Whitefoot.SafetyProof.FirstStop
@@ -190,5 +191,89 @@ theorem FirstCut.modelsAfter (c : FirstCut w src start received env m b y k row)
     cut.wf.wellFormed, _, cut.covered, cut.stores⟩
 
 #print axioms FirstCut.modelsAfter
+
+private theorem sameRunElements {σ : StateSetting} {s t : State σ}
+    (diff : FactsDiffer s t) (z : SValuation) (base : PathBase) :
+    runElements t (evalAll σ z t) base = runElements s (evalAll σ z s) base := by
+  rw [diff.evalAll_eq z]
+  obtain ⟨_, rfl⟩ := diff.1
+  rfl
+
+/-- Read evaluated operands on the member's edge, including a subscript
+whose base and index were fixed before the remaining actions. -/
+theorem FirstCut.readingsAfter (c : FirstCut w src start received env m b y k row)
+    {st : SiteState ctx.src} {pre post : List (Act (siteStateSetting ctx.src))}
+    {pt : SPt} {table : List RowEntry} {alive : String → Prop}
+    {finish : ArrivalAt (siteStateSetting ctx.src)} {out : SValuation → Prop}
+    (reads : SiteReads ctx.src ctx.prm bound) (rules : SiteRules ctx.src)
+    (hf : ctx.f ∈ ctx.src.fns)
+    (starts : ∀ sig, (siteStateParams ctx.src ctx.prm).entry ctx.f = some sig → sig.formed = true)
+    (formed : PointsFormed (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]))
+      (siteJudge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) D)
+    (edge : SiteEdges.SiteEdge ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member]) D pt st (pre ++ post))
+    (initial : SitePoint table alive st a prior v)
+    (ran : SiteSteps.SiteEdge table c.f.act st pre a { finish with store := c.t } prior out)
+    {ordinary : SiteState ctx.src} {held : SValuation → Prop}
+    (beside : SiteBeside held out ordinary (siteActs st pre) { finish with store := c.t })
+    (fn : pt.fn = c.f.point.fn) (pos : pt.pos = c.f.point.pos) :
+    ∃ z, held z ∧ CoversUnder _ ordinary { finish with store := c.t } z ∧ KeepsInputs st v z ∧
+      ∀ val : CutValuation w src start received env m b y k, val _ c pt = z →
+      (∀ (d : OperationInput ctx), d.point = pt → d.here = siteActs st pre →
+        d.LocalModel (val _ c d.point) ∧
+        ∀ name targs ws, c.operationAt ctx name targs ws → rowKeyParts d.r = (name, targs) → d.ws = ws →
+          (∀ u x, (u, x) ∈ d.args.zip d.ws → OperandHolds _ ordinary z u (.owned x)) →
+          c.argumentsAt val d) ∧
+      (∀ (d : RangeInput ctx), d.point = pt → d.here = siteActs st pre →
+        d.toAct.LocalModel (val _ c d.point) ∧
+        ∀ form, c.formsRange ctx form d.node d.ws → form.Selects d.selector →
+          (∀ u x, (u, x) ∈ d.selector.positions.zip d.ws → OperandHolds _ ordinary z u (.owned x)) →
+          c.rangeAt val d form) ∧
+      (∀ (d : ActInput ctx), d.point = pt → siteActs d.start d.pre = siteActs st pre →
+        d.LocalModel (val _ c d.point) ∧
+        ∀ names, PastRun _ ordinary z d.act names →
+          (∃ init last, d.pre = init ++ [last] ∧ names.any last.gives = true) →
+          (∀ act ∈ d.rest, ∀ n ∈ names, act.gives n = false) →
+          UndefinedBefore _ (siteActs d.start d.pre) (val _ c d.point) d.pre d.rest d.act) := by
+  obtain ⟨z, point, keep, _, ops, ranges, acts⟩ :=
+    c.modelsAfter reads rules hf starts formed edge initial ran
+  obtain ⟨input, cover⟩ := beside.beside.left z point.measured.input point.measured.covered
+  refine ⟨z, input, cover, keep, ?_⟩
+  have diff := beside.beside.differ.facts
+  have operand : ∀ u x, OperandHolds _ ordinary z u x → OperandHolds _ (siteActs st pre) z u x := by
+    intro u x h
+    unfold OperandHolds at h ⊢
+    rw [diff.evalAll_eq z, diff.canon, diff.tyOf]
+    exact h
+  intro val chosen
+  refine ⟨?_, ?_, ?_⟩
+  · intro d atPoint eq
+    refine ⟨by rw [atPoint, chosen]; exact ops d eq, ?_⟩
+    intro name targs ws here key values args
+    apply FirstCut.operationAt.arguments (val := val) here d key values
+       ((congrArg SPt.fn atPoint).trans fn) ((congrArg SPt.pos atPoint).trans pos)
+    intro u x mem
+    rw [atPoint, chosen, eq]
+    exact operand _ _ (args u x mem)
+  · intro d atPoint eq
+    refine ⟨by rw [atPoint, chosen]; exact ranges d eq, ?_⟩
+    intro form here sel args
+    refine ⟨?_, (congrArg SPt.fn atPoint).trans fn, (congrArg SPt.pos atPoint).trans pos, sel, here⟩
+    intro u x mem
+    rw [atPoint, chosen, eq]
+    exact operand _ _ (args u x mem)
+  · intro d atPoint eq
+    rw [atPoint, chosen]
+    refine ⟨acts d eq, ?_⟩
+    intro names past last stable
+    refine Or.inr ⟨names, ?_, last, stable⟩
+    rw [eq]
+    obtain ⟨path, i, rest, es, index, place, steps, named, run, elems, value, bound⟩ := past
+    refine ⟨path, i, rest, es, index, place, steps, named, ?_, ?_, operand _ _ value, bound⟩
+    · rw [diff.startsInRun]
+      exact run
+    · rw [sameRunElements diff]
+      exact elems
+
+#print axioms FirstCut.readingsAfter
 
 end Kernel.MemberEntry
