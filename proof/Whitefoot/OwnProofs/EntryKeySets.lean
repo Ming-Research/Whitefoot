@@ -1290,48 +1290,116 @@ private theorem position_after_actual {d : RowDone C P Ty} {i j n : Nat} {before
     fun x _ _ prev => (RowShares.access_types d.toRowContext.toInput quiet x).trans prev
   exact position.kept_root (.of_roots frozen) (kept.resolve_right present) (congrFun types q.root)
 
-open CallAccess in
-/-- Obtain the route at each actual's own cut. The remaining lifetime
-obligation concerns only a head that the cut used to type a frozen selection.
-It is independent of the shapes and declarations of the new bindings. -/
-theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (String × Held)}
-    {dests : List Place} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
-    (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
-    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
-    (live : let c := d.captures d.node.evs.dropLast
-      ∀ i p, (callActuals e)[i]? = some (.ref p) → ∀ now,
-        d.snapshot (argumentStart d.widths d.context c e +
-          (earlierAccesses d.widths d.context c.input (callActuals e) i).length) = some now →
-        ∀ x t, cb.params[i + callOffset e]? = some (x, t, BindMode.ref) →
-        ∀ v, (x, v) ∈ args → ∀ z, v.sel? = some z → z.inFrozen = true →
-        ∀ q ∈ RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store now d.f.act c.refs c.selectors p,
-          ∀ k a, EntriesTyped.PositionAt d.R.tc now (d.R.rootTy d.st.frames now) q k a t z →
-            d.store.root? q.root ≠ none) :
-    ArgumentPositions d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
-  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
-  obtain ⟨_, _, _, _, cut, _⟩ := d.sharedBeforeLast last
-  intro x t param v mem z sel frozen
-  obtain ⟨n, atParam⟩ := List.mem_iff_getElem?.mp param
-  obtain ⟨v', mem', i, p, rfl, actual, declared, arg, _⟩ := call.atParam bind atParam
-  have same := Option.some.inj ((bind.lookup mem').symm.trans (bind.lookup mem))
-  subst v'
-  obtain ⟨now, y, snapshot, source, placed⟩ := d.toRowWhole.referenceSource last callee body actual atParam
-  have eval := call.evaluation (d := d) last callee cut i snapshot
-    (rt := d.typesIn now (d.captures d.node.evs.dropLast) p) fun _ => d.toRowRun.typesIn_of
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-  have eq := ((call.origin actual declared arg).replay (d := d) cut eval law source arg).1
-  have sameSel : y = z := Option.some.inj (eq.symm.trans sel)
-  subst z
-  change y.storage.root.isFrozen = true at frozen
-  obtain ⟨o, root⟩ : ∃ o, y.storage.root = .frozen o := by
-    cases hr : y.storage.root <;> simp [hr, Root.isFrozen] at frozen
-    exact ⟨_, rfl⟩
-  let c := d.captures d.node.evs.dropLast
-  obtain ⟨q, member, k, a, head, replay⟩ := RowFormedStep.replay_position
-    (hs := RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store now d.f.act c.refs c.selectors p)
-    (RowDone.contentsAt (d := d) snapshot eval.first.within) placed root
-  exact ⟨q, k, a, position_after_actual (callBeginsNothing (d := d) last callee) eval
-    ⟨head, replay⟩ (live i p actual now snapshot x t atParam v mem y sel frozen q member k a ⟨head, replay⟩)⟩
+/-- A successful argument at the call traces the same prefix to its first
+crossing at the evaluation cut. Later moves only remove whole bindings. -/
+private theorem actual_prefix {d : RowDone C P Ty} {i j n : Nat} {before now : Store}
+    {rt : Root → Option Ty} {xs front : List (StepR Ty)} {x y : Sel}
+    (eval : CallReplay.Evaluation d rt i j n before now d.store)
+    (law : LawfulCells d.R.tc) (nd : .deref ∉ xs)
+    (formed : stepsFrom d.R.tc (d.R.val d.m d.f) d.store x xs = some y)
+    (cross : beforeContent xs = some front) :
+    front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep d.R.tc (d.R.val d.m d.f) now w a) (some x) =
+    front.foldl (fun (o : Option Sel) a => o.bind fun w => selStep d.R.tc (d.R.val d.m d.f) d.store w a) (some x) := by
+  obtain ⟨rest, rfl⟩ := RowOperands.beforeContent_split cross
+  unfold stepsFrom at formed
+  rw [List.foldl_append] at formed
+  cases h : stepsFrom d.R.tc (d.R.val d.m d.f) d.store x front with
+  | none =>
+    unfold stepsFrom at h
+    rw [h, ov_formation_none] at formed
+    contradiction
+  | some z =>
+    have early := eval.last.later law eval.following (fun mem => nd (List.mem_append_left _ mem)) h
+    exact (RowBinding.formation_raw front (some x) early).trans (RowBinding.formation_raw front (some x) h).symm
+
+private theorem direct_crossing {d : RowDone C P Ty} {i j n : Nat} {before now : Store}
+    {rt : Root → Option Ty} {xs : List (StepR Ty)} {r : SRoot} {x y : Sel}
+    (eval : CallReplay.Evaluation d rt i j n before now d.store)
+    (law : LawfulCells d.R.tc) (nd : .deref ∉ xs)
+    (root : ∀ s, rootSel s d.f.act r = some x)
+    (formed : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] ⟨r, xs⟩ = some y)
+    (refs : List (String × Option Sel)) :
+    crossedHandle d.R.tc d.b (d.R.val d.m d.f) now now d.f.act refs ⟨r, xs⟩ =
+      crossedHandle d.R.tc d.b (d.R.val d.m d.f) d.store d.store d.f.act [] ⟨r, xs⟩ := by
+  unfold resolveFormation at formed
+  rw [RowBinding.direct_resolution (p := ⟨r, xs⟩) nd, root] at formed
+  simp only [crossedHandle]
+  cases h : beforeContent xs with
+  | none => rfl
+  | some front =>
+    have plain : StepR.deref ∉ front := by
+      obtain ⟨_, split⟩ := RowOperands.beforeContent_split h
+      rw [split] at nd
+      exact fun mem => nd (List.mem_append_left _ mem)
+    have eq := actual_prefix (x := x) eval law nd formed h
+    simp only [Option.bind_some, RowBinding.direct_resolution (p := ⟨r, front⟩) plain, root, eq]
+
+/-- The ordinary portion of writtenHeads is exactly what the actual
+records, even if its holder was bound earlier in this row. -/
+private theorem actual_selectors {d : RowDone C P Ty} {i j n : Nat} {before now : Store}
+    {rt : Root → Option Ty} {pre : List (Ev Ty)} {prior : List RowEvent}
+    {p : RPlace Ty} {y : Sel} {sa : AState Ty}
+    (eval : CallReplay.Evaluation d rt i j n before now d.store)
+    (law : LawfulCells d.R.tc) (cut : d.boundary pre before prior)
+    (origin : ArgumentOrigin d.b sa p)
+    (formed : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some y) :
+    let s := formationStore d.m.store now d.f.act p.root
+    pathSelectors s d.f.act (d.captures pre).selectors p ++
+      crossedHandle d.R.tc d.b (d.R.val d.m d.f) s now d.f.act (d.captures pre).refs p =
+      formedSelectors d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p := by
+  cases origin with
+  | own x _ xs _ _ nd =>
+    have eq := direct_crossing (r := .binding x) (x := .one (Place.binding d.f.act x))
+      eval law nd (fun _ => rfl) formed (d.captures pre).refs
+    have empty (s : Store) (keys : String → Option (List Place)) :
+        pathSelectors s d.f.act keys (⟨.binding x, xs⟩ : RPlace Ty) = [] := by
+      cases xs with
+      | nil => rfl
+      | cons a _ => cases a <;> first | rfl | exact absurd List.mem_cons_self nd
+    simp only [formationStore, formedSelectors, empty, eq]
+  | constant x _ xs _ nd =>
+    have eq := direct_crossing (r := .constant x) (x := .one ⟨.constant x, []⟩)
+      eval law nd (fun _ => rfl) formed (d.captures pre).refs
+    simp only [formationStore, formedSelectors, pathSelectors, eq]
+  | holder g _ xs hd _ _ nd _ =>
+    have hr : d.context.body.isRef g.name = true := by
+      show d.b.isRef g.name = true
+      simp [Body.isRef, hd]
+    simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup] at formed
+    cases he : (d.store.root? (.binding d.f.act g.name)).bind Held.sel? with
+    | none => rw [he, ov_formation_none] at formed; contradiction
+    | some x =>
+      rw [he] at formed
+      obtain ⟨start, mid⟩ := eval.holder he
+      obtain ⟨v, get, sel⟩ := Option.bind_eq_some_iff.mp he
+      have ref : v.sel? ≠ none := by rw [sel]; simp
+      have middle := eval.last.reference (fun a lo hi => (eval.following a lo hi).imp_right And.right) get ref
+      have old := eval.first.reference (fun a lo hi => (eval.preceding a lo hi).imp_right CallReplay.Clear.put)
+        middle ref
+      have keys : pathSelectors now d.f.act (d.captures pre).selectors
+          (⟨.binding g.name, .deref :: xs⟩ : RPlace Ty) = v.selectors := by
+        simp only [pathSelectors, CaptureState.selectors, middle]
+        cases newest : (d.captures pre).rev.find? (·.name == g.name) with
+        | none => rfl
+        | some b =>
+          exact (RowFormedStep.captured_selectors d.toRowContext.toInput _ pre rfl cut newest old
+            (OuterEntry.sel_targets sel)).symm
+      have hr' : d.b.isRef g.name = true := hr
+      simp only [formationStore, formedSelectors, keys]
+      have atEnd : pathSelectors d.store d.f.act (fun _ => none)
+          (⟨.binding g.name, .deref :: xs⟩ : RPlace Ty) = v.selectors := by simp [pathSelectors, get]
+      rw [atEnd]
+      apply congrArg (List.append v.selectors)
+      simp only [crossedHandle, beforeContent]
+      cases h : beforeContent xs with
+      | none => rfl
+      | some front =>
+        have eq := actual_prefix (x := x) eval law nd formed h
+        rcases RowBinding.boundary_lookup (d := d.toRowContext.toInput) cut start with absent | captured
+        · simp only [Option.map_some, Option.bind_some, resolvePlaceWith, hr', ↓reduceIte, absent, mid,
+            List.lookup, he, eq]
+        · simp only [Option.map_some, Option.bind_some, resolvePlaceWith, hr', ↓reduceIte, captured,
+            List.lookup, he, eq]
 
 /-- Both call controls install their arguments in a new activation.
 The successor stack excludes the caller's reserved activation even when
@@ -2175,6 +2243,93 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) : KeysHeld R m := b
   refine keysOnArrival reach.bare reach.statementsLive ?_ run
   rintro u ⟨hu, v, src, step, rest⟩
   exact reach.passed hu step rest
+
+open CallAccess in
+/-- Obtain the route at each actual's own cut. Recorded selectors
+remain backed at the call. For a separate caller activation, a later
+whole-binding move cannot affect any candidate caller handle. -/
+theorem call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (String × Held)}
+    {dests : List Place} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
+    (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+    (outside : d.f.act ≠ ([], 0)) :
+    ArgumentPositions d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨_, _, _, _, cut, _⟩ := d.sharedBeforeLast last
+  intro x t param v mem z sel frozen
+  obtain ⟨n, atParam⟩ := List.mem_iff_getElem?.mp param
+  obtain ⟨v', mem', i, p, rfl, actual, declared, arg, _⟩ := call.atParam bind atParam
+  have same := Option.some.inj ((bind.lookup mem').symm.trans (bind.lookup mem))
+  subst v'
+  obtain ⟨now, y, snapshot, source, placed⟩ := d.toRowWhole.referenceSource last callee body actual atParam
+  have eval := call.evaluation (d := d) last callee cut i snapshot
+    (rt := d.typesIn now (d.captures d.node.evs.dropLast) p) fun _ => d.toRowRun.typesIn_of
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  have eq := ((call.origin actual declared arg).replay (d := d) cut eval law source arg).1
+  have sameSel : y = z := Option.some.inj (eq.symm.trans sel)
+  subst z
+  change y.storage.root.isFrozen = true at frozen
+  obtain ⟨o, root⟩ : ∃ o, y.storage.root = .frozen o := by
+    cases hr : y.storage.root <;> simp [hr, Root.isFrozen] at frozen
+    exact ⟨_, rfl⟩
+  let c := d.captures d.node.evs.dropLast
+  obtain ⟨q, member, k, a, head, replay⟩ := RowFormedStep.replay_position
+    (hs := RowEdit.writtenHeads d.context (d.R.val d.m d.f) d.m.store now d.f.act c.refs c.selectors p)
+    (RowDone.contentsAt (d := d) snapshot eval.first.within) placed root
+  refine ⟨q, k, a, position_after_actual (callBeginsNothing (d := d) last callee) eval
+    ⟨head, replay⟩ ?_⟩
+  unfold RowEdit.writtenHeads at member
+  rcases List.mem_append.mp member with ordinary | caller
+  · have keys := actual_selectors eval law cut (call.origin actual declared arg) (arg.formed.trans sel)
+    have selected : q ∈ v.selectors := by
+      rw [arg.keys]
+      rw [← keys]
+      exact ordinary
+    have stMem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+    obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
+    have live := passed_live d (fun _ => (keysHeld d.reached d.history d.st stMem).sound
+      (by rw [stack]; exact List.mem_cons_self)) ctl x v mem
+    have backed := Anchors.backed_of live selected
+    intro missing
+    cases hp : q.path <;> simp [Store.get?, hp, missing, selectorBacked] at backed
+  · split at caller
+    case isFalse => cases caller
+    obtain ⟨⟨r, h⟩, _, atPath⟩ := List.mem_flatMap.mp caller
+    have root : ∃ name, q.root = .binding ([], 0) name := by
+      split at atPath
+      · obtain ⟨path, _, rfl⟩ := List.mem_map.mp atPath
+        exact ⟨_, rfl⟩
+      · cases atPath
+    obtain ⟨name, root⟩ := root
+    have sameRoot : d.store.root? q.root = now.root? q.root := by
+      refine eval.last.forward (fun u => u.root? q.root = now.root? q.root) rfl ?_
+      intro step lo _ old
+      rcases call.writtenMove (d := d) last callee step (Nat.le_trans (Nat.le_add_right _ _) lo) with
+        same | ⟨n, _, _, binding, put⟩
+      · rw [← same]
+        exact old
+      rw [binding] at put
+      have set : step.before.setRoot (.binding d.f.act n) none = step.after := Option.some.inj put
+      rw [← set, Store.root?_setRoot_other _ _ (show q.root ≠ .binding d.f.act n from
+        fun eq => outside (Root.binding.inj (eq.symm.trans root)).1)]
+      exact old
+    rw [sameRoot]
+    intro missing
+    unfold RowEdit.handleHead at head
+    cases hp : q.path <;> simp [Store.get?, hp, missing] at head
+
+/-- A caller lending a handle occupies a distinct activation, regardless
+of the depth of the call or the entry parameter that supplied the loan. -/
+theorem lent_call_positions {d : RowDone C P Ty} {entry resume : P} {args : List (String × Held)}
+    {dests : List Place} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
+    (ctl : d.ctl = .call entry args dests resume) (last : d.node.evs.getLast? = some e)
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+    (caller : (Code.entryStart (P := P) d.R.code).caller ≠ []) :
+    ArgumentPositions d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+  obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
+  have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
+  exact call_positions (d := d) ctl last callee body fun eq =>
+    StackOrder.callerAct_apart d.reached (List.mem_of_find?_eq_some d.running.2.2.1) top ⟨eq, caller⟩
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held
