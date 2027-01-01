@@ -16,7 +16,7 @@ variable {T P K : Type} {tc : TypeCells T} {v : Valuation} {s : Store} {x y : Se
 
 /-- Clipping a range keeps only slots of the window or elements of
 the original run, even when the clipped range is empty. -/
-private theorem clipped_under {t : T} {lo hi : Nat} (cut : x.rangeBelow tc s t lo hi = some y)
+theorem clipped_under {t : T} {lo hi : Nat} (cut : x.rangeBelow tc s t lo hi = some y)
     {p : Place} (mem : p ∈ y.places) : ∃ q ∈ x.places, q.covers p = true := by
   cases x with
   | one q =>

@@ -25,7 +25,7 @@ namespace Kernel
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {pr : Query T → Bool}
   {val : Valuation} {st : Store} {act : ActId} {w : Place}
 
-private theorem entry_encloses_window {x : String} {xs rest : List (StepR T)} {a : StepR T} {e : RowEntry}
+theorem entry_encloses_window {x : String} {xs rest : List (StepR T)} {a : StepR T} {e : RowEntry}
     (slot : a.isSlot = true) (stands : (⟨.refParam x, xs⟩ : RPlace T).Stands tc val st act (.one w))
     (cover : entryCovers tc pr x false ⟨.refParam x, xs ++ a :: rest⟩ e = true) :
     ∃ u, concretize tc val st act e.path.place = some u ∧
@@ -54,13 +54,13 @@ theorem windowSlotsNotGrounded {b : Body T} {x y : String} {xs ys rest : List (S
   rw [ov_covers_refl] at miss
   cases miss
 
-private theorem cover_answer {K : Type} [TypeSys T] [ContractReads K] {self : Boundary T K}
+theorem resolved_cover_answer {K : Type} [TypeSys T] [ContractReads K] {self : Boundary T K}
     {o : OverlapAt T} {v : Bool} {x y : String} {xs ys : List (StepR T)}
     (resolved : ∀ c l, o.resolve c = some l → l.known.hasDeref = false)
-    (left : o.CoverAt self v x xs) (right : o.CoverAt self true y ys) (ne : x ≠ y) :
+    {c d : CodePath} (hc : (v, c) ∈ comparedCovers self) (hd : (true, d) ∈ comparedCovers self)
+    (rc : o.resolve c = some (.path ⟨.refParam x, xs⟩))
+    (rd : o.resolve d = some (.path ⟨.refParam y, ys⟩)) (ne : x ≠ y) :
     rowApart self o ⟨.refParam x, xs⟩ ⟨.refParam y, ys⟩ = true := by
-  obtain ⟨c, hc, _, rc⟩ := left
-  obtain ⟨d, hd, _, rd⟩ := right
   have covers (code : CodePath) (p : RPlace T) (h : o.resolve code = some (.path p)) :
       o.covers code p = true := by
     simp [OverlapAt.covers, h, ViewsProof.take_whole, judge_self]
@@ -85,7 +85,9 @@ theorem windowComparisonsAtCalls : WindowComparisonsAtCalls := by
   let q : RPlace R.BodyTy := ⟨.refParam y, ys ++ [.part t part]⟩
   have answer : R.answers src k j (.apart p q) = true := by
     rw [views.answers k f (List.getElem?_eq_some_iff.mp body).1 hf j]
-    exact cover_answer (h.paths.resolved _ _) left right ne
+    obtain ⟨_, hc, _, rc⟩ := left
+    obtain ⟨_, hd, _, rd⟩ := right
+    exact resolved_cover_answer (h.paths.resolved _ _) hc hd rc rd ne
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := real
   obtain ⟨b, _, ground⟩ := (rows m trivial).2 s st fr k j ordered node p q answer
   rw [← views.cells k j, ← h.runs.values m fr] at ground
