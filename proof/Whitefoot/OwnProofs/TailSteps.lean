@@ -469,6 +469,30 @@ theorem ranges (ctl : d.ctl = .tail entry bindings rel) :
   · exact List.all_eq_true.mp (SharesKept.ranges_after d) z old
   · exact d.tailRanges ctl _ hx _
 
+private theorem replacement_values (stack : d.st.frames = d.f :: callers)
+    (ctl : d.ctl = .tail entry bindings rel) :
+    ArgumentValues d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings
+      (LiveSupport d.R.lent d.store) :=
+    argument_types (d.tailValues rowBoundarySelected ctl).1 fun n v mem ts targets q hq =>
+      passed_type stack ctl mem targets (.inl ⟨q, hq, rfl⟩)
+
+/-- A tail transfer removes the old top before typing the new frame.
+A handle of the discarded activation cannot supply a surviving route. -/
+theorem replacement_bindings (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
+    (ctl : d.ctl = .tail entry bindings rel)
+    (positions : ArgumentPositions d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings) :
+    EntriesTyped.FrameBindings d.R.tc m'.store (d.R.rootTy (next d entry :: callers) m'.store)
+      d.b (fresh d) (entryState d.b) := by
+  have ran := d.ran
+  rw [ctl] at ran
+  have stored := (h.tailControl d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran).1
+  have bind := entry_bindings ctl (free h stack).2
+  have low : ∀ w ∈ callers, d.R.order.rank w.act < d.R.order.rank (fresh d) := fun w hw =>
+    lower h stack w (List.mem_cons_of_mem _ hw)
+  rw [stored]
+  exact bind.frameBindings (replacement_values stack ctl) positions
+    (fun r out => entered_types rfl rfl (enters ctl) bind low out)
+
 /-- The new frame agrees with the entry state of its function. -/
 theorem entry_agrees (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
     (ctl : d.ctl = .tail entry bindings rel) (stored : m'.store = bindArgs d.store (fresh d) bindings)
@@ -486,10 +510,7 @@ theorem entry_agrees (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frame
     show BasesOutside d.b (d.f.origin, ((d.m.afterRow d.strand d.store d.events).counts d.f.origin).acts) bindings
     rw [Machine.afterRow_counts]
     exact before
-  have values : ArgumentValues d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings
-      (LiveSupport d.R.lent d.store) :=
-    argument_types (d.tailValues rowBoundarySelected ctl).1 fun n v mem ts targets q hq =>
-      passed_type stack ctl mem targets (.inl ⟨q, hq, rfl⟩)
+  have values := replacement_values stack ctl
   apply d.reached.atEntry (f := next d entry) (enters ctl) d.body
     (Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp d.atNode).1)
   rw [stored, traced]

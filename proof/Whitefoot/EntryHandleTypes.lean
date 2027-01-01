@@ -383,6 +383,36 @@ theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
   exact (RowOperands.route_congr (tc := tc) unchanged p.path
     ⟨.frozen ([], i), []⟩ (objectTy i) rfl).trans address
 
+private theorem selection_position {b : Body T} {s : Store} {rt : Root → Option T}
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    {x : String} {t : T} {h : Held} {z : Sel}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
+    (sel : h.sel? = some z) : EntryAnchors.TypedSelection tc b start x s rt t z := by
+  intro inside
+  change z.storage.root.isFrozen = true at inside
+  obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
+    cases eq : z.storage.root <;> simp [eq, Root.isFrozen] at inside
+    exact ⟨_, rfl⟩
+  obtain ⟨q, k, src, live, head, replay⟩ :=
+    frozen_position formed typed kept roots decl param arg sel root
+  exact ⟨q, k, objectTy k.2, src, live, head, replay⟩
+
+/-- Use the declaration selected by this argument, including for an
+empty range. The support of an unused formal is needed only at entry. -/
+theorem entry_positions {b : Body T} {s : Store} {rt : Root → Option T}
+    (formed : start.Formed) (typed : StartTyped tc (some b) constants start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x)) :
+    ArgumentPositions tc s rt b start.args := by
+  intro x t param h arg z sel inside
+  obtain ⟨q, k, a, _, _, position⟩ :=
+    selection_position formed typed kept roots decl param arg sel inside
+  exact ⟨q, k, a, position⟩
+
 /-- The reference parameter and its saved copy start with the same
 physical type path. Only the original parameter supplies the caller
 source, even when another argument has an equal selection. -/
@@ -404,15 +434,7 @@ theorem inherited_selection {b : Body T} {s : Store} {rt : Root → Option T}
     | owned => cases sel
     | ref => cases sel; rfl
     | range => cases sel; exact ref.1
-  refine ⟨h, z, arg, copy, sel, shape, ?_⟩
-  intro inside
-  change z.storage.root.isFrozen = true at inside
-  obtain ⟨o, root⟩ : ∃ o, z.storage.root = .frozen o := by
-    cases eq : z.storage.root <;> simp [eq, Root.isFrozen] at inside
-    exact ⟨_, rfl⟩
-  obtain ⟨q, k, src, live, head, replay⟩ :=
-    frozen_position formed typed kept roots decl param arg sel root
-  exact ⟨q, k, objectTy k.2, src, live, head, replay⟩
+  exact ⟨h, z, arg, copy, sel, shape, selection_position formed typed kept roots decl param arg sel⟩
 
 theorem frozen_bindings {b : Body T} {s : Store} {rt : Root → Option T}
     {support : String → Held → Prop}

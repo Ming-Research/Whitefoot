@@ -417,6 +417,29 @@ theorem SeqRun.StepFrom.callTypes {entry resume : P} {args : List (String × Hel
       Option.bind_none]
   | _ => rfl
 
+/-- Transport frozen positions through the change of the caller's point
+and the installation of the new top frame. -/
+theorem SeqRun.StepFrom.calleeBindings {entry resume : P} {args : List (String × Held)}
+    {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
+    {fn j k fa : Nat} {cb : Body Ty}
+    (hfn : R.nodeOf f.point = some (fn, j))
+    (hk : R.nodeOf resume = some (fn, k)) (hen : R.nodeOf entry = some (fa, 0))
+    (hcb : R.prog[fa]? = some cb)
+    {support : String → Held → Prop}
+    (values : ArgumentValues R.tc store (R.rootTy st.frames store) cb args support)
+    (positions : ArgumentPositions R.tc store (R.rootTy st.frames store) cb args) :
+    let row := m.afterRow st.id store evs
+    let act : ActId := (f.origin, (row.counts f.origin).acts)
+    let g : Frame P := { point := entry, act, dests, origin := f.origin }
+    EntryBindings cb store act args →
+      EntriesTyped.FrameBindings R.tc m'.store (R.rootTy (g :: { f with point := resume } :: fs) m'.store)
+        cb act (entryState cb) := by
+  intro row act g bind
+  obtain ⟨_, stored, _⟩ := h.callControl hp hm hs hr
+  rw [stored]
+  exact bind.frameBindings values positions (h.callTypes hp hm hs hr hfn hk hen hcb bind.names)
+
 /-- Install the actuals and their entry copies in the fresh frame. The
 resume edge supplies the range invariant on the store left by the row.
 The callee's first node may also be a loop header. -/
