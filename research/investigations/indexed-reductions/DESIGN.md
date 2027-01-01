@@ -161,7 +161,8 @@ For roots without call-updated families, each family uses one allocation
 containing one dense cell range per leaf,
 identity-filled for reductions or false-filled for marks. The recursive
 splitter halves those ranges with its iteration range. After the join,
-reductions visit flat cell offsets in leaf order followed by cell order;
+reductions visit flat cell offsets in leaf order followed by cell order and
+pass by each cell that still holds the identity;
 marks OR each cell's masks in leaf order and conditionally store its constant.
 Both combine into the current destination projection before freeing the slab. The scalar seed/result uses
 its existing independent recombination. A sequential world or zero-budget
@@ -572,3 +573,112 @@ with the complete 1,122-loop permission ledger byte-identical to the earlier
 one (report run 37919747342, check run 37918100371, Snowghost-wf branch
 `research/par-count-exp0f`). The count measures permission only, not
 runtime overlap or speed.
+
+## The join of a nested split
+
+### Fault
+
+The join of a split read every element of the array, combined the leaf's
+private cell with it and wrote it back, also where the leaf had accumulated
+nothing there. That is right only while nothing else accesses the array. An
+enclosing split whose iterations each write elements of their own keeps no
+private cells for them, since no two iterations share one, so its leaves write
+the original storage. The join of an inner split in one iteration then
+overwrote the elements other iterations were writing. Two adjacent calls that
+each split a loop over one array met in the same way.
+
+The indexed reductions themselves brought the fault: the merge 8feeba07a2
+(PR 274) gave a wrong result in 19 of 50 runs, its first parent 453f68b110 in
+none (run 53033405282). Every release that has them is affected, wrong in this
+many of 50 runs of the same program:
+
+| Release | Wrong |
+|---|---|
+| wf-d837678c6905 | 25 |
+| wf-af7665be672d | 21 |
+| wf-63b7cbb03820 | 33 |
+| wf-fdb30312b4ce | 27 |
+| wf-127a075cb4cc | 29 |
+| wf-c012c30e51f1 | 24 |
+
+### Repair
+
+The join loads the private cell first and passes the element by where the cell
+still holds the operation's identity. The identity is two-sided for every
+admitted operation, so the value is the same; a cell that holds anything else
+was accumulated by an iteration of that leaf, whose own accesses the
+permission of the enclosing layer has judged. The join of marks already wrote
+only marked elements.
+
+Each shape ran 30 times on four workers, on hosted runners of four cores, and
+once under ThreadSanitizer. One worker was right throughout.
+
+| Shape | Wrong before | Races before | Wrong after | Races after | Run |
+|---|---|---|---|---|---|
+| Rows of one array | 14 | 110 | 0 | 0 | 53034382155 |
+| Inner update under a condition on the outer binder | 1 | 3 | 0 | 0 | 53034382155 |
+| Array in a struct field | 15 | 102 | 0 | 0 | 53034382155 |
+| Record elements | 20 | 66 | 0 | 0 | 53034382155 |
+| Inline `Slots` | 13 | 49 | 0 | 0 | 53034382155 |
+| Inner loop that calls an accumulating helper | 16 | 44 | 0 | 0 | 53034382155 |
+| Inner loop in a callee | 18 | 79 | 0 | 0 | 53035014653 |
+| Three nested loops | 0 | 205 | 0 | 0 | 53035014653 |
+| Adjacent calls | 26 | 2 | 0 | 0 | 53039312628 |
+
+`tests/programs/parallel/nested_indexed_rows.wf` holds these shapes together
+with others for the remaining operations. With the shapes above alone, on four
+workers, it was wrong in 20 of 20 runs with 83 races before the repair, and in
+none of 20 with no race after it (run 53046354833).
+
+Marks, paged storage and an outer loop that runs in order were right before.
+What the extra branch costs a dense join was not measured.
+
+## Open: the reads a split adds
+
+A program built with `--par` can still have a data race after the repair of
+the join. Before its first iteration a split loop reads storage that the
+source does not read there: the length of the array it accumulates into, which
+sizes the private cells; every measure and `Box` pointer of the owner, where a
+call makes the updates and each leaf is given a copy of the owner; the
+pointers its captures go through; and lengths that only price the split. PAR-1
+and PAR-2 judge the accesses of the source, so they rightly grant the overlap
+with a statement or an iteration that writes one of these. The race is the
+implementation's.
+
+Four shapes show it, each with the repaired join, a hosted runner of four
+cores and four workers. All 30 results of each were right; the races are those
+of one run under ThreadSanitizer.
+
+| Program in `added-reads/` | What is read early | What writes it | Races | Run |
+|---|---|---|---|---|
+| `append_beside_split.wf` | the length of `w` | an adjacent `place_back` on `w` | 1 | 53039312628 |
+| `sibling_window.wf` | the length of `s.log`, for the copy of `s` | an adjacent `place_back` on `s.log` | 1 | 53042008801 |
+| `records.wf` | the length of every `t[i].gate`, for the copy of `t` | another outer iteration's `place_back` | 16 | 53041545060 |
+| `replaced_box.wf` | the pointer in `cells^` | the outer iteration that replaces the `Box` | 2 | 53042480302 |
+
+In the last shape the length may also be read through the replaced pointer,
+from a block already released. That is inferred from the code and was not
+observed.
+
+To run one, build it with `--par --sanitize thread` and set `WF_WORKERS=4`.
+
+### What the code shows about a repair
+
+A repair must judge these reads beside the accesses of the source. Reading the
+code for it showed four things; none was tried:
+
+- A loop with a separation certificate is judged on a path of its own
+  (`semantic/kernel/permission/apart.rs`), with the certificate's steps as
+  facts and its two iterations ordered. The added reads need the same there.
+- A helper may accumulate under a row as wide as `writes(flags)`, which covers
+  the length too. Compared as written, it would take the inner split away from
+  nested loops that are right, such as those of
+  `tests/programs/parallel/indexed_calls.wf`. An accumulating write reaches no
+  measure (PAR-4), so such writes have to be told apart first.
+- Whole bodies are emitted for the overlapped or the sequential world. Nothing
+  lets one call in a chunk alone enter the sequential clone of its callee.
+- The permission is judged before it is settled which loops split and which
+  arrays get private cells. A conflict therefore has to name the function and
+  the loop its read comes from, to be dropped where that loop does not split,
+  and the kept permissions of an incremental check have to hold the reads they
+  were judged with.

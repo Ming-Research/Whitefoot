@@ -107,7 +107,7 @@ theorem start_landings [PointReading P]
           d.f.origin ((ExitOthers.strand_id (st := d.st) d.running.2.2.1).trans (eq.trans id))).elim
     subst t
     refine edited_frames (p := p) (children := d.f.children ++ [S.id]) accounts values free before
-      after goes stack found rfl edge.2.2 ?_ ?_ wf (shape _ _ d.body) ?_ same silent
+      after goes stack found rfl edge.2.2 (by rw [ctl]; exact ⟨List.mem_singleton_self _, not_halts nofun nofun nofun⟩) ?_ ?_ wf (shape _ _ d.body) ?_ same silent
     · intro tr G chosen saved
       obtain ⟨refs, roots⟩ := keeps d.f (by rw [stack]; exact List.mem_cons_self)
       exact saved.kept (ranges_after d) refs (fun _ _ _ r hit => roots _ r hit)

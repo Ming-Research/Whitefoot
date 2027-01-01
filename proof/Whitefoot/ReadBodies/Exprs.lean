@@ -28,9 +28,6 @@ inductive Unread where
   | untyped (what : String)
   /-- A call in the guard of an atomic statement. -/
   | guardCall
-  /-- The length of an array, borrowed, read through a reference or below a
-  subscript. -/
-  | arrayLength
   /-- The length of a run of elements that is written in place. -/
   | runLength
   /-- A key of a map that no reference variable names. -/
@@ -58,6 +55,9 @@ structure Inputs (Ty : Type) where
   tc : TypeCells Ty
   types : String → Option (BodyTypes Ty)
   sigs : List (String × Body Ty)
+  /-- Declaring modules of the instantiated function and its target state,
+  keyed by the written ordinal before the target is selected [SHARE-2]. -/
+  atomicModules : String → SPos → Nat → Option (Modules.ModId × Modules.ModId) := fun _ _ _ => none
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
@@ -196,27 +196,12 @@ def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
     | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
   return if at_.inp.tc.copy t then .bare else .move
 
-/-- The place of the length of an array `q` in a binding or its fields. The
-type gives its value [OP-15], but naming the array uses the binding, which has
-to be live [OWN-17]. -/
-def ownLength (q : RPlace Ty) : Rd Ty (RPlace Ty) :=
-  if q.steps.all fun | .field _ | .payload .. => true | _ => false then return q.extend [.measure Layout.len]
-  else throw .arrayLength
-
 /-- The type supplies a fixed capacity's value. Its ownership path still
 uses the capacity step, also through a reference [TYPE-12, OWN-17]. -/
 def At.ownershipMeasure (at_ : At Ty) (t : Ty) (name : String) : Option MeasureRead :=
   match at_.types.measure t name with
   | some (.constant n) => if name == "cap" then some (.word [Layout.cap]) else some (.constant n)
   | other => other
-
-/-- How a place's last step reads a measure, if it names one. -/
-def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
-  match p.kids.getLast? with
-  | some (.node _ [.leaf _, .leaf m]) =>
-    (at_.types.place at_.pos (at_.source p) (p.kids.length - 2)).bind fun (t, _) =>
-      if (at_.types.field t m.text).isSome then none else at_.ownershipMeasure t m.text
-  | _ => none
 
 mutual
 /-- The operand an atom gives (`withAtom`). -/
@@ -230,27 +215,17 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       | .error why => throw (.form why)
     | [.leaf _, p] => do
       let q ← placeOf at_ fuel p
-      if let some (.constant _) := at_.measureAt p then
-        let l ← ownLength q
-        return .val (.use l (if at_.inp.concrete at_.f.name then .bare else .move))
       return .val (.use q (← at_.moveOf p q))
-    | [.node "borrow_expr" [_, p]] => do
-      if let some (.constant _) := at_.measureAt p then throw .arrayLength
-      return .ref (← placeOf at_ fuel p)
+    | [.node "borrow_expr" [_, p]] => return .ref (← placeOf at_ fuel p)
     | [p] => do
-      match at_.measureAt p with
-      | some (.constant _) =>
-        let l ← ownLength (← placeOf at_ fuel p)
-        return .val (.use l .bare)
-      | _ =>
-        let q ← placeOf at_ fuel p
-        let whole := q.steps.isEmpty
-        if whole then
-          match q.root with
-          | .binding _ =>
-            if (← at_.wholeMode p) == .ref then return .ref { q with steps := [.deref] }
-          | _ => pure ()
-        return .val (.use q .bare)
+      let q ← placeOf at_ fuel p
+      let whole := q.steps.isEmpty
+      if whole then
+        match q.root with
+        | .binding _ =>
+          if (← at_.wholeMode p) == .ref then return .ref { q with steps := [.deref] }
+        | _ => pure ()
+      return .val (.use q .bare)
     | _ => throw (.form "an atom of no form")
 
 /-- The place a `place` node names (`withPlace`). A name that is no binding in
@@ -284,8 +259,8 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       | none, some (.word [w]) => go (.measure w)
       | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
       | none, some .entries => go (.measure Layout.len)
-      -- The type gives this length: the atom that names it is a value.
-      | none, some (.constant _) => if rest.isEmpty then return p else throw (.form "a step below a length")
+      -- `measureOf` gives a constant for a capacity alone, which the step above reads as a word.
+      | none, some (.constant _) => throw (.form "a constant measure that is no capacity")
       | none, some (.word _) => throw (.form "a measure below a word")
       | none, none =>
         if x.text == "all" && at_.inp.tc.segmented t then

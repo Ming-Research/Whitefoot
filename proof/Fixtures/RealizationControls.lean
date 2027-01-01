@@ -153,7 +153,7 @@ private def check (d : Change) (j : Nat) (ending : Bool) (m : Machine SourcePt) 
   let nodes := if d == .otherBody then { layout with node := wrongBody } else layout
   let c : Ctx String := { tc := firstCaseCells, pr := fun _ _ => false, body := b, node := j }
   let k := (m.counts f.origin).started
-  return (MemberControl.read b 0 nodes f rest k node (changed d (f.origin ++ [k], 0) ctl)).any
+  return (MemberControl.read store b 0 nodes f rest k node (changed d (f.origin ++ [k], 0) ctl)).any
     (controlMatches c 0 [b, signature, signature] nodes (fun _ => 0) {} node.evs store f.readAct)
 
 private def sees (env : Env) (j : Nat) (ending : Bool) (d : Change) : Bool :=

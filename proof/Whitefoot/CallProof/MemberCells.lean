@@ -28,7 +28,7 @@ theorem site_cellsAtLaunch {c : Started SiteCode} {env : Env}
     (derived : c.code = siteCodeOf c.code.base)
     (history : Machine SourcePt → Ledger := ledgerAt c env) :
     CellsAtLaunch c env (siteReading c env history) := by
-  intro m st g members cells next _ _ site _ i cl at_ k u hu cell q placed x seen
+  intro m _ _ st g members cells next site _ i cl at_ k u hu cell q placed x seen
   obtain ⟨_, _, _, _, _, _, row⟩ := site
   obtain ⟨s, here, _, listed, _⟩ := SiteCode.launch_row (c := c.code) row
   rw [listed, SourceSite.launchCells, List.getElem?_map] at at_

@@ -3387,6 +3387,7 @@ asked for, else its source in every state the leg may be made in. -/
 def LegOk (t s : State σ) (v : SValuation) (f : RelFrame σ.toRelSetting) (entry : Store) (m : ReadMap)
     (x ref : String) (tg : RefTarget) (target : σ.Ty) (atEntry activation : Bool) (ver name : String) (h : Held)
     (W : Owned) (P : Owned → Prop) : Prop :=
+  ¬(tg.capture.isRun = true ∧ LengthOnly m x atEntry) →
   m.requested x atEntry = some [] ∨
     ∃ S, (∀ n, (⟨n, x, atEntry⟩ : ReadInput).content σ f = some (.owned W)) ∧
       ∀ t' new, Grow t t' → Grow t' s → ReadName t' (legKey t' activation name ver tg.path) ver tg.path ∧
@@ -3414,7 +3415,27 @@ theorem leg_holds (hl : StateLaws σ) {t t1 s : State σ} (hw : s.WellFormed = t
     LegHolds s v m x target tg.capture.isRun atEntry W P
       (t1.mapLeg m1 x ref tg target atEntry activation ver name).2.2 := by
   subst hm
-  rcases hok with h0 | ⟨S, hin, hsrc⟩
+  by_cases count : tg.capture.isRun = true ∧ LengthOnly m x atEntry
+  · refine ⟨?_, fun _ _ => Or.inl count⟩
+    obtain ⟨run, us, requested, each⟩ := count
+    have lengths : us.all (fun u => match u.term with
+        | .measure (.deref _) "len" => true
+        | _ => false) = true := by
+      apply List.all_eq_true.mpr
+      intro u hu
+      obtain ⟨b, eq⟩ := each u hu
+      rw [eq]
+      rfl
+    have req : ReadMap.requested { m with inputs := new } x atEntry = some us := requested
+    unfold State.mapLeg
+    dsimp only
+    split
+    · exact fun _ h => Or.inl h
+    · rw [req, run, Option.any_some]
+      split
+      · exact fun _ h => Or.inl h
+      · next no => exact absurd lengths no
+  rcases hok count with h0 | ⟨S, hin, hsrc⟩
   · rw [mapLeg_unused (m := { m with inputs := new }) h0]
     exact ⟨fun _ h => Or.inl h, fun _ h => nomatch h⟩
   · obtain ⟨h1, ⟨h2⟩⟩ := hsrc t1 new h01 ((mapLeg_grow hk).1.trans hg)
@@ -3999,7 +4020,8 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
     (ht : (t.tyOf (t.canon ref)).bind σ.referent = some target)
     (hg : Grow (t.mapAlternatives m x ref entryVers).1 s)
     (hown : ∀ i ∈ (t.mapAlternatives m x ref entryVers).2.inputs, v.own i.name = i.content σ f)
-    (hin : ∀ b, m.requested x b = some [] ∨
+    (hin : ∀ b, ¬((∃ base es ks, h = .range base es ks) ∧ LengthOnly m x b) →
+      m.requested x b = some [] ∨
       (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
         ((∀ b' es ks, h ≠ .range b' es ks) → inTypeRange σ (.owned (W b)) target = true) ∧
         (t.hasAlternatives ref = true →
@@ -4039,14 +4061,14 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
   have hkind := hkind hal
   rw [mapAlternatives_eq hal ht] at hg hown ⊢
   dsimp only at hg hown ⊢
-  have hin := fun b => (hin b).imp_right fun h => (⟨h.1, h.2.1, h.2.2 hal⟩ : _ ∧ _ ∧ _)
+  have hin := fun b physical => (hin b physical).imp_right fun h => (⟨h.1, h.2.1, h.2.2 hal⟩ : _ ∧ _ ∧ _)
   generalize hts : t.targetsOf t.nodes.length ref = ts at hin ha hkind hg hown ⊢
   generalize ts.all (·.capture.isRun) = range at hkind hg hown ⊢
-  have hrt : ∀ b, m.requested x b = some [] ∨ (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
+  have hrt : ∀ b, ¬(range = true ∧ LengthOnly m x b) → m.requested x b = some [] ∨ (∀ n, (⟨n, x, b⟩ : ReadInput).content σ f = some (.owned (W b))) ∧
       inTypeRange σ (.owned (W b)) (if range = true then σ.projectionTy target else target) = true ∧
         TargetRead t s v ts (legVers t entryVers b) (W b) := by
-    intro b
-    rcases hin b with h0 | ⟨h1, h2, h3⟩
+    intro b physical
+    rcases hin b (fun c => physical ⟨hkind.2 c.1, c.2⟩) with h0 | ⟨h1, h2, h3⟩
     · exact Or.inl h0
     · refine Or.inr ⟨h1, ?_, h3⟩
       split
@@ -4056,19 +4078,19 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
       · next hr => exact h2 fun b' es ks he => hr (hkind.2 ⟨b', es, ks, he⟩)
   obtain ⟨g1, m1, f1, l1, _, e1⟩ := alternativeStep_grow t ts x ref
     (if range = true then σ.projectionTy target else target) entryVers (t, m) false
-  have v1 := fun hg' hown' => alternativeStep_value (t := t) (acc := (t, m)) (atEntry := false) (entryVers := entryVers)
-    (ref := ref) (f := f) hw hg' hown' (hrt false) ha hnone.1
+  have v1 := fun (physical : ¬(range = true ∧ LengthOnly m x false)) hg' hown' => alternativeStep_value (t := t) (acc := (t, m)) (atEntry := false) (entryVers := entryVers)
+    (ref := ref) (f := f) hw hg' hown' (hrt false physical) ha hnone.1
   generalize alternativeStep t ts x ref (if range = true then σ.projectionTy target else target) entryVers (t, m)
     false = a1 at g1 m1 f1 l1 e1 v1 hg hown ⊢
   obtain ⟨g2, m2, f2, l2, d2, _⟩ := alternativeStep_grow t ts x ref
     (if range = true then σ.projectionTy target else target) entryVers a1 true
-  have v2 := fun hg' hown' => alternativeStep_value (t := t) (acc := a1) (atEntry := true) (entryVers := entryVers)
+  have v2 := fun (physical : ¬(range = true ∧ LengthOnly m x true)) hg' hown' => alternativeStep_value (t := t) (acc := a1) (atEntry := true) (entryVers := entryVers)
     (ref := ref) (f := f) (W := W true) hw hg' hown' (by
       have hq : a1.2.requested x true = m.requested x true := by
         unfold ReadMap.requested
         rw [m1.requests]
       rw [hq]
-      exact hrt true) ha (by
+      exact hrt true physical) ha (by
       show a1.2.entryDeref x = none
       rw [e1 rfl]
       exact hnone.2.1)
@@ -4081,11 +4103,15 @@ theorem mapAlternatives_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellF
     intro hg' hown'
     constructor
     · intro y hy
+      by_cases count : range = true ∧ LengthOnly m x false
+      · exact Or.inl count
       rw [d2 rfl] at hy
-      exact Or.inr ⟨_, Or.inl rfl, v1 (g2.trans hg')
+      exact Or.inr ⟨_, Or.inl rfl, v1 count (g2.trans hg')
         (fun i hi => hown' i (by rw [i2]; exact List.mem_append_right _ hi)) y hy⟩
     · intro y hy
-      exact Or.inr ⟨_, Or.inl rfl, v2 hg' hown' y hy⟩
+      by_cases count : range = true ∧ LengthOnly m x true
+      · exact Or.inl count
+      exact Or.inr ⟨_, Or.inl rfl, v2 count hg' hown' y hy⟩
   have hfacts : a.1.facts = t.facts := f2.trans f1
   have hlen0 : a.2.length x = none := by rw [l2, l1]; exact hnone.2.2
   split at hg
@@ -5012,7 +5038,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
       cases h1
       rcases hcase with ⟨rfl, bb, hb⟩ | ⟨rfl, hbelow, hb⟩
       · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs Hz entry now history
-        refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
+        refine ⟨e, h1, hel, hzs, ?_⟩
         rw [hb]
         exact ⟨h3, h2⟩
       · rw [hyes] at hleg
@@ -5023,16 +5049,17 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
           exact absurd h1 (hb bb)
         · cases hW
           obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs H entry now history
-          refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
-          have hB : u.term.belowSlot = true ∧ e.ty = σ.projectionTy target ∧
+          refine ⟨e, h1, hel, hzs, ?_⟩
+          have hB : es.Nodup ∧ (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧
+              u.term.belowSlot = true ∧ e.ty = σ.projectionTy target ∧
               ∃ ps : Parts, e.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
                 u.sameObservation σ target f (projectRange (S a) es) (.agg false 0 ps) true := by
             rcases hW' with rfl | hW'
-            · exact ⟨hbelow, h3, projectSlots (S a) es, h2, projectRange_count (S a) es,
+            · exact ⟨hnd, hplaces, hbelow, h3, projectSlots (S a) es, h2, projectRange_count (S a) es,
                 underBinders_mono (fun env h => ⟨h, rfl⟩) _ _ hbind⟩
             · obtain ⟨hsame, hshape⟩ := hP W' hW'
               obtain ⟨ps, rfl, hps⟩ := hshape b es ks rfl
-              exact ⟨hbelow, h3, ps, h2, hps, hsame⟩
+              exact ⟨hnd, hplaces, hbelow, h3, ps, h2, hps, hsame⟩
           split
           · next bb ht => exact absurd ht (hb bb)
           · exact hB

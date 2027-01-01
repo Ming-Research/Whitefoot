@@ -1,5 +1,7 @@
 import Whitefoot.Walk
+import Whitefoot.FrameHistory
 import Whitefoot.SiteLaunches
+import Whitefoot.StateTypesProof
 import Fixtures.CallForms
 import Fixtures.ReadPrograms
 import Whitefoot.Prelude.LinkedSites
@@ -29,6 +31,40 @@ def projections : Option Bool := do
     !matchesRows { p with effects := [(true, "window", len), (true, "window", len)] } r
 
 #guard projections == some true
+
+/-- Exchange is determined by the declaration before renaming. Each
+constructor has its own concrete value type in the entry context. -/
+private def constructorContexts : Option Bool := do
+  let byte := Ty.int 8 false
+  let apps : List Prelude.Application := [
+    { id := "shared_new", name := "swap", types := [byte] },
+    { id := "swap", name := "shared_new", types := [Ty.u64] },
+    { id := "small", name := "shared_new", types := [byte] }]
+  let c ← LinkedSites.ofSource (Inventory.of []) {} (CallForms.params [])
+    { aliases := [], fns := [] } apps []
+  let read := siteStateParams c.sites.base.source c.sites.base.params
+  let exchange ← read.declared "shared_new"
+  let large ← read.declared "swap"
+  let small ← read.declared "small"
+  let some selected := (c.definitions[1]?).bind (·.selected) | none
+  let original ← selected.declared (siteStateSetting c.sites.base.source) some
+  let erased := { original.ctx with supplied := false }
+  -- Reading the setting's type as `MT` gives the lists their equality.
+  let originalParams : List (String × MT) := original.ctx.params
+  let erasedParams : List (String × MT) := erased.params
+  let largeParams : List (String × MT) := large.ctx.params
+  let smallParams : List (String × MT) := small.ctx.params
+  let originalResults : List (String × MT) := original.ctx.results
+  let largeResults : List (String × MT) := large.ctx.results
+  return exchange.ctx.exchange && !large.ctx.exchange && !small.ctx.exchange &&
+    original.ctx.supplied && large.ctx.supplied && small.ctx.supplied &&
+    originalParams == largeParams && originalResults == largeResults &&
+    erasedParams == largeParams && erased.supplied != large.ctx.supplied &&
+    largeParams == [("value", MT.owned Ty.u64)] &&
+    smallParams == [("value", MT.owned byte)] &&
+    smallParams != largeParams
+
+#guard constructorContexts == some true
 
 private def windowWrites (ctx : MemberCtx) (root : SRoot) (shape : String) : Bool :=
   (ctx.accesses.filter (·.use.writes)).map (fun a => a.place.map (·.place)) ==
@@ -311,6 +347,103 @@ private def appendHistory (takeSite : Bool) : Option Bool := do
 
 #guard appendHistory true == some true
 #guard appendHistory false == some true
+
+private def sourceProgram (program : String × List CallForms.Pick) (env : Env) : Option LinkedSites := do
+  let src := readSource (← withCancellation (← FirstCaseCorners.treeOf program.1))
+  let calls ← CallForms.namedCalls src false program.2
+  let apps : List Prelude.Application := program.2.zipIdx.map fun ((name, types, consts), i) =>
+    { id := s!"{name}#{i}", name, types, consts }
+  LinkedSites.ofSource (Inventory.of []) env.inputs (CallForms.params []) src apps calls
+
+/-- Run the same member and ordinary schedules without converting
+points to CallPoint. The append has to reach the caller's wrapped slot. -/
+private def sourceExecution (takeSite : Bool) : Option Bool := do
+  let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
+  let c ← sourceProgram ringProgram env
+  return observe c env takeSite 200 false false (Machine.start c)
+
+#guard sourceExecution false == some true
+#guard sourceExecution true == some true
+
+/-- Follow the scheduled lifetime step itself. No other strand can
+supply the result, even when the close runs on a child. -/
+private def watchClose (c : LinkedSites) (env : Env) (started : Bool) :
+    Nat → Option (Owned × FrameSlot × Nat × Bool) → List (Machine SourcePt) → Machine SourcePt → Option Owned
+  | 0, _, _, _ => none
+  | n + 1, seen, prior, m => do
+    match m.strands.find? (fun st => match st.pending with
+      | .endOfLife _ (some _) :: _ => true
+      | _ => false) with
+    | some st =>
+      guard (seen.isNone && (!st.id.isEmpty) == started)
+      let .endOfLife o (some dest) :: _ := st.pending | none
+      let f ← st.frames.head?
+      guard (suppliedPoint? f.point == some (1, false))
+      let ob ← m.obj? o
+      guard (ob.live && ob.handles == 0 && ob.kind == .shared &&
+        m.strands.all fun y => !y.holding.contains o)
+      let root : Place := ⟨.state o, []⟩
+      let some (.owned v) := m.store.get? root | none
+      let next ← stepAt c env m (.strand st.id)
+      guard ((next.store.get? root).isNone &&
+        next.store.get? dest == some (.owned (.agg false 1 (.full v .nil))))
+      let slot : FrameSlot := ⟨st.id, st.frames.tail.length, f.act⟩
+      let birth ← slot.born? (m :: prior)
+      let entered ← prior.reverse[birth]?
+      let first ← slot.frame? entered
+      guard (first.act == f.act && suppliedPoint? first.point == some (1, true) &&
+        slot.born? (next :: m :: prior) == some birth)
+      watchClose c env started n (some (v, slot, birth, false)) (m :: prior) next
+    | none =>
+      match (nextMachines c env m).head? with
+      | some next =>
+        match seen with
+        | some (v, slot, birth, false) =>
+          guard (slot.born? (m :: prior) == some birth)
+          if slot.live next then
+            watchClose c env started n seen (m :: prior) next
+          else
+            let owner ← m.strand? slot.strand
+            let top ← owner.frames.head?
+            guard (owner.pending.isEmpty && top.act == slot.act &&
+              suppliedPoint? top.point == some (1, false) &&
+              owner.frames.tail.isEmpty == started &&
+              (slot.born? (next :: m :: prior)).isNone)
+            watchClose c env started n (some (v, slot, birth, true)) (m :: prior) next
+        | _ => watchClose c env started n seen (m :: prior) next
+      | none =>
+        let some (v, slot, birth, true) := seen | none
+        guard (slot.born? (m :: prior) != some birth)
+        guard (m.ended == some [.owned (Fixture.statusV 5)] &&
+          CallForms.hostCalls m.trace.toList == [("std::process::exit_status", [v])])
+        return v
+
+private def closeExecution (started : Bool) : Option Owned := do
+  let env := CallForms.answering [(([], 0), Fixture.statusV 5)]
+  let text := if started then CallForms.startedClose else CallForms.startedClose.replace "spawn " ""
+  let c ← sourceProgram (text, CallForms.closePicks) env
+  watchClose c env started 200 none [] (Machine.start c)
+
+#guard [false, true].all fun started =>
+  let result := closeExecution started
+  result == some (CallForms.codeV 5) && result != some (CallForms.codeV 6)
+
+/-- Synthetic histories exercise the slot lookup alone. A suspended
+caller survives a push. Replacement and retirement both break the
+interval even if the old frame is subsequently installed verbatim. -/
+private def repeatedNumber : Bool :=
+  let f : Frame Nat := { point := 1, act := ([], 1), origin := [] }
+  let g := { f with act := ([], 2) }
+  let atStack := fun fs => ({ record := false, strands := [{ id := [], frames := fs }] } : Machine Nat)
+  let slot : FrameSlot := ⟨[], 0, f.act⟩
+  let first := atStack [f]
+  slot.born? [first] == some 0 &&
+    slot.born? [first, atStack [g, f], first] == some 0 &&
+    slot.born? [first, atStack [], first] == some 2 &&
+    slot.born? [first, atStack [g], first] == some 2 &&
+    slot.born? [atStack [], first] == none
+
+#guard repeatedNumber
 
 /-- Inspect the parent immediately before it launches the append. With no
 offsets or current targets the valuation and header lookup are unused. -/

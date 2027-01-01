@@ -171,7 +171,8 @@ theorem EdgeStep.takes (took : EdgeStep R src env m prior s f strand fn st0 inpu
   obtain ⟨away, does, kept⟩ := took
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
   obtain ⟨caller, slots⟩ := kept m1 _ _ _ step row e edge_ noCall noExit _ _ _ _ _ _ _ going
-  have taken := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).owned.1) h.ready h.at_
+  have taken := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).owned.1)
+    (reached_bare reach) h.ready h.at_
     h.reach_plain h.own row ((stepBy_started (R.started src entryStart received) env m s).trans step) h.fn_ edge_
     noCall noExit noState h.started going
     (edge_closes_with_slots h (premises.runsAt free reach)
@@ -307,8 +308,8 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
               (Went R src m prior s f st0 inputs strand.reach
                 (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
               (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-            rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with source | blocked
-            · exact h.first_takes premises plain others expressions writes placeReads placeForms described source first
+            rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, source⟩ | blocked
+            · exact h.first_takes ordinary premises plain others expressions writes placeReads placeForms described source first
                 listed moved kinds
             · exact blocked _ _
           refine .inr (.inl (.of_slotless h.own ?_ does fun e edge_ noCall => ?_))
@@ -343,7 +344,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
       · rw [one] at taken
         obtain ⟨_, returns, passed⟩ := taking_one taken
         refine .inr (.inl (finish (fun k => returns (read.kind.trans k)) (by rw [← is]; exact passed) (.inl one) ?_))
-        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with source | blocked
+        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, source⟩ | blocked
         · exact h.resumed_takes premises H.covered free so plain others expressions writes source one group
         · exact blocked _ _
       · exact .inr (.inl (finish (by rw [loops]; decide) (unpropagated (by rw [loops]; decide)) (.inr (.inl two))
@@ -351,7 +352,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
       · have ret : s0.stmt.prod ≠ "return_stmt" ∧ s0.stmt.prod ≠ "let_stmt" := by
           rcases kind with kind | kind <;> rw [kind] <;> decide
         refine .inr (.inl (finish ret.1 (unpropagated ret.2) (.inr (.inr (.inl three))) ?_))
-        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with source | blocked
+        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, source⟩ | blocked
         · rcases kind with kind | kind
           · exact h.results_released premises expressions writes source three kind
           · exact h.loop_updates premises H.covered plain expressions writes source three kind

@@ -43,7 +43,7 @@ theorem number_shape (laws : StateLaws σ) {src : RangeSource} {base : Option Pl
     (hit : src.number σ base parent capture t rt version path pre = some word) :
     (∃ z, version = some z) ∧
       ((path = [] ∧ capture = some word.held ∧ t.bind σ.referent = some (σ.int 64 false)) ∨
-       (path = [.field "len"] ∧ ∃ es u, capture = some (.range ⟨word.map, true⟩ es word.keys) ∧
+       (path = [.field "len"] ∧ ∃ es u, capture = some (.range ⟨word.map, none⟩ es word.keys) ∧
          t.bind σ.referent = some u ∧ σ.entriesLength u path = true)) := by
   obtain ⟨source, base, par, root, ver, present, h⟩ := number_at_map hit
   unfold RangeSource.numberAtMap at h

@@ -8,12 +8,14 @@ public import Whitefoot.CallProof.WriteOrigins
 
 One conditional theorem from an indexed write of a launched member to
 `WriteAtLaunch`. For each occurrence that can be selected as the shortest
-covering write the caller supplies its source. A source names the turn,
-the ordinal and the strand of that occurrence and holds the execution of
-the statement which made it (WriteOrigins.lean). The write of a callee is
-thus no source for an assignment to the same root that ran in another
-turn. A source also says what the statement's operand selects at the
-launch. None states that the member's view covers the write. -/
+covering write the caller supplies its source. No source is asked for a
+longer write: a member may move a binding out and set it whole before it
+sets a field, and that field had no parent value in between. A source
+names the turn, the ordinal and the strand of that occurrence and holds
+the execution of the statement which made it (WriteOrigins.lean). The
+write of a callee is thus no source for an assignment to the same root
+that ran in another turn. A source also says what the statement's operand
+selects at the launch. None states that the member's view covers the write. -/
 
 @[expose] public section
 
@@ -89,33 +91,37 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
     (run : RunTo c env ms p) (after : j < t) (lt : t < p) {s : StrandId} {x : ActId}
     (made : MadeAt ms t n s x a) (write : a.writes = true) (program : ¬ OwnRelease (ms t) s a)
     (below : y <+: s) (writers : CoverWriters ms j t n y a)
-    {w : MemberAt} (has : c.code.hasMember w = true)
+    (first : SourcePt)
     (names : CellsAtLaunch c env view) (clear : ¬ Race (ms j).trace)
     (live : LiveRootTypes c env rootTy declared)
     (types : MemberDeclarationTypes tc typeOf outside rootTy ext corresponds)
     (read : rootTy (ms t) a.place.root = some ty)
     (active : ∀ i, j ≤ i → i ≤ t → a.place.root.inLifetime (ms i))
-    (sources : ∀ d u m z v b, j ≤ d → CoveringWrite ms d t n y a u m z v b →
-      (b.place.path = [] ∧ Completes c ms w y u ∧ LetSource c view typeOf ty ms j u m z g k b ∧
+    (sources : ∀ d u m z v b,
+      LastCompleted (RootInstallation ms y a.place.root fun i _ _ _ _ => MemberCompletes c ms first y i) j t d →
+      CoveringWrite ms d t n y a u m z v b →
+      (∀ i h x e' b', CoveringWrite ms d t n y a i h x e' b' → b.place.path.length ≤ b'.place.path.length) →
+      (b.place.path = [] ∧ MemberCompletes c ms first y u ∧ LetSource c view typeOf ty ms j u m z g k b ∧
         (ms j).store.root? b.place.root = none) ∨
       OrdinarySource c view typeOf rootTy corresponds ms j d u m z st cells g k b) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty := by
-  let installs : Nat → Nat → StrandId → ActId → Access → Prop := fun i _ _ _ _ => Completes c ms w y i
+  let installs : Nat → Nat → StrandId → ActId → Access → Prop :=
+    fun i _ _ _ _ => MemberCompletes c ms first y i
   obtain ⟨d, u, m, z, v, b, last, hit, _, shortest, whole, same⟩ :=
     interval_write installs after made write program below
   have root := (ov_covers_iff.mp hit.cover).1
   have alive : ∀ i, j ≤ i → i ≤ t → b.place.root.inLifetime (ms i) := by
     rw [← root]
     exact active
-  rcases sources d u m z v b last.start hit with
+  rcases sources d u m z v b last hit shortest with
     ⟨path, completes, source, vacant⟩ | source
   · have now : u = t := same completes path
     subst now
     have start : d = j := by
       rcases last.source with eq | ⟨_, _, _, _, _, _, _, _, _, earlier⟩
       · exact eq
-      · exact (Completes.once run has earlier last.before (Nat.le_of_lt lt) completes).elim
+      · exact (earlier.once run last.before (Nat.le_of_lt lt) completes).elim
     subst start
     obtain ⟨ctx, pos, stmt, name, before, rest, positions, lookup, declares, _, member, owner, plain, typed,
       selects⟩ := source

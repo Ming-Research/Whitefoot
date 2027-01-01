@@ -278,7 +278,7 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
     intro path used s st fr i f b run same at' reached
     subst same
     have lt : j < p := Nat.lt_of_lt_of_le after path
-    obtain ⟨held, ch, linked⟩ := H.linked begins at₀ reached₀ node after path used run at' reached
+    obtain ⟨held, ch, linked⟩ := H.linked_own begins at₀ reached₀ node after path used run at' reached
     have passes := (H.laid.node at₀.fn at₀.body reached₀).2
     rw [fn_name at₀.fn] at passes
     obtain ⟨callee, resolved, judged⟩ := accepted_call passes node

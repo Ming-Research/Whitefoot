@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.SiteMeasures
-public import Whitefoot.DescribeProof.MeasuredEdges
+public import Whitefoot.SafetyProof.StatePath
 public import Whitefoot.DescribeProof.StartedCalls
 public import Whitefoot.StateProof.MeasuredHeader
 

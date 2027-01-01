@@ -505,7 +505,7 @@ theorem fnOf (hs : Fns src) {name : String} {g : SourceFn} (h : src.fn? name = s
   hs g (List.mem_of_find?_eq_some h)
 
 private theorem written {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) :
-    ∀ a ∈ callArgs ck, (∀ x, a.1 = some x → PlainName x) ∧ a.2.Clean := by
+    ∀ a ∈ callArgs ck, (∀ x, a.1 = some x → OpenName x) ∧ a.2.Clean := by
   intro a ha
   unfold callArgs at ha
   split at ha
@@ -522,22 +522,23 @@ private theorem written {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) :
       refine ⟨fun y eq => ?_, kid xc (by rw [kids]; simp)⟩
       have eq := Option.some.inj eq
       subst eq
-      exact (leaf (kid xc (by rw [kids]; simp))).plain
+      exact leaf (kid xc (by rw [kids]; simp))
     · cases e
   · cases ha
 
 private theorem named {ck : List Tree} (h : ∀ k ∈ ck, k.Clean) {g : SourceFn} (hg : FnNames g) :
     ∀ a ∈ ((callArgs ck).zip g.params).map (fun ((n, a), p) => ((n.getD p, a) : String × Tree)),
-      PlainName a.1 := by
+      OpenName a.1 := by
   intro a ha
   obtain ⟨⟨⟨n, t⟩, p⟩, mem, rfl⟩ := List.mem_map.mp ha
   obtain ⟨left, right⟩ := List.of_mem_zip mem
   cases n with
-  | none => exact (hg.params p right).plain
+  | none => exact hg.params p right
   | some x => exact (written h _ left).1 x rfl
 
-theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 := by
+/-- The names a call gives its arguments are open. -/
+theorem call_open (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, OpenName a.1 := by
   unfold callOf at eq
   split at eq
   · rename_i ck kids
@@ -551,8 +552,13 @@ theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree
       · cases eq
   · cases eq
 
-theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 := by
+theorem call (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : callOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 :=
+  fun a ha => (call_open hs eq h a ha).plain
+
+/-- So are those a starting call gives. -/
+theorem spawn_open (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, OpenName a.1 := by
   unfold spawnOf at eq
   split at eq
   · rename_i ck called
@@ -572,20 +578,30 @@ theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tre
     · cases eq
   · cases eq
 
-theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : updateOf prm src s = some u) :
-    PlainName u.param ∧ ∀ a ∈ u.rest, PlainName a.1 := by
+theorem spawn (hs : Fns src) {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (eq : spawnOf prm src e = some (g, as)) (h : e.Clean) : ∀ a ∈ as, PlainName a.1 :=
+  fun a ha => (spawn_open hs eq h a ha).plain
+
+/-- So are those of an in-place update. -/
+theorem update_open (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : updateOf prm src s = some u) :
+    OpenName u.param ∧ ∀ a ∈ u.rest, OpenName a.1 := by
   unfold updateOf at eq
   split at eq
   · rename_i g x a rest called
     obtain ⟨e, at_, called⟩ := Option.bind_eq_some_iff.mp called
-    have names := call hs called (found h at_)
-    have both : PlainName x ∧ ∀ a ∈ rest, PlainName a.1 :=
+    have names := call_open hs called (found h at_)
+    have both : OpenName x ∧ ∀ a ∈ rest, OpenName a.1 :=
       ⟨names (x, a) List.mem_cons_self, fun a ha => names a (List.mem_cons_of_mem _ ha)⟩
     split at eq
     · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
       exact both
     · cases eq
   · cases eq
+
+theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : updateOf prm src s = some u) :
+    PlainName u.param ∧ ∀ a ∈ u.rest, PlainName a.1 :=
+  have both := update_open hs h eq
+  ⟨both.1.plain, fun a ha => (both.2 a ha).plain⟩
 
 /-! ## Moves of a part -/
 

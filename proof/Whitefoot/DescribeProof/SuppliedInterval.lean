@@ -29,8 +29,10 @@ theorem supplied_from_entry {R : Reader} {src : SourceProgram} {env : Env}
     (sub : (m :: before) <:+ (n :: later))
     (running : RunningFrom (R.code src) env (R.startOf src start) n t y g)
     (same : g.act = f.act) (marked : (R.layout src).supplied g.point = some fn) :
-    SuppliedRuns (R := R) src env start m s x f n t y g fn sig ty written :=
-  run.later (reaches_started.1 (WaysKept.suffix_reaches later n ex sub)) running same marked
+    SuppliedRuns (R := R) src env start m s x f n t y g fn sig ty written := by
+  obtain ⟨_, _, found, pending, _, top⟩ := run.began
+  obtain ⟨_, _, look, empty, _, stack⟩ := id running
+  exact run.later ex sub running ((FrameSlot.ordinary ex sub found pending top look empty stack).mpr same) marked
 
 theorem supplied_return {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}

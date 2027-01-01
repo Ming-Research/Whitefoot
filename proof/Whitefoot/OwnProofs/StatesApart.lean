@@ -233,7 +233,7 @@ theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     intro b hb
     cases x with
     | one => cases hb
-    | elems base es => cases hb; exact .inr ⟨es, rfl⟩
+    | elems base es => cases hb; exact .inr ⟨_, es, rfl, rfl, rfl⟩
   rw [ov_conc_fold] at own
   have outer := Joins.enclose_prefix _ _ (fun a ha eq => by
     subst a

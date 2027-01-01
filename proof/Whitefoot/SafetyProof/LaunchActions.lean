@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.AttemptsRealized
 public import Whitefoot.SafetyProof.LaunchPositions
 public import Whitefoot.SafetyProof.Contexts
 public import Whitefoot.SourceHandles
@@ -21,10 +22,10 @@ def captureSlot (act : ActId) : List (RefCapture Ty) → List RowEvent → Nat �
   | _, _, _ => 0
 
 omit [DecidableEq Ty] in
-theorem matchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {begun : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+theorem prefixMatchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+    {bs : List (RefCapture Ty)}
     {rows : List RowEvent} {b : RefCapture Ty} {ts : List Place} {base : RefSupport} {n : Nat}
-    (matched : matchRefRecords tc val st act begun bs rows = true)
+    (matched : recordsFollow tc val st act bs rows = true)
     (record : rows[n]? = some (.refBind (.binding act b.name) ts base))
     (atSlot : bs[captureSlot act bs rows n]? = some b) :
     b.matchesRecord tc val st act ts base = true := by
@@ -40,27 +41,54 @@ theorem matchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
       | cons head tail =>
         simp only [captureSlot, List.getElem?_cons_zero, Option.some.injEq] at atSlot
         subst head
-        simp [matchRefRecords] at matched
+        simp [recordsFollow] at matched
         exact matched.1
     | succ n =>
       rw [List.getElem?_cons_succ] at record
       cases row with
       | access a v =>
         rw [captureSlot] at atSlot
-        exact ih (by simpa only [matchRefRecords] using matched) record atSlot
+        exact ih (by simpa only [recordsFollow] using matched) record atSlot
       | refBind root targets q =>
         cases bs with
         | nil => simp at atSlot
         | cons head tail =>
           rw [captureSlot] at atSlot
-          rw [matchRefRecords] at matched
+          rw [recordsFollow] at matched
           split at matched
           · rename_i equal
             rw [ite_eq_left equal, List.getElem?_cons_succ] at atSlot
             exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
           · rename_i different
             rw [ite_eq_right different] at atSlot
-            exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
+            exact ih matched record atSlot
+
+theorem attemptedCapture {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {r : StrandReach} {frames : List (Frame P)} {val : Valuation} {entry : Store} {act : ActId}
+    {before : Nat → Option Store} {a : AState Ty} {node : Node Ty}
+    {row : Row P} {now : Store} {acc : List RowEvent}
+    {b : RefCapture Ty} {ts : List Place} {base : RefSupport} {n : Nat}
+    (attempt : attemptRealizes c prog nodeOf r frames val entry act before a node row now acc = true)
+    (record : acc[n]? = some (.refBind (.binding act b.name) ts base))
+    (atSlot : let bs := nodeCaptures c val act before a node.evs
+              bs[captureSlot act bs acc n]? = some b) :
+    b.matchesRecord c.tc val entry act ts base = true := by
+  simp only [attemptRealizes, Bool.and_eq_true] at attempt
+  exact prefixMatchAt attempt.1.1.1 record atSlot
+
+omit [DecidableEq Ty] in
+theorem matchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+    {begun : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {rows : List RowEvent} {b : RefCapture Ty} {ts : List Place} {base : RefSupport} {n : Nat}
+    (matched : matchRefRecords tc val st act begun bs rows = true)
+    (record : rows[n]? = some (.refBind (.binding act b.name) ts base))
+    (atSlot : bs[captureSlot act bs rows n]? = some b) :
+    b.matchesRecord tc val st act ts base = true := by
+  have followed := AttemptsRealized.recordsFollow_of (transfer := begun) [] rows bs
+    (by simpa using matched : matchRefRecords tc val st act begun bs (rows ++ []) = true)
+  exact prefixMatchAt followed record atSlot
+
+#print axioms attemptedCapture
 
 /-- The actual row and its ownership node at a numbered step. -/
 def CheckedRow {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started SiteCode)

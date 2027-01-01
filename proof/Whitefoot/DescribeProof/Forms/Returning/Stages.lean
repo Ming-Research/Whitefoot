@@ -65,7 +65,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       (WentWithSlots R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-  rcases h.source_or_blocked (by rw [first]; decide) jumps with row | blocked
+  rcases h.source_or_blocked (by rw [first]; decide) jumps with ⟨role, row⟩ | blocked
   rotate_left
   · exact blocked _ _
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
@@ -134,7 +134,7 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       premises.validity
     rw [holds] at stood
     rw [edges, holds]
-    refine does_expr (a := R.reading src m prior s f) (done := []) expressions h.ready h.at_ h.fn_ reads inside .plain gives
+    refine does_expr (a := R.reading src m prior s f) (done := []) expressions role h.ready h.at_ h.fn_ reads inside .plain gives
       h.along edge stood (fun borrow => absurd value borrow) ?_
     intro v b out acc along _ stood value
     refine does_slots (s := s) h.reach_plain apart [(s!"#list{0}", v)]

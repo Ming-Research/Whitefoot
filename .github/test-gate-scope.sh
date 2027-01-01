@@ -747,8 +747,9 @@ expect 'a push check absent from the declaration' true 'without a verified batch
 cp "$FAKE_LOT/wrong-commit.zip" "$receipt"
 action_is proof.yml ''
 cp "$work/receipt.zip" "$receipt"
-WHITEFOOT_PROOF_MACHINE= action_is proof.yml ''
-WHITEFOOT_AGENTS_APP_ID=15 action_is proof.yml ''
+# In a subshell: macOS's `sh` keeps a value set before a function's name after the call.
+(WHITEFOOT_PROOF_MACHINE=; action_is proof.yml '')
+(WHITEFOOT_AGENTS_APP_ID=15; action_is proof.yml '')
 jq --arg sha "$head_b" '.[0].check_runs[0].head_sha = $sha' "$work/mixed" > "$FAKE_LOT/check-runs"
 action_is proof.yml ''
 jq '.[0].check_runs[0].output.text |= (fromjson | .version = 2 | tojson)' "$work/hosted" > "$FAKE_LOT/check-runs"

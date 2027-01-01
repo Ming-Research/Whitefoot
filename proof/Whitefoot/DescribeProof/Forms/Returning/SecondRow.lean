@@ -121,6 +121,7 @@ theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
 /-- **The second row is read as the statement at phase 0 over the held values**,
 and each edge of it is one of the point's once the held bindings leave. -/
 theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (role : (R.code src).preparationNames f.point = none)
     (premises : DescribePremises w permits src env start received)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
@@ -145,6 +146,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
   refine ⟨{ pi with stmt := move.stmt, scope := move.names f.point.pos ++ pi.scope }, s0.stmt.tokens.length * 4 + 8, rfl, by omega,
     fun act => ?_, {
+      ordinary := role
       ready := h.ready
       at_ := h.at_
       fn_ := h.fn_
@@ -255,9 +257,9 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [second]
     decide
-  rcases h.source_or_blocked ordinary jumps with source | blocked
+  rcases h.source_or_blocked ordinary jumps with ⟨role, source⟩ | blocked
   case inr => exact blocked _ _
-  obtain ⟨pi, fuel, stmt, _, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, image⟩ := h.second_row role premises expressions writes none_ moves second
   have plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
     rcases kind with k | ⟨k, _⟩ <;> rw [k] <;> decide
   have statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt := (RootTypes.rowStmt_some moves).trans stmt.symm

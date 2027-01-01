@@ -1765,21 +1765,24 @@ theorem onRoute_view (hl : StateLaws σ) {sig : EntrySig σ} {st V : State σ} {
     exact ⟨_, done, N, hN, fun b' => (hmem b').trans ⟨fun h => h.elim id (fun h => by cases h), Or.inl⟩⟩
 
 /-- The view of an exit on a route the returned value holds describes the
-frame of the route's fields, under a valuation that keeps the exit's. -/
-theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String}
+frame of the route's fields, under the valuation of the view, which keeps the
+exit's. -/
+theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {ctx : PlaceCtx σ.toRelSetting} {st : State σ} {r : String}
     {a : ArrivalAt σ} {v : SValuation} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {rt : Route} {g : RelFrame σ.toRelSetting} {site : String}
     (hw : st.WellFormed = true) (hrv : st.readsVal r = true)
     (hnd : (sig.contract.result :: sig.params.map (·.1)).Nodup)
     (hcov : CoversUnder σ st a v) (hkept : EntryKept σ sig st a v)
     (hret : ExitReturnFrame σ sig st r a v params result)
-    (hroute : routeFailure σ.toRelSetting sig.ctx rt = none)
+    (hroute : routeFailure σ.toRelSetting ctx rt = none)
     (hisv : evalRel σ.toRelSetting (returnFrame σ params result a.entry a.store a.history)
       (.isV (.name sig.contract.result) false rt.variant) = some true)
     (hg : payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt = some g)
     (hsite : ExitName site) :
-    ∃ w, KeepsExit st ((exitView sig st r).onRoute r rt.variant rt.binds site) v w ∧
-      ModelsUnder σ ((exitView sig st r).onRoute r rt.variant rt.binds site) g w := by
+    KeepsExit st ((exitView sig st r).onRoute r rt.variant rt.binds site) v
+        (viewValuation st ((exitView sig st r).onRoute r rt.variant rt.binds site) v) ∧
+      ModelsUnder σ ((exitView sig st r).onRoute r rt.variant rt.binds site) g
+        (viewValuation st ((exitView sig st r).onRoute r rt.variant rt.binds site) v) := by
   obtain ⟨V0, R0, hs⟩ := exitView_shape sig st r hret.2.2.2.2.2.1 hnd
   generalize exitView sig st r = V at hs ⊢
   obtain ⟨e, fields, he, _, rfl, hall, hfields⟩ := payloadFrame_spec hg
@@ -1793,7 +1796,7 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       obtain ⟨fe, _, _, _, c, w, hsp, hcv, _⟩ := hall b hb
       obtain ⟨_, i, _, _, _, _, _, _, hp, _⟩ := payload_read hsp hcv
       exact ⟨i, fe.ty, hp⟩) hsite
-  exact ⟨_, view_keepsExit hw hN v, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
+  exact ⟨view_keepsExit hw hN v, view_modelsUnder hl hw hrv hcov hkept hret hs hN (fun _ => hisv)
     (fun b hb => hall b ((hdone b).1 hb))
     (fun fe hfe => by
       obtain ⟨b, hb, h2⟩ := hfields fe hfe

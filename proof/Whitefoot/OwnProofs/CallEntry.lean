@@ -25,6 +25,7 @@ public import Whitefoot.OwnProofs.StartStore
 public import Whitefoot.OwnProofs.StackOrder
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.StructuralRow
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.RelProofs
 public import Whitefoot.OwnProofs.RowHeldFit
 
@@ -124,10 +125,6 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
-private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
-    v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -138,7 +135,7 @@ theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     | nil => simp at hl
     | cons w ws =>
       simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
-      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hv⟩ := Held.sameRef_eq hm.1
       obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
       exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
 
@@ -1219,12 +1216,12 @@ theorem PlacedAt.reference {tc : TypeCells Ty} {rt : Root → Option Ty}
 
 /-- All range forms built from a descriptor use distinct slots of the
 same base. The element proof only needs the individual logical offsets. -/
-theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem SelectionAt.slots {start : Nat} {tc : TypeCells Ty} {rt : Root → Option Ty}
     {t e : Ty} {q : Place} {head cap : Nat} {offs : List Nat}
     (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hb : ∀ k ∈ offs, k < cap) (hn : offs.Nodup)
     (ht : ∀ k ∈ offs, TargetAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k])) :
-    SelectionAt tc store rt t (.elems q.run (slotPlaces (tc.subscript t) q head cap offs)) := by
+    SelectionAt tc store rt t (.elems (q.run.advance start) (slotPlaces (tc.subscript t) q head cap offs)) := by
   refine ⟨?_, e, he, ?_⟩
   · simp only [rangeHeldOk, Bool.and_eq_true]
     refine ⟨List.all_eq_true.mpr ?_,
@@ -1258,7 +1255,7 @@ theorem SelectionAt.offset {rt : Root → Option Ty} {base : RunBase} {es : List
 theorem SelectionAt.slice {rt : Root → Option Ty} {base : RunBase} {es : List Place}
     {tc : TypeCells Ty} {t : Ty} (h : SelectionAt tc store rt t (.elems base es))
     (lo hi : Nat) :
-    SelectionAt tc store rt t (.elems base ((es.drop lo).take (hi - lo))) := by
+    SelectionAt tc store rt t (.elems (base.advance lo) ((es.drop lo).take (hi - lo))) := by
   obtain ⟨hok, e, he, hall⟩ := h
   have sub : ((es.drop lo).take (hi - lo)).Sublist es :=
     (List.take_sublist _ _).trans (List.drop_sublist _ _)
@@ -1639,11 +1636,11 @@ theorem TargetAt.interval {len head cap lo hi : Nat} (h : TargetAt tc store rt t
     (hl : LawfulCells tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap))
     (hb : hi ≤ filledEnd tc t len cap) :
-    SelectionAt tc store rt t (.elems q.run (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
+    SelectionAt tc store rt t (.elems (q.run.advance lo) (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
   obtain ⟨v, hg, hw, _⟩ := h.storage he hd
   have bound (k) (hk : k ∈ offsets lo hi) : k < filledEnd tc t len cap :=
     Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb
-  refine SelectionAt.slots hl.1 hinj he ?_ (ov_offsets_nodup lo hi) ?_
+  refine SelectionAt.slots (start := lo) hl.1 hinj he ?_ (ov_offsets_nodup lo hi) ?_
   · exact fun k hk => Nat.lt_of_lt_of_le (bound k hk) (filled_le_cap hw hg hd)
   · exact fun k hk => h.slot hl he hd (bound k hk)
 
@@ -4091,32 +4088,6 @@ theorem SeqRun.StepFrom.returnValues {rest : List (Frame P)} {r : List Owned}
   · have hfit := (stepLeaves_parts hl).retFits
     rw [hc] at hfit
     exact fun x mem => List.all_eq_true.mp hfit x mem
-
-/-- A successful step with a defined row commits exactly the result of
-its control, after the row's writes and its recorded events. -/
-theorem SeqRun.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
-    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl) :
-    ∃ n e, applyControl R.env (m.afterRow st.id store evs) { st with steps := st.steps + 1 } f rest
-      ctl (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
-        = .next n e ∧ m' = commit n e := by
-  obtain ⟨_, _, hst, hstep, _⟩ := h
-  obtain ⟨n, e, hss⟩ := stepBy_next hstep
-  refine ⟨n, e, ?_, ?_⟩
-  · obtain ⟨hend, ⟨st', hst', hc⟩, hx⟩ := stepStrand_next_shape hss
-    rw [hst] at hst'
-    cases hst'
-    rw [stepStrand_row hend hst hc hx hp hm] at hss
-    have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-    unfold Realized.result at hr
-    unfold rowStep at hss
-    rw [hreach] at hss
-    simpa only [Machine.afterRow, hs, hr] using hss
-  · unfold stepBy at hstep
-    simp only [hss] at hstep
-    split at hstep
-    · exact (Option.some.inj hstep).symm
-    · cases hstep
 
 end
 

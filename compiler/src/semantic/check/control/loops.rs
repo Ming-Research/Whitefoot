@@ -620,7 +620,7 @@ impl<'unit> Checker<'_, 'unit> {
                     live: true,
                     loop_depth: scope.loops.len() + 1,
                     compiler_updated: true,
-                    read_only_state: false,
+                    read_only_state: None,
                     reference: None,
                     refinement_witnesses: Vec::new(),
                     handle_watch: None,

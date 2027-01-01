@@ -52,9 +52,7 @@ theorem Laid.row_typed (h : Laid prog c r) (exact_ : TypeValuesExact tc r) {stor
           (typed i fd b t hs hf hb ni ns (by rw [node]; rfl)) stuck
     · exact other
   | ended e =>
-    rw [(h.members.1 f.point fn e).2.2.2 f.act] at stuck
-    have stuck : (RowResult.ok store [] (.ret []) : RowResult P) = .stuck why := stuck
-    cases stuck
+    exact (row_reason ((h.members.1 f.point fn e).2.2.2 f.act).ends stuck).resolve_left id
   | @supplied fd hf hb host hs =>
     exact (row_reason ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs) stuck).elim id id
 
@@ -122,9 +120,8 @@ theorem Laid.starts_paid (h : Laid prog c r) : StartsPaid c prog r := by
       · cases eq
       · exact False.elim other.1
     | ended end_ =>
-      rw [(h.members.1 f.point fn end_).2.2.2 f.act] at ran
-      have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs _ := ran
-      cases ran
+      have returned := ((h.members.1 f.point fn end_).2.2.2 f.act).ends.exec ran
+      cases returned
     | @supplied fd hf hb host hs =>
       rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _⟩ | ⟨_, eq, _⟩
       · exact False.elim kind

@@ -233,7 +233,7 @@ reads, with the names a part move held leaving last. -/
 theorem deferred_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {written : Tree → Tree}
     {gone : List String}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -320,7 +320,7 @@ theorem deferred_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {written
 theorem saved_return {pi : PosInfo} {rd : ActReads (R.setting src)} {written : Tree → Tree}
     {gone : List String} {dc : DeclaredCall (R.setting src)} {u : Store}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -362,7 +362,7 @@ theorem saved_return {pi : PosInfo} {rd : ActReads (R.setting src)} {written : T
 theorem saved_failure {pi : PosInfo} {rd : ActReads (R.setting src)} {written : Tree → Tree}
     {gone : List String} {dc : DeclaredCall (R.setting src)} {u : Store} {x : String}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

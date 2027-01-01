@@ -1,0 +1,17 @@
+fn note(state: &std::time::CancelState, seen: &Bool) -> result: unit reads(state.fired), writes(seen) {
+  set seen^ = state^.fired;
+  return unit;
+}
+
+fn main(h: Shared<std::time::CancelState>) -> result: Bool pure waits {
+  let seen = False();
+  atomic s = &h {
+    let copied = s^.fired;
+    set copied = True();
+    let r = &s^.fired;
+    set r = &seen;
+    set r^ = copied;
+    note(state: s, seen: &seen);
+  }
+  return seen;
+}

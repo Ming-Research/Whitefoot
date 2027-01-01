@@ -160,11 +160,11 @@ inductive SlotOrigin (P : Held → Prop) (c : SrcCode σ) (x : String) : Into σ
 /-- Follow a name back through the actual transfers of a symbolic run.
 The state at a point can have additional reads of measures. -/
 theorem SlotOrigin.value {P : Held → Prop} (owns : ∀ u, P (.owned u))
-    {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {c : SrcCode σ} {derives : State σ → Obligation → Bool} {good : SPt → ArrivalAt σ → (SValuation → Prop) → Prop}
     (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (states : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
     {p : SPt} {a : ArrivalAt σ} {inputs : SValuation → Prop} {x : String}
-    (run : SymRun σ c derives p a inputs) (T : State σ)
+    (run : SymRun σ c derives good p a inputs) (T : State σ)
     (state : stateAt c derives p = some T) (source : SlotOrigin P c x (SymCode.into c p)) :
     SlotValueWith P T inputs x := by
   have from_ := fun q t h => (code_induction formed (fun _ s => WF s)

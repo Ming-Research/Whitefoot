@@ -334,12 +334,7 @@ private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.Reac
       rw [none_] at mem
       simp at mem
     | constant c => exact ((real.args b body).constants _ hq c root).elim
-    | frozen o =>
-      rw [root] at admits
-      obtain ⟨i, z, _, found, kind⟩ : ∃ i z, o = (([], i) : ObjId) ∧
-        (Code.entryStart (P := P) R.code).objects[i]? = some z ∧ z.kind = .frozen := admits
-      rw [(real.objects i z found).1] at kind
-      cases kind
+    | frozen o => exact ((real.args b body).unfrozen _ hq o root).elim
     | state o =>
       rw [root] at admits
       exact False.elim admits

@@ -297,7 +297,7 @@ theorem jumping_takes {w : Witness R} {permits : HostPermits}
   have source := H.later (by omega) (by omega)
   obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H (by omega)
     (by show f.point.phase ≠ 11; omega) group
-  have takes := jumping_form (H.atRow premises.static expressions writes read) H.caller H.stands read.kind (by
+  have takes := jumping_form (H.atRow (H.after_start (by omega)) premises.static expressions writes read) H.caller H.stands read.kind (by
       rcases which with h | h | h | h | h | h
       · omega
       · omega
@@ -365,7 +365,8 @@ theorem jumping_goes {w : Witness R} {permits : HostPermits}
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ :=
     (jumping_takes premises expressions writes H group at_).1 _ _ _ ran
   obtain ⟨caller, slots⟩ := jumping_landed premises.reads H group at_ edge_
-  have took := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).source) H.ready
+  have took := went_taken premises.validity (ExitHistory.recording (premises.runsAt free reach).source)
+    (reached_bare reach) H.ready
     H.at_ H.reach_plain H.own ran step H.fn_ edge_ noCall noExit noState H.started going
     (edge_closes H (premises.runsAt free reach)
       (machine_plain premises.static
@@ -386,7 +387,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- Only starting the join and completing an atomic statement remain beside the
 jumps. Neither evaluates an operand. -/
 theorem later_sharing_row {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env entryStart received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)

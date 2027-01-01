@@ -86,6 +86,12 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
       Walks (Q := SourcePt) strand.reach m.store
         (withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args) (.gives u own args) ∧
       execRow strand.reach (fin args) u own = .stuck why := by
+  have ordinary : (R.code src).preparationNames f.point = none := by
+    cases role : (R.code src).preparationNames f.point with
+    | none => rfl
+    | some names =>
+      rw [DescribeProof.preparation_row role] at ran
+      exact ((FormsProof.prepares_refs f.point _ names strand.reach m.store).2 why ran owner).elim
   have stop : execRow strand.reach
       (withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args fin) m.store [] = .stuck why := by
     rw [← row]
@@ -103,7 +109,7 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
-  refine apart ((arguments_done (Post := fun _ _ _ => True) rfl given
+  refine apart ((arguments_done (Post := fun _ _ _ => True) ordinary rfl given
     (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2) (made.parts fun _ _ _ h => h) typed origins
     (H.begin_walk state stands) edge row present fun b out own args done =>
       ⟨fun _ _ _ _ => trivial, fun _ _ _ => ?_⟩).2 why ran owner)
@@ -174,6 +180,12 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     (passes : ∀ q y xs t acc, execRow strand.reach (fin q y xs) t acc = .stuck why → R.SiteReached src)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
+  have ordinary : (R.code src).preparationNames f.point = none := by
+    cases role : (R.code src).preparationNames f.point with
+    | none => rfl
+    | some names =>
+      rw [DescribeProof.preparation_row role] at ran
+      exact ((FormsProof.prepares_refs f.point _ names strand.reach m.store).2 why ran owner).elim
   have along := H.begin_walk state stands
   have transfer := EntryRows.listed_transfer H.base.reads listed state
   have placed : ∀ {acts}, EdgeOf R src m prior s f acts st (R.reading src m prior s f) inputs →
@@ -185,7 +197,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     rw [← row]
     exact ⟨⟨m.store, .entry, FormsProof.keepsComplete_refl _, fun _ => rfl⟩,
       (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st) (strand := strand)
-        (prior := prior) H.base.validity).valid.validWith⟩
+        (prior := prior) H.base.validity).valid.validWith, ordinary⟩
   have stop := ran
   rw [row] at stop
   cases measured : measured? (R.params src) (R.source src) place with

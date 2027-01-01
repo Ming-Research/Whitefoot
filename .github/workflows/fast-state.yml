@@ -1,4 +1,5 @@
-# Keep separate test and lint builds for fast.yml after each push to main.
+# Keep separate test and lint builds for fast.yml after each push to main, and
+# delete the Lean builds of fast.yml that newer ones supersede.
 name: fast-state
 
 on:
@@ -33,3 +34,27 @@ jobs:
       - uses: ./.github/actions/fast-cache
         with:
           role: ${{ matrix.role }}
+
+  # As the job `supersede` of fast.yml, for the builds whose checks started none:
+  # main's own script, and no work's file is checked out or run. A newer push may
+  # end it at any point.
+  supersede:
+    name: Delete superseded Lean builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Delete the superseded builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: perl .github/proof-sources.pl sweep

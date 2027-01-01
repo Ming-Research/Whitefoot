@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.RowKept
 public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # The last binding of a stored reference
@@ -582,6 +583,7 @@ theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           obtain ⟨post, ok⟩ := h.after reach run res st.id
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           exact post.control ok step
     · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte] at step
       split at step

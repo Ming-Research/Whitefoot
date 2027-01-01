@@ -82,6 +82,9 @@ noncomputable def order (last : Machine P) : ActOrder where
     rw [ite_eq_right fun h : (0 = 0 ∧ home last [] ≠ []) => h.2 (home_nil last)]
     simp [level]
 
+theorem order_home_root (m : Machine P) : (order m).home [] = [] :=
+  home_nil m
+
 private theorem rank_eq (a : ActId) : (order last).rank a =
     if a.2 = 0 ∧ home last a.1 ≠ a.1 then depth last * capacity last + level last a else level last a := rfl
 

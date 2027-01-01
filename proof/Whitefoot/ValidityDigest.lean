@@ -76,11 +76,7 @@ does. -/
 def step (d : ValidityDigest) (e : Event) : ValidityDigest :=
   match e.kind with
   | .refBind r ts b => insert ⟨r, ts, b, true⟩ (d.filter (·.root != r))
-  | .atomicEnd _ => d.filterMap (leave fun x => completesState x.root x.targets x.support e)
-  | _ =>
-    match invEvOf (fun _ => none) e with
-    | none => d
-    | some ev => d.filterMap (leave (ends ev))
+  | _ => d.filterMap (leave fun x => !survivesWith (fun _ => none) x.root x.targets x.support e)
 
 /-- Whether the reference a root holds is valid. -/
 def valid (d : ValidityDigest) (r : Root) : Bool := d.any fun x => x.root == r && x.valid

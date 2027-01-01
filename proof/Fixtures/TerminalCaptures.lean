@@ -8,7 +8,7 @@ namespace TerminalCaptures
 
 open Kernel OwnFixture OwnCounter
 
-private def rebind : Lowered :=
+def rebind : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own), ("y", "u64", .own), ("r", "u64", .ref)],
       nodes := [

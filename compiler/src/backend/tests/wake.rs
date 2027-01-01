@@ -90,11 +90,11 @@ fn a_kept_comparison_is_registered_as_its_bytes() {
 
 #[test]
 fn helper_and_forwarded_guards_emit_the_inline_comparison_bytes() {
-    const HELPERS: &str = r#"fn covered(gate: &Gate, target: u64) -> ready: Bool reads(gate.stop) {
+    const HELPERS: &str = r#"fn covered(gate: &Gate, target: u64) -> ready: Bool reads(gate.stop) repeatable {
   return gate^.stop >= target;
 }
 
-fn forwarded(limit: u64, state: &Gate) -> ready: Bool reads(state.stop) {
+fn forwarded(limit: u64, state: &Gate) -> ready: Bool reads(state.stop) repeatable {
   return covered(gate: state, target: limit);
 }
 
@@ -143,7 +143,7 @@ fn a_multi_statement_nested_guard_registers_the_callback_and_callers_sequence() 
   stopping: Bool;
 }
 
-fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) {
+fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) repeatable {
   let covered = progress^.written >= sequence;
   if covered {
     return True();
@@ -158,7 +158,7 @@ fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress
   }
 }
 
-fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) {
+fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) repeatable {
   let stopping = progress^.stopping;
   if stopping {
     return True();
@@ -291,11 +291,11 @@ fn a_callback_over_an_overlapping_helper_calls_the_sequential_clone() {
   unrelated: u64;
 }
 
-fn weight(value: u64) -> result: u64 pure {
+fn weight(value: u64) -> result: u64 pure repeatable {
   return value +wrap 1_u64;
 }
 
-fn overlapped_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) {
+fn overlapped_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written) repeatable {
   let current = progress^.written;
   let left = weight(value: current);
   let right = weight(value: sequence);

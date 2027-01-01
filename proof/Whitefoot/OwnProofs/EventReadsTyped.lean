@@ -87,6 +87,7 @@ theorem event_judged (h : d.Entered) {pre post : List (Ev T)} {e : Ev T}
 /-- Before a read or consumption outside a decision word, the place it is of is judged,
 and the store holds what `Bridge` says of the store before the event. -/
 theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
+    (ordinary : e.preparedName = none)
     {left right : List (SAccess T)} {sa : SAccess T} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} (split : d.node.evs = pre ++ e :: post) (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
@@ -98,7 +99,7 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e
   have J := event_judged h split
   have under := fun {x : SAccess T} (mem : x ∈ left ++ sa :: right) => site_under h split (sa := x) (made ▸ mem)
   have H := EventCut.BoundaryFacts.holds F J.inv.own
-  obtain ⟨b, gone, p, U, since, names⟩ := judged_place J made nw plain
+  obtain ⟨b, gone, p, U, since, names⟩ := judged_place J ordinary made nw plain
   refine ⟨H, J.good, under (by simp), b, gone, p, U, ?_, names⟩
   cases since with
   | took struck => exact bridge_took H U.operands M struck
@@ -115,6 +116,34 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
     (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) (makes : Makes d u acc a sa)
     (get : u.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
+  by_cases ordinary : e.preparedName = none
+  case neg =>
+    obtain ⟨x, rfl⟩ : ∃ x, e = .prepareRef x := by
+      cases e <;> simp [Ev.preparedName] at ordinary ⊢
+    have nil : left = [] := by
+      have lengths := congrArg List.length made
+      simp [evAccesses] at lengths
+      exact List.length_eq_zero_iff.mp (by omega)
+    obtain ⟨_, rfl, _⟩ := moves_nil M nil
+    subst left
+    simp only [evAccesses, List.nil_append, List.cons.injEq] at made
+    obtain ⟨rfl, _⟩ := made
+    have held := makes.2.2
+    simp only [accessHeld, Option.all_some, Bool.and_eq_true, beq_iff_eq] at held
+    obtain ⟨⟨decl, place⟩, selected⟩ := held
+    rw [place] at get
+    change u.root? (.binding d.f.act x) = some v at get
+    rw [get] at selected
+    obtain ⟨sel, eq⟩ := Option.isSome_iff_exists.mp (show v.sel?.isSome = true from selected)
+    obtain ⟨t, ty⟩ := RowOperands.isRef_decl decl
+    change Kind.admitsAt d.tc (bindingKind d.context.body d.runs x) v
+    cases kind : bindingKind d.context.body d.runs x with
+    | none => trivial
+    | some κ =>
+      refine F.refs x κ v sel kind ?_ get eq
+      unfold bindingKind at kind
+      rw [ty] at kind
+      cases run : d.runs x <;> simp [run] at kind <;> subst κ <;> simp
   by_cases word : sa.isWord = true
   · have mem : sa ∈ evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e := by
       rw [made]
@@ -122,7 +151,7 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     obtain ⟨_, _, _, rfl⟩ := word_event mem word
     exact True.intro
   obtain ⟨H, good, under, _, _, _, U, B, names⟩ :=
-    event_stands h Ju split F made nw (Bool.eq_false_iff.mpr word) M
+    event_stands h Ju ordinary split F made nw (Bool.eq_false_iff.mpr word) M
   exact read_kind h H U good B names under makes get
 
 /-! ## The guard of an atomic statement -/
@@ -329,7 +358,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
     have no := (law.2.2.2.2.2.1 d.tc.word law.2.2.2.2.2.2.1).1
     rw [handle] at no
     cases no
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) rfl M
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju (e := .atomicBegin x target guard) rfl split F made (by simp) rfl M
   obtain ⟨w, rfl, fit⟩ := read_value h H U good (B.require (by simp)) names under makes get rfl ty nb
   rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
   · have no := (law.2.2.2.2.2.1 th primitive).1

@@ -5,7 +5,7 @@ struct Maps {
   second: ConcurrentHashMap<u64>;
 }
 
-fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) {
+fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(map), reads(key) repeatable {
   match map^[key] {
     Some(value: found) => {
       return found^ == value;
@@ -16,7 +16,7 @@ fn holds(map: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool r
   }
 }
 
-fn slot_holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
+fn slot_holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: found) => {
       return found^ == value;
@@ -27,7 +27,7 @@ fn slot_holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) {
   }
 }
 
-fn any_holds(slots: &Entries<u64>, value: u64) -> result: Bool reads(slots) {
+fn any_holds(slots: &Entries<u64>, value: u64) -> result: Bool reads(slots) repeatable {
   for @each (at in 0_u64..slots^.len) {
     match slots^[at] {
       Some(value: found) => {

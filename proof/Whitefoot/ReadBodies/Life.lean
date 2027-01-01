@@ -367,6 +367,7 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
       | none =>
         simp only [ha, hb]
         exact (write_life c _ q).trans (write_life c s p)
+  | prepareRef _ => rfl
   | read p => rfl
   | formRef r p => exact ref_life c s r p
   | formRange r b lo hi =>

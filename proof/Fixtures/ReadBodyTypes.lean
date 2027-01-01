@@ -97,6 +97,9 @@ def answers (pos : SPos) (prod : String) (q : BodyTypes Ty → SPos → Tree →
 -- a measure is a constant of the type, a word of the value or the run's own
 #guard asks "u8" fun bt =>
   let slots (cs : List CArg) : Ty := .named (.prelude "Slots") [int 64] cs []
+  let array : Ty := .named (.prelude "Array") [int 64] [.lit 4] []
+  (match bt.measure array "len" with | some (.word [i]) => i == Layout.len | _ => false) &&
+  (bt.measure array "cap").isNone &&
   (match bt.measure (slots [.lit 4]) "cap" with | some (.constant 4) => true | _ => false) &&
   (match bt.measure (slots [.lit 4]) "len" with | some (.word [i]) => i == Layout.len | _ => false) &&
   (match bt.measure (.run false (int 8)) "len" with | some .elements => true | _ => false) &&

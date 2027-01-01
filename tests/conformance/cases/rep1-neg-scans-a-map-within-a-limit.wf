@@ -1,0 +1,14 @@
+fn finished(table: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: Bool reads(table), writes(keys) repeatable {
+  match map_scan_within::<u8>(map: table, cursor: 0_u64, count: 1_u64, limit: 64_u64, keys: keys) {
+    Next(next: following) => {
+      return following == 0_u64;
+    }
+    Needs(..) => {
+      return False();
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

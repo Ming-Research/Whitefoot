@@ -17,7 +17,7 @@ Here each is met by small programs that make such calls, and each has a program
 or a change it refuses.
 
 `linkedReader` reads the program with the definitions its calls name.
-`Reader.code` links no definition yet (`whyUnlinked`, #2301). So `contexts` and
+`Reader.code` links no definition yet (`whyUnlinked`, #2452). So `contexts` and
 `modes` are the premise's own statements of that reader, while `rows` and
 `evaluated` read the row and the run from the linked code, at the points and
 with the operands of the reader.
@@ -101,6 +101,7 @@ theorem linked_parts {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.link
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
+  obtain ⟨_, _, linked⟩ := Option.bind_eq_some_iff.mp linked
   obtain ⟨_, made, linked⟩ := Option.bind_eq_some_iff.mp linked
   cases Option.some.inj linked
   exact ⟨_, _, _, _, _, _, _, _, made, rfl⟩
@@ -132,33 +133,49 @@ def closesByValue (ds : List (Definition (CallPoint SourcePt))) : Bool :=
 theorem modes {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.linked = some l)
     (closes : closesByValue l.code.definitions = true) :
     CloseModes (linkedReader p l) SafetyControls.program := by
-  intro caller offset t entry target _ close q hq
+  intro caller offset t entry target kind close q hq
   change l.prm.target caller offset = some t at target
   obtain ⟨_, _, _, apps, _, _, _, calls, made, prm⟩ := linked_parts linked
   rw [prm] at target
   dsimp only [linkedParams] at target
+  have indexed : ∀ {tc i}, targetAtIndex tc apps (l.code.definitions.map (·.fn)) i = some t →
+      q.2 = .owned := by
+    intro tc i found
+    obtain ⟨app, fn, hi, hfn, _, same⟩ := targetAtIndex_origin found
+    rw [same] at close hq
+    rw [List.getElem?_map] at hfn
+    obtain ⟨d, at_, rfl⟩ := Option.map_eq_some_iff.mp hfn
+    obtain ⟨app', selected, _, happ, chose, _, eq⟩ := linkedDefinition made at_
+    cases Option.some.inj (hi.symm.trans happ)
+    have name : app.name = "shared_close" := by
+      simpa [suppliedTarget, boundaryTarget] using close
+    have picked : d.selected = some selected := by rw [eq]
+    have owned := List.all_eq_true.mp closes d (List.mem_of_getElem? at_)
+    rw [picked] at owned
+    have owned := of_decide_eq_true owned ((specialization_name chose).trans name)
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hq
+    exact owned r hr
   split at target
-  · split at target
-    · next i _ _ app fn hi hfn =>
+  · exact indexed target
+  · cases Option.some.inj target
+    simp [hostTarget, boundaryTarget] at close
+  · cases Option.some.inj target
+    simp [hostTarget, boundaryTarget] at close
+  · obtain ⟨old, _, target⟩ := Option.bind_eq_some_iff.mp target
+    cases h : old.kind with
+    | host fn writes ends =>
+      simp only [inheritedTarget, h] at target
       cases Option.some.inj target
-      rw [List.getElem?_map] at hfn
-      obtain ⟨d, at_, rfl⟩ := Option.map_eq_some_iff.mp hfn
-      obtain ⟨app', selected, _, happ, chose, _, eq⟩ := linkedDefinition made at_
-      cases Option.some.inj (hi.symm.trans happ)
-      have name : app.name = "shared_close" := by
-        simpa [suppliedTarget, boundaryTarget] using close
-      have picked : d.selected = some selected := by rw [eq]
-      have owned := List.all_eq_true.mp closes d (List.mem_of_getElem? at_)
-      rw [picked] at owned
-      have owned := of_decide_eq_true owned ((specialization_name chose).trans name)
-      obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hq
-      exact owned r hr
-    · cases target
-  · cases Option.some.inj target
-    simp [hostTarget, boundaryTarget] at close
-  · cases Option.some.inj target
-    simp [hostTarget, boundaryTarget] at close
-  · cases target
+      rw [h] at kind
+      cases kind
+    | supplied pt =>
+      simp only [inheritedTarget, h] at target
+      split at target
+      · obtain ⟨new, found, checked⟩ := Option.bind_eq_some_iff.mp target
+        obtain ⟨_, _, same⟩ := Option.bind_eq_some_iff.mp checked
+        cases Option.some.inj same
+        exact indexed found
+      · cases target
 
 private def closingProgram : Option (Linked × List CallTarget) := do
   let p ← forms.find? (·.what == "a started close")
@@ -178,7 +195,7 @@ private def byReference (d : Definition (CallPoint SourcePt)) : Definition (Call
 
 theorem linkedAt_pointOf (i : Nat) :
     linkedAt (pointOf (.enter i)) = .enter i ∧ linkedAt (pointOf (.resume i)) = .resume i := by
-  constructor <;> simp [LinkedPoints.linkedAt, LinkedPoints.pointOf, suppliedPt]
+  constructor <;> simp [LinkedPoints.linkedAt, LinkedPoints.pointOf, suppliedPoint?, suppliedPt]
 
 /-- What `RowsFromSupply` says, with the row read from the linked code. -/
 theorem rows {p : SuppliedCallStates.Prog} {l : Linked} (linked : p.linked = some l) :

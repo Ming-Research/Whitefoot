@@ -25,7 +25,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
 
 /-- The evidence used by all three walkers at a reading of a described point. -/
-theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+theorem at_reading (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic)
@@ -83,7 +83,7 @@ def RowExchanges (R : Reader) (src : SourceProgram) (env : Env) (start : EntrySt
 
 theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (writes : EveryDescribed WritesTake)
@@ -91,7 +91,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
   intro R w permits src env start received h free m prior so s f strand ready found fn fn_ tree rd fuel q written
     reads e inside origin name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
-  rintro ⟨k, u, prefix_, kept⟩ fin walk target
+  rintro ordinary ⟨k, u, prefix_, kept⟩ fin walk target
   have runs := h.runsAt free (newest_reached so.execution)
   obtain ⟨good, run⟩ := row_runs runs ready found
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
@@ -104,7 +104,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
       exact whole R w permits src env start received h free m prior so s f strand ready found u _ path)
   have stands : RowAt R src m s f strand False
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st a :=
-    ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1⟩
+    ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1, ordinary⟩
   have edge : EdgeOf R src m prior s f (acts ++ []) st a held := by
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩

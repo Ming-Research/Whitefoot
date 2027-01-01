@@ -1306,9 +1306,19 @@ fn range_fold_preserves_bytes_and_ordinary_runtime_reports() {
             assert_eq!(output.stdout, expected);
             if report == "2" {
                 let text = String::from_utf8_lossy(&output.stderr);
-                assert_eq!(text.lines().count(), 1, "{text}");
+                // On Linux a program that runs contexts also reports its
+                // threads' wait for a processor, on a line of its own.
+                let (waited, rest): (Vec<_>, Vec<_>) = text
+                    .lines()
+                    .partition(|line| line.starts_with("waited: us="));
+                assert_eq!(
+                    waited.len(),
+                    usize::from(cfg!(target_os = "linux")),
+                    "{text}"
+                );
+                assert_eq!(rest.len(), 1, "{text}");
                 assert!(
-                    text.starts_with(&format!("compute: threads={workers} ")),
+                    rest[0].starts_with(&format!("compute: threads={workers} ")),
                     "{text}"
                 );
                 let started = if workers == "1" { "0" } else { "3" };
@@ -1830,6 +1840,26 @@ fn indexed_histogram_and_extrema_preserve_sequential_results() {
             assert_eq!(output.stdout, reference.stdout);
             assert!(output.stderr.is_empty(), "{workers}: {output:?}");
         }
+    }
+}
+
+/// [PAR-1, WAIT-2] an outer loop whose iterations own their elements overlaps
+/// together with its inner accumulations, under each of the eleven admitted
+/// operations, in the storage and call shapes the program names, with dense
+/// private cells and with private copies of the owner. The program compares
+/// with values from arithmetic, so no sequential build is needed beside it, and
+/// its exit code names the first wrong shape. A join that writes an element its
+/// leaf left alone gives a wrong value only in some runs; the ThreadSanitizer
+/// run of the corpus is to report the race.
+#[test]
+fn nested_accumulations_of_every_operation_keep_their_values() {
+    let program = build_program(&compile_program_with_overlap(
+        "parallel/nested_indexed_rows.wf",
+    ));
+    for workers in ["1", "4"] {
+        let output = program.run_with_workers(Some(workers));
+        assert_eq!(output.status.code(), Some(0), "{workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "{workers}: {output:?}");
     }
 }
 

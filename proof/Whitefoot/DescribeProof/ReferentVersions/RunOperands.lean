@@ -167,7 +167,7 @@ theorem run_operands (h : StaticPremises w permits src env start received)
       intro w from_ _ _ choice
       obtain ⟨u, hu, prev, rfl⟩ := from_
       exact (acted u hu prev.1 prev.2.1 prev.2.2.1).atJoin laws joined wfs place choice
-  | headerEnter q p acts info st a b prior out into at_ _ taken _ _ _ _ _ _ _ ih =>
+  | headerEnter q p acts info st a b prior out into at_ _ taken _ _ _ _ _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
     obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state
@@ -185,7 +185,7 @@ theorem run_operands (h : StaticPremises w permits src env start received)
     obtain ⟨u, hu, prev, keeps, summary, _⟩ := from_
     exact (acted u hu prev.1 prev.2.1 prev.2.2.1).atHeader laws (R.derives src)
       (ClauseReads.Arrived.self grown info) formedH own stay (.inl rfl) prev keeps summary.1 took place
-  | headerNext q p e acts eacts info st est prev a b last prior out into next entering at_ _ _ taken _ _ _ _ _ _ _ _ _ ih =>
+  | headerNext q p e acts eacts info st est prev a b last prior out into next entering at_ _ _ taken _ _ _ _ _ _ _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
     obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state
@@ -208,7 +208,7 @@ theorem run_operands (h : StaticPremises w permits src env start received)
     obtain ⟨u, hu, cov, keeps, summary, _⟩ := from_
     exact (acted u hu cov.1 cov.2.1 cov.2.2.1).atHeader laws (R.derives src)
       arrived formedH own stay (.inr retained) cov keeps summary.1 took place
-  | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ ih =>
+  | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
     obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state

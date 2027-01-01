@@ -257,7 +257,7 @@ def EntriesFormAt {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {Q : T
   ∀ v, out v → CoversUnder (R.setting src) (st.perform (.read ref r [])) b v →
   ∀ map es ks,
     contentIn (evalAll (R.setting src) v (st.perform (.read ref r [])))
-      ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, true⟩ es ks) →
+      ((st.perform (.read ref r [])).canon ref) = some (.range ⟨map, none⟩ es ks) →
     b.store.placeExists (map.below [Layout.lengths, es.length]) = true →
     EntriesFacts (st.perform (.read ref r [])) b v ref map es ks
 
@@ -980,7 +980,7 @@ theorem length_taken (entries : EntriesFormAt K rd) (given : EdgePremises W K fn
   · exact .inr (.stops why (K.bind_stops
       (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk)
       fun operation => absurd operation owner)
-  by_cases is : ∃ map es ks, y = .range ⟨map, true⟩ es ks
+  by_cases is : ∃ map es ks, y = .range ⟨map, none⟩ es ks
   rotate_left
   · have stop : (fun k : Held → Row Q => withEntriesLength (fun word keys => k (.ref word keys)) y) =
         fun _ => .outside "a length of a value that is no reference to selected entries" := by
@@ -991,8 +991,8 @@ theorem length_taken (entries : EntriesFormAt K rd) (given : EdgePremises W K fn
       | range run es ks =>
         obtain ⟨map, keyed⟩ := run
         cases keyed with
-        | false => rfl
-        | true => exact absurd ⟨map, es, ks, rfl⟩ is
+        | some _ => rfl
+        | none => exact absurd ⟨map, es, ks, rfl⟩ is
     have ends : K.Ends (α := Held) b.store
         (fun k => withEntriesLength (fun word keys => k (.ref word keys)) y)
         (.stops "a length of a value that is no reference to selected entries") := by

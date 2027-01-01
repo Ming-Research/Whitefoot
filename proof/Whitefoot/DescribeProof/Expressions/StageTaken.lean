@@ -75,7 +75,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
     obtain ⟨fuel', fin, walk, rest⟩ := callRow_evaluates (R := R) (src := src) (r := strand.reach) (rd := rd)
       (act := f.readAct) (fuel' := pi.fuel) (g := g) (as := dc.args) (dests := [listSlot f.readAct i])
       (resume := some next)
-    have ends := (arguments_read H ready found call.found reading state stands listed
+    have ends := (arguments_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found call.found reading state stands listed
       (fun n hn => typed n (sub n hn)) (fun n hn => call_origins origin kids n (sub n hn)) args (full.trans walk) rest
       (entered_present H ready found ran fuel' fin (full.trans walk) rest)).ok ran
     exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans callee) ran ends
@@ -86,7 +86,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
       rw [stage]
       exact ⟨rfl, item⟩) inst'
     refine instance_read borrows matchHost H described ready found mem call.found reading state stands listed call.inside origin
-      declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran
+      declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran evaluates
     · rw [stage]
       exact ⟨rfl, rfl, e, item, .target none_ inst'⟩
     · rw [row, shape]
@@ -125,7 +125,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
         obtain ⟨e', is, host⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host.calls
-    exact operation_read H ready found mem call.found reading state stands listed stmtRead first call.inside origin
+    exact operation_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found mem call.found reading state stands listed stmtRead first call.inside origin
       (by rw [call.name]; exact declared) runs kids (by rw [callee]; exact resolved) args full ends ran
 
 end Kernel.DescribeProof.CallTaken

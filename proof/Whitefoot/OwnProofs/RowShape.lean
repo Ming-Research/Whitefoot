@@ -1030,6 +1030,7 @@ theorem Here.step (H : Here d pre e post s prior) (next : InnerBoundary d (pre +
   | init x src => exact H.init cut'
   | assign p src => exact H.assign cut'
   | swap p q => exact H.swap cut'
+  | prepareRef _ => exact H.reads (by intro sa h; obtain rfl := List.mem_singleton.mp h; rfl) rfl rfl cut'
   | read p => exact H.read cut'
   | formRef r p => exact H.formRef cut'
   | formRange r b lo hi => exact H.formRange cut'

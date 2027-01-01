@@ -57,7 +57,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨resume, eq⟩ := CallShape.stmtRow_updates (mk := fun q _ => q) (info := posInfo)
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update
   rw [eq, sc] at row
-  have ends := update_evaluated (Q := Entered u.fn) H ready found at_ state stands listed same.2 read names place source
+  have ends := update_evaluated (Q := Entered u.fn) H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed same.2 read names place source
     ((origins a (sub a List.mem_cons_self)).kid (updated_kid updated))
     (fun n hn => typed n (sub n (List.mem_cons_of_mem _ hn)))
     (fun n hn => origins n (sub n (List.mem_cons_of_mem _ hn))) (row.trans updateRow_enters) ran

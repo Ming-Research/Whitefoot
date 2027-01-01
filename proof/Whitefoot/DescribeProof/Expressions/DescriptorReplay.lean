@@ -49,7 +49,7 @@ def replayReady [DecidableEq σ.Ty] (d : DescriptorBorrow) (q : KeyedPlace) (lo 
   let cut := st.perform (extentAct σ name)
   let count := Held.owned (.int 64 false (hi-lo : Nat))
   let es := slotPlaces d.sub q.place 0 0 (offsets lo hi)
-  let h := Held.range q.place.run es q.keys
+  let h := Held.range (q.place.run.advance lo) es q.keys
   let w := (v.supply [(name ++ " extent",some count)]).supply [(name,some h)]
   !d.sub.reads && decide (lo ≤ hi) && typedHeld σ count (σ.int 64 false) &&
     (cut.formal? root).isNone && (path.canonical cut.canon).subscripts.isEmpty &&

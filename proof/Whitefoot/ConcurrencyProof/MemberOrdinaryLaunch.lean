@@ -283,8 +283,8 @@ private theorem memberCopies (child : StrandId) (pairs : List (Nat × Cell))
 /-- The child can be put under any join that includes it. This lets
 the recursive launch add the other children without changing its reach. -/
 def UnderJoin (m : Machine P) (a d : Strand P) (cells : List Cell) (next : P) (ids : List StrandId) :=
-  ∀ all : List StrandId, (∀ i ∈ ids, i ∈ all) →
-    NewStrand m { a with steps := a.steps + 1, mode := .joining all cells next } d
+  ∀ (all : List StrandId) (wins : List (ActId × List WindowExtent)), (∀ i ∈ ids, i ∈ all) →
+    NewStrand m { a with steps := a.steps + 1, mode := .joining all cells next, windows := wins } d
 
 private theorem underJoin (cur : Current m u a) (pending : a.pending = [])
     (origin : u.originOf a.id = o) (stage : Stage m u a v)
@@ -297,7 +297,7 @@ private theorem underJoin (cur : Current m u a) (pending : a.pending = [])
           (cl.places, copyPlace (x, 0) i)) ++ a.reach.redirect,
         within := a.reach.holding, withinReadOnly := a.reach.readOnly }
     UnderJoin m a member cells next ids := by
-  intro x member all sub
+  intro x member all wins sub
   have prior : Copies m x a.reach := fun e he =>
     ⟨(cur.ok.copies e he).1.change same.symm, (cur.ok.copies e he).2⟩
   have above := (cur.stageOrigin stage).2.2
@@ -392,7 +392,7 @@ theorem Current.taken (cur : Current m u a) (pending : a.pending = [])
           · have eq := List.mem_singleton.mp fresh
             subst d
             exact .inr (underJoin cur pending origin stage entry next cells pairs family List.mem_cons_self)
-        · exact .inr (fun all sub => nested all (fun i hi => sub i (List.mem_cons_of_mem _ hi)))
+        · exact .inr (fun all wins sub => nested all wins (fun i hi => sub i (List.mem_cons_of_mem _ hi)))
 
 theorem Current.inOrder (cur : Current m u a) (origin : u.originOf a.id = o) (site : Nat)
     {entries : List (P × List (String × Held))} {fs : List (Frame P)} {k : Nat}

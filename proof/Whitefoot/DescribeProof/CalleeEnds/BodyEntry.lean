@@ -31,7 +31,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {dests : List Place} {rs : List Owned} {params : List (RootEntry (R.setting src).toRelSetting)}
 
 theorem body_parameters (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     (ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd (.call entry passed dests resume))
@@ -53,7 +53,7 @@ theorem body_parameters (pr : DescribePremises w permits src env start received)
     exact atEntry
 
 theorem source_entry (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ret : FrameReturns R src prior s under n later h rs atEnd)
     (sub : (first :: made :: earlier) <:+ (n :: later)) (ready : Ready first s f)
@@ -102,7 +102,7 @@ variable {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo 
   {result : RootEntry (R.setting src).toRelSetting}
 
 theorem body_passed (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (passes : RowPassesArguments R src env start made earlier)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
@@ -124,7 +124,7 @@ theorem body_passed (pr : DescribePremises w permits src env start received)
   exact ⟨⟨row.ready, row.running, row.row, enters, names, at_.state, at_.traced, owed, decl, given, well, folds, cov⟩, gives⟩
 
 theorem body_source (pr : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (returned : ReturnedReferenceValid R src env start m prior)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
@@ -157,9 +157,9 @@ theorem body_source (pr : DescribePremises w permits src env start received)
   have reach := newest_reached (soFar_before so (sub.trans ret.before)).execution
   have constants := argument_constants pr.reads reach (newest_reached (soFar_before so row.before).execution) at_.taken hv
   have lands := pr.lands free so.execution
-  refine source_result covered pr.accepts pr.reads pr.laws pr.sound returned ret plain source.mem name entrySig
+  refine source_result covered pr.accepts pr.reads pr.laws pr.counted returned ret plain source.mem name entrySig
     at_.into source.callee formed argsAt kept.named kept.returned atEntry mem bound reach initial own ends ?_
-    constants kept.same.2.2.2 old (fun _ _ _ => kept.history) kept.reads
+    kept.counts constants kept.same.2.2.2 old (fun _ _ _ => kept.history) kept.reads
   exact passed_in_stores lands code so.execution (direct_before lands covered so)
     s act made earlier g strand store events entry passed dests resume row q before after info st a1 inputs args
     params v at_.into (.inl inside) at_.state handed.taken hv cover argsAt h rs atEnd kept.ends

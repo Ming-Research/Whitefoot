@@ -1163,6 +1163,15 @@ impl<'unit> Checker<'_, 'unit> {
                 crate::TerminalPredicate::Fixed(crate::FixedTerminal::Waits),
             )?
             .is_some();
+        let repeatable = self
+            .types
+            .declarations
+            .tree
+            .direct_token_with(
+                template.node,
+                crate::TerminalPredicate::Fixed(crate::FixedTerminal::Repeatable),
+            )?
+            .is_some();
         // [MOD-3] functions of different modules may share a name, so a
         // module other than the root prefixes its path; a source bundle's
         // root-module symbols keep their plain names.
@@ -1235,6 +1244,7 @@ impl<'unit> Checker<'_, 'unit> {
             declared_effects,
             contract_reads: None,
             waits,
+            repeatable,
             formal_parameter: None,
             substitution,
         })

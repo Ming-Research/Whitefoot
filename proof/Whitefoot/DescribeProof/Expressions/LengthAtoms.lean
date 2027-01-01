@@ -41,7 +41,7 @@ theorem OperandCount.read (laws : StateLaws σ) (entry : HasEntry st)
       obtain ⟨d, formal⟩ := Option.ne_none_iff_exists'.mp (fun h => ordinary ⟨rfl, h⟩)
       obtain ⟨well, _, hf, nodes, known⟩ := entry
       obtain ⟨ver, hv, ht⟩ := Option.bind_eq_some_iff.1 typed
-      have ref := (formal_type_at laws hf well cover nodes known root ver d ty hv formal ht).2
+      have ref := (capture_types_of_entry laws hf well cover nodes known root ver d ty hv formal ht).2
       obtain ⟨t, _, refers⟩ := Option.bind_eq_some_iff.1 ref
       exact laws.referent_not_reference t ty refers
     · exact path_no_referent laws along empty

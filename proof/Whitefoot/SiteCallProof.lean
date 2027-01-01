@@ -86,6 +86,8 @@ theorem withoutPosts_delivers (st : State σ) :
       cases pair
       rfl
   unfold callContinuation
+  rw [withoutPosts_clauses]
+  unfold ContractMeasures.posts
   rw [withoutPosts_carried]
   exact read
 

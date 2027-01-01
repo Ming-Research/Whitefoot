@@ -29,7 +29,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-! ## The named constants on an edge -/
 
 /-- Where an edge starts the stores hold the named constants as the setting folds them. -/
-theorem _root_.Kernel.EdgeFrom.folds (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem _root_.Kernel.EdgeFrom.folds (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (origin : EdgeFrom R src m prior s f st a held) : StoresFold a := by
   cases origin with
@@ -50,7 +50,7 @@ theorem EdgeSource.At.folds {W : EdgeSource (R.setting src)} {acts : List (Act (
   exact storesFold_kept (F.folds origin) entry constants
 
 /-- What acceptance and the reading of the source give of the edges of the program's code. -/
-theorem wholeFacts (covered : StepStaysCovered) (accepts : R.Accepts src) (reads : R.Reads src)
+theorem wholeFacts (covered : RunsCovered) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (sound : DerivesSound (R.setting src) (R.derives src))
     (found : (R.source src).fn? f.point.fn = some fn) :
     EdgeFacts R src f fn (wholeEdge R src m prior s f) where

@@ -192,7 +192,7 @@ def choosing (first : Owned) : Script := ⟨[[
 
 /-- `choose` as chapter 9 reads it: its node 1 is a match on a `u8`. -/
 def chooseFn : Fn DispatchValues.Cell Unit :=
-  { name := "choose", boundary := ⟨[], [], [], false, [], [], false⟩, body := some DispatchValues.body }
+  { name := "choose", boundary := ⟨[], [], [], false, [], [], false, false⟩, body := some DispatchValues.body }
 
 def prog : Prog DispatchValues.Cell Unit := [chooseFn]
 

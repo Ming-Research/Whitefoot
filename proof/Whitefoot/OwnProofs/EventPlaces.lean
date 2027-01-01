@@ -730,7 +730,7 @@ theorem take_split {p : RPlace Ty} (ready : FirstEvent.Ready c a p)
 
 /-- What `Handles` gives holds at each access of an event that writes whole
 bindings only. -/
-theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p s)
+theorem binding_event (J : EventJudged c a e) (ordinary : e.preparedName = none) (assign : ∀ p s, e ≠ .assign p s)
     (update : ∀ p f xs ws, e ≠ .update p f xs ws) (swap : ∀ p q, e ≠ .swap p q) (pop : ∀ b x, e ≠ .pop b x)
     (eq : evAccesses kw c a n e = left ++ sa :: right)
     {Q : Prop} (H : Handles kw c a e left sa Q) : Q := by
@@ -755,6 +755,7 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
     · exact go
     · exact writes_go H rest all
   cases e with
+  | prepareRef _ => cases ordinary
   | assign p s => exact absurd rfl (assign p s)
   | update p f xs ws => exact absurd rfl (update p f xs ws)
   | swap p q => exact absurd rfl (swap p q)
@@ -1306,7 +1307,7 @@ theorem EventJudged.handles (J : EventJudged c a e) (nonwrite : sa.kind ≠ .wri
 /-- Each read or consumption outside a decision word is of a place the judgment
 judges, and before it the event has done no more than take operands and, in an
 update, its target. -/
-theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left ++ sa :: right)
+theorem judged_place (J : EventJudged c a e) (ordinary : e.preparedName = none) (eq : evAccesses kw c a n e = left ++ sa :: right)
     (nonwrite : sa.kind ≠ .write) (plain : sa.isWord = false) : OfJudged kw c a left sa := by
   have H : Handles kw c a e left sa (OfJudged kw c a left sa) := J.handles nonwrite plain
   have quiet : ∀ {q : RPlace Ty} {xs : List (SAccess Ty)}, (∀ s ∈ xs, s.kind = .read) →
@@ -1450,7 +1451,7 @@ theorem judged_place (J : EventJudged c a e) (eq : evAccesses kw c a n e = left 
       · rw [List.mem_singleton.mp hs]
         simp [take]
   | _ =>
-    exact binding_event J (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event J ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 end Static

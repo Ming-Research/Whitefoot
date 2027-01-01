@@ -116,13 +116,14 @@ theorem same_effects (left : Tally y u w e) (right : Tally y u' w' e') (before :
     exact List.append_cancel_left eq
   rw [← named, ← named', same]
 
-theorem row_tally {store : Store} {evs : List RowEvent} (record : u.record = true)
-    (h : applyControl env (ReplaySteps.rowMachine u st.id store evs) st f fs ctl accs (ofRow evs) = .next w e) :
+theorem row_tally {stamp : WindowStamp} {store : Store} {evs : List RowEvent} (record : u.record = true)
+    (h : applyControl env (u.afterStampedRow st.id store evs stamp) st f fs ctl accs (ofRow evs) = .next w e) :
     Tally st.id u w e := by
-  have row : Tally st.id u (ReplaySteps.rowMachine u st.id store evs) (ofRow evs) :=
-    StepCounts.rowTally record store st.id evs
+  have row : Tally st.id u (u.afterStampedRow st.id store evs stamp) (ofRow evs) := by
+    rw [Machine.afterStampedRow_eq]
+    exact StepCounts.rowTally record store st.id evs stamp
   obtain ⟨more, rfl, rest⟩ := StepCounts.controls (row.record.trans record) h
-  exact row.trans (ReplaySteps.rowMachine_strands u st.id store evs) rest
+  exact row.trans (ReplaySteps.stamped_strands u st.id store evs stamp) rest
 
 /-! ## The claims a row makes -/
 
@@ -152,26 +153,27 @@ theorem claim_shared {i : ObjId} {e : Event} (hit : claimEvent i e = true) :
     exact List.mem_singleton_self _
   | _ => cases hit
 
-theorem row_count (u : Machine P) (s : StrandId) (i : ObjId) : ∀ evs : List RowEvent,
-    (FrameStep.emitted u s (evs.map RowEvent.toEvKind)).countP (claimEvent i) = claimed (RowEvent.accesses evs) i
-  | [] => rfl
+theorem row_count (u : Machine P) (s : StrandId) (i : ObjId) (stamp : WindowStamp) : ∀ evs : List RowEvent,
+    (FrameStep.emitted u s (stamp.kinds evs)).countP (claimEvent i) = claimed (RowEvent.accesses evs) i
+  | [] => by unfold WindowStamp.kinds; cases stamp.boundary <;> rfl
   | .refBind _ _ _ :: evs => by
-    have rest := row_count u s i evs
+    have rest := row_count u s i stamp evs
     exact List.countP_cons.trans (congrArg (· + 0) rest)
   | .access a _ :: evs => by
-    have rest := row_count u s i evs
+    have rest := row_count u s i stamp evs
     exact List.countP_cons.trans ((congrArg (· + if claims i a = true then 1 else 0) rest).trans
       List.countP_cons.symm)
 
 /-- A step that is a row adds to the trace the claims of the row alone, where
 its control adds only its own effect. -/
-theorem row_claims {store : Store} {evs : List RowEvent} (record : u.record = true)
-    (h : applyControl env (ReplaySteps.rowMachine u st.id store evs) st f fs ctl accs (ofRow evs) = .next w e)
+theorem row_claims {stamp : WindowStamp} {store : Store} {evs : List RowEvent} (record : u.record = true)
+    (h : applyControl env (u.afterStampedRow st.id store evs stamp) st f fs ctl accs (ofRow evs) = .next w e)
     (more : e = ofRow evs ++ added ctl) (i : ObjId) :
     w.trace.toList.countP (claimEvent i) =
       u.trace.toList.countP (claimEvent i) + claimed (RowEvent.accesses evs) i := by
-  have row : Tally st.id u (ReplaySteps.rowMachine u st.id store evs) (ofRow evs) :=
-    StepCounts.rowTally record store st.id evs
+  have row : Tally st.id u (u.afterStampedRow st.id store evs stamp) (ofRow evs) := by
+    rw [Machine.afterStampedRow_eq]
+    exact StepCounts.rowTally record store st.id evs stamp
   obtain ⟨es, eq, rest⟩ := StepCounts.controls (row.record.trans record) h
   have own : es = added ctl := List.append_cancel_left (eq.symm.trans more)
   obtain ⟨new, tr, named, _⟩ := rest.events
@@ -181,9 +183,9 @@ theorem row_claims {store : Store} {evs : List RowEvent} (record : u.record = tr
       rw [← own, ← named]
       exact List.mem_flatMap.mpr ⟨x, hx, claim_shared hit⟩
     cases ctl <;> simp [added] at mem
-  have made : (ReplaySteps.rowMachine u st.id store evs).trace.toList =
-      u.trace.toList ++ FrameStep.emitted ({ u with store } : Machine P) st.id (evs.map RowEvent.toEvKind) := by
-    unfold ReplaySteps.rowMachine
+  have made : (u.afterStampedRow st.id store evs stamp).trace.toList =
+      u.trace.toList ++ FrameStep.emitted ({ u with store } : Machine P) st.id (stamp.kinds evs) := by
+    rw [Machine.afterStampedRow_eq]
     rw [FrameSample.claims_trace, FrameStep.emit_eq _ _ _ (by exact record)]
     exact FrameStep.trace_toList_append _ _
   rw [tr, made, List.countP_append, List.countP_append, none_, row_count, Nat.add_zero]
@@ -192,16 +194,18 @@ theorem row_claims {store : Store} {evs : List RowEvent} (record : u.record = tr
 ending in a control that neither waits nor ends an atomic statement: the other
 ends in one of the same effects, if it ends no atomic statement either, and the
 two claim each word as often. -/
-theorem same_rows {s₁ s₂ : Store} {evs₁ evs₂ : List RowEvent} {ctl₁ ctl₂ : Control P} {accs₁ accs₂ : List Access}
-    (left : applyControl env (ReplaySteps.rowMachine u st.id s₁ evs₁) st f fs ctl₁ accs₁ (ofRow evs₁) = .next w e)
-    (right : applyControl env (ReplaySteps.rowMachine u' st.id s₂ evs₂) st f fs ctl₂ accs₂ (ofRow evs₂) = .next w' e')
+theorem same_rows {leftStamp rightStamp : WindowStamp} {windows : List (ActId × List WindowExtent)}
+    {s₁ s₂ : Store} {evs₁ evs₂ : List RowEvent} {ctl₁ ctl₂ : Control P} {accs₁ accs₂ : List Access}
+    (left : applyControl env (u.afterStampedRow st.id s₁ evs₁ leftStamp) st f fs ctl₁ accs₁ (ofRow evs₁) = .next w e)
+    (right : applyControl env (u'.afterStampedRow st.id s₂ evs₂ rightStamp)
+      { st with windows } f fs ctl₂ accs₂ (ofRow evs₂) = .next w' e')
     (recordU : u.record = true) (recordV : u'.record = true) (before : u'.trace = u.trace)
     (after : w'.trace = w.trace) (member : st.member = true) (named : st.id.isEmpty = false)
     (quiet : ctl₁.waits = false) (stays₁ : ∀ k, ctl₁ ≠ .atomicEnd k) (stays₂ : ∀ k, ctl₂ ≠ .atomicEnd k) :
     (∀ a b k, ctl₂ ≠ .close a b k) ∧ (∀ fn args s d, ctl₂ ≠ .endExecution fn args s d) ∧
       ofRow evs₂ ++ added ctl₂ = ofRow evs₁ ++ added ctl₁ ∧
       ∀ i, claimed (RowEvent.accesses evs₂) i = claimed (RowEvent.accesses evs₁) i := by
-  have same := same_effects (row_tally recordU left) (row_tally recordV right) before after
+  have same := same_effects (row_tally recordU left) (row_tally (st := { st with windows }) recordV right) before after
   have inside : (st.id.isEmpty && fs.isEmpty) = false := by rw [named]; rfl
   have one := effects_added left stays₁ (by rintro a b k rfl; simp [Control.waits] at quiet)
     (by rintro a b s d rfl; simp [Control.waits] at quiet) inside
@@ -218,7 +222,7 @@ theorem same_rows {s₁ s₂ : Store} {evs₁ evs₂ : List RowEvent} {ctl₁ ct
     simp [applyControl, member] at right
   have two := effects_added right stays₂ keeps goes inside
   refine ⟨keeps, goes, two.symm.trans (same.trans one), fun i => ?_⟩
-  have second := row_claims recordV right two i
+  have second := row_claims (st := { st with windows }) recordV right two i
   rw [after, before] at second
   exact Nat.add_left_cancel (second.symm.trans (row_claims recordU left one i))
 

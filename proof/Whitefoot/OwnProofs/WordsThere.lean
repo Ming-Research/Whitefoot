@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.BesideObjects
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.StampedRow
 public import Whitefoot.OwnProofs.RowFound
 
 /-!
@@ -54,7 +55,7 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
   have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
   unfold rowStep at taken
   rw [same] at taken
-  simp only [frames, res, applyControl] at taken
+  simp only [frames, res, rowStamp_create, WindowStamp.kinds_none, applyControl] at taken
   have fresh : (m.afterRow st.id store es).obj? (f.origin, (m.counts f.origin).creations) = none := by
     cases look : (m.afterRow st.id store es).obj? (f.origin, (m.counts f.origin).creations) with
     | none => rfl
@@ -80,9 +81,9 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
       (RootChanges.added_self fresh)
   · cases taken
 
+omit [DecidableEq Ty] in
 /-- Each object of the list is recorded with its kind. -/
-theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (real : R.RealizesOn on over) (trail : Trail R m H) :
+theorem listed_kind (trail : Trail R m H) :
     ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
   have goes : ∀ {u v : Machine P} {src : StepSource}, R.At u → R.Goes u src v → ∀ {o k}, KindIs u o k → KindIs v o k := by
     intro u v src here goes o k kind
@@ -97,9 +98,9 @@ theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource �
   induction trail with
   | start _ =>
     intro o t mem
-    obtain ⟨kind, i, x, rfl, get, _⟩ := mem_startCreations.mp mem
+    obtain ⟨i, x, rfl, get, kind, _⟩ := mem_startCreations.mp mem
     rw [kind]
-    exact ⟨_, Machine.start_obj?_of_get get, ((StartState.realized real).objects i x get).1⟩
+    exact ⟨_, Machine.start_obj?_of_get get, rfl⟩
   | made before made step ih =>
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
@@ -134,7 +135,7 @@ theorem words_there {now : Prop} (bare : R.ReachedOver now (fun _ => True) m) (t
     rcases root_known mem typed root with known | constant
     · exact (typed.roots _ T known).read walk get o _ held
     · exact (List.not_mem_nil ((constant_bare (H := []) count.registry constant).read walk get o _ held)).elim
-  obtain ⟨ob, found, kind⟩ := listed_kind bare.1 trail o _ listed
+  obtain ⟨ob, found, kind⟩ := listed_kind trail o _ listed
   have kind : ob.kind = .word := kind
   -- the object has a handle, so it lives, and its root is in the store
   obtain ⟨w, stored, has⟩ := Store.handleAtRoot get

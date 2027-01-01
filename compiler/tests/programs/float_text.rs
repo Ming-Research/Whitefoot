@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::support::{
-    CompiledProgram, build_program, compile_and_run, compile_program, fixture_directory,
-    run_command,
+    CompiledProgram, build_program, compile_and_run, compile_program, first_difference,
+    fixture_directory, run_command,
 };
 
 /// The oracle's families in two halves of about equal work.
@@ -27,30 +27,6 @@ fn float_text_directory() -> PathBuf {
         .join("tests")
         .join("programs")
         .join("float_text")
-}
-
-/// The first reply line that differs from the expected one, with the request
-/// that asked for it, or `None` when the replies are the expected ones.
-fn first_difference(requests: &str, expected: &str, actual: &str) -> Option<String> {
-    let mut asked = requests.lines();
-    let mut wanted = expected.lines();
-    let mut received = actual.lines();
-    let mut number = 0_usize;
-    loop {
-        number += 1;
-        let request = asked.next();
-        let want = wanted.next();
-        let got = received.next();
-        if request.is_none() && want.is_none() && got.is_none() {
-            return None;
-        }
-        if request.is_none() || want.is_none() || got.is_none() || want != got {
-            let shown: String = request.unwrap_or("").chars().take(80).collect();
-            return Some(format!(
-                "line {number}, request {shown:?}: expected {want:?}, got {got:?}"
-            ));
-        }
-    }
 }
 
 #[test]

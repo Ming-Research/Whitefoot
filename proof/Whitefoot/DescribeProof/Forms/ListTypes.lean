@@ -272,13 +272,13 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
-  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
   · refine ⟨blocked _ _, ?_⟩
     intro t events ctl ran
     exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
-  have atReads := here.atReads premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
+  have atReads := here.atReads ordinary premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have steps : Code.rowAt (R.code program) f.point f.act =
@@ -361,7 +361,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
       { f.point with phase := afterListed es.length i }) (prm := R.params program) (src := R.source program)
       (act := f.readAct) (fuel := fuel)
     obtain ⟨pre, v, more, rfl, silent⟩ := quiet _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (premises.runsAt free reach).owned.1) rfl rfl rfl silent
+    exact unselected_emit (ExitHistory.recording (premises.runsAt free reach).owned.1) rfl rfl rfl rfl silent
 
 /-- Delivery to the original item's slot, before any subsequent row. -/
 theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree}

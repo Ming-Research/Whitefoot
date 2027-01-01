@@ -138,8 +138,18 @@ theorem supplied_write {R : Reader} {src : SourceProgram} {env : Env} {start : E
         Nonempty (ComparedWrite (R.setting src) signature out args p) := by
   intro out args same
   have access := (definitions first m s₀ strand y st f g fn signature ty written run.began run.entry run.first
-    run.since run.runs run.act run.point run.declared run.meets).2 store events ctl row
-  obtain ⟨parts, made, p, hp, writtenAt, covers⟩ := access.1 a mem (kept_passed kept mutable)
-  exact ⟨p, covers, comparison_write (same.symm.trans made) hp (writtenAt write)⟩
+    run.since run.runs run.invocation run.point run.declared run.meets).2 store events ctl row
+  obtain ⟨parts, made, p, hp, permits⟩ := access.1 a mem (kept_passed kept mutable)
+  have both : p.writes = true ∧ p.place.covers a.place = true := by
+    unfold ComparedPart.permitsAccess at permits
+    rw [write] at permits
+    split at permits
+    · cases permits
+    · split at permits
+      · cases permits
+      · split at permits
+        · simp at permits
+        · simpa using permits
+  exact ⟨p, both.2, comparison_write (same.symm.trans made) hp both.1⟩
 
 end Kernel.DescribeProof.Returns

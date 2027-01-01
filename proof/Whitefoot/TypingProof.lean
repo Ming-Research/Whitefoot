@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.HandBack
 public import Whitefoot.TypingStatements
 public import Whitefoot.StopStatements
 
@@ -260,26 +261,74 @@ variable {T K : Type} [DecidableEq T] {x : SourceTypes T} {b : Started SiteCode}
   {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {nodeOf : SourcePt → Option (Nat × Nat)}
   {fns : Prog T K} {site : SourcePt → Option (String × Nat)}
 
+/-- The empty row needs no tape. A handback reads a declared reference
+for each name before deciding whether to write it back. -/
+def HandBackReads {T P : Type} [DecidableEq T] (tc : TypeCells T) (bodies : OwnProgram T)
+    (runs : Nat → String → Option Bool) (r : StrandReach) (own : ActId) (t : Store) (row : Row P) : Prop :=
+  row = .finish (.ret []) ∨
+    ∃ owner n ns u es fn b, row = Row.handBackEach own owner (n :: ns) ∧
+      r.redirect = [] ∧ HandBack.Steps own owner r (n :: ns) t [] u es ∧
+      bodies[fn]? = some b ∧
+      (∀ x ∈ n :: ns, ∃ ty, b.decl? x = some (ty, .ref)) ∧
+      RowAnswers tc r row ((n :: ns).map (bindingKind b (runs fn))) t
+
+/-- A running frame gives its row reads or a non-dispatching return.
+Atomic guards retain the same read obligations. -/
+def ReadsWithReturns {T K : Type} [DecidableEq T] (c : Started SiteCode) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
+    (types : SourceTypes T) (prog : Prog T K) (whereAt : SourcePt → Option (String × Nat)) : Prop :=
+  ∃ (val : Machine SourcePt → Frame SourcePt → Valuation) (origins : KeyOrigins), (∀ (m : Machine SourcePt) (s : StrandId) (x : Strand SourcePt) (f : Frame SourcePt) (fs : List (Frame SourcePt)),
+    Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
+    x.frames = f :: fs →
+    (x.mode = .run → (∃ fn j cx a node, nodeOf f.point = some (fn, j) ∧
+      nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape (keyWidths (val m f)).key cx (types.runs fn) a node) m.store) ∨
+      (nodeOf f.point = none ∧ HandBackReads tc bodies types.runs x.reach f.act m.store (Code.rowAt c f.point f.act) ∧
+        ∀ fn i (g : Fn T K) (body : BodyView T), whereAt f.point = some (fn, i) → prog.fn? fn = some g → g.body = some body →
+          i ≠ body.normalExit → i ≠ body.returnSink → operandType (body.node i) = none)) ∧
+    ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
+      (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
+      ∃ fn j cx a node, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape (keyWidths (val m f)).key cx (types.runs fn) a node) m.store) ∧
+    KeysFollowTheirNode c env tc pr bodies nodeOf types val origins
+
+theorem ReadsTyped.withReturns {runs : SourceTypes T} (h : ReadsTyped b env tc pr bodies nodeOf runs) :
+    ReadsWithReturns b env tc pr bodies nodeOf runs fns site := by
+  obtain ⟨val, origins, h, keys⟩ := h
+  refine ⟨val, origins, ?_, keys⟩
+  intro m s st f fs reach live lookup active pending frames
+  have atFrame := h m s st f fs reach live lookup active pending frames
+  exact ⟨fun run => .inl (atFrame.1 run), atFrame.2⟩
+
 /-- TYPE rules: no strand of an execution of a typed source's code is stuck
 for a reason of chapter 6's, whatever the entry receives. -/
-theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x b.code tc pr bodies nodeOf fns site)
-    (reads : ReadsTyped b env tc pr bodies nodeOf x) : StopsExcluded b env .typing := by
+theorem typingStopsWithReturns (rows : TypedRowsEnd) (typed : SourceTyped x b.code tc pr bodies nodeOf fns site)
+    (reads : ReadsWithReturns b env tc pr bodies nodeOf x fns site) : StopsExcluded b env .typing := by
   intro m s why reach stuck owner
   have own : ¬ OthersReason why := fun h => h.1 owner
   obtain ⟨y, f, fs, running, look, live, none', frames, _, ends⟩ := stops_at reach stuck own
   obtain ⟨_, _, reads, keys⟩ := reads
   obtain ⟨row, guard⟩ := reads m s y f fs reach running look live none' frames
   rcases ends with ⟨run, exec⟩ | ⟨o, hd, seen, next, waits, all, others, may, test⟩
-  · obtain ⟨fn, j, c, a, node, at_, found, answers⟩ := row run
-    have aligned := ((keys m s y f fs fn j c a node reach running look live none' frames at_ found).1 run).1
-    exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).1
-      (typed.rows f.point f.act fn j c a node at_ found) _ _ _ _ aligned.expansion answers _ _ exec owner
+  · rcases row run with ⟨fn, j, c, a, node, at_, found, answers⟩ | ⟨_, empty, _⟩
+    · have aligned := ((keys m s y f fs fn j c a node reach running look live none' frames at_ found).1 run).1
+      exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).1
+        (typed.rows f.point f.act fn j c a node at_ found) _ _ _ _ aligned.expansion answers _ _ exec owner
+    · rcases empty with empty | ⟨owner, n, ns, u, es, fn, b, rowEq, plain, steps, _⟩
+      · rw [empty] at exec
+        cases exec
+      · rw [rowEq, HandBack.Steps.run plain steps] at exec
+        cases exec
   · obtain ⟨fn, j, c, a, node, at_, found, begins, answers⟩ := guard o hd seen next waits all others
     have aligned := (keys m s y f fs fn j c a node reach running look live none' frames at_ found).2
       o hd seen next waits all others
     exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).2.1
       (typed.guards f.point fn j c a node at_ found begins) o hd next _ may _ _ _
       aligned.expansion answers _ _ test owner
+
+theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x b.code tc pr bodies nodeOf fns site)
+    (reads : ReadsTyped b env tc pr bodies nodeOf x) : StopsExcluded b env .typing :=
+  typingStopsWithReturns rows typed reads.withReturns
 
 omit [DecidableEq T] in
 /-- The operand a row dispatches on is of a value kind only where it is an
@@ -340,9 +389,9 @@ theorem handsTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
 
 /-- TYPE rules: the value a match or a forwarding construct dispatches on is
 of its operand's type, where the code realizes chapter 9's nodes. -/
-theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
+theorem valuesWithReturns {r : Realization T SourcePt} (rows : TypedRowsEnd)
     (typed : SourceTyped x b.code tc pr bodies nodeOf fns r.site)
-    (reads : ReadsTyped b env tc pr bodies nodeOf x) (realizes : RealizesCalls b env fns r)
+    (reads : ReadsWithReturns b env tc pr bodies nodeOf x fns r.site) (realizes : RealizesCalls b env fns r)
     (operand : r.operand = sourceOperand b.code) : ValuesWellTyped tc b fns r env := by
   intro m s st fr fn i f body t reach running look live none' run head at_ named hasBody notExit notSink dispatches
   obtain ⟨fs, frames⟩ : ∃ fs, st.frames = fr :: fs := by
@@ -350,11 +399,21 @@ theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
     | nil => rw [hf] at head; cases head
     | cons g fs => rw [hf] at head; cases head; exact ⟨fs, rfl⟩
   obtain ⟨_, _, reads, keys⟩ := reads
-  obtain ⟨n, j, c, a, node, there, found, answers⟩ := (reads m s st fr fs reach running look live none' frames).1 run
+  obtain ⟨n, j, c, a, node, there, found, answers⟩ :=
+    ((reads m s st fr fs reach running look live none' frames).1 run).resolve_right (by
+      rintro ⟨_, _, noOperand⟩
+      rw [noOperand fn i f body at_ named hasBody notExit notSink] at dispatches
+      cases dispatches)
   exact handsTyped_of rows typed operand at_ named hasBody notExit notSink dispatches
     (realizes.1 fr.point fr.act fn i f body at_ named hasBody) there found
     (fun k eq => ⟨_, (((keys m s st fr fs n j c a node reach running look live none' frames there found).1 run).2
       k eq).expansion⟩) answers
+
+theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
+    (typed : SourceTyped x b.code tc pr bodies nodeOf fns r.site)
+    (reads : ReadsTyped b env tc pr bodies nodeOf x) (realizes : RealizesCalls b env fns r)
+    (operand : r.operand = sourceOperand b.code) : ValuesWellTyped tc b fns r env :=
+  valuesWithReturns rows typed reads.withReturns realizes operand
 
 end
 

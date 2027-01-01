@@ -230,7 +230,7 @@ theorem Supplied.passed_part (h : StaticPremises w permits src env start receive
     b.given.2.2.2.2.1 (restored.kept b.under b.running) (Supplied.written_passed h c writes)
     fun p hp => ⟨roots p hp, fun d hd gone => fit.taken d hd gone p hp⟩
 
-theorem passed_part (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem passed_part (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -274,7 +274,7 @@ theorem arguments_formed (h : DescribePremises w permits src env start received)
   exact formed.1.1
 
 /-- Lift the typed parts to the caller's whole store. Only the calling row is needed for the formal regions. -/
-theorem typed_at_call (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem typed_at_call (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage)
@@ -326,7 +326,7 @@ theorem typed_at_call (h : DescribePremises w permits src env start received) (c
 
 /-- Any candidate for this body return holds typed observations. Only the
 physical comparison is required, so typing can complete the place check. -/
-theorem taken_typed (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem taken_typed (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallLed R src env start made earlier)

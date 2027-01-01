@@ -19,7 +19,7 @@ the parameters at this use.
   since a reference is a value of any type of references (`typedHeld`).
 - A whole referent of a parameter has the content its version has. That is asked only
   of the referent the new reference is formed to, or that the reference it is formed
-  through selects. A parameter that ended can have a version with no content.
+  through selects.
 - The key sets of a projected referent are those of what the parameter was passed.
 - The subscripts are `u64`, and the version of a parameter's referent has the store's
   tags above the place. Both are asked only of the act that comes next, whose

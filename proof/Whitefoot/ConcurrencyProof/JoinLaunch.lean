@@ -1283,7 +1283,9 @@ private theorem atomic {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
 
 private theorem afterRow {row : Row P} {r : StrandReach} {store : Store} {evs : List RowEvent}
     (ok : Valid m) (run : execRow r row m.store [] = .ok store evs ctl) (s : StrandId) :
-    Keeps m (m.afterRow s store evs) := by
+    (w : WindowStamp) → Keeps m (m.afterStampedRow s store evs w) := by
+  intro w
+  rw [Machine.afterStampedRow_eq]
   have a := (Keeps.refl ok).store store (ok.roots.row run) (by rw [(rowFacts run).1]; exact ok.acts)
   exact (a.emit _ _).claims _
 
@@ -1323,8 +1325,10 @@ def tick (t : Strand P) := {t with steps := t.steps + 1}
 private theorem rowEquation {store : Store} {evs : List RowEvent}
     (frames : t.frames = f :: fs)
     (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
-    rowStep c env m (tick t) = applyControl env (m.afterRow t.id store evs) (tick t) f fs ctl
+    rowStep c env m (tick t) = applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
+      (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) := by
+  rw [Machine.afterStampedRow_eq]
   simp only [rowStep, tick, frames, Strand.reach] at row ⊢
   rw [row] <;> rfl
 
@@ -1333,7 +1337,8 @@ private theorem running {store : Store} {evs : List RowEvent}
     (room : m.exhausted env = false) (empty : t.pending = []) (mode : t.mode = .run)
     (frames : t.frames = f :: fs)
     (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
-    stepStrand c env m s = applyControl env (m.afterRow t.id store evs) (tick t) f fs ctl
+    stepStrand c env m s = applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
+      (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) := by
   exact (stepStrand_row live lookup active room empty mode).trans (rowEquation frames row)
 
@@ -1354,16 +1359,16 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
     | ok store evs ctl =>
       have id := strand?_id lookup
       have ht := ok.strands t (List.mem_of_find?_eq_some lookup)
-      have before := afterRow ok row t.id
+      have before := afterRow ok row t.id (rowStamp c m store t f fs ctl)
       rw [rowEquation frames row] at raw
-      have facts := control before.valid (Thread.later (t := tick t) ht before.up) frames raw
+      have facts := control before.valid (Thread.later (t := windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) ht before.up) frames raw
       refine ⟨facts.valid.commit e, ?_, ?_, ?_⟩
       · intro p hp
         exact facts.keep p (by rw [before.members]; exact hp)
       · intro z key mem absent taken last reached suffix
         obtain ⟨entries, cells, next, rfl, chosen, origin, site, index, ne⟩ :=
           facts.birth z key mem (by rw [before.members]; exact absent) taken
-        rw [Machine.afterRow_counts] at chosen site
+        rw [Machine.afterStampedRow_counts] at chosen site
         let b : MemberSite P := ⟨m, t, f, entries, cells, next, store, commit n e⟩
         refine ⟨ne, b, ?_, origin, site, index, rfl, rfl⟩
         exact ⟨reached, by change m.strand? t.id = _; rw [id]; exact lookup,
@@ -1593,14 +1598,17 @@ private theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List 
 private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     (ok : Valid m) (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
     (ht : Thread m t) (frames : t.frames = f :: fs)
-    (run : applyControl env.solo (m.afterRow t.id store evs) (tick t) f fs ctl
+    (run : applyControl env.solo (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
+      (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) = .next n e)
     (mem : a ∈ RowEvent.accesses evs) :
-    ∃ event ∈ stepEvents m (commit n e), event.kind = .access a := by
-  have before := afterRow ok row t.id
-  have ctrl := control before.valid (Thread.later (t := tick t) ht before.up) frames run
+    ∃ event ∈ stepEvents m (commit n e), event.kind = .access ((rowStamp c m store t f fs ctl).access a) := by
+  have before := afterRow ok row t.id (rowStamp c m store t f fs ctl)
+  have ctrl := control before.valid (Thread.later (t := windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) ht before.up) frames run
   let v : Machine P := {m with store}
-  let ks := evs.map RowEvent.toEvKind
+  rw [Machine.afterStampedRow_eq] at ctrl
+  let stamp := rowStamp c m store t f fs ctl
+  let ks := stamp.kinds evs
   have emitted := ((Keeps.refl ok).store store (ok.roots.row row)
     (by rw [(rowFacts row).1]; exact ok.acts)).emit t.id ks
   have claims := (Keeps.refl emitted.valid).claims (RowEvent.accesses evs)
@@ -1611,14 +1619,9 @@ private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     have record : v.record = true := ok.record
     simp [Machine.emit, record, show v.trace = m.trace from rfl]
   rw [events, List.append_assoc] at trace
-  change ∃ event ∈ n.trace.toList.drop m.trace.size, event.kind = .access a
+  change ∃ event ∈ n.trace.toList.drop m.trace.size, event.kind = .access ((rowStamp c m store t f fs ctl).access a)
   rw [← trace, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
-  have present : EvKind.access a ∈ ks := by
-    obtain ⟨re, hre, eq⟩ := List.mem_filterMap.mp mem
-    refine List.mem_map.mpr ⟨re, hre, ?_⟩
-    cases re with
-    | refBind => contradiction
-    | access x _ => cases Option.some.inj eq; rfl
+  have present : EvKind.access (stamp.access a) ∈ ks := stamp.mem.mpr ⟨a, mem, rfl⟩
   exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem present), rfl⟩
 
 /-- Strand `t` runs the row of its frame `f` at `m`, which finishes with
@@ -1674,7 +1677,7 @@ theorem soloStep (ok : Valid n) (live : n.ended = none)
       (by rw [id]; exact words) mem
     obtain ⟨ev, he, kind⟩ := rowEvents ok row (ok.strands t (List.mem_of_find?_eq_some lookup))
       frames (raw.symm.trans step) mem
-    exact ⟨t, lookup, storage, .inr ⟨_, move, .inl ⟨ev, he, a, kind, rfl⟩⟩⟩
+    exact ⟨t, lookup, storage, .inr ⟨_, move, .inl ⟨ev, he, _, kind, rfl⟩⟩⟩
 
 variable {b : MemberSite P} {ids : List StrandId} {st : Strand P}
 
@@ -1894,7 +1897,8 @@ theorem Running.apart (ok : Valid m) (run : Running c env m t f fs store evs ctl
 
 theorem Running.result (run : Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n)
-    (result : applyControl env (m.afterRow t.id store evs) (tick t) f fs ctl
+    (result : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
+      (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) = .next u (effects evs)) :
     n = commit u (effects evs) := by
   have raw := (running run.live run.lookup run.active run.room run.empty run.mode
@@ -1972,6 +1976,79 @@ theorem takenCommit
     rw [Machine.afterRow_counts]
     exact choice
   exact run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
+
+/-- The ordered branch emits the bindings of the entire frame column on
+the starter. No child start event intervenes between these bindings. -/
+theorem orderedTrace
+    (run : Running c env m t f fs store evs (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = false)
+    (step : stepBy c env m t.id = some n) :
+    let site := ((m.afterRow t.id store evs).counts f.origin).sites
+    let out := inOrderMembers (prepare m t.id f.origin store evs) f.origin site 0 es
+    let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+    n.trace = (out.1.emit t.id ks).trace := by
+  have orderedChoice : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = false := by
+    rw [Machine.afterRow_counts]
+    exact choice
+  let site := ((m.afterRow t.id store evs).counts f.origin).sites
+  let out := inOrderMembers (prepare m t.id f.origin store evs) f.origin site 0 es
+  let ks := (out.2.zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+  let parent := { tick t with frames := out.2 ++ { f with point := next } :: fs }
+  have result : applyControl env (m.afterRow t.id store evs) (tick t) f fs (.overlap es cells next)
+      (RowEvent.accesses evs) (effects evs) =
+      .next (((out.1.emit t.id ks).noteLaunch f.origin site f.point).setStrand parent) (effects evs) := by
+    simp only [applyControl, orderedChoice, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  rw [run.result step result]
+  rfl
+
+private theorem orderRecording (m : Machine P) (o : StrandId) (site k : Nat) (es : Entries P) :
+    (inOrderMembers m o site k es).1.record = m.record := by
+  induction es generalizing m k with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨entry, args⟩ := pair
+    rw [inOrderMembers]
+    exact ih _ _
+
+def orderedBindings (o : StrandId) (d : Nat) (es : Entries P) : List EvKind :=
+  ((column (childFrame o) d es).zip es).flatMap fun (g, (_, args)) => bindEvents g.act args
+
+theorem orderedHistory
+    (run : Running c env m t f fs m.store [] (.overlap es cells next))
+    (choice : env.overlap f.origin (m.counts f.origin).sites = false)
+    (step : stepBy c env m t.id = some n) (on_ : m.record = true) :
+    ∃ origin, n.trace = m.trace ++
+      ((orderedBindings f.origin (m.counts f.origin).started es).map fun k =>
+        (⟨t.id, k, origin, false⟩ : Event)).toArray := by
+  let base := prepare m t.id f.origin m.store []
+  let site := ((m.afterRow t.id m.store []).counts f.origin).sites
+  let out := inOrderMembers base f.origin site 0 es
+  have same : m.afterRow t.id m.store [] = m := by
+    simp only [Machine.afterRow, List.map_nil, Machine.emit_nil]
+    rfl
+  have trace : out.1.trace = m.trace := by
+    rw [show out.1.trace = base.trace from orderTrace base f.origin site 0 es]
+    unfold base prepare
+    rw [same]
+    rfl
+  have recOn : out.1.record = true := by
+    rw [show out.1.record = base.record from orderRecording base f.origin site 0 es]
+    unfold base prepare
+    rw [same]
+    exact on_
+  have frames : out.2 = column (childFrame f.origin) (m.counts f.origin).started es := by
+    have eq := (ordered base f.origin site 0 es).2.2
+    have count : (base.counts f.origin).started = (m.counts f.origin).started :=
+      (congrArg Counts.started (preparedCount m t.id f.origin m.store [])).trans rfl
+    rw [count] at eq
+    exact eq
+  refine ⟨out.1.originOf t.id, ?_⟩
+  have result := orderedTrace run choice step
+  change n.trace = (out.1.emit t.id ((out.2.zip es).flatMap fun (g, (_, args)) =>
+    bindEvents g.act args)).trace at result
+  rw [result, frames, Machine.emit, ite_eq_left recOn]
+  simp only [trace, orderedBindings]
 
 /-- The taken choice in full. -/
 theorem takenExact
@@ -2378,6 +2455,15 @@ private theorem foldLookup (t : Store) (a : ActId) (args : Args) (name : String)
       rw [foldOther _ a _ args fun x hx eq =>
         later (one x (List.mem_cons_of_mem _ hx) (Root.binding.inj eq).2.symm ▸ hx)]
       exact Store.root?_setRoot_self _ _ _
+
+/-- The last list of arguments may repeat an input if all occurrences
+agree. Earlier arguments, such as the iteration counter, are immaterial. -/
+theorem bindSuffix (t : Store) (a : ActId) (prior args : Args) (name : String) (h : Held)
+    (mem : (name, h) ∈ args) (one : ∀ arg ∈ args, arg.1 = name → arg = (name, h)) :
+    (bindArgs t a (prior ++ args)).root? (.binding a name) = some h := by
+  unfold bindArgs
+  rw [List.foldl_append]
+  exact foldLookup _ a args name h mem one
 
 private theorem copyName_inj {i j : Nat} (h : copyName i = copyName j) : i = j :=
   Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp h)

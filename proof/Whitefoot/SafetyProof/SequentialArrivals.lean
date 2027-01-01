@@ -150,16 +150,10 @@ omit [Code C P] in
 theorem Kept.facts {V : Reading R S} {a : Machine Q} (h : V.Kept a) : Facts S a := by
   cases h <;> assumption
 
-/-- What a reading of an execution that ends at `last` owes. The two laws of
-one step are given what holds before it and conclude what holds after. -/
-structure Lawful (V : Reading R S) (last : Machine P) : Prop where
-  inOrder : NoneTaken last
-  /-- The root strand runs its own activations in the reading too. -/
-  root : S.order.home [] = []
+/-- Only the step laws remain when projection, entry, and the chain
+are fixed by the original prefix. -/
+structure StepLaws (V : Reading R S) (last : Machine P) : Prop where
   real : ∀ {m src m'}, V.Taken m src m' → stepAt R.code R.env m src = some m'
-  history : Chain V.Taken (Machine.start R.code) last
-  start : V.view (Machine.start R.code) = Machine.start S.code
-  reads : ∀ m, Reads V.strand m (V.view m)
   kinds : ∀ {a src b}, V.Goes a src b →
     stepAt S.code S.env a src = some b ∨ ∃ s, src = .strand s ∧ V.Shift a s b
   /-- A step of the machine is a segment of the reading. -/
@@ -169,6 +163,16 @@ structure Lawful (V : Reading R S) (last : Machine P) : Prop where
     Facts S b ∧ S.OpenFit b ∧ S.CallerFit b
   shifted : ∀ {a s b}, V.Kept a → V.Goes a (.strand s) b → V.Known a (.strand s) b → V.Shift a s b →
     Facts S b ∧ S.OpenFit b ∧ S.CallerFit b
+
+/-- What a reading of an execution that ends at `last` owes. The two laws of
+one step are given what holds before it and conclude what holds after. -/
+structure Lawful (V : Reading R S) (last : Machine P) : Prop extends StepLaws V last where
+  inOrder : NoneTaken last
+  /-- The root strand runs its own activations in the reading too. -/
+  root : S.order.home [] = []
+  history : Chain V.Taken (Machine.start R.code) last
+  start : V.view (Machine.start R.code) = Machine.start S.code
+  reads : ∀ m, Reads V.strand m (V.view m)
 
 variable {V : Reading R S} {last m m' : Machine P}
 

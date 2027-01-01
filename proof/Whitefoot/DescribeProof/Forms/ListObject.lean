@@ -198,6 +198,10 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     (object : objectOf (R.params src) (R.source src) e = some (op, args)) :
     SharingRow R src env m prior s f strand := by
   have reach := newest_reached so.execution
+  by_cases ordinary : (R.code src).preparationNames f.point = none
+  case neg =>
+    obtain ⟨names, role⟩ := Option.ne_none_iff_exists'.mp ordinary
+    exact sharing_prepares h free reach H (H.preparing names role).2
   rcases H.shape with row | ⟨_, prep⟩ | ⟨header, _⟩
   rotate_left
   · exact sharing_prepares h free reach H prep
@@ -221,7 +225,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   have making : Making R src f strand fn pi rd (s0.stmt.tokens.length * 4 + 8) id ak op
       s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
       ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
-    refine ⟨?_, ?_, argued, .plain, gives, handle_typed h.laws handles, ?_, plain_nil,
+    refine ⟨ordinary, ?_, ?_, argued, .plain, gives, handle_typed h.laws handles, ?_, plain_nil,
       { own := fun _ mem => nomatch mem
         spends := fun _ mem => nomatch mem }⟩
     · rw [stmt, rowReads, H.stands]

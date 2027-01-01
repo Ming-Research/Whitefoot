@@ -1,0 +1,14 @@
+fn holds(slot: Option<Box<u64>>) -> result: Bool pure repeatable {
+  match move slot {
+    Some(..) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

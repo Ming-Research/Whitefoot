@@ -210,7 +210,7 @@ theorem moved_empty (h : DescribePremises w permits src env start received)
 /-- A reference passed by a row that enters a body or calls the host is live
 and supplies the argument source where no binding the row left empty ends it. -/
 theorem row_argument (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (made :: earlier))
@@ -257,7 +257,7 @@ theorem row_argument (h : DescribePremises w permits src env start received)
 /-- **The references a call writes through are among those that the evaluation of its
 arguments leaves**, for each way the call ends. -/
 theorem arguments_held (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
     ArgumentsHeld R src ms := by

@@ -160,7 +160,8 @@ theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
 
 def Under (o : Option Sel) (q : Place) : Prop := ∃ p, ovCell o p ∧ p.covers q = true
 
-def UnderBase (o : Option Sel) (q : RunBase) : Prop := Under o q ∨ ∃ es, o = some (.elems q es)
+def UnderBase (o : Option Sel) (q : RunBase) : Prop :=
+  Under o q ∨ ∃ b es, o = some (.elems b es) ∧ b.toPlace = q.toPlace ∧ b.keyed = q.keyed
 
 def Encloses (o : Option Sel) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, Under o q) ∧ ∀ q, base = some q → UnderBase o q
@@ -226,7 +227,7 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
         intro q hq
         rw [hb] at hq
         cases hq
-        exact .inr ⟨_, rfl⟩
+        exact .inr ⟨_, _, rfl, rfl, rfl⟩
 
 theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place}
     (h : Under (ovStep tc v st o s) q) : Under o q := by
@@ -238,7 +239,7 @@ theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Plac
 even if it selects no elements. -/
 theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBase}
     (h : UnderBase (ovStep tc v st o s) q) : UnderBase o q := by
-  rcases h with h | ⟨xs, e⟩
+  rcases h with h | ⟨b, xs, e, place, key⟩
   · exact .inl (under_step hs h)
   cases o with
   | none => cases e
@@ -248,11 +249,13 @@ theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBa
     | one p =>
       rcases ov_one_shape (tc := tc) (val := v) (st := st) p s hs with
         h | ⟨_, _, h⟩ | ⟨_, _, h, _⟩ <;> rw [h] at e <;> cases e
-      exact .inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
+      apply Or.inl
+      rw [← place]
+      exact (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
     | elems p ps =>
       rcases ov_elems_shape (tc := tc) (val := v) (st := st) p ps s hs with
         h | ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
-      exact .inr ⟨_, rfl⟩
+      exact .inr ⟨_, _, rfl, place, by simpa using key⟩
 
 theorem enclose_prefix (ss : List (StepR Ty)) (o : Option Sel)
     (hd : ∀ s ∈ ss, s ≠ .deref)
@@ -967,7 +970,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
-  | read | decide | test | storeRef | branch | join => exact ha
+  | read | prepareRef | decide | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne | input => exact (ha.write _ _).bind _
   | handle => exact (ha.write _ _).bind _
@@ -1336,7 +1339,7 @@ theorem bindings_formed {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty �
     List.getElem?_eq_getElem hj, nodeFormed, Bool.and_eq_true] at hn
   rw [List.getElem?_eq_getElem hj]
   intro e he
-  exact ⟨List.all_eq_true.mp hn.1.2 e he, roots _ (List.getElem_mem hj) e he⟩
+  exact ⟨List.all_eq_true.mp hn.1.1.2 e he, roots _ (List.getElem_mem hj) e he⟩
 
 def SummariesGood (allow : SRoot → Prop) (ex : Summaries Ty) := ∀ j, Holders allow (summaryAt ex j)
 
@@ -1687,14 +1690,11 @@ theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
           exact fold_dep_has _ _ hs _ _ (.inr ⟨d, List.mem_filter.mpr ⟨hd, by simp [hm]⟩, hp⟩)
 
 /-- In the settled summary, looking up the name gives exactly the result
-of folding the backedges. Its validity therefore holds on every backedge.
-An omitted contribution is already a witness at the head. -/
-theorem carries_back {j : Nat} {live rb : List String} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
+of folding the backedges. -/
+theorem summary_held {j : Nat} {cur : List (Holder Ty)} {bs : List (AState Ty)}
     (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Good allow s)
-    (he : cur = (enterHolders j live seed xs).map (Holder.joinKeySets j rb))
-    (hfix : keepHolders xs (headerHolders xs cur j bs) = xs)
-    {s : AState Ty} (hm : s ∈ bs) : Carries j s.holders cur := by
-  intro x hx hv
+    (hfix : keepHolders xs (headerHolders xs cur j bs) = xs) (hx : x ∈ cur) :
+    xs.find? (·.name == x.name) = some (summarizeHolder xs j bs x) := by
   let g := summarizeHolder xs j bs x
   have hg : g ∈ xs := by
     have hmem : g ∈ headerHolders xs cur j bs := List.mem_map.mpr ⟨x, hx, rfl⟩
@@ -1710,10 +1710,21 @@ theorem carries_back {j : Nat} {live rb : List String} {cur seed : List (Holder 
     · exact fun _ h _ _ => h
   have hf := hold.lookup hg
   rw [hn] at hf
+  exact hf
+
+/-- The summary's validity therefore holds on every backedge.
+An omitted contribution is already a witness at the head. -/
+theorem carries_back {j : Nat} {live rb : List String} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
+    (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Good allow s)
+    (he : cur = (enterHolders j live seed xs).map (Holder.joinKeySets j rb))
+    (hfix : keepHolders xs (headerHolders xs cur j bs) = xs)
+    {s : AState Ty} (hm : s ∈ bs) : Carries j s.holders cur := by
+  intro x hx hv
+  have hf := summary_held hold hcur hb hfix hx
   rw [he] at hx
-  have h := (from_head hx hv).2 g hf
-  have h' : g.invalid = none ∧ Retains j g x := ⟨h.1, h.2.1⟩
-  unfold g summarizeHolder at h'
+  have h := (from_head hx hv).2 _ hf
+  have h' : (summarizeHolder xs j bs x).invalid = none ∧ Retains j (summarizeHolder xs j bs x) x := ⟨h.1, h.2.1⟩
+  unfold summarizeHolder at h'
   exact (fold_back (fun a : Holder Ty => a.invalid = none ∧ Retains j a x)
     (fun t : AState Ty => FromEdge j t.holders x) (fun _ _ => from_back hv) h').2 s hm
 
@@ -2347,10 +2358,19 @@ theorem FinalPass.forward (h : FinalPass allow tc pr b po extra) (hk : k < b.nod
     rw [hrb]
     exact List.mem_map.mpr ⟨z, hz, Holder.atHeader_nil k z⟩
 
-theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.length)
-    (hs : ClosedAt b po k a) (ha : po.ins[k]? = some (some a))
+/-- What the settled pass holds at the target `k` of a backedge: the head's
+description is what enters joined with the summary, which another round leaves as
+it is, and the backedge is one of those the summary was made of. -/
+theorem FinalPass.back_summary (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.length)
+    (ha : po.ins[k]? = some (some a))
     {node : Node Ty} (hn : b.nodes[j]? = some node) (hb : node.back = some k)
-    (ho : (po.outs[j]?).bind id = some o) : Transfer k (o.atHeader k (reboundAt b k)) a := by
+    (ho : (po.outs[j]?).bind id = some o) :
+    Good allow a ∧ (∀ s ∈ (backs b po k).map (AState.atHeader k (reboundAt b k)), Good allow s) ∧
+      (∃ live seed, a.holders =
+        (enterHolders k live seed (summaryAt extra k)).map (Holder.joinKeySets k (reboundAt b k))) ∧
+      keepHolders (summaryAt extra k) (headerHolders (summaryAt extra k) a.holders k
+        ((backs b po k).map (AState.atHeader k (reboundAt b k)))) = summaryAt extra k ∧
+      o ∈ backs b po k := by
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
   have hj' : j ∈ backPreds b k :=
     List.mem_filter.mpr ⟨List.mem_range.mpr hj, by rw [hn]; simp [hb]⟩
@@ -2364,6 +2384,28 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
     exact h.outGood (List.mem_range.mp (List.mem_filter.mp hi).1) he
   have eq := Option.some.inj (Option.some.inj (ha.symm.trans (h.atNode hk).before))
   have ga : Good allow a := eq.symm ▸ (h.goodAt hk).1
+  have fix := next_at (extra := extra) hh ha
+  rw [h.fixed] at fix
+  refine ⟨ga, ?_, ?_, fix.symm, hm⟩
+  · intro s hs'
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hs'
+    exact (hg t ht).atHeader k _
+  · rw [eq]
+    by_cases he : k = 0
+    · refine ⟨(entryState b).live, ((entryState b).holders.map (Holder.atHeader k (reboundAt b k))).map
+        (Holder.joinEntering k (reboundAt b k)), ?_⟩
+      simp [input, passInput, ctxAt, he]
+    · refine ⟨(joinLive (ctxAt tc pr b k) (incoming b po k)).1.live,
+        ((joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k))).map
+          (Holder.joinEntering k (reboundAt b k)), ?_⟩
+      simp [input, passInput, ctxAt, he, hh]
+
+theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.length)
+    (hs : ClosedAt b po k a) (ha : po.ins[k]? = some (some a))
+    {node : Node Ty} (hn : b.nodes[j]? = some node) (hb : node.back = some k)
+    (ho : (po.outs[j]?).bind id = some o) : Transfer k (o.atHeader k (reboundAt b k)) a := by
+  obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
+  obtain ⟨ga, hg, ⟨_, seed, he⟩, fix, hm⟩ := h.back_summary hk ha hn hb ho
   constructor
   · have clean : loopAgreement { tc, pr, body := b, node := k } a o = [] := by
       apply nil_of_no_mem
@@ -2372,27 +2414,9 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
         List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, by
           simpa only [hn, Option.bind_some, hb, ha, id, ho] using hr⟩
       simp [h.loops] at he
-    have hl := live_of_clean ga.liveScope (hg o hm).liveScope (hs.2 o hm) (List.map_eq_nil_iff.mp clean)
+    have hl := live_of_clean ga.liveScope (h.outGood hj ho).liveScope (hs.2 o hm) (List.map_eq_nil_iff.mp clean)
     exact fun x => (hl x).symm
-  · have fix := next_at (extra := extra) hh ha
-    rw [h.fixed] at fix
-    have ent : ∃ live seed, a.holders =
-        (enterHolders k live seed (summaryAt extra k)).map (Holder.joinKeySets k (reboundAt b k)) := by
-      rw [eq]
-      by_cases he : k = 0
-      · refine ⟨(entryState b).live, ((entryState b).holders.map (Holder.atHeader k (reboundAt b k))).map
-          (Holder.joinEntering k (reboundAt b k)), ?_⟩
-        simp [input, passInput, ctxAt, he]
-      · refine ⟨(joinLive (ctxAt tc pr b k) (incoming b po k)).1.live,
-          ((joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k))).map
-            (Holder.joinEntering k (reboundAt b k)), ?_⟩
-        simp [input, passInput, ctxAt, he, hh]
-    obtain ⟨_, seed, he⟩ := ent
-    have hg' : ∀ s ∈ (backs b po k).map (AState.atHeader k (reboundAt b k)), Good allow s := by
-      intro s hs'
-      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hs'
-      exact (hg t ht).atHeader k _
-    exact carries_back (h.good k) ga.holders hg' he fix.symm (List.mem_map.mpr ⟨o, hm, rfl⟩)
+  · exact carries_back (h.good k) ga.holders hg he fix (List.mem_map.mpr ⟨o, hm, rfl⟩)
 
 /-- What enters a head and what its backedges added are joined by one rule, so
 the head holds one description of each root [REF-1, PRE-1]. -/

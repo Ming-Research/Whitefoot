@@ -1,0 +1,15 @@
+fn step(count: u64) -> result: Result<u64, u8> pure repeatable {
+  if count == 0_u64 {
+    return Err<u64, u8>(error: 1_u8);
+  }
+  return Ok<u64, u8>(value: count);
+}
+
+fn pass(cell: Box<u64>, count: u64) -> result: Result<Box<u64>, u8> pure repeatable {
+  let seen = propagate step(count: count);
+  return Ok<Box<u64>, u8>(value: move cell);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

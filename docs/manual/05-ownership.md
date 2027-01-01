@@ -247,10 +247,6 @@ fn take(cell: Option<Box<u64>>) -> result: u64 pure {
     }
   }
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 ## 盖掉旧值：能丢的自动释放，不能丢的不许盖

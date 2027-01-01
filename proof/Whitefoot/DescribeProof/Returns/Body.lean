@@ -88,7 +88,7 @@ theorem listed_edits {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -170,7 +170,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rowsPass : RowsPassArguments) (covered : RunsCovered) (codeFormed : AcceptedCodeFormed)
     (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -250,14 +250,14 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               ((R.setting src).element storage).isSome = true → (R.setting src).slot storage c z = some n →
               (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
-              WaysKept.LengthChange (R.setting src) atEnd.trace i
+              WaysKept.LengthChange (R.setting src) atEnd.trace i (.binding k.act (entryName e.name)) e.held
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
     (within : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       PassedWithin (st.applyAll before) info v) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
   letI := R.bodyTypes src
-  obtain ⟨⟨declared, owed, gives, well, folds, ⟨u, hu, cu⟩⟩, origin, site, ⟨sig, signature⟩, roots, distinct, interval, outside, compared⟩ :=
+  obtain ⟨⟨declared, owed, gives, well, folds, ⟨u, hu, cu⟩⟩, origin, site, ⟨sig, signature⟩, countMode, roots, distinct, interval, outside, compared⟩ :=
     row_compared h covered free so passes row at_ given ends entries supplied
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
@@ -381,6 +381,39 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     refine given.2.2.2.2.1.1 d ?_
     intro x hx gone
     exact off x (List.mem_filter.mpr ⟨hx, by rw [gone]; rfl⟩)
+  let frame := returnFrame (R.setting src) (parameters k.act info passed) (bodyResult info k.act rs)
+    a1.store a2.store a2.history
+  have countSource : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ use ∈ cl.readUses, info.capturedCount use = true →
+        ReturnReadSource (R.setting src) (st.applyAll before) info v frame use ∧
+          use.root ∈ info.contract.params ∧ use.CountAvailable (R.setting src) frame := by
+    intro v hv cov cl tag hc use mem physical
+    have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
+      fun x ty z hz => (h.reads.constants x ty z hz).1
+    have actualArgs := values v hv cov
+    refine ClauseReads.return_count_source h.laws plain (ClauseReads.returnShape_of formed) formed
+      actualArgs rfl hc mem physical ?_
+    intro e he name ty ref _
+    obtain ⟨entrySig, signed, run⟩ := countMode cl tag hc use mem physical
+    rw [← name] at run
+    obtain ⟨mode, modeAt⟩ := Option.isSome_iff_exists.mp run
+    rcases (actualArgs.2.2 e he).2 with ⟨_, w, _, owned, _⟩ | ⟨r, _, lookup, held, tp, _, _⟩
+    · exact False.elim ((ClauseReads.parameter_held formed actualArgs he).2 (by rw [ref]; rfl) w owned)
+    obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty lookup held tp ref
+    obtain ⟨p, cap⟩ := captured entrySig signed
+    rw [modeAt] at cap
+    refine ⟨⟨p, mode, EntryFrame.captured_agree (fun q hq => (same q hq).symm) cap⟩, ?_,
+      fun r hr _ => (initial v hv cov e he r ty hr ref).1⟩
+    intro b es ks eq
+    obtain ⟨_, _, _, next, _, first, _, step⟩ := interval
+    have arg := (at_entry (info := info) (passed := passed) k.act).2 e he
+    have atStart : next.store.root? (.binding first.act e.name) = some e.held := by
+      rw [step.stored]
+      exact bindArgs_lookup store first.act passed distinct arg
+    have fits := h.ownership.counted free next step.running.1 ⟨_, []⟩ e.held
+      ((Store.get?_root _ _).trans atStart)
+    rw [eq] at fits
+    exact ClauseReads.count_held h.reads.counts h.laws fits
   refine { same := restored.same
            given := values
            call := ?_
@@ -389,6 +422,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            reads := reads_of_emptied (info := info) (params := parameters k.act info passed) (kept under running)
              fun e he read p hp => ⟨(places e he read).1 p (List.mem_append_left _ hp), (places e he read).2.1 p hp⟩
            written := fun v hv cov => (taken v hv cov).taken
+           counts := fun cl tag hc use mem yes => (countSource u hu cu cl tag hc use mem yes).2
            ends := ends
            returned := rfl
            named := ⟨rfl, rfl⟩
@@ -401,9 +435,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     exact (sameComparison _).trans compared
   refine returned apart ready arrived row at_ hv cov (fun op hop => table op hop v hv cov) (taken v hv cov)
     checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
-    (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    (fun x ty z hz => (folds x ty z hz).1) ?_
   intro cl tag hc use mem
-  refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
+  cases physical : info.capturedCount use with
+  | true => exact (countSource v hv cov cl tag hc use mem physical).1
+  | false =>
+  refine Or.inl ⟨available cl tag hc use mem physical, ?_⟩
+  refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem physical (available cl tag hc use mem physical)
   intro e he read valid ty referent present r refs used t only target
   obtain ⟨roots, _, machine, live, i, bound⟩ := places e he read
   have heads := heads_after restored.replayed away beforeVacant (kept under running) roots machine

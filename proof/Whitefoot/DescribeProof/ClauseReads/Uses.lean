@@ -541,25 +541,49 @@ private theorem rooted_bare {V : List String} : ∀ (t : Term) (x : String), bar
 
 /-- A use of what a term refers to is of the name the term is, or one the term
 itself makes. -/
-theorem deref_uses {bs : List Binder} {whole s : Term} {u : ReadUse}
-    (h : u ∈ Term.usesIn bs whole (.deref s)) : bareName s = some u.root ∨ u ∈ Term.usesIn bs whole s := by
+private theorem deref_origin {bs : List Binder} {whole s : Term} {u : ReadUse}
+    (h : u ∈ Term.usesIn bs whole (.deref s)) : (bareName s = some u.root ∧ u.scope = bs ∧ u.term = whole) ∨ u ∈ Term.usesIn bs whole s := by
   cases s with
   | name x =>
     simp only [Term.usesIn, List.mem_singleton] at h
     rw [h]
-    exact .inl rfl
+    exact .inl ⟨rfl, rfl, rfl⟩
   | entry t =>
     cases t with
     | name x =>
       simp only [Term.usesIn, List.mem_singleton] at h
       rw [h]
-      exact .inl rfl
+      exact .inl ⟨rfl, rfl, rfl⟩
     | _ => exact .inr (by simpa only [Term.usesIn] using h)
   | _ => exact .inr (by simpa only [Term.usesIn] using h)
 
+
+theorem deref_uses {bs : List Binder} {whole s : Term} {u : ReadUse}
+    (h : u ∈ Term.usesIn bs whole (.deref s)) : bareName s = some u.root ∨ u ∈ Term.usesIn bs whole s :=
+  (deref_origin h).imp And.left id
+
+/-- A selection cannot be shadowed. The use occurs on its own normalized
+spine, even when that spine is an index or an operand of another read. -/
+def LocatedUse (A D : String → Prop) (u : ReadUse) : Prop :=
+  RootUse A D u ∧ (∀ b ∈ u.scope, b.var ≠ u.root) ∧ u ∈ Term.usesIn u.scope u.term u.term
+
+def SpineUse (A D : String → Prop) (bs : List Binder) (whole : Term) (u : ReadUse) : Prop :=
+  RootUse A D u ∧ (∀ b ∈ u.scope, b.var ≠ u.root) ∧
+    ((u.scope = bs ∧ u.term = whole) ∨ u ∈ Term.usesIn u.scope u.term u.term)
+
+private theorem finish_spine {bs : List Binder} {t : Term} {u : ReadUse}
+    (h : SpineUse A D bs t u) (mem : u ∈ Term.usesIn bs t t) : LocatedUse A D u := by
+  refine ⟨h.1, h.2.1, h.2.2.elim (fun eq => ?_) id⟩
+  rw [eq.1, eq.2]
+  exact mem
+
+private theorem inner_spine {bs : List Binder} {t whole : Term} {u : ReadUse}
+    (h : SpineUse A D bs t u) (mem : u ∈ Term.usesIn bs t t) : SpineUse A D bs whole u :=
+  ⟨h.1, h.2.1, Or.inr (finish_spine h mem).2.2⟩
+
 mutual
 private theorem term_uses {V : List String} {bs : List Binder} (scope : ∀ x, x ∈ V ↔ bs.any (·.var == x) = true) :
-    ∀ (e : Bool) (t whole : Term), Rooted A D V t → ∀ u ∈ Term.usesIn bs whole (t.normAt e), RootUse A D u
+    ∀ (e : Bool) (t whole : Term), Rooted A D V t → ∀ u ∈ Term.usesIn bs whole (t.normAt e), SpineUse A D bs whole u
   | _, .lit .., _, _, u, hu => by simp [Term.normAt, Term.usesIn] at hu
   | _, .flt .., _, _, u, hu => by simp [Term.normAt, Term.usesIn] at hu
   | e, .name x, whole, h, u, hu => by
@@ -570,7 +594,9 @@ private theorem term_uses {V : List String} {bs : List Binder} (scope : ∀ x, x
     · cases hu
     · next free =>
       cases List.mem_singleton.mp hu
-      exact ⟨h.resolve_left fun hx => free ((scope x).mp hx), fun s => by cases s⟩
+      refine ⟨⟨h.resolve_left fun hx => free ((scope x).mp hx), fun s => by cases s⟩,
+        ?_, Or.inl ⟨rfl, rfl⟩⟩
+      exact fun b hb eq => free (List.any_eq_true.mpr ⟨b, hb, beq_iff_eq.mpr eq⟩)
   | _, .entry t, whole, h, u, hu => term_uses scope true t whole h u hu
   | e, .field t _, whole, h, u, hu =>
     term_uses scope e t whole h u (by simpa only [Term.normAt, Term.usesIn] using hu)
@@ -579,64 +605,74 @@ private theorem term_uses {V : List String} {bs : List Binder} (scope : ∀ x, x
   | e, .measure t _, whole, h, u, hu =>
     term_uses scope e t whole h u (by simpa only [Term.normAt, Term.usesIn] using hu)
   | e, .deref t, whole, h, u, hu => by
-    rcases deref_uses (by simpa only [Term.normAt] using hu) with hb | hu
+    rcases deref_origin (by simpa only [Term.normAt] using hu) with ⟨hb, atScope, atTerm⟩ | hu
     · rw [bareName_norm] at hb
       obtain ⟨out, through⟩ := h.1 _ hb
-      exact ⟨(rooted_bare t _ hb h.2).resolve_left out, fun _ => through⟩
+      refine ⟨⟨(rooted_bare t _ hb h.2).resolve_left out, fun _ => through⟩,
+        ?_, Or.inl ⟨atScope, atTerm⟩⟩
+      rw [atScope]
+      exact fun b hb eq => out ((scope _).mpr (List.any_eq_true.mpr ⟨b, hb, beq_iff_eq.mpr eq⟩))
     · exact term_uses scope e t whole h.2 u hu
   | e, .index t i, whole, h, u, hu => by
     simp only [Term.normAt, Term.usesIn] at hu
     rcases List.mem_append.mp hu with hu | hu
     · exact term_uses scope e t whole h.1 u hu
-    · exact term_uses scope false i _ h.2 u hu
-  | _, .row _ _ args, _, h, u, hu => terms_uses scope args h u (by simpa only [Term.normAt, Term.usesIn] using hu)
+    · exact inner_spine (term_uses scope false i _ h.2 u hu) hu
+  | _, .row _ _ args, _, h, u, hu => by
+    have r := terms_uses scope args h u (by simpa only [Term.normAt, Term.usesIn] using hu)
+    exact ⟨r.1, r.2.1, .inr r.2.2⟩
   | e, .add a b, _, h, u, hu => by
     simp only [Term.normAt, Term.usesIn] at hu
     rcases List.mem_append.mp hu with hu | hu
-    · exact term_uses scope e a _ h.1 u hu
-    · exact term_uses scope e b _ h.2 u hu
+    · exact inner_spine (term_uses scope e a _ h.1 u hu) hu
+    · exact inner_spine (term_uses scope e b _ h.2 u hu) hu
   | e, .sub a b, _, h, u, hu => by
     simp only [Term.normAt, Term.usesIn] at hu
     rcases List.mem_append.mp hu with hu | hu
-    · exact term_uses scope e a _ h.1 u hu
-    · exact term_uses scope e b _ h.2 u hu
+    · exact inner_spine (term_uses scope e a _ h.1 u hu) hu
+    · exact inner_spine (term_uses scope e b _ h.2 u hu) hu
   | e, .mul a b, _, h, u, hu => by
     simp only [Term.normAt, Term.usesIn] at hu
     rcases List.mem_append.mp hu with hu | hu
-    · exact term_uses scope e a _ h.1 u hu
-    · exact term_uses scope e b _ h.2 u hu
+    · exact inner_spine (term_uses scope e a _ h.1 u hu) hu
+    · exact inner_spine (term_uses scope e b _ h.2 u hu) hu
 
 private theorem terms_uses {V : List String} {bs : List Binder} (scope : ∀ x, x ∈ V ↔ bs.any (·.var == x) = true) :
-    ∀ ts : Terms, RootedTs A D V ts → ∀ u ∈ Terms.usesIn bs (Terms.normAt ts), RootUse A D u
+    ∀ ts : Terms, RootedTs A D V ts → ∀ u ∈ Terms.usesIn bs (Terms.normAt ts), LocatedUse A D u
   | .nil, _, u, hu => by simp [Terms.normAt, Terms.usesIn] at hu
   | .cons t r, h, u, hu => by
     simp only [Terms.normAt, Terms.usesIn] at hu
     rcases List.mem_append.mp hu with hu | hu
-    · exact term_uses scope false t _ h.1 u hu
+    · exact finish_spine (term_uses scope false t _ h.1 u hu) hu
     · exact terms_uses scope r h.2 u hu
 end
 
+private theorem own_uses {V : List String} {bs : List Binder} (scope : ∀ x, x ∈ V ↔ bs.any (·.var == x) = true)
+    (e : Bool) (t : Term) (h : Rooted A D V t) (u : ReadUse)
+    (hu : u ∈ Term.usesIn bs (t.normAt e) (t.normAt e)) : LocatedUse A D u :=
+  finish_spine (term_uses scope e t _ h u hu) hu
+
 private theorem rel_uses {V : List String} {bs : List Binder} (scope : ∀ x, x ∈ V ↔ bs.any (·.var == x) = true) :
-    ∀ r : Rel, RelRooted A D V r → ∀ u ∈ r.readUses bs, RootUse A D u
+    ∀ r : Rel, RelRooted A D V r → ∀ u ∈ r.readUses bs, LocatedUse A D u
   | .truth1 _ a, h, u, hu => rel_uses scope a h u hu
   | .truth2 _ a b, h, u, hu =>
     (List.mem_append.mp hu).elim (rel_uses scope a h.1 u) (rel_uses scope b h.2 u)
   | .cmp _ a b, h, u, hu | .defined _ a b, h, u, hu | .paired a b, h, u, hu =>
-    (List.mem_append.mp hu).elim (term_uses scope false a _ h.1 u) (term_uses scope false b _ h.2 u)
-  | .isV t _ _, h, u, hu | .bare t, h, u, hu => term_uses scope false t _ h u hu
+    (List.mem_append.mp hu).elim (own_uses scope false a h.1 u) (own_uses scope false b h.2 u)
+  | .isV t _ _, h, u, hu | .bare t, h, u, hu => own_uses scope false t h u hu
   | .unchanged t, h, u, hu =>
-    (List.mem_append.mp hu).elim (term_uses scope false t _ h u) (term_uses scope true t _ h u)
+    (List.mem_append.mp hu).elim (own_uses scope false t h u) (own_uses scope true t h u)
 
 private theorem binder_uses :
     ∀ (rest : List Binder) {V : List String} {bs : List Binder}, (∀ x, x ∈ V ↔ bs.any (·.var == x) = true) →
-      BindersRooted A D V rest → ∀ u ∈ binderUses bs rest, RootUse A D u
+      BindersRooted A D V rest → ∀ u ∈ binderUses bs rest, LocatedUse A D u
   | [], _, _, _, _, u, hu => by simp [binderUses] at hu
   | b :: rest, V, bs, scope, h, u, hu => by
     simp only [binderUses, List.append_assoc] at hu
     rcases List.mem_append.mp hu with hu | hu
-    · exact term_uses scope false _ _ h.1.1 u hu
+    · exact own_uses scope false _ h.1.1 u hu
     · rcases List.mem_append.mp hu with hu | hu
-      · exact term_uses scope false _ _ h.1.2 u hu
+      · exact own_uses scope false _ h.1.2 u hu
       · refine binder_uses rest (fun x => ?_) h.2 u hu
         rw [List.mem_cons, scope x, List.any_append, Bool.or_eq_true]
         simp only [List.any_cons, List.any_nil, Bool.or_false, beq_iff_eq]
@@ -644,7 +680,7 @@ private theorem binder_uses :
 
 /-- Each use a clause makes names a root it may read, one it may read through
 where it reads what the root names. -/
-theorem stated_uses {s : Stated} (h : StatedRooted A D s) : ∀ u ∈ s.readUses, RootUse A D u := by
+theorem located_uses {s : Stated} (h : StatedRooted A D s) : ∀ u ∈ s.readUses, LocatedUse A D u := by
   intro u hu
   cases s with
   | rel r => exact rel_uses (V := []) (fun x => by simp) r h u hu
@@ -654,6 +690,28 @@ theorem stated_uses {s : Stated} (h : StatedRooted A D s) : ∀ u ∈ s.readUses
     · obtain ⟨r, hr, hu⟩ := List.mem_flatMap.mp hu
       refine rel_uses (fun x => ?_) r (h.2 r hr) u hu
       simp only [List.mem_map, List.any_eq_true, beq_iff_eq]
+
+
+theorem stated_uses {s : Stated} (h : StatedRooted A D s) : ∀ u ∈ s.readUses, RootUse A D u :=
+  fun u hu => (located_uses h u hu).1
+
+/-- The root and the choice of entry store come from this occurrence,
+not another selection with the same spelling in the clause. -/
+theorem LocatedUse.direct {u : ReadUse} (loc : LocatedUse A D u)
+    (direct : u.term.directLength?.isSome = true) :
+    ∃ early, u.selection = some early ∧ u.term.directLength? = some (u.root, early) := by
+  have mem := loc.2.2
+  generalize u.term = t at mem direct ⊢
+  unfold Term.directLength? at direct
+  split at direct
+  · unfold Term.throughParameter? at direct
+    split at direct
+    · simp only [Term.usesIn, List.mem_singleton] at mem
+      exact ⟨false, congrArg ReadUse.selection mem, by rw [mem]; rfl⟩
+    · simp only [Term.usesIn, List.mem_singleton] at mem
+      exact ⟨true, congrArg ReadUse.selection mem, by rw [mem]; rfl⟩
+    · cases direct
+  · cases direct
 
 end Uses
 

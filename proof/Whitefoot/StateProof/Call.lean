@@ -1,26 +1,19 @@
 module
 
 public import Whitefoot.StateProof.Basics
+public import Whitefoot.StateProof.ReadMap
 
 /-!
 # Piece 9 of part L8's proofs: a call's return (#902)
 
-`callContinuationCovered_of` proves `CallContinuationCovered` from piece
-4's `ReadMapMeans` and the statements of pieces 9a and 9b,
-`CallWritesCovered` and `CallReadMapAgrees`, each the premise of an
-implication. It reads the lemmas of `StateProof/Basics.lean` directly.
+`return_facts_hold` proves from piece 4's `ReadMapMeans` that every clause a
+call's continuation takes up holds in the frame of the return's reads
+(`ReturnFactsHold`). `StateProof/MeasureInputs.lean` joins it with the writes
+(`CallWritesCovered`), the reads (`CallReadMapAgrees`) and the private operands
+of the returned measures, and proves `CallContinuationCovered`
+(`callContinuationCovered`).
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what each piece proves and what it may take.
-
-## The facts a continuation adds
-
-The continuation's last two folds add facts only: each written
-postcondition and each type invariant REL-3 gives as a postcondition, read
-over the state's values (`State.addMapped`). A fact changes neither the
-nodes, the roots nor the joins of a state, so the frame of the state's
-values is the same before and after it (`evalAll_of_nodes`), and a state
-that covers an arrival still covers it where the new fact holds in that
-frame whenever its condition and route hold (`coversUnder_addMapped`).
 -/
 
 @[expose] public section
@@ -50,61 +43,11 @@ theorem newFactHolds_call {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation} 
   rw [frameOf_of_nodes w hn a.entry a.store a.history]
   exact ⟨h, fun hsrc => by cases hsrc⟩
 
-/-- The continuation covers an arrival the state of its reads covers,
-where each postcondition it adds, read over that state's values, holds in
-the frame of those values whenever its route does, and so does each type
-invariant REL-3 gives as a postcondition. -/
-theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : ArrivalAt σ}
-    {w : SValuation} (hc : CoversUnder σ (callReadMap σ st info).1 a w)
-    (hpost : ∀ e ∈ info.contract.ensures, ∀ body,
-      (e.atResult info.contract.result).1.checkedValues σ (callReadMap σ st info).2
-          (((e.atResult info.contract.result).2.map fun v => (info.result, v)).toList.map Prod.fst) =
-        some body →
-      RouteSelected ((e.atResult info.contract.result).2.map fun v => (info.result, v))
-          (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
-            a.entry a.store a.history) →
-        Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
-          a.entry a.store a.history) body)
-    (hinv : ∀ s ∈ info.carriedPosts, ∀ body,
-      s.checkedValues σ (callReadMap σ st info).2 ([] : List String) = some body →
-      Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
-        a.entry a.store a.history) body) :
-    (callContinuation σ st info).nodes = (callReadMap σ st info).1.nodes ∧
-      CoversUnder σ (callContinuation σ st info) a w := by
-  unfold callContinuation
-  cases hrm : callReadMap σ st info with
-  | mk s0 m =>
-    rw [hrm] at hc hpost hinv
-    dsimp only at hc hpost hinv ⊢
-    refine coversUnder_foldl s0 _ _ ?_ _ (coversUnder_foldl s0 _ _ ?_ s0 ⟨rfl, hc⟩)
-    · intro s x hx h
-      obtain ⟨hn, hcs⟩ := h
-      obtain ⟨s', k⟩ := x
-      exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
-        coversUnder_addMapped hcs fun b hb =>
-          newFactHolds_call hn fun _ => hinv s' (mem_of_mem_zipIdx hx) b hb⟩
-    · intro s x hx h
-      obtain ⟨hn, hcs⟩ := h
-      obtain ⟨e, k⟩ := x
-      have hp := hpost e (mem_of_mem_zipIdx hx)
-      dsimp only
-      cases hat : e.atResult info.contract.result with
-      | mk body tag =>
-        rw [hat] at hp
-        dsimp only at hp
-        exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
-          coversUnder_addMapped hcs fun b hb => newFactHolds_call hn (hp b hb)⟩
+/-! ## The clauses at the return
 
-/-! ## The assembly
-
-`CallContinuationCovered` from the two statements of pieces 9a and 9b and
-piece 4a's `ReadMapMeans`. The writes give a valuation covering the state
-after them (`CallWritesCovered`); the reads give one covering the state of
-the continuation's reads, under which each clause the continuation adds
-reads what it reads in the frame of the return (`CallReadMapAgrees`); a
-clause the return frame holds then holds over the state's values
-(`ReadMapMeans`), so the facts the continuation adds hold
-(`coversUnder_callContinuation`). -/
+A clause the return frame holds then holds over the state's values
+(`ReadMapMeans`), where each clause reads what it reads in the frame of the
+return (`CallReadMapAgrees`). -/
 
 theorem value?_held (r r' : Root) (h : Held) : Cursor.value? (.held r h) = Cursor.value? (.held r' h) := by
   cases h <;> rfl
@@ -199,24 +142,48 @@ theorem callValued_nodes (st : State σ) (info : CallInfo σ) :
     exact fold _ _ _
   · exact fun _ h => h
 
-/-- Adding the selected clauses changes no value of the state that
-read them. Keep the supplied valuation visible to the caller. -/
-theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo σ}
+/-- The clauses required of the frame used to install return facts.
+The result tag is tested in that same frame. -/
+def ReturnFactsHold (info : CallInfo σ) (m : ReadMap) (g : RelFrame σ.toRelSetting) : Prop :=
+  (∀ e ∈ info.contract.ensures, ∀ body,
+      (e.atResult info.contract.result).1.checkedValues σ m
+          (((e.atResult info.contract.result).2.map fun v => (info.result, v)).toList.map Prod.fst) =
+        some body →
+      RouteSelected ((e.atResult info.contract.result).2.map fun v => (info.result, v))
+          g →
+        Holds σ.toRelSetting g body) ∧
+  (∀ s ∈ info.carriedPosts, ∀ body,
+      s.checkedValues σ m ([] : List String) = some body →
+      Holds σ.toRelSetting g body)
+
+/-- A clause the continuation adds holds in the frame of the state's values
+where its counted form holds at the return. -/
+theorem contract_clause (hmap : ReadMapMeans) (hl : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind}
+    {c : Contract} {s body : Stated} {m : ReadMap} {avoid : List String} {f g : RelFrame σ.toRelSetting}
+    (source : MapSource σ.toRelSetting ctx k s) (rewritten : s.checkedValues σ m avoid = some body)
+    (reads : ∀ u ∈ s.readUses, ∃ physical selected, u.ContractSource σ c f physical selected)
+    (agrees : ∀ h, CountHistory σ c f h → ReadMapAgrees σ m s { f with history := h } g)
+    (holds : Holds σ.toRelSetting f (s.withCounts (contractCount σ c f))) : Holds σ.toRelSetting g body := by
+  obtain ⟨h, revalidated⟩ := countHistory_exists hl c f
+  exact (hmap σ ctx k m s body avoid _ g hl source rewritten (agrees h revalidated)).1
+    ((ReadMapProof.contract_holds hl (ReadMapProof.shaped_source hl source) revalidated reads).1 holds)
+
+theorem return_facts_hold (hmap : ReadMapMeans) {st : State σ} {info : CallInfo σ}
     {a a' : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    {w' : SValuation} (hl : StateLaws σ) (hf : info.formedIn st = true)
+    {v w' : SValuation} {t : State σ} {m : ReadMap} (hl : StateLaws σ) (hf : info.formedIn st = true)
     (hres : ResultEntry σ info result)
+    (hsrc : CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history))
     (hpost : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (hinv : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
-    (hc' : CoversUnder σ (callReadMap σ st info).1 a' w')
-    (lookup : let s := (callReadMap σ st info).1
+    (lookup : let s := t
               let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
               ∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty)
-    (hag : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ (callReadMap σ st info).2
+    (hag : ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m
       (returnFrame σ params result a.store a'.store a'.history)
-      (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-        a'.entry a'.store a'.history) info.contract.result c) :
-    (callContinuation σ st info).nodes = (callReadMap σ st info).1.nodes ∧
-      CoversUnder σ (callContinuation σ st info) a' w' := by
+      (frameOf σ t (evalAll σ w' t)
+        a'.entry a'.store a'.history) info.contract c) :
+    ReturnFactsHold info m (frameOf σ t (evalAll σ w' t) a'.entry a'.store a'.history) := by
+  let g := frameOf σ t (evalAll σ w' t) a'.entry a'.store a'.history
   obtain ⟨er, her, herh, hert⟩ := lookup
   have hrn : result.name = info.contract.result := hres.1
   have hfl : (returnFrame σ params result a.store a'.store a'.history).lookup info.contract.result =
@@ -229,59 +196,47 @@ theorem continuation_at (hmap : ReadMapMeans) {st : State σ} {info : CallInfo �
   have hclauses := hformed
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hformed
   have hP : ∀ e ∈ info.contract.ensures, ∀ body,
-      (e.atResult info.contract.result).1.checkedValues σ (callReadMap σ st info).2
+      (e.atResult info.contract.result).1.checkedValues σ m
           (((e.atResult info.contract.result).2.map fun v => (info.result, v)).toList.map Prod.fst) =
         some body →
       RouteSelected ((e.atResult info.contract.result).2.map fun v => (info.result, v))
-          (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-            a'.entry a'.store a'.history) →
-        Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-          a'.entry a'.store a'.history) body := by
+          g →
+        Holds σ.toRelSetting g body := by
     intro e he body hb hsel
     have hexit := hpost e he
-    have hag := hag _ (List.mem_append_left _ (List.mem_map_of_mem he))
+    have hcm := List.mem_append_left (info.carriedPosts.map fun s => ((s, none) : Stated × Option String))
+      (List.mem_map_of_mem (f := fun e : Ensures => e.atResult info.contract.result) he)
+    have hag := hag _ hcm
+    have hreads := hsrc (e.atResult info.contract.result).1 (e.atResult info.contract.result).2 hcm
     have hfe := hformed.1 e he
-    revert hb hsel hexit hag
+    revert hb hsel hexit hag hreads
     cases hat : e.atResult info.contract.result with
     | mk s tag =>
-      intro hb hsel hexit hag
+      intro hb hsel hexit hag hreads
       have hms : MapSource σ.toRelSetting info.returnCtx .postcondition s :=
         Or.inr (Or.inl ⟨rfl, e, info.contract.result, info.resultTy, rfl, hfe, by rw [hat]⟩)
       cases tag with
       | none =>
-        exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
-          (hag (fun _ hv => by cases hv) _ body hb)).1 hexit
+        exact contract_clause hmap hl hms hb (fun u hu => ⟨_, _, hreads u hu⟩)
+          (hag (fun _ hv => by cases hv) _ body hb) hexit
       | some vr =>
         have hsg : evalRel σ.toRelSetting
-            (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-              a'.entry a'.store a'.history) (.isV (.name info.result) false vr) = some true := hsel
+            g (.isV (.name info.result) false vr) = some true := hsel
         have hsf : evalRel σ.toRelSetting (returnFrame σ params result a.store a'.store a'.history)
             (.isV (.name info.contract.result) false vr) = some true := by
           rw [isV_name_same rfl rfl hfl her herh hert]
           exact hsg
-        exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
-          (hag (fun x hx => by cases hx; exact hsf) _ body hb)).1 (hexit hsf)
+        exact contract_clause hmap hl hms hb (fun u hu => ⟨_, _, hreads u hu⟩)
+          (hag (fun x hx => by cases hx; exact hsf) _ body hb) (hexit hsf)
   have hI : ∀ s ∈ info.carriedPosts, ∀ body,
-      s.checkedValues σ (callReadMap σ st info).2 ([] : List String) = some body →
-      Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
-        a'.entry a'.store a'.history) body := by
+      s.checkedValues σ m ([] : List String) = some body →
+      Holds σ.toRelSetting g body := by
     intro s hs body hb
-    exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl (mapSource_of_mem_carriedPosts hclauses hs) hb
-      (hag _ (List.mem_append_right _ (List.mem_map_of_mem (f := fun s => (s, none)) hs))
-        (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
-  exact coversUnder_callContinuation hc' hP hI
-
-theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
-    (hreads : CallReadMapAgrees) : CallContinuationCovered := by
-  intro σ st info a a' v params result hl hwf hf hc hret hargs hres hpost hinv
-  obtain ⟨w, hcw, hkw, hiw, hnw⟩ := hwrites σ st info a a' v params result hl hwf hf hc hret
-  obtain ⟨w', hc', hk', hcontent, how, lookup, hag⟩ :=
-    hreads σ st info a a' v w params result hl hwf hf hc hret hargs hres hcw hkw hnw
-  obtain ⟨hcont, hcov⟩ := continuation_at (a := a) hmap hl hf hres hpost hinv hc' lookup hag
-  refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
-    (how n (callValued_nodes st info n hn)).trans (hiw n hn hnew old before src row hk)⟩
-  rw [evalAll_of_nodes w' hcont]
-  exact hcontent
+    have hcm := List.mem_append_right (info.contract.ensures.map fun e => e.atResult info.contract.result)
+      (List.mem_map_of_mem (f := fun s : Stated => ((s, none) : Stated × Option String)) hs)
+    exact contract_clause hmap hl (mapSource_of_mem_carriedPosts hclauses hs) hb
+      (fun u hu => ⟨_, _, hsrc s none hcm u hu⟩) (hag _ hcm (fun _ hv => by cases hv) _ body hb) (hinv s hs)
+  exact ⟨hP, hI⟩
 
 end StateProof
 end Kernel

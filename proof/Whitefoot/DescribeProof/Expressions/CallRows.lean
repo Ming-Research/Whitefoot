@@ -183,6 +183,7 @@ structure Done (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
 at one: for a reason of an operation's only where the edge has an undefined
 site there. -/
 theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
+    (ordinary : (R.code src).preparationNames f.point = none)
     (is : K = rowWalking h tries ready found plain writes True)
     (given : OperandPremises env start received m prior s f K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
@@ -217,7 +218,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
       (prior := prior) h.validity).valid
   have stands : RowAt R src m s f strand True
       (withArgs (R.params src) (R.source src) f.readAct rd.names fuel as fin) [] st0 (R.reading src m prior s f) := by
-    refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
+    refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith, ordinary⟩
     rw [row]
     exact .entry
   have walked := arguments_evaluated given.cut atoms (fuel := fuel) (later := []) (k := fin) made typed origins on placed stands present

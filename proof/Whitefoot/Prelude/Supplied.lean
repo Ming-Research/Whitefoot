@@ -37,6 +37,7 @@ structure Definition (P : Type) where
   entry : P
   first : ActId → Row P
   after : Option (ActId → Row P) := none
+  windowOp : Option WinOp := none
   /-- Retain the contract with its result binder and routing when the
   instance is linked. The erased clause footprints cannot recover them. -/
   selected : Option Specialization := none
@@ -76,13 +77,31 @@ def Definition.invoke (d : Definition P) (xs : List (Actual P)) (dest : Place)
                else .call d.entry bound [dest] next)
   else .outside "prelude argument mode"
 
+/-- The window operation an application of a definition runs, with the
+parameters that hold its windows, and whether the call names the operation. -/
+def Definition.windowEntry (d : Definition P) (direct : Bool) : Option (WinOp × List String × Bool) :=
+  d.windowOp.map fun op =>
+    (op, d.fn.boundary.params.filterMap fun p =>
+      if p.mode == .ref || op == .freeEmpty then some p.name else none, direct)
+
 structure LinkedCode (P : Type) where
   start : P
   source : P → ActId → Row (CallPoint P)
   definitions : List (Definition (CallPoint P))
+  /-- Indirect sites are classified at the calling continuation, independently
+  of the instance name selected by the function argument. -/
+  indirect : P → Bool := fun _ => false
 
 instance : Code (LinkedCode P) (CallPoint P) where
   entry c := .source c.start
+  windowEntry c pt resume := do
+    let .enter i := pt | none
+    let d ← c.definitions[i]?
+    let .enter j := d.entry | none
+    guard (i == j)
+    d.windowEntry <| match resume with
+      | .source q => !c.indirect q
+      | _ => false
   rowAt c pt a :=
     match pt with
     | .source s => c.source s a
@@ -297,11 +316,12 @@ def supplyWindow (tc : TypeCells Ty) (fn : Fn Ty RelClause) (types : List Ty) (r
   if row.admits tys == fn.boundary.results.head? && operandTypes fn.name tys == some types then
     if row.consumes then
       match ps with
-      | [p] => some (leaving fn entry fun a => freeEmpty tc p.type a p.name next)
+      | [p] => some { (leaving fn entry fun a => freeEmpty tc p.type a p.name next) with windowOp := some row.op }
       | _ => none
     else
       let first := fun a => takeArgs tc a ps fun args => window tc row tys a args next
-      if row.op == .clear then some (leaving fn entry first) else some { fn, entry, first }
+      if row.op == .clear then some { (leaving fn entry first) with windowOp := some row.op }
+      else some { fn, entry, first, windowOp := some row.op }
   else none
 
 /-- The other supplied functions, each by its name. -/
@@ -380,19 +400,30 @@ structure Application where
   types : List Ty
   consts : List CArg := []
 
+/-- Definition builders and the caller's release walks share the
+execution's ordering of map entries. -/
+def executionCells (inv : Inventory) (inputs : Inputs) : TypeCells Ty :=
+  { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
+
+/-- Both representations of a linked point select and rename the same
+instances. Only the addresses passed to the row builders differ. -/
+def linkDefinitions (inv : Inventory) (inputs : Inputs) (instances : List Application)
+    (enter resume : Nat → P) : Option (List (Definition P)) := do
+  guard (instances.map (·.id)).Nodup
+  let tc := executionCells inv inputs
+  instances.zipIdx.mapM fun (app, i) => do
+    let selected ← specializationOf app.name app.types app.consts inv
+    let d ← supply tc inputs selected.fn app.types selected.consts (enter i) (resume i)
+    return { d with fn := { d.fn with name := app.id }, selected := some selected }
+
 /-- L6 names concrete instances separately. The resolved instance name
 is assigned after dispatch on the PRE-1 identity. A failed resolution or
 ambiguous instance name is a link failure, before the machine starts. -/
 def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
     (instances : List Application)
-    (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)) :
-    Option (LinkedCode P) := do
-  guard (instances.map (·.id)).Nodup
-  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
-  let definitions ← instances.zipIdx.mapM fun (app, i) => do
-    let selected ← specializationOf app.name app.types app.consts inv
-    let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)
-    return { d with fn := { d.fn with name := app.id }, selected := some selected }
-  return { start, source := source definitions, definitions }
+    (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P))
+    (indirect : P → Bool := fun _ => false) : Option (LinkedCode P) := do
+  let definitions ← linkDefinitions inv inputs instances (CallPoint.enter (P := P)) CallPoint.resume
+  return { start, source := source definitions, definitions, indirect }
 
 end Kernel.Prelude

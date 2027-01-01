@@ -479,7 +479,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
     exact (access (by simpa using List.filterMap_eq_nil_iff.mp h.1 y hy)).place
-  | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
+  | prepareRef | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -623,7 +623,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   | swap p q =>
     simp only [evStep]
     split <;> first | exact h | exact (h.write c p).write c q
-  | read | decide | test | storeRef | branch | join => exact h
+  | read | prepareRef | decide | test | storeRef | branch | join => exact h
   | start _ args _ => exact h.restrict (leaves c a args).1
   | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)
@@ -981,9 +981,10 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       rintro w (hw | ⟨b, es, n, eq, map, rfl⟩)
       · exact outer.1 w (hs ▸ hw)
       · have base : held.base = some b := by cases held <;> cases eq; rfl
-        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨es', eq'⟩
+        rcases outer.2 b base with ⟨u, hu, cov⟩ | ⟨_, es', eq', hp, hk⟩
         · exact ⟨u, hu, ov_covers_trans cov (ov_covers_below b _)⟩
-        · exact ⟨_, .inr ⟨b, es', n, eq', map, rfl⟩, ov_covers_refl _⟩)
+        · rw [← hp]
+          exact ⟨_, .inr ⟨_, es', n, eq', hk.trans map, rfl⟩, ov_covers_refl _⟩)
     rw [hr] at hu
     exact Joins.under_iff.mpr (hu q hq)
 

@@ -157,7 +157,8 @@ theorem body_referent (h : DescribePremises w permits src env start received)
     Bool.and_eq_true_iff.mpr ⟨StateProof.inTypeRange_of_typed h.laws fits, fits⟩
   have argument := fun (x : String × Place)
       (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) =>
-    argument_place h know free ex direct row ends actual kept into state admits covers places written hx
+    argument_place h know free ex direct row ends actual kept into state admits covers places hx
+      fun arg t rty refers writes p tp listed _ => written arg t rty refers _ writes p tp listed
   have placed := settled.places (z, el) hz
   by_cases up : ∃ y tp U a b, ArgumentPlace R src ((w.realized src env start received).run.rootTy strand.frames store)
       placeTy store atEnd.store a1.store a2.store passed A y tp U a b ∧ y.covers z = true

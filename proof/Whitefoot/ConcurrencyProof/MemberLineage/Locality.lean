@@ -472,7 +472,7 @@ theorem Roots.passed {r : List (CellPlaces × Place)} {reads : List Access} {v :
     have fromBinding := roots.localTo safe (sources x.place List.mem_cons_self)
     exact under.extend (fromBinding b n atRoot)
 
-theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
+theorem rowQuiet (stamp : WindowStamp) {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     {ctl : Control P} {row : Row P}
     (roots : Roots m.store) (frame : f.act.1 = f.origin)
     (safe : Redirects f.origin st.reach.redirect)
@@ -480,7 +480,7 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     (src : RowSources env m st f evs ctl) :
     Operands env m f.origin ctl ∧
     Quiet N f.origin [] m ((({ m with store := t } : Machine P).emit st.id
-      (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) := by
+      (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)) := by
   obtain ⟨value, valid, _, _, localAt⟩ := src
   rw [← frame] at safe
   have atEvents : ∀ p ∈ RowEvent.places evs, Local f.act.1 p :=
@@ -498,7 +498,11 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       ⟨rfl, rfl, rfl, (rowStore valid roots atEvents run).2, .same rfl⟩
     refine first.trans ((Quiet.emitRow _ _ _ ?_).trans (Quiet.claims _ _))
     intro k hk
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+    rcases List.mem_append.mp hk with prev | window
+    case inr =>
+      obtain ⟨b, _, rfl⟩ := List.mem_map.mp window
+      exact Or.inl trivial
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp prev
     cases e with
     | refBind r ts b =>
       have origin := List.all_eq_true.mp valid _ he
@@ -506,7 +510,7 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
         cases r <;> first | exact ⟨_, _, rfl⟩ | simp [RowEvent.validOrigin] at origin
       right
       obtain ⟨d, v, there, root⟩ := rowBinds run (fun _ _ _ h => nomatch h) _ _ _ he
-      refine ⟨a, name, ts, b, rfl, ?_, ?_, d, List.mem_map.mpr ⟨_, there, rfl⟩, root⟩
+      refine ⟨a, name, ts, b, rfl, ?_, ?_, stamp.access d, List.mem_append_left _ (List.mem_map.mpr ⟨_, there, rfl⟩), root⟩
       · rw [← frame]
         exact atEvents _ (List.mem_flatMap.mpr ⟨_, there, List.mem_cons_self⟩) a name root
       · intro p hp

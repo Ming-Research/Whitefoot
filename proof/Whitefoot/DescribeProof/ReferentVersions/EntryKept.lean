@@ -395,7 +395,7 @@ variable {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior :
 /-- The first machine of an activation of the source stands at the entry of a
 function, and holds each reference it was given twice: at the parameter, and
 where chapter 9 reads it for the whole activation. -/
-theorem first_entered (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem first_entered (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     {f : Frame SourcePt} (ready : Ready m s f) (source : R.InSource src f.point)
     (first : R.lastPoint src prior s f = none) :
@@ -480,7 +480,7 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
 
 /-- Where an activation began: its function's entry, the node chapter 9 reads
 there, and each parameter's argument at both its names. -/
-theorem began_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem began_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     {p e : SPt} {a : ArrivalAt (R.setting src)} {m0 : Machine SourcePt} {prior0 : List (Machine SourcePt)}
     {f : Frame SourcePt} (began : BeganWith R src s act (m :: prior) p a m0 prior0 f e) {g : SourceFn}
@@ -541,7 +541,7 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
 
 /-- Along a run of an activation, chapter 9's copy of each argument in the entry
 store is the parameter's capture. -/
-theorem traced_saved (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem traced_saved (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (know : FormalsApart.RunsKnown R src)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     {ms : List (Machine SourcePt)} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}

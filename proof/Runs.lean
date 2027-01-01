@@ -92,8 +92,8 @@ point, and decides each arrival `stepArrivals` gives, so it can run the
 machines of an execution it is given (`watchMachines`). The totals it gives
 over each of the fragment's cases are recorded (`monitor-totals.txt`), and
 the arrivals it decides must be those the machine reports in the same run.
-`firstCaseProblems` decides the premises `StepStaysCovered` takes at every
-point of the first concurrent case's symbolic code and
+`firstCaseProblems` decides that the first concurrent case's symbolic code is
+formed at every point (`CodeFormed`) and
 runs the monitor over both schedules of that case:
 every arrival decided and met, the failure positions equal to those of the
 independent walk of `Fixtures/FirstCaseStates.lean` on each of the fixture's
@@ -342,6 +342,44 @@ def sectionC (cases : List Conformance.Case) : IO SectionC := do
     c := { c with problems := c.problems.push "no module probe was checked" }
   return c
 
+/-- Judge the declarations read from the case itself, including the fields
+named in annotations and arms. Only std::process comes from the fixture. -/
+def declarationProblems (cases : List Conformance.Case) : IO (List String) := do
+  let mut problems := []
+  for id in ["mod5-neg-private-payload-in-arm", "mod5-pos-arm-covers-private-payload",
+      "mod5-neg-public-variant-without-edge", "mod5-neg-private-field-in-contract",
+      "mod5-neg-private-field-in-effect-row", "mod6-neg-private-field-in-public-contract",
+      "mod6-pos-private-contract-names-private-field", "mod6-neg-private-field-in-public-interface-group",
+      "mod6-pos-private-interface-group-names-private-field", "ent3-pos-integer-generic-instance-facts-run"] do
+    let some c := cases.find? (·.id == id) | throw (IO.userError s!"missing case {id}")
+    let path : System.FilePath := "../" ++ c.source
+    let bundle := c.source.endsWith ".wf"
+    let file : FileId := ([], path.fileName.getD "")
+    let host : Host ← if bundle then pure { dirs := [[]], files := [file] } else Reader.readTree path []
+    let mut records := []
+    for f in host.files do
+      unless isRecordName f.2 || f.2 == "modules.wfg" do continue
+      let k := if f.2 == "modules.wfg" then RecordKind.graph else .source
+      let bs ← Reader.readBytes (if bundle then path else Reader.hostPath path [] f)
+      let some tree := ReadRecords.treeOf k bs | throw (IO.userError s!"{id}: cannot read {fileKey f}")
+      if k == .source && !(tree.kids.flatMap (ReadRecords.unreadIn f)).isEmpty then
+        problems := problems ++ [s!"{id}: unread source in {fileKey f}"]
+      records := records ++ [(f, k, bs)]
+    let src : SourceProgram :=
+      { host, records, stdRoot := Reader.stdDir, main := if bundle then .bundle [file] else .graph [] }
+    let p := ReadRecords.readProgram src
+    let program ← if bundle then pure (Fixtures.bundleProgram file (p.view file)) else do
+      let some (_, g) := p.graphs.head? | throw (IO.userError s!"{id}: missing graph")
+      pure (Fixtures.moduleProgram host.dirs host.files g p.records)
+    let verdict := Fixtures.runProbe program
+    let agrees := match verdict with
+      | .accept => c.kind != "reject"
+      | .reject r => c.rejections == [r.rule]
+      | _ => false
+    unless agrees do
+      problems := problems ++ [s!"{id}: expected {c.kind} {c.rejections}, got {reprStr verdict}"]
+  return problems
+
 end Kernel.Modules.Runs
 
 open Kernel
@@ -531,8 +569,8 @@ structure Case (σ : StateSetting) where
   hops : Std.HashMap (SourcePt × SourcePt) (Hop σ)
   /-- The reads before each function's first point. -/
   entryReads : List (String × Except String (ReadBatch σ))
-  /-- What fails of the premises `StepStaysCovered` takes of the symbolic
-  code and its states, with each pair of points more than one edge joins
+  /-- What fails of the formation of the symbolic code and its states
+  (`CodeFormed`), with each pair of points more than one edge joins
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
@@ -1349,8 +1387,8 @@ def headerWritesProbeProblems (text : String) : List String :=
   (if broken != text && mainHeaderWrites broken [[1], [1, 0, 1]] == some [[(x, [])], []] then []
     else ["the header probe: a write followed by a break out of the inner loop is not listed at the outer header only"])
 
-/-- The problems of one run of a program under the monitor: a premise of
-`StepStaysCovered` that does not hold, a failure of STATE-1 at an arrival, a
+/-- The problems of one run of a program under the monitor: a condition of
+`CodeFormed` that does not hold, a failure of STATE-1 at an arrival, a
 relation that does not hold, or a run that does not end. -/
 def monitoredRunProblems (what text : String) : List String :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
@@ -2001,7 +2039,7 @@ should. -/
 def firstCaseProblems : List String × Nat × List String := Id.run do
   let clean := firstCaseOf firstCaseSym referentBinding
   let (premises, points) := clean.premises ()
-  let mut ps := premises.map fun f => s!"the first case: a premise of StepStaysCovered does not hold: {f}"
+  let mut ps := premises.map fun f => s!"the first case: a condition of CodeFormed does not hold: {f}"
   let schedules : List (String × List (Machine WPt) × List (Machine SourcePt)) :=
     [("the first schedule", firstWatchedMachines, FirstCaseProbe.firstMachines),
      ("the second schedule", secondWatchedMachines, FirstCaseStates.secondMachines)]
@@ -2133,6 +2171,7 @@ def main : IO UInt32 := do
     ++ armScopeEndProbeProblems
     ++ callAtLoopEndProblems
     ++ declaredTypeProbeProblems
+    ++ (← Modules.Runs.declarationProblems cases)
     ++ headerPartChecks.flatMap (·.1)
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
@@ -2166,7 +2205,7 @@ def main : IO UInt32 := do
   let mut facts : List (FactSource × Nat) := []
   let mut carried := 0
   let mut sources := 0
-  -- The points at which the premises of `StepStaysCovered` were decided,
+  -- The points at which the conditions of `CodeFormed` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
   let mut formedHeaders := 0
@@ -2196,7 +2235,7 @@ def main : IO UInt32 := do
       headers := headers + c.headers
       listings := listings + c.listings
       for f in premiseFails do
-        problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
+        problems := problems.push s!"{id} ({kind}): a condition of CodeFormed does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
       let formationStarted ← IO.monoMsNow
       let (unformed, judged) := c.formation ()
@@ -2302,7 +2341,7 @@ def main : IO UInt32 := do
     ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}") ++
     s!"; forms the joins carry decided: {carried}; reads compared with what the state records of their " ++
       s!"reference: {sources}")
-  IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
+  IO.println (s!"states: the conditions of CodeFormed decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed; " ++
     s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
@@ -2413,7 +2452,7 @@ def main : IO UInt32 := do
       if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
       problems := problems ++ found.toArray
   let (firstProblems, firstPoints, firstNotes) := firstCaseProblems
-  IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
+  IO.println (s!"states: the conditions of CodeFormed decided at {firstPoints} points of the " ++
     "first concurrent case's symbolic code, which both schedules run")
   for note in firstNotes do
     IO.println note

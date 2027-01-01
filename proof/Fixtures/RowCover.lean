@@ -178,6 +178,11 @@ def Case.runsFor (x : Case) (h : Run) (A : ActId) : List ActId :=
       | .call .. => false
       | _ => true) then b.act :: xs else xs) [A]
 
+/-- `RunsWithin`: `A` and the members launched from it at nodes that are no call. -/
+def Case.runsWithin (x : Case) (h : Run) (A : ActId) : List ActId :=
+  h.begun.foldl (fun xs b => if xs.contains b.frame.act &&
+    (x.nodeAt b.frame.point).any (fun (_, k, _, gb) => (gb.node k).callSite?.isNone) then b.act :: xs else xs) [A]
+
 /-- `NodesCoverAccesses` of one access. It says nothing of what a join combines
 where the joining activation runs the function's own nodes. -/
 def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
@@ -185,7 +190,7 @@ def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   let write := y.access.writes
   let runs := (h.machines[y.turn]?).any fun m => (running m).any (·.1.id == y.strand)
   inResult b d || h.reduces y && (x.runsFor h b.act).contains y.actor ||
-  (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) => (x.runsFor h b.act).contains fr.act && decide (q ≤ y.turn) &&
+  (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) => decide (q ≤ y.turn) &&
       (q == y.turn || (y.actor == fr.act && !runs) ||
         h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == fr.act && (h.under b'.act).contains y.actor) &&
       (nodeContributes x.prog body i).any fun a => (match a.path.root with
@@ -195,7 +200,8 @@ def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
             match st.mode with
             | .atomic .. => true
             | _ => false).any fun n =>
-          coversDuring (x.states fn i) n.store fr.act write (a.path.upTo (anchorSteps a.path.steps).length) d
+          (x.runsFor h b.act).any fun home => (x.runsWithin h home).contains fr.act &&
+            coversDuring (x.states fn i) n.store home write (a.path.upTo (anchorSteps a.path.steps).length) d
 
 /-- The class of `OtherPlace` an access is in, by name. -/
 def Case.otherClass (x : Case) (h : Run) (A : ActId) (y : Made) : Option String :=
@@ -272,10 +278,20 @@ def Case.suppliedKeeps (x : Case) (h : Run) : Bool :=
           coversDuring (x.states gn k) (rootStore b.before.store b.after.store b.frame.act a.path) b.frame.act
             y.access.writes a.path y.access.place
 
+/-- An activation that a launch gave inputs and no parameters, so no function
+(`FunctionAt`). -/
+def Run.wraps (h : Run) (A : ActId) : Bool := h.begun.any fun b =>
+  let names := fun (pre : String) => b.after.store.roots.any fun (root, _) => match root with
+    | .binding d n => d == A && pre.isPrefixOf n
+    | _ => false
+  b.act == A && names "%arg." && !names (entryName "")
+
 /-- `JoinCoveredByRowAt` at each turn. -/
 def Case.joinsCovered (x : Case) (h : Run) : Bool :=
-  h.machines.zipIdx.all fun (m, t) => m.strands.all fun st => st.actor.all fun act => x.supplies h act ||
-    (reducedPlaces m st).all fun d => !h.passed x act t d || x.rowCovers h t act m.store true d
+  h.machines.zipIdx.all fun (m, t) => m.strands.all fun st => st.actor.all fun act =>
+    (reducedPlaces m st).all fun d => (h.begun.map (·.act)).all fun home =>
+      !(x.runsWithin h home).contains act || h.wraps home || x.supplies h home || !h.passed x home t d ||
+        x.rowCovers h t home m.store true d
 
 /-- `ControlsNameOwnAt` at each turn. -/
 def Case.controlsOwn (x : Case) (h : Run) : Bool :=
@@ -550,11 +566,49 @@ def sumsBelow : Case :=
     roots := x.roots ++ [[(.refParam "w", "u64")]]
     inRun := [(2, 1), (2, 2)], ends := [(2, 5)], launches := [((2, 0), [1, 2])], sum := some (par "w") }
 
+/-- `main` calls that `f(&a)`, whose row is `row`. `f` launches one member, which
+launches two that overlap and add to `w^`, and its join combines the two sums in
+`w^` itself. The members name `f`'s own binding `w` and have no parameters. -/
+def sumsInMember (row : EffRow) : Case :=
+  { oneArg "u64" (u 1) row
+      [node [1, 4], node [2, 3], node [] adds, node [] adds, node [5] [rd (par "w")], finished]
+      [fun f => .finish (.overlap [((1, 1), [("%arg.w", .ref (v f "w"))])] [] (1, 4)),
+        through fun p w => .finish (.overlap [((1, 2), [("%arg.w", .ref p)]), ((1, 3), [("%arg.w", .ref p)])]
+          [{ cell := w, family := .op (u 0) fun a b => u (natOf (.owned a) + natOf (.owned b)) }] (1, 6)),
+        add, add, into "w" fun w => .read w fun _ => goTo (1, 5), leave, leave, leave] with
+    inRun := [(1, 1), (1, 2), (1, 3)], ends := [(1, 6), (1, 7)], launches := [((1, 0), [1]), ((1, 1), [2, 3])] }
+where
+  adds : List PathAccess := [rd (par "w"), wr (par "w")]
+  through (k : Place → Place → Row Pt) (a : ActId) : Row Pt :=
+    .read (v a "%arg.w") fun
+      | .ref p _ => .read p fun
+        | .ref w _ => k p w
+        | _ => .outside "not a reference to one place"
+      | _ => .outside "not a binding"
+  add : ActId → Row Pt := through fun _ w => .read w fun h => .write w (.owned (u (natOf h + 1))) (goTo (1, 7))
+
+/-- Of each place that an activation with no parameters combines at its join and
+was passed, whether a row read at that activation itself covers it. -/
+def Case.wrapperJoins (x : Case) (h : Run) : List Bool :=
+  h.machines.zipIdx.flatMap fun (m, t) => m.strands.flatMap fun st => st.actor.toList.flatMap fun act =>
+    if !h.wraps act then [] else (reducedPlaces m st).filterMap fun d =>
+      if h.passed x act t d then some (x.rowCovers h t act m.store true d) else none
+
+/- The row of `f` covers what its member's join combines. Read at the member it
+covers nothing, since the member has no parameters (`JoinCoveredByRowAt`). A row
+of `f` that states the write as a read does not cover it. -/
+#eval expectEq "a join of a member that runs the function's own statements"
+  (let x := sumsInMember [writesAll]
+   let hs := x.runs.map Run.of
+   (hs.all x.joinsCovered, (hs.flatMap x.wrapperJoins).eraseDups)) (true, [false])
+#eval expectEq "the same with a row that omits the write"
+  (let x := sumsInMember [ent .reads "w" []]
+   (x.runs.map Run.of).all x.joinsCovered) false
+
 /-- The programs that meet every premise, those of `ArgumentRuns` whose paths
-stay among them. The build's own `place_back` is apart: it reads the whole
-window (`suppliedAppend`). -/
+stay among them, with the linked placement and one written here. -/
 def covering : List (String × Case) :=
-  kept.filter (·.1 != "a supplied append") ++ [("a supplied append within its row", suppliedWithin)] ++ [("a removal, then a read", takesThenReads),
+  kept ++ [("a supplied append within its row", suppliedWithin)] ++ [("a removal, then a read", takesThenReads),
     ("a removal of the first element, then a read", removesFirst),
     ("the first element of a ring taken, then a read", takesFrontWhole),
     ("an append, then a read of the element", appendsThenReads slots4 4),
@@ -583,10 +637,7 @@ parameter to name no accumulated cell. Check that distinction on every run. -/
 #eval IO.println (s!"reads and writes compared at passed places, in one execution of each: " ++
   ", ".intercalate (covering.map fun x => s!"{x.1} {x.2.counts}"))
 
-/- The build's `place_back` fetches the whole window before it writes the slot and
-the length, and its row names those two alone [PRE-1]. #2094 narrows the reads. -/
-#eval expectEq "the build's own place_back" suppliedAppend.unmet
-  [["RowCoveredFromStart", "NodesCoverAccesses", "SuppliedKeepsRow"]]
+#eval expectEq "the build's own place_back" suppliedAppend.unmet [[]]
 
 /- `take_front`'s row writes the whole window. Code that writes the ring's `head`
 and `len` alone keeps to that row and meets every statement, but not

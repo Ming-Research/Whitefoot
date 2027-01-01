@@ -292,6 +292,7 @@ theorem present_of_end (H : Known w permits src env start received m prior) (rea
 at an undefined site of the edge. The reading may be the statement's own or
 the one of a stage of a result list. -/
 theorem arguments_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
@@ -317,7 +318,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+  refine arguments_done ordinary rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own
@@ -333,6 +334,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
 stops: for a reason of an operation's only where the edge has an undefined site
 among the acts of an argument. -/
 theorem arguments_row (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
@@ -348,7 +350,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
   · have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-    exact arguments_read H ready found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
+    exact arguments_read H ready ordinary found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
       (fun n hn => call_origins ((at_.origin e ck call kids).origin at_.listed) kids n (sub n hn))
       read row rest (present fuel' fin row rest)
   · rw [row]
@@ -630,7 +632,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   have leads := call_leads H ready found at_ (siteless ran evaluates) call is plain
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := entered_present H ready found ran
-  have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
+  have ends := (arguments_row H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed call kids sub read leads present).ok ran
   exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans same.1) ran ends
 
 /-! ## The statements -/

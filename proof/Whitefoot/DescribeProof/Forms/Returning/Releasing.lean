@@ -40,7 +40,7 @@ theorem spares_of_valid {i : Nat} {ts : List Place} {base : RefSupport} (last : 
     (same : lastBind (t.push e) r = lastBind t r) (valid : refValid (t.push e) r = true) :
     OtherSteps.Spares r ts base e := by
   have lt := OtherSteps.last_below last
-  simp only [refValid, refValidWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range,
+  simp only [refValid, refValidWith, survivesWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range,
     Array.size_push] at valid
   have new := valid t.size ⟨Nat.lt_succ_self _, decide_eq_true lt⟩
   rw [show (t.push e)[t.size]? = some e by simp] at new

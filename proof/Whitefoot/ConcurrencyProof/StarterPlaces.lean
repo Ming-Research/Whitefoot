@@ -105,16 +105,16 @@ theorem member_root (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
           (startBase m s o site cells r k entry args).store := Machine.emit_store _ _ _
       rw [same] at old
       rcases FrameReach.bind_root (t := m.store) (act := (o ++ [(m.counts o).started], 0)) old with
-        was | ⟨name, eq, a, ha, eqh⟩
+        was | ⟨name, eq, ha⟩
       · exact .inl was
       · refine .inr ⟨0, (entry, args), rfl, ⟨name, eq⟩, ?_⟩
         rcases List.mem_append.mp ha with arg | init
-        · exact .inl ⟨a, arg, eqh⟩
+        · exact .inl ⟨(name, h), arg, rfl⟩
         · obtain ⟨⟨j, cl⟩, hj, eqj⟩ := List.mem_filterMap.mp init
           refine .inr ⟨cl, (List.of_mem_zip hj).2, ?_⟩
-          have eqj : cl.initialCopy.map (fun h => (copyName j, h)) = some a := eqj
+          have eqj : cl.initialCopy.map (fun h => (copyName j, h)) = some (name, h) := eqj
           obtain ⟨w, copy, pair⟩ := Option.map_eq_some_iff.mp eqj
-          rw [copy, ← eqh, ← pair]
+          rw [copy, (Prod.mk.inj pair).2]
     · refine .inr ⟨i + 1, e, at_, ⟨name, ?_⟩, why⟩
       rw [eq, StrandOrigins.startNext_counts, Nat.add_assoc, Nat.add_comm 1 i]
 
@@ -297,21 +297,9 @@ theorem row_event {x : Strand P} {f : Frame P} {fs : List (Frame P)} {store : St
     (pending : x.pending = []) (frames : x.frames = f :: fs)
     (row : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl) :
     ∀ a ∈ RowEvent.accesses evs, ∃ (i : Nat) (e : Event),
-      u.trace.size ≤ i ∧ v.trace[i]? = some e ∧ e.kind = .access a := by
-  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
-  obtain ⟨m₂, eff, run, eq⟩ := ReplaySteps.rowNextOf step look pending mode frames row
-  have rel : FrameStep.Rel x.id u (ReplaySteps.rowMachine u x.id store evs) :=
-    FrameStep.Rel.row (FrameStep.Rel.refl inv) row
-  have lookM : (ReplaySteps.rowMachine u x.id store evs).strand? x.id = some x :=
-    (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands u x.id store evs) x.id).trans look
-  have originM : (ReplaySteps.rowMachine u x.id store evs).originOf x.id = f.origin := by
-    rw [ChildWrites.found_origin lookM]
-    unfold Strand.origin
-    rw [frames]
-  have grown := (FrameStep.frameWalk c env x.id).controls (FrameStep.Rel.refl rel.now) lookM frames run rfl
-    pending rfl originM rfl mode rfl (fun _ hall => own_execRow_finishes _ hall row) active rfl rfl
-    (fun _ => rfl) pending mode rfl
-  exact ReplayAccess.rowSeen inv.record (by rw [eq]; exact grown.trace)
+      u.trace.size ≤ i ∧ v.trace[i]? = some e ∧ e.kind = .access ((rowStamp c u store x f fs ctl).access a) := by
+  exact ReplayAccess.rowSeen (FrameStep.inv_reaches reach (FrameStep.inv_start c))
+    step look active pending mode frames row
 
 end StarterPlaces
 end Kernel

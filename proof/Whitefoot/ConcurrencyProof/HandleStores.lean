@@ -230,6 +230,24 @@ theorem drop {act : ActId} (gone : ∀ p n, p.root = .binding act n → In t p o
       rw [get?_of_root (root?_drop_other t act fun n e => b ⟨n, e⟩)]
       exact i
 
+theorem stamped (w : WindowStamp) {es : List RowEvent}
+    (e : Edit o F G t u (es.map RowEvent.toEvKind)) : Edit o F G t u (w.kinds es) := by
+  have wrote : ∀ p, Wrote (es.map RowEvent.toEvKind) p → Wrote (w.kinds es) p := by
+    rintro p ⟨a, mem, hw, covers⟩
+    exact ⟨w.access a, w.of_raw mem, hw, covers⟩
+  refine ⟨fun p h => (e.gain p h).imp id (Or.imp (wrote p) id), ?_, ?_⟩
+  · intro p h
+    refine (e.lose p h).imp id (Or.imp ?_ id)
+    rintro ⟨a, mem, hw, covers⟩
+    exact ⟨w.access a, w.of_raw mem, hw, covers⟩
+  · rintro p ⟨a, mem, hw, covers⟩ h
+    obtain ⟨raw, hr, rfl⟩ := w.mem.mp mem
+    obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp hr
+    apply Or.imp (wrote p) id
+    apply e.used p _ h
+    cases x <;> cases eq
+    exact ⟨_, List.mem_map.mpr ⟨_, hx, rfl⟩, hw, covers⟩
+
 end Edit
 
 /-- A place that holds a handle lies in a root whose value's release does
@@ -656,11 +674,11 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
         refine absurd (List.any_eq_true.mpr ⟨w, List.mem_filterMap.mpr ⟨_, mem, ?_⟩, work⟩) none
         simp [root]
   row := by
-    intro a r code t evs ctl y h ok own
+    intro a r code t evs ctl y stamp h ok own
     refine ⟨(frameWalk c env s).row h.rel ok own, ?_⟩
     obtain ⟨new, eq, e⟩ := row_edit (o := o) (F := Begun a) (G := Gone a s o) code a.store [] t evs ctl ok
     obtain rfl : evs = new := by simpa using eq
-    exact (Went.emits (u := { a with store := t }) e rfl rfl).trans
+    exact (Went.emits (u := { a with store := t }) (e.stamped stamp) rfl rfl).trans
       (.same (Machine.noteClaims_store _ _) (PlaceFrame.trace_note _ _) (Machine.noteClaims_record _ _))
   set := fun h hs hid owes fr adm adv from' takes =>
     h.next ((frameWalk c env s).set h.rel hs hid owes fr adm adv from' takes) (.same rfl rfl rfl)

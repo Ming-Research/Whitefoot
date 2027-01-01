@@ -5,6 +5,7 @@ public import Whitefoot.CopyNames
 public import Whitefoot.MemberRows
 public import Whitefoot.Concurrency
 public import Whitefoot.SiteJudges
+public import Whitefoot.Unrecorded
 
 /-!
 # Overlap sites of a source, derived by the permission judgment (PAR-1 to PAR-3)
@@ -56,16 +57,17 @@ inductive SiteForm where
 /-- An overlap site: the function, the position of a run's first statement and
 how many statements it holds, or the position of a counted loop, which is one
 statement. `outer` are the members of sites it lies in, the outermost first,
-whose own facts its members are judged with (`soloCode`). `inner` are the members
-of the sites granted inside its own, each by the whole path that leads to it:
-what a statement there accesses is compared with what that member knows alone. -/
+whose own facts its members are judged with (`soloCode`). `inner` are the sites
+granted inside its members: what a statement of one accesses is compared with what
+the inner member it lies in knows alone, and the join of one is an access of the
+member it lies in (`MemberCtx.joinAccesses`). -/
 structure SourceSite where
   fn : String
   first : SPos
   count : Nat := 1
   form : SiteForm := .run
   outer : List SoloMember := []
-  inner : List (List SoloMember) := []
+  inner : List InnerSite := []
   deriving DecidableEq, Repr
 
 /-- The positions of a site's statements, in order. -/
@@ -166,22 +168,34 @@ def sitePermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
 def SourceSite.around (g s : SourceSite) : Bool :=
   g.fn == s.fn && g.solo.any fun m => (g.outer ++ [m]).isPrefixOf s.outer
 
-/-- A site with another granted too, whose members it holds where that one lies
-in one of its own. -/
-def SourceSite.holding (g s : SourceSite) : SourceSite :=
-  if g.around s then { g with inner := g.inner ++ s.solo.map fun m => s.outer ++ [m] } else g
+/-- A site as the members around it read it. Its cells do not depend on the
+sites granted inside it, so what is recorded stays right as more are. -/
+def SourceSite.asInner (prm : RowParams) (src : Source) (s : SourceSite) : InnerSite where
+  first := s.first
+  outer := s.outer
+  members := s.solo
+  joins := (s.cells prm src).map fun c =>
+    (c.root, match c.how with
+      | .op _ _ => some c.how.key
+      | .mark _ => none)
+
+/-- A site with another granted too, which it holds where that one lies in one of
+its own members. -/
+def SourceSite.holding (prm : RowParams) (src : Source) (g s : SourceSite) : SourceSite :=
+  if g.around s then { g with inner := g.inner ++ [s.asInner prm src] } else g
 
 /-- Whether a site may be granted beside those of `granted`: the judgment permits
 it, and permits each that it lies in still, what is accessed inside its members
 compared with what those know alone. Two layers of members share no fact an
 earlier member establishes [PAR-1], so an outer site may rest on one that the
-members of an inner site would lose. The outer one is then kept, and the inner
-one is not granted. -/
+members of an inner site would lose, or conflict with what the join of the inner
+one accesses. The outer one is then kept, and the inner one is not granted. -/
 def fits (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : Bool :=
-  sitePermitted prm src s && granted.all fun g => !g.around s || sitePermitted prm src (g.holding s)
+  sitePermitted prm src s && granted.all fun g => !g.around s || sitePermitted prm src (g.holding prm src s)
 
 /-- The sites granted with one more. -/
-def grant (granted : List SourceSite) (s : SourceSite) : List SourceSite := granted.map (·.holding s) ++ [s]
+def grant (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : List SourceSite :=
+  granted.map (·.holding prm src s) ++ [s]
 
 /-- How many statements from index `i` of the block at `b` of `f` the
 longest permitted run holds that fits the sites granted before it, or 1 when no
@@ -208,7 +222,7 @@ def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Sol
     else
       let k := runLength prm src f granted outer b i len
       if 2 ≤ k then
-        blockSites prm src f outer b len fuel (grant granted { fn := f.name, first := b ++ [i], count := k, outer })
+        blockSites prm src f outer b len fuel (grant prm src granted { fn := f.name, first := b ++ [i], count := k, outer })
           (i + k)
       else blockSites prm src f outer b len fuel granted (i + 1)
 
@@ -254,7 +268,7 @@ def sitesIn (prm : RowParams) (src : Source) (f : SourceFn) :
         let loop := loopSite prm src f granted outer p
         let outer := if loop.isNone then outer else outer ++ [.iteration p]
         (List.range (((stmtAt f.body p).map fun s => (blocksOf s).length).getD 0)).foldl
-          (init := loop.elim granted (grant granted)) fun granted k => sitesIn prm src f fuel granted outer (p ++ [k])
+          (init := loop.elim granted (grant prm src granted)) fun granted k => sitesIn prm src f fuel granted outer (p ++ [k])
 
 /-- The overlap sites of a source: in each block of each function, the
 maximal runs [PAR-1] permits whose adjacent statements have direct normal
@@ -533,6 +547,15 @@ def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
     | _, some (.launch (some _) _ _) => true
     | _, _ => false
 
+/-- The expected preparation list depends only on the row selected
+at this source point, independently of its node and of the store. -/
+def SiteCode.preparationNames (c : SiteCode) (pt : SourcePt) : Option (List String) := do
+  let s ← c.siteAt pt
+  let f ← c.base.source.fn? s.fn
+  match s.form with
+  | .run => if s.ready f pt then none else some (usedRefs f s.positions)
+  | _ => none
+
 /-- A run is launched at the first point of its first statement. -/
 theorem SiteCode.siteAt_run {c : SiteCode} {pt : SourcePt} {s : SourceSite} (site : c.siteAt pt = some s)
     (form : s.form = .run) : pt.phase = 0 := by
@@ -606,7 +629,7 @@ def SiteCode.marking (c : SiteCode) : SiteCode :=
 
 /-- The row at a point of a code with sites: a site's launch, or the step
 before it that reads what its members are given, a step of a
-member, its last step with the lifetime check in `MemberAt.handBackEach`,
+member, its last step with the lifetime check in `Row.handBackEach`,
 or the row the source has there. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with
@@ -630,6 +653,9 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
 instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
   rowAt := SiteCode.rowAt
+
+/-- A source's own rows name no window operation. -/
+instance : RecordFree SiteCode SourcePt := ⟨fun _ _ _ => rfl⟩
 
 /-- What holds of each of the rows a code with sites is made of holds of its
 row at every point. A member runs the rows of `SiteCode.marking`. -/
@@ -729,24 +755,34 @@ section Bridge
 
 variable {C₁ C₂ P : Type} [Code C₁ P] [Code C₂ P]
 
-/-- Two codes with the same row at every point take the same step from every
+/-- Two codes with the same rows and window classifications take the same step from every
 machine. -/
 theorem rowStep_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
+    (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (st : Strand P) : rowStep c₁ env m st = rowStep c₂ env m st := by
   have hr : (Code.rowAt c₁ : P → ActId → Row P) = Code.rowAt c₂ := funext fun pt => funext (h pt)
-  unfold rowStep
-  rw [hr]
+  have app : windowApplication c₁ = windowApplication c₂ := by
+    funext before running f g
+    unfold windowApplication
+    rw [hw]
+  have boundary : windowBoundary c₁ = windowBoundary c₂ := by
+    funext before after running f callers ctl
+    cases ctl <;> simp only [windowBoundary, app]
+  unfold rowStep rowStamp
+  rw [hr, boundary]
 
 theorem stepStrand_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
+    (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (s : StrandId) : stepStrand c₁ env m s = stepStrand c₂ env m s := by
-  have hr : rowStep c₁ env = rowStep c₂ env := funext fun m => funext (rowStep_of_rows h env m)
+  have hr : rowStep c₁ env = rowStep c₂ env := funext fun m => funext (rowStep_of_rows h hw env m)
   unfold stepStrand
   rw [hr]
 
 theorem stepBy_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
+    (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (s : StrandId) : stepBy c₁ env m s = stepBy c₂ env m s := by
   unfold stepBy
-  rw [stepStrand_of_rows h]
+  rw [stepStrand_of_rows h hw]
 
 end Bridge
 
@@ -769,7 +805,7 @@ theorem SiteCode.rowAt_base {c : SiteCode} (h : c.sites = []) (pt : SourcePt) (a
 /-- A code with no site takes the steps of its source's code. -/
 theorem SiteCode.stepBy_nil {c : SiteCode} (h : c.sites = []) (env : Env) (m : Machine SourcePt) (s : StrandId) :
     stepBy c env m s = stepBy c.base env m s :=
-  stepBy_of_rows (fun pt act => SiteCode.rowAt_base h pt act) env m s
+  stepBy_of_rows (fun pt act => SiteCode.rowAt_base h pt act) rfl env m s
 
 /-- A code with sites starts where its source's code starts. -/
 theorem SiteCode.start_base (c : SiteCode) : (Machine.start c : Machine SourcePt) = Machine.start c.base :=

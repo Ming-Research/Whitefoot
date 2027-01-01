@@ -143,7 +143,8 @@ theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   have h := List.all_eq_true.mp hf.1.1.1.1 fn (List.mem_range.mpr lf)
   simp only [hb, List.all_eq_true, List.mem_range] at h
   have he := h j lj
-  simpa only [hi, hn, Option.bind_some, id, ctxAt] using he
+  simp only [hi, hn, Option.bind_some, id] at he
+  exact (Bool.and_eq_true_iff.mp he).1
 
 omit [Code C P] in
 theorem stack_types {R : SeqRun C P Ty} {m : Machine P} {fs gs : List (Frame P)}
@@ -219,24 +220,25 @@ def RootsAt (pred : Root → Prop) (sel : Option Sel) : Prop :=
 variable {pred : Root → Prop} {sel : Option Sel}
 
 theorem RootsAt.none : RootsAt pred none := by
-  rintro q (⟨p, hp, _⟩ | ⟨es, he⟩)
+  rintro q (⟨p, hp, _⟩ | ⟨_, es, he, place, _⟩)
   · exact (ov_cell_none hp).elim
   · cases he
 
 theorem RootsAt.one {p : Place} (h : pred p.root) : RootsAt pred (some (.one p)) := by
-  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  rintro q (⟨x, hx, hc⟩ | ⟨_, es, he, place, _⟩)
   · rw [(ov_covers_iff.mp hc).1, ov_cell_one.mp hx]
     exact h
   · cases he
 
 theorem RootsAt.elems {p : RunBase} (hb : pred p.root) (hs : ∀ x ∈ ts, pred x.root) :
     RootsAt pred (some (.elems p ts)) := by
-  rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
+  rintro q (⟨x, hx, hc⟩ | ⟨_, es, he, place, _⟩)
   · rw [(ov_covers_iff.mp hc).1]
     rcases ov_cell_elems.mp hx with hx | ⟨_, n, rfl⟩
     · exact hs x hx
     · exact hb
   · cases he
+    rw [← place]
     exact hb
 
 theorem RootsAt.step (h : RootsAt pred sel) {step : StepR Ty} (hd : step ≠ .deref) :

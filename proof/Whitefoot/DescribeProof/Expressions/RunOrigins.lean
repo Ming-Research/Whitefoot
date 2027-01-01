@@ -105,7 +105,7 @@ theorem RunOrigins.slots {base tr : σ.Ty} {b : RunBase} {es keys ks : List Plac
 theorem RunOrigins.part {sub : Option Subscript} {b : RunBase} {es keys : List Place} {z u : Int}
     (from_ : RunOrigins st v a root (.range b es keys) ty)
     (made : RunMade sub a.store z u (.range b es keys) h) :
-    h = .range b ((es.drop z.toNat).take (u.toNat - z.toNat)) keys ∧ RunOrigins st v a root h ty := by
+    h = .range (b.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) keys ∧ RunOrigins st v a root h ty := by
   obtain ⟨_, rfl⟩ := made_part made
   obtain ⟨ver, start, current, type, paths⟩ := from_
   refine ⟨rfl, ver, start, current, type, ?_⟩
@@ -118,15 +118,15 @@ theorem RunOrigins.part {sub : Option Subscript} {b : RunBase} {es keys : List P
   exact List.mem_flatMap.2 ⟨el, he, (sublist.map _).subset hy⟩
 
 /-- Both interval producers describe the retained slots by a list
-equation. Lift it with the same base and selectors, even for an empty list. -/
+equation. Lift it with the advanced base and original selectors, even for an empty list. -/
 theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l u : Int}
     (from_ : RunOrigins st v a root (.range b whole ks) ty)
     (bound : u ≤ Int.ofNat whole.length)
     (slots : es = (whole.drop l.toNat).take (u.toNat - l.toNat)) :
-    RunOrigins st v a root (.range b es ks) ty := by
+    RunOrigins st v a root (.range (b.advance l.toNat) es ks) ty := by
   change u ≤ (whole.length : Int) at bound
-  have made : RunMade none a.store l u (.range b whole ks) (.range b es ks) :=
-    ⟨by omega, congrArg (fun xs => Held.range b xs ks) slots⟩
+  have made : RunMade none a.store l u (.range b whole ks) (.range (b.advance l.toNat) es ks) :=
+    ⟨by omega, congrArg (fun xs => Held.range (b.advance l.toNat) xs ks) slots⟩
   exact (from_.part made).2
 
 /-- Input and output of a single interval producer at the cut. -/
@@ -242,7 +242,7 @@ theorem RunOrigins.formal (laws : StateLaws σ) (entry : HasEntry st)
   obtain ⟨_, _, _, _, recorded, value, _⟩ := formal_captured cover (mem_of_lookup _ current) formal
   cases recorded.symm.trans capture
   obtain ⟨wf, sig, hf, nodes, known⟩ := entry
-  obtain ⟨places, refers⟩ := formal_type_at laws hf wf cover nodes known root ver d ty current formal type
+  obtain ⟨places, refers⟩ := capture_types_of_entry laws hf wf cover nodes known root ver d ty current formal type
   obtain ⟨x, tr, hp, rfl, rfl⟩ := entry_observed_of_mem hf (known _ (known_of_formal formal))
   obtain ⟨_, ref⟩ := Option.isSome_iff_exists.1 (show (σ.referent tr).isSome = true from
     ((params_apart hf).2.2 _ hp).2)
@@ -424,7 +424,7 @@ theorem RunOrigins.parent_taken (laws : StateLaws σ)
   obtain ⟨_, _, _, _, _, _, result, cells, _, _, _, _, _, selection, val, _⟩ := rangeAt_parts range
   have eq := Option.some.inj (val.symm.trans value)
   subst result
-  obtain ⟨b, es, ks, rfl, whole, keys, l, u, content, _, _, _, _, bound, slots⟩ :=
+  obtain ⟨b, es, ks, rfl, parentBase, whole, keys, l, u, content, rfl, _, _, _, _, bound, slots⟩ :=
     selectionAt_run (memo := evalAll σ v st) laws cells (fun none_ => by cases none_) selection
   have same : ks = keys := by
     simp only [Capture.canonical, Option.map_some, selectionAt, content] at selection
@@ -432,7 +432,7 @@ theorem RunOrigins.parent_taken (laws : StateLaws σ)
     · exact (Held.range.inj (Option.some.inj selection)).2.2.symm
     · cases selection
   subst ks
-  exact (parent b whole keys content).subrange (l := l) bound slots
+  exact (parent parentBase whole keys content).subrange (l := l) bound slots
 
 /-- A singleton result reflects a singleton input only when projection
 keeps every target. Two parents mapping to the same target still count twice. -/
@@ -566,8 +566,8 @@ theorem RunOrigins.slice_taken (laws : StateLaws σ)
     subst b'
     subst es'
     subst ks'
-    rcases source with ⟨whole, content, bound, sublist⟩ | ⟨content, _⟩
-    · exact (range b whole ks content).subrange (l := l) bound sublist
+    rcases source with ⟨parentBase, whole, content, rfl, bound, sublist⟩ | ⟨content, _⟩
+    · exact (range parentBase whole ks content).subrange (l := l) bound sublist
     · have takenSlots := (slots (by
         intro r ps keys bad
         rw [content] at bad

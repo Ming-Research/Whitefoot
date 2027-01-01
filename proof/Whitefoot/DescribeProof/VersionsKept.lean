@@ -56,7 +56,7 @@ theorem measuresRead_kept : ∀ (n : Nat) (todo : List (String × String)) (st :
         exact unused_ne_entry st [] (c := 'm')
           (cs := ['e', 'a', 's', 'u', 'r', 'e', ' '] ++ (m ++ " of " ++ y).toList)
           (by rw [String.toList_append, start]; rfl) (by decide)
-      exact (ValueActs.measureRead_spec st _ y m (unused_apart st _ []).2.1 ne).kept.trans (measuresRead_kept n _ _)
+      exact (ValueActs.measureRead_spec st _ y m (unused_apart st _ []).2.1 ne true (st.scalarBase y m)).kept.trans (measuresRead_kept n _ _)
     · exact measuresRead_kept n todo st
 
 theorem measuresRestated_kept (st : State σ) : Kept st st.measuresRestated := by

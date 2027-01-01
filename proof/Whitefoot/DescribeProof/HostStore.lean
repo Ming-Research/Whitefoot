@@ -132,7 +132,7 @@ structure HostVersionInputs (w : Witness R) (src : SourceProgram) (made : Machin
     RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
       (made :: earlier)
 
-theorem host_version_inputs (covered : StepStaysCovered) (roots : SourceRootsTyped)
+theorem host_version_inputs (covered : RunsCovered) (roots : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (entries : LoopsPassTheirEntry) (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts)
     (ended : EndedStayEnded) (written : WrittenReferentsThere)
@@ -142,7 +142,7 @@ theorem host_version_inputs (covered : StepStaysCovered) (roots : SourceRootsTyp
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next)) :
     HostVersionInputs w src made earlier s g where
   filled := written covered acceptedCodeFormed roots ways selects refs
-  cuts := run_cuts covered roots ways selects refs entries headers calls ended h free
+  cuts := run_cuts covered roots ways selects refs entries headers calls ended written h free
     (soFar_before so row.before) s g.readAct
 
 /-- Facts at the caller's reading, before later moves clear temporary names. -/
@@ -191,7 +191,7 @@ def HostWriteSources (st : State (R.setting src)) (pre : List (Act (R.setting sr
 the arguments. When the caller's cut need not cover the root, obtain
 attribution independently of callPlaces, which discards unresolved writes. -/
 theorem host_sources_of (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -226,8 +226,8 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, field, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach versions.filled
-    versions.cuts edge
+  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach
+    (versions.filled R w permits src env start received h free) versions.cuts edge
     (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)
@@ -259,7 +259,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
 observations. The latter use the caller's trace and the same replayed
 writes as the type proof, with no callee frame. -/
 theorem written_kept (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (frames : FramesAgree) (reachRows : ParametersReachStorage) (led : EveryDescribed CallLed)
     (selects : EveryDescribed SelectsReferences)
     {m : Machine SourcePt} {f : Frame SourcePt}
@@ -302,11 +302,12 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   obtain ⟨well, folds, u, hu, cu⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
-  obtain ⟨_, ordinary, _, bare, plain⟩ := agree.host fn names false kind
+  obtain ⟨_, ordinary, _, bare, _⟩ := agree.host fn names false kind
   have same : info.contract = sig.contract := by
     rw [contract, agree.contract, ordinary]
     simp [Contract.promising]
-  have noReads := host_no_reads (info := info) (by rw [ctx]; exact agree.supplied) same plain
+  have noReads := host_no_reads (info := info) (by rw [ctx]; exact agree.supplied) same
+    (agree.hostStable fn names false kind)
   by_cases empty : (R.setting src).rowWrites info.callee = []
   · have noneWritten : writes = [] := by rw [places, empty, List.flatMap_nil]
     have unchanged : a2 = { a1 with history := R.history src atEnd.trace } := by
@@ -396,7 +397,7 @@ theorem written_kept (h : DescribePremises w permits src env start received)
         (callPlaces (R.setting src) state info v a1.store) a1 a2 params atEnd := by
     intro v hv cov
     exact taken_after_writes h free reach row initially ended (order v hv cov) kept actual
-  refine ⟨(taken u hu cu).same, given, ?_, ended, rfl, fun e _ read => (noReads e.name read).elim,
+  refine ⟨(taken u hu cu).same, given, ?_, ended, rfl, fun e _ read => (noReads.through e.name read).elim,
     fun v hv cov => (taken v hv cov).taken⟩
   intro v hv cov available
   have here := taken v hv cov
@@ -412,10 +413,9 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   have observations := call.observations h covered free so frames reachRows hv cov here
   refine Returns.returned apart ready arrived row at_ hv cov ?_ here (checked v) (one v hv cov)
     (Returns.shown_alike h.laws cov (CallWriteApart.formed_roots formed) observations) typed
-    (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    (fun x ty z hz => (folds x ty z hz).1) (host_read_sources noReads available state v)
   · intro op hop
     rw [callee, agree.hostNoRow fn names false kind] at hop
     cases hop
-  · exact fun cl tag hc use mem => (host_read_sources noReads available state v cl tag hc use mem).2
 
 end Kernel.DescribeProof.HostCalls

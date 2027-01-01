@@ -133,7 +133,6 @@ theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
   unfold selectedFamilies at selected
   dsimp only at selected
   obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
-  obtain ⟨_, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨⟨_, _⟩, _, selected⟩ := Option.bind_eq_some_iff.mp selected
   obtain ⟨_, run, last⟩ := Option.bind_eq_some_iff.mp selected

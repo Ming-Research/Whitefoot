@@ -81,14 +81,15 @@ def SameSelection (view : LaunchReading SourcePt Q T) (g : Frame SourcePt) (actu
 Compare selections before consulting the place of any particular access. -/
 structure ReadTogether (view : LaunchReading SourcePt Q T) (m : Machine SourcePt)
     (g : Frame SourcePt) (tc : TypeCells T) (val : Valuation) (targets : Nat × String → Option Sel)
-    (whole loc : Loc T) (v : Valuation) (sel : Sel) : Prop where
-  path : ∀ actual, whole.duringCall.select tc val m.store g.act targets = some actual →
-    SameSelection view g actual sel
+    (whole loc : Loc T) (v : Valuation) (sel : Sel)
+    (store : Store := m.store) (physical : Sel → Sel := id) : Prop where
+  path : ∀ actual, whole.duringCall.select tc val store g.act targets = some actual →
+    SameSelection view g (physical actual) sel
   words : ∀ l ∈ whole.positionReads tc, ∀ actual,
-    l.duringCall.select tc val m.store g.act targets = some actual →
+    l.duringCall.select tc val store g.act targets = some actual →
     ∃ wl ∈ loc.duringCall.positionReads (view.cells g.point),
       ∃ ws, wl.select (view.cells g.point) v (view.store m g) g.act (view.targets m g) = some ws ∧
-        SameSelection view g actual ws
+        SameSelection view g (physical actual) ws
 
 omit [DecidableEq T] in
 theorem SameSelection.point {actual seen : Sel} (same : SameSelection view g actual seen)
@@ -97,6 +98,26 @@ theorem SameSelection.point {actual seen : Sel} (same : SameSelection view g act
   have reach : z ∈ actual.reach := accessed_less (w := false) (fun h => nomatch h) mem
   rw [← same.2] at reach
   exact List.mem_map.mp reach
+
+theorem ListedSelection.of_selection (H : ListedSelection view m g k.index u q loc v sel)
+    {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel} {whole l : Loc T}
+    {store : Store} {physical : Sel → Sel}
+    (same : ReadTogether view m g tc val targets whole loc v sel store physical) {a : Access}
+    (outside : ∀ z h, (z, h) ∈ end_.members → h.origin = k.origin → h.site = k.site → ¬ OwnRoot z a.place.root)
+    (ordinary : u.use.cell? = none) (writable : a.place.root.immutableB = false)
+    (mode : a.writes = true → u.use.writes = true)
+    (route : l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc)
+    (hit : ∃ actual, l.duringCall.select tc val store g.act targets = some actual ∧
+      ∃ z ∈ (physical actual).accessed a.writes, z.covers a.place = true) :
+    ListedAt view.views (launchDenotes view) end_ m g y k a := by
+  apply H.listed outside ordinary writable mode
+  obtain ⟨actual, chosen, z, hz, over⟩ := hit
+  rcases route with rfl | ⟨read, word⟩
+  · obtain ⟨w, hw, eq⟩ := (same.path actual chosen).point hz
+    exact .inl ⟨w, hw, by rw [eq]; exact over⟩
+  · obtain ⟨wl, hw, ws, selected, agrees⟩ := same.words l word actual chosen
+    obtain ⟨w, mem, eq⟩ := agrees.point hz
+    exact .inr ⟨read, wl, hw, ws, selected, w, mem, by rw [eq]; exact over⟩
 
 theorem ListedSelection.of_hit (H : ListedSelection view m g k.index u q loc v sel)
     {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel} {whole l : Loc T}
@@ -107,13 +128,6 @@ theorem ListedSelection.of_hit (H : ListedSelection view m g k.index u q loc v s
     (route : l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc)
     (hit : Hit tc val m.store g.act targets a.writes a.place l.duringCall) :
     ListedAt view.views (launchDenotes view) end_ m g y k a := by
-  apply H.listed outside ordinary writable mode
-  obtain ⟨actual, chosen, z, hz, over⟩ := hit
-  rcases route with rfl | ⟨read, word⟩
-  · obtain ⟨w, hw, eq⟩ := (same.path actual chosen).point hz
-    exact .inl ⟨w, hw, by rw [eq]; exact over⟩
-  · obtain ⟨wl, hw, ws, selected, agrees⟩ := same.words l word actual chosen
-    obtain ⟨w, mem, eq⟩ := agrees.point hz
-    exact .inr ⟨read, wl, hw, ws, selected, w, mem, by rw [eq]; exact over⟩
+  exact H.of_selection (store := m.store) (physical := id) same outside ordinary writable mode route hit
 
 end Kernel.CallProof

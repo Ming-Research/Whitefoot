@@ -44,6 +44,9 @@ theorem known_placed {kind : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RP
 theorem known_nowhere {kind : AccessKind} {u : Bool} {p : Option (RPlace Ty)} {k : Option (Subject Ty)} :
     Known (⟨kind, [], u, p, k⟩ : SAccess Ty) := .inr (.inr (.inr (.inr rfl)))
 
+theorem known_binding {kind : AccessKind} {x : String} {u : Bool} {p : Option (RPlace Ty)} {k : Option (Subject Ty)} :
+    Known (⟨kind, [bindingLoc x], u, p, k⟩ : SAccess Ty) := .inr (.inr (.inl ⟨x, rfl⟩))
+
 theorem all_nil : AllKnown ([] : List (SAccess Ty)) := fun _ mem => absurd mem List.not_mem_nil
 
 theorem all_cons {l : List (SAccess Ty)} (first : Known sa) (rest : AllKnown l) : AllKnown (sa :: l) :=
@@ -100,6 +103,7 @@ local macro "each_access" : tactic => `(tactic|
     | exact known_write
     | exact known_placed
     | exact known_nowhere
+    | exact known_binding
     | apply all_append
     | apply all_cons
     | (apply all_map; intro z; first | exact known_write | (obtain ⟨_, _⟩ := z; exact known_write))

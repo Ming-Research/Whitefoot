@@ -216,7 +216,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   have phase := (stage_phase stageAt).2
   unfold leavePhase at phase
-  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with row | blocked
+  rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, row⟩ | blocked
   rotate_left
   · exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmt, scope, _, _⟩ := position_info here.stands
@@ -242,7 +242,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
     obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
     have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
-    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording here.ready here.at_ ran step
+    obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording (reached_bare reach) here.ready here.at_ ran step
     obtain rfl := Option.some.inj (found.symm.trans at_)
     refine ⟨by unfold Strand.goesOn; rw [mode, frames]; rfl, ?_⟩
     rw [store]

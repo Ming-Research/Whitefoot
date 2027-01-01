@@ -960,7 +960,7 @@ omit [DecidableEq Ty] in
 theorem seenResult_ok {P : Type} [PointReading P] {b : Body Ty} {fn started : Nat} {nodeOf : NodeMap P Ty} {f : Frame P}
     {rest : List (Frame P)} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {seen : RowResult P} (saw : seenResult b fn nodeOf f rest started node (.ok store evs ctl) = some seen) :
-    ∃ ctl', MemberControl.read b fn nodeOf f rest started node ctl = some ctl' ∧ seen = .ok store evs ctl' := by
+    ∃ ctl', MemberControl.read store b fn nodeOf f rest started node ctl = some ctl' ∧ seen = .ok store evs ctl' := by
   obtain ⟨ctl', read, eq⟩ := Option.map_eq_some_iff.mp saw
   exact ⟨ctl', read, eq.symm⟩
 
@@ -1149,9 +1149,9 @@ theorem source_row_at {C P : Type} [Code C P] {on : Machine P → Prop}
     ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
       apartGround R.tc (R.pr fn j) b (R.val m f) m.store f.act p q = true := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
-  obtain ⟨g, i, at_, step⟩ := rows m (here hrun.1.1) s st f hrun
+  obtain ⟨g, i, at_, step, joins, _, grounds⟩ := rows m (here hrun.1.1) s st f hrun
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
-  exact step
+  exact ⟨step, joins, grounds⟩
 
 theorem realizes_at_node {C P : Type} [Code C P] {on : Machine P → Prop}
     {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty}

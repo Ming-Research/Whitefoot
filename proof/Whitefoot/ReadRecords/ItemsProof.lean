@@ -8,8 +8,7 @@ public import Whitefoot.ReadRecords.Items
 
 `readItem_format` is what the source format asks of an item reader, with no
 hypothesis but the item's derivation, and `unread_reported` says that the
-reader leaves no form out in silence: what it reports is an `atomic`
-statement, a `spawn` call or the entry former, and every other form has its
+reader leaves no form out in silence: what it reports is the entry former, and every other form has its
 arm.
 -/
 
@@ -20,14 +19,14 @@ namespace Kernel.ReadRecords
 
 open DeliveryProof Ebnf
 open Modules (FileId RecordView WTok TyW CVTok Param Generic FnSigW FieldView MemberView BindEntry DeclView AliasView
-  ItemView Use CallW)
+  ItemView CallW)
 open L3.SourceRecord (token covered roleCovered tokensCovered typePath pathShape truthRow callablePath typeTokens items
   signature signaturePaths effectRow genericParam genericHeader constName ItemSyntax ItemFormat)
 
 /-! ## The conditions of the source format, part by part -/
 
 /-- A name of `clientNames` is one word or a use. -/
-def ClientCovered (f : FileId) (r : RecordView) (x : Use × Option String) : Prop :=
+def ClientCovered (f : FileId) (r : RecordView) (x : Modules.Use × Option (Option String × String)) : Prop :=
   (match x.1.kind with
     | .path dom q => covered f r dom q
     | _ => true) = true
@@ -245,10 +244,10 @@ structure DeclOk (f : FileId) (res : Got DeclView) : Prop where
 
 /-! ## Fields -/
 
-def FieldOk (variant : Option String) (x : FieldView × List (Use × Option String)) : Prop :=
+def FieldOk (variant : Option String) (x : FieldView × List (Modules.Use × Option (Option String × String))) : Prop :=
   typeTokens x.1.ty = true ∧ token [.ident] x.1.name = true ∧ x.1.variant = variant
 
-def FieldCovers (f : FileId) (r : RecordView) (x : FieldView × List (Use × Option String)) : Prop :=
+def FieldCovers (f : FileId) (r : RecordView) (x : FieldView × List (Modules.Use × Option (Option String × String))) : Prop :=
   tokensCovered f r x.1.ty = true ∧ ∀ u ∈ x.2, ClientCovered f r u
 
 theorem readField_ok {w : Where} {own : Binders} {variant : Option String} {n : Tree} (h : Good n)
@@ -315,7 +314,7 @@ theorem readStruct_ok {w : Where} {n : Tree} {x : Tok} (h : Good n) (hx : Word x
     · obtain ⟨v, hv, hu⟩ := List.mem_flatMap.mp hu
       exact (fs.2.2 r hf v hv).2 u hu
 
-abbrev VariantRead := String × List (FieldView × List (Use × Option String))
+abbrev VariantRead := String × List (FieldView × List (Modules.Use × Option (Option String × String)))
 
 theorem readVariant_ok {w : Where} {own : Binders} {n : Tree} (h : Good n) (hq : n.prod = "variant") :
     ∃ v, (readVariant w own n).1 = some v ∧ Fine w.file (readVariant w own n).2 ∧
@@ -596,8 +595,9 @@ theorem readAlias_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "alias_d
 /-! ## Items -/
 
 /-- The spans a declaration carries are no part of its form. -/
-theorem DeclOk.sites {f : FileId} {res : Got DeclView} (h : DeclOk f res) (m : Met) (b : Bool) :
-    DeclOk f ({ withSites res.1 m with isPublic := b }, res.2) := by
+theorem DeclOk.sites {f : FileId} {res : Got DeclView} (h : DeclOk f res) (m : Met) (b : Bool)
+    (sels : List Modules.SelectionW) :
+    DeclOk f ({ withSites res.1 m with isPublic := b, selections := sels }, res.2) := by
   refine ⟨h.fine, ⟨h.shape.generics, h.shape.signature, h.shape.members, h.shape.fields, h.shape.const, h.shape.binding,
     h.shape.binds, h.shape.entries, h.shape.stmts⟩, h.kinds, fun r hr => ?_, h.untyped⟩
   have c := h.covers r hr
@@ -693,7 +693,7 @@ theorem itemOf_ok {f : FileId} {item : Tree} (h : ItemSyntax item) :
         simp only [declProductions, List.mem_cons, List.not_mem_nil, or_false] at hq
         rcases hq with hq | hq | hq | hq | hq | hq <;> rw [hq] <;> decide
       simp only [a.1, a.2, Bool.false_eq_true, ↓reduceIte, e]
-      exact ⟨ok.fine, .inr (.inr ⟨_, rfl, ok.sites m (writes item "public")⟩)⟩
+      exact ⟨ok.fine, .inr (.inr ⟨_, rfl, ok.sites m (writes item "public") _⟩)⟩
 
 /-- Every item's record is in the source format, whatever the item writes. -/
 theorem readItem_format (f : FileId) (n : Tree) (h : ItemSyntax n) : ItemFormat f (readItem f n) := by
@@ -716,17 +716,15 @@ theorem readItem_format (f : FileId) (n : Tree) (h : ItemSyntax n) : ItemFormat 
     · cases e
       exact paths_of (ok.covers r hr)
 
-/-- What an item leaves unread is an `atomic` statement, a `spawn` call or the
+/-- What an item leaves unread is the
 entry former: no other form of the grammar is without an arm. -/
 theorem unread_reported (f : FileId) (n : Tree) (h : ItemSyntax n) : ∀ u ∈ unreadIn f n,
-    u.form = .atomicStmt ∨ u.form = .spawnCall ∨ u.form = .entryPlace := by
+    u.form = .entryPlace := by
   intro u hu
   have own := (itemOf_ok (f := f) h).1.unread u hu
   unfold Reported at own
   split at own
-  · rename_i e; exact .inl e
-  · rename_i e; exact .inr (.inl e)
-  · rename_i e; exact .inr (.inr e)
+  · rename_i e; exact e
   · exact own.elim
 
 end Kernel.ReadRecords

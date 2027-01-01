@@ -117,22 +117,21 @@ fn main() -> status: std::process::ExitStatus pure waits {
     });
 }
 
-const WRITABLE_CANCELLATION: &[u8] = br#"fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelState>) -> result: unit pure waits {
+/// A definition of `std::time`, the one module whose atomic statements may
+/// write a cancellation state.
+const WRITABLE_CANCELLATION: &str = r#"fn update(a: Shared<CancelState>, b: SharedRead<CancelState>) -> result: unit pure waits {
   atomic x = &a, y = &b {
     let seen = y^.fired;
     set x^.fired = seen;
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#;
 
 #[test]
 fn writable_cancellation_formals_keep_separate_roots() {
-    with_checked(WRITABLE_CANCELLATION, |checked| {
+    let inputs = crate::library::beside_cancellation(WRITABLE_CANCELLATION);
+    with_checked_inputs(&inputs, |checked| {
         let mut functions = checked.data.functions.iter();
         let update = functions.find(|f| f.name == "update").unwrap();
         let body = update.body.as_ref().unwrap();
@@ -146,8 +145,10 @@ fn writable_cancellation_formals_keep_separate_roots() {
 
 #[test]
 fn unused_update_lowers_a_write_to_the_first_cancellation_state() {
-    with_ir(WRITABLE_CANCELLATION, |program| {
-        let blocks = function(program, "update").blocks().iter();
+    let inputs = crate::library::beside_cancellation(WRITABLE_CANCELLATION);
+    with_checked_inputs(&inputs, |checked| {
+        let program = lower_checked(checked, OverlapLowering::Off).expect("update must lower");
+        let blocks = function(&program, "std.time.update").blocks().iter();
         let instructions = blocks.flat_map(|b| b.instructions());
         let operations = instructions
             .clone()

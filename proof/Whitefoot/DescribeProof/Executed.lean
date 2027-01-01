@@ -327,6 +327,14 @@ a prefix, and only what a machine's own row does next asks it: no arrival does. 
 structure AttemptsMatch (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop where
   attempts : (w.realized src env start received).run.RowsAttemptTheirNode
+  saves : ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat)
+    (c : Ctx R.BodyTy) (a : AState R.BodyTy) (node : Node R.BodyTy),
+    (w.realized src env start received).run.Running m s st f →
+    (w.realized src env start received).nodeOf f.point = some (fn, j) →
+    nodeAt? (w.realized src env start received).tc (w.realized src env start received).prog
+      (w.realized src env start received).pr fn j = some (c, a, node) →
+    (Code.rowAt (w.realized src env start received).code f.point f.act).attemptsAll st.reach
+      (fun row now _ => savesPrepared f.readAct node row now) m.store [] = true
   headers : (w.realized src env start received).run.HeadersMatchTheirStatements
 
 /-! ## The premises at one machine -/
@@ -442,11 +450,11 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     RunsAt w permits src env start received m := by
-  have real := codeRealizes h.accepts h.ownership free
+  have real := codeRealizes h.accepts h.ownership free h.unlaunched
   have plain := h.memberFree
-  have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free)
+  have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free h.unlaunched)
     h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free) (h.ownership.types free)
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free h.unlaunched) (h.ownership.types free)
     h.ownership.literals
   have reached : ∀ u, UpTo (R.started src start received) env m u →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) u :=
@@ -464,7 +472,8 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
 
 theorem DescribePremises.tries (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) : AttemptsMatch w src env start received :=
-  ⟨run_attempts h.memberFree (h.ownership.attempts free), run_headers h.memberFree (h.ownership.headers free)⟩
+  ⟨run_attempts h.memberFree (h.ownership.attempts free), fun m s st f fn j c a node run point found =>
+    (h.ownership.attempts free m s st f fn j c a node (h.memberFree.ordered run) point found).2, run_headers h.memberFree (h.ownership.headers free)⟩
 
 theorem DescribePremises.lands (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

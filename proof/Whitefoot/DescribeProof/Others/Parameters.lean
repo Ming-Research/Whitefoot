@@ -772,12 +772,12 @@ theorem given :
       simp only [frames] at raw
       cases raw
     | cons f fs =>
-      obtain ⟨store, evs, ctl, exec, control⟩ := ReplaySteps.rowRaw raw hz owes mode frames
+      obtain ⟨store, evs, ctl, stamp, windows, exec, control⟩ := ReplaySteps.rowRawWith raw hz owes mode frames
       have running : (w.realized src env entryStart received).run.Running m0 t z f :=
         ⟨⟨reach0.2.2.1, rfl, Realized.run_calm⟩, live0, hz, owes, mode, fs, frames⟩
       have res : (w.realized src env entryStart received).result m0 z f = .ok store evs ctl := exec
-      have counts : ∀ o, (ReplaySteps.rowMachine m0 z.id store evs).counts o = m0.counts o :=
-        ReplaySteps.rowMachine_counts _ _ _ _
+      have counts : ∀ o, (m0.afterStampedRow z.id store evs stamp).counts o = m0.counts o :=
+        ReplaySteps.stamped_counts _ _ _ _ _
       have stores : m.store = u.store := by
         rw [eq]
         rfl
@@ -789,9 +789,9 @@ theorem given :
         exact noTail m0 before (List.suffix_refl _) (s := t) (st := z) (f := f) (callers := fs)
           (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
           ⟨⟨live0, z, hz, going, owes, mode, fs, frames⟩, hz, frames, exec⟩
-      rcases row_after (st := { z with steps := z.steps + 1 }) frames ordinary (row_passes reach0 running res).2 control y hy with
+      rcases row_after (st := { z with steps := z.steps + 1, windows }) frames ordinary (row_passes reach0 running res).2 control y hy with
         old | after
-      · rw [ReplaySteps.rowMachine_strands] at old
+      · rw [ReplaySteps.stamped_strands] at old
         exact kept y old (.refl _)
       cases after with
       | kept same => exact kept z zmem same
@@ -799,7 +799,7 @@ theorem given :
         subst eqc
         rw [counts] at eqy
         have bound : m.store = bindArgs store (f.origin, (m0.counts f.origin).acts) args := by
-          rw [stores, call_store control, counts, ReplaySteps.rowMachine_store]
+          rw [stores, call_store control, counts, ReplaySteps.stamped_store]
         have hold : y.holding = z.holding := by rw [eqy]
         have framed_ : y.frames = { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests, origin := f.origin } ::
             { f with point := q } :: fs := by rw [eqy]
@@ -843,7 +843,7 @@ theorem given :
           exact fresh
         · obtain ⟨v, ts, there, targets, _⟩ := at_
           have bound : m.store = bindArgs store (f.origin ++ [(m0.counts f.origin).started], 0) args := by
-            rw [stores, start_store control, counts, ReplaySteps.rowMachine_store]
+            rw [stores, start_store control, counts, ReplaySteps.stamped_store]
           have unbegun : (f.origin ++ [(m0.counts f.origin).started], 0) ∉ m0.store.acts := fun inside =>
             Nat.lt_irrefl _ ((PlaceFrame.reached (Realized.run_at.mp reach0.2.2.1)).2.2.child _ _ inside)
           have passes : ∀ z ∈ args, z.2.targets = none := (row_passes reach0 running res).1

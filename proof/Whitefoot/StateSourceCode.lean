@@ -1006,7 +1006,7 @@ def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     entryReads := parts.flatMap (·.entryReads), exits := parts.flatMap (·.exits)
     unsettled := (src.fns.zip parts).filterMap fun (f, c) => if c.settled then none else some f.name }
 
-/-- What fails of the premises `StepStaysCovered` takes of a symbolic code
+/-- What fails of the formation of a symbolic code
 (`CodeFormed`) and of the states it computes, with the number of points
 decided: the order lists each point once, after the points its state is
 computed from, including entries and the targets of all listed points' edges

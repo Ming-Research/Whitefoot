@@ -143,12 +143,12 @@ that is neither the statement's nor a later one's in its block. -/
 private theorem scope_where {keeps : Tree → SPos → List (String × String)}
     (kept : ∀ s q, ∀ e ∈ keeps s q, ∃ x, e.2 = binderName x q) : ∀ (pre : SPos) (ss : List Tree) (b : SPos) (i : Nat)
     (env : List (String × String)), pre.length % 2 = 0 → ∀ e ∈ scopeIn keeps ss b (pre ++ [i]) env, e ∈ env ∨
-      ∃ x h t, e.2 = binderName x (b ++ h :: t) ∧ ∀ j, i ≤ j → h :: t ≠ pre ++ [j]
+      ∃ x h t, e.2 = binderName x (b ++ h :: t) ∧ ∀ j l, i ≤ j → h :: t ≠ pre ++ j :: l
   | [], ss, b, i, env, _, e, mem => by
     simp only [List.nil_append, scopeIn] at mem
     rcases lets_bound ss b 0 i env e mem with inside | ⟨n, lt, eq⟩
     · exact .inl inside
-    · refine .inr ⟨e.1, n, [], eq, fun j le same => ?_⟩
+    · refine .inr ⟨e.1, n, [], eq, fun j l le same => ?_⟩
       have same : n = j := (List.cons.inj same).1
       omega
   | [_], _, _, _, _, even, _, _ => by simp at even
@@ -156,15 +156,15 @@ private theorem scope_where {keeps : Tree → SPos → List (String × String)}
     have even : rest.length % 2 = 0 := by
       simp only [List.length_cons] at even
       omega
-    have long : ∀ (l : List Nat) j, l.length < 3 → l ≠ h :: k :: rest ++ [j] := fun l j short same => by
+    have long : ∀ (l : List Nat) j l', l.length < 3 → l ≠ h :: k :: rest ++ j :: l' := fun l j l' short same => by
       have len := congrArg List.length same
-      simp only [List.cons_append, List.length_cons, List.length_append, List.length_nil] at len
+      simp only [List.cons_append, List.length_cons, List.length_append] at len
       omega
     have lets : e ∈ letsBefore ss b 0 h env → e ∈ env ∨
-        ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j, i ≤ j → h' :: t ≠ h :: k :: rest ++ [j] := fun mem => by
+        ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j l, i ≤ j → h' :: t ≠ h :: k :: rest ++ j :: l := fun mem => by
       rcases lets_bound ss b 0 h env e mem with inside | ⟨n, _, eq⟩
       · exact .inl inside
-      · exact .inr ⟨e.1, n, [], eq, fun j _ => long [n] j (by simp)⟩
+      · exact .inr ⟨e.1, n, [], eq, fun j l _ => long [n] j l (by simp)⟩
     simp only [List.cons_append, scopeIn] at mem
     cases there : ss[h]? with
     | none =>
@@ -172,13 +172,14 @@ private theorem scope_where {keeps : Tree → SPos → List (String × String)}
       exact lets mem
     | some s =>
       have outer : e ∈ boundIn s k (b ++ [h, k]) ++ (keeps s (b ++ [h]) ++ letsBefore ss b 0 h env) → e ∈ env ∨
-          ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j, i ≤ j → h' :: t ≠ h :: k :: rest ++ [j] := fun mem => by
+          ∃ x h' t, e.2 = binderName x (b ++ h' :: t) ∧ ∀ j l, i ≤ j → h' :: t ≠ h :: k :: rest ++ j :: l := by
+        intro mem
         rcases List.mem_append.1 mem with mem | mem
         · obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
-          exact .inr ⟨x, h, [k], rfl, fun j _ => long [h, k] j (by simp)⟩
+          exact .inr ⟨x, h, [k], rfl, fun j l _ => long [h, k] j l (by simp)⟩
         rcases List.mem_append.1 mem with mem | mem
         · obtain ⟨x, eq⟩ := kept _ _ e mem
-          exact .inr ⟨x, h, [], eq, fun j _ => long [h] j (by simp)⟩
+          exact .inr ⟨x, h, [], eq, fun j l _ => long [h] j l (by simp)⟩
         · exact lets mem
       cases block : (blocksOf s)[k]? with
       | none =>
@@ -188,9 +189,9 @@ private theorem scope_where {keeps : Tree → SPos → List (String × String)}
         simp only [there, block] at mem
         rcases scope_where kept rest ss' (b ++ [h, k]) i _ even e mem with mem | ⟨x, h', t, eq, apart⟩
         · exact outer mem
-        · refine .inr ⟨x, h, k :: h' :: t, by rw [eq, List.append_assoc]; rfl, fun j le same => ?_⟩
-          have same : h :: k :: h' :: t = h :: k :: (rest ++ [j]) := same
-          exact apart j le (List.cons.inj (List.cons.inj same).2).2
+        · refine .inr ⟨x, h, k :: h' :: t, by rw [eq, List.append_assoc]; rfl, fun j l le same => ?_⟩
+          have same : h :: k :: h' :: t = h :: k :: (rest ++ j :: l) := same
+          exact apart j l le (List.cons.inj (List.cons.inj same).2).2
 
 private theorem lets_add : ∀ (ss : List Tree) (b : SPos) (j i n : Nat) (env : List (String × String)) {s : Tree},
     ss[n]? = some s → j + n < i → ∀ x ∈ bindsAfter s, (x, binderName x (b ++ [j + n])) ∈ letsBefore ss b j i env
@@ -269,6 +270,30 @@ theorem roots_later (at_ : stmtAt fn.body (b ++ [i]) = some s0) (even : b.length
   rw [show j = i + 1 + (j - (i + 1)) by omega]
   exact later _
 
+/-- What is in scope before a statement is bound neither by it or a later one of
+its block, nor inside one of these. -/
+theorem roots_short (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (even : b.length % 2 = 0) (le : i ≤ j) :
+    ∀ x ∈ rootsBefore fn (b ++ [i]), ∀ y l, x ≠ binderName y (b ++ j :: l) := by
+  intro x mem y l same
+  unfold rootsBefore at mem
+  obtain ⟨e, inner, rfl⟩ := List.mem_map.1 mem
+  have outer_or := scope_where (fun s q e mem => by
+    split at mem
+    · obtain ⟨x, one, eq⟩ := List.mem_map.1 mem
+      rw [← eq]
+      simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at one
+      rcases one with one | one <;> exact ⟨_, one⟩
+    · cases mem) b fn.body [] i _ even e inner
+  rcases outer_or with outer | ⟨z, h, t, eq, apart⟩
+  · obtain ⟨p, param, rfl⟩ := List.mem_map.1 outer
+    exact param_binder reads hf (List.mem_reverse.1 param) _ _ same
+  · obtain ⟨a, l', shape⟩ : ∃ a l', b ++ j :: l = a :: l' := by cases b <;> exact ⟨_, _, rfl⟩
+    have eq : e.2 = binderName z (h :: t) := eq
+    rw [shape] at same
+    have at_ := binder_position (eq.symm.trans same)
+    rw [← shape] at at_
+    exact apart j l le at_
+
 /-- None is a binding of the later one. -/
 theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (even : b.length % 2 = 0) (lt : i < j) :
     ∀ x ∈ scopeOfPoint fn (b ++ [i]) 0, ∀ y, x ≠ binderName y (b ++ [j]) := by
@@ -293,19 +318,7 @@ theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns
     rw [← shape'] at e
     have := (List.cons.inj (List.append_cancel_left e)).1
     omega
-  · unfold rootsBefore at mem
-    obtain ⟨e, inner, rfl⟩ := List.mem_map.1 mem
-    have outer_or := scope_where (fun s q e mem => by
-      split at mem
-      · obtain ⟨x, one, eq⟩ := List.mem_map.1 mem
-        rw [← eq]
-        simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at one
-        rcases one with one | one <;> exact ⟨_, one⟩
-      · cases mem) b fn.body [] i _ even e inner
-    rcases outer_or with outer | ⟨z, h, t, eq, apart⟩
-    · obtain ⟨p, param, rfl⟩ := List.mem_map.1 outer
-      exact param_binder reads hf (List.mem_reverse.1 param) _ _ same
-    · exact other z h t eq (apart j (Nat.le_of_lt lt))
+  · exact roots_short reads hf even (Nat.le_of_lt lt) x mem y [] same
 
 /-! ## Where control goes on after a start -/
 
@@ -458,7 +471,7 @@ theorem binder_snoc {x y : String} {b c : SPos} {i j : Nat}
     (eq : binderName x (b ++ [i]) = binderName y (c ++ [j])) : b ++ [i] = c ++ [j] := by
   cases b <;> cases c <;> exact binder_position eq
 
-private theorem scope_keeps (keeps : Tree → SPos → List (String × String)) :
+theorem scope_keeps (keeps : Tree → SPos → List (String × String)) :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
       ∀ e ∈ env, e ∈ scopeIn keeps ss b pos env
   | [], _, _, _, _, mem => mem

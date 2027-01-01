@@ -348,9 +348,11 @@ def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
 
 omit [DecidableEq Ty] in
 /-- A read of a resolution is of a whole binding, or of a word of the storage
-the place before one of its slot steps is, or of a key's byte. -/
-theorem resolve_kinds (mem : sa ∈ directAccesses kw c st p) :
+the place before one of its slot steps is, or of a key's byte. A whole
+binding read for a key names that key and no byte. -/
+theorem resolve_subjects (mem : sa ∈ directAccesses kw c st p) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
+        (sa.subject = none ∨ ∃ i, sa.subject = some (.key ⟨x, i, none⟩)) ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
         holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
@@ -362,9 +364,11 @@ theorem resolve_kinds (mem : sa ∈ directAccesses kw c st p) :
   · left
     split at head
     · rename_i r through
-      exact ⟨r, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head], .inl through⟩
+      exact ⟨r, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head],
+        .inl (by rw [List.mem_singleton.mp head]), .inl through⟩
     · rename_i x _ root
-      exact ⟨x, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head], .inr (.inr root)⟩
+      exact ⟨x, by rw [List.mem_singleton.mp head], by rw [List.mem_singleton.mp head],
+        .inl (by rw [List.mem_singleton.mp head]), .inr (.inr root)⟩
     · cases head
   · obtain ⟨n, _, inside⟩ := List.mem_flatMap.mp later
     cases hs : below[n]? with
@@ -373,13 +377,14 @@ theorem resolve_kinds (mem : sa ∈ directAccesses kw c st p) :
       have ms : e ∈ p.steps := written_sub (c := c) (by rw [written]; exact List.mem_of_getElem? hs)
       have sym : ∀ i ∈ e.syms, sa ∈ symRead (Ty := Ty) c.body i →
           ∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
+            (sa.subject = none ∨ ∃ i, sa.subject = some (.key ⟨x, i, none⟩)) ∧
             (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x) := by
         intro i hi h
         unfold symRead at h
         split at h
         · rename_i y x found
           exact ⟨x, by rw [List.mem_singleton.mp h], by rw [List.mem_singleton.mp h],
-            .inr (.inl ⟨e, ms, i, hi, _, found, rfl⟩)⟩
+            .inl (by rw [List.mem_singleton.mp h]), .inr (.inl ⟨e, ms, i, hi, _, found, rfl⟩)⟩
         · cases h
       have word : e.isSlot = true → ∀ w, sa = wordRead (resolve st (p.take (d + n))) (p.take (d + n)) w →
           ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
@@ -432,13 +437,23 @@ theorem resolve_kinds (mem : sa ∈ directAccesses kw c st p) :
         | some y =>
           simp only [found, Option.map_some, List.mem_cons] at inside
           rcases inside with h | h
-          · exact .inl ⟨y.2, by rw [h], by rw [h], .inr (.inl ⟨_, ms, i, by simp [StepR.syms], y, found, rfl⟩)⟩
+          · exact .inl ⟨y.2, by rw [h], by rw [h], .inr ⟨i, by rw [h]⟩, .inr (.inl ⟨_, ms, i, by simp [StepR.syms], y, found, rfl⟩)⟩
           · obtain ⟨m, _, eq⟩ := List.mem_map.mp h
             exact .inr (.inr ⟨⟨_, _, m, by rw [← eq]⟩, by rw [← eq]⟩)
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact .inr (.inl (word rfl _ h))
       | _ => simp [hs] at inside
+
+omit [DecidableEq Ty] in
+theorem resolve_kinds (mem : sa ∈ directAccesses kw c st p) :
+    (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
+        (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
+      (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
+        holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
+  rcases resolve_subjects mem with ⟨x, locs, place, _, why⟩ | rest
+  · exact .inl ⟨x, locs, place, why⟩
+  · exact .inr rest
 
 omit [DecidableEq Ty] in
 /-- A read but of a key's byte is one of the first two. -/

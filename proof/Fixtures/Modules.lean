@@ -95,7 +95,7 @@ def stdRows : List (List String × List (List String)) :=
     (["collections", "vector"], []), (["collections", "deque"], []),
     (["collections", "slab"], []), (["collections", "hash_map"], []),
     (["collections", "priority_queue"], []), (["collections", "ordered_map"], []),
-    (["float_text"], [])]
+    (["extended"], []), (["float_text"], [["extended"]])]
 
 def stdGraph : GraphRecord :=
   { rows := stdRows.map fun r =>
@@ -1142,7 +1142,7 @@ def exitStatusRef : TyRef := prim "std::process::ExitStatus"
 #guard [exitStatusRef, prim "u8"].all (derivedTypes forwardVisibility rootMod aFile "main").contains
 #guard [prim "u64", prim "u8"].all (derivedTypes forwardVisibility rootMod bFile "narrow").contains
 #guard ((forwardVisibility.typed fixtureParams l3Fixture).view aFile).usesIn rootMod ==
-  [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234, useAt aFile (.field (.decl rootMod "Point") "x") 263 266]
+  [useAt aFile (.construct (.decl rootMod "Point") none ["x"]) 219 234, useAt aFile (.field (.decl rootMod "Point") none "x") 263 266]
 
 /-! ## The standard library's graph is judged as every package's
 

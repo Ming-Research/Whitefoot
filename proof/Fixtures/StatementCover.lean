@@ -337,13 +337,161 @@ def orderedWrites (c : Started SiteCode) : Nat → Table → Machine SourcePt �
         return (k.index, a.place, check (stands {} m y [] pt), check (fun _ => none))
     return writes ++ (← orderedWrites c n (t.after m post []) post)
 
+/-- Follow the same root strand from installation to the first
+runnable turn of the second call. Only its private input stays fixed. -/
+private def waitingCall (c : Started SiteCode) (second : Frame SourcePt) :
+    Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n+1, m => Id.run do
+    let top : ActId := ([], 0)
+    let x := Place.binding top (binderName "x" [0])
+    let y := Place.binding top (binderName "y" [1])
+    let slot := Root.binding second.act ("%arg." ++ binderName "y" [1])
+    unless (m.strand? second.origin).isNone &&
+      m.store.root? slot == some (Held.ref y) &&
+      m.store.root? (.binding second.act (entryName "s")) == none do return false
+    let some post := stepBy c ({} : Env).inOrder m [] | return false
+    let some st := m.strand? [] | return false
+    unless st.pending.isEmpty && (st.mode matches .run) && st.frames.head?.any (·.act == second.act) do
+      return waitingCall c second n post
+    let some callee := (post.strand? []).bind (·.frames.head?) | return false
+    return m.store.get? x == some (MemberProbe.u64V 1) && m.store.get? y == some (MemberProbe.u64V 0) &&
+      callee.point.fn == "put" && callee.act != second.act &&
+      post.store.root? (.binding callee.act (entryName "s")) == some (Held.ref y)
+
+private def orderedInstallation (c : Started SiteCode) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n+1, m => Id.run do
+    let some post := stepBy c ({} : Env).inOrder m [] | return false
+    let some st := post.strand? [] | return false
+    let first :: second :: _ := st.frames | return orderedInstallation c n post
+    unless first.point.pos == [2] && second.point.pos == [3] &&
+      first.point.callAct?.isSome && second.point.callAct?.isSome do
+      return orderedInstallation c n post
+    let some a := post.members.lookup first.origin | return false
+    let some b := post.members.lookup second.origin | return false
+    let x := Place.binding ([], 0) (binderName "x" [0])
+    return !a.taken && !b.taken && a.index == 0 && b.index == 1 && a.origin == b.origin &&
+      a.site == b.site && (m.members.lookup first.origin).isNone &&
+      (m.members.lookup second.origin).isNone && first.act != second.act &&
+      post.store.root? (.binding first.act ("%arg." ++ binderName "x" [0])) == some (Held.ref x) &&
+      post.store.get? x == some (MemberProbe.u64V 0) && waitingCall c second n post
+
+/-- The machines of the execution in order, from `m` on. -/
+private def inOrderRun (c : Started SiteCode) : Nat → Machine SourcePt → List (Machine SourcePt)
+  | 0, m => [m]
+  | n+1, m => m :: ((stepBy c ({} : Env).inOrder m []).map (inOrderRun c n)).getD []
+
+/-- Whether activation `act` runs a row next on the root strand. -/
+private def runsNext (m : Machine SourcePt) (act : ActId) : Bool :=
+  (m.strand? []).any fun st => st.pending.isEmpty && (st.mode matches .run) && st.frames.head?.any (·.act == act)
+
+/-- What `WrapperLaunch.callLayer` takes from the execution for the member at
+`index`, when the root strand steps from `pre` to `post` and `first` is the
+machine at which the member first runs: the entry the launch's row gives it, the
+input installed there under `name`, no saved parameter then or at the first
+turn, and the launching strand, on which the member waits. -/
+private def layerInputs (c : Started SiteCode) (pre post first : Machine SourcePt) (index : Nat) (name : String)
+    (place : Place) : Bool := Id.run do
+  let some st := pre.strand? [] | return false
+  let some g := st.frames.head? | return false
+  let .ok _ _ (.overlap entries _ _) := execRow st.reach (Code.rowAt c g.point g.act) pre.store [] | return false
+  let some (point, args) := entries[index]? | return false
+  let member : StrandId := g.origin ++ [(pre.counts g.origin).started + index]
+  let act : ActId := (member, 0)
+  let slot := Root.binding act ("%arg." ++ name)
+  let given := some (Held.ref place)
+  let unsaved := fun (store : Store) => store.roots.all fun (root, _) => match root with
+    | .binding owner key => owner != act || !key.startsWith "$in"
+    | _ => true
+  return point.callAct? == some g.act && place == Place.binding g.act name && args.lookup ("%arg." ++ name) == given &&
+    (bindArgs {} act args).root? slot == given && post.store.root? slot == given && first.store.root? slot == given &&
+    unsaved post.store && unsaved first.store && (post.members.lookup member).any (·.index == index) &&
+    (post.strand? member).isNone && runsNext first act
+
+/-- At the write of `y`, the second call's member has its layer from the launch
+that installed both. The changes each take away one of the inputs. -/
+private def orderedLayer (c : Started SiteCode) : Bool := Id.run do
+  let ms := inOrderRun c fuel (Machine.start c)
+  let xName := binderName "x" [0]
+  let yName := binderName "y" [1]
+  let x := Place.binding ([], 0) xName
+  let y := Place.binding ([], 0) yName
+  let steps := ms.zip (ms.drop 1)
+  let installs := fun (pair : Machine SourcePt × Machine SourcePt) =>
+    match (pair.2.strand? []).map (·.frames) with
+    | some (first :: second :: _) => first.point.pos == [2] && second.point.pos == [3] &&
+        (pair.1.members.lookup first.origin).isNone && (pair.1.members.lookup second.origin).isNone
+    | _ => false
+  let some j := steps.findIdx? installs | return false
+  let writes := steps.zipIdx.filter fun (pair, t) => j < t &&
+    (stepAccesses pair.1 pair.2).any fun (_, a) => a.kind == .write && a.place == y
+  let [(_, t)] := writes | return false
+  let some (pre, post) := steps[j]? | return false
+  let some frames := (post.strand? []).map (·.frames) | return false
+  let some second := frames[1]? | return false
+  let some first := ((ms.take (t + 1)).drop (j + 1)).find? (runsNext · second.act) | return false
+  let some taken := stepBy c ({ overlap := fun _ _ => true } : Env).unordered pre [] | return false
+  let slot := Root.binding second.act ("%arg." ++ yName)
+  let without := { first with store := first.store.setRoot slot none }
+  let saving := { first with store := first.store.setRoot (.binding second.act (entryName "s")) (some (Held.ref y)) }
+  return layerInputs c pre post first 1 yName y &&
+    -- The first member runs at once, the second does not.
+    layerInputs c pre post post 0 xName x && !layerInputs c pre post post 1 yName y &&
+    -- The other member's index or binding.
+    !layerInputs c pre post first 0 yName y && !layerInputs c pre post first 1 xName x &&
+    -- A strand of its own, with the same input installed.
+    taken.store.root? slot == some (Held.ref y) && (taken.strand? second.origin).isSome &&
+    !layerInputs c pre taken first 1 yName y &&
+    !layerInputs c pre post without 1 yName y && !layerInputs c pre post saving 1 yName y
+
 #eval show IO Unit from do
   let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])
   let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
+  unless orderedInstallation c fuel (Machine.start c) do
+    throw <| IO.userError "ordered call installation, waiting input or first runnable turn"
+  unless orderedLayer c do throw <| IO.userError "the inputs of the second call's layer"
   let got := orderedWrites c fuel [] (Machine.start c)
   unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true, false),
       (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do
     throw <| IO.userError s!"ordered call writes {reprStr got}"
+
+/-- Take only the outer calls. Inside each called function the first call
+runs before the assignment, which waits on the same strand. At its write
+the assignment has no saved parameter and neither has the outer member.
+Only the function between them has the reference to this very place. -/
+private def nestedWrites (c : Started SiteCode) : Nat → Machine SourcePt →
+    Option (List (Nat × Place × Bool))
+  | 0, _ => none
+  | n+1, m => do
+    let env : Env := { overlap := fun o _ => o.isEmpty }
+    let some (_, post) := (strandSteps c env.unordered m).head? | return []
+    let words := [("x", 0), ("y", 1)].map fun (name, i) =>
+      Place.binding ([], 0) (binderName name [i])
+    let writes := (stepAccesses m post).filterMap fun (s, a) => do
+      guard (a.kind == .write && words.contains a.place)
+      let st ← m.strand? s
+      let f ← st.frames.head?
+      let inner ← m.members.lookup f.origin
+      let outer ← m.members.lookup inner.origin
+      let top : ActId := (inner.origin, 0)
+      let callee ← st.frames.find? fun g => g.origin == inner.origin && g.act != top
+      let saved := fun act : ActId => m.store.root? (.binding act (entryName "s"))
+      return (outer.index, a.place, outer.taken && !inner.taken && inner.index == 1 &&
+        f.act == (f.origin, 0) && f.point.inside.isSome && f.point.callAct?.isNone &&
+        callee.point.fn == "both" && saved f.act == none && saved top == none &&
+        saved callee.act == some (Held.ref a.place))
+    return writes ++ (← nestedWrites c n post)
+
+#eval show IO Unit from do
+  let both := ["fn both(s: &u64, v: u64) -> result: unit writes(s) {", "  let t = 0_u64;",
+    "  put(s: &t, v: v);", "  set s^ = v;", "  return unit;", "}"]
+  let src := mainWith (putFn ++ both) (words ++ ["  both(s: &x, v: 1_u64);", "  both(s: &y, v: 2_u64);"])
+  let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
+  let got := nestedWrites c fuel (Machine.start c)
+  unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true),
+      (1, Place.binding ([], 0) (binderName "y" [1]), true)] do
+    throw <| IO.userError s!"assignment waiting inside a called function {reprStr got}"
 
 #print axioms inOrder_requires_unresolved
 

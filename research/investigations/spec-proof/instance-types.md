@@ -324,12 +324,118 @@ classes found.
 
 Repeat this when the pinned Lean changes.
 
-## Conversions are not checked
+## Conversions
 
 `local instance : CoeSort Bool Prop := ⟨fun _ => True⟩` makes
 `(false : Bool)` a true statement, without an axiom, and so does a replaced
-`Coe Bool Prop`. The check passes both. The approved scope is literals,
-operators, order and `BEq`. A trial of the same rule on conversions between
-built-in types also rejected harmless new ones such as `Coe Nat (List Nat)`,
-for which Lean has no standard instance to compare with. Whether to restrict
-conversions, and how far, is a choice of its own.
+`Coe Bool Prop`. The check passed both until 2026-12-31. A trial of the rule for
+operators on conversions between built-in types also rejected harmless new ones
+such as `Coe Nat (List Nat)`, for which Lean has no standard instance to compare
+with. The rule below compares only where it has one.
+
+## Loops and state
+
+On 2026-12-31 each of these compiled with the pinned Lean, in a file of its own,
+and `#print axioms` reported none. The check of that day examined none of the
+classes.
+
+| Replacement | What it proves by `rfl` |
+| --- | --- |
+| `ForIn m (List Nat) Nat` that returns its start | a `for` loop that adds `[1,2,3]` gives 0 |
+| `ForIn' m (List Nat) Nat` that does so | the same, with and without `h :`, as `ForIn` of a list comes from it |
+| `MonadStateOf Nat (StateM Nat)` whose `get` gives 7 | `get` run at 1 gives 7 |
+| `MonadState Nat (StateM Nat)` whose `get` gives 9 | `get` run at 1 gives 9 |
+| `MonadLift Option (StateT Nat Option)` that gives `none` | a lifted `some 1` gives `none` |
+| `MonadReaderOf Nat (ReaderT Nat Id)` that gives 7 | `read` run at 1 gives 7 |
+| `ToString Nat`, `Hashable Nat` and `Hashable α` that are constant | `toString 1` and `hash 1` are the constant |
+| `MonadStateOf S (StateM S)` for a project type `S` | `get` run at `⟨1⟩` gives `⟨7⟩` |
+| `ForIn m (List R) R` for a project type `R`, that returns its start | a sum over `[⟨1⟩]` is 0 |
+
+The last two matter most: the model's state and list elements are project types.
+A rule that leaves an instance out as soon as one operand is a project type
+would miss them.
+
+## The rule for every other class
+
+A list of names would leave the same gap in the next class. So for each class of
+the library that has no list of its own the check asks what the library supplies:
+
+- An instance counts if a type that chooses it (no `outParam`) is a library type or
+  can become one. An alias counts as what it unfolds to. An instance whose types
+  are all the project's is left out, and so are classes of propositions and
+  `Decidable`.
+- With every such instance erased, the library is asked for the same target, with
+  the declaration's own instance parameters at hand and the outputs of the class
+  left open with their universes, as Lean leaves them. Where it has an instance, the declaration must
+  have the same outputs and be definitionally equal to it. A parameter that answers
+  by itself is not the library's instance, and the search goes on without it:
+  `[Hashable N]` with `abbrev N := Nat` would otherwise hide the one for `Nat`.
+- Some classes take part in a search over several. For a conversion the library is
+  asked for the pair in all its conversion classes. For `MonadLift`,
+  `MonadFunctor`, `MonadControl` and `MonadEval` it is also asked in the class
+  that joins several, as `MonadLiftT`. The two must give the same value. For
+  `MonadStateOf`, `MonadReaderOf` and `MonadWithReaderOf` it is asked whether the
+  monad has a state or an environment at all, since a second one takes over `get`
+  or `read`.
+- Where the library has no instance for the target as it stands, it may have one at
+  some value of its type parameters: `Hashable α`, `Hashable (α × β)` without a
+  premise, or `ForIn m (List α) α` with `Pure m` where the library asks for
+  `Monad m`. The declaration is refused where its unfolded target unifies with a
+  library instance whose premises can hold. Premises are followed to a depth of
+  four. `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
+  `Coe α (List α)`.
+- A new meaning can be the premise of a library instance and so lead the search
+  another way to something the library has already. `MonadLift (StateT Bool Option)
+  (StateT Nat Option)` gives a second way from `Option`, and `ReprAtom (List Nat)`
+  another text for a list of lists. So for each library instance with such a
+  premise the others are filled from the library in every way, and Lean is asked
+  for the result without the declaration and with it. The two must agree. A premise
+  on the declaration's own parameters alone, as `Monad m`, is assumed. A conversion
+  is asked for also from each type that the library first converts into its source:
+  `Coe (Option Nat) Int` leaves Nat to Int as it is and changes `Fin n` to Int.
+- Anything else is a meaning the library lacks, and is allowed.
+
+The check is compiled in `proof/StandardAxioms/Instances.lean`, which imports nothing
+of the model. Until 2026-12-31 it was compiled after the model's imports, and a
+global `instance : BEq Lean.Name := ⟨fun _ _ => false⟩` in a fixture answered its own
+comparisons: it then reported none of the replaced instances
+([53063900727](https://github.com/Ming-Research/Whitefoot/actions/runs/53063900727)).
+
+`proof/test-standard-instances.sh` holds 39 replaced instances, those of the table
+and the conversions among them, and 29 that must pass.
+`.github/test-proof-cache.sh` holds 18 more, each with a false statement that then
+holds without an axiom, and 6 that must pass.
+The check of main refuses none of these 57 (the same run and
+[53070122208](https://github.com/Ming-Research/Whitefoot/actions/runs/53070122208)).
+The whole model passes with no exemption ([53070119642](https://github.com/Ming-Research/Whitefoot/actions/runs/53070119642)).
+A first form of the rule let 6 of them pass, which have a type parameter inside a
+library type, a weaker premise, or a parameter that hides the library's instance,
+and it stopped with an internal error on a seventh, a `ForIn'` (local runs; run
+[53053821283](https://github.com/Ming-Research/Whitefoot/actions/runs/53053821283)
+shows it failing the controls).
+
+The rule can refuse more than a replacement in two ways:
+
+- Premises that name only parameters, as `Monad m` and `Pure m`, are asked one by
+  one, so two that never hold for the same type count as possible.
+- A class of the project that extends a class of the library, or has a field of one,
+  is refused at its projection. `class Named (α : Type) extends ToString α` gives
+  every type with a `Named` a `ToString`, and a `Named Nat` could carry another one
+  than the library's. This is so for `BEq` and the operators too.
+
+Five gaps are left:
+
+- All candidates are erased together, so an instance the library could build only
+  from another one of the project's on library types finds no reference and is
+  allowed.
+- Two instances that each add a meaning can replace one together. With a project
+  type `M`, `MonadLift Option M` and `MonadLift M (StateT Nat Option)` give a new
+  way from `Option` to `StateT Nat Option`, which Lean may take before the
+  library's. Neither is wrong alone, and the check looks at single declarations.
+- A new meaning is followed through one instance of the library, and through the
+  search for a lift, a state, an environment or a conversion that comes after it,
+  with one step of the library (`CoeOut`) before a conversion. A longer way is not
+  followed.
+- A library instance whose premises need a chain of more than four instances is not
+  seen where the target has type parameters.
+- A dictionary written inline has no declaration, as before.

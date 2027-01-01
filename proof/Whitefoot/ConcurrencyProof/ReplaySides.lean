@@ -566,7 +566,7 @@ of the row `t` runs at `x`. -/
 abbrev Made (c : C) (x : Machine P) (t : Strand P) (k : EvKind) : Prop :=
   quiet k = true ∨ ∃ a f fs store evs ctl, t.pending = [] ∧ t.frames = f :: fs ∧
     execRow t.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-    k = .access a ∧ a ∈ RowEvent.accesses evs
+    k = .access ((rowStamp c x store t f fs ctl).access a) ∧ a ∈ RowEvent.accesses evs
 
 /-- A step of a strand that runs rows, at a machine where its rows have
 `SoloRow`, appends a row's accesses and quiet events: its control does not
@@ -607,24 +607,28 @@ theorem stepKinds {env env' : Env} {x x' : Machine P} {s : StrandId}
         rw [stuck] at raw
         cases raw
       | ok store evs ctl =>
+        let stamp := rowStamp c x store t f fs ctl
+        let middle := (({ x with store } : Machine P).emit t.id (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)
         have eqn : rowStep c env' x { t with steps := t.steps + 1 } =
-            applyControl env' (x.afterRow t.id store evs) { t with steps := t.steps + 1 } f fs ctl
-              (RowEvent.accesses evs)
+            applyControl env' middle (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary)
+              f fs ctl (RowEvent.accesses evs)
               (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
           simp only [rowStep, frames, Strand.reach] at row ⊢
           rw [row] <;> rfl
         rw [eqn] at raw
         obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found run hp frames row
-        have first : Adds (Made c x t) x (x.afterRow t.id store evs) := by
-          unfold Machine.afterRow
+        have first : Adds (Made c x t) x middle := by
           refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
           intro k hk
-          obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-          cases re with
-          | access a w =>
-            exact .inr ⟨a, f, fs, store, evs, ctl, hp, frames, row, rfl,
-              List.mem_filterMap.mpr ⟨_, hre, rfl⟩⟩
-          | refBind r ts base => exact .inl rfl
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
+            cases re with
+            | access a w =>
+              exact .inr ⟨a, f, fs, store, evs, ctl, hp, frames, row, rfl,
+                List.mem_filterMap.mpr ⟨_, hre, rfl⟩⟩
+            | refBind r ts base => exact .inl rfl
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+            exact .inl rfl
         exact first.trans (calmMade (controlAdds calm notEnd raw))
 
 /-! ## A member's run alone -/
@@ -908,7 +912,7 @@ theorem actualEvents (facts : MemberFacts c env J V den T m) (occ : b.Occurs c e
         · cases kind'
           obtain ⟨_, _, words, _⟩ :=
             here.rows t f fs store evs ctl found (running t found) empty frames row
-          exact privateWord_prefix (words _ mem' sh)
+          exact privateWord_prefix (words acc' mem' sh)
       · intro acc kind o rd root
         rw [kind] at made
         rcases made with q | ⟨acc', f, fs, store, evs, ctl, empty, frames, row, kind', mem'⟩

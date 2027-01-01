@@ -215,12 +215,13 @@ theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
       rename_i store events ctl ran
       have row : RanRow c m x.id x f callers store events ctl :=
         ⟨⟨hend, x, look, active, hp, hm, callers, frames⟩, look, frames, ran⟩
+      obtain ⟨stamp, windows, raw⟩ := Machine.stamped raw
       obtain ⟨accs, eff, raw⟩ : ∃ (accs : List Access) (eff : List Effect),
-          applyControl env (m.afterRow x.id store events) { x with steps := x.steps + 1 } f callers ctl accs eff =
-            .next m₂ e := ⟨_, _, raw⟩
-      have keep : ∀ {X : Strand P}, m₂.strands = setL (m.afterRow x.id store events).strands X → ActsKept x X →
+          applyControl env (m.afterStampedRow x.id store events stamp) { x with steps := x.steps + 1, windows } f callers
+            ctl accs eff = .next m₂ e := ⟨_, _, raw⟩
+      have keep : ∀ {X : Strand P}, m₂.strands = setL (m.afterStampedRow x.id store events stamp).strands X → ActsKept x X →
           ∀ y ∈ m₂.strands, FramesFrom c m m₂ y :=
-        fun hs kept => from_set look (hs.trans (by rw [Machine.afterRow_strands])) kept
+        fun hs kept => from_set look (hs.trans (by rw [Machine.afterStampedRow_strands])) kept
       cases ctl with
       | goto n => exact keep (Strands.goto_strands raw) (.top frames rfl rfl rfl)
       | call entry args dests resume =>
@@ -229,11 +230,11 @@ theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
         have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
             refValid m₂.trace (.binding (f.origin, (m.counts f.origin).acts) y) = true := by
           intro record y v ts mem refers
-          have now := call_valid raw (afterRow_record record _ _ _) mem refers
-          rwa [Machine.afterRow_counts] at now
-        rw [Machine.afterRow_strands] at hs
-        rw [Machine.afterRow_store] at stored
-        rw [Machine.afterRow_counts] at hs stored
+          have now := call_valid raw ((Machine.afterStampedRow_record _ _ _ _ _).trans record) mem refers
+          rwa [Machine.afterStampedRow_counts] at now
+        rw [Machine.afterStampedRow_strands] at hs
+        rw [Machine.afterStampedRow_store] at stored
+        rw [Machine.afterStampedRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
         rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
@@ -245,7 +246,7 @@ theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
         · exact .inl ⟨y, old, .refl y⟩
       | ret results =>
         rcases Strands.ret_strands raw with hs | ⟨_, _, _, hs⟩ | ⟨_, _, _, hs⟩ | ⟨g, rest, eq, hs⟩
-        · exact from_same (hs.trans (Machine.afterRow_strands _ _ _ _))
+        · exact from_same (hs.trans (Machine.afterStampedRow_strands _ _ _ _ _))
         · exact keep hs ⟨rfl, fun _ hg => absurd hg List.not_mem_nil⟩
         · exact keep hs ⟨rfl, fun _ hg => absurd hg List.not_mem_nil⟩
         · exact keep hs ⟨rfl, fun h hh => ⟨h, by rw [frames, eq]; exact List.mem_cons_of_mem _ hh, rfl⟩⟩
@@ -255,11 +256,11 @@ theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
         have valid : m.record = true → ∀ y v ts, (y, v) ∈ args → v.targets = some ts →
             refValid m₂.trace (.binding (f.origin ++ [(m.counts f.origin).started], 0) y) = true := by
           intro record y v ts mem refers
-          have now := start_valid raw (afterRow_record record _ _ _) mem refers
-          rwa [Machine.afterRow_counts] at now
-        rw [Machine.afterRow_strands] at hs
-        rw [Machine.afterRow_store] at stored
-        rw [Machine.afterRow_counts] at hs stored
+          have now := start_valid raw ((Machine.afterStampedRow_record _ _ _ _ _).trans record) mem refers
+          rwa [Machine.afterStampedRow_counts] at now
+        rw [Machine.afterStampedRow_strands] at hs
+        rw [Machine.afterStampedRow_store] at stored
+        rw [Machine.afterStampedRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
         rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
@@ -289,7 +290,7 @@ theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
         cases hw : waits
         · exact keep (ReplaySteps.hostNow_strands hw raw) (.top frames rfl rfl rfl)
         · obtain ⟨X, hs, kept⟩ : ∃ X : Strand P,
-              m₂.strands = setL (m.afterRow x.id store events).strands X ∧ ActsKept x X := by
+              m₂.strands = setL (m.afterStampedRow x.id store events stamp).strands X ∧ ActsKept x X := by
             subst hw
             simp only [applyControl] at raw
             repeat' split at raw
@@ -301,13 +302,13 @@ theorem own_frames_at (noTail : ∀ {st f callers store events entry args rel},
           exact keep hs kept
       | input dest next => exact keep (ReplaySteps.input_strands raw) (.top frames rfl rfl rfl)
       | endExecution fn args status =>
-        have hs : m₂.strands = (m.afterRow x.id store events).strands := by
+        have hs : m₂.strands = (m.afterStampedRow x.id store events stamp).strands := by
           simp only [applyControl] at raw
           split at raw
           · cases raw
           · cases raw
             simp only [Strands.setCounts_strands, Machine.emit_strands]
-        exact from_same (hs.trans (Machine.afterRow_strands _ _ _ _))
+        exact from_same (hs.trans (Machine.afterStampedRow_strands _ _ _ _ _))
 
 /-- The history-wide hypotheses imply the two exclusions at the chosen strand. -/
 theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},

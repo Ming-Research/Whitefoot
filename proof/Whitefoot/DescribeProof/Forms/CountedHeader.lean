@@ -402,7 +402,7 @@ theorem Here.loop_tests (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   obtain ⟨pi, is, read⟩ := h.loop_read kind
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow (h.after_start (by omega)) premises.static expressions writes read
   obtain ⟨_, _, _, x, _, _, one⟩ := counted_shape (stmt_derived premises.reads h.mem h.stands) kind
   obtain ⟨⟨binder, upper⟩, atx, atu⟩ := h.header_named premises two kind one
   obtain ⟨vx, atx⟩ := Option.isSome_iff_exists.1 atx

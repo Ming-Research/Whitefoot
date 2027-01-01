@@ -664,7 +664,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         exact (h.keeps ((Keeps.emit _ _ _ fun k hk => spares_of_still (StepWalk.stillExit _ _ k hk)).trans
           (Keeps.dropActivation _ _))).install tail
   row := by
-    intro a r code t evs ctl y h ok _
+    intro a r code t evs ctl y stamp h ok _
     refine ⟨h.consts.trans ?_, h.before, ?_, fun s => ?_⟩
     · intro x
       simp only [Machine.noteClaims_store, Machine.emit_store]
@@ -673,8 +673,12 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       simp only [Machine.noteClaims_strands, Machine.emit_strands]
     · refine Spares.claims (Spares.emit (m := { a with store := t }) ?_ (h.clean s)) _
       intro k hk
-      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
-      exact execRow_spares r code ok (fun _ h => absurd h List.not_mem_nil) e he
+      rcases List.mem_append.mp hk with row | boundary
+      · obtain ⟨e, he, rfl⟩ := List.mem_map.mp row
+        have safe := execRow_spares r code ok (fun _ h => absurd h List.not_mem_nil) e he
+        cases e <;> exact safe
+      · obtain ⟨b, _, rfl⟩ := List.mem_map.mp boundary
+        exact True.intro
   set := by
     intro a m x st h _ _ owes _ admitted _ _ _
     refine h.install ?_

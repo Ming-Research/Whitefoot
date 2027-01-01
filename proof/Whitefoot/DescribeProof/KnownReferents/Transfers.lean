@@ -26,7 +26,7 @@ open StateProof.Extend hiding Plain
 variable {σ : StateSetting} {F : Fixes}
 
 theorem good_quiet (S : F.Sound) {st T : State σ} (g : Good F st) (q : Quiet st T)
-    (s : Stores (fun r => ¬ F.Whole r) st T) : Good F T := g.same S (same_quiet q) (s.clear g.clear)
+    (s : Stores (TargetClear fun r => ¬ F.Whole r) st T) : Good F T := g.same S (same_quiet q) (s.clear g.clear)
 
 /-- What `Good` says holds after the reads of measures. -/
 theorem good_measures (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) :
