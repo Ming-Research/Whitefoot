@@ -426,4 +426,82 @@ fn main() -> status: std::process::ExitStatus pure {
     "    } else {\n      set x = i;"
     "    } else {\n      set x = b;")
 
+/-- The name p is reassigned, but saved continues to select its original
+referent at a local invariant and on both visits through the loop body. -/
+private def savedAlias := "fn probe(p: &u64) -> result: u64 reads(p) {
+  let saved = &p^;
+  let one = 1_u64;
+  set p = &one;
+  invariant kept: saved^ == saved^;
+  for (
+    i in 0_u64..2_u64,
+    invariant again: saved^ == saved^
+  ) {
+    let seen = saved^;
+  }
+  return saved^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let five = 5_u64;
+  let answer = probe(p: &five);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+/-- Check the guards of ClauseSelections and SelectsRoot on the state
+before the clause is read, including the intermediate header state. -/
+private def aliasRead {σ : StateSetting} (s : State σ) (names : List String) (uses : List ReadUse) :
+    List String := Id.run do
+  let m := (s.valuesFor names (fun _ => none) (some uses)).2
+  unless uses.any (fun u => u.root == "saved" && u.selection == some false &&
+      (u.mapped m).isSome && (m.length u.root).isNone) do
+    return ["no mapped selection of saved without a length"]
+  let some holder := s.names.lookup "saved" | return ["no saved binding"]
+  let some ver := s.rootVer holder | return ["no saved version"]
+  let [t] := s.targetsOf s.nodes.length ver | return ["saved has no unique target"]
+  unless t.path.isEmpty && t.root == referentName "p" do return ["saved lost its original target"]
+  let some d := s.formal? t.root | return ["no formal"]
+  unless d.parameter == "p" && d.mode.isNone && d.writes.isEmpty do return ["wrong formal or writes"]
+  unless (s.rootVer t.root).isSome && s.rootVer "p" != some (entryVerName "p") do
+    return ["missing referent or unchanged parameter"]
+  return []
+
+private def aliasChecks (text : String) : List String := Id.run do
+  let some tree := treeOf text | return ["no alias tree"]
+  let some f := (readSource tree).fns.find? (·.name == "probe") | return ["no probe"]
+  unless rebindsRoot f (fnPositions f) "p" do return ["no reassignment"]
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let mut found := []
+  let mut bad := []
+  for q in SymCode.order c do
+    if q.fn != f.name then continue
+    match SymCode.into c q with
+    | .invariant p acts inv _ =>
+      let some st := states.lookup p | return ["no invariant predecessor"]
+      let a := st.applyAll acts
+      let some r := a.names.lookup "saved" | return ["no alias at invariant"]
+      unless (referentAt f q.pos r).isNone && (referentAt f q.pos "p").isNone do
+        return ["source follows a rebound parameter"]
+      found := "local" :: found
+      bad := bad ++ (aliasRead a (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses).map ("local " ++ ·)
+    | .header p acts h =>
+      let some st := states.lookup p | return ["no header predecessor"]
+      if (SymCode.nextInputs c q).isEmpty then return ["no back edge"]
+      let a := headerValues _ srcDerives (st.applyAll acts) h
+      found := "header" :: found
+      bad := bad ++ (aliasRead a (h.stated.flatMap Stated.names).eraseDups
+        (h.stated.flatMap Stated.readUses)).map ("header " ++ ·)
+    | _ => pure ()
+  unless found.contains "local" && found.contains "header" do return ["missing clause"]
+  let visits := (machines { source := readSource tree, params := params }).filter fun m =>
+    m.strands.any fun strand => strand.frames.head?.any fun frame =>
+      frame.point.fn == f.name && frame.point.pos == [4, 0, 0]
+  unless visits.length == 2 do return [s!"loop body visited {visits.length} times"]
+  return bad
+
+#eval report (judged "saved alias" savedAlias {} ++ problems "saved alias" savedAlias ++
+  aliasChecks savedAlias ++ if endHolds savedAlias "answer" [1] 5 then [] else ["saved did not return five"])
+
 end JoinReadsTesting

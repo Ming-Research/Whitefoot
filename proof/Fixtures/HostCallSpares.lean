@@ -198,4 +198,26 @@ example {σ : RelSetting} (ty : σ.Ty) (a b : Place) (old : Owned) (different : 
     have eq : Held.ref b [] = Held.ref a [] := Option.some.inj bad
     exact different (Held.ref.inj eq).1.symm
 
+-- Two alternatives of one read-only argument agree on owned arguments
+-- and contribute no writes. Membership still distinguishes the choice.
+example {σ : StateSetting} (ty : σ.Ty) (sig : EntrySig σ)
+    (params : sig.params = [("p", ty, true)]) (plain : sig.ranges = [])
+    (reads : σ.rowWrites sig.fn = []) (a b : Place) (different : a ≠ b) :
+    let ps := fun p : Place => ([⟨"p", p.root, .ref p [], ty⟩] : List (RootEntry σ.toRelSetting))
+    HostPassed σ sig [] [] (ps a) [] ∧ HostPassed σ sig [] [] (ps b) [] ∧
+      HostReferencesIn (ps a) [.ref a []] ∧ ¬ HostReferencesIn (ps a) [.ref b []] := by
+  intro ps
+  have passes (p : Place) : HostPassed σ sig [] [] (ps p) [] := by
+    refine ⟨params.symm, ?_, rfl, ?_, rfl⟩
+    · intro e mem
+      obtain rfl := List.mem_singleton.mp mem
+      rw [plain]
+      rfl
+    · rw [reads]
+      rfl
+  refine ⟨passes a, passes b, ?_, fun h => ?_⟩
+  · exact (show DescribeProof.HostReferencesAt (ps a) [.ref a []] from fun _ _ found _ => found).mem
+  · have mem := h _ List.mem_cons_self rfl
+    simp [ps, different] at mem
+
 end HostCallSpares
