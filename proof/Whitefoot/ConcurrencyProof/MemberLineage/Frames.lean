@@ -398,13 +398,81 @@ theorem Executing.discardResult {results : List Owned} {walk : Owned → List Ob
     · exact discardedResultLocal st.id f.act origin
     · exact ⟨origin, by simp⟩
 
-theorem Executing.ret (b : Option WindowBoundary) {results : List Owned}
+/-- The machine after consuming the temporary result, before publication
+or retirement. The reads are the actual ordered reads of the final test. -/
+def guardCut (w : Machine P) (s : StrandId) (a : GuardAttempt P) (reads : List Access) :=
+  ({ w with store := w.store.setRoot a.result none } : Machine P).emit s (a.resultEvents reads)
+
+theorem guardCut_roots {w : Machine P} (s : StrandId) (a : GuardAttempt P) (reads : List Access)
+    (h : Roots w.store) :
+    Roots (guardCut w s a reads).store ∧ (guardCut w s a reads).store.acts = w.store.acts := by
+  rw [guardCut, Machine.emit_store]
+  exact ⟨h.set (fun _ eq => by cases eq), rfl⟩
+
+/-- Only completed members with empty queues disappear at a retry. -/
+theorem retired_member {a : GuardAttempt P} {s : StrandId} {t : Strand P}
+    (ready : a.canRetire m s = true) (mem : t ∈ m.strands) (gone : a.child t.id = true) :
+    t.member = true ∧ t.completed = true ∧ t.pending = [] := by
+  have clean : m.strands.any a.usesPrivate = false := by
+    simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
+    exact ready.2
+  have ok : a.usesPrivate t = false := by
+    cases hit : a.usesPrivate t with
+    | false => rfl
+    | true => exact False.elim (Bool.false_ne_true (clean.symm.trans
+        (List.any_eq_true.mpr ⟨t, mem, hit⟩)))
+  simpa [GuardAttempt.usesPrivate, gone, and_assoc] using ok
+
+/-- The return that decides an attempt. This records the exact destination
+writes and the surviving caller before the two different counter updates. -/
+structure GuardReturn (env : Env) (n u : Machine P) (st : Strand P) (f : Frame P)
+    (fs : List (Frame P)) (results : List Owned) (eff : List Effect)
+    (ws : List (ActId × List WindowExtent)) (w : Machine P) (a : GuardAttempt P) : Prop where
+  active : st.attempt = some a
+  context : st.member = false
+  acts : fs.map Frame.act = a.frames.map Frame.act
+  origins : fs.map Frame.origin = a.frames.map Frame.origin
+  delivered : f.dests.any (fun d => d.root == a.result) = true
+  writes : writePairs (popped u st.id f.act) st.id st.writes
+    (if !f.dests.isEmpty then (f.dests.map st.reached).zip (results.map Held.owned) else []) = .ok w
+  decision : ∃ answer reads, evalTest st.holding (a.header.test []) w.store [] = .ok (answer, reads) ∧
+    Yields n (settleGuard env.inputs.sharedOrder eff (guardCut w st.id a reads)
+      { resumeWith st fs with windows := ws } a answer)
+
+theorem resume_cases {order : List StrandId} {ds : List Place} {w : Machine P}
+    (run : Yields n (resumeCaller order eff w st ds)) :
+    n = commit (w.setStrand st) eff ∨
+    ∃ a, st.attempt = some a ∧ st.member = false ∧
+      st.frames.map Frame.act = a.frames.map Frame.act ∧
+      st.frames.map Frame.origin = a.frames.map Frame.origin ∧
+      ds.any (fun d => d.root == a.result) = true ∧
+      ∃ answer reads, evalTest st.holding (a.header.test []) w.store [] = .ok (answer, reads) ∧
+        Yields n (settleGuard order eff (guardCut w st.id a reads) st a answer) := by
+  unfold resumeCaller at run
+  split at run
+  · rename_i a active
+    split at run
+    · rename_i test
+      simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at test
+      unfold finishGuard at run
+      split at run
+      · cases run
+      · rename_i answer reads evaluated
+        exact .inr ⟨a, active, test.1.1, test.1.2.1, test.1.2.2, test.2, answer, reads, evaluated, run⟩
+    · exact .inl run
+  · exact .inl run
+
+theorem Executing.retCases (b : Option WindowBoundary) {results : List Owned}
     (r : Executing c env last m n u st f fs (.ret results)) (openEnd : last.ended = none)
     (run : Yields n (applyControl env u (windowStrand (running st) fs (.ret results) b) f fs (.ret results) accs eff)) :
-    Advance c env last m n st.id := by
+    Advance c env last m n st.id ∨
+      ∃ g gs w a, fs = g :: gs ∧
+        GuardReturn env n u st f fs results eff (windowStrand (running st) fs (.ret results) b).windows w a ∧
+        Quiet Any st.origin [] (popped u st.id f.act) w := by
   simp only [applyControl] at run
   cases fs with
   | nil =>
+    left
     repeat' (split at run <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases run; done)
@@ -426,22 +494,37 @@ theorem Executing.ret (b : Option WindowBoundary) {results : List Owned}
     | ok w =>
       dsimp only at run
       let ws := (windowStrand (running st) (g :: gs) (.ret results) b).windows
-      have eq : n = commit (w.setStrand { resumeWith st (g :: gs) with windows := ws }) eff := by
+      have resume : Yields n (resumeCaller env.inputs.sharedOrder eff w
+          { resumeWith st (g :: gs) with windows := ws } f.dests) := by
         repeat' split at run
         all_goals first
           | (cases run; done)
           | exact run
-      refine r.pop (eff := eff) (w := w) ws (r.windowOwners b) ?_ eq
       change writePairs (popped u st.id f.act) st.id st.writes
         (if !f.dests.isEmpty then (f.dests.map st.reached).zip (results.map Held.owned)
          else []) = .ok w at hw
-      split at hw
-      · refine Quiet.writes (st := st) ?_ (ownedPairs f.dests results) hw
-        intro p hp
-        rw [r.origin]
-        exact (r.stack.head.dest p hp).redirect r.safe
-      · rw [writePairs] at hw
-        cases hw
-        exact .refl _
+      have quiet : Quiet Any st.origin [] (popped u st.id f.act) w := by
+        split at hw
+        · refine Quiet.writes (st := st) ?_ (ownedPairs f.dests results) hw
+          intro p hp
+          rw [r.origin]
+          exact (r.stack.head.dest p hp).redirect r.safe
+        · rw [writePairs] at hw
+          cases hw
+          exact .refl _
+      rcases resume_cases resume with eq | ⟨a, active, ctx, acts, origins, dest, decision⟩
+      · exact .inl (r.pop (eff := eff) (w := w) ws (r.windowOwners b) quiet eq)
+      · exact .inr ⟨g, gs, w, a, rfl, ⟨active, ctx, acts, origins, dest, hw, decision⟩, quiet⟩
+
+theorem Executing.retNoAttempt (b : Option WindowBoundary) {results : List Owned}
+    (r : Executing c env last m n u st f fs (.ret results)) (openEnd : last.ended = none)
+    (ordinary : st.attempt = none ∨ st.member = true)
+    (run : Yields n (applyControl env u (windowStrand (running st) fs (.ret results) b) f fs (.ret results) accs eff)) :
+    Advance c env last m n st.id := by
+  rcases r.retCases b openEnd run with done | ⟨_, _, _, _, _, returned, _⟩
+  · exact done
+  rcases ordinary with no | member
+  · exact False.elim (by have eq := no.symm.trans returned.active; cases eq)
+  · exact False.elim (Bool.false_ne_true (returned.context.symm.trans member))
 
 end Kernel.Lineage
