@@ -266,6 +266,14 @@ theorem empty_agree (n : Nat) (v w : Valuation)
 
 #print axioms empty_agree
 
+/-- The generated header identity used in the empty-range check is
+within the scope of the simultaneous renewal theorem. -/
+example : Histories.DirectTargets (holders.headD { name := "missing", targets := [] }) := by
+  intro l mem
+  change l ∈ [Loc.path HeaderIdentity.range] at mem
+  obtain rfl := List.mem_singleton.mp mem
+  exact .inr ⟨2, "xs", "Array<u64>", .at 0, .at 1, rfl⟩
+
 section Controls
 
 variable {σ : StateSetting} {P : Type} [BEq P] [PointReading P]

@@ -640,4 +640,69 @@ theorem headerAssignment (run : SeqRun C P T) :
 
 #print axioms headerAssignment
 
+/-- Targets whose known prefix either uses no symbols or is a direct
+slice of a binding. Different alternatives may name different roots. -/
+def DirectTargets (h : Holder T) : Prop :=
+  ∀ l ∈ h.targets, l.known.steps.flatMap StepR.syms = [] ∨
+    ∃ j x t lo hi, l = (Loc.path ⟨.binding x, [.range t lo hi]⟩).atHeader j h.name
+
+/-- One valuation supplies the renewal clause of CapturesCarried and
+HeaderLayouts at all such landings. In particular a successful layout
+retains the very same alternative that witnessed its location. -/
+theorem headerRenewals (run : SeqRun C P T) :
+    ∃ v : Machine P → Frame P → Valuation,
+      (∀ m f u g i, headerEdges run m f u g i → v u g i = v m f i) ∧
+      ∀ m f u g next rb a, Landing run.toRealized m f u g next rb a →
+        (∀ h ∈ a.holders, h.invalid = none → h.name ∈ rb → DirectTargets h) →
+        (∀ h ∈ a.holders, h.invalid = none → h.name ∈ rb →
+          (∃ w, holderSelected run.tc w u.store g.readAct h = true) →
+          holderSelected run.tc (v u g) u.store g.readAct h = true) ∧
+        ∀ rt, HeaderLayouts run.tc rb a (v u g) u.store rt g.readAct := by
+  obtain ⟨v, same, _, recover⟩ := headerAssignment run
+  refine ⟨v, same, ?_⟩
+  intro m f u g next rb a _ direct
+  have keep (h : Holder T) (mem : h ∈ a.holders) (valid : h.invalid = none) (reb : h.name ∈ rb)
+      (l : Loc T) (member : l ∈ h.targets) (held : Held) (ts : List Place) (w : Valuation)
+      (got : u.store.root? (.binding g.readAct h.name) = some held) (targets : held.targets = some ts)
+      (holds : locHolds run.tc w u.store g.readAct l ts held.base = true) :
+      locHolds run.tc (v u g) u.store g.readAct l ts held.base = true ∧
+      ∀ rt, l.knownTyped run.tc (v u g) u.store rt g.readAct =
+        l.knownTyped run.tc w u.store rt g.readAct := by
+    rcases direct h mem valid reb l member with empty | ⟨j, x, t, lo, hi, rfl⟩
+    · have agree : ∀ i ∈ l.known.steps.flatMap StepR.syms, v u g i = w i := by simp [empty]
+      refine ⟨(locHolds_congr l _ _ agree).trans holds, ?_⟩
+      intro rt
+      unfold Loc.knownTyped
+      rw [TargetIdentities.bases_congr _ _ agree]
+    · exact recover u g j h.name x t lo hi held ts w got targets holds
+  constructor
+  · rintro h mem valid reb ⟨w, selected⟩
+    unfold holderSelected at selected ⊢
+    cases got : u.store.root? (.binding g.readAct h.name) with
+    | none => simp [got] at selected
+    | some held =>
+      cases targets : held.targets with
+      | none => simp [got, targets] at selected
+      | some ts =>
+        simp only [got, targets] at selected
+        simp only [targets]
+        obtain ⟨l, member, holds⟩ := List.any_eq_true.mp selected
+        exact List.any_eq_true.mpr ⟨l, member, (keep h mem valid reb l member held ts w got targets holds).1⟩
+  · rintro rt h mem valid reb ⟨w, located⟩
+    unfold holderLocated at located ⊢
+    cases got : u.store.root? (.binding g.readAct h.name) with
+    | none => simp [got] at located
+    | some held =>
+      cases targets : held.targets with
+      | none => simp [got, targets] at located
+      | some ts =>
+        simp only [got, targets] at located
+        simp only [targets]
+        obtain ⟨l, member, both⟩ := List.any_eq_true.mp located
+        obtain ⟨holds, typed⟩ := Bool.and_eq_true_iff.mp both
+        obtain ⟨sel, layout⟩ := keep h mem valid reb l member held ts w got targets holds
+        exact List.any_eq_true.mpr ⟨l, member, Bool.and_eq_true_iff.mpr ⟨sel, (layout rt).trans typed⟩⟩
+
+#print axioms headerRenewals
+
 end Kernel.ArrivalValues.Histories
