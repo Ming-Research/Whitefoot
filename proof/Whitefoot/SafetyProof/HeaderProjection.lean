@@ -4,6 +4,8 @@ public import Whitefoot.SafetyProof.HeaderCopies
 public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.DescribeProof.SiteReturn
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.ConstantsKept
 public import Whitefoot.CallProof.RowPlaces
 public import Whitefoot.WalkSafe
 public import Whitefoot.OwnProofs.KeptSteps
@@ -284,6 +286,111 @@ theorem entryArgumentCounts {code : Started SiteCode}
 
 #print axioms entryRangeBounds
 #print axioms entryArgumentCounts
+
+section StartRanges
+
+variable {T : Type} [DecidableEq T] {code : Started SiteCode}
+  {tc : TypeCells T} {prog : OwnProgram T} {nodes : NodeMap SourcePt T} {body : Body T}
+
+private theorem entryRootFit (real : EntryRealized code tc prog nodes)
+    (constants : constantsHeld tc prog (Machine.start code).store = true)
+    {r : Root} {t : T}
+    (typed : stackRootTy prog nodes [] (Machine.start code).store r = some t) :
+    holdsFitExcept tc (Machine.start code).store t ⟨r, []⟩ [] = true := by
+  cases r with
+  | constant => exact constantsHeld_fit constants typed
+  | state | word | frozen => cases typed
+  | binding act x =>
+    change (if act = ([], 0) then nodes.caller x else none) = some t at typed
+    split at typed
+    · rename_i eq
+      subst act
+      obtain ⟨v, mem⟩ := real.typed x t typed
+      obtain ⟨u, same, fit⟩ := real.caller x v mem
+      have eq := Option.some.inj (same.symm.trans typed)
+      subst u
+      have get : (Machine.start code).store.get? (Place.binding ([], 0) x) = some (.owned v) :=
+        Machine.start_root?_of_holds (.caller mem)
+      change holdsFitExcept tc _ _ (Place.binding ([], 0) x) [] = true
+      unfold holdsFitExcept
+      rw [get]
+      exact fit
+    · cases typed
+
+/-- A selected slot witnesses every step to the storage above it. Only
+the caller's bindings and constants have a root type on the empty stack. -/
+private theorem entryStorage (real : EntryRealized code tc prog nodes)
+    (constants : constantsHeld tc prog (Machine.start code).store = true)
+    (law : LawfulCells tc) {q : Place} {t e : T} {j : Nat}
+    (addr : RowEdit.addressTy tc (Machine.start code).store
+      (stackRootTy prog nodes [] (Machine.start code).store) q = some t)
+    (slot : TargetAt tc (Machine.start code).store (stackRootTy prog nodes [] (Machine.start code).store)
+      e (q.below [Layout.slots, j])) :
+    TargetAt tc (Machine.start code).store (stackRootTy prog nodes [] (Machine.start code).store) t q := by
+  let rt := stackRootTy prog nodes [] (Machine.start code).store
+  have bound : FrameStep.Bound (Machine.start code).store := by
+    intro act name has
+    obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp has
+    exact List.contains_iff_mem.mp (Machine.start_rootExists (EntryStart.mem_of_lookup hit))
+  obtain ⟨u, declared, _⟩ := Option.bind_eq_some_iff.mp addr
+  have root : RowEdit.addressTy tc (Machine.start code).store rt ⟨q.root, []⟩ = some u := by
+    simp only [RowEdit.addressTy, rt, declared, Option.bind_some, RowEdit.route]
+  have full := TargetAt.of_fit bound root (entryRootFit real constants declared)
+  refine (full.follow law root (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) addr ?_).1
+  obtain ⟨v, got, _⟩ := slot.value
+  intro p covers
+  exact slotsReady_of_exists slot.present (.inl (by simp [Store.holds, got]))
+    p (ov_covers_trans covers (ov_covers_below q _))
+
+private theorem ordinarySlots {store : Store} {rt : Root → Option T} {base : RunBase} {es : List Place}
+    {t : T} (law : LawfulCells tc) (storage : RowEdit.storageAt tc store rt base = some t)
+    (target : TargetAt tc store rt t base) (plain : tc.keyed t ≠ true) :
+    EntrySlots store base es := by
+  obtain ⟨_, flags, _, elem⟩ := RowEdit.storage_facts storage
+  obtain ⟨np, nh⟩ := Bool.or_eq_false_iff.mp flags
+  obtain ⟨heap, tag, ps, get, fit⟩ := target.aggregate np nh
+  have shape := (storage_fit_except (ex := []) fit rfl elem).1.resolve_left plain
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, eq⟩ := window_form shape
+  rw [eq] at get
+  have desc : ∃ n head cap, descriptor store base = some (n, head, cap) := by
+    unfold descriptor wordAt
+    simp only [ov_get_below get]
+    exact ⟨_, _, _, rfl⟩
+  obtain ⟨_, _, _, desc⟩ := desc
+  exact EntrySlots.ofStorage law storage target desc
+
+/-- Empty ranges need no descriptor. For nonempty ranges only a keyed
+storage still needs the evidence for its selection by keys. -/
+theorem entryRangesOfKeys (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+    (constants : constantsHeld tc prog (Machine.start code).store = true) (law : LawfulCells tc)
+    (keyed : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ base es keys,
+      (y, Held.range base es keys) ∈ (Code.entryStart code).args → es ≠ [] →
+      ∀ u, RowEdit.storageAt tc (Machine.start code).store
+        (stackRootTy prog nodes [] (Machine.start code).store) base = some u →
+      tc.keyed u = true → EntrySlots (Machine.start code).store base es) :
+    DescribeProof.StoreCounts (Machine.start code).store := by
+  refine entryRangeBounds real first ?_
+  intro y t param base es keys direct placed
+  by_cases empty : es = []
+  · subst es
+    exact .inr ⟨[], by decide, List.nil_subset _⟩
+  have valid : RowEdit.selectionTyped tc (Machine.start code).store
+      (stackRootTy prog nodes [] (Machine.start code).store) t (.elems base es) = true := by
+    rcases Bool.or_eq_true_iff.mp placed with valid | other
+    · exact valid
+    · simpa only [RowEdit.selectionPlaced, Bool.or_false] using (Bool.and_eq_true_iff.mp other).2
+  obtain ⟨u, storage, _⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp valid).1
+  by_cases map : tc.keyed u = true
+  · exact keyed y t param base es keys direct empty u storage map
+  obtain ⟨ok, _, _, targets⟩ := ((real.args body first).values.reference y t param _ direct).1
+  obtain ⟨q, mem⟩ := List.exists_mem_of_ne_nil es empty
+  obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 q mem
+  exact ordinarySlots law storage
+    (entryStorage real constants law (RowEdit.storage_facts storage).1 (targets _ mem)) map
+
+#print axioms entryRangesOfKeys
+
+end StartRanges
 
 /-- A range longer than any previously stored range. This excludes
 copies and subranges, even under another name or in a new activation. -/
