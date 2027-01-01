@@ -1055,24 +1055,28 @@ theorem counterEntry {R : Reader} {src : SourceProgram} (accepts : R.Accepts src
 
 #print axioms counterEntry
 
-/-- Transfer reachability using only non-exit edges at the listed source points. -/
-theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+private theorem liveBy {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
     (src : Source) (fn : SourceFn)
-    (rows : ∀ pt ∈ fnPoints fn, ∀ a ∈ symEdgesOf prm left src fn pt, a.exit.isSome = false →
+    (P : SymEdge σ → SymEdge τ → Prop)
+    (rows : ∀ pt ∈ fnPoints fn, pt ∈ reachable (entryOf fn) (fnEdges prm right src fn).2 →
+      ∀ a ∈ symEdgesOf prm left src fn pt, a.exit.isSome = false →
       ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
-        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome)
+        b.src = a.src ∧ b.dst = a.dst ∧ P a b)
     {e : SymEdge σ} (live : e ∈ liveEdges prm left src fn) :
     ∃ b ∈ liveEdges prm right src fn,
-      b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome := by
+      b.src = e.src ∧ b.dst = e.dst ∧ P e b := by
   let seen := fun pt => (reachable (entryOf fn) (fnEdges prm right src fn).2).contains pt = true
   have transfer : ∀ a ∈ (fnEdges prm left src fn).2, seen a.src →
       ∃ b ∈ liveEdges prm right src fn,
-        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome := by
+        b.src = a.src ∧ b.dst = a.dst ∧ P a b := by
     intro a mem reached
     rw [fnEdges_eq] at mem
     obtain ⟨listed, stays⟩ := List.mem_filter.mp mem
     obtain ⟨pt, point, atRow⟩ := List.mem_flatMap.mp listed
-    obtain ⟨b, present, keep, same, rest⟩ := rows pt point a atRow (by simpa using stays)
+    have origin : a.src = pt := ((symEdges_fine prm left src).2.1 a atRow).1
+    have here : seen pt := by rw [← origin]; exact reached
+    obtain ⟨b, present, keep, same, rest⟩ :=
+      rows pt point (List.contains_iff_mem.mp here) a atRow (by simpa using stays)
     refine ⟨b, List.mem_filter.mpr ⟨?_, ?_⟩, same, rest⟩
     · rw [fnEdges_eq]
       exact List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨pt, point, present⟩, by simp [keep]⟩
@@ -1089,6 +1093,59 @@ theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStat
       exact DescribeProof.SiteResume.reached_point prm right src fn (.inl (List.mem_singleton.mp mem))
   obtain ⟨mem, reached⟩ := List.mem_filter.mp live
   exact transfer e mem (preserved e.src (List.contains_iff_mem.mp reached))
+
+/-- The induction supplies an ordinary edge at every remaining row and handles loop control. -/
+theorem acceptedTransfer {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} (listed : fn ∈ (R.source src).fns) {σ : StateSetting} (left : SourceStateParams σ) :
+    let prm := R.params src
+    let source := R.source src
+    let right := R.stateParams src
+    (∀ pt ∈ fnPoints fn, ∀ s, stmtAt fn.body pt.pos = some s →
+      ¬ (s.stmt.prod = "for_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 2 ∨ pt.phase = 3)) →
+      ¬ ((s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+        ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+        (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0)) →
+      ∀ ordinary ∈ symEdgesOf prm right source fn pt,
+      ∀ a ∈ symEdgesOf prm left source fn pt, a.exit.isSome = false →
+        ∃ b ∈ symEdgesOf prm right source fn pt, b.exit.isSome = false ∧
+          b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed) →
+    ∀ e ∈ liveEdges prm left source fn, ∃ b ∈ liveEdges prm right source fn,
+      b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome ∧ b.passed = e.passed := by
+  intro prm source right rows e live
+  refine liveBy prm left right source fn
+    (fun a b => b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed) ?_ live
+  intro pt point reached a mem stays
+  have names : pt.fn = fn.name ∧ pt.caller = none := by
+    obtain ⟨pos, _, phases⟩ := List.mem_flatMap.mp point
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp phases
+    exact ⟨rfl, rfl⟩
+  cases atRow : stmtAt fn.body pt.pos with
+  | none => simp [symEdgesOf, atRow] at mem
+  | some s =>
+    by_cases counted : s.stmt.prod = "for_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 2 ∨ pt.phase = 3)
+    · rcases counted with ⟨kind, initial | later⟩
+      · exact counterEntry accepts reads listed names.1 names.2 reached atRow kind initial left mem
+      · exact counterRows prm left right source fn reads pt atRow kind later mem
+    by_cases control : (s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+        ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+        (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0)
+    · exact controlRows prm left right source fn pt atRow control mem
+    obtain ⟨b, present⟩ := acceptedRows accepts reads listed names.1 names.2 reached
+    exact rows pt point s atRow counted control b present a mem stays
+
+#print axioms acceptedTransfer
+
+/-- Transfer reachability using only non-exit edges at the listed source points. -/
+theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn)
+    (rows : ∀ pt ∈ fnPoints fn, ∀ a ∈ symEdgesOf prm left src fn pt, a.exit.isSome = false →
+      ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm left src fn) :
+    ∃ b ∈ liveEdges prm right src fn,
+      b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome := by
+  exact liveBy prm left right src fn (fun a b => b.k = a.k ∧ b.call.isSome = a.call.isSome)
+    (fun pt point _ => rows pt point) live
 
 #print axioms liveTransfer
 
