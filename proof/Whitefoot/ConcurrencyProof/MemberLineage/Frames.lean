@@ -632,45 +632,112 @@ structure GuardReturn (env : Env) (n u : Machine P) (st : Strand P) (f : Frame P
     Yields n (settleGuard env.inputs.sharedOrder eff (guardCut w st.id a reads)
       { resumeWith st fs with windows := ws } a answer)
 
+/-- Publishing the guard result pops the callee without moving the
+caller's window entries or changing any other strand's stack. -/
+theorem Executing.publish {g : Frame P} {v : Machine P}
+    (r : Executing c env last m n u st f (g :: fs) ctl)
+    (ctx : st.member = false) (ws : List (ActId × List WindowExtent))
+    (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
+    (strands : v.strands = m.strands) (keys : v.members = m.members)
+    (counts : ∀ x, v.counts x = m.counts x) (roots : Roots v.store)
+    (acts : v.store.acts = (m.store.dropActivation f.act).acts)
+    (ro : Bool)
+    (eq : n = commit (v.setStrand { resumeWith st (g :: fs) with windows := ws,
+      attempt := none, readOnly := ro }) eff) : State c env last n := by
+  let t := { resumeWith st (g :: fs) with windows := ws, attempt := none, readOnly := ro }
+  have upd : Update m n t [] := by
+    refine ⟨?_, r.turn.present, by simp⟩
+    rw [eq]
+    simp only [commit, Machine.setStrand, strands, List.append_nil, t]
+  have same : ∀ x, n.counts x = m.counts x := by
+    intro x
+    rw [eq]
+    exact counts x
+  have growth := upd.growth (fun x => by simp [same]) (fun x => by simp [same])
+  have keep : ∀ a, a ≠ f.act → (a ∈ m.store.acts ↔ a ∈ n.store.acts) := by
+    intro a ne
+    rw [eq]
+    change _ ↔ a ∈ v.store.acts
+    simp [acts, Store.dropActivation, ne]
+  have stack := r.stack.pop growth (fun a ne => (keep a ne).mp)
+  have h := (r.turn.ok.resumed r.turn.live growth stack).withWindows ws
+    (fun e he => growth.owner (owners e he))
+  have here : Sound n t :=
+    ⟨h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty, h.stack,
+      h.draining, h.finished, h.pending, h.host, h.atomic, h.joining⟩
+  refine r.turn.afterReturn ctx (Retained.all (v := m) rfl rfl (fun _ => rfl)) upd rfl ctx
+    (by rw [eq]; exact keys) same (by rw [eq]; exact roots) here ?_
+  intro y get diff
+  exact (r.turn.state.sound y get).move growth fun _ =>
+    survivesPop r.stack.head.act r.turn.present ⟨_, get⟩ diff keep
+
 /-- Reduce the lineage invariant at an actual deciding return to the
 strand-local obligations. No trace or access independence is needed
 to account for keys, counts, or waiting parents. -/
-theorem Executing.guardState {results : List Owned} {ws : List (ActId × List WindowExtent)}
+theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (ActId × List WindowExtent)}
     {w : Machine P} {a : GuardAttempt P}
-    (r : Executing c env last m n u st f fs (.ret results))
-    (returned : GuardReturn env n u st f fs results eff ws w a)
+    (r : Executing c env last m n u st f (g :: fs) (.ret results))
+    (returned : GuardReturn env n u st f (g :: fs) results eff ws w a)
     (q : Quiet Any st.origin [] (popped u st.id f.act) w)
-    (sound : ∀ y : Strand P, n.strand? y.id = some y → Sound n y) :
+    (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
+    (retrySound : ∀ answer reads,
+      evalTest st.holding (a.header.test []) w.store [] = .ok (answer, reads) →
+      a.canRetire (guardCut w st.id a reads) st.id = true →
+      n = commit ((a.retire (guardCut w st.id a reads)).setStrand
+        { resumeWith st a.frames with
+          windows := ws
+          attempt := none
+          mode := .atomic a.target a.header [] a.entry
+          holding := []
+          readOnly := false
+          waitStates := if answer then none else some (guardStates (guardCut w st.id a reads) st.holding)
+          waitTurn := if answer then some (guardCut w st.id a reads).shared else none }) eff →
+      ∀ y : Strand P, n.strand? y.id = some y → Sound n y) :
     State c env last n := by
   have first : Quiet Any st.origin [] m (u.emit st.id (activationEnd u f.act)) :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _ (.inl (r.stack.head.origin.trans r.origin.symm))))
   have roots := (q.store ((first.store r.turn.state.roots).1.drop f.act)).1
-  obtain ⟨answer, reads, _, run⟩ := returned.decision
+  obtain ⟨answer, reads, evaluated, run⟩ := returned.decision
   let v := guardCut w st.id a reads
   have valid : Roots v.store := (guardCut_roots st.id a reads roots).1
-  have all : Retained m v (fun _ => True) := by
-    apply Retained.all
-    · rw [show v.strands = w.strands by unfold v guardCut; rw [Machine.emit_strands]]
-      exact q.strands.trans first.strands
-    · suffices v.members = w.members from this.trans (q.members.trans first.members)
-      unfold v guardCut Machine.emit
-      split <;> rfl
-    · intro x
-      suffices v.counts x = w.counts x from this.trans ((q.count x).trans (first.count x))
-      unfold v guardCut Machine.emit
-      split <;> rfl
+  have strands : v.strands = m.strands := by
+    unfold v guardCut
+    rw [Machine.emit_strands]
+    exact q.strands.trans first.strands
+  have keys : v.members = m.members := by
+    suffices v.members = w.members from this.trans (q.members.trans first.members)
+    unfold v guardCut Machine.emit
+    split <;> rfl
+  have counts : ∀ x, v.counts x = m.counts x := by
+    intro x
+    suffices v.counts x = w.counts x from this.trans ((q.count x).trans (first.count x))
+    unfold v guardCut Machine.emit
+    split <;> rfl
   simp only [settleGuard] at run
   split at run
-  · have success : Retained m (v.emit st.id (a.header.effects a.target)) (fun _ => True) := by
+  · simp only [Yields] at run
+    refine r.publish returned.context ws owners ?_ ?_ ?_ ?_ ?_ a.header.readOnly run
+    · rw [Machine.emit_strands]
+      exact strands
+    · change (v.emit st.id (a.header.effects a.target)).members = _
       unfold Machine.emit
-      split <;> exact all
-    simp only [Yields] at run
-    exact r.turn.installReturn returned.context success (by rw [Machine.emit_store]; exact valid)
-      run rfl returned.context sound
+      split <;> exact keys
+    · intro x
+      change (v.emit st.id (a.header.effects a.target)).counts x = _
+      unfold Machine.emit
+      split <;> exact counts x
+    · rw [Machine.emit_store]
+      exact valid
+    · rw [Machine.emit_store, (guardCut_roots st.id a reads roots).2,
+        (q.store ((first.store r.turn.state.roots).1.drop f.act)).2]
+      change ((u.emit st.id (activationEnd u f.act)).store.dropActivation f.act).acts = _
+      simp only [Store.dropActivation, (first.store r.turn.state.roots).2]
   · split at run
     · rename_i ready
       simp only [Yields] at run
-      exact r.turn.installReturn returned.context (all.retry ready) valid run rfl returned.context sound
+      have all := Retained.all strands keys counts
+      exact r.turn.installReturn returned.context (all.retry ready) valid run rfl returned.context
+        (retrySound answer reads evaluated ready run)
     · cases run
 
 theorem resume_cases {order : List StrandId} {ds : List Place} {w : Machine P}
