@@ -890,6 +890,59 @@ theorem continuationTable {R : Reader} {src : SourceProgram} (read : R.Reads src
 
 #print axioms continuationTable
 
+private theorem plainEdge {σ τ : StateSetting} {fn : SourceFn} {pt : SourcePt} {k : Nat}
+    {next : Option Arrival} {xs : List (Act σ)} (ys : List (Act τ)) {a : SymEdge σ}
+    (mem : a ∈ mkEdge fn pt [] k next xs none []) :
+    ∃ b ∈ mkEdge fn pt [] k next ys none [], b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, listed, rfl⟩ := List.mem_map.mp mem
+  exact ⟨_, List.mem_map.mpr ⟨((pos, phase), passed), listed, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem plainBranch {σ τ : StateSetting} {fn : SourceFn} {pt : SourcePt}
+    {go stop : Option Arrival} {xs zs : List (Act σ)} (ys ws : List (Act τ)) {a : SymEdge σ}
+    (mem : a ∈ mkEdge fn pt [] 0 go xs none [] ++ mkEdge fn pt [] 1 stop zs none []) :
+    ∃ b ∈ mkEdge fn pt [] 0 go ys none [] ++ mkEdge fn pt [] 1 stop ws none [], b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
+  rcases List.mem_append.mp mem with inside | outside
+  · obtain ⟨b, used, same⟩ := plainEdge ys inside
+    exact ⟨b, List.mem_append_left _ used, same⟩
+  · obtain ⟨b, used, same⟩ := plainEdge ws outside
+    exact ⟨b, List.mem_append_right _ used, same⟩
+
+/-- Both guard alternatives and the counted update keep their actual destinations and passes. -/
+theorem counterRows {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn) {bound : List (String × Owned)}
+    (reads : StateReading src prm right bound) (pt : SourcePt) {s : Tree}
+    (atRow : stmtAt fn.body pt.pos = some s) (kind : s.stmt.prod = "for_stmt")
+    (phase : pt.phase = 2 ∨ pt.phase = 3)
+    {a : SymEdge σ} (mem : a ∈ symEdgesOf prm left src fn pt) :
+    ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at atRow phase
+  have moved : partMove? (scopeAt fn pos) s.stmt = none := by
+    simp [partMove?, endedOwners, rowExprs, kind]
+  have test : testKind? s.stmt = none := by simp [testKind?, valueForm?, kind]
+  have listed : listStage? prm src fn.name s.stmt ph = none := by simp [listStage?, kind]
+  simp only [symEdgesOf, atRow, listed, moved] at mem ⊢
+  rcases phase with rfl | rfl
+  · have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
+    simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at mem ⊢
+    split at mem
+    · rename_i x binds
+      rw [binds]
+      exact plainBranch _ _ mem
+    · cases mem
+  · have early : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
+    simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at mem ⊢
+    split at mem
+    · rename_i x ty binds lit
+      rw [binds, reads.step]
+      exact plainEdge _ mem
+    · cases mem
+
+#print axioms counterRows
+
 /-- Transfer reachability using only non-exit edges at the listed source points. -/
 theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
     (src : Source) (fn : SourceFn)
