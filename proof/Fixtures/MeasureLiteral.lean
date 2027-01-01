@@ -446,7 +446,8 @@ theorem untyped (v : SValuation) : ¬ MeasuresTyped (setting true) (closed true 
 
 theorem no_cover (v : SValuation) : ¬ CoversUnder (setting false) (closed false true) (arrived false) v := by
   intro cov
-  let linkFact : Fact := { id := "measure len of x:measure0", cond := [],
+  let linkFact : Fact := {
+    id := "measure len of x:measure0", cond := []
     stated := .rel (.cmp .le (.name "measure len of x") (.measure (.name "x") "cap")), source := .measure }
   have mem : linkFact ∈ (closed false true).facts := List.mem_of_getElem? (i := 3) (by kernel_rfl)
   have bad := (cov.2.2.2.2 linkFact mem rfl).1 True.intro
