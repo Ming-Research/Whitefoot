@@ -2104,6 +2104,7 @@ public import Whitefoot.StatementRow
 public import Whitefoot.SourceRowTells
 public import Whitefoot.StatementListed
 public import Whitefoot.StatementTells
+public import Whitefoot.StatementAtLaunch
 public import Whitefoot.OperandOrdered
 public import Whitefoot.ReferencePrefixes
 public import Whitefoot.ReferenceEdges

@@ -275,16 +275,16 @@ end Runs
 section Atom
 
 variable {Q : Type} {I : Store → Prop} {N : Place → Place} {O : Place → Prop}
-  {W : Store → Prop} {V : Held → Held} {x : MemberCtx}
+  {V : Held → Held} {x : MemberCtx}
   {p : SPos} {act : ActId}
   {now : String → Option TargetPlace} {L : List (FootAccess SitePlace)} {entry : Bool} {R : Row Q → Store → Prop}
   {s : Store}
 
 /-- An atom that gives an offset makes the read told of it. -/
 theorem offset_follows {a : Tree} {o : SiteOffset} (is : x.offsetOf p entry a = some o)
-    (told : ∀ d s, Names act [o] d → ToldBy W N O x p act now L ⟨false, d, s⟩) {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h, Follows I N V (ToldBy W N O x p act now L) (k h) s R) :
-    Follows I N V (ToldBy W N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
+    (told : ∀ d s, Names act [o] d → ToldBy I N O x p act now L ⟨false, d, s⟩) {fuel : Nat} {k : Held → Row Q}
+    (next : ∀ h, Follows I N V (ToldBy I N O x p act now L) (k h) s R) :
+    Follows I N V (ToldBy I N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
   refine .goes fun go => ?_
   obtain ⟨h, ps, seen, _, _, names⟩ := atom_seen is go
   exact .seen seen (fun d mem => told d s (names d mem)) (next h)
@@ -315,10 +315,10 @@ structure Given (I : Store → Prop) (N : Place → Place) (x : MemberCtx) (p : 
 
 theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {target : Option TargetPlace}
     {r : ResolvedPlace} (given : Given I N x p act entry now) (read : x.readFrom p t target entry = some r)
-    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold W N O x p act now L entry t)
+    (agree : PlaceWalk.PlaceAgrees x.toFnReads p t) (steps : StepsTold I N O x p act now L entry t)
     (through : ∀ u ∈ x.throughRead p t, u ∈ L) {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h, Follows I N V (ToldBy W N O x p act now L) (k h) s R) :
-    Follows I N V (ToldBy W N O x p act now L) (withRunOf x.prm x.src act (scopeAt x.f p) fuel run k) s R := by
+    (next : ∀ h, Follows I N V (ToldBy I N O x p act now L) (k h) s R) :
+    Follows I N V (ToldBy I N O x p act now L) (withRunOf x.prm x.src act (scopeAt x.f p) fuel run k) s R := by
   cases fuel with
   | zero =>
     rw [withRunOf]
@@ -342,7 +342,7 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
         -- The endpoints, once the base is known.
         have tail_ : ∀ {ss : List Tree} {q : ResolvedPlace}, last' ∈ t.kids.drop 1 →
             Agrees x.toFnReads q.ty (ss ++ [last']) → x.selectSteps p entry q (ss ++ [last']) = some r →
-            ∀ base, Follows I N V (ToldBy W N O x p act now L)
+            ∀ base, Follows I N V (ToldBy I N O x p act now L)
               (withAtom x.prm x.src act (scopeAt x.f p) n lo fun lo =>
                 withAtom x.prm x.src act (scopeAt x.f p) n hi fun hi =>
                   withRun (x.prm.subscript x.src last') base lo hi k) s R := by
@@ -370,8 +370,8 @@ theorem run_told {t : Tree} {run : RunBorrow} (is : runBorrow? t = some run) {ta
               unfold isReferentStep
               rw [shape]
             have single : ∀ {prod : String} {k' : KeyedPlace → Row Q},
-                Follows I N V (ToldBy W N O x p act now L) (k' { place := Place.binding act b }) s R →
-                Follows I N V (ToldBy W N O x p act now L)
+                Follows I N V (ToldBy I N O x p act now L) (k' { place := Place.binding act b }) s R →
+                Follows I N V (ToldBy I N O x p act now L)
                   (withPlace x.prm x.src act (scopeAt x.f p) n (.node prod [.node "pbase" [.leaf y]]) k') s R :=
               fun h => follows_whole rfl scope h
             cases above with
@@ -519,8 +519,8 @@ theorem measured_kids {prm : RowParams} {src : Source} {t b : Tree} {how : Measu
 /-- The length of a run kept in a variable is read of the variable alone. -/
 theorem captured_told {ts : List Tree} (captured : x.capturedLength p (.node "place" ts) = true)
     (through : ∀ u ∈ x.throughRead p (.node "place" ts), u ∈ L) {n : Nat} {k : Held → Row Q}
-    (next : ∀ h, Follows I N V (ToldBy W N O x p act now L) (k h) s R) :
-    Follows I N V (ToldBy W N O x p act now L)
+    (next : ∀ h, Follows I N V (ToldBy I N O x p act now L) (k h) s R) :
+    Follows I N V (ToldBy I N O x p act now L)
       (withAtom x.prm x.src act (scopeAt x.f p) (n + 1) (.node "atom" [.node "place" ts]) k) s R := by
   unfold MemberCtx.capturedLength at captured
   split at captured
@@ -579,8 +579,8 @@ theorem Given.picks (given : Given I N x p act entry now) (t : Tree) : ∃ targe
 theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act entry now)
     (plain : ∀ q, PlaceOf a q → PlaceShape q → Plain x.toFnReads p entry q) {m : Nat}
     (sub : ∀ u ∈ x.treeAccesses p m entry a, u ∈ L) {fuel : Nat} {k : Held → Row Q}
-    (next : ∀ h t, Follows I N V (ToldBy W N O x p act now L) (k h) t R) :
-    Follows I N V (ToldBy W N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
+    (next : ∀ h t, Follows I N V (ToldBy I N O x p act now L) (k h) t R) :
+    Follows I N V (ToldBy I N O x p act now L) (withAtom x.prm x.src act (scopeAt x.f p) fuel a k) s R := by
   by_cases any : AnyWrite L
   · refine (all_reads (fun _ _ => any.told _) given.keep fuel).atom ⟨fun _ _ _ => .inl fun _ _ => any.told _, ?_⟩ next
     exact fun _ _ _ _ _ _ _ => .inl fun _ _ => any.told _
@@ -651,7 +651,7 @@ theorem atom_told {a : Tree} (shape : AtomShape a) (given : Given I N x p act en
         (fun y b es keys thr got => given.unkeyed s holds _ _ _ y b es keys read thr got)
         (steps_told place below any) through go
       refine .seen seen told (.read ?_ fun h _ => next h s)
-      exact .selected _ target r entry .read (fun no => by cases no) at_ read _ (.inl rfl) selected
+      exact .selected _ target r entry .read (fun no => by cases no) at_ read _ holds selected
         (accesses _ (by rw [list]; exact List.mem_flatMap.mpr ⟨some r, candidate, List.mem_cons_self⟩))
   | @borrow o amp q place =>
     rw [atom_borrow] at sub

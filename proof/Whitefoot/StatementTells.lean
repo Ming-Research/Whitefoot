@@ -123,7 +123,7 @@ theorem place_tells {t : Tree} {use : Use} {w : Bool} (place : PlaceShape t) (gi
       (fun y b es keys thr got => given.unkeyed s holds _ _ _ y b es keys read thr got)
       (steps_told place below any) list.through go
     refine .seen seen told (next _ _ fun b u ok => ?_)
-    exact .selected t target r entry use (fun is => kind (ok is)) at_ read s (.inr holds) selected (list.some_ r candidate)
+    exact .selected t target r entry use (fun is => kind (ok is)) at_ read s holds selected (list.some_ r candidate)
 
 theorem argument_kept {ck : List Tree} {label : Option String} {a : Tree} (arg : (label, a) ∈ callArgs ck)
     (atom : a.prod = "atom") (kept : x.passes p a = false) : ∃ n, Evaluated x p a n (.node "call" ck) := by

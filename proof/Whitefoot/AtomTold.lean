@@ -26,8 +26,9 @@ open FormedRows (AtomShape PlaceShape StepShape)
 
 /-- An access of a row that the list `L` tells, or one of a place that `O` holds
 of, which needs no entry. `now` is what each reference variable refers to. A
-place is selected from the store of the access, or from one where `W` holds: an
-assignment writes its place after the value it displaces is put aside. -/
+place is selected from a store where `W` holds, which may be one before that of
+the access: an assignment writes its place after the value it displaces is put
+aside. -/
 inductive ToldBy (W : Store → Prop) (N : Place → Place) (O : Place → Prop) (x : MemberCtx) (p : SPos) (act : ActId)
     (now : String → Option TargetPlace) (L : List (FootAccess SitePlace)) (a : Act) : Prop
   | own (is : O a.place)
@@ -40,7 +41,7 @@ inductive ToldBy (W : Store → Prop) (N : Place → Place) (O : Place → Prop)
       (listed : { x.access q .write (whole x.toFnReads r) with defines := true } ∈ L) (is : a.place = Place.binding act r)
   | selected (t : Tree) (target : Option TargetPlace) (r : ResolvedPlace) (entry : Bool) (use : Use)
       (kind : a.writes = true → use.writes = true) (at_ : ∀ b, through? x.f p t = some b → target = now b)
-      (read : x.readFrom p t target entry = some r) (from_ : Store) (when_ : from_ = a.store ∨ W from_)
+      (read : x.readFrom p t target entry = some r) (from_ : Store) (earlier : W from_)
       (selected : Nonempty (Selected (fun d => from_.get? (N d)) x.toFnReads p act t target r a.place))
       (listed : x.access p use r ∈ L)
 

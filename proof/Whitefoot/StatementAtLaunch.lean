@@ -1,0 +1,346 @@
+module
+
+public import Whitefoot.AtomTold
+public import Whitefoot.OperandAtLaunch
+
+/-!
+# A statement's accesses at the chosen launch (PAR-1, PAR-2)
+
+`ToldBy` says which entry of a list tells an access of a statement's row.
+`told_at_launch` concludes that the entry covers the place accessed, where the
+launch's reading has the member's values (`values`) and each place begins as it
+stood at the launch (`StartHeld`). An entry of an accumulated cell stands for the
+whole cell. A row selects a place before it consumes or writes, or after it has
+consumed: what a reference or an offset holds is the same in the store that the
+row started with (`Later`).
+-/
+
+@[expose] public section
+
+
+namespace Kernel.RowRuns
+
+open PlaceWalk
+
+/-! ## The stores of a row that has consumed values -/
+
+/-- A held value with no part: a reference or a number. -/
+def Scalar : Held → Prop
+  | .owned (.int ..) => True
+  | .owned _ => False
+  | _ => True
+
+/-- The references and numbers that the store `t` holds were there in `u`. -/
+def Later (u t : Store) : Prop := ∀ r h, Scalar h → t.root? r = some h → u.root? r = some h
+
+theorem Later.refl (u : Store) : Later u u := fun _ _ _ got => got
+
+theorem set_parts {v v' : Owned} {path : Path} {w : Option Owned} (is : v.setAt path w = some v') :
+    ¬ Scalar (.owned v') := by
+  cases v' with
+  | int b g n =>
+    exfalso
+    have keyed : ∀ (s : Sparse) (i : Nat) (w : Option Owned), s.set? i w ≠ some (.int b g n) := by
+      intro s i w is
+      obtain ⟨_, _, no⟩ := Option.map_eq_some_iff.mp (show (Sparse.pack s.numbers i w).map _ = _ from is)
+      cases no
+    have agg : ∀ (h : Bool) (t : Nat) (o : Option Parts), o.map (Owned.agg h t) ≠ some (.int b g n) := by
+      intro h t o is
+      obtain ⟨_, _, no⟩ := Option.map_eq_some_iff.mp is
+      cases no
+    unfold Owned.setAt at is
+    repeat' split at is
+    all_goals first
+      | cases is
+      | exact agg _ _ _ is
+      | exact keyed _ _ _ is
+  | _ => exact fun no => no
+
+/-- A consumption leaves no reference or number that was not there. -/
+theorem Later.consume {u s t : Store} {d : Place} (h : Later u s) (put : s.put d none = some t) : Later u t := by
+  intro r w scalar got
+  have at_ : ∀ z : Option Held, (∀ w, z = some w → ¬ Scalar w) → t = s.setRoot d.root z → s.root? r = some w := by
+    intro z none_ is
+    subst is
+    by_cases same : r = d.root
+    · subst same
+      rw [Store.root?_setRoot_self] at got
+      exact (none_ w got scalar).elim
+    · rwa [Store.root?_setRoot_other _ _ same] at got
+  refine h r w scalar ?_
+  unfold Store.put at put
+  split at put
+  · exact at_ none (fun _ no => by cases no) (Option.some.inj put).symm
+  · split at put
+    · obtain ⟨v, is, eq⟩ := Option.map_eq_some_iff.mp put
+      refine at_ (some (.owned v)) (fun w eq => ?_) eq.symm
+      cases eq
+      exact set_parts is
+    · rename_i no
+      cases no
+    · cases put
+
+theorem get_whole {s : Store} {p : Place} (whole : p.path = []) : s.get? p = s.root? p.root := by
+  unfold Store.get?
+  rw [whole]
+
+/-! ## A place selected from a later store -/
+
+section Earlier
+
+variable {get get' : Place → Option Held} {c : FnReads} {p : SPos} {act : ActId} {t : Tree}
+  {target : Option TargetPlace} {r : ResolvedPlace} {d : Place}
+
+theorem begins_earlier (same : ∀ b h, Scalar h → get (Place.binding act b) = some h → get' (Place.binding act b) = some h)
+    {start : ResolvedPlace} {y : Sel} {first : List Place} (begins : Begins get c p act t target start y first) :
+    Begins get' c p act t target start y first := by
+  cases begins with
+  | direct b ty no found => exact .direct b ty no found
+  | referent b q ty h y by_ is got held =>
+    refine .referent b q ty h y by_ is (same b h ?_ got) held
+    cases h with
+    | owned v => exact held.elim
+    | ref => trivial
+    | range => trivial
+
+theorem valued_earlier (same : ∀ b h, Scalar h → get (Place.binding act b) = some h → get' (Place.binding act b) = some h)
+    {o : SiteOffset} {k : Nat} (valued : Valued get act o k) : Valued get' act o k := by
+  cases o with
+  | value b here =>
+    obtain ⟨z, got, is⟩ := valued
+    exact ⟨z, same b _ trivial got, is⟩
+  | _ => exact valued
+
+/-- The place is selected from the earlier store too. -/
+def Selected.earlier (S : Selected get c p act t target r d)
+    (same : ∀ b h, Scalar h → get (Place.binding act b) = some h → get' (Place.binding act b) = some h) :
+    Selected get' c p act t target r d where
+  start := S.start
+  from_ := S.from_
+  first := S.first
+  added := S.added
+  os := S.os
+  ks := S.ks
+  ds := S.ds
+  begins := begins_earlier same S.begins
+  adds := S.adds
+  count := S.count
+  values := fun i o n at_ num => valued_earlier same (S.values i o n at_ num)
+  walk := S.walk
+
+end Earlier
+
+/-! ## The entries of a statement as its view has them -/
+
+/-- The view has the entry, perhaps with another use of the same cell that still
+writes where the entry does. -/
+def Retold (L T : List (FootAccess SitePlace)) : Prop :=
+  ∀ u ∈ L, ∃ u' ∈ T, u'.place = u.place ∧ u'.own = u.own ∧ (u.use.writes = true → u'.use.writes = true) ∧
+    u'.use.cell? = u.use.cell?
+
+theorem tell_same (y : MemberCtx.Accumulation) (a : FootAccess SitePlace) :
+    (y.tell a).place = a.place ∧ (y.tell a).own = a.own ∧ (a.use.writes = true → (y.tell a).use.writes = true) ∧
+      (y.tell a).use.cell? = a.use.cell? := by
+  refine ⟨(CellsTold.tell_kept y a).2, ?_, ?_, (CellsTold.tell_kept y a).1⟩
+  · unfold MemberCtx.Accumulation.tell
+    repeat' split
+    all_goals rfl
+  · intro writes
+    unfold MemberCtx.Accumulation.tell
+    repeat' split
+    all_goals first
+      | exact writes
+      | rfl
+      | (rename_i use _ _
+         rw [use] at writes
+         cases writes)
+      | (rename_i use _
+         rw [use] at writes
+         cases writes)
+
+theorem retold_all (ys : List MemberCtx.Accumulation) : ∀ (xs : List (FootAccess SitePlace)) (u : FootAccess SitePlace),
+    u ∈ xs → ∃ u' ∈ ys.foldl (fun l y => l.map y.tell) xs, u'.place = u.place ∧ u'.own = u.own ∧
+      (u.use.writes = true → u'.use.writes = true) ∧ u'.use.cell? = u.use.cell? := by
+  induction ys with
+  | nil => exact fun _ u h => ⟨u, h, rfl, rfl, id, rfl⟩
+  | cons y ys ih =>
+    intro xs u h
+    have one := tell_same y u
+    obtain ⟨u', at_, place, own, writes, cell⟩ := ih _ (y.tell u) (List.mem_map_of_mem h)
+    exact ⟨u', at_, place.trans one.1, own.trans one.2.1, writes ∘ one.2.2.1, cell.trans one.2.2.2⟩
+
+/-- What the footprint lists of a statement is among what the reading tells of it. -/
+theorem statement_retold {x : MemberCtx} {p : SPos} {s : Tree} (stmt : x.stmt? p = some s) :
+    Retold (x.plainAccesses p s) (x.statementAccesses p) := by
+  intro u mem
+  unfold MemberCtx.statementAccesses
+  rw [stmt]
+  obtain ⟨u', at_, same⟩ := retold_all (x.accumulates p s) _ u mem
+  exact ⟨u', List.mem_append_left _ at_, same⟩
+
+/-! ## The cover -/
+
+section Launch
+
+variable {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger} {m₀ n : Machine SourcePt}
+  {f g : Frame SourcePt} {x : MemberCtx} {q : SourcePt} {st : Strand SourcePt}
+  {now : String → Option TargetPlace} {i : Nat} {own : Root → Prop} {O : Place → Prop}
+  {values : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Valuation → Prop}
+  {saved : SitePlace → Nat → SiteOffset → Nat → Prop} {L T : List (FootAccess SitePlace)} {act : ActId}
+
+/-- An entry with no step stands for its whole binding, in the activation the
+launch finds it in. -/
+theorem whole_denotes {u : FootAccess SitePlace} {q' : SitePlace} {b : String} {v : Valuation}
+    (mem : u ∈ ((c.code.launchView f.point).member i).accesses) (external : u.own = false) (place : u.place = some q')
+    (is : q'.toTargetPlace = { place := ⟨.binding b, []⟩ }) (value : values m₀ f i q' v) :
+    launchDenotes (readingWith c env history values) m₀ f i q' (Place.binding (ReferenceSelection.owner f b) b) := by
+  obtain ⟨t, fn, path, depth, here, mayHold, withheld⟩ := q'
+  cases (is : t = _)
+  refine selected_denotes (v := v) mem external place value ⟨rfl, rfl⟩ ?_
+  exact path_selected (src := c.code.base.source) (x := .one (Place.binding (ReferenceSelection.owner f b) b))
+    (y := .one (Place.binding (ReferenceSelection.owner f b) b)) (ds := []) rfl (.localRoot b) (.nil _)
+    (fun _ no => by cases no) (fun _ no => by cases no)
+
+/-- What the launch and the member's run so far owe of the entries of the
+statement that frame `g` runs. `visit` gives the member's values at the launch,
+`names` the activation of each name that the launching frame also has, and
+`start` what each place begins with. -/
+structure EntriesHeld (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger) (m₀ n : Machine SourcePt)
+    (f g : Frame SourcePt) (x : MemberCtx) (q : SourcePt) (st : Strand SourcePt) (i : Nat) (own : Root → Prop)
+    (values : Machine SourcePt → Frame SourcePt → Nat → SitePlace → Valuation → Prop)
+    (saved : SitePlace → Nat → SiteOffset → Nat → Prop) (T : List (FootAccess SitePlace)) (g' : Root → Root) : Prop where
+  at_ : g.point = q
+  ordinary : ∀ a, q.caller ≠ some (.call a)
+  viewed : ∀ u ∈ T, u ∈ ((c.code.launchView f.point).member i).accesses
+  visit : ∀ u ∈ T, ∀ q' v, u.place = some q' → FixedBefore c env history m₀ f q' v →
+    ReadHere n g q' v (saved q') → values m₀ f i q' v
+  names : ∀ b, ¬ own (g' (.binding g.act b)) → g' (.binding g.act b) = .binding (ReferenceSelection.owner f b) b
+  inner : ∀ b, x.inner.contains b = true → own (g' (.binding g.act b))
+  flat : ∀ b, (st.reached (IndependentOperand.home q g.act (Place.binding g.act b))).path = []
+  /-- A place under a binding of the member's is the member's own. -/
+  external : ∀ t target r d, Nonempty (Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act t target r d) →
+    (x.access q.pos .read r).own = true → own (d.renamed g').root
+  /-- A place of an accumulated cell lies in the cell. -/
+  cell : ∀ t target r d, Nonempty (Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act t target r d) →
+    (x.cellOf r).isSome = true → ∃ b, r.place.root = .binding b ∧
+      (d.renamed g').root = .binding (ReferenceSelection.owner f b) b
+  shared : ∀ t target r d, Nonempty (Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act t target r d) →
+    ∀ b, SiteOffset.value b q.pos ∈ r.offsets → st.reached (memberBinding g b) = memberBinding g b
+  start : ∀ t target r d (S : Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act t target r d) entry,
+    x.readFrom q.pos t target entry = some r → x.cellOf r = none → ¬ own (d.renamed g').root →
+    ∃ v, StartHeld c env history m₀ f values saved g' S v
+
+/-- **The entry that tells an access of the row covers it at the launch.** -/
+theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ n f g x q st i own values saved T g')
+    (retold : Retold L T) {a : Act}
+    (told : ToldBy (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d)) O x q.pos g.act now L a) :
+    O a.place ∨ own (a.place.renamed g').root ∨ ∃ u ∈ T, u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
+      (u.place = none ∨ ∃ q' z, u.place = some q' ∧
+        launchDenotes (readingWith c env history values) m₀ f i q' z ∧ z.covers (a.place.renamed g') = true) := by
+  refine (Classical.em (O a.place)).imp id fun foreign => (Classical.em (own (a.place.renamed g').root)).imp id fun outside => ?_
+  have root : ∀ b, a.place = Place.binding g.act b → a.place.renamed g' =
+      Place.binding (ReferenceSelection.owner f b) b := by
+    intro b is
+    rw [is] at outside ⊢
+    show (⟨g' (.binding g.act b), []⟩ : Place) = _
+    rw [H.names b outside]
+    rfl
+  -- A binding that is listed whole, at whatever statement.
+  have binding : ∀ (b : String) (u : FootAccess SitePlace) (p : SPos) (ty : Option MT), u ∈ L →
+      a.place = Place.binding g.act b → (a.writes = true → u.use.writes = true) → u.own = x.inner.contains b →
+      u.place = some (x.name p { place := ⟨.binding b, []⟩, ty := ty }) →
+      ∃ u ∈ T, u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
+        (u.place = none ∨ ∃ q' z, u.place = some q' ∧
+          launchDenotes (readingWith c env history values) m₀ f i q' z ∧ z.covers (a.place.renamed g') = true) := by
+    intro b u p ty mem is kind own_ place
+    obtain ⟨u', mem', place', own', writes, _⟩ := retold u mem
+    have external : u'.own = false := by
+      rw [own', own_]
+      cases mine : x.inner.contains b with
+      | false => rfl
+      | true => exact (outside (by rw [is]; exact H.inner b mine)).elim
+    refine ⟨u', mem', external, writes ∘ kind, .inr ⟨_, _, place'.trans place, ?_, ?_⟩⟩
+    · refine whole_denotes (b := b) (v := fun _ => 0) (H.viewed _ mem') external (place'.trans place) rfl
+        (H.visit _ mem' _ _ (place'.trans place) ?_ ?_)
+      · intro _ _ no
+        simp [MemberCtx.name] at no
+      · intro _ _ no
+        simp [MemberCtx.name] at no
+    · rw [root b is]
+      exact ov_covers_refl _
+  -- What an entry of a whole binding tells, be it of a cell or not.
+  have listed : ∀ (b : String) (use : Use) (p : SPos), x.access p use (whole x.toFnReads b) ∈ L →
+      a.place = Place.binding g.act b → (a.writes = true → (x.access p use (whole x.toFnReads b)).use.writes = true) →
+      ∃ u ∈ T, u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
+        (u.place = none ∨ ∃ q' z, u.place = some q' ∧
+          launchDenotes (readingWith c env history values) m₀ f i q' z ∧ z.covers (a.place.renamed g') = true) := by
+    intro b use p mem is kind
+    refine binding b _ p (x.tys.lookup b) mem is kind rfl ?_
+    unfold MemberCtx.access whole
+    dsimp only
+    split <;> rfl
+  have kept : ∀ (p : SPos) (use : Use) (r : ResolvedPlace), use.writes = true → (x.access p use r).use.writes = true := by
+    intro p use r writes
+    unfold MemberCtx.access
+    cases x.cellOf r with
+    | none => exact writes
+    | some j => simp [MemberCtx.otherUse, writes, Use.writes]
+  cases told with
+  | own is => exact (foreign is).elim
+  | any u mem no out kind =>
+    obtain ⟨u', mem', place, own', writes, _⟩ := retold u mem
+    exact ⟨u', mem', own'.trans out, writes ∘ kind, .inl (place.trans no)⟩
+  | binding b _ _ use kind mem is => exact listed b use q.pos mem is fun w => kept _ _ _ (kind w)
+  | declared b p mem is =>
+    refine binding b _ p (x.tys.lookup b) mem is (fun _ => kept _ _ _ rfl) rfl ?_
+    unfold MemberCtx.access whole
+    dsimp only
+    split <;> rfl
+  | selected t target r entry use kind _ read from_ earlier selected mem =>
+    obtain ⟨S₀⟩ := selected
+    have S : Selected (seenBy st n.store q g.act) x.toFnReads q.pos g.act t target r a.place := by
+      refine Selected.earlier S₀ fun b h scalar got => ?_
+      rw [get_whole (H.flat b)] at got
+      unfold seenBy
+      rw [get_whole (H.flat b)]
+      exact earlier _ _ scalar got
+    obtain ⟨u', mem', place, own', writes, _⟩ := retold _ mem
+    have external : u'.own = false := by
+      rw [own']
+      cases mine : (x.access q.pos use r).own with
+      | false => rfl
+      | true => exact (outside (H.external t target r _ ⟨S⟩ mine)).elim
+    refine ⟨u', mem', external, fun w => writes (kept _ _ _ (kind w)), .inr ?_⟩
+    cases clean : x.cellOf r with
+    | none =>
+      have name : u'.place = some (x.name q.pos r) := by
+        rw [place]
+        simp [MemberCtx.access, clean]
+      obtain ⟨v, K⟩ := H.start t target r _ S entry read clean outside
+      refine ⟨_, _, name, ?_, ov_covers_refl _⟩
+      exact selected_denotes (H.viewed _ mem') external name
+        (H.visit _ mem' _ _ name (S.fixed read K.fixed)
+          (S.reads read H.at_ H.ordinary (H.shared t target r _ ⟨S⟩) K.saved))
+        K.stands (S.at_launch g' K.origin (extended_numbers _ _ _) K.reads K.plain)
+    | some j =>
+      obtain ⟨b, base, under⟩ := H.cell t target r _ ⟨S⟩ (by rw [clean]; rfl)
+      have name : u'.place = some (x.name q.pos
+          { r with place := ⟨r.place.root, []⟩, offsets := [], current := none }) := by
+        rw [place]
+        simp [MemberCtx.access, clean]
+      refine ⟨_, Place.binding (ReferenceSelection.owner f b) b, name, ?_, ?_⟩
+      · refine whole_denotes (v := fun _ => 0) (H.viewed _ mem') external name (by simp [MemberCtx.name, base])
+          (H.visit _ mem' _ _ name ?_ ?_)
+        · intro _ _ no
+          simp [MemberCtx.name] at no
+        · intro _ _ no
+          simp [MemberCtx.name] at no
+      · simp [Place.covers, Place.binding, under]
+
+end Launch
+
+#print axioms Later.consume
+#print axioms statement_retold
+#print axioms told_at_launch
+
+end Kernel.RowRuns
