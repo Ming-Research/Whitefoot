@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.MemberLineage.Rows
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-! # Calls and returns
 
@@ -422,6 +423,66 @@ theorem retired_member {a : GuardAttempt P} {s : StrandId} {t : Strand P}
     | true => exact False.elim (Bool.false_ne_true (clean.symm.trans
         (List.any_eq_true.mpr ⟨t, mem, hit⟩)))
   simpa [GuardAttempt.usesPrivate, gone, and_assoc] using ok
+
+section Retirement
+
+variable {a : GuardAttempt P} {s x o : StrandId}
+
+/-- A retry preserves exactly the member entries outside the private
+subtree. Earlier histories still refer to the unfiltered list. -/
+theorem taken_retire {k : MemberKey} :
+    Taken (a.retire m) x k ↔ Taken m x k ∧ a.child x = false := by
+  change ((x, k) ∈ m.members.filter (fun e => !a.child e.1) ∧ k.taken = true) ↔ _
+  rw [List.mem_filter]
+  constructor
+  · rintro ⟨⟨mem, keep⟩, tk⟩
+    exact ⟨⟨mem, tk⟩, by simpa using keep⟩
+  · rintro ⟨⟨mem, tk⟩, keep⟩
+    exact ⟨⟨mem, by simp [keep]⟩, tk⟩
+
+theorem present_retire : Present (a.retire m) x ↔ Present m x ∧ a.child x = false := by
+  cases child : a.child x <;> simp [Present, StepWalk.strand_retire, child]
+
+theorem active_retire (ready : a.canRetire m s = true) :
+    Active (a.retire m) x ↔ Active m x := by
+  cases child : a.child x with
+  | false => simp [Active, StepWalk.strand_retire, child]
+  | true =>
+    have absent : ¬ Active m x := by
+      rintro ⟨t, get, live⟩
+      have gone : a.child t.id = true := by rw [foundId get, child]
+      have done := (retired_member ready (List.mem_of_find?_eq_some get) gone).2.1
+      exact Bool.false_ne_true (live.symm.trans done)
+    exact iff_of_false (by simp [Active, StepWalk.strand_retire, child]) absent
+
+theorem Owner.retire (h : Owner m s o) (outside : a.child o = false) :
+    Owner (a.retire m) s o :=
+  ⟨FrameStep.reserved_retire h.used outside, h.under,
+    fun y hy => h.longest y (present_retire.mp hy).1⟩
+
+theorem FrameAt.retire (h : FrameAt m s f) (ready : a.canRetire m x = true)
+    (kept : ∀ y ∈ f.children, a.child y = false) : FrameAt (a.retire m) s f := by
+  have outside : a.localAct f.act = false := by
+    have clean : m.store.acts.any a.localAct = false := by
+      simp only [GuardAttempt.canRetire, Bool.and_eq_true, Bool.not_eq_true'] at ready
+      exact ready.1.2
+    cases hit : a.localAct f.act with
+    | false => rfl
+    | true => exact False.elim (Bool.false_ne_true (clean.symm.trans
+        (List.any_eq_true.mpr ⟨_, h.live, hit⟩)))
+  have old : FrameStep.Allocated m f.act := by
+    unfold FrameStep.Allocated
+    rw [h.origin]
+    exact ⟨h.number, h.owner.used⟩
+  have number := (FrameStep.allocated_retire old outside).1
+  rw [h.origin] at number
+  have origin : a.child f.origin = false := by
+    simp only [GuardAttempt.localAct, Bool.or_eq_false_iff, h.origin] at outside
+    exact outside.1
+  exact ⟨h.owner.retire origin, h.origin, number, h.live, h.dest, fun y hy =>
+    ⟨present_retire.mpr ⟨(h.children y hy).1, kept y hy⟩, (h.children y hy).2⟩⟩
+
+end Retirement
 
 /-- The return that decides an attempt. This records the exact destination
 writes and the surviving caller before the two different counter updates. -/

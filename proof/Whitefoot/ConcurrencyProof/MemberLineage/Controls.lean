@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.MemberLineage.Context
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
 public import Whitefoot.ConcurrencyProof.MemberLineage.Taken
 
 /-! # The control after a successful row -/
@@ -108,18 +109,58 @@ theorem Executing.beginAtomic {obj : ObjId} {h : Atomic} {pt : P}
   rw [r.pending] at edit
   exact edit
 
-theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c env last := by
+/-- A return to the reserved guard caller. The witness keeps the original
+row and its effects, including the window boundary used for delivery. -/
+def Decides (c : C) (env : Env) (last m n : Machine P) (st : Strand P) : Prop :=
+  ∃ u f g gs results eff b w a,
+    Executing c env last m n u st f (g :: gs) (.ret results) ∧
+    GuardReturn env n u st f (g :: gs) results eff
+      (windowStrand (running st) (g :: gs) (.ret results) b).windows w a ∧
+    Quiet Any st.origin [] (popped u st.id f.act) w
+
+/-- Keep the deciding step separate until the private counters have
+either been published or returned to the saved caller. -/
+def RowOutcome (c : C) (env : Env) (last m n : Machine P) (st : Strand P) : Prop :=
+  Advance c env last m n st.id ∨ Decides c env last m n st
+
+theorem RowOutcome.ordinary (h : RowOutcome c env last m n st)
+    (plain : st.attempt = none ∨ st.member = true) : Advance c env last m n st.id := by
+  rcases h with step | ⟨_, _, _, _, _, _, _, _, _, _, ret, _⟩
+  · exact step
+  rcases plain with no | mem
+  · have bad := no.symm.trans ret.active
+    cases bad
+  · exact False.elim (Bool.false_ne_true (ret.context.symm.trans mem))
+
+theorem controls (c : C) (env : Env) (openEnd : last.ended = none) :
+    Controls c env last (RowOutcome c env last) := by
   intro m n u st f fs ctl accs eff b r run
   cases ctl with
-  | goto pt => exact r.turn.quiet r.quiet (r.go pt) run
-  | call => exact r.call run
-  | tail => exact r.tail run
-  | ret => exact r.ret b openEnd run
-  | start => exact r.start run
-  | overlap => exact r.overlap run
+  | goto pt =>
+    left
+    exact r.turn.quiet r.quiet (r.go pt) run
+  | call =>
+    left
+    exact r.call run
+  | tail =>
+    left
+    exact r.tail run
+  | ret results =>
+    rcases r.retCases b openEnd run with step | ⟨g, gs, w, a, eq, ret, quiet⟩
+    · exact .inl step
+    subst fs
+    exact .inr ⟨u, f, g, gs, results, eff, b, w, a, r, ret, quiet⟩
+  | start =>
+    left
+    exact r.start run
+  | overlap =>
+    left
+    exact r.overlap run
   | join pt =>
+    left
     exact r.turn.quiet r.quiet (r.joinMode pt f.children [] (fun _ h => h) (by simp)) run
   | joinOne dest pt =>
+    left
     simp only [applyControl] at run
     split at run
     · rename_i x found
@@ -129,6 +170,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
           (fun _ h => (List.mem_filter.mp h).1)) run
     · cases run
   | create kind walk value dest pt =>
+    left
     simp only [applyControl] at run
     split at run
     · rename_i w create
@@ -137,6 +179,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       exact r.counted q (r.go pt) { k with creations := k.creations + 1 } rfl rfl run
     · cases run
   | share obj dest pt =>
+    left
     simp only [applyControl] at run
     split at run
     · rename_i w share
@@ -144,6 +187,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       exact r.turn.quiet (r.quiet.trans q) (r.go pt) run
     · cases run
   | close handle dest pt =>
+    left
     simp only [applyControl] at run
     split at run
     · rename_i w ps close
@@ -153,8 +197,11 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       exact r.turn.quiet (r.quiet.trans q)
         (.go r.turn.ok r.frames pt (safe.append (qs := []) (by simp [Queue]))) run
     · cases run
-  | scopeExit => exact r.exit b run
+  | scopeExit =>
+    left
+    exact r.exit b run
   | atomicBegin obj h pt =>
+    left
     simp only [applyControl] at run
     split at run
     · cases run
@@ -163,16 +210,18 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
         exact r.turn.quiet (r.quiet.trans (.beginAll begin)) r.beginAtomic run
       · cases run
   | atomicEnd pt =>
+    left
     simp only [applyControl] at run
     split at run
     · rename_i w ps complete
       obtain ⟨q, safe⟩ := Quiet.complete (N := Any) (stack := (f :: fs).map Frame.act) (o := st.origin) complete
       rw [r.origin] at safe
       exact r.turn.quiet (r.quiet.trans q)
-        (.hold r.turn.ok r.frames [] false pt (fun _ => rfl)
+        (.hold r.turn.ok r.frames [] false pt st.attempt st.waitStates st.waitTurn (fun _ => rfl)
           (safe.append (qs := []) (by simp [Queue]))) run
     · cases run
   | host fn args waits dest writes pt =>
+    left
     let k := (u.counts f.origin).hostCalls
     cases waits with
     | true =>
@@ -204,6 +253,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
           · exact r.go pt
         · cases run
   | input dest pt =>
+    left
     simp only [applyControl] at run
     split at run
     · rename_i w write
@@ -214,6 +264,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       exact r.counted q (r.go pt) { k with inputs := k.inputs + 1 } rfl rfl run
     · cases run
   | endExecution =>
+    left
     simp only [applyControl] at run
     split at run
     · cases run
@@ -222,5 +273,33 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       rw [run] at live
       unfold Machine.emit at live
       split at live <;> cases live
+
+/-- The scheduler can reach a deciding return only on the row path.
+All pending, join, host and atomic-mode steps retain ordinary progress. -/
+theorem Turn.scheduledCases {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (d : Turn c env last m n st) (rows : RowsStayLocalIn c env last)
+    (sites : SitesFaithfulIn c J V den env last) (choice : PermittedChoice J V env)
+    (live : last.ended = none) (step : stepBy c env m st.id = some n) :
+    Advance c env last m n st.id ∨
+      (st.mode = .run ∧ st.pending = [] ∧ Decides c env last m n st) := by
+  by_cases decision : st.mode = .run ∧ st.pending = [] ∧ Decides c env last m n st
+  · exact .inr decision
+  left
+  refine d.dispatch rows ?_ (scheduled step)
+  intro mode pending run
+  rcases d.row rows sites choice (controls c env live) mode pending run with ordinary | ret
+  · exact ordinary
+  · exact False.elim (decision ⟨mode, pending, ret⟩)
+
+/-- In particular, every scheduled step of a member preserves the full
+lineage relation even while its caller is evaluating a guard. -/
+theorem Turn.memberAdvance {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    (d : Turn c env last m n st) (rows : RowsStayLocalIn c env last)
+    (sites : SitesFaithfulIn c J V den env last) (choice : PermittedChoice J V env)
+    (live : last.ended = none) (step : stepBy c env m st.id = some n)
+    (plain : st.attempt = none ∨ st.member = true) : Advance c env last m n st.id := by
+  rcases d.scheduledCases rows sites choice live step with ordinary | ⟨_, _, ret⟩
+  · exact ordinary
+  · exact RowOutcome.ordinary (.inr ret) plain
 
 end Kernel.Lineage
