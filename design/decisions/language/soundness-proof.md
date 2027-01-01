@@ -1144,7 +1144,7 @@ Lean identifies an invocation by the frame's installation and uninterrupted pres
 - rejected: an agent proposed storing a permanent invocation identifier in the machine; the architect rejected it for the owner, because calls, cleanup, waits and parallel members would have to carry it and the proof would have to exclude its influence on behavior.
 
 ### decision built-in-instances-must-match-standard-implementations
-Literal, operator, order and BEq instances on built-ins in the Lean model must unfold to independently synthesized standard ones; a Decidable value needs no check, as its type fixes it.
+In the Lean model an instance on library types must unfold to the library's where it has one; literal, operator, order and BEq ones need one to match; Decidable values go unchecked.
 - rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
 - rejected: an agent proposed that a Decidable value unfold to the standard one too; the architect rejected it for the owner, because four proved list decisions would be rewritten to catch no further change of meaning (data: `research/investigations/spec-proof/instance-types.md`).
 
