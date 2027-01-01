@@ -163,6 +163,7 @@ import Fixtures.MemberClauseChecks
 import Fixtures.MemberClauseCases
 import Fixtures.MemberClauses
 import Fixtures.QuotientSelection
+import Fixtures.RowDerivation
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
 import Fixtures.SiteCertificates
