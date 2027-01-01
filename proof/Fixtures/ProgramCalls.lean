@@ -577,9 +577,9 @@ local instance : DecidableEq Ty := Ty.decEq
 
 /-- Query the actual ownership body at the written ordinal, including
 the case where the binding exists and no write is recorded. -/
-def atomicSites (ro write : Bool) : Option Bool := do
+def atomicSites (ro write : Bool) (unused := false) : Option Bool := do
   let handle := if ro then "SharedRead" else "Shared"
-  let body := if write then "set v^ = 1_u64;" else ""
+  let body := if write then "set v^ = 1_u64;" else if unused then "" else "let n = v^;"
   let src := bundle ("fn main(c: " ++ handle ++ "<u64>) -> result: unit pure waits {\n" ++
     "  atomic v = &c { " ++ body ++ " }\n  return unit;\n}\n")
   let b := builtOf given src
@@ -600,10 +600,16 @@ def atomicSites (ro write : Bool) : Option Bool := do
   guard (ps.bodies.bindingSites inp pr "main" [0] 1).isNone
   let wrong := { base with handle := fun _ _ _ => if ro then .shared else .sharedRead }
   guard (ps.bodies.atomicTyping inp pr wrong).isNone
-  return (sourceRejections prm b.source ty).isEmpty == !(ro && write)
+  match sourceRejections prm b.source ty with
+  | [] => return !unused && !(ro && write)
+  | [failure] =>
+    if unused then return failure.rule == "SHARE-2" && failure.payload.startsWith "neither the guard"
+    return ro && write && failure.rule == "SHARE-2" && failure.location == sites.headD ""
+  | _ => return false
 
 #guard atomicSites false true == some true
 #guard atomicSites true false == some true
+#guard atomicSites true false true == some true
 #guard atomicSites true true == some true
 
 end
