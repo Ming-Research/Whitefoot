@@ -1,0 +1,217 @@
+import Std.Data.HashSet
+import Fixtures.HostIdentities
+import Whitefoot.Prelude.ReaderCode
+import Cases
+
+namespace Kernel.HostReplay
+open ReadProgram Prelude
+
+/-- The caller supplies the same reading and link operation used for its
+source judgments. No expectation crosses this boundary. -/
+structure Invocation where
+  id : String
+  built : Built
+  prepare : Inputs → Except String LinkedSites
+  arrange : Conformance.Arrangement
+
+structure InputValue where
+  value : Owned
+  identities : Identities := []
+
+structure Answer where
+  origin : StrandId
+  call : Nat
+  result : InputValue
+  writes : List InputValue := []
+
+structure Frozen where
+  id : String
+  reading : Modules.Program
+  arrange : Conformance.Arrangement
+  entry : List (String × InputValue)
+  schedule : Array StepSource
+  answers : Array Answer
+  order : List StrandId
+  observed : Observed SourcePt
+  exit : UInt8
+  steps : Nat
+  repeated : Nat
+
+/-- Only generation has a provider. A waiting request starts once and can
+be polled while other contexts make progress. -/
+structure Provider where
+  submit : Request SourcePt → IO Unit
+  receive : Request SourcePt → Bool → IO (Option Answer)
+
+private def unpackInput (tc : TypeCells Ty) (ids : Identities) (site : DeliverySite)
+    (ty : Ty) (v : InputValue) :=
+  restoreTyped tc ids site ty v.value v.identities
+
+private def starts (b : Built) (tc : TypeCells Ty) (c : LinkedSites)
+    (args : List (String × InputValue)) : Except String (Tracking SourcePt × Identities) := do
+  let some decl := b.callable? (Code.entry c).fn | throw "missing entry declaration"
+  unless decl.params.map Prod.fst == args.map Prod.fst do throw "entry arguments"
+  let mut ids := []
+  let mut labelledArgs := #[]
+  for (name, input) in args, (_, mt) in decl.params do
+    let some ty := mt.ownedTy? | throw "entry needs caller storage"
+    let (value, next) ← unpackInput tc ids (.argument name) ty input
+    ids := next
+    labelledArgs := labelledArgs.push (name, Held.owned value)
+  let start := startWith c { args := args.map fun (n, v) => (n, .owned v.value) }
+  let marked := if ids.isEmpty then none else some (startWith c { args := labelledArgs.toList })
+  return (← Tracking.beginRun start marked, ids)
+
+private def decode (b : Built) (tc : TypeCells Ty) (ids : Identities)
+    (r : Request SourcePt) (a : Answer) : Except String (Reply × Identities) := do
+  unless r.origin == a.origin && r.call == a.call do throw "wrong reply key"
+  let some decl := b.callable? r.fn | throw "missing declaration"
+  let some bd := b.boundary? decl | throw "missing boundary"
+  let [ty] := bd.results | throw "expected one result"
+  let (v, initial) ← unpackInput tc ids (.result r.origin r.call) ty a.result
+  let mut types := #[]
+  for effect in bd.row do
+    if effect.cat == .writes then
+      let some p := bd.params.find? (·.name == effect.root) | throw "write parameter"
+      let some arg := r.args.find? (·.name == effect.root) | throw "write argument"
+      let elem := match p.type with | .run _ e => e | t => t
+      for _ in arg.contents do types := types.push elem
+  unless types.size == r.targets.length && a.writes.length ≤ types.size do throw "write count"
+  let mut table := initial
+  let mut ws := #[]
+  for w in a.writes, t in types, i in [:a.writes.length] do
+    let (value, next) ← unpackInput tc table (.write r.origin r.call i) t w
+    table := next
+    ws := ws.push (Held.owned value)
+  return (⟨a.origin, a.call, .owned v, ws.toList⟩, table)
+
+private def checked {α : Type} (id : String) (x : Except String α) : IO α :=
+  match x with
+  | .ok v => pure v
+  | .error why => throw (IO.userError s!"{id}: {why}")
+
+private def reported (ids : Identities) (result : List Held) : Except String UInt8 :=
+  match result with
+  | [.owned .unit] => pure 0
+  | _ => statusCode ids result
+
+inductive Mode where
+  | generate (provider : Provider)
+  | replay (record : Frozen)
+
+/-- Commit only selected steps. The order of the supplied host effects
+is checked even when the interpreter itself would admit a shorter list. -/
+def execute (inv : Invocation) (entry : List (String × InputValue)) (mode : Mode)
+    (limit : Nat) (inputs : Inputs := {}) : IO Frozen := do
+  let id := inv.id
+  let b := inv.built
+  if let .replay f := mode then
+    unless f.id == id && f.reading == b.parts.raw && f.arrange == inv.arrange do
+      throw (IO.userError s!"{id}: invocation mismatch")
+  let c ← checked id (inv.prepare inputs)
+  let base := c.sites.base
+  let probe := { c with sites := { c.sites with base := { base with params := captureParams base.params } } }
+  let tc := executionCells b.inv inputs
+  let (initial, initialIds) ← checked id (starts b tc c entry)
+  let mut t := initial
+  let mut ids := initialIds
+  let mut schedule : Array StepSource := #[]
+  let mut answers : Array Answer := #[]
+  let mut calls : Array (Request SourcePt) := #[]
+  let mut replies : Array Reply := #[]
+  let mut pending : List (Request SourcePt) := []
+  let saved := match mode with | .generate _ => none | .replay f => some f
+  for i in [:limit] do
+    if t.actual.ended.isSome then break
+    let mut ready : Option StepSource := none
+    let mut response : Option Answer := none
+    match mode with
+    | .replay f => ready := f.schedule[i]?
+    | .generate provider =>
+      for st in t.actual.strands do
+        let src := StepSource.strand st.id
+        if (delivery c t.actual src).isSome || (stepAt c { inputs } t.actual src).isSome then
+          ready := some src
+          break
+      if ready.isNone then
+        for r in pending do
+          if let some a ← provider.receive r false then
+            response := some a
+            ready := some (.host r.strand)
+            break
+    let some source := ready | throw (IO.userError s!"{id}: stopped at {i}")
+    let read := request b c probe (fun p => some p.fn)
+    let call ← checked id (read t.current source)
+    if t.auxiliary.isSome then
+      let actual ← checked id (read t.actual source)
+      unless actual == call.map (fun r => { r with args := r.args.map eraseArgument }) do
+        throw (IO.userError s!"{id}: request projection at {i}")
+    if let some r := call then
+      match mode with
+      | .replay f =>
+        unless f.observed.calls[calls.size]? == some r do
+          throw (IO.userError s!"{id}: request mismatch {r.origin} call {r.call} at {reprStr r.point}")
+      | .generate p => if !r.ends then p.submit r
+      calls := calls.push r
+      if !r.ends then pending := r :: pending
+    let mut values := []
+    if let some d := delivery c t.actual source then
+      let key := fun (r : Request SourcePt) => r.origin == d.origin && r.call == d.call
+      let some r := pending.find? key | throw (IO.userError s!"{id}: no request at {i}")
+      unless d.targets == r.targets do throw (IO.userError s!"{id}: write targets at {i}")
+      let answer ← match mode with
+        | .replay f => pure f.answers[answers.size]?
+        | .generate p => if r.waits then pure response else p.receive r true
+      let context := s!"{id} {r.origin} call {r.call} at {reprStr r.point}"
+      let some a := answer | throw (IO.userError s!"{context}: missing reply")
+      let (v, next) ← checked context (decode b tc ids r a)
+      ids := next
+      values := [v]
+      replies := replies.push v
+      answers := answers.push a
+      pending := pending.filter (fun r => !key r)
+    let plain := values.map Reply.erase
+    t ← checked id (t.advance c source (environment inputs plain) (environment inputs values) (plain != values))
+    schedule := schedule.push source
+  let some result := t.current.ended | throw (IO.userError s!"{id}: unfinished after {t.steps} steps")
+  let order := (history t.actual.trace).map (·.origin)
+  let obs : Observed SourcePt := ⟨calls.toList, result, t.current.endedByHost⟩
+  if let some f := saved then
+    unless order == f.order && schedule == f.schedule && answers.size == f.answers.size &&
+        calls.size == f.observed.calls.length do throw (IO.userError s!"{id}: unconsumed history")
+    unless obs.returned == f.observed.returned && obs.byHost == f.observed.byHost do
+      throw (IO.userError s!"{id}: returned source mismatch")
+  let _ ← checked id ((finish t.actual order (replies.toList.map Reply.erase)).mapError reprStr)
+  let _ ← checked id ((finish t.current order replies.toList).mapError reprStr)
+  let code ← checked id (reported ids result)
+  if let some f := saved then
+    unless f.steps == t.steps && f.repeated == t.repeated do
+      throw (IO.userError s!"{id}: tracking counts")
+    unless code == f.exit do throw (IO.userError s!"{id}: reported exit mismatch")
+  return ⟨id, b.parts.raw, inv.arrange, entry, schedule, answers, order, obs, code, t.steps, t.repeated⟩
+
+def verify (inv : Invocation) (record : Frozen) : IO Frozen :=
+  execute inv record.entry (.replay record) record.steps { hostOrder := record.order }
+
+/-- Only the final comparison takes a verdict. -/
+def compareExit (id : String) (expected : Int) (result : Frozen) : Except String Unit := do
+  unless result.id == id do throw s!"{id}: wrong case {result.id}"
+  unless expected == Int.ofNat result.exit.toNat do
+    throw s!"{id}: expected exit {expected}, got {result.exit}"
+
+/-- Both lists must be unique, including the manifest side. -/
+def coverage (cases : List Conformance.Case) (results : List String) : Except String Unit := do
+  let mut ids : Std.HashSet String := {}
+  for c in cases do
+    if c.kind == "run" then
+      if ids.contains c.id then throw s!"duplicate run case {c.id}"
+      ids := ids.insert c.id
+  let mut seen : Std.HashSet String := {}
+  for id in results do
+    if seen.contains id then throw s!"duplicate result {id}"
+    unless ids.contains id do throw s!"unexpected result {id}"
+    seen := seen.insert id
+  for c in cases do
+    if c.kind == "run" && !seen.contains c.id then throw s!"missing result {c.id}"
+
+end Kernel.HostReplay

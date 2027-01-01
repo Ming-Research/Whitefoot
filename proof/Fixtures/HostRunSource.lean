@@ -5,11 +5,11 @@ import Whitefoot.Prelude.Cancellation
 /-! PRE-2 functions with bodies must have source units and their own calls.
 The interface alone exposes the difference at the outer call boundary. -/
 
-namespace Kernel.ReadProgram.Fixtures.TimeBodies
+namespace Kernel.ReadProgram.Fixtures.HostRunSource
 
 open Modules.Fixtures.Forms (inputOf mainFile libFile)
 
-private def program (text : String) : SourceProgram :=
+def fromCase (text : String) (withBodies : Bool := true) : SourceProgram :=
   let std := Modules.Reader.stdDir
   let faces := [("time", include_str "../../lib/std/time/module.wfm"),
                 ("io", include_str "../../lib/std/io/module.wfm"),
@@ -19,13 +19,18 @@ private def program (text : String) : SourceProgram :=
                 ("process", include_str "../../lib/std/process/module.wfm")]
   let graph := String.intercalate "\n" (((include_str "../../lib/std/modules.wfg").splitOn "\n").take 6) ++ "\n"
   inputOf (.bundle [mainFile]) ([[], std] ++ faces.map fun p => std ++ [p.1])
-    ([(mainFile, text), ((std, "modules.wfg"), graph), Prelude.timeImplementation std] ++ faces.map fun p => (libFile p.1 "module.wfm", p.2))
+    ([(mainFile, text), ((std, "modules.wfg"), graph)] ++ (if withBodies then [Prelude.timeImplementation std] else []) ++ faces.map fun p => (libFile p.1 "module.wfm", p.2))
 
 private def check (label text : String) (names : List String) : IO Unit := do
-  let src := program text
+  let src := fromCase text
   let b := builtOf given src
   let o := outerOf b
   let time : Modules.ModId := ⟨src.stdRoot, ["time"]⟩
+  let interfaces := outerOf (builtOf given (fromCase text false))
+  let misclassified := interfaces.calls.filterMap fun call => call.called.getRight?.map (·.inst.fn)
+  for name in ["cancel_never", "close_cancel_watch"] ++ names do
+    unless misclassified.contains (.decl time name) do
+      throw (IO.userError s!"{label}: interface-only control did not expose {name}")
   let external := o.calls.filterMap fun call => call.called.getRight?.map (·.inst.fn)
   let unread := (unreadSource given src ++ o.unread ++ (selectedOf b).unread).map (·.form)
   let mut errors : List String := []
@@ -43,4 +48,4 @@ private def check (label text : String) (names : List String) : IO Unit := do
 #eval check "redirect" (include_str "../../tests/conformance/cases/run-sysout-redirect-same-sink-order.wf") []
 #eval check "deadline" (include_str "../../tests/conformance/cases/systime-run-deadline-ends-accept.wf") ["instant_reached"]
 
-end Kernel.ReadProgram.Fixtures.TimeBodies
+end Kernel.ReadProgram.Fixtures.HostRunSource
