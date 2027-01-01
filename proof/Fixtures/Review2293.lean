@@ -93,6 +93,7 @@ private def slots (t : Ty) (n : Nat) : Ty := Ty.prelude "Slots" [t] [.lit n]
 /-- A program with a claim list: each name and the values derived for it. -/
 structure Claimed where
   prog : Prog
+  /-- Whether the program is also run. The values come from the list and the rules either way. -/
   ran : Bool := true
   values : List (String × List Nat)
 

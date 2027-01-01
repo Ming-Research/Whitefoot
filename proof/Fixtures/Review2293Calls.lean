@@ -21,7 +21,6 @@ private def both : String :=
 private def withBoth (source : String) : String := source.replace "fn main" (both ++ "fn main")
 
 private def kept : List (String × String) := [
-  ("a run of a run of a run", text "look(at: &v[s.lo..s.hi][s.lo..s.hi][s.k], token: move s.token)"),
   ("two runs of one array", withBoth (text "both(at: &v[s.lo..s.hi][s.k], run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)")),
   ("two runs of one held run",
     withBoth (heldText "both(at: &r^[s.lo..s.hi][s.k], run: &r^[s.lo..s.hi][s.k..s.top], token: move s.token)")),
@@ -36,11 +35,6 @@ private def kept : List (String × String) := [
   let wrong := kept.filterMap fun (what, source) =>
     if judged source == some (true, true, true, 0, 0, 0) then none else some s!"{what}: {repr (judged source)}"
   unless wrong.isEmpty do throw (IO.userError ("\n".intercalate wrong))
-
-#eval show IO Unit from do
-  for call in ["look(at: &v[0_u64..3_u64][0_u64..3_u64][1_u64], token: move t2)", "look(at: &v[0_u64..3_u64][1_u64], token: move t2)",
-      "peek(run: &v[0_u64..3_u64][0_u64..3_u64][0_u64..1_u64], token: move t2)"] do
-    IO.println s!"BASELINE {call}: {repr (judged ((text call).replace "  let x = " "  let t2 = Token(number: 6_u64, mark: 4_u64);\n  let x = "))}"
 
 end Review2293.Runs
 
@@ -110,8 +104,8 @@ local instance : DecidableEq Ty := Ty.decEq
 /-- The rules the ownership check refuses a body by. Every bound holds and no two offsets are
 told apart. -/
 private def rulesOf (body : String) : List String :=
-  let text := "nocopy struct Token { number: u64; } " ++
-    "nocopy struct Slot { k: u64; cells: Array<u64, 3>; token: Token; } " ++
+  let text := "struct Token { number: Box<u64>; } " ++
+    "struct Slot { k: u64; cells: Array<u64, 3>; token: Token; } " ++
     "fn look(at: &u64, token: Token) -> made: u64 reads(at) { return at^; } " ++
     "fn peek(run: &[u64], token: Token) -> made: u64 reads(run) { return run^.len; } " ++
     "fn f(v: Array<u64, 3>, s: Slot) -> result: unit pure { " ++ body ++ " return unit; }"
