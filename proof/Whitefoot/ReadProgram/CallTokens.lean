@@ -102,12 +102,47 @@ theorem built_span {g : Given} {src : SourceProgram} {u : Piece} {d : Tree}
       rw [List.getElem_zip, List.getElem_range, eq]⟩
   refine ⟨i, j, a, z, hi, hj, ?_⟩
   intro r mem le
-  have decoded : s.back first.start last.stop = (k, a.start, z.stop) := span r mem le
-  unfold Built.origin
-  change (let (n, x, y) := s.back first.start last.stop;
-          ((builtUnits s us)[n]?).map fun (v, _) => (⟨v.site.file, x, y⟩ : Modules.Site)) = _
-  rw [decoded]
-  simp only [builtUnits, List.getElem?_map, index, Option.map_some]
+  have decoded : (builtOf g src).spread.back first.start last.stop = (k, a.start, z.stop) :=
+    span r mem le
+  have picked : (builtOf g src).units[k]? = some (u, some d) := by
+    change (builtUnits s us)[k]? = _
+    simp only [builtUnits, List.getElem?_map, index, Option.map_some, tree]
+  simp only [Built.origin, decoded, picked, Option.map_some]
+
+private theorem subtree_token {n d : Tree} {t : Tok} {fuel : Nat}
+    (sub : n ∈ d.all fuel) (mem : t ∈ n.tokens) : t ∈ d.tokens := by
+  induction fuel generalizing d with
+  | zero => simp [Tree.all] at sub
+  | succ fuel ih =>
+    cases d with
+    | leaf a =>
+      simp only [Tree.all, List.mem_singleton] at sub
+      exact sub ▸ mem
+    | node p kids =>
+      rw [Tree.all] at sub
+      rcases List.mem_cons.mp sub with rfl | rest
+      · exact mem
+      obtain ⟨kid, child, inside⟩ := List.mem_flatMap.mp rest
+      exact DeliveryProof.mem_tokensList.mpr ⟨kid, child, ih inside⟩
+
+/-- A written operand may occupy a strict subtree of a declaration.
+Recover both ends from that subtree, using the same site reader as the
+statement and held-operand readers. -/
+theorem built_site {g : Given} {src : SourceProgram} {u : Piece} {d n : Tree}
+    {first last : Tok} (unit : (u, some d) ∈ (builtOf g src).units)
+    (sub : n ∈ d.subtrees) (left : n.tokens.head? = some first)
+    (right : n.tokens.getLast? = some last) :
+    ∃ i j : Nat, ∃ a z : Tok, u.out.toks[i]? = some a ∧ u.out.toks[j]? = some z ∧
+      ∀ r ∈ src.records, a.start ≤ r.2.2.length →
+        (builtOf g src).siteOf n = some ⟨u.site.file, a.start, z.stop⟩ := by
+  unfold Tree.subtrees at sub
+  obtain ⟨i, j, a, z, hi, hj, span⟩ := built_span unit
+    (subtree_token sub (List.mem_of_head? left)) (subtree_token sub (List.mem_of_getLast? right))
+  refine ⟨i, j, a, z, hi, hj, ?_⟩
+  intro r mem le
+  unfold Built.siteOf startOf
+  rw [left, right]
+  exact span r mem le
 
 /-- The actual lookup used for each outer call. Keep the selected call
 tree as well as the head tokens, so repeated uses of a name stay distinct. -/
