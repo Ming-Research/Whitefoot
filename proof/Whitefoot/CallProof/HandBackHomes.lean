@@ -356,8 +356,8 @@ private theorem advance (inputs : CalleeRows.Inputs c ty) (early : j < t)
     fun _ good same => ⟨good, fun w h => old.2 w (same.symm.trans h)⟩
   cases site : c.code.siteAt g.point with
   | none =>
-    have leads := nonSiteContinues (b := c) (f := g) inputs.accepts inputs.texts inputs.once
-      old.1 site exec settled (F := fun p => p.inside = g.point.inside) (fun _ _ h => h)
+    have leads := nonSiteContinuations (b := c) (f := g) inputs.accepts inputs.texts inputs.once
+      old.1 site exec settled (fun p => p.inside = g.point.inside) (fun _ _ h => h)
     cases ctl <;> first
       | exact carry _ settled leads
       | exact ⟨carry _ settled.2 leads.2, fun _ _ => plain settled.1 leads.1⟩

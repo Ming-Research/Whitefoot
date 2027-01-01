@@ -70,7 +70,7 @@ structure Static : Prop where
           OpensOnlyWhereWaiting (R.functions i.src) (i.calls d)
   unkeyed : letI := R.bodyTypes i.src;
             CoversUnkeyed (R.functions i.src) (i.calls d)
-  runs : RunsAgree d.views d.nodes.node (i.calls d) d.ownVal
+  runs : RunsAgree d.views d.nodes (i.calls d) d.ownVal
   listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length
   places : RowsNameTheirPlaces (P := SourcePt) i.code i.env
   tellsWaits : ViewsTellWaits (R.code i.src) (R.views i.src)
@@ -179,7 +179,6 @@ structure Effects : Prop where
   starts : RaceFreeRuns i.code i.env → StartsWalkTheirType (i.real d)
   edges : RaceFreeRuns i.code i.env → EdgeInputs (i.real d)
   waits : ∃ waits, WaitsFormed waits (R.bodies i.src)
-  contents : RaceFreeRuns i.code i.env → StateContentsFit (i.real d)
   types : RaceFreeRuns i.code i.env → RowsKeepHandleTypes (i.real d)
   literals : literalsWithoutHandles (R.bodies i.src) = true
 
@@ -386,7 +385,6 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       starts := a.starts
       edges := a.edges
       waits := a.waits
-      contents := a.contents
       types := a.types
       literals := a.literals }
     calls := ⟨fun free => ⟨s.nodes, r.destinations free, r.arguments free⟩, s.structural, s.members, s.cells⟩
