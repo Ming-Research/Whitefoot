@@ -2190,9 +2190,13 @@ mod tests {
         ))
         .expect("an ExitStatus entry has a runner");
         let unit = whitefoot::compile(
-            &[whitefoot::SourceInput::new("entry.wf", b"fn main() -> result: unit pure {\n  return unit;\n}\n")],
+            &[whitefoot::SourceInput::new(
+                "entry.wf",
+                b"fn main() -> result: unit pure {\n  return unit;\n}\n",
+            )],
             whitefoot::CompilerLimits::default(),
-        ).expect_err("a unit entry fails before linking");
+        )
+        .expect_err("a unit entry fails before linking");
         assert!(unit.to_string().contains("PROG-3"), "{unit}");
         let integer = require_runner(&checked(
             "fn seven() -> result: u8 pure {\n  return 7_u8;\n}\n",

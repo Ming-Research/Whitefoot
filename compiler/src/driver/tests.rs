@@ -755,6 +755,65 @@ fn a_composition_reports_its_first_rejected_module_verdict() {
     assert_eq!(outcome("app"), base);
 }
 
+/// The module is reusable with either graph. Selecting a different function
+/// changes the process boundary without changing any source record.
+#[test]
+fn process_signature_follows_the_graph_and_the_unnamed_selection() {
+    let limits = CompilerLimits::default();
+    let directory = CacheDirectory::new("process-signature");
+    let cache = directory.open();
+    let records: [(&str, &[u8]); 2] = [
+        (
+            "module.wfm",
+            b"public fn run() -> result: std::process::ExitStatus pure doc \"Runs.\";\n\npublic fn main() -> result: unit pure doc \"Helper.\";\n",
+        ),
+        (
+            "body.wf",
+            b"fn run() -> result: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n",
+        ),
+    ];
+    for extra in ["", "\nentry other = pkg::main;\n"] {
+        let text = format!("pkg: [std::process];\n\nentry app = pkg::run;\n{extra}");
+        let graph = crate::form_module_graph(SourceInput::new("modules.wfg", text.as_bytes()), limits)
+            .expect("the graph forms");
+        let inputs = module_inputs(&graph, &records);
+        for result in [
+            super::check_module_program(&graph, &inputs, limits),
+            super::check_module_program_with_cache(&graph, &inputs, limits, &cache),
+        ] {
+            if extra.is_empty() {
+                result.expect("an unselected main is ordinary");
+            } else {
+                let failure = result.expect_err("every own named entry must fit");
+                assert_eq!(failure.rule_id(), Some("PROG-3"));
+            }
+        }
+        if extra.is_empty() {
+            let entry = super::ModuleEntry::Function {
+                module: "pkg",
+                function: "main",
+            };
+            let failure = super::check_module_entry(&graph, &inputs, entry, limits)
+                .expect_err("the selected unnamed function must fit");
+            assert_eq!(failure.rule_id(), Some("PROG-3"));
+            let verdict = |cache| {
+                super::entry_verdict(&graph, &inputs, entry, limits, cache, &[])
+                    .expect("a composition verdict")
+            };
+            let fresh = verdict(None);
+            assert_eq!(fresh.outcome(), verdict(Some(&cache)).outcome());
+            let warm = verdict(Some(&cache));
+            assert_eq!(fresh.outcome(), warm.outcome());
+            assert!(warm.reused());
+            let super::CheckOutcome::Rejected { failure, rule, .. } = warm.outcome() else {
+                panic!("a selected unit entry was accepted");
+            };
+            assert_eq!(rule.as_deref(), Some("PROG-3"));
+            assert!(failure.contains("fn main() -> result: unit pure"));
+        }
+    }
+}
+
 /// [MOD-9] an entry selects a function its module's own inventory
 /// declares: a PRE-1 function is no entry even when the first registered
 /// module is selected, whose row a prelude function's checked record
