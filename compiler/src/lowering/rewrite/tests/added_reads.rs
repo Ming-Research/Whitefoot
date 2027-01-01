@@ -95,27 +95,7 @@ fn changed(changes: &[(&str, &str)]) -> IrProgram {
 
 #[test]
 fn splits_groups_and_calls_respect_added_reads() {
-    let mut program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
-    let own_row = program.functions().iter().position(|f| f.name() == "own_row").unwrap();
-    for chunk in &mut program.functions {
-        if chunk.name().starts_with("_par_chunk_own_windows.") {
-            let mut marks = Vec::new();
-            for block in chunk.blocks() {
-                for instruction in block.instructions() {
-                    if let IrInstruction::Define {
-                        result,
-                        operation: IrOperation::Call { function, .. },
-                        ..
-                    } = instruction
-                        && *function as usize == own_row
-                    {
-                        marks.push(*result);
-                    }
-                }
-            }
-            chunk.sequential_calls.extend(marks);
-        }
-    }
+    let program = assert_rewritten(PROGRAM.as_bytes(), &["main"]);
     split_layers_and_reasons(&program);
     outer_loop_kept(&program);
     adjacent_groups(&program);
