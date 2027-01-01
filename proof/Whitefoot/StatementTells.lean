@@ -185,6 +185,9 @@ theorem object_any {ck : List Tree} {op : ObjectOp} (is : resolveCall x.prm x.sr
       beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, is, calleeClass?]
     exact List.mem_append_left _ (List.mem_append_left _ List.mem_cons_self)
 
+theorem expression_kind {size : Nat} {e : Tree} (h : Expression size e) : e.prod = "expr" := by
+  cases h <;> rfl
+
 /-- **What an expression evaluates is told by what is listed of it**, and so is
 each of its operands, where a call passes on none but those that are told apart. -/
 theorem expr_tells {size : Nat} {e : Tree} (shape : Expression size e) (given : Given I N x p act entry now)
@@ -235,7 +238,7 @@ theorem expr_tells {size : Nat} {e : Tree} (shape : Expression size e) (given : 
         | leaf => cases kids
         | node prod ks =>
           cases (kids : ks = _)
-          cases shape
+          cases (expression_kind shape : prod = "expr")
           exact (object_any found (all.part (evaluated_kid passes List.mem_cons_self rfl .here))).told
       · cases is
     · cases is
@@ -288,7 +291,7 @@ theorem plain_read {q : Tree} (place : PlaceShape q) (plain : Plain x.toFnReads 
   cases path with
   | here =>
     cases of with
-    | moved kids | borrowed kids => cases kids
+    | moved kids | borrowed kids => simp [Tree.kids] at kids
     | read kids =>
       cases kids
       have no : ("atom" : String) = "place" := name shape
@@ -344,8 +347,8 @@ theorem through_tells {size : Nat} {e q : Tree} (shape : Expression size e) (fou
   split
   · have shape' := FormedRows.Expression.dispatched shape
     rw [is] at shape' ⊢
-    exact expr_tells shape' given (plain_read place parts.2) (wrapped_listed parts.1) (fun _ no => by cases no)
-      fun _ no => by cases no
+    exact expr_tells shape' given (plain_read place parts.2) (wrapped_listed parts.1) (fun _ no => by simp [Tree.kids] at no)
+      fun _ no => by simp [Tree.kids] at no
   · rename_i no
     exact place_tells place given parts.2
       (read_listed place parts.1 (Bool.eq_false_iff.mpr fun yes => no (captured_measured yes))) fun no => by cases no
@@ -666,18 +669,15 @@ theorem touched_told (formed : StatementFormed x p fuel s) (more : StatementGive
   | kept is => exact .own (more.kept _ is)
   | after mem =>
     refine declared ?_ mem
-    unfold bindsAfter at mem
-    split at mem
-    · cases mem
-    · rename_i no
-      have same : s.stmt = s := by
-        have kind := formed.kind
-        unfold Tree.stmt
-        split
-        · simp [rowKinds, Tree.prod] at kind
-        · rfl
-      rw [same] at no
-      simpa using no
+    have same : s.stmt = s := by
+      have kind := formed.kind
+      unfold Tree.stmt
+      split
+      · simp [rowKinds, Tree.prod] at kind
+      · rfl
+    by_cases let_ : s.prod = "let_stmt"
+    · exact let_
+    · simp [bindsAfter, same, let_] at mem
   | binder let_ =>
     obtain ⟨_, ready⟩ := formed.binding let_
     cases form : formOf s with
@@ -766,7 +766,8 @@ theorem stmt_tells (formed : StatementFormed x p fuel s) (more : StatementGiven 
     | node prod kids =>
       cases (for_ : prod = "for_stmt")
       have list : ListsAll x p entry L b := child_listed all
-        (by simpa [evaluatedChildren, show passesThrough "for_stmt" = false from by decide +kernel, visitsHead] using head)
+        (by simpa [evaluatedChildren, show passesThrough "for_stmt" = false from by decide +kernel, visitsHead] using
+          (show b ∈ kids from head))
         (by simp [isNested, kind])
       cases b with
       | leaf => cases inside
