@@ -555,7 +555,8 @@ def SiteParametersApartAt (c : Started SiteCode) (env : Env) (m₀ : Machine Sou
       let b := if wide then l'.duringCall else l'
       let ps := comparedPaths (a.mapSyms (siteSide (c.code.same p q) false))
         (b.mapSyms (siteSide (c.code.same p q) true))
-      (siteReading c env history).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
+      LaunchApart siteCells (joinSides v v')
+        (siteStore c.code.base.source (launchLedger c env m₀ f history) m₀ f) f.act ps
 
 def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → SiteParametersApartAt c env m₀ f
@@ -566,7 +567,7 @@ theorem siteCode_widenedApartAt {c : Started SiteCode} {env : Env} {m₀ : Machi
   intro p q ask l l' v v' compared a b answered _ stands stands'
   unfold a b
   rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms]
-  exact parameters p q ask l l' v v' compared answered.answer stands stands' true
+  exact (parameters p q ask l l' v v' compared answered.answer stands stands' true).1
 
 theorem siteCode_widenedApart {c : Started SiteCode} {env : Env} (parameters : SiteParametersApart c env) :
     WidenedApartHolds c env c.code.judges (siteReading c env) :=
@@ -588,7 +589,7 @@ theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machin
     fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).2.2, ?_,
     siteStore_wellFormed c.code.base.source (launchLedger c env m₀ f history) references⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
-  exact parameters p q ask l l' v v' compared answered.answer stands stands' false
+  exact (parameters p q ask l l' v v' compared answered.answer stands stands' false).1
 
 theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :

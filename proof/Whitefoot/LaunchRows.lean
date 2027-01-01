@@ -314,18 +314,30 @@ theorem joined {src : Source} {p q : SitePlace} {v w : Valuation} {same : List (
     (says : rowCoversApart src p q = true)
     (agree : ∀ i j, same[j]? = some (some i) → v (.at i) = w (.at j)) :
     let ps := comparedPaths (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true))
-    (Query.apart ps.1 ps.2).holds siteCells (joinSides v w) (siteStore src₀ L m f) f.act = true := by
+    LaunchApart siteCells (joinSides v w) (siteStore src₀ L m f) f.act ps := by
   obtain ⟨hp, hq⟩ := rowCoversApart_paths says
-  simp only [SitePlace.loc, hp.1, hq.1, Loc.mapSyms, comparedPaths]
+  simp only [SitePlace.loc, hp.1, hq.1, Loc.mapSyms, comparedPaths, LaunchApart]
   have l : joinSides v w ∘ siteSide same false = v := funext (joinSides_first same v w)
   have r : joinSides v w ∘ siteSide same true = w := funext (joinSides_second agree)
-  cases hl : concretize siteCells v (siteStore src₀ L m f) f.act p.place with
-  | none => simp [Query.holds, concretize_mapSyms, l, hl]
-  | some u =>
-    cases hr : concretize siteCells w (siteStore src₀ L m f) f.act q.place with
-    | none => simp [Query.holds, concretize_mapSyms, r, hr]
-    | some z =>
-      exact query_of_apart (by rw [concretize_mapSyms, l, hl]) (by rw [concretize_mapSyms, r, hr])
-        (selections rows names names' says hl hr).1
+  constructor
+  · cases hl : concretize siteCells v (siteStore src₀ L m f) f.act p.place with
+    | none => simp [Query.holds, concretize_mapSyms, l, hl]
+    | some u =>
+      cases hr : concretize siteCells w (siteStore src₀ L m f) f.act q.place with
+      | none => simp [Query.holds, concretize_mapSyms, r, hr]
+      | some z =>
+        exact query_of_apart (by rw [concretize_mapSyms, l, hl]) (by rw [concretize_mapSyms, r, hr])
+          (selections rows names names' says hl hr).1
+  · intro x y left right
+    rw [concretize_mapSyms, l] at left
+    rw [concretize_mapSyms, r] at right
+    obtain ⟨_, first, second⟩ := selections rows names names' says left right
+    constructor
+    · intro k z hit
+      rw [RPlace.take_mapSyms, concretize_mapSyms, l] at hit
+      exact first k z hit
+    · intro k z hit
+      rw [RPlace.take_mapSyms, concretize_mapSyms, r] at hit
+      exact second k z hit
 
 end Kernel.LaunchFrame

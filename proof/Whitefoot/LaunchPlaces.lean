@@ -155,6 +155,16 @@ def comparedPaths : Loc T → Loc T → RPlace T × RPlace T
 
 variable [DecidableEq T]
 
+/-- Final separation alone loses the address of a handle on the
+way to a frozen value. Keep both directions of clearance at the same
+joined valuation, including for a pair widened by the call. -/
+def LaunchApart (tc : TypeCells T) (v : Valuation) (s : Store) (act : ActId)
+    (ps : RPlace T × RPlace T) : Prop :=
+  (Query.apart ps.1 ps.2).holds tc v s act = true ∧
+  ∀ x y, concretize tc v s act ps.1 = some x → concretize tc v s act ps.2 = some y →
+    (∀ k z, concretize tc v s act (ps.1.take k) = some z → y.clears z) ∧
+    (∀ k z, concretize tc v s act (ps.2.take k) = some z → x.clears z)
+
 /-- What OWN-7's judgment separates two locations by where neither their steps
 nor their roots do: their roots differ and the state answers that they are
 apart. -/
