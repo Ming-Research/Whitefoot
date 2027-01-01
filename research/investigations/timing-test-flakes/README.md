@@ -154,3 +154,42 @@ of 2e596db296 it had 7 to 13 of 600
 
 The 46 ms run itself stays without a measured cause: it was not traced, and no
 run here repeats it on the build machine. The new report line would tell.
+
+## The changed tests (2026-12-31)
+
+A temporary workflow ran the changed witnesses and verdict on hosted runners
+with 4 processors; `final.py`, `trials.py` and `break.py` are its scripts.
+`trials.py` ran in run
+[53060152768](https://github.com/Ming-Research/Whitefoot/actions/runs/53060152768)
+on 3f908d7504, the repetitions in
+[53067861082](https://github.com/Ming-Research/Whitefoot/actions/runs/53067861082)
+on c0bb867dea, and the rest in
+[53064959576](https://github.com/Ming-Research/Whitefoot/actions/runs/53064959576)
+on a1d54b09e0. The temporary workflow is in those commits.
+
+- Ready witness at two drivers, 200 runs under each sanitizer, idle and beside
+  8 busy loops: all 800 made a role handoff, at most 24 ms, none excused.
+- Runtime with no handoff, whole `programs` part under each sanitizer: the
+  ready and read cases fail with 250.
+- No monitor: the sleeping reader, ready, read and map statement cases fail in
+  both parts.
+- Nothing served after a yield: the sleeping reader fails under asan (140 ms)
+  and the map statements under tsan (96 ms). Under tsan the sleeping reader
+  passed on this broken runtime, its late runs of 47 to 151 ms excused by
+  waits of 136 to 205 ms: the price of a bound taken over the whole run.
+- The runtime as it is, the `busy_driver` tests and the sleeping reader beside
+  12 busy loops: 20 of 20 repetitions under each sanitizer.
+- One processor, asan, busy loops: 20 runs over 44 ms, every one with a wait
+  above zero (254 to 801 ms); all late by the limit alone, none by the verdict.
+- Every wrong variant of the verdict, of the harness's input delay and of the
+  runtime's report line fails a test.
+
+Two faults found on the way. Repetitions on a1d54b09e0 passed 16 (asan) and 15
+(tsan) of 20: the read case failed, with no message in the log, while the
+`waited` line was printed only beside driver lines, which a one-driver run
+with no event lacks; with the line printed on every reporting run they passed
+20 of 20. An earlier count of the ready witness built the old program, since
+the new one had been written where nothing reads it.
+
+The build machine was not tried. A batch's reply repeats each ` is skipped: `
+line of a passing job, which shows how often runs are excused there.
