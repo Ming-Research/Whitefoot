@@ -10,9 +10,17 @@ namespace MemberBinding
 
 open Kernel
 
+def body (init : String) : List String :=
+  [init, "  set a[1_u64] = 7_u64;"] ++
+    DerivedSites.times 2 ["    let q = i;", "    let y = a[q];", "    let z = y;"]
+
+def direct : Source := DerivedSites.mainOf (body (DerivedSites.array "a" 2))
+
 def source : Source :=
-  DerivedSites.mainOf ([DerivedSites.array "a" 2, "  set a[1_u64] = 7_u64;"] ++
-    DerivedSites.times 2 ["    let q = i;", "    let y = a[q];", "    let z = y;"])
+  DerivedSites.programOf (["alias exit_status = std::process::exit_status;",
+    "fn make() -> result: Array<u64, 2> pure {", DerivedSites.array "x" 2, "  return x;", "}",
+    "fn main() -> status: std::process::ExitStatus pure {"] ++ body "  let a = make();" ++
+    ["  return exit_status(code: 0_u8);", "}"])
 
 structure Binding where
   code : SiteCode
@@ -22,9 +30,9 @@ structure Binding where
   frame : Frame SourcePt
   q : String
 
-def binding (i : Nat) : Option Binding := do
-  let site ← LaunchRun.siteIn source
-  let code := LaunchRun.codeOf source site
+def bindingIn (src : Source) (i : Nat) : Option Binding := do
+  let site ← LaunchRun.siteIn src
+  let code := LaunchRun.codeOf src site
   let (launch, _) ← SharedOffsets.launched code
   let first ← stepBy code SharedOffsets.env launch []
   let (strand, _) ← first.members.find? fun x =>
@@ -34,6 +42,8 @@ def binding (i : Nat) : Option Binding := do
   let frame ← rowFrame? before (.strand strand)
   let after ← stepBy code SharedOffsets.env.solo before strand
   return { code, strand, before, after, frame, q := binderName "q" start.point.pos }
+
+def binding := bindingIn source
 
 def slot (b : Binding) (i : Nat) : Option Held :=
   let a := memberBinding b.frame (binderName "a" [0])
@@ -46,6 +56,10 @@ def checked (b : Binding) (i n : Nat) : Bool :=
   countIn b.before.store b.frame b.q == some i &&
   slot b i == some (.owned (.int 64 false n)) &&
   (destination b b.before).isNone && destination b b.after == slot b i
+
+#guard (bindingIn direct 1).any fun b =>
+  checked b 1 7 && destination b b.after != slot b 0 && !checked { b with after := b.before } 1 7
+#guard (bindingIn direct 0).any fun b => checked b 0 0
 
 #guard (binding 1).any fun b =>
   checked b 1 7 && destination b b.after != slot b 0 && !checked { b with after := b.before } 1 7
@@ -75,14 +89,14 @@ theorem supported {st : SiteState src} {acts : List (Act (siteStateSetting src))
 
 /-- Recover the actual incoming edge of the next statement. Require both
 the subscript read and the declaration of the destination on that edge. -/
-def edge (b : Binding) : Option (SiteState source × List (Act (siteStateSetting source))) := do
-  let site ← LaunchRun.siteIn source
-  let f ← source.fn? "main"
-  let c := soloCode secondCaseParams source f [.iteration site.first]
+def edgeFor (src : Source) (b : Binding) : Option (SiteState src × List (Act (siteStateSetting src))) := do
+  let site ← LaunchRun.siteIn src
+  let f ← src.fn? "main"
+  let c := soloCode secondCaseParams src f [.iteration site.first]
   let next ← rowFrame? b.after (.strand b.strand)
-  let .step p acts := (SymCode.into c (SPt.of next.point) : Into (siteStateSetting source) SPt) | none
+  let .step p acts := (SymCode.into c (SPt.of next.point) : Into (siteStateSetting src) SPt) | none
   guard (p == SPt.of b.frame.point)
-  let st ← siteAt c (siteDerivationFor source c) p
+  let st ← siteAt c (siteDerivationFor src c) p
   guard (acts.any fun
     | .read _ r path => r == binderName "a" [0] && !path.isEmpty
     | _ => false)
@@ -90,6 +104,17 @@ def edge (b : Binding) : Option (SiteState source × List (Act (siteStateSetting
     | .declare _ r _ _ => r == binderName "y" b.frame.point.pos
     | _ => false)
   return (st, acts)
+
+def edge := edgeFor source
+
+-- The chapter setting cannot evaluate the array construction in the
+-- direct caller. Its machine still executes the read and declaration.
+#guard ((bindingIn direct 1).bind (edgeFor direct)).any fun (st, acts) =>
+  quiet st acts && st.nodes.any fun n =>
+    match n.kind with
+    | .val (.row r _) => (rowKeyParts r).1 == "array_filled" &&
+        ((siteStateSetting direct).apply r [.int 64 false 0]).isNone
+    | _ => false
 
 #guard ((binding 1).bind edge).any fun (st, acts) => quiet st acts
 
