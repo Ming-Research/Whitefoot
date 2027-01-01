@@ -34,4 +34,4 @@ jobs:
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: perl .github/run-check.pl lean bash -c 'cd proof && lake build Whitefoot.OperandForms Whitefoot.CallProof.OperandAlone'
+      - run: perl .github/run-check.pl lean bash -c 'cd proof && lake build Whitefoot.OperandForms Whitefoot.OperandOrdered Whitefoot.CallProof.OperandAlone'
