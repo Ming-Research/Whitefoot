@@ -3484,6 +3484,7 @@ public import Whitefoot.DescribeProof.WaysKept.WordReturned
 public import Whitefoot.DescribeProof.WaysKept.Written
 public import Whitefoot.WholeCaseSettings
 public import Whitefoot.SecondCaseLaws
+public import Whitefoot.ReadRecords.ReturnOrigins
 public import Whitefoot.ReadRecords.Core
 public import Whitefoot.ReadRecords.Types
 public import Whitefoot.ReadRecords.Values
