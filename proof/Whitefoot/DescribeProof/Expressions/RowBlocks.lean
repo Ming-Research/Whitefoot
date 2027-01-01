@@ -405,7 +405,7 @@ theorem edges_flat {α : Type _} {l : List α} {g : α → List (SymEdge σ)} (h
   obtain ⟨x, there, mem⟩ := List.mem_flatMap.1 mem
   exact h x there e mem
 
-theorem edges_zip {α : Type _} {l : List α} {g : α × Nat → List (SymEdge σ)} (h : ∀ x ∈ l, ∀ k, Edges E (g (x, k))) :
+theorem edges_zip {α : Type} {l : List α} {g : α × Nat → List (SymEdge σ)} (h : ∀ x ∈ l, ∀ k, Edges E (g (x, k))) :
     Edges E (l.zipIdx.flatMap g) := edges_flat fun ⟨x, k⟩ mem => h x (mem_index mem) k
 
 theorem edges_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ}
@@ -626,6 +626,7 @@ theorem stmtEdges_blocks (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | exact trivial
       | with_reducible exact handles_free (by assumption)
       | with_reducible exact binds_free (by assumption)
+      | with_reducible exact atom_rowFree (by assumption)
       | with_reducible exact target_free (by assumption)
       | with_reducible exact update_free (by assumption)
       | with_reducible exact afterPut (put_free (by assumption))
