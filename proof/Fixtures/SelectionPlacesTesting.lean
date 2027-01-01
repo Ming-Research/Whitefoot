@@ -473,7 +473,7 @@ private def readTwo (x : String) (use : List String) : List String :=
 
 -- No write goes through the name after the loop, where it may be the number. The payload alone is written.
 #eval OwnFixture.expectEq "a write through a name that may be the number of entries"
-  (["nums", "bare"].map fun x => noStepFrom [x] (readTwo x ["set r^ = 3_u64;"]) [3]) [true, true]
+  (["nums", "bare"].map fun x => (lacks [x] (readTwo x ["set r^ = 3_u64;"])).isEmpty) [false, false]
 #eval OwnFixture.expectEq "a write through a saved payload"
   (judged ["nums"] (within "&nums^[0_u64]" "v" ["let r = v;", "for @each (k in 0_u64..2_u64) {", "  set r = v;", "}",
     "set r^ = 3_u64;", "return r^;"] ++ ["return 9_u64;"])) ("3", [])

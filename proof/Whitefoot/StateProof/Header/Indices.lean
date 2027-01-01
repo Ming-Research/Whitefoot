@@ -200,8 +200,9 @@ theorem alignment [DecidableEq T] (read : Reading tc own b pr j heads E I h inpu
       rw [numbered_path number]
       rfl
     simp only [none_]
-    exact ⟨ty, [], ht, List.nil_prefix, .nil, fun plain => nomatch (numbered_nonplain number).symm.trans plain,
-      rfl, fun _ he => nomatch he⟩
+    exact ⟨ty, [], ht, List.nil_prefix, .nil, (fun plain => by
+      rw [numbered_nonplain number] at plain
+      cases plain), rfl, (fun _ he => by cases he)⟩
   obtain ⟨ps, pref, paired, full⟩ := steps.spine (nameBase h g.name d.root)
   rw [front_path, ← indexPath_named] at paired
   have named : headerSteps j g.name loc.known.root [] ps = ps := by
