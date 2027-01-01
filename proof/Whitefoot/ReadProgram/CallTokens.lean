@@ -25,8 +25,8 @@ theorem Spread.back_span {s : Spread} {k i j : Nat} {a z : Tok}
     s.back (s.tok k i a).start (s.tok k j z).stop = (k, a.start, z.stop) := by
   have rem := Nat.div_add_mod' (k * s.stride + a.start) s.stride
   rw [quotient within] at rem
-  simp only [back, tok, quotient first, quotient last, quotient within, Prod.mk.injEq]
-  omega
+  simp only [back, tok, quotient first, quotient last, quotient within,
+    Nat.add_left_cancel rem, Nat.add_sub_cancel_left]
 
 private theorem fold_bound {α : Type} (size : α → Nat) (xs : List α) (n : Nat) :
     n ≤ xs.foldl (fun m x => max m (size x)) n ∧
@@ -77,6 +77,37 @@ theorem piece_span {src : SourceProgram} {us : List Piece} {k : Nat}
   have bound := (fold_bound (fun x : Modules.FileId × RecordKind × Bytes => x.2.2.length)
     src.records 0).2 r mem
   exact Spread.back_span small lastSmall (Nat.lt_succ_of_le (Nat.le_trans le bound))
+
+/-- The file is selected by the decoded declaration index, including
+when several instances of the same function share the original bytes. -/
+theorem built_span {g : Given} {src : SourceProgram} {u : Piece} {d : Tree}
+    {first last : Tok} (unit : (u, some d) ∈ (builtOf g src).units)
+    (left : first ∈ d.tokens) (right : last ∈ d.tokens) :
+    ∃ i j : Nat, ∃ a z : Tok, u.out.toks[i]? = some a ∧ u.out.toks[j]? = some z ∧
+      ∀ r ∈ src.records, a.start ≤ r.2.2.length →
+        (builtOf g src).origin first.start last.stop = some ⟨u.site.file, a.start, z.stop⟩ := by
+  let us := unitsOf (partsOf g src)
+  let s := spreadOf src us
+  change (u, some d) ∈ builtUnits s us at unit
+  obtain ⟨⟨k, p⟩, atK, pair⟩ := List.mem_map.mp unit
+  change (p, p.tree s k) = (u, some d) at pair
+  obtain ⟨same, tree⟩ := Prod.mk.inj pair
+  subst p
+  have pos := L3.indexed_iff.mp atK
+  obtain ⟨i, j, a, z, hi, hj, span⟩ := piece_span (src := src) pos tree left right
+  have index : (Modules.indexed us)[k]? = some (k, u) := by
+    obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp pos
+    unfold Modules.indexed
+    exact List.getElem?_eq_some_iff.mpr ⟨by simpa using lt, by
+      rw [List.getElem_zip, List.getElem_range, eq]⟩
+  refine ⟨i, j, a, z, hi, hj, ?_⟩
+  intro r mem le
+  have decoded : s.back first.start last.stop = (k, a.start, z.stop) := span r mem le
+  unfold Built.origin
+  change (let (n, x, y) := s.back first.start last.stop;
+          ((builtUnits s us)[n]?).map fun (v, _) => (⟨v.site.file, x, y⟩ : Modules.Site)) = _
+  rw [decoded]
+  simp only [builtUnits, List.getElem?_map, index, Option.map_some]
 
 /-- The actual lookup used for each outer call. Keep the selected call
 tree as well as the head tokens, so repeated uses of a name stay distinct. -/
