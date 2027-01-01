@@ -7,6 +7,7 @@ public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
 public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.SafetyProof.Assembly
 public import Whitefoot.SafetyProof.HeaderFrames
 public import Whitefoot.SafetyProof.Ordered
 public import Whitefoot.SafetyProof.SequentialArrivals
@@ -19,6 +20,31 @@ namespace Kernel.MemberEntry
 
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
+/-- At every store a row passes, each declared reference variable holds a run
+exactly where the program's table says so, and a run there is counted. -/
+theorem projectedKinds (d : RowDone C P T) {runs : Nat → String → Option Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs (Code.entryStart (P := P) d.R.code).args = true)
+    {ms : Nat → Machine SourcePt} {i : Nat}
+    (bounds : ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store)
+    (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms i u.store)
+    {b : Machine P} {old : InOrder.Kept}
+    (view : b.store = (ms i).asSource.store) (carry : old.Carries b d.m)
+    (retained : RetainedAt ms i old)
+    {k : Nat} {u : Store} (le : k ≤ (RowEvent.accesses d.events).length) (snap : d.snapshot k = some u) :
+    ReferenceKinds.Kinds d.toRowContext runs u := by
+  have current := projectedCounts view carry (bounds i (Nat.le_refl _)) (retained.counts bounds)
+  have counts : ∀ u, d.R.UpTo d.m u → ∀ p h, u.store.get? p = some h → h.counted := by
+    rintro u (prior | ⟨_, rfl⟩)
+    · exact (earlier u prior).counts bounds
+    · exact current
+  obtain ⟨_, live, lookup, _, _, _, stack⟩ := d.running
+  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached live
+    lookup stack d.fn d.j d.b d.point d.body
+  exact ReferenceKinds.snapshots d.toRowContext (RowShape.endShaped d) named
+    (runs := runs) (ReferenceKinds.events_formed formed d.body d.atWhole)
+    (ReferenceKinds.kinds_of d.toRowContext current held) k u le snap
+
 theorem projectedKindsAtCut (d : RowDone C P T) {runs : Nat → String → Option Bool}
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog runs (Code.entryStart (P := P) d.R.code).args = true)
@@ -29,111 +55,41 @@ theorem projectedKindsAtCut (d : RowDone C P T) {runs : Nat → String → Optio
     (view : b.store = (ms i).asSource.store) (carry : old.Carries b d.m)
     (retained : RetainedAt ms i old) :
     ReferenceKinds.Kinds d.toRowContext runs d.store := by
-  have current := projectedCounts view carry (bounds i (Nat.le_refl _)) (retained.counts bounds)
-  have counts : ∀ u, d.R.UpTo d.m u → ∀ p h, u.store.get? p = some h → h.counted := by
-    rintro u (prior | ⟨_, rfl⟩)
-    · exact (earlier u prior).counts bounds
-    · exact current
-  obtain ⟨_, live, lookup, _, _, _, stack⟩ := d.running
-  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached live
-    lookup stack d.fn d.j d.b d.point d.body
-  exact ReferenceKinds.final d.toRowContext (RowShape.endShaped d) named
-    (runs := runs) (ReferenceKinds.events_formed formed d.body d.atWhole)
-    (ReferenceKinds.kinds_of d.toRowContext current held)
+  have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary
+  exact projectedKinds d named formed bounds earlier view carry retained (Nat.le_of_eq pos.2.1) pos.2.2.2.1
 
 #print axioms projectedKindsAtCut
 
-/-- The checked steps of a call argument cannot introduce a key list.
-A keyed selection therefore comes from the reference held at the end
-of argument evaluation, including any rebinding in this row. -/
-theorem keyedArgumentAtCut (d : RowWhole C P T)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    {callee : Nat} {pre post : List (Ev T)} {e : Ev T}
-    {args : List (Arg T)} {ws : List (RPlace T)} {i : Nat} {p : RPlace T}
-    {base : RunBase} {es : List Place}
-    (split : d.node.evs = pre ++ e :: post)
-    (call : (∃ dest tail, e = .call callee args ws dest tail) ∨
-      (∃ q, e = .update q callee args ws))
-    (arg : args[i]? = some (.ref p))
-    (selected : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p =
-      some (.elems base es)) (keyed : base.keyed = true) :
-    ∃ x ty keys, d.b.decl? x = some (ty, .ref) ∧
-      d.store.root? (.binding d.f.act x) = some (.range base es keys) := by
-  have calls : WritableStates.Calls e := by
-    rcases call with ⟨_, _, rfl⟩ | ⟨_, rfl⟩
-    · exact .inl ⟨_, _, _, _, _, rfl⟩
-    · exact .inr ⟨_, _, _, _, rfl⟩
-  have passed : p ∈ e.refArgs := by
-    rcases call with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;>
-      exact List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? arg, rfl⟩
-  obtain ⟨direct, inside, _⟩ := WritableStates.argument_facts d split calls passed
-  have J := EventCut.EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1
-    d.reached.1.2.2.2.1 d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atNode
-    (Realized.ins_of_stateAt d.body d.state) split
-  unfold resolveFormation at selected
-  rw [RowOperands.resolve_split] at selected
-  cases start : RowOperands.startSel d.context d.store d.f.act [] p with
-  | none =>
-    rw [start, RowOperands.foldl_none] at selected
-    cases selected
-  | some x =>
-    rw [start] at selected
-    rcases List.eq_nil_or_concat (writtenSteps d.context p).2 with nil | ⟨ss, a, eq⟩
-    · rw [nil] at selected
-      obtain rfl := Option.some.inj selected
-      cases through : holderOf d.context p with
-      | none =>
-        simp only [RowOperands.startSel, through] at start
-        rcases (J.named p inside).root with ⟨w, root⟩ | ⟨w, root⟩ <;>
-          rw [root] at start <;> cases start
-      | some r =>
-        simp only [RowOperands.startSel, through, List.lookup] at start
-        obtain ⟨h, get, hs⟩ := Option.bind_eq_some_iff.mp start
-        obtain ⟨ty, decl⟩ := RowOperands.isRef_decl (RowOperands.holder_some through).1
-        cases h with
-        | owned | ref => cases hs
-        | range b ys keys =>
-          cases hs
-          exact ⟨r, ty, keys, decl, get⟩
-    · rw [List.concat_eq_append] at eq
-      rw [eq, List.foldl_append] at selected
-      obtain ⟨y, _, step⟩ := Option.bind_eq_some_iff.mp selected
-      have no : a ≠ .deref := by
-        rintro rfl
-        exact direct (by rw [eq]; simp)
-      have run := ReferenceKinds.step_run no (RowOperands.formation_sel step)
-      have last : a ∈ p.steps :=
-        PlaceReads.written_sub (c := d.context) (by rw [eq]; simp)
-      cases a <;> simp [Sel.run?, keyed, StepR.run?] at run
-      exact absurd last (EventCut.no_keys (J.direct p inside) _)
-
-#print axioms keyedArgumentAtCut
-
-theorem keyedArgumentBound (d : RowDone C P T) {runs : Nat → String → Option Bool}
+/-- The ranges a call, an update or a self-tail transfer passes are bounded.
+A run formed for the argument has no more elements than a fitting storage,
+and any other no more than one a reference variable held in this row. -/
+theorem passedRangeCounts (d : RowDone C P T) {runs : Nat → String → Option Bool}
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog runs (Code.entryStart (P := P) d.R.code).args = true)
-    {ms : Nat → Machine SourcePt} {n : Nat}
-    (bounds : ∀ j ≤ n, DescribeProof.StoreCounts (ms j).store)
-    (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms n u.store)
+    {ms : Nat → Machine SourcePt} {i : Nat}
+    (bounds : ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store)
+    (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms i u.store)
     {b : Machine P} {old : InOrder.Kept}
-    (view : b.store = (ms n).asSource.store) (carry : old.Carries b d.m)
-    (retained : RetainedAt ms n old)
-    {callee : Nat} {pre post : List (Ev T)} {e : Ev T}
-    {args : List (Arg T)} {ws : List (RPlace T)} {i : Nat} {p : RPlace T}
-    {base : RunBase} {es : List Place}
-    (split : d.node.evs = pre ++ e :: post)
-    (call : (∃ dest tail, e = .call callee args ws dest tail) ∨
-      (∃ q, e = .update q callee args ws))
-    (arg : args[i]? = some (.ref p))
-    (selected : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p =
-      some (.elems base es)) (keyed : base.keyed = true) :
-    es.length < 2 ^ 64 := by
-  obtain ⟨x, ty, keys, decl, get⟩ :=
-    keyedArgumentAtCut d.toRowWhole named split call arg selected keyed
-  have kinds := projectedKindsAtCut d named formed bounds earlier view carry retained
-  exact (kinds x ty decl (.range base es keys) (.elems base es) get rfl).2
+    (view : b.store = (ms i).asSource.store) (carry : old.Carries b d.m)
+    (retained : RetainedAt ms i old)
+    {entry : P} {args : List (String × Held)}
+    (how : (∃ dests resume, d.ctl = .call entry args dests resume) ∨ ∃ rel, d.ctl = .tail entry args rel) :
+    ∀ arg ∈ args, arg.2.counted := by
+  have passed : ∀ n v, (n, v) ∈ args → ∀ z, v.sel? = some z → d.RunPassed z := by
+    rcases how with ⟨_, _, ctl⟩ | ⟨_, ctl⟩
+    · exact d.callRuns rowEventsAgreeShared rowBoundarySelected d.history.agree ctl
+    · exact d.tailRuns rowBoundarySelected ctl
+  rintro ⟨name, v⟩ mem
+  cases v with
+  | owned | ref => trivial
+  | range base es keys =>
+    obtain ⟨k, u, le, snap, run⟩ := passed name _ mem (.elems base es) rfl
+    rcases run with small | ⟨x, ty, base', ys, keys', decl, root, more⟩
+    · exact small
+    · have kinds := projectedKinds d named formed bounds earlier view carry retained le snap
+      exact Nat.lt_of_le_of_lt more (kinds x ty decl (.range base' ys keys') (.elems base' ys) root rfl).2
 
-#print axioms keyedArgumentBound
+#print axioms passedRangeCounts
 
 /-- A declared reference written by an ordinary row has a bounded
 range at the end of that row. The projection uses the names of the
@@ -145,10 +101,11 @@ theorem writtenRangeAtCut (d : RowDone C P T) {runs : Nat → String → Option 
     {ms : Nat → Machine SourcePt} {i : Nat}
     (bounds : ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store)
     (earlier : ∀ u, d.R.StrictlyBefore d.m u → HeaderStore ms i u.store)
-    {b : Machine P} {old left : InOrder.Kept}
+    {b : Machine P} {old : InOrder.Kept}
     (view : b.store = (ms i).asSource.store) (carry : old.Carries b d.m)
     (retained : RetainedAt ms i old)
-    {t : Store} (out : d.store = left.store (t.renamed (viewNames (ms i).running)))
+    {t : Store} (out : ∀ r h, t.root? r = some h →
+      d.store.root? (viewNames (ms i).running r) = some (h.renamed (viewNames (ms i).running)))
     {act : ActId} {name x : String} {ty : T}
     (mapped : viewNames (ms i).running (.binding act name) = .binding d.f.act x)
     (decl : d.b.decl? x = some (ty, .ref))
@@ -157,14 +114,9 @@ theorem writtenRangeAtCut (d : RowDone C P T) {runs : Nat → String → Option 
     es.length < 2 ^ 64 := by
   have finalKinds := projectedKindsAtCut d named formed bounds earlier view carry retained
   let rename := viewNames (ms i).running
-  have read : (t.renamed rename).get? (Place.binding d.f.act x) =
-      some ((Held.range base es keys).renamed rename) := by
-    have eq := Store.root?_renamed (viewNames_injective (ms i).running) t (.binding act name)
-    rw [mapped, hit] at eq
-    exact eq
   have got : d.store.root? (.binding d.f.act x) = some ((Held.range base es keys).renamed rename) := by
-    rw [out]
-    exact KeptSteps.get_store left read
+    rw [← mapped]
+    exact out _ _ hit
   have small := (finalKinds x ty decl _ (.elems ⟨base.toPlace.renamed rename, base.start⟩
     (es.map (·.renamed rename))) got rfl).2
   simpa only [ReferenceKinds.Small, List.length_map] using small
@@ -1110,17 +1062,17 @@ end Kernel.MemberEntry
 namespace Kernel.SafetyAssembly.Input
 
 /-- Supply the initial store bound for savedHeaderAtCut from the same
-reading that supplies the entry node and the actual arguments. -/
-theorem Initial.processBounds {R : Reader} {i : Input R} {d : Reading R}
-    (init : i.Initial d) {b : Body R.BodyTy} {inputs : R.BodyTy}
-    (first : (R.bodies i.src)[0]? = some b)
-    (shape : b.params = [] ∨ ∃ x, b.params = [(x, inputs, BindMode.own)]) :
+reading that supplies the entry node and the actual arguments. The selected
+process entry has no reference parameter (`Static.processAt`). -/
+theorem Static.processBounds {R : Reader} {i : Input R} {d : Reading R}
+    (s : i.Static d) (init : i.Initial d) :
     DescribeProof.StoreCounts (Machine.start i.code).store ∧
       ∀ arg ∈ i.start.args, arg.2.counted := by
   letI := R.bodyTypes i.src
+  obtain ⟨_, _, _, _, first, shape, _⟩ := s.processAt
   have counts := MemberEntry.processCounts (init.received.realized init.program init.stack) first shape
   exact ⟨counts, MemberEntry.entryArgumentCounts counts⟩
 
-#print axioms Initial.processBounds
+#print axioms Static.processBounds
 
 end Kernel.SafetyAssembly.Input

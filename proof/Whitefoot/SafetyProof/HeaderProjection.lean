@@ -170,29 +170,6 @@ theorem memberReturnCounts {code : Started SiteCode} {env : Env}
 #print axioms handBackCounts
 #print axioms memberReturnCounts
 
-/-- A selection of distinct present slots fits in the physical slot array,
-even when a window wraps or the selected places are out of order. -/
-theorem rangeOfArray {store : Store} {base : RunBase} {es keys : List Place}
-    {heap : Bool} {tag : Nat} {slots : Parts}
-    (ok : rangeHeldOk (base.root, .range base es keys) = true)
-    (present : ∀ q ∈ es, store.placeExists q = true)
-    (array : store.get? (base.below [Layout.slots]) = some (.owned (.agg heap tag slots)))
-    (small : slots.length < 2 ^ 64) : es.length < 2 ^ 64 := by
-  obtain ⟨inside, distinct⟩ := ov_range_ok ok
-  have subset : es ⊆ (List.range slots.length).map (fun i => base.below [Layout.slots, i]) := by
-    intro q mem
-    obtain ⟨i, rfl⟩ := inside q mem
-    refine List.mem_map.mpr ⟨i, List.mem_range.mpr ?_, rfl⟩
-    have hit := (Bool.and_eq_true_iff.mp (present _ mem)).2
-    change store.get? ⟨base.root, base.path ++ [Layout.slots]⟩ = _ at array
-    simp only [Place.below, show base.path ++ [Layout.slots, i] =
-      (base.path ++ [Layout.slots]) ++ [i] by rw [List.append_assoc]; rfl,
-      List.getLast?_concat, List.dropLast_concat, array, decide_eq_true_eq] at hit
-    exact hit
-  have le := distinct.length_le_of_subset subset
-  rw [List.length_map, List.length_range] at le
-  exact Nat.lt_of_le_of_lt le small
-
 /-- An ordinary storage has a physical capacity. For entries selected
 by key, bound the number of indices, regardless of their magnitude. -/
 def EntrySlots (store : Store) (base : RunBase) (es : List Place) : Prop :=
@@ -207,22 +184,8 @@ theorem EntrySlots.ofStorage {T : Type} [DecidableEq T] {tc : TypeCells T}
     (storage : RowEdit.storageAt tc store rt base = some t)
     (target : TargetAt tc store rt t base)
     (desc : descriptor store base = some (n, head, cap)) : EntrySlots store base es := by
-  have small := (ReferenceKinds.desc_small law target.fits rfl storage desc).2
-  obtain ⟨_, _, _, elem⟩ := RowEdit.storage_facts storage
-  obtain ⟨v, get, shape, _⟩ := target.storage elem desc
-  have capacity := (ov_desc_words desc).2
-  unfold wordAt at capacity
-  rw [ov_get_below get] at capacity
-  left
-  rw [ov_get_below get]
-  unfold windowShaped windowShapedExcept at shape
-  split at shape
-  · simp [Owned.at?, Parts.get?, Layout.cap] at capacity
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at shape
-    refine ⟨_, _, _, rfl, ?_⟩
-    rw [shape.1.1.1, capacity]
-    exact small
-  · cases shape
+  obtain ⟨_, flags, _, elem⟩ := RowEdit.storage_facts storage
+  exact .inl (target.slotArray law flags elem desc)
 
 theorem EntrySlots.ofKeys {store : Store} {base : RunBase} {es : List Place}
     {p : Place} {v : Owned} {ks : Prelude.KeySet}

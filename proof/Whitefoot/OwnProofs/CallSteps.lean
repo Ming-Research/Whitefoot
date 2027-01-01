@@ -506,14 +506,17 @@ theorem RowDone.updateValues (ctx : RowDone C P Ty)
     he hcb call type layout tags sel fit matched
   exact ⟨facts.2 fresh bind, position⟩
 
-/-- The values passed by a completed call row, even where the machine
-cannot step again. Only the caller's agreement and the row are needed. -/
-theorem RowDone.callValues (d : RowDone C P Ty)
+/-- The call a completed row makes, as its event or as an atomic update, with
+the facts of its references. Only the caller's agreement and the row are needed. -/
+theorem RowDone.callOperands (d : RowDone C P Ty)
     (row : RowEventsAgreeShared) (selected : RowBoundarySelected) (all : d.R.AllAgree d.m)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests resume) {fa : Nat} {cb : Body Ty}
     (enter : d.R.nodeOf entry = some (fa, 0)) (body : d.R.prog[fa]? = some cb) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+    ∃ e, (∃ fresh, EntryBindings cb d.store fresh args) ∧
+      CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+        (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e) ∧
+      d.OperandFacts e cb args := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have ctrl := acts.2
@@ -521,15 +524,38 @@ theorem RowDone.callValues (d : RowDone C P Ty)
   obtain ⟨_, _, e, ws, _, _, at_, last, callee, _⟩ :=
     callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans enter))
-  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨bind, call⟩ := d.checkedCall ctl last callee body
   rcases callee_cases callee with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
-  · exact d.ordinaryValues row selected ctl last body bind call
+  · exact ⟨_, bind, call, d.ordinaryOperands row selected (by rw [ctl]; rfl) last body call⟩
   · have matched := (stepLeaves_parts d.stepChecks.2).callArgsMatch
     rw [ctl] at matched
     obtain ⟨tags, dest, rfl, sel⟩ := callArgsMatch_update last matched
     obtain ⟨_, _, _, type, layout, _, _, _, fit, same⟩ :=
       d.reached.updateValue d.toRowWhole.nodeAtNode last body matched
-    exact (d.updateValues row selected all ctl last body bind call type layout tags sel fit same).1
+    exact ⟨_, bind, call, (d.updateOperands row selected all (by rw [ctl]; rfl) (by rw [ctl]; rfl) last body call
+      type layout tags sel fit same).1⟩
+
+/-- The values passed by a completed call row, even where the machine
+cannot step again. -/
+theorem RowDone.callValues (d : RowDone C P Ty)
+    (row : RowEventsAgreeShared) (selected : RowBoundarySelected) (all : d.R.AllAgree d.m)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests resume) {fa : Nat} {cb : Body Ty}
+    (enter : d.R.nodeOf entry = some (fa, 0)) (body : d.R.prog[fa]? = some cb) :
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+  obtain ⟨_, ⟨fresh, bind⟩, _, facts⟩ := d.callOperands row selected all ctl enter body
+  exact facts.2 fresh bind
+
+/-- Each run a call row passes is counted (`RunPassed`), in an entry copy too. -/
+theorem RowDone.callRuns (d : RowDone C P Ty)
+    (row : RowEventsAgreeShared) (selected : RowBoundarySelected) (all : d.R.AllAgree d.m)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests resume) :
+    ∀ n v, (n, v) ∈ args → ∀ z, v.sel? = some z → d.RunPassed z := by
+  obtain ⟨_, _, _, _, _, enter, body, _⟩ := rowCallArguments d ctl
+  obtain ⟨_, ⟨_, bind⟩, call, facts⟩ := d.callOperands row selected all ctl enter body
+  exact call.passed bind (Q := fun v => ∀ z, v.sel? = some z → d.RunPassed z) (fun _ _ no => by cases no)
+    fun i x p v t _ actual param typed arg => (facts.1 i x p t v actual param typed arg).2
 
 /-- What the call from frame `f` spares: for each reference the caller holds
 valid in the state `o` after the calling node, no structural entry of the

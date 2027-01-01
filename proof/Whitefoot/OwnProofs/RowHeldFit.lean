@@ -1293,6 +1293,56 @@ theorem word_value (law : LawfulCells tc) {s : Store} {z : Place} {t : Ty} {L : 
   obtain ⟨w, found, good⟩ := word_at law word fits no
   exact ⟨w, by rw [ov_get_path value, found]; rfl, good⟩
 
+/-- What fits a word's type is a number a word holds. -/
+theorem word_int (law : LawfulCells tc) {w : Owned} (fit : fitsF tc 1 tc.word w [] = true) :
+    ∃ n : Int, w = .int 64 false n ∧ n.toNat < 2 ^ 64 := by
+  have prim : tc.primitive tc.word = true := law.word_primitive
+  have plain : tc.handle tc.word = false := (law.2.2.2.2.2.1 _ prim).1
+  have scalar : tc.scalar tc.word w = true := by
+    simp only [fitsF, List.contains_nil, Bool.false_eq_true, ↓reduceIte] at fit
+    cases w with
+    | int _ _ _ | float _ _ | unit => exact (Bool.and_eq_true_iff.mp fit).2
+    | handle _ => exact absurd (show tc.handle tc.word = true from fit) (by simp [plain])
+    | keyed _ => cases (show false = true from fit)
+    | agg _ _ _ => simp [prim] at fit
+  rw [law.word_scalar] at scalar
+  obtain ⟨n, rfl, range⟩ := Owned.isInt_iff.mp scalar
+  refine ⟨n, rfl, ?_⟩
+  simp only [inRange, Bool.false_eq_true, ↓reduceIte, decide_eq_true_eq] at range
+  omega
+
+/-- The length and the capacity of a storage that fits are words. -/
+theorem storage_words (law : LawfulCells tc) {s : Store} {q : Place} {t e : Ty} {L : List Place}
+    (np : (tc.primitive t || tc.handle t) = false) (el : tc.elem t = some e)
+    (fit : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) {n h c : Nat}
+    (desc : descriptor s q = some (n, h, c)) : n < 2 ^ 64 ∧ c < 2 ^ 64 := by
+  obtain ⟨len, cap⟩ := ov_desc_words desc
+  cases keyed : tc.keyed t with
+  | true =>
+    exfalso
+    obtain ⟨v, hg, hf⟩ := holdsFit_get fit no
+    simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at hf
+    cases v with
+    | int _ _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+    | float _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+    | unit => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+    | handle _ => have f : tc.handle t = true := hf; simp [f] at np
+    | keyed _ => cases (show false = true from hf)
+    | agg heap tag parts =>
+      simp only [Bool.and_eq_true, el, keyed, ↓reduceIte] at hf
+      obtain ⟨_, body⟩ := hf
+      split at body
+      · simp [wordAt, ov_get_path hg, Owned.at?, Parts.get?, Layout.len] at len
+      · contradiction
+  | false =>
+    have word : ∀ {i m : Nat}, i < Layout.slots → wordAt s q i = some m → m < 2 ^ 64 := by
+      intro i m lt at_
+      obtain ⟨w, get, fits⟩ := word_value law (ws := [i]) (by simp [wordPath, np, keyed, el, lt]) fit no
+      obtain ⟨k, rfl, small⟩ := word_int law (fits [])
+      simp only [wordAt, get, Option.some.injEq] at at_
+      omega
+    exact ⟨word (by decide) len, word (by decide) cap⟩
+
 /-- A word of a place that fits but at the holes `L` fits but at `L`. -/
 theorem word_fit (law : LawfulCells tc) {s : Store} {z : Place} {t : Ty} {L : List Place} {ws : Path}
     (word : wordPath tc t ws = true) (fit : holdsFitExcept tc s t z L = true) :
