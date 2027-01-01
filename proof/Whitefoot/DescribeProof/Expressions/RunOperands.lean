@@ -156,7 +156,7 @@ theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = t
 
 /-- A saved place without a range mode can only return a single reference.
 For a projected or plain target, the address calculation excludes a range. -/
-private theorem range_given_run {x : String} {b es ks}
+theorem range_given_run {x : String} {b es ks}
     (got : t.given σ v (evalAll σ v st) st.tyOf x = some (.range b es ks)) :
     t.capture.isRun = true := by
   cases cap : t.capture with

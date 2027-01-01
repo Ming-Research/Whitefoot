@@ -301,6 +301,176 @@ private theorem slice_parent_type (laws : StateLaws σ) {v : SValuation}
   · obtain ⟨u, found, _⟩ := (Option.any_eq_true ..).1 ok
     exact Option.isSome_iff_exists.2 ⟨u, found⟩
 
+section
+variable {v w : SValuation} {act : Act σ} {made : List String}
+
+/-- An evaluated range at a new reference node is the range supplied
+to the producing act. A plain target cannot provide such a value. -/
+private theorem strict_node (wt : WF (S.perform act)) (output : ActOutput S act v w)
+    {ts : List RefTarget} {ty : σ.Ty}
+    (node : (⟨name, .val (.ref ts), ty⟩ : SNode σ) ∈ (S.perform act).nodes)
+    (strict : ∀ t ∈ ts, t.capture.isRun = true → ∀ g, v.own name = some g → StrictRun g) :
+    (S.perform act).has ((S.perform act).canon name) = true ∧
+      StrictName (S.perform act) w ((S.perform act).canon name) := by
+  have val : (S.perform act).isVal name = true :=
+    isVal_iff.mpr ⟨_, _, node?_of_mem (wf_parts wt.wellFormed).1 node, rfl⟩
+  rw [wt.canon (has_of_isVal val)]
+  refine ⟨has_of_isVal val, ?_⟩
+  intro _ _ _ _ _ g content rb es keys eq
+  subst g
+  rw [← output.2 name val] at content
+  have result := val_content wt.wellFormed node rfl content
+  unfold nodeContent at result
+  dsimp only at result
+  split at result
+  · next t found =>
+    have run := range_given_run (st := S.perform act) (v := v) (t := t) (x := name) result
+    refine strict t (List.mem_of_find?_eq_some found) run (.range rb es keys) ?_ rb es keys rfl
+    unfold RefTarget.given at result
+    rw [ite_eq_left run] at result
+    split at result
+    · next b ps ks own =>
+      split at result
+      · exact own.trans result
+      · cases result
+    · cases result
+  · cases result
+
+theorem StrictBindings.divided (was : StrictBindings S v) (laws : StateLaws σ) (wf : WF S)
+    (plain : ReferentVersions.PlainBindings S) (temps : ∀ x ∈ made, StrictName S v x)
+    (kept : ActKept S made act) {x : String} (divides : x ∈ act.divides)
+    (known : S.placesKnown x = true) (type : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true)
+    (g : Held) (content : contentIn (evalAll σ v S) (S.canon x) = some g) : StrictRun g := by
+  rcases kept.divides x divides type with held | mem
+  · exact was.held laws wf.wellFormed plain held known content type
+  obtain ⟨_, found⟩ := Option.isSome_iff_exists.mp type
+  obtain ⟨t, typed, ref⟩ := Option.bind_eq_some_iff.mp found
+  refine temps _ mem t _ typed ref ?_ g content
+  unfold State.placesKnown
+  rw [known_canon S _ (canon_of_has wf.wellFormed (has_of_tyOf typed))]
+  exact known
+
+private theorem strict_entries {len map set : String} {ty : σ.Ty} {e : Term}
+    (taken : ActTaken σ S v a b (.entries name len map set ty e))
+    {g : Held} (value : v.own name = some g) : StrictRun g := by
+  obtain ⟨_, p, _, _, _, _, _, _, _, _, _, _, _, own, _⟩ := mapEntriesAt_parts taken.2.2
+  cases Option.some.inj (value.symm.trans own)
+  intro rb es ks eq
+  cases eq
+  intro q mem same
+  obtain ⟨key, _, rfl⟩ := List.mem_map.mp mem
+  have longer : p.path.length = (p.path ++ [Layout.slots, Sparse.index key]).length :=
+    congrArg (fun place : Place => place.path.length) same
+  simp at longer
+
+theorem StrictBindings.makes (was : StrictBindings S v) (laws : StateLaws σ) (wf : WF S)
+    (plain : ReferentVersions.PlainBindings S) (temps : ∀ x ∈ made, StrictName S v x)
+    (kept : ActKept S made act) (formed : act.formedIn S = true)
+    (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
+    (makes : act.makesReference? = some name) :
+    (S.perform act).has ((S.perform act).canon name) = true ∧
+      StrictName (S.perform act) w ((S.perform act).canon name) := by
+  have wt := (perform_addsWF laws wf act formed).2
+  have quiet : act.quiet = true := by cases act <;> first | rfl | cases makes
+  have same := quiet_same quiet taken
+  subst b
+  cases act <;> simp [Act.makesReference?] at makes
+  case read x _ _ =>
+    subst x
+    refine ⟨(read_source_version laws wf.wellFormed formed output).1.1, ?_⟩
+    intro t ty typed ref known g content
+    obtain ⟨ver, root, old, type, places, _⟩ :=
+      (read_source_version laws wf.wellFormed formed output).2 g t ty content typed ref known
+    exact was _ ver t ty (mem_of_lookup _ root) type ref places g old
+  case form x root path ty extent =>
+    subst x
+    have tests := formed
+    simp only [Act.formedIn, Bool.and_eq_true] at tests
+    obtain ⟨⟨fresh, pathOk⟩, reads, _⟩ := tests
+    obtain ⟨_, ver, _, _, _, _, _, hr, _⟩ := referencePath_spec pathOk
+    have added := formRef_added laws wf (fresh_name fresh) pathOk (extent := extent) (fun e eq => by
+      subst eq
+      exact termReads_ok reads) hr
+    have node := added.2.1.adds.nodes _ (by
+      rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
+      exact List.mem_cons_self : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon,
+        .plain, S.projectionOf root, none, false, false⟩]), ty⟩ : SNode σ) ∈ _)
+    refine strict_node wt output node ?_
+    intro t mem run
+    rw [List.mem_singleton.mp mem] at run
+    cases run
+  case refPart x _ _ _ =>
+    subst x
+    have source := (KnownReferents.FixedSource.part formed).1
+    refine ⟨?_, ?_⟩
+    · rw [source.canon]
+      exact has_of_mem (node?_mem source.node).1
+    intro _ _ _ _ _ g content rb es ks eq
+    subst g
+    exact False.elim (RunOrigins.part_not_range laws wf.wellFormed formed content)
+  case entries x _ _ _ _ _ =>
+    subst x
+    refine strict_node wt output (node?_mem (KnownReferents.FixedSource.entries formed).node).1 ?_
+    exact fun _ _ _ _ value => strict_entries taken value
+  case slice x _ _ _ _ _ _ _ =>
+    subst x
+    refine strict_node wt output (node?_mem (KnownReferents.FixedSource.slice formed).node).1 ?_
+    intro _ _ _ g value
+    refine StrictRun.slice laws taken value (was.divided laws wf plain temps kept List.mem_cons_self ?_
+      (slice_parent_type laws formed taken))
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.1.2
+  case formRange x len root path ty sel e =>
+    subst x
+    obtain ⟨_, _, source⟩ := KnownReferents.FixedSource.interval formed
+    refine strict_node wt output (node?_mem source.node).1 ?_
+    intro _ _ _ g value
+    cases sel with
+    | interval mode lo hi parent =>
+      refine StrictRun.interval laws taken value ?_
+      intro x eq
+      subst parent
+      refine was.divided laws wf plain temps kept List.mem_cons_self ?_ (interval_parent_type laws formed taken)
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      exact formed.2.2.1.1.2
+    | page | segment | all =>
+      obtain ⟨_, _, _, slots, _⟩ := taken
+      obtain ⟨physical, _⟩ := slots (fun _ _ _ _ impossible => by cases impossible)
+      rw [value] at physical
+      exact StrictRun.slots physical
+    | _ => simp [Act.formedIn] at formed
+
+/-- The available temporaries are exactly those retained by madeNext.
+An act that may end references clears this list. -/
+structure StrictReady (S : State σ) (u : SValuation) (made : List String) : Prop where
+  plain : ReferentVersions.PlainBindings S
+  bindings : StrictBindings S u
+  temps : ∀ x ∈ made, S.has x = true ∧ StrictName S u x
+
+theorem StrictReady.advance (was : StrictReady S v made) (laws : StateLaws σ) (wf : WF S)
+    (formed : act.formedIn S = true) (edge : S.edgeAct act = true)
+    (kept : ActKept S made act) (taken : ActTaken σ S v a b act) (output : ActOutput S act v w) :
+    StrictReady (S.perform act) w (madeNext S made act) := by
+  obtain ⟨adds, wt⟩ := perform_addsWF laws wf act formed
+  have change := fun r x (mem : (r, x) ∈ (S.perform act).roots) =>
+    ReferentVersions.binding_change laws wf formed edge mem
+  have temps := fun x mem => (was.temps x mem).2
+  refine ⟨was.plain.after wf wt adds.nodes change,
+    was.bindings.after wf wt adds.nodes output.1 temps kept change, ?_⟩
+  intro x mem
+  unfold madeNext at mem
+  split at mem
+  · cases mem
+  · rcases List.mem_append.mp mem with new | old
+    · obtain ⟨y, eq, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp new)
+      exact was.bindings.makes laws wf was.plain temps kept formed taken output eq
+    · obtain ⟨has, strict⟩ := was.temps x old
+      refine ⟨?_, strict.move wf wt adds.nodes output.1 has⟩
+      obtain ⟨n, hn, rfl⟩ := node_of_has has
+      exact has_of_mem (adds.nodes n hn)
+
+end
+
 theorem RunForm.strict_output (laws : StateLaws σ) {rd : ActReads σ} {run : RunBorrow}
     {source : RunSource} {lo hi : String} {ty : σ.Ty} {form : List (Act σ)}
     (forms : RunForm rd name run source lo hi ty form)
