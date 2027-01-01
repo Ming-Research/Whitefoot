@@ -408,6 +408,86 @@ theorem performs_measured (laws : StateLaws (siteStateSetting src)) (cells : Sou
       exact support (act :: pre) next post (congrArg (List.cons act) eq) d mid
         (.known s act pre a b d prior x value mid formed free val one runs earlier)
 
+open DescribeProof.FormalsApart
+
+private theorem step_separate (laws : StateLaws (siteStateSetting src))
+    {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)} {act : Act (siteStateSetting src)}
+    {v : SValuation} (wf : s.WellFormed = true) (formed : (taken s act).formedIn s = true)
+    (step : ActTaken _ s v a b (taken s act)) (sep : Separate s a) :
+    Separate (siteAct s act) b := by
+  obtain ⟨fs, eq⟩ := (siteAct_adds s act).shape
+  rw [eq]
+  exact (act_apart laws wf formed step sep).within ⟨rfl, fun _ root => .inl root⟩ rfl
+
+/-- The facts recorded beside an operation change no placement. The measured
+arrival supplies an actual valuation for the next step, including after a
+step that fixes the content of a newly created handle. -/
+theorem performs_separate (laws : StateLaws (siteStateSetting src)) (cells : SourceCells (siteStateSetting src))
+    {s : SiteState src} {acts : List (Act (siteStateSetting src))} {a b : ArrivalAt (siteStateSetting src)}
+    {prior out : SValuation → Prop} {v : SValuation} (run : Performs s acts a b prior out)
+    (shape : ∀ act ∈ acts, EdgeShape act) (h : Measured s a prior v) (typed : RowsTyped s v)
+    (sep : Separate s a) : Separate (siteActs s acts) b := by
+  induction run generalizing v with
+  | nil => exact sep
+  | cons s act acts a b c prior out formed free one runs rest ih =>
+    obtain ⟨_, m, types, _⟩ := site_step laws cells h typed (shape act List.mem_cons_self) formed free
+      (.cons _ _ _ _ _ _ _ _ one (.nil _ _ _)) (fun _ h => h) runs
+    obtain ⟨_, _, step⟩ := one v h.input h.covered
+    exact ih (fun x mem => shape x (List.mem_cons_of_mem _ mem)) m types
+      (step_separate laws h.wf.wellFormed formed step sep)
+  | known s act acts a b c prior x value out formed free val one runs rest ih =>
+    obtain ⟨_, m, types, _⟩ := site_step laws cells h typed (shape act List.mem_cons_self) formed free
+      (.known _ _ _ _ _ _ _ x value _ val one (.nil _ _ _)) (fun _ h => h.1) runs
+    obtain ⟨_, _, step, _⟩ := one v h.input h.covered
+    exact ih (fun x mem => shape x (List.mem_cons_of_mem _ mem)) m types
+      (step_separate laws h.wf.wellFormed formed step sep)
+
+private theorem taken_writes (s : SiteState src) (act : Act (siteStateSetting src)) :
+    (taken s act).writes = act.writes := by
+  cases act with
+  | row =>
+    unfold taken
+    dsimp only
+    split
+    · split
+      · split <;> rfl
+      · rfl
+    · rfl
+  | _ => rfl
+
+variable {α : Type} {body : Body α} {saved : Store} {id : ActId}
+  {s : SiteState src} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+  {acts : List (Act (siteStateSetting src))}
+
+/-- Only a write or a write through a reference needs the source of an edit.
+The row and its entry store stay the same at all cuts. -/
+theorem support_of_edits (laws : StateLaws (siteStateSetting src)) (cells : SourceCells (siteStateSetting src))
+    (h : Measured s a prior v) (typed : RowsTyped s v) (sep : Separate s a)
+    (apart : ParameterWritesApart saved body id) (shape : ∀ act ∈ acts, EdgeShape act)
+    (edits : ∀ pre act post, acts = pre ++ act :: post → act.writes = true →
+      ∀ d mid, Performs s pre a d prior mid →
+        ReferentVersions.EditsAt (siteActs s pre) [taken (siteActs s pre) act] d mid saved body id) :
+    StepsSupport body.row id s acts a prior := by
+  intro pre act post eq d mid run
+  have first : ∀ x ∈ pre, EdgeShape x := fun x mem => shape x (by rw [eq]; exact List.mem_append_left _ mem)
+  refine ⟨performs_separate laws cells run first h typed sep, α, body, saved, rfl, apart, ?_⟩
+  intro before x after split_ writes
+  have mem : x ∈ [taken (siteActs s pre) act] := by rw [split_]; simp
+  rw [List.mem_singleton.mp mem, taken_writes] at writes
+  exact edits pre act post eq writes d mid run before x after split_ (by
+    rw [List.mem_singleton.mp mem, taken_writes]; exact writes)
+
+theorem support_of_no_writes (laws : StateLaws (siteStateSetting src)) (cells : SourceCells (siteStateSetting src))
+    (h : Measured s a prior v) (typed : RowsTyped s v) (sep : Separate s a)
+    (apart : ParameterWritesApart saved body id) (shape : ∀ act ∈ acts, EdgeShape act)
+    (quiet : ∀ act ∈ acts, act.writes = false) : StepsSupport body.row id s acts a prior := by
+  apply support_of_edits laws cells h typed sep apart shape
+  intro pre act post eq writes
+  rw [quiet act (by rw [eq]; simp)] at writes
+  cases writes
+
+#print axioms support_of_edits
+#print axioms support_of_no_writes
 #print axioms site_step
 #print axioms performs_measured
 
