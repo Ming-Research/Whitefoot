@@ -173,14 +173,14 @@ theorem call_selections {C : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
       (StructuralRow.split_last last) cut quiet eval.first
     obtain ⟨located, _⟩ := HandleTypes.argument_frozen (d := d) typed sound history placed side eval.last
     cases writes : cb.writesParam x with
-    | false => simp [argSelection, writes, located]
+    | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [writes], located⟩))
     | true =>
       refine Bool.or_eq_true_iff.mpr (.inl ?_)
       cases z with
       | elems b es => rwa [selectionPlaced_elems] at located
       | one q =>
         rcases selectionPlaced_one.mp located with addr | ⟨_, _⟩
-        · simp [RowEdit.selectionTyped, addr]
+        · exact beq_iff_eq.mpr addr
         -- Only the descriptor alternative remains. The current row comparison
         -- lists a place for every write through a single reference.
         obtain ⟨r, member, hit⟩ := List.any_eq_true.mp writes
@@ -602,6 +602,49 @@ theorem caller_none (h : DescribePremises w permits src env start received)
       exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
   · rfl
 
+/-- A reached call has one map for all the values it passes, independently
+of whether its caller or callee reads frozen values. The pre-call history
+types the frozen roots, and the caller's stack types the others. -/
+theorem call_history (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {made : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    {s : StrandId} {st : Strand SourcePt} {g : Frame SourcePt} {callers : List (Frame SourcePt)}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt}
+    {args : List (String × Held)} {dests : List Place}
+    (row : RanRow (R.started src start received) made s st g callers store events (.call entry args dests resume))
+    {k n : Nat} {b : Body R.BodyTy} (point : w.nodeOf.node entry = some (k, n))
+    (body : (R.bodies src)[k]? = some b) :
+    ∃ H, HandleTypes.Trail (w.realized src env start received).run made H ∧
+      (args.map Prod.fst).Nodup ∧
+      ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∃ v z, (x, v) ∈ args ∧ v.sel? = some z ∧
+        argSelection (R.cells src) store
+          (HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf st.frames store) H) b x t z = true := by
+  have run : RunningFrame (R.started src start received) env made s st g := by
+    obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
+    obtain rfl := Option.some.inj (found'.symm.trans row.found)
+    exact ⟨reach, live, row.found, owes, mode, callers, row.frames⟩
+  have res : (w.realized src env start received).result made st g =
+      .ok store events (.call entry args dests resume) := row.ran
+  have owned := h.reachedAt quiet free made reach
+  obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
+  let d := SharesKept.contextOf owned.1 owned.2.2.1 (Realized.run_running.mpr run) row.frames res at'
+  obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ := rowCallArguments d rfl
+  have enter : w.nodeOf.node entry = some (fa, 0) := enter
+  have callee : (R.bodies src)[fa]? = some cb := callee
+  have same : fa = k := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
+  subst same
+  obtain rfl := Option.some.inj (callee.symm.trans body)
+  obtain ⟨H, trail, count⟩ := h.creationCount quiet free reach row.ready.1
+  have selections := call_selections d owned.1.1 (fun _ prior => Or.inl prior) trail count
+    (Realized.run_rowsKeepHandleTypes (h.memberFree quiet) (h.ownership.types free) made)
+    h.ownership.literals rfl enter callee
+  refine ⟨H, trail, distinct, fun x t param => ?_⟩
+  obtain ⟨v, _, mem, _⟩ := refs x t param
+  obtain ⟨z, sel, valid⟩ := selections x t v param mem
+  exact ⟨v, z, mem, sel, valid⟩
+
 /-- A first arrival reads the store that another store became when the arguments were
 bound. In that one chapter 7 types what each reference parameter was given, from the
 roots of the caller's strand. -/
@@ -663,34 +706,30 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     | @call _ st g callers store events entry resume args dests row stored valid =>
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
-      have run : RunningFrame (R.started src start received) env made s st g := by
-        obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
-        obtain rfl := Option.some.inj (found'.symm.trans row.found)
-        exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
-      have res : (w.realized src env start received).result made st g =
-          .ok store events (.call entry args dests resume) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of_outside owned.1 (Realized.run_running.mpr run) res
-      obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ :=
-        rowCallArguments (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
-      have enter : w.nodeOf.node entry = some (fa, 0) := enter
-      have callee : (R.bodies src)[fa]? = some cb := callee
-      have point : w.nodeOf.node entry = some (k, n) := point
-      have same : fa = k := (Prod.mk.inj (Option.some.inj (enter.symm.trans point))).1
-      subst same
-      obtain rfl := Option.some.inj (callee.symm.trans body)
+      obtain ⟨H, _, distinct, refs⟩ :=
+        call_history h.toSitePremises h.unlaunched free reach0 row point body
       refine ⟨store, st.frames, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
         away stored, fun x t held param there => ?_⟩
       · have live := frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
           reach0 row.found f hf
         rw [show f.act = (g.origin, (made.counts g.origin).acts) from eq] at live
         exact new live
-      · obtain ⟨v, z, mem, _, sel, placed⟩ := refs x t param
+      · obtain ⟨v, z, mem, sel, placed⟩ := refs x t param
         have root : m.store.get? (Place.binding (g.origin, (made.counts g.origin).acts) x) = some v := by
           rw [stored]
           exact bindArgs_lookup store _ args distinct mem
         have same : held = v := Option.some.inj (there.symm.trans root)
         subst same
-        exact ⟨z, sel, placed⟩
+        refine ⟨z, sel, Bool.or_eq_true_iff.mpr ?_⟩
+        cases side : z.storage.root.isFrozen with
+        | true => exact .inl rfl
+        | false =>
+          have agree : HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf st.frames store) H
+              z.storage.root = stackRootTy (R.bodies src) w.nodeOf st.frames store z.storage.root := by
+            cases hr : z.storage.root <;> first | rfl | simp [hr, Root.isFrozen] at side
+          unfold argSelection at placed
+          rw [RowEdit.selectionTyped_root agree, RowEdit.selectionPlaced_root agree] at placed
+          exact .inr placed
     | @start caller st g callers store events entry next args dest walk row stored valid =>
       have run : RunningFrame (R.started src start received) env made caller st g := by
         obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
