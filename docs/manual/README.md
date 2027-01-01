@@ -67,6 +67,6 @@
 - 一条一个边界；改动让边界移动时改原来那条，不另加一条。
 - “怎样选”只留选错了要重写或明显变慢的选择。
 
-篇幅有三个上限，`make static` 守着，超了就失败，调高是主人的决定：每个例子不超过 20 行，每个文件不超过 16 KiB，整本不超过 224 KiB。围栏上的记号、`file=`、`part=`、`root=`、`over=previous` 属性和 `run exit=N` 的约定同 [`docs/guide/README.md`](../guide/README.md#writing-examples)。
+`make static` 检查篇幅。每个例子不超过 20 行，每个文件不超过 16 KiB，整本不超过 224 KiB。达到上限时先删减再添加，不再申请提高上限。围栏记号、`file=`、`part=`、`root=`、`over=previous` 属性和 `run exit=N` 的约定见[示例写法](../guide/README.md#writing-examples)。
 
 第 15 章讲的是编译器接受也不证明的事，没有编译器会拒的一侧，所以它不配成对的“能过”“被拒”例子；这是主人定的例外。
