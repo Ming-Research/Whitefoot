@@ -3227,6 +3227,7 @@ public import Whitefoot.SafetyProof.QuotientViews
 public import Whitefoot.SafetyProof.QuotientStates
 public import Whitefoot.SafetyProof.SiteSource
 public import Whitefoot.SafetyProof.SiteTaken
+public import Whitefoot.SafetyProof.SiteWrites
 public import Whitefoot.SafetyProof.SiteTyping
 public import Whitefoot.SafetyProof.OrdinaryFacts
 public import Whitefoot.SafetyProof.SiteJoins

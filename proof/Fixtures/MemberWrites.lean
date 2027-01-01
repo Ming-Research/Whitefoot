@@ -1,5 +1,4 @@
-import Whitefoot.SiteMeasures
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+import Whitefoot.SafetyProof.SiteWrites
 
 /-! A direct write needs no evidence of a value written through a reference. -/
 
