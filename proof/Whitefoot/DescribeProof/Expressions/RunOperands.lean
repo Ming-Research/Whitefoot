@@ -685,11 +685,11 @@ theorem OperandPremises.divided_paths (given : OperandPremises env start receive
     {ref : String} {tr ty : (R.setting src).Ty} {h : Held} {t : RefTarget}
     (edge : OnEdge R src m prior s f (init ++ act :: rest) S a inputs)
     (taken : ActsTaken (R.setting src) S init a c inputs out)
-    (evals : Formed.ArgumentActs init) (read : FirstRead S init ref)
+    (evals : Formed.ArgumentActs init) (bindingRead : FirstRead S init ref)
     (parent : ref ∈ act.divides)
-    (laws : StateLaws (R.setting src)) (wf : (S.applyAll init).WellFormed = true)
+    (laws : StateLaws (R.setting src)) (wellAtDivision : (S.applyAll init).WellFormed = true)
     (plain : PlainBindings (S.applyAll init)) (valid : PassedLive.ParentValid (S.applyAll init) c w ref)
-    (known : (S.applyAll init).placesKnown ref = true)
+    (places : (S.applyAll init).placesKnown ref = true)
     {ver : String} (current : (S.applyAll init).rootVer t.root = some ver)
     (holds : out w) (covered : CoversUnder (R.setting src) (S.applyAll init) c w)
     (value : contentIn (evalAll (R.setting src) w (S.applyAll init)) ((S.applyAll init).canon ref) = some h)
@@ -699,10 +699,10 @@ theorem OperandPremises.divided_paths (given : OperandPremises env start receive
       (RefTarget.selected w (evalAll (R.setting src) w (S.applyAll init))) = [t]) :
     RunOrigins (S.applyAll init) w c t.root h ty := by
   by_cases holders : (S.applyAll init).holdersOf ref ≠ []
-  · exact RunOrigins.held laws wf plain valid holders known value typed refers one current
+  · exact RunOrigins.held laws wellAtDivision plain valid holders places value typed refers one current
   exfalso
   have empty := Classical.byContradiction holders
-  obtain ⟨root, rest', plainRoot, starts⟩ := read
+  obtain ⟨root, rest', plainRoot, starts⟩ := bindingRead
   have made : ActsMake init ref := by rw [starts]; exact ⟨_, List.mem_cons_self, rfl⟩
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
@@ -766,8 +766,8 @@ theorem OperandPremises.divided_paths (given : OperandPremises env start receive
     have has := keeps.has _ (has_of_tyOf readTy)
     rw [same, later.names ref ((keepsNames_act prem.laws well stepOk).known old),
       (keepsNames_act prem.laws well stepOk).canon old] at fresh
-    rw [← keeps.canon atRead] at has
-    cases fresh.symm.trans has
+    have existing := (congrArg ((S.applyAll (.read ref root [] :: tail)).has) (keeps.canon atRead)).trans has
+    cases fresh.symm.trans existing
 
 end Edge
 end Kernel.DescribeProof
