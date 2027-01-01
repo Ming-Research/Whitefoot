@@ -849,7 +849,4 @@ import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
 import Fixtures.DeclarationFormsTesting
-import Fixtures.Testing2173OwnDefs
-import Fixtures.Testing2173Cases0
-import Fixtures.Testing2173Cases7
-import Fixtures.Testing2173Cases14
+import Fixtures.ContractBoundaries
