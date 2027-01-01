@@ -516,8 +516,7 @@ private theorem entryPart_join {src : RangeSource} {idx : String → Option Int}
       (Option.any_eq_true _ _).2 ⟨z,hz,Bool.and_eq_true_iff.2 ⟨pos,
       (Option.any_eq_true _ _).2 ⟨p,hp,(Option.any_eq_true _ _).2 ⟨slot,hs,?_⟩⟩⟩⟩⟩⟩
     split at check
-    · next m table =>
-      obtain ⟨head,last⟩ := Bool.and_eq_true_iff.1 check
+    · obtain ⟨head,last⟩ := Bool.and_eq_true_iff.1 check
       have eq := eq_of_beq (Bool.and_eq_true_iff.1 head).2
       have le : slot.length ≤ k.length := by
         have len := congrArg List.length eq
@@ -527,7 +526,6 @@ private theorem entryPart_join {src : RangeSource} {idx : String → Option Int}
         cases rest with
         | nil => cases more <;> first | rfl | exact (steps rfl).elim
         | cons => rfl
-      rw [table]
       refine Bool.and_eq_true_iff.2 ⟨?_,?_⟩
       · rw [List.take_append_of_le_length le]
         exact head
@@ -676,8 +674,9 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         rcases Bool.or_eq_true_iff.1 prefix_ with plain | entry
         · exact Bool.or_eq_true_iff.2 (.inl (partAt_below here (partAt_unmapped plain) part.inside ne))
         obtain ⟨diff,first⟩ := Bool.and_eq_true_iff.1 entry
-        exact Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨diff,
-          entryPart_join first here part.inside ne part.canonical⟩))
+        have extended := entryPart_join first here part.inside ne part.canonical
+        rw [List.append_assoc] at extended
+        exact Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨diff,extended⟩))
   have within : (t.capture == .plain ||
       heldWithin σ st v t (t.capture.source (st.canon ref))) = true := by
     rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, _⟩
