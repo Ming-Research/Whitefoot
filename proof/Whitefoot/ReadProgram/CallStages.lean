@@ -358,4 +358,41 @@ theorem live_list_operands {σ : StateSetting} {prm : RowParams} {sp : SourceSta
     exact ⟨ck.map m.written, m.written, item, found, RootTypes.callee_written atoms ck,
       declaration_back atoms prm src f.name ck, args_back atoms ck, .inr ⟨m, move, numbered, rfl, back⟩⟩
 
+/-- Compute the source reading from the evaluation row. The declaration
+and count are checked on the row, while resolution sees the original
+operands, including their token positions. -/
+theorem live_list_sourceReads {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {bound : List (String × Owned)} {f : SourceFn} {pt : SourcePt}
+    {s : Tree} {ck es : List Tree} {i : Nat} {second : Bool} {ed : SymEdge σ}
+    (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (live : ed ∈ liveEdges prm sp src f) (source : ed.src = pt)
+    (here : stmtAt f.body pt.pos = some s)
+    (stage : listStage? prm src f.name s.stmt pt.phase = some (es, i, second))
+    (listed : listedExpr (scopeAt f pt.pos) es i second = some (.node "expr" [.node "call" ck])) :
+    let expr := Tree.node "expr" [.node "call" ck]
+    ∃ original : List Tree, ∃ restore : Tree → Tree,
+      es[i]? = some (.node "expr" [.node "call" original]) ∧
+      callArgs original = (callArgs ck).map (fun p => (p.1, restore p.2)) ∧
+      ∀ path callee, sourceReads path prm src f pt.pos pt.phase expr callee =
+        do
+          let (name, params) ← operandDeclaration prm src f.name expr
+          if name == callee && (callArgs ck).length == params.length then
+            resolvedReads path ((callArgs ck).map fun p => restore p.2)
+          else none := by
+  obtain ⟨original, restore, item, found, _, decl, args, _⟩ :=
+    live_list_operands reads hf live source here stage listed
+  refine ⟨original, restore, item, args, ?_⟩
+  intro path callee
+  unfold sourceReads
+  rw [found]
+  cases h : operandDeclaration prm src f.name (.node "expr" [.node "call" ck]) with
+  | none =>
+    rw [h] at decl
+    simp [writtenArguments, decl]
+  | some pair =>
+    obtain ⟨name, params⟩ := pair
+    rw [h] at decl
+    simp [writtenArguments, decl, Tree.kids, args]
+    split <;> simp [args, Function.comp_def]
+
 end Kernel

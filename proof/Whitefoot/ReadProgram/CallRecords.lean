@@ -108,46 +108,6 @@ theorem RecordBody.statement_ok {g : Given} {src : SourceProgram} {f : SourceFn}
       exact (L3.definitionRecord defn).2.2.1
   exact (Declarations.recordShape inside).stmts stmt mem
 
-/-- The declaration used by the final call supplies the names, while
-the expression at the original result ordinal supplies the labels.
-Keep the grammar's truth-row alternative explicit. -/
-def ReturnArguments (item : Nat) (c : Modules.CallW) (callee : Boundary Ty RelClause) : Prop :=
-    ∃ w n e, ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
-      (ReadRecords.children n "expr")[item]? = some e ∧ (ReadRecords.readExpr w e).1 = some (.call c) ∧
-      ((∃ ck, ReadRecords.child? e "call" = some (.node "call" ck) ∧
-        ReadRecords.Good (.node "call" ck) ∧ (ReadRecords.readCall w (.node "call" ck)).1 = some c ∧
-        c.site = ReadRecords.nodeSpan w.file (.node "call" ck) ∧
-        (callArgs ck).length = callee.params.length ∧
-        (∀ (k : Nat) arg, (callArgs ck)[k]? = some arg → ReadRecords.recordOperand w arg = c.args[k]?) ∧
-        (functionNamesAt ck (some (callee.params.map (·.name))) = some [] ↔
-          (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some)) ∨
-       (ReadRecords.child? e "call" = none ∧ ∃ t, ReadRecords.child? e "truth_apply" = some t ∧
-         (ReadRecords.readTruth w t).1 = some c))
-
-theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : StatementReader}
-    {es : List Modules.ExprW} {item : Nat} {c : Modules.CallW} {use : CallUse}
-    {prior j : Nat} {callee : Boundary Ty RelClause} {site : CallSite}
-    (record : recordBody (builtOf g src) s.reader.f = some s.reader.r)
-    (selected : s.reader.r.statement s.pos = some (s.i, s.stmt))
-    (written : stmtAt s.reader.f.body s.pos = some s.tree)
-    (ret : s.stmt.kind = .ret es) (atItem : es[item]? = some (.call c))
-    (offsets : s.Offsets use j prior callee c site) :
-    ReturnArguments item c callee := by
-  have fn : s.reader.r.fn = s.reader.f := by
-    unfold recordBody at record
-    obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
-    obtain ⟨⟨_, _, _⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
-    obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
-    exact congrArg RecordBody.fn (Option.some.inj record).symm
-  have ok := RecordBody.statement_ok (tree := s.tree) record (by rw [fn]; exact written) selected
-  obtain ⟨w, n, e, good, prod, index, shaped, read⟩ := ok.return_item ret atItem
-  refine ⟨w, n, e, good, prod, index, read, ?_⟩
-  rcases ReadRecords.expr_call_origin shaped read with ⟨ck, child, valid, call⟩ | truth
-  · obtain ⟨⟨_, head⟩, span, len, args⟩ := ReadRecords.call_arguments_at valid call
-    exact .inl ⟨ck, child, valid, call, span, len.symm.trans (Exists.choose_spec offsets).2.1,
-      args, functionNamesAt_iff head _⟩
-  · exact .inr truth
-
 /-- No label agreement is needed to recover the operand. When the
 resolved call passes GRAM-8 the very same ordinal supplies its name. -/
 theorem written_operand {w : ReadRecords.Where} {ck : List Tree} {c : Modules.CallW}
@@ -175,6 +135,82 @@ theorem written_operand {w : ReadRecords.Where} {ck : List Tree} {c : Modules.Ca
     simpa only [List.getElem?_map, arg, List.getElem?_eq_getElem param,
       Option.map_some, Option.some.injEq] using same
 
+/-- A single ordered list accounts for the entire site. Each written
+argument selects its own entry before expanding the offsets at the event.
+Only the final implication depends on the label comparison. -/
+def StatementReader.WrittenGroups (s : StatementReader) (use : CallUse) (j prior : Nat)
+    (callee : Boundary Ty RelClause) (c : Modules.CallW) (site : CallSite)
+    (w : ReadRecords.Where) (ck : List Tree) : Prop :=
+  ∃ inputs : List ActualArg, inputs.length = (callArgs ck).length ∧
+    site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => a.borrowOffsets.map (i, ·)) ∧
+    ∀ (i : Nat) label atom, (callArgs ck)[i]? = some (label, atom) →
+      ∃ formal a actual, ∃ groups : List ActualPlaces,
+        callee.params[i]? = some formal ∧ (ReadRecords.readAtom w atom).1 = some a ∧
+        c.args[i]? = some (label.getD "", a) ∧ inputs[i]? = some actual ∧
+        groups.length = (writtenOffsets formal a).length ∧ actual.borrowOffsets = groups.flatMap (·.paths) ∧
+        (∀ (k : Nat) p, (writtenOffsets formal a)[k]? = some p →
+          ∃ g, groups[k]? = some g ∧ use.places.read p = some g ∧
+            s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use p g.paths) ∧
+        (functionNamesAt ck (some (callee.params.map (·.name))) = some [] → label = some formal.name)
+
+theorem StatementReader.written_groups {s : StatementReader} {use : CallUse} {j prior : Nat}
+    {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
+    {w : ReadRecords.Where} {ck : List Tree}
+    (offsets : s.Offsets use j prior callee c site)
+    (good : ReadRecords.Good (.node "call" ck))
+    (read : (ReadRecords.readCall w (.node "call" ck)).1 = some c) :
+    s.WrittenGroups use j prior callee c site w ck := by
+  obtain ⟨inputs, len, arity, flat, each⟩ := offsets
+  obtain ⟨_, _, count, _⟩ := ReadRecords.call_arguments_at good read
+  refine ⟨inputs, len.trans count, flat, ?_⟩
+  intro i label atom arg
+  obtain ⟨formal, a, param, source, atArg, names⟩ :=
+    written_operand (callee := callee) good read arity arg
+  obtain ⟨actual, groups, pos, size, paths, expand⟩ := each i formal _ a param atArg
+  exact ⟨formal, a, actual, groups, param, source, atArg, pos, size, paths, expand, names⟩
+
+/-- The declaration used by the final call supplies the names, while
+the expression at the original result ordinal supplies the labels.
+Keep the grammar's truth-row alternative explicit. -/
+def StatementReader.ReturnArguments (s : StatementReader) (use : CallUse) (j prior : Nat)
+    (site : CallSite) (item : Nat) (c : Modules.CallW) (callee : Boundary Ty RelClause) : Prop :=
+    ∃ w n e, ReadRecords.Good n ∧ n.prod = "return_stmt" ∧
+      (ReadRecords.children n "expr")[item]? = some e ∧ (ReadRecords.readExpr w e).1 = some (.call c) ∧
+      ((∃ ck, ReadRecords.child? e "call" = some (.node "call" ck) ∧
+        ReadRecords.Good (.node "call" ck) ∧ (ReadRecords.readCall w (.node "call" ck)).1 = some c ∧
+        c.site = ReadRecords.nodeSpan w.file (.node "call" ck) ∧
+        (callArgs ck).length = callee.params.length ∧
+        (∀ (k : Nat) arg, (callArgs ck)[k]? = some arg → ReadRecords.recordOperand w arg = c.args[k]?) ∧
+        s.WrittenGroups use j prior callee c site w ck ∧
+        (functionNamesAt ck (some (callee.params.map (·.name))) = some [] ↔
+          (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some)) ∨
+       (ReadRecords.child? e "call" = none ∧ ∃ t, ReadRecords.child? e "truth_apply" = some t ∧
+         (ReadRecords.readTruth w t).1 = some c))
+
+theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : StatementReader}
+    {es : List Modules.ExprW} {item : Nat} {c : Modules.CallW} {use : CallUse}
+    {prior j : Nat} {callee : Boundary Ty RelClause} {site : CallSite}
+    (record : recordBody (builtOf g src) s.reader.f = some s.reader.r)
+    (selected : s.reader.r.statement s.pos = some (s.i, s.stmt))
+    (written : stmtAt s.reader.f.body s.pos = some s.tree)
+    (ret : s.stmt.kind = .ret es) (atItem : es[item]? = some (.call c))
+    (offsets : s.Offsets use j prior callee c site) :
+    s.ReturnArguments use j prior site item c callee := by
+  have fn : s.reader.r.fn = s.reader.f := by
+    unfold recordBody at record
+    obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
+    obtain ⟨⟨_, _, _⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
+    obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
+    exact congrArg RecordBody.fn (Option.some.inj record).symm
+  have ok := RecordBody.statement_ok (tree := s.tree) record (by rw [fn]; exact written) selected
+  obtain ⟨w, n, e, good, prod, index, shaped, read⟩ := ok.return_item ret atItem
+  refine ⟨w, n, e, good, prod, index, read, ?_⟩
+  rcases ReadRecords.expr_call_origin shaped read with ⟨ck, child, valid, call⟩ | truth
+  · obtain ⟨⟨_, head⟩, span, len, args⟩ := ReadRecords.call_arguments_at valid call
+    exact .inl ⟨ck, child, valid, call, span, len.symm.trans (Exists.choose_spec offsets).2.1,
+      args, StatementReader.written_groups offsets valid call, functionNamesAt_iff head _⟩
+  · exact .inr truth
+
 /-- Both the boundary ordinal and the original expression ordinal come
 from the final node. Neither a visit witness nor a successful call
 judgment is required. -/
@@ -196,7 +232,7 @@ theorem production_arguments {g : Given} {src : SourceProgram} {sites : List Sou
       boundaryOf calls.functions site.callee = some callee ∧ s.Offsets use j prior callee c site ∧
       ∀ es, s.stmt.kind = .ret es → ∃ item k : Nat, es[item]? = some (.call c) ∧
         k = ((es.take item).flatMap itemCalls).length ∧ s.stmt.calls[k]? = some c ∧
-        ReturnArguments item c callee := by
+        s.ReturnArguments use j prior site item c callee := by
   obtain ⟨s, pre, ph, post, cs, c, prior, use, callee, named, record, analysis, selected,
     written, retained, phases, ordinal, event, used, target, boundary, offsets, returns⟩ :=
     production_offsets read mem hit atSite
