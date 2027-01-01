@@ -660,4 +660,79 @@ theorem SoloMemberSteps.counted_access (steps : SoloMemberSteps)
   exact ⟨point.measured.wf.wellFormed, nodes, kept⟩
 
 #print axioms SoloMemberSteps.counted_access
+
+/-- The first statement and each redirected sibling start with the
+chosen valuation. The empty edge to a later sibling reads measures
+without changing the arrival or any earlier node. -/
+theorem SoloMemberSteps.statement_access (steps : SoloMemberSteps)
+    {R : Reader} (w : Witness R) {program : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {permits : HostPermits}
+    (accepted : R.Accepts program) (base : R.TrustedBase permits program env start)
+    {ms : Nat → Machine SourcePt} {ss : Nat → StepSource} {j : Nat} {history : Machine SourcePt → Ledger}
+    (recorded : Ledger.OnPrefix (R.started program start received) env ms ss (j+1) history)
+    (run : RunTo (R.started program start received) env ms (j+1))
+    {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt}
+    {k : MemberKey} {site : SourceSite} {p : SitePlace} {f : SourceFn}
+    (visit : SoloOffset.Visit (R.started program start received) env (ms j) g k.index p (history (ms j)))
+    (launch : MemberLaunch (R.started program start received) env ms (j+1) j st g es cs q visit.strand k)
+    (chosen : ss j = .strand st.id) (first : visit.first = ms (j+1))
+    (inputs : LaunchInputs w program start received run launch)
+    (starter : StarterPremise w program start received env (ms (j+1)) (ms (j+1)) visit.strand k)
+    (found : (R.started program start received).code.siteAt g.point = some site)
+    (listed : ((R.started program start received).code.launchView g.point).Lists k.index p)
+    (full : p.withheld = {}) (fn : (R.source program).fn? p.fn = some f)
+    {pos : SPos} (form : site.form = .run) (atIndex : site.positions[k.index]? = some pos)
+    (member : p.path[p.depth]? = some (.statement site.first pos))
+    {B : SPt → Prop} {row : List RowEntry} {alive : String → Prop} {bound : List (String × Owned)}
+    {s startState : SiteState (R.source program)} {b : ArrivalAt (siteStateSetting (R.source program))}
+    {prior : SValuation → Prop} {loops : List (OpenLoop (R.source program))} {v : SValuation}
+    (G : RunGround (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
+      (fun pt => B pt ∨ (SoloMember.statement site.first pos).holds f.name pt = true) row alive none bound)
+    (before : SiteRun (soloCode (R.params program) (R.source program) f p.path)
+      (siteJudge (R.params program) (R.source program) f p.path) row alive g.act
+      { fn := f.name, pos := site.first } b prior loops)
+    (look : codeAt (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
+      { fn := f.name, pos := site.first } = some s)
+    (common : SitePoint row alive s b prior v)
+    (redirect : site.first ≠ pos → SymCode.into (soloCode (R.params program) (R.source program) f p.path)
+      ({ fn := f.name, pos } : SPt) = .step { fn := f.name, pos := site.first } [])
+    (stated : codeAt (R.params program) (R.source program) f p.path (siteJudge (R.params program) (R.source program) f p.path)
+      { fn := f.name, pos } = some startState)
+    (store : b.store = siteLaunchStore (R.started program start received) env (ms j) g history)
+    (trace : b.history = ValidityDigest.ofTrace (ms j).trace)
+    {here : SiteState (R.source program)}
+    (access : (SoloKey.of (R.params program) (R.source program) p.key f).states.get.lookup p.point = some here) :
+    ∃ root final, ActiveAccess (R.params program) f visit root B row alive bound here final ∧
+      root.at_ = b ∧ root.value = v ∧ root.state = startState ∧
+      here.WellFormed = true ∧ (∀ node ∈ s.nodes, node ∈ here.nodes) ∧ KeepsInputs s v final := by
+  have startPoint : SitePoint row alive startState b prior v ∧ ∀ node ∈ s.nodes, node ∈ startState.nodes := by
+    by_cases eq : site.first = pos
+    · rw [← eq] at stated
+      obtain rfl := Option.some.inj (look.symm.trans stated)
+      exact ⟨common, fun _ hn => hn⟩
+    · obtain rfl := made_at G.formed.listed.once stated (redirect eq) (raw := s) (by
+        change (codeAt (R.params program) (R.source program) f p.path
+          (siteJudge (R.params program) (R.source program) f p.path)
+          { fn := f.name, pos := site.first }).map (fun st => siteActs st []) = some s
+        rw [look]
+        rfl)
+      exact ⟨common.close G.rules, (Extend.readMeasures_more G.rules.laws common.measured.wf).quiet.adds.nodes⟩
+  let root : Entered (R.source program) := ⟨{ fn := f.name, pos }, startState, b, prior, v,
+    fun pt => (SoloMember.statement site.first pos).holds f.name pt = true⟩
+  have ground : RunGround (R.params program) (R.source program) f p.path
+      (siteJudge (R.params program) (R.source program) f p.path)
+      (fun pt => B pt ∨ root.region pt) row alive (some root) bound := by
+    refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.checks, ?_⟩
+    intro other eq
+    cases Option.some.inj eq
+    exact ⟨stated, startPoint.1⟩
+  obtain ⟨final, reached⟩ := steps.access (root := root) (B := B) w accepted base recorded run visit launch chosen
+    first inputs starter found listed full fn (.statement form atIndex member before) store trace ground access
+  refine ⟨root, final, reached, rfl, rfl, rfl, ?_⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, point, begun, _⟩ := reached
+  obtain ⟨wf, nodes, kept⟩ := begun root rfl
+  exact ⟨point.measured.wf.wellFormed, fun n hn => nodes n (startPoint.2 n hn),
+    Identities.keeps_down common.measured.wf.wellFormed wf startPoint.2 kept⟩
+
+#print axioms SoloMemberSteps.statement_access
 end Kernel

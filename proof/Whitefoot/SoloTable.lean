@@ -391,6 +391,20 @@ private theorem later_into (prm : RowParams) (src : Source) (f : SourceFn) (oute
   rw [redirected.2]
   rfl
 
+/-- The empty edge used when a launched statement is not the first
+one in the group. The lookup and the order are those before that layer. -/
+theorem later_solo (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
+    (first here : SPos) (different : first ≠ here)
+    (present : ({ fn := f.name, pos := here } : SPt) ∈ (soloCode prm src f outer).order)
+    (edge : ∃ i, (soloCode prm src f outer).table.find?
+      (·.1 == ({ fn := f.name, pos := here } : SPt)) = some ({ fn := f.name, pos := here }, i)) :
+    SymCode.into (soloCode prm src f (outer ++ [.statement first here])) ({ fn := f.name, pos := here } : SPt) =
+      .step { fn := f.name, pos := first } [] := by
+  simpa only [withheldCode, SrcCode.withholding, ite_true] using
+    (later_into prm src f outer {} first here different present edge).2
+
+#print axioms later_solo
+
 /-- On a later sibling's empty edge the only remaining operation is
 reading measures. Both lookups use the final member's own derivation. -/
 theorem later (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
