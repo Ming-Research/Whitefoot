@@ -1,10 +1,10 @@
 module
 
-public import Whitefoot.OwnProofs.CallWrites
 public import Whitefoot.RelSubstitution
 public import Whitefoot.DescribeStatements.Began
-public import Whitefoot.SafetyPremises
 public import Whitefoot.Prelude.Boundary
+public import Whitefoot.SafetyPremises.States
+public import Whitefoot.OwnProofs.PlaceConditions
 
 /-!
 # What calls of library and host functions rest on (part L8)
@@ -16,16 +16,16 @@ base says that the definition, or the host, does what the declaration
 `Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). These facts stand
 between the two, and none is part of the trusted base:
 
-- `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
+- `DeclarationsAgree` and `HostArgumentsAgree` (#2173): the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
-- `TableRowsFollowed` (#2303): a library function that is a row of the operation
+- `TableRowsFollowed` (#2301): a library function that is a row of the operation
   table does what the row's cells say.
-- `ClosesHandBackState` (#2303): a close of the last handle gives the value the
+- `ClosesHandBackState` (#2301): a close of the last handle gives the value the
   object's state held while no strand held the object.
-- `SuppliedKeepsParameters` (#2302): a library function leaves the references it
+- `SuppliedKeepsParameters` (#2301): a library function leaves the references it
   was passed as they were, and values of their types behind them.
-- `SuppliedGuardsDefined` (#2302): a guard a library function waits at is
+- `SuppliedGuardsDefined` (#2301): a guard a library function waits at is
   defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
@@ -112,9 +112,18 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
     fn = t.name ∧ t.closes = false ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
       (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
       ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none
+  /-- Appendix B postconditions compare values, including payloads of the
+  result. Their truth survives a change of store that preserves constants.
+  The absence of selected names alone does not exclude every dereference. -/
+  hostStable : ∀ fn writes ends, t.kind = .host fn writes ends →
+    ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true
+  /-- The target of a host call has no operation-table entry. Its effect
+  row can still select destinations, including whole ranges. -/
+  hostNoRow : ∀ fn writes ends, t.kind = .host fn writes ends →
+    (R.setting src).rowOp t.name = none
 
 /-- Each instance that a call of the source names has both declarations, and
-they agree (`DeclarationAgrees`). #2169 proves it. -/
+they agree (`DeclarationAgrees`). #2173 proves it. -/
 def DeclarationsAgree : Prop :=
   ∀ caller offset t, (R.params src).target caller offset = some t →
     ∃ sig ty written d, R.declaration src t.name = some (sig, ty, written) ∧
@@ -157,7 +166,7 @@ theorem hostPostsAgree_empty {σ : StateSetting} {sig : EntrySig σ} (empty : si
   intro after history v h
   exact ⟨h.1, h.2.1, fun e he => by rw [empty] at he; cases he⟩
 
-/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2169
+/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2173
 owes both halves. The postconditions read the same (including the start and end
 of an I/O call), and the parameters the row writes through select the same
 places, of the same types (`hostTargets?`), so what the trusted base says of each
@@ -191,7 +200,7 @@ cells say [OP-17]: where a call entered with its conditions met returns, the
 windows its parameters name hold what the row gives at the operands they had,
 and the result is the row's (`rowExecuted`). Its postconditions speak of the
 windows' lengths alone, so this says more than the trusted base does. It holds
-of a function that is no row without a premise. #2303 proves it of the
+of a function that is no row without a premise. #2301 proves it of the
 definitions it links. -/
 def TableRowsFollowed : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
@@ -234,16 +243,18 @@ structure HandedBack (σ : RelSetting) (args : List (RootEntry σ)) (first last 
   value : ∃ v, closedState? σ ty result = some v ∧ n.store.get? { root := .state o, path := [] } = some (.owned v)
 
 /-- Every selected Some route gives a handback, including the existence of
-its payload. The invariant follows separately from ObjectStatesHold. #2303
+its payload. The invariant follows separately from ObjectStatesHold. #2301
 proves this of the definition it links. -/
 def ClosesHandBackState (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty _ =>
     ∃ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior
 
 /-- A clause that a call's continuation adds reads through the reference the
-parameter named `x` holds, at the return or as it was at the call. -/
+parameter named `x` holds, at the return or as it was at the call.
+A direct count alone requires only the argument value. -/
 def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
-  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true ∧
+    info.capturedCount u = false
 
 /-- Facts about the individual events of a supplied step. The binding
 condition (`PreservesRef.binds`) is separate from scope and atomic completion
@@ -283,7 +294,7 @@ of no binding of its own and allows it to take what it may write, and a
 postcondition need not say what a written place holds. A reference no clause
 reads through is left out, since a write through another parameter may end it.
 It speaks of the definition's own steps alone: that no other strand ends such a
-reference is proved (`DescribeProof/SuppliedReferences.lean`). #2302 proves it of
+reference is proved (`DescribeProof/SuppliedReferences.lean`). #2301 proves it of
 the definitions it links, entered with their conditions met. -/
 def SuppliedKeepsParameters : Prop :=
   ∀ m₀ s₀ st₀ f₀ fn sig ty written,

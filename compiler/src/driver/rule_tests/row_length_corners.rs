@@ -28,7 +28,11 @@ fn spelled((write, path): Entry<'_>) -> String {
 }
 
 fn row_of(entries: &[Entry<'_>]) -> String {
-    entries.iter().map(|entry| spelled(*entry)).collect::<Vec<_>>().join(", ")
+    entries
+        .iter()
+        .map(|entry| spelled(*entry))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A page count and its window's `len` are one path [EFF-1, OP-15].
@@ -53,10 +57,17 @@ fn windows(path: &str) -> Vec<&str> {
 /// cited at, and words of that condition's sentence.
 fn answer<'path>(entries: &[Entry<'path>]) -> Option<(Entry<'path>, &'static str)> {
     for (at, &(write, path)) in entries.iter().enumerate() {
-        if write && [".cap", ".head", ".pages.len", ".pages[k].len"].iter().any(|end| path.ends_with(end)) {
+        if write
+            && [".cap", ".head", ".pages.len", ".pages[k].len"]
+                .iter()
+                .any(|end| path.ends_with(end))
+        {
             return Some(((write, path), "names no measure but"));
         }
-        if entries[..at].iter().any(|other| other.0 == write && word(other.1) == word(path)) {
+        if entries[..at]
+            .iter()
+            .any(|other| other.0 == write && word(other.1) == word(path))
+        {
             return Some(((write, path), "repeats one"));
         }
     }
@@ -119,8 +130,14 @@ fn small_rows() -> Vec<Vec<Entry<'static>>> {
 #[test]
 fn each_small_row_has_the_answer_of_the_specifications_conditions() {
     let rows = small_rows();
-    let (refused, admitted): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| answer(row).is_some());
-    assert!(refused.len() > 80 && admitted.len() > 20, "{} and {}", refused.len(), admitted.len());
+    let (refused, admitted): (Vec<_>, Vec<_>) =
+        rows.into_iter().partition(|row| answer(row).is_some());
+    assert!(
+        refused.len() > 80 && admitted.len() > 20,
+        "{} and {}",
+        refused.len(),
+        admitted.len()
+    );
     let mut valid = admitted.iter().map(|row| row_of(row)).collect::<Vec<_>>();
     let judged = std::thread::scope(|scope| {
         refused
@@ -137,10 +154,14 @@ fn each_small_row_has_the_answer_of_the_specifications_conditions() {
                                 Err(_) => rejected(&source),
                             };
                             let text = failure.0.to_string();
-                            if (failure.0.rule_id(), failure.1) != (Some("EFF-1"), spelled(entry).as_str())
+                            if (failure.0.rule_id(), failure.1)
+                                != (Some("EFF-1"), spelled(entry).as_str())
                                 || !text.contains(words)
                             {
-                                return Err(format!("{row}, not cited at {} for `{words}`: {text}", spelled(entry)));
+                                return Err(format!(
+                                    "{row}, not cited at {} for `{words}`: {text}",
+                                    spelled(entry)
+                                ));
                             }
                             Ok(if words.starts_with("also names") {
                                 vec![
@@ -181,7 +202,9 @@ fn with_the_replacement(ty: &str, row: &str, category: &str) -> String {
     assert!(text.contains("names no measure but"), "{row}: {text}");
     let instead = quoted(&text, "replace this entry with `");
     let path = quoted(&text, "each other entry at or below `");
-    let count = text.contains(" or for `").then(|| quoted(&text, " or for `"));
+    let count = text
+        .contains(" or for `")
+        .then(|| quoted(&text, " or for `"));
     let lengths = text
         .split_once("and also name ")
         .and_then(|(_, rest)| rest.split_once(", each unless"))
@@ -199,13 +222,23 @@ fn with_the_replacement(ty: &str, row: &str, category: &str) -> String {
         .split(", ")
         .filter(|entry| *entry != cited)
         .filter(|entry| {
-            let (_, other) = entry.trim_end_matches(')').split_once('(').expect("an entry");
+            let (_, other) = entry
+                .trim_end_matches(')')
+                .split_once('(')
+                .expect("an entry");
             !at_or_below(other, path) && Some(other) != count
         })
         .chain([instead])
         .chain(lengths.iter().map(String::as_str))
         .collect::<Vec<_>>();
-    entries.sort_by_key(|entry| (entry.starts_with("writes"), entry.trim_start_matches("reads").trim_start_matches("writes")));
+    entries.sort_by_key(|entry| {
+        (
+            entry.starts_with("writes"),
+            entry
+                .trim_start_matches("reads")
+                .trim_start_matches("writes"),
+        )
+    });
     entries.join(", ")
 }
 
@@ -219,13 +252,21 @@ fn the_repair_of_a_written_page_count_leaves_no_covered_read() {
     for (ty, row) in [
         ("&Paged<u64>", "reads(w.pages.len), writes(w.pages.len)"),
         ("&Paged<u64>", "reads(w.pages.len), writes(w.pages[k].len)"),
-        ("&Box<Paged<u64>>", "reads(w.inner.pages.len), writes(w.inner.next), writes(w.inner.pages[k].len)"),
+        (
+            "&Box<Paged<u64>>",
+            "reads(w.inner.pages.len), writes(w.inner.next), writes(w.inner.pages[k].len)",
+        ),
         // The new entry lies in a part, so the repair names a length as well.
-        ("&Slots<Box<Paged<u64>>, 4>", "reads(w.last.inner.pages.len), writes(w.last.inner.pages[k].len)"),
+        (
+            "&Slots<Box<Paged<u64>>, 4>",
+            "reads(w.last.inner.pages.len), writes(w.last.inner.pages[k].len)",
+        ),
     ] {
         let repaired = with_the_replacement(ty, row, "reads");
         if let Err(failure) = judge(&formals(ty, std::slice::from_ref(&repaired))) {
-            wrong.push(format!("{row} over {ty}, repaired as {repaired}: {failure}"));
+            wrong.push(format!(
+                "{row} over {ty}, repaired as {repaired}: {failure}"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -240,18 +281,35 @@ fn the_repair_of_a_written_measure_in_a_part_names_the_length() {
         ("&Slots<Box<Slots<u64>>, 4>", "writes(w.last.inner.cap)"),
         ("&Slots<Held, 4>", "writes(w.last.items.head)"),
         ("&Paged<u64>", "writes(w.pages[k].len)"),
-        ("&Paged<u64>", "reads(w.pages[k].len), writes(w.pages[k].len)"),
-        ("&Slots<Box<Paged<u64>>, 4>", "writes(w.last.inner.pages[k].len)"),
-        ("&Slots<Box<Segments<u64>>, 4>", "writes(w.last.inner[k].len)"),
+        (
+            "&Paged<u64>",
+            "reads(w.pages[k].len), writes(w.pages[k].len)",
+        ),
+        (
+            "&Slots<Box<Paged<u64>>, 4>",
+            "writes(w.last.inner.pages[k].len)",
+        ),
+        (
+            "&Slots<Box<Segments<u64>>, 4>",
+            "writes(w.last.inner[k].len)",
+        ),
         // Two windows, and a length that an entry before or after names.
-        ("&Slots<Slots<Held, 2>, 4>", "writes(w.last.last.items.head)"),
+        (
+            "&Slots<Slots<Held, 2>, 4>",
+            "writes(w.last.last.items.head)",
+        ),
         ("&Slots<Held, 4>", "reads(w.len), writes(w.last.items.head)"),
-        ("&Slots<Held, 4>", "writes(w.last.items.head), writes(w.len)"),
+        (
+            "&Slots<Held, 4>",
+            "writes(w.last.items.head), writes(w.len)",
+        ),
     ] {
         for category in ["reads", "writes"] {
             let repaired = with_the_replacement(ty, row, category);
             if let Err(failure) = judge(&formals(ty, std::slice::from_ref(&repaired))) {
-                wrong.push(format!("{row} over {ty}, repaired as {repaired}: {failure}"));
+                wrong.push(format!(
+                    "{row} over {ty}, repaired as {repaired}: {failure}"
+                ));
             }
         }
     }
@@ -274,9 +332,8 @@ fn no_small_rows_repair_writes_a_refused_entry() {
         let (cited, _) = answer(row).expect("a refused row");
         // The length of a page changes only with its window's [EFF-1].
         let changed = word(&cited.1.replace(".pages[k].len", ".len"));
-        let covers = |entry: &Entry<'_>| {
-            *entry != cited && entry.0 && at_or_below(&changed, &word(entry.1))
-        };
+        let covers =
+            |entry: &Entry<'_>| *entry != cited && entry.0 && at_or_below(&changed, &word(entry.1));
         if row.iter().any(covers) {
             continue;
         }
@@ -284,14 +341,21 @@ fn no_small_rows_repair_writes_a_refused_entry() {
         let entries = repaired
             .split(", ")
             .map(|entry| {
-                let (category, path) = entry.trim_end_matches(')').split_once('(').expect("an entry");
+                let (category, path) = entry
+                    .trim_end_matches(')')
+                    .split_once('(')
+                    .expect("an entry");
                 (category == "writes", path)
             })
             .collect::<Vec<Entry<'_>>>();
         match answer(&entries) {
             None => valid.push(repaired),
             Some((entry, words)) if row.contains(&entry) && words != "covering" => {}
-            Some((entry, words)) => wrong.push(format!("{}, repaired as {repaired}: {} for `{words}`", row_of(row), spelled(entry))),
+            Some((entry, words)) => wrong.push(format!(
+                "{}, repaired as {repaired}: {} for `{words}`",
+                row_of(row),
+                spelled(entry)
+            )),
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -336,13 +400,19 @@ fn a_body_that_reaches_a_part_or_a_page_has_an_admitted_exact_row() {
             "  clear(window: &s^.a);\n  touch(q: &s^.b.inner, k: k);\n",
         ),
     ] {
-        let source = |row: &str| format!("{types}fn body({parameters}) -> result: unit {row} {{\n{body}  return unit;\n}}\n{MAIN}");
+        let source = |row: &str| {
+            format!(
+                "{types}fn body({parameters}) -> result: unit {row} {{\n{body}  return unit;\n}}\n{MAIN}"
+            )
+        };
         if let Err(failure) = judge(&source(row)) {
             wrong.push(format!("{row} under {failure}"));
         }
         let (failure, _) = rejected(&source("pure"));
         if failure.rule_id() != Some("EFF-2") || !failure.to_string().contains(row) {
-            wrong.push(format!("the row printed for `pure` is not {row}: {failure}"));
+            wrong.push(format!(
+                "the row printed for `pure` is not {row}: {failure}"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -354,16 +424,31 @@ fn a_body_that_reaches_a_part_or_a_page_has_an_admitted_exact_row() {
 #[test]
 fn a_measure_and_a_slot_of_one_ring_are_apart_in_a_call() {
     let source = |row: &str, own: &str| {
-        format!("fn both<fn visit(a: &Ring<u64, 4>, b: &Ring<u64, 4>, i: u64) -> result: unit {row}>(r: &Ring<u64, 4>, i: u64) -> result: unit {own} contract {{\n  requires i < r^.len;\n}} {{\n  visit(a: r, b: r, i: i);\n  return unit;\n}}\n{MAIN}")
+        format!(
+            "fn both<fn visit(a: &Ring<u64, 4>, b: &Ring<u64, 4>, i: u64) -> result: unit {row}>(r: &Ring<u64, 4>, i: u64) -> result: unit {own} contract {{\n  requires i < r^.len;\n}} {{\n  visit(a: r, b: r, i: i);\n  return unit;\n}}\n{MAIN}"
+        )
     };
     for (row, own) in [
         ("reads(a.head), writes(b[i])", "reads(r.head), writes(r[i])"),
-        ("reads(a.cap), reads(a.head), writes(b.last), writes(b.len)", "reads(r.cap), reads(r.head), writes(r.last), writes(r.len)"),
-        ("reads(a.len), reads(b.len), writes(b.filled)", "reads(r.len), writes(r.filled)"),
+        (
+            "reads(a.cap), reads(a.head), writes(b.last), writes(b.len)",
+            "reads(r.cap), reads(r.head), writes(r.last), writes(r.len)",
+        ),
+        (
+            "reads(a.len), reads(b.len), writes(b.filled)",
+            "reads(r.len), writes(r.filled)",
+        ),
     ] {
         assert_accepted(&source(row, own));
     }
-    let refused = source("reads(a.len), writes(b.last), writes(b.len)", "writes(r.last), writes(r.len)");
+    let refused = source(
+        "reads(a.len), writes(b.last), writes(b.len)",
+        "writes(r.last), writes(r.len)",
+    );
     let (failure, cited) = rejected(&refused);
-    assert_eq!((failure.rule_id(), cited), (Some("EFF-5"), "visit(a: r, b: r, i: i)"), "{failure}");
+    assert_eq!(
+        (failure.rule_id(), cited),
+        (Some("EFF-5"), "visit(a: r, b: r, i: i)"),
+        "{failure}"
+    );
 }

@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.Values
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.OwnProofs.ExitHistory
 public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.DescribeProof.Expressions.Borrows
 
 /-!
 # Applying the common expression proof to a statement (#2182)
@@ -89,7 +90,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
   intro R w permits src env start received h free m prior so s f strand ready found fn fn_ tree rd fuel q written
     reads e inside origin name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
-  rintro ⟨k, u, prefix_, kept⟩ fin walk target
+  rintro ordinary ⟨k, u, prefix_, kept⟩ fin walk target
   have runs := h.runsAt free (newest_reached so.execution)
   obtain ⟨good, run⟩ := row_runs runs ready found
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
@@ -102,7 +103,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
       exact whole R w permits src env start received h free m prior so s f strand ready found u _ path)
   have stands : RowAt R src m s f strand False
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st a :=
-    ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1⟩
+    ⟨⟨u, prefix_, kept, False.elim⟩, row.2.1, ordinary⟩
   have edge : EdgeOf R src m prior s f (acts ++ []) st a held := by
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩

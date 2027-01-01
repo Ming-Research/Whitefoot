@@ -5,6 +5,10 @@ import Whitefoot.ArrivalValues
 import Fixtures.LaunchedRuns
 import Whitefoot.SafetyProof.SelectedLanding
 import Whitefoot.QueryReads
+import Whitefoot.OwnProofs.CapturePrefix
+import Whitefoot.OwnProofs.CaptureTransport
+import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.StateProof.Header.CapturePositions
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -12,6 +16,14 @@ import Whitefoot.WalkClosure
 namespace Kernel.ArrivalValues
 
 open ReadyArrivalsProof
+
+/-- The ordinal of a turn on a given execution can be recovered from
+its machine. This makes no uniqueness claim about histories. -/
+theorem capturePrefixRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+    (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
+    ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
+  let outside : Machine P → Frame P → Valuation := fun _ _ _ => 0
+  exact ⟨CapturePrefix.valuation ms n v outside, fun _ hi => CapturePrefix.valuation_at run hi v outside⟩
 
 /-- The established ownership interface can consume the rows and
 transports on just the steps that were taken. -/
@@ -49,12 +61,12 @@ def sameEnd : Option Bool := do
 #guard sameEnd == some true
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
 
-private def order (parentFirst : Bool) : Nat → StrandId
+def order (parentFirst : Bool) : Nat → StrandId
   | 0 => []
   | 1 => if parentFirst then [] else [0]
   | _ => if parentFirst then [0] else []
 
-private def turn (first : Bool) (i : Nat) : Machine Pt :=
+def turn (first : Bool) (i : Nat) : Machine Pt :=
   (walk ((List.range i).map (order first))).getD (Machine.start fork)
 
 private theorem scheduled (first : Bool) :
@@ -75,7 +87,7 @@ theorem retained (first : Bool) :
   have path := scheduled first
   have earlier := path.cut (k := 2) (by decide)
   have initial := earlier.cut (k := 0) (by decide)
-  obtain ⟨old, saved⟩ := oneRun earlier.run (fun i _ _ => (turn first i).trace.size)
+  obtain ⟨old, saved⟩ := capturePrefixRun earlier.run (fun i _ _ => (turn first i).trace.size)
   obtain ⟨v, same, last⟩ := extendValues (earlier.extend (path.taken 2 (by decide))) old (fun _ _ => 0)
   have kept := (same 2 (by decide)).trans (saved 2 (by decide))
   have start := (same 0 (by decide)).trans (saved 0 (by decide))
@@ -247,6 +259,291 @@ open HeaderIdentity in
 #guard answer Element.head (.le Element.subscript Element.subscript) &&
   (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
     (changeKeys (values 0)) (store 0) a
+
+open CaptureTransport
+
+namespace Combining
+
+def picked : String → Option (Loc String)
+  | "r" => some (.path ⟨.binding "xs", [.range "Array<u64>" 0 1]⟩)
+  | "c" => some (.cover ⟨.binding "xs", [.index "Array<u64>" 2]⟩ (0, "c") [] false)
+  | "d" => some (.path ⟨.binding "xs", [.range "Array<u64>" 3 4, .index "Range<u64>" 5]⟩)
+  | _ => none
+
+def prior (lo hi : Nat) : Valuation
+  | .at 0 => lo
+  | .at 1 => hi
+  | .at 2 => 1
+  | .at 4 => 2
+  | _ => 0
+
+/-- The state may stop before the range. The delivered path still
+records both endpoints and the index of the element below it. -/
+example (v : Valuation) :
+    let ss : List (StepR String) := [.range "Array<u64>" 3 4, .index "Range<u64>" 5]
+    ((headerSteps 2 "d" (.binding "xs") [] ss).flatMap StepR.syms).map (combine 2 picked v) =
+      [v (.at 3), v (.at 4), v (.at 5)] := by
+  let l : Loc String := .path ⟨.binding "xs", [.range "Array<u64>" 3 4, .index "Range<u64>" 5]⟩
+  exact converted_positions (equations 2 "d" picked v l rfl)
+
+#guard located 1 (combine 2 picked (prior 1 2)) == [true, true, true]
+#guard selected 1 (combine 2 picked (prior 0 1)) == [false, true, true]
+
+def empty (n : Nat) : Bool :=
+  let v := combine 2 picked (prior n n)
+  v (HeaderIdentity.identity 0) == n && v (HeaderIdentity.identity 1) == n &&
+    holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] }
+
+#guard [0, 1, 3].map empty == [true, true, false]
+
+/-- Two source occurrences reach the same shape and the same empty value. -/
+def arm (right : Bool) : String → Option (Loc String)
+  | "r" => some (.path ⟨.binding "xs", [if right then .range "Array<u64>" 2 3 else .range "Array<u64>" 0 1]⟩)
+  | _ => none
+
+def offsets : Valuation
+  | .at 2 | .at 3 => 1
+  | .header .. => 7
+  | _ => 0
+
+def matchesArm (right : Bool) (v : Valuation) : Bool :=
+  [0, 1].all fun e => v (HeaderIdentity.identity e) == offsets (.at ((if right then 2 else 0) + e))
+
+#guard [false, true].all fun right =>
+  let v := combine 2 (arm right) offsets
+  holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] } &&
+    matchesArm right v && !matchesArm (!right) v
+
+def incoming (n : Nat) : Loc String :=
+  .path ⟨.binding "xs", [.range "Array<u64>" (.at n) (.at (n + 1))]⟩
+
+example (right : Bool) :
+    let v := combine 2 (arm right) offsets
+    let n := if right then 2 else 0
+    v (HeaderIdentity.identity 0) = offsets (.at n) ∧
+      v (HeaderIdentity.identity 1) = offsets (.at (n + 1)) ∧
+      holderLocated OwnFixture.cells v emptyStore
+        (fun r => if r == xs.root then some "Array<u64>" else none) a
+        { name := "r", targets := [.path HeaderIdentity.range] } = true := by
+  let n := if right then 2 else 0
+  let x : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
+  have hit : arm right x.name = some (incoming n) := by cases right <;> rfl
+  have keep : Joins.Retains 2 x x := ⟨fun _ h => h, fun _ h => h⟩
+  have result := together (old := offsets) (tc := OwnFixture.cells) (s := emptyStore) (act := a)
+    (rt := fun r => if r == xs.root then some "Array<u64>" else none)
+    (held := .range xs.run []) (ts := []) (v := combine 2 (arm right) offsets)
+    (fun _ _ _ _ => rfl) hit rfl rfl
+    (by simp [Joins.Resolved, incoming, Loc.known]) (by cases right <;> rfl)
+    (by cases right <;> rfl) (by cases right <;> exact List.mem_cons_self) keep
+  obtain ⟨agree, _, _, _, _, _, _, _, _, located⟩ := result
+  change Joins.HeaderAgree _ _ _ _ _ [] [.range "Array<u64>" (.at n) (.at (n + 1))] at agree
+  rw [Joins.HeaderAgree] at agree
+  exact ⟨agree.1 0 (.at n) rfl, agree.1 1 (.at (n + 1)) rfl, located⟩
+
+/- A different step kind at the same depth is outside this renewal. -/
+#guard let i := Sym.header 2 "r" (.binding "xs") [.index] 0
+       combine 2 (arm true) offsets i == offsets i
+
+/-- A simultaneous swap reads both old names. -/
+def index (g : String) : Sym := .header 2 g (.binding "xs") [.index] 0
+
+def swap (g : String) : Option (Loc String) :=
+  some (.path ⟨.binding "xs", [.index "Array<u64>" (index (if g == "r" then "c" else "r"))]⟩)
+
+#guard let v := combine 2 swap (fun i => if i == index "r" then 1 else 0)
+       v (index "r") == 0 && v (index "c") == 1
+
+end Combining
+
+namespace EmptyRangePrefix
+
+open Combining
+open OwnFixture (Lowered at_ via B u bool nd lit)
+
+def bindRange (n : Nat) : Ev String :=
+  .formRef "r" (at_ "xs" [.range "Array<u64>" (.at n) (.at (n + 1))])
+
+def source : Body String :=
+  { locals := [("choice", "bool", .own), ("xs", "Array<u64>", .own),
+      ("lo0", "u64", .own), ("hi0", "u64", .own), ("lo1", "u64", .own), ("hi1", "u64", .own),
+      ("r", "Range<u64>", .ref), ("alias", "Range<u64>", .ref)]
+    syms := [(.at 0, "lo0"), (.at 1, "hi0"), (.at 2, "lo1"), (.at 3, "hi1"),
+      (.at 4, "lo1"), (.at 5, "hi1")]
+    nodes := [
+      nd [.input "choice" "bool"] [1],
+      nd [.init "xs" (.leaf (lit (.fullArray [u 1, u 2]))),
+        .init "lo0" (.leaf (lit (u 0))), .init "hi0" (.leaf (lit (u 0))),
+        .init "lo1" (.leaf (lit (u 1))), .init "hi1" (.leaf (lit (u 1))),
+        .branch (B "choice")] [3, 2],
+      nd [bindRange 0] [4],
+      nd [bindRange 2] [4],
+      nd [.formRef "alias" (via "r")] [5],
+      nd [] [6],
+      nd [bindRange 4, .scopeExit []] [] (some 5)] }
+
+/-- Both inputs reach the same join and loop head, through distinct formation rows. -/
+def code : Lowered :=
+  { prog := [source]
+    nodeFacts := [(2, 0), (3, 2), (6, 4)].flatMap fun (j, n) =>
+      [((0, j), .le (.at n) (.at (n + 1))), ((0, j), .leLen (.at (n + 1)) (B "xs"))] }
+
+def runSteps (right : Bool) (n : Nat) : Option (Machine Probe.Pt) :=
+  let env : Env := { inputs := { inputValue := fun _ _ => .owned (bool right) } }
+  (List.range n).foldl (fun m _ => m.bind fun now => stepBy code env now [])
+    (some (Machine.start code))
+
+def captured (m : Machine Probe.Pt) : Bool :=
+  ["r", "alias"].all fun name =>
+    match m.store.root? (.binding a name) with
+    | some held => held.targets == some [] && held.base == some xs.run
+    | none => false
+
+#guard [false, true].all fun right => (runSteps right 4).any captured
+
+def readOperand (m : Machine Probe.Pt) (st : Strand Probe.Pt) (f : Frame Probe.Pt)
+    (accesses : List Access) (i occurrence : Nat) : Option Nat := do
+  let (_, name) ← source.syms.find? (fun p => p.1 == .at occurrence)
+  let access ← accesses[i]?
+  guard (access.kind == .read && access.place == Place.binding f.act name)
+  let store ← rowStoreBefore code m st f i
+  let .owned (.int 64 false n) ← store.get? access.place | none
+  guard (0 ≤ n)
+  return n.toNat
+
+/-- Read the two operands of the row the execution actually entered. -/
+def formation (m : Machine Probe.Pt) : Option (Nat × Nat × Nat) := do
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let node ← source.nodes[f.point.2]?
+  let some (.formRef "r" ⟨.binding "xs", [.range "Array<u64>" (.at occurrence) (.at upper)]⟩) :=
+    node.evs.head? | none
+  guard (upper == occurrence + 1)
+  let .ok _ events _ := execRow st.reach (code.rowAt f.point f.act) m.store [] | none
+  let accesses := RowEvent.accesses events
+  let lo ← readOperand m st f accesses 0 occurrence
+  let hi ← readOperand m st f accesses 1 (occurrence + 1)
+  return (occurrence, lo, hi)
+
+def arrived (right : Bool) : Option Bool := do
+  let before ← runSteps right 2
+  let (occurrence, lo, hi) ← formation before
+  let after ← runSteps right 4
+  let st ← after.strand? []
+  let frame ← st.frames.head?
+  let header := frame.point.2
+  let path := incoming occurrence
+  let (joined, _) ← OwnFixture.entryAt OwnFixture.cells code 0 4
+  let (summarized, rebound) ← OwnFixture.entryAt OwnFixture.cells code 0 header
+  let id (endPoint : Nat) := Sym.header header "r" (.binding "xs") [.range] endPoint
+  let holder ← summarized.holders.find? (·.name == "r")
+  let alias ← summarized.holders.find? (·.name == "alias")
+  let actual : Valuation := fun s =>
+    if s == Sym.at occurrence then lo else if s == Sym.at (occurrence + 1) then hi else 0
+  let val := combine header (fun name => if name == "r" then some path else none) actual
+  let exchanged := combine header (arm (!right)) Combining.offsets
+  return frame.point == (0, 5) && captured after &&
+    occurrence == (if right then 2 else 0) &&
+    lo == (if right then 1 else 0) && hi == lo &&
+    (resolve joined (via "r")).contains path && alias.targets.contains path &&
+    rebound.contains "r" && !rebound.contains "alias" &&
+    holder.targets.contains (path.atHeader header "r") &&
+    val (id 0) == lo && val (id 1) == hi &&
+    holderSelected OwnFixture.cells val after.store a holder &&
+    holderSelected OwnFixture.cells val after.store a alias &&
+    holderSelected OwnFixture.cells exchanged after.store a holder &&
+    val (id 1) - val (id 0) == exchanged (id 1) - exchanged (id 0) &&
+    exchanged (id 0) != lo && exchanged (id 1) != hi
+
+#guard arrived false == some true
+#guard arrived true == some true
+
+/-- The backedge renews r with the new endpoints. The alias continues to
+use the one chosen before the first visit, even when both references are
+equal as held values. -/
+def reentered (right : Bool) : Option Bool := do
+  let entry ← runSteps right 2
+  let (first, originalLo, originalHi) ← formation entry
+  let back ← runSteps right 5
+  let (last, lo, hi) ← formation back
+  let next ← runSteps right 6
+  let st ← next.strand? []
+  let f ← st.frames.head?
+  let (state, _) ← OwnFixture.entryAt OwnFixture.cells code 0 f.point.2
+  let alias ← state.holders.find? (·.name == "alias")
+  let holder ← state.holders.find? (·.name == "r")
+  let given : Valuation := fun
+    | .at n =>
+      if n == first then originalLo else if n == first + 1 then originalHi
+      else if n == last then lo else if n == last + 1 then hi else 0
+    | _ => 0
+  let pick := fun name => if name == "r" then some (incoming last) else none
+  let val := combine f.point.2 pick given
+  let id (endpoint : Nat) := Sym.header f.point.2 "r" (.binding "xs") [.range] endpoint
+  return f.point == (0, 5) && captured next && last == 4 &&
+    alias.targets.contains (incoming first) &&
+    holderSelected OwnFixture.cells val next.store a holder &&
+    holderSelected OwnFixture.cells val next.store a alias &&
+    val (id 0) == 1 && val (id 1) == 1 &&
+    val (.at first) == originalLo && val (.at (first + 1)) == originalHi
+
+#guard reentered false == some true
+#guard reentered true == some true
+
+end EmptyRangePrefix
+
+namespace SavedExtent
+
+/-- The source state's range may have no endpoint values. Its extent
+still counts the selected elements, including when the range is empty. -/
+def extent (captured : Option (List Place)) : Option Int := do
+  let saved := ({} : State StateCounter.cx).addValue "saved" .own StateCounter.EqualExtents.refTy
+  let st := saved.addValue "length" (.extent "saved") RelProbe.u64
+  guard st.WellFormed
+  let val : SValuation :=
+    { base := fun _ => none
+      took := fun _ => none
+      place := fun _ => none
+      own := fun name => if name == "saved" then captured.map (fun es => .range xs.run es) else none }
+  let count ← st.extentOf "saved"
+  contentIndex (evalAll StateCounter.cx val st) count
+
+#guard extent (some []) == some 0
+#guard extent (some [elem 1]) == some 1
+#guard extent (some [elem 0, elem 1]) == some 2
+#guard (extent none).isNone
+
+end SavedExtent
+
+namespace WaitingValues
+
+open CapturePrefix
+
+def calls : Script := ⟨[
+  [fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+   fun _ => .finish (.ret [statusOwned 0])],
+  [fun _ => .finish (.goto (1, 1)),
+   fun _ => .finish (.goto (1, 2)),
+   fun _ => .finish (.ret [])]
+]⟩
+
+/-- The caller waits across two actual callee steps. The sampled symbol is
+unused by all the rows, so selection alone could miss a changed value. -/
+def throughCall : Option (List Nat) := do
+  let start := Machine.start calls
+  let first ← stepBy calls {} start []
+  let second ← stepBy calls {} first []
+  let third ← stepBy calls {} second []
+  let returned ← stepBy calls {} third []
+  let caller ← returned.strand? []
+  let frame ← caller.frames.head?
+  guard (frame.point == (0, 1) && frame.act == a)
+  let ms := fun i => [start, first, second, third, returned][i]?.getD returned
+  let values := valuesAlong ms (fun _ _ => 0) (fun i _ _ _ => [11, 18, 19, 17][i]?.getD 0)
+  return [1, 2, 3, 4].map fun i => values i a (.at 99)
+
+#guard throughCall == some [11, 11, 11, 17]
+
+end WaitingValues
 
 /-- Even in-order execution can launch a group. -/
 example : (∀ m, Reaches ParallelCaseRealizes.code {} (Machine.start ParallelCaseRealizes.code) m →

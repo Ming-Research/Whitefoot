@@ -30,6 +30,7 @@ def bounded : RelClause :=
 
 /-- What chapter 9 reads of the program's types: none carries an invariant. -/
 local instance : TypeSys MT where
+  rangeReferent t := t matches .owned (.run ..)
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -79,6 +80,7 @@ def unmet {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K] [Decida
   (if b.params.map (·.name) = (readFn d).params then [] else ["params"]) ++
   (if ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name ∧
       (p.mode == .rangeRef) = (writtenRanges d).any (·.1 == p.name) then [] else ["modes"]) ++
+  (if ∀ p ∈ b.params, p.capturesLength = writtenCapturedLength d p.name then [] else ["captures"]) ++
   (if ∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
       (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type) then [] else ["types"]) ++
   (if b.rowEntries .reads = writtenEffects d "reads" then [] else ["reads"]) ++
@@ -179,6 +181,7 @@ def requirement (s : Stated) : RelClause := { requirement := true, stated := s, 
 or, where `carries` is false, none is known. -/
 @[instance_reducible]
 def types (carries : Bool) : TypeSys Whitefoot.Ty where
+  rangeReferent t := t matches .named ("[]" :: _ :: _)
   intRange _ := none
   variants _ := none
   resultParts _ := none

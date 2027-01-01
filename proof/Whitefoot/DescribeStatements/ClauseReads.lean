@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeStatements.References
+public import Whitefoot.DescribeStatements.Rows
 
 /-!
 `ClauseReadStatements.lean` divides the availability of reads at entries, returns, headers and invariants.
@@ -57,6 +58,7 @@ structure ReturnReadsOf (R : Reader) (src : SourceProgram) (of : String → Prop
     PostconditionsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)
 
 /-- `ReturnReadsOf` every call. -/

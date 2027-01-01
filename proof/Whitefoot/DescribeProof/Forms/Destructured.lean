@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.PlaceTaken
-public import Whitefoot.DescribeProof.Forms.PlainRows
 public import Whitefoot.StatePlaces
 
 /-!
@@ -321,8 +320,8 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
   revert stood
   rw [edges, steps, row.scope, fuels]
   intro stood
-  refine does_place_near row.expressions row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
-    (by rw [row.whole rfl]; exact .plain) place gives begun.along
+  refine does_place_near row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads (Nat.le_refl _) within
+    (row.childOrigin rfl (by rw [kind]; decide) (List.mem_of_find?_eq_some target) (.inr (.inr place))) place gives begun.along
     (later := [value]) (by rw [List.nil_append]; exact edgeV)
     (fun _ => ⟨value, path, there, at_, by rw [List.nil_append]; exact edgeV⟩) stood
     fun h b out acc' along taken stood' walk is => ?_

@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.CallerShaped
 public import Whitefoot.OwnProofs.HostPlaces
 public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.PlaceConditions
 
 /-!
 # The places outside every frame that frames write on their return
@@ -40,10 +41,6 @@ namespace ReturnPlaces
 open ExitFacts BinderSet Pr Strands ControlSame Hold OpenStates
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
-
-/-- The place holds nothing whose release does work. -/
-def Quiet (s : Store) (p : Place) : Prop :=
-  ∀ h, s.get? p = some h → h.releaseWork = false
 
 /-- What a stack keeps of the places its frames write on their return: a place
 outside every frame is quiet and apart from the places of the frames above it, and the
@@ -118,7 +115,7 @@ theorem outer_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)}
   have waiting := (OpenStates.running_agrees d.history d.running stack).2
   have suffix : (above :: g :: rest) <:+ d.st.frames := ⟨younger, split.symm⟩
   obtain ⟨_, _, b, _, here, _⟩ := UpdateReturn.callers_here stack waiting suffix
-  obtain ⟨_, _, _, _, _, _, _, position⟩ :=
+  obtain ⟨_, _, _, _, _, _, position⟩ :=
     pending_of_suspended callers [] d.f waiting younger above g rest (stack.symm.trans split) q hq
   have foot := WaitingWrites.dest_foot d.reached d.running suffix hq (Bool.and_eq_true_iff.mp position).1
   have below : ∀ o, q.root = .state o → ∃ x ∈ callers, StateHeld.Opened d.R x := by
@@ -213,6 +210,60 @@ section Row
 variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
+omit [DecidableEq Ty] in
+/-- A row whose writes are apart from a place keeps what it holds. -/
+theorem value_kept (res : R.result m st f = .ok store evs ctl) {q : Place}
+    (apart : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place.overlaps q = false) :
+    store.get? q = m.store.get? q := by
+  refine execRow_induction st.reach (Code.rowAt R.code f.point f.act) m.store store evs ctl res
+    (fun t _ => t.get? q = m.store.get? q) rfl ?_
+  intro row t acc a added next v _ move run ih
+  have mem : a ∈ RowEvent.accesses evs := by
+    obtain ⟨more, eq⟩ := own_execRow_extends _ next v (acc ++ added) store evs ctl run
+    have one : RowEvent.accesses added = [a] := move.one_access
+    rw [eq]
+    unfold RowEvent.accesses at one ⊢
+    rw [List.filterMap_append, List.filterMap_append, one]
+    simp
+  rcases move.storeEffect with ⟨rfl, _⟩ | ⟨w, put, written, _⟩
+  · exact ih
+  · exact (StateProof.get?_put_apart put (apart a mem written)).trans ih
+
+/-- No write of a row of a library body overlaps a place outside every frame
+that a frame of the stack writes on its return. -/
+theorem library_apart (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
+    (stack : st.frames = f :: callers) (library : R.SuppliedRow m st f)
+    (res : R.result m st f = .ok store evs ctl) {younger rest : List (Frame P)} {above g : Frame P}
+    (split : st.frames = younger ++ above :: g :: rest) {q : Place} (hq : q ∈ above.dests) (out : Outer R q.root)
+    {a : Access} (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) : a.place.overlaps q = false := by
+  have strand := List.mem_of_find?_eq_some running.2.2.1
+  have suffix : (above :: g :: rest) <:+ st.frames := ⟨younger, split.symm⟩
+  have low : (above :: g :: rest) <:+ (f :: callers) := by
+    rw [← stack]
+    exact suffix
+  rcases library.under res mem written with ⟨x, root⟩ | ⟨fn, b, at_, body, w, hw, cover⟩
+  · exact ov_overlaps_of_root fun same =>
+      outer_binding reach strand (by rw [stack]; exact List.mem_cons_self) out x (same.symm.trans root)
+  have waiting := (OpenStates.running_agrees run running stack).2
+  have order := WaitingWrites.order_of reach running.2.1 running.2.2.1
+  obtain ⟨_, _, _, _, _, _, position⟩ :=
+    pending_of_suspended callers [] f waiting younger above g rest (stack.symm.trans split) q hq
+  have foot := WaitingWrites.dest_foot reach running suffix hq (Bool.and_eq_true_iff.mp position).1
+  obtain ⟨⟨_, _, body', _, waits⟩, place⟩ := WaitingWrites.stack_below (p := a.place) reach callers [] f waiting
+    (by rw [← stack]; exact order) (.inl ⟨w, ⟨fn, b, at_, body, hw⟩, cover⟩) low
+  have prot : q ∈ protectedDest R.tc body' g.act above.dests := by
+    by_cases h : q ∈ protectedDest R.tc body' g.act above.dests
+    · exact h
+    · obtain ⟨x, u, rfl, _⟩ := WaitingKept.unprotected hq h
+      exact (outer_binding reach strand (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self)) out x rfl).elim
+  rcases place with ⟨w, hw, cover⟩ | off
+  · have no := List.all_eq_true.mp (waits.allows w hw).2.2 q prot
+    have no := ov_apart_of_covers (by simpa using no) (ov_covers_refl q) cover
+    unfold Place.overlaps at no ⊢
+    rw [Bool.or_comm]
+    exact no
+  · exact ov_overlaps_of_root fun same => off (by rw [same]; exact foot)
+
 /-- After a row the places outside every frame that the frames of its strand write on
 their return are still quiet, and a call's own places are apart from them. -/
 theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m.store st.frames)
@@ -222,7 +273,17 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m
       ∀ entry args dests resume, ctl = .call entry args dests resume → ∀ d ∈ dests,
         (Outer R d.root → Quiet store d) ∧
         ∀ k ∈ st.frames, ∀ q ∈ k.dests, Outer R q.root → d.overlaps q = false := by
-  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  rcases row_facts_cases reach running res with ⟨fn, j, b, node, rf⟩ | library
+  case inr =>
+    refine ⟨⟨fun k hk q hq out => ?_, old.apart, old.bottom⟩, fun entry args dests resume eq => ?_⟩
+    · intro v value
+      obtain ⟨younger, g, rest, split⟩ := caller_of old hk hq
+      rw [value_kept res fun a mem written =>
+        library_apart reach run running stack library res split hq out mem written] at value
+      exact old.quiet k hk q hq out v value
+    · have control := library.control res
+      rw [eq] at control
+      exact (Bool.false_ne_true control).elim
   have exec := res
   unfold Realized.result at exec
   obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
@@ -310,7 +371,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- The control of a row, but for a host call, writes a root outside every frame that some strand
 reads only as a return to a place in it. -/
-theorem control_outer (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_outer (reach : R.Reached m) (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
@@ -346,7 +407,7 @@ theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = 
 /-- A return leaves the places older frames wait for quiet: it writes apart
 from them. -/
 theorem return_vacant (reach : R.Reached m) {g : Frame P} {rest : List (Frame P)} {r : List Owned}
-    (S : Hold.RowStep R m st f (g :: rest) u (.ret r) M1 fn j b node)
+    (S : Hold.RowRan R m st f (g :: rest) u (.ret r) M1)
     (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
       accs eff = .next m₂ e)
     (base : Vacant R u (f :: g :: rest)) : Vacant R m₂.store (g :: rest) := by
@@ -457,7 +518,7 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
     (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m)
     (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs (.host name args waits d ws n))
-    (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
+    (S : Hold.RowRan R m st f callers u (.host name args waits d ws n) M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.host name args waits d ws n) accs eff = .next m₂ e) : AllVacant R m₂ := by
   have live := running.2.1
@@ -484,7 +545,7 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
 theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m)
     (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
-    (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (S : Hold.RowRan R m st f callers u ctl M1)
     (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) : AllVacant R m₂ := by
@@ -636,7 +697,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
       (vacant_head (f := f) (f' :=
         { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl
         (kept fun _ h => nomatch h))
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 end Controls
 
@@ -730,10 +791,8 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+          have S : Hold.RowRan R m st f callers store ctl M1 :=
+            row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c
           exact control_vacant reach run old running hfr res S
             (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
     · have same : ∀ y ∈ m.strands, y.frames ≠ [] → ∀ r, StrandLocal.Readable R.order.home y.id y.holding r → Outer R r →

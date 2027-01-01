@@ -165,7 +165,7 @@ theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd
   have run := (Realized.run_running (R := w.realized src env start received)).mpr run
   have res : (w.realized src env start received).result made strand f =
       .ok store events (.host fn args false dest writes next) := row.row
-  obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of atCall.source run res
+  obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of_outside atCall.source run res
   let d := SharesKept.contextOf atCall.source atCall.toLandsAt.run run stack res here
   have control : d.ctl = .host fn args false dest writes next := rfl
   obtain ⟨call⟩ := HostPlaces.host_call d control

@@ -12,7 +12,7 @@ use std::path::Path;
 use whitefoot::{
     CompilationFailure, CompilerLimits, LlvmModule, ModuleEntry, ModuleGraph, ModuleProgramFailure,
     ModuleSourceFile, OverlapLowering, SourceInput, check_module_entry, check_module_program,
-    compile_module_program, discover_module_sources, form_module_program_graph,
+    compile_module_program, read_module_program,
 };
 
 /// Why a module program directory gives no verdict.
@@ -32,15 +32,12 @@ pub(crate) struct LoadedProgram {
 
 /// Forms the graph at `root/modules.wfg` and reads every record it registers.
 pub(crate) fn load(root: &Path, limits: CompilerLimits) -> Result<LoadedProgram, LoadFailure> {
-    let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
-        Ok(graph) => graph,
-        Err(ModuleProgramFailure::Compilation(failure)) => return Err(LoadFailure::Source(failure)),
-        Err(ModuleProgramFailure::Discovery(failure)) => {
-            return Err(LoadFailure::Input(failure.to_string()));
-        }
-    };
-    let sources = discover_module_sources(root, &graph)
-        .map_err(|failure| LoadFailure::Input(failure.to_string()))?;
+    let (graph, sources) = read_module_program(&root.join("modules.wfg"), limits).map_err(
+        |failure| match failure {
+            ModuleProgramFailure::Compilation(failure) => LoadFailure::Source(failure),
+            ModuleProgramFailure::Discovery(failure) => LoadFailure::Input(failure.to_string()),
+        },
+    )?;
     Ok(LoadedProgram { graph, sources })
 }
 
@@ -48,10 +45,7 @@ impl LoadedProgram {
     fn inputs(&self) -> Vec<SourceInput<'_>> {
         self.sources
             .iter()
-            .map(|source| {
-                SourceInput::new(&source.logical_path, &source.bytes)
-                    .in_module(source.module, source.role)
-            })
+            .map(ModuleSourceFile::input_with_logical_display)
             .collect()
     }
 
@@ -61,7 +55,12 @@ impl LoadedProgram {
         let inputs = self.inputs();
         check_module_program(&self.graph, &inputs, limits)?;
         for entry in self.graph.entries() {
-            check_module_entry(&self.graph, &inputs, ModuleEntry::Named(entry.name()), limits)?;
+            check_module_entry(
+                &self.graph,
+                &inputs,
+                ModuleEntry::Named(entry.name()),
+                limits,
+            )?;
         }
         Ok(())
     }

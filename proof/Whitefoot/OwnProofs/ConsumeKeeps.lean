@@ -5,10 +5,10 @@ public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowCreate
-public import Whitefoot.OwnProofs.Exits
 public import Whitefoot.OwnProofs.PendingObjectsEnded
 public import Whitefoot.OwnProofs.StackOrder
 public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.ExitFrames
 
 /-!
 # Part L4: the frames still agree after a root is consumed (#1631)
@@ -740,11 +740,6 @@ theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : His
       simp [rangePathEnds, invalidates, rangePathRel, this]
   | _ => exact absurd he (by simp [ConsumeKind])
 
-theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
-    t ++ (e :: es).toArray = (t.push e) ++ es.toArray := by
-  apply Array.ext'
-  simp
-
 theorem append_toArray_append (t : History) (xs ys : List Event) :
     (t ++ xs.toArray) ++ ys.toArray = t ++ (xs ++ ys).toArray := by
   apply Array.ext'
@@ -827,15 +822,6 @@ theorem refValid_extend_completion {R : Root} {ts : List Place} {base : RefSuppo
     exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i (same.trans hl)
       (Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev)
         (Creation.completes_away away))
-
-theorem lastBind_of_valid {t : History} {R : Root} (hv : refValid t R = true) :
-    ∃ i ts base, lastBind t R = some (i, ts, base) := by
-  unfold refValid refValidWith at hv
-  cases hb : lastBind t R with
-  | none => simp [hb] at hv
-  | some x =>
-    obtain ⟨i, ts, base⟩ := x
-    exact ⟨i, ts, base, rfl⟩
 
 /-! ## A frame agrees after a root it does not read is consumed -/
 
@@ -1291,12 +1277,12 @@ theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} 
     refine List.mem_filterMap.mpr ⟨hh, hhm, ?_⟩
     simp [hx'.1, ← h.root _ hr, hx'.2]
 
-theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
+theorem waitsHeld_release {edge : Option WaitEdge} (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
     {dests : List Place}
     (hge : ∀ y, Root.binding actg (entryName y) ≠ d) (hae : ∀ y, Root.binding acta (entryName y) ≠ d)
-    (hw : waitsHeld tc prog pr s fn r actg fa acta dests = true) :
-    waitsHeld tc prog pr s' fn r actg fa acta dests = true := by
+    (hw : waitsHeld tc prog pr s fn r actg fa acta dests edge = true) :
+    waitsHeld tc prog pr s' fn r actg fa acta dests edge = true := by
   unfold waitsHeld at hw ⊢
   cases hbg : prog[fn]? with
   | none => simp [hbg] at hw
@@ -1328,12 +1314,12 @@ section Stacks
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [Code C P] in
-theorem waitsHeldAt_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
+theorem waitsHeldAt_release {edge : Option WaitEdge} {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) {g above : Frame P}
     (hg : ∀ y, Root.binding g.act (entryName y) ≠ d) (ha : ∀ y, Root.binding above.act (entryName y) ≠ d)
-    (hw : R.WaitsHeldAt m g above) : R.WaitsHeldAt m' g above := by
-  obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
-  exact ⟨fn, r, fa, ja, h1, h2, waitsHeld_release h hg ha h3⟩
+    (hw : R.WaitsHeldAt m g above edge) : R.WaitsHeldAt m' g above edge := by
+  obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
+  exact ⟨fn, r, fa, h1, h2, waitsHeld_release h hg ha h3⟩
 
 omit [Code C P] in
 /-- A waiting frame keeps its pending results' positions and its holders
@@ -1349,8 +1335,8 @@ theorem pendingHeld_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
   refine ⟨⟨fn, j, b, a, h1, h2, h3, fun z hz hv x hx => held z hz hv x ?_⟩, fun i q hq => ?_, distinct⟩
   · rw [← h.root _ (hg z.name)]
     exact hx
-  · obtain ⟨fa, ja, b', t, p1, p2, p3, pos⟩ := dests i q hq
-    refine ⟨fa, ja, b', t, p1, p2, p3, ?_⟩
+  · obtain ⟨fa, b', t, p1, p2, p3, pos⟩ := dests i q hq
+    refine ⟨fa, b', t, p1, p2, p3, ?_⟩
     have hrt : (R.valuedAt m).rootTy (g :: rest) m'.store = (R.valuedAt m).rootTy (g :: rest) m.store :=
       StrandLocal.stackRootTy_congr h.sameOn _ (fun g' _ => h.bindRead hnr g'.act)
     rw [hrt, (CallFill.position_root (h.root _ (hdest q (List.mem_of_getElem? hq)))).2]

@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.CalleeEnds.Child
-public import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
 
 /-! # The arguments of the actual start that a join observes (#2189) -/
 
@@ -55,7 +54,7 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
   have fresh := began.fresh
   have bound := row_bound runs row distinct
     (fun mem => fresh ((FrameStep.inv_reaches runs.reaches (FrameStep.inv_start _)).acts _ mem)) stored valid
-  obtain ⟨inputs, st, traced, state⟩ := ready_state runs.static covered described row.ready inside
+  obtain ⟨inputs, st, walked, state⟩ := ready_state runs.static covered described row.ready inside
   have owed : (SPt.of g.point, acts, info) ∈ (R.symbolic src).owedCalls := List.mem_append_right _ started.given
   obtain ⟨pt, control, names, given, _⟩ := owed_row pr.accepts pr.reads (Others.ready_plain runs row.ready)
     state owed ran enters.passes
@@ -65,14 +64,14 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
     · exact (Control.start.inj eq).1
   subst pt
   obtain ⟨a1, args, taken⟩ := (calls.starts described s g strand row.ready found acts info st inputs started.given state
-    traced store events entry passed (some dest) next rel ran).2
+    walked store events entry passed (some dest) next rel ran).2
   have transfer := owed_transfer pr.reads owed state
   rw [← List.append_nil acts] at transfer
   obtain ⟨well, folds, covers⟩ := transfer_covers covered R src pr.accepts pr.reads pr.laws pr.sound transfer state
-    (traced_run traced) taken.1
+    (traced_run walked.traced) taken.1
   refine ⟨sub, f, strand, store, events, ctl, st, inputs, a1, args, ready,
     id.trans (child_activation pr free covered so ret alone child).symm, fresh, bound, ?_⟩
   rw [point]
-  exact ⟨row.ready, found, ran, enters, names, state, traced, owed, given, taken, well, folds, covers⟩
+  exact ⟨row.ready, found, ran, enters, names, state, walked.traced, owed, given, taken, well, folds, covers⟩
 
 end Kernel.DescribeProof.CalleeEnds

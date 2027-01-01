@@ -95,12 +95,6 @@ theorem Machine.afterRow_record (m : Machine P) (s : StrandId) (store : Store) (
     (m.afterRow s store evs).record = m.record := by
   simp only [Machine.afterRow, Machine.noteClaims_record, Machine.emit_record]
 
-/-- The strand a machine finds by an identity has that identity. -/
-theorem strand?_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) : st.id = s := by
-  have h₁ : m.strands.find? (·.id == s) = some st := h
-  have h₂ := List.find?_some h₁
-  simpa using h₂
-
 /-- A strand that redirects nothing reaches each place itself. -/
 theorem Strand.reached_nil {st : Strand P} (h : st.redirect = []) (p : Place) : st.reached p = p := by
   have hr : st.reach.redirect = [] := by
@@ -379,57 +373,33 @@ variable {C P : Type} [Code C P]
 
 omit [Code C P] in
 /-- A waiting frame holds what the frame above it may write alike when the
-frame above moves to another node of its function: the clause reads only the
+frame above moves to another point of its function: the clause reads only the
 frame above's function, activation and saved destinations (`waitsHeld`). -/
-theorem waitsHeldAt_point {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {n : P} {fn j k : Nat}
-    (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
-    R.WaitsHeldAt m g { f with point := n } ↔ R.WaitsHeldAt m g f := by
-  unfold SeqRun.WaitsHeldAt
-  constructor
-  · rintro ⟨fg, r, fa, ja, h1, h2, h3⟩
-    have h2' : R.nodeOf n = some (fa, ja) := h2
-    rw [hk] at h2'
-    have hfa : fn = fa := (Prod.mk.inj (Option.some.inj h2')).1
-    refine ⟨fg, r, fn, j, h1, hj, ?_⟩
-    rw [hfa]
-    exact h3
-  · rintro ⟨fg, r, fa, ja, h1, h2, h3⟩
-    rw [hj] at h2
-    have hfa : fn = fa := (Prod.mk.inj (Option.some.inj h2)).1
-    refine ⟨fg, r, fn, k, h1, hk, ?_⟩
-    rw [hfa]
-    exact h3
+theorem waitsHeldAt_point {edge : Option WaitEdge} {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {n : P}
+    (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point) :
+    R.WaitsHeldAt m g { f with point := n } edge ↔ R.WaitsHeldAt m g f edge := by
+  simp only [SeqRun.WaitsHeldAt, same]
 
 omit [Code C P] in
 /-- A waiting frame keeps the places the frame above it writes alike when
-that frame moves to another node of its function: the clause reads only the
+that frame moves to another point of its function: the clause reads only the
 frame above's function and saved destinations (`PendingHeld`). -/
 theorem pendingHeld_point {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {rest : List (Frame P)}
-    {holes : List Place} {n : P} {fn j k : Nat}
-    (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
+    {holes : List Place} {n : P}
+    (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
-  unfold SeqRun.PendingHeld
-  refine and_congr Iff.rfl (and_congr ⟨fun h i d hd => ?_, fun h i d hd => ?_⟩ Iff.rfl)
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
-    have h1' : R.nodeOf n = some (fa, ja) := h1
-    rw [hk] at h1'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
-    exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
-    rw [hj] at h1
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
-    exact ⟨fn, k, b, t, hk, h2, h3, h4⟩
+  simp only [SeqRun.PendingHeld, same]
 
 omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves
-to another node of its function. -/
+to another point of its function. -/
 theorem suspendedAgree_point {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
-    {n : P} {fn j k : Nat} (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k))
+    {n : P} (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point)
     (holes : List Place) (callers : List (Frame P)) :
     R.SuspendedAgree m frames holes { f with point := n } callers ↔ R.SuspendedAgree m frames holes f callers := by
   cases callers with
   | nil => simp [SeqRun.SuspendedAgree]
-  | cons g rest => simp only [SeqRun.SuspendedAgree, waitsHeldAt_point hj hk, pendingHeld_point hj hk]
+  | cons g rest => simp only [SeqRun.SuspendedAgree, waitsHeldAt_point same, pendingHeld_point same]
 
 /-! ## The valuations across a step -/
 

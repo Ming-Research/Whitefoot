@@ -231,6 +231,61 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
       have eq := Option.some.inj hp
       simp only [owned, beq_self_eq_true, ↓reduceIte, Prod.mk.injEq, reduceCtorEq, and_false] at eq
 
+/-- The take at position zero is compared with every scalar offset
+of a later by-value argument at the supplying argument's own position. -/
+theorem values_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : coarseCallsOk prog states = true)
+    {fn j : Nat} {b : Body T} {node : Node T} {e : Ev T} {st : AState T}
+    (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true) :
+    updateValuesApart (ctxAt tc (pr fn) b j) st e = true := by
+  cases e with
+  | update p g args ws =>
+    by_cases take : targetConsumed (ctxAt tc (pr fn) b j) p = true
+    · simp only [updateValuesApart, take, ↓reduceIte]
+      have made : (Ev.update p g args ws).madeCall (ctxAt tc (pr fn) b j) =
+          some (g, .own (.use p .move) :: args, 1) := by simp [Ev.madeCall, take]
+      obtain ⟨f, v, n, o, site, callee, ca, offsets⟩ := call_at arg made
+      have at' := node_at va hb hn ca.view
+      have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2
+      rw [← at'.answers] at whole
+      unfold wholeCallOk accessesApart at whole
+      have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
+        intro a ha
+        rw [at'.cells]
+        exact (ca.paths a ha).2
+      obtain ⟨x, hx, same⟩ := ca.same 0 (.own (.use p .move)) rfl
+      obtain ⟨place, os, val, rfl, names⟩ := moved_arg same rfl
+      refine List.all_eq_true.mpr fun a ha => ?_
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp ha
+      have later : (Arg.own (.use p .move) :: args)[i+1]? = some a := hi
+      obtain ⟨y, hy, same'⟩ := ca.same (i+1) a later
+      have off := offsets (i+1) a y later hy
+      cases a with
+      | ref => rfl
+      | own leaf =>
+        cases leaf with
+        | lit => rfl
+        | use q sp =>
+          cases y with
+          | ref => cases same'
+          | byValue mv place' os' val' =>
+            unfold OverlapAt.sameOffsets at off
+            refine List.all_eq_true.mpr fun u hu => List.all_eq_true.mpr fun l hl =>
+              List.all_eq_true.mpr fun m hm => ?_
+            obtain ⟨w, hw, rw'⟩ := names l hl
+            have src := List.all_eq_true.mp (Bool.and_eq_true_iff.mp off).1 u (List.mem_filter.mp hu).1
+            obtain ⟨z, hz, rz⟩ := List.any_eq_true.mp (List.all_eq_true.mp src m hm)
+            have d := effects_apart whole (place_accesses hx hw) (offset_accesses hy hz)
+              (by simp) rfl (plain w (value_path hx (List.mem_append_left _ hw)))
+              (plain z (value_path hy (List.mem_append_right _ hz)))
+            have apart := locations_apart (o := o.withRow f.boundary) d rw' (beq_iff_eq.mp rz)
+            have cells : (o.withRow f.boundary).tc = tc := at'.cells
+            rw [cells] at apart
+            rw [Bool.not_eq_true', show (ctxAt tc (pr fn) b j).proves = (o.withRow f.boundary).pr from at'.proves]
+            exact apart
+    · simp [updateValuesApart, take]
+  | _ => rfl
+
 /-- An argument that consumes its place is apart from every other argument's
 place and target. -/
 theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : coarseCallsOk prog states = true)
@@ -241,7 +296,7 @@ theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : c
     argumentsApart (ctxAt tc (pr fn) b j) st e = true := by
   unfold argumentsApart
   dsimp only
-  refine Bool.and_eq_true_iff.mpr ⟨?_, exchange⟩
+  refine Bool.and_eq_true_iff.mpr ⟨?_, Bool.and_eq_true_iff.mpr ⟨exchange, values_apart va limit hb hn arg⟩⟩
   refine List.all_eq_true.mpr fun i _ => List.all_eq_true.mpr fun k _ => ?_
   by_cases ne : i = k
   · rw [ne, beq_self_eq_true, Bool.true_or]
@@ -258,7 +313,7 @@ theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : c
     · rw [none] at hi; simp at hi
     rw [places] at hi hk
     obtain ⟨i', k', a, a', ne', ha, fa, ha', fa'⟩ := picked_two ne hi hk
-    obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
+    obtain ⟨f, v, n, o, site, callee, ca, _⟩ := call_at arg hm
     have at' := node_at va hb hn ca.view
     have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2
     rw [← at'.answers] at whole

@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.RootTypes.Edged
 public import Whitefoot.DescribeProof.RootTypes.Slots
 public import Whitefoot.DescribeProof.RootTypes.Taken
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
 
 /-!
 # Each edge of a point's row gives its roots their types (#2031)
@@ -30,26 +31,6 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 /-! ## The statement a row carries out -/
 
-/-- The statement of a position's rows: what a part move leaves of it, or its
-own. -/
-def rowStmt (f : SourceFn) (pos : SPos) (s0 : Tree) : Tree :=
-  match partMove? (scopeAt f pos) s0.stmt with
-  | some m => m.stmt
-  | none => s0.stmt
-
-theorem rowStmt_none (h : partMove? (scopeAt f pos) s0.stmt = none) : rowStmt f pos s0 = s0.stmt := by
-  unfold rowStmt
-  rw [h]
-
-theorem rowStmt_some (h : partMove? (scopeAt f pos) s0.stmt = some m) : rowStmt f pos s0 = m.stmt := by
-  unfold rowStmt
-  rw [h]
-
-theorem rowStmt_prod (f : SourceFn) (pos : SPos) (s0 : Tree) : (rowStmt f pos s0).prod = s0.stmt.prod := by
-  cases h : partMove? (scopeAt f pos) s0.stmt with
-  | none => rw [rowStmt_none h]
-  | some m => rw [rowStmt_some h, partMove_prod h]
-
 /-- What a point's state has beside the types of its roots: at the second row
 of a part move the parts it moves are places, and at phase 1 the result the
 statement takes is there. -/
@@ -69,8 +50,8 @@ theorem Returned.keeps {caller : String} {T : State σ} (h : Returned prm sp src
     Returned prm sp src caller s pos T := by
   refine ⟨fun kind e he => ?_, fun kind => ?_, fun kind tuple dc called t way =>
     k.value (h.listed kind tuple dc called t way), h.named⟩
-  · obtain ⟨dc, called, val⟩ := h.outcome kind e he
-    exact ⟨dc, called, k.value val⟩
+  · obtain ⟨dc, called, enters, val⟩ := h.outcome kind e he
+    exact ⟨dc, called, enters, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
     exact ⟨c, dc, found, called, k.value val⟩
 
@@ -319,11 +300,12 @@ theorem mk_at {established : List String} {k p : Nat} {passed : List Passed} {ac
   cases eq
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- A part move's first row goes on at its second, which has its slots. -/
+/-- A part move's first row goes on at its second, which has its slots and is no
+statement's first row. -/
 theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
     (stays : leavingSlots prm src f pt.pos pt.phase = false) (some_ : slotsAt prm src f pt.pos pt.phase ≠ []) :
     e.passed = [] ∧ e.dst.pos = pt.pos ∧
-      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase := by
+      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase ∧ e.dst.phase ≠ 0 := by
   unfold symEdgesOf at he
   cases hs : stmtAt f.body pt.pos with
   | none =>
@@ -367,7 +349,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
           split at he
           · obtain ⟨here, phase, passed, _⟩ := mk_at hs he
             rw [phase]
-            refine ⟨passed, here, ?_⟩
+            refine ⟨passed, here, ?_, by omega⟩
             rw [stage_slots hs stage', stage_held hs stage', elem, Option.bind_some, moves]
           · cases he
     | none =>
@@ -396,7 +378,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
         split at he
         · cases List.mem_singleton.1 he
           have second := second_unstaged prm src f s0
-          refine ⟨rfl, rfl, ?_⟩
+          refine ⟨rfl, rfl, ?_, show afterPartMove ≠ 0 by decide⟩
           show slotsAt prm src f pt.pos afterPartMove = _
           rw [slots_second ((unstaged_leaving hs second).trans rfl), unstaged_held hs second, moves]
         · cases he

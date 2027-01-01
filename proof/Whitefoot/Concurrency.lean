@@ -1312,19 +1312,26 @@ def MemberSite.Occurs (b : MemberSite P) (c : C) (env : Env) (m : Machine P) : P
 
 /-- Each entry that the machine starts has a view whose obligations were
 proved. An empty or shorter run view cannot supply the default member. -/
-theorem MemberSite.unbarred {b : MemberSite P} {c : C} {env : Env} {m : Machine P}
+theorem MemberSite.unbarredOfFit {b : MemberSite P} {c : C} {env : Env} {m : Machine P}
     {J : Judges Q} {V : Views Q} {den : Denotes Q} (launch : b.Occurs c env m)
-    (faithful : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (fit : LaunchesFitIn c J V den env m) (permitted : PermittedChoice J V env)
     {i : Nat} (hi : i < b.entries.length) :
     ((V b.frame.origin (b.before.counts b.frame.origin).sites).member i).barred J = false := by
   obtain ⟨reach, present, run, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := launch
   have atSite : PassesThrough c env m b.before :=
     ⟨reach, .step _ _ _ (.strand b.starter.id) step rest⟩
   have listed : b.starter ∈ b.before.strands := List.mem_of_find?_eq_some present
-  have fits := (faithful.1 b.before b.starter b.frame fs b.store evs b.entries b.cells b.next
+  have fits := (fit b.before b.starter b.frame fs b.store evs b.entries b.cells b.next
     atSite listed run pending frames row).1
   rw [taken] at fits
   exact SiteView.unbarred _ J fits (permitted _ _ taken) hi
+
+theorem MemberSite.unbarred {b : MemberSite P} {c : C} {env : Env} {m : Machine P}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} (launch : b.Occurs c env m)
+    (faithful : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    {i : Nat} (hi : i < b.entries.length) :
+    ((V b.frame.origin (b.before.counts b.frame.origin).sites).member i).barred J = false :=
+  MemberSite.unbarredOfFit launch faithful.1 permitted hi
 
 /-- Some member, run alone from the launch, makes an access under its copy of
 the part. -/
@@ -2031,7 +2038,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- [SHARE-1, SHARE-2]: a strand executing a statement, or a member of a site
 in the statement's block, makes no step that writes, replaces, exchanges or
 consumes the state of an object the statement holds beside its target, whatever

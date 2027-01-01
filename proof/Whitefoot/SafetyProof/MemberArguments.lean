@@ -9,7 +9,7 @@ public import Whitefoot.SafetyProof.MemberOldValue
 public import Whitefoot.DescribeProof.Expressions.Borrows
 public import Whitefoot.DescribeProof.Expressions.Operations
 public import Whitefoot.RowPrefix
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 
 @[expose] public section
 

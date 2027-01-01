@@ -2,11 +2,10 @@ module
 
 public import Whitefoot.ClauseReadStatements
 public import Whitefoot.EntryReturnStatements
-public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Composition
 public import Whitefoot.DescribeProof.ClauseReads.Entry
 public import Whitefoot.ConcurrencyProof.StepReasons
 public import Whitefoot.DescribeProof.CallerRecords
-public import Whitefoot.SafetyProof
 public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 
 /-!

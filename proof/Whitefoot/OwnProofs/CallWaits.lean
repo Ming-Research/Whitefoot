@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.CallHistory
 public import Whitefoot.OwnProofs.KeySetCalls
+public import Whitefoot.OwnProofs.LastEvents
 
 /-!
 # Part L4, block F, part 3 (#930): the caller waits on its call
@@ -23,13 +24,6 @@ open StructuralRow (param_decl split_last single_not_range)
 variable {C P Ty : Type}
 
 /-! ## The caller's resume edge -/
-
-theorem accepted_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
-    {node : Node Ty} {e : Ev Ty} (ha : accepted tc pr prog = true)
-    (hn : nodeAt? tc prog pr fn j = some (c, a, node)) (he : node.evs.getLast? = some e) :
-    (evStep c (stateBeforeLast c a node.evs) e).2 = [] :=
-  event_not_rejected ha hn node.evs.dropLast e [] (split_last he)
 
 private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {fn fa : Nat} {b : Body Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
@@ -67,59 +61,11 @@ private theorem call_no_tail [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     | scopeExit _ => simp [Ev.callee] at hcall
     | _ => rfl
 
-theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
-    (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (hedge : k ∈ node.succ ∨ node.back = some k) :
-    k < b.nodes.length := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have he := List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  unfold Body.edgesFormed at he
-  have h := List.all_eq_true.mp he j (List.mem_range.mpr hj)
-  simp only [hn, Bool.and_eq_true] at h
-  replace h := h.1
-  rcases hedge with hs | hs
-  · have hh := List.all_eq_true.mp h.1 k hs
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
-    exact hh.2
-  · have hh := h.2
-    rw [hs] at hh
-    exact Nat.lt_of_le_of_lt (of_decide_eq_true hh) hj
-
 section
 variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent} {entry resume : P}
   {args : List (String × Held)} {dests : List Place}
-
-theorem pass_last {c : Ctx Ty} {a : AState Ty} {es : List (Ev Ty)} {e : Ev Ty}
-    (he : es.getLast? = some e) :
-    (passEvents c a es).1 = (evStep c (stateBeforeLast c a es) e).1 := by
-  conv =>
-    lhs
-    rw [Joins.passEvents_fst, split_last he, List.foldl_append, List.foldl_cons, List.foldl_nil]
-  rfl
-
-theorem SeqRun.ReachedOver.edgeStates {now : Prop} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
-    {a : AState Ty} {e : Ev Ty}
-    {K : Machine P → Prop} (h : R.ReachedOver now K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (ha : R.stateAt fn j = some a) (he : node.evs.getLast? = some e)
-    (hed : k ∈ node.succ ∨ node.back = some k) :
-    let c := ctxAt R.tc (R.pr fn) b j
-    let o := (evStep c (stateBeforeLast c a node.evs) e).1
-    ∃ u, R.outAt fn j = some o ∧ R.stateAt fn k = some u ∧
-      Joins.Transfer k (o.atHeader k (reboundAt b k)) u := by
-  obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  have hk := edge_lt h.1.2.1 hb hn hed
-  have eq := Option.some.inj (Option.some.inj
-    ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt hb ha)))
-  have ho := (pass.atNode hj).after
-  simp only [Joins.output, eq, hn, Option.getD_some, pass_last he] at ho
-  have hu := (pass.atNode hk).before
-  exact ⟨_, SeqRun.outAt_of (R := R) hb ho, Realized.stateAt_of (R := R) hb hu,
-    Joins.edge_transfer pass h.1.2.1 hb hn hed (by rw [ho]; rfl) hu⟩
 
 omit [Code C P] in
 /-- A parameter's entry location as a loop head at node zero takes it. -/
@@ -622,36 +568,6 @@ theorem SeqRun.StepFrom.callDestination {fn j fa : Nat} {b cb : Body Ty}
     unfold apartFromDest protectedDest
     exact List.all_eq_true.mpr fun x hx => List.all_eq_true.mp one x (List.mem_filter.mp hx).1
   | _ => cases hc
-
-/-- In the state before a node's last event, every location of a valid
-holder rooted at a local binding names a binding the state holds live: the
-settled pass gives it on entry to the node (`LiveTargets.pass_live`, #1013),
-and every event before the last keeps it (`LiveTargets.TargetsLive.events`). -/
-theorem SeqRun.ReachedOver.targetsBeforeLast {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m) {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (ha : R.stateAt fn j = some a) :
-    LiveTargets.TargetsLive (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
-  obtain ⟨hacc, hform, _, htyped, _⟩ := h.1
-  obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp hn
-  obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform hb
-  have ins := Realized.ins_of_stateAt hb ha
-  have eqi := Option.some.inj (Option.some.inj ((hp.atNode hj).before.symm.trans ins))
-  have hNF : LiveTargets.NodesFormed R.tc (R.pr fn) R.prog fn b := by
-    intro k hk e he
-    obtain ⟨nd, hnd⟩ : ∃ nd, b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
-    rw [hnd, Option.getD_some] at he
-    have hfk := Creation.formed_at hform hb (hp.atNode hk).before hnd
-    have hty := callsTyped_at htyped hb (List.mem_of_getElem? hnd) he
-    simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hfk
-    exact ⟨hfk.1.2 e he, hfk.1.1.1.1.1.2 e he, hty.1⟩
-  have htl := (LiveTargets.pass_live hp hform hb hNF j hj).1
-  rw [eqi] at htl
-  have hev : ∀ e ∈ node.evs.dropLast, LiveTargets.EvFormed (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
-    intro e he
-    have hall := hNF j hj e
-    rw [hn, Option.getD_some] at hall
-    exact hall (List.dropLast_subset _ he)
-  exact htl.events (ctxAt R.tc (R.pr fn) b j) node.evs.dropLast hev
 
 theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     (n.noteClaims accs).ended = n.ended
@@ -2457,9 +2373,21 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
       rw [RowOperands.typed_congr same, RowOperands.placed_congr same]
       exact placedNow
 
+/-- The references are checked without binding an activation. A body
+call additionally uses the entry bindings to type the complete list. -/
+def RowDone.OperandFacts (d : RowDone C P Ty) (e : Ev Ty) (cb : Body Ty)
+    (args : List (String × Held)) : Prop :=
+  (∀ (i : Nat) name p t v, (callActuals e)[i]? = some (.ref p) →
+      cb.params[i + callOffset e]? = some (name, t, BindMode.ref) →
+      TypedArgument d.context t p → SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
+        (stateBeforeLast d.context d.input d.node.evs) p v →
+      ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v) ∧
+  ∀ fresh, EntryBindings cb d.store fresh args →
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args
+
 /-- Start the full-fit walk before any argument is evaluated and
 transport only its final selection across the reads and clears. -/
-theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
+theorem CheckedCall.operandsAtCall {G : TargetMap}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (selectedAt : RowBoundarySelected)
@@ -2469,16 +2397,17 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
       d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    (bind : EntryBindings cb d.store fresh args)
     (roots : ArgumentRoots d.context before (d.R.rootTy d.st.frames before) d.f.act
       (stateBeforeLast d.context d.input d.node.evs) (callActuals e)) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+    d.OperandFacts e cb args := by
   have kept := RowDone.callTypesKept (d := d) last callee cut
   suffices refs : ∀ (i : Nat) name p t v, (callActuals e)[i]? = some (.ref p) →
       cb.params[i + callOffset e]? = some (name, t, BindMode.ref) →
       TypedArgument d.context t p → SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
         (stateBeforeLast d.context d.input d.node.evs) p v →
       ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v by
+    refine ⟨refs, ?_⟩
+    intro fresh bind
     refine h.values bind refs ?_ (fun i p t v actual typed arg =>
       h.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
         obtain ⟨w, sel, _, _, live⟩ := (selectedAt C P Ty d _ _ _ cut).2 g hg hv
@@ -3493,12 +3422,11 @@ theorem RowDone.holderReady (d : RowDone C P Ty)
 
 /-- What the holders a call passes give at the boundary before its event
 (`PassedReady`). -/
-theorem RowDone.passedReady (d : RowDone C P Ty)
+theorem RowDone.passedReadyOfIdle (d : RowDone C P Ty)
     (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
     {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
-    {entry resume : P} {args : List (String × Held)} {saved : List Place}
-    (ctl : d.ctl = .call entry args saved resume)
+    (idle : d.ctl.waitingBinder d.node = [])
     (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
       ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
         holdsFitExcept d.R.tc before t E [] = true)
@@ -3509,7 +3437,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
     PassedReady d.toRowContext e before G := by
   unfold PassedReady
   intro g _ _ mem valid _ _ _ x lookup _
-  exact d.holderReady selected cut facts.cells facts.ranges (by simp [ctl, Control.waitingBinder]) entries dests
+  exact d.holderReady selected cut facts.cells facts.ranges idle entries dests
     (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact mem) valid lookup
 
 /-- A place a `writes` entry selects below its parameter's entry target

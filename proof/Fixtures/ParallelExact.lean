@@ -5,8 +5,8 @@ import Whitefoot.ReadProgram.ParallelLaws
 open Lean
 run_cmd do
   let env ← getEnv
-  for (name, proofName) in [(``Kernel.ChapterMeasureInside, ``Kernel.measureInside),
-                            (``Kernel.ChapterProjectionRowSlots, ``Kernel.projectionSlots)] do
+  for (name, proofName) in [(``Kernel.ChapterMeasureInside, ``Kernel.chapterMeasureInside),
+                            (``Kernel.ChapterProjectionRowSlots, ``Kernel.chapterProjectionRowSlots)] do
     let some (.defnInfo d) := env.find? name | throwError "missing statement"
     let some (.thmInfo th) := env.find? proofName | throwError "missing proof"
     let .const statement [] := th.type | throwError "different proof type"

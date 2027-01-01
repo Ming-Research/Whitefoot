@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Contract
+public import Whitefoot.Disposition
 
 /-!
 # What a certificate reads from other chapters (part L10)
@@ -25,16 +26,6 @@ from these, never taken from them.
 
 
 namespace Kernel
-
-/-- The disposition of an obligation that is not derived, which a rejection's
-payload carries [DIAG-1, DER-1]: refuted, unproved, over a ceiling, or
-redundant. -/
-inductive Disposition where
-  | refuted
-  | unproved
-  | overCeiling
-  | redundant
-  deriving DecidableEq, Repr
 
 -- spec PRF-2 c07fa44a5fc0ed85
 /-- What a named step's name is found as: a range clause found by the lexical

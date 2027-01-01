@@ -274,10 +274,7 @@ fn calls_a_writer_on_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u6
         .zip(reads_of(&source, &names))
         .filter_map(|(name, reads)| reads.then_some(*name))
         .collect();
-    assert!(
-        readers.is_empty(),
-        "these write their state: {readers:?}"
-    );
+    assert!(readers.is_empty(), "these write their state: {readers:?}");
 }
 
 /// A block that writes only places outside the state only reads it.
@@ -498,9 +495,5 @@ fn exchanges_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) ->
         .zip(reads_of(&source, &names))
         .filter_map(|(name, reads)| reads.then_some(*name))
         .collect();
-    assert!(
-        readers.is_empty(),
-        "these write their state: {readers:?}"
-    );
+    assert!(readers.is_empty(), "these write their state: {readers:?}");
 }
-

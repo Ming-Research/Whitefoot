@@ -151,7 +151,9 @@ impl crate::ir::IrAnalysisCall {
             Entries::Reads => callee.parameter_reads.as_ref()?,
             Entries::Writes => &callee.parameter_writes,
         };
-        Some(Cow::Borrowed(rows.get(position).map_or(&[][..], Vec::as_slice)))
+        Some(Cow::Borrowed(
+            rows.get(position).map_or(&[][..], Vec::as_slice),
+        ))
     }
 }
 
@@ -343,14 +345,23 @@ pub(crate) fn strongly_connected_components(graph: &[Vec<usize>]) -> Vec<Vec<usi
 
 /// What [`for_each_call`] visits a call with: its callee, its call node and,
 /// at a call through a function parameter, the formal's contract [FN-5].
-pub(crate) type CallVisitor<'v> =
-    dyn FnMut(super::model::FunctionId, &crate::NodePath, Option<&super::model::CheckedCallContract>) + 'v;
+pub(crate) type CallVisitor<'v> = dyn FnMut(super::model::FunctionId, &crate::NodePath, Option<&super::model::CheckedCallContract>)
+    + 'v;
 
 /// Visits every ordinary call in `statements`.
-pub(crate) fn for_each_call(statements: &[super::model::CheckedStatement], visit: &mut CallVisitor<'_>) {
+pub(crate) fn for_each_call(
+    statements: &[super::model::CheckedStatement],
+    visit: &mut CallVisitor<'_>,
+) {
     use super::model::{CheckedStatement, expression_children};
     fn expression(value: &super::model::CheckedExpression, visit: &mut CallVisitor<'_>) {
-        if let super::model::CheckedExpression::UserCall { function, call, formal_contract, .. } = value {
+        if let super::model::CheckedExpression::UserCall {
+            function,
+            call,
+            formal_contract,
+            ..
+        } = value
+        {
             visit(*function, call, formal_contract.as_deref());
         }
         for child in expression_children(value) {

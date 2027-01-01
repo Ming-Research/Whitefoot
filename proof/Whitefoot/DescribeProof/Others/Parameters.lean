@@ -186,7 +186,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem row_passes (reach : R.run.Reached m) (run : R.run.Running m s st f)
     (res : R.result m st f = .ok u evs ctl) :
     StackOrder.Passed m.counts f.origin ctl ∧ (ctl.realizable || ctl.concurrent) = true := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  case inr =>
+    have control := library.control res
+    exact ⟨StackOrder.Passed.library control, Control.suppliedRow_admitted control⟩
   have exec : R.run.result m st f = .ok u evs ctl := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -342,7 +345,7 @@ theorem call_row (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (run : R
       R.prog[fa]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.sel? = some z ∧
         argPlaced R.tc u (R.run.rootTy st.frames u) cb x t z = true := by
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   obtain ⟨k, fa, cb, next, enter, body, names, nodup, refs⟩ := call_binds d (entry := entry) (args := args)
     (dests := dests) (q := q) rfl
@@ -534,7 +537,7 @@ end Rows
 
 section Entries
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)} {m : Machine P} {s : StrandId} {act : ActId}
 
 private theorem into_entry : ∀ (as : List (StepArrival P)) (w : ArrivalState P) {r : ArrivalRecord P},

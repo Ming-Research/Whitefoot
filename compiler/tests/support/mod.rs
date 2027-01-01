@@ -14,27 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use whitefoot::{
-    COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE, COMPLETION_CONTRACT_HEADER,
-    COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE, COMPLETION_FILE_POSIX_HEADER,
-    COMPLETION_LINUX_IO_URING_HEADER, COMPLETION_RUNTIME_SOURCE, COMPLETION_SOCKET_ADDRESS_HEADER,
-    COMPLETION_STOP_SIGNALS_SOURCE, COMPLETION_WINDOWS_IOCP_HEADER, CONCURRENT_MAP_HEADER,
-    CONCURRENT_MAP_SOURCE, HOST_OPTIMIZATION_ARGUMENTS, KEYED_TABLE_SOURCE, ORDINARY_VALUES_HEADER,
-    ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
-    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, WINDOWS_RUNTIME_HEADER,
+    HOST_OPTIMIZATION_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_unit_arguments,
+    runtime_unit_language,
 };
-
-#[cfg(unix)]
-use whitefoot::{
-    COMPLETION_FILE_POSIX_SOURCE as FILE_SOURCE, COMPLETION_LINUX_IO_URING_SOURCE as NATIVE_SOURCE,
-    COMPLETION_WAIT_HOST_SOURCE as WAIT_SOURCE, FLOOR_RUNTIME_SOURCE as FLOOR_SOURCE,
-    SCHED_PRIM_HOST_SOURCE as PRIM_SOURCE,
-};
-#[cfg(windows)]
-use whitefoot::{
-    COMPLETION_FILE_WINDOWS_SOURCE as FILE_SOURCE, COMPLETION_WAIT_WINDOWS_SOURCE as WAIT_SOURCE,
-    COMPLETION_WINDOWS_IOCP_SOURCE as NATIVE_SOURCE, FLOOR_WINDOWS_RUNTIME_SOURCE as FLOOR_SOURCE,
-    SCHED_PRIM_WINDOWS_SOURCE as PRIM_SOURCE, WINDOWS_RUNTIME_SOURCE,
-};
+// The program corpus links its observers with these; the unit tests do not.
+#[allow(unused_imports)]
+pub(crate) use whitefoot::RUNTIME_COMPILE_ARGUMENTS as COMPILE_ARGUMENTS;
 
 /// The toolchain every test compiles and links with: the one the compiler
 /// resolves for the executable running the test, so a test binary placed in an
@@ -55,16 +40,6 @@ pub(crate) fn clang() -> Command {
 pub(crate) fn clang_link() -> Command {
     selected_toolchain().link_command()
 }
-
-#[cfg(unix)]
-pub(crate) const COMPILE_ARGUMENTS: &[&str] = &["-pthread"];
-#[cfg(windows)]
-pub(crate) const COMPILE_ARGUMENTS: &[&str] = &[];
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) const LINK_LIBRARIES: &[&str] = whitefoot::HOST_LINK_LIBRARIES;
-#[cfg(windows)]
-pub(crate) const LINK_LIBRARIES: &[&str] = &["-lws2_32", "-lshell32"];
 
 /// The sanitizer this test process builds every program with, named by
 /// `WHITEFOOT_TEST_SANITIZER` (`address` or `thread`), or none
@@ -116,8 +91,7 @@ pub(crate) fn require_sanitized(unit: &str) {
     }
 }
 
-static DEFAULT_OBJECTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
-static C11_OBJECTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+static OBJECTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
 static GUARD_COUNTER_BRIDGE: OnceLock<Vec<u8>> = OnceLock::new();
 static NEXT_BUILD: AtomicU64 = AtomicU64::new(0);
 
@@ -165,82 +139,19 @@ pub(crate) fn timed<T>(phase: &str, run: impl FnOnce() -> T) -> T {
     result
 }
 
-const SOURCES: &[(&str, &str)] = &[
-    ("heap.c", whitefoot::HEAP_SOURCE),
-    ("wf_floor.c", FLOOR_SOURCE),
-    ("ordinary_values.h", ORDINARY_VALUES_HEADER),
-    ("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-    ("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-    ("sched/core.h", SCHED_CORE_HEADER),
-    ("sched/prim.h", SCHED_PRIM_HEADER),
-    ("sched/entry.h", SCHED_ENTRY_HEADER),
-    ("sched/core.c", SCHED_CORE_SOURCE),
-    ("sched/prim_host.c", PRIM_SOURCE),
-    ("sched/entry.c", SCHED_ENTRY_SOURCE),
-    ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-    ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-    ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-    ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-    (
-        "completion/socket_address.h",
-        COMPLETION_SOCKET_ADDRESS_HEADER,
-    ),
-    (
-        "completion/linux_io_uring.h",
-        COMPLETION_LINUX_IO_URING_HEADER,
-    ),
-    ("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-    ("windows_runtime.h", WINDOWS_RUNTIME_HEADER),
-    #[cfg(windows)]
-    ("windows_runtime.c", WINDOWS_RUNTIME_SOURCE),
-    ("completion/completion_runtime.c", COMPLETION_RUNTIME_SOURCE),
-    ("completion/wait_host.c", WAIT_SOURCE),
-    ("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-    ("completion/file_posix.c", FILE_SOURCE),
-    ("completion/completion_bridge.c", COMPLETION_BRIDGE_SOURCE),
-    ("completion/stop_signals.c", COMPLETION_STOP_SIGNALS_SOURCE),
-    ("completion/linux_io_uring.c", NATIVE_SOURCE),
-    ("concurrent_map.h", CONCURRENT_MAP_HEADER),
-    (
-        "concurrent_map_layout.h",
-        whitefoot::CONCURRENT_MAP_LAYOUT_HEADER,
-    ),
-    ("concurrent_map.c", CONCURRENT_MAP_SOURCE),
-    ("keyed_table.c", KEYED_TABLE_SOURCE),
-];
-
-// Preserve the original link order, including all library bodies. These are
-// separate object inputs; the optional heap object is linked only when the
-// caller's emitted storage references it. Keep the floor first for its probes.
-const UNITS: &[&str] = &[
-    "wf_floor.c",
-    "sched/core.c",
-    "sched/prim_host.c",
-    "sched/entry.c",
-    "completion/completion_runtime.c",
-    "completion/wait_host.c",
-    "completion/file_adapter.c",
-    "completion/file_posix.c",
-    "completion/completion_bridge.c",
-    "completion/stop_signals.c",
-    "completion/linux_io_uring.c",
-    "keyed_table.c",
-    "ordinary_values.c",
-    "ordinary_values.ll",
-    #[cfg(windows)]
-    "windows_runtime.c",
-    "heap.c",
-];
+static RUNTIME: std::sync::LazyLock<(Vec<RuntimeUnit>, Vec<&str>)> =
+    std::sync::LazyLock::new(|| runtime_build_files(true));
 
 fn stage_sources(directory: &Path) -> Vec<PathBuf> {
     for name in ["completion", "sched"] {
         std::fs::create_dir_all(directory.join(name)).expect("stage native source directory");
     }
-    SOURCES
+    RUNTIME
+        .0
         .iter()
-        .map(|(name, source)| {
-            let path = directory.join(name);
-            std::fs::write(&path, source).expect("write native source unit");
+        .map(|unit| {
+            let path = directory.join(unit.relative_path);
+            std::fs::write(&path, unit.source).expect("write native source unit");
             path
         })
         .collect()
@@ -250,26 +161,19 @@ fn compile_native_object(
     directory: &Path,
     name: &str,
     object: &Path,
-    c_standard: Option<&str>,
     guard_counters: bool,
 ) -> Vec<u8> {
     let mut command = clang();
-    if let Some(standard) = c_standard {
-        command.arg(format!("-std={standard}"));
-    }
-    command.args(sanitizer_arguments());
     if guard_counters {
         command.arg("-DWF_GUARD_COUNTERS=1");
     }
+    let probe = whitefoot::runtime_stack_probe_arguments()
+        .unwrap_or_else(|error| panic!("no stack probe arguments: {error}"));
+    runtime_unit_arguments(&mut command, directory, sanitizer(), probe);
     command
-        .args(COMPILE_ARGUMENTS)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
-        .arg("-I")
-        .arg(directory.join("completion"))
-        .arg("-I")
-        .arg(directory)
         .arg("-x")
-        .arg(if name.ends_with(".ll") { "ir" } else { "c" })
+        .arg(runtime_unit_language(name))
         .arg(directory.join(name))
         .arg("-c")
         .arg("-o")
@@ -283,7 +187,7 @@ fn compile_native_object(
     std::fs::read(object).expect("read native library object")
 }
 
-fn compile_objects(c_standard: Option<&str>) -> Vec<Vec<u8>> {
+fn compile_objects() -> Vec<Vec<u8>> {
     let sequence = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let directory = std::env::temp_dir().join(format!(
         "whitefoot-native-objects-{}-{sequence}",
@@ -291,12 +195,13 @@ fn compile_objects(c_standard: Option<&str>) -> Vec<Vec<u8>> {
     ));
     std::fs::create_dir(&directory).expect("create unique native object build directory");
     let _sources = stage_sources(&directory);
-    let objects = UNITS
+    let objects = RUNTIME
+        .1
         .iter()
         .enumerate()
         .map(|(index, name)| {
             let object = directory.join(format!("unit-{index}.o"));
-            compile_native_object(&directory, name, &object, c_standard, false)
+            compile_native_object(&directory, name, &object, false)
         })
         .collect();
     std::fs::remove_dir_all(directory).expect("remove native object build directory");
@@ -313,9 +218,8 @@ fn compile_guard_counter_bridge() -> Vec<u8> {
     let _sources = stage_sources(&directory);
     let object = compile_native_object(
         &directory,
-        "completion/completion_bridge.c",
+        "completion/bridge.c",
         &directory.join("guard-counter-bridge.o"),
-        None,
         true,
     );
     std::fs::remove_dir_all(directory).expect("remove guard counter build directory");
@@ -325,27 +229,19 @@ fn compile_guard_counter_bridge() -> Vec<u8> {
 /// Appends ordinary library objects, the requested heap object and an optional
 /// fresh observer. A heap-free caller leaves the allocator object unlinked.
 ///
-/// `None` retains the host C dialect; `Some("c11")` retains the grant observer's
-/// explicit dialect. The fixed source bytes, compiler path and options belong
-/// to this process, so neither entry can outlive a rebuilt integration binary.
+/// The units compile with the arguments the driver gives them. The fixed source
+/// bytes, compiler path and options belong to this process, so no object can
+/// outlive a rebuilt integration binary.
 /// Source files are still staged for the caller's existing cleanup policy.
 /// The caller must remove the returned object paths before executing a case;
 /// directory-walking programs must not observe new build artifacts.
 pub(crate) fn append_runtime_objects(
     command: &mut Command,
     directory: &Path,
-    c_standard: Option<&str>,
     observer: Option<&Path>,
     needs_heap: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    append_runtime_objects_with_counters(
-        command,
-        directory,
-        c_standard,
-        observer,
-        needs_heap,
-        false,
-    )
+    append_runtime_objects_with_counters(command, directory, observer, needs_heap, false)
 }
 
 /// Uses the ordinary objects except for a separately cached bridge built with
@@ -356,23 +252,18 @@ pub(crate) fn append_runtime_objects_with_guard_counters(
     directory: &Path,
     needs_heap: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    append_runtime_objects_with_counters(command, directory, None, None, needs_heap, true)
+    append_runtime_objects_with_counters(command, directory, None, needs_heap, true)
 }
 
 fn append_runtime_objects_with_counters(
     command: &mut Command,
     directory: &Path,
-    c_standard: Option<&str>,
     observer: Option<&Path>,
     needs_heap: bool,
     guard_counters: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let sources = stage_sources(directory);
-    let objects = match c_standard {
-        None => DEFAULT_OBJECTS.get_or_init(|| compile_objects(None)),
-        Some("c11") => C11_OBJECTS.get_or_init(|| compile_objects(Some("c11"))),
-        Some(other) => panic!("unrecorded native test dialect: {other}"),
-    };
+    let objects = OBJECTS.get_or_init(compile_objects);
     // These includes also reach a fresh observer, exactly as in the original
     // whole-source link. The observer is inserted after the floor object.
     command
@@ -386,13 +277,13 @@ fn append_runtime_objects_with_counters(
         .enumerate()
         .map(|(index, bytes)| {
             let path = directory.join(format!("wf-native-unit-{index}.o"));
-            let bytes = if guard_counters && UNITS[index] == "completion/completion_bridge.c" {
+            let bytes = if guard_counters && RUNTIME.1[index] == "completion/bridge.c" {
                 GUARD_COUNTER_BRIDGE.get_or_init(compile_guard_counter_bridge)
             } else {
                 bytes
             };
             std::fs::write(&path, bytes).expect("materialize native library object");
-            if UNITS[index] != "heap.c" || needs_heap {
+            if RUNTIME.1[index] != "heap.c" || needs_heap {
                 command.arg("-x").arg("none").arg(&path);
             }
             if index == 0

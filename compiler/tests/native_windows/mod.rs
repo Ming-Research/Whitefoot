@@ -11,8 +11,8 @@ use whitefoot::{
 
 use crate::programs::support::{compile_program_with_overlap, fixture_directory};
 use crate::support::{
-    LINK_LIBRARIES, append_runtime_objects, clang, clang_link, observe_layout, run_command,
-    spine_source, wide_frame_source,
+    append_runtime_objects, clang, clang_link, observe_layout, run_command, spine_source,
+    wide_frame_source,
 };
 
 fn native_link(
@@ -43,7 +43,7 @@ fn native_link(
     }
     let llvm = std::fs::read_to_string(module).expect("read emitted module dependencies");
     let needs_heap = whitefoot::module_requires_heap_runtime(&llvm);
-    let (_, objects) = append_runtime_objects(&mut command, directory, None, None, needs_heap);
+    let (_, objects) = append_runtime_objects(&mut command, directory, None, needs_heap);
     if small {
         static FLOOR: OnceLock<Vec<u8>> = OnceLock::new();
         let bytes = FLOOR.get_or_init(|| {
@@ -78,7 +78,12 @@ fn native_link(
         });
         std::fs::write(&objects[0], bytes).expect("select small floor object");
     }
-    let result = run_command(command.args(LINK_LIBRARIES).arg("-o").arg(&executable));
+    let result = run_command(
+        command
+            .args(whitefoot::HOST_LINK_LIBRARIES)
+            .arg("-o")
+            .arg(&executable),
+    );
     assert!(result.status.success(), "native Windows link: {result:?}");
     executable
 }

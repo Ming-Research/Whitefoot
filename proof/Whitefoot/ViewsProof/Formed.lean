@@ -249,7 +249,7 @@ theorem matchTy_binds (cx : TCtx) (i : Nat) (scope : List Nat) (e : Modules.Expr
         · split
           · exact returnsAfter fun _ => returnsPure ok
           · rename_i vname _
-            refine returnsYield (returnsLoop ok ?_)
+            refine returnsAfter fun _ => returnsYield (returnsLoop ok ?_)
             rintro ⟨fld, y⟩ _ acc valid
             try dsimp only
             split

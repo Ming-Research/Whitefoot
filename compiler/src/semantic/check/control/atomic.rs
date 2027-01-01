@@ -1,12 +1,9 @@
 //! Atomic targets and their ordinary reference, effect and scope judgments [SHARE-2].
 use super::super::super::model::{
-    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedShared, CheckedStatePath, CheckedStatement,
-    CheckedTarget, CheckedType, expression_children,
+    BindingId, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedShared, CheckedStatePath,
+    CheckedStatement, CheckedTarget, CheckedType, expression_children,
 };
-use super::super::super::places::{
-    PlaceRoot, Places, ResolvedPlace,
-};
+use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::calls::user::WAIT1_DECLARE_THE_CALLER_WAITING;
 use super::super::references::{HandleWatch, ReferenceInfo, ReferenceKind};
 use super::super::types::SelectedPlaceType;
@@ -166,15 +163,17 @@ impl Checker<'_, '_> {
                 );
             };
             // [SHARE-2] at most one target's state may change more than once:
-            // the parts a statement changes together are one object's state. The other targets are only read, so two
-            // of them may name one object and no pair of places is compared.
-            if !self.types.settles_once(state) {
+            // the parts a statement changes together are one object's state. Two settling targets
+            // may name one object and no pair of places is compared.
+            let settles = self.types.settles_once(state);
+            if !settles {
                 if unsettled {
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,
                         *place,
                         SemanticIssueKind::AtomicTargetNotShared {
-                            found: "a second target whose state may change more than once".to_owned(),
+                            found: "a second target whose state may change more than once"
+                                .to_owned(),
                             mechanical_fix: SHARE2_ONE_TARGET,
                         },
                     );
@@ -213,7 +212,21 @@ impl Checker<'_, '_> {
             let local = block_bindings
                 .get_mut(&declaration.id())
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            local.read_only_state = read_only;
+            // Count targets by type, but judge each binding's authority at
+            // this instance, even for a sole or repeated handle [SHARE-2].
+            let declared_here = if let CheckedType::Nominal(id) = state {
+                let module = self.types.nominal_module(id);
+                module.is_some() && module == check_context.writing_module
+            } else {
+                false
+            };
+            local.read_only_state = if read_only {
+                Some(super::super::StateRestriction::SharedRead)
+            } else if settles && !declared_here {
+                Some(super::super::StateRestriction::ExternalSettling)
+            } else {
+                None
+            };
             local.handle_watch.clone_from(&watch);
             watches.push(watch);
             if let Some(reference) = block_bindings
@@ -229,16 +242,37 @@ impl Checker<'_, '_> {
                 .types
                 .declarations
                 .lock_ledger_site(declaration.origin().coordinate());
-            self.types
-                .declarations
-                .target_ledger_sources
-                .borrow_mut()
-                .insert(node_path.clone(), ledger_site);
+            if let Some(ledger_site) = ledger_site {
+                self.types
+                    .declarations
+                    .target_ledger_sources
+                    .borrow_mut()
+                    .insert(node_path.clone(), ledger_site);
+            }
             targets.push(CheckedTarget {
-                lock_order: self.types.atomic_type_order(state)?,
+                lock_order: {
+                    let order = self.types.atomic_type_order(state)?;
+                    #[cfg(test)]
+                    crate::semantic::instance_work::add(|c| {
+                        c.atomic_nodes += order.len();
+                        c.atomic_bytes += order.iter().map(String::len).sum::<usize>();
+                    });
+                    order
+                },
                 node_path,
                 ledger_name: declaration.spelling().to_owned(),
-                ledger_state: self.types.checked_type_name(state)?,
+                ledger_state: {
+                    #[cfg(test)]
+                    let (nodes, bytes) = crate::semantic::instance_work::display_work();
+                    let name = self.types.checked_type_name(state)?;
+                    #[cfg(test)]
+                    crate::semantic::instance_work::add(|c| {
+                        c.ledger_bytes += name.len();
+                        c.ledger_nodes += c.diagnostic - nodes;
+                        c.ledger_intermediate += c.display_bytes - bytes;
+                    });
+                    name
+                },
                 binding,
                 handle: Box::new(target.expression),
                 kept_by_place: false,
@@ -250,31 +284,6 @@ impl Checker<'_, '_> {
             });
             statement_roots.push(declaration.id());
         }
-        // Pairwise root relation, never a transitive class [SHARE-2].
-        for (declaration, target) in declarations.iter().zip(&targets) {
-            let mut aliases = Vec::new();
-            for other in &targets {
-                if self.types.types_unify(target.state, other.state)? {
-                    aliases.push(other.binding);
-                }
-            }
-            let reference = block_bindings
-                .get_mut(&declaration.id())
-                .and_then(|l| l.reference.as_mut())
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            reference.paths = reference.paths.with_aliases(&aliases);
-            self.body.reference_origins[target.binding.0 as usize] = Places::default();
-            self.body.record_reference(target.binding, reference);
-        }
-        // Each target's aliases as the header relates them: a body that
-        // rebinds a target's reference leaves the writes it made through the
-        // target's root that target's writes.
-        let header_aliases = targets
-            .iter()
-            .map(|target| {
-                targets_alias_declarations(&declarations, &block_bindings, target.binding)
-            })
-            .collect::<Vec<_>>();
         self.body.atomic_depth += 1;
         let first_write = self.body.atomic_writes.len();
         let keys = state_parts::watch_keys(&mut block_bindings);
@@ -284,10 +293,9 @@ impl Checker<'_, '_> {
         let writes = self.body.atomic_writes.split_off(first_write);
         let keys = state_parts::unchanged_keys(keys, &checked.statements, &mut block_bindings);
         let named_bindings = self.atomic_part_mentions(node)?;
-        for ((((target, place), aliases), declaration), watch) in targets
+        for (((target, place), declaration), watch) in targets
             .iter_mut()
             .zip(&places)
-            .zip(&header_aliases)
             .zip(&declarations)
             .zip(&watches)
         {
@@ -317,7 +325,7 @@ impl Checker<'_, '_> {
                 .writes
                 .iter()
                 .chain(guard.iter().flat_map(|g| g.1.writes.iter()))
-                .any(|(root, _)| aliases.contains(root));
+                .any(|(root, _)| *root == declaration.id());
             // [REL-3, STATE-1] once a `set` of the block, reachable or not, rebinds the binding, a place written
             // through it names its new target and no term of the block names
             // the state, so the state's invariants are unproved where the
@@ -336,8 +344,10 @@ impl Checker<'_, '_> {
             )?));
         }
         for set in std::iter::once(&mut checked.effects).chain(guard.iter_mut().map(|g| &mut g.1)) {
-            set.reads.retain(|(root, _)| !statement_roots.contains(root));
-            set.writes.retain(|(root, _)| !statement_roots.contains(root));
+            set.reads
+                .retain(|(root, _)| !statement_roots.contains(root));
+            set.writes
+                .retain(|(root, _)| !statement_roots.contains(root));
         }
         if let Some(g) = &guard {
             effects = effects.union(g.1.clone());
@@ -450,7 +460,7 @@ impl Checker<'_, '_> {
                 live: true,
                 loop_depth,
                 compiler_updated: false,
-                read_only_state: false,
+                read_only_state: None,
                 reference: Some(reference),
                 refinement_witnesses: Vec::new(),
                 handle_watch: None,
@@ -498,7 +508,8 @@ impl Checker<'_, '_> {
             .first_child_with(node, Production::Expr)?
         {
             Some(expression_node) => {
-                let condition = self.check_condition(context, expression_node, bindings, scope.loops.len())?;
+                let condition =
+                    self.check_condition(context, expression_node, bindings, scope.loops.len())?;
                 if self.guard_has_decision_cell(&condition.expression)? {
                     return self.types.declarations.issue_node(
                         SemanticRule::Share2,
@@ -654,28 +665,4 @@ impl Checker<'_, '_> {
         }
         Ok(false)
     }
-}
-
-fn targets_alias_declarations(
-    declarations: &[&crate::DeclarationRecord],
-    bindings: &HashMap<DeclarationId, LocalBinding>,
-    binding: BindingId,
-) -> Vec<DeclarationId> {
-    let aliases = declarations
-        .iter()
-        .filter_map(|d| bindings.get(&d.id()))
-        .find(|l| l.binding == binding)
-        .and_then(|l| l.reference.as_ref())
-        .and_then(|r| r.paths.leading())
-        .map(|place| place.atomic_aliases)
-        .unwrap_or_default();
-    declarations
-        .iter()
-        .filter(|d| {
-            bindings
-                .get(&d.id())
-                .is_some_and(|l| aliases.contains(&l.binding))
-        })
-        .map(|d| d.id())
-        .collect()
 }
