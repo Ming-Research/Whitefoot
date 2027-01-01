@@ -21,8 +21,6 @@ names `g` (`Beside`), and what is left to give is how the stack is read after it
 
 namespace Kernel.NamedSteps
 
-open InOrder (Point)
-
 variable {P : Type} {g : Root → Root}
 
 /-! ## One control under two namings -/
@@ -193,9 +191,10 @@ end Member
 /-- How `k` reads the stack after a control that goes on at `to q` where the
 source's goes on at `q`, or that waits where it is. The last two are of a frame that runs a function's own
 code, which a return or a transfer leaves. -/
-structure Stacks (g : Root → Root) (to : P → P) (p : P → Point P) (k : List (Frame P) → List (Frame (Point P)))
-    (counts : StrandId → Counts) (a : Frame P) (as : List (Frame P)) (b : Frame (Point P))
-    (bs : List (Frame (Point P))) (ctl : Control P) : Prop where
+structure Stacks (g : Root → Root) (to : P → P) (p : P → InOrder.Point P)
+    (k : List (Frame P) → List (Frame (InOrder.Point P)))
+    (counts : StrandId → Counts) (a : Frame P) (as : List (Frame P)) (b : Frame (InOrder.Point P))
+    (bs : List (Frame (InOrder.Point P))) (ctl : Control P) : Prop where
   children : b.children = a.children
   point : ∀ q ∈ ctl.continuations, p (to q) = .own q
   waits : ∀ ch, k ({ a with children := ch } :: as) = { b with children := ch } :: bs
@@ -214,9 +213,9 @@ structure Stacks (g : Root → Root) (to : P → P) (p : P → Point P) (k : Lis
       { point := .own e, act := (a.origin, (counts a.origin).acts), dests := b.dests, origin := a.origin } :: bs
 
 /-- The two controls lead on alike: the step theorem's condition. -/
-theorem Beside.onward {to : P → P} {p : P → Point P} {k : List (Frame P) → List (Frame (Point P))}
+theorem Beside.onward {to : P → P} {p : P → InOrder.Point P} {k : List (Frame P) → List (Frame (InOrder.Point P))}
     {test : List Held → Test} {env env' : Env} {counts : StrandId → Counts} {a : Frame P} {as : List (Frame P)}
-    {b : Frame (Point P)} {bs : List (Frame (Point P))} {ctl ctl' : Control P} {pt : P}
+    {b : Frame (InOrder.Point P)} {bs : List (Frame (InOrder.Point P))} {ctl ctl' : Control P} {pt : P}
     (beside : Beside g to ctl ctl') (S : Stacks g to p k counts a as b bs ctl')
     (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) (fix : Fixed g (a.origin, (counts a.origin).acts))
     (fresh : Fixed g (a.origin ++ [(counts a.origin).started], 0))
