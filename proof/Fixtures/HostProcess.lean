@@ -25,12 +25,8 @@ private def deadline : Owned → IO String
   | .agg false 1 (.full (.agg false 0 (.full (.int 64 false ticks) .nil)) .nil) => pure s!"1 {ticks}"
   | _ => throw (IO.userError "bad deadline")
 
-private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Request SourcePt) : IO String := do
-  let some decl := inv.built.callable? r.fn | throw (IO.userError "no host declaration")
-  let .decl m name := decl.inst.fn | throw (IO.userError "not a module declaration")
-  unless m.pkg == inv.built.parts.raw.stdRoot do throw (IO.userError "wrong package")
-  let fn := String.intercalate "." (m.path ++ [name])
-  let owned := r.args.filterMap fun a => match a.value with | .owned v => some v | _ => none
+private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
+    (fn name : String) (owned : List Owned) : IO String := do
   let refId : String → String → IO Nat := fun arg ty => do
     let item ← resource ids (← referent r arg) ty
     pure item.id
@@ -40,19 +36,19 @@ private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Re
   | "text.args_count", [] =>
     let _ ← refId "args" "text::Args"
     return fn
-  | "text.arg_get", [.int 64 false i] =>
+  | "text.arg_get", [Owned.int 64 false i] =>
     let _ ← refId "args" "text::Args"
     return s!"{fn} {serial} {i}"
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn
-  | "process.exit_status", [.int 8 false i] => return s!"{fn} {i}"
+  | "process.exit_status", [Owned.int 8 false i] => return s!"{fn} {i}"
   | "fs.close_directory_write", [v] | "fs.close_directory", [v] =>
     let _ ← resource ids v (if name == "close_directory" then "fs::DirectoryRead" else "fs::DirectoryWrite")
     return fn
-  | "time.instant_after", [.agg false 0 (.full (.int 64 false ticks) .nil), .int 64 false ns] =>
+  | "time.instant_after", [Owned.agg false 0 (.full (Owned.int 64 false ticks) .nil), Owned.int 64 false ns] =>
     return s!"{fn} {ticks} {ns}"
-  | "net.socket_address_v4", [.int 8 false a, .int 8 false b, .int 8 false c, .int 8 false d, .int 16 false port] =>
+  | "net.socket_address_v4", [Owned.int 8 false a, Owned.int 8 false b, Owned.int 8 false c, Owned.int 8 false d, Owned.int 16 false port] =>
     return s!"{fn} {serial} {a} {b} {c} {d} {port}"
   | "net.tcp_listen", [] =>
     let address ← refId "address" "net::SocketAddress"
@@ -70,35 +66,53 @@ private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Re
     let _ ← refId "root" "fs::DirectoryRead"
     let path ← refId "path" "fs::RelativePath"
     return s!"{fn} {serial} {path}"
-  | "io.write_once", [.int _ _ lo, .int _ _ hi, limit] =>
+  | "io.write_once", [Owned.int _ _ lo, Owned.int _ _ hi, limit] =>
     let obj ← resource ids (← referent r "output") "io::OutputStream"
-    let stream ← match obj.leaf.path with
+    let stream : Nat ← match obj.leaf.path with
       | [3] => pure 0
       | [4] => pure 1
       | _ => throw (IO.userError "unknown output stream")
     let some a := r.args.find? (·.name == "source") | throw (IO.userError "no source")
     let data ← a.contents.mapM fun (_, h) => do
-      let some (.owned (.int 8 false byte)) := h | throw (IO.userError "missing source byte")
+      let some (.owned (Owned.int 8 false byte)) := h | throw (IO.userError "missing source byte")
       pure byte.toNat.toUInt8
     return s!"{fn} {stream} {hex data} {lo} {hi} {← deadline limit}"
-  | "fs.read_at", [.int _ _ off, .int _ _ lo, .int _ _ hi] =>
+  | "fs.read_at", [Owned.int _ _ off, Owned.int _ _ lo, Owned.int _ _ hi] =>
     let file ← refId "file" "fs::ReadFile"
     return s!"{fn} {file} {off} {lo} {hi}"
-  | "io.read_next", [.int _ _ lo, .int _ _ hi, limit] =>
+  | "io.read_next", [Owned.int _ _ lo, Owned.int _ _ hi, limit] =>
     let _ ← refId "input" "io::InputStream"
     return s!"{fn} {lo} {hi} {← deadline limit}"
   | _, _ => throw (IO.userError s!"unsupported host call {fn} at {reprStr r.point}")
 
+private def command (inv : Invocation) (ids : Identities) (serial : Nat) (r : Request SourcePt) : IO String := do
+  let some decl := inv.built.callable? r.fn | throw (IO.userError "no host declaration")
+  let .decl m name := decl.inst.fn | throw (IO.userError "not a module declaration")
+  unless m.pkg == inv.built.parts.raw.stdRoot do throw (IO.userError "wrong package")
+  let fn := String.intercalate "." (m.path ++ [name])
+  let owned : List Owned := r.args.filterMap fun a => match a.value with | .owned v => some v | _ => none
+  encode ids serial r fn name owned
+
 private def readNat (s : String) : IO Nat := do
   let some n := s.toNat? | throw (IO.userError s!"invalid host number {s}")
   return n
+
+private def readFits (lo hi : Int) (size endpoint count : Nat) : Bool :=
+  0 ≤ lo && lo ≤ hi && hi.toNat ≤ size && endpoint == lo.toNat + count && endpoint ≤ hi.toNat
+
+#guard readFits 1 3 8 3 2
+#guard !readFits 1 3 8 4 3
+#guard !readFits 1 3 8 3 1
+#guard !readFits 1 9 8 3 2
 
 private def readAnswer (ids : Identities) (r : Request SourcePt) (endpoint : Nat)
     (data : List UInt8) : IO Answer := do
   let some dest := r.args.find? (·.name == "destination") | throw (IO.userError "no destination")
   let some start := r.args.find? (·.name == "start") | throw (IO.userError "no start")
   let .owned (.int 64 false lo) := start.value | throw (IO.userError "bad start")
-  unless endpoint == lo.toNat + data.length && endpoint ≤ dest.contents.length do
+  let some stop := r.args.find? (·.name == "end") | throw (IO.userError "no end")
+  let .owned (.int 64 false hi) := stop.value | throw (IO.userError "bad end")
+  unless readFits lo hi dest.contents.length endpoint data.length do
     throw (IO.userError "bad read endpoint")
   let mut writes : Array InputValue := #[]
   for (p, i) in r.targets.zipIdx do
