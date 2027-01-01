@@ -2982,21 +2982,61 @@ def holdRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   | some rest => holdAll prm src act pi.scope pi.fuel pt.pos m.held
       (.finish (.scopeExit [] rest (mk { pt with phase := second } [])))
 
-/-- The stage of a return whose result list holds a call or makes a handle at
-a phase, with the list's expressions: which of them it evaluates, and whether
-at the second of two rows, once a part's owner is released [WIN-3]. Phase 0
-begins the list, and expression `i`'s rows are at 20 + 2 * i and the phase
-after it. A statement with one expression, or whose expressions enter no
-function and make no handle, has no stage. -/
-def listStage? (prm : RowParams) (src : Source) (caller : String) (s : Tree) (ph : Nat) : Option (List Tree × Nat × Bool) :=
+/-- A staged list remains a list during collection and return cleanup. -/
+def stagedList? (prm : RowParams) (src : Source) (caller : String) (s : Tree) : Option (List Tree) :=
   if s.prod == "return_stmt" then
     let es := s.kids.filter (·.prod == "expr")
     if 2 ≤ es.length && es.any (fun e => callsFunction prm src caller e || (objectOf prm src e).isSome) then
-      if ph = 0 then some (es, 0, false)
-      else if 20 ≤ ph then some (es, (ph - 20) / 2, (ph - 20) % 2 == 1)
-      else none
+      some es
     else none
   else none
+
+/-- Phase zero starts item zero. Later items start at 20 + 2 * i.
+An odd phase after the start retrieves the operands saved by that item. -/
+def listStage? (prm : RowParams) (src : Source) (caller : String) (s : Tree) (ph : Nat) : Option (List Tree × Nat × Bool) :=
+  (stagedList? prm src caller s).bind fun es =>
+    if ph = 0 then some (es, 0, false)
+    else if 20 ≤ ph then some (es, (ph - 20) / 2, (ph - 20) % 2 == 1)
+    else none
+
+/-- A staged list has no whole-statement rewrite, even at collection. -/
+def statementMove? (prm : RowParams) (src : Source) (caller : String) (scope : List (String × String))
+    (s : Tree) : Option PartMove :=
+  if (stagedList? prm src caller s).isSome then none else partMove? scope s
+
+theorem statementMove_some {prm : RowParams} {src : Source} {caller : String}
+    {scope : List (String × String)} {s : Tree} {m : PartMove}
+    (h : statementMove? prm src caller scope s = some m) : partMove? scope s = some m := by
+  unfold statementMove? at h
+  split at h
+  · cases h
+  · exact h
+
+/-- The original operand names remain local to the rewrite. Only their
+bindings in the activation include the result ordinal. -/
+def listedKey (i : Nat) (x : String) : String := binderName x [i]
+
+structure ListedItem where
+  index : Nat
+  expr : Tree
+  move? : Option PartMove
+
+def listedItem (scope : List (String × String)) (i : Nat) (e : Tree) : ListedItem :=
+  ⟨i, e, partMove? scope (.node "return_stmt" [e])⟩
+
+def ListedItem.produces (item : ListedItem) : Nat :=
+  if item.move?.isSome then 20 + 2 * item.index + 1 else if item.index = 0 then 0 else 20 + 2 * item.index
+
+def ListedItem.evaluated (item : ListedItem) (m : PartMove) : Tree :=
+  (rowExprs m.stmt).headD item.expr
+
+/-- The saving row uses the qualified names. The consuming row and
+`PartMove.written` still read the original, locally numbered rewrite. -/
+def ListedItem.saving (item : ListedItem) (m : PartMove) : PartMove :=
+  { m with held := m.held.map fun (x, a) => (listedKey item.index x, a) }
+
+def ListedItem.names (item : ListedItem) (pos : SPos) (m : PartMove) : List (String × String) :=
+  m.held.map fun (x, _) => (x, binderName (listedKey item.index x) pos)
 
 /-- The phase after expression `i` of a result list of `n`: the next
 expression's, or the return of them all. -/
@@ -3025,11 +3065,12 @@ def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
           | some (op, [a]) => withAtom prm src act scope pi.fuel a fun h => op.apply h (listSlot act i) next
           | some _ => .outside "an object's creation or share with other than one argument"
           | none => withExpr prm src act scope pi.fuel e fun h => .write (listSlot act i) h (.finish (.goto next))
-    match partMove? pi.scope (.node "return_stmt" [e]) with
+    let item := listedItem pi.scope i e
+    match item.move? with
     | none => value pi.scope e
     | some m =>
-      if second then value (m.names pt.pos ++ pi.scope) ((rowExprs m.stmt).headD e)
-      else holdRow mk prm src pt act pi m (20 + 2 * i + 1)
+      if second then value (item.names pt.pos m ++ pi.scope) (item.evaluated m)
+      else holdRow mk prm src pt act pi (item.saving m) item.produces
 
 /-- The function name of the points that stand for supplied entries. No
 source declares it, since a function's name is an IDENT. -/
@@ -3065,7 +3106,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowPar
       match listStage? prm src pt.fn pi.stmt pt.phase with
       | some (es, i, second) => listRow mk prm src pt act pi es i second
       | none =>
-        match partMove? pi.scope pi.stmt with
+        match statementMove? prm src pt.fn pi.scope pi.stmt with
         | none => stmtRow mk prm src info pt act f pi
         | some m =>
           if pt.phase = 0 then holdRow mk prm src pt act pi m

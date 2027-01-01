@@ -234,6 +234,36 @@ theorem binder_position {x y : String} {p q : SPos} (h : binderName x p = binder
   rw [binder_chars, binder_chars] at h
   exact position_text (String.toList_injective (List.cons.inj (List.append_cancel_left h)).2)
 
+/-- A saved result operand determines its source statement, result ordinal
+and local operand number. -/
+theorem listed_binding_injective {i j k l : Nat} {p q : SPos}
+    (h : binderName (listedKey i s!"#held{k}") p = binderName (listedKey j s!"#held{l}") q) :
+    p = q ∧ i = j ∧ k = l := by
+  have key := binder_name h
+  unfold listedKey at key
+  exact ⟨binder_position h, (List.cons.inj (binder_position key)).1, held_number (binder_name key)⟩
+
+/-- The operand saved at k and the local name used by the rewritten
+expression resolve to the same binding. -/
+theorem listed_binding_lookup (item : ListedItem) (pos : SPos) (m : PartMove)
+    (numbered : Numbered m.held) {k : Nat} {x : String × Tree} (atK : m.held[k]? = some x) :
+    (item.saving m).held[k]? = some (listedKey item.index x.1, x.2) ∧
+    (item.names pos m).lookup x.1 = some (binderName (listedKey item.index x.1) pos) := by
+  constructor
+  · simp only [ListedItem.saving, List.getElem?_map, atK, Option.map_some]
+  · apply lookup_first (i := k) (x := (x.1, binderName (listedKey item.index x.1) pos))
+    · simp only [ListedItem.names, List.getElem?_map, atK, Option.map_some]
+    · intro j y lt hy eq
+      simp only [ListedItem.names, List.getElem?_map] at hy
+      cases hj : m.held[j]? with
+      | none => simp [hj] at hy
+      | some z =>
+        rw [hj] at hy
+        cases hy
+        change z.1 = x.1 at eq
+        rw [numbered j z hj, numbered k x atK] at eq
+        exact Nat.ne_of_lt lt (held_number eq)
+
 theorem binder_no_referent (x y : String) (pos : SPos) : binderName x pos ≠ referentName y := fun h => by
   have own := FormsProof.binder_own x pos
   rw [h, referentBinding_referentName] at own

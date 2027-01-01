@@ -1241,13 +1241,23 @@ private theorem holdRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
 theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
     {caller : String} (e : listStage? prm src caller s ph = some (es, i, second)) : ∀ x ∈ es, x.Clean := by
   unfold listStage? at e
-  dsimp only at e
-  repeat' split at e
-  all_goals first
-    | (cases e; done)
-    | (cases e
-       intro x hx
-       exact kid h (List.mem_filter.mp hx).1)
+  cases found : stagedList? prm src caller s with
+  | none => rw [found] at e; cases e
+  | some xs =>
+    rw [found, Option.bind_some] at e
+    have clean : ∀ x ∈ xs, x.Clean := by
+      unfold stagedList? at found
+      split at found
+      · split at found
+        · cases found
+          exact fun _ hx => kid h (List.mem_filter.mp hx).1
+        · cases found
+      · cases found
+    split at e
+    · cases e; exact clean
+    · split at e
+      · cases e; exact clean
+      · cases e
 
 /-- The expression a part move leaves of one of a result list. -/
 private theorem movedList {s e : Tree} (h : s.Clean) (he : e.Clean) : ((rowExprs s).headD e).Clean := by
@@ -1263,6 +1273,7 @@ private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
   split
   · exact .outside _
   · rename_i e found
+    dsimp only [listedItem]
     cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
     | none =>
       have ce := clean e (List.mem_of_getElem? found)
@@ -1280,7 +1291,7 @@ private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
         | split
     | some m =>
       obtain ⟨moved, held, ended⟩ := partMove_plain hs (single (clean e (List.mem_of_getElem? found))) moves
-      have inner := (heldNames held pt.pos).append hs
+      have inner := (listedNames (listedItem pi.scope i e) held pt.pos).append hs
       dsimp only
       repeat' first
         | exact .outside _
@@ -1288,7 +1299,7 @@ private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
            exact call rd.source (by assumption) (movedList moved (clean e (List.mem_of_getElem? found))))
         | (with_reducible refine plain_targetRow inner ?_ listSlot_plain
            exact instance_names rd (by assumption))
-        | exact holdRow_plain rd hs held ended _
+        | exact holdRow_plain rd hs (listedSaving (listedItem pi.scope i e) held) ended _
         | exact plain_apply (by assumption) listSlot_plain
         | exact .write listSlot_plain (by assumption) (fun _ => True.intro) (.finish rfl rfl noValues)
         | (refine plain_withAtom inner ?_; intro _ _)
@@ -1321,12 +1332,13 @@ theorem sourceRowWith_plain (rd : ReaderNames prm src) (pt : SourcePt) (act : Ac
           simp only [sourceRowWith, caller, fn, info, stage]
           exact listRow_plain rd hp.scope (listStage_clean hp.stmt stage)
         | none =>
-        cases moves : partMove? pi.scope pi.stmt with
+        cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
         | none =>
           simp only [sourceRowWith, caller, fn, info, stage, moves]
           exact stmtRow_plain rd hf hp.stmt hp.scope
         | some m =>
-          obtain ⟨clean, held, ended⟩ := partMove_plain hp.scope hp.stmt moves
+          have original := statementMove_some moves
+          obtain ⟨clean, held, ended⟩ := partMove_plain hp.scope hp.stmt original
           by_cases start : pt.phase = 0
           · simp only [sourceRowWith, caller, fn, info, stage, moves, ite_eq_left start]
             exact holdRow_plain rd hp.scope held ended _

@@ -253,7 +253,7 @@ the expression moves a part. -/
 def listedValues {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String)
     (pos : SPos) (scope : List (String × String)) (es : List Tree) : List String :=
   es.zipIdx.map fun (e, i) =>
-    let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1 else if i = 0 then 0 else 20 + 2 * i
+    let phase := (listedItem scope i e).produces
     let made := if (declaredCall? prm sp src caller e).isSome then "result"
       else if (objectOf prm src e).isSome then "object" else "value"
     s!"{pos}.{phase} {made}"
@@ -854,16 +854,17 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   match es[i]? with
   | none => []
   | some e =>
-    match partMove? rd.names (.node "return_stmt" [e]) with
+    let item := listedItem rd.names i e
+    match item.move? with
     | none => value rd e []
     | some m =>
-      let held := m.names pt.pos
+      let held := item.names pt.pos m
       if second then
         value { rd with names := held ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-          ((rowExprs m.stmt).headD e) (held.map fun (_, r) => .leave r)
+          (item.evaluated m) (held.map fun (_, r) => .leave r)
       else
-        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos m nm with
-        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, 20 + 2 * i + 1), [])) acts none []
+        match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos (item.saving m) nm with
+        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, item.produces), [])) acts none []
         | _, _ => []
 
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. A
@@ -888,7 +889,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else
-    match partMove? scope s with
+    match statementMove? prm src f.name scope s with
     | none => stmtEdges prm sp src f pt s rd fuel
     | some m =>
       let held := m.names pt.pos
