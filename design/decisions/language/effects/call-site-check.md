@@ -17,7 +17,7 @@ A compared pair under two reference parameters, one side a write, is admitted on
 - rejected: an agent proposed accepting such calls with an exception in the safety statement; the owner rejected it, because the exception is hard to read and its harmlessness needs a proof over two runs that Lean lacks.
 
 ### decision by-value-arguments-join-the-comparison
-Arguments contribute their offset and endpoint reads to the call's pairwise comparison, and a by-value argument also contributes its copy read or whole-owner consumption.
+Call comparisons include argument offset and endpoint reads, by-value copy reads, whole-owner consumption for ordinary moves, and the take in decision update-target-is-marked-on-the-access.
 - rejected: an agent proposed leaving by-value arguments out of the comparison, since nothing about them is in the row; the owner rejected it, because moving out of a place that a second argument also reaches is the same interference as two writes.
 - replaced: Comparing offset reads only for by-value arguments was on main; the overseer changed it for the owner, because borrowing and copying should follow the same rule.
 - rejected: an agent proposed limiting a field move's overlap to the field; the overseer rejected it for the owner, because the call would give the move an exception to consuming its whole owner.

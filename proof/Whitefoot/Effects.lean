@@ -350,10 +350,10 @@ def byValueEffects (args : List CallArg) : List CallEffect :=
 
 -- spec EFF-5 ce4b6a75f9217937
 -- spec HOST-3 d4e97d498f4fa4f8
-/-- A call's accesses: exactly its substituted row's reads and writes and
-each by-value argument's consumption or read. Its definition, a Whitefoot
-body or one the build supplies, a host function's among them, adds none and
-is never read: the callee is read through its boundary alone. -/
+/-- The accesses from the callee's substituted row and evaluation of its
+by-value arguments. The call comparison also includes borrowed arguments'
+offset and endpoint reads in `callOperandCheck`. The substituted row comes
+from the callee's boundary alone. -/
 def callAccesses {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   callee.substRow args ++ byValueEffects args
 
