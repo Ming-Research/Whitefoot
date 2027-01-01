@@ -80,41 +80,82 @@ theorem extend_digest {start : EntryStart} (args : start.args = []) (m : M) :
       rw [List.foldl_cons, step, ih rest]
   simp only [ValidityDigest.ofTrace, extend, Array.toList_append, List.foldl_append, unchanged _ init]
 
-def checkPoints (hist : Nat → ValidityDigest) (l : Linked) (xs : List (Machine SourcePt)) (ws : List (List (ActId × Wit))) :=
+/-- Check current bindings before appending caller roots. Check entry snapshots
+and facts with the full stores. Even a binding consumed by a move must
+agree with the valuation, so a failed lookup also needs separation. -/
+def checkFrame (start : EntryStart) (l : Linked) (m : M) (r : ArrivalState SourcePt)
+    (ws : List (ActId × Wit)) (a : StepArrival SourcePt) : Bool :=
+  let f := a.frame
+  match stateAt (sym l) derives (SPt.of f.point) with
+  | none => false
+  | some st =>
+    let read := arrivalRead setting ValidityDigest.ofTrace referentBinding (some r)
+      a.strand f (machineOf m)
+    let v := witnessValuation l.src read f.act f.point ((ws.lookup f.act).getD { last := f.point })
+    let memo := evalAll setting v st
+    let fr := frameOf setting st memo read.entry (retain start m.store) read.history
+    (ArrivalState.get r (recordKey a.strand f)).isSome &&
+    (st.joins.all fun e => (joinProblems v e).isEmpty) &&
+    (st.roots.all fun rv =>
+      (st.formal? rv.1).isNone && (read.place rv.1).any (fun p => localRoot start.act.2 p.root) &&
+        (rootProblems setting st read memo rv.1 rv.2).isEmpty) &&
+    st.facts.all fun fact => (factProblems setting st v memo fr fact).isEmpty
+
+theorem checkFrame_sound {start : EntryStart} (args : start.args = []) {l : Linked}
+    {m : M} {r : ArrivalState SourcePt} {ws} {a : StepArrival SourcePt}
+    (ok : checkFrame start l m r ws a = true) :
+    ∃ st, stateAt (sym l) derives (SPt.of a.frame.point) = some st ∧
+      Covers setting st (arrivalRead setting ValidityDigest.ofTrace referentBinding (some r)
+        a.strand a.frame (machineOf (extend start m))) := by
+  unfold checkFrame at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+  rename_i st here
+  let read := arrivalRead setting ValidityDigest.ofTrace referentBinding (some r)
+    a.strand a.frame (machineOf m)
+  let v := witnessValuation l.src read a.frame.act a.frame.point
+    ((ws.lookup a.frame.act).getD { last := a.frame.point })
+  obtain ⟨both, holds⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨first, roots⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨record, joins⟩ := Bool.and_eq_true_iff.mp first
+  have eq : arrivalRead setting ValidityDigest.ofTrace referentBinding (some r)
+      a.strand a.frame (machineOf (extend start m)) =
+      { read with store := retain start m.store } := by
+    obtain ⟨rec_, found⟩ := Option.isSome_iff_exists.mp record
+    simp only [read, arrivalRead, Option.bind_some, found, Option.map_some,
+      Option.getD_some, Prelude.LinkedPoints.machineOf, extend_digest args]
+    rfl
+  rw [eq]
+  refine ⟨st, here, v, rfl, rfl, ?_, ?_, ?_⟩
+  · intro e he
+    exact joinProblems_nil (List.isEmpty_iff.mp (List.all_eq_true.mp joins e he))
+  · intro rv hr
+    obtain ⟨ordinary, good⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp roots rv hr)
+    obtain ⟨noFormal, fresh⟩ := Bool.and_eq_true_iff.mp ordinary
+    have none := Option.isNone_iff_eq_none.mp noFormal
+    obtain ⟨p, hp, agree⟩ := rootProblems_nil (List.isEmpty_iff.mp good)
+    refine ⟨p, hp, ?_⟩
+    rw [hp] at fresh
+    simp only [RootAgreement, none] at agree ⊢
+    simp only [local_get args (p := p) fresh]
+    exact agree
+  · intro fact hf
+    exact factProblems_nil (List.isEmpty_iff.mp (List.all_eq_true.mp holds fact hf))
+
+def checkPoints (start : EntryStart) (l : Linked) (ms : List M) (ws : List (List (ActId × Wit))) :=
+  let xs := ms.map (fun m => machineOf (extend start m))
   let c := sym l
   let records := arrivalRecords c.joinOf c.preds c.opens xs
   (List.range xs.length).all fun j =>
-    match xs[j]?, records[j]? with
+    match ms[j]?, records[j]? with
     | some m, some r =>
       (arrivalsAt xs j).all fun a =>
-        !(l.src.fn? a.frame.point.fn).isSome ||
-          (readyCheck (facts l) r (hist j) (ws[j]?.getD [])
-            m a.strand a.frame).isEmpty
+        !(l.src.fn? a.frame.point.fn).isSome || checkFrame start l m r (ws[j]?.getD []) a
     | _, _ => false
 
-theorem checkPoints_sound {l : Linked} {xs ws hist} (checked : checkPoints hist l xs ws = true)
-    (matchesTrace : ∀ j m, xs[j]? = some m → hist j = ValidityDigest.ofTrace m.trace)
-    {x} (mem : x ∈ projected l xs) (source : l.src.has x.1) :
-    ∃ st, stateAt (sym l) derives (SPt.of x.1) = some st ∧ Covers setting st x.2 := by
-  obtain ⟨j, hj, h⟩ := List.mem_flatMap.mp mem
-  have point := List.all_eq_true.mp checked j hj
-  split at point
-  · rename_i m r hm hr
-    simp only [hm, hr] at h
-    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp h
-    have ok := List.all_eq_true.mp point a ha
-    change (l.src.fn? a.frame.point.fn).isSome = true at source
-    simp only [source, Bool.not_true, Bool.false_or, List.isEmpty_iff] at ok
-    rw [matchesTrace j m hm] at ok
-    exact readyCheck_covers ok
-  · cases point
-
-def digestAt (ms : List M) (j : Nat) : ValidityDigest :=
-  (ms[j]?.map (fun m => ValidityDigest.ofTrace m.trace)).getD []
-
 def coverage (l : Linked) (start : EntryStart) (run : List M) :=
-  checkPoints (digestAt run.reverse) l (run.reverse.map (fun m => machineOf (extend start m)))
-    (witnesses l (run.reverse.map machineOf))
+  checkPoints start l run.reverse (witnesses l (run.reverse.map machineOf))
 
 theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : List M}
     (args : start.args = []) (full : comparison l env start = some run)
@@ -125,87 +166,17 @@ theorem execution_covered {env : Env} {start : EntryStart} {l : Linked} {run : L
   have here := execution_arrival args full ex mem
   change x ∈ projected l ((run.map (extend start)).reverse.map machineOf) at here
   rw [← List.map_reverse, List.map_map] at here
-  refine checkPoints_sound (hist := digestAt run.reverse)
-    (ws := witnesses l (run.reverse.map machineOf)) checked ?_ here source
-  intro j m found
-  rw [List.getElem?_map] at found
-  obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp found
-  simp only [digestAt, ha, Option.map_some, Option.getD_some]
-  exact (extend_digest args a).symm
-
-private def inspectPoints : List String := Id.run do
-  let l := program (normal 12).inputs
-  let some run := comparison l (normal 12) {} | return ["no comparison"]
-  let xs := run.reverse.map machineOf
-  let ws := witnesses l xs
-  let c := sym l
-  let records := arrivalRecords c.joinOf c.preds c.opens xs
-  return (List.range xs.length).flatMap fun j => Id.run do
-    let some m := xs[j]? | return []
-    let some r := records[j]? | return []
-    return (arrivalsAt xs j).filterMap fun a => do
-      guard (l.src.fn? a.frame.point.fn).isSome
-      let pt := a.frame.point
-      let st ← stateAt c derives (SPt.of pt)
-      let probs := readyCheck (facts l) r (ValidityDigest.ofTrace m.trace) (ws[j]?.getD [])
-          m a.strand a.frame
-      let at_ := arrivalRead setting ValidityDigest.ofTrace referentBinding (some r) a.strand a.frame m
-      let absent := st.roots.filterMap fun (x, _) => do
-        let p ← at_.place x
-        guard (m.store.get? p).isNone
-        return x
-      guard (j ≥ 28 || !absent.isEmpty || !probs.isEmpty)
-      return s!"{j} {pt.fn} {pt.pos} {pt.phase} missing {absent} errors {probs}"
-
-#eval inspectPoints
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 32768 in
-private theorem beforeTotal (env : Env) (z : Int)
-    (obj : StartObject) (rest : List StartObject) :
-    let e := responding env z
-    let s : EntryStart := { objects := obj :: rest }
-    let l := program e.inputs
-    (comparison l e s).any (fun run => coverage l s (run.reverse.take 30).reverse) = true := by
-  run_tac do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 32768 in
-private theorem beforeReply (env : Env) (z : Int)
-    (obj : StartObject) (rest : List StartObject) :
-    let e := responding env z
-    let s : EntryStart := { objects := obj :: rest }
-    let l := program e.inputs
-    (comparison l e s).any (fun run => coverage l s (run.reverse.take 43).reverse) = true := by
-  run_tac do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 32768 in
-private theorem emptyStart (env : Env) (z : Int)
-     :
-    let e := responding env z
-    let s : EntryStart := {}
-    let l := program e.inputs
-    (comparison l e s).any (coverage l s) = true := by
-  run_tac do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 32768 in
-private theorem fixedReply (env : Env)
-    (obj : StartObject) (rest : List StartObject) :
-    let e := responding env 12
-    let s : EntryStart := { objects := obj :: rest }
-    let l := program e.inputs
-    (comparison l e s).any (coverage l s) = true := by
-  run_tac do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+  obtain ⟨j, hj, h⟩ := List.mem_flatMap.mp here
+  have point := List.all_eq_true.mp checked j hj
+  split at point
+  · rename_i m r hm hr
+    simp only [List.getElem?_map, hm, Option.map_some, Function.comp_apply, hr] at h
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp h
+    have ok := List.all_eq_true.mp point a ha
+    change (l.src.fn? a.frame.point.fn).isSome = true at source
+    simp only [source, Bool.not_true, Bool.false_or] at ok
+    exact checkFrame_sound args ok
+  · cases point
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
