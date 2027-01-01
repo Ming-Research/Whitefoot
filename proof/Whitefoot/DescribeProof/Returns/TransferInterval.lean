@@ -268,39 +268,53 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
 root older than the replaced activation changes only at places the new
 activation's own row covers, whose parents the store of its first row had. -/
 theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
-    {last n next : Machine SourcePt} {history later : List (Machine SourcePt)}
+    {last n : Machine SourcePt} {history later : List (Machine SourcePt)}
     {m v a : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {st z under : Strand SourcePt}
     {old g f : Frame SourcePt} {k : Nat} {store out : Store} {events evs : List RowEvent}
     {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} {ctl : Control SourcePt}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (last :: history)) (none_ : NoneTaken last)
-    (within : (next :: n :: later) <:+ (last :: history))
+    (inner : (n :: later) <:+ history)
     (P : Replacement w src env start received W (n :: later) m v earlier a prior st old z g k store events args rel)
     (segment : AboveIn W.call.strand W.call.depth v m earlier (n :: later))
     (run : RunningFrame (R.started src start received) env n W.call.strand under f)
-    (step : stepBy (R.started src start received) env n W.call.strand = some next)
+    (lastRow : (∃ next, (next :: n :: later) <:+ (last :: history) ∧
+        stepBy (R.started src start received) env n W.call.strand = some next) ∨
+      (letI := R.bodyTypes src
+       ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
+         (∀ name, x.place.root ≠ .constant name) → Standing x.place.root v.store →
+         ∀ d ∈ writeEntryPlaces v.store W.body g.act, d.covers x.place = true →
+           StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src) a g.act x.place))
     (ran : (w.realized src env start received).result n under f = .ok out evs ctl) :
     letI := R.bodyTypes src
     KeptOutside W.Old
       (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         a g.act d ∧ ParentsThere a.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x) store out := by
   letI := R.bodyTypes src
-  have inner : (n :: later) <:+ history := by
-    rcases List.suffix_cons_iff.mp within with eq | shorter
-    · rw [(List.cons.inj eq).2]
-      exact List.suffix_refl _
-    · exact (List.suffix_cons _ _).trans shorter
   have sub : (n :: later) <:+ (last :: history) := inner.trans (List.suffix_cons _ _)
   have F := replacement_turns h free ex none_ inner P segment
   have atV : turn last history (earlier.length + 1) = v := turn_eq (segment.starts.trans sub)
   have atA : turn last history prior.length = a := turn_eq (P.within.trans sub)
   have atN : turn last history later.length = n := turn_eq sub
-  have atNext : turn last history (later.length + 1) = next := turn_eq within
   have exN := execution_suffix _ _ _ ex sub
+  have kept : KeptOutside F.Kept F.Covered (turn last history prior.length).store out := by
+    rcases lastRow with ⟨next, within, step⟩ | placed
+    · have atNext : turn last history (later.length + 1) = next := turn_eq within
+      exact F.keeps_outside (f := f) (st := under) (ctl := ctl) (evs := evs)
+        (by rw [atN]; exact run) (by rw [atN, atNext]; exact step)
+        (by rw [atN]; exact ran)
+    · refine F.keeps_outside_of (f := f) (st := under) (ctl := ctl) (evs := evs)
+        (by rw [atN]; exact run) (by rw [atN]; exact ran) ?_
+      intro i x at_ writes old d hd over
+      have alive := old.2.2
+      rw [atV] at alive
+      have seen := placed i x at_ writes old.1 old.2.1 alive d (by rw [P.act]; exact hd) over
+      rw [← atA, P.act] at seen
+      exact seen
   have edits := transfer_roots F (by rw [atV]; exact P.stored)
     (fun q old_ => by rw [atA]; exact P.old_kept (h.runsAt free P.first.1).source old_)
-    (by rw [atV, atN]; exact segment.path exN) (by rw [atN]; exact run) (by rw [atN, atNext]; exact step)
+    (by rw [atV, atN]; exact segment.path exN) (by rw [atN]; exact run) kept
     (by rw [atN]; exact ran)
   refine edits.widen fun d hd old_ => ⟨d, ?_, ov_covers_refl d⟩
   obtain ⟨⟨covered, parents⟩, kept⟩ := hd

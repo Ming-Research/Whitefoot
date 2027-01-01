@@ -196,7 +196,7 @@ theorem transfer_kept (pr : DescribePremises w permits src env start received)
   obtain ⟨arrives, first⟩ := EntryRows.unready_arrival pr free exA (ClauseReads.ready_of_running P.first) (P.unready exA)
   have reads := passed_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references pr free soA handed
     gives' P.first point distinct P.received arrives first entrySig
-  have edits := replacement_edits pr free so.execution so.inOrder within P full run step ran
+  have edits := replacement_edits pr free so.execution so.inOrder inner P full run (.inl ⟨next, within, step⟩) ran
   rw [← stores] at edits
   have listed := fun v hv cov => replacement_listed (val := v) pr free so.execution so.inOrder inner P full current mem
     point callee entrySig declared gives well formed hv cov (params v hv cov) (one v hv cov) reads

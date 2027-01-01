@@ -17,9 +17,9 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- The physical change bound needed when the trace ends without a step
+/-- The access coverage needed when the trace ends without a step
 of the returning strand. The input to the final row is in the trace. -/
-def TransferReturn.FinalEdits (t : TransferReturn R src env start prior)
+def TransferReturn.FinalCoverage (t : TransferReturn R src env start prior)
     (w : Witness R) (received : start.Formed) (m : Machine SourcePt) : Prop :=
   letI := R.bodyTypes src
   let c := t.calling
@@ -28,10 +28,13 @@ def TransferReturn.FinalEdits (t : TransferReturn R src env start prior)
   ∀ fn body,
     let W := replacing (w.realized src env start received) c.made c.s t.strand c.g t.callers fn body
     W.At c.made →
-    KeptOutside W.Old
-      (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-        t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
-      t.store t.atEnd.store
+    ∀ out evs, execRow t.under.reach (Code.rowAt (R.code src) t.k.point t.k.act) t.n.store [] =
+      .ok out evs (.ret t.rs) →
+    ∀ (i : Nat) (x : Access), (RowEvent.accesses evs)[i]? = some x → x.writes = true → W.Old x.place.root →
+      (∀ name, x.place.root ≠ .constant name) → Standing x.place.root t.next.store →
+      ∀ d ∈ writeEntryPlaces t.next.store body t.fresh.act, d.covers x.place = true →
+        StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+          t.first t.fresh.act x.place
 
 /-- The transfer fixes its own arguments. Use them at its replacement's
 entry and take the final values from the actual returning frame. -/
@@ -42,7 +45,7 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
     (rowsPass : RowsPassArguments) (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
-    (t : TransferReturn R src env start prior) (resolve : t.Resolves) (final : t.FinalEdits w received m)
+    (t : TransferReturn R src env start prior) (resolve : t.Resolves) (final : t.FinalCoverage w received m)
     (observations : ∀ a2, t.Restores a2 → ∀ v, t.calling.args v →
       CoversUnder (R.setting src) t.calling.state t.calling.a1 v →
       let c := t.calling
@@ -97,17 +100,18 @@ theorem TransferReturn.apart_of_observations (pr : DescribePremises w permits sr
       (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         t.first t.fresh.act d ∧ ParentsThere t.first.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
       t.store t.atEnd.store := by
-    by_cases recorded : ∃ next, (next :: t.n :: t.later) <:+ m :: prior ∧
-        stepBy (R.started src start received) env t.n c.s = some next
-    · obtain ⟨next, sub, step⟩ := recorded
-      rw [ended]
-      exact replacement_edits pr free so.execution so.inOrder sub P t.segment L.run step L.ran
+    rw [ended]
+    refine replacement_edits pr free so.execution so.inOrder inner P t.segment L.run ?_ L.ran
+    apply Classical.byContradiction
+    intro absent
+    have recorded := fun h => absent (.inl h)
     have eq : prior = t.n :: t.later := by
       by_cases lt : t.later.length + 1 < prior.length
       · obtain ⟨x, sub, _, step⟩ := return_step pr free so.execution t.returns lt
         exact (recorded ⟨x, sub.trans (List.suffix_cons _ _), step⟩).elim
       exact (inner.eq_of_length_le (Nat.le_of_not_lt lt)).symm
-    exact final eq (fun step => recorded ⟨m, by rw [eq]; exact List.suffix_refl _, step⟩) fn body current
+    have suffix : (m :: t.n :: t.later) <:+ m :: prior := ⟨[], congrArg (List.cons m) eq.symm⟩
+    exact absent (.inr (final eq (fun step => recorded ⟨m, suffix, step⟩) fn body current out evs L.ran))
   rw [← stores, ended] at edits
   rw [ended] at taken
   have kept : ∀ p : Place, W.Old p.root → a2.store.get? p = out.get? p := fun p old =>
