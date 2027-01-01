@@ -162,12 +162,54 @@ def fixedStorage : List String :=
 
 def boxedStorage : List String := ["box_slots_new", "box_ring_new", "box_paged_new"]
 
+private def declaredBox (name : String) : Option Ty := do
+  let f ← function? name
+  let result ← f.header.results.head?
+  let t ← (elabTy f.scope none default result.ty).toOption
+  boxContent t
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+private theorem boxedHeader {name : String} (mem : name ∈ boxedStorage) :
+    (declaredBox name).isSome = true := by
+  simp only [boxedStorage, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with h|h|h <;> subst name <;> decide +kernel
+
+/-- Substituting the element type of a boxed window preserves the outer
+Box constructor of the PRE-1 result. -/
+theorem boxedResult {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (mem : app.name ∈ boxedStorage) {t : Ty} (result : sel.fn.boundary.results = [t]) :
+    ∃ inner, boxContent t = some inner := by
+  have header := boxedHeader mem
+  unfold specializationOf at chosen
+  obtain ⟨f, found, built⟩ := Option.bind_eq_some_iff.mp chosen
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built
+  · rename_i slot slots
+    obtain ⟨ty, read, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨raw, parsed, substTy⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    cases Option.some.inj built
+    have eq : ty = t := (List.cons.inj result).1
+    simp only [declaredBox, found, Option.bind_some, slots, List.head?_cons, parsed] at header
+    rw [← eq, ← Option.some.inj substTy]
+    unfold boxContent at header
+    split at header
+    · exact ⟨_, rfl⟩
+    · contradiction
+  · contradiction
+
 /-- The remaining checks concern only the concrete substitution and the
 declared boundary. They do not depend on a schedule or map input. -/
 structure StaticArguments (inv : Inventory) (app : Application) (sel : Specialization) : Prop where
   fixed : app.name ∈ fixedStorage → ∃ n, sel.consts = [.lit n] ∧ n < 2^64
-  boxed : app.name ∈ boxedStorage → ∀ t, sel.fn.boundary.results = [t] →
-    ∃ inner, boxContent t = some inner
   page : app.name = "paged_page_len" → ∃ t, app.types = [t] ∧
     0 < (executionCells inv {}).pageSize (Ty.prelude "Paged" [t])
   window : ∀ row, windowRows.find? (·.op.spelling == app.name) = some row →
@@ -189,6 +231,7 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
     (args : StaticArguments inv app sel) {t : Ty} (result : sel.fn.boundary.results = [t]) :
     ∃ build, construction (P := SourcePt) (executionCells inv {}) app.name app.types sel.consts t =
       some build := by
+  have box := boxedResult chosen (t := t)
   unfold specializationOf at chosen
   obtain ⟨f, found, _⟩ := Option.bind_eq_some_iff.mp chosen
   unfold function? at found
@@ -201,7 +244,7 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
     simp only [fixedStorage, List.mem_cons, List.not_mem_nil, or_false] at fixed
     rcases fixed with h|h|h|h|h <;> rw [h, cs] <;>
       simp [construction, guard, small]
-  · obtain ⟨inner, content⟩ := args.boxed boxed t result
+  · obtain ⟨inner, content⟩ := box boxed result
     simp only [boxedStorage, List.mem_cons, List.not_mem_nil, or_false] at boxed
     rcases boxed with h|h|h <;> rw [h] <;> simp [construction, content]
   · obtain ⟨elem, ts, positive⟩ := args.page page
