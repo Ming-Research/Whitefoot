@@ -59,9 +59,12 @@ theorem soloLeft (inv : FrameStep.Inv m) (old : Places m) (get : m.strand? y = s
     exact get⟩
   refine ⟨active, ?_⟩
   rw [origin]
-  cases pending : x.pending with
-  | cons p rest =>
-    have move : pendingStep m { x with steps := x.steps + 1, pending := rest } p = .next u eff := by
+  have split : (∃ p rest, x.pending = p :: rest) ∨ x.pending = [] := by
+    cases x.pending with
+    | cons p rest => exact .inl ⟨p, rest, rfl⟩
+    | nil => exact .inr rfl
+  rcases split with ⟨p, rest, pending⟩ | pending
+  · have move : pendingStep m { x with steps := x.steps + 1, pending := rest } p = .next u eff := by
       simpa only [stepStrand, running, found, active, room, Bool.false_eq_true, ↓reduceIte, pending] using raw
     refine ⟨owed here old.roots active ok pending ((congrArg (Yields n) move).mpr eq), fun z hz => ?_⟩
     have plain := ChildLocal.pendingQuiet (o := y) move
@@ -71,8 +74,7 @@ theorem soloLeft (inv : FrameStep.Inv m) (old : Places m) (get : m.strand? y = s
     rcases plain.strands z hz with before | ⟨same, _⟩
     · exact ⟨z, before, rfl⟩
     · exact ⟨x, mem, same.symm⟩
-  | nil =>
-    have row : rowStep c env.solo m { x with steps := x.steps + 1 } = .next u eff := by
+  · have row : rowStep c env.solo m { x with steps := x.steps + 1 } = .next u eff := by
       simpa only [stepStrand, running, found, active, room, Bool.false_eq_true, ↓reduceIte, pending, mode] using raw
     simp only [rowStep] at row
     split at row
@@ -187,7 +189,7 @@ theorem Kept.step (h : Kept r y w) (values : StartArgsAreValues c) (nonroot : y 
   have mode := h.mode x (List.mem_of_find?_eq_some get) (foundId get)
   obtain ⟨active, left, strands⟩ := soloLeft h.sound.inv h.places get mode rows step
   have own := ((h.sound.everyone y x get).origin h.sound.inv get).under
-  obtain ⟨places, tended⟩ := left.places h.places get (foundId get) rfl active h.tended
+  obtain ⟨places, tended⟩ := left.places h.places get (show x.id = y from foundId get) rfl active h.tended
   refine ⟨⟨local_.state, ?_, local_.mode, places, tended, h.sound.step (src := .strand y) step, facts.valid,
     running, ?_⟩, names left mode own fun e he a kind => ?_⟩
   · intro z k listed context

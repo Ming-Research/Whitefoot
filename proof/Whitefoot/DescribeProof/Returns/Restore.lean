@@ -3,7 +3,6 @@ module
 public import Whitefoot.CallProof.OutsideKept
 public import Whitefoot.ConcurrencyProof.SerialJoins
 public import Whitefoot.ConcurrencyProof.SerialMemberStart
-public import Whitefoot.DescribeStatements
 public import Whitefoot.EntryReturnStatements
 public import Whitefoot.OwnProofs.FirstAccess
 public import Whitefoot.OwnProofs.StrandLocal

@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ReferencePending
 public import Whitefoot.ReferenceOutputs
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 
 /-! # A frame's input while members run
 

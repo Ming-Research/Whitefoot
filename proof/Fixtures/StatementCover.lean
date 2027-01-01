@@ -1,6 +1,6 @@
 import Whitefoot.MachineKey
 import Whitefoot.Delivery
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Fixtures.PreviousVisit
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.SiteLaunches

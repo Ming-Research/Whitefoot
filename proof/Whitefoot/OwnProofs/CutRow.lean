@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.OpenBelow
 public import Whitefoot.OwnProofs.WaitingWrites
 public import Whitefoot.OwnProofs.CutRowChecks
 public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.RowPart
 
 /-!
 # A row up to a cut as a row of its own (part L4)

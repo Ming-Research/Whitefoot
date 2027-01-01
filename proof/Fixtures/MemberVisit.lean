@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Fixtures.PreviousVisit
 
 /-! # Visits to a statement that enter an inner site or stay

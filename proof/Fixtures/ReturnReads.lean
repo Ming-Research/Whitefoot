@@ -1,7 +1,6 @@
 import Fixtures.CleanupTransfer
 import Fixtures.ComparedCalls
 import Fixtures.ViewsRefused
-import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.OwnProofs.PassedFits
 

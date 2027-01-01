@@ -1,0 +1,24 @@
+interface Change<T: drop> {
+  fn run(value: &T) -> result: unit writes(value);
+}
+
+fn raise(state: &std::time::CancelState) -> result: unit writes(state.fired) {
+  set state^.fired = True();
+  return unit;
+}
+
+binding Raise : Change<std::time::CancelState> {
+  run = raise;
+}
+
+fn visit<interface Change<T>>(object: &Shared<T>) -> result: unit reads(object) waits {
+  atomic s = &object^ {
+    Change::run(value: s);
+  }
+  return unit;
+}
+
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  visit::<Raise>(object: &h);
+  return unit;
+}

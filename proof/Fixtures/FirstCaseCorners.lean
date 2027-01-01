@@ -1278,8 +1278,26 @@ def spawnInGive : String := textOf (giveBackLines ++ [
   "  return std::process::exit_status(code: r);",
   "}"])
 
+/-- A different SHARE-2 failure must not hide a missing guard write,
+waiting call or unused state binding. -/
+private def shareReason (text : String) : Option String := do
+  let src ← sourceOf text
+  let [r] := sourceRejections firstCaseParams src viewTyping | none
+  guard (r.rule == "SHARE-2")
+  return r.payload
+
+#guard shareReason shareNegGuardWrites == some "the guard writes through value; a guard only reads"
+#guard shareReason shareNegWaitingCallInBlock ==
+  some "the call pause is a waiting call inside an atomic statement; make it after the statement"
+#guard shareReason (atomicNaming "1_u8") ==
+  some "neither the guard nor the block names a binding; remove its handle or use its state"
+
 /-- The cases, each with the rules the views give it. -/
 def viewCases : List (String × String × SourceTyping × List String) := [
+  ("wait3-pos-spawn-statement", (include_str "../../tests/conformance/cases/wait3-pos-spawn-statement.wf"), viewTyping, []),
+  ("wait3-pos-spawn-let", (include_str "../../tests/conformance/cases/wait3-pos-spawn-let.wf"), viewTyping, []),
+  ("wait3-neg-callee-does-not-wait",
+    (include_str "../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf"), viewTyping, ["WAIT-3"]),
   ("wait3-pos-join-at-activation-exit", wait3PosJoinAtActivationExit, viewTyping, []),
   ("share-pos-guard-waits-for-starter", sharePosGuardWaitsForStarter, viewTyping, []),
   ("share2-pos-binding-named-only-in-invariant-stmt", share2PosBindingNamedOnlyInInvariantStmt, viewTyping, []),
@@ -1292,6 +1310,8 @@ def viewCases : List (String × String × SourceTyping × List String) := [
     wait3NegDiscardedResultWithoutDrop, { viewTyping with resultDrops := fun g => g != "keep" }, ["WAIT-3"]),
   ("share-neg-nested", shareNegNested, viewTyping, ["SHARE-2"]),
   ("share-neg-waiting-call-in-block", shareNegWaitingCallInBlock, viewTyping, ["SHARE-2"]),
+  ("decision-cell-pos-cell-free-generic-guard",
+    (include_str "../../tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf"), viewTyping, []),
   ("share-neg-guard-writes", shareNegGuardWrites, viewTyping, ["SHARE-2"]),
   ("a guard that calls a function", guardCalling, viewTyping, []),
   ("a guard that calls a function whose declared boundary reaches a one-word cell", guardCalling,

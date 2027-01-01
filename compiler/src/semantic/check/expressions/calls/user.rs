@@ -958,7 +958,6 @@ impl<'unit> Checker<'_, 'unit> {
             let ordinal =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             places.push(ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: PlaceRoot::Binding(BindingId(ordinal)),
                 path: Checker::substitute_effect_steps(signature, formal, &captures)?,
             });
@@ -1734,7 +1733,6 @@ impl<'unit> TypeContext<'unit> {
                 let local = bindings.values().find(|local| local.binding == root)?;
                 (local.reference.is_some() && exactness.exact_path(local).is_none()).then(|| {
                     let mut place = ResolvedPlace {
-                        atomic_aliases: Vec::new(),
                         root: PlaceRoot::Binding(exactness.proof_binding(root)),
                         path: named.steps,
                     };
