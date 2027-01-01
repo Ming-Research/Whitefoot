@@ -8,8 +8,8 @@ public import Whitefoot.DescribeProof.Forms.SpentRows
 # Ordinary expressions in a staged return (#2122)
 
 The expression names its result by the stage, even if its operands
-were held on an earlier row. The edge appends the leaves of exactly
-those operands.
+were held on an earlier row. The expression spends the saved values while their
+bindings stay in scope through collection.
 -/
 
 @[expose] public section
@@ -145,15 +145,18 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
     (name : (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "value")) :
     Continues R program env m prior s f strand ∧
-      WritesValue R program env m s f strand i es.length (rd.exprTy value) := by
+      WritesValue R program env m s f strand i es.length (rd.exprTy value) ∧
+      ∀ t evs ctl, execRow strand.reach (Code.rowAt (R.code program) f.point f.act) m.store [] = .ok t evs ctl →
+        ∀ z ∈ gone, (R.reading program m prior s f).place z = some (.binding f.readAct z) ∧
+          referentBinding z = none ∧ Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z) := by
   obtain ⟨is, from_⟩ := stage_phase stageAt
   have phase := from_
   unfold leavePhase at phase
   rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
-  · refine ⟨blocked _ _, ?_⟩
-    intro t events ctl ran
-    exact ((blocked (fun _ _ _ => False) False).ok ran).elim
+  · refine ⟨blocked _ _, ?_, ?_⟩
+    all_goals intro t events ctl ran
+    all_goals exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
   have atReads := here.atReads ordinary premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
@@ -175,7 +178,7 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
   have made : ∃ acts x,
       exprActs (R.params program) (R.stateParams program) (R.source program) rd (R.setting program).truth fuel
         (stageName f.point "value") value = some (acts, x) ∧
-      edge.acts = acts ++ gone.map .leave ∧
+      edge.acts = acts ++ ([] : List String).map .leave ∧
       edge.dst = { f.point with phase := afterListed es.length i } ∧ edge.call = none ∧ edge.exit = none := by
     unfold listEdges at mem
     dsimp only [base] at mem
@@ -195,7 +198,6 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
         rw [edgeAt] at mem
         obtain rfl := List.mem_singleton.1 mem
         refine ⟨_, _, gives, ?_, rfl, rfl, rfl⟩
-        rw [List.map_map]
         rfl
       · cases mem
   obtain ⟨acts, x, gives, eq, dst, noCall, noExit⟩ := made
@@ -217,9 +219,9 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
     | held move moves later =>
       simp only [item, listedItem, moves, later, ↓reduceIte, ListedItem.evaluated, call, instance_, object, fuels, fuel, here.caller]
   have origin := (form.source here premises.reads stageAt item).origin atReads.reads
-  refine value_takes premises free reach others here atReads stageAt item name inside origin gives steps ?_
-    member eq dst noCall noExit closed
-  -- The held bindings the edge lets leave are emptied by the row, and what it writes keeps out of them.
+  have result := value_takes (gone := []) premises free reach others here atReads stageAt item name inside origin gives steps
+    (by intro _ _ _ _ z mem; cases mem) member eq dst noCall noExit closed
+  refine ⟨result.1, result.2, ?_⟩
   intro t events ctl ran z mem
   cases form with
   | direct => cases mem
@@ -394,6 +396,6 @@ theorem value_filled
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have form : ValueRow base f.point.pos s0.stmt e i second s0.stmt base id e [] := .direct plain
   obtain ⟨_, inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
-  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name).2 t events ctl ran m1 st1 step found
+  exact (ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name).2.1 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage

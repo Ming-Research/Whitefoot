@@ -224,7 +224,8 @@ def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase :
 /-- The slots that leave on an edge: those of the row at its source, but none
 where a transfer waits for a join, whose own edge lets them leave. -/
 def goneOn (prm : RowParams) (src : Source) (f : SourceFn) (e : SymEdge σ) (pos : SPos) (phase : Nat) : List String :=
-  if e.dst.phase == 16 then [] else goneAt prm src f pos phase
+  if e.dst.phase == 16 then []
+  else if (saveIndex prm src f pos phase).isSome then [] else goneAt prm src f pos phase
 
 /-- What the roots that are no slot are: bindings, what the bindings refer to,
 and the machine's own. -/

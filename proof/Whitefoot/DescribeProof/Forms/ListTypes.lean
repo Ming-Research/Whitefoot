@@ -264,7 +264,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
       f.point.pos s0.stmt e i second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
     Continues R program env m prior s f strand ∧
-      Fills R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
+      Fills R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) ∧
+      ∀ t evs ctl, execRow strand.reach (Code.rowAt (R.code program) f.point f.act) m.store [] = .ok t evs ctl →
+        ∀ z ∈ gone, Unselected (m.emit s (evs.map RowEvent.toEvKind)).trace (.binding f.readAct z) := by
   obtain ⟨⟨ak, rfl⟩, inside, original, typed, name, held⟩ := object_types here premises.accepts premises.reads premises.laws
     stageAt item form object
   obtain ⟨call, instance_⟩ := object_only object f.point.fn
@@ -274,9 +276,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   unfold leavePhase at phase
   rcases here.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, row⟩ | blocked
   rotate_left
-  · refine ⟨blocked _ _, ?_⟩
-    intro t events ctl ran
-    exact ((blocked (fun _ _ _ => False) False).ok ran).elim
+  · refine ⟨blocked _ _, ?_, ?_⟩
+    all_goals intro t events ctl ran
+    all_goals exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
   have atReads := here.atReads ordinary premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
@@ -312,7 +314,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   have made : ∃ acts y ty,
       atomActs rd (stageName f.point "argument") fuel (.node "atom" ak) = some (acts, y) ∧
       rd.exprTy value = some ty ∧
-      edge.acts = (acts ++ [.own (stageName f.point "object") ty]) ++ gone.map .leave ∧
+      edge.acts = (acts ++ [.own (stageName f.point "object") ty]) ++ ([] : List String).map .leave ∧
       edge.dst = { f.point with phase := afterListed es.length i } ∧ edge.call = none ∧ edge.exit = none := by
     unfold listEdges at mem
     dsimp only [base] at mem
@@ -334,7 +336,6 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         simp only [List.map_cons, List.map_nil, List.mem_singleton] at mem
         subst edge
         refine ⟨_, _, _, gives, ty, ?_, rfl, rfl, rfl⟩
-        rw [List.map_map]
         rfl
       · cases mem
   obtain ⟨acts, y, ty, gives, typeEq, eq, dst, noCall, noExit⟩ := made
@@ -346,14 +347,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     rw [← args]
     exact List.mem_cons_self
   have origin := ((form.source here premises.reads stageAt item).argument arg).origin atReads.reads
-  refine object_takes premises free reach within others here atReads stageAt item name inside origin gives steps
-    (typed ty typeEq) ?_ ?_ member eq dst noCall noExit closed
-  · intro z mem
-    obtain ⟨x, rfl, _⟩ := held z mem
-    exact ⟨reading_place (binder_own _ _),
-      (states_referents premises.laws (acceptedCodeFormed R program premises.accepts premises.reads)
-        (Formed.accepted_wellFormed R program premises.accepts premises.reads premises.laws) _ _ here.state).own
-        (binder_own _ _)⟩
+  have result := object_takes (gone := []) premises free reach within others here atReads stageAt item name inside origin gives steps
+    (typed ty typeEq) (by intro z mem; cases mem) (by intro _ _ _ _ z mem; cases mem) member eq dst noCall noExit closed
+  refine ⟨result.1, result.2, ?_⟩
   · intro t events ctl ran z mem
     obtain ⟨x, _, found, moves⟩ := held z mem
     rw [steps, moves] at ran
@@ -382,6 +378,6 @@ theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : T
     fun _ _ _ jump => here.ordinary_step premises free reach
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   exact (object_row premises free reach (Arrivals.stores_within (premises.lands free so.execution) so.execution)
-    others here expressions writes jumps stageAt item form object).2 t events ctl ran m1 st1 step found
+    others here expressions writes jumps stageAt item form object).2.1 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage

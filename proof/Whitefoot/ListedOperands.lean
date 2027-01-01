@@ -19,6 +19,10 @@ def ListedItem.operandRoots (item : ListedItem) (pos : SPos) : List String :=
 def listedOperandEnds (scope : List (String × String)) (pos : SPos) (es : List Tree) : List String :=
   (es.zipIdx.flatMap fun (e, i) => (listedItem scope i e).operandRoots pos).reverse
 
+def listedEndsAt (f : SourceFn) (pos : SPos) : List String :=
+  ((stmtAt f.body pos).map fun s =>
+    listedOperandEnds (scopeAt f pos) pos (s.stmt.kids.filter (·.prod == "expr"))).getD []
+
 theorem ListedItem.mem_operandRoots {item : ListedItem} {pos : SPos} {r : String} :
     r ∈ item.operandRoots pos ↔ ∃ m, item.move? = some m ∧
       ∃ x ∈ m.held, r = binderName (listedKey item.index x.1) pos := by

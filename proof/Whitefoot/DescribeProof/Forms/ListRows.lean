@@ -74,7 +74,7 @@ theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {e
     ∃ acts ci, callInfoOf rd fuel dc (stageName pt) (stageName pt "result") (stageName pt "call") =
         some (acts, ci) ∧ ci.result = stageName pt "result" ∧ ci.resultTy = dc.decl.resultTy ∧
       edge.acts = acts ∧ edge.dst = { pt with phase := afterListed es.length i } ∧
-      edge.call = some { info := ci, after := gone.map .leave, applies := dc.applies } ∧ edge.exit = none := by
+      edge.call = some { info := ci, after := [], applies := dc.applies } ∧ edge.exit = none := by
   have atEdge (acts : List (Act σ)) := stage_edge_with (acts := acts) (ph := afterListed es.length i)
     caller stands info is grown (stage_phase stage).2 (by unfold afterListed leavePhase; split <;> omega)
   unfold listEdges at mem
@@ -94,7 +94,6 @@ theorem ValueRow.call_edge {pi : PosInfo} {dc : DeclaredCall σ} {fuel : Nat} {e
       rw [atEdge] at mem
       obtain rfl := List.mem_singleton.1 mem
       refine ⟨_, _, made, (RootTypes.info_result made).1, (RootTypes.info_result made).2, rfl, rfl, ?_, rfl⟩
-      rw [List.map_map]
       rfl
     · cases mem
 

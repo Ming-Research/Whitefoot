@@ -329,9 +329,8 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
     (stage : listStage? prm src f.name s0.stmt pt.phase = some (es, i, second)) (w : WF st)
     (typed : Typed (Want prm sp src f pt.pos pt.phase) st) (fuel : Nat) :
     ∀ e ∈ listEdges prm sp src f pt (scopeReads prm sp src f pt.pos) fuel es i second,
-      RowGood (Want prm sp src f pt.pos pt.phase) (goneAt prm src f pt.pos pt.phase) st e := by
+      RowGood (Want prm sp src f pt.pos pt.phase) [] st e := by
   have held := stage_held hs stage
-  have leaves := stage_leaving hs stage
   have slots := stage_slots hs stage
   unfold listEdges
   extract_lets nm value
@@ -374,24 +373,14 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
     rw [he, Option.bind_some] at held
     dsimp only [listedItem, ListedItem.resume]
     split
-    · next none_ =>
-      have none_ : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = none := none_
-      rw [none_] at held
-      rw [gone_nil (.inl held)]
-      exact hValue _ _ [] _ rfl
+    · exact hValue _ _ [] _ rfl
     · next m moves =>
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
       have held : heldMoves prm src f pt.pos pt.phase = [m] := held
       split
-      · next two =>
-        rw [gone_of held (leaves.trans two), save_index hs stage]
-        exact hValue _ _ _ _ (by
-          simp only [Option.map_some, ListedItem.names, PartMove.names, PartMove.saved, List.map_map]
-          <;> rfl)
-      · next one =>
-        rw [gone_nil (.inr (leaves.trans (Bool.eq_false_iff.2 one)))]
-        split
+      · exact hValue _ _ [] _ rfl
+      · split
         · next acts _ made =>
           refine made_row ⟨acts, [], ?_, fun h => h.elim, fun hf' => ?_, fun _ h => (by cases h)⟩ no_passes
           · unfold leaving

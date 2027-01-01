@@ -134,10 +134,13 @@ theorem row_good (here : pt.pos ∈ fnPositions f) (w : WF st) (typed : Typed (W
     have sub : ∀ r ty, Clean prm sp src f r ty → Want prm sp src f pt.pos pt.phase r ty := fun _ _ h => h.want _ _
     dsimp only
     split
-    · next es i second stage => exact fun e he => (listEdges_row reads laws hf map here hs stage w typed _ e he).fewer _
+    · next es i second stage =>
+      rw [save_index hs stage]
+      exact fun e he => (listEdges_row reads laws hf map here hs stage w typed _ e he).fewer _
     · next staged =>
       have stage : listStage? prm src f.name s0.stmt pt.phase = none :=
         Option.eq_none_iff_forall_ne_some.2 fun ⟨es, i, second⟩ h => staged es i second h
+      rw [save_index hs stage]
       have held := unstaged_held hs stage
       have leaves := unstaged_leaving hs stage
       split

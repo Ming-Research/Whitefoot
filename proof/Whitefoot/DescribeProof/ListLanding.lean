@@ -39,7 +39,7 @@ structure ListLanding (f : SourceFn) (pt : SourcePt) (xs : List Tree) (i : Nat)
 
 private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc : DeclaredCall σ}
     (caller : pt.caller = none) (stands : stmtAt f.body pt.pos = some t)
-    (scope : rd.names = scopeAt f pt.pos) (listed : listedExpr rd.names xs i second = some e)
+    (listed : listedExpr rd.names xs i second = some e)
     (decl : declaredCall? prm sp src f.name e = some dc)
     (edge : ed ∈ listEdges prm sp src f pt rd fuel xs i second) (called : ed.call = some c) :
     ListLanding f pt xs i ed c := by
@@ -87,7 +87,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
       subst e
       simp only [whole, ↓reduceIte] at edge
       exact finish { rd with names := m.savedNames pt.pos (some i) ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-        (m.savedNames pt.pos (some i)) (.inr ⟨x, m, there, by rw [← scope]; exact whole, rfl⟩) edge
+        [] (.inl rfl) edge
 
 /-- The phase used by listedValues is the one that evaluates the call.
 An odd phase has a preceding move, and the first element starts at zero. -/
@@ -150,7 +150,7 @@ theorem stage_call_lands (caller : pt.caller = none) (stands : stmtAt f.body pt.
   obtain ⟨e, dc, listed, decl, _⟩ := (symEdges_stage stands stage edge).2.1 c called
   unfold symEdgesOf at edge
   simp only [stands, stage] at edge
-  have land := list_edge_lands caller stands rfl listed decl edge called
+  have land := list_edge_lands caller stands listed decl edge called
   refine ⟨land, fun live source => ?_⟩
   obtain ⟨_, rfl, _⟩ := stage_facts stage
   obtain ⟨x, there, declared⟩ := original
