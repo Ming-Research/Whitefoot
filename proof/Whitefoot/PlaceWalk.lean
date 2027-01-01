@@ -255,11 +255,11 @@ theorem Adds.step {q r : ResolvedPlace} {s : StepR String} {os more : List SiteO
   obtain ⟨place, off, cur⟩ := h
   refine ⟨?_, ?_, ?_⟩
   · rw [place]
-    cases q.current <;> simp [ResolvedPlace.step]
+    cases now : q.current <;> simp [ResolvedPlace.step, now]
   · rw [off]
     simp [ResolvedPlace.step]
   · rw [cur]
-    cases q.current <;> simp [ResolvedPlace.step]
+    cases now : q.current <;> simp [ResolvedPlace.step, now]
 
 /-- From a selection `x` the row goes on from the place that the steps added
 to `q` select, whatever valuation has the numbers it read. -/
@@ -270,7 +270,7 @@ structure Found (get : Place → Option Held) (act : ActId) (row : Row Q) (k : K
   goes : Goes get (k kp)
   adds : Adds q r added os
   count : ks.length = os.length
-  values : ∀ i o n, os[i]? = some o → ks[i]? = some n → Valued get act o n
+  values : ∀ (i : Nat) (o : SiteOffset) (n : Nat), os[i]? = some o → ks[i]? = some n → Valued get act o n
   walk : ∀ v, Numbers v q.offsets.length ks → Walk v x added (.one kp.place) ds
   reads : ∀ d ∈ ps, Names act os d
 
@@ -366,7 +366,8 @@ private theorem range_kids {s lo hi : Tree} (ends : rangeEnds? s = some (lo, hi)
     split at ends
     · rename_i pr x b found
       cases ends
-      exact ⟨o, more, kids, List.any_eq_true.mpr ⟨_, List.mem_of_find?_eq_some found, List.find?_some found⟩⟩
+      have named := List.find?_some found
+      exact ⟨o, more, kids, List.any_eq_true.mpr ⟨_, List.mem_of_find?_eq_some found, named⟩⟩
     · cases ends
   · cases ends
 
@@ -379,7 +380,7 @@ private theorem range_row {s lo hi : Tree} (ends : rangeEnds? s = some (lo, hi))
   simp only [kids]
   cases lo <;> rcases more with _ | ⟨_ | _, _ | ⟨_ | _, _ | ⟨_, _⟩⟩⟩ <;>
     first
-      | exact absurd tail (by simp [hasNode, Tree.prod])
+      | (exfalso; revert tail; simp [hasNode, Tree.prod]; done)
       | simp only [tail, ↓reduceIte]
 
 /-- What the reading resolves of a step with a range. -/
@@ -425,7 +426,7 @@ private def Elements (Q : Type) (get : Place → Option Held) (c : FnReads) (p :
 private def Ranges (Q : Type) (get : Place → Option Held) (c : FnReads) (p : SPos) (act : ActId) (entry : Bool)
     (fuel : Nat) : Prop :=
   ∀ (base : Held) (x : Sel) (q r : ResolvedPlace) (s : Tree) (rest : List Tree) (k : KeyedPlace → Row Q),
-    Holds base x → (∀ b es keys, base = .range b es keys → b.keyed = false) →
+    ReferenceSelection.Holds base x → (∀ b es keys, base = .range b es keys → b.keyed = false) →
     c.selectSteps p entry q (s :: rest) = some r → Agrees c q.ty (s :: rest) →
     Goes get (withRangeStep c.prm c.src act (scopeAt c.f p) fuel base s rest k) →
     Finds get act (withRangeStep c.prm c.src act (scopeAt c.f p) fuel base s rest k) k x q r
@@ -482,7 +483,6 @@ private theorem steps_succ {n : Nat} (steps_ : Steps Q get c p act entry n) (ran
         rw [row] at go ⊢
         obtain ⟨h, ps, seen, rest_, value, names⟩ := atom_seen offset go
         revert seen rest_ value
-        dsimp only
         split
         · rename_i i
           cases sub : c.prm.subscript c.src s with
@@ -537,7 +537,6 @@ private theorem elements_succ {n : Nat} (steps_ : Steps Q get c p act entry n) :
           rw [row] at go ⊢
           obtain ⟨h, ps, seen, rest_, value, names⟩ := atom_seen offset go
           revert seen rest_ value
-          dsimp only
           split
           · rename_i m
             cases at_ : es[m.toNat]? with
@@ -594,7 +593,6 @@ private theorem ranges_succ {n : Nat} (elements : Elements Q get c p act entry n
           rw [List.mem_singleton.mp m]; exact List.mem_cons_of_mem _ List.mem_cons_self
     clear seen seen'
     revert lower go upper all
-    dsimp only
     unfold withRun
     split
     · rename_i i j
@@ -662,7 +660,7 @@ inductive Begins (get : Place → Option Held) (c : FnReads) (p : SPos) (act : A
   | direct (r : String) (ty : Option MT) (no : through? c.f p t = none) :
       Begins get c p act t target { place := ⟨.binding r, []⟩, ty } (.one (Place.binding act r)) []
   | referent (r : String) (q : TargetPlace) (ty : Option MT) (h : Held) (x : Sel) (by_ : through? c.f p t = some r)
-      (is : target = some q) (got : get (Place.binding act r) = some h) (held : Holds h x) :
+      (is : target = some q) (got : get (Place.binding act r) = some h) (held : ReferenceSelection.Holds h x) :
       Begins get c p act t target { toTargetPlace := q, ty } x [Place.binding act r]
 
 /-- **The walk of a place.** A row that evaluates the place and does not stop
@@ -696,7 +694,7 @@ theorem place_walk {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
         cases read
         have no : through? c.f p t = none := by simp [through?, kids]
         exact ⟨_, _, [], _, .direct b (c.tys.lookup b) no, .refl _,
-          (all_steps n).1 _ _ _ [] k (by rw [FnReads.selectSteps]) trivial go⟩
+          (all_steps (entry := entry) n).1 _ _ _ [] k (by rw [FnReads.selectSteps]) trivial go⟩
       | cons s rest =>
         dsimp only at read said
         by_cases step : isReferentStep s = true
@@ -715,7 +713,7 @@ theorem place_walk {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
               · cases step
             have row' : withSteps c.prm c.src act (scopeAt c.f p) (n + 1) { place := Place.binding act b } (s :: rest) k =
                 .read (Place.binding act b) fun h =>
-                  match h, rest with
+                  match (generalizing := false) h, rest with
                   | .ref _ _, _ =>
                     match derefStep h .whole with
                     | some (.inl q) =>
@@ -744,7 +742,6 @@ theorem place_walk {t : Tree} {target : Option TargetPlace} {r : ResolvedPlace}
                 dsimp only at go
                 refine ⟨_, _, _, _, .referent b q (referentTy c.tys b) _ (.elems d es) by_ is got rfl,
                   .read got (.refl _), ?_⟩
-                dsimp only
                 by_cases ranged : hasNode s'.kids "range_tail" = true
                 · rw [ite_eq_left ranged] at go ⊢
                   exact (all_steps n).2.2 _ _ _ _ _ _ _ rfl
