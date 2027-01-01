@@ -147,6 +147,81 @@ theorem headerBindingAllowed {s : Store} {r : StrandReach} {base : ActId} {x : S
       exact get)
   exact reads.allowed x List.mem_cons_self
 
+/-- Every name in the projected preparation is available at the
+reaching activation. Read them in the order of the projected row. -/
+private theorem finishHeaderRefs {s : Store} {u : StrandReach} {base : ActId}
+    {names : List String} (straight : u.redirect = []) (live : base ∈ s.acts)
+    (bound : ∀ x ∈ names, ∃ v, s.get? (Place.binding base x) = some v)
+    (next : List (String × Held) → SourcePt) (before : List RowEvent) :
+    ∃ es dest, execRow u (readRefs (fun _ => base) names [] fun refs =>
+      .finish (.goto (next refs))) s before = .ok s es (.goto dest) := by
+  let value := fun x => (s.get? (Place.binding base x)).getD (.owned (.int 64 false 0))
+  have reads : SavedReads u s (fun _ => base) names value := by
+    apply SavedReads.ofBindings straight (fun _ _ => live)
+    intro x hx
+    obtain ⟨v, got⟩ := bound x hx
+    change s.get? (Place.binding base x) = some (value x)
+    rw [show value x = v by simp [value, got]]
+    exact got
+  exact ⟨_, _, reads.run next [] before⟩
+
+/-- A completed physical header supplies both words and, only on the
+nonempty branch, every name the projected preparation will read. -/
+theorem projectHeaderReads {P : Type} {b q : Machine P} {r u : StrandReach}
+    {home : String → ActId} {base : ActId} {i top : String}
+    {names kept : List String} {next done : Int → Int → List (String × Held) → SourcePt}
+    {leave exit dest : SourcePt} {t : Store} {after : List RowEvent}
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (mapped : ∀ x, (holderRead r home x).place.renamed (viewNames m.running) =
+      Place.binding base x)
+    (straight : u.redirect = []) (live : base ∈ q.store.acts)
+    (part : kept ⊆ names)
+    (ran : execRow r (headerReads (Place.binding (home i) i) (Place.binding (home top) top)
+      home names next leave) m.store [] = .ok t after (.goto dest)) :
+    ∃ es target, execRow u (headerReads (Place.binding base i) (Place.binding base top)
+      (fun _ => base) kept done exit) q.store [] = .ok q.store es (.goto target) := by
+  have transfer (x : String) (v : Held) (get : m.store.get? (holderRead r home x).place = some v) :
+      q.store.get? (Place.binding base x) = some (v.renamed (viewNames m.running)) := by
+    rw [← mapped x]
+    exact headerGet view carry get
+  rw [headerReads, execRow] at ran
+  split at ran
+  · rename_i v _ low
+    rw [execRow] at ran
+    split at ran
+    · rename_i w _ high
+      split at ran
+      · rename_i lo hi
+        have first := transfer i _ low
+        have second := transfer top _ high
+        have allowed := headerBindingAllowed straight live first
+        have valid := headerBindingAllowed straight live second
+        rw [holderRead, straight] at allowed valid
+        change q.store.get? (Place.binding base i) = some (.owned (.int 64 false lo)) at first
+        change q.store.get? (Place.binding base top) = some (.owned (.int 64 false hi)) at second
+        have lowRead : q.store.get? ((Place.binding base i).redirectBy []) = _ := first
+        have highRead : q.store.get? ((Place.binding base top).redirectBy []) = _ := second
+        simp only [headerReads, execRow, straight, allowed, valid, lowRead, highRead]
+        split at ran
+        · rename_i lt
+          rw [ite_eq_left lt]
+          obtain ⟨vs, _, keys, gets⟩ := prepared ran
+          refine finishHeaderRefs straight live ?_ _ _
+          intro x mem
+          have hx := part mem
+          rw [← keys] at hx
+          obtain ⟨⟨y, h⟩, entry, eq⟩ := List.mem_map.mp hx
+          change y = x at eq
+          subst y
+          exact ⟨_, transfer x h (gets x h entry)⟩
+        · rename_i ge
+          simp [ge, execRow]
+      · cases ran
+    · cases ran
+  · cases ran
+
+#print axioms projectHeaderReads
+
 private theorem wordBack {T : Type} {tc : TypeCells T} {v : Held} {g : Root → Root}
     (fit : Kind.admitsAt tc (some (.value tc.word)) (v.renamed g)) :
     Kind.admitsAt tc (some (.value tc.word)) v := by

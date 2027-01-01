@@ -331,8 +331,8 @@ theorem headerStoresOnEdge (d : RowPart C P T) {out : Store} {es : List RowEvent
 #print axioms headerStoresOnEdge
 
 /-- Recover the node and its original tape at an earlier header edge.
-Only the projected header has taken a step. The subsequent launch may
-still be pending on the physical strand. -/
+The physical header has reached its destination. The subsequent
+launch need not have executed. -/
 theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {started : Started SiteCode}
     {env : Env} {s : StrandId}
     {nodes : SourcePt → Option (Nat × Nat)} {fns : Prog T K}
@@ -340,11 +340,12 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     {f : Frame SourcePt} {st : Strand SourcePt} {m : Machine SourcePt} {b : Machine P}
     {k : InOrder.Kept} {control : Control SourcePt → Control P}
     {next : Int → Int → List (String × Held) → SourcePt} {leave : SourcePt}
-    {home : String → ActId} {names : List String} (physical : Valuation)
+    {names : List String} (physical : Valuation)
     {q : Machine P} {z : Strand P} {g : Frame P} {out : Store}
-    {es : List RowEvent} {ctl : Control P}
+    {after : List RowEvent} {dest : SourcePt}
     (reached : S.Reached q) (running : S.Running q s z g)
-    (ran : execRow z.reach (Code.rowAt S.code g.point g.act) q.store [] = .ok out es ctl)
+    (actual : execRow st.reach (Code.rowAt started f.point f.act) m.store [] =
+      .ok out after (.goto dest))
     (typed : SourceTyped x started.code S.tc S.pr S.prog nodes fns site)
     (same : S.nodeOf g.point = nodes f.point)
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ started.code.hasMember w = true)
@@ -352,7 +353,8 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     (loop : started.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
     (projected : Code.rowAt S.code g.point g.act = InOrder.row control
       (headerReads (Place.binding g.act (loopBinder pi.stmt f.point.pos))
-        (Place.binding g.act (hiddenName "upper" f.point.pos)) home names next leave))
+        (Place.binding g.act (hiddenName "upper" f.point.pos)) (fun _ => g.act) names next leave))
+    (part : names ⊆ usedRefs fn [f.point.pos])
     (expand : ∀ (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool)
       (a : AState T) (node : Node T), ∃ widths,
         expandBlocks (nodeTape sourceWidths c runs a node) widths = some (nodeTape kw c runs a node))
@@ -373,6 +375,26 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
       nodeAt? S.tc S.prog S.pr n j = some (c, a, node) ∧
       RowAnswers S.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key c (x.runs n) a node) m.store := by
+  have mapped := (headerPlacesAtTop accepts sitesFormed texts once run).2
+  rw [act] at mapped
+  obtain ⟨_, _, physicalRow⟩ := headerLocations f.act (noHeaderLaunch role phase) role body phase loop info
+  change execRow st.reach (started.code.rowAt f.point f.act) m.store [] = _ at actual
+  rw [physicalRow] at actual
+  have found := running.2.2.1
+  obtain ⟨_, stack⟩ := running.2.2.2.2.2
+  have red : z.redirect = [] :=
+    ((reached_strands reached.1 reached.2.2.1).2.2 z (List.mem_of_find?_eq_some found)).redirect
+  have straight : z.reach.redirect = [] := by
+    unfold Strand.reach
+    split <;> exact red
+  have live : g.act ∈ q.store.acts :=
+    reached.2.2.1.frameLive (f := g) found (by rw [stack]; exact List.mem_cons_self)
+  obtain ⟨es, target, done⟩ := projectHeaderReads (done := next) (exit := leave)
+    view carry mapped straight live part actual
+  have ran : execRow z.reach (Code.rowAt S.code g.point g.act) q.store [] =
+      .ok q.store es (control (.goto target)) := by
+    rw [projected, InOrder.exec, done]
+    rfl
   have edge := ran
   rw [projected] at edge
   have reads := headerEdgeReads edge
