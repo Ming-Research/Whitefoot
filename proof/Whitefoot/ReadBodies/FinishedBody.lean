@@ -41,42 +41,45 @@ theorem final_last {b : Body Ty} {atoms : List (Sym × SPos × Nat × Tree)} {m 
 
 theorem fresh_empty : ({} : Made Ty).Fresh := fun _ mem => by cases mem
 
-/-- The points a loop reads one after another. -/
+/-- The drafts a loop makes, one point after another. -/
 theorem forIn_reads [DecidableEq Ty] {E S : Type} {inp : Inputs Ty} {f : SourceFn} {types : BodyTypes Ty} {made : S → Made Ty}
     {drafts : S → Drafts Ty} {body : BodyPt → S → Except E (ForInStep S)}
     (turn : ∀ p s r, body p s = .ok r → ∃ s', r = .yield s' ∧ readPoint inp f types p (made s) = .ok (made s') ∧
       drafts s' = drafts s ++ [(p, (made s').done)]) :
     ∀ (l : List BodyPt) (s s' : S), (forIn l s body : Except E S) = .ok s' →
-      Grown (made s) (made s') ∧ (∀ d ∈ drafts s, d ∈ drafts s') ∧
-      ∀ p ∈ l, ∃ m m', readPoint inp f types p m = .ok m' ∧ Grown (made s) m ∧ Grown m' (made s') ∧
-        (p, m'.done) ∈ drafts s'
+      Grown (made s) (made s') ∧
+      ∀ d ∈ drafts s', d ∈ drafts s ∨ ∃ m m', readPoint inp f types d.1 m = .ok m' ∧ Grown (made s) m ∧
+        Grown m' (made s') ∧ d.2 = m'.done
   | [], s, s', h => by
     rw [List.forIn_nil] at h
     cases h
-    exact ⟨.refl _, fun _ mem => mem, fun _ mem => by cases mem⟩
+    exact ⟨.refl _, fun _ mem => .inl mem⟩
   | p :: l, s, s', h => by
     rw [List.forIn_cons] at h
     obtain ⟨r, one, two⟩ := success h
     obtain ⟨s₁, rfl, read, more⟩ := turn p s r one
-    obtain ⟨later, kept, rest⟩ := forIn_reads turn l s₁ s' two
+    obtain ⟨later, rest⟩ := forIn_reads turn l s₁ s' two
     have grown := readPoint_grown read
-    refine ⟨grown.trans later, fun d mem => kept d (by rw [more]; exact List.mem_append_left _ mem), fun q mem => ?_⟩
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact ⟨_, _, read, .refl _, later, kept _ (by rw [more]; exact List.mem_append_right _ (List.mem_singleton.2 rfl))⟩
-    · obtain ⟨m, m', read', from_, to, there⟩ := rest q mem
-      exact ⟨m, m', read', grown.trans from_, to, there⟩
+    refine ⟨grown.trans later, fun d mem => ?_⟩
+    rcases rest d mem with old | ⟨m, m', read', from_, to, there⟩
+    · rw [more] at old
+      rcases List.mem_append.1 old with old | new_
+      · exact .inl old
+      · rw [List.mem_singleton.1 new_]
+        exact .inr ⟨_, _, read, .refl _, later, rfl⟩
+    · exact .inr ⟨m, m', read', grown.trans from_, to, there⟩
 
-/-- **Each point of a body that is read has a reading that describes the
+/-- **Each draft of a body that is read has a reading that describes the
 body.** The reading starts from what earlier points recorded, and the body's
 nodes are numbered from its drafts. -/
 theorem readBody_final [DecidableEq Ty] {inp : Inputs Ty} {f : SourceFn} {place : Placing Ty} {part : ReadBody Ty}
     (read : readBody inp f place = .ok part) :
-    ∃ types, inp.types f.name = some types ∧ ∃ (points : List BodyPt) (drafts placed : Drafts Ty)
+    ∃ types, inp.types f.name = some types ∧ ∃ (drafts placed : Drafts Ty)
       (sig : Body Ty) (kept : ReadBody Ty) (last : Made Ty), place f drafts = .ok placed ∧
       number inp.appliesRow f sig placed last = .ok kept ∧
       number inp.appliesRow f sig (kept.returnsAtOnce placed) last = .ok part ∧
-      ∀ p ∈ points, ∃ m m', readPoint inp f types p m = .ok m' ∧ m.Fresh ∧ Final part.body part.captures m' ∧
-        (p, m'.done) ∈ drafts := by
+      ∀ d ∈ drafts, ∃ m m', readPoint inp f types d.1 m = .ok m' ∧ m.Fresh ∧ Final part.body part.captures m' ∧
+        d.2 = m'.done := by
   unfold readBody at read
   dsimp only at read
   split at read
@@ -91,14 +94,15 @@ theorem readBody_final [DecidableEq Ty] {inp : Inputs Ty} {f : SourceFn} {place 
       obtain ⟨placed, puts, read⟩ := success read
       obtain ⟨kept, first, read⟩ := success read
       obtain ⟨offsets, syms, captures⟩ := number_records (mapped_ok read)
-      obtain ⟨_, _, each⟩ := forIn_reads (inp := inp) (f := f) (types := types) (made := (·.1)) (drafts := (·.2))
+      obtain ⟨_, each⟩ := forIn_reads (inp := inp) (f := f) (types := types) (made := (·.1)) (drafts := (·.2))
         (fun p s r turn => by
           obtain ⟨m', one, turn⟩ := success turn
           cases turn
           exact ⟨_, rfl, mapped_ok one, rfl⟩) _ _ _ loop
-      refine ⟨_, last.2, placed, _, kept, last.1, mapped_ok puts, mapped_ok first, mapped_ok read, fun p mem => ?_⟩
-      obtain ⟨m, m', here, from_, to, there⟩ := each p mem
-      exact ⟨m, m', here, fresh_empty.grown from_, (final_last offsets syms captures).before to, there⟩
+      refine ⟨last.2, placed, _, kept, last.1, mapped_ok puts, mapped_ok first, mapped_ok read, fun d mem => ?_⟩
+      rcases each d mem with none_ | ⟨m, m', here, from_, to, there⟩
+      · cases none_
+      · exact ⟨m, m', here, fresh_empty.grown from_, (final_last offsets syms captures).before to, there⟩
     · cases read
   · cases read
 

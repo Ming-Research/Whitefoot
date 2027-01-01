@@ -25,6 +25,7 @@ declares. -/
 def DeclaredRelease (tc : TypeCells Ty) (b : Body Ty) (act : ActId) (e : Place × (Owned → List ObjId)) : Prop :=
   ∃ x t, b.decl? x = some (t, .own) ∧ e = (Place.binding act x, releaseWalk tc t)
 
+omit [DecidableEq Ty] in
 theorem edgeReleases_declared {b : Body Ty} {s : AState Ty} {scopes : List (List String)} {x : String} {t : Ty}
     (mem : (x, t) ∈ edgeReleases b s scopes) : b.decl? x = some (t, .own) := by
   obtain ⟨sc, _, mem⟩ := List.mem_flatMap.1 mem
@@ -44,8 +45,8 @@ theorem ReadBodies.release_declared {r : ReadBodies Ty} {tc : TypeCells Ty} {prm
     (mem : e ∈ (r.params tc prm).release pt act gone) :
     ∃ b js, r.askedNodes pt = some (b, js) ∧ DeclaredRelease tc b.body act e := by
   change e ∈ (edgeReleasesFor tc (r.edge pt gone).1 (r.edge pt gone).2.1 (r.edge pt gone).2.2 act).2 at mem
-  obtain ⟨⟨x, t⟩, mem, rfl⟩ := List.mem_map.1 mem
-  have decl := edgeReleases_declared mem
+  obtain ⟨⟨x, t⟩, listed, rfl⟩ := List.mem_map.1 mem
+  have decl := edgeReleases_declared listed
   unfold ReadBodies.edge at decl
   split at decl
   · cases decl
@@ -70,7 +71,7 @@ theorem ReadBodies.asked_body {r : ReadBodies Ty} {pt : SourcePt} {b : ReadBody 
   unfold ReadBodies.askedNodes at asked
   split at asked
   · rcases Option.or_eq_some_iff.1 asked with got | ⟨_, got⟩
-    · exact one got
+    · exact one (q := { pt with phase := afterPartMove }) got
     · exact one got
   · exact one asked
 
@@ -93,6 +94,7 @@ theorem binding_selects {tc : TypeCells Ty} {val : Valuation} {store : Store} {a
     (h : concretizesB tc val store act (bindingLoc x) q = true) : q = Place.binding act x :=
   List.mem_singleton.1 (List.contains_iff_mem.1 h)
 
+omit [DecidableEq Ty] in
 /-- The walks agree as functions where the releases of the row and those of
 the node are of the same place only at the same walk. -/
 theorem walks_agree {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId} {ls : List (Loc Ty × Ty)}
@@ -127,7 +129,7 @@ the node's release. -/
 theorem walk_ends {tc : TypeCells Ty} (law : LawfulCells tc) {t : Ty} {w : Owned → List ObjId} {v : Owned}
     (walk : w = releaseWalk tc t) (fits : fitsTy tc t v = true) : (w v).Perm v.handles := by
   rw [walk]
-  exact releaseWalk_perm law fits
+  exact ReleaseWalks.releaseWalk_perm law fits
 
 #print axioms ReadBodies.release_declared
 #print axioms declared_walks
