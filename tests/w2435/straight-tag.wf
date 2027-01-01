@@ -1,0 +1,16 @@
+fn work(cell: &Option<u64>) -> result: unit writes(cell) {
+  match &cell^ {
+    None() => {
+      return unit;
+    }
+    Some(value: inner) => {
+      set inner^ = 41_u64;
+      invariant held: cell^ is Some;
+    }
+  }
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}

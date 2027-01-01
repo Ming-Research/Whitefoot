@@ -688,7 +688,7 @@ theorem searchNear_eq {test : Int → Bool} (hm : ∀ c d, c ≤ d → test c = 
 def supNear (rs : RelSetting) : List Rel → Term → Option Int :=
   supWith rs fun fs F => searchNear (fun c => contra rs (atLeastNext F c :: fs))
 
-@[csimp] theorem sup_eq_near : @sup = @supNear := by
+theorem sup_eq_near : @sup = @supNear := by
   funext rs
   unfold sup supNear
   apply congrArg (supWith rs)

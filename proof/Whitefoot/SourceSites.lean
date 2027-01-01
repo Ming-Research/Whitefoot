@@ -304,7 +304,7 @@ def sitePermittedLater (prm : RowParams) (src : Source) (s : SourceSite) : Bool 
             v.permits J && rest J
   | none => false
 
-@[csimp] theorem sitePermitted_eq_later : @sitePermitted = @sitePermittedLater := by
+theorem sitePermitted_eq_later : @sitePermitted = @sitePermittedLater := by
   funext prm src s
   unfold sitePermitted sitePermittedLater
   rw [SourceSite.members_later]

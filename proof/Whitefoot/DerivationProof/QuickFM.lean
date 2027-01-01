@@ -327,7 +327,7 @@ def theoryCanonQuick (reads : List Read) (ls : List Lit) : Bool :=
       | .le e => some (strictRow sol ls e)
       | _ => none))
 
-@[csimp] theorem theoryCanon_eq_quick : @theoryCanon = @theoryCanonQuick := by
+theorem theoryCanon_eq_quick : @theoryCanon = @theoryCanonQuick := by
   funext reads ls
   simp only [theoryCanon, theoryCanonQuick, FM.fmQuick_eq]
   rfl

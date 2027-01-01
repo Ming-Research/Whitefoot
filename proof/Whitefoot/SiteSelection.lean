@@ -219,7 +219,7 @@ def sitesOfTable (prm : RowParams) (src : Source) : List SourceSite :=
   (src.fns.filterMap fun f => src.fn? f.name).flatMap fun f =>
     sitesIn permitted prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
 
-@[csimp] theorem sitesOf_eq_table : @sitesOf = @sitesOfTable := by
+theorem sitesOf_eq_table : @sitesOf = @sitesOfTable := by
   funext prm src
   unfold sitesOfTable
   rw [tabledAnswers_direct, sitePermittedBy_direct]
