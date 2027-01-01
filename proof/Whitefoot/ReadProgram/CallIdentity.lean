@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReadProgram.CallTokens
+public import Whitefoot.ReadProgram.CallKeys
 public import Whitefoot.ReadProgram.RecordOrigins
 
 /-! # Identifying a written call by a token of its callee -/
@@ -94,5 +94,93 @@ theorem call_identity {d n m : Tree} {a b : Tok} {fuel : Nat}
         (subtree_token ry second.token) same
       subst y
       exact ih ((List.pairwise_flatMap.mp order).1 x hx) lx ry
+
+private theorem child_order {n k : Tree} (order : n.tokens.Pairwise (fun a b => a.start < b.start))
+    (mem : k ∈ n.kids) : k.tokens.Pairwise (fun a b => a.start < b.start) := by
+  cases n with
+  | leaf => cases mem
+  | node p kids =>
+    change (Tree.tokensList kids).Pairwise _ at order
+    rw [Declarations.flat] at order
+    exact (List.pairwise_flatMap.mp order).1 k mem
+
+theorem declaration_order {src : SourceProgram} {f : Modules.FileId} {d : Modules.DeclView} {n : Tree}
+    (decl : declarationNode (treesOf src .source) f d = some n) :
+    ReadRecords.Good n ∧ n.tokens.Pairwise (fun a b => a.start < b.start) := by
+  unfold declarationNode at decl
+  obtain ⟨tree, hit, picked⟩ := Option.bind_eq_some_iff.mp decl
+  obtain ⟨bs, built⟩ := mem_treesOf (ReadRecords.mem_of_lookup hit)
+  unfold treeOf at built
+  split at built
+  · rename_i _ toks run
+    cases built
+    obtain ⟨items, rfl, every⟩ := L3.SourceRecord.derived_items run
+    have test := List.find?_some picked
+    have named : n.prod ≠ "" := by simpa using (Bool.and_eq_true_iff.mp test).1
+    obtain ⟨item, hi, hn⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some picked)
+    exact ⟨(good_item (every item hi)).1.kid hn named,
+      child_order (child_order (Declarations.starts run) hi) hn⟩
+  · cases built
+
+private theorem call_good {d n : Tree} {fuel : Nat} (good : ReadRecords.Good d)
+    (sub : n ∈ d.all fuel) (kind : n.prod = "call") : ReadRecords.Good n := by
+  induction fuel generalizing d with
+  | zero => cases sub
+  | succ fuel ih =>
+    cases d with
+    | leaf =>
+      simp only [Tree.all, List.mem_singleton] at sub
+      exact sub.symm ▸ good
+    | node p kids =>
+      rw [Tree.all] at sub
+      rcases List.mem_cons.mp sub with rfl | rest
+      · exact good
+      obtain ⟨k, mem, inside⟩ := List.mem_flatMap.mp rest
+      rcases good.below mem with ⟨t, rfl⟩ | valid
+      · cases fuel <;> simp [Tree.all] at inside
+        subst n
+        exact absurd kind (by change "" ≠ "call"; decide)
+      exact ih valid inside
+
+/-- For each linked entry, decoding its token in the caller's original
+declaration recovers a unique call. Its site includes any marker and
+extends through the last argument and closing parenthesis. -/
+theorem outer_written {g : Given} {src : SourceProgram} {i : Modules.Inst} {c : OuterCall}
+    (mem : c ∈ (outerOf (builtOf g src)).calls)
+    (caller : c.caller = (builtOf g src).parts.name i) :
+    let b := builtOf g src
+    ∃ m f d decl n a, Modules.definitionOf b.parts.raw i.fn = some (m,f,d) ∧
+      declarationNode b.parts.trees f d = some decl ∧ n ∈ decl.subtrees ∧
+      ReadRecords.Good n ∧ CalleeAt n a ∧ c.site = nodeSpan f n ∧
+      (b.spread.back c.offset c.offset).2.1 = a.start ∧
+      ∀ other z, other ∈ decl.subtrees → CalleeAt other z →
+        (b.spread.back c.offset c.offset).2.1 = z.start → other = n := by
+  intro b
+  obtain ⟨u, tree, unit, origin⟩ := outer_origin mem
+  obtain ⟨j, m, f, d, pt, w, n, callee, a, t, expanded, inst, defn, _, site, name,
+    picked, child, head, _, _, _, offset, back, _⟩ := origin
+  have named := (Declarations.unit_key unit inst).1
+  have same := name_injective (named.symm.trans (name.symm.trans caller))
+  subst j
+  cases decl : declarationNode (builtOf g src).parts.trees f d with
+  | none =>
+    rw [decl] at picked
+    contradiction
+  | some root =>
+    rw [decl] at picked
+    have sub : n ∈ root.subtrees := List.mem_of_find?_eq_some picked
+    have test := List.find?_some picked
+    obtain ⟨prod, span⟩ := Bool.and_eq_true_iff.mp test
+    obtain ⟨good, order⟩ := declaration_order (src := src) decl
+    have kind : n.prod = "call" := eq_of_beq prod
+    have valid := call_good good sub kind
+    have found := valid.child child
+    have atHead : CalleeAt n a :=
+      ⟨kind, callee, found.mem, found.good, found.prod, List.mem_of_head? head⟩
+    have decoded : (b.spread.back c.offset c.offset).2.1 = a.start := by rw [offset]; exact back
+    refine ⟨m, f, d, root, n, a, defn, decl, sub, valid, atHead,
+      site.trans (eq_of_beq span).symm, decoded, ?_⟩
+    intro other z otherSub otherHead start
+    exact call_identity order otherSub sub otherHead atHead (start.symm.trans decoded)
 
 end Kernel.ReadProgram
