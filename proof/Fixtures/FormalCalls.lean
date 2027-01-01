@@ -86,8 +86,16 @@ def writing (actual : String) : SourceProgram :=
 def closeWith (value : String) : SourceProgram :=
   processBundle ((include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value)
 
-#eval judged "a state's invariant kept" (closeWith "15_u64") []
-#eval judged "a state's invariant broken" (closeWith "31_u64") [("step", "set s^.single.value = 31_u64;")]
+/-- What the state chapter refuses of a program whose atomic statements name
+handles that are not read-only, which its typing says and the reader does not. -/
+def refusedAtomic (src : SourceProgram) : List (String × String) :=
+  (refusalsOf src (handles := some fun prm => { prm with readOnlyTarget := fun _ _ _ => some false })).map fun (why, s) =>
+    (why, (s.map (lineAt src)).getD "nowhere")
+
+#eval demand (if refusedAtomic (closeWith "15_u64") == [] then []
+  else [s!"a state's invariant kept: {refusedAtomic (closeWith "15_u64")}\n"])
+#eval demand (if refusedAtomic (closeWith "31_u64") == [("step", "set s^.single.value = 31_u64;")] then []
+  else [s!"a state's invariant broken: {refusedAtomic (closeWith "31_u64")}\n"])
 
 /-! ## Waiting, guards and made objects [WAIT-3, SHARE-1, SHARE-2] -/
 
@@ -127,6 +135,17 @@ def waits (formal body : String) : SourceProgram := bundle
 #eval context "a start through a formal that does not" (waits "" started) ["WAIT-3"]
 #eval context "an atomic block that calls a formal that waits" (waits " waits" inBlock) ["SHARE-2"]
 #eval context "an atomic block that calls one that does not" (waits "" inBlock) []
+
+#eval show IO Unit from do
+  let b := builtOf given (waits " waits" inBlock)
+  let o := outerOf b
+  let prm := rowInputs b o (selectedOf b)
+  let calls := b.source.fns.flatMap fun f => f.positions.flatMap fun p =>
+    (((stmtAt f.body p).map (·.stmt.own)).getD []).filter (·.prod == "call") |>.map fun c =>
+      (f.name, p, callPath c, (c.kids.find? (·.prod == "callee")).bind (·.tokens.head?) |>.map (·.start),
+        (formalCallee prm f.name c).map fun d => (d.name, d.waits))
+  let inner := b.source.fns.flatMap fun f => f.positions.map fun p => (p, (innerNodes f p).length)
+  throw <| IO.userError s!"PROBE {calls} {o.formals.map fun c => (c.caller, c.offset, c.formal, c.target)} {inner} {(atomicStmtsOf prm b.source (contextTyping b)).map (·.waitingCalls)} {b.source.fns.map (·.waits)}"
 
 /-- A guard that calls a formal. -/
 def guardedBy (formal actual guard : String) : SourceProgram := bundle
@@ -173,7 +192,8 @@ def hosts : SourceProgram := modules
   "public fn probe(p: &u64) -> result: u64 reads(p) doc \"Asks.\";\n" "" "" ""
 
 #guard (unreadData given hosts).isEmpty
-#eval through "a host function called both ways" hosts []
+#eval judged "a host function called both ways" hosts []
+#guard callVerdicts hosts == some []
 #eval gives "a host function called both ways" hosts 154 (fun _ => .int 64 false 77)
 
 end Kernel.ReadProgram.Fixtures
