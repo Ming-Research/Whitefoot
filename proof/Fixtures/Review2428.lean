@@ -277,7 +277,7 @@ namespace Kernel.ReadProgram.Fixtures.Review2428
 select the same external declaration with opposite argument orders. -/
 def hostProgram (dir : String) : SourceProgram :=
   let root := [dir]
-  let std := Reader.stdDir
+  let std := Modules.Reader.stdDir
   Modules.Fixtures.Forms.inputOf (.graph root) [root, std, std ++ ["a"]]
     [((root, "modules.wfg"), "pkg: [std::a];\n\nentry main = pkg::run;\n"),
      ((root, "module.wfm"), "public fn run() -> result: u64 pure doc \"Runs.\";\n"),
@@ -296,7 +296,7 @@ def hostTrace (dir : String) : Bool := Id.run do
   let calls := m.trace.toList.filterMap fun e => match e.kind with
     | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
     | _ => none
-  let host : Modules.Inst := ⟨.decl ⟨Reader.stdDir, ["a"]⟩ "probe", [], []⟩
+  let host : Modules.Inst := ⟨.decl ⟨Modules.Reader.stdDir, ["a"]⟩ "probe", [], []⟩
   let key := String.ofList ('@' :: ReadRecords.instanceChars host [])
   return calls == [(key, [word 3, word 7], 0, .owned (word 11), []),
                    (key, [word 7, word 3], 1, .owned (word 19), [])]
