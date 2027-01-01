@@ -39,7 +39,6 @@ theorem undrawn_adds (fuel : Nat) (dropped : List (SPt × Nat)) :
   | zero => exact .refl _ _
   | succ fuel ih =>
     rw [undrawn]
-    dsimp only
     split
     · exact .refl _ _
     · exact (round_adds (fn := fn) (m := m) (c := c) dropped).trans (ih _)
@@ -99,7 +98,7 @@ theorem without_into (c : SrcCode σ) (final : List (SPt × Nat)) (p : SPt) :
     cases i with
     | header e acts h => exact cut_all fun _ _ => rfl
     | _ => rfl
-  · exact find_mapped (cut final p) _ (fun _ => rfl) (fun i => by cases i <;> rfl) rfl c.table
+  · exact find_mapped (cut final p) (fun x => (x.1, cut final x.1 x.2)) (fun _ => rfl) (fun _ => rfl) rfl c.table
 
 theorem without_order (c : SrcCode σ) (final : List (SPt × Nat)) : (c.without final).order = c.order := by
   unfold SrcCode.without
@@ -158,7 +157,8 @@ theorem base_into {derives : SiteState src → Obligation → Bool} {states : Li
       dsimp only at kept ⊢
       have none_ := List.eq_nil_iff_forall_not_mem.mp
         (List.append_cancel_left (kept.trans (List.append_nil final).symm))
-      refine congrArg (fun xs => Into.header e acts { h with invariants := List.map (·.1) xs })
+      refine congrArg (fun xs : List (HeaderInvariant × Nat) =>
+          Into.header e acts { h with invariants := xs.map (·.1) })
         (List.filter_congr fun x mem => ?_)
       obtain ⟨inv, k⟩ := x
       dsimp only
@@ -326,7 +326,7 @@ theorem unscaled_agree (none_ : scaledCode c = false) : ProductsAgree src fn m c
     rw [cert] at one
     exact Bool.eq_false_iff.mpr one
   unfold walkMade
-  rw [none_]
+  rw [none_, ite_eq_right Bool.false_ne_true]
   unfold siteDerivationFor
   dsimp only
   split
@@ -342,6 +342,70 @@ theorem walk_snoc : siteHeaderWalk src fn m c final (before ++ [p]) =
   rw [List.foldl_append]
   rfl
 
+private theorem walker_some {s : HeaderWalkState src} {into : Into (siteStateSetting src) SPt}
+    {lost : List (SPt × Nat)} {st : SiteState src}
+    (base : headerBase (src := src) fn m (siteDerivationFor src c) s.1 s.2.2 p (SymCode.into c p) = (into, lost))
+    (made : siteTransfer (derivesWith src (walkMade c s.1 s.2.1 into)) (fun q => s.1.lookup q) into = some st) :
+    (headerWalker src fn m c s p).1 = (p, st) :: s.1 := by
+  obtain ⟨states, available, failed⟩ := s
+  dsimp only at base made
+  simp only [headerWalker]
+  rw [base]
+  dsimp only
+  split
+  · rename_i found
+    rw [Option.some.inj (found.symm.trans made)]
+  · rename_i found
+    exact nomatch found.symm.trans made
+
+private theorem walker_none {s : HeaderWalkState src} {into : Into (siteStateSetting src) SPt}
+    {lost : List (SPt × Nat)}
+    (base : headerBase (src := src) fn m (siteDerivationFor src c) s.1 s.2.2 p (SymCode.into c p) = (into, lost))
+    (made : siteTransfer (derivesWith src (walkMade c s.1 s.2.1 into)) (fun q => s.1.lookup q) into = none) :
+    (headerWalker src fn m c s p).1 = s.1 := by
+  obtain ⟨states, available, failed⟩ := s
+  dsimp only at base made
+  simp only [headerWalker]
+  rw [base]
+  dsimp only
+  split
+  · rename_i found
+    exact nomatch found.symm.trans made
+  · rfl
+
+private theorem step_same (s : HeaderWalkState src) (mine : ∀ x ∈ final, m.holds fn x.1 = true)
+    (failed : s.2.2 = final)
+    (next : (headerBase (src := src) fn m (siteDerivationFor src c) s.1 final p (SymCode.into c p)).2 = final)
+    (here : ∀ q acts inv site st steps, SymCode.into (c.without final) p = .invariant q acts inv site →
+      s.1.lookup q = some st → inv.certificate = some steps →
+      derivesWith src (walkMade c s.1 s.2.1 (.invariant q acts inv site)) (siteActs st acts)
+          (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
+        siteDerivationFor src (c.without final) (siteActs st acts)
+          (.holds .localInvariant 0 (.rel inv.rel) (some steps))) :
+    (headerWalker src fn m c s p).1 = add (c.without final) (siteDerivationFor src (c.without final)) s.1 p := by
+  have base : headerBase (src := src) fn m (siteDerivationFor src c) s.1 s.2.2 p (SymCode.into c p) =
+      (SymCode.into (c.without final) p, final) := by
+    rw [failed]
+    exact Prod.ext ((base_into mine next).trans (without_into c final p).symm) next
+  have same := transfer_agrees
+    (derive := derivesWith src (walkMade c s.1 s.2.1 (SymCode.into (c.without final) p)))
+    (derive' := siteDerivationFor src (c.without final)) (lookup := fun q => s.1.lookup q)
+    (i := SymCode.into (c.without final) p)
+    (fun st o plain => (with_plain _ st plain).trans (site_plain _ st plain).symm)
+    (fun q acts inv site st steps edge look cert => by
+      rw [edge]
+      exact here q acts inv site st steps edge look cert)
+  cases made : siteTransfer (siteDerivationFor src (c.without final)) (fun q => s.1.lookup q)
+      (SymCode.into (c.without final) p) with
+  | none =>
+    rw [walker_none base (same.trans made)]
+    unfold add
+    rw [made]
+  | some st =>
+    rw [walker_some base (same.trans made)]
+    unfold add
+    rw [made]
+
 private theorem walk_step (stable : underived src fn m c final = final)
     (mine : ∀ x ∈ final, m.holds fn x.1 = true) (agree : ProductsAgree src fn m c final)
     (order : c.order = before ++ p :: after) :
@@ -349,35 +413,8 @@ private theorem walk_step (stable : underived src fn m c final = final)
       add (c.without final) (siteDerivationFor src (c.without final)) (siteHeaderWalk src fn m c final before).1 p := by
   have failed := walk_failed stable order
   have next := walk_failed (before := before ++ [p]) (after := after) stable (order.trans (by simp))
-  have here := fun q acts inv site st steps => agree before p after q acts inv site st steps order
   rw [walk_snoc, failures, failed] at next
-  have into := base_into mine next
-  rw [← without_into] at into
-  generalize siteHeaderWalk src fn m c final before = s at failed next into here ⊢
-  obtain ⟨states, available, lost⟩ := s
-  dsimp only at failed next into here
-  subst lost
-  have pair : headerBase (src := src) fn m (siteDerivationFor src c) states final p (SymCode.into c p) =
-      (SymCode.into (c.without final) p, final) := Prod.ext into next
-  have same := transfer_agrees
-    (derive := derivesWith src (walkMade c states available (SymCode.into (c.without final) p)))
-    (derive' := siteDerivationFor src (c.without final)) (lookup := fun q => states.lookup q)
-    (i := SymCode.into (c.without final) p)
-    (fun st o plain => (with_plain _ st plain).trans (site_plain _ st plain).symm)
-    (fun q acts inv site st steps edge look cert => by
-      rw [edge]
-      exact here q acts inv site st steps edge look cert)
-  unfold headerWalker add
-  dsimp only
-  rw [pair]
-  change (match siteTransfer (derivesWith src (walkMade c states available (SymCode.into (c.without final) p)))
-      (fun q => states.lookup q) (SymCode.into (c.without final) p) with
-    | some st => ((p, st) :: states,
-        (p, walkMade c states available (SymCode.into (c.without final) p)) :: available, final)
-    | none => (states, available, final)).1 = _
-  rw [same]
-  cases siteTransfer (siteDerivationFor src (c.without final)) (fun q => states.lookup q)
-    (SymCode.into (c.without final) p) <;> rfl
+  exact step_same _ mine failed next fun q acts inv site st steps => agree before p after q acts inv site st steps order
 
 /-- The walk over some points makes the states that the table of the code without
 those left out has of them. -/
