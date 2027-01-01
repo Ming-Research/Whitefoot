@@ -31,9 +31,9 @@ An owner that must close a native resource is declared linear and closes through
 - rejected: an agent proposed that the drop of a fieldless opaque struct implicitly close a resource or return quota; the owner rejected it, because an empty ordinary drop cannot hide a write of host state or a must-consume obligation.
 
 ### decision invocation-inputs-carry-no-storage-provider
-The invocation passes no argument or one owned std::process::Inputs and receives one std::process::ExitStatus [PROG-3]. It supplies no storage provider. Source callers use the same ordinary function and contract.
-- replaced: Allowing every ordinary signature was on main. The owner fixed the signature so a program has a defined invocation boundary.
-- rejected: an agent proposed also allowing a unit result to report zero. The owner chose one explicit result for every normal exit.
+Invocation passes no argument or one owned std::process::Inputs and receives one std::process::ExitStatus [PROG-3]. It supplies no storage provider. Source calls use the ordinary contract.
+- replaced: Allowing every ordinary signature was on main; the owner changed it, because the invocation needs a fixed set of inputs and an explicit exit status.
+- rejected: an agent proposed also allowing a unit result to report zero; the owner rejected it, because one explicit result suffices for every normal exit.
 - replaced: A separately branded heap passed through the invocation and allocating call chains was on main; the owner changed it, because the program has one heap that every function reaches without a parameter, so the parameter has no storage capability to convey.
 - replaced: An entry `command fn main` that requests labelled command inputs and cannot be called from source was on main; the owner changed it, because ordinary parameters already express the other invocation values.
 - rejected: an agent proposed an unspellable entry brand; the owner rejected it, because ordinary parameters already express the invocation values, so the entry needs no special source declaration.

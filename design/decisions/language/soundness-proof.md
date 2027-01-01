@@ -996,7 +996,7 @@ A code of the Lean model carries what its entry receives, as it carries its name
 
 ### decision lean-starts-may-hold-shared-objects
 The caller may retain objects when it starts the program, even at a nullary entry. Their handles count from the start. Frozen contents hold no shared handles [SHARE-1].
-- replaced: Allowing arbitrary shared handles as entry arguments was on main. The owner fixed the invocation signature [PROG-3], leaving ordinary calls and caller storage intact.
+- replaced: Allowing arbitrary shared handles as entry arguments was on main; the owner changed it, because the fixed invocation signature [PROG-3] leaves those arguments to ordinary calls.
 - rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
 
 ### decision lean-state-says-where-references-lead
