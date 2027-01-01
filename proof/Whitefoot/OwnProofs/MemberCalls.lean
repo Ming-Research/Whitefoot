@@ -28,7 +28,7 @@ def resumePoint (k : Option (ActId × List (Frame P))) (p : P) : Point P :=
 private theorem checked_resume {b : Body Ty} {fn k : Nat} {node : Node Ty}
     {f : Frame P} {rest : List (Frame P)} {entry args dests resume seen}
     (member : f.readAct ≠ f.act)
-    (read : MemberControl.read b fn n f rest k node (.call entry args dests resume) = some seen) :
+    {checkedStore : Store} (read : MemberControl.read checkedStore b fn n f rest k node (.call entry args dests resume) = some seen) :
     ({ f with point := resume } : Frame P).readAct = f.readAct ∧ (n.memberEnd resume).isSome = true := by
   have different := beq_eq_false_iff_ne.mpr member
   cases dests with
@@ -48,7 +48,7 @@ private theorem checked_resume {b : Body Ty} {fn k : Nat} {node : Node Ty}
 private theorem resume_stack {b : Body Ty} {fn k : Nat} {node : Node Ty}
     {f : Frame P} {rest : List (Frame P)} {entry args dests resume seen}
     (top : speaks n f rest)
-    (read : MemberControl.read b fn n f rest k node (.call entry args dests resume) = some seen)
+    {checkedStore : Store} (read : MemberControl.read checkedStore b fn n f rest k node (.call entry args dests resume) = some seen)
     (ordinary : f.readAct = f.act → ({ f with point := resume } : Frame P).readAct = f.act)
     {g : Frame (Point P)} {gs : List (Frame (Point P))}
     (shape : stack n (f :: rest) = g :: gs) :
@@ -84,7 +84,7 @@ theorem same_call (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (resume : P) (accs : List Access) (eff : List Effect)
     {b : Body Ty} {fn k : Nat} {node : Node Ty} {seen : Control P}
     (top : speaks n f rest)
-    (read : MemberControl.read b fn n f rest k node (.call entry args dests resume) = some seen)
+    {checkedStore : Store} (read : MemberControl.read checkedStore b fn n f rest k node (.call entry args dests resume) = some seen)
     (ordinary : f.readAct = f.act → ({ f with point := resume } : Frame P).readAct = f.act)
     (callee : PointReading.act entry (f.origin, (m.counts f.origin).acts) =
       (f.origin, (m.counts f.origin).acts)) :

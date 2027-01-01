@@ -481,6 +481,7 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     simp only [evAccesses]
     exact .append (.flatMap fun y _ => .append (taken_resolve c a _ a y.2) (.cons (taken_other (by simp)) .nil))
       (writes _ _ (fun _ => rfl) _)
+  | prepareRef _ => exact .cons (taken_other (by simp)) .nil
   | read p =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (taken_valueRead c a _ a p)
