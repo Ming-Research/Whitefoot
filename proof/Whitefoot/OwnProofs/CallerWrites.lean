@@ -348,7 +348,8 @@ theorem owed_apart (h : R.StepFrom m s st m') (lent : CallerAct R ([], 0)) {o : 
         · exact .inl (by rw [kind]; trivial)
         · exact .inr (by rw [kind]; exact ⟨rfl, rfl, rfl⟩)
       · rw [List.mem_singleton.mp he]
-        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
+        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e),
+          fun _ e => (by cases e), fun _ e => (by cases e)⟩
         have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
         cases e
         exact outer reach lent mem (by rw [stack]; exact List.mem_cons_self) x
@@ -552,7 +553,9 @@ private theorem readable {holding : List ObjId} (reach : R.Reached m) {e : Event
     rintro r ⟨x, rfl⟩
     exact reach.2.2.1.root
   exact ⟨fun r ts b kind out => h.1 r ts b kind (reads out), fun a kind ne out => h.2.1 a kind ne (reads out),
-    fun rs kind r hr out => h.2.2.1 rs kind r hr (reads out), fun o kind out => h.2.2.2 o kind (reads out)⟩
+    fun rs kind r hr out => h.2.2.1 rs kind r hr (reads out),
+    fun o kind out => h.2.2.2.1 o kind (reads out),
+    fun b kind r hr out => h.2.2.2.2 b kind r hr (reads out)⟩
 
 /-- Each event of one step is bounded so. -/
 theorem step_bounded (after : R.Reached m') {src : StepSource} (here : R.At m) (goes : R.Goes m src m')

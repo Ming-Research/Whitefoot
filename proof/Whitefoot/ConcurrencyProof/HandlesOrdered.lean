@@ -120,13 +120,13 @@ before the access, by the reads of handles or by the frame's own route. -/
 theorem source_before (g : Premises) (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P}
     {accs prior rest : List Access} {words : List Place}
     (sources : HandleSources (Supported c env V den m' m src.concerns) m st f accs words)
-    (split : accs = prior ++ a :: rest)
+    (deferred : List Root) (split : accs = prior ++ { a with deferred } :: rest)
     (seen : ∀ p, ReadIn prior p → ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧
       m'.trace[l]? = some d ∧ d.kind = .access { kind := .read, place := p })
     (root : a.place.root = .frozen o ∨ a.place.root = .word o)
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) (low : m.trace.size ≤ j)
     (hj : m'.trace[j]? = some e') (kind : e'.kind = .access a) : HappensBefore m'.trace i j := by
-  have here := sources.1 _ _ _ split
+  have here : HandleSource _ _ _ _ prior a.place := sources.1 _ _ _ split
   have links := links_of sources
   have live := live_of_root (here.live root)
   have pick (sel : SelectsHandle (Supported c env V den m' m src.concerns) m.store st f (ReadIn prior) o) :=
@@ -196,7 +196,7 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
     (ran : Ran c m x f callers store evs ctl)
     (made : ∀ kind walk value dest next, ctl ≠ .create kind walk value dest next) :
     ∀ a ∈ RowEvent.accesses evs, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ m'.trace[l]? = some d ∧
-      d.kind = .access a := by
+      d.kind = .access ((rowStamp c m store x f callers ctl).access a) := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨b, es, raw⟩ := stepBy_next (step : stepBy c env m s = some m')
   rw [ReplaySteps.commitOf step raw]
@@ -213,10 +213,12 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
   rename_i store' evs' ctl' row
   cases ran.row.symm.trans row
   dsimp only at raw
-  obtain ⟨es₀, tr₀, kinds⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
+  let stamp := rowStamp c m store x f callers ctl
+  rw [← Machine.afterStampedRow_eq] at raw
+  obtain ⟨es₀, tr₀, kinds⟩ := stamped_lists recs x.id store evs stamp
   obtain ⟨es₁, tr₁, _⟩ := controls made raw
   intro a mem
-  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds ▸ row_seen mem : EvKind.access a ∈ es₀.map (·.kind))
+  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds.symm ▸ row_seen stamp mem : EvKind.access (stamp.access a) ∈ es₀.map (·.kind))
   obtain ⟨q, hq⟩ := List.getElem?_of_mem hd
   refine ⟨m.trace.size + q, d, Nat.le_add_right _ _, ?_, kind⟩
   show b.trace[m.trace.size + q]? = some d
@@ -274,7 +276,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   have taken : StepTaken c env m' m x.id := by
     rw [id]
     exact ⟨t.reach, m', t.step, .refl _⟩
-  have reads {prior : List Access} (all : ∀ b ∈ prior, .access b ∈ before) (q : Place) (h : ReadIn prior q) :
+  have reads {prior : List Access} (all : ReadsIn before prior) (q : Place) (h : ReadIn prior q) :
       ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧
         d.kind = .access { kind := .read, place := q } := seen _ (all _ h)
   have from' := here.src
@@ -283,10 +285,10 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   | idle h =>
     rw [h o] at uses
     cases uses
-  | row ran split all =>
+  | row deferred ran split all =>
     have sources := (t.faithful.layered.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).1
     rw [id] at sources
-    exact source_before g t sources split (reads all) root hi made low hj kind
+    exact source_before g t sources deferred split (reads all) root hi made low hj kind
   | made kind' after =>
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
     obtain rfl := object_root root
@@ -303,7 +305,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
     have sources := t.faithful.layered.2 m x f callers o' h seen' next true reads' taken mem mode frames
       size tested
     rw [id] at sources
-    exact source_before g t sources split (reads sn) root hi made low hj kind
+    exact source_before g t sources a.deferred split (reads sn) root hi made low hj kind
   | @release p walk rest owes =>
     obtain ⟨e₂, mem₂, strand, b, ends⟩ := lifeEnded t.reach x mem p walk (by rw [owes]; exact List.mem_cons_self)
       o root

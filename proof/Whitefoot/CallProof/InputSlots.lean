@@ -190,9 +190,10 @@ theorem written_clear (run : RunTo c env ms p) (rows : RowsClear c env ms p) (lt
     fun h => named_clear run rows le (fun _ _ => InputReach.ownPlaces_places) h
   cases why with
   | @row f fs store evs ctl ran at_ =>
+    obtain ⟨raw, atRaw, rfl⟩ := Option.map_eq_some_iff.mp at_
     exact (rows t lt s y f store evs ctl
-      ⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩ ran.row).1 a
-        (List.mem_of_getElem? at_)
+      ⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩ ran.row).1 raw
+        (List.mem_of_getElem? atRaw)
   | @control f fs store evs ctl ran made _ =>
     have clear := (rows t lt s y f store evs ctl
       ⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩ ran.row).2
