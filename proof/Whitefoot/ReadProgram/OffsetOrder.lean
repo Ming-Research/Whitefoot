@@ -17,7 +17,13 @@ private theorem move_not_literal (t : Tok) (move : t.text = "move") :
   obtain ⟨shape, text, start, stop⟩ := t
   change text = "move" at move
   subst text
-  cases shape <;> rfl
+  cases shape <;> try rfl
+  case num =>
+    change (numericShape "move").isSome = false
+    decide +kernel
+  case chr =>
+    change (charShape "move").isSome = false
+    decide +kernel
 
 private theorem literal_offset {a : Tree} {t : Tok} (good : Good a) (kind : a.prod = "atom")
     (hit : leaf? a .literal = some t) : a.kids = [.leaf t] := by
@@ -82,7 +88,7 @@ private theorem offset_kind {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW}
           have test := List.all_eq_true.mp h k mem
           cases k with
           | leaf _ => exact (nonempty rfl).elim
-          | node .. => cases test
+          | node _ _ => cases test
       right
       cases borrow : child? a "borrow_expr" with
       | some b =>
@@ -127,18 +133,19 @@ theorem OffsetOrder.append {w : Where} {xs ys : List Tree} {ps qs : List PlaceW}
   intro pair mem
   exact (List.mem_append.mp mem).elim (ha pair) (hb pair)
 
+theorem offset_places_atoms (ss : List Modules.PStep) :
+    offsetPlaces ss = (ss.flatMap recordedAtoms).flatMap atomPlaces := by
+  induction ss with
+  | nil => rfl
+  | cons s ss ih =>
+    rw [offsetPlaces, ih, List.flatMap_cons, List.flatMap_append]
+    cases s <;> simp [stepPlaces, recordedAtoms]
+
 private theorem atom_places_named {a : AtomW} {p : PlaceW} (named : namedPlace a = some p) :
     atomPlaces a = (p.steps.flatMap recordedAtoms).flatMap atomPlaces ++ [p] := by
-  have steps : ∀ ss, offsetPlaces ss = (ss.flatMap recordedAtoms).flatMap atomPlaces := by
-    intro ss
-    induction ss with
-    | nil => rfl
-    | cons s ss ih =>
-      rw [offsetPlaces, ih, List.flatMap_cons, List.flatMap_append]
-      cases s <;> simp [stepPlaces, recordedAtoms]
   have whole : offsetPlaceReads p = (p.steps.flatMap recordedAtoms).flatMap atomPlaces ++ [p] := by
     cases p
-    rw [offsetPlaceReads, steps]
+    rw [offsetPlaceReads, offset_places_atoms]
   cases a <;> cases named <;> exact whole
 
 private theorem ordered_children {w : Where} {fuel : Nat} {xs : List Tree} {ys : List AtomW}
@@ -181,5 +188,44 @@ theorem nested_order {a : Tree} {w : Where} {fuel n : Nat} {actual : AtomW}
         intro pair mem
         rw [List.mem_singleton.mp mem]
         exact ⟨p, k + 2, picked, size, result, valid⟩
+
+/-- Read every offset of one argument in syntax order. A borrow
+contributes the places in its steps, not the borrowed place itself. -/
+theorem borrow_order {a : Tree} {w : Where} {actual : AtomW}
+    (good : Good a) (kind : a.prod = "atom") (clean : (readAtom w a).2.unread = [])
+    (read : (readAtom w a).1 = some actual) :
+    OffsetOrder w ((offsetsOf a).flatMap fun t => atomReads t.size t)
+      (match actual with | .borrow p => offsetPlaces p.steps | _ => []) := by
+  have size := size_pos' a
+  obtain ⟨fuel, eq⟩ : ∃ fuel, steps a = fuel + 3 := by
+    unfold steps
+    exact ⟨2 * a.size - 1, by omega⟩
+  have small : a.size ≤ fuel + 3 := by rw [← eq]; unfold steps; omega
+  unfold readAtom at clean read
+  rw [eq] at clean read
+  have order : OffsetOrder w ((offsetsOf a).flatMap fun t => atomReads t.size t)
+      ((borrowAtoms actual).flatMap atomPlaces) := by
+    refine ordered_children (borrow_atoms_at good kind small clean read) ?_
+    intro t ht y found
+    obtain ⟨valid, prod, fits, quiet⟩ := borrow_atom_clean good kind small clean ht
+    exact nested_order valid prod fits (Nat.le_refl _) quiet found
+  cases actual with
+  | borrow p =>
+    change OffsetOrder w _ (offsetPlaces p.steps)
+    rw [offset_places_atoms]
+    exact order
+  | _ => exact order
+
+/-- An occurrence number fixes its record even when two reads have the
+same spelling or the same eventual target. -/
+theorem OffsetOrder.at_index {w : Where} {ts : List Tree} {ps : List PlaceW}
+    (order : OffsetOrder w ts ps) {k : Nat} {t : Tree} (hit : ts[k]? = some t) :
+    ∃ place p fuel, ps[k]? = some place ∧ offsetPlace t = some p ∧ p.size ≤ fuel ∧
+      (placeAt fuel w p).1 = place ∧ (placeAt fuel w p).2.unread = [] := by
+  obtain ⟨pairs, rfl, rfl, valid⟩ := order
+  rw [List.getElem?_map] at hit
+  obtain ⟨⟨atom, place⟩, pair, rfl⟩ := Option.map_eq_some_iff.mp hit
+  obtain ⟨p, fuel, rest⟩ := valid _ (List.mem_of_getElem? pair)
+  exact ⟨place, p, fuel, by rw [List.getElem?_map, pair]; rfl, rest⟩
 
 end Kernel.ReadRecords
