@@ -3627,6 +3627,7 @@ public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ParallelTransfers
+public import Whitefoot.ReadProgram.RowCallees
 public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.ReadProgram.Library
 public import Whitefoot.ReadProgram.Started
@@ -3670,6 +3671,7 @@ public import Whitefoot.ReadProgram.StateInputs
 public import Whitefoot.ReadProgram.Unread
 public import Whitefoot.ReadProgram.BindingNames
 public import Whitefoot.ReadProgram.CallableLaws
+public import Whitefoot.ReadProgram.ReachedCallees
 public import Whitefoot.ReadProgram.Carried
 public import Whitefoot.ReadProgram.CarrierLaws
 public import Whitefoot.ReadProgram.ClauseLaws

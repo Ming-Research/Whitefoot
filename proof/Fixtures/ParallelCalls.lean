@@ -139,4 +139,30 @@ private def acts : List (Act (siteStateSetting { aliases := [], fns := [] })) :=
   op.accesses.map (·.root) == ["a^","i","i"]
 #guard (actionOperand acts "x" "w").any (·.accesses.isEmpty)
 #guard (actionOperand acts "x" "missing").isNone
+-- Every row calls a function its instance calls: an ordinary one, an instance
+-- of a generic one, and one a function parameter stands for. Without the names
+-- of those calls the same check reports each of them.
+def callees (src : SourceProgram) : Option (Nat × Nat) :=
+  (readParallel given src).toOption.map fun r =>
+    let prm := r.code.base.params
+    ((r.built.strayCallees prm).length, (r.built.strayFrom prm fun _ => []).length)
+
+def passing := bundle "fn echo(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn apply<fn f(x: u64) -> result: u64 pure>(x: u64) -> result: u64 pure {
+  return f(x: x);
+}
+
+fn main() -> result: unit pure {
+  let a = apply::<fn echo>(x: 1_u64);
+  return unit;
+}
+"
+
+#guard callees through == some (0, 2)
+#guard callees (generic "") == some (0, 1)
+#guard callees passing == some (0, 2)
+
 end ParallelCalls

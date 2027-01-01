@@ -3,6 +3,7 @@ module
 public import Whitefoot.Prelude.CallOrigin
 public import Whitefoot.ReadProgram.ParallelTransfers
 public import Whitefoot.ReadProgram.Apart
+public import Whitefoot.ReadProgram.RowCallees
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.SafetyProof.MemberTable
 
@@ -142,7 +143,7 @@ def readParallel (g : Given) (p : SourceProgram) : Except (List ReadBodies.Unrea
   let extra := if changed || prm.boundaries.isNone then
       [({ site := programSite b.parts.raw, form := .node "parallel site numbering" } : ReadRecords.Unread)]
     else missing
-  return ⟨b, o, calls, loops, unreadSource g p ++ b.unread o (selectedOf b) ++ loops.unread ++ (extra ++ unreadMembers b o calls)⟩
+  return ⟨b, o, calls, loops, unreadSource g p ++ b.unread o (selectedOf b) ++ loops.unread ++ (extra ++ b.strayCallees prm ++ unreadMembers b o calls)⟩
 
 /-- No certificate verdict is available for an incomplete reading.
 A successful result contains the actual PAR-3 answer for each loop. -/
