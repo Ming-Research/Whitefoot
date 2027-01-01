@@ -153,4 +153,69 @@ theorem RecordBody.direct_clean {g : Given} {src : SourceProgram} {f : SourceFn}
       exact Declarations.selected_clean bound (Modules.GraphFacts.record_mem bound selected file) clean
     | reject | input => rw [bound] at selected; contradiction
 
+private theorem callee_path {sc : NameScope} {nt i : Nat} {call : Modules.CallW}
+    {q : Modules.Path} {ts fs} (hit : calleeView sc nt i call = some (.func q ts fs)) :
+    call.callee = q := by
+  have direct (h : functionView sc nt i call = some (.func q ts fs)) : call.callee = q := by
+    unfold functionView at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rfl
+  unfold calleeView at hit
+  repeat' first | exact direct hit | contradiction | split at hit
+  all_goals
+    obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp hit
+    cases bad
+
+/-- A filled call template mentions only its written callee path.
+The argument paths and the other declaration paths survive erasure. -/
+private theorem written_references {pr : Modules.Params} {l3 : L3Params}
+    {p : Program} (source : L3.SourceFormat p) (m : Modules.ModId) (f : Modules.FileId)
+    (file : f ∈ p.recordsOf m) :
+    ((p.typed pr l3).view f).references m ⊆ (p.view f).references m := by
+  have erased : ((p.typed pr l3).view f).untyped = p.view f := by
+    rw [← ReportModules.view, L3.roundTrip pr l3 p source]
+  intro a ha
+  rcases List.mem_append.mp ha with used | decl
+  · obtain ⟨u, hu, path⟩ := List.mem_filterMap.mp used
+    change u.kind.path? = some a at path
+    rw [← erased]
+    exact List.mem_append_left _ (List.mem_filterMap.mpr
+      ⟨u, List.mem_filter.mpr ⟨hu, by change u.kind.path?.isSome = true; rw [path]; rfl⟩, path⟩)
+  obtain ⟨d, hd, path⟩ := List.mem_flatMap.mp decl
+  apply List.mem_append_right
+  rcases List.mem_append.mp path with typed | written
+  · obtain ⟨c, hc, hq⟩ := List.mem_flatMap.mp typed
+    obtain ⟨_, w, hw, _, k, call, mem, found⟩ :=
+      L3.ViewProof.typed_call (pr := pr) (l3 := l3) (m := m) (f := f) (d := d) source file hd hc
+    cases e : c.callee with
+    | formal | op => rw [e] at hq; cases hq
+    | func q ts fs =>
+      rw [e] at hq found
+      have same : a = q := List.mem_singleton.mp hq
+      refine List.mem_flatMap.mpr ⟨w, hw, List.mem_append_right _ ?_⟩
+      unfold Modules.DeclView.paths
+      repeat' apply List.mem_append_left
+      exact List.mem_map.mpr ⟨(k,call), mem, (callee_path found).trans same.symm⟩
+  · rw [← erased, ReportModules.decls]
+    exact List.mem_flatMap.mpr ⟨d.untyped, List.mem_map.mpr ⟨d, hd, rfl⟩,
+      List.mem_append_right _ written⟩
+
+/-- In a program read from bytes, even a bundle's typed walk selects
+only modules that were already checked for unread source forms. -/
+theorem RecordBody.caller_clean {g : Given} {src : SourceProgram} {f : SourceFn} {r : RecordBody}
+    {u : BoundUnit} {sel : Modules.Select}
+    (passed : L3.ModulesPass g.modules g.types sel (ReadRecords.readProgram src) u)
+    (record : recordBody (builtOf g src) f = some r)
+    (clean : ReadRecords.unreadProgram src = []) : Declarations.FileClean src r.scope.f := by
+  obtain ⟨v, raw⟩ := L3.typedUnitOk passed.raw.bound
+  have round := L3.roundTrip g.modules g.types _ passed.source
+  have sub : u.modules ⊆ v.modules := by
+    apply ReportModules.selected_of_references passed.raw.bound
+    · rw [round]; exact raw
+    · rw [round]
+      exact written_references passed.source
+  exact Declarations.selected_clean raw (Modules.GraphFacts.record_mem raw
+    (sub (typed_selected passed record)) (caller_file record).2.1) clean
+
 end Kernel.ReadProgram
