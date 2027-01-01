@@ -225,6 +225,10 @@ structure Members : Prop where
   reads : letI := R.bodyTypes i.src;
     i.AtCut d (CallProof.WrapperReads (R.functions i.src) i.code i.env (i.calls d))
   states : i.AtCut d fun ms p => ∀ q, q ≤ p → PassedStatesHeldAt i.code i.env (i.calls d) ms q
+  /-- No step leads to the start, so `Static.places` says nothing there. -/
+  startRows : RowsStayLocalIn i.code i.env (Machine.start i.code : Event)
+  mixed : letI := R.bodyTypes i.src;
+          i.AtCut d (CallProof.MixedReads (R.functions i.src) i.code i.env (i.calls d) (R.judges i.src) (i.view d) d.entry)
   other : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   calls : letI := R.bodyTypes i.src;
@@ -449,7 +453,14 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
           ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
         have causes : CallProof.CausePremises (R.functions i.src) i.code (i.calls d) i.env ms p :=
           ⟨run, laid, s.paths, inputs.controls, fun t lt => CallProof.HandBackSources.of_members (owners t lt)⟩
-        ⟨⟨inputs, run, laid,
+        have stays : RowsStayLocalIn i.code i.env (ms p) :=
+          (Nat.eq_zero_or_pos p).elim (fun zero => by rw [zero, run.1]; exact b.startRows)
+            (s.stays (fun m reach => (all m reach).order.1) run)
+        have basis := s.basis
+        ⟨(b.mixed ms p run endpoint before last cut).inputs run laid s.paths s.written basis.values stays .own
+            inputs.refs inputs.passed (b.states ms p run endpoint before last cut) basis.made basis.consts basis.cells
+            inputs.positions,
+          ⟨inputs, run, laid,
             s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
               ((b.reads ms p run endpoint before last cut).operands s.whole callee causes tokens
                 (s.stays (fun m reach => (all m reach).order.1) run) fun pos =>

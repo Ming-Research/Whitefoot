@@ -37,8 +37,8 @@ reduced cell holds at a join, which `ContextPremises` adds.
   (#762). The endpoint reading in `cells` alone cannot identify its store.
 - `members`: local row, state and call inputs on paths to the endpoint
   (`CallProof.MemberLocals`). The section on remaining inputs in
-  `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
-  that no item owns yet. L4's `EffectCover` stops at the first taken launch,
+  `S5-PREMISES/2204.md` and the updates in `2254.md` and `2307.md` list
+  the providers and outstanding reader obligations. L4's `EffectCover` stops at the first taken launch,
   so #2118 owes what they take of chapter 7 after it.
 - `places`: rows name places of their frames (#1921).
 - `layered`: a frozen value a step uses by a borrow, with no read of its
@@ -98,7 +98,7 @@ structure ContextFacts : Prop where
       CallProof.MemberEndpoint (R.started src start received) env (R.judges src) (w.launchReading src) (ms p) →
       ∀ before last, CallProof.TraceCut (ms p) before last →
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
-          (w.realization src) (w.launchReading src) ms p
+          (w.realization src) (R.judges src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   layered : RoutesLayered (R.started src start received) env (R.views src)
     (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src)))

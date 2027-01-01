@@ -60,7 +60,7 @@ theorem ContextFacts.faithful (h : ContextFacts w src env start received) (plain
     have D := h.redirectInputs plain accepts texts choice
     have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
     have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
-      h.places h.layered h.counted tails (siteCode_startArgsAreValues (R.code src))
+      h.places h.layered h.counted tails (siteCode_startArgsAreValues (R.code src)) h.facts h.own7
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch))
       h.spared h.members
@@ -105,7 +105,7 @@ theorem ContextFacts.copyLayer (h : ContextFacts w src env start received) (plai
       fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
         (own7_at_launch (c := R.started src start received) (r := w.launchReading src) h.own7 m f launch),
       h.spared, L.joint, .of_layered layered run⟩
-  exact I.result L.row cut endpoint facts.firstFrame
+  exact I.result h.facts h.own7 L.mixed L.row cut endpoint facts.firstFrame
     (I.copy_step L.row endpoint L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
 
 #print axioms ContextFacts.copyLayer
