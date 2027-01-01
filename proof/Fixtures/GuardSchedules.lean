@@ -68,6 +68,17 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   let joined ← drive c env launched (if taken then [[4], [3], [3], [4], []] else [[], [], [], []])
   guard (joined.store.get? (v ([], 6) "x") == joined.store.root? (.state ([], 3)) &&
     joined.store.get? (v ([], 6) "y") == joined.store.root? (.state ([], 3)))
+  let st ← joined.strand? []
+  let f :: fs := st.frames | none
+  -- Isolate the return boundary with a pending caller record. The
+  -- helper has no operation of its own to report to that caller.
+  let prior : List (ActId × List WindowExtent) :=
+    [(([], 0), [⟨v ([], 0) "window", 2, 0, 4⟩])]
+  let suspended := { st with windows := prior }
+  guard (windowBoundary c joined.store joined.store suspended f fs (.ret [])).isNone
+  let resumed ← stepBy c env (joined.setStrand suspended) []
+  let caller ← resumed.strand? []
+  guard (caller.windows == prior)
   stepBy c env joined []
 
 -- Run cleanup through the last pending release, allowing no extra steps

@@ -2,6 +2,7 @@ import Whitefoot.Determinism
 import Whitefoot.FrameHistory
 import Whitefoot.PremiseForms
 import Fixtures.Orders
+import Fixtures.GuardSchedules
 
 /-!
 # Scripts on `InputsDetermineContexts`, the determinism statement of part L1
@@ -962,40 +963,11 @@ def terminatesFirst : Env :=
 #guard !safe membersCross { terminatesFirst with
   inputs := { terminatesFirst.inputs with termination := none } }.unordered 12
 
-/-! ## 10. A row can observe the activation counter
+/-! ## 10. Activation identity
 
-The extra helper calls here are ordinary, deliberately charged calls.
-They model the cost of incorrectly charging failed attempts. The
-observable difference already exists before comparing event histories.
+`Fixtures.GuardSchedules` checks the activation and parity seen by a
+later call after actual failed attempts and immediate success.
 -/
-
-private def parityAfter (helpers : Nat) : Script := ⟨[
-  ((List.range helpers).map fun i => fun _ => Row.finish (.call (1, 0) [] [] (0, i + 1))) ++
-    [ fun a => .finish (.call (2, 0) [] [v a "byte"] (0, helpers + 1)),
-      fun a => .read (v a "byte") fun h => match h with
-        | .owned (.int 8 false n) => .finish (.ret [statusOwned n])
-        | _ => .outside "missing parity byte" ],
-  [ fun _ => .finish (.ret []) ],
-  [ fun a => .finish (.ret [u8 (Int.ofNat (a.2 % 2))]) ]
-]⟩
-
-private def dispatchedParity (helpers : Nat) (record : Bool) : Option (Nat × Int) := do
-  let c := parityAfter helpers
-  let env : Env := { inputs := { hostOrder := [[]], firstEnd := [[]] } }
-  let start := Machine.start c record
-  let called ← (List.range (2 * helpers + 1)).foldlM (fun m _ => stepBy c env m []) start
-  let frame ← (called.strand? []).bind (·.frames.head?)
-  guard (frame.point == (2, 0) && frame.act.1 == [])
-  let returned ← stepBy c env called []
-  let some (.owned (.int 8 false byte)) := returned.store.get? (v ([], 0) "byte") | none
-  let ended ← stepBy c env returned []
-  guard (ended.ended == some [status byte] && ended.record == record)
-  return (frame.act.2, byte)
-
-#guard [false, true].all fun record =>
-  dispatchedParity 1 record == some (2, 0) &&
-  dispatchedParity 2 record == some (3, 1) &&
-  dispatchedParity 3 record == some (4, 0)
 
 /-- Tail transfer to the same point changes the installation before
 the pending drop runs. There is no intermediate empty stack. -/
