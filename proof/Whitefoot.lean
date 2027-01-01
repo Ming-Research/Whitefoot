@@ -2205,6 +2205,7 @@ public import Whitefoot.SafetyPremises.Composition
 public import Whitefoot.SafetyPremises.Launched
 public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof
+public import Whitefoot.SafetyProof.CallRows
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.History
 public import Whitefoot.SafetyProof.StatementHistory

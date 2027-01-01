@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderRows
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 public import Whitefoot.DescribeProof.ReferentVersions.Unwritten
+public import Whitefoot.ViewsProof.Typed
 
 /-!
 # Write entries for the headers and the calls of a function (#2272)
@@ -184,6 +185,49 @@ def CallRowsListed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId
       (st.applyAll pre).formal? t.root = some d → ¬ Unwritten row d
 
 /-- The row of a function has a write entry for each parameter an entry of a call
+can write under, where the frame that makes the call stands at a node of chapter 7. Chapters
+7 and 9 and the source give it; no state of the machine is read. -/
+theorem FnRow.call_listed (row : FnRow R w src g body) (accepts : R.Accepts src)
+    (views : letI := R.bodyTypes src
+      ViewsAgree (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views)
+    (callees : CalleesNamed w src)
+    (callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
+      (contributedPaths (R.functions src) (R.nodeStates src) w.views))
+    (hg : g ∈ (R.source src).fns) {p q : SPt} (name : p.fn = g.name) {pt : SourcePt} (point : SPt.of pt = p)
+    {i' j' : Nat} (node : w.nodeOf.node pt = some (i', j')) {code : Body R.BodyTy} {at' : Node R.BodyTy}
+    (hb : (R.bodies src)[i']? = some code) (hn : code.nodes[j']? = some at') {pre post : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some st)
+    {e : String × RowRegion} (mem : e ∈ callWrites (R.setting src) info (st.applyAll pre).canon) {t : RefTarget}
+    (target : t ∈ (st.applyAll pre).targetsOf (st.applyAll pre).nodes.length e.1) {d : FormalReads}
+    (formal : (st.applyAll pre).formal? t.root = some d) : ¬ Unwritten body.row d := by
+  letI := R.bodyTypes src
+  have cl := ViewsProof.clauses views.program
+  obtain ⟨fn', b', hf, hv, _⟩ := ViewsProof.view_exists cl.functions cl.numbered hb hn
+  have view : viewAt (R.functions src) (R.nodeStates src) w.views i' j' =
+      some (fn', b', w.views.node i' j', R.nodeStates src (w.views.name i') (w.views.node i' j')) := by
+    unfold viewAt
+    rw [hf, Option.bind_some, hv]
+    rfl
+  have eff := (ViewsProof.accepted_function accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
+  obtain ⟨path, contributed, root⟩ := write_contributed
+    (callWrites p _ info (continuation_listed into state) pt point i' j' node) mem target formal
+  obtain ⟨x, hx, cat, param⟩ := contributed_entry view eff (ViewsProof.node_at views hb hn view).bound contributed root
+  obtain ⟨i, j, fn, b, n, o, nodeE, _, viewE, same⟩ := row
+  have atEntry : g.name = w.views.name i :=
+    (callees.functions (entryOf g) i j nodeE).source g hg (Formed.entry_point g).1
+  have atCall : g.name = w.views.name i' :=
+    (callees.functions pt i' j' node).source g hg ((congrArg SPt.fn point).trans name)
+  have one : fn' = fn := by
+    have second := (ViewsProof.viewAt_some viewE).1
+    rw [← atCall] at hf
+    rw [← atEntry] at second
+    exact Option.some.inj (hf.symm.trans second)
+  subst one
+  obtain ⟨entry, there, write, named⟩ := same_entry same hx cat
+  exact fun clear => clear entry there write (named.trans param)
+
+/-- The row of a function has a write entry for each parameter an entry of a call
 its activation made can write under, also where the entry selects no place. -/
 theorem FnRow.call_written (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
@@ -195,29 +239,17 @@ theorem FnRow.call_written (row : FnRow R w src g body) (h : DescribePremises w 
     {e : String × RowRegion} (mem : e ∈ callWrites (R.setting src) info (st.applyAll pre).canon) {t : RefTarget}
     (target : t ∈ (st.applyAll pre).targetsOf (st.applyAll pre).nodes.length e.1) {d : FormalReads}
     (formal : (st.applyAll pre).formal? t.root = some d) : ¬ Unwritten body.row d := by
-  letI := R.bodyTypes src
   obtain ⟨now, before, made, earlier, f, _, _, _, _, _, _, sub, called, point, _⟩ := ended
   have so' := so_at so (called.before.trans ((List.suffix_cons _ _).trans (sub.trans within)))
-  obtain ⟨i', j', _, fn', b', n', o', K⟩ := OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so'.execution))
-    (h.rowsApart free so'.inOrder) called.ready
-  have node : w.nodeOf.node f.point = some (i', j') := K.node
-  obtain ⟨path, contributed, root⟩ := write_contributed
-    (h.static.callWrites p _ info (continuation_listed into state) f.point point i' j' node) mem target formal
-  obtain ⟨x, hx, cat, param⟩ := contributed_entry K.view K.eff2 K.bound contributed root
-  obtain ⟨i, j, fn, b, n, o, nodeE, _, view, same⟩ := row
-  have atEntry : g.name = w.views.name i :=
-    (h.static.callees.functions (entryOf g) i j nodeE).source g hg (Formed.entry_point g).1
-  have atCall : g.name = w.views.name i' :=
-    (h.static.callees.functions f.point i' j' node).source g hg ((congrArg SPt.fn point).trans name)
-  have one : fn' = fn := by
-    have first := (ViewsProof.viewAt_some K.view).1
-    have second := (ViewsProof.viewAt_some view).1
-    rw [← atCall] at first
-    rw [← atEntry] at second
-    exact Option.some.inj (first.symm.trans second)
-  subst one
-  obtain ⟨entry, there, write, named⟩ := same_entry same hx cat
-  exact fun clear => clear entry there write (named.trans param)
+  have runs := h.runsAt free (newest_reached so'.execution)
+  obtain ⟨live, strand, found, _, pend, mode, rest⟩ := called.ready
+  have running : RunningFrame (R.started src start received) env made s strand f :=
+    ⟨runs.reaches, live, found, pend, mode, rest⟩
+  obtain ⟨i', j', code, _, node, at_, hb, _, hn⟩ :=
+    stateAt_running (R := (w.realized src env start received).run) runs.source.1
+      (Realized.run_running.mpr running) (fun _ => .inr ⟨trivial, rfl⟩)
+  exact row.call_listed h.accepts h.ownership.views.agree h.static.callees h.static.callWrites hg name point
+    at_ hb hn into state mem target formal
 
 end Rows
 

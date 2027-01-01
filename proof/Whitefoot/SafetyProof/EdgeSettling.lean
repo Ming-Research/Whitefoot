@@ -73,16 +73,14 @@ def ExcludesInPlace (R : Reader) (src : SourceProgram) (q : SPt) : Prop :=
   ∀ (g : Frame SourcePt), SPt.of g.point = q → ∀ made s callee targs called own r,
     ¬ CalledInPlace R src made s g callee targs called own r
 
-private theorem body_excludes_in_place {h k : SourceFn} {pos : SPos} {t c : Tree} {rest args}
+private theorem body_ends_row {h k : SourceFn} {pos : SPos} {t c : Tree} {rest args}
     (lookup : (R.source src).fn? h.name = some h) (at_ : stmtAt h.body pos = some t)
     (kind : t.stmt.prod = "expr_stmt") (moved : partMove? (scopeAt h pos) t.stmt = none)
     (kids : t.stmt.kids = c :: rest)
-    (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = some (k, args)) :
-    ExcludesInPlace R src (SPt.of { fn := h.name, pos := pos }) := by
-  rintro g point made s callee targs called own r
-    ⟨_, fn_, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, decl, inside, _⟩, _⟩
-  have name : g.point.fn = h.name := congrArg SPt.fn point
-  have same : g.point.pos = pos := congrArg SPt.pos point
+    (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = some (k, args)) {g : Frame SourcePt}
+    (name : g.point.fn = h.name) (same : g.point.pos = pos) {made s callee targs called own r} :
+    ¬ CalledInPlace R src made s g callee targs called own r := by
+  rintro ⟨_, fn_, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, decl, inside, _⟩, _⟩
   rw [name, lookup] at found
   cases found
   have listed : listStage? (R.params src) (R.source src) g.point.fn t.stmt g.point.phase = none :=
@@ -97,6 +95,36 @@ private theorem body_excludes_in_place {h k : SourceFn} {pos : SPos} {t c : Tree
   cases first
   rw [(declared_body call decl).2.2] at inside
   cases inside
+
+/-- A call member stands at a call of a body, which ends the row. So the row
+makes no call in place, at the member's entry and at its return alike. -/
+theorem call_member_enters {g : Frame SourcePt} (good : (R.code src).Good g.point) {starter : ActId}
+    (role : g.point.caller = some (.call starter)) {made s callee targs called own r} :
+    ¬ CalledInPlace R src made s g callee targs called own r := by
+  simp only [SiteCode.Good, role] at good
+  obtain ⟨pi, found, held⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp good.2).2
+  obtain ⟨h, fn_, info⟩ := Option.bind_eq_some_iff.mp found
+  unfold posInfo at info
+  obtain ⟨t, at_, rfl⟩ := Option.map_eq_some_iff.mp info
+  simp only [callStatement, Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at held
+  obtain ⟨⟨kind, call⟩, moved⟩ := held
+  obtain ⟨⟨k, args⟩, call⟩ := Option.isSome_iff_exists.mp call
+  obtain ⟨c, head, call⟩ := Option.bind_eq_some_iff.mp call
+  obtain ⟨rest, kids⟩ : ∃ rest, t.stmt.kids = c :: rest := by
+    cases eq : t.stmt.kids with
+    | nil =>
+      rw [eq] at head
+      cases head
+    | cons x rest =>
+      rw [eq] at head
+      cases head
+      exact ⟨rest, rfl⟩
+  have name : g.point.fn = h.name :=
+    (beq_iff_eq.mp (List.find?_some (p := fun k : SourceFn => k.name == g.point.fn) fn_)).symm
+  have lookup : (R.source src).fn? h.name = some h := by
+    rw [← name]
+    exact fn_
+  exact body_ends_row lookup at_ kind moved kids call name rfl
 
 open MemberStacks in
 theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
@@ -154,7 +182,8 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
   have eq := route.symm.trans into
   cases eq
   rw [named] at fn_
-  exact ⟨rfl, body_excludes_in_place fn_ at_ kind.1 kind.2 kids call⟩
+  exact ⟨rfl, fun g point _ _ _ _ _ _ _ => body_ends_row fn_ at_ kind.1 kind.2 kids call
+    (congrArg SPt.fn point) (congrArg SPt.pos point)⟩
 
 #print axioms member_empty
 
