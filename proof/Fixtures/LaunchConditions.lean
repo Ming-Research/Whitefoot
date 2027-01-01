@@ -348,6 +348,63 @@ def paramJudges : Judges Q := judges (byOwn7 paramState)
 
 def paramFrame : Frame Unit := { point := (), act := ([], 1), origin := [] }
 
+/-! A local launch reading need not be a reachable machine. The window
+holds a handle back to itself. Reading through it selects the whole object,
+including the head word used to find the slot. No member writes anything. -/
+namespace FrozenCycle
+
+def path : Q := ⟨.binding "h", [.content, .part 0 .filled, .index 0 0, .content]⟩
+def headPath : Q := ⟨.binding "h", [.content, .measure Layout.head]⟩
+def object : Place := ⟨.frozen ([], 0), []⟩
+def word : Place := object.below [Layout.head]
+
+def machine (child : ObjId) : Machine Unit :=
+  { store := { roots := [(.binding paramFrame.act "h", .owned (.handle ([], 0))),
+        (.frozen ([], 0), .owned (OwnFixture.storage 1 1 0 [some (.handle child)]))],
+      acts := [paramFrame.act] } }
+
+def loopStore := machine ([], 0)
+
+def reading : LaunchReading Unit Q Nat :=
+  .ofLaunch (fun _ => twoMembers [] path) (fun _ => paramState) (fun _ q => some (.path q))
+    (fun _ _ => paramVal 0) fun _ _ _ => none
+
+private theorem onlyReader {k : Nat} {p : Q} (listed : (twoMembers [] path).Lists k p) : k = 1 := by
+  rcases lists_two listed with ⟨_, h⟩ | ⟨eq, _⟩
+  · cases h
+  · exact eq
+
+theorem grounds : LaunchGroundsAt paramJudges reading loopStore paramFrame := by
+  refine ⟨SuffixCounter.lawfulA, by decide +kernel, ?_⟩
+  rintro p q ask l l' v v' ⟨k, k', ⟨ne, lp, lq, _, _, _⟩, _, _⟩
+  exact False.elim (ne ((onlyReader lp).trans (onlyReader lq).symm))
+
+theorem noWriter {k : Nat} {p : Q} (listed : (twoMembers [] path).Lists k p)
+    (u : FootAccess Q) (mem : u ∈ ((twoMembers [] path).member k).accesses) : u.use.writes = false := by
+  rw [onlyReader listed] at mem
+  have eq : u = { use := .read, place := some path } := List.mem_singleton.mp mem
+  rw [eq]
+  rfl
+
+theorem found : (launchDenotes reading loopStore paramFrame).found 1 path object word := by
+  refine ⟨⟨{ use := .read, place := some path }, List.mem_singleton.mpr rfl, rfl⟩,
+    .path path, paramVal 0, rfl, rfl, ⟨?_, rfl⟩,
+    ⟨.one object, ?_, object, List.mem_singleton.mpr rfl, rfl⟩,
+    ⟨.one object, ?_⟩, .path headPath, ?_, .one word, ?_, word, List.mem_singleton.mpr rfl, rfl⟩ <;>
+    decide +kernel
+
+theorem strict_fails : ¬PositionReadsApart paramJudges (fun _ _ => twoMembers [] path)
+    (fun _ _ => launchDenotes reading loopStore paramFrame) := by
+  intro h
+  exact Bool.eq_false_iff.mp (h.2 [] 0 1 path object word found) (by decide +kernel)
+
+#guard !object.clashes word
+#guard (placesB reading (machine ([], 2)) paramFrame (paramVal 0) (.path path)).all
+  (fun x => !x.overlaps word)
+#guard (placesB reading (machine ([], 2)) paramFrame (paramVal 0) (.path path)).length == 1
+
+end FrozenCycle
+
 /-- `f` running with `a` and `b` holding the given references, `a` to the
 caller's window `x`. -/
 def paramMachine (len : Nat) (held : Held) : Machine Unit :=
