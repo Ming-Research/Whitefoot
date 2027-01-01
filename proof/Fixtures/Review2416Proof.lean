@@ -92,3 +92,18 @@ run_cmd do
     throwError "the search does not find the definition where it is used"
   for n in [``Reader.Accepts, ``Reader.TrustedBase, ``Reader.NeverStuck, ``Reader.FactsHold, ``Reader.RaceFree] do
     if dependsOn env n ``referenceValid then throwError "{n} depends on referenceValid"
+
+-- #2457 is needed for the reads. It cannot justify the second target,
+-- whose prefix already contains both reads and the first write.
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let uses := ``ReferentVersions.ParameterUsesChecked
+  for n in [``exchanges_of_prefixes, ``values_of_prefixes] do
+    unless dependsOn env n uses do
+      throwError "missing parameter-use control at {n}"
+    for later in [``ExpressionsTakeActs, ``RowTakesActs] do
+      if dependsOn env n later then throwError "{n} depends on {later}"
+  for n in [``ExchangeSourceFacts, ``ExchangeSecondTarget, ``exchange_second_of_sources] do
+    unless env.contains n do throwError "{n} is missing"
+    if dependsOn env n uses then throwError "{n} depends on {uses}"
