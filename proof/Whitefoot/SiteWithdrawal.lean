@@ -394,7 +394,7 @@ variable {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSe
   {dropped : List (SPt × Nat)} {before after : List SPt} {p e q : SPt}
   {acts back : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
 
-private theorem failures (s : HeaderWalkState src) (point : SPt) :
+theorem failures (s : HeaderWalkState src) (point : SPt) :
     (headerWalker src fn m c s point).2.2 =
       (headerBase (src := src) fn m (siteDerivationFor src c) s.1 s.2.2 point
         (SymCode.into c point)).2 := by
@@ -414,7 +414,7 @@ def candidates (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src
       if m.holds fn p then h.invariants.zipIdx.map (fun x => (p, x.2)) else []
     | _ => []
 
-private theorem count_candidates :
+theorem count_candidates :
     (candidates fn m c).length = innerInvariants fn m c := by
   unfold candidates innerInvariants
   induction c.table with
@@ -434,7 +434,7 @@ private theorem candidate_mem {p e : SPt} {acts : List (Act (siteStateSetting sr
   simp only [mine, ↓reduceIte]
   exact List.mem_map.mpr ⟨(inv, k), item, rfl⟩
 
-private theorem listed_header {p e : SPt} {acts : List (Act (siteStateSetting src))}
+theorem listed_header {p e : SPt} {acts : List (Act (siteStateSetting src))}
     {h : HeaderInfo} (edge : SymCode.into c p = .header e acts h) :
     (p, Into.header e acts h) ∈ c.table := by
   change ((c.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _ at edge
@@ -484,7 +484,7 @@ private theorem base_adds (s : HeaderWalkState src) (p : SPt) :
     exact ⟨candidate_mem (listed_header edge) mine (List.mem_filter.mp item).1,
       by simpa using fresh⟩
 
-private theorem walk_adds (xs : List SPt) (s : HeaderWalkState src) :
+theorem walk_adds (xs : List SPt) (s : HeaderWalkState src) :
     Adds (candidates fn m c) s.2.2 (xs.foldl (headerWalker src fn m c) s).2.2 := by
   induction xs generalizing s with
   | nil => exact Adds.refl _ _
@@ -492,7 +492,7 @@ private theorem walk_adds (xs : List SPt) (s : HeaderWalkState src) :
     exact Adds.trans (base_adds (fn := fn) (m := m) (c := c) s p)
       (ih (headerWalker src fn m c s p))
 
-private theorem round_adds (dropped : List (SPt × Nat)) :
+theorem round_adds (dropped : List (SPt × Nat)) :
     Adds (candidates fn m c) dropped (underived src fn m c dropped) := by
   have base : Adds (candidates fn m c) dropped (siteHeaderWalk src fn m c dropped c.order).2.2 :=
     walk_adds (fn := fn) (m := m) (c := c) c.order ([], [], dropped)
