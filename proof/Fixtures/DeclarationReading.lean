@@ -95,7 +95,7 @@ def casesToRead := [constants, twice, generic, contracts, rows, mutual_, countin
 
 #guard casesToRead.map probe == List.replicate 12 [] ++
   [["signatures", "keys", "entry"], ["used"], ["fieldNames", "variantNames"], ["constants"],
-   ["atParameters"], ["writes", "reads"], ["placed"], ["constNames"]]
+   ["atParameters"], ["writes", "reads"], ["placed"], []]
 
 -- Unsupported relation terms must leave a diagnostic in the ordinary read.
 def badContract := extra "fn f(x: u8) -> r: unit pure contract {\n  requires move x == x;\n} {\n  return unit;\n}"

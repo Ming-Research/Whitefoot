@@ -114,6 +114,11 @@ theorem siteLawful (src : Source) (plain : (siteInput src).StructsPlain)
   exact ⟨inv, plain, variants, fields, (fun _ h => nomatch (show false = true from h)),
     ChapterInput.row_keeps inv records, ChapterInput.row_changes inv records⟩
 
+theorem programConstNames (b : Built) (o : Outer) (prm : RowParams) :
+    ∀ x, ((chapterInput b o prm).consts x).isSome = true →
+      ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&'] :=
+  constantTable_safe b.constants
+
 theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     let b := builtOf g p
     let I := chapterInput b (outerOf b) prm
@@ -121,14 +126,14 @@ theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     (∀ id d, b.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
     (∀ id d, b.inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
-    (∀ x, (constantTable b.constants x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
     I.Lawful := by
-  intro b I plain variants fields names
+  intro b I plain variants fields
   have inv := programInventory g p
   obtain ⟨keeps, changes⟩ := chapterInput_windows g p prm inv
-  exact ⟨inv, plain, variants, fields, names, keeps, changes⟩
+  exact ⟨inv, plain, variants, fields, programConstNames b (outerOf b) prm, keeps, changes⟩
 
 end ReadProgram
+#print axioms ReadProgram.programConstNames
 #print axioms siteInput_lawful
 #print axioms siteStateLaws
 end Kernel

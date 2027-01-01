@@ -29,9 +29,11 @@ inductive ConstId where
   | parameter (i : Inst) (x : String)
   deriving DecidableEq
 
+open ReadRecords (keyChar)
+
 def constantName : ConstId → String
-  | .named r => String.ofList ('@' :: 'c' :: Modules.component r.text [])
-  | .parameter i x => String.ofList ('@' :: 'g' :: Modules.component x (ReadRecords.instanceChars i []))
+  | .named r => String.ofList ('@' :: 'c' :: (Modules.component r.text []).flatMap keyChar)
+  | .parameter i x => String.ofList ('@' :: 'g' :: (Modules.component x (ReadRecords.instanceChars i [])).flatMap keyChar)
 
 /-- A nominal type's name. -/
 def nominalName : DeclId → String

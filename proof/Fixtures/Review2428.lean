@@ -97,7 +97,7 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
   let some [] := row.places σ idx t held (some a) | none
   let leaves := fun (q : RowRegion) => ((q.parts σ idx t (some a) false).filter (!·.support)).map (·.path)
   return (row.rowTokens, row.typedAt σ t, σ.typed a t, leaves row, leaves {path := [.index "k"]})
-#guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 12
+#guard ((casesToRead.drop 12).flatMap probe).eraseDups == ["signatures","keys","entry","used","fieldNames","variantNames","constants","atParameters","writes","reads","placed"]
 
 #guard tests.all fun p => complete p && recordsOK p
 #guard tests.map modVerdict == ["TYPE-6","ok","ok","TYPE-6","CONST-1","TYPE-6","ok","ok","ok","ok","ok","ok"]
@@ -165,7 +165,7 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
   let x := constantName c.id
-  (r.input.consts x).isSome && x.toList.contains ' '
+  (r.input.consts x).isSome && !(x.toList.any [' ', '#', '?', '^', '&'].contains)
 #guard testRead tooBig fun r => r.built.constants.any fun c =>
   let x := constantName c.id
   (r.input.chapterSetting.constant x).any fun (t,z) =>
