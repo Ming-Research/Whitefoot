@@ -2266,6 +2266,7 @@ public import Whitefoot.SafetyProof.SiteResults
 public import Whitefoot.SafetyProof.ExprResults
 public import Whitefoot.SafetyProof.BlockResults
 public import Whitefoot.SafetyProof.EdgeResults
+public import Whitefoot.SafetyProof.EdgeWrites
 public import Whitefoot.SafetyProof.FirstTurnInputs
 public import Whitefoot.SafetyProof.StarterFacts
 public import Whitefoot.SafetyProof.StarterLanded

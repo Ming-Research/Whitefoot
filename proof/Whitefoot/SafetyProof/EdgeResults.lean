@@ -20,7 +20,7 @@ operation has its row's type (`site_results`). Nothing is asked of a run.
 namespace Kernel.SiteEdges
 
 open StateProof StateProof.SourceEdges StateProof.Extend DescribeProof.Formed SiteSteps
-open DescribeProof (RowFree)
+open DescribeProof (RowFree EdgeFacts)
 open DescribeProof.RootTypes (Want MovesParts leavingSlots settledFn_counts solo_entered)
 open DescribeProof.RowBlocks (Whole part_lists point_typed)
 
@@ -118,6 +118,49 @@ theorem site_results
   exact whole_results undeclared reads laws hf whole (fun plain => (points p s look fn plain).res.parts) formed
     fun _ _ eq => h.typed reads laws hf starts F eq
 
+/-- `site_facts` with the types of the operations read from the source. -/
+theorem judged_facts {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame SourcePt} {fn : SourceFn}
+    {ms : List SoloMember} {D : SPt → Prop}
+    {B : SiteState (R.source program) → ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
+    {row : List RowEvent → List (Act (siteStateSetting (R.source program))) → SiteState (R.source program) →
+      ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
+    (undeclared : ∀ path row, (R.params program).callee (R.source program) path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared (R.source program) row = none)
+    (reads : SiteReads (R.source program) (R.params program) (Code.consts (P := SourcePt) (R.code program)))
+    (laws : StateLaws (siteStateSetting (R.source program))) (found : (R.source program).fn? fr.point.fn = some fn)
+    (starts : ∀ sig, (siteStateParams (R.source program) (R.params program)).entry fn = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode (R.params program) (R.source program) fn ms)
+      (siteJudge (R.params program) (R.source program) fn ms) D) :
+    EdgeFacts (siteReader R parts) program fr fn
+      (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row) :=
+  site_facts reads laws found starts F
+    fun edge => site_results undeclared reads laws (List.mem_of_find?_eq_some found) starts F edge
+
+/-- `site_performs` with the types of the operations read from the source. -/
+theorem judged_performs {R : Reader} {parts : SiteParts R} {program : SourceProgram} {fr : Frame SourcePt} {fn : SourceFn}
+    {ms : List SoloMember} {D : SPt → Prop}
+    {B : SiteState (R.source program) → ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
+    {row : List RowEvent → List (Act (siteStateSetting (R.source program))) → SiteState (R.source program) →
+      ArrivalAt (siteStateSetting (R.source program)) → (SValuation → Prop) → Prop}
+    (undeclared : ∀ path row, (R.params program).callee (R.source program) path = .operation row →
+      ∀ o, OpFamily.ofSpelling? row = some (.op o) → secondCaseDeclared (R.source program) row = none)
+    (reads : SiteReads (R.source program) (R.params program) (Code.consts (P := SourcePt) (R.code program)))
+    (laws : StateLaws (siteStateSetting (R.source program))) (found : (R.source program).fn? fr.point.fn = some fn)
+    (starts : ∀ sig, (siteStateParams (R.source program) (R.params program)).entry fn = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode (R.params program) (R.source program) fn ms)
+      (siteJudge (R.params program) (R.source program) fn ms) D)
+    {acts : List (Act (siteStateSetting (R.source program)))} {st : SiteState (R.source program)}
+    {a : ArrivalAt (siteStateSetting (R.source program))} {held : SValuation → Prop}
+    (on : (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row).At acts st a held) :
+    ∃ st0 a0 before after inputs out,
+      SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st0 (before ++ acts ++ after) ∧
+      B st0 a0 inputs ∧ st = st0.applyAll before ∧ Performs st0 before a0 a inputs out ∧
+      SiteBeside held out st (siteActs st0 before) a :=
+  site_performs (parts := parts) (site_typing reads laws found starts F)
+    (fun edge => site_results undeclared reads laws (List.mem_of_find?_eq_some found) starts F edge) on
+
+#print axioms judged_facts
+#print axioms judged_performs
 #print axioms site_results
 
 end Kernel.SiteEdges
