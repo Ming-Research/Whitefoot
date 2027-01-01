@@ -20,7 +20,9 @@ signature, as its formation asks. And EFF-1 refuses a write of a page count.
 namespace Kernel.ReadProgram.Declarations.Contracts
 
 open Modules (Inst)
-open L3.InstanceKeys (Clean root_clean called arguments_no_run)
+open L3.InstanceKeys (Clean root_clean arguments_no_run)
+
+local instance : DecidableEq Ty := Ty.decEq
 
 /-! ## The instances of the walk -/
 
@@ -56,7 +58,7 @@ theorem instances_clean {g : Given} {p : SourceProgram} {sel : Modules.Select} {
     ∀ i ∈ (partsOf g p).instances, Clean i := by
   intro i hi
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-  refine loop_clean (fun _ clean _ => called passed clean) _ _ _ (fun y hy => ?_) x hx
+  refine loop_clean (fun _ clean _ => L3.InstanceKeys.called passed clean) _ _ _ (fun y hy => ?_) x hx
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hy
   obtain ⟨r, _, rfl⟩ := List.mem_map.mp ((L3.mem_dedup _ _).mp hj)
   exact root_clean r
@@ -338,7 +340,7 @@ theorem acceptedCallReading {g : Given} {p : SourceProgram} {r : Parallel} (read
       sig.formed = true ∧ ∀ q ∈ sig.params, q.2.2 = f.refParams.contains q.1)
     {states : String → Nat → OverlapAt Ty} (accepted : letI := r.built.typeSys; Accepted r.calls.functions states) :
     letI := r.built.typeSys
-    CallReading r.built.source r.params (MT.owned : Ty → r.input.chapterSetting.Ty) r.calls.functions := by
+    Kernel.CallReading r.built.source r.params (MT.owned : Ty → r.input.chapterSetting.Ty) r.calls.functions := by
   letI := r.built.typeSys
   refine ⟨parallelOnce read, fun t mem fn sig entry bd selected => ?_⟩
   have hf : readFn t ∈ r.built.source.fns := by

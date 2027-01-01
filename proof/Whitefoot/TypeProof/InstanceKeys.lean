@@ -54,7 +54,8 @@ theorem read_plain {nt n : Nat} {r tail : TyRef} {t : Ty} (h : Ty.ofTyRef inv nt
       rw [Ty.ofTyRef] at h
       cases h
     | cons tok rest =>
-      rw [Ty.ofTyRef] at h
+      rw [Ty.ofTyRef.eq_def] at h
+      dsimp only at h
       cases tok with
       | param k =>
         cases h
@@ -103,10 +104,10 @@ private theorem plain_offset (a b : Nat) (t : Ty) : plain (t.toTyRef a) = plain 
 
 /-- An argument of a list is no run, so its tokens name none. -/
 theorem argument_plain (decls : Declarations inv) {a : Argument} {t : Ty} {nt nc : Nat}
-    (part : typePart a = some t) (applied : Applied inv t) (scoped : Scoped nt nc t) (k : Nat) :
+    (part : typePart a = some t) (applied : Applied inv t) (inScope : Scoped nt nc t) (k : Nat) :
     plain (t.toTyRef k) = true := by
   rw [plain_offset k nt]
-  have back := constReadback.2.1 inv nt nc t [] 0 decls applied scoped
+  have back := constReadback.2.1 inv nt nc t [] 0 decls applied inScope
   simp only [List.append_nil] at back
   refine (read_plain back).mpr fun q e eq => ?_
   subst eq
@@ -373,8 +374,8 @@ theorem called (passed : ModulesPass pr l3 sel p u) (h : Clean i)
       obtain ⟨r, _, eq⟩ := Option.map_eq_some_iff.mp step
       cases eq
       have clean : Parts xs := fun b hb c sub t part k => by
-        obtain ⟨applied, scoped⟩ := parts c (.function _ _ b c hb sub) t part
-        exact argument_plain decls part applied scoped k
+        obtain ⟨applied, inScope⟩ := parts c (.function _ _ b c hb sub) t part
+        exact argument_plain decls part applied inScope k
       refine .mk (fun x hx => ?_) (actuals h (functions_clean _ xs clean))
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
       exact substituted h (types_clean clean _ y hy)
