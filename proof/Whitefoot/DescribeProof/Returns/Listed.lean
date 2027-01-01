@@ -121,11 +121,10 @@ theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {befo
   exact ⟨(t.root, p), listed p hp, covers⟩
 
 private theorem path_keys {values : List (String × String)} {canon : String → String} {p q : SPath}
-    (ok : p.mapM (fun s => match s with
-      | .index n => ((values.lookup n).map canon).map SStep.index
-      | s => some s) = some q) :
+    (ok : p.placed (fun x => (values.lookup x).map canon) = some q) :
     ∀ n ∈ p.subscripts, ∃ x, values.lookup n = some x := by
   intro n hn
+  unfold SPath.placed at ok
   obtain ⟨s, hs, eq⟩ := List.mem_filterMap.mp hn
   cases s with
   | index y =>
@@ -136,32 +135,48 @@ private theorem path_keys {values : List (String × String)} {canon : String →
     exact ⟨x, lookup⟩
   | _ => cases eq
 
+private theorem selection_keys {values : List (String × String)} {canon : String → String} {s t : SRowSelection}
+    (ok : s.placed (fun x => (values.lookup x).map canon) = some t) :
+    ∀ n ∈ s.positions, ∃ x, values.lookup n = some x := by
+  have key : ∀ {n y : String}, (values.lookup n).map canon = some y → ∃ x, values.lookup n = some x := fun h =>
+    (Option.map_eq_some_iff.mp h).imp fun _ h => h.1
+  intro n hn
+  cases s with
+  | interval a b =>
+    obtain ⟨_, ha, rest⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨_, hb, _⟩ := Option.map_eq_some_iff.mp rest
+    rcases List.mem_cons.mp hn with rfl | hn
+    · exact key ha
+    · obtain rfl := List.mem_singleton.mp hn
+      exact key hb
+  | page a | segment a =>
+    obtain ⟨_, ha, _⟩ := Option.map_eq_some_iff.mp ok
+    obtain rfl := List.mem_singleton.mp hn
+    exact key ha
+  | _ => cases hn
+
 /-- Substitution cannot succeed by leaving a missing position unchanged. -/
 private theorem position_key {info : CallInfo σ} {canon : String → String} {name r : String}
     {row actual : RowRegion} (ok : info.actualWrite canon (name, row) = some (r, actual)) :
     ∀ n ∈ row.positions, ∃ x, info.values.lookup n = some x := by
-  obtain ⟨path, part, suffix⟩ := row
+  obtain ⟨path, part, suffix, others⟩ := row
   unfold CallInfo.actualWrite at ok
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp ok
   obtain ⟨p, hp, rest⟩ := Option.bind_eq_some_iff.mp rest
   obtain ⟨q, hq, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨s, hs, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨more, hmore, _⟩ := Option.bind_eq_some_iff.mp rest
   intro n hn
-  rw [RowRegion.positions, List.mem_append, List.mem_append] at hn
-  rcases hn with (front | middle) | back
-  · exact path_keys (values := info.values) (canon := canon) (p := path) hp n front
-  · cases part with
-    | interval a b =>
-      cases ha : info.values.lookup a <;> cases hb : info.values.lookup b <;> simp [ha, hb] at rest
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at middle
-      rcases middle with rfl | rfl
-      · exact ⟨_, ha⟩
-      · exact ⟨_, hb⟩
-    | page a | segment a =>
-      cases ha : info.values.lookup a <;> simp [ha] at rest
-      obtain rfl : n = a := List.mem_singleton.mp middle
-      exact ⟨_, ha⟩
-    | _ => cases middle
-  · exact path_keys (values := info.values) (canon := canon) (p := suffix) hq n back
+  rw [RowRegion.positions, List.mem_append, List.mem_append, List.mem_append] at hn
+  rcases hn with ((front | selected) | middle) | back
+  · exact path_keys hp n front
+  · exact selection_keys hs n selected
+  · exact path_keys hq n middle
+  · obtain ⟨x, hx, hn⟩ := List.mem_flatMap.mp back
+    obtain ⟨_, placed⟩ := Formed.mapM_some _ others more hmore x hx
+    obtain ⟨_, first, placed⟩ := Option.bind_eq_some_iff.mp placed
+    obtain ⟨_, second, _⟩ := Option.map_eq_some_iff.mp placed
+    exact (List.mem_append.mp hn).elim (selection_keys first n) (path_keys second n)
 
 private theorem position_local {st : State σ} {info : CallInfo σ} {v : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ} {name : String} {row : RowRegion}

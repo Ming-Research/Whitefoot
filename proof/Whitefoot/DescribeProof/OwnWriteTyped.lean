@@ -432,7 +432,7 @@ theorem formal_written (laws : StateLaws σ) {st : State σ} {a a1 : ArrivalAt �
     have now : captureContents a1.store (.ref z ks) = some w' :=
       (ownedAt_eq a1.store z).trans (congrArg ownedOf get)
     rw [now] at hy
-    exact whole_typed laws _ o [] ty (some w') sel (fun _ e => by cases e; exact typed) (fun e => nomatch e) y hy
+    exact whole_typed laws _ o [] ty (some w') sel (fun _ e => by cases e; exact typed) y hy
   | range b es ks =>
     obtain ⟨_, _, el, he, each⟩ := there
     have among : u ∈ (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el) := among

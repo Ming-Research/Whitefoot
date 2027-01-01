@@ -12,7 +12,7 @@ open Kernel Kernel.StateProof Kernel.ReferentVersions Kernel.WindowRecords
 -- A length entry alone cannot provide the enclosing window. Check the
 -- declaration itself, including the argument position skipped by split_off.
 example (op : WinOp) (x : String) (i : Nat) (mem : (x, i) ∈ windowRefs op) :
-    ∃ r, (x, r) ∈ windowWrites op ∧ r.path = [] ∧ r.suffix = [] ∧
+    ∃ r, (x, r) ∈ windowWrites op ∧ r.path = [] ∧ r.suffix = [] ∧ r.rest = [] ∧
       (r.selection = .whole ∨ ∃ part, r.selection = .window part) :=
   windowRef_written mem
 

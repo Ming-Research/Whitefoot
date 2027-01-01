@@ -35,15 +35,9 @@ theorem actual_ref {w : String × RowRegion} (act : info.actualWrite st.canon w 
   obtain ⟨r, ref, rest⟩ := Option.bind_eq_some_iff.mp act
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
   obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
-  refine ⟨r, ref, ?_⟩
-  cases sel : w.2.selection <;> rw [sel] at rest
-  case' interval =>
-    obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
-    obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
-  all_goals
-    obtain ⟨_, _, final⟩ := Option.bind_eq_some_iff.mp rest
-    have eq := Option.some.inj final
-    exact congrArg Prod.fst eq.symm
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  exact ⟨r, ref, (congrArg Prod.fst (Option.some.inj rest)).symm⟩
 
 /-- Recover the caller's write from a writes entry of the callee.
 Use the steps in the boundary, since the tokens of a field and a

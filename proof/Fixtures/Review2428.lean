@@ -94,10 +94,10 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
   let a := arr
   let idx := fun x => [("i",lo),("j",hi),("k",1)].lookup x
   let held := Held.ref ⟨.binding ([], 0) "data", []⟩
-  let some [] := row.places σ idx t held (some a) | none
+  let some ps := row.places σ idx t held (some a) | none
   let leaves := fun (q : RowRegion) => ((q.parts σ idx t (some a) false).filter (!·.support)).map (·.path)
-  return (row.rowTokens, row.typedAt σ t, σ.typed a t, leaves row, leaves {path := [.index "k"]})
-#guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 12
+  return (row.rowTokens, row.typedAt σ t, σ.typed a t, ps.map (·.path), leaves row, leaves {path := [.index "k"]})
+#guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 11
 
 #guard tests.all fun p => complete p && recordsOK p
 #guard tests.map modVerdict == ["TYPE-6","ok","ok","TYPE-6","CONST-1","TYPE-6","ok","ok","ok","ok","ok","ok"]
@@ -108,13 +108,16 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
 def clear (p : SourceProgram) := recordsOK p && modVerdict p == "ok" && (faults p).isEmpty
 #guard [runTy, rangeTy, validIndex, scalar, slicing, pathName].all clear
 #guard [runTy, rangeTy, validIndex, scalar].all (probe · == [])
-#guard probe slicing == ["placed"]
+#guard probe slicing == []
 #guard OwnFixture.EntryArguments.formedCheck sample
 #guard execute slicing sample == "20"
-#guard observation slicing == some (some ["[","i","..","j","]","[","k","]"], false, true, [], [Layout.slotPath 1])
+-- The index counts from the start of the range, so it is the array's own only where that is zero.
+#guard observation slicing == some (some ["[","i","..","j","]","[","k","]"], true, true,
+  [Layout.slotPath 1], [Layout.slotPath 1], [Layout.slotPath 1])
 #guard OwnFixture.EntryArguments.formedCheck (sampleAt 1 3)
 #guard execute slicing (sampleAt 1 3) == "30"
-#guard observation slicing 1 3 == some (some ["[","i","..","j","]","[","k","]"], false, true, [], [Layout.slotPath 1])
+#guard observation slicing 1 3 == some (some ["[","i","..","j","]","[","k","]"], true, true,
+  [Layout.slotPath 2], [Layout.slotPath 2], [Layout.slotPath 1])
 
 -- Pin the failures to the actual reader parameters, including body releases.
 def testRead (p : SourceProgram) (q : Parallel → Bool) :=

@@ -109,7 +109,9 @@ theorem resolve_whole {x : String × RowRegion} {a : ArrivalAt σ} {t : RefTarge
     subst region
     unfold CallInfo.actualWrite at act
     obtain ⟨r, _, eq⟩ := Option.bind_eq_some_iff.mp act
-    have same : ((st.canon r, { path := [] }) : String × RowRegion) = x := Option.some.inj eq
+    have same : ((st.canon r, if (σ.rowOp info.callee).isSome then { path := [] } else { path := [] }) :
+        String × RowRegion) = x := Option.some.inj eq
+    rw [ite_self] at same
     rw [← same]
   obtain ⟨_, actual, here, _⟩ := Returns.write_capture (s := a.store) typed (fun _ _ => rfl)
   have resolvedParts : Returns.ResolveParts st v a.store x t h ty actual := by
@@ -152,7 +154,9 @@ theorem ordered_places (well : st.WellFormed = true) (formed : info.formedIn st 
     unfold CallInfo.actualWrite at unfolded
     obtain ⟨r, lookup, eq⟩ := Option.bind_eq_some_iff.mp unfolded
     change info.refs.lookup name = some r at lookup
-    have same : ((st.canon r, { path := [] }) : String × RowRegion) = (ref, row) := Option.some.inj eq
+    have same : ((st.canon r, if (σ.rowOp info.callee).isSome then { path := [] } else { path := [] }) :
+        String × RowRegion) = (ref, row) := Option.some.inj eq
+    rw [ite_self] at same
     cases same
     obtain ⟨a, ha, named, ty, refers, tp, held⟩ := Returns.reference_entry formed args lookup
     obtain ⟨t, ps, only, resolved⟩ := one _ (List.mem_filterMap.mpr ⟨_, mem, actual⟩)

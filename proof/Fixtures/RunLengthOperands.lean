@@ -131,6 +131,9 @@ def readUnder (steps : List Nat) : RowEvent → Bool
   | .access a _ => a.kind == .read && a.place.path.drop (a.place.path.length - steps.length) == steps
   | _ => false
 
+#eval lengths.map fun (kind, len, held, i, _) =>
+  let bound := over kind "" ("let n = " ++ len ++ ";\n  return n;")
+  (len, compare bound held i, compare bound held i id oneMore)
 -- One more than the count is refused of the binding that keeps each length.
 #guard lengths.all fun (kind, len, held, i, _) =>
   let bound := over kind "" ("let n = " ++ len ++ ";\n  return n;")
@@ -231,6 +234,12 @@ def declared : List (String × String × String × String) := [
   [("pure", some ["EFF-2"]), (exact, some []), ("reads(s)", some [])].filterMap fun (row, want) =>
     let got := callVerdicts (declaring kind row known len)
     if got == want then none else some s!"{row} over {len}: {got}\n"
+#eval (do
+  let b := builtOf given (declaring "Paged" "reads(s.len), reads(s.pages[i].len)" "i < s^.pages.len" "s^.pages[i].len")
+  let data ← readCalls b (outerOf b) []
+  letI := b.typeSys
+  return data.functions.filterMap fun f => f.body.bind fun body =>
+    (eff2Check data.functions f.boundary body).map reprStr : Option (List String))
 #eval expectEq "the count of segments in place of a segment's length, the length of the window in place of a page's, and a page's without it"
   [callVerdicts (declaring "Segments" "reads(s.len)" "i < s^.len" "s^[i].len"),
     callVerdicts (declaring "Paged" "reads(s.len)" "i < s^.pages.len" "s^.pages[i].len"),

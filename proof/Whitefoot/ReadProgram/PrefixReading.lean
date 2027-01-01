@@ -120,9 +120,11 @@ theorem measureOf_never {t : Ty} {m : String} {path : List Nat} {size : Nat} :
   · simp
   split
   · split <;> simp
-  intro h
-  obtain ⟨c,_,h⟩ := Option.bind_eq_some_iff.mp h
-  cases c <;> simp [MeasureCell.part,Option.map_eq_some_iff] at h
+  split
+  · intro h
+    obtain ⟨c,_,h⟩ := Option.bind_eq_some_iff.mp h
+    cases c <;> simp [MeasureCell.part,Option.map_eq_some_iff] at h
+  · simp
 
 theorem measureAnswer {t : Ty} {m : String} {how : MeasureRead}
     (answer : measureOf I t m = some how)
@@ -397,8 +399,13 @@ theorem pageCellsSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h
     rw [(stepCells r read _).2.2,cell] at e
     cases e
     refine ⟨by simp,by simp,?_,fun w typed => ?_⟩
-    · change (r.input.measureCell (.owned t) MeasureCell.pageCount.name).isSome = true
-      rw [counted]; rfl
+    · have held : (r.input.cells.elem t).isSome = true := by
+        change (L3.slotType r.input.inv t).isSome = true
+        unfold L3.slotType
+        split <;> first | rfl | (rw [elem]; rfl)
+      change ((r.input.measureCell (.owned t) MeasureCell.pageCount.name).isSome && r.input.measureReady t) = true
+      unfold ChapterInput.measureReady
+      rw [counted,held,Bool.or_true]; rfl
     have ok := WordLayout.admitted r words counted w typed
     simp only [MeasureCell.admits,MeasureCell.part,Option.all_some] at ok
     obtain ⟨n,word,_⟩ := (Option.any_eq_true _ _).mp ok

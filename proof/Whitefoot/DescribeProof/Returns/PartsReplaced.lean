@@ -344,7 +344,7 @@ private theorem shown_typed (laws : StateLaws σ) {c : Held} {idx : String → O
     obtain ⟨w', at_, typed⟩ := still (z, ty) (List.mem_singleton.2 rfl) w content (typed_of_typedHeld there)
     have now : captureContents t (.ref z ks) = some w' := at_
     rw [now]
-    exact whole_typed laws _ o [] ty (some w') sel (fun _ e => by cases e; exact typed) fun e => nomatch e
+    exact whole_typed laws _ o [] ty (some w') sel fun _ e => by cases e; exact typed
   | range b es ks =>
     obtain ⟨_, _, el, he, each⟩ := there
     refine run_typed laws _ he (a := projectRange s es) (b := projectRange t es) ?_ (fun i hi => ?_) sel before

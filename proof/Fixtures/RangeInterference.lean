@@ -38,13 +38,14 @@ def checkPair (s : String) (other : List String) : Bool :=
 -- Only EFF-5 distinguishes these calls. All checks pass on the control.
 #guard checkPair readText []
 
--- A write through the interval also fails symbolic formation.
-#guard checkPair writeText ["calls", "steps"]
+-- A write through the interval is formed as a read through it is.
+#guard checkPair writeText []
+#eval [readText, writeText, bothText].flatMap fun s => [s, throughRun s, localArray s].map fun s => faults (bundle s)
 #guard checkPair bothText ["ownership"]
 
 #guard [throughRun, localArray].all fun make =>
   checkPair (make readText) ["ownership"] &&
-  checkPair (make writeText) ["ownership", "calls", "steps"] &&
+  checkPair (make writeText) ["ownership"] &&
   checkPair (make bothText) ["ownership"]
 
 end Kernel.ReadProgram.Fixtures.RangeInterference
