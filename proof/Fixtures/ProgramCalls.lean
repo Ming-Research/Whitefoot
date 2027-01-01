@@ -1175,7 +1175,11 @@ private def expectComparison (src : SourceProgram) (expected : List String) : IO
   let errors := typingRefusals src
   Kernel.Modules.Fixtures.Forms.demand <|
     if errors.isEmpty && got == some expected then []
-    else [s!"typing {errors}, calls {reprStr got}, expected {expected}"]
+    else
+      let unread := match (readChapters given src []).calls with
+        | .error forms => forms
+        | .ok _ => []
+      [s!"typing {errors}, calls {reprStr got}, expected {expected}, unread {reprStr unread}"]
 
 #eval expectComparison (joinedKey false) []
 #eval expectComparison (joinedKey true) ["EFF-5 fill(entries: &m^[which^], keys: second);"]
@@ -1193,5 +1197,32 @@ private def twoOffsets (other : Nat) : SourceProgram :=
 
 #eval expectComparison (twoOffsets 2) []
 #eval expectComparison (twoOffsets 1) ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
+
+/-- The ownership reader can emit the projected offset read before an
+exchange on owned storage. An initial referent step would leave an
+unfinished access before that read. -/
+private def swapWithOffset :=
+  let src := include_str "../../tests/conformance/cases/eff5-neg-swap-borrow-offset-beside-target.wf"
+  (src.replace "v: &Array<Token, 1>) -> result: unit writes(v)"
+    "v: Array<Token, 1>) -> result: unit pure").replace "v^[" "v["
+
+#eval expectComparison (bundle swapWithOffset)
+  ["EFF-5 swap(first: &v[t.number], second: &t);"]
+#eval expectComparison (bundle (swapWithOffset.replace
+  "  swap(first: &v[t.number]" "  let k = t.number;\n  swap(first: &v[k]")) []
+#eval expectComparison (bundle ((swapWithOffset.replace "  let t = Token(number: 0_u64);\n" "").replace
+  "swap(first: &v[t.number], second: &t)" "swap(first: &v[0_u64], second: &v[0_u64])")) []
+
+/-- A fixed window's capacity is a measure word the ownership reader can
+read through a reference. It supplies the same upper bound as the array
+length in the compiler cases. -/
+private def endpointMeasure (src : String) : SourceProgram :=
+  bundle ((src.replace "data: Array<u64, 1>" "data: Slots<u64, 1>").replace "data.len" "data.cap")
+
+#eval expectComparison (endpointMeasure (include_str
+  "../../tests/conformance/cases/eff2-neg-uncovered-borrow-endpoint-beside-call-conflict.wf")) ["EFF-2"]
+#eval expectComparison (endpointMeasure (include_str
+  "../../tests/conformance/cases/eff5-neg-covered-borrow-endpoint-beside-call-conflict.wf"))
+  ["EFF-5 reset(run: &v[s^.lo..s^.data.cap], lo: &s^.lo);"]
 
 end Kernel.ReadProgram.Fixtures

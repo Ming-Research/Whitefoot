@@ -8,11 +8,12 @@ fn last(part: &[u8], old: Box<Slots<u8>>) -> result: u8 reads(part) contract {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  doc "The range's end is read before the later argument moves the window, so the range keeps two elements after the callee frees it.";
+  doc "The endpoint was read before the call changes its source.";
   let w = box_slots_new::<u8>(capacity: 4_u64);
   place_back(window: &w.inner, value: 1_u8);
   place_back(window: &w.inner, value: 2_u8);
-  let got = last(part: &names[0_u64..w.inner.len], old: move w);
+  let end = w.inner.len;
+  let got = last(part: &names[0_u64..end], old: move w);
   if got == 98_u8 {
     return std::process::exit_status(code: 0_u8);
   }

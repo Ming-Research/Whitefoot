@@ -49,6 +49,131 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {vm : ViewMap} {nodeOf : P → Option (Nat × Nat)}
   {val : Machine P → Frame P → Valuation}
 
+/-- Invocation creates its values without reading a source place. There
+are no caller paths to resolve or assumptions to use for disjointness. -/
+def processCall (name : String) (b : Boundary T K) (cells : TypeCells T) : EntryCall T where
+  site := { callee := name, args := selfArgs b }
+  state := ⟨cells, fun _ => false, fun _ => none, []⟩
+  val := fun _ => 0
+  act := ([], 0)
+  passed := fun x => ⟨.binding x, []⟩
+
+private theorem processStore (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args →
+    h.targets = none) (a : ActId) :
+    let s := (Machine.start c : Machine P).store
+    heldWellFormed (s.recall s a) a = true := by
+  let s := (Machine.start c : Machine P).store
+  have values : ∀ e ∈ (s.recall s a).roots, ∃ v, e.2 = Held.owned v := by
+    rintro ⟨root, h⟩ mem
+    have here : (root, h) ∈ s.roots := by
+      rcases List.mem_append.mp mem with left | right
+      · exact (List.mem_filter.mp left).1
+      · exact (List.mem_filter.mp right).1
+    rcases Machine.start_root_mem here with source | ⟨_, v, _, _, eq⟩
+    · cases source with
+      | caller _ => exact ⟨_, rfl⟩
+      | object _ => exact ⟨_, rfl⟩
+      | arg arg =>
+        have noRef := args _ _ arg
+        cases h <;> first | exact ⟨_, rfl⟩ | cases noRef
+    · exact ⟨v, eq⟩
+  apply Bool.and_eq_true_iff.mpr
+  constructor
+  · apply List.all_eq_true.mpr
+    rintro ⟨root, h⟩ mem
+    obtain ⟨v, eq⟩ := values _ mem
+    change h = .owned v at eq
+    subst h
+    cases root <;> simp [passedOutside, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
+  · apply List.all_eq_true.mpr
+    rintro ⟨root, h⟩ mem
+    obtain ⟨v, eq⟩ := values _ mem
+    change h = .owned v at eq
+    subst h
+    rfl
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+private theorem processActual {b : Boundary T K}
+    (owned : ∀ p ∈ b.params, p.mode = .owned) (i : Nat) :
+    (selfArgs b)[i]? = none ∨ ∃ x, (selfArgs b)[i]? = some (.byValue false none [] x) := by
+  unfold selfArgs
+  rw [List.getElem?_map]
+  cases h : b.params[i]? with
+  | none => exact .inl rfl
+  | some p => exact .inr ⟨p.name, by simp [owned p (List.mem_of_getElem? h)]⟩
+
+omit [DecidableEq T] in
+theorem processFootprint {b : Boundary T K}
+    (owned : ∀ p ∈ b.params, p.mode = .owned) (entry : Bool) :
+    footprintAt entry b (selfArgs b) = [] := by
+  apply List.flatMap_eq_nil_iff.mpr
+  intro rd _
+  split
+  · rfl
+  · rename_i i _
+    rcases processActual owned i with miss | ⟨x, hit⟩
+    · rw [miss]
+    · rw [hit]
+
+/-- Apply the ordinary EFF-5 and path judgments at the selected node.
+The node witness fixes the callee and the table used at that point. -/
+theorem process_at {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
+    (_node : AtNode prog r (Code.entry c : P) name j f b)
+    (owned : ∀ p ∈ f.boundary.params, p.mode = .owned)
+    (row : f.boundary.row = [])
+    (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
+    (processCall name f.boundary (r.states name j).tc).Made f.boundary (r.states name j)
+      (r.val (Machine.start c) (startFrame c)) (Machine.start c : Machine P).store
+      (startFrame (P := P) c).act := by
+  have covers : comparedCovers f.boundary = [] := by
+    simp [comparedCovers, Boundary.rowCovers, row, selfFootprint, processFootprint owned]
+  have values : byValueEffects (selfArgs f.boundary) = [] := by
+    apply List.flatMap_eq_nil_iff.mpr
+    intro i _
+    rcases processActual owned i with miss | ⟨x, hit⟩
+    · rw [miss]
+    · simp [hit]
+  refine {
+    judged := ?_
+    answers := fun _ yes => by cases (show false = true from yes)
+    chosen := ?_
+    selects := ⟨processStore args _, fun _ _ _ _ mem => by simp [covers] at mem⟩
+    owned := fun x => .inl ⟨x, rfl⟩
+    unopened := rfl
+    plain := fun _ _ h => by cases h
+    cells := rfl
+    rooted := fun _ _ h => by cases h
+    steps := fun _ _ _ _ _ _ _ mem => by simp [covers] at mem }
+  · simp only [eff5Check, processCall, callAccesses, Boundary.substRow, row,
+      List.flatMap_nil, List.nil_append, values, footprint, processFootprint owned]
+    rfl
+  · intro x paths eq
+    change f.boundary.argument (selfArgs f.boundary) x = some (.ref paths) at eq
+    unfold Boundary.argument at eq
+    cases h : f.boundary.params.findIdx? (·.name == x) with
+    | none => simp [h] at eq
+    | some i =>
+      rcases processActual owned i with miss | ⟨y, hit⟩
+      · simp [h, miss] at eq
+      · simp [h, hit] at eq
+
+/-- The point lookup fixes the function and node for every witness
+of the entry call, even when the control graph has leading vertices. -/
+theorem process_made {name : String} {j : Nat} {f : Fn T K} {b : BodyView T}
+    (node : AtNode prog r (Code.entry c : P) name j f b)
+    (owned : ∀ p ∈ f.boundary.params, p.mode = .owned)
+    (row : f.boundary.row = [])
+    (args : ∀ x h, (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets = none) :
+    EntryCallMade c prog r (processCall name f.boundary (r.states name j).tc) := by
+  intro other g view index atNode
+  obtain ⟨same, point⟩ := Prod.mk.inj (Option.some.inj (atNode.site.symm.trans node.site))
+  subst other j
+  have fnEq := Option.some.inj (atNode.fn.symm.trans node.fn)
+  subst g
+  exact process_at atNode owned row args
+
+#print axioms process_at
+
 /-- What the program, its code and its reading give before any execution. -/
 structure CallBasis (prog : Prog T K) (c : C) (r : Realization T P) (e : EntryCall T) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (vm : ViewMap) (nodeOf : P → Option (Nat × Nat))

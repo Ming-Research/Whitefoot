@@ -104,9 +104,13 @@ struct SubstitutedEntry {
 
 impl SubstitutedEntry {
     /// Whether this is compared only with what other arguments supply [EFF-5]:
-    /// a contract read, or the key bytes a by-value argument reads.
+    /// a contract read, a borrow's offset reads or a by-value argument's key bytes.
     fn across_arguments(&self) -> bool {
-        self.contract_read || matches!(self.stated, CheckedCallAccess::KeyBytes { .. })
+        self.contract_read
+            || matches!(
+                self.stated,
+                CheckedCallAccess::Offsets { .. } | CheckedCallAccess::KeyBytes { .. }
+            )
     }
 
     /// Whether this is the first argument's move out of its own place, which
@@ -351,6 +355,7 @@ impl<'unit> Checker<'_, 'unit> {
         let mut actual_admissions: Vec<Option<WriteAdmission>> = Vec::with_capacity(fields.len());
         let mut actual_captures = Vec::with_capacity(fields.len());
         let mut actual_keys = Vec::with_capacity(fields.len());
+        let mut borrow_offsets = Vec::new();
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
         self.prepare_atomic_update_call(&call, signature)?;
@@ -529,6 +534,24 @@ impl<'unit> Checker<'_, 'unit> {
                     })
                     .map(|access| access.place.clone()),
             ));
+            if parameter.mode.is_reference()
+                && self
+                    .types
+                    .declarations
+                    .tree
+                    .first_child_with(atom, Production::BorrowExpr)?
+                    .is_some()
+            {
+                let offsets = argument
+                    .accesses
+                    .iter()
+                    .filter(|access| access.role == AccessRole::Operand && !access.place.is_empty())
+                    .map(|access| access.place.clone())
+                    .collect::<Vec<_>>();
+                if !offsets.is_empty() {
+                    borrow_offsets.push((ordinal, offsets));
+                }
+            }
             if ordinal == 0 {
                 self.note_update_take(&call, &argument.accesses, bindings)?;
             } else {
@@ -610,8 +633,8 @@ impl<'unit> Checker<'_, 'unit> {
                 &actual_anchors,
                 &actual_modes,
             )?;
-        // [EFF-5] substitute, compare pairwise, then project the surviving
-        // footprint onto the caller's own row [EFF-2].
+        // [EFF-5, EFF-2] Substitute the row for both call comparison and
+        // projection onto the caller's row.
         // [EFF-3] a call inherits its callee's allocation fact.
         if signature.declared_effects.allocates {
             effects.add_allocation();
@@ -639,13 +662,37 @@ impl<'unit> Checker<'_, 'unit> {
         } else {
             self.contract_read_footprint(check_context, signature)?
         };
-        let mut compared = substituted.clone();
+        let mut compared = Vec::new();
         let origin_start = substituted
             .iter()
             .map(|entry| entry.origin)
             .max()
             .map_or(Some(0), |origin| origin.checked_add(1))
             .ok_or(SemanticCompilerFailure::CounterOverflow)?;
+        // Compare a borrow's evaluated offsets as reads. Put them before the
+        // row so the exchange exception can apply only to its two targets.
+        for (argument, offsets) in borrow_offsets {
+            let offsets_checked_after_take = offsets.iter().all(|read| {
+                after_take.iter().any(|checked| {
+                    checked == read || (read.single().is_some() && checked.contains(read))
+                })
+            });
+            compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::Offsets {
+                    argument: parameter_position(argument)?,
+                },
+                after_take: offsets_checked_after_take,
+                contract_read: false,
+                stop: None,
+                key_set: false,
+                contract_indices: Vec::new(),
+                place: Places::join(offsets),
+                access: EntryAccess::Read,
+                argument,
+                origin: origin_start,
+            });
+        }
+        compared.extend(substituted.iter().cloned());
         let mut contract_position = 0_u32;
         for (ordinal, read) in contract_reads.iter().enumerate() {
             let argument = signature
@@ -823,7 +870,54 @@ impl<'unit> Checker<'_, 'unit> {
                 origin: proof_origin,
             });
         }
-        self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
+        self.project_call_effects(
+            FunctionContext {
+                check_context,
+                function,
+            },
+            node,
+            &substituted,
+            bindings,
+            &mut effects,
+            (signature, formal.is_none()),
+        )?;
+        let comparison =
+            self.check_call_pairwise_disjointness(node, signature, &compared, bindings);
+        if let Err(CheckStop::Issue(issue)) = &comparison
+            && issue.rule == SemanticRule::Eff5
+            && self.types.effect_repairs.checks_row(function.declaration)
+        {
+            // [EFF-2, EFF-5] A call with an uncovered access fails EFF-2
+            // first. Effects rooted at atomic binders belong to the atomic
+            // statement's state, outside the enclosing row [SHARE-2].
+            let mut effects = effects.clone();
+            effects
+                .reads
+                .retain(|(root, _)| !self.is_atomic_binder(*root));
+            effects
+                .writes
+                .retain(|(root, _)| !self.is_atomic_binder(*root));
+            let graph = &self.types.effect_graph;
+            let declared = &function.declared_effects;
+            if !graph.covers_exhibited(declared, &effects) {
+                let suggested = graph.suggestion(&effects, Some(declared)).row;
+                let (missing, _) = self
+                    .types
+                    .effect_row_difference(&effects, &suggested, declared, function)?;
+                return self.types.declarations.issue_node(
+                    SemanticRule::Eff2,
+                    node,
+                    SemanticIssueKind::EffectMismatch {
+                        mechanical_fix: None,
+                        expected_row: None,
+                        found_row: self.types.render_effect_row(declared, function)?,
+                        missing,
+                        extra: Vec::new(),
+                    },
+                );
+            }
+        }
+        comparison?;
         self.check_contract_reads_passed_on(
             FunctionContext {
                 check_context,
@@ -847,17 +941,6 @@ impl<'unit> Checker<'_, 'unit> {
             signature,
             &substituted,
             bindings,
-        )?;
-        self.project_call_effects(
-            FunctionContext {
-                check_context,
-                function,
-            },
-            node,
-            &substituted,
-            bindings,
-            &mut effects,
-            (signature, formal.is_none()),
         )?;
         if formal.is_none() && self.body.repair_calls.is_some() {
             let call = self.effect_repair_call(
@@ -1098,9 +1181,11 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
-        let (comparison, met) = call_comparison(exchange);
         let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
+            let target_exchange =
+                exchange && !matches!(left.stated, CheckedCallAccess::Offsets { .. });
+            let (comparison, met) = call_comparison(target_exchange);
             let mut open = Vec::new();
             let mut refused = Vec::new();
             for right in entries.iter().skip(index + 1) {
@@ -1164,7 +1249,14 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             }
             if !refused.is_empty() {
-                return self.refuse_call_pair(node, exchange, left, &refused, &formal, bindings);
+                return self.refuse_call_pair(
+                    node,
+                    target_exchange,
+                    left,
+                    &refused,
+                    &formal,
+                    bindings,
+                );
             }
             if open.is_empty() {
                 continue;
@@ -1185,7 +1277,7 @@ impl<'unit> Checker<'_, 'unit> {
                     bindings,
                 ),
                 rule: OpenRule::Call {
-                    exchange,
+                    exchange: target_exchange,
                     left: compared(left),
                     rights: open.into_iter().map(compared).collect(),
                 },
@@ -1411,6 +1503,10 @@ impl<'unit> Checker<'_, 'unit> {
                 // at the call's positions.
                 mechanical_fix: if exchange {
                     "exchange equal or disjoint places without an ancestor relation"
+                } else if matches!(left.stated, CheckedCallAccess::Offsets { .. })
+                    || matches!(right.stated, CheckedCallAccess::Offsets { .. })
+                {
+                    super::super::super::repairs::BIND_CALL_OFFSET
                 } else if left.key_set || right.key_set {
                     super::super::super::repairs::KEY_SET_OVERLAP
                 } else if left.argument == right.argument

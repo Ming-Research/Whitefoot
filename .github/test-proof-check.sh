@@ -2512,6 +2512,8 @@ expect_share 'a build that one machine ends as soon' '' 2 5 0
         grep -q '^::warning::Memory ran out' log || fail "$workflow: a part out of memory did not say so: $(cat log)"
         ! SAID="${killed}error: A.lean:1:2: no\nerror: build failed\n" bash -e "$work/$workflow-build.sh" > log 2>&1 || fail "$workflow: memory hid a rejected module"
         ! SAID='error: build failed\n' bash -e "$work/$workflow-build.sh" > log 2>&1 || fail "$workflow: a failed build passed"
+        # Nothing builds the rest after a check of named files alone.
+        ! JOINED=false SAID="${killed}error: build failed\n" bash -e "$work/$workflow-build.sh" > log 2>&1 || fail 'a named check passed a part out of memory'
         mv check.kept .github/proof-check.sh
     done
     # The fast check says why it failed.

@@ -974,6 +974,7 @@ public import Whitefoot.OverlapCaseTrees
 public import Whitefoot.ConcurrencyProof.MemberOtherSteps
 public import Whitefoot.ConcurrencyProof.MemberPrefixes
 public import Whitefoot.ConcurrencyProof.MemberPrefixInduction
+public import Whitefoot.ConcurrencyProof.MemberConsequences
 public import Whitefoot.ConcurrencyProof.MemberDefined
 public import Whitefoot.ConcurrencyProof.AdjacentRace
 public import Whitefoot.ConcurrencyProof.TakenTurns
@@ -1430,6 +1431,8 @@ public import Whitefoot.CallProof.Reasons
 public import Whitefoot.CallProof.Arms
 public import Whitefoot.CallProof.ResultCounts
 public import Whitefoot.CallProof.ReturnBindings
+public import Whitefoot.CallProof.PrefixComparison
+public import Whitefoot.CallProof.PrefixRoom
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.CallProof.Forwarding
 public import Whitefoot.CallProof.SavedFailure
@@ -2086,7 +2089,10 @@ public import Whitefoot.EntryRegions
 public import Whitefoot.LaunchViewsProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceCellHandles
+public import Whitefoot.EntryBindings
 public import Whitefoot.EntryHandleTypes
+public import Whitefoot.EntryOccurrences
+public import Whitefoot.EntryWritePlaces
 public import Whitefoot.CreationTypes
 public import Whitefoot.RetainedHandles
 public import Whitefoot.CallProof.WriteConflicts
@@ -2199,6 +2205,7 @@ public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.History
+public import Whitefoot.SafetyProof.StatementHistory
 public import Whitefoot.SafetyProof.OwnReadStore
 public import Whitefoot.SafetyProof.Ordered
 public import Whitefoot.SafetyProof.PrefixMembers
@@ -3734,6 +3741,7 @@ public import Whitefoot.ReadProgram.TranslatedPrefix
 public import Whitefoot.ReadProgram.HostLookup
 public import Whitefoot.ReadProgram.Selected
 public import Whitefoot.ReadProgram.HostParameters
+public import Whitefoot.ReadProgram.HostEntries
 public import Whitefoot.ReadProgram.HostDeclared
 public import Whitefoot.ReadProgram.DeclarationChecks
 public import Whitefoot.ReadProgram.ReferenceChecks

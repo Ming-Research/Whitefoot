@@ -74,7 +74,9 @@ def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
   let target ← callTarget r.built o r.caller.inst c
   let callee ← boundaryOf prog target
   let site ← callAt I.cells (concreteInstance r.caller.inst) target callee c use.places.read use.places.value
-  let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome }
+  let updates := (updateOf ps.code.base.params r.built.source tree.stmt).isSome ||
+    (targetUpdateOf? ps.code.base.params r.built.source pt.fn tree.stmt).isSome
+  let site := { site with starts := (spawnBinding? tree).isSome || (spawnStatement? tree).isSome, updates }
   let (tail, sole, direct) ← r.transferShape i c
   if tail then
     return .tail site (← tailAt I.cells I.partDepth flow.body use.state sole direct)
@@ -227,6 +229,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
   guard flow.analysis.converged
   let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
   let mut effects : List (Nat × List PathAccess) := []
+  let mut exchanges : List (Nat × ExchangeOperands) := []
   let mut aliases : List (Nat × List (String × String)) := []
   let mut answers : List (AnswerAt I.cells points) := []
   let mut sites : List (Nat × Modules.Site) := []
@@ -254,9 +257,25 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
         let prior := node.evs.findIdx? fun
           | .call .. | .update .. | .start .. => true
           | _ => false
+        let exchange := node.evs.findIdx? fun
+          | .swap .. => true
+          | _ => false
         let facts := points.facts j
-        let some checked := nodeUse r I flow pos i j (prior.getD 0) facts.positions facts.captures (points.raw j) | none
+        let some checked := nodeUse r I flow pos i j ((prior <|> exchange).getD 0) facts.positions facts.captures (points.raw j) | none
         let use := checked.val
+        if exchange.isSome then
+          let [c] ← stmt.calls.filterM (fun c => (· == .exchange) <$> r.callKind i c) | none
+          let args ← c.args.mapM fun (_, a) => do
+            match a with
+            | .borrow p =>
+              let places ← use.places.read p
+              return (places.paths, places.offsets)
+            | .read p =>
+              let places ← use.places.read p
+              return (places.paths, [])
+            | _ => none
+          let offsets := args.zipIdx.flatMap fun ((_, reads), arg) => reads.map (arg, ·)
+          exchanges := (j, ⟨args.map (·.1), offsets⟩) :: exchanges
         if !use.env.aliases.isEmpty then aliases := (j, use.env.aliases) :: aliases
         answers := ⟨(j, use.node), checked.property⟩ :: answers
         if phase == 0 && first.isNone then
@@ -287,7 +306,7 @@ def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
   let control ← ps.checkedControl r nodes fun j => (effects.lookup j).getD []
   let view := control.val.1
   let written := control.val.2
-  return ⟨⟨{ view with aliases }, states.val.map (·.val.2), sites ++ written, flow.analysis⟩, by
+  return ⟨⟨{ view with aliases, exchanges := exchanges.reverse }, states.val.map (·.val.2), sites ++ written, flow.analysis⟩, by
     have same : r.fn = f := record_name record.property
     refine ⟨⟨control.property.1, ?_⟩, ?_⟩
     · obtain ⟨part,lookup,len,equal⟩ := control.property.2
