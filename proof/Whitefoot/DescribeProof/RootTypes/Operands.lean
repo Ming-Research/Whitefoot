@@ -648,6 +648,25 @@ theorem partMove_whole {s0 : Tree} (R : Root s0.stmt) {m : PartMove} (e : partMo
 
 variable {f : SourceFn} {pos : SPos} {prm : RowParams} {src : Source}
 
+/-- Restoration uses the atoms of the original statement even when its
+whole rewrite is not installed at the current phase. -/
+theorem whole_reads {s0 : Tree} {scope : List (String × String)} {m : PartMove}
+    (R : Root s0.stmt) (moves : partMove? scope s0.stmt = some m) : HeldReads (beforeGuard s0) m.held := by
+  rw [partMove_whole R moves]
+  refine partMove_reads moves fun e he a ha => ?_
+  rcases row_sourced R he with S | ⟨w, k, is, own, place, rfl⟩
+  · obtain ⟨own, atom⟩ := operands_own R S a ha
+    exact own_operand R own atom
+  · have only : operandsOf (.node "expr" [.node "atom" [.leaf w, k]]) = [.node "atom" [.leaf w, k]] := by
+      unfold operandsOf
+      rfl
+    obtain ⟨e', he', a', ha', moved⟩ := partMove_moves moves
+    cases let_one is he he'
+    rw [only] at ha ha'
+    cases List.mem_singleton.1 ha
+    cases List.mem_singleton.1 ha'
+    exact taken_operand own place moved
+
 /-- Each value a part move at a position holds is of an atom the reading types
 there. -/
 theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
@@ -683,21 +702,7 @@ theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : s
       obtain ⟨own, atom⟩ := operands_own R (sourced_own R own) a ha
       exact own_operand R own atom
     · cases stage
-  · have moves := statementMove_some (Option.mem_toList.1 hm)
-    rw [partMove_whole R moves]
-    refine partMove_reads moves fun e he a ha => ?_
-    rcases row_sourced R he with S | ⟨w, k, is, own, place, rfl⟩
-    · obtain ⟨own, atom⟩ := operands_own R S a ha
-      exact own_operand R own atom
-    · have only : operandsOf (.node "expr" [.node "atom" [.leaf w, k]]) = [.node "atom" [.leaf w, k]] := by
-        unfold operandsOf
-        rfl
-      obtain ⟨e', he', a', ha', moved⟩ := partMove_moves moves
-      cases let_one is he he'
-      rw [only] at ha ha'
-      cases List.mem_singleton.1 ha
-      cases List.mem_singleton.1 ha'
-      exact taken_operand own place moved
+  · exact whole_reads R (statementMove_some (Option.mem_toList.1 hm))
 
 /-! ## What the source says of them -/
 

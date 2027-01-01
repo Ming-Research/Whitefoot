@@ -119,7 +119,6 @@ theorem list_walks (hs : stmtAt f.body pt.pos = some s)
       have moves : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m := moves
       rw [moves] at held
       have slot : m ∈ heldMoves prm src f pt.pos pt.phase := by rw [held]; exact List.mem_cons_self
-      dsimp only
       split
       · have atoms := slot_atoms reads hf hs slot
         have source : e ∈ rowExprs s.stmt := by rw [rowExprs, is]; exact mem

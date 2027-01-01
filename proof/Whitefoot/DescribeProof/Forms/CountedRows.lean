@@ -151,7 +151,7 @@ theorem Here.loop_read (h : Here R src m prior s f strand fn s0 st0 inputs) (kin
     ∃ pi : PosInfo, pi.stmt = s0.stmt ∧ ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi
       (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) (s0.stmt.tokens.length * 4 + 8) id := by
   have listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none := by
-    simp [listStage?, kind]
+    simp [listStage_eq, kind]
   refine statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed ?_
   cases moved : partMove? (scopeAt fn f.point.pos) s0.stmt with
   | none => rfl

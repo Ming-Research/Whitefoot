@@ -77,7 +77,7 @@ theorem set_second (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
   have rows : rowExprs s0.stmt = [.node "expr" e] := by
     rw [eq]
     simp [rowExprs, Tree.prod, Tree.kids]
-  have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, moves]
+  have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, statementMove?, stagedList?, kind, moves]
   have held := held_reads (body_derived reads hf) hs mem
   have back := second_back root (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) moves
     (fun is => absurd (kind.symm.trans is) (by decide))
@@ -302,7 +302,9 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
   dsimp only at he
   rw [stage] at he
   dsimp only at he
-  simp [statementMove?, stagedList?, kind] at he
+  have raw : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt =
+      partMove? (scopeAt fn pt.pos) s0.stmt := by simp [statementMove?, stagedList?, kind]
+  rw [raw] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first

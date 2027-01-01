@@ -50,7 +50,7 @@ theorem Here.resumed_read (h : Here R src m prior s f strand fn s0 st0 inputs) (
     obtain ⟨pi, is, read⟩ := statement_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands listed moved
     exact ⟨pi, _, _, _, is.trans (RootTypes.rowStmt_none moved).symm, read⟩
   | some pm =>
-    obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (sp := R.stateParams src) h.caller h.fn_ h.stands
+    obtain ⟨pi, rd, fuel, written, is, read⟩ := moved_row_exact (pm := pm) (sp := R.stateParams src) h.caller h.fn_ h.stands
       listed (by simp [statementMove?, stagedList?, other, moved]) (by rw [one]; decide) (by rw [one]; decide)
     exact ⟨pi, rd, fuel, written, is.trans (RootTypes.rowStmt_some moved).symm, read⟩
 

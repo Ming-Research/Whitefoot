@@ -181,8 +181,10 @@ private theorem collected_edges {s t : Tree} (hs : s.prod = "return_stmt") (ht :
   have kindT : testKind? t = none := by simp [testKind?, valueForm?, ht]
   have small : ¬ leavePhase 0 ≤ pt.phase := early
   unfold stmtEdges
-  simp only [ite_eq_right small, via, scope, siteS, siteT, kindS, kindT, Option.getD_none, hs, ht, left, right,
+  -- Keep the local definitions shared while simplifying the dispatch.
+  simp -zeta only [ite_eq_right small, via, scope, siteS, siteT, kindS, kindT, Option.getD_none, hs, ht, left, right,
     beq_self_eq_true, ↓reduceIte]
+  extract_lets
   generalize eq : pt.phase = ph
   -- Only the positive phases below the first list continuation remain.
   cases ph with

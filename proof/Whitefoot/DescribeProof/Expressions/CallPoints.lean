@@ -41,7 +41,7 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
 /-- The statement a row carries out is the source's, once the held values' moves
 are written back. -/
 theorem rewritten_back (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
-    (stands : stmtAt fn.body pt.pos = some s0) (stage : listStage? prm source fn.name s0.stmt pt.phase = none)
+    (stands : stmtAt fn.body pt.pos = some s0) (_stage : listStage? prm source fn.name s0.stmt pt.phase = none)
     (rowed : Rewritten fn pt s0 s) (named : NamedAt fn pt s0 rd written) (at_ : RowCall s e) :
     ∃ m : PartMove, HeldAtoms m.held ∧ (∀ t, written t = m.written t) ∧ s.prod = s0.stmt.prod ∧
       s0.stmt.kids = s.kids.map m.written := by
@@ -58,12 +58,7 @@ theorem rewritten_back (reads : StateReading source prm sp bound) (hf : fn ∈ s
       have derived := stmt_derived reads hf stands
       have R : RootTypes.Root s0.stmt := RootTypes.root_of derived
       have carries : SourceStarts.Carries (scopeAt fn pt.pos) s0.stmt m'.stmt := .inr ⟨m', moved, rfl⟩
-      have held : m' ∈ heldMoves prm source fn pt.pos pt.phase := by
-        unfold heldMoves
-        rw [stands]
-        simp only [stage, moved]
-        exact List.mem_singleton.2 rfl
-      have all := RootTypes.held_reads (RootTypes.body_derived reads hf) stands held
+      have all := RootTypes.whole_reads (s0 := s0) R moved
       have prod := carries.prod
       obtain ⟨_, _, whole⟩ := RootTypes.restored moved (fun e he => RootTypes.row_written R he)
         (derived.imp fun _ h => h.fit) derived.self (fun kind k hk place => by

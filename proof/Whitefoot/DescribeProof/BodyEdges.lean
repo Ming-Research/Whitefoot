@@ -140,6 +140,9 @@ theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn
   rotate_left
   · obtain ⟨body, result⟩ := stage_lands returns found named caller stands ran edge called stage
     exact ⟨body, .inr ⟨xs, i, second, stage, result⟩⟩
+  have ordinary := CallEdges.ordinary_at_row stands stage rowed (List.ne_nil_of_mem edge)
+  have raw : statementMove? prm src f.name (scopeAt f pt.pos) t.stmt =
+      partMove? (scopeAt f pt.pos) t.stmt := by simp [statementMove?, ordinary]
   have one := rowed_side derived rowed
   obtain ⟨pi, info, st, sc, following⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧
       pi.scope = scopeAt f pt.pos ∧ pi.next = followingWith f.body pt.pos := by
@@ -148,9 +151,11 @@ theorem source_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn
     exact ⟨_, rfl, rfl, rfl, rfl⟩
   unfold sourceRowOf sourceRowWith at ran
   have stage' : listStage? prm src pt.fn pi.stmt pt.phase = none := by rw [named, st]; exact stage
-  simp only [caller, found, info, stage'] at ran
+  have actual : statementMove? prm src pt.fn pi.scope pi.stmt = partMove? pi.scope pi.stmt := by
+    simp [statementMove?, named, st, ordinary]
+  simp only [caller, found, info, stage', actual] at ran
   unfold symEdgesOf at edge
-  simp only [stands, stage] at edge
+  simp only [stands, stage, raw] at edge
   rcases rowed with ⟨zero, none_, rfl⟩ | ⟨second, m, moved, rfl⟩
   · have off : partMove? pi.scope pi.stmt = none := by rw [sc, st]; exact none_
     simp only [off] at ran
@@ -401,7 +406,7 @@ theorem ListLanding.after {xs : List Tree} {i : Nat} {second : Bool}
     (walkLeaves ed c.after).1 = [] ∧ (walkLeaves ed c.after).2 = c.after ∧
       ∀ a ∈ c.after, ∃ x m name, xs[i]? = some x ∧
         partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m ∧
-        name ∈ m.names pt.pos ∧ a = .leave name.2 := by
+        name ∈ m.savedNames pt.pos (some i) ∧ a = .leave name.2 := by
   obtain ⟨held, parts, after⟩ := land.leaves
   rw [land.inside stands derived stage, List.map_nil, List.append_nil] at after
   let test : Act σ → Bool := fun

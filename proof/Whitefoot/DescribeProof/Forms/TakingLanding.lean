@@ -378,10 +378,12 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
   have here := atPos.trans (beq_iff_eq.1 samePos)
   have listed : listStage? (R.params src) (R.source src) fn.name s0.stmt e.src.phase = none := by
     simp [listStage_eq, ret]
+  have raw : statementMove? (R.params src) (R.source src) fn.name (scopeAt fn pos) s0.stmt =
+      partMove? (scopeAt fn pos) s0.stmt := by simp [statementMove?, stagedList?, ret]
   cases moved : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
     rw [RootTypes.rowStmt_none moved] at passed
-    simp only [symEdgesOf, here, stands, listed, moved] at he
+    simp only [symEdgesOf, here, stands, listed, raw, moved] at he
     rw [stmtEdges_continue _ _ _ _ _ ret passed e he] at ends
     cases ends
   | some pm =>
@@ -389,7 +391,7 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
     have ret' : pm.stmt.prod ≠ "return_stmt" := by
       rw [partMove_prod moved]
       exact ret
-    simp only [symEdgesOf, here, stands, listed, moved] at he
+    simp only [symEdgesOf, here, stands, listed, raw, moved] at he
     split at he
     · split at he
       · have noExit : e.exit = none := congrArg SymEdge.exit (List.mem_singleton.1 he)

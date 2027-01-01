@@ -235,9 +235,14 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       (show e ∈ rowExprs s0.stmt by simp only [rowExprs, ret]; exact listed)
     obtain ⟨used, noExchange⟩ := second_value moves (.returns _ (by simp [W.prod])) W gives
     refine ⟨reading_place (binder_own _ _), binder_own _ _, ?_⟩
-    exact spent_expression premises free reach here.ready here.at_ here.reach_plain (y := binderName (listedKey i y) f.point.pos)
+    let current := listedItem (scopeAt fn f.point.pos) i e
+    have lookup : (current.names f.point.pos move ++ scopeAt fn f.point.pos).lookup y =
+        some (binderName (listedKey i y) f.point.pos) :=
+      listed_lookup (move := move) (scope := scopeAt fn f.point.pos) (z := (y, tree)) current f.point.pos there
+    exact spent_expression premises free reach here.ready here.at_ here.reach_plain
+      (value := (rowExprs move.stmt).headD e) (fuel := fuel)
       (k := fun h => .write (listSlot f.readAct i) h (.finish (.goto { f.point with phase := afterListed es.length i })))
-      (listed_lookup (listedItem (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point).names i e) _ there) (used _ there) noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
+      lookup (used _ there) noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
       (fun _ => closes_write here.reach_plain (.inr ⟨_, rfl, fun _ => rfl, rfl⟩)) steps ran
 
 open DescribeProof.RootTypes

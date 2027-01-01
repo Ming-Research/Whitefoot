@@ -33,7 +33,7 @@ structure ListLanding (f : SourceFn) (pt : SourcePt) (xs : List Tree) (i : Nat)
   destination : ed.dst = { pt with phase := afterListed xs.length i }
   passed : ed.passed = []
   leaves : ∃ held, (held = [] ∨ ∃ e m, xs[i]? = some e ∧
-      partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m ∧ held = m.names pt.pos) ∧
+      partMove? (scopeAt f pt.pos) (.node "return_stmt" [e]) = some m ∧ held = m.savedNames pt.pos (some i)) ∧
     c.after = held.map (fun x => Act.leave x.2) ++
       (leavingRootsBy posInfo f pt.pos pt.phase ed.dst.pos ed.dst.phase []).map Act.leave
 
@@ -49,7 +49,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
   intro edge
   have finish : ∀ (reads : ActReads σ) (held : List (String × String)),
       (held = [] ∨ ∃ x m, xs[i]? = some x ∧ partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) = some m ∧
-        held = m.names pt.pos) →
+        held = m.savedNames pt.pos (some i)) →
       ed ∈ value reads e (held.map fun x => Act.leave x.2) → ListLanding f pt xs i ed c := by
     intro reads held parts mem
     simp only [value, decl] at mem
@@ -70,7 +70,9 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
       simp only [caller]
     · cases mem
   obtain ⟨x, there, listed⟩ := Option.bind_eq_some_iff.mp listed
+  dsimp only [listedItem, ListedItem.evaluated] at listed
   rw [there] at edge
+  dsimp only [listedItem, ListedItem.evaluated] at edge
   cases whole : partMove? rd.names (.node "return_stmt" [x]) with
   | none =>
     simp only [whole, Option.some.injEq] at listed
@@ -84,8 +86,8 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
       simp only [whole, ↓reduceIte, Option.some.injEq] at listed
       subst e
       simp only [whole, ↓reduceIte] at edge
-      exact finish { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
-        (m.names pt.pos) (.inr ⟨x, m, there, by rw [← scope]; exact whole, rfl⟩) edge
+      exact finish { rd with names := m.savedNames pt.pos (some i) ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) }
+        (m.savedNames pt.pos (some i)) (.inr ⟨x, m, there, by rw [← scope]; exact whole, rfl⟩) edge
 
 /-- The phase used by listedValues is the one that evaluates the call.
 An odd phase has a preceding move, and the first element starts at zero. -/
@@ -94,11 +96,12 @@ private theorem listed_phase {x e : Tree}
     (stands : stmtAt f.body pt.pos = some t)
     (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second))
     (listed : listedExpr (scopeAt f pt.pos) xs i second = some e) (there : xs[i]? = some x) :
-    (if (partMove? (scopeAt f pt.pos) (.node "return_stmt" [x])).isSome then 20 + 2 * i + 1
-     else if i = 0 then 0 else 20 + 2 * i) = pt.phase := by
+    (listedItem (scopeAt f pt.pos) i x).produces = pt.phase := by
+  dsimp only [listedItem, ListedItem.produces, ListedItem.resume]
   have idx : i = if pt.phase = 0 then 0 else (pt.phase - 20) / 2 := (RootTypes.stage_next stage).1
   unfold listedExpr at listed
   rw [there, Option.bind_some] at listed
+  dsimp only [listedItem] at listed
   cases move : partMove? (scopeAt f pt.pos) (.node "return_stmt" [x]) with
   | none =>
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]

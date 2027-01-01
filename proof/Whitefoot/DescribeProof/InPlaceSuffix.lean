@@ -172,7 +172,8 @@ theorem second_assignment_unselected {R : Reader} {src : SourceProgram}
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
   obtain ⟨pi, rd, fuel, opened, stmt, scopeEq, read⟩ := open_second_read (sp := R.stateParams src)
-    here.caller here.fn_ here.stands phase listed moved
+    here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
   have shape : Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct scope fuel e fun v =>
@@ -265,7 +266,10 @@ theorem second_match_target {R : Reader} {src : SourceProgram}
     rw [phase, here.named]
     exact RootTypes.second_unstaged _ _ _ _
   obtain ⟨pi, rd, fuel, opened, stmt, scope, read⟩ := open_second_read (sp := R.stateParams src)
-    here.caller here.fn_ here.stands phase listed moved
+    here.caller here.fn_ here.stands phase listed (m := move) (by
+      have prod := Formed.partMove_prod moved
+      rcases is with ⟨kind, _⟩ | ⟨kind, _⟩ <;>
+        simp [statementMove?, stagedList?, prod.symm.trans kind, moved])
   have sourceRow := (here.row ran ordinary).resolve_right (by simp [phase, afterPartMove])
   rw [← here.named] at decl
   obtain ⟨call, object, library⟩ := operation_path decl inside
@@ -651,7 +655,8 @@ theorem second_discard_returns {child : Tree} {rest : List Tree} {dc : DeclaredC
     (spent : SecondSpent made s g move own) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
-    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have nonempty := opened.some_ (here.listed h.accepts h.reads).1
   obtain ⟨before, info, edges⟩ := discard_edges (pt := opening g.point) (stmt := pi.stmt) (child := child) (rest := rest) rfl
     (by rw [statement, kind]) (by rw [statement, kids]) decl inside nonempty
@@ -706,7 +711,8 @@ theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : De
     (spent : SecondSpent made s g move own) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
   obtain ⟨pi, rd, fuel, opened, statement, scope, read⟩ :=
-    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    open_second_read (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have nonempty := opened.some_ (here.listed h.accepts h.reads).1
   rw [statement] at nonempty
   obtain ⟨before, info, ver, edges⟩ := binding_edges (pt := opening g.point) rfl binds passed decl inside nonempty
@@ -1040,7 +1046,8 @@ theorem second_set_returns {expr p original : Tree} {dc : DeclaredCall (R.settin
     rw [here.named, phase]
     exact RootTypes.second_unstaged _ _ _ _
   obtain ⟨pi, opened, stmt, _, read⟩ :=
-    open_second_held (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed moved
+    open_second_held (sp := R.stateParams src) here.caller here.fn_ here.stands phase listed
+      (second_choice here.stands here.named phase listed moved (here.listed h.accepts h.reads).1)
   have nonempty := opened.some_ (here.listed h.accepts h.reads).1
   rw [stmt] at nonempty
   obtain ⟨_, _, _, _, _, edges⟩ :=
