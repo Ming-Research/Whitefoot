@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ConcurrencyProof.StepWalk
 public import Whitefoot.LaunchAnswers
 public import Whitefoot.SafetyProof.MemberEntry
 
@@ -29,6 +30,59 @@ theorem MemberStarts.entryAt (h : MemberStarts c env m f k y start)
   exact ⟨key, index, MemberEntry.entry birth, MemberEntry.taken birth⟩
 
 namespace OffsetsSeen
+
+/-- For a nonwaiting host row on this particular strand, both the ordered
+writes and the destination use the frame origin and its count *before*
+the step. A nested ordered member may have a different origin from y.
+This identifies the inputs. It says nothing about their contracts. -/
+def Delivered (c : Started SiteCode) (env : Env) (y : StrandId)
+    (u w : Machine SourcePt) : Prop :=
+  ∀ (st : Strand SourcePt) (g : Frame SourcePt) rest store evs name args dest writes next,
+    u.strand? y = some st → st.pending = [] → st.mode = .run → st.frames = g :: rest →
+    execRow st.reach (Code.rowAt c g.point g.act) u.store [] =
+      .ok store evs (.host name args false dest writes next) →
+    let accs := RowEvent.accesses evs
+    let row := (({ u with store } : Machine SourcePt).emit st.id (evs.map RowEvent.toEvKind)).noteClaims accs
+    let count := u.counts g.origin
+    let begun := row.setCounts g.origin { count with hostCalls := count.hostCalls + 1 }
+    let result := env.inputs.hostOutcome g.origin count.hostCalls
+    let pairs := (writes.map st.reached).zip (env.inputs.hostWrites g.origin count.hostCalls)
+    let sent := begun.emit st.id [.hostNow name args count.hostCalls result (pairs.map Prod.snd) accs]
+    let effects := (accs.filter Access.shared).map fun _ => Effect.shared
+    ∃ changed bound, writePairs sent st.id st.writes pairs = .ok changed ∧
+      lifecycleWrite changed st.id st.writes (st.reached dest) result = .ok bound ∧
+      w = commit (bound.setStrand { st with steps := st.steps + 1, frames := { g with point := next } :: rest }) (effects ++ [.host])
+
+theorem delivered {w : Machine SourcePt} (step : stepBy c env.solo u y = some w) :
+    Delivered c env y u w := by
+  intro st g rest store evs name args dest writes next lookup pending mode frames ran
+  obtain ⟨after, effects, raw⟩ := stepBy_next step
+  obtain ⟨ended, ⟨other, look, active⟩, free⟩ := stepStrand_next_shape raw
+  have same := Option.some.inj (look.symm.trans lookup)
+  subst other
+  unfold stepBy at step
+  rw [raw] at step
+  dsimp only at step
+  split at step
+  · cases step
+    simp only [stepStrand, ended, lookup, active, free, Bool.false_eq_true, ↓reduceIte,
+      pending, mode, rowStep, frames] at raw
+    have run := ran
+    change execRow ({ st with steps := st.steps + 1 } : Strand SourcePt).reach
+      (Code.rowAt c g.point g.act) u.store [] = _ at run
+    simp only [run, applyControl, Bool.false_eq_true, ↓reduceIte, Strands.noteClaims_counts,
+      StepWalk.counts_emit] at raw
+    split at raw
+    · cases raw
+    · rename_i changed pairs
+      split at raw
+      · rename_i bound wrote
+        cases raw
+        exact ⟨changed, bound, pairs, wrote, rfl⟩
+      · cases raw
+  · cases step
+
+#print axioms delivered
 
 inductive Unchanged (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (o : SiteOffset)
     (atRead : Machine SourcePt) (before : Ledger) : Machine SourcePt → Ledger → Prop where
@@ -123,6 +177,29 @@ theorem actual {v : Valuation} {record : Machine SourcePt → Ledger} (h : SiteV
 
 /-- Use one birth key for the endpoint and all the direct reads of a visit.
 Only the endpoint needs to be ready to execute a row. -/
+theorem Visit.carry_delivered (a : Visit c env m f k p history) (reach : Reaches c env (Machine.start c) m)
+    (P : MemberKey → Machine SourcePt → Ledger → Prop)
+    (birth : ∀ key : MemberKey, key.index = k → MemberEntry.Entry a.first a.strand key →
+      P key a.first (history.handoff c.code m f a.first))
+    (advance : ∀ key u w l, P key u l → stepBy c env.solo u a.strand = some w →
+      OffsetsSeen.Delivered c env a.strand u w → P key w (l.step c.code u (.strand a.strand) w)) :
+    ∃ key : MemberKey, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
+      P key a.last a.ledger ∧ standsAt a.strand p.fn p.here a.last = true ∧
+      ∀ launch (i : Nat) r pos v, p.offsets[i]? = some (.value r pos) →
+        a.observed launch i (.value r pos) = some v →
+        ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+          (history.handoff c.code m f a.first) u prior l ∧ P key u l ∧
+          offsetAt a.strand p.fn u (.value r pos) = some v ∧
+          OffsetsSeen.Unchanged c env a.strand p.fn (.value r pos) u l a.last a.ledger := by
+  obtain ⟨key, index, entry, _⟩ := a.begins.entryAt reach
+  obtain ⟨last, reads⟩ := a.path.carry (P key) (birth key index entry)
+    (fun _ _ _ h step => advance key _ _ _ h step (OffsetsSeen.delivered step))
+  refine ⟨key, index, entry, last, a.here, ?_⟩
+  intro launch i r pos v hit value
+  exact reads i _ v hit value
+
+#print axioms Visit.carry_delivered
+
 theorem Visit.carry (a : Visit c env m f k p history) (reach : Reaches c env (Machine.start c) m)
     (P : MemberKey → Machine SourcePt → Ledger → Prop)
     (birth : ∀ key : MemberKey, key.index = k → MemberEntry.Entry a.first a.strand key →
@@ -136,12 +213,8 @@ theorem Visit.carry (a : Visit c env m f k p history) (reach : Reaches c env (Ma
         ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
           (history.handoff c.code m f a.first) u prior l ∧ P key u l ∧
           offsetAt a.strand p.fn u (.value r pos) = some v ∧
-          OffsetsSeen.Unchanged c env a.strand p.fn (.value r pos) u l a.last a.ledger := by
-  obtain ⟨key, index, entry, _⟩ := a.begins.entryAt reach
-  obtain ⟨last, reads⟩ := a.path.carry (P key) (birth key index entry) (advance key)
-  refine ⟨key, index, entry, last, a.here, ?_⟩
-  intro launch i r pos v hit value
-  exact reads i _ v hit value
+          OffsetsSeen.Unchanged c env a.strand p.fn (.value r pos) u l a.last a.ledger :=
+  a.carry_delivered reach P birth fun key u w l prior step _ => advance key u w l prior step
 
 #print axioms Visit.carry
 
