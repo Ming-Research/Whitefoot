@@ -50,8 +50,7 @@ theorem rootSpots_retarget {s t : RefTarget} (root : t.root = s.root)
   refine List.mem_flatMap.2 ⟨(r, ver), listed, ?_⟩
   dsimp only at inner ⊢
   split at inner
-  · next held elem q content typed one =>
-    simp only [content, typed, one]
+  · next _ _ q _ _ _ =>
     split at inner
     · next cond =>
       simp only [Bool.and_eq_true] at cond

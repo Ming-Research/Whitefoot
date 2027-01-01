@@ -469,7 +469,7 @@ end ReferentVersionsTesting.Filled
 
 #print axioms Kernel.ReferentVersions.replacements_typed
 #print axioms Kernel.ReferentVersions.AgreesAt.call_cut
-#print axioms Kernel.ReferentVersions.AgreesAt.header_cut
+#print axioms Kernel.ReferentVersions.ComparedAt.overlay
 #print axioms Kernel.ReferentVersions.AgreesAt.projected_cut
 #print axioms Kernel.ReferentVersions.ValueAt.called
 #print axioms Kernel.ReferentVersions.stored_same

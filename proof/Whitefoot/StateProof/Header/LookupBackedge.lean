@@ -42,7 +42,7 @@ theorem GrowthFits.child {R : PlaceSet} {q : Path} {hp k : Bool} {t u i : Nat} {
 private theorem enough {R : PlaceSet} {hp t k u} {os ys zs xs : Parts} {i : Nat} {tail : Path}
     (ends : os.length = ys.length ∨ (R [] ∧ os.length ≤ ys.length))
     (laid : os.length = zs.length ∨ (R [] ∧ os.length ≤ zs.length))
-    (roomy : Roomy R (.agg hp t zs) (.agg k u xs))
+    (roomy : AggregateRoomy R (.agg hp t zs) (.agg k u xs))
     (fits : GrowthFits R (.agg hp t os) (.agg k u xs) (i :: tail))
     (lt : i < ys.length) : i < zs.length := by
   by_cases old : i < os.length
@@ -60,8 +60,8 @@ private theorem inside {ps : Parts} {i : Nat} {w : Owned} (h : (ps.get? i).join 
   | some v => exact rel_parts_get?_lt ps i v e
 
 theorem Holds.overlay {N R : PlaceSet} {o y x z : Owned} {d : Need}
-    (ends : DiffersAt N R o y) (laid : DiffersAt N R o z) (takes : TakesAt N z x)
-    (roomy : Roomy R z x) (mix : Mix o x z) (fits : GrowthFits R o x d.path)
+    (ends : DiffersAt N R o y) (laid : DiffersAt N R o z) (takes : AggregateTakes N z x)
+    (roomy : AggregateRoomy R z x) (mix : Mix o x z) (fits : GrowthFits R o x d.path)
     (hy : Holds d y) (hx : Holds d x) : Holds d z := by
   by_cases here : N []
   · have eq : z = x := by simpa [Owned.at?] using takes [] here (.nil _) (.nil _)
@@ -152,7 +152,7 @@ theorem further_lookup (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   have ok := (backedge_listed kept next part first last).1
   have ends := backedge_differs laws wf wi formed kept next cover part first last typed start finish
   have laid := overlay_differs (σ := σ) (E.projectionOf r).isSome o x ty (h.placesOf r)
-  obtain ⟨takes, roomy⟩ := overlay_takes laws ok (E.projectionOf r).isSome o x ty
+  obtain ⟨takes, roomy⟩ := overlay_aggregate laws ok (E.projectionOf r).isSome o x ty
   have mix := headerOverlay_mix (σ := σ) (E.projectionOf r).isSome o x ty (h.placesOf r)
   exact ⟨o, start, fun d hd => Holds.overlay ends laid takes roomy mix (fits o start d hd)
     (lk.version d hd) (lk.store d hd), lk.store, lk.resolve⟩
