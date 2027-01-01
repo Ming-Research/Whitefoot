@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ClauseReads.RootsLive
 public import Whitefoot.DescribeProof.EntryArrivals
 public import Whitefoot.DescribeProof.WaysKept.Arguments
+public import Whitefoot.OwnProofs.CreationTrail
 public import Whitefoot.OwnProofs.SharesKept
 public import Whitefoot.OwnProofs.StartStep
 public import Whitefoot.ViewsProof.Arguments
@@ -77,6 +78,33 @@ theorem root_typed (types : PlaceTypes σ tc ownType placeTy prog nodeOf) {frame
     exact types.constants b mem c (List.mem_of_find?_eq_some found)
   | word _ => cases h
   | frozen _ => cases h
+
+/-- One place type map suffices for the stack and for the frozen
+declarations actually recorded on this path to the call. -/
+theorem roots_with_frozen {C : Type} [Code C P] [DecidableEq Ty] {run : SeqRun C P Ty}
+    {m : Machine P} {H : List (ObjId × ObjKind × Ty)} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (types : PlaceTypes σ tc ownType placeTy run.prog run.nodeOf)
+    (real : run.RealizesOn on over) (past : ∀ u, run.StrictlyBefore m u → on u)
+    (trail : HandleTypes.Trail run m H)
+    (initial : ∀ o t, StartedWith run.code run.nodeOf o (.frozen, t) → ∃ u, placeTy u = some t)
+    (created : ∀ before s o t, HandleTypes.Creates run before s o (.frozen, t) → ∃ u, placeTy u = some t)
+    (frames : List (Frame P)) (store : Store) :
+    ∀ r t, HandleTypes.withFrozen (stackRootTy run.prog run.nodeOf frames store) H r = some t →
+      ∃ u, placeTy u = some t := by
+  intro r t lookup
+  have ordinary : ∀ q, stackRootTy run.prog run.nodeOf frames store q = some t → ∃ u, placeTy u = some t :=
+    fun _ h => root_typed types h
+  cases r with
+  | frozen o =>
+    have mem := (trail.frozen_type real (stackRootTy run.prog run.nodeOf frames store) o t past).mp lookup
+    rcases trail.declaration o (.frozen, t) mem with start | ⟨before, _, s, made, _, _⟩
+    · exact initial o t start
+    · exact created before s o t made
+  | binding a x => exact ordinary (.binding a x) lookup
+  | state o => exact ordinary (.state o) lookup
+  | constant x => exact ordinary (.constant x) lookup
+  | word o => exact ordinary (.word o) lookup
 
 open Classical in
 /-- A type of the setting for each root chapter 7 types. -/

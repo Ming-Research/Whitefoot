@@ -916,7 +916,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
         | refBind => cases is
       have dest := Dests.marked_dest acts.1.2 a mem mark
       cases dest
-    exact passes_of fixed t (lentKept reach history).lentIn spares (calm e he).1 fun a is ne =>
+    exact passes_of fixed t (lentKept reach h.2.2.2.2.2.1).lentIn spares (calm e he).1 fun a is ne =>
       t.event_leaves fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 leaves (calm e he).1 is ne
   have ends : ∀ e ∈ FrameStep.emitted (m.afterRow st.id store evs) st.id
       (activationEnd (m.afterRow st.id store evs) g.act), CallWrites.PreservesRef r₀ ts v.support e := by

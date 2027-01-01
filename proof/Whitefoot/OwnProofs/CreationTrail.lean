@@ -318,7 +318,7 @@ gives exactly the same kind and content type. -/
 theorem Trail.frozen_type (h : Trail R m H) (base : Root → Option Ty) (o : ObjId) (t : Ty)
     (past : ∀ u, R.StrictlyBefore m u → on u := by realized_past) :
     withFrozen base H (.frozen o) = some t ↔ (o, .frozen, t) ∈ H := by
-  unfold withFrozen
+  rw [withFrozen]
   cases found : H.find? (·.1 == o) with
   | none =>
     constructor
