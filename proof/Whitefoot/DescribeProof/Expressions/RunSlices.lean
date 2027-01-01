@@ -340,7 +340,9 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
     (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent) at_.path (.ref p ks) →
       SelectedSource (R.setting src) T w a.store ref (.ref p ks) base) ∧
-    TargetKept (R.setting src) T w ref ∧ SpotPaths (R.setting src) T w a ref (.ref p ks) base := by
+    TargetKept (R.setting src) T w ref ∧ SpotPaths (R.setting src) T w a ref (.ref p ks) base ∧
+    ∀ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll (R.setting src) w T)) = [t] →
+      t.capture ≠ .plain → heldWithin (R.setting src) T w t (t.capture.source (T.canon ref)) = true := by
   intro T covers value
   obtain ⟨_, _, prem⟩ := given.premises
   have edge := cut.stands.edge
@@ -366,15 +368,20 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
       (RefTarget.selected w (evalAll (R.setting src) w T)) = [part] ∧
       InputsKept T part.cond ∧ (ExtendsSelection (evalAll (R.setting src) w T) (st.canon parent)
         (at_.path.canonical st.canon) (.ref p ks) →
-        targetAt (R.setting src) T w a.store part (.ref p ks) base = true) ∧ RunOrigins T w a part.root (.ref p ks) base by
-    obtain ⟨actual, one, kept, hit, _, _, _, _, paths⟩ := origin
-    refine ⟨fun proper => ⟨actual, one, hit (proper.canonical st.canon)⟩, ?_, ?_⟩
+        targetAt (R.setting src) T w a.store part (.ref p ks) base = true) ∧
+      (part.capture ≠ .plain → heldWithin (R.setting src) T w part (part.capture.source (T.canon ref)) = true) ∧
+      RunOrigins T w a part.root (.ref p ks) base by
+    obtain ⟨actual, one, kept, hit, inside, _, _, _, _, paths⟩ := origin
+    refine ⟨fun proper => ⟨actual, one, hit (proper.canonical st.canon)⟩, ?_, ?_, ?_⟩
     · intro y picked
       obtain rfl := (List.cons.inj (one.symm.trans picked)).1
       exact kept
     · intro y picked
       obtain rfl := (List.cons.inj (one.symm.trans picked)).1
       exact paths
+    · intro y picked
+      obtain rfl := (List.cons.inj (one.symm.trans picked)).1
+      exact inside
   refine RunOrigins.projected_part prem.laws wf part steps notCount (given.projects_at edge parent)
     selects (from_one taken w holds) covers value refers ?_
   intro v admitted before valid places source ver current g rt b content type refer picked occupied
@@ -399,6 +406,28 @@ theorem projected_slice_paths (given : OperandPremises env start received m prio
     exact ⟨⟨ver, rootTy, current, rootType, known.paths empty source picked⟩, .inr ⟨known.selected, known.kept⟩⟩
   obtain ⟨_, _, ready, _⟩ := given.run_operands_at edge admitted before
   exact ⟨RunOrigins.held prem.laws wf ready.plain valid empty places content type refer picked current, .inl empty⟩
+
+/-- The fresh projection uses the binding of this activation, not an
+opened state. Its temporary status and the actual store lookup together
+give the validity check performed by the following slice. -/
+theorem projected_valid {parent : String} {path : SPath} {tr : (R.setting src).Ty}
+    (wf : st.WellFormed = true) (formed : (Act.refPart ref parent path tr).formedIn st = true)
+    (roots : RootsPlaced R src m prior s f a) (own : referentBinding ref = none)
+    (absent : a.store.root? (.binding f.readAct ref) = none) {w : SValuation} :
+    let T := st.perform (.refPart ref parent path tr)
+    contentIn (evalAll (R.setting src) w T) (T.canon ref) = some (.ref p ks) →
+    referenceValid T a w ref = true := by
+  intro T value
+  have placed := ((roots ref).resolve_right fun other => other.1 own).trans (FormsProof.reading_place own)
+  have empty : ((a.place ref).bind a.store.get?).isNone = true := by
+    rw [placed]
+    change (a.store.root? (.binding f.readAct ref)).isNone = true
+    rw [absent]
+    rfl
+  unfold referenceValid
+  rw [Bool.or_eq_true]
+  have temporary : T.temporaryReference (T.canon ref) = true := projected_temporary wf formed
+  exact .inr (by rw [temporary, empty, value]; rfl)
 
 /-- Read the storage type from the reference at the endpoint cut. One
 covered valuation suffices to recover the element check, which applies

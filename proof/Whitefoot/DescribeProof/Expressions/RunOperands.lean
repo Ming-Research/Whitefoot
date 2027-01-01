@@ -574,6 +574,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
       InputsKept T t.cond ∧ (ExtendsSelection (evalAll σ w T) (st.canon ref) (path.canonical st.canon) h →
         targetAt σ T w c.store t h ty = true) ∧
+      (t.capture ≠ .plain → heldWithin σ T w t (t.capture.source (T.canon name)) = true) ∧
       RunOrigins T w c t.root h ty := by
   let T := st.perform (.refPart name ref path tr)
   obtain ⟨u, batch, admitted, before, fresh, taken, output⟩ := made
@@ -702,21 +703,22 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       obtain rfl := Option.some.inj (target.symm.trans refers)
       rw [RootTypes.pathTy_append, prefixTy] at full
       exact full
-    refine ⟨fun _ => move ?_, (RunOrigins.select laws origin sel pathType).later after⟩
+    refine ⟨fun _ => move ?_, fun bad => (bad rfl).elim, (RunOrigins.select laws origin sel pathType).later after⟩
     exact plain_projected laws cap hit sel pathType
   | element par below =>
     have own := projects parent mem (by rw [cap]; rfl)
     rw [cap] at fit eq eqRaw
     dsimp only at eq eqRaw
     subst eq eqRaw
-    obtain ⟨ordinary, r, addr⟩ : parent.entriesLength = false ∧
+    obtain ⟨inside, r, addr⟩ : heldWithin σ st z parent par = true ∧
         ∃ r, rangeAddress σ st z (st.rangeSource parent.root par)
           (below ++ path.canonical st.canon) = some (p, r) := by
       rcases at_ with ⟨bad, _⟩ | ⟨_, within_, r, addr⟩
       · rw [cap] at bad
         cases bad
-      · rw [cap] at addr
-        exact ⟨heldWithin_ordinary within_, r, addr⟩
+      · rw [cap] at addr within_
+        exact ⟨within_, r, addr⟩
+    have ordinary := heldWithin_ordinary inside
     have hasPar : st.has par = true :=
       (targetsOf_ok (wellFormed_iff.mp wf) st.nodes.length ref parent mem).operands par (by
         unfold RefTarget.operands
@@ -738,20 +740,22 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       · exact False.elim (notCount (Option.some.inj full.symm))
       · rw [RootTypes.pathTy_append, prefixTy] at full
         exact full
-    exact ⟨fun _ => move (element_projected laws cap ordinary hit sel pathType),
+    have keptInside := (heldWithin_later after hasPar parent).trans inside
+    exact ⟨fun _ => move (element_projected laws cap ordinary hit sel pathType), fun _ => keptInside,
       (RunOrigins.select laws origin sel pathType).later after⟩
   | _ =>
     rw [cap] at eq eqRaw
     dsimp only at eq eqRaw
     subst eq eqRaw
-    obtain ⟨ordinary, r, address⟩ : parent.entriesLength = false ∧
+    obtain ⟨inside, r, address⟩ : heldWithin σ st z parent (st.canon ref) = true ∧
         ∃ r, rangeAddress σ st z (st.rangeSource parent.root (st.canon ref))
         (path.canonical st.canon) = some (p, r) := by
       rcases at_ with ⟨bad, _⟩ | ⟨_, within_, r, addr⟩
       · rw [cap] at bad
         simp at bad
-      · rw [cap] at addr
-        exact ⟨heldWithin_ordinary within_, r, addr⟩
+      · rw [cap] at addr within_
+        exact ⟨within_, r, addr⟩
+    have ordinary := heldWithin_ordinary inside
     have pathType : pathTy σ base (path.canonical st.canon) = some ty := by
       rw [pathTy_canonical]
       unfold State.placeFormed at placed
@@ -764,7 +768,14 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         capture := .element (st.canon ref) (path.canonical st.canon)
         projection := st.projectionOf parent.root
         entriesLength := _ }) rfl rfl current canon address given
-    refine ⟨?_, (RunOrigins.select laws origin sel pathType).later after⟩
+    -- locationsOf compares only the choice and conditions. Neither changes
+    -- when the new element capture takes its source from the operand.
+    have keptInside := (heldWithin_later after (has_of_tyOf typed) parent).trans inside
+    refine ⟨?_, fun _ => by
+      unfold heldWithin
+      rw [Bool.and_eq_true]
+      exact ⟨by simp [ordinary, src, selected_ordinary laws sel], (Bool.and_eq_true_iff.1 keptInside).2⟩,
+      (RunOrigins.select laws origin sel pathType).later after⟩
     intro proper
     apply move
     refine captured_projected (t := parent) (par := st.canon ref) (path := path.canonical st.canon)
