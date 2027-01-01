@@ -1,3 +1,4 @@
+import Whitefoot.ArrivalDemands
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
@@ -108,30 +109,6 @@ equality first. In particular a caller that stays suspended has an
 equality for every symbol. -/
 namespace Histories
 
-variable {P : Type}
-
-/-- The exact obstruction once demands include transported values.
-The empty case uses the same default at both ends of any equality. -/
-theorem assignment (need : Machine P → Frame P → Sym → Nat → Prop) :
-    (∃ v : Machine P → Frame P → Valuation,
-      (∀ m f i n, need m f i n → v m f i = n) ∧
-      (∀ m f i m' f' i', (∀ n, need m f i n ↔ need m' f' i' n) → v m f i = v m' f' i')) ↔
-    ∀ m f i n k, need m f i n → need m f i k → n = k := by
-  classical
-  constructor
-  · rintro ⟨v, applies, _⟩ m f i n k hn hk
-    exact (applies m f i n hn).symm.trans (applies m f i k hk)
-  · intro unique
-    let pick (d : Nat → Prop) := if h : ∃ n, d n then Classical.choose h else 0
-    refine ⟨fun m f i => pick (need m f i), ?_, ?_⟩
-    · intro m f i n hn
-      have ex : ∃ k, need m f i k := ⟨n, hn⟩
-      change pick (need m f i) = n
-      simp only [pick, dite_eq_left ex]
-      exact unique m f i _ n (Classical.choose_spec ex) hn
-    · intro m f i m' f' i' same
-      exact congrArg pick (funext fun n => propext (same n))
-
 private def plain (m : Machine Pt) : Bool :=
   m.walks.isEmpty && m.strands.all fun x =>
     x.mode.sameB .run && x.pending.isEmpty && x.resultRelease.isNone
@@ -167,6 +144,38 @@ theorem conflicting (f : Frame Pt) (i : Sym) :
   exact (show (turn true 2).trace.size ≠ (turn false 2).trace.size by decide +kernel)
     (left.symm.trans (h false))
 
+/-- Force just one source value. The other source must acquire it
+through the common successor, even when it has no direct demand.
+This tests propagation on the two schedules, not a capture by fork. -/
+private def testLinks : Links Pt := fun m f u g _ =>
+  f = g ∧ ∃ first, m = turn first 2 ∧ u = turn first 3
+
+theorem shared (f : Frame Pt) (i : Sym) :
+    ∃ v : Machine Pt → Frame Pt → Valuation,
+      (∀ first, v (turn first 2) f i = 7 ∧ v (turn first 3) f i = 7) ∧
+      (∀ m g j, j ≠ i → v m g j = 0) := by
+  let need : Demand Pt := fun m g j n => m = turn true 2 ∧ g = f ∧ j = i ∧ n = 7
+  have all : ∀ m g j n, Closed testLinks need m g j n → j = i ∧ n = 7 := by
+    intro m g j n h
+    induction h with
+    | direct h => exact h.2.2
+    | forward _ _ ih => exact ih
+    | backward _ _ ih => exact ih
+  have compatible : Compatible testLinks need := fun m g j n k h h' =>
+    (all m g j n h).2.trans (all m g j k h').2.symm
+  obtain ⟨v, hit, same, empty⟩ := solve compatible
+  have source := hit (turn true 2) f i 7 (.direct ⟨rfl, rfl, rfl, rfl⟩)
+  have step (first : Bool) := same (turn first 2) f (turn first 3) f i ⟨rfl, first, rfl, rfl⟩
+  have last : ∀ first, v (turn first 3) f i = 7 := by
+    have left := (step true).trans source
+    intro first
+    cases first
+    · rwa [← endpoint]
+    · exact left
+  exact ⟨v, fun first => ⟨(step first).symm.trans (last first), last first⟩,
+    fun m g j diff => empty m g j fun n h => diff (all m g j n h).1⟩
+
+#print axioms shared
 #print axioms assignment
 #print axioms conflicting
 
