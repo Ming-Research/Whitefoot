@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateReading
+public import Whitefoot.ReadProgram.Calls
 public import Whitefoot.ViewsProof.Pairs
 
 /-!
@@ -174,13 +175,13 @@ The target at position j in that group has the occurrence's supplier. -/
 theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) :
     ∃ groups : List (List (Nat × CodePath)), reads = groups.flatten ∧ groups.length = (borrowReads args).length ∧
-      ∀ k i t, (borrowReads args)[k]? = some (i, t) →
+      ∀ (k : Nat) i t, (borrowReads args)[k]? = some (i, t) →
         ∃ ps, path k i t = some ps ∧ groups[k]? = some (ps.map (i, ·)) ∧
-          ∀ j, (ps.map (i, ·))[j]? = ps[j]?.map (i, ·) := by
+          ∀ j : Nat, (ps.map (i, ·))[j]? = ps[j]?.map (i, ·) := by
   unfold resolvedReads at found
   obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
   have ordered : ∀ {xs : List ((Nat × Tree) × Nat)} {ys}, xs.mapM (targetGroup path) = some ys →
-      ys.length = xs.length ∧ ∀ k x, xs[k]? = some x → targetGroup path x = ys[k]? := by
+      ys.length = xs.length ∧ ∀ (k : Nat) x, xs[k]? = some x → targetGroup path x = ys[k]? := by
     intro xs
     induction xs with
     | nil =>
@@ -217,7 +218,7 @@ theorem resolvedReads_complete {path : OffsetTargets} {args : List Tree} {reads 
 /-- Each listed read comes from an indexed occurrence and one of its targets. -/
 theorem resolvedReads_attributed {path : OffsetTargets} {args : List Tree} {reads : List (Nat × CodePath)}
     (found : resolvedReads path args = some reads) {i : Nat} {p : CodePath} (mem : (i, p) ∈ reads) :
-    ∃ k t ps j, (borrowReads args)[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p := by
+    ∃ k t ps (j : Nat), (borrowReads args)[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p := by
   unfold resolvedReads at found
   obtain ⟨groups, mapped, rfl⟩ := Option.map_eq_some_iff.mp found
   obtain ⟨g, inside, target⟩ := List.mem_flatten.mp mem
@@ -284,8 +285,8 @@ theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractR
     (reads : site.readsSource path prm src fn pos phase expr = true) (ok : (eff5Check o callee site).isNone = true) :
     ∃ written, writtenCallAt prm src fn pos phase expr = some written ∧
       (∀ i p, (i, p) ∈ site.borrowOffsets →
-        ∃ k t ps j, (borrowReads (operandsOf written))[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p) ∧
-      ∀ k i t, (borrowReads (operandsOf written))[k]? = some (i, t) →
+        ∃ k t ps (j : Nat), (borrowReads (operandsOf written))[k]? = some (i, t) ∧ path k i t = some ps ∧ ps[j]? = some p) ∧
+      ∀ (k : Nat) i t, (borrowReads (operandsOf written))[k]? = some (i, t) →
         ∃ ps, path k i t = some ps ∧ ∀ p ∈ ps, (i, p) ∈ site.borrowOffsets ∧
           ∀ e ∈ callAccesses callee site.args, e.arg ≠ i → e.access.write = true → o.disjoint p e.access.path = true := by
   have found := beq_iff_eq.mp reads
@@ -305,3 +306,121 @@ theorem source_offsets_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractR
   exact ⟨mem, fun e effect other write => ViewsProof.borrow_offset_apart ok mem effect other write⟩
 
 end Kernel
+
+namespace Kernel.ReadProgram
+
+open Modules (PStep AtomW PlaceW)
+
+/-- A successful resolution extends every base alternative by the same suffix.
+Only the steps written here supply offsets, even for a previously formed reference. -/
+theorem PlaceScope.read_parts {sc : PlaceScope} {p : PlaceW} {actual : ActualPlaces}
+    (found : sc.read p = some actual) :
+    sc.offsets p.steps = some actual.offsets ∧
+    ∃ ty mode (base : ActualPlaces) (below : List RStep), sc.binding p.base = some (ty, mode, base) ∧
+      actual.paths = base.paths.map fun q => { q with steps := q.steps ++ below } := by
+  cases p with
+  | mk x ss site =>
+    rw [PlaceScope.read] at found
+    obtain ⟨⟨ty, mode, base⟩, binding, found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨below, _, found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨offsets, named, found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨selectors, _, found⟩ := Option.bind_eq_some_iff.mp found
+    cases found
+    exact ⟨named, ty, mode, base, below, binding, rfl⟩
+
+/-- Every target of a held reference is translated in the order supplied by the
+ownership state. Every translated path resolves back to its original location. -/
+theorem TargetReading.targets_paths {env : TargetReading} {st : AState Ty} {key : String} {actual : ActualPlaces}
+    (found : env.targets st key = some actual) :
+    (Kernel.resolve st ⟨.binding key, [.deref]⟩).mapM env.path = some actual.paths ∧
+      ∀ p ∈ actual.paths, ∃ l ∈ Kernel.resolve st ⟨.binding key, [.deref]⟩, env.resolve p = some l := by
+  letI : DecidableEq Ty := Ty.decEq
+  unfold TargetReading.targets at found
+  obtain ⟨h, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨paths, named, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  cases found
+  refine ⟨named, ?_⟩
+  intro p hp
+  obtain ⟨l, mem, path⟩ := (mapM_both named).2 p hp
+  refine ⟨l, mem, ?_⟩
+  unfold TargetReading.path at path
+  obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
+  obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
+  obtain ⟨_, _, path⟩ := Option.bind_eq_some_iff.mp path
+  obtain ⟨_, ok, path⟩ := Option.bind_eq_some_iff.mp path
+  cases path
+  unfold guard at ok
+  split at ok
+  · next test => exact beq_iff_eq.mp test
+  · contradiction
+
+/-! ## From a record's written steps to ordered target groups -/
+
+mutual
+def offsetPlaces : List PStep → List PlaceW
+  | [] => []
+  | s :: ss => stepPlaces s ++ offsetPlaces ss
+
+def stepPlaces : PStep → List PlaceW
+  | .index a => atomPlaces a
+  | .range lo hi => atomPlaces lo ++ atomPlaces hi
+  | _ => []
+
+def atomPlaces : AtomW → List PlaceW
+  | .lit .. => []
+  | .read p | .move p | .borrow p => offsetPlaces p.steps ++ [p]
+end
+
+/-- Each group contributes only the paths of its own place. Its nested
+offsets precede it as separate occurrences. -/
+def PlaceScope.groups (sc : PlaceScope) (ps : List PlaceW) : Option (List CodePath) :=
+  (ps.mapM sc.read).map fun xs => xs.flatMap (·.paths)
+
+theorem PlaceScope.groups_append {sc : PlaceScope} {ps qs : List PlaceW} {xs ys : List CodePath}
+    (a : sc.groups ps = some xs) (b : sc.groups qs = some ys) :
+    sc.groups (ps ++ qs) = some (xs ++ ys) := by
+  obtain ⟨us, left, rfl⟩ := Option.map_eq_some_iff.mp a
+  obtain ⟨vs, right, rfl⟩ := Option.map_eq_some_iff.mp b
+  simp [groups, List.mapM_append, left, right]
+
+mutual
+theorem PlaceScope.offsets_groups (sc : PlaceScope) : ∀ (ss : List PStep) {xs : List CodePath},
+    sc.offsets ss = some xs → sc.groups (offsetPlaces ss) = some xs
+  | [], _, h => by rw [PlaceScope.offsets] at h; cases h; simp [groups, offsetPlaces]
+  | s :: ss, _, h => by
+    rw [PlaceScope.offsets] at h
+    obtain ⟨_, first, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, rest, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rw [offsetPlaces]
+    exact groups_append (sc.step_groups s first) (sc.offsets_groups ss rest)
+
+theorem PlaceScope.step_groups (sc : PlaceScope) : ∀ (s : PStep) {xs : List CodePath},
+    sc.offsetStep s = some xs → sc.groups (stepPlaces s) = some xs
+  | .index a, _, h => by rw [PlaceScope.offsetStep] at h; rw [stepPlaces]; exact sc.atom_groups a h
+  | .range lo hi, _, h => by
+    rw [PlaceScope.offsetStep] at h
+    obtain ⟨_, lower, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, upper, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rw [stepPlaces]
+    exact groups_append (sc.atom_groups lo lower) (sc.atom_groups hi upper)
+  | .referent, _, h | .field _, _, h | .payload .., _, h => by
+    rw [PlaceScope.offsetStep] at h
+    cases h
+    simp [groups, stepPlaces]
+
+theorem PlaceScope.atom_groups (sc : PlaceScope) : ∀ (a : AtomW) {xs : List CodePath},
+    sc.offsetReads a = some xs → sc.groups (atomPlaces a) = some xs
+  | .lit .., _, h => by rw [PlaceScope.offsetReads] at h; cases h; simp [groups, atomPlaces]
+  | .read p, _, h | .move p, _, h | .borrow p, _, h => by
+    rw [PlaceScope.offsetReads] at h
+    obtain ⟨actual, read, h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rw [atomPlaces]
+    exact groups_append (sc.offsets_groups p.steps (read_parts read).1) (by simp [groups, read])
+end
+
+end Kernel.ReadProgram

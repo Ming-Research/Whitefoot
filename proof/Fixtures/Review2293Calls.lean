@@ -103,7 +103,13 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
   let call := (line.dropPrefix "spawn ").toString
   let want := if saved then [] else ["EFF-5 " ++ call]
   if errors.isEmpty && got == some want then []
-  else [s!"{line}, saved {saved}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr (unreadIn src)}"]
+  else
+    let b := builtOf given src
+    let why := if got.isSome then [] else
+      match readCallsChecked b (outerOf b) [] with
+      | .error failures => failures.map fun u => (u.form, u.site.map (lineAt src))
+      | .ok _ => []
+    [s!"{line}, saved {saved}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr why}"]
 
 #eval Kernel.Modules.Fixtures.Forms.demand <| HeldSubscriptsTesting.positionPrograms.flatMap fun (source, _) =>
   positionVerdict source false ++ positionVerdict (HeldSubscriptsTesting.savePositions source) true
