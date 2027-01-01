@@ -84,10 +84,11 @@ omit [Code C P] in
 entry into node zero. A variable a loop at node zero may rebind starts
 from its parameter's entry location, which the frame agreement makes
 select what the parameter holds. -/
-private theorem entry_carried {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
+private theorem entry_carried {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {store : Store}
+    {trace : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {a : AState Ty} {rb : List String}
     (ht : Joins.Transfer 0 ((entryState b).atHeader 0 rb) a)
-    (hf : frameAgrees tc val store trace rt b act [] [] (entryState b) = true) :
+    (hf : frameAgrees lent tc val store trace rt b act [] [] (entryState b) = true) :
     CapturesCarried tc rb a val val store act := by
   intro g hg hv
   refine ⟨fun _ _ => ?_, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
@@ -124,7 +125,7 @@ valid holder's entering target, with unchanged binding liveness. -/
 theorem SeqRun.BodyChecks.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
     (h : R.BodyChecks) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
     (hj : 0 < b.nodes.length)
-    (hf : frameAgrees R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
+    (hf : frameAgrees R.lent R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
       [] [] (entryState b) = true) : R.FrameAgreesAt m' frames f [] [] := by
   obtain ⟨_, pass⟩ := Joins.final_pass h.accepted h.formed hb
   have ha := Realized.stateAt_of (R := R) hb (pass.atNode hj).before
@@ -135,7 +136,7 @@ theorem SeqRun.BodyChecks.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame
 theorem SeqRun.ReachedOver.atEntry {now : Prop} {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
     {K : Machine P → Prop} (h : R.ReachedOver now K m) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
     (hj : 0 < b.nodes.length)
-    (hf : frameAgrees R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
+    (hf : frameAgrees R.lent R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
       [] [] (entryState b) = true) : R.FrameAgreesAt m' frames f [] [] :=
   (SeqRun.bodyChecks_of_realizes h.1).atEntry hn hb hj hf
 
@@ -172,13 +173,13 @@ theorem SeqRun.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some e)
     (ha : R.stateAt fn j = some a)
-    (hag : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store)
+    (hag : frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store)
       b f.act [] [] a = true) (hed : k ∈ node.succ ∨ node.back = some k) :
     let c := ctxAt R.tc (R.pr fn) b j
     let o := (evStep c (stateBeforeLast c a node.evs) e).1
     ∃ u, R.outAt fn j = some o ∧ R.stateAt fn k = some u ∧
       Joins.Transfer k (o.atHeader k (reboundAt b k)) u ∧
-      frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+      frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
         (R.rootTy st.frames store) b f.act dests [] o = true := by
   intro c o
   obtain ⟨u, ho, hu, tr⟩ := h.1.edgeStates hb hn ha he hed
@@ -208,7 +209,7 @@ theorem SeqRun.StepFrom.callResume (h : R.StepFrom m s st m')
       (let c := ctxAt R.tc (R.pr fn) b j
        let o := (evStep c (stateBeforeLast c a node.evs) e).1
        R.outAt fn j = some o ∧ Joins.Transfer k (o.atHeader k (reboundAt b k)) u ∧
-         frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+         frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
            (R.rootTy st.frames store) b f.act dests [] o = true) := by
   obtain ⟨fn, j, b, a, hfn, hb, ha, hag⟩ := (h.beforeRow hp hm hs).1
   obtain ⟨node, hn, _, hc, hl⟩ := h.realizedNode hp hm hs hr hfn hb ha
@@ -605,7 +606,7 @@ def SeqRun.StepFrom.callContext (h : R.StepFrom m s st m')
     (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
       (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1) : RowDone C P Ty := by
   have entryAgrees :
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+      frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
     obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hfn'.symm.trans hfn))
     have eb := Option.some.inj (hb'.symm.trans hb)
@@ -2221,13 +2222,14 @@ theorem CheckedCall.argumentKeysLive
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some cb) (cut : d.boundary d.node.evs.dropLast before prior)
     (backed : ∀ g ∈ (d.captures d.node.evs.dropLast).input.holders, g.invalid = none →
-      ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true)
+      ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive d.R.lent before w.held = true)
+    (closed : Anchors.LentClosed d.R.lent d.store)
     (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
     {i : Nat} {name : String} {p : RPlace Ty} {v : Held} {t : Ty} (actual : (callActuals e)[i]? = some (.ref p))
     (param : cb.params[i + callOffset e]? = some (name, t, BindMode.ref))
     (typed : TypedArgument d.context t p)
     (arg : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
-      (stateBeforeLast d.context d.input d.node.evs) p v) : selectorRootsLive d.store v = true := by
+      (stateBeforeLast d.context d.input d.node.evs) p v) : selectorRootsLive d.R.lent d.store v = true := by
   have passed := List.mem_of_getElem? actual
   have origin := h.origin actual typed arg
   obtain ⟨rt, z, found⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
@@ -2279,7 +2281,7 @@ theorem CheckedCall.argumentKeysLive
         rw [get]
         rfl
     · obtain ⟨sel, picked, _⟩ := arg.walk.concrete
-      refine FrozenBindings.formed_anchored (c := d.context)
+      refine FrozenBindings.formed_anchored closed (c := d.context)
         (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2 nd (arg.formed.trans picked) picked
         arg.keys fun held starts => ?_
       cases origin with
@@ -2502,7 +2504,7 @@ theorem frozen_reference {pre : List (Ev Ty)} {st : AState Ty} {p : RPlace Ty} {
           (before.root? (.binding d.f.act g.name)).bind Held.sel? = some x)
     (selected : ∀ g ∈ st.holders, g.invalid = none →
       ∃ w, RowHolds d.toRowRun g before prior w ∧
-        (w.held.intoFrozen = true → heldFits d.R.tc before [] d.b g.name w.held = true)) :
+        (w.held.intoFrozen = true → heldFits d.R.lent d.R.tc before [] d.b g.name w.held = true)) :
     ReferenceAt d.R.tc before (d.R.rootTy d.st.frames before) t v := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   have sibsZ := RowBinding.placed_sibs placed
@@ -2604,14 +2606,14 @@ def RowDone.OperandFacts (d : RowDone C P Ty) (e : Ev Ty) (cb : Body Ty)
         (stateBeforeLast d.context d.input d.node.evs) p v →
       ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v) ∧
   ∀ fresh, EntryBindings cb d.store fresh args →
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args (LiveSupport d.R.lent d.store)
 
 /-- Start the full-fit walk before any argument is evaluated and
 transport only its final selection across the reads and clears. -/
 theorem CheckedCall.operandsAtCall {G : TargetMap}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
-    (selectedAt : RowBoundarySelected)
+    (selectedAt : RowBoundarySelected) (closed : Anchors.LentClosed d.R.lent d.store)
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some cb) (cut : d.boundary d.node.evs.dropLast before prior)
     (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
@@ -2632,7 +2634,7 @@ theorem CheckedCall.operandsAtCall {G : TargetMap}
     refine h.values bind refs ?_ (fun i _ p t v actual param typed arg =>
       h.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
         obtain ⟨w, sel, _, _, live, _⟩ := (selectedAt C P Ty d _ _ _ cut).2 g hg hv
-        exact ⟨w, sel, live⟩) good actual param typed arg)
+        exact ⟨w, sel, live⟩) closed good actual param typed arg)
     intro i name p t q ks actual param written typed arg
     rcases refs i name p t _ actual param typed arg with part | word
     · exact part
@@ -2844,8 +2846,9 @@ theorem RowDone.argumentKeys (d : RowDone C P Ty) {entry resume : P} {bindings :
     {dests : List Place} (ctl : d.ctl = .call entry bindings dests resume)
     (backed : ∀ before prior, d.boundary d.node.evs.dropLast before prior →
       ∀ g ∈ (d.captures d.node.evs.dropLast).input.holders, g.invalid = none →
-        ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true) :
-    ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.store v = true := by
+        ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive d.R.lent before w.held = true)
+    (closed : Anchors.LentClosed d.R.lent d.store) :
+    ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.R.lent d.store v = true := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have ctrl := acts.2
@@ -2857,7 +2860,7 @@ theorem RowDone.argumentKeys (d : RowDone C P Ty) {entry resume : P} {bindings :
   obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
   obtain ⟨_, before, prior, _, cut, good, _⟩ := d.sharedBeforeLast last
   exact call.passedKeys bind fun i p v t actual ⟨_, param⟩ typed arg =>
-    call.argumentKeysLive (d := d) last callee body cut (backed before prior cut)
+    call.argumentKeysLive (d := d) last callee body cut (backed before prior cut) closed
       good actual param typed arg
 
 omit [Code C P] [DecidableEq Ty] in

@@ -1004,7 +1004,7 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
       | some b =>
         match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
         | some a =>
-          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } frames m.store) b g.act
+          frameAgrees (fun _ => false) cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } frames m.store) b g.act
             holes releasing a
         | none => false
       | none => false
@@ -1112,7 +1112,7 @@ def boundarySlotsOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Fram
   (w.targets.all fun q =>
     bindingSlotOk cells entry b f s rt q &&
       (!outsideAct f.act q || entered.all fun t => !(q.covers t && t != q) || slotFilled cells s rt t)) &&
-    selectorRootsLive s w.held
+    selectorRootsLive (fun _ => false) s w.held
 
 /-- The reference a record `refBind` with targets `ts` and support `support`
 writes, which is the only one with that `Held.targets` and `Held.support`;
@@ -1140,7 +1140,7 @@ def formedPlacesJudged (cells : TypeCells T) (b : Body T) (act : ActId) (bound :
       | some held =>
         [(name, ts.all x.before.borrowedThere && support.selectors.all (·.root != .binding act name),
           !(ts.all (outsideAct act) && support.base.all (outsideAct act)) ||
-            heldFits cells x.before (holes name) b name held)]
+            heldFits (fun _ => false) cells x.before (holes name) b name held)]
       | none => []
     | _ => []
 
@@ -1172,7 +1172,7 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
 /-- Whether the key sets a stored reference `held` depends on are backed in
 `s` and lie in no reference variable of activation `act` (`KeySetsHeld`). -/
 def keySetsHeld (b : Body T) (act : ActId) (s : Store) (held : Held) : Bool :=
-  selectorRootsLive s held && held.selectors.all fun q =>
+  selectorRootsLive (fun _ => false) s held && held.selectors.all fun q =>
     match q.root with
     | .binding a y => a != act || !(b.decl? y).any fun x => x.2 == .ref
     | _ => true
@@ -1238,7 +1238,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
             match s.root? (.binding f.act h.name) with
             | some v => keySetsHeld b f.act s v &&
               (!((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
-                heldFits cells s (rowHoles m.store b f.act holes ++
+                heldFits (fun _ => false) cells s (rowHoles m.store b f.act holes ++
                   referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act)) b h.name v)
             | none => false
           let kept := entered.all fun t =>
@@ -1306,7 +1306,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let steps := rowAccesses st.reach f.point row m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
       let selected := fun (h : Holder T) (s : Store) (es : List RowEvent) (w : RowSelection T) =>
-        selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
+        selectedIn (fun _ => false) cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
           w.held.qualified cells s (rootTy s) b h && w.loc.knownTyped cells val s (rootTy s) f.act
       let selections := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
         match s.root? (Root.binding f.act h.name) with
@@ -1460,7 +1460,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let afterRow : List Finding :=
       match res, (an.pass.outs[j]?).bind id with
       | .ok store evs ctl, some o =>
-        if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
+        if frameAgrees (fun _ => false) cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
             (stackRootTy L.prog { node := fun p => some p } st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
             (ctl.waitingBinder (b.nodes.getD j {}))
         then []
@@ -1469,7 +1469,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let entryAgrees : Bool :=
       match (an.pass.ins[j]?).bind id with
       | some a =>
-        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } st.frames m.store) b
+        frameAgrees (fun _ => false) cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } st.frames m.store) b
           f.act [] [] a
       | none => false
     let rows : List Finding :=

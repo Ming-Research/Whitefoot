@@ -150,7 +150,7 @@ theorem push_append (t : History) (e : Event) : t.push e = t ++ [e].toArray := b
   apply Array.ext'
   simp
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- An object no reference names stays one after events that end no
 reference. -/
 theorem tracked_inert {o : ObjId} {u : Store} : ∀ (evs : List Event) (t : History), Creation.Tracked o u t →
@@ -214,7 +214,7 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     ((List.pairwise_cons.mp order).1 g hg).2
   have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
     WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
-  have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+  have top : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       [] [] d.output = true := by
     rw [types]
     have install : Creation.Installed u d.f.act name d.store m'.store mid v :=

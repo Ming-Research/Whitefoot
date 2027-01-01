@@ -64,7 +64,7 @@ theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
     have hit := List.all_eq_true.mp shared.1 g mem
     simp only [valid, Option.isSome_none, Bool.false_or, root, places, Bool.or_eq_true, Bool.and_eq_true,
       List.any_eq_true] at hit
-    have keys : selectorRootsLive d.entry v = true := by
+    have keys : selectorRootsLive d.lent d.entry v = true := by
       unfold heldFits at fit
       split at fit
       · exact (Bool.and_eq_true_iff.mp fit).2
@@ -82,7 +82,7 @@ theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
     have typed := List.all_eq_true.mp holders g mem
     simp only [valid, Option.isSome_none, Bool.false_or] at typed
     exact .inl ⟨⟨v, ts, loc⟩, selectedIn_iff.mpr ⟨root, places, member, selected, exist, there, typed,
-      fun _ => heldFitsWithHoles T _ _ _ _ _ _ fit⟩, qualified, known, keys⟩
+      fun _ => heldFitsWithHoles T _ _ _ _ _ _ _ fit⟩, qualified, known, keys⟩
 
 end Start
 
@@ -106,6 +106,7 @@ def site (d : RowPart C P Ty) (runs : String → Option Bool) : RowSite P Ty whe
   entry := d.m.store
   history := d.m.trace
   runs := runs
+  lent := d.R.lent
 
 /-- The bodies a run's code realizes are judged. -/
 theorem judged {R : SeqRun C P Ty} {m : Machine P} (reached : R.Reached m)
@@ -424,7 +425,8 @@ theorem flatReadsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Cod
       simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt]
     let d : RowSite P Ty :=
       { tc := R.tc, pr := R.pr, prog := R.prog, nodeOf := R.nodeOf, frames := x.frames, f := f, fn := fn, j := j,
-        b := b, node := node, input := a, val := R.val m f, entry := m.store, history := m.trace, runs := runs fn }
+        b := b, node := node, input := a, val := R.val m f, entry := m.store, history := m.trace, runs := runs fn,
+        lent := R.lent }
     have entered : d.Entered := {
       bodies := judged here named
       top := ⟨fs, frames⟩

@@ -147,7 +147,6 @@ theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   simp only [hi, hn, Option.bind_some, id] at he
   exact (Bool.and_eq_true_iff.mp he).1
 
-omit [Code C P] in
 theorem stack_types {R : SeqRun C P Ty} {m : Machine P} {fs gs : List (Frame P)}
     (ht : R.rootTy gs = R.rootTy fs) (holes : List Place) (f : Frame P) (callers : List (Frame P))
     (h : R.SuspendedAgree m fs holes f callers) : R.SuspendedAgree m gs holes f callers := by
@@ -1044,10 +1043,10 @@ theorem owners (dest : Receiver rootTy b out act name ty)
 omit [DecidableEq Ty] in
 /-- At a pending write, the destination owns no allocation, so it can contain
 no live selecting set. -/
-theorem selector_roots {x : Held}
+theorem selector_roots {lent : ObjId → Bool} {x : Held}
     (own : ownersLive u b act [Place.binding act name] [] out = true)
-    (live : selectorRootsLive u x = true) :
-    (∀ q ∈ x.selectors, Untouched o act name q.root) ∧ selectorRootsLive v x = true := by
+    (live : selectorRootsLive lent u x = true) :
+    (∀ q ∈ x.selectors, Untouched o act name q.root) ∧ selectorRootsLive lent v x = true := by
   have free := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 _ List.mem_cons_self
   have away : ∀ q ∈ x.selectors, Untouched o act name q.root := by
     intro q hq
@@ -1078,9 +1077,9 @@ theorem apart (b : Body Ty) : rowsApartHeld v b act = rowsApartHeld u b act := b
 
 /-- Use the same selection for the holder's type, fit and trace validity.
 The trace test also examines the base when the list of targets is empty. -/
-theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
+theorem holder {lent : ObjId → Bool} {after : History} (dest : Receiver rootTy b out act name ty)
     (resultFit : fitsTy tc ty value = true) (paths : WholeTargets tc val u act out name)
-    (before : frameAgrees tc val u t rootTy b act [Place.binding act name] [] out = true)
+    (before : frameAgrees lent tc val u t rootTy b act [Place.binding act name] [] out = true)
     (s a : StrandId) (trace : after = t.push ⟨s, written (Place.binding act name), a, false⟩)
     (z : Holder Ty) (hm : z ∈ out.holders) (hv : z.invalid = none) :
     holderTyped tc v rootTy b act z = true ∧
@@ -1088,7 +1087,7 @@ theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
       z.targets.any (fun l => locHolds tc val v act l ts x.base) = true ∧
       ts.all v.placeExists = true ∧
       refValid after (.binding act z.name) = true ∧
-      heldFits tc v [] b z.name x = true := by
+      heldFits lent tc v [] b z.name x = true := by
   obtain ⟨x, ts, hx, ht, locs, exist, valid, fit⟩ := holder_of_frameAgrees before hm hv
   obtain ⟨l, hl, sel⟩ := List.any_eq_true.mp locs
   have own := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp before).1).1).2
@@ -1098,7 +1097,7 @@ theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
   simp only [frameAgrees, refsTyped, Bool.and_eq_true, List.all_eq_true] at before
   have typed := before.1.2.1.2.2 z hm
   obtain ⟨want, decl, shape, live⟩ : ∃ want, b.decl? z.name = some (want, .ref) ∧
-      selFitsExcept tc u [Place.binding act name] want x.sel? = true ∧ selectorRootsLive u x = true := by
+      selFitsExcept tc u [Place.binding act name] want x.sel? = true ∧ selectorRootsLive lent u x = true := by
     unfold heldFits at fit
     split at fit
     · exact ⟨_, by assumption, Bool.and_eq_true_iff.mp fit⟩
@@ -1125,11 +1124,11 @@ theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
   exact List.all_eq_true.mp exist q hq
 
 /-- Discharge the one exemption left by the row. No release is pending. -/
-theorem agrees {after : History} (dest : Receiver rootTy b out act name ty)
+theorem agrees {lent : ObjId → Bool} {after : History} (dest : Receiver rootTy b out act name ty)
     (resultFit : fitsTy tc ty value = true) (paths : WholeTargets tc val u act out name)
-    (before : frameAgrees tc val u t rootTy b act [Place.binding act name] [] out = true)
+    (before : frameAgrees lent tc val u t rootTy b act [Place.binding act name] [] out = true)
     (s a : StrandId) (trace : after = t.push ⟨s, written (Place.binding act name), a, false⟩) :
-    frameAgrees tc val v after rootTy b act [] [] out = true := by
+    frameAgrees lent tc val v after rootTy b act [] [] out = true := by
   have kept := h.holder dest resultFit paths before s a trace
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at before ⊢
   obtain ⟨⟨⟨⟨live, entry⟩, owners⟩, ⟨⟨apart, entries, _⟩, wf⟩⟩, _⟩ := before

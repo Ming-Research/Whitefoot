@@ -87,7 +87,7 @@ theorem base_rooted {t : Ty} {base : RunBase} {es : List Place}
 /-- A valid reference variable of a frame that agrees holds a selection each
 place of which lies in a frozen value, or is a place of one type that holds a
 value of it. -/
-theorem holder_placed (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
+theorem holder_placed {lent : ObjId → Bool} (agree : frameAgrees lent tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v t sel, s.root? (.binding act z.name) = some v ∧ b.decl? z.name = some (t, .ref) ∧ v.sel? = some sel ∧
       ((∀ d ∈ sel.places, d.root.isFrozen = true) ∨ RowEdit.selectionPlaced tc s rt t sel = true ∧
@@ -117,7 +117,8 @@ theorem holder_placed (agree : frameAgrees tc val s trace rt b act [] releasing 
 
 /-- A valid reference variable of a frame that agrees holds a selection whose
 places exist and hold values, which fit outside every frozen value. -/
-theorem holder_good (closed : RowEdit.ClosedTypes rt) (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
+theorem holder_good {lent : ObjId → Bool} (closed : RowEdit.ClosedTypes rt)
+    (agree : frameAgrees lent tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
       (∀ d ∈ sel.places, s.placeExists d = true ∧ s.holds d = true ∧ Sound tc s rt [] d) ∧
@@ -178,7 +179,7 @@ theorem GuardReads.waiting_frame {C P Ty : Type} [Code C P] [DecidableEq Ty] {R 
     (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (hf : st.frames = f :: callers) :
     ∃ fn j b node a G x p guard, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+      frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
       frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
@@ -233,7 +234,7 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : S
     (hf : st.frames = f :: callers) :
     ∃ fn j b node a G x p guard, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+      frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
       frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a ∧
       ∀ y ∈ (Ev.atomicBegin x p guard).begun, ∃ i ∈ h.held o, ∃ t,
         m.store.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩ []) ∧ b.decl? y = some (t, .ref) ∧

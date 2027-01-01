@@ -1307,6 +1307,7 @@ public import Whitefoot.OwnProofs.OwnedMoves
 public import Whitefoot.OwnProofs.PassedFits
 public import Whitefoot.OwnProofs.StartBegun
 public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.LentKept
 public import Whitefoot.OwnProofs.RowAgrees
 public import Whitefoot.Numeric
 public import Whitefoot.Float

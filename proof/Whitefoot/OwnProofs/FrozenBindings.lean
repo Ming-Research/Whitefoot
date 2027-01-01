@@ -556,15 +556,15 @@ theorem steps_outside {tc : TypeCells Ty} {ss : List (StepR Ty)} {x y : Sel} (si
   exact nf
 
 omit [DecidableEq Ty] in
-/-- A handle that leads to each place of a live reference in a frozen value
-leads to what those places lead to: the reference's record names a handle for
-each place its selection covers there or reaches through further handles. -/
-theorem anchored_reaches {held : Held} {z : Sel} {r : Root} (wf : rangesWellFormed s = true)
-    (anchored : held.anchored s = true) (hz : held.sel? = some z) (stored : s.root? r = some held)
+/-- What keeps each place of a live reference in a frozen value keeps what
+those places lead to: the reference's record names a handle for each place its
+selection covers there or reaches through further handles, or the entry's
+caller keeps it. -/
+theorem anchored_reaches {lent : ObjId → Bool} (closed : Anchors.LentClosed lent s) {held : Held} {z : Sel} {r : Root}
+    (wf : rangesWellFormed s = true) (anchored : held.anchored lent s = true) (hz : held.sel? = some z) (stored : s.root? r = some held)
     (frozen : z.inFrozen = true) {w : Place}
     (below : Covered s (some z) w ∨ z.base?.map RunBase.toPlace = some w) :
-    ∃ q ∈ held.selectors, q.root.isFrozen = false ∧ (∃ o, s.get? q = some (.owned (.handle o))) ∧
-      EnteredFrom s q w := by
+    Anchors.Stands lent s held w := by
   have anchored := Anchors.anchored_iff.mp anchored
   have eq : held = z.capture held.selectors := by
     cases held <;> simp [Held.sel?] at hz <;> subst hz <;> rfl
@@ -581,14 +581,9 @@ theorem anchored_reaches {held : Held} {z : Sel} {r : Root} (wf : rangesWellForm
     rw [hz.1]
     exact List.mem_singleton_self _
   have start : ∀ q, q ∈ held.named → q.root.isFrozen = true → ∀ v, (q.covers v = true ∨ EnteredFrom s q v) →
-      ∃ q' ∈ held.selectors, q'.root.isFrozen = false ∧ (∃ o, s.get? q' = some (.owned (.handle o))) ∧
-        EnteredFrom s q' v := by
-    intro q hq inner v on
-    obtain ⟨q', mem, nf, handle, enters⟩ := anchored q hq inner
-    exact ⟨q', mem, nf, handle, on.elim (fun c => enters.under c) (fun e => enters.trans e)⟩
+      Anchors.Stands lent s held v := fun q hq inner _ on => (anchored q hq inner).on closed on
   have reach : ∀ r ∈ ovReach (some z), ∀ v, (r.covers v = true ∨ EnteredFrom s r v) →
-      ∃ q' ∈ held.selectors, q'.root.isFrozen = false ∧ (∃ o, s.get? q' = some (.owned (.handle o))) ∧
-        EnteredFrom s q' v := by
+      Anchors.Stands lent s held v := by
     intro r hr v on
     cases z with
     | one x =>
@@ -808,11 +803,13 @@ theorem frozen_starts {p : RPlace Ty} {z : Sel} (start : startSel c s act [] p =
 
 /-- A reference formed in the store records a handle for each place of a
 frozen value it names, where the reference it starts from does. -/
-theorem formed_anchored {p : RPlace Ty} {v : Held} (wf : rangesWellFormed s = true)
+theorem formed_anchored {lent : ObjId → Bool} (closed : Anchors.LentClosed lent s) {p : RPlace Ty} {v : Held}
+    (wf : rangesWellFormed s = true)
     (nd : .deref ∉ (writtenSteps c p).2)
     (formed : resolvePlaceWith (formationStep c.tc val s) c.body s act [] p = some sel) (hs : v.sel? = some sel)
     (keys : v.selectors = formedSelectors c.tc c.body val s act p)
-    (known : ∀ held, StartsAt c s act p held → held.anchored s = true) : v.anchored s = true := by
+    (known : ∀ held, StartsAt c s act p held → held.anchored lent s = true) :
+    v.anchored lent s = true := by
   have sibs : ∀ z, startSel c s act [] p = some z → SibsO (some z) := by
     intro z start
     refine start_sibs (entry := s) (act := act) (refs := []) (c := c) (p := p) wf ?_ (fun _ _ => rfl) (fun _ _ _ => .inl rfl) ?_
@@ -831,15 +828,15 @@ theorem formed_anchored {p : RPlace Ty} {v : Held} (wf : rangesWellFormed s = tr
         · exact .inl target
         · exact .inr (congrArg some (List.mem_singleton.mp base).symm)
     rcases formed_reached nd sibs formed hw inside with ⟨q, cross, rest⟩ | ⟨z, start, frozen, below⟩
-    · exact ⟨q, by rw [keys]; exact List.mem_append_right _ cross, rest⟩
+    · exact .inr ⟨q, by rw [keys]; exact List.mem_append_right _ cross, rest⟩
     · obtain ⟨held, starts, hz, r, stored⟩ := frozen_starts start frozen
-      obtain ⟨q, hq, rest⟩ := anchored_reaches wf (known held starts) hz stored frozen below
-      exact ⟨q, by rw [keys]; exact List.mem_append_left _ (start_inherited starts hq), rest⟩
+      exact (anchored_reaches closed wf (known held starts) hz stored frozen below).more fun q hq => by
+        rw [keys]; exact List.mem_append_left _ (start_inherited starts hq)
   · rw [keys] at own
     rcases List.mem_append.mp own with own | cross
     · obtain ⟨held, starts, mem⟩ := inherited_start nd own
-      obtain ⟨q, hq, rest⟩ := Anchors.anchored_iff.mp (known held starts) w (List.mem_append_right _ mem) inside
-      exact ⟨q, by rw [keys]; exact List.mem_append_left _ (start_inherited starts hq), rest⟩
+      exact (Anchors.anchored_iff.mp (known held starts) w (List.mem_append_right _ mem) inside).more fun q hq => by
+        rw [keys]; exact List.mem_append_left _ (start_inherited starts hq)
     · unfold crossedHandle at cross
       split at cross
       · split at cross

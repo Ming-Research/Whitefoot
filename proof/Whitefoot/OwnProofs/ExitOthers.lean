@@ -139,10 +139,10 @@ theorem evApart_scopeEnd {Z : Root → Prop} {e : Event} {es : List Root} (hk : 
 
 variable {Ty : Type} [DecidableEq Ty]
 
-theorem rangesWellFormed_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store}
+theorem rangesWellFormed_of_frameAgrees {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {store : Store}
     {trace : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place}
     {a : AState Ty} {waiting : List (String × Place)}
-    (h : frameAgrees tc val store trace rt b act holes releasing a waiting = true) :
+    (h : frameAgrees lent tc val store trace rt b act holes releasing a waiting = true) :
     rangesWellFormed store = true := by
   unfold frameAgrees at h
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at h

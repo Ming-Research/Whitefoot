@@ -138,9 +138,10 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- A binding that is empty in a store where all a reference selects and depends
 on has values ends nothing of it, consumed. -/
-theorem empty_spares {store : Store} {rt : Root → Option R.BodyTy} {t : R.BodyTy} {u : Held} {act : ActId} {y : String}
+theorem empty_spares {lent : ObjId → Bool} {store : Store} {rt : Root → Option R.BodyTy} {t : R.BodyTy} {u : Held}
+    {act : ActId} {y : String}
     (fit : ReferenceAt (R.cells src) store rt t u) (targets : u.targets = some (heldPlaces u))
-    (selectors : selectorRootsLive store u = true)
+    (selectors : selectorRootsLive lent store u = true)
     (based : ∀ b, u.base = some b → ∀ y, b.toPlace.root = .binding act y → store.root? (.binding act y) ≠ none)
     (none_ : store.root? (.binding act y) = none) : u.endedBy (.consume (Place.binding act y)) = false := by
   refine unrooted_spares (fun q within root => ?_) selectors none_

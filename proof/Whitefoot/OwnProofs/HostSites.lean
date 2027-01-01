@@ -240,7 +240,7 @@ theorem caller {above g : Frame P} {rest : List (Frame P)} (suf : (above :: g ::
     {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : d.R.nodeOf g.point = some (fn, r))
     (body : d.R.prog[fn]? = some b) (state : d.R.stateAt fn r = some a) :
     Here d callers above g rest fn r b a ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true := by
+      ∃ L, frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true := by
   obtain ⟨_, _, _, _, here, _, agree⟩ := UpdateReturn.callers_here stack below (by rw [stack]; exact suf)
   obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point body state
   exact ⟨here, agree⟩
@@ -326,7 +326,7 @@ theorem pending (h : HostCall d dest writes) : d.ctl.pendingDest = [dest] := by
   rfl
 
 include stack h in
-theorem top_row : frameAgrees d.R.tc (d.R.val d.m d.f) d.store (RowControl.rowMachine d).trace
+theorem top_row : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) d.store (RowControl.rowMachine d).trace
     (d.R.rootTy (d.f :: callers) d.store) d.b d.f.act [dest] [] d.output = true := by
   have top := RowControl.after_row d rowEventsAgreeShared
   obtain ⟨_, _, _, _, ctl⟩ := h.control

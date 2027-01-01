@@ -1360,7 +1360,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
   | some (st, f), some b =>
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
-      f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace
+      f.point == pt && frameAgrees (fun _ => false) cells (valOf [] f.act) (edit f.act m.store) m.trace
         (stackRootTy c.low.prog { node := fun p => some p } st.frames (edit f.act m.store)) b f.act [] [] a
     | none => false
   | _, _ => false
@@ -1388,7 +1388,7 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.outs[pt.2]?).bind id,
         execRow st.reach (c.low.rowAt pt f.act) m.store [] with
     | some o, .ok store evs ctl =>
-      f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
+      f.point == pt && frameAgrees (fun _ => false) cells (valOf [] f.act) store (m.afterRow st.id store evs).trace
         (stackRootTy c.low.prog { node := fun p => some p } st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
     | _, _ => false
   | _, _ => false

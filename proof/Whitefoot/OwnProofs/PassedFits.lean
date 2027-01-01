@@ -189,7 +189,7 @@ structure Checked (w : Ongoing R) (before : Store) (args : List (String × Held)
   bind : EntryBindings w.body before w.call.act args
   whole : ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   apart : rowsApartHeld (bindArgs before w.call.act args) w.body w.call.act = true
-  values : ArgumentValues R.tc before rt w.body args
+  values : ArgumentValues R.tc before rt w.body args (LiveSupport R.lent before)
   keys : entryKeysApart (bindArgs before w.call.act args) w.body w.call.act
   writes : ∀ c, w.chosen c → ∃ e ∈ w.body.row, e.cat = .writes ∧ ∃ h, (entryName e.path.param, h) ∈ args ∧
     c ∈ heldRowPlaces e.path (some h)
@@ -597,7 +597,8 @@ theorem call_checked_with_destinations {callers : List (Frame P)} {fn' j' : Nat}
   obtain ⟨enter, bind, whole, apart⟩ : R.nodeOf entry = some (callee, 0) ∧
       EntryBindings b store₀ (g₀.origin, (m₀.counts g₀.origin).acts) args ∧ _ ∧ _ :=
     call_parts d rfl last called body fresh
-  have values : ArgumentValues R.tc store₀ (R.rootTy st₀.frames store₀) b args :=
+  have values : ArgumentValues R.tc store₀ (R.rootTy st₀.frames store₀) b args
+      (LiveSupport R.lent store₀) :=
     callValues_of_obligations rowEventsAgreeShared otherStrandsAgree rowBoundarySelected made pending mode stack row
       enter body
   obtain ⟨pos, begun⟩ := call_begun made after pending mode stack row point caller node last called body

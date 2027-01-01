@@ -39,7 +39,7 @@ theorem callers_here (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (suffix : (above :: g :: rest) <:+ d.st.frames) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
       (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true :=
+      ∃ L, frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true :=
   let ⟨fn, r, b, a, here, share, agree⟩ :=
     Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
       (fun _ entry => .inl (entry_writes (view := id) entry))

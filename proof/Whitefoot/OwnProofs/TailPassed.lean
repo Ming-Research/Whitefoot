@@ -579,7 +579,8 @@ parameter may receive, holding a fitting value, with its key sets live. -/
 theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected) {entry : P}
     {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     (ctl : d.ctl = .tail entry bindings rel) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings ∧
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings
+        (LiveSupport d.R.lent d.store) ∧
       ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings → ∃ z, v.sel? = some z ∧
         argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
   obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl

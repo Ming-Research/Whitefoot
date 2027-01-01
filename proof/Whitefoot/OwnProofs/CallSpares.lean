@@ -31,11 +31,12 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' :
 
 /-- The key sets and handles a reference valid in an agreeing frame was
 selected by are live, and the frozen values it names stand on those handles. -/
-theorem holder_roots_live {tc : TypeCells Ty} {val : Valuation} {tr : History} {rt : Root → Option Ty}
+theorem holder_roots_live {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {tr : History}
+    {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    (agree : frameAgrees tc val store tr rt b act holes releasing a = true) {z : Holder Ty} (hz : z ∈ a.holders)
+    (agree : frameAgrees lent tc val store tr rt b act holes releasing a = true) {z : Holder Ty} (hz : z ∈ a.holders)
     (valid : z.invalid = none) {w : Held} (found : store.root? (.binding act z.name) = some w) :
-    selectorRootsLive store w = true := by
+    selectorRootsLive lent store w = true := by
   obtain ⟨x, _, root, _, _, _, _, fits⟩ := holder_of_frameAgrees agree hz valid
   rw [found] at root
   obtain rfl := Option.some.inj root
@@ -45,9 +46,10 @@ theorem holder_roots_live {tc : TypeCells Ty} {val : Valuation} {tr : History} {
   · cases fits
 
 /-- The key sets such a reference was selected by are live. -/
-theorem holder_keys_live {tc : TypeCells Ty} {val : Valuation} {tr : History} {rt : Root → Option Ty}
+theorem holder_keys_live {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {tr : History}
+    {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    (agree : frameAgrees tc val store tr rt b act holes releasing a = true) {z : Holder Ty} (hz : z ∈ a.holders)
+    (agree : frameAgrees lent tc val store tr rt b act holes releasing a = true) {z : Holder Ty} (hz : z ∈ a.holders)
     (valid : z.invalid = none) {w : Held} (found : store.root? (.binding act z.name) = some w) :
     ∀ k ∈ w.selectors, EntryKeys.Backed store k :=
   fun _ hk => Anchors.backed_of (holder_roots_live agree hz valid found) hk
@@ -59,7 +61,7 @@ theorem callSpares (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mo
     (hs : st.frames = f :: callers) (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     ∃ fn j b o fa cb, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o ∧
       R.nodeOf entry = some (fa, 0) ∧ R.prog[fa]? = some cb ∧
-      frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
+      frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
         b f.act dests [] o = true ∧
       ∀ z ∈ o.holders, z.invalid = none → ∀ w, store.root? (.binding f.act z.name) = some w →
         (∀ q ∈ writeEntryPlaces

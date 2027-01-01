@@ -183,7 +183,7 @@ theorem passed_contents {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone
     v.targets = some (heldPlaces v) ∧
     ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
     (v.base.isNone || (d.R.tc.rangeElem? t).isSome) = true ∧
-    selectorRootsLive d.store v = true ∧
+    selectorRootsLive d.R.lent d.store v = true ∧
     ∀ q ∈ heldPlaces v, before.get? q = d.store.get? q := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts

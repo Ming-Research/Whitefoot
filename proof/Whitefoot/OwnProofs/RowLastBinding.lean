@@ -440,10 +440,11 @@ theorem bound_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
 /-- A reference variable's reference into a frozen value is at a typed position:
 its places are, and a range's elements fit the element type of its declared
 type. -/
-theorem holderTyped_frozen {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} (closed : RowEdit.ClosedTypes rt)
+theorem holderTyped_frozen {lent : ObjId → Bool} {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    (closed : RowEdit.ClosedTypes rt)
     {b : Body Ty} {act : ActId} {h : Holder Ty} {sel : Sel} {ks holes : List Place}
     (root : s.root? (.binding act h.name) = some (sel.capture ks)) (frozen : ∀ q ∈ sel.places, q.root.isFrozen = true)
-    (fits : heldFits tc s holes b h.name (sel.capture ks) = true) : holderTyped tc s rt b act h = true := by
+    (fits : heldFits lent tc s holes b h.name (sel.capture ks) = true) : holderTyped tc s rt b act h = true := by
   unfold heldFits at fits
   split at fits
   · rename_i t decl
@@ -617,7 +618,7 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
       first
       | simp only [ex, Bool.true_or]
       | simp [ex]
-    have live : selectorRootsLive x.after (.ref ⟨.state o, []⟩) = true := rfl
+    have live : selectorRootsLive d.R.lent x.after (.ref ⟨.state o, []⟩) = true := rfl
     simp only [heldFits, decl, Held.sel?, selFitsExcept, live, Bool.and_true]
     exact fit
   · have eqn : h.name = name := by simpa using root
@@ -705,7 +706,7 @@ theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
       exact exist
     have fit : (sel.places.all (outsideAct d.f.act) &&
         (sel.capture base.selectors).base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-        heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name
+        heldFits d.R.lent d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name
           (sel.capture base.selectors) = true := by
       intro outside
       have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb

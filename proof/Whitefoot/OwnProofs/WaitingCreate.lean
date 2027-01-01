@@ -331,7 +331,9 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
     simp [stateWritten, Creation.appendEvents]
   have still : FrozenStill R (R.val m) (m.afterRow s store evs)
       (stateWritten (m.afterRow s store evs) s a k o v) callers := by
-    refine ⟨fun g hg => ?_, fun g hg => ?_, _, appended, state_apart ?_ s a⟩
+    refine ⟨?_, fun g hg => ?_, fun g hg => ?_, _, appended, state_apart ?_ s a⟩
+    · rw [rowStore]
+      exact (row_lentKept reach hfrom.2.2.2.2.2.1 run hfr hres).lentIn
     · rw [stateWritten_store, rowStore]
       exact state_kept reach hfrom.2.2.2.2.2.1 run hres unmade (sub g hg)
     · obtain ⟨fn, j, b, node, u, out, at'⟩ := SharesKept.at_of reach run hres
@@ -391,9 +393,9 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     (atNode : b.nodes[j]? = some node)
     (last : node.evs.getLast? = some (.share name src ty))
     (state : R.stateAt fn j = some input) (after : R.outAt fn j = some out) (a : StrandId)
-    (old : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
+    (old : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act holes [] out = true) :
-    frameAgrees R.tc (R.val m f) (store.setRoot (k.root o) (some (.owned v)))
+    frameAgrees R.lent R.tc (R.val m f) (store.setRoot (k.root o) (some (.owned v)))
       (stateWritten (m.afterRow s store evs) s a k o v).trace
       (R.rootTy st.frames (store.setRoot (k.root o) (some (.owned v)))) b f.act holes [] out = true := by
   let r : RowWhole C P Ty := StepRow.whole
@@ -444,7 +446,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     (at'.no_begin ends)
   have paths := SharesKept.output_paths (SharesKept.contextOf reach history run hfr hres at') at'.output
   rw [types]
-  refine frameAgrees_named write.same kept ?_ ⟨_, appended, state_apart (new_unhandled reach run hres unmade) s a⟩
+  refine frameAgrees_named (row_lentKept reach history run hfr hres).lentIn write.same kept ?_ ⟨_, appended, state_apart (new_unhandled reach run hres unmade) s a⟩
     write.unique write.uniqueAfter write.walk (fun _ => id) (write.rangesAfter.trans write.ranges.symm) ?_ ?_
     ⟨_, [], by rw [appended]; simp, state_apart (k := k) (new_unread fresh s) s a, by simp⟩ (.inl rfl) old
   · intro g hg valid held root inside

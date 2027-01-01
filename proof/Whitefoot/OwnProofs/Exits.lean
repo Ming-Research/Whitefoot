@@ -200,12 +200,12 @@ theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : RefSupport}
 /-- A frame agrees with the state after an event that ends bindings none of
 the state's valid references names, which `records` says of the trace the
 event extends. -/
-theorem frameAgrees_push {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
+theorem frameAgrees_push {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place}
     {a : AState Ty} (ev : Event) (ends : List Root) (he : ev.kind = .scopeEnd ends)
     (hrec : ExitFacts.records store trace act a (· ∉ ends))
-    (h : frameAgrees tc val store trace rootTy b act holes releasing a = true) :
-    frameAgrees tc val store (trace.push ev) rootTy b act holes releasing a = true := by
+    (h : frameAgrees lent tc val store trace rootTy b act holes releasing a = true) :
+    frameAgrees lent tc val store (trace.push ev) rootTy b act holes releasing a = true := by
   unfold frameAgrees at h ⊢
   simp only [Bool.and_eq_true] at h ⊢
   refine ⟨h.1, List.all_eq_true.mpr ?_⟩
@@ -260,7 +260,6 @@ theorem pendingHeld_store {R : SeqRun C P Ty} {x y : Machine P} {g above : Frame
   unfold SeqRun.PendingHeld
   rw [hs] <;> exact Iff.rfl
 
-omit [Code C P] in
 /-- The frames that wait agree after an event that ends bindings none of
 their valid references names, at a machine with the same store and the
 valuation of the first. -/
@@ -386,13 +385,13 @@ theorem scopeExitStepAgrees_of_obligations
         ExitFacts.records store (m.afterRow s store evs).trace g.act a
           (· ∉ es.map (Root.binding f.act)) :=
     scopeExitRecords C P Ty R m s st f callers fn j o store evs es rs n hfrom.1 run hfr hj ho hres
-  have aft : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
+  have aft : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow s store evs).trace
       (R.rootTy st.frames store) b f.act [] (rs.map (·.1)) o = true :=
     row C P Ty R m s st f fn j b node a o store evs (.scopeExit es rs n) hfrom.1 run hj hb hn ha ho
       before (SeqRun.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres
   obtain ⟨X, hXid, hXmode, hXfr, hXpend, hnew, hstore, hrecord, hext⟩ :=
     ScopeExit.scopeExit_after hfrom hp hm hfr hres hred
-  have agreeO : frameAgrees R.tc (R.val m f) store m'.trace (R.rootTy st.frames store) b f.act []
+  have agreeO : frameAgrees R.lent R.tc (R.val m f) store m'.trace (R.rootTy st.frames store) b f.act []
       (rs.map (·.1)) o = true := by
     rcases hext with h | ⟨ev, hev, h⟩
     · rw [h]

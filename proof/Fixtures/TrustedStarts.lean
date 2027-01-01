@@ -1656,8 +1656,9 @@ example (full : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty) (hist : σ
 -- The saved argument still gives the static window root in both cases.
 -- Thus the unfrozen field alone rules out this input, whatever types the
 -- arguments are given.
-example (full : Bool) (rt : Root → Option Ty) :
-    ¬ EntryArguments actual { roots := (input full).roots } rt body (input full).act (input full).args := by
+example (full : Bool) (rt : Root → Option Ty) (support : String → Held → Prop) :
+    ¬ EntryArguments actual { roots := (input full).roots } rt body (input full).act (input full).args
+      support := by
   intro args
   exact args.unfrozen frozenValue List.mem_cons_self ([], 0) rfl
 
@@ -1793,9 +1794,9 @@ private def input (frozen selects : Bool) : EntryStart :=
 
 -- Both intervals have the same static cover, so the unfrozen field refuses
 -- the frozen window even where the interval is empty.
-example (selects : Bool) (rt : Root → Option Ty) :
+example (selects : Bool) (rt : Root → Option Ty) (support : String → Held → Prop) :
     ¬ EntryArguments actual { roots := (input true selects).roots } rt body (input true selects).act
-      (input true selects).args := by
+      (input true selects).args support := by
   intro args
   exact args.unfrozen frozenValue (by cases selects <;> decide +kernel) ([], 0) rfl
 

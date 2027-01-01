@@ -38,7 +38,6 @@ theorem actual_control (d : RowDone C P Ty) (stack : d.st.frames = d.f :: rest)
   rw [← stack]
   exact control
 
-omit [Code C P] in
 theorem HostEdits.append {s t u : Store} (first : HostEdits R T s t)
     (last : HostEdits R T t u) : HostEdits R T s u := by
   induction first with

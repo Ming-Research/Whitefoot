@@ -258,12 +258,13 @@ theorem rootsOf_of_heldIn {held : Held} {ts : List Place} (h : HeldIn Z held) (h
     · exact h.2 q hq
 
 /-- What a step from machine `m` to `m'` keeps for the references of the frames
-`frames`: the frozen values they, their arguments and stored handles name
+`frames`, where the entry's caller keeps the objects it lends into: the frozen values they, their arguments and stored handles name
 (`FrozenBindings.FrozenKept`), a location that leads each reference into the
 one it is into, under the valuations `v` (`SharesKept.FrozenLands`), and no
 event of the step binds or ends one of these values [SHARE-1, REF-2]. -/
 structure FrozenStill (R : SeqRun C P Ty) (v : Frame P → Valuation) (m m' : Machine P) (frames : List (Frame P)) :
     Prop where
+  lent : Anchors.LentIn R.lent m.store
   kept : ∀ g ∈ frames, FrozenBindings.FrozenKept m.store m'.store g.act
   lands : ∀ g ∈ frames, SharesKept.FrozenLands R (v g) m.store m'.store g
   apart : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e
@@ -276,12 +277,12 @@ theorem new_events {t t' : History} {new0 new1 new : List Event}
 
 omit [Code C P] in
 /-- A valid reference of a frame that agrees with the analysis is live. -/
-theorem live_of_agrees {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
+theorem live_of_agrees {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
     {waiting : List (String × Place)}
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) {g : Holder Ty}
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) {g : Holder Ty}
     (mem : g ∈ a.holders) (valid : g.invalid = none) {held : Held} (root : s.root? (.binding act g.name) = some held) :
-    selectorRootsLive s held = true := by
+    selectorRootsLive lent s held = true := by
   unfold frameAgrees at hag
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag
   have here := (hag.2 g mem).resolve_left (by simp [valid])
@@ -301,10 +302,11 @@ under the roots `Z` names agrees after a step that leaves these roots as they
 were, appends events none of which names one of them, keeps what the frame
 names of frozen values, no event of the step at one of these, and gives the
 frame a valuation that keeps or carries the old one's. -/
-theorem frameAgrees_named {tc : TypeCells Ty} {val val' : Valuation} {s s' : Store} {trace trace' : History}
+theorem frameAgrees_named {lent : ObjId → Bool} {tc : TypeCells Ty} {val val' : Valuation} {s s' : Store}
+    {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
     {waiting : List (String × Place)}
-    (h : SameOn Z s s') (kept : FrozenBindings.FrozenKept s s' act)
+    (caller : Anchors.LentIn lent s) (h : SameOn Z s s') (kept : FrozenBindings.FrozenKept s s' act)
     (lands : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held, s.root? (.binding act gg.name) = some held →
       held.intoFrozen = true →
       ∃ l ∈ gg.targets, locHolds tc val s' act l (held.targets.getD []) held.base = true)
@@ -320,15 +322,15 @@ theorem frameAgrees_named {tc : TypeCells Ty} {val val' : Valuation} {s s' : Sto
     (hnew : ∃ new0 new1 : List Event, trace' = (trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
     (hval : val' = val ∨ ∃ rebound, CapturesCarried tc rebound a val val' s' act)
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
-    frameAgrees tc val' s' trace' rt b act holes releasing a waiting = true := by
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees lent tc val' s' trace' rt b act holes releasing a waiting = true := by
   obtain ⟨handles, arguments⟩ := kept
   have handled : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held, s.root? (.binding act gg.name) = some held →
       ∀ q ∈ held.named, q.root.isFrozen = true → Handled s q.root := by
     intro gg hgg hinv held root q hq inside
     cases hr : q.root with
     | frozen o =>
-      obtain ⟨p, at_⟩ := Anchors.object_held (live_of_agrees hag hgg hinv root) hq hr
+      obtain ⟨p, at_⟩ := Anchors.object_held caller (live_of_agrees hag hgg hinv root) hq hr
       exact ⟨o, p, rfl, at_⟩
     | _ => rw [hr] at inside; cases inside
   have hh : SameOn (AndFrozen Z s s') s s' := h.andFrozen
@@ -386,7 +388,6 @@ theorem frameAgrees_named {tc : TypeCells Ty} {val val' : Valuation} {s s' : Sto
   exact frameAgrees_local (val' := val') (trace' := trace') hh handles nd nd' hactw hentw
     hholder hrange hloc htrace hag
 
-omit [Code C P] in
 /-- A frame whose entry copies and valid holders select, outside frozen values,
 under the roots `Z` names agrees after a step that leaves these roots as they
 were, appends events none of which names one of them, keeps the stack's root
@@ -417,10 +418,9 @@ theorem frameAgreesAt_named {R : SeqRun C P Ty} {m m' : Machine P} {frames all :
   obtain ⟨hent, holders⟩ := reads fn j b a hn hb hs
   refine ⟨fn, j, b, a, hn, hb, hs, ?_⟩
   rw [hrt]
-  exact frameAgrees_named h (still.kept g mem) (still.lands g mem fn j b a hn hb hs) still.apart nd nd' hf hact hrange
+  exact frameAgrees_named still.lent h (still.kept g mem) (still.lands g mem fn j b a hn hb hs) still.apart nd nd' hf hact hrange
     hent holders hnew ((hval fn j b a hn hb hs).imp id fun carried => ⟨_, carried⟩) hag
 
-omit [Code C P] in
 /-- The case where what the frame reads is bounded by the roots it can reach
 and the states its strand holds [SHARE-2]. -/
 theorem frameAgreesAt_roots {R : SeqRun C P Ty} {m m' : Machine P} {frames all : List (Frame P)}
@@ -453,7 +453,6 @@ theorem frameAgreesAt_roots {R : SeqRun C P Ty} {m m' : Machine P} {frames all :
     exact ⟨namedIn_of hz (fun held ts hr ht => (hr2 held ts hr ht).2) (hhold gg hgg hinv),
       fun held ts hr ht => (hr2 held ts hr ht).1⟩
 
-omit [Code C P] in
 /-- The case where `Z` names the bindings of every frame of the stack, which
 keeps the stack's root types. -/
 theorem frameAgreesAt_local {R : SeqRun C P Ty} {m m' : Machine P} {frames all : List (Frame P)}
@@ -514,7 +513,6 @@ theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty
   | frozen o => rw [hr] at nf; cases nf
   | word o => simp [typedAt, hr, stackRootTy] at h
 
-omit [Code C P] in
 /-- The frames `older` that wait keep their agreement where each piece of it
 is kept. The running frame need not agree: it enters only as the frame above
 the first that waits. -/
@@ -539,7 +537,6 @@ theorem suspendedAgree_local {R : SeqRun C P Ty} {m m' : Machine P} {frames olde
       hP g ho above habove rest _ hrest' h3,
       suspendedAgree_local hsub hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
-omit [Code C P] in
 theorem stackAgrees_local {R : SeqRun C P Ty} {m m' : Machine P} {holes releasing : List Place} :
     ∀ (frames : List (Frame P)),
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →

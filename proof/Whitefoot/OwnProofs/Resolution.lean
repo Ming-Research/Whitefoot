@@ -844,8 +844,8 @@ theorem owned_fit {t : Ty} {q : Place} (h : holdsFitExcept tc store t q [] = tru
     cases held <;> first | exact ⟨_, rfl⟩ | simp [exemptUnder, hg] at h
 
 omit [DecidableEq Ty] in
-theorem owned_targets {held : Held} {ts : List Place} {x : String}
-    (hf : heldFits tc store [] b x held = true) (ht : held.targets = some ts) :
+theorem owned_targets {lent : ObjId → Bool} {held : Held} {ts : List Place} {x : String}
+    (hf : heldFits lent tc store [] b x held = true) (ht : held.targets = some ts) :
     ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w) := by
   unfold heldFits at hf
   split at hf
@@ -1032,8 +1032,8 @@ theorem enclosed_fold (tc : TypeCells Ty) (v : Valuation) (store : Store) (ts : 
         exact h.2 q (eq ▸ hy) root
       · simp [Place.below] at empty
 
-theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc Ty}
-    (ht : held.targets = some ts) (hf : heldFits tc store [] b x held = true)
+theorem extend_selection {lent : ObjId → Bool} {held : Held} {ts : List Place} {x : String} {l : Loc Ty}
+    (ht : held.targets = some ts) (hf : heldFits lent tc store [] b x held = true)
     (hl : locHolds tc v store act l ts held.base = true)
     (rest : List (StepR Ty)) {sel : Sel} (hr : rest.foldl (ovStep tc v store) held.sel? = some sel)
     (q : Place) (hq : q ∈ sel.places) :
@@ -1062,9 +1062,9 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       exact outer) sel hr
     exact Joins.under_iff.mpr (hu.1 q hq)
 
-theorem resolve_ready {trace : History} {rootTy : Root → Option Ty} {a : AState Ty}
+theorem resolve_ready {lent : ObjId → Bool} {trace : History} {rootTy : Root → Option Ty} {a : AState Ty}
     {p : RPlace Ty} {sel : Sel} {c : Ctx Ty}
-    (hag : frameAgrees tc v store trace rootTy c.body act [] [] a = true)
+    (hag : frameAgrees lent tc v store trace rootTy c.body act [] [] a = true)
     (hd : Declared c.body a) (hp : placeReady c a p)
     (hr : resolvePlace tc c.body v store act p = some sel) (q : Place) (hq : q ∈ sel.places) :
     ∃ l ∈ resolve a p, concretizesB tc v store act l q = true := by

@@ -83,8 +83,8 @@ whole stack agrees with it under those of the callers. -/
 private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet : d.node.beginsAtomic = false)
     (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
-    frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
+    (old : frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
+    frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
   rw [RowShares.boundary_types d.toRowContext.toInput quiet d.finalBoundary] at old
   have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d.toRowContext.toInput) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
@@ -233,51 +233,6 @@ theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret result
 
 /-! ## The places of the results -/
 
-/-- Each place the running frame saved has a source in its caller. -/
-theorem dest_source (stack : d.st.frames = d.f :: g :: fs) {fi next : Nat} {b : Body Ty} {a : AState Ty}
-    (point : d.R.nodeOf g.point = some (fi, next)) (body : d.R.prog[fi]? = some b)
-    (state : d.R.stateAt fi next = some a)
-    (entries : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
-      ∃ v ts, d.m.store.root? (.binding g.act (entryName x)) = some v ∧ v.targets = some ts) {q : Place}
-    (hq : q ∈ d.f.dests) : UpdateReturn.Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q := by
-  obtain ⟨i, hi⟩ := List.getElem?_of_mem hq
-  obtain ⟨_, _, fi', k, next', bg, nodeg, prev, sid, caller, site, post, events, entry, args, saved, pointg, edge, bodyg,
-    atNodeg, called, runs, pointSite, act, res, kept, kind⟩ :=
-    (d.reached.savedResults d.running.2.1 d.running.2.2.1 stack d.point d.body).2 i q hi
-  rw [point] at pointg
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointg)
-  rw [body] at bodyg
-  obtain rfl := Option.some.inj bodyg
-  rcases kind with ⟨as, ws, names, name, last, mem, _, rfl⟩ | ⟨p, as, ws, last, rfl, _⟩
-  · exact .inr (.inl ⟨name, rfl, fun _ => d.reached.result_live body atNodeg edge last mem state⟩)
-  · exact site_source called runs pointSite body atNodeg edge act res kept last state entries
-
-/-- A result going to the entry caller's storage goes through an actual
-write of the waiting frame. A result local to that frame cannot be in the
-reserved caller activation. -/
-theorem destination_write (stack : d.st.frames = d.f :: g :: fs)
-    {b : Body Ty} (entry : d.R.prog[0]? = some b) {q : Place} (dest : q ∈ d.f.dests) :
-    EntryKeys.CallerWrites b (Code.entryStart d.R.code) q := by
-  have mem := List.mem_of_find?_eq_some d.running.2.2.1
-  have below := d.reached.stack d.running.2.1 d.running.2.2.1
-  rw [stack, StackBelow] at below
-  have waits := (SharesKept.agrees_top d.history.agree d.running stack d.point d.body d.state).2
-  simp only [SeqRun.SuspendedAgree, List.nil_append] at waits
-  obtain ⟨⟨fn, j, caller, a, point, body, state, agree⟩, _, _, older⟩ := waits
-  have src := dest_source stack point body state (fun _ _ param row => entry_reference agree param row) dest
-  intro y v arg root
-  rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, localRoot, _⟩ | ⟨o, sharedRoot, _⟩
-  · have attributed := EntryKeys.caller_write entry d.reached mem fs g _ _
-      (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
-      older below.2.2.2 fn j caller point body z (WriteSource.entry_place he writes hz)
-    obtain ⟨w, written, over⟩ := attributed y v arg ((ov_covers_iff.mp cover).1.symm.trans root)
-    exact ⟨w, written, ov_covers_trans over cover⟩
-  · have hg : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self
-    exact (StackOrder.callerAct_apart d.reached mem hg
-      ⟨(Root.binding.inj (localRoot.symm.trans root)).1, fun empty => by rw [empty] at arg; cases arg⟩).elim
-  · rw [root] at sharedRoot
-    cases sharedRoot
-
 /-- Replay the same external route through the returning row, removal of
 the activation, and the concrete result writes in their execution order. -/
 theorem inherited_return (stack : d.st.frames = d.f :: g :: fs)
@@ -357,7 +312,7 @@ include stack before point body state in
 theorem caller_at {k : Frame P} {b : Body Ty} {a : AState Ty} (here : (callerFrames d g fs bg ag).At d.R k b a) :
     ∃ above rest fn r, (above :: k :: rest) <:+ (d.f :: g :: fs) ∧ Here d (g :: fs) above k rest fn r b a ∧
       (∃ G, frameShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext.toInput) b k.act G a) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext.toInput) b k.act L [] a = true := by
+      ∃ L, frameAgrees d.R.lent d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext.toInput) b k.act L [] a = true := by
   obtain ⟨mem, fn, r, point', body', state'⟩ : k ∈ g :: fs ∧ ∃ fn r, d.R.nodeOf k.point = some (fn, r) ∧
       d.R.prog[fn]? = some b ∧ d.R.stateAt fn r = some a := by
     rcases here with ⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point', body', state'⟩
@@ -442,7 +397,7 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
   obtain ⟨_, _, _, _, here, _, L, agree⟩ := callers_here stack before first
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state
   have parts : ∀ {h : Frame P} {b : Body Ty} {a : AState Ty} {L : List Place},
-      frameAgrees d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d.toRowContext.toInput) b h.act L [] a = true →
+      frameAgrees d.R.lent d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d.toRowContext.toInput) b h.act L [] a = true →
       rowsApartHeld d.m.store b h.act = true ∧ heldWellFormed d.m.store h.act = true := by
     intro h b a L agree
     unfold frameAgrees at agree

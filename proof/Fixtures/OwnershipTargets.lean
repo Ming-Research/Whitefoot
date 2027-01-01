@@ -202,7 +202,7 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
                 let val := valOf vals g.act
                 let val' := valOf vals' g.act
                 let rt := stackRootTy L.prog { node := fun p => some p } st'.frames m'.store
-                if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
+                if frameAgrees (fun _ => false) tc val m'.store m'.trace rt b g.act holes releasing o &&
                     targetsShared tc val m'.store rt b g.act (mapOf G g.act) o &&
                     !targetsShared tc val' m'.store rt b g.act (mapOf G' g.act) a then
                   some ("EdgeKeepsSharing", s!"function {fn} node {j} to {k}")
@@ -250,7 +250,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := stepRealizes tc val L.prog { node := fun p => some p } L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
     let rt := stackRootTy L.prog { node := fun p => some p } st.frames m.store
-    if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store rt b f.act gm a)
+    if !(realized && frameAgrees (fun _ => false) tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store rt b f.act gm a)
     then [] else
     let kept : List Finding :=
       match res, ((analyzeBody tc (L.pr fn) b).pass.outs[j]?).bind id with
@@ -753,7 +753,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let val := ownAt L pt
   let (s, holes) ← edit m.store f.act
   let rt := stackRootTy L.prog { node := fun q => some q } st.frames s
-  guard (frameAgrees cells val s m.trace rt c.body f.act holes [] a)
+  guard (frameAgrees (fun _ => false) cells val s m.trace rt c.body f.act holes [] a)
   guard (targetsShared cells val s rt c.body f.act (G f.act) a)
   guard (L.facts.all fun (fn, q) => fn != pt.1 || q.holds cells val s f.act)
   guard ((holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone))
@@ -2376,7 +2376,7 @@ private def recordEdit (actual : Bool) : Option (List Bool) := do
   guard (wordAt x.before q Layout.len == some 2 && wordAt x.after q Layout.len == some 0)
   guard (RowEdit.route tc x.before root "Mixed" start.path == some (if actual then "Slots<u64>" else "Record"))
   guard (RowEdit.route tc x.before root "Mixed" x.access.place.path == some "u64")
-  return [frameAgrees tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
+  return [frameAgrees (fun _ => false) tc Sym.own m.store m.trace (frameTypes L st.frames m.store) c.body f.act [] [] a,
     targetsShared tc Sym.own m.store (frameTypes L st.frames m.store) c.body f.act g a, locHolds tc Sym.own x.before f.act l ts held.base,
     typeUnder tc x.before "Mixed" root start == some "Slots<u64>",
     l.readsBelow tc Sym.own x.before g held, p.readsBelow tc Sym.own x.before g held,

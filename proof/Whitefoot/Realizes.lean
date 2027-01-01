@@ -4186,19 +4186,52 @@ those it depends on. -/
 def Held.named (h : Held) : List Place :=
   h.targets.getD [] ++ h.basePlace.toList ++ h.selectors
 
+/-- The places the `writes` entries of body `b`'s row select through the
+arguments of the start, as `writeEntryPlaces` reads them in a store. -/
+def startWrites (b : Body Ty) (start : EntryStart) : List Place :=
+  b.row.flatMap fun e =>
+    if e.cat == .writes then heldRowPlaces e.path (start.args.lookup e.path.param) else []
+
+/-- A handle of object `o` that no write to a place of `written` ends and the
+entry does not own: one in a binding of the entry's caller, under none of
+those places, or one in the value of a frozen object that such a handle
+keeps, since nothing that value holds changes [SHARE-1]. -/
+inductive HandleKept (start : EntryStart) (written : List Place) : ObjId → Prop where
+  | caller {x : String} {v : Owned} {path : Path} {o : ObjId} : (x, v) ∈ start.caller →
+      v.at? path = some (.handle o) → (∀ w ∈ written, w.covers ⟨.binding ([], 0) x, path⟩ = false) →
+      HandleKept start written o
+  | frozen {i : Nat} {z : StartObject} {o : ObjId} : HandleKept start written ([], i) →
+      start.objects[i]? = some z → z.kind = .frozen → o ∈ z.value.handles → HandleKept start written o
+
+/-- Whether the caller of the entry keeps a handle of frozen object `o` in
+storage the entry's row does not write (`HandleKept`). A reference the caller
+lends into such an object records no handle: the one it was formed through is
+in a binding the caller did not pass. -/
+noncomputable def lentObjects (b : Option (Body Ty)) (start : EntryStart) (o : ObjId) : Bool :=
+  @decide (∃ body, b = some body ∧ HandleKept start (startWrites body start) o) (Classical.propDecidable _)
+
 /-- Whether each place of a frozen value a reference names is in one that a
 handle leads to which the reference records, and which lies outside every such
-value [SHARE-1]. That handle keeps the values alive, whichever path the
-reference was formed by. -/
-def Held.anchored (store : Store) (h : Held) : Bool :=
+value, or in one of the objects `lent`, of which the entry's caller keeps a
+handle (`lentObjects`) [SHARE-1]. Either handle keeps the values alive,
+whichever path the reference was formed by. -/
+def Held.anchored (lent : ObjId → Bool) (store : Store) (h : Held) : Bool :=
   h.named.all fun z =>
-    !z.root.isFrozen ||
-      h.selectors.any fun q => !q.root.isFrozen && (holdsHandle (store.get? q) && q.enters store z)
+    match z.root with
+    | .frozen o => lent o ||
+        h.selectors.any fun q => !q.root.isFrozen && (holdsHandle (store.get? q) && q.enters store z)
+    | _ => true
 
 /-- Whether each key set and handle a reference depends on is held in the store,
-and they hold each frozen value the reference is into. -/
-def selectorRootsLive (store : Store) (h : Held) : Bool :=
-  (h.selectors.all fun q => selectorBacked (store.get? q)) && h.anchored store
+and they, or the handles of the objects `lent`, hold each frozen value the
+reference is into. -/
+def selectorRootsLive (lent : ObjId → Bool) (store : Store) (h : Held) : Bool :=
+  (h.selectors.all fun q => selectorBacked (store.get? q)) && h.anchored lent store
+
+/-- `selectorRootsLive` as the support that the arguments of a call have,
+whichever parameter takes them. -/
+abbrev LiveSupport (lent : ObjId → Bool) (store : Store) : String → Held → Prop :=
+  fun _ v => selectorRootsLive lent store v = true
 
 /-- Live own-mode bindings have their declared shapes. -/
 def liveFit (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
@@ -5068,7 +5101,7 @@ each value parameter, and to each reference parameter a reference of its
 type, whose key sets hold values. -/
 structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root → Option Ty)
     (b : Body Ty) (args : List (String × Held))
-    (support : String → Held → Prop := fun _ v => selectorRootsLive store v = true) : Prop where
+    (support : String → Held → Prop) : Prop where
   owned : ∀ x t, (x, t, BindMode.own) ∈ b.params →
     ∃ v, (x, Held.owned v) ∈ args ∧ fitsTy tc t v = true
   reference : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
@@ -5086,7 +5119,7 @@ time (`entriesPaired`), have the parameters' types, and a place one of them
 writes is apart from what another reaches (`rowsApartHeld`) [EFF-5]. -/
 structure EntryInputs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
     (args : List (String × Held))
-    (support : String → Held → Prop := fun _ v => selectorRootsLive s v = true) : Prop where
+    (support : String → Held → Prop) : Prop where
   names : args.map Prod.fst = b.boundNames
   copies : entriesPaired b args = true
   selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
@@ -5099,7 +5132,7 @@ apart from the key sets the arguments depend on (`entryKeysApart`), and is no
 named constant's and in no frozen value [EFF-5, CONST-2, SHARE-1]. -/
 structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
     (args : List (String × Held))
-    (support : String → Held → Prop := fun _ v => selectorRootsLive s v = true) : Prop
+    (support : String → Held → Prop) : Prop
     extends EntryInputs tc s rt b act args support where
   keys : entryKeysApart s b act
   constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
@@ -5182,6 +5215,7 @@ structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (pro
   named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
     (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
+    (LiveSupport (lentObjects prog[0]? (Code.entryStart c)) (Machine.start c).store)
 
 /-- An entry with no parameter that receives nothing meets it. -/
 theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}

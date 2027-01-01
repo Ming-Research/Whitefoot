@@ -719,10 +719,10 @@ theorem selFitsExcept_same {u s : Store} {t : Ty} {holes : List Place} {sel : Se
 /-- The fit of what a binding holds reads only the values at the places it
 selects and at the key sets and handles it depends on, and the frozen values
 stored handles name. -/
-theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {held : Held}
+theorem heldFits_same {lent : ObjId → Bool} {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {held : Held}
     (same : ∀ sel, held.sel? = some sel → ∀ q ∈ sel.places, u.get? q = s.get? q)
     (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) (kept : HandlesKept s u) :
-    heldFits tc u holes b x held = heldFits tc s holes b x held := by
+    heldFits lent tc u holes b x held = heldFits lent tc s holes b x held := by
   have fit : ∀ t, selFitsExcept tc u holes t held.sel? = selFitsExcept tc s holes t held.sel? := by
     intro t
     cases hs : held.sel? with
@@ -735,15 +735,16 @@ theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : Stri
     rcases p with ⟨t, m⟩
     cases m
     · rfl
-    · show (selFitsExcept tc u holes t held.sel? && selectorRootsLive u held) =
-        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
+    · show (selFitsExcept tc u holes t held.sel? && selectorRootsLive lent u held) =
+        (selFitsExcept tc s holes t held.sel? && selectorRootsLive lent s held)
       rw [fit t, Anchors.live_same sameKeys kept]
 
 /-- `heldFits_same` at a captured selection. -/
-theorem heldFits_capture_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {sel : Sel}
+theorem heldFits_capture_same {lent : ObjId → Bool} {u s : Store} {holes : List Place} {b : Body Ty} {x : String}
+    {sel : Sel}
     {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
     (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) (kept : HandlesKept s u) :
-    heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
+    heldFits lent tc u holes b x (sel.capture ks) = heldFits lent tc s holes b x (sel.capture ks) := by
   have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
   have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
   refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys) kept
@@ -785,7 +786,7 @@ end
 /-- A fit with no holes suffices for the same reference or range when
 the pending destination is exempt. -/
 theorem heldFitsWithHoles : HeldFitsWithHoles := by
-  intro Ty _ tc s holes b x v
+  intro Ty _ lent tc s holes b x v
   unfold heldFits
   cases hd : b.decl? x with
   | none => simp
@@ -1272,9 +1273,9 @@ reference into a frozen value these alone. -/
 theorem selected_on_entry (d : RowInput C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
     (∃ w, RowSelected d.toRowRun h d.m.store [] w ∧
-      heldFits d.R.tc d.m.store [] d.b h.name w.held = true) ∨
+      heldFits d.R.lent d.R.tc d.m.store [] d.b h.name w.held = true) ∨
       ∃ held, RowFrozen d.toRowRun h d.m.store [] held ∧
-        heldFits d.R.tc d.m.store [] d.b h.name held = true := by
+        heldFits d.R.lent d.R.tc d.m.store [] d.b h.name held = true := by
   obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
   obtain ⟨G, shared⟩ := d.shares
   have hit := List.all_eq_true.mp shared h hin
@@ -1293,9 +1294,9 @@ theorem selected_on_entry (d : RowInput C P Ty) (h : Holder Ty)
     exact t
   rcases hit with ⟨inside, ref⟩ | ⟨qualified, loc, mem, ⟨selected, known⟩, _⟩
   · exact .inr ⟨v, ⟨root, inside, ref, by rw [targets]; exact existsAt, by rw [empty]; exact valid, typed,
-      heldFitsWithHoles Ty _ _ _ _ _ _ fit⟩, fit⟩
+      heldFitsWithHoles Ty _ _ _ _ _ _ _ fit⟩, fit⟩
   refine .inl ⟨⟨v, ts, loc⟩, RowSelected.intro root targets mem selected existsAt ?_ typed
-    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ fit) qualified known, fit⟩
+    (fun _ => heldFitsWithHoles Ty _ _ _ _ _ _ _ fit) qualified known, fit⟩
   rw [empty]
   exact valid
 

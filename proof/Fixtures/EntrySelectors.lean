@@ -119,9 +119,9 @@ example : entryKeysApart (machine .other).store body (start .other).act := by
     cases get
     cases key
 
-example : selectorRootsLive (machine .other).store (selection .other) = true := by decide +kernel
+example : selectorRootsLive (fun _ => false) (machine .other).store (selection .other) = true := by decide +kernel
 
 example : (machine .vacant).store.get? vacantSlot = none ∧
-    selectorRootsLive (machine .vacant).store (selection .vacant) = false := by decide +kernel
+    selectorRootsLive (fun _ => false) (machine .vacant).store (selection .vacant) = false := by decide +kernel
 
 end EntrySelectors

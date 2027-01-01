@@ -477,7 +477,8 @@ private theorem completed (d : StepRow C P Ty) (arrival : d.R.Arrival d.m) (fit 
   have keys := EntryKeys.keysOnArrival d.runs arrival.live past arrival.agreed
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
-  refine assemble d.whole arrival.agreed.fits types (through_last r (EntryKeys.entry_sets r (fun _ => (keys d.st mem).sound top)) ?_)
+  refine assemble d.whole arrival.agreed.fits types (through_last r (EntryKeys.entry_sets r (fun _ => (keys d.st mem).sound top)
+    (lentOnArrival d.runs past arrival.agreed).lentIn.closed) ?_)
   intro x t q hx decl saved
   obtain ⟨u, o, named, root, fit⟩ := entry d.whole arrival.agreed.fits types hx
   obtain rfl : u = t := (Prod.mk.inj (Option.some.inj (named.symm.trans decl))).1

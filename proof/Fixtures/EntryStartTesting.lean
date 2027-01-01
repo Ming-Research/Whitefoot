@@ -582,7 +582,7 @@ private def frozenSelection (t : T) (h : Held) : Bool :=
     (bodyOf readsAfterRelease) "r" t h
 
 #guard frozenSelection "u64" (.ref frozenValue)
-#guard !(Held.ref frozenValue).anchored { roots := keepsFrozen.roots }
+#guard !(Held.ref frozenValue).anchored (fun _ => false) { roots := keepsFrozen.roots }
 #guard !frozenSelection "Shared" (.ref frozenValue)
 #guard !frozenSelection "u64" (.ref (frozenValue.below [0]))
 #guard !frozenSelection "u64" (.ref frozenValue [lent "k"])
@@ -837,7 +837,7 @@ private abbrev loanStore := (Machine.start loanCode : Machine Pt).store
 example : ∃ obj, (Machine.start loanCode : Machine Pt).obj? ([], 0) = some obj ∧ obj.kind = .frozen :=
   StackOrder.frozen_at_start (c := loanCode) ⟨0, _, rfl, rfl, rfl⟩
 
-#guard !selectorRootsLive loanStore (.ref frozenValue)
+#guard !selectorRootsLive (fun _ => false) loanStore (.ref frozenValue)
 
 example : EntryAnchors.Supports loanBody lentFrozen loanStore "r" (.ref frozenValue) ∧
     ∃ q k, EntryAnchors.ProtectedBy loanBody lentFrozen "r" loanStore q k frozenValue ∧
@@ -872,6 +872,16 @@ private abbrev loanRT := stackRootTy [loanBody] loanTypes [] loanStore
   (startRootTy [] (fun _ => "Shared") (fun _ => "u64")) loanBody "r" "u64" (.one frozenValue)
 #guard !argSelection frozenCells (startStore (Ty := T) [] lentFrozen)
   (startRootTy [] (fun _ => "Shared") (fun _ => "Shared")) loanBody "r" "u64" (.one frozenValue)
+
+/-- The handle the caller keeps supports the reference in every store, which
+records none. -/
+private theorem lent_live {b : Body T} {start : EntryStart} (kept : HandleKept start (startWrites b start) ([], 0))
+    (s : Store) : selectorRootsLive (lentObjects (some b) start) s (.ref frozenValue) = true := by
+  refine Anchors.live_iff.mpr ⟨fun _ mem => (by cases mem), Anchors.anchored_iff.mpr fun z mem _ =>
+    .inl ⟨([], 0), ?_, ?_⟩⟩
+  · exact (by decide +kernel : ∀ z ∈ (Held.ref frozenValue).named, z.root = .frozen ([], 0)) z mem
+  · unfold lentObjects
+    exact (@decide_eq_true_iff _ (Classical.propDecidable _)).mpr ⟨b, rfl, kept⟩
 
 private theorem loanArguments :
     EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
@@ -912,6 +922,21 @@ private theorem loanArguments :
     cases mem
   · intro q mem
     cases mem
+
+/-- So the entry's arguments have the support each later frame asks of them. -/
+example :
+    EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
+      (LiveSupport (lentObjects (some loanBody) lentFrozen) loanStore) :=
+  { loanArguments with
+    values := { loanArguments.values with
+      selectors := fun x t mem v hv => by
+        cases List.mem_singleton.mp mem
+        have eq : v = .ref frozenValue := by
+          rcases List.mem_cons.mp hv with first | last
+          · exact (Prod.mk.inj first).2
+          · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
+        rw [eq]
+        exact lent_live (.caller (path := []) List.mem_cons_self rfl (by decide +kernel)) _ } }
 
 example :
     EntryArguments frozenCells loanStore loanRT loanBody lentFrozen.act lentFrozen.args
@@ -1033,16 +1058,35 @@ example (val : Valuation) :
   obtain ⟨frame, bindings, _⟩ := HandleOrigin.external_entry (c := code) typed kept decl inputs val
   exact ⟨frame, bindings⟩
 
-example (rt : Root → Option T) : ¬ EntryArguments windowCells store rt body start.act start.args := by
+example (rt : Root → Option T) (support : String → Held → Prop) :
+    ¬ EntryArguments windowCells store rt body start.act start.args support := by
   intro h
   have written : (writeEntryPlaces store body start.act).contains frozenValue = true := by decide +kernel
   exact h.unfrozen _ (List.contains_iff_mem.mp written) ([], 0) rfl
 
 end LentWindow
 
-#guard !heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
-#guard heldFits frozenCells loanStore [] loanBody "r" (.ref frozenValue)
+#guard !heldFits (fun _ => false) frozenCells loanStore [] loanBody "r" (.ref frozenValue)
+#guard heldFits (fun _ => false) frozenCells loanStore [] loanBody "r" (.ref frozenValue)
   (fun v => v.selectors.all fun q => selectorBacked (loanStore.get? q))
+
+-- The caller's handle is `k`'s, whichever store the entry has reached. Where
+-- the entry's row writes `k`, or the caller has none, nothing supports `r`.
+private theorem keeps_k : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) :=
+  .caller (path := []) List.mem_cons_self rfl (by decide +kernel)
+
+example (s : Store) : selectorRootsLive (lentObjects (some (bodyOf readsAfterRelease)) keepsFrozen) s
+    (.ref frozenValue) = true := lent_live keeps_k s
+
+example : ¬ selectorRootsLive (lentObjects (some (bodyOf readsAfterRelease)) givesFrozen)
+    { roots := givesFrozen.roots } (.ref frozenValue) = true := by
+  intro live
+  have inside := Anchors.anchored_iff.mp (Anchors.live_iff.mp live).2 frozenValue (by decide +kernel) rfl
+  rcases inside with ⟨o, _, is⟩ | ⟨_, mem, _⟩
+  · unfold lentObjects at is
+    obtain ⟨_, _, kept⟩ := (@decide_eq_true_iff _ (Classical.propDecidable _)).mp is
+    exact no_caller_keeps (s := givesFrozen) rfl kept
+  · cases mem
 
 private def keptTypes : Root → Option T :=
   stackRootTy readsAfterRelease.prog { startTypes with caller := fun _ => some "Shared" }
@@ -1083,6 +1127,12 @@ example : ∃ q k, EntryAnchors.ProtectedBy (bodyOf readsAfterRelease) keepsFroz
 -- saved parameter and the alias use the original caller position.
 private def aliasStore : Store :=
   (afterHandle keepsFrozen).setRoot (.binding keepsFrozen.act "alias") (some (.ref frozenValue))
+
+/-- The parameter fits after the release of `h` and the forming of the alias. -/
+example : heldFits (lentObjects (some (bodyOf readsAfterRelease)) keepsFrozen) frozenCells aliasStore []
+    (bodyOf readsAfterRelease) "r" (.ref frozenValue) = true := by
+  have shape : selFitsExcept frozenCells aliasStore [] "u64" (Held.ref frozenValue).sel? = true := by decide +kernel
+  exact Bool.and_eq_true_iff.mpr ⟨shape, lent_live keeps_k _⟩
 
 example : EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act "alias" "u64" ∧
     EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act (entryName "r") "u64" := by

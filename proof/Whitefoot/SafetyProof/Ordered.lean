@@ -303,12 +303,12 @@ variable {Ty : Type} [DecidableEq Ty]
 /-- In particular, the safety of writing through an argument with
 respect to selector keys needs evidence separate from StartFormed. -/
 structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
-    (args : List (String × Held)) : Prop where
+    (args : List (String × Held)) (support : String → Held → Prop) : Prop where
   names : args.map Prod.fst = b.boundNames
   copies : entriesPaired b args = true
   selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
     ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
-  values : ArgumentValues tc s rt b args
+  values : ArgumentValues tc s rt b args support
   apart : rowsApartHeld s b act = true
   keys : entryKeysApart s b act
 
@@ -336,6 +336,7 @@ structure Received : Prop where
   writes : ∀ b, (R.bodies i.src)[0]? = some b → i.EntryWrites b
   args : ∀ b, (R.bodies i.src)[0]? = some b → ReceivedArgs (R.cells i.src) (Machine.start i.code).store
     (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store) b i.start.act i.start.args
+    (LiveSupport (lentObjects (R.bodies i.src)[0]? i.start) (Machine.start i.code).store)
 
 theorem Received.objects {i : Input R} {d : Reading R} (e : i.Received d) :
     EntryObjects i.code (R.cells i.src) (R.bodies i.src) d.nodes := by

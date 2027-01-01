@@ -29,7 +29,7 @@ structure RowInput (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C 
     m.store.root? (.binding f.act (entryName x)) = some v →
     (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors → q.root = .state o →
     b.stateApart f.act m.store o = true
-  agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
+  agrees : frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
@@ -63,7 +63,7 @@ def RowInput.presentAt (d : RowInput C P Ty) (x : RowAccess d.toRowRun) : Prop :
     ts.all x.before.borrowedThere = true ∧
     (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
     ((ts.all (outsideAct d.f.act) && support.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-      heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
+      heldFits d.R.lent d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
         d.b name held = true)
 
 end Kernel

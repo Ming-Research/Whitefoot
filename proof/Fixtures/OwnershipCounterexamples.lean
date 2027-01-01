@@ -2856,7 +2856,7 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
     | some a =>
       let ty := stackRootTy L.prog { node := fun p => some p } ((m.strands.head?.map (·.frames)).getD [])
       some (stepRealizes cells val L.prog { node := fun p => some p } L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res,
-        frameAgrees cells val m.store m.trace (ty m.store) b f.act [] [] a)
+        frameAgrees (fun _ => false) cells val m.store m.trace (ty m.store) b f.act [] [] a)
     | none => none
   | _, _ => none
 
@@ -3799,8 +3799,8 @@ def agreesAt (L : Lowered) (pt : Pt) (j k : Nat) (n : Nat := 0) : Option (Bool �
         let val := valOf vals f.act
         let rel := pendingPlaces st.pending
         let ty := stackRootTy L.prog { node := fun p => some p } st.frames
-        some (frameAgrees cells val m.store m.trace (ty m.store) b f.act [] rel o,
-          frameAgrees cells val m.store m.trace (ty m.store) b f.act [] rel a)
+        some (frameAgrees (fun _ => false) cells val m.store m.trace (ty m.store) b f.act [] rel o,
+          frameAgrees (fun _ => false) cells val m.store m.trace (ty m.store) b f.act [] rel a)
       | _, _ => none
     | none => none
   | _, _ => none
@@ -3815,7 +3815,7 @@ def rootAgrees (L : Lowered) (m : Machine Pt) (val : ActId → Valuation)
     match L.prog[f.point.1]? with
     | some b =>
       match ((analyzeBody cells (L.pr f.point.1) b).pass.ins[f.point.2]?).bind id with
-      | some a => frameAgrees cells (val f.act) m.store m.trace (ty st.frames m.store) b f.act [] (pendingPlaces st.pending) a
+      | some a => frameAgrees (fun _ => false) cells (val f.act) m.store m.trace (ty st.frames m.store) b f.act [] (pendingPlaces st.pending) a
       | none => false
     | none => false
   | none => false
@@ -4476,7 +4476,7 @@ def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × B
   let r := Root.binding oneAct "r"
   let st : Store := { roots := [(r, .ref y), (.constant "Y", .owned (u 1)), extra], acts := [oneAct] }
   let trace : History := #[⟨[], .refBind r [y] ⟨none, []⟩, [], false⟩]
-  let agrees := frameAgrees cells ringVal st trace (fun _ => none) b oneAct [] []
+  let agrees := frameAgrees (fun _ => false) cells ringVal st trace (fun _ => none) b oneAct [] []
   return (agrees (← R.outAt 0 h), agrees (← R.stateAt 0 h))
 
 /-- The backedge rebinds a parameter whose entry target was `X`. -/
@@ -4772,7 +4772,7 @@ def agreesWith (L : Lowered) (pt : Pt) (val : ActId → Valuation) (edit : ActId
   | some (m, f, _), some b =>
     match ((analyzeBody tc (L.pr pt.1) b).pass.ins[pt.2]?).bind id, m.strands.head? with
     | some a, some st =>
-      frameAgrees tc (val f.act) (edit f.act m.store) m.trace (ty st.frames (edit f.act m.store)) b f.act [] [] a
+      frameAgrees (fun _ => false) tc (val f.act) (edit f.act m.store) m.trace (ty st.frames (edit f.act m.store)) b f.act [] [] a
     | _, _ => false
   | _, _ => false
 
@@ -5195,7 +5195,7 @@ def armSelection (L : Lowered) : Option (Bool × Bool) := do
   guard (h.invalid.isNone && heldTargets s r == [q] && mid.placeExists q &&
     locHolds cells Sym.own mid f.act l [q] none && refValid (m.afterRow st.id mid prior).trace r)
   guard (fitsIn cells s b f.act [] out && refValid (m.afterRow st.id s es).trace r)
-  return (heldFits cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames s) b f.act h)
+  return (heldFits (fun _ => false) cells s [] b "r" (.ref q), holderTyped cells s (frameTypes L st.frames s) b f.act h)
 
 #guard premisesHold (armThenRead eitherWindow) && realizedThroughout (checkRun (armThenRead eitherWindow))
 #guard armSelection (armThenRead eitherWindow) == some (true, true)
@@ -7684,7 +7684,7 @@ def fieldUpdateReturn (tc : TypeCells T) (L : Lowered) : Bool :=
         (m.store.get? (Place.binding f.act "v")).map natOf == some 1 &&
         stepRealizes tc val L.prog { node := some } L.pr 1 0 m.store f.act (stepStoreBefore L m) [top, g]
           (.ok store evs (.ret [.int w sign n])) &&
-        frameAgrees tc (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
+        frameAgrees (fun _ => false) tc (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
         waitsHeld tc L.prog L.pr m.store 0 2 g.act 1 f.act f.dests
     | _ => false
   | _, _ => false
@@ -7784,7 +7784,7 @@ def payloadUpdateReturn (L : Lowered) : Bool :=
         fitsTy payloadCells "Slots<u8>" v && !fitsTy payloadCells "Array<u8>" v &&
         stepRealizes payloadCells (valOf [] f.act) L.prog { node := some } L.pr 1 1 m.store f.act (stepStoreBefore L m)
           [top, g] (.ok store evs (.ret [v])) &&
-        frameAgrees payloadCells (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
+        frameAgrees (fun _ => false) payloadCells (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
         waitsHeld payloadCells L.prog L.pr m.store 0 2 g.act 1 f.act f.dests
     | _ => false
   | _, _ => false
@@ -7924,7 +7924,7 @@ def slotResultChecks : Option (List (Bool × Bool × Bool)) := do
   [original, shorter].mapM fun before => do
     let rt := frameTypes updateSlot [g] before
     let agrees := fun (st : Store) (holes : List Place) =>
-      frameAgrees cells (valOf [] g.act) st m.trace (frameTypes updateSlot [g] st) c.body g.act holes [] a
+      frameAgrees (fun _ => false) cells (valOf [] g.act) st m.trace (frameTypes updateSlot [g] st) c.body g.act holes [] a
     guard ((before.get? d).isNone && typedAt cells before rt "Box<u64>" d && agrees before [d])
     let after ← before.put d (some (.owned v))
     guard (after.get? d == some (.owned v))
@@ -8911,7 +8911,7 @@ def wholeDuringTake : Option (Bool × Bool) := do
   guard (m.store.holds q && !mid.holds q && mid.placeExists q &&
     heldTargets mid r == [w] && heldTargets s r == [w] &&
     refValid (m.afterRow st.id mid prior).trace r && refValid (m.afterRow st.id s es).trace r)
-  return (heldFits cells mid [] b "r" (.ref w), heldFits cells s [] b "r" (.ref w))
+  return (heldFits (fun _ => false) cells mid [] b "r" (.ref w), heldFits (fun _ => false) cells s [] b "r" (.ref w))
 
 #guard wholeDuringTake == some (false, true)
 #guard (let L := pageLocal (B "w") "Paged<u64>" pageTake
@@ -8981,8 +8981,8 @@ def pageStore (h : Held) : Store :=
     acts := [oneAct] }
 
 -- Check the frame and entry target independently of formation.
-#guard heldFits cells (pageStore heldPage) [] (pageParam "Range<u64>") "r" heldPage
-#guard !heldFits cells (pageStore heldPage) [] (pageParam "Paged<u64>") "r" heldPage
+#guard heldFits (fun _ => false) cells (pageStore heldPage) [] (pageParam "Range<u64>") "r" heldPage
+#guard !heldFits (fun _ => false) cells (pageStore heldPage) [] (pageParam "Paged<u64>") "r" heldPage
 #guard entryTargetsFit cells (pageStore (.ref pageRoot)) (pageParam "Paged<u64>") oneAct []
 #guard entryTargetsFit cells (pageStore heldPage) (pageParam "Range<u64>") oneAct []
 #guard !entryTargetsFit cells (pageStore heldPage) (pageParam "Paged<u64>") oneAct []
@@ -9281,7 +9281,7 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
   let occupied := slot == 1
   expectEq (label ++ " captured slot, binding, existence, value and fit")
     (p == field.below [Layout.slots, slot], recorded, store.placeExists p, store.holds p,
-      heldFits cells store [] (L.prog.getD 0 {}) "z" (.ref p))
+      heldFits (fun _ => false) cells store [] (L.prog.getD 0 {}) "z" (.ref p))
     (true, true, true, occupied, occupied)
   if !occupied then
     expectEq (label ++ " rejected binding supplies no row or frame claim")
@@ -10065,14 +10065,14 @@ def finalFit (L : Lowered) (pr : Nat → Nat → Query T → Bool) (fn j : Nat) 
   let ty := frameTypes L st.frames s
   let w : RowSelection T := ⟨.ref q, [q], loc⟩
   guard (ctl.pendingDest.isEmpty && h.invalid.isNone &&
-    frameAgrees cells Sym.own m.store m.trace (frameTypes L st.frames m.store) b f.act [] [] a &&
+    frameAgrees (fun _ => false) cells Sym.own m.store m.trace (frameTypes L st.frames m.store) b f.act [] [] a &&
     fitsIn cells s b f.act [] out &&
-    selectedIn cells Sym.own s (m.afterRow st.id s es).trace ty b f.act (rowHoles m.store b f.act []) h w &&
+    selectedIn (fun _ => false) cells Sym.own s (m.afterRow st.id s es).trace ty b f.act (rowHoles m.store b f.act []) h w &&
     w.held.qualified cells s ty b h && w.loc.knownTyped cells Sym.own s ty f.act)
   let covered := match loc with
     | .cover .. => true
     | .path _ => false
-  return (covered, s.holds q, heldFits cells s [] b x w.held)
+  return (covered, s.holds q, heldFits (fun _ => false) cells s [] b x w.held)
 
 /-! #### A subscript below a cover after an end take
 
@@ -10207,8 +10207,8 @@ def windowAboveEntry (n : Nat) : Option Bool := do
   let holes := rowHoles s b oneAct []
   guard (holes == [slot] && entriesTyped cells s ty b oneAct && entryTargetsFit cells s b oneAct [] &&
     bindingTyped cells s ty oneAct "Slots<u64>" "r" && (Held.ref w).qualified cells s ty b { name := "r", targets := [] } &&
-    heldFits cells s holes b "r" (.ref w))
-  return heldFits cells s [] b "r" (.ref w)
+    heldFits (fun _ => false) cells s holes b "r" (.ref w))
+  return heldFits (fun _ => false) cells s [] b "r" (.ref w)
 
 #guard windowAboveEntry 1 == some true
 #guard windowAboveEntry 0 == some false
@@ -10337,9 +10337,9 @@ def emptyAliasFit (first second : T) : Option (List String × Bool × Bool × Bo
   let w := Held.range (Place.binding f.act "a").run []
   let ty := frameTypes L st.frames s
   guard (h.invalid.isNone && fitsIn cells s b f.act [] out &&
-    selectedIn cells Sym.own s (m.afterRow st.id s es).trace ty b f.act [] h ⟨w, [], loc⟩)
+    selectedIn (fun _ => false) cells Sym.own s (m.afterRow st.id s es).trace ty b f.act [] h ⟨w, [], loc⟩)
   return (premisesMissed L, realizedThroughout (checkRun L), w.qualified cells s ty b h,
-    heldFits cells s [] b "s" w)
+    heldFits (fun _ => false) cells s [] b "s" w)
 
 #eval expectEq "empty slice and alias" (emptyAliasFit "Range<u64>" "Range<u64>") (some ([], true, true, true))
 #eval expectEq "window at alias" (emptyAliasFit "Range<u64>" "Slots<u64>")
@@ -10882,7 +10882,7 @@ private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
   let val := valOf [] f.act
   return m.record && !races m.trace &&
     (((analyzeBody cells (l.pr 1) c.body).pass.outs[j]?).bind id).isSome &&
-    frameAgrees cells val m.store m.trace ty c.body f.act [] [] a &&
+    frameAgrees (fun _ => false) cells val m.store m.trace ty c.body f.act [] [] a &&
     targetsShared cells val m.store ty c.body f.act (fun _ => none) a &&
     l.nodeFacts.all fun (pt, ask) =>
       match ask with

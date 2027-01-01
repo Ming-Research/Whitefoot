@@ -130,7 +130,7 @@ open SuppliedFrame in
 private def fullCaller (input : ChapterInput) (s t : Store) (tr tr' : History)
     (act upper : ActId) (dest : String) (b ba : Body Ty) (a : AState Ty)
     (state : (analyzeBody input.cells (noProof 0) b).pass.ins[2]? = some (some a)) :
-    Option (PLift (frameAgrees input.cells (fun _ => 0) t tr' (types b act) b act
+    Option (PLift (frameAgrees (fun _ => false) input.cells (fun _ => 0) t tr' (types b act) b act
       [Place.binding act dest] [] a = true ∧
       waitsHeld input.cells [b, ba] noProof t 0 2 act 1 upper [Place.binding act dest] = true ∧
       pendingPosition input.cells t (types b act) .unit (Place.binding act dest) = true)) := do
@@ -139,7 +139,7 @@ private def fullCaller (input : ChapterInput) (s t : Store) (tr tr' : History)
   if ok : check input.cells s t tr' b act w dest a slots1 then
     if apart : act ≠ upper then
       if res : ba.results[0]? = some Ty.unit then
-        if old : frameAgrees input.cells (fun _ => 0) s tr (types b act) b act [d] [] a then
+        if old : frameAgrees (fun _ => false) input.cells (fun _ => 0) s tr (types b act) b act [d] [] a then
           if held : waitsHeld input.cells [b, ba] noProof s 0 2 act 1 upper [d] then
             if pos : pendingPosition input.cells s (types b act) .unit d then
               have law : LawfulCells input.cells := actualCells_lawful input.inv L3.segmentOps.lengths
@@ -377,12 +377,12 @@ private def parentStep (p : Prog) (m n : Machine SourcePt) (act : ActId) (x : St
           if empty : n.store.get? d = none then
             if passed : passedRefsOutside n.store act then
               if ranges : rangesWellFormed n.store then
-                if old : frameAgrees tc (fun _ => 0) m.store m.trace (types b act) b act [d] [] a then
+                if old : frameAgrees (fun _ => false) tc (fun _ => 0) m.store m.trace (types b act) b act [d] [] a then
                   if pos : pendingPosition tc m.store (types b act) ty d then
                     have kept := SuppliedFrame.parent (b := b) (tr' := n.trace) (dest := x)
                       rfl rfl live refs roots (fun r mem => beq_iff_eq.mp (List.all_eq_true.mp same r mem))
                       empty passed ranges old pos
-                    let proof : PLift (frameAgrees tc (fun _ => 0) n.store n.trace (types b act) b act [d] [] a = true ∧
+                    let proof : PLift (frameAgrees (fun _ => false) tc (fun _ => 0) n.store n.trace (types b act) b act [d] [] a = true ∧
                         pendingPosition tc n.store (types b act) ty d = true) := ⟨kept⟩
                     return (some proof).isSome
   return false

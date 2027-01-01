@@ -2805,11 +2805,11 @@ the location selects under the valuation that gives the head's identities
 the location's values (`locHolds_atHeader`), so some valuation makes the
 variable's description select what it holds; any other variable's locations
 keep their symbols, whose values the step keeps. -/
-theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History}
+theorem Transfer.agrees {lent : ObjId → Bool} [DecidableEq Ty] {val val' : Valuation} {trace : History}
     {rb : List String} (h : Transfer k (o.atHeader k rb) a) (hg : Good allow o)
     (hc : CapturesCarried tc rb a val val' store act)
-    (hf : frameAgrees tc val store trace rootTy b act holes releasing o = true) :
-    frameAgrees tc val' store trace rootTy b act holes releasing a = true := by
+    (hf : frameAgrees lent tc val store trace rootTy b act holes releasing o = true) :
+    frameAgrees lent tc val' store trace rootTy b act holes releasing a = true := by
   simp only [frameAgrees, Bool.and_eq_true] at hf ⊢
   obtain ⟨⟨⟨hfit, hown⟩, ⟨⟨hrows, htyped⟩, hheld⟩⟩, href⟩ := hf
   rw [← fitsIn_atHeader k rb] at hfit

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.LentKept
 public import Whitefoot.OwnProofs.StateLanding
 
 /-!
@@ -73,13 +74,13 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
     {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry bindings rel)
     (backed : ∀ pre before prior, pre <+: d.node.evs → d.boundary pre before prior →
       ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
-        ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true) :
-    ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.store v = true := by
+        ∃ w, RowHolds d.toRowRun g before prior w ∧ selectorRootsLive d.R.lent before w.held = true) :
+    ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.R.lent d.store v = true := by
   obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨fresh, bind⟩, call, _⟩ := d.checkedTail ctl
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   obtain ⟨before, prior, cut⟩ := d.toRowRun.boundary_exists pre hp
   have agree := d.tailAgree events exits cut
-  refine call.passed bind (Q := fun v => selectorRootsLive d.store v = true) (fun _ => rfl) ?_
+  refine call.passed bind (Q := fun v => selectorRootsLive d.R.lent d.store v = true) (fun _ => rfl) ?_
   intro i x p v t mem actual _ typed arg
   have origin := call.origin actual typed arg
   obtain ⟨nd, _⟩ := origin.ready (c := d.context) (RowEdit.prefix_good (d := d.toRowRun) hp)
@@ -103,7 +104,7 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
   refine Anchors.live_iff.mpr ⟨fun q hq => ?_, ?_⟩
   rotate_left
   · obtain ⟨sel, picked, _⟩ := arg.walk.concrete
-    refine FrozenBindings.formed_anchored (c := d.context)
+    refine FrozenBindings.formed_anchored (d.toRowContext.lentKept d.finalBoundary).lentIn.closed (c := d.context)
       (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2 nd (arg.formed.trans picked) picked
       arg.keys fun held starts => ?_
     cases origin with

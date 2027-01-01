@@ -390,7 +390,6 @@ theorem pendingHeld_point {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {r
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
   simp only [SeqRun.PendingHeld, same]
 
-omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves
 to another point of its function. -/
 theorem suspendedAgree_point {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
@@ -415,7 +414,7 @@ theorem frameAgreesAt_of_valued {R : SeqRun C P Ty}
     (hfr' : st'.frames = f' :: rest) (hact : f'.act = f.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hn : R.nodeOf f'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
     {frames : List (Frame P)} {holes releasing : List Place}
-    (h : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy frames m'.store) b f'.act holes releasing a = true) :
+    (h : frameAgrees R.lent R.tc (R.val m f) m'.store m'.trace (R.rootTy frames m'.store) b f'.act holes releasing a = true) :
     R.FrameAgreesAt m' frames f' holes releasing := by
   refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
   exact frameAgrees_of_capturesKept hreal hreach hstep hst (by rw [hfr]; exact List.mem_cons_self) hst' hfr' hact

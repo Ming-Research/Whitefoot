@@ -181,9 +181,9 @@ theorem clear_targets {b : Body Ty} {act : ActId} {val : Valuation} {h : Holder 
 
 /-- A place a control writes later, in a binding of a frame that agrees, holds
 no release work. -/
-theorem hole_owned {val : Valuation} {b : Body Ty} {a : AState Ty} {L : List Place}
+theorem hole_owned {lent : ObjId → Bool} {val : Valuation} {b : Body Ty} {a : AState Ty} {L : List Place}
     {act : ActId} {releasing : List Place} {x : String} {w : Held}
-    (agree : frameAgrees tc val s tr rt b act L releasing a = true) (hole : q ∈ L) (root : q.root = .binding act x)
+    (agree : frameAgrees lent tc val s tr rt b act L releasing a = true) (hole : q ∈ L) (root : q.root = .binding act x)
     (value : s.get? q = some w) : w.releaseWork = false := by
   unfold frameAgrees at agree
   simp only [Bool.and_eq_true] at agree
@@ -472,9 +472,9 @@ theorem site (facts : Facts tc val s rt b act a) (site : Site s b act a q) {q' :
 
 /-- The frame agrees after the write, but at the places written later: before
 it, it agreed but at those and perhaps at the place written. -/
-theorem frame (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L₀ L : List Place}
+theorem frame {lent : ObjId → Bool} (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L₀ L : List Place}
     (sub : ∀ p ∈ L₀, p ∈ q :: L) (sup : ∀ p ∈ L, p ∈ L₀) (settled : ∀ p ∈ L, Settled q t p)
-    (old : frameAgrees tc val s tr rt b act L₀ [] a = true) : frameAgrees tc val t tr' rt b act L [] a = true := by
+    (old : frameAgrees lent tc val s tr rt b act L₀ [] a = true) : frameAgrees lent tc val t tr' rt b act L [] a = true := by
   refine (h.carries facts site sub fun p hp x root w value => ?_).agrees old
   rcases (settled p hp).2 with away | quiet
   · rw [h.chain.value away] at value
@@ -499,7 +499,6 @@ def Bears (R : SeqRun C P Ty) (y : Machine P) (gs : List (Frame P)) (q : Place) 
     ∀ p ∈ above.dests, ∀ u, typedAt R.tc y.store (R.rootTy (g :: rest) y.store) u p = true →
       Settled q t p ∧ R.rootTy gs y.store p.root = R.rootTy (g :: rest) y.store p.root
 
-omit [Code C P] in
 /-- Every frame below keeps the places the frames above it save clear of what
 its valid references select. -/
 theorem pending_clear {N : Machine P} {frames : List (Frame P)} {d : Place} :

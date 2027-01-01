@@ -155,7 +155,7 @@ state on entry to its node, with no place exempt. -/
 theorem frameAgrees_running (hF : FramesAgree) {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
     {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
   obtain ⟨_, hend, hs, hpend, hmode, rest, hfr⟩ := hrun

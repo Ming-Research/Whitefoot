@@ -1978,7 +1978,7 @@ boundary. -/
 theorem selectorRoots_live {C P Ty : Type} [Code C P] [DecidableEq Ty] (boundary : RowBoundarySelected)
     (d : RowDone C P Ty) {h : Holder Ty}
     {w : RowSelection Ty} (mem : h ∈ d.output.holders) (valid : h.invalid = none)
-    (selected : RowHolds d.toRowRun h d.store d.events w) : selectorRootsLive d.store w.held = true := by
+    (selected : RowHolds d.toRowRun h d.store d.events w) : selectorRootsLive d.R.lent d.store w.held = true := by
   have final : h ∈ (d.captures d.node.evs).input.holders := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
@@ -2026,7 +2026,7 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
   · have targets := hs.places
     unfold heldFits
     rw [hd, hsel]
-    show (selFitsExcept d.R.tc d.store _ t (some sel) && selectorRootsLive d.store w.held) = true
+    show (selFitsExcept d.R.tc d.store _ t (some sel) && selectorRootsLive d.R.lent d.store w.held) = true
     rw [selectorRoots_live boundary d hm hv hs.holds, Bool.and_true]
     have oldFit : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
         selFitsExcept d.R.tc d.store (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) t

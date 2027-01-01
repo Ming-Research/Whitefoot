@@ -1524,14 +1524,15 @@ theorem SameHead.handle_back {a b : Option Held} (head : SameHead a b) {o : ObjI
 
 /-- A reference stays live where nothing replaces a key set or handle it depends
 on, and the frozen values stored handles name stay. -/
-theorem live_heads {s t : Store} {h : Held} (heads : ∀ q ∈ h.selectors, SameHead (s.get? q) (t.get? q))
-    (kept : Anchors.ValuesKept s t) (live : selectorRootsLive s h = true) : selectorRootsLive t h = true :=
+theorem live_heads {lent : ObjId → Bool} {s t : Store} {h : Held}
+    (heads : ∀ q ∈ h.selectors, SameHead (s.get? q) (t.get? q))
+    (kept : Anchors.ValuesKept s t) (live : selectorRootsLive lent s h = true) : selectorRootsLive lent t h = true :=
   Anchors.live_moved (fun q hq => (heads q hq).backed) (fun q hq _ _ => (heads q hq).handle) kept live
 
 theorem rowSelectorRootsKeptFromInput :
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
     (h : Holder Ty) (w : RowSelection Ty), x.Keeps h w →
-    selectorRootsLive x.before w.held = true → selectorRootsLive x.after w.held = true := by
+    selectorRootsLive d.R.lent x.before w.held = true → selectorRootsLive d.R.lent x.after w.held = true := by
   intro C P Ty _ _ d x h w keep live
   rcases edit_of_advance x.advance with same | ⟨wr, edit, _⟩
   · rw [← same]
@@ -1551,9 +1552,9 @@ theorem fit_held {F : Root → Prop} (cov : Covered d F d.m.store) (x : RowAcces
     (typed : holderTyped d.R.tc x.before (startTy d) d.b d.f.act h = true)
     (outside : ∀ q ∈ held.targets.getD [], ∀ ty, placeTyped d.R.tc x.before (startTy d) ty q = true →
       Guarded F xs q)
-    (live : selectorRootsLive x.before held = true → selectorRootsLive x.after held = true)
-    (fit : heldFits d.R.tc x.before xs d.b h.name held = true) :
-    heldFits d.R.tc x.after xs d.b h.name held = true := by
+    (live : selectorRootsLive d.R.lent x.before held = true → selectorRootsLive d.R.lent x.after held = true)
+    (fit : heldFits d.R.lent d.R.tc x.before xs d.b h.name held = true) :
+    heldFits d.R.lent d.R.tc x.after xs d.b h.name held = true := by
   have one : ∀ q ∈ held.targets.getD [], ∀ ty, placeTyped d.R.tc x.before (startTy d) ty q = true →
       holdsFitExcept d.R.tc x.before ty q xs = true → holdsFitExcept d.R.tc x.after ty q xs = true :=
     fun q mem ty typed fit => fit_place cov x sub (outside q mem ty typed) typed fit

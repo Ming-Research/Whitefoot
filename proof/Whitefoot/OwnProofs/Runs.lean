@@ -95,6 +95,11 @@ namespace SeqRun
 section
 variable {C P Ty : Type}
 
+/-- The frozen objects of which the caller of the run's entry keeps a handle in
+storage the entry does not write (`lentObjects`). -/
+noncomputable def lent [Code C P] (R : SeqRun C P Ty) : ObjId → Bool :=
+  lentObjects R.prog[0]? (Code.entryStart (P := P) R.code)
+
 /-- The run goes from one machine to another. -/
 def Passes (R : SeqRun C P Ty) : Machine P → Machine P → Prop := StepPath R.Goes
 

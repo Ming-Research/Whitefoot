@@ -98,7 +98,6 @@ theorem Clear.head (h : Clear R s (f :: gs)) (dests : f'.dests = f.dests) : Clea
   obtain ⟨first, rest⟩ := List.pairwise_cons.mp h
   exact List.pairwise_cons.mpr ⟨fun g hg q key d hd => first g hg q key d (by rw [← dests]; exact hd), rest⟩
 
-omit [Code C P] in
 /-- The key sets of the frames that wait and agree are live. -/
 theorem waiting_live {frames : List (Frame P)} : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P),
     R.SuspendedAgree m frames holes above rest → ∀ g ∈ rest, ∀ q, RefKey R m.store g q →

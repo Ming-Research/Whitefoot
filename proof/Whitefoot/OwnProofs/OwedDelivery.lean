@@ -269,7 +269,7 @@ theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.fram
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (L.point.symm.trans point'))
   obtain rfl := Option.some.inj (L.body.symm.trans body')
   have state : R.stateAt fn j = some a' := state
-  have agrees : frameAgrees R.tc (R.val m f) mid (m.trace ++ evs.toArray) (R.rootTy st.frames mid) b f.act [] [] a' = true := by
+  have agrees : frameAgrees R.lent R.tc (R.val m f) mid (m.trace ++ evs.toArray) (R.rootTy st.frames mid) b f.act [] [] a' = true := by
     rw [L.frames]
     exact agrees
   have below : (R.valuedAt m).SuspendedAgree took st.frames [] f callers := by

@@ -78,7 +78,7 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     {a : AState Ty} (state : R.stateAt fn k = some a)
     (agree : CapturesCarried R.tc (reboundAt b k) a (R.val m f)
         (R.val m' { f with point := n, children := cs }) m'.store f.act →
-      frameAgrees R.tc (R.val m' { f with point := n, children := cs }) m'.store m'.trace
+      frameAgrees R.lent R.tc (R.val m' { f with point := n, children := cs }) m'.store m'.trace
         (R.rootTy st.frames m'.store) b f.act holes releasing a = true)
     (waits : (R.valuedAt m).SuspendedAgree m' st.frames holes f callers) :
     R.StackAgrees m' holes releasing X.frames := by
@@ -120,7 +120,7 @@ theorem along (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     {node : Node Ty} {o : AState Ty} (here : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (there : R.nodeOf n = some (fn, k))
     (edge : k ∈ node.succ ∨ node.back = some k) (left : R.outAt fn j = some o)
-    (agree : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames m'.store) b f.act holes releasing o
+    (agree : frameAgrees R.lent R.tc (R.val m f) m'.store m'.trace (R.rootTy st.frames m'.store) b f.act holes releasing o
       = true)
     (waits : (R.valuedAt m).SuspendedAgree m' st.frames holes f callers) :
     R.StackAgrees m' holes releasing X.frames := by

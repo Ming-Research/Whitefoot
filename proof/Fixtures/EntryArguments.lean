@@ -599,8 +599,9 @@ roots: the kept steps select the frozen window even where the interval is
 empty and the states observe its support alone (`EntryRanges.rangeParts`). A
 frame for this entry needs evidence that does not pass through
 `EntryArguments`. -/
-example (rt : Root → Option T) : ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
-    (intervalWriter.prog.getD 0 {}) lentWindow.act lentWindow.args := by
+example (rt : Root → Option T) (support : String → Held → Prop) :
+    ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
+      (intervalWriter.prog.getD 0 {}) lentWindow.act lentWindow.args support := by
   intro h
   have written : (writeEntryPlaces (startWith intervalWriter lentWindow).store
       (intervalWriter.prog.getD 0 {}) lentWindow.act).contains frozenWindow = true := by decide +kernel
@@ -808,7 +809,8 @@ them. -/
 theorem readWord_values :
     ArgumentValues cells (startWith copiesNumber (copiesFrom lentWord (lent "k"))).store
       (stackRootTy copiesNumber.prog wordTypes [] (startWith copiesNumber (copiesFrom lentWord (lent "k"))).store)
-      (copiesNumber.prog.getD 0 {}) (copiesFrom lentWord (lent "k")).args := by
+      (copiesNumber.prog.getD 0 {}) (copiesFrom lentWord (lent "k")).args
+      (LiveSupport (fun _ => false) (startWith copiesNumber (copiesFrom lentWord (lent "k"))).store) := by
   have param : ∀ {x : String} {t : T} {mode : BindMode}, (x, t, mode) ∈ (copiesNumber.prog.getD 0 {}).params →
       mode = .ref ∧ t = "u64" ∧ (x = "r" ∨ x = "q") := by
     intro x t mode mem

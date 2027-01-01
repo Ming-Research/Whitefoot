@@ -424,8 +424,8 @@ private theorem references (old : refsTyped tc s rt b act a = true) : refsTyped 
       exact Bool.and_eq_true_iff.mpr ⟨mark, h.binding_word dead each word⟩
 
 /-- The frame agrees with its state in the second store. -/
-theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
-    frameAgrees tc val t tr' rt' b act L' [] a = true := by
+theorem agrees {lent : ObjId → Bool} (old : frameAgrees lent tc val s tr rt b act L [] a = true) :
+    frameAgrees lent tc val t tr' rt' b act L' [] a = true := by
   have holder := fun (z : Holder Ty) (mem : z ∈ a.holders) (valid : z.invalid = none) =>
     holder_of_frameAgrees old mem valid
   unfold frameAgrees at old ⊢
@@ -450,12 +450,12 @@ theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
       have was := List.all_eq_true.mp typedParts.2 z mem
       simp only [valid, Option.isSome_none, Bool.false_or, holderTyped, decl] at was
       exact (Bool.or_eq_true_iff.mp was).imp id fun word => (Bool.and_eq_true_iff.mp word).2
-    have both : selFitsExcept tc s L u v'.sel? = true ∧ selectorRootsLive s v' = true := by
+    have both : selFitsExcept tc s L u v'.sel? = true ∧ selectorRootsLive lent s v' = true := by
       simpa [heldFits, decl] using fits
     have fits' : selFitsExcept tc t L' u v'.sel? = true :=
       h.sel_fits root typedZ (fun q hq => (keptTargets q (by simpa [targets] using hq)).1)
         both.1
-    have live : selectorRootsLive t v' = true := Anchors.live_moved
+    have live : selectorRootsLive lent t v' = true := Anchors.live_moved
       (fun y hy => h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt
         (Q := fun x => selectorBacked x = true) fun same old => same.backed_eq.trans old)
       (fun y hy _ o => h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt

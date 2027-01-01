@@ -979,10 +979,10 @@ private theorem initial_routes {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : 
     exact binding_routes law plain (typed.imp_right And.right)
       (support _ _ (.inr ⟨x, rfl, mem, row⟩))
 
-private theorem reference_start {x : String} {trace : History}
+private theorem reference_start {lent : ObjId → Bool} {x : String} {trace : History}
     {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool} {rest : List (StepR Ty)}
     (routes : InitialRoutes tc st rt b act a)
-    (frame : frameAgrees tc val st trace rt b act [] [] a = true)
+    (frame : frameAgrees lent tc val st trace rt b act [] [] a = true)
     (ref : b.isRef x = true)
     (ready : placeReady (ctxAt tc queries b j) a ⟨.binding x, .deref :: rest⟩) :
     PrefixFits tc rt b val st act ⟨.binding x, [.deref]⟩ := by
@@ -1064,10 +1064,10 @@ private theorem constant_start {x : String} {prog : OwnProgram Ty} {a : AState T
     intro v hv
     exact ⟨v.size + 1, by simpa [hv, fitsTy] using he⟩
 
-private theorem start {trace : History} {prog : OwnProgram Ty}
+private theorem start {lent : ObjId → Bool} {trace : History} {prog : OwnProgram Ty}
     {a : AState Ty} {j : Nat} {queries : Nat → Query Ty → Bool}
     (routes : InitialRoutes tc st rt b act a)
-    (frame : frameAgrees tc val st trace rt b act [] [] a = true)
+    (frame : frameAgrees lent tc val st trace rt b act [] [] a = true)
     (constants : constantsHeld tc prog st = true) (hm : b ∈ prog)
     (ready : placeReady (ctxAt tc queries b j) a p)
     (root : slotRootTyped b p = true) (nonempty : p.steps ≠ [])

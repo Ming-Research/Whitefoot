@@ -90,10 +90,10 @@ theorem host_spares_and_off (d : RowDone C P Ty) {dest : Place} {writes : List P
       constructor
       · intro y none_
         obtain ⟨_, before, prior, _, cut, good, _⟩ := d.sharedBeforeLast last
-        have selectors : selectorRootsLive d.store u = true :=
+        have selectors : selectorRootsLive d.R.lent d.store u = true :=
           check.argumentKeysLive (d := d) last callee body cut (fun g hg hv => by
             obtain ⟨w, sel, _, _, live⟩ := (rowBoundarySelected C P Ty d _ _ _ cut).2 g hg hv
-            exact ⟨w, sel, live.1⟩) good actual param typed arg
+            exact ⟨w, sel, live.1⟩) (d.toRowContext.lentKept d.finalBoundary).lentIn.closed good actual param typed arg
         refine unrooted_spares (fun q within root => ?_) selectors none_
         refine argument_present d last callee check actual typed arg within root (fun _ _ _ _ is => ?_) none_
         have alone : d.ctl.pendingDest = [dest] := by

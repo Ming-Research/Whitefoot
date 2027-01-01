@@ -116,12 +116,13 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {sto
 /-- A frame that agrees before an atomic statement takes effect agrees with the
 state the statement's node leaves, whose binding holds a valid reference to the
 whole state of an object of the type it declares. -/
-theorem bound_object {o : ObjId} (old : frameAgrees tc val store trace rt b act [] [] a = true)
+theorem bound_object {lent : ObjId → Bool} {o : ObjId}
+    (old : frameAgrees lent tc val store trace rt b act [] [] a = true)
     (carried : ∀ r, refValid trace r = true → refValid trace' r = true) (roots : RootsExist store)
     (saved : store.root? (.binding act name) = some (.ref ⟨.state o, []⟩))
     (valid : refValid trace (.binding act name) = true) (decl : b.decl? name = some (t, .ref))
     (stateTy : rt (.state o) = some t) (fit : holdsFitExcept tc store t ⟨.state o, []⟩ [] = true) :
-    frameAgrees tc val store trace' rt b act [] [] (a.bindRef name [.path ⟨.state name, []⟩]) = true := by
+    frameAgrees lent tc val store trace' rt b act [] [] (a.bindRef name [.path ⟨.state name, []⟩]) = true := by
   have present : store.placeExists ⟨.state o, []⟩ = true := by
     have held := fit
     unfold holdsFitExcept at held
@@ -151,7 +152,8 @@ theorem bound_object {o : ObjId} (old : frameAgrees tc val store trace rt b act 
 
 /-- The binding a joined strand's result lands in holds nothing whose release
 does work: the analysis holds it dead, or its type is primitive. -/
-theorem result_quiet (law : LawfulCells tc) (old : frameAgrees tc val store trace rt b act [] [] a = true)
+theorem result_quiet {lent : ObjId → Bool} (law : LawfulCells tc)
+    (old : frameAgrees lent tc val store trace rt b act [] [] a = true)
     (decl : b.decl? name = some (t, .own)) (lands : name ∈ a.live → tc.primitive t = true) {held : Held}
     (root : store.root? (.binding act name) = some held) : held.releaseWork = false := by
   unfold frameAgrees fitsIn liveFit ownersLive at old
@@ -180,7 +182,6 @@ end States
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {g : Frame P} {rest : List (Frame P)}
 
-omit [Code C P] in
 /-- The strand's stack agrees whatever more its strand owes. -/
 private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h : R.StackAgrees m [] [] frames) :
     R.StackAgrees m [] releasing frames := by
@@ -295,7 +296,7 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
     rw [hfr] at before
     obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, below⟩ := before
     have point : R.nodeOf g.point = some (fn, j) := point
-    have agree : frameAgrees R.tc (R.val m g) m.store m.trace (R.rootTy st.frames m.store) b g.act [] [] a = true := by
+    have agree : frameAgrees R.lent R.tc (R.val m g) m.store m.trace (R.rootTy st.frames m.store) b g.act [] [] a = true := by
       rw [hfr]
       exact agree
     obtain ⟨fn', j', b', node, point', body', atNode, ⟨k, nextAt, edge⟩, x, p, guard, last⟩ := waits
@@ -334,10 +335,10 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
       rw [only]
       rfl
     rw [output] at left
-    have top : frameAgrees R.tc (R.val m g) (commit n e).store (commit n e).trace
+    have top : frameAgrees R.lent R.tc (R.val m g) (commit n e).store (commit n e).trace
         (R.rootTy st.frames (commit n e).store) b g.act [] [] (a.bindStates (guard.named x p)) = true := by
       rw [stored]
-      refine AState.bindStates_keeps (I := fun s => frameAgrees _ _ _ _ _ b g.act [] [] s = true)
+      refine AState.bindStates_keeps (I := fun s => frameAgrees _ _ _ _ _ _ b g.act [] [] s = true)
         (ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) carried agree) fun s agrees y hy => ?_
       have begun : y.1 ∈ (Ev.atomicBegin x p guard).begun := List.mem_map.mpr ⟨y, hy, rfl⟩
       obtain ⟨i, t, saved, decl, stateTy, fit⟩ := named y.1 begun
@@ -451,7 +452,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       exact fun ⟨_, _, eq, _⟩ => nomatch eq
   have after : (R.valuedAt m).StackAgrees x [] [] st.frames :=
     ExitOthers.stackAgrees_unread (v := fun _ g => R.val m g) stateRootsHeld reach live hs
-      ⟨still.kept, still.lands, still.apart⟩
+      ⟨still.lent, still.kept, still.lands, still.apart⟩
       (dropped_single _ _ reach.2.2.1.wellFormed.2.1) same ranges
       (ranges'.trans ranges.symm)
       ⟨J, E, rfl, fun e he => apart_of_inert (inert e he), endsApart⟩ (fun _ _ _ _ _ _ _ _ _ => .inl rfl) before
@@ -462,7 +463,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   obtain rfl := Option.some.inj (body.symm.trans body')
   have state : R.stateAt fn j = some a := state
-  have agree : frameAgrees R.tc (R.val m g) x.store x.trace (R.rootTy st.frames x.store) b g.act [] [] a = true := by
+  have agree : frameAgrees R.lent R.tc (R.val m g) x.store x.trace (R.rootTy st.frames x.store) b g.act [] [] a = true := by
     rw [hfr]
     exact agree
   have below : (R.valuedAt m).SuspendedAgree x st.frames [] g rest := by
@@ -478,7 +479,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
     have still : w.store = m.store := by rw [untouched, Machine.emit_store]
     have stored : (commit n e).store = x.store := stored.trans (congrArg (dropped _) still)
     have traced : (commit n e).trace = (m.trace ++ J.toArray) ++ E.toArray := by rw [traced, untouched, joined]
-    have top : frameAgrees R.tc (R.val m g) (commit n e).store (commit n e).trace
+    have top : frameAgrees R.lent R.tc (R.val m g) (commit n e).store (commit n e).trace
         (R.rootTy st.frames (commit n e).store) b g.act [] [] a = true := by
       rw [stored, traced]
       exact agree
@@ -564,7 +565,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       exact primitive
     have keptIn : ∀ z ∈ (writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).holders, z.invalid = none →
         z ∈ a.holders := fun z hz valid => (RowEditAccess.write_survives _ _ _ z valid hz).1
-    have before : frameAgrees R.tc (R.val m g) x.store x.trace (R.rootTy st.frames x.store) b g.act
+    have before : frameAgrees R.lent R.tc (R.val m g) x.store x.trace (R.rootTy st.frames x.store) b g.act
         [Place.binding g.act name] [] ((writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).bind name) = true := by
       refine OpenedBinding.opened agree (fun held root => result_quiet law agree decl lands root) (fun z hz => ?_) (fun z hz => ?_)
         keptIn
@@ -609,7 +610,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
     have refs : ∀ r z ts, (r, z) ∈ x.store.roots → z.targets = some ts →
         ∃ a y, r = .binding a y ∧ ExitFacts.rootsOf ts z.support (ExitFacts.accessible R.order a) :=
       fun _ _ _ hz targets => StackOrder.refsIn reach (dropped_mem _ _ _ hz) targets
-    have top : frameAgrees R.tc (R.val m g) (commit n e).store (commit n e).trace
+    have top : frameAgrees R.lent R.tc (R.val m g) (commit n e).store (commit n e).trace
         (R.rootTy st.frames (commit n e).store) b g.act [] []
         ((writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).bind name) = true := by
       rw [types]

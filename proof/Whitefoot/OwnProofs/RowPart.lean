@@ -328,7 +328,7 @@ structure RowPart (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   attempts : (Code.rowAt R.code f.point f.act).attemptsAll st.reach
     (attemptRealizes (ctxAt R.tc (R.pr fn) b j) R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
       (rowStoreBefore R.code m st f) input node) m.store [] = true
-  agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
+  agrees : frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
 
@@ -546,16 +546,16 @@ structure Boundary (pre : List (Ev Ty)) : Prop where
   opened : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
     boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc d.store t q [] = true
   held : ∀ h ∈ (d.after pre).holders, h.invalid = none → (∃ w : RowSelection Ty,
-    selectedIn d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
+    selectedIn d.R.lent d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) d.b d.f.act (rowEntryTargets d.m.store d.b d.f.act d.j) h w = true ∧
     w.held.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b h = true ∧
     w.loc.knownTyped d.R.tc (d.R.val d.m d.f) d.store (d.R.rootTy d.st.frames d.store) d.f.act = true ∧
-    selectorRootsLive d.store w.held = true ∧
+    selectorRootsLive d.R.lent d.store w.held = true ∧
     ∀ q ∈ w.targets, OccupancyAsked d.m.store d.b d.f.act d.j q →
       slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true) ∨
     ∃ held, d.store.root? (.binding d.f.act h.name) = some held ∧ held.intoFrozen = true ∧ d.b.isRef h.name = true ∧
       (∀ q ∈ held.targets.getD [], q.root.isFrozen = true ∧ d.store.placeExists q = true) ∧
-      heldFits d.R.tc d.store [] d.b h.name held = true ∧ selectorRootsLive d.store held = true
+      heldFits d.R.lent d.R.tc d.store [] d.b h.name held = true ∧ selectorRootsLive d.R.lent d.store held = true
 
 /-- Every boundary of the row before an event that an execution of it reaches
 holds what `Boundary` says. -/

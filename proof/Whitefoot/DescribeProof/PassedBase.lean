@@ -37,10 +37,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A binding without a value ends no reference that lies in it with no place it
 selects and no base, and whose key sets have values. -/
-theorem unrooted_spares {store : Store} {u : Held} {act : ActId} {y : String}
+theorem unrooted_spares {lent : ObjId → Bool} {store : Store} {u : Held} {act : ActId} {y : String}
     (away : ∀ q : Place, (q ∈ u.targets.getD [] ∨ ∃ b, u.base = some b ∧ b.toPlace = q) →
       q.root ≠ .binding act y)
-    (selectors : selectorRootsLive store u = true) (none_ : store.root? (.binding act y) = none) :
+    (selectors : selectorRootsLive lent store u = true) (none_ : store.root? (.binding act y) = none) :
     u.endedBy (.consume (Place.binding act y)) = false := by
   refine Bool.eq_false_iff.2 fun ends => ?_
   unfold Held.endedBy at ends

@@ -230,7 +230,7 @@ theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun 
     (res : R.result m st f = .ok store evs ctl)
     (agrees : ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       R.stateAt fn j = some a ∧
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
+      frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
     (fid : R.order.home f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
     (hex : ∀ o ∈ st.holding, o ∉ held) :
     ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable R.order.home t held a.place.root := by

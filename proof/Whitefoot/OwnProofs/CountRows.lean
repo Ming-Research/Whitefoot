@@ -373,9 +373,9 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Runn
   exact context_quiet d hq root
 
 omit [Code C P] in
-private theorem hole_quiet {tc : TypeCells Ty} {val : Valuation} {t : Store} {trace : History}
+private theorem hole_quiet {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {t : Store} {trace : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    (h : frameAgrees tc val t trace rt b act holes releasing a = true)
+    (h : frameAgrees lent tc val t trace rt b act holes releasing a = true)
     {p : Place} (hp : p ∈ holes) {x : String} (hx : p.root = .binding act x) : Quiet t p := by
   unfold frameAgrees at h
   simp only [Bool.and_eq_true] at h
@@ -384,7 +384,6 @@ private theorem hole_quiet {tc : TypeCells Ty} {val : Valuation} {t : Store} {tr
   intro v hv
   simpa [hx, hv] using he
 
-omit [Code C P] in
 private theorem waiting_quiet {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)} {p : Place}
     {act : ActId} {x : String} (hx : p.root = .binding act x) :
     ∀ {callers : List (Frame P)} {holes : List Place} {f : Frame P}, R.SuspendedAgree m frames holes f callers →

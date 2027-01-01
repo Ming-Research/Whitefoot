@@ -32,11 +32,11 @@ private theorem selFits_more {holes : List Place} {sel : Option Sel} (h : selFit
 /-- A frame that agrees with a state agrees, but at a binding that holds
 nothing whose release does work, with a state that holds the same references
 valid and may hold that binding live as well. -/
-theorem opened (old : frameAgrees tc val store trace rt b act [] [] a = true)
+theorem opened {lent : ObjId → Bool} (old : frameAgrees lent tc val store trace rt b act [] [] a = true)
     (quiet : ∀ held, store.root? (.binding act name) = some held → held.releaseWork = false)
     (keep : ∀ y ∈ a.live, y ∈ out.live) (more : ∀ y ∈ out.live, y ∈ a.live ∨ y = name)
     (kept : ∀ z ∈ out.holders, z.invalid = none → z ∈ a.holders) :
-    frameAgrees tc val store trace rt b act [Place.binding act name] [] out = true := by
+    frameAgrees lent tc val store trace rt b act [Place.binding act name] [] out = true := by
   have fewer : ∀ d ∈ ([] : List Place), d ∈ [Place.binding act name] := fun _ no => by cases no
   unfold frameAgrees fitsIn ownersLive at old ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, refsTyped] at old ⊢

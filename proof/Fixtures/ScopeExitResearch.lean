@@ -102,7 +102,7 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
           n.store.root? (.state ([], 0)) == some (.owned v) &&
           (n.strand? []).any fun st => agrees cells L n st == ok &&
             (n.store.root? (.binding ([], 0) "x")).any fun h =>
-              (L.prog[0]?).any fun b => heldFits cells n.store [] b "x" h == ok
+              (L.prog[0]?).any fun b => heldFits (fun _ => false) cells n.store [] b "x" h == ok
 
 #guard statics cells (storeState (u 1)) && realized cells (storeState (u 1))
 #guard storeResult (u 1) true

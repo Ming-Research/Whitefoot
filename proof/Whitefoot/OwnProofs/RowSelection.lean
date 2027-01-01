@@ -246,7 +246,7 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
     (before : RowSelected d.toRowRun h x.before x.prior w) (nr : x.access.kind ≠ .read)
     (edit : RowKept.Edit x.before x.after x.access.place) (keep : x.Keeps h w)
     (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
-    heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held =
+    heldFits d.R.lent d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held =
       true := by
   have outs : ∀ q ∈ w.targets, outsideAct d.f.act q = true :=
     List.all_eq_true.mp (Bool.and_eq_true_iff.mp out).1
@@ -381,7 +381,7 @@ theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowInput C 
     (before : RowFrozen d.toRowRun h x.before x.prior held)
     (safe : x.access.writes = true → held.selectors.any x.access.place.covers = false) :
     RowFrozen d.toRowRun h x.after (x.prior ++ x.added) held ∧
-      ∀ K, heldFits d.R.tc x.before K d.b h.name held = true → heldFits d.R.tc x.after K d.b h.name held = true := by
+      ∀ K, heldFits d.R.lent d.R.tc x.before K d.b h.name held = true → heldFits d.R.lent d.R.tc x.after K d.b h.name held = true := by
   obtain ⟨root, inside, ref, existsAt, valid, typed, fits⟩ := before
   obtain ⟨z, eq, inside'⟩ := RowBinding.frozen_start inside
   have wf : rangesWellFormed x.before = true :=
@@ -436,8 +436,8 @@ theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowInput C 
       cases nf
   have root' : x.after.root? (.binding d.f.act h.name) = some held :=
     (RowShares.root_after x.advance (RowInvalidation.binding_kept survives free ref read)).trans root
-  have keptFits : ∀ K, heldFits d.R.tc x.before K d.b h.name held = true →
-      heldFits d.R.tc x.after K d.b h.name held = true := by
+  have keptFits : ∀ K, heldFits d.R.lent d.R.tc x.before K d.b h.name held = true →
+      heldFits d.R.lent d.R.tc x.after K d.b h.name held = true := by
     intro K fits
     unfold heldFits at fits ⊢
     split at fits

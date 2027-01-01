@@ -91,9 +91,9 @@ theorem passed_type (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail 
 
 /-- The arguments' checks read the types of the roots they select alone. -/
 theorem argument_types {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option Ty} {b : Body Ty}
-    {args : List (String × Held)} (h : ArgumentValues tc s rt b args)
+    {args : List (String × Held)} {support : String → Held → Prop} (h : ArgumentValues tc s rt b args support)
     (same : ∀ n v, (n, v) ∈ args → ∀ ts, v.targets = some ts → ∀ q ∈ ts, rt' q.root = rt q.root) :
-    ArgumentValues tc s rt' b args := by
+    ArgumentValues tc s rt' b args support := by
   have part {t : Ty} {q : Place} (eq : rt' q.root = rt q.root) (old : TargetAt tc s rt t q) : TargetAt tc s rt' t q :=
     ⟨old.present, old.fits, (EntriesTyped.typedAt_root eq).trans old.typed⟩
   have word {t : Ty} {q : Place} (eq : rt' q.root = rt q.root) (old : WordAt tc s rt t q) : WordAt tc s rt' t q :=
@@ -358,7 +358,6 @@ theorem waits_narrow {edge : Option WaitEdge} {tc : TypeCells Ty} {prog : OwnPro
       simp only [ha, Bool.and_eq_true] at view ⊢
       exact ⟨writes.keeps view.1, parts.keepsStructural view.2⟩
 
-omit [Code C P] in
 /-- The frames below wait on a frame that replaces the one above them, at the
 same point with the same saved places, where the first of them may. -/
 theorem replaced_above {R : SeqRun C P Ty} {m : Machine P} {frames : List (Frame P)} {a : Frame P} {act : ActId}
@@ -487,7 +486,8 @@ theorem entry_agrees (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frame
     show BasesOutside d.b (d.f.origin, ((d.m.afterRow d.strand d.store d.events).counts d.f.origin).acts) bindings
     rw [Machine.afterRow_counts]
     exact before
-  have values : ArgumentValues d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings :=
+  have values : ArgumentValues d.R.tc d.store (d.R.rootTy callers d.store) d.b bindings
+      (LiveSupport d.R.lent d.store) :=
     argument_types (d.tailValues rowBoundarySelected ctl).1 fun n v mem ts targets q hq =>
       passed_type stack ctl mem targets (.inl ⟨q, hq, rfl⟩)
   apply d.reached.atEntry (f := next d entry) (enters ctl) d.body

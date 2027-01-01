@@ -49,14 +49,15 @@ structure Reads (Z : Root → Prop) (store store' : Store) (frames : List (Frame
 
 variable {C Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty} {x y : Machine P}
 
-theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames) {tc : TypeCells Ty}
+theorem Reads.agrees {lent : ObjId → Bool} (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames)
+    {tc : TypeCells Ty}
     {val : Valuation} {trace : History} {rt : Root → Option Ty} {b : Body Ty} {holes releasing : List Place}
     {a : AState Ty} {waiting : List (String × Place)}
     (lands : ∀ z ∈ a.holders, z.invalid = none → ∀ held, store.root? (.binding g.act z.name) = some held →
       held.intoFrozen = true →
       ∃ l ∈ z.targets, locHolds tc val store' g.act l (held.targets.getD []) held.base = true)
-    (old : frameAgrees tc val store trace rt b g.act holes releasing a waiting = true) :
-    frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
+    (old : frameAgrees lent tc val store trace rt b g.act holes releasing a waiting = true) :
+    frameAgrees lent tc val store' trace rt b g.act holes releasing a waiting = true :=
   frameAgrees_local h.same (h.kept g mem).1 h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
     (fun z _ _ => h.named g mem z.name) h.ranges
     (fun z hz valid held ts root targets hit => by
@@ -511,7 +512,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       (reads.kept g mem) (fun r _ named => ?_) (fun r _ _ => congrFun (reads.types (R := d.R)) r) (done.keeps g hg)
     obtain ⟨x, held, ts, root, targets, sel, _⟩ := named
     exact outside g mem x r ⟨held, ts, root, targets, sel⟩
-  have left : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+  have left : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       [] [] d.output = true := by
     rw [reads.types (R := d.R)]
     refine reads.agrees top ?_ (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)

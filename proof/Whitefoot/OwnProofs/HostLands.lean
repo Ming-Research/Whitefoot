@@ -44,7 +44,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {T : Fr
 
 /-! ## The root of a place that takes a value -/
 
-omit [Code C P] in
 /-- A frame below the first of a stack agrees but at the holes the stack leaves
 it: the first frame's, and the places the frames between them saved. -/
 theorem low_holes {frames : List (Frame P)} : ∀ (gs : List (Frame P)) (L : List Place) (top : Frame P),
@@ -97,16 +96,16 @@ theorem Alive.same {u u' : Store} (h : Alive R T u) (acts : u'.acts = u.acts) : 
 
 omit [Code C P] in
 /-- A live binding of a frame that agrees but at some holes fits so. -/
-theorem live_fits {tc : TypeCells Ty} {val : Valuation} {u : Store} {tr : History} {rt : Root → Option Ty}
+theorem live_fits {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {u : Store} {tr : History}
+    {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty} {x : String} {t : Ty}
-    (agree : frameAgrees tc val u tr rt b act holes releasing a = true) (live : x ∈ a.live)
+    (agree : frameAgrees lent tc val u tr rt b act holes releasing a = true) (live : x ∈ a.live)
     (decl : b.decl? x = some (t, .own)) : holdsFitExcept tc u t (Place.binding act x) holes = true := by
   simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at agree
   have fits := agree.1.1.1.1 x live
   rw [decl] at fits
   exact fits
 
-omit [Code C P] in
 /-- The root of a place that takes a value fits its type but at places the
 write leaves alone, and exists. -/
 theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
@@ -171,7 +170,7 @@ theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
     have alive : N.store.rootExists (.binding g.act x) = true := by
       simpa [Store.rootExists] using acts.1 g hg
     have use : ∀ b a holes tr val, T.At R g b a →
-        frameAgrees R.tc val N.store tr (R.rootTy T.all N.store) b g.act holes [] a = true →
+        frameAgrees R.lent R.tc val N.store tr (R.rootTy T.all N.store) b g.act holes [] a = true →
         holdsFitExcept R.tc N.store u ⟨.binding g.act x, []⟩ holes = true := by
       intro b a holes tr val here agree
       have live : x ∈ a.live := by
@@ -262,7 +261,6 @@ theorem write_binding {act : ActId} {x : String} (alive : act ∈ N.store.acts) 
     (by simp [Access.admitted, Place.binding]) (by simp [Store.takesAt, Store.selectsEntry, Place.binding])
   exact ⟨N', ok⟩
 
-omit [Code C P] in
 theorem write_lands (at' : Level R T N L) (place : Lands R T N.store q ty) (fit : fitsTy R.tc ty v = true)
     (off : ∀ p ∈ L, p = q ∨ UpdateReturn.Aside R.tc ty q p) (acts : Alive R T N.store)
     (enters : Enters R T hs q) :

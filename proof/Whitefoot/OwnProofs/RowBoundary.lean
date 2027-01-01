@@ -73,7 +73,7 @@ def Sound (d : RowInput C P Ty) (h : Holder Ty) (w : RowSelection Ty) (u : Store
   RowSelected d.toRowRun h u es w ∧ KeySetsHeld d u w.held ∧
   (d.node.beginsAtomic = false →
     (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-    heldFits d.R.tc u (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) ∧
+    heldFits d.R.lent d.R.tc u (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) ∧
   Filled d u w
 
 /-- What an access keeps of a reference `h` into a frozen object's value: the
@@ -82,7 +82,7 @@ No slot of it lies in the activation or under a
 place a row writes. -/
 def FrozenSound (d : RowInput C P Ty) (h : Holder Ty) (u : Store) (es : List RowEvent) : Prop :=
   ∃ held, RowFrozen d.toRowRun h u es held ∧ KeySetsHeld d u held ∧
-    heldFits d.R.tc u [] d.b h.name held = true
+    heldFits d.R.lent d.R.tc u [] d.b h.name held = true
 
 /-- What an access keeps of a valid reference, in a frozen value or outside. -/
 def HolderSound (d : RowInput C P Ty) (h : Holder Ty) (u : Store) (es : List RowEvent) : Prop :=
@@ -95,8 +95,8 @@ theorem fit_kept (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false) (
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (keep : x.Keeps h w)
     (out : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true)
-    (fit : heldFits d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) :
-    heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true := by
+    (fit : heldFits d.R.lent d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) :
+    heldFits d.R.lent d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true := by
   have typed := selected.typed
   rw [RowShape.types_at noBegin x] at typed
   refine RowKept.fit_held (h := h) (foreign_covered d) x (fun z hz => List.mem_append_left _ hz)
@@ -295,8 +295,8 @@ theorem entry_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) {
   obtain ⟨rfl, rfl⟩ := RowShape.start_cut start
   exact RowShape.entry_keys_kept start cut keys
 
-theorem saved_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store (SavedBacking d.b d.m.store)) {pre : List (Ev Ty)} {s : Store}
-    {prior : List RowEvent} (cut : d.boundary pre s prior) : EntryKeySetsHeld d s (SavedBacking d.b s) := by
+theorem saved_keys (d : RowInput C P Ty) (keys : PassedKeysHeld d d.m.store (SavedBacking d.b d.m.store))
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) : PassedKeysHeld d s (SavedBacking d.b s) := by
   obtain ⟨_, _, start⟩ := d.toRowRun.boundary_exists [] ⟨d.node.evs, rfl⟩
   obtain ⟨rfl, rfl⟩ := RowShape.start_cut start
   exact RowShape.saved_keys_kept start cut keys
@@ -307,7 +307,7 @@ argument's or one a dependency selects at a typed place (`keysShared`). -/
 theorem start_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) {held : Held}
     (root : d.m.store.root? (.binding d.f.act h.name) = some held)
-    (fit : heldFits d.R.tc d.m.store [] d.b h.name held = true) : KeySetsHeld d d.m.store held := by
+    (fit : heldFits d.R.lent d.R.tc d.m.store [] d.b h.name held = true) : KeySetsHeld d d.m.store held := by
   refine ⟨?_, fun q hq y t decl eq => ?_⟩
   · unfold heldFits at fit
     split at fit
@@ -317,7 +317,7 @@ theorem start_keys (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) {
   rcases FrozenBindings.KeysOf.cases (shared.2.1 h mem valid held root) hq with frozen | ⟨p, hp, held, root, member⟩ | ⟨_, _, _, v, _, reads⟩
   · rw [eq] at frozen
     cases frozen
-  · exact (keys p hp held root).2 q member y t decl eq
+  · exact (keys.keys p hp held root).2 q member y t decl eq
   · obtain ⟨u, typed, _⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
     obtain ⟨T, hT⟩ := root_typed typed
     rw [eq] at hT
@@ -391,8 +391,8 @@ theorem bound_sound (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} 
   suffices rest : ∀ (held : Held) (targets : List Place),
       x.after.root? (.binding d.f.act h.name) = some held → held.targets = some targets →
       KeySetsHeld d x.after held ∧ (d.node.beginsAtomic = false → targets.all (outsideAct d.f.act) = true →
-        heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name held = true) ∧
-      (held.intoFrozen = true → heldFits d.R.tc x.after [] d.b h.name held = true) by
+        heldFits d.R.lent d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name held = true) ∧
+      (held.intoFrozen = true → heldFits d.R.lent d.R.tc x.after [] d.b h.name held = true) by
     rcases last with ⟨w, chosen⟩ | ⟨held, frozen⟩
     · have rest := rest w.held w.targets chosen.root chosen.places
       exact .inl ⟨w, chosen, rest.1, fun noBegin out => rest.2.1 noBegin (Bool.and_eq_true_iff.mp out).1,
@@ -677,7 +677,7 @@ with no hole in a frozen value. -/
 theorem BoundarySound.holds (B : BoundarySound d pre s prior) (cut : d.boundary pre s prior) {g : Holder Ty}
     (gm : g ∈ (d.captures pre).input.holders) (valid : g.invalid = none) :
     ∃ w, RowHolds d.toRowRun g s prior w ∧ KeySetsHeld d s w.held ∧ Filled d s w ∧
-      (w.held.intoFrozen = true → heldFits d.R.tc s [] d.b g.name w.held = true) := by
+      (w.held.intoFrozen = true → heldFits d.R.lent d.R.tc s [] d.b g.name w.held = true) := by
   rcases B.selected g gm valid with ⟨w, chosen, keys, _, filled⟩ | ⟨held, frozen, keys, fit⟩
   · refine ⟨w, chosen.holds, keys, filled, fun into => ?_⟩
     rw [RowEdit.known_unfrozen (RowEdit.selected_known chosen) (fun _ => rfl)] at into

@@ -34,12 +34,12 @@ theorem rowSels_one (steps : List RowStep) (q : Place) :
 /-- Whether the reference `held` that reference variable `x` of body `b` holds
 selects places of `x`'s declared referent type's shape, or elements of its
 element type's, but at the places of `holes` (`selFitsExcept`), with each
-selecting key set still backed by live storage. At an external entry
-the caller's handle is proved separately from the recorded selectors. -/
-def heldFits (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty) (x : String) (held : Held)
-    (backing : Held → Bool := selectorRootsLive store) : Bool :=
+selecting key set still backed by live storage and each frozen value it is
+into held by a handle it records or the caller keeps (`selectorRootsLive`). -/
+def heldFits (lent : ObjId → Bool) (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty)
+    (x : String) (held : Held) : Bool :=
   match b.decl? x with
-  | some (t, .ref) => selFitsExcept tc store holes t held.sel? && backing held
+  | some (t, .ref) => selFitsExcept tc store holes t held.sel? && selectorRootsLive lent store held
   | _ => false
 
 /-- The typed-position test for one reference binding, an entry target

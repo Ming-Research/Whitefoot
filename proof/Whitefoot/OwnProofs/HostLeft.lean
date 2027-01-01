@@ -70,7 +70,7 @@ targets as the state says. Of the states of shared objects its references reach
 only those of the objects its strand holds. -/
 structure Holds (R : SeqRun C P Ty) (m : Machine P) (objects : List ObjId) (g : Frame P) (callers : List (Frame P))
     (b : Body Ty) (o : AState Ty) (v : Valuation) (dest : Place) : Prop where
-  top : frameAgrees R.tc v m.store m.trace (R.rootTy (g :: callers) m.store) b g.act [dest] [] o = true
+  top : frameAgrees R.lent R.tc v m.store m.trace (R.rootTy (g :: callers) m.store) b g.act [dest] [] o = true
   shares : ∃ G, frameShared R.tc v m.store (R.rootTy (g :: callers) m.store) b g.act G o
   states : ∀ z ∈ o.holders, z.invalid = none → ∀ i ts base,
     lastBind m.trace (.binding g.act z.name) = some (i, ts, base) →
@@ -115,7 +115,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' N
   {x : Strand P} {f g : Frame P} {callers : List (Frame P)} {b : Body Ty} {o : AState Ty} {v : Valuation}
   {objects : List ObjId} {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
 
-omit [Code C P] in
 /-- The frames that wait agree under valuations that are the same for each. -/
 theorem low_vals {V W : Frame P → Valuation} {frames : List (Frame P)} :
     ∀ (gs : List (Frame P)) (holes : List Place) (above : Frame P), (∀ h ∈ gs, W h = V h) →
@@ -127,9 +126,9 @@ theorem low_vals {V W : Frame P → Valuation} {frames : List (Frame P)} :
     obtain ⟨⟨fn, j, c, a, point, body, state, agree⟩, waits, pending, older⟩ := old
     refine ⟨⟨fn, j, c, a, point, body, state, ?_⟩, waits, pending,
       low_vals gs _ h (fun y hy => same y (List.mem_cons_of_mem _ hy)) older⟩
-    have agree : frameAgrees R.tc (V h) m.store m.trace (R.rootTy frames m.store) c h.act (holes ++ above.dests) [] a =
+    have agree : frameAgrees R.lent R.tc (V h) m.store m.trace (R.rootTy frames m.store) c h.act (holes ++ above.dests) [] a =
         true := agree
-    show frameAgrees R.tc (W h) m.store m.trace (R.rootTy frames m.store) c h.act (holes ++ above.dests) [] a = true
+    show frameAgrees R.lent R.tc (W h) m.store m.trace (R.rootTy frames m.store) c h.act (holes ++ above.dests) [] a = true
     rw [same h List.mem_cons_self]
     exact agree
 
@@ -185,19 +184,18 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     show Keeps R (valued R m g v h) m.store (g :: callers) h
     rw [valued_low (below h hh)]
     exact keeps
-  · show frameAgrees R.tc (valued R m g v g) m.store m.trace (R.rootTy (g :: callers) m.store) b g.act [dest] [] o = true
+  · show frameAgrees R.lent R.tc (valued R m g v g) m.store m.trace (R.rootTy (g :: callers) m.store) b g.act [dest] [] o = true
     rw [valued_top]
     exact holds.top
   · exact low_vals (V := R.val m) callers [dest] g (fun h hh => valued_low (below h hh)) old.low
 
-omit [Code C P] in
 /-- The first frame of the stack agrees and shares its targets after writes. -/
 theorem holds_of (after : Level R (leftFrames R m objects g callers b o v) N [dest]) (store : m'.store = N.store)
     (trace : m'.trace = N.trace)
     (states : ∀ z ∈ o.holders, z.invalid = none → ∀ i ts base,
       lastBind m'.trace (.binding g.act z.name) = some (i, ts, base) →
         ExitFacts.rootsOf ts base (ExitFacts.stateHeld objects)) : Holds R m' objects g callers b o v dest := by
-  have top : frameAgrees R.tc (valued R m g v g) N.store N.trace (R.rootTy (g :: callers) N.store) b g.act [dest] [] o =
+  have top : frameAgrees R.lent R.tc (valued R m g v g) N.store N.trace (R.rootTy (g :: callers) N.store) b g.act [dest] [] o =
       true := after.top
   obtain ⟨G, shared⟩ := after.rests.shares
   have shared : frameShared R.tc (valued R m g v g) N.store (R.rootTy (g :: callers) N.store) b g.act G o := shared
@@ -269,7 +267,7 @@ theorem answered (d : RowDone C P Ty) (h : d.R.StepFrom d.m d.strand d.st m') (s
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {name : String} {args : List Owned} {n : P}
     (ctl : d.ctl = .host name args false dest writes n) : d.R.LeftWith m' d.f := by
   obtain ⟨N, e, after, _, eq⟩ := now_level h stack below ctl
-  have top : frameAgrees d.R.tc (d.R.val d.m d.f) N.store N.trace (d.R.rootTy (d.f :: callers) N.store) d.b d.f.act
+  have top : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) N.store N.trace (d.R.rootTy (d.f :: callers) N.store) d.b d.f.act
       [] [] d.output = true := after.top
   refine RowControl.left_with d (val := d.R.val d.m d.f) (rt := d.R.rootTy (d.f :: callers) N.store) (releasing := []) ?_
   rw [eq]
@@ -364,7 +362,7 @@ theorem _root_.Kernel.SeqRun.LeftAtHost.others (left : R.LeftAtHost m s f) (reac
   refine ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found', mode, frames, act, ⟨fn, r, point, prog⟩,
     leaves, ⟨?_, ⟨G, shared'⟩, fun z hz valid i ts base last => ?_⟩, takes.map fun q hq ty lands => ?_⟩
   · rw [types]
-    refine frameAgrees_named same frozen (fun z hz valid w root inside => ?_) calm.2 nd nd'
+    refine frameAgrees_named (lentKept reach run).lentIn same frozen (fun z hz valid w root inside => ?_) calm.2 nd nd'
       (walkFacts_readable reach s x.holding ranges) mine (ranges'.trans ranges.symm)
       (fun y t param inRow => named (params y t param inRow))
       (fun z hz valid => ⟨named (held z hz valid), fun w ts root targets => ExitHistory.recordedAt reach _ w ts root targets⟩)
@@ -442,7 +440,7 @@ theorem _root_.Kernel.SeqRun.LeftAtHost.resumed (left : R.LeftAtHost m s f) (fro
   rw [same] at wrote
   have after := write_outcome reach static (Level.emit here s (k := .hostResume k) trivial)
     (by rw [Machine.emit_store]; exact lands) fit wrote
-  have top : frameAgrees R.tc (valued R m g v g) m₁.store m₁.trace (R.rootTy (g :: callers) m₁.store) b g.act [] [] o =
+  have top : frameAgrees R.lent R.tc (valued R m g v g) m₁.store m₁.trace (R.rootTy (g :: callers) m₁.store) b g.act [] [] o =
       true := after.top
   obtain ⟨fn, j, point, prog, state⟩ := leaves.node
   have strands : m'.strands = Strands.setL m.strands { x with steps := x.steps + 1, mode := .run } := by

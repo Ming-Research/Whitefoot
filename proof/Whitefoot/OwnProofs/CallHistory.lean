@@ -671,8 +671,9 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
       | some e => exact own_all_congr (fun q hq => h.typed ht (q := q) (hs.2 q hq) tc e)
 
 omit [DecidableEq Ty] in
-private theorem keysLive (hk : KeysBelow rank n u) {r : Root} (below : RootBelow rank n r) {w : Held}
-    (hw : u.root? r = some w) : selectorRootsLive v w = selectorRootsLive u w :=
+private theorem keysLive {lent : ObjId → Bool} (hk : KeysBelow rank n u) {r : Root} (below : RootBelow rank n r)
+    {w : Held}
+    (hw : u.root? r = some w) : selectorRootsLive lent v w = selectorRootsLive lent u w :=
   Anchors.live_same (fun q hq => h.get (hk r w below hw q hq)) (.of_all fun o => h.root (.frozen o) trivial)
 
 include ha hr ht in
@@ -721,12 +722,12 @@ private theorem owners {extra : List Place} {b : Body Ty} {a : AState Ty} {holes
     | _ => rfl
 
 include ha hr ht in
-theorem frame (hk : KeysBelow rank n u) {extra : List Place} (outside : Outside rank n extra)
+theorem frame {lent : ObjId → Bool} (hk : KeysBelow rank n u) {extra : List Place} (outside : Outside rank n extra)
     {b : Body Ty} {a : AState Ty} {holes releasing : List Place}
     {tr tr' : History} (hv : KeepsHeldValid rank n u tr tr')
     (hw : rangesWellFormed v = true)
-    (hag : frameAgrees tc val u tr rt b act (extra ++ holes) releasing a = true) :
-    frameAgrees tc val v tr' rt' b act holes releasing a = true := by
+    (hag : frameAgrees lent tc val u tr rt b act (extra ++ holes) releasing a = true) :
+    frameAgrees lent tc val v tr' rt' b act holes releasing a = true := by
   have old := hag
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at old ⊢
   obtain ⟨⟨⟨hf, ho⟩, ⟨⟨hap, hty⟩, hp, _⟩⟩, _⟩ := old
@@ -747,7 +748,7 @@ theorem frame (hk : KeysBelow rank n u) {extra : List Place} (outside : Outside 
         intro q hq
         rw [h.existsAt q (targets.1 q hq)]
         exact List.all_eq_true.mp he q hq
-      have hf' : heldFits tc v holes b g.name w = true := by
+      have hf' : heldFits lent tc v holes b g.name w = true := by
         simpa only [heldFits, h.selected outside hs tc holes,
           h.keysLive hk (r := .binding act g.name) ha hx] using hfit
       simp only [Option.isSome_none, Bool.false_or, h.binding ha, hx, hts,

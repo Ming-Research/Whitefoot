@@ -910,7 +910,7 @@ The trace after is the trace before and events that end no reference selecting
 nothing under `d` (`hev`). The frozen values stored handles name stay
 (`handles`), and a location still leads each valid reference into a frozen
 value to its places (`lands`). -/
-theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s)
+theorem frameAgrees_release {lent : ObjId → Bool} (h : Released d s s') (hnr : NoRef d s)
     (refs : ∀ r v ts, s.root? r = some v → v.targets = some ts → ∃ a n, r = .binding a n) (handles : HandlesKept s s')
     {tc : TypeCells Ty} {val : Valuation} {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
     {holes releasing releasing' : List Place} {a : AState Ty} {waiting : List (String × Place)}
@@ -927,8 +927,8 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s)
       held.targets = some ts → ∀ i ts0 base0,
         lastBind trace (.binding act g.name) = some (i, ts0, base0) → RootsAvoid d ts0 base0)
     (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
-    frameAgrees tc val s' trace' rt b act holes releasing' a waiting = true := by
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees lent tc val s' trace' rt b act holes releasing' a waiting = true := by
   obtain ⟨evs, rfl, hevs⟩ := hev
   unfold frameAgrees at hag ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
@@ -1336,7 +1336,6 @@ structure FrozenStays (R : SeqRun C P Ty) (m m' : Machine P) (frames : List (Fra
   kept : ∀ g ∈ frames, FrozenBindings.FrozenKept m.store m'.store g.act
   lands : ∀ g ∈ frames, SharesKept.FrozenLands R (R.val m g) m.store m'.store g
 
-omit [Code C P] in
 /-- A frame that agrees with the analysis before a release that consumes a
 root `d` it does not read agrees after, under the valuation of the machine
 before (`frameAgrees_release`). -/
@@ -1456,7 +1455,6 @@ theorem pendingHeld_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
     rw [hrt, (CallFill.position_root (h.root _ (hdest q (List.mem_of_getElem? hq)))).2]
     exact pos
 
-omit [Code C P] in
 /-- The frames that wait still agree after a release of a root they do not
 read: the places the frames above them may write are not under it, and no
 waiting activation has a binding at it. Of the frame above them only its entry
@@ -1492,7 +1490,6 @@ theorem suspendedAgree_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
         (fun x hx => hall x (List.mem_cons_of_mem _ hx)) (fun x hx => hun x (List.mem_cons_of_mem _ hx))
         (fun x hx => hoff x (List.mem_cons_of_mem _ hx)) hholes' hg hrest
 
-omit [Code C P] in
 /-- A strand's frames still agree after a release of a root they do not read:
 the running frame, but at the places the strand still owes. -/
 theorem stackAgrees_release {R : SeqRun C P Ty} {m m' : Machine P} {d : Root}
@@ -1552,7 +1549,6 @@ theorem strand?_replace {m m1 : Machine P} {s : StrandId} {X : Strand P} {e : Li
     simp only [ha, Option.map_some, Option.some.injEq] at h
     exact ⟨a, rfl, h.symm⟩
 
-omit [Code C P] in
 /-- Every strand's frames agree after a step that consumes a root `d` that no
 frame reads, and replaces the acting strand's pending releases by the ones it
 still owes. -/
@@ -1824,15 +1820,16 @@ theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing
 /-- A frame reads the trace for the validity of its references alone: it keeps
 agreeing when the store is as it was, each of them stays valid, and more is
 owed. -/
-theorem frameAgrees_kept {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+theorem frameAgrees_kept {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} {waiting : List (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (valid : ∀ h ∈ a.holders, h.invalid = none → ∀ held ts, s.root? (.binding act h.name) = some held →
       held.targets = some ts → refValid trace (.binding act h.name) = true →
         refValid trace' (.binding act h.name) = true)
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
-    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true := by
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees lent tc val s trace' rt b act holes releasing' a waiting = true := by
   unfold frameAgrees at hag ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
   obtain ⟨⟨⟨hA, hB⟩, hX⟩, hF⟩ := hag
@@ -1854,13 +1851,14 @@ theorem frameAgrees_kept {tc : TypeCells Ty} {val : Valuation} {s : Store} {trac
           exact ⟨⟨⟨hl, hp⟩, valid g hg hv held ts hr ht hrv⟩, hfit⟩
 
 /-- The same where every valid reference stays valid. -/
-theorem frameAgrees_valid {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+theorem frameAgrees_valid {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} {waiting : List (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (valid : ∀ r, refValid trace r = true → refValid trace' r = true)
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
-    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true :=
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees lent tc val s trace' rt b act holes releasing' a waiting = true :=
   frameAgrees_kept hsub (fun _ _ _ _ _ _ _ => valid _) hag
 
 theorem valid_inert {trace trace' : History}
@@ -1872,16 +1870,16 @@ theorem valid_inert {trace trace' : History}
 
 /-- A frame keeps agreeing when the store is as it was, the trace gains events
 that end no reference, and more is owed. -/
-theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+theorem frameAgrees_inert {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store}
+    {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} {waiting : List (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
-    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true :=
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees lent tc val s trace' rt b act holes releasing' a waiting = true :=
   frameAgrees_valid hsub (valid_inert hev) hag
 
-omit [Code C P] in
 theorem frameAgreesAt_inert {R : SeqRun C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} {f : Frame P} {holes releasing releasing' : List Place}
@@ -1894,7 +1892,6 @@ theorem frameAgreesAt_inert {R : SeqRun C P Ty} {m m' : Machine P} (hs : m'.stor
   rw [hrt, hs]
   exact frameAgrees_inert hsub hev hag
 
-omit [Code C P] in
 /-- The frames that wait keep agreeing when the store is as it was and each
 reference the analysis holds valid in one of them stays valid. -/
 theorem suspendedAgree_kept {R : SeqRun C P Ty} {m x y : Machine P} (hs : y.store = x.store)
@@ -1924,7 +1921,6 @@ theorem suspendedAgree_kept {R : SeqRun C P Ty} {m x y : Machine P} (hs : y.stor
       rw [hs]
       exact hp
 
-omit [Code C P] in
 /-- The same where every valid reference stays valid. -/
 theorem suspendedAgree_valid {R : SeqRun C P Ty} {m x y : Machine P} (hs : y.store = x.store)
     (valid : ∀ r, refValid x.trace r = true → refValid y.trace r = true) {frames : List (Frame P)}
@@ -1933,7 +1929,6 @@ theorem suspendedAgree_valid {R : SeqRun C P Ty} {m x y : Machine P} (hs : y.sto
       (R.valuedAt m).SuspendedAgree y frames holes above callers :=
   suspendedAgree_kept hs callers holes above fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => valid _
 
-omit [Code C P] in
 theorem suspendedAgree_inert {R : SeqRun C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} (callers : List (Frame P)) (holes : List Place) (above : Frame P)
@@ -1941,7 +1936,6 @@ theorem suspendedAgree_inert {R : SeqRun C P Ty} {m m' : Machine P} (hs : m'.sto
     (R.valuedAt m).SuspendedAgree m' frames holes above callers :=
   suspendedAgree_valid hs (valid_inert hev) callers holes above hsa
 
-omit [Code C P] in
 theorem stackAgrees_inert {R : SeqRun C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} {holes releasing releasing' : List Place} (hsub : ∀ q ∈ releasing, q ∈ releasing')

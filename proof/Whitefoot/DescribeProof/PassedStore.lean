@@ -170,7 +170,7 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
     (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some u)
     (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
     (referent : (R.setting src).referent ty = some rty) :
-    u.targets = some (heldPlaces u) ∧ selectorRootsLive store u = true ∧
+    u.targets = some (heldPlaces u) ∧ selectorRootsLive (w.realized src env start received).run.lent store u = true ∧
     (∀ q ∈ heldPlaces u, a1.store.get? q = store.get? q) ∧
     (∀ y, (∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = Place.binding f.act y) →
       ∀ held, m.store.root? (.binding f.act y) = some held → held.targets = none) ∧

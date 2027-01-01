@@ -54,16 +54,21 @@ def InnerBoundary (d : RowInput C P Ty) (pre : List (Ev Ty)) : Prop :=
 `s`, whatever the reference selects, and none lies in a reference variable of
 the activation [PRE-1]. A formation through the reference records them again. -/
 def KeySetsHeld (d : RowInput C P Ty) (s : Store) (held : Held)
-    (backing : Prop := selectorRootsLive s held = true) : Prop :=
+    (backing : Prop := selectorRootsLive d.R.lent s held = true) : Prop :=
   backing ∧
   ∀ q ∈ held.selectors, ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y
 
 /-- The key sets each reference parameter of the running body was passed with
-are held in store `s` [PRE-1]. -/
-def EntryKeySetsHeld (d : RowInput C P Ty) (s : Store)
-    (backing : String → Held → Prop := fun _ e => selectorRootsLive s e = true) : Prop :=
+are held in store `s`, as `backing` says it of the parameter [PRE-1]. -/
+def PassedKeysHeld (d : RowInput C P Ty) (s : Store) (backing : String → Held → Prop) : Prop :=
   ∀ p ∈ d.b.params, ∀ held, s.root? (.binding d.f.act (entryName p.1)) = some held →
     KeySetsHeld d s held (backing p.1 held)
+
+/-- Each such parameter is live in store `s`, where the objects the entry's
+caller keeps hold handles of such objects alone. -/
+structure EntryKeySetsHeld (d : RowInput C P Ty) (s : Store) : Prop where
+  keys : PassedKeysHeld d s fun _ e => selectorRootsLive d.R.lent s e = true
+  closed : Anchors.LentClosed d.R.lent s
 
 /-- Backing of the external entry's saved copy only. Structural exclusion
 still applies to every selector. Current holders have their own support,
@@ -116,8 +121,8 @@ def BoundarySelected (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) (pri
   ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
     ∃ w, RowHolds d.toRowRun h s prior w ∧ KeySetsHeld d s w.held ∧
       ((w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-        heldFits d.R.tc s (boundarySelectionHoles d pre h.name) d.b h.name w.held = true) ∧
-      (w.held.intoFrozen = true → heldFits d.R.tc s [] d.b h.name w.held = true)
+        heldFits d.R.lent d.R.tc s (boundarySelectionHoles d pre h.name) d.b h.name w.held = true) ∧
+      (w.held.intoFrozen = true → heldFits d.R.lent d.R.tc s [] d.b h.name w.held = true)
 
 end Boundaries
 

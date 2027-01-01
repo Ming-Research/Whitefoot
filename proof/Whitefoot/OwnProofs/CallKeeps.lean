@@ -183,7 +183,7 @@ structure Tracked (w : Ongoing R) (S : Place → Prop) (r₀ : Root) (v : Held) 
   within : CallScope.Within S (w.body.structuralRow R.tc) w.call.act m.store
   root : m.store.root? r₀ = some v
   valid : refValid m.trace r₀ = true
-  live : selectorRootsLive m.store v = true
+  live : selectorRootsLive R.lent m.store v = true
   standing : ∀ z, Names v z → Standing z.root m.store
   kept : ∀ z, Names v z → z.root.isFrozen = false → (∀ c, w.chosen c → Protected c z) ∨
     Formed R.tc m.store (R.rootTy w.below m.store) z ∧ ∀ c, S c → Protected c z
@@ -192,14 +192,15 @@ structure Tracked (w : Ongoing R) (S : Place → Prop) (r₀ : Root) (v : Held) 
   hosts : ∀ y, m.strand? w.call.strand = some y → ∀ k d ws p u, y.mode = .host k d ws p u → ∀ q ∈ d :: ws,
     q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- A frozen value the reference names is one a stored handle names. -/
-theorem Tracked.handled (t : Tracked w S r₀ v m) (named : Names v z) (inside : z.root.isFrozen = true) :
+theorem Tracked.handled (t : Tracked w S r₀ v m) (caller : Anchors.LentIn R.lent m.store) (named : Names v z)
+    (inside : z.root.isFrozen = true) :
     Handled m.store z.root := by
   obtain ⟨y, mem, same⟩ := names_named named
   cases eq : z.root with
   | frozen o =>
-    obtain ⟨p, held⟩ := Anchors.object_held t.live mem (same.symm.trans eq)
+    obtain ⟨p, held⟩ := Anchors.object_held caller t.live mem (same.symm.trans eq)
     exact ⟨o, p, rfl, held⟩
   | _ => rw [eq] at inside; cases inside
 
@@ -404,17 +405,18 @@ theorem Fixed.support (fixed : Fixed w r₀ v ts) {q : Place} (hq : q ∈ ts ++ 
   · exact .inr (fixed.roots q (.inl (by rw [fixed.targets]; exact hq)) nf).1
   · exact .inr (fixed.roots _ (.inr ⟨q, hq, rfl⟩) nf).1
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 /-- An event that spares the old roots and the frozen values handles name, and
 whose access leaves the places the reference names, does not end the
 reference. -/
-private theorem passes_of (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) {e : Event} (spares : w.Spares e)
+private theorem passes_of (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
+    (caller : Anchors.LentIn R.lent m.store) {e : Event} (spares : w.Spares e)
     (calm : EvApart (Handled m.store) e)
     (leaves : ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a) : CallWrites.PreservesRef r₀ ts v.support e := by
   have target : ∀ {q : Place}, q ∈ ts → Names v q := fun hq => .inl (by rw [fixed.targets]; exact hq)
   have handled : ∀ {q : Place}, q ∈ ts ++ v.support.places → q.root.isFrozen = true → Handled m.store q.root :=
-    fun {q} hq inside => (List.mem_append.mp hq).elim (fun hq => t.handled (target hq) inside)
-      fun hq => t.handled (z := q.below [Layout.slots]) (.inr ⟨q, hq, rfl⟩) inside
+    fun {q} hq inside => (List.mem_append.mp hq).elim (fun hq => t.handled caller (target hq) inside)
+      fun hq => t.handled caller (z := q.below [Layout.slots]) (.inr ⟨q, hq, rfl⟩) inside
   constructor
   · intro q us b kind same
     exact spares.binds q us b kind (by rw [same]; exact .inl fixed.old)
@@ -459,7 +461,7 @@ theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v
     ⟨EntriesTyped.protect_apart ne, fun _ _ =>
       Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1.symm⟩
   have frozen : ∀ z, Names v z → z.root.isFrozen = true → a.place.root ≠ z.root := fun z named inside same =>
-    calm.2.1 a kind ne (by rw [same]; exact t.handled named inside)
+    calm.2.1 a kind ne (by rw [same]; exact t.handled (lentKept reach history).lentIn named inside)
   have elsewhere : ¬ w.Old a.place.root → Leaves r₀ v a := by
     intro off
     refine ⟨fun same => off (by rw [same]; exact fixed.old), fun z named => other ?_⟩
@@ -632,7 +634,7 @@ theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (re
   -- A frozen value it names, and one a selector of it lies in, is as it was.
   have frozen : ∀ q ∈ v.selectors, q.root.isFrozen = true → m'.store.get? q = m.store.get? q := by
     intro q hq inside
-    obtain ⟨o, p, eq, held⟩ := t.handled (z := q.below [Layout.slots])
+    obtain ⟨o, p, eq, held⟩ := t.handled (lentKept reach history).lentIn (z := q.below [Layout.slots])
       (.inr ⟨q, List.mem_append_right _ hq, rfl⟩) inside
     have eq : q.root = .frozen o := eq
     exact FrameStep.get?_of_root (by rw [eq]; exact handles p o held)
@@ -641,8 +643,8 @@ theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (re
     moved (q.below [Layout.slots]) (.inr ⟨q, List.mem_append_right _ hq, rfl⟩) nf
   refine ⟨next, within, root, ?_, ?_, fun z named => ?_, fun z named nf => ?_, saved, hosts⟩
   · rw [grows]
-    exact (valid_over new last t.valid fun e he => passes_of fixed t (all e he).spares (calm e he)
-      (leaves e he)).2
+    exact (valid_over new last t.valid fun e he => passes_of fixed t (lentKept reach history).lentIn
+      (all e he).spares (calm e he) (leaves e he)).2
   · refine Anchors.live_moved (fun q hq back => ?_) (fun q hq nf o get => ?_) (.of_handles handles) t.live
     · by_cases inside : q.root.isFrozen = true
       · rw [frozen q hq inside]
@@ -914,7 +916,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
         | refBind => cases is
       have dest := Dests.marked_dest acts.1.2 a mem mark
       cases dest
-    exact passes_of fixed t spares (calm e he).1 fun a is ne =>
+    exact passes_of fixed t (lentKept reach history).lentIn spares (calm e he).1 fun a is ne =>
       t.event_leaves fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 leaves (calm e he).1 is ne
   have ends : ∀ e ∈ FrameStep.emitted (m.afterRow st.id store evs) st.id
       (activationEnd (m.afterRow st.id store evs) g.act), CallWrites.PreservesRef r₀ ts v.support e := by

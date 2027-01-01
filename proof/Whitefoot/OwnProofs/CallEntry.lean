@@ -456,7 +456,7 @@ private theorem held_outside {store : Store} {act : ActId} {q : Place} {v : Held
   exact ha x w (ov_root?_mem hw)
 
 /-- Each key set a reference depends on holds a value where they are live. -/
-private theorem key_held {store : Store} {v : Held} (live : selectorRootsLive store v = true)
+private theorem key_held {lent : ObjId → Bool} {store : Store} {v : Held} (live : selectorRootsLive lent store v = true)
     {q : Place} (hq : q ∈ v.selectors) : ∃ w, store.get? q = some w := by
   have one := Anchors.backed_of live hq
   cases hg : store.get? q with
@@ -584,10 +584,10 @@ theorem ArgumentValues.bindWith {prior next : String → Held → Prop}
     obtain ⟨hw, e, he, hs⟩ := hr
     exact ⟨hw, e, he, fun q hq => (hs q hq).bind ha args ht⟩
 
-theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
+theorem ArgumentValues.bind {lent : ObjId → Bool} (h : ArgumentValues tc store rt b args (LiveSupport lent store))
     (ha : act ∉ store.acts) (fresh : ∀ x v, (Root.binding act x, v) ∉ store.roots)
     (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
-    ArgumentValues tc (bindArgs store act args) rt' b args := by
+    ArgumentValues tc (bindArgs store act args) rt' b args (LiveSupport lent (bindArgs store act args)) := by
   refine h.bindWith ha ht ?_
   intro x _ _ v hv live
   refine Anchors.live_kept (fun q hq => ?_)
@@ -636,9 +636,10 @@ theorem ArgumentValues.unbindWith {prior next : String → Held → Prop}
   · exact fun x t hp v hv => keep x t hp v hv (h.selectors x t hp v hv)
 
 /-- What a call passes, read in the store before it binds its arguments. -/
-theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) rt b args)
+theorem ArgumentValues.unbind {lent : ObjId → Bool}
+    (h : ArgumentValues tc (bindArgs store act args) rt b args (LiveSupport lent (bindArgs store act args)))
     (out : ∀ x v, (x, v) ∈ args → ∀ q, q ∈ v.targets.getD [] ∨ q ∈ v.support.places →
-      ∀ y, q.root ≠ .binding act y) : ArgumentValues tc store rt b args := by
+      ∀ y, q.root ≠ .binding act y) : ArgumentValues tc store rt b args (LiveSupport lent store) := by
   refine h.unbindWith out ?_
   intro x _ _ v hv live
   exact Anchors.live_kept
@@ -900,17 +901,17 @@ theorem EntryBindings.typed {support : String → Held → Prop} (h : EntryBindi
       refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨?_, held⟩))
       simpa [Loc.mayWord, Loc.throughMeasure, Loc.known] using unwritten
 
-theorem EntryBindings.agreeWith {prior next : String → Held → Prop}
-    {backing : Held → Bool} (h : EntryBindings b store act args)
+theorem EntryBindings.agreeWith {lent : ObjId → Bool} {prior next : String → Held → Prop}
+    (h : EntryBindings b store act args)
     (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args prior)
     (hb : BasesOutside b act args) (hw : rangesWellFormed store = true)
     (backed : ∀ x v, prior x v → ∀ q ∈ v.selectors, selectorBacked (store.get? q) = true)
     (hv' : ArgumentValues tc (bindArgs store act args) rt' b args next)
-    (checked : ∀ x v, next x v → backing v = true)
+    (checked : ∀ x v, next x v → selectorRootsLive lent (bindArgs store act args) v = true)
     (hap : rowsApartHeld (bindArgs store act args) b act = true)
     (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
-    frameAgrees tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
-      rt' b act [] [] (entryState b) [] backing = true := by
+    frameAgrees lent tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
+      rt' b act [] [] (entryState b) = true := by
   simp only [frameAgrees, Bool.and_eq_true]
   refine ⟨⟨⟨h.fits hv', h.owners⟩, ⟨⟨hap, h.typed hv'⟩, h.wellFormed ha hv backed hb hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
@@ -929,23 +930,23 @@ theorem EntryBindings.agreeWith {prior next : String → Held → Prop}
 /-- The caller supplies the arguments in its store. Binding them preserves
 their targets, whereas the new binding events establish validity and the
 entry copies witness precisely the locations in the initial state. -/
-theorem EntryBindings.agree (h : EntryBindings b store act args)
-    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args)
+theorem EntryBindings.agree {lent : ObjId → Bool} (h : EntryBindings b store act args)
+    (ha : act ∉ store.acts) (hv : ArgumentValues tc store rt b args (LiveSupport lent store))
     (hb : BasesOutside b act args) (hw : rangesWellFormed store = true)
     (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r)
     (hap : rowsApartHeld (bindArgs store act args) b act = true)
     (m : Machine P) (s : StrandId) (hr : m.record = true) (val : Valuation) :
-    frameAgrees tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
+    frameAgrees lent tc val (bindArgs store act args) (m.emit s (bindEvents act args)).trace
       rt' b act [] [] (entryState b) = true := by
   exact h.agreeWith ha hv hb hw (fun _ _ live _ mem => Anchors.backed_of live mem)
     (hv.bind ha h.fresh ht) (fun _ _ live => live) hap m s hr val
 
 /-- The executable part still checks every machine selector. The proof
-component identifies the original caller source for each occurrence. -/
+component identifies the original caller source for each occurrence, so the
+first counts every object as one the caller keeps. -/
 def EntryAnchors.InitialFrame (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : History)
     (rt : Root → Option Ty) (b : Body Ty) (start : EntryStart) : Prop :=
-  frameAgrees tc val s trace rt b start.act [] [] (entryState b) []
-    (fun v => v.selectors.all fun q => selectorBacked (s.get? q)) = true ∧
+  frameAgrees (fun _ => true) tc val s trace rt b start.act [] [] (entryState b) = true ∧
   ∀ x t, (x, t, BindMode.ref) ∈ b.params →
     ∃ v, (x, v) ∈ start.args ∧ s.root? (.binding start.act x) = some v ∧
       s.root? (.binding start.act (entryName x)) = some v ∧ EntryAnchors.Supports b start s x v
@@ -963,7 +964,7 @@ theorem EntryBindings.external_agree {start : EntryStart}
       (m.emit s (bindEvents start.act start.args)).trace rt b start := by
   have bound := (ArgumentValues.external_binding ha out).mpr hv
   refine ⟨h.agreeWith ha hv hb hw (fun _ _ support => support.1) bound
-    (fun _ _ support => List.all_eq_true.mpr support.1) hap m s hr val, ?_⟩
+    (fun _ _ support => Anchors.live_all support.1) hap m s hr val, ?_⟩
   intro x t param
   obtain ⟨v, arg, copy, _⟩ := entry_pair h.names h.copies param
   exact ⟨v, arg, h.lookup arg, h.lookup copy, bound.selectors x t param v arg⟩
@@ -3332,7 +3333,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
 
 /-- Owned values come directly from realization. Each reference follows
 its written path from the origin selected by the caller. -/
-theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written off)
+theorem CheckedCall.values {lent : ObjId → Bool} (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args) {rt : Root → Option Ty}
     (refs : ∀ (i : Nat) name p t v, written[i]? = some (.ref p) →
       b.params[i + off]? = some (name, t, BindMode.ref) →
@@ -3344,8 +3345,8 @@ theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written
       TargetAt c.tc store rt t q)
     (keys : ∀ (i : Nat) name p t v, written[i]? = some (.ref p) →
       b.params[i + off]? = some (name, t, BindMode.ref) →
-      TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
-    ArgumentValues c.tc store rt b args := by
+      TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive lent store v = true) :
+    ArgumentValues c.tc store rt b args (LiveSupport lent store) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro x t hp
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
@@ -3407,12 +3408,12 @@ theorem CheckedCall.passed (h : CheckedCall c val st store act sa b args written
 /-- Each value the call passes has its key sets live where each reference
 argument's are: a value parameter's is owned, and an entry copy is its
 parameter's reference. -/
-theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args written off)
+theorem CheckedCall.passedKeys {lent : ObjId → Bool} (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args)
     (keys : ∀ (i : Nat) p v t, written[i]? = some (.ref p) → (∃ x, b.params[i + off]? = some (x, t, .ref)) →
-      TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
-    ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true :=
-  h.passed hb (Q := fun v => selectorRootsLive store v = true) (fun _ => rfl)
+      TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive lent store v = true) :
+    ∀ n v, (n, v) ∈ args → selectorRootsLive lent store v = true :=
+  h.passed hb (Q := fun v => selectorRootsLive lent store v = true) (fun _ => rfl)
     fun i x p v t _ ha hp ht hs => keys i p v t ha ⟨x, hp⟩ ht hs
 
 /-- A substituted row keeps the position in the written argument list,

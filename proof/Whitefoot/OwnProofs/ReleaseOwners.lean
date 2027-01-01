@@ -354,7 +354,7 @@ variable {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 private theorem running_agrees (frames : R.ReachableFrames) (hr : R.Reached m)
     (run : R.Running m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨_, hend, hs, hp, hm, rest, he⟩ := run
   have stack := (frames m hr).2 hend s st hs
   rw [Strand.awaited_run hm, hp, he] at stack

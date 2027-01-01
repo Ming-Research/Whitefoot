@@ -246,7 +246,6 @@ theorem fits_named (reach : R.Reached m) {m' : Machine P} (after : R.Arrived m')
   rw [(Prod.mk.inj (Option.some.inj eq)).1] at now
   exact now
 
-omit [Code C P] in
 /-- Each frame of a stack whose frames wait in agreement has a result type
 for the places it writes on its return, and they are ready for it. -/
 theorem pending_of_suspended {x : Machine P} {frames : List (Frame P)} :

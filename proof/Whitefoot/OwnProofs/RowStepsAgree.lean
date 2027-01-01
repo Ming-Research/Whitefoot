@@ -143,9 +143,9 @@ private theorem created_frame (d : RowDone C P Ty) {callers : List (Frame P)} {m
     (written : WaitingCreate.Step d.R d.m m' d.strand d.st d.f callers d.store d.events x dest k o n)
     (fresh : o ∉ d.st.holding) (unmade : d.m.obj? o = none) {name : String} {src : Src Ty} {stateTy : Ty}
     (last : d.node.evs.getLast? = some (.share name src stateTy)) (target : dest = Place.binding d.f.act name)
-    (after : frameAgrees d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
+    (after : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) d.b d.f.act [dest] [] d.output = true) :
-    frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [] []
+    frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [] []
       d.output = true := by
   have real := d.reached.1
   have form := formed_at real.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode

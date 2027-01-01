@@ -41,7 +41,7 @@ edge. -/
 def Realized.LeftWith {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m' : Machine P)
     (f : Frame P) : Prop :=
   ∃ fn j b o val rt releasing, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o ∧
-    frameAgrees R.tc val m'.store m'.trace rt b f.act [] releasing o = true
+    frameAgrees R.lent R.tc val m'.store m'.trace rt b f.act [] releasing o = true
 
 /-- `LeftWith` reads of the frame its point and its activation. -/
 theorem Realized.LeftWith.same {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m' : Machine P}
@@ -249,14 +249,14 @@ abbrev rowMachine : Machine P := d.m.afterRow d.strand d.store d.events
 /-- The running frame agrees with the state after its node once the row's
 events are made. -/
 theorem after_row (row : RowEventsAgreeShared) :
-    frameAgrees d.R.tc (d.R.val d.m d.f) d.store (rowMachine d).trace (d.R.rootTy d.st.frames d.store) d.b d.f.act
+    frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) d.store (rowMachine d).trace (d.R.rootTy d.st.frames d.store) d.b d.f.act
       d.ctl.pendingDest d.ctl.releasedPlaces d.output (d.ctl.waitingBinder d.node) = true :=
   row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output d.store d.events d.ctl d.reached
     d.running d.point d.body d.atNode d.state d.out d.agrees d.shared d.history d.ran
 
 /-- A machine in which the row's frame agrees with the state after its node. -/
 theorem left_with {n : Machine P} {val : Valuation} {rt : Root → Option Ty} {releasing : List Place}
-    (agree : frameAgrees d.R.tc val n.store n.trace rt d.b d.f.act [] releasing d.output = true) :
+    (agree : frameAgrees d.R.lent d.R.tc val n.store n.trace rt d.b d.f.act [] releasing d.output = true) :
     d.R.LeftWith n d.f :=
   ⟨d.fn, d.j, d.b, d.output, val, rt, releasing, d.point, d.body, d.out, agree⟩
 
@@ -280,7 +280,6 @@ theorem edge_cases {node : Node Ty} {k : Nat} (h : (node.succ.contains k || node
 
 /-! ## The stack of the strand that takes the step -/
 
-omit [Code C P] in
 /-- The stack of a strand that waits for no outcome of the host. -/
 theorem stack_quiet {R : SeqRun C P Ty} {m : Machine P} {X : Strand P} {releasing : List Place}
     {frames : List (Frame P)} (quiet : X.awaited = []) (stack : R.StackAgrees m [] releasing frames) :
@@ -294,7 +293,7 @@ theorem advance (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = 
     {n : P} {cs : List StrandId} {holes releasing : List Place} (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n)
     (found : m'.strand? d.strand = some X)
     (now : X.frames = { d.f with point := n, children := cs } :: callers)
-    (agree : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+    (agree : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       holes releasing d.output = true)
     (waits : (d.R.valuedAt d.m).SuspendedAgree m' d.st.frames holes d.f callers) :
     d.R.StackAgrees m' holes releasing X.frames := by
@@ -305,7 +304,7 @@ theorem advance (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = 
 theorem stay (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     {cs : List StrandId} (found : m'.strand? d.strand = some X)
     (now : X.frames = { d.f with children := cs } :: callers)
-    (agree : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+    (agree : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       [] [] d.input = true)
     (waits : (d.R.valuedAt d.m).SuspendedAgree m' d.st.frames [] d.f callers) :
     d.R.StackAgrees m' [] [] X.frames := by

@@ -88,9 +88,10 @@ theorem owned_root {tc : TypeCells Ty} {s : Store} {b : Body Ty} {act : ActId} {
 
 /-- A machine that agrees with a state has what the state says of a usable
 binding. -/
-theorem stands_of_agrees {tc : TypeCells Ty} {val : Valuation} {s : Store} {t : History} {rootTy : Root → Option Ty}
+theorem stands_of_agrees {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store} {t : History}
+    {rootTy : Root → Option Ty}
     {b : Body Ty} {act : ActId} {releasing : List Place} {a : AState Ty} {x : String}
-    (agrees : frameAgrees tc val s t rootTy b act [] releasing a = true) (usable : Usable b a x) :
+    (agrees : frameAgrees lent tc val s t rootTy b act [] releasing a = true) (usable : Usable b a x) :
     Stands s t b act x := by
   rcases usable with ⟨own, live⟩ | ⟨ref, h, mem, rfl, valid⟩
   · simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees

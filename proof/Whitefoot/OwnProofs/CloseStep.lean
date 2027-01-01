@@ -169,7 +169,7 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (h : d.R.StepFrom d.m d.str
     (put : d.store.put (Place.binding d.f.act y) none = some m'.store)
     (events : ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
       ∀ e ∈ evs, ConsumeKeeps.Harmless (.binding d.f.act y) e) :
-    frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [] []
+    frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [] []
         d.output = true ∧
       (d.R.valuedAt d.m).SuspendedAgree m' d.st.frames [] d.f callers := by
   have after := after_row d row

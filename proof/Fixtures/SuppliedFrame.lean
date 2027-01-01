@@ -177,16 +177,16 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
 
 /-- After moving its only owner to a child, a source frame has no live
 locals until join. Its dormant bindings still have to be protected. -/
-theorem parent {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body Ty}
+theorem parent {lent : ObjId → Bool} {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body Ty}
     {act : ActId} {dest : String} {a : AState Ty} {ty : Ty}
     (params : b.params = []) (row : b.row = []) (live : a.live = []) (refs : a.holders = [])
     (roots : t.activationRoots act = s.activationRoots act)
     (same : ∀ r ∈ t.activationRoots act, t.root? r = s.root? r)
     (empty : t.get? (Place.binding act dest) = none)
     (passed : passedRefsOutside t act = true) (ranges : rangesWellFormed t = true)
-    (old : frameAgrees tc (fun _ => 0) s tr (types b act) b act [Place.binding act dest] [] a = true)
+    (old : frameAgrees lent tc (fun _ => 0) s tr (types b act) b act [Place.binding act dest] [] a = true)
     (pos : pendingPosition tc s (types b act) ty (Place.binding act dest) = true) :
-    frameAgrees tc (fun _ => 0) t tr' (types b act) b act [Place.binding act dest] [] a = true ∧
+    frameAgrees lent tc (fun _ => 0) t tr' (types b act) b act [Place.binding act dest] [] a = true ∧
     pendingPosition tc t (types b act) ty (Place.binding act dest) = true := by
   have owners : ownersLive t b act [Place.binding act dest] [] a = true := by
     simp only [frameAgrees, ownersLive, Bool.and_eq_true] at old

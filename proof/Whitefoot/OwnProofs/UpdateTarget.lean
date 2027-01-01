@@ -108,9 +108,10 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
 
 /-- A parameter the function's row reaches was passed a reference, which its
 entry binding holds. -/
-theorem entry_reference {tc : TypeCells Ty} {val : Valuation} {s : Store} {tr : History} {rt : Root → Option Ty}
+theorem entry_reference {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store} {tr : History}
+    {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {L : List Place} {a : AState Ty}
-    (agree : frameAgrees tc val s tr rt b act L [] a = true) {x : String} {t : Ty}
+    (agree : frameAgrees lent tc val s tr rt b act L [] a = true) {x : String} {t : Ty}
     (param : (x, t, BindMode.ref) ∈ b.params) (row : b.inRow x = true) :
     ∃ v ts, s.root? (.binding act (entryName x)) = some v ∧ v.targets = some ts := by
   unfold frameAgrees fitsIn at agree

@@ -67,10 +67,10 @@ theorem parameterWritesApart (apart : rowsApartHeld s b act = true)
     List.all_eq_true.mp pair x hx
   exact ov_apart_of_covers (selected_apart rows (unfrozen x (WriteSource.entry_place he write hx)) hy) px qy
 
-theorem ParameterWritesApart.of_frame [DecidableEq T] {tc : TypeCells T} {val : Valuation}
+theorem ParameterWritesApart.of_frame {lent : ObjId → Bool} [DecidableEq T] {tc : TypeCells T} {val : Valuation}
     {trace : History} {rt : Root → Option T} {holes releasing : List Place} {a : AState T}
     {waiting : List (String × Place)}
-    (ok : frameAgrees tc val s trace rt b act holes releasing a waiting = true)
+    (ok : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true)
     (unfrozen : ∀ q ∈ writeEntryPlaces s b act, q.root.isFrozen = false) :
     ParameterWritesApart s b act := by
   simp only [frameAgrees, Bool.and_eq_true] at ok

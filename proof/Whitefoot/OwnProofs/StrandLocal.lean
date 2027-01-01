@@ -724,9 +724,9 @@ theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some
     exact hh.1.1
 
 omit [DecidableEq Ty] in
-theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
+theorem heldFits_congr {lent : ObjId → Bool} (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
     {x : String} {held : Held} (hh : HeldIn Z held) (handles : HandlesKept s s') :
-    heldFits tc s' holes b x held = heldFits tc s holes b x held :=
+    heldFits lent tc s' holes b x held = heldFits lent tc s holes b x held :=
   heldFits_same
     (fun _ hs q hq => h.get? q.path (selIn_places (hs ▸ selIn_sel? hh) q hq))
     (fun q hq => h.get? q.path (heldIn_selectors hh q hq)) handles
@@ -735,7 +735,8 @@ theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Pla
 store that agrees on `Z` and keeps the frozen values handles name, given the
 trace and the valuation answer the same. Only the global well-formedness of
 range references is a premise. -/
-theorem frameAgrees_local (h : SameOn Z s s') (handles : HandlesKept s s') (nd : (s.roots.map (·.1)).Nodup)
+theorem frameAgrees_local {lent : ObjId → Bool} (h : SameOn Z s s') (handles : HandlesKept s s')
+    (nd : (s.roots.map (·.1)).Nodup)
     (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {val val' : Valuation}
     {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
     {holes releasing : List Place} {a : AState Ty} {waiting : List (String × Place)}
@@ -750,8 +751,8 @@ theorem frameAgrees_local (h : SameOn Z s s') (handles : HandlesKept s s') (nd :
     (htrace : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
       s.root? (.binding act g.name) = some held → held.targets = some ts →
       refValid trace (.binding act g.name) = true → refValid trace' (.binding act g.name) = true)
-    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
-    frameAgrees tc val' s' trace' rt b act holes releasing a waiting = true := by
+    (hag : frameAgrees lent tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees lent tc val' s' trace' rt b act holes releasing a waiting = true := by
   unfold frameAgrees at hag ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
   obtain ⟨⟨⟨hA, hB⟩, ⟨⟨hC, hD⟩, hE⟩⟩, hF⟩ := hag

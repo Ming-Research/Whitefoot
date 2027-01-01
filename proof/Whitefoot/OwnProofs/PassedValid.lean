@@ -212,8 +212,8 @@ theorem frozen_through {w : Ongoing R} {v : Held}
     (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) (at' : w.At m)
     (start : R.At m)
     (path : RunDirectPath R w.call.strand w.call.depth m n) (reach : R.Reached n)
-    (goes : w.below = [] → n.ended = none) (live : selectorRootsLive m.store v = true) :
-    selectorRootsLive n.store v = true ∧
+    (goes : w.below = [] → n.ended = none) (live : selectorRootsLive R.lent m.store v = true) :
+    selectorRootsLive R.lent n.store v = true ∧
       (∀ q ∈ v.named, q.root.isFrozen = true → n.store.root? q.root = m.store.root? q.root) ∧
       ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (FrozenNamed v) e := by
   induction path with
@@ -228,7 +228,8 @@ theorem frozen_through {w : Ongoing R} {v : Held}
       intro q hq inside
       cases eq : q.root with
       | frozen o =>
-        obtain ⟨p, held⟩ := Anchors.object_held live hq eq
+        obtain ⟨p, held⟩ := Anchors.object_held
+          (lentKept here (allAgree_of_agreeing returnAgrees R m here)).lentIn live hq eq
         exact ⟨o, p, rfl, held⟩
       | _ => rw [eq] at inside; cases inside
     have same : ∀ q ∈ v.named, q.root.isFrozen = true → m'.store.root? q.root = m.store.root? q.root := by
@@ -249,7 +250,7 @@ theorem frozen_through {w : Ongoing R} {v : Held}
       refine (at'.moves start one next goes' (old q hq nf) there).2.1.mono ?_
       rintro p u ⟨c, hc, over⟩
       exact CallKeeps.protected_under (spared_slots (support c hc q hq)) over
-    have still : selectorRootsLive m'.store v = true := by
+    have still : selectorRootsLive R.lent m'.store v = true := by
       refine Anchors.live_moved (fun q hq back => ?_) (fun q hq nf o get => ?_) (.of_handles handles) live
       · by_cases inside : q.root.isFrozen = true
         · rw [get?_of_root (same q (List.mem_append_right _ hq) inside)]
@@ -331,7 +332,7 @@ theorem Begun.root {w : Ongoing R} {before : Store} {args : List (String × Held
 /-- Each reference among them is live. -/
 theorem Begun.live {w : Ongoing R} {before : Store} {args : List (String × Held)} (h : Begun w m₁ before args)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts) :
-    selectorRootsLive m₁.store v = true := by
+    selectorRootsLive R.lent m₁.store v = true := by
   obtain ⟨y, g, run, act⟩ := h.running
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   exact FrozenFrames.argument_live h.reached (allAgree_of_agreeing returnAgrees R m₁ h.reached) run.2.1

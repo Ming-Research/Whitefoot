@@ -73,7 +73,7 @@ theorem frame_names (reach : R.Reached m) (live : m.ended = none) (mem : y ∈ m
 /-- A reference a frame was passed is live. -/
 theorem argument_live (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (mem : y ∈ m.strands)
     (hg : g ∈ y.frames) {name : String} {e : Held} (root : m.store.root? (.binding g.act (entryName name)) = some e)
-    {ts : List Place} (targets : e.targets = some ts) : selectorRootsLive m.store e = true := by
+    {ts : List Place} (targets : e.targets = some ts) : selectorRootsLive R.lent m.store e = true := by
   obtain ⟨fn, j, b, _, _, point, body, _, _⟩ := run.share live y.id y (OtherRoots.strand_of reach mem) g hg
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
   have passed : EntryKeys.Passed R m.store g e := by
@@ -101,11 +101,10 @@ theorem argument_held (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
   have sound := argument_live reach run live mem hg root targets
   cases eq : q.root with
   | frozen o =>
-    obtain ⟨p, held⟩ := Anchors.object_held sound hq eq
+    obtain ⟨p, held⟩ := Anchors.object_held (lentKept reach run).lentIn sound hq eq
     exact ⟨o, p, rfl, held⟩
   | _ => rw [eq] at inside; cases inside
 
-omit [Code C P] in
 private theorem suspended_agrees {frames : List (Frame P)} : ∀ {rest : List (Frame P)} {holes : List Place}
     {above : Frame P}, R.SuspendedAgree m frames holes above rest → g ∈ rest →
       ∃ holes releasing, R.FrameAgreesAt m frames g holes releasing
@@ -116,7 +115,6 @@ private theorem suspended_agrees {frames : List (Frame P)} : ∀ {rest : List (F
     · exact ⟨_, _, here⟩
     · exact suspended_agrees below mem
 
-omit [Code C P] in
 /-- Each frame of a strand agrees, at the places it lacks. -/
 theorem frame_agrees (agree : R.AllAgree m) (live : m.ended = none) (found : m.strand? t = some y)
     (hg : g ∈ y.frames) : ∃ holes releasing, R.FrameAgreesAt m y.frames g holes releasing := by
@@ -131,9 +129,8 @@ theorem frame_agrees (agree : R.AllAgree m) (live : m.ended = none) (found : m.s
     · exact ⟨_, _, first⟩
     · exact suspended_agrees below mem
 
-omit [Code C P] in
 /-- So is one a valid reference of a frame names. -/
-theorem named_held (agree : R.AllAgree m) (live : m.ended = none) (found : m.strand? t = some y) (hg : g ∈ y.frames)
+theorem named_held (caller : Anchors.LentIn R.lent m.store) (agree : R.AllAgree m) (live : m.ended = none) (found : m.strand? t = some y) (hg : g ∈ y.frames)
     {r : Root} (named : Named R m.store g r) (inside : r.isFrozen = true) : Handled m.store r := by
   obtain ⟨x, held, ts, root, targets, sel, fn, j, b, a, point, body, state, z, hz, valid, rfl⟩ := named
   obtain ⟨holes, releasing, fn', j', b', a', point', body', state', agrees⟩ := frame_agrees agree live found hg
@@ -155,7 +152,7 @@ theorem named_held (agree : R.AllAgree m) (live : m.ended = none) (found : m.str
   obtain ⟨q, mem, rfl⟩ := place
   cases eq : q.root with
   | frozen o =>
-    obtain ⟨p, kept⟩ := Anchors.object_held sound mem eq
+    obtain ⟨p, kept⟩ := Anchors.object_held caller sound mem eq
     exact ⟨o, p, rfl, kept⟩
   | _ => rw [eq] at inside; cases inside
 
@@ -375,7 +372,7 @@ theorem still_named (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended 
     (events : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e) :
     StrandLocal.FrozenStill R (R.val m) m m' y.frames := by
   have kept := kept_of reach run live handles t y found
-  refine ⟨kept, fun g hg => ?_, events⟩
+  refine ⟨(lentKept reach run).lentIn, kept, fun g hg => ?_, events⟩
   exact Keeps.lands (frames := y.frames) (frames' := y.frames) reach (ranges_at live run.agree found hg)
     (.of_same (bindings g hg)) (kept g hg) (same g hg)
     (fun r _ _ => congrFun (rootTy_same bindings) r) (run.share live t y found g hg)
@@ -463,7 +460,7 @@ theorem unhandled_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.e
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point'.symm.trans point))
       obtain rfl := Option.some.inj (body'.symm.trans body)
       obtain rfl := Option.some.inj (state'.symm.trans state)
-      obtain ⟨p, kept⟩ := Anchors.object_held (StrandLocal.live_of_agrees agrees hh valid root) hq eq
+      obtain ⟨p, kept⟩ := Anchors.object_held (lentKept reach run).lentIn (StrandLocal.live_of_agrees agrees hh valid root) hq eq
       exact none_ ⟨o, p, rfl, kept⟩
   · intro t y hy g hg q hq eq
     have nf := all_dests_unfrozen reach run live hy hg q hq

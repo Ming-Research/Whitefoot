@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.UpdateReturn
 public import Whitefoot.OwnProofs.RowDoneQualified
 public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.LentKept
 
 /-!
 # Part L4, block F, part 3 (#930): a call keeps the frame invariant
@@ -191,7 +192,7 @@ theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
     (qualified : R.tc.primitive t = true → ∀ y ∈ o.holders, y.invalid = none →
       ∀ v, store.root? (.binding f.act y.name) = some v → v.intoFrozen = true ∨
         v.qualified R.tc store (R.rootTy st.frames store) b y = true)
-    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+    (hag : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true) :
     ∀ y ∈ o.holders, y.invalid = none → ∀ x, store.root? (.binding f.act y.name) = some x →
       x.selectsInside (Place.binding f.act name) = false := by
@@ -412,7 +413,8 @@ theorem RowDone.ordinaryOperands (ctx : RowDone C P Ty)
     ctx.callPassed selected he idle pend cut facts same
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial (ctx.callOutput he) row good
     (ctx.reached.targetsBeforeLast ctx.body ctx.atNode ctx.state) facts shared passed
-  exact CheckedCall.operandsAtCall (d := ctx) (e := .call fa actuals ws name false) call selected he hc hcb
+  exact CheckedCall.operandsAtCall (d := ctx) (e := .call fa actuals ws name false) call selected
+    (ctx.toRowContext.lentKept ctx.finalBoundary).lentIn.closed he hc hcb
     cut good shared facts roots
 
 theorem RowDone.ordinaryValues (ctx : RowDone C P Ty)
@@ -424,7 +426,8 @@ theorem RowDone.ordinaryValues (ctx : RowDone C P Ty)
     (hcb : ctx.R.prog[fa]? = some cb) (bind : EntryBindings cb ctx.store fresh args)
     (call : CheckedCall ctx.context (ctx.R.val ctx.m ctx.f) ctx.m.store ctx.store ctx.f.act
       (stateBeforeLast ctx.context ctx.input ctx.node.evs) cb args actuals 0) :
-    ArgumentValues ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) cb args := by
+    ArgumentValues ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) cb args
+      (LiveSupport ctx.R.lent ctx.store) := by
   exact (ctx.ordinaryOperands row selected (by rw [ctl]; rfl) he hcb call).2 fresh bind
 
 theorem RowDone.updateOperands (ctx : RowDone C P Ty)
@@ -493,7 +496,8 @@ theorem RowDone.updateOperands (ctx : RowDone C P Ty)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial (ctx.callOutput he) row good
     (ctx.reached.targetsBeforeLast ctx.body ctx.atNode ctx.state) facts shared passed
   refine ⟨?_, position⟩
-  exact CheckedCall.operandsAtCall (d := ctx) (e := .update p fa actuals ws) call selected he hc hcb
+  exact CheckedCall.operandsAtCall (d := ctx) (e := .update p fa actuals ws) call selected
+    (ctx.toRowContext.lentKept ctx.finalBoundary).lentIn.closed he hc hcb
     cut good shared facts roots
 
 theorem RowDone.updateValues (ctx : RowDone C P Ty)
@@ -513,7 +517,8 @@ theorem RowDone.updateValues (ctx : RowDone C P Ty)
     (fit : fitsTy ctx.R.tc t old = true)
     (matched : updateMatches ctx.context (ctx.R.val ctx.m ctx.f) ctx.store ctx.f.act ctx.input
       (stateBeforeLast ctx.context ctx.input ctx.node.evs) ctx.node.evs ctx.events p [dest] old = true) :
-    ArgumentValues ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) cb args ∧
+    ArgumentValues ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) cb args
+      (LiveSupport ctx.R.lent ctx.store) ∧
       pendingPosition ctx.R.tc ctx.store (ctx.R.rootTy ctx.st.frames ctx.store) t dest = true := by
   obtain ⟨facts, position⟩ := ctx.updateOperands row selected all (by rw [ctl]; rfl) (by rw [ctl]; rfl)
     he hcb call type layout tags sel fit matched
@@ -526,7 +531,8 @@ theorem RowDone.callValues (d : RowDone C P Ty)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests resume) {fa : Nat} {cb : Body Ty}
     (enter : d.R.nodeOf entry = some (fa, 0)) (body : d.R.prog[fa]? = some cb) :
-    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args := by
+    ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb args
+      (LiveSupport d.R.lent d.store) := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have ctrl := acts.2
@@ -583,11 +589,12 @@ theorem SeqRun.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : Suspende
     (tr : Joins.Transfer k ((evStep (ctxAt R.tc (R.pr fn) b j)
       (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
         (.call fa actuals ws name false)).1.atHeader k (reboundAt b k)) u)
-    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+    (hag : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
         (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.call fa actuals ws name false)).1 = true) :
     R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
-      ArgumentValues R.tc store (R.rootTy st.frames store) cb args ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args
+      (LiveSupport R.lent store) ∧
       CallSpares R store f.act
         (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests
         (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
@@ -651,11 +658,12 @@ theorem SeqRun.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedF
     (tr : Joins.Transfer k ((evStep (ctxAt R.tc (R.pr fn) b j)
       (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
         (.update p fa actuals ws)).1.atHeader k (reboundAt b k)) u)
-    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+    (hag : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
         (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 = true) :
     R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
-      ArgumentValues R.tc store (R.rootTy st.frames store) cb args ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args
+      (LiveSupport R.lent store) ∧
       CallSpares R store f.act
         (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests
         (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
@@ -705,10 +713,11 @@ private theorem callEntry_of_obligations (row : RowEventsAgreeShared) (others : 
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     ∃ fn j b o fa, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o ∧
       R.nodeOf entry = some (fa, 0) ∧
-      frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
+      frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
         b f.act dests [] o = true ∧
       R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
-        ArgumentValues R.tc store (R.rootTy st.frames store) cb args ∧
+        ArgumentValues R.tc store (R.rootTy st.frames store) cb args
+      (LiveSupport R.lent store) ∧
         CallSpares R store f.act (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests o := by
   obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
     ho, tr, hag⟩ := h.callResume row hp hm hs hr
@@ -742,7 +751,7 @@ theorem callSpares_of_obligations (row : RowEventsAgreeShared) (others : OtherSt
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     ∃ fn j b o fa cb, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o ∧
       R.nodeOf entry = some (fa, 0) ∧ R.prog[fa]? = some cb ∧
-      frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
+      frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
         b f.act dests [] o = true ∧
       CallSpares R store f.act (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests o := by
   obtain ⟨fn, j, b, o, fa, point, body, out, enter, agree, _, cb, callee, _, spares⟩ :=
@@ -759,7 +768,8 @@ theorem callValues_of_obligations (row : RowEventsAgreeShared) (others : OtherSt
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) {fa : Nat} {cb : Body Ty}
     (enter : R.nodeOf entry = some (fa, 0)) (body : R.prog[fa]? = some cb) :
-    ArgumentValues R.tc store (R.rootTy st.frames store) cb args := by
+    ArgumentValues R.tc store (R.rootTy st.frames store) cb args
+      (LiveSupport R.lent store) := by
   obtain ⟨_, _, _, _, _, _, _, _, enter', _, _, _, body', values, _⟩ :=
     callEntry_of_obligations row others selected h hp hm hs hr
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))

@@ -55,7 +55,6 @@ variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
-omit [Code C P] in
 theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
       R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
@@ -83,7 +82,6 @@ theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView R.or
   · obtain ⟨fa, b', t, h1, h2, h3, h4⟩ := typed i d hd
     exact ⟨fa, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) R.order.first hs d t).trans h4⟩
 
-omit [Code C P] in
 /-- A changed point on the frame above a waiting stack preserves its
 call link when it stays in the same function. The link reads only its entry writes.
 A local result can leave the list of pending sites at the same time. -/
@@ -430,9 +428,9 @@ theorem SeqRun.StepFrom.calleeFrame {entry resume : P} {args : List (String × H
     (hfn : R.nodeOf f.point = some (fn, j))
     (hk : R.nodeOf resume = some (fn, k)) (hen : R.nodeOf entry = some (fa, 0))
     (hcb : R.prog[fa]? = some cb) (names : args.map Prod.fst = cb.boundNames)
-    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+    (hag : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] u = true)
-    (hv : ArgumentValues R.tc store (R.rootTy st.frames store) cb args) :
+    (hv : ArgumentValues R.tc store (R.rootTy st.frames store) cb args (LiveSupport R.lent store)) :
     let row := m.afterRow st.id store evs
     let act : ActId := (f.origin, (row.counts f.origin).acts)
     let g : Frame P := { point := entry, act, dests, origin := f.origin }
@@ -461,7 +459,7 @@ theorem SeqRun.StepFrom.callVal (h : R.StepFrom m s st m')
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
       R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
     (head : R.FrameAgreesAt m' (callee :: g :: fs) callee [] [])
-    (caller : frameAgrees R.tc (R.val m' g) m'.store m'.trace (R.rootTy (callee :: g :: fs) m'.store)
+    (caller : frameAgrees R.lent R.tc (R.val m' g) m'.store m'.trace (R.rootTy (callee :: g :: fs) m'.store)
       b g.act callee.dests [] a = true)
     (waits : R.WaitsHeldAt m' g callee) (pending : R.PendingHeld m' g fs callee.dests callee)
     (older : (R.valuedAt m).SuspendedAgree m' (callee :: g :: fs) callee.dests g fs) :
@@ -490,7 +488,7 @@ theorem SeqRun.StepFrom.callBelow {entry resume : P} {args : List (String × Hel
     (hk : R.nodeOf resume = some (fn, k)) (hu : R.stateAt fn k = some u)
     (hen : R.nodeOf entry = some (fa, 0)) {cb : Body Ty} (hcb : R.prog[fa]? = some cb)
     (names : args.map Prod.fst = cb.boundNames)
-    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+    (hag : frameAgrees R.lent R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true) :
     let row := m.afterRow st.id store evs
     let act : ActId := (f.origin, (row.counts f.origin).acts)
@@ -600,7 +598,6 @@ theorem resultTrace {ended : Machine P} {d : Place}
   simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]
   simp
 
-omit [Code C P] in
 /-- An owned value written to a declared binding of the frame `above` leaves
 every older frame in agreement, and discharges the place `d` it is written to
 where the step left that pending (`extra`). None of them can refer into

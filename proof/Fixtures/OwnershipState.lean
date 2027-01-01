@@ -35,7 +35,7 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 2
   let rt := stackRootTy L.prog { node := fun p => some p } st.frames
-  guard (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a)
+  guard (frameAgrees (fun _ => false) cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a)
   guard (targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a)
   let out := node.evs.foldl (fun s e => (evStep c s e).1) a
   let h ← out.holders.find? (·.name == "r")
@@ -50,10 +50,10 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   guard (holes.isEmpty && outsideAct f.act q)
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
-    selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
+    selectedIn (fun _ => false) cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
       (Held.ref q).qualified cells x.after (rt x.after) c.body h &&
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
-  return (heldFits cells x.after holes c.body h.name (.ref q), selected holes, selected [q])
+  return (heldFits (fun _ => false) cells x.after holes c.body h.name (.ref q), selected holes, selected [q])
 
 #eval expectEq "state at binding, shape and selection" ([u 1, .agg false 0 .nil].map fun v =>
     stateBindingChecks (stateAtBinding v))
@@ -121,7 +121,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
   let rt := stackRootTy L.prog { node := fun p => some p } st.frames
-  guard (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
+  guard (frameAgrees (fun _ => false) cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
     targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a)
   let out := node.evs.foldl (fun z e => (evStep c z e).1) a
   let h ← out.holders.find? (·.name == "v")
@@ -138,7 +138,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
       | _ => false)
   let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
   let selected := fun ps => h.targets.any fun l =>
-    selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
+    selectedIn (fun _ => false) cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
       (Held.ref q).qualified cells x.after (rt x.after) c.body h &&
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
   return (selected [], selected [q], holdsFitExcept cells s t q [])
@@ -362,7 +362,7 @@ private def beginReport (l : Lowered) (p : Pt) :
   guard ((premisesHold l || missesOnly l ["callsTyped"]) && (checkRun l).exit == some 0)
   let sources := rowSources c l.prog Sym.own m.store rt f.act (rowStoreBefore l m st f)
     ⟨a, 0, 0, []⟩ node.evs
-  return (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
+  return (frameAgrees (fun _ => false) cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
     targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a,
     sources, realized l m, r.of "realizes", rowFindings cells l [] m st f)
 
@@ -559,7 +559,7 @@ private def stateEntryShape : Option (List (Bool × Bool)) := do
   let b ← l.prog[0]?
   let held ← m.store.root? (.binding f.act "v")
   let outside := m.store.setRoot q.root (some (.owned (storage 1 2 0 [some (u 1), some (u 2)])))
-  return [m.store, outside].map fun s => (agreesIn l (0, 2) (fun _ _ => s), heldFits cells s [] b "v" held)
+  return [m.store, outside].map fun s => (agreesIn l (0, 2) (fun _ _ => s), heldFits (fun _ => false) cells s [] b "v" held)
 
 #eval expectEq "open state on entry to a row inside it, as run and with a slot outside its window"
   stateEntryShape (some [(true, true), (false, false)])

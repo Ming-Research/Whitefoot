@@ -255,10 +255,11 @@ that one of its locations selects (`locHolds`), to places that exist, valid
 by the trace (`refValid`), whose place, or each of whose elements, holds a
 value of the variable's declared referent or element type (`heldFits`).
 Only a begin's row result supplies `waiting`. A waiting machine checks
-ordinary agreement with the state on entry to the node. -/
-def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
+ordinary agreement with the state on entry to the node. The entry's caller
+keeps the objects `lent` (`lentObjects`). -/
+def frameAgrees (lent : ObjId → Bool) (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
-    (waiting : List (String × Place) := []) (backing : Held → Bool := selectorRootsLive store) :
+    (waiting : List (String × Place) := []) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -271,22 +272,23 @@ def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : H
           | some ts =>
             h.targets.any (fun l => locHolds tc val store act l ts held.base) &&
               ts.all store.placeExists && refValid trace (.binding act h.name) &&
-              heldFits tc store (referentHoles waiting h.name holes) b h.name held backing
+              heldFits lent tc store (referentHoles waiting h.name holes) b h.name held
           | none => false)
        | none => false))
 
 /-- What the frame invariant says of a reference variable the state holds
 valid: it holds a reference one of its locations selects, to places that
 exist, valid by the trace, of its declared type's shape. -/
-theorem holder_of_frameAgrees {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
+theorem holder_of_frameAgrees {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {store : Store}
+    {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
-    {h : Holder Ty} {backing : Held → Bool}
-    (hag : frameAgrees tc val store trace rootTy b act holes releasing a [] backing = true) (hm : h ∈ a.holders)
+    {h : Holder Ty}
+    (hag : frameAgrees lent tc val store trace rootTy b act holes releasing a = true) (hm : h ∈ a.holders)
     (hv : h.invalid = none) :
     ∃ held ts, store.root? (.binding act h.name) = some held ∧ held.targets = some ts ∧
       h.targets.any (fun l => locHolds tc val store act l ts held.base) = true ∧
       ts.all store.placeExists = true ∧ refValid trace (.binding act h.name) = true ∧
-      heldFits tc store holes b h.name held backing = true := by
+      heldFits lent tc store holes b h.name held = true := by
   unfold frameAgrees at hag
   simp only [Bool.and_eq_true, List.all_eq_true] at hag
   have hx := hag.2 h hm
@@ -837,24 +839,24 @@ they and a range's base lie outside the activation, they hold values of its
 type's shape but at the places `holes` (`heldFits`). Within the activation a
 row may write part of such a value before the rest [OP-10], so the shape is
 asked of what the row leaves alone (`RowHeldFit`). -/
-def selectedIn (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : History) (rootTy : Root → Option Ty)
-    (b : Body Ty) (act : ActId) (holes : List Place) (h : Holder Ty) (w : RowSelection Ty) : Bool :=
+def selectedIn (lent : ObjId → Bool) (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : History)
+    (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes : List Place) (h : Holder Ty) (w : RowSelection Ty) : Bool :=
   decide (s.root? (.binding act h.name) = some w.held) && decide (w.held.targets = some w.targets) &&
     decide (w.loc ∈ h.targets) && locHolds tc val s act w.loc w.targets w.held.base &&
     w.targets.all s.placeExists && refValid trace (.binding act h.name) && holderTyped tc s rootTy b act h &&
     (!(w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) ||
-      heldFits tc s holes b h.name w.held)
+      heldFits lent tc s holes b h.name w.held)
 
 /-- The clauses `selectedIn` holds. -/
-theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
+theorem selectedIn_iff {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes : List Place} {h : Holder Ty}
     {w : RowSelection Ty} :
-    selectedIn tc val s trace rootTy b act holes h w = true ↔
+    selectedIn lent tc val s trace rootTy b act holes h w = true ↔
       s.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧ w.loc ∈ h.targets ∧
         locHolds tc val s act w.loc w.targets w.held.base = true ∧ w.targets.all s.placeExists = true ∧
         refValid trace (.binding act h.name) = true ∧ holderTyped tc s rootTy b act h = true ∧
         ((w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) = true →
-          heldFits tc s holes b h.name w.held = true) := by
+          heldFits lent tc s holes b h.name w.held = true) := by
   unfold selectedIn
   constructor
   · intro hs
@@ -954,7 +956,7 @@ on entry to its node (`frameAgrees`), but at the places `holes` and
 def FrameAgreesAt (R : SeqRun C P Ty) (m : Machine P) (frames : List (Frame P)) (f : Frame P)
     (holes releasing : List Place) : Prop :=
   ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy frames m.store) b f.act holes releasing a = true
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy frames m.store) b f.act holes releasing a = true
 
 /-- Frame `g` of `m` waits on the call that runs frame `above`, and what
 `above` may write is covered, avoids dead bindings and respects the result
@@ -1515,11 +1517,12 @@ another that carries it (`CapturesCarried`): a variable the state holds valid
 that may be rebound has a location that selects what it holds under the
 first, so under the second, and every other variable's locations name symbols
 whose values the second keeps. -/
-theorem frameAgrees_of_carried {tc : TypeCells Ty} {v w : Valuation} {store : Store} {trace : History}
+theorem frameAgrees_of_carried {lent : ObjId → Bool} {tc : TypeCells Ty} {v w : Valuation} {store : Store}
+    {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
     {rb : List String} (hc : CapturesCarried tc rb a v w store act)
-    (h : frameAgrees tc v store trace rootTy b act holes releasing a = true) :
-    frameAgrees tc w store trace rootTy b act holes releasing a = true := by
+    (h : frameAgrees lent tc v store trace rootTy b act holes releasing a = true) :
+    frameAgrees lent tc w store trace rootTy b act holes releasing a = true := by
   unfold frameAgrees at h ⊢
   simp only [Bool.and_eq_true] at h ⊢
   refine ⟨h.1, List.all_eq_true.mpr ?_⟩
@@ -1568,8 +1571,8 @@ theorem frameAgrees_of_capturesKept {R : SeqRun C P Ty}
     (hfr : st'.frames = g' :: rest) (hact : g'.act = g.act) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (hn : R.nodeOf g'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
     {trace : History} {rootTy : Root → Option Ty} {holes releasing : List Place}
-    (h : frameAgrees R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
-    frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true := by
+    (h : frameAgrees R.lent R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
+    frameAgrees R.lent R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true := by
   rcases (capturesKept_step m m' s hreal t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr with
     ⟨_, same⟩ | carried
   · rw [same]
@@ -1655,9 +1658,9 @@ def RowEventsAgree : Prop :=
     R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → b.nodes[j]? = some node →
     R.stateAt fn j = some a → R.outAt fn j = some o →
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
     R.result m st f = .ok store evs ctl →
-    frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
+    frameAgrees R.lent R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
       ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
 
 /-- Block D: `RowEventsAgree` with the running frame's map of what its target
@@ -1676,11 +1679,11 @@ def RowEventsAgreeShared : Prop :=
     R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → b.nodes[j]? = some node →
     R.stateAt fn j = some a → R.outAt fn j = some o →
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
     (∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a) →
     R.AgreedRun m →
     R.result m st f = .ok store evs ctl →
-    frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
+    frameAgrees R.lent R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
       ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
 
 /-- `RowEventsAgree` from its form with the map of target identities and the
@@ -1792,7 +1795,7 @@ structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun 
     m.store.root? (.binding f.act (entryName x)) = some v →
     (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors → q.root = .state o →
     b.stateApart f.act m.store o = true
-  agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
+  agrees : frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
   contents : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix st.reach start m.store row s es →
@@ -1841,7 +1844,7 @@ conclusion. -/
 structure StepRowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends StepRow C P Ty where
   reached : R.Reached m
   runs := reached.bare
-  agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
+  agrees : frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
 
@@ -2008,7 +2011,7 @@ leaves alone. The shape of the rest is asked at the row's end
 the row initializes a binding live on exit. -/
 def RowSelected (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List RowEvent)
     (w : RowSelection Ty) : Prop :=
-  selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
+  selectedIn d.R.lent d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
     (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) h w = true ∧
   w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true ∧
   w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true
@@ -2025,7 +2028,7 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
     (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-      heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
+      heldFits d.R.lent d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
     (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true)
     (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
     RowSelected d h s es w :=
@@ -2057,7 +2060,7 @@ theorem typed (hs : RowSelected d h s es w) :
 
 theorem fits (hs : RowSelected d h s es w)
     (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
-    heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
+    heldFits d.R.lent d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.2 ho
 
 end RowSelected
@@ -2074,14 +2077,14 @@ structure RowFrozen (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List R
   existsAt : (held.targets.getD []).all s.placeExists = true
   valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true
   typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true
-  fits : heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name held = true
+  fits : heldFits d.R.lent d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name held = true
 
 /-- What a valid reference variable selects at a boundary of a row, in a frozen
 object's value or outside: a location selects it (`selectedIn`), and outside
 every frozen value its final selection and its location's walk are typed. -/
 def RowHolds (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List RowEvent)
     (w : RowSelection Ty) : Prop :=
-  selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
+  selectedIn d.R.lent d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
     (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) h w = true ∧
   (w.held.intoFrozen = true ∧ d.b.isRef h.name = true ∨
     w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true ∧
@@ -2121,7 +2124,7 @@ theorem typed (hs : RowHolds d h s es w) :
 
 theorem fits (hs : RowHolds d h s es w)
     (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
-    heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
+    heldFits d.R.lent d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.2 ho
 
 /-- A reference into a frozen value that a location selects. -/
@@ -2183,7 +2186,7 @@ backing each of that selection's key sets [PRE-1]. -/
 def RowSelectorRootsKept : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
     (h : Holder Ty) (w : RowSelection Ty), x.Keeps h w →
-    selectorRootsLive x.before w.held = true → selectorRootsLive x.after w.held = true
+    selectorRootsLive d.R.lent x.before w.held = true → selectorRootsLive d.R.lent x.after w.held = true
 
 /-- The static access the access matches, by the witnesses of
 `RowAccess.Matched`, has a location that is a cover of a target identity one
@@ -2206,9 +2209,9 @@ end
 /-- A reference whose selection fits on entry still fits when places are
 exempted, including a pending destination [REF-4, WIN-1, OP-12]. -/
 def HeldFitsWithHoles : Prop :=
-  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (s : Store) (holes : List Place)
+  ∀ (Ty : Type) [DecidableEq Ty] (lent : ObjId → Bool) (tc : TypeCells Ty) (s : Store) (holes : List Place)
     (b : Body Ty) (x : String) (v : Held),
-    heldFits tc s [] b x v = true → heldFits tc s holes b x v = true
+    heldFits lent tc s [] b x v = true → heldFits lent tc s holes b x v = true
 
 /-! ### Part 4a (#921), the facts the row establishes
 
@@ -2308,7 +2311,7 @@ def FormedPlacesPresentAt (d : RowContext C P Ty) (x : RowAccess d.toRowRun) : P
     ts.all x.before.borrowedThere = true ∧
     (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
     ((ts.all (outsideAct d.f.act) && support.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-      heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
+      heldFits d.R.lent d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
         d.b name held = true)
 
 end
@@ -2397,7 +2400,7 @@ def EdgeKeepsSharing : Prop :=
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
     R.stateAt fn k = some a → CapturesCarried R.tc (reboundAt b k) a val val' store act →
-    frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
+    frameAgrees R.lent R.tc val store trace rootTy b act holes releasing o = true →
     HeaderLayouts R.tc b (reboundAt b k) a val' store rootTy act →
     targetsShared R.tc val store rootTy b act G o = true →
     ∃ G', targetsShared R.tc val' store rootTy b act G' a = true
@@ -2624,7 +2627,7 @@ def SharedTargetsApart : Prop :=
     (∀ q, R.pr fn j q = true → q.answerHolds R.tc (R.val m f) store f.act = true) →
     (∀ u v, R.pr fn j (.apart u v) = true →
       apartGround R.tc (R.pr fn j) b (R.val m f) store f.act u v = true) →
-    frameAgrees R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
+    frameAgrees R.lent R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
     targetsShared R.tc (R.val m f) store rootTy b f.act G a = true →
     stepsTyped R.tc b p = true → layoutTyped R.tc b p = true →
     .deref ∉ (writtenSteps (ctxAt R.tc (R.pr fn) b j) p).2 →
@@ -3230,7 +3233,7 @@ def RowHeldFit : Prop :=
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
     RowHolds d.toRowRun h d.store d.events w →
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
-    heldFits d.R.tc d.store (referentHoles (d.ctl.waitingBinder d.node) h.name d.ctl.pendingDest)
+    heldFits d.R.lent d.R.tc d.store (referentHoles (d.ctl.waitingBinder d.node) h.name d.ctl.pendingDest)
       d.b h.name w.held = true
 
 /-- At each event boundary of the row, each place of `rowEntryTargets`
@@ -3264,8 +3267,8 @@ def RowBoundarySelected : Prop :=
             slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true) ∧
           (∀ q ∈ w.targets, outsideAct d.f.act q = true → ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
             q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true) ∧
-          selectorRootsLive s w.held = true ∧
-          (w.held.intoFrozen = true → heldFits d.R.tc s [] d.b h.name w.held = true)
+          selectorRootsLive d.R.lent s w.held = true ∧
+          (w.held.intoFrozen = true → heldFits d.R.lent d.R.tc s [] d.b h.name w.held = true)
 
 /-- At a row's end, the declared type the stack gives an object whose state
 the statement open on entry holds (`rootTy`) is the declared type of each of
@@ -3318,8 +3321,8 @@ def EdgeKeepsAgreement : Prop :=
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →
     R.stateAt fn k = some a → CapturesCarried R.tc (reboundAt b k) a val val' store act →
-    frameAgrees R.tc val store trace rootTy b act holes releasing o = true →
-    frameAgrees R.tc val' store trace rootTy b act holes releasing a = true
+    frameAgrees R.lent R.tc val store trace rootTy b act holes releasing o = true →
+    frameAgrees R.lent R.tc val' store trace rootTy b act holes releasing a = true
 
 /-- At a cut just above `f`, older bindings cannot name its activation.
 This includes entry copies and the base of an empty range. The result for an older caller is saved in the callee, so
@@ -3469,7 +3472,7 @@ def WritesUnderRow : Prop :=
     (evs : List RowEvent) (ctl : Control P),
     R.Reached m → R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.prog[fn]? = some b → R.stateAt fn j = some a →
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
     R.result m st f = .ok store evs ctl →
     ∀ acc ∈ RowEvent.accesses evs, acc.writes = true → OutsideActivation f.act acc.place →
       ∃ e ∈ b.row, e.cat = .writes ∧

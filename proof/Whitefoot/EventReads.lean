@@ -67,6 +67,7 @@ structure RowSite (P T : Type) where
   input : AState T
   val : Valuation
   entry : Store
+  lent : ObjId → Bool
   history : History
   runs : String → Option Bool
 
@@ -93,7 +94,7 @@ structure Entered : Prop where
   body : d.prog[d.fn]? = some d.b
   atNode : nodeAt? d.tc d.prog d.pr d.fn d.j = some (d.context, d.input, d.node)
   constants : constantsHeld d.tc d.prog d.entry = true
-  agrees : frameAgrees d.tc d.val d.entry d.history (d.types d.entry) d.b d.f.act [] [] d.input = true
+  agrees : frameAgrees d.lent d.tc d.val d.entry d.history (d.types d.entry) d.b d.f.act [] [] d.input = true
   shared : ∃ G, frameShared d.tc d.val d.entry (d.types d.entry) d.b d.f.act G d.input
 
 /-- What the judgment's answers at the node mean in the store the row starts
@@ -145,12 +146,12 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
   opened : ∀ l ∈ d.b.openState d.j d.entry d.f.act, ∃ t o, l = ⟨.state o, []⟩ ∧
     d.types s l.root = some t ∧ holdsFitExcept d.tc s t l [] = true
   held : ∀ h ∈ (d.after pre).holders, h.invalid = none → (∃ w : RowSelection T,
-    selectedIn d.tc d.val s trace (d.types s) d.b d.f.act (rowEntryTargets d.entry d.b d.f.act d.j) h w = true ∧
+    selectedIn d.lent d.tc d.val s trace (d.types s) d.b d.f.act (rowEntryTargets d.entry d.b d.f.act d.j) h w = true ∧
     w.held.qualified d.tc s (d.types s) d.b h = true ∧
-    w.loc.knownTyped d.tc d.val s (d.types s) d.f.act = true ∧ selectorRootsLive s w.held = true) ∨
+    w.loc.knownTyped d.tc d.val s (d.types s) d.f.act = true ∧ selectorRootsLive d.lent s w.held = true) ∨
     ∃ held, s.root? (.binding d.f.act h.name) = some held ∧ held.intoFrozen = true ∧ d.b.isRef h.name = true ∧
       (∀ q ∈ held.targets.getD [], q.root.isFrozen = true ∧ s.placeExists q = true) ∧
-      heldFits d.tc s [] d.b h.name held = true ∧ selectorRootsLive s held = true
+      heldFits d.lent d.tc s [] d.b h.name held = true ∧ selectorRootsLive d.lent s held = true
   shared : ∃ G, targetsShared d.tc d.val s (d.types s) d.b d.f.act G (d.after pre) = true
   params : ∀ x, rootSel s d.f.act (.refParam x) = rootSel d.entry d.f.act (.refParam x)
   wellFormed : heldWellFormed s d.f.act = true

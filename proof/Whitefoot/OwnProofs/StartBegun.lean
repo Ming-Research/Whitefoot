@@ -71,7 +71,7 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
   rw [store] at apart
   have values : ArgumentValues R.tc (before (P := P) R.code)
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) b
-      (Code.entryStart (P := P) R.code).args := by
+      (Code.entryStart (P := P) R.code).args (LiveSupport R.lent (before (P := P) R.code)) := by
     refine ArgumentValues.unbind (act := (Code.entryStart (P := P) R.code).act) ?_
       fun x v arg q hq y => outside R.code arg hq y
     rw [← store]

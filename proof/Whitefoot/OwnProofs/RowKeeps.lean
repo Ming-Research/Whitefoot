@@ -322,12 +322,12 @@ EFF-5]. -/
 private theorem entry_keys_keptWith {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
     (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior')
     (backing : Store → String → Held → Prop)
-    (keys : EntryKeySetsHeld d s (backing s))
+    (keys : PassedKeysHeld d s (backing s))
     (move : ∀ x (e : Held), (∀ q ∈ e.selectors, selectorBacked (s.get? q) = true → selectorBacked (u.get? q) = true) →
       (∀ q ∈ e.selectors, q.root.isFrozen = false → ∀ o, s.get? q = some (.owned (.handle o)) →
         u.get? q = some (.owned (.handle o))) →
       Anchors.ValuesKept s u → backing s x e → backing u x e) :
-    EntryKeySetsHeld d u (backing u) := by
+    PassedKeysHeld d u (backing u) := by
   obtain ⟨_, shared⟩ := d.shared
   have fixed {pre1 : List (Ev Ty)} {v : Store} {prior1 : List RowEvent} (c : d.boundary pre1 v prior1) :
       (∀ name, v.root? (.binding d.f.act (entryName name)) =
@@ -368,12 +368,15 @@ private theorem entry_keys_keptWith {pre' : List (Ev Ty)} {u : Store} {prior' : 
 theorem entry_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
     (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : EntryKeySetsHeld d s) :
     EntryKeySetsHeld d u := by
-  exact entry_keys_keptWith cut cut' (fun v _ e => selectorRootsLive v e = true) keys
-    (fun _ _ => Anchors.live_moved)
+  obtain ⟨_, pathS, _⟩ := cut.2.2
+  obtain ⟨_, pathU, _⟩ := cut'.2.2
+  exact ⟨entry_keys_keptWith cut cut' (fun v _ e => selectorRootsLive d.R.lent v e = true) keys.keys
+    (fun _ _ => Anchors.live_moved),
+    keys.closed.same (RowEdit.frozen_root ((RowEdit.prefix_frozen pathU).trans (RowEdit.prefix_frozen pathS).symm))⟩
 
 theorem saved_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEvent}
-    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : EntryKeySetsHeld d s (SavedBacking d.b s)) :
-    EntryKeySetsHeld d u (SavedBacking d.b u) := by
+    (cut : d.boundary pre s prior) (cut' : d.boundary pre' u prior') (keys : PassedKeysHeld d s (SavedBacking d.b s)) :
+    PassedKeysHeld d u (SavedBacking d.b u) := by
   exact entry_keys_keptWith cut cut' (SavedBacking d.b) keys
     (fun _ _ keep _ _ old q mem demand => keep q mem (old q mem demand))
 

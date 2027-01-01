@@ -164,7 +164,7 @@ private def afterCall (v : Held) (after : List EvKind) : Bool :=
 -- A sibling's allocation cannot establish that the selecting set is live.
 private def nestedSelector (v : Owned) :=
   let s := initial.setRoot first.root (some (.owned (.agg false 0 (.full v (.full keySetSample .nil)))))
-  selectorRootsLive s (emptyView (first.below [0]))
+  selectorRootsLive (fun _ => false) s (emptyView (first.below [0]))
 
 #guard nestedSelector keySetSample
 #guard !nestedSelector .unit

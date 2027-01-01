@@ -145,7 +145,7 @@ theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fr
     d.R.AllAgree m' ∧ m'.store = d.store ∧
       m'.strand? d.strand =
         some (HostCalls.waiting d.st d.f callers (d.m.counts d.f.origin).hostCalls dest writes n none) ∧
-      frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [dest] []
+      frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act [dest] []
         d.output = true := by
   have after := after_row d rowEventsAgreeShared
   have below := waits_after_row d frames waits
@@ -177,7 +177,7 @@ theorem waiting_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fr
       some (HostCalls.waiting d.st d.f callers (d.m.counts d.f.origin).hostCalls dest writes n none) := by
     rw [found]
     simp only [HostCalls.waiting, Machine.afterRow_counts]
-  have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+  have top : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       [dest] [] d.output = true := by
     rw [stored]
     exact ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after

@@ -106,7 +106,7 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
         ∀ e ∈ evs, ConsumeKeeps.CompletionKind e.kind := by
       rw [eq]
       exact ext.trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
-    have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+    have top : frameAgrees d.R.lent d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
         [] [] d.output = true := by
       rw [store]
       refine ConsumeKeeps.frameAgrees_kept (fun _ hq => hq) (fun g mem valid held ts root => ?_) after
@@ -187,13 +187,14 @@ theorem referentHoles_apart {ws : List (String × Place)} {name : String} {holes
 /-- A frame that agrees with a state in which some names were bound as references
 agrees with the state before, where that held no valid reference of those
 names. -/
-theorem frameAgrees_unbound {tc : TypeCells Ty} {val : Valuation} {store : Store} {trace : History}
+theorem frameAgrees_unbound {lent : ObjId → Bool} {tc : TypeCells Ty} {val : Valuation} {store : Store}
+    {trace : History}
     {rootTy : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a a' : AState Ty}
     {ws : List (String × Place)} (live : a'.live = a.live)
     (still : ∀ g ∈ a.holders, g.invalid = none → g ∈ a'.holders)
     (fresh : ∀ g ∈ a.holders, g.invalid = none → ∀ w ∈ ws, w.1 ≠ g.name)
-    (h : frameAgrees tc val store trace rootTy b act holes releasing a' ws = true) :
-    frameAgrees tc val store trace rootTy b act holes releasing a = true := by
+    (h : frameAgrees lent tc val store trace rootTy b act holes releasing a' ws = true) :
+    frameAgrees lent tc val store trace rootTy b act holes releasing a = true := by
   unfold frameAgrees at h ⊢
   simp only [Bool.and_eq_true] at h ⊢
   obtain ⟨⟨⟨fit, owners⟩, ⟨rows, typed⟩, formed⟩, held⟩ := h

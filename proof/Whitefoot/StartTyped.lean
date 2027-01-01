@@ -117,23 +117,6 @@ theorem StartTyped.callerPlain {tc : TypeCells Ty} {entry : Option (Body Ty)}
   obtain ⟨⟨y, v⟩, held, rfl⟩ := List.mem_map.mp mem
   exact (typed.caller y v held).2.2
 
-/-- The places the `writes` entries of body `b`'s row select through the
-arguments of the start, as `writeEntryPlaces` reads them in a store. -/
-def startWrites (b : Body Ty) (start : EntryStart) : List Place :=
-  b.row.flatMap fun e =>
-    if e.cat == .writes then heldRowPlaces e.path (start.args.lookup e.path.param) else []
-
-/-- A handle of object `o` that no write to a place of `written` ends and the
-entry does not own: one in a binding of the entry's caller, under none of
-those places, or one in the value of a frozen object that such a handle
-keeps, since nothing that value holds changes [SHARE-1]. -/
-inductive HandleKept (start : EntryStart) (written : List Place) : ObjId → Prop where
-  | caller {x : String} {v : Owned} {path : Path} {o : ObjId} : (x, v) ∈ start.caller →
-      v.at? path = some (.handle o) → (∀ w ∈ written, w.covers ⟨.binding ([], 0) x, path⟩ = false) →
-      HandleKept start written o
-  | frozen {i : Nat} {z : StartObject} {o : ObjId} : HandleKept start written ([], i) →
-      start.objects[i]? = some z → z.kind = .frozen → o ∈ z.value.handles → HandleKept start written o
-
 /-- Each frozen object that a reference argument reaches keeps the handle its
 caller formed the reference through. A reference into a frozen object is
 valid only while that handle's place is neither consumed nor overwritten

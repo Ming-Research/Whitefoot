@@ -2623,7 +2623,7 @@ def entryUpdateWindow : Option (Bool × Bool) := do
   guard (m.store.get? (w.below (Layout.slotPath 0))).isSome
   let shorter ← m.store.put (w.below [Layout.len]) (some (.owned (u 0)))
   let agrees := fun (st : Store) =>
-    frameAgrees cells (valOf [] g.act) st m.trace (frameTypes L [g] st) c.body g.act [] [] a
+    frameAgrees (fun _ => false) cells (valOf [] g.act) st m.trace (frameTypes L [g] st) c.body g.act [] [] a
   return (agrees m.store, agrees shorter)
 
 #guard premisesHold entryUpdateSlot

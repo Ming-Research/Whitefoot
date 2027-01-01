@@ -549,7 +549,8 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
   rw [got] at ok
   let d : RowSite P T :=
     { tc := R.tc, pr := R.pr, prog := R.prog, nodeOf := R.nodeOf, frames := st.frames, f, fn, j, b, node := node',
-      input := a, val := R.val m f, entry := m.store, history := m.trace, runs := fun _ => none }
+      input := a, val := R.val m f, entry := m.store, history := m.trace, runs := fun _ => none,
+      lent := R.lent }
   rw [← frames] at held
   exact ⟨d, rfl, rfl,
     { bodies := judged reached named

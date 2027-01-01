@@ -267,7 +267,7 @@ theorem _root_.Kernel.HostWrites.Level.arrives {N : Machine P} {L : List Place} 
   constructor
   · rw [after]
     refine ⟨⟨fn, j, b, a, point, body, state, ?_⟩, ?_⟩
-    · suffices old : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy (f :: callers) m'.store) b f.act L []
+    · suffices old : frameAgrees R.lent R.tc (R.val m f) m'.store m'.trace (R.rootTy (f :: callers) m'.store) b f.act L []
           a = true by
         rcases (kept f (by rw [before]; exact List.mem_cons_self)).1 callers after with ⟨_, same⟩ | carried
         · rw [same]

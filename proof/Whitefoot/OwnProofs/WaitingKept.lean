@@ -923,7 +923,7 @@ theorem holds_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store
 theorem carries (left : ∀ q ∈ L, Left d q)
     (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
+    (old : frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
     Carries (limits d) d.R.tc (d.R.val d.m g) (startTy d.toRowContext.toInput) (d.R.rootTy d.st.frames d.store) d.m.store d.store
       d.m.trace (d.m.afterRow d.strand d.store d.events).trace b g.act a L (d.ctl.pendingDest ++ L) := by
   have after := fun (z : Holder Ty) (mem : z ∈ a.holders) (valid : z.invalid = none) => h.holds_after share mem valid
@@ -991,8 +991,8 @@ later. -/
 theorem agrees (left : ∀ q ∈ L, Left d q)
     (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a)
     (nd : (d.store.roots.map (·.1)).Nodup)
-    (old : frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
-    frameAgrees d.R.tc (d.R.val d.m g) d.store (d.m.afterRow d.strand d.store d.events).trace
+    (old : frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true) :
+    frameAgrees d.R.lent d.R.tc (d.R.val d.m g) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) b g.act (d.ctl.pendingDest ++ L) [] a = true :=
   (h.carries left share nd old).agrees old
 

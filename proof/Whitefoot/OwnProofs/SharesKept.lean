@@ -587,7 +587,7 @@ release. -/
 theorem agrees_top (agree : R.AllAgree m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
-    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+    frameAgrees R.lent R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
       R.SuspendedAgree m st.frames [] f callers := by
   have all := agree.2 run.2.1 s st run.2.2.1
   rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, hfr] at all

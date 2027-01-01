@@ -169,13 +169,12 @@ structure Level (R : SeqRun C P Ty) (T : Frames P Ty) (N : Machine P) (L : List 
   recorded : ∀ r w ts, N.store.root? r = some w → w.targets = some ts →
     ∃ i, lastBind N.trace r = some (i, ts, w.support)
   rests : Rests R T N.store
-  top : frameAgrees R.tc (T.v T.f) N.store N.trace (R.rootTy T.all N.store) T.b T.f.act L [] T.a = true
+  top : frameAgrees R.lent R.tc (T.v T.f) N.store N.trace (R.rootTy T.all N.store) T.b T.f.act L [] T.a = true
   low : (T.held R).SuspendedAgree N T.all L T.f T.callers
   fits : StackStatesFit R T.types N.store T.all T.objects L
   lent : T.top → ∀ x t, R.nodeOf.callerTy (callerRoot x) = some t →
     holdsFitExcept R.tc N.store t ⟨callerRoot x, []⟩ (L ++ T.all.flatMap (·.dests)) = true
 
-omit [Code C P] in
 /-- A step that keeps the store and what each reference's validity reads keeps
 every frame's agreement. -/
 theorem Level.still (old : Level R T N L) (store : N'.store = N.store) (record : N'.record = true)
@@ -200,7 +199,6 @@ theorem Level.still (old : Level R T N L) (store : N'.store = N.store) (record :
     rw [store]
     exact old.lent
 
-omit [Code C P] in
 theorem Level.inert (old : Level R T N L) (store : N'.store = N.store) (record : N'.record = true)
     (events : ∃ evs : List Event, N'.trace = N.trace ++ evs.toArray ∧ ∀ e ∈ evs, ConsumeKeeps.InertKind e.kind) :
     Level R T N' L := by
@@ -209,7 +207,6 @@ theorem Level.inert (old : Level R T N L) (store : N'.store = N.store) (record :
   rw [trace]
   exact lastBind_inert r evs _ inert
 
-omit [Code C P] in
 theorem Level.emit (old : Level R T N L) (s : StrandId) {k : EvKind} (inert : ConsumeKeeps.InertKind k) :
     Level R T (N.emit s [k]) L := by
   obtain ⟨evs, trace, kinds⟩ := OtherSteps.emit_appends N s [k]
@@ -218,13 +215,11 @@ theorem Level.emit (old : Level R T N L) (s : StrandId) {k : EvKind} (inert : Co
   rw [List.mem_singleton.mp (kinds x hx)]
   exact inert
 
-omit [Code C P] in
 theorem Level.mark (old : Level R T N L) (n : Nat) : Level R T (N.markHost n) L :=
   old.still rfl old.record (HostCalls.lastBind_kinds (HostCalls.mark_kinds N n)) fun r ref => by
     rw [refValid_kinds (HostCalls.mark_kinds N n) (HostCalls.mark_strand N n) r]
     exact ref
 
-omit [Code C P] in
 /-- The frames keep the storage of the entry's caller but at the places left
 open. -/
 theorem Level.lends (level : Level R T N L) {u : Store} (store : u = N.store) {root : Prop} (top : root → T.top) :
@@ -242,7 +237,6 @@ theorem law_of : LawfulCells R.tc := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
   exact law
 
-omit [Code C P] in
 /-- The value is written as the result of a call is. -/
 theorem written (law : LawfulCells R.tc) (at' : Level R T N L) (place : Lands R T N.store q ty)
     (fit : fitsTy R.tc ty v = true) (ok : lifecycleWrite N s h q (.owned v) = .ok N') :
