@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.HostCuts
 public import Whitefoot.DescribeProof.HostDelivery
 public import Whitefoot.DescribeProof.HostTargets
 public import Whitefoot.DescribeProof.ReferentVersions.Remaining
+public import Whitefoot.DescribeProof.Returns.AfterReads
 public import Whitefoot.DescribeProof.Returns.LiveNames
 public import Whitefoot.DescribeProof.Returns.NamedWrites
 public import Whitefoot.DescribeProof.Returns.WholeWrites
@@ -255,6 +256,161 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
     exact operand.selected content (List.mem_filter.mp chosen).1 (List.mem_filter.mp chosen).2
   · exact Or.inr (attr forced fields)
 
+/-- Resolve each whole host write at argument evaluation, independently
+of the production of the answer or the resumption of the caller. -/
+theorem resolved_host_writes (h : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (led : EveryDescribed CallLed)
+    (selects : EveryDescribed SelectsReferences)
+    {m : Machine SourcePt} {f : Frame SourcePt}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    (five : (SPt.of g.point).phase ≠ 5)
+    (arguments : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    {sig : EntrySig (R.setting src)}
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (captures : EntryArguments.Captures sig a1.store params)
+    (given : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll pre) info v params)
+    (well : (st.applyAll pre).WellFormed = true)
+    (whole : ∀ w ∈ (R.setting src).rowWrites info.callee, w.2 = { path := [] })
+    (resolve : HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs
+      info a1 out params) :
+    let state := st.applyAll pre
+    ∀ v, out v → CoversUnder (R.setting src) state a1 v →
+      ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
+        rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps := by
+  intro state
+  have formed := (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
+  intro v hv cov x hx
+  obtain ⟨e, he, region, listed, act, r, ref, canon, typed, value,
+      target, ty, p, refers, only, selected, content, type, cap, _, _, current⟩ :=
+    target_at_host h free covered led selects so row at_ five well hv cov passed
+      (given v hv cov) captures arguments hx
+  refine ⟨target, _, only, resolve_whole h.laws formed whole hx cov only selected content type cap ?_⟩
+  intro a here bareRow indirect
+  obtain ⟨named, formalCuts⟩ := resolve v hv cov e he region listed x act r ref target only indirect
+  have live := host_live h free covered so row at_ hv cov arguments e.name r e.held e.ty ty ref
+    (by rw [← canon]; exact value) (by rw [← canon]; exact typed) refers
+  have call := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
+  have fromStart : HostNameStart st pre (R.reading src made earlier s g) inputs →
+      SavedPlaces.NamedValue state v a1 (state.canon r) := by
+    rintro ⟨madeNames, ok, startNames⟩
+    have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
+    have entry := HeldReferences.point_entry know _ _ at_.state
+    exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 startNames at_.taken hv cov live
+  have locations := fun nonempty => Returns.named_write (a := a1) h.laws well formed listed act ref
+    typed refers value only (fromStart (named nonempty))
+  have within : (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] →
+      heldWithin (R.setting src) state v target x.1 = true := by
+    intro _
+    by_cases empty : heldPlaces e.held = []
+    · exact within_empty (Returns.written_ordinary formed hx only) selected content empty
+    exact (locations empty).2
+  have locs : ∀ q ∈ heldPlaces e.held,
+      (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] := by
+    intro q mem empty
+    obtain ⟨d, hd, sameRoot, _⟩ := (locations (List.ne_nil_of_mem mem)).1 q mem
+    have canonX := Growing.canon_of_has well (has_of_tyOf typed)
+    have member : d ∈ (state.writeSource (state.locationsOf target) target.root x.1).locs := by
+      simp only [State.writeSource, List.mem_filter]
+      rw [show state.canon x.1 = x.1 from canonX]
+      exact ⟨hd, beq_iff_eq.mpr sameRoot⟩
+    rw [empty] at member
+    cases member
+  cases formal : state.formal? target.root with
+  | none =>
+    refine Returns.whole_ordinary h.laws cov bareRow formal selected content cap here ?_ within
+    exact fun _ => locs
+  | some d =>
+    obtain ⟨rows, alive, atFormals, tracked, cuts⟩ := formalCuts d formal
+    obtain ⟨ver, rootTy, held, root, entryTy, capture, version⟩ := atFormals target.root d formal
+    obtain ⟨base, place, agreement⟩ := cov.2.2.2.1 (target.root, ver) (mem_of_lookup _ root)
+    dsimp only at agreement
+    unfold RootAgreement at agreement
+    rw [formal] at agreement
+    obtain ⟨h0, ty0, parts⟩ := Iterations.formalParts_of h.laws agreement
+    have sameCapture : h0 = held := Option.some.inj (parts.capture.symm.trans capture)
+    have sameType : ty0 = rootTy := Option.some.inj (parts.entryTy.symm.trans entryTy)
+    subst h0
+    subst ty0
+    have saved := ReferentVersions.captured h.laws cov formal root
+      (parameter_root (CallWriteApart.formed_roots formed) formal root) capture
+    obtain ⟨stored, contents, _⟩ := current d held rootTy formal saved
+      (by rw [root, Option.bind_some]; exact parts.verTy)
+    have loc : v.place target.root = some base := by rw [cov.2.1]; exact place
+    have below : ∀ q ∈ heldPlaces e.held, ∃ path, BelowCut rows d held q path := by
+      intro q mem
+      obtain ⟨_, _, _, placed⟩ := (locations (List.ne_nil_of_mem mem)).1 q mem
+      exact cuts held saved q mem placed
+    exact Returns.whole_formal (a := a1) (t := target) h.laws bareRow formal root loc capture parts.held
+      contents version (tracked_of_places tracked below) content cap here
+      locs within below
+
+/-- Compare an arbitrary host replay. Only the nonempty case needs
+the ordered targets. The ending bindings may differ from the ones that
+gave the actual arguments. -/
+theorem host_apart_after (h : DescribePremises w permits src env start received)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (frames : FramesAgree) (reachRows : ParametersReachStorage) (led : EveryDescribed CallLed)
+    (selects : EveryDescribed SelectsReferences)
+    {m : Machine SourcePt} {f : Frame SourcePt}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.host fn args waits dest writes next))
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    (five : (SPt.of g.point).phase ≠ 5)
+    (arguments : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (captures : EntryArguments.Captures sig a1.store params)
+    (given : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll pre) info v params)
+    (declared : R.declaration src fn = some (sig, ty, written))
+    (callee : info.callee = sig.fn)
+    (whole : ∀ w ∈ (R.setting src).rowWrites info.callee, w.2 = { path := [] })
+    (places : writes = ((R.setting src).rowWrites info.callee).flatMap fun p => selectedBy params p.1)
+    (resolve : (R.setting src).rowWrites info.callee ≠ [] →
+      HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs info a1 out params)
+    {v : SValuation} (hv : out v) (cov : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    {a2 : ArrivalAt (R.setting src)} {ending : List (RootEntry (R.setting src).toRelSetting)} :
+    let state := st.applyAll pre
+    let ws := callPlaces (R.setting src) state info v a1.store
+    TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
+      ws a1 a2 ending atEnd →
+    (ws ≠ [] → Returns.LookupCrossings state a1 a2 ws) →
+    (ws ≠ [] → Returns.WrittenObservations state a1 a2 ws) →
+    (∀ x ∈ ws, PlaceApart state a2 x.1 x.2 true) ∧ lookupsKept state a1 a2 ws = true := by
+  intro state ws taken crossing observations
+  let call : Returns.ArgumentsMade R src := ⟨s, made, earlier, g, q, pre, info, post, st, inputs, a1, out, row.ready, at_⟩
+  refine call.apart_replayed h frames reachRows covered acceptedCodeFormed free (soFar_before so row.before)
+    hv cov taken.toReplayedWrites crossing observations ?_
+  intro nonempty _ physical lookups
+  have writtenRow : (R.setting src).rowWrites info.callee ≠ [] := by
+    intro empty
+    apply nonempty
+    change ws = []
+    simp [ws, callPlaces, callWrites, empty]
+  obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
+  obtain ⟨well, _⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
+    (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
+  have one := resolved_host_writes h covered free led selects so row at_ five arguments passed captures
+    given well whole (resolve writtenRow)
+  have order : ws.map Prod.snd = writes :=
+    (ordered_places well formed (given v hv cov) whole (one v hv cov)).trans places.symm
+  exact typed_after_host_outcome h free covered frames reachRows led selects so row at_ five well hv cov
+    passed (given v hv cov) captures arguments callee declared order taken physical lookups
+
 /-- Replay before deriving separation, lookup preservation and formal
 observations. The latter use the caller's trace and the same replayed
 writes as the type proof, with no callee frame. -/
@@ -322,73 +478,8 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   have whole : ∀ w ∈ (R.setting src).rowWrites info.callee, w.2 = { path := [] } := by
     rw [callee]
     exact bare
-  have one : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
-      ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
-        rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps := by
-    intro v hv cov x hx
-    obtain ⟨e, he, region, listed, act, r, ref, canon, typed, value,
-        target, ty, p, refers, only, selected, content, type, cap, _, _, current⟩ :=
-      target_at_host h free covered led selects so row at_ five well hv cov passed
-        (given v hv cov) captures arguments hx
-    refine ⟨target, _, only, resolve_whole h.laws formed whole hx cov only selected content type cap ?_⟩
-    intro a here bareRow indirect
-    obtain ⟨named, formalCuts⟩ := resolve v hv cov e he region listed x act r ref target only indirect
-    have live := host_live h free covered so row at_ hv cov arguments e.name r e.held e.ty ty ref
-      (by rw [← canon]; exact value) (by rw [← canon]; exact typed) refers
-    have call := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
-    have fromStart : HostNameStart st pre (R.reading src made earlier s g) inputs →
-        SavedPlaces.NamedValue state v a1 (state.canon r) := by
-      rintro ⟨madeNames, ok, startNames⟩
-      have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
-      have entry := HeldReferences.point_entry know _ _ at_.state
-      exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 startNames at_.taken hv cov live
-    have locations := fun nonempty => Returns.named_write (a := a1) h.laws well formed listed act ref
-      typed refers value only (fromStart (named nonempty))
-    have within : (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] →
-        heldWithin (R.setting src) state v target x.1 = true := by
-      intro _
-      by_cases empty : heldPlaces e.held = []
-      · exact within_empty (Returns.written_ordinary formed hx only) selected content empty
-      exact (locations empty).2
-    have locs : ∀ q ∈ heldPlaces e.held,
-        (state.writeSource (state.locationsOf target) target.root x.1).locs ≠ [] := by
-      intro q mem empty
-      obtain ⟨d, hd, sameRoot, _⟩ := (locations (List.ne_nil_of_mem mem)).1 q mem
-      have canonX := Growing.canon_of_has well (has_of_tyOf typed)
-      have member : d ∈ (state.writeSource (state.locationsOf target) target.root x.1).locs := by
-        simp only [State.writeSource, List.mem_filter]
-        rw [show state.canon x.1 = x.1 from canonX]
-        exact ⟨hd, beq_iff_eq.mpr sameRoot⟩
-      rw [empty] at member
-      cases member
-    cases formal : state.formal? target.root with
-    | none =>
-      refine Returns.whole_ordinary h.laws cov bareRow formal selected content cap here ?_ within
-      exact fun _ => locs
-    | some d =>
-      obtain ⟨rows, alive, atFormals, tracked, cuts⟩ := formalCuts d formal
-      obtain ⟨ver, rootTy, held, root, entryTy, capture, version⟩ := atFormals target.root d formal
-      obtain ⟨base, place, agreement⟩ := cov.2.2.2.1 (target.root, ver) (mem_of_lookup _ root)
-      dsimp only at agreement
-      unfold RootAgreement at agreement
-      rw [formal] at agreement
-      obtain ⟨h0, ty0, parts⟩ := Iterations.formalParts_of h.laws agreement
-      have sameCapture : h0 = held := Option.some.inj (parts.capture.symm.trans capture)
-      have sameType : ty0 = rootTy := Option.some.inj (parts.entryTy.symm.trans entryTy)
-      subst h0
-      subst ty0
-      have saved := ReferentVersions.captured h.laws cov formal root
-        (parameter_root (CallWriteApart.formed_roots formed) formal root) capture
-      obtain ⟨stored, contents, _⟩ := current d held rootTy formal saved
-        (by rw [root, Option.bind_some]; exact parts.verTy)
-      have loc : v.place target.root = some base := by rw [cov.2.1]; exact place
-      have below : ∀ q ∈ heldPlaces e.held, ∃ path, BelowCut rows d held q path := by
-        intro q mem
-        obtain ⟨_, _, _, placed⟩ := (locations (List.ne_nil_of_mem mem)).1 q mem
-        exact cuts held saved q mem placed
-      exact Returns.whole_formal (a := a1) (t := target) h.laws bareRow formal root loc capture parts.held
-        contents version (tracked_of_places tracked below) content cap here
-        locs within below
+  have one := resolved_host_writes h covered free led selects so row at_ five arguments passed captures
+    given well whole resolve
   have order : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
       (callPlaces (R.setting src) state info v a1.store).map Prod.snd = writes :=
     fun v hv cov => (ordered_places well formed (given v hv cov) whole (one v hv cov)).trans places.symm
