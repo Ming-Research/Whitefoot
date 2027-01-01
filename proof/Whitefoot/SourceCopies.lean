@@ -1618,7 +1618,8 @@ theorem launchCells_open (rd : ReaderNames prm src) (s : SourceSite) (pt : Sourc
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
   exact open_
 
-private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+/-- The cells a site's launch lists are bindings of the source. -/
+theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
   intro x hx
   obtain ⟨_, _, eq, named⟩ := launchCells_open rd s pt act x hx

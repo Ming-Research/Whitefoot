@@ -442,11 +442,42 @@ theorem measure_walk {idx i : String → Option Int} {o : ObservationPath} {m : 
   exact ⟨V, x, there, walkV, partV, alike.symm⟩
 
 /-- The version of the root has a content of its type where it has one, and that of a
-range parameter's referent a list of values of the element type. A parameter that ended
-can have a version of another type, so this is asked of the one root read. -/
+range parameter's referent a list of values of the element type. It is asked of the one
+root read. -/
 def VersionTyped (st : State σ) (v : SValuation) (root : String) : Prop :=
   ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome
+
+/-- Agreement at the observed number needs no typing premise for the
+whole version. The observation may describe only the measure. -/
+theorem measure_number_at {st : State σ} (well : st.WellFormed = true) {v : SValuation}
+    {entry S : Store} {root ver m : String} {p q : Place} {ks : List Place} {path : SPath} {base ty : σ.Ty} {u : Owned}
+    {z : Int} (holds : VersionOf st (evalAll σ v st) entry S root ver p false) (typed : st.tyOf ver = some base)
+    (plain : st.projectionOf root = none)
+    (known : st.measureKnown root path m = true) (fixed : ∀ y ∈ path.subscripts, st.canon y = y)
+    (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) base (.ref p ks) path = some q)
+    (owned : ownedAt S q = some u) (pathType : pathTy σ base path = some ty) (value : σ.measure ty m u = some z) :
+    ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
+      walkPath σ (contentIndex (evalAll σ v st)) V base path = some (r, ty) ∧ V.at? r = some x ∧
+      σ.measure ty m x = some z := by
+  obtain ⟨W, r, ty', stored, _, walk, part⟩ := selected_ref selected owned
+  have is_ : ty' = ty := Option.some.inj ((Writes.walk_type walk).symm.trans pathType)
+  subst is_
+  rcases version_below holds typed plain with whole | ⟨_, d, formal, alike⟩
+  · exact ⟨W, r, u, whole.trans stored, walk, part, value⟩
+  · obtain ⟨o, listed, along⟩ := measureKnown_along (matchIndex_agrees st st entry (evalAll σ v st) d) formal known
+    obtain ⟨same, each⟩ := alike _ listed
+    rw [stored] at same each
+    have index : ∀ y ∈ path.subscripts,
+        contentIndex (evalAll σ v st) y = matchIndex st (evalAll σ v st) y := by
+      intro y inside
+      obtain ⟨k, is_⟩ := walk_indexed _ W base _ walk y inside
+      rw [is_, matchIndex_of_content well (fixed y inside) rfl is_]
+    rw [walkPath_congr W base _ index] at walk
+    obtain ⟨V, x, there, walkV, partV, same⟩ := measure_walk along same each walk part value
+    refine ⟨V, r, x, there, ?_, partV, same⟩
+    rw [walkPath_congr V base _ index]
+    exact walkV
 
 /-- `version_at` for a place whose measure alone the state knows: the version has at the
 place a value of the place's type with the measure of what the store has there. -/
@@ -460,36 +491,17 @@ theorem measure_version_at (laws : StateLaws σ) {st : State σ} (well : st.Well
     ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
       walkPath σ (contentIndex (evalAll σ v st)) V base path = some (r, ty) ∧ V.at? r = some x ∧ σ.typed x ty = true ∧
       σ.measure ty m x = some z := by
-  obtain ⟨W, r, ty', stored, _, walk, part⟩ := selected_ref selected owned
-  have is_ : ty' = ty := Option.some.inj ((Writes.walk_type walk).symm.trans pathType)
-  subst is_
-  obtain ⟨V, x, there, walkV, partV, same⟩ : ∃ V x, contentValue (evalAll σ v st) ver = some V ∧
-      walkPath σ (contentIndex (evalAll σ v st)) V base path = some (r, ty') ∧ V.at? r = some x ∧
-      σ.measure ty' m x = some z := by
-    rcases version_below holds typed plain with whole | ⟨_, d, formal, alike⟩
-    · exact ⟨W, u, whole.trans stored, walk, part, value⟩
-    · obtain ⟨o, listed, along⟩ := measureKnown_along (matchIndex_agrees st st entry (evalAll σ v st) d) formal known
-      obtain ⟨same, each⟩ := alike _ listed
-      rw [stored] at same each
-      have index : ∀ y ∈ path.subscripts,
-          contentIndex (evalAll σ v st) y = matchIndex st (evalAll σ v st) y := by
-        intro y inside
-        obtain ⟨k, is_⟩ := walk_indexed _ W base _ walk y inside
-        rw [is_, matchIndex_of_content well (fixed y inside) rfl is_]
-      rw [walkPath_congr W base _ index] at walk
-      obtain ⟨V, x, there, walkV, partV, same⟩ := measure_walk along same each walk part value
-      refine ⟨V, x, there, ?_, partV, same⟩
-      rw [walkPath_congr V base _ index]
-      exact walkV
+  obtain ⟨V, r, x, there, walkV, partV, same⟩ :=
+    measure_number_at well holds typed plain known fixed selected owned pathType value
   exact ⟨V, r, x, there, walkV, partV, laws.parts _ _ _ _ _ _ _ (based V there) walkV partV, same⟩
 
-/-- `version_slot` for a place whose measure alone the state knows, below an element of a
-range parameter. -/
-theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation}
+/-- A projected measure agrees numerically even when only the actual
+observation is typed. A typed projection additionally gives a typed part. -/
+theorem measure_number_slot {st : State σ} (well : st.WellFormed = true) {v : SValuation}
     {entry S : Store} {root ver m : String} {p q : Place} {parent : Held} {path : SPath} {base ty : σ.Ty} {u : Owned}
     {z : Int} {d : FormalReads} {refTy : Option σ.Ty} {at0 : Option Place}
     (holds : VersionOf st (evalAll σ v st) entry S root ver p false) (typed : st.tyOf ver = some base)
-    (based : ReadBase σ base (contentValue (evalAll σ v st) ver) true) (formal : st.formal? root = some d)
+    (formal : st.formal? root = some d)
     (mode : d.mode.isSome = true) (known : st.measureKnown root path m = true)
     (fixed : ∀ y ∈ path.subscripts, st.canon y = y) (content : contentIn (evalAll σ v st) d.capture = some parent)
     (refers : refTy.bind σ.referent = some base)
@@ -497,8 +509,8 @@ theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.We
     (owned : ownedAt S q = some u) (pathType : pathTy σ base path = some ty) (value : σ.measure ty m u = some z) :
     ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
       (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) at0 (some parent)
-        (some parent) refTy (some V) path = some (q, r) ∧ V.at? r = some x ∧ σ.typed x ty = true ∧
-      σ.measure ty m x = some z := by
+        (some parent) refTy (some V) path = some (q, r) ∧ V.at? r = some x ∧ σ.measure ty m x = some z ∧
+      (StateLaws σ → ReadBase σ base (contentValue (evalAll σ v st) ver) true → σ.typed x ty = true) := by
   obtain ⟨keyed, es, ks, el, V, content', _, element, there, alike⟩ := versionOf_projected holds formal mode typed
   rw [content] at content'
   cases content'
@@ -555,6 +567,10 @@ theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.We
             exact nomatch congrArg ObservedPart.number (List.cons.inj same).1
         · rw [observe_missing] at each
           exact nomatch each _ List.mem_cons_self
+  refine ⟨V, [n.toNat] ++ r, x, there, address_of index positive slot (versionPath_projected rfl at0
+    (versionOf_apart holds formal content) slot) refers element (fun _ => List.cons_ne_nil _ _) there' walkV, ?_, same, ?_⟩
+  · rw [List.singleton_append, at_cons, there', Option.bind_some, partV]
+  intro laws based
   have typed' : σ.typed c' el = true := by
     obtain ⟨el', V', element', is_, parts⟩ := based
     rw [element] at element'
@@ -562,10 +578,27 @@ theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.We
     rw [there] at is_
     cases is_
     exact parts _ _ there'
-  refine ⟨V, [n.toNat] ++ r, x, there, address_of index positive slot (versionPath_projected rfl at0
-    (versionOf_apart holds formal content) slot) refers element (fun _ => List.cons_ne_nil _ _) there' walkV, ?_,
-    laws.parts _ _ _ _ _ _ _ typed' walkV partV, same⟩
-  rw [List.singleton_append, at_cons, there', Option.bind_some, partV]
+  exact laws.parts _ _ _ _ _ _ _ typed' walkV partV
+
+/-- `version_slot` for a place whose measure alone the state knows, below an element of a
+range parameter. -/
+theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation}
+    {entry S : Store} {root ver m : String} {p q : Place} {parent : Held} {path : SPath} {base ty : σ.Ty} {u : Owned}
+    {z : Int} {d : FormalReads} {refTy : Option σ.Ty} {at0 : Option Place}
+    (holds : VersionOf st (evalAll σ v st) entry S root ver p false) (typed : st.tyOf ver = some base)
+    (based : ReadBase σ base (contentValue (evalAll σ v st) ver) true) (formal : st.formal? root = some d)
+    (mode : d.mode.isSome = true) (known : st.measureKnown root path m = true)
+    (fixed : ∀ y ∈ path.subscripts, st.canon y = y) (content : contentIn (evalAll σ v st) d.capture = some parent)
+    (refers : refTy.bind σ.referent = some base)
+    (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) base parent path = some q)
+    (owned : ownedAt S q = some u) (pathType : pathTy σ base path = some ty) (value : σ.measure ty m u = some z) :
+    ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
+      (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) at0 (some parent)
+        (some parent) refTy (some V) path = some (q, r) ∧ V.at? r = some x ∧ σ.typed x ty = true ∧
+      σ.measure ty m x = some z := by
+  obtain ⟨V, r, x, there, address, part, same, fits⟩ :=
+    measure_number_slot (at0 := at0) well holds typed formal mode known fixed content refers selected owned pathType value
+  exact ⟨V, r, x, there, address, part, fits laws based, same⟩
 
 end StateProof
 

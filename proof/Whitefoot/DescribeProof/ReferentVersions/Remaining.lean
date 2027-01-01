@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.UnwrittenRuns
 public import Whitefoot.DescribeProof.ReferentVersions.Uses
 
 /-!
@@ -15,6 +16,10 @@ has content at a cut. `ParameterUsesChecked` does say that a parameter used late
 is valid where the edge starts, by the machine's own test of its binding, and that
 the acts before the use spare it. What is proved from it is the validity at each
 cut between, with the parameter's version still the one it was entered with.
+
+What an act through a reference needs of the version below its target rests on no use
+(`targetVersionsThere`): a parameter the row writes is followed whatever its binding
+holds, and the version of any other keeps its entry contents.
 -/
 
 @[expose] public section
@@ -46,11 +51,13 @@ def EveryRun (S : RunFact) : Prop :=
 def LoopsPassTheirEntry : Prop :=
   EveryRun fun R src s id fn _ known used history => LoopEntryPassed R src s id fn known used history
 
-/-- What a loop header lists of a referent is under the cuts of the row. -/
-def LoopHeadersUnderCuts : Prop := EveryRun HeadersUnderCuts
+/-- What a loop header lists of a referent is under the cuts of the row, where a write
+below what a parameter refers to finds it filled. -/
+def LoopHeadersUnderCuts : Prop := WrittenReferentsThere → EveryRun HeadersUnderCuts
 
-/-- What a call writes under a parameter is under the cuts of the row. -/
-def CallWritesUnderCuts : Prop := EveryRun CallsUnderCuts
+/-- What a call writes under a parameter is under the cuts of the row, where a write
+below what a parameter refers to finds it filled. -/
+def CallWritesUnderCuts : Prop := WrittenReferentsThere → EveryRun CallsUnderCuts
 
 /-- A parameter that ended before a call is not valid after it. -/
 def EndedStayEnded : Prop :=
@@ -66,13 +73,38 @@ def ParameterUsesChecked : Prop :=
   RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed UsesChecked
 
+/-- The versions below the targets selected through references, for one source program
+whose writes find what they replace, from the cases of its runs. -/
+theorem targets_from_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : FilledAtSource R src env start received)
+    (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
+      RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
+    TargetVersionsThere R src env start m prior := by
+  intro p st a inputs from_ acts pre post listed eq b out taken v given cover
+  subst eq
+  obtain ⟨s, id, origin⟩ := origin_of_start from_
+  obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
+  have each : ∀ r d, (st.applyAll pre).formal? r = some d → DescribeProof.SliceVersion (st.applyAll pre) v r d :=
+    fun _ _ formal => slice_version h covered free so filled row hg (cuts s id g hg body row) origin name listed
+      taken given cover formal
+  constructor
+  · intro act mem ref path place t target selected _ known
+    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
+    exact (each _ d formal).content
+  · intro act mem ref path place t target selected _ i rest below more d formal mode b es ks cap j q slot ver x root value
+    exact (each _ d formal).filled ver root _ cap b es ks rfl j q slot x value
+
 section Held
 
 variable (covered : RunsCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
   (selects : ReferencesSelect) (refs : ReferentsTyped) (entries : LoopsPassTheirEntry)
   (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts) (ended : EndedStayEnded)
+  (written : WrittenReferentsThere)
 
-include covered roots ways selects refs entries headers calls ended
+include covered roots ways selects refs entries headers calls ended written
 
 /-- The cases of every activation, for both inductions. -/
 theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
@@ -83,15 +115,12 @@ theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sou
     RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) where
   entered := entries covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  header := headers covered acceptedCodeFormed roots ways selects refs R w permits src env start
+  header := headers written covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
   kept := ended covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  returned := calls covered acceptedCodeFormed roots ways selects refs R w permits src env start
+  returned := calls written covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-
-variable (written : WrittenReferentsThere)
-include written
 
 /-- The version of the referent of each parameter the function never assigns has a
 content of its type at every cut of a transfer where the parameter is valid. -/
@@ -103,8 +132,9 @@ theorem versionsAndContents :
       RaceFreeRuns (R.started src start received) env → ∀ m prior,
       DescribedSoFar (R := R) src env start received m prior →
       ReferentVersionsHeld R src env start m prior ∧ ReferentContentsHeld R src env start m prior :=
-    fun _ _ _ _ _ _ _ h free _ _ so => versions_from_cuts h covered free so filled
-      (run_cuts covered roots ways selects refs entries headers calls ended h free so)
+    fun R w permits src env start received h free _ _ so => versions_from_cuts h covered free so
+      (filled R w permits src env start received h free)
+      (run_cuts covered roots ways selects refs entries headers calls ended written h free so)
   exact ⟨fun R w permits src env start received h free m prior so =>
       (both R w permits src env start received h free m prior so).1,
     fun R w permits src env start received h free m prior so =>
@@ -116,6 +146,14 @@ theorem referentVersionsHeld : EveryDescribed ReferentVersionsHeld :=
 theorem referentContentsHeld : EveryDescribed ReferentContentsHeld :=
   (versionsAndContents covered roots ways selects refs entries headers calls ended written).2
 
+/-- At every cut, the version of each parameter's referent a later act goes below
+through a reference has content of its type, and each slot walked through is there,
+whatever became of the parameter. -/
+theorem targetVersionsThere : EveryDescribed TargetVersionsThere :=
+  fun R w permits src env start received h free _ _ so => targets_from_cuts h covered free so
+    (written covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free)
+    (run_cuts covered roots ways selects refs entries headers calls ended written h free so)
+
 variable (uses : ParameterUsesChecked)
 include uses
 
@@ -125,8 +163,8 @@ theorem evaluatingParametersValid : EveryDescribed EvaluatingParametersValid := 
   intro R w permits src env start received h free m prior so
   have filled := written covered acceptedCodeFormed roots ways selects refs
   exact parameters_from_origins (runsKnown covered acceptedCodeFormed h.static) h.accepts h.validity
-    (origin_cases h covered free so filled
-      (run_cuts covered roots ways selects refs entries headers calls ended h free so))
+    (origin_cases h covered free so (filled R w permits src env start received h free)
+      (run_cuts covered roots ways selects refs entries headers calls ended written h free so))
     (uses covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free
       m prior so) env start
 

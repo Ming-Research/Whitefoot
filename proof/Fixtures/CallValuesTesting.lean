@@ -26,6 +26,7 @@ open CallValues (tables slots list unitTy)
 /-- `tables` with a window's elements at their slots. -/
 def nested : StateSetting :=
   { tables with
+    listedLayout := fun _ => none
     toRelSetting := { tables.toRelSetting with
       slot := fun _ w z => do
         let n ← natAt? w [Layout.len]

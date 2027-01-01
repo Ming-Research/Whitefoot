@@ -19,8 +19,9 @@ What holds of a version is said of two kinds of use:
 - An act through a reference finds such content below the target it selects,
   whatever became of the parameter (`TargetVersionsHeld`).
 
-Nothing is said of the version of any other parameter. `Fixtures/ReferentVersions.lean`
-and `Fixtures/ReferentCombinations.lean` have the programs that need it so.
+These two premises say nothing of any other parameter. `ReferentVersions.slice_version`
+proves content for every parameter's version, from the entry where the row writes nothing
+of it.
 -/
 
 @[expose] public section
@@ -79,10 +80,10 @@ def ThroughElementsHeld (σ : StateSetting) (claimed : String → Prop) (st : St
 direct path below one also needs a present value.
 
 The binding of such a parameter still holds the reference it was passed, so its
-validity is that of the place the version is of. One that ended can have a version
-with no content or with content of another type, and nothing is claimed of it. One
-that was assigned another reference can be valid again while its version stays
-that of the place it was passed (`endedParameter` in `Fixtures/ReferentVersions.lean`). -/
+validity is that of the place the version is of. The store can hold nothing, or a value
+of another type, at the place of one that ended. One that was assigned another reference
+can be valid again while its version stays that of the place it was passed
+(`endedParameter` in `Fixtures/ReferentVersions.lean`). -/
 structure ReferentVersionsAt (fixed : String → Prop) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (later : List (Act σ)) : Prop where
   bases : ∀ r, fixed r → formalValid st a r = true → ∀ d ver ty,
@@ -117,12 +118,11 @@ cut of a transfer has its content there, whether or not a later act walks below 
 Borrowing the referent itself walks no step, so `ReferentVersionsAt.direct` leaves
 that use out.
 
-A parameter that ended can have none. A callee's row need not name a parameter
-it does not use, and its write through another one may then replace what the
-first refers to. A loop that writes through a reference it does not know the
-place of lists every referent in scope, and its header takes the content of
-such a version from the store, which holds nothing there or something of another
-type. -/
+A callee's row need not name a parameter it does not use, and its write through
+another one may then replace what the first refers to. The store then holds
+nothing at the place, or something of another type. The version of such a
+parameter keeps its entry contents, since a loop's header lists only referents
+the row writes (`ReferentVersions.slice_version`). -/
 def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ p st a inputs, VersionStart R src m prior p st a inputs →
@@ -147,9 +147,9 @@ def TargetVersionsThere (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryS
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
       TargetVersionsAt (fun _ => True) (st.applyAll pre) v post
 
-/-- #2263. `ReferentVersionsAt.targets` proves it for the parameters the function
-never assigns, where they are valid. What is left is that such a parameter is valid
-while a reference below it is, and the parameters the function assigns. -/
+/-- #2263. `ReferentVersions.targetVersionsHeld` proves it from `LoopsPassTheirEntry` and
+`WrittenReferentsThere`, which are open. It follows each parameter the row writes whatever
+its binding holds, and the version of any other from the entry. -/
 def TargetVersionsHeld : Prop :=
   RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed TargetVersionsThere
@@ -202,6 +202,8 @@ inductive TransferStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt
         (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
       InvariantsAtReturn (R.setting src) info
         (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+      (∃ b after, ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
+        (FromCall (st.applyAll pre) info a1 a2 result.held args) after) →
       TransferStart R src m prior p (callContinuation (R.setting src) (st.applyAll pre) info) a2
         (FromCall (st.applyAll pre) info a1 a2 result.held args)
 

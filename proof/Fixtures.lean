@@ -160,6 +160,8 @@ import Fixtures.PendingViews
 import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
+import Fixtures.InnerJoins
+import Fixtures.InnerJoinsTesting
 import Fixtures.CopyDeclarations
 import Fixtures.JoinCopies
 import Fixtures.CopyStepValues
@@ -314,6 +316,7 @@ import Fixtures.Probes
 import Fixtures.ModuleVerdicts
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
+import Fixtures.WindowSelections
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
@@ -780,11 +783,21 @@ import Fixtures.MeasureJoin
 import Fixtures.MeasuredOccurrences
 import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
+import Fixtures.HeaderJoinPaths
+import Fixtures.DeclaredHeaderWrites
+import Fixtures.DeclaredHeaderWritesTesting
+import Fixtures.InactivePayload
+import Fixtures.LoopEntryCuts
 import Fixtures.ReferentCombinations
+import Fixtures.ParameterTargets
 import Fixtures.ParameterReads
+import Fixtures.ReturnBinding
+import Fixtures.ReferentWritesTesting
 import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
 import Fixtures.ArgumentCuts
+import Fixtures.ReturnedWriteCuts
+import Fixtures.MeasureOnlyReturn
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
@@ -821,4 +834,5 @@ import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
+import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting

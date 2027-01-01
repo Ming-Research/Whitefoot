@@ -74,7 +74,7 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name) (row : FnRow R w src g body)
     {v : SValuation} {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
     (mem : (r, ver) ∈ b.state.roots) (formal : b.state.formal? r = some d)
-    (tracked : Tracked body.row (fun _ => False) r d)
+    (tracked : WrittenByRow body.row d)
     (other : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param ≠ d.parameter)
     {p base : Place} {ks : List Place}
     (parts : Iterations.FormalParts b.state d (evalAll (R.setting src) v b.state)

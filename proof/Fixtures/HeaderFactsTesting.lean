@@ -132,6 +132,7 @@ def rel (k : Kind) : RelSetting :=
 /-- The setting in which a lookup may read what `reads` says. -/
 def setting (k : Kind) (reads : Option String → String → Bool) : StateSetting :=
   { stSetting with
+    listedLayout := fun _ => none
     toRelSetting := rel k
     measurePath := fun t _ m => match t with
       | .arr _ => (wordAt k m).map fun i => [i]
@@ -238,6 +239,7 @@ def rel : RelSetting :=
     slot := fun _ _ _ => none }
 def setting : StateSetting :=
   { stSetting with
+    listedLayout := fun _ => none
     toRelSetting := rel
     measurePath := fun t _ m => match t, m with
       | .wordStorage, "len" => some [0]

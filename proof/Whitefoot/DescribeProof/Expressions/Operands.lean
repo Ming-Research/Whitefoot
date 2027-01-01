@@ -50,6 +50,10 @@ def EvaluatingFrame (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) :
     m.strand? s = some strand ∧ strand.pending = [] ∧ strand.mode = .atomic o header seen next ∧
     strand.frames = f :: callers)
 
+/-- The count at a cut is about the actual store at that cut. -/
+def StoreCounts (s : Store) : Prop :=
+  ∀ p h, s.get? p = some h → h.counted
+
 /-- What each case may use, whatever walks: the premises `ExpressionsTakeActs`
 has, at the machine `m`, but for what the walker takes itself (`rowWalking`
 has the writes); and that `rd`, with the position `q` its types are read at and
@@ -61,6 +65,7 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
     (q : SPos) (written : Tree → Tree) : Prop where
   premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
+  storeCounts : StoreCounts m.store
   covered : RunsCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped

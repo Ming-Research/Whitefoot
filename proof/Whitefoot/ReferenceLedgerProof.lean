@@ -103,7 +103,7 @@ theorem SourceSite.KeepsReferences.hasRows {prm : RowParams} {src : Source} {s :
   | loop | certified => rw [form] at atSite; exact atSite
 
 private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    {v : Member SitePlace × Bool} {cells : List String} {within : List InnerSite}
     (h : memberOf prm src f outer (.statement first p) cells within = some v)
     (normal : v.1.leaves = false) :
     (FnReads.of prm src f).keepsReferences p = true ∧
@@ -1617,7 +1617,7 @@ def SiteCode.NoOutputs (c : SiteCode) : Prop :=
     (FnReads.of c.base.params c.base.source f).outputs m = []
 
 private theorem outputs_empty {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
     (view : memberOf prm src f outer m cells within = some v) :
     (FnReads.of prm src f).outputs m = [] := by
   have quiet : (MemberCtx.of prm src f outer m cells within).bindsReference = false := by
@@ -2062,7 +2062,7 @@ theorem memberBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
     (calls : ∀ a, g.point.caller ≠ some (.call a)) {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
     (outer : List SoloMember) (member : SoloMember) (cells : List String)
-    (within : List (List SoloMember)) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
+    (within : List InnerSite) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
     let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
     let targets := ctx.targetsAt (g.point.pos, 0) r
     targets = [none] ∨ ((L.leave ctx.flow g).now ctx.flow.reads g.act r).target.place ∈ targets := by

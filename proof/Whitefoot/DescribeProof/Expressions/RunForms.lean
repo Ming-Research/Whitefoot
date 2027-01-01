@@ -139,11 +139,11 @@ theorem offsets_nodup (l u : Nat) : (offsets l u).Nodup := by
   exact List.pairwise_map.2 (once.imp fun {i j} (ne : i ≠ j) (e : i + l = j + l) => ne (Nat.add_right_cancel e))
 
 /-- Each slot below the length of a typed storage holds a value of its element type. -/
-theorem slot_holds (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
-    {s : Store} {b : Place} {ty el : σ.Ty} {w : Owned} (kind : tc.rangeKind ty ≠ none)
-    (element : σ.element ty = some el) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {n : Int}
+theorem slot_value (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
+    {ty el : σ.Ty} {w : Owned} (kind : tc.rangeKind ty ≠ none)
+    (element : σ.element ty = some el) (typed : σ.typed w ty = true) {n : Int}
     (len : σ.measure ty "len" w = some n) {j : Nat} (below : (j : Int) < n) :
-    ∃ x, s.get? (b.below [Layout.slots, j]) = some (.owned x) ∧ σ.typed x el = true := by
+    ∃ x, w.at? (σ.toRelSetting.slotPath ty j) = some x ∧ σ.typed x el = true := by
   obtain ⟨whole, _⟩ := laws.range_words tc ty el w cells kind element typed
   have one : σ.selectsElement ty = true := by
     unfold StateSetting.selectsElement
@@ -160,12 +160,21 @@ theorem slot_holds (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rang
   have part : (ObservationStep.index (i : Int)).part σ w ty = some (σ.toRelSetting.slotPath ty i, el) := by
     unfold ObservationStep.part
     simp only [element, slot]
-  have path : σ.toRelSetting.slotPath ty i = [Layout.slots, i] := by
+  obtain ⟨x, at_⟩ := Option.isSome_iff_exists.1 (laws.part_present ty el w _ _ typed part)
+  exact ⟨x, at_, laws.slots_typed ty el w x i typed element at_⟩
+
+/-- Reading the slot in the store returns that element. -/
+theorem slot_holds (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
+    {s : Store} {b : Place} {ty el : σ.Ty} {w : Owned} (kind : tc.rangeKind ty ≠ none)
+    (element : σ.element ty = some el) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {n : Int}
+    (len : σ.measure ty "len" w = some n) {j : Nat} (below : (j : Int) < n) :
+    ∃ x, s.get? (b.below [Layout.slots, j]) = some (.owned x) ∧ σ.typed x el = true := by
+  obtain ⟨x, at_, fits⟩ := slot_value laws cells kind element typed len below
+  refine ⟨x, ?_, fits⟩
+  have path : σ.toRelSetting.slotPath ty j = [Layout.slots, j] := by
     unfold RelSetting.slotPath
     rw [show σ.slotsPath ty = [Layout.slots] from (laws.run_slots tc ty cells).1 (.inl kind) ⟨w, typed⟩]
     rfl
-  obtain ⟨x, at_⟩ := Option.isSome_iff_exists.1 (laws.part_present ty el w _ _ typed part)
-  refine ⟨x, ?_, laws.slots_typed ty el w x i typed element at_⟩
   rw [path] at at_
   rw [ov_get_path stored, at_]
   rfl

@@ -60,11 +60,16 @@ theorem post_listed {q : SPt} {pre post : List (Act (R.setting src))} {info : Ca
   rw [show stateAt (R.symbolic src) (R.derives src) p = some st from state] at one
   exact one
 
+/-- Occupancy at each described machine of the same source execution. -/
+abbrev FilledAtSource (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
+  ∀ n later, DescribedSoFar (R := R) src env start received n later → ThroughWritesFilled R src env start n later
+
 section Supports
 
 variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
   (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-  (filled : EveryDescribed ThroughWritesFilled) {body : Body R.BodyTy} (row : FnRow R w src g body)
+  (filled : FilledAtSource R src env start received) {body : Body R.BodyTy} (row : FnRow R w src g body)
 
 include h covered free so filled row
 
@@ -77,7 +82,7 @@ theorem traced_support {ms : List (Machine SourcePt)} (trace : R.Traced src s ac
   obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
   obtain rfl := row.unique row'
   obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled R w permits src env start received h free n later (so_at so within)
+  have fills := filled n later (so_at so within)
   exact listed_support h row (begins st state) hg name listed
     (fills_at fills h.accepts h.reads h.laws hg name (.standing s act state ⟨a, trace, .inl rfl⟩) listed)
 
@@ -97,13 +102,16 @@ theorem returned_support {ms : List (Machine SourcePt)} (trace : R.Traced src s 
       (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (invs : InvariantsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history))
+    {b : ArrivalAt (R.setting src)} {after : SValuation → Prop}
+    (rest : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
+      (FromCall (st.applyAll pre) info a1 a2 result.held args) after)
     (some_ : ∃ v, FromCall (st.applyAll pre) info a1 a2 result.held args v) :
     ActsSupport body.row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
       (FromCall (st.applyAll pre) info a1 a2 result.held args) := by
   obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
   obtain rfl := row.unique row'
   obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled R w permits src env start received h free n later (so_at so within)
+  have fills := filled n later (so_at so within)
   have listed := post_listed into state
   obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := some_
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
@@ -111,7 +119,7 @@ theorem returned_support {ms : List (Machine SourcePt)} (trace : R.Traced src s 
   obtain ⟨kept, place, _⟩ := (ret v given cover).1.1
   exact listed_support h row (((begins st state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call kept place)
     hg name listed (fills_at fills h.accepts h.reads h.laws hg name
-      (.returned s act state trace ended into taken ret entry posts invs) listed)
+      (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed)
 
 /-- The acts of a transfer from either origin of a row's acts. -/
 theorem origin_support (origin : Origin R src m prior s act p st a inputs) (some_ : ∃ v, inputs v)
@@ -126,7 +134,7 @@ theorem origin_support (origin : Origin R src m prior s act p st a inputs) (some
     · subst point
       exact .inPlace s f edge
   exact listed_support h row begins hg name listed
-    (fills_at (filled R w permits src env start received h free m prior so) h.accepts h.reads h.laws hg name from_ listed)
+    (fills_at (filled m prior so) h.accepts h.reads h.laws hg name from_ listed)
 
 end Supports
 
@@ -167,7 +175,7 @@ section Backs
 
 variable (h : DescribePremises w permits src env start received) (covered : RunsCovered)
   (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
-  (filled : EveryDescribed ThroughWritesFilled)
+  (filled : FilledAtSource R src env start received)
 
 include h covered free so
 
@@ -211,7 +219,7 @@ theorem traced_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act m
     Back (knownOf R src g) (UsedIn R src g.name) a b := by
   obtain ⟨_, _, begins⟩ := traced_start h covered free so trace within hg name
   obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled R w permits src env start received h free n later (so_at so within)
+  have fills := filled n later (so_at so within)
   exact listed_back h covered hg name (begins st state) listed
     (fills_at fills h.accepts h.reads h.laws hg name (.standing s act state ⟨a, trace, .inl rfl⟩) listed) taken some_
 
@@ -237,7 +245,7 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
     Back (knownOf R src g) (UsedIn R src g.name) a2 b := by
   obtain ⟨_, _, begins⟩ := traced_start h covered free so trace within hg name
   obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled R w permits src env start received h free n later (so_at so within)
+  have fills := filled n later (so_at so within)
   have listed := post_listed into state
   obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := (unplaced_kept rest some_).1
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
@@ -247,7 +255,7 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
   exact listed_back (post := []) h covered hg name S (by rw [List.append_nil]; exact listed) (by
     rw [List.append_nil]
     exact fills_at fills h.accepts h.reads h.laws hg name
-      (.returned s act state trace ended into taken ret entry posts invs) listed) rest some_
+      (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed) rest some_
 
 theorem origin_back (origin : Origin R src m prior s act p st a inputs)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {pre post : List (Act (R.setting src))}
@@ -261,7 +269,7 @@ theorem origin_back (origin : Origin R src m prior s act p st a inputs)
     · subst point
       exact .inPlace s f edge
   exact listed_back h covered hg name begins listed
-    (fills_at (filled R w permits src env start received h free m prior so) h.accepts h.reads h.laws hg name from_ listed)
+    (fills_at (filled m prior so) h.accepts h.reads h.laws hg name from_ listed)
     taken some_
 
 /-- A call a row evaluates in place ends no reference that a later part of the

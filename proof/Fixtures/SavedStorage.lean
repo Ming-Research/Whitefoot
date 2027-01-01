@@ -46,7 +46,7 @@ def run (pages : Bool) (sel : Capture) (step : RangeStep) (indices : List Nat) :
 /-- The first two logical elements of a full ring with head 2 have physical
 slots 2 and 0. The header knows only a prefix, so it saves the place. -/
 def ring (i k : Nat) : Bool :=
-  let σ := { cx with toRelSetting := HeaderFactsTesting.Windows.rel .ring }
+  let σ := { cx with listedLayout := fun _ => none, toRelSetting := HeaderFactsTesting.Windows.rel .ring }
   let data := HeaderFactsTesting.Windows.window [5, 6, 7] 3 2
   let held := Held.ref (slot k)
   let a : ArrivalAt σ :=
