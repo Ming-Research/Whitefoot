@@ -308,11 +308,13 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
     (earlier :
       letI := R.bodyTypes i.src
       let A := i.real d
+      ∀ sizes, TimedHistory A.code A.env sizes (m :: xs) →
+      (∀ y zs, y :: zs <:+ xs → MemberBoundary A sizes y) →
       ∀ u n later, u :: n :: later <:+ xs → u.strand? s = n.strand? s →
         ∀ under k rs atEnd, FrameReturns R i.src (n :: later) s under n later k rs atEnd →
         DecisionEndsAt A.run n k ∧
-        ∃ clock ord goes, (InOrder.run A clock ord goes).ReachedWith (fun _ => True)
-          (InOrder.project clock A.nodeOf n)) :
+        ∃ goes, (InOrder.run A (InOrder.Numbering.ofExtra sizes) (InOrder.order n) goes).ReachedWith
+          (fun _ => True) (InOrder.project (InOrder.Numbering.ofExtra sizes) A.nodeOf n)) :
     MemberReturns R i.src m xs s f := by
   letI := R.bodyTypes i.src
   let A := i.real d
@@ -328,24 +330,23 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
     let pt : SourcePt := Code.entry (R.code i.src)
     change pt.callAct?.getD ((pt.inside.map (·.base)).getD a) = a
     simp [pt, SourcePt.callAct?, SourcePt.inside, (R.code i.src).entry_caller]
+  obtain ⟨sizes, timed, boundaries⟩ := member_boundaries (A := A) entry ex none_ atRow
   constructor
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
     under k rs ret t evs ran _ v w ys _ _ _
   subst prior
-  obtain ⟨tail, clock, ord, goes, reach⟩ := earlier u n later prev same under k rs atEnd ret
-  have sub := (List.suffix_cons u (n :: later)).trans (prev.trans (List.suffix_cons m xs))
-  have startAt := newest_reached (execution_suffix _ n later ex sub)
-  have ordered := none_.before startAt (ObjectsMade.reaches_between xs m ex sub)
+  obtain ⟨tail, goes, reach⟩ :=
+    earlier sizes timed boundaries u n later prev same under k rs atEnd ret
   have before := (List.suffix_cons u (n :: later)).trans prev
+  have boundary := boundaries n later before
+  have startAt := InOrder.originalPath A sizes boundary.path
   have rows := atRow n later before
-  have stood := stood_on_history (A := A) entry (execution_suffix _ n later ex sub) ordered
-    (fun y zs earlier => atRow y zs (earlier.trans ((List.suffix_cons n later).trans before)))
   obtain ⟨live, st, lookup, _, pending, mode, fs, frames⟩ := ret.ready
   have eqSt := Option.some.inj (lookup.symm.trans ret.running)
   subst st
   have running : OrderedFrame A.code A.env n s under k :=
-    ⟨⟨startAt, live, ret.running, pending, mode, fs, frames⟩, ordered⟩
-  exact ReturnSeparation.of_projected reach running rows stood (rs := rs) (t := t) ran tail
+    ⟨⟨startAt, live, ret.running, pending, mode, fs, frames⟩, boundary.limit⟩
+  exact ReturnSeparation.of_projected reach running rows boundary.stacks (rs := rs) (t := t) ran tail
 
 #print axioms MemberReturns.of_projected
 

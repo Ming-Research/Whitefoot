@@ -587,20 +587,20 @@ theorem stood {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry (P
     (limit : NoneTaken m) : Stood R.nodeOf R.prog m :=
   stood_of entry (fun u path more none_ _ => rows u path more none_) points reach finish limit
 
-/-- A join that waits while no site has been taken has no reduction cells. -/
-theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u)
-    (reach : Reaches R.code R.env (Machine.start R.code) m) (finish : Reaches R.code R.env m last)
-    (limit : NoneTaken m) :
-    ∀ x ∈ m.strands, ∀ ids cells next, x.mode = .joining ids cells next → cells = [] := by
-  refine reaches_invariant (c := R.code) (env := R.env) (fun m : Machine P => Reaches R.code R.env m last →
-    NoneTaken m → ∀ x ∈ m.strands, ∀ ids cells next, x.mode = .joining ids cells next → cells = []) ?_ ?_ reach finish limit
-  · intro _ _ x mem _ _ _ e
-    obtain rfl := List.mem_singleton.mp mem
-    cases e
-  · intro u v src path ih step finish limit
-    have more : Reaches R.code R.env u last := .step _ _ _ _ step finish
-    have before : NoneTaken u := limit.before path (.step _ _ _ _ step (.refl _))
-    have old := ih more before
+/-- A waiting join has no reduction cells. -/
+def PlainJoins (u : Machine P) : Prop :=
+  ∀ x ∈ u.strands, ∀ ids cells next, x.mode = .joining ids cells next → cells = []
+
+omit [PointReading P] [DecidableEq Ty] in
+theorem PlainJoins.initial (c : C) : PlainJoins (P := P) (Machine.start c) := by
+  intro x mem _ _ _ e
+  obtain rfl := List.mem_singleton.mp mem
+  cases e
+
+theorem PlainJoins.step {u v : Machine P} {src : StepSource}
+    (old : PlainJoins u) (path : Reaches R.code R.env (Machine.start R.code) u)
+    (step : stepAt R.code R.env u src = some v) (limit : NoneTaken v)
+    (rows : RowsAt R u) : PlainJoins v := by
     cases src with
     | terminate =>
       simp only [stepAt] at step
@@ -637,7 +637,7 @@ theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Mach
               have some_ : ms.isEmpty = false := by
                 have runs : RunningFrame R.code R.env u x.id x f :=
                   ⟨path, going, here, ran.owes, ran.mode, fs, ran.frames⟩
-                rcases rows u path more before _ _ _ _ runs ran.frames with
+                rcases rows _ _ _ _ runs ran.frames with
                   ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩ | lib
                 · rw [show R.result u x f = .ok store evs (.overlap ms cells nx) from ran.row] at ok
                   obtain ⟨seen, read, _⟩ := checked_control ok
@@ -655,6 +655,20 @@ theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Mach
         · exact old y there _ _ _ e
         · rw [md] at e
           cases e
+
+/-- A join that waits while no site has been taken has no reduction cells. -/
+theorem joins_plain {last : Machine P} (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (finish : Reaches R.code R.env m last)
+    (limit : NoneTaken m) :
+    ∀ x ∈ m.strands, ∀ ids cells next, x.mode = .joining ids cells next → cells = [] := by
+  refine reaches_invariant (c := R.code) (env := R.env) (fun m : Machine P => Reaches R.code R.env m last →
+    NoneTaken m → ∀ x ∈ m.strands, ∀ ids cells next, x.mode = .joining ids cells next → cells = []) ?_ ?_ reach finish limit
+  · exact fun _ _ => PlainJoins.initial R.code
+  · intro u v src path ih step finish limit
+    have more : Reaches R.code R.env u last := .step _ _ _ _ step finish
+    have before : NoneTaken u := limit.before path (.step _ _ _ _ step (.refl _))
+    have old := ih more before
+    exact PlainJoins.step (R := R) old path step limit (rows u path more before)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- What the simulation asks of a strand that waits. -/

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.MemberRelation
 public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.SafetyProof.MemberTiming
 public import Whitefoot.SafetyProof.ReturnPrefix
 
 /-! # A pending return read on the stack of an in-order execution
@@ -23,20 +24,21 @@ theorem stood_on_history {Ty : Type} [DecidableEq Ty]
     (ex : Execution A.code A.env (m :: xs)) (limit : NoneTaken m)
     (rows : ∀ u ys, u :: ys <:+ xs →
       RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u) :
-    InOrder.Stood A.nodeOf A.prog m := by
+    InOrder.Stood A.nodeOf A.prog m ∧ InOrder.PlainJoins m := by
   induction xs generalizing m with
   | nil =>
     have eq : m = Machine.start A.code := ex
     rw [eq]
-    exact InOrder.Stood.initial (R := A) entry
+    exact ⟨InOrder.Stood.initial (R := A) entry, InOrder.PlainJoins.initial A.code⟩
   | cons u ys ih =>
     obtain ⟨⟨source, step⟩, prev⟩ := execution_tail ex
     have path := newest_reached prev
     have old := ih prev (limit.before path (.step _ _ _ _ step (.refl _)))
       (fun v zs sub => rows v zs (sub.trans (List.suffix_cons u ys)))
     have read := rows u ys (List.suffix_refl _)
-    exact InOrder.Stood.step (R := A) old path step limit
-      (InOrder.rows_of_turns (R := A) old (InOrder.turns_of_read read)) (InOrder.points_of_read read)
+    have checks := InOrder.rows_of_turns (R := A) old.1 (InOrder.turns_of_read read)
+    exact ⟨InOrder.Stood.step (R := A) old.1 path step limit checks (InOrder.points_of_read read),
+      InOrder.PlainJoins.step (R := A) old.2 path step limit checks⟩
 
 #print axioms stood_on_history
 
@@ -45,6 +47,40 @@ variable {Ty : Type} [DecidableEq Ty] {A : Realized (Started SiteCode) SourcePt 
   {goes : Machine (InOrder.Point SourcePt) → StepSource → Machine (InOrder.Point SourcePt) → Prop}
   {n v w : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
   {t : Store} {es : List RowEvent} {rs : List Owned}
+
+/-- Inputs to the simulation at one actual boundary, before
+expanding a launch or an empty return into several steps. -/
+structure MemberBoundary (A : Realized (Started SiteCode) SourcePt Ty)
+    (sizes : InOrder.Numbering.Extra) (u : Machine SourcePt) : Prop where
+  path : StepPath (InOrder.Timed A.code A.env sizes) (Machine.start A.code) u
+  limit : NoneTaken u
+  stacks : InOrder.Stood A.nodeOf A.prog u
+  rows : InOrder.RowsAt A u
+  readings : InOrder.FrameReadings A u
+  waits : ∀ x ∈ u.strands, InOrder.WaitsInFrame x
+
+theorem member_boundaries {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (entry : ∀ a, PointReading.act (Code.entry (P := SourcePt) A.code) a = a)
+    (ex : Execution A.code A.env (m :: xs)) (limit : NoneTaken m)
+    (rows : ∀ u ys, u :: ys <:+ xs →
+      RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u) :
+    ∃ sizes, TimedHistory A.code A.env sizes (m :: xs) ∧
+      ∀ u ys, u :: ys <:+ xs → MemberBoundary A sizes u := by
+  obtain ⟨sizes, timed⟩ := TimedHistory.choose ex
+  refine ⟨sizes, timed, ?_⟩
+  intro u ys sub
+  have part := sub.trans (List.suffix_cons m xs)
+  have earlier := execution_suffix _ u ys ex part
+  have none_ := limit.before (newest_reached earlier) (ObjectsMade.reaches_between xs m ex part)
+  obtain ⟨stand, joins⟩ := stood_on_history (A := A) entry earlier none_
+    (fun v zs before => rows v zs (before.trans ((List.suffix_cons u ys).trans sub)))
+  have read := rows u ys sub
+  exact ⟨(timed.suffix part).path, none_, stand,
+    InOrder.rows_of_turns (R := A) stand (InOrder.turns_of_read read),
+    stand.readings (R := A) (InOrder.points_of_read read),
+    fun x mem => stand.waits mem (joins x mem)⟩
+
+#print axioms member_boundaries
 
 local notation "Q" => InOrder.run A clock ord goes
 local notation "view" => InOrder.project clock A.nodeOf n
