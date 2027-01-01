@@ -572,10 +572,12 @@ def atomicControl : Option Bool := do
 
 #guard atomicControl == some true
 
+section
+local instance : DecidableEq Ty := Ty.decEq
+
 /-- Query the actual ownership body at the written ordinal, including
 the case where the binding exists and no write is recorded. -/
 def atomicSites (ro write : Bool) : Option Bool := do
-  letI : DecidableEq Ty := Ty.decEq
   let handle := if ro then "SharedRead" else "Shared"
   let body := if write then "set v^ = 1_u64;" else ""
   let src := bundle ("fn main(c: " ++ handle ++ "<u64>) -> result: unit pure waits {\n" ++
@@ -603,6 +605,8 @@ def atomicSites (ro write : Bool) : Option Bool := do
 #guard atomicSites false true == some true
 #guard atomicSites true false == some true
 #guard atomicSites true true == some true
+
+end
 
 end Kernel.ReadProgram.Fixtures
 
