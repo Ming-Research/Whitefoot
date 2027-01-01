@@ -268,18 +268,18 @@ fn callee_records() -> wrong: Bool pure {"#,
         1,
     );
     let module = emit_with_overlap(source.as_bytes());
-    assert!(!definitions(&module, "_par_chunk_gated_row.").is_empty());
-    let chunks = definitions(&module, "_par_chunk_callee_records.");
-    let body = chunks
-        .iter()
-        .find(|body| {
-            !body
-                .lines()
-                .next()
-                .expect("chunk header")
-                .contains("_par_seq_")
-        })
-        .expect("the outer loop still splits");
+    assert!(!definitions(&module, "@wf__par_chunk_gated_row.").is_empty());
+    let chunks = definitions(&module, "@wf__par_chunk_callee_records.");
+    let [body] = chunks.as_slice() else {
+        panic!("expected one outer split, got {chunks:?}");
+    };
+    let thunks = definitions(&module, "@wf__par_thunk__par_chunk_callee_records.");
+    assert!(thunks.iter().any(|body| body.contains("@wf_forward(")));
+    assert!(
+        thunks
+            .iter()
+            .all(|body| !body.contains("@wf__par_seq_forward("))
+    );
     let entries = body
         .lines()
         .filter(|line| line.contains("forward("))
