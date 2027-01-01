@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ViewsProof.Realized
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.MemberResults
 public import Whitefoot.SafetyProof.MemberTurns
@@ -297,12 +298,31 @@ theorem MemberReturns.of_selected {env : Env} {start : EntryStart} {received : s
 
 #print axioms MemberReturns.of_selected
 
+/-- Both the entry and the comparison rules refer to this reading.
+No execution or return evidence is used for these checks. -/
+theorem Initial.source_checks {i : Input R} {d : Reading R} (entry : i.Initial d)
+    (views : letI := R.bodyTypes i.src;
+      ViewPremises (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
+        (R.nodeStates i.src) d.views) :
+    letI := R.bodyTypes i.src
+    (i.real d).run.Static := by
+  letI := R.bodyTypes i.src
+  obtain ⟨apart, typed, tails, cover, writes, refs⟩ := views.ownership_checks i.accepts.calls
+  exact ⟨⟨⟨i.accepts.ownership, entry.program, entry.names⟩, entry.entry,
+    entry.received.realized entry.program entry.stack, entry.first⟩,
+    apart, typed, tails, cover, writes, refs, entry.cells⟩
+
+#print axioms Initial.source_checks
+
 /-- Read a pending return through the ownership projection, including
 when a call member on another strand prevents a plain stack reading. -/
 theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event → Store}
     (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs))
     (plain : i.Plain m xs) (none_ : NoneTaken m)
-    (checks : letI := R.bodyTypes i.src; (i.real d).run.Static)
+    (initial : i.Initial d)
+    (views : letI := R.bodyTypes i.src;
+      ViewPremises (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
+        (R.nodeStates i.src) d.views)
     (constants : letI := R.bodyTypes i.src;
       constantsHeld (R.cells i.src) (R.bodies i.src) (Machine.start i.code : Machine SourcePt).store = true)
     (kept :
@@ -313,7 +333,13 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
     (members : ∀ u ys, u :: ys <:+ xs →
       (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
       RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u)
-    (localChecks : letI := R.bodyTypes i.src; ∀ y zs, y :: zs <:+ xs → InOrder.HistoryChecks (i.real d) y)
+    (localChecks :
+      letI := R.bodyTypes i.src
+      let A := i.real d
+      ∀ y zs, y :: zs <:+ xs →
+        CutEntriesApartAt A.code A.env A.tc A.pr A.prog A.nodeOf A.val y ∧
+        CreationsWalkAt A.code A.env A.tc A.prog A.nodeOf y ∧
+        HostValuesFitAt A.code A.env A.tc A.pr A.prog A.nodeOf A.val y)
     (earlier :
       letI := R.bodyTypes i.src
       ∀ u n later, u :: n :: later <:+ xs → u.strand? s = n.strand? s →
@@ -344,8 +370,13 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   have sub := before.trans (List.suffix_cons m xs)
   have reach := InOrder.history_reached A sizes n later (execution_suffix _ n later ex sub)
     (timed.suffix sub) (fun y zs part => boundaries y zs (part.trans before))
-    checks constants (fun y z zs source part => kept y z zs source (part.trans before))
-    (fun y zs part => ⟨atRow y zs (part.trans before), localChecks y zs (part.trans before)⟩)
+    (initial.source_checks views) constants (fun y z zs source part => kept y z zs source (part.trans before))
+    (by
+      intro y zs part
+      have subY := part.trans before
+      have row := atRow y zs subY
+      obtain ⟨cuts, walks, host⟩ := localChecks y zs subY
+      exact ⟨row, views.grounded_at (nodeOf := A.nodeOf) (fun _ => row) cuts, walks, host⟩)
   have boundary := boundaries n later before
   have startAt := InOrder.originalPath A sizes boundary.path
   have rows := atRow n later before
