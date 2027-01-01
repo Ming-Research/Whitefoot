@@ -113,6 +113,108 @@ theorem last_observed (G : RunGround prm src f ms derive D row alive base bound)
   obtain ⟨v, z, covered, visited, content, number⟩ := observed_value G run rfl look own reads named found
   exact ⟨w, before, l, a, prior, loops, v, z, reached, rest, run, covered, visited, content, number⟩
 
+/-! ## From individual transitions to a visit -/
+
+variable {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String}
+  {u : Machine SourcePt} {here : SPos} {x : EdgeCut src}
+
+/-- What a direct observation sees. Pending cleanup can leave the next
+statement visible before its row is ready. -/
+def Visible (u : Machine SourcePt) (y : StrandId) (fn : String) (here : SPos) : Prop :=
+  ∃ s g rest, u.strand? y = some s ∧ s.frames = g :: rest ∧
+    s.frames.all (·.point.caller.isSome) = true ∧ g.point.fn = fn ∧ g.point.pos = here ∧ g.point.phase = 0
+
+theorem visible_read {r : String} {n : Nat} (hit : offsetAt y fn u (.value r here) = some n) :
+    Visible u y fn here := by
+  obtain ⟨s, strand, hit⟩ := Option.bind_eq_some_iff.mp hit
+  cases frames : s.frames with
+  | nil => simp [frames] at hit
+  | cons g rest =>
+    simp only [frames] at hit
+    split at hit
+    · rename_i test
+      simp only [Bool.and_eq_true, beq_iff_eq] at test
+      exact ⟨s, g, rest, strand, frames, by rw [frames]; exact test.1.1.1, test.1.1.2, test.1.2, test.2⟩
+    · cases hit
+
+theorem visible_here (hit : standsAt y fn here u = true) : Visible u y fn here := by
+  obtain ⟨g, atFrame, test⟩ := (Option.any_eq_true _ _).mp hit
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at test
+  obtain ⟨⟨⟨name, pos⟩, phase⟩, s, strand, callers⟩ := test
+  simp only [rowFrame?, strand, Option.bind_some] at atFrame
+  split at atFrame
+  case h_2 => cases atFrame
+  cases frames : s.frames with
+  | nil => simp [frames] at atFrame
+  | cons h rest =>
+    simp only [frames, List.head?_cons, Option.some.injEq] at atFrame
+    subst h
+    exact ⟨s, g, rest, strand, frames, callers, name, pos, phase⟩
+
+/-- At a member statement the control selects the symbolic point. A suspended
+caller need not describe the callee's store. The activation used for the
+bindings is the current frame's, including inside an in-order launch. -/
+def Aligned (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (y : StrandId) (fn : String)
+    (u : Machine SourcePt) (x : EdgeCut src) : Prop :=
+  ∀ pos, Visible u y fn pos → x.point = { fn, pos } ∧
+    ∀ st, codeAt prm src f ms derive x.point = some st →
+      ∀ s g rest, u.strand? y = some s → s.frames = g :: rest → ReadsMachine x.arrival u g st
+
+variable {m : Machine SourcePt} {g : Frame SourcePt} {k : Nat} {place : SitePlace} {history : Ledger}
+  {e : Entered src}
+
+/-- A local simulation on cuts. The transition only consumes the current
+cut and a single successful equation. The auxiliary relation can retain
+the caller while another frame executes. -/
+def Advances (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String)
+    (prm : RowParams) (f : SourceFn) (ms : List SoloMember)
+    (derive : SiteState src → Obligation → Bool) (D : SPt → Prop) (row : List RowEntry)
+    (alive : String → Prop) (id : ActId) (e : Entered src)
+    (localAt : Machine SourcePt → EdgeCut src → Prop) : Prop :=
+  ∀ u w x, localAt u x → Aligned prm f ms derive y fn u x → stepBy c env.solo u y = some w →
+    ∃ z, Segment prm src f ms derive D row alive id (some e) x z ∧
+      localAt w z ∧ Aligned prm f ms derive y fn w z
+
+def EnteredCut (e : Entered src) : EdgeCut src := ⟨e.point, e.at_, e.prior, []⟩
+
+/-- The ledger advances once per machine transition, independently of
+the number of edges in its segment. This induction also applies at any
+prefix with a successful read, without requiring a ready frame there. -/
+theorem reached_cut (G : RunGround prm src f ms derive D row alive (some e) bound)
+    {localAt : Machine SourcePt → EdgeCut src → Prop}
+    (advance : Advances c env y fn prm f ms derive D row alive id e localAt)
+    {start : Machine SourcePt} {initial L : Ledger} {os : List SiteOffset} {seen : List (Option Nat)}
+    (birth : localAt start (EnteredCut e)) (aligned : Aligned prm f ms derive y fn start (EnteredCut e))
+    (path : OffsetsSeen c env y fn os start initial u seen L) :
+    ∃ z : EdgeCut src, z.Reached prm f ms derive D row alive id (some e) ∧
+      localAt u z ∧ Aligned prm f ms derive y fn u z := by
+  induction path with
+  | start => exact ⟨EnteredCut e, MemberRun.begin_ rfl, birth, aligned⟩
+  | step _ step ih =>
+    obtain ⟨x, run, atX, matchX⟩ := ih
+    obtain ⟨z, edges, atZ, matchZ⟩ := advance _ _ x atX matchX step
+    exact ⟨z, edges.advance G run, atZ, matchZ⟩
+
+/-- Recover the run needed by a read at a visible point, even when the
+strand is not ready. -/
+theorem visible_run (G : RunGround prm src f ms derive D row alive (some e) bound)
+    {localAt : Machine SourcePt → EdgeCut src → Prop}
+    (advance : Advances c env y fn prm f ms derive D row alive id e localAt)
+    {start : Machine SourcePt} {initial L : Ledger} {os : List SiteOffset} {seen : List (Option Nat)}
+    (birth : localAt start (EnteredCut e)) (aligned : Aligned prm f ms derive y fn start (EnteredCut e))
+    (path : OffsetsSeen c env y fn os start initial u seen L) (visible : Visible u y fn here)
+    {st : SiteState src} (look : codeAt prm src f ms derive { fn, pos := here } = some st) :
+    ∃ a prior loops, MemberRun prm src f ms derive D row alive id (some e) { fn, pos := here } a prior loops ∧
+      ∀ s g rest, u.strand? y = some s → s.frames = g :: rest → ReadsMachine a u g st := by
+  obtain ⟨z, run, _, same⟩ := reached_cut G advance birth aligned path
+  obtain ⟨point, reads⟩ := same here visible
+  rw [← point] at look ⊢
+  exact ⟨_, _, _, run, reads st look⟩
+
+#print axioms reached_cut
+#print axioms visible_run
+
 #print axioms root_value
 #print axioms observed_value
 #print axioms last_observed
