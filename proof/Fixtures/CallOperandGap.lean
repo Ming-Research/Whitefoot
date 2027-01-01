@@ -98,4 +98,52 @@ def attempted (L : Lowered) : Option Bool := do
 -- A body that reads the borrow from the source is refused [OWN-1, REF-1].
 #guard !accepted cells same.pr same.prog
 
+/-! ## Read-only ranges at a host call
+
+The source borrows an empty range of a, then optionally one of b. Compare
+the arguments just before enterTarget with the final event in the same
+row. These are checks of the ownership execution, with hand-written nodes.
+They do not construct a Reader or a Witness. -/
+
+private def rangeCheck (two wrong : Bool) : Option (Bool × Bool) := do
+  let stmt := if two then "f(x: &a[0_u64..0_u64], y: &b[0_u64..0_u64]);"
+              else "f(x: &a[0_u64..0_u64]);"
+  let (src, _, s, _) ← UnreachedReads.reading false stmt
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let args := (callArgs call.kids).map (·.2)
+  guard (args.all fun a => (borrowedOutright (atomExpr a)).isNone)
+  let names := if two then ["x", "y"] else ["x"]
+  let t : CallTarget := { target with params := names.map fun n => (n, .rangeRef) }
+  let scope := [("a", "a"), ("b", "b")]
+  let prm := { Fixture.params with subscript := fun _ _ => some (subscriptOf "Array<u8>") }
+  let run := targetRow (fun _ _ => (0, 2)) prm src ([], 0) scope 60 t args (at0 "got") (some (0, 2))
+  let roots := (if wrong then ["b", "a"] else ["a", "b"]).take names.length
+  let refs : List (Arg T) := roots.map fun n => .ref (at_ n [.range "Array<u8>" 0 0])
+  let array := fun n => Ev.init (Ty := T) n (.leaf (lit (full [.int 8 false 1])))
+  let L : Lowered := {
+    prog := [
+      { results := ["Status"], locals := [("a", "Array<u8>", .own), ("b", "Array<u8>", .own), ("got", "u64", .own)]
+        nodes := [nd [array "a", array "b"] [1], nd [.call 1 refs [] ["got"] false] [2],
+          nd [.scopeExit [["a", "b", "got"]]] [3], nd [retStatus 0] []] },
+      { params := names.map fun n => (n, "Range<u8>", .ref)
+        row := names.map fun n => rowReads n
+        results := ["u64"], host := some ⟨"f", true⟩ }]
+    facts := [(0, .le 0 0), (0, .leLen 0 (B "a")), (0, .leLen 0 (B "b"))]
+    patch := [((0, 1), fun _ => run)] }
+  let env : Env := { inputs := { hostOutcome := fun _ _ => .owned (u 3) } }
+  guard (accepted cells L.pr L.prog && (firstRefusal L env).isEmpty)
+  let x ← (sitesOf L).find? (·.frame.point == (0, 1))
+  guard ((x.cutsOf run).all (x.attempts run))
+  let observed : Row (List Held) := withAtoms prm src x.frame.act scope 60 args fun hs => .finish (.goto hs)
+  let .ok _ [] (.goto hs) := execRow x.strand.reach observed x.machine.store [] | none
+  let .ok store [] (.host "f" [] true _ [] _) := execRow x.strand.reach run x.machine.store [] | none
+  let resolved ← hostPassed x.ctx x.val store x.frame.act (← x.node.evs.getLast?) []
+  let empty := fun n => Held.range (at0 n).run []
+  guard (hs == (["a", "b"].take names.length).map empty && resolved == roots.map empty)
+  return (hs.all (fun h => resolved.contains h), hs == resolved)
+
+#eval expectEq "empty host ranges by membership and by position"
+  [rangeCheck false false, rangeCheck false true, rangeCheck true false, rangeCheck true true]
+  [some (true, true), some (false, false), some (true, true), some (true, false)]
+
 end CallOperandGap
