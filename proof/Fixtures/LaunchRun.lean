@@ -598,6 +598,8 @@ example {src : Source} (prm : RowParams) (f : SourceFn) (outer : List SoloMember
     (∀ e acts h, SymCode.into c q = .header e acts h → m.holds f.name q = false) →
     d.order = c.order ∧ SymCode.into d q = SymCode.into c q := by
   intro c m d before outside
+  unfold d
+  simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
   exact SiteWithdrawal.statement_before src f.name c first here q before outside
 
 end LaunchRun
@@ -624,5 +626,32 @@ example {src : Source} (prm : RowParams) (f : SourceFn) (outer : List SoloMember
   unfold a b
   simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
   exact MemberEntry.statementAgreement c f.name first x y ordered cut entrances outside plain
+
+end LaunchRun
+
+namespace LaunchRun
+open Kernel Kernel.SiteSteps
+
+/-- The first member's covered arrival supplies the later sibling at the
+same valuation. No earlier sibling has to execute. -/
+example {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
+    (outer : List SoloMember) (first here : SPos) (pre post : List SPt)
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation} :
+    let c := soloCode prm src f outer
+    let p : SPt := { fn := f.name, pos := first }
+    let base := soloCode prm src f (outer ++ [.statement first first])
+    let d := soloCode prm src f (outer ++ [.statement first here])
+    SymCode.Ordered c → c.order = pre ++ p :: post →
+    SoloTable.Entrance f.name c.order (.statement first here) →
+    (∀ q ∈ pre ++ [p], ∀ e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [first, here], (SoloMember.statement first z).holds f.name q = false) →
+    (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) →
+    SiteSteps.siteAt base (siteDerivationFor src base) p = some s → SitePoint row alive s a prior v →
+    ∃ start, SiteSteps.siteAt d (siteDerivationFor src d) { fn := f.name, pos := here } = some start ∧
+      CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
+  intro c p base d ordered cut entrance outside plain look point
+  exact MemberEntry.siblingPoint rules prm f outer first here ordered cut entrance outside plain look point
 
 end LaunchRun
