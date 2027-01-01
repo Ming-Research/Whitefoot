@@ -78,9 +78,10 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
+    (free : ¬ Race m.trace)
     (returns : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
-      MemberReturns R src n ys s f)
+      MemberReturns R src (R.started src start received) env n ys s f)
     (bindings : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
         FixedSteps R src n ys s f.readAct d.parameter) :
@@ -134,7 +135,9 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     intro r d used found
     exact BindingHistory.of_steps know accepts formed texts once (execution_suffix _ n ys ex sub)
       (noneTaken_suffix xs m n ys ex none_ sub) (fun u mem => calls u (sub.subset mem))
-      validity ready (returns s f ready) (bindings s f ready r d used found)
+      validity (fun race => free (race_of_prefix race (ObjectPlaces.tracePrefix
+        (newest_reached (execution_suffix _ n ys ex sub)) (ObjectsMade.reaches_between _ _ ex sub))))
+      ready (returns s f ready) (bindings s f ready r d used found)
 
 #print axioms HistoryRows.support
 

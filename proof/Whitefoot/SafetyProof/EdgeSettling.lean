@@ -212,7 +212,8 @@ theorem ReturnAccesses.valid {n : Event} {events : List RowEvent}
 
 /-- The continuation and the execution can be checked once per member
 return, independently of the parameters whose validity is needed. -/
-structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
+structure MemberReturns (R : Reader) (src : SourceProgram) (code : Started SiteCode) (env : Env)
+    (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) : Prop where
   finish : ∀ u prior, u :: prior <:+ m :: xs →
     ∀ made earlier g strand store events ctl params atEnd,
@@ -227,7 +228,7 @@ structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Pat
     ∀ t evs, execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] =
       .ok t evs (.ret rs) → atEnd = n.afterRow s t evs →
     ∀ v w ys, w :: v :: ys <:+ m :: xs → StillRunning s under (n :: later) (v :: ys) →
-    w.strand? s ≠ v.strand? s → ∀ a ∈ RowEvent.accesses evs, FrameReads.Reads n.store v.store a.place
+    w.strand? s ≠ v.strand? s → ReturnSeparation code env n v w later ys s evs
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
     (ex : Execution (R.started src start received) env (m :: xs))
@@ -244,15 +245,17 @@ theorem pending_accesses {env : Env} {start : EntryStart} {received : start.Form
     {under k rs saved rest} (ret : FrameReturns R src prior s under n later k rs atEnd)
     (stack : under.frames = k :: saved :: rest) {t evs}
     (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok t evs (.ret rs))
+    (free : ¬ Race m.trace)
     (agree : ∀ v w ys, w :: v :: ys <:+ m :: xs → StillRunning s under (n :: later) (v :: ys) →
-      w.strand? s ≠ v.strand? s → ∀ a ∈ RowEvent.accesses evs, FrameReads.Reads n.store v.store a.place) :
+      w.strand? s ≠ v.strand? s →
+        ReturnSeparation (R.started src start received) env n v w later ys s evs) :
     ReturnAccesses n m evs := by
   rcases first_strand_change ex sub ret.running with still | ⟨v, w, ys, _, seen, waits, step, changed⟩
   · have here := still.2 _ _ sub (List.suffix_refl _)
     have empty := unchanged_return_empty (R := R) (src := src) (n := n) here ready member stack ran
     subst evs
     exact fun _ mem => by cases mem
-  obtain ⟨out, logs⟩ := replay_return_logs ex seen waits step changed ret stack ran
+  obtain ⟨out, logs⟩ := replay_return_logs ex seen waits step changed ret stack ran free
     (agree v w ys seen waits changed)
   have earlier := execution_suffix _ v ys ex ((List.suffix_cons w _).trans seen)
   have record := (FrameReach.struct_reaches (newest_reached earlier)).inv.record
@@ -471,9 +474,10 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
     (validity : ReadsTrace (R.setting src) (R.history src))
+    (free : ¬ Race m.trace)
     (readyNow : Ready m s f ∨ Reader.WaitsAtGuard m s f)
     (returns : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
-      MemberReturns R src m xs s f)
+      MemberReturns R src (R.started src start received) env m xs s f)
     {x : String}
     (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
   refine ⟨⟨?_⟩, ?_, ?_⟩
@@ -535,7 +539,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
         entry passed dests resume rfl earlier_ n later last (equal.trans ret.running.symm)
         under k rs ret t evs ran finish
       have subN := ret.before.trans ((List.suffix_cons u prior).trans path)
-      have accesses := pending_accesses ex readyNow member subN ret stack ran agree
+      have accesses := pending_accesses ex readyNow member subN ret stack ran free agree
       have record := (FrameReach.struct_reaches (newest_reached
         (execution_suffix _ n later ex subN))).inv.record
       have traceN : R.Traced src s f.readAct (n :: later) pt arr inputsN := by
