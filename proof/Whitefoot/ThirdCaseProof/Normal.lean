@@ -4,6 +4,8 @@ import all Init.Data.String.TakeDrop
 import all Init.Data.String.Slice
 import all Init.Data.String.Pattern.String
 import all Init.Data.String.Pattern.Basic
+import all Init.Data.Int.Repr
+import all Init.Data.String.Search
 import all Init.Data.Repr
 import all Init.Data.ToString.Extra
 import all Init.Data.String.Defs
@@ -58,13 +60,29 @@ def finished (ms : List M) (m : M) : Bool :=
   decide (m.ended = some [.owned (exitStatusValue 12)] ∧ m.endedByHost = false ∧
     ownership (fromStart ms) = true ∧ replies m = [expectedReply (.owned (exitStatusValue 12))])
 
-set_option maxRecDepth 8192 in
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 32768 in
 private theorem normalWalk :
-    let env := normal 12
-    let l := program env.inputs
-    let a := startWith l.code {}
-    walk l.code env historyCheck collect finished 48 [a] a = true := by
-  decide +kernel
+    walk (program (normal 12).inputs).code (normal 12) historyCheck collect finished 48
+      [startWith (program (normal 12).inputs).code {}] (startWith (program (normal 12).inputs).code {}) = true := by
+  run_tac do
+    let goal ← Lean.Elab.Tactic.getMainGoal
+    let type ← Lean.instantiateMVars (← goal.getType)
+    let some (_, lhs, _) := type.headBeta.eq? |
+      Lean.throwError "expected an equation"
+    let env ← Lean.getEnv
+    let mut x := lhs
+    let mut names : List Lean.Name := []
+    for _ in [:80] do
+      let .ok y := Lean.Kernel.whnf env (← Lean.getLCtx) x | break
+      let .const name _ := y.getAppFn | break
+      if name == ``Bool.true then break
+      names := name :: names
+      let some (.recInfo info) := env.find? name | break
+      let some major := y.getAppArgs[info.getMajorIdx]? | break
+      x := major
+    if !names.isEmpty then Lean.throwError "reduction stopped at {names}"
+    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
 
 end HeapCase
 open HeapCase

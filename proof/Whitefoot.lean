@@ -425,6 +425,7 @@ public import Whitefoot.ThirdCaseStatements
 public import Whitefoot.ThirdCaseProof.Construction
 public import Whitefoot.ThirdCaseProof.Normal
 public import Whitefoot.ThirdCaseProof.Prefixes
+public import Whitefoot.ThirdCaseProof.Turns
 public import Whitefoot.Prelude.LinkedPoints
 public import Whitefoot.Prelude.LinkedSites
 public import Whitefoot.Prelude.LinkedReports
