@@ -277,6 +277,7 @@ theorem siteBinding {code : Started SiteCode} {env : Env} {m : Machine SourcePt}
   have eq := siteOrdinary (code := code) (env := env) (m := m) (g := g) history _ plain
   have own : swapOwner g.act (homeIn g.point.inside g.act) (.binding g.act x) =
       .binding (homeIn g.point.inside g.act x) x := by simp [swapOwner]
+  dsimp only at eq
   rw [own] at eq
   exact eq
 
