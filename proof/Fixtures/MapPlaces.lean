@@ -477,6 +477,7 @@ private theorem sparseTyped {es : List Place}
   caller x v mem := by
     obtain ⟨rfl, rfl⟩ : x = "table" ∧ v = Owned.emptyMap 0 := by simpa [sparseStart] using mem
     refine ⟨rfl, Bool.eq_false_iff.mpr ?_, by decide +kernel⟩
+    unfold Ne
     rw [machineName, Bool.or_eq_true_iff, String.startsWith_string_iff, String.startsWith_string_iff]
     decide +kernel
   args b eq := by cases eq; simp [viewBody]
