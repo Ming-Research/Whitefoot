@@ -1,6 +1,9 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.ExchangeStore
+public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
+public import Whitefoot.DescribeProof.Expressions.Walking
+public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Expressions.LaterReads
 public import Whitefoot.DescribeProof.RootTypes.Values
 
@@ -63,13 +66,12 @@ private theorem read_steady {σ : StateSetting} {q : PlaceAt} {name : String} {a
 
 /-- Save the old content under the read's own name. Both addresses
 remain available for the next act, including when they coincide. -/
-theorem exchange_read {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+theorem exchange_read {R : Reader} {src : SourceProgram}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {acc : List RowEvent}
     {prior : List (Machine SourcePt)} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} {act : Act (R.setting src)} {rest : List (Act (R.setting src))}
     {q : PlaceAt} {name : String} {p : Place} {u : Owned}
-    (h : DescribePremises w permits src env start received)
+    (laws : StateLaws (R.setting src)) (well : st.WellFormed = true) (one : act.formedIn st = true)
     (row : InRow R src m prior s f acc (act :: rest) st a held)
     (read : q.reading name = some act) (got : a.store.get? p = some (.owned u))
     (runs : FormsProof.RunsListed (R.setting src) st)
@@ -82,21 +84,19 @@ theorem exchange_read {R : Reader} {src : SourceProgram} {env : Env} {start : En
       InRow R src m prior s f (acc ++ events) rest (st.perform act) a out ∧
       ∀ z, out z → CoversUnder (R.setting src) (st.perform act) a z →
         ∃ v, held v ∧ CoversUnder (R.setting src) st a v ∧ FormsProof.Later st (st.perform act) v z := by
-  obtain ⟨well, formed⟩ := row.1.formed h.accepts h.reads h.laws
-  have one : act.formedIn st = true := (Bool.and_eq_true_iff.mp formed).1
   have steady := read_steady read
-  obtain ⟨out, taken, content⟩ := FormsProof.place_read h.laws well runs (prior := held) read one got
+  obtain ⟨out, taken, content⟩ := FormsProof.place_read laws well runs (prior := held) read one got
     fun v hv c => ⟨(each v hv c).1.names, (each v hv c).2⟩
-  have later := FormsProof.later_of_acts h.laws taken well (Bool.and_eq_true_iff.mpr ⟨one, rfl⟩)
+  have later := FormsProof.later_of_acts laws taken well (Bool.and_eq_true_iff.mpr ⟨one, rfl⟩)
     (by simp [steady])
-  have roots := (perform_quiet h.laws (wellFormed_iff.1 well) act one (Bool.and_eq_true_iff.mp steady).1).1.roots
+  have roots := (perform_quiet laws (wellFormed_iff.1 well) act one (Bool.and_eq_true_iff.mp steady).1).1.roots
   have valid : ValidOn m s f.readAct acc [.access { kind := .read, place := p } none] st a (st.perform act) a :=
     validOn_reads (by intro e mem; cases List.mem_singleton.mp mem; rfl) row.2.1 roots rfl
   have edge : OnEdge R src m prior s f ([act] ++ rest) st a held := row.1
   refine ⟨out, taken, ?_, valid, ⟨onEdge_after edge taken, valid.1, ?_⟩, later⟩
   · intro z hz c
     obtain ⟨v, hv, cv, _⟩ := later z hz c
-    obtain ⟨ty, type, fits⟩ := exchange_read_type h.laws well read one got cv (each v hv cv).1 (each v hv cv).2
+    obtain ⟨ty, type, fits⟩ := exchange_read_type laws well read one got cv (each v hv cv).1 (each v hv cv).2
     refine ⟨content z hz, ?_⟩
     intro x t value node
     cases (content z hz).symm.trans value
@@ -123,13 +123,12 @@ open _root_.Kernel.DescribeProof.Formed (reading_rootless rootless_one)
 
 /-- Read both old values from one store. Only the read of the right
 operand needs to be justified after the first event. -/
-theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
-    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+theorem exchange_saved {R : Reader} {src : SourceProgram}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {acc : List RowEvent}
     {prior : List (Machine SourcePt)} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} {i j : Act (R.setting src)} {rest : List (Act (R.setting src))}
     {l r : PlaceAt} {left right : String} {p q : Place} {x y : Owned}
-    (h : DescribePremises w permits src env start received)
+    (laws : StateLaws (R.setting src)) (well : st.WellFormed = true) (formed : st.actsFormed [i,j] = true)
     (row : InRow R src m prior s f acc (i :: j :: rest) st a held)
     (ri : l.reading left = some i) (rj : r.reading right = some j)
     (px : a.store.get? p = some (.owned x)) (qy : a.store.get? q = some (.owned y))
@@ -147,9 +146,11 @@ theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : E
       Saved T a out left (.owned x) ∧ Saved T a out right (.owned y) ∧
       ValidOn m s f.readAct acc events st a T a ∧ InRow R src m prior s f (acc ++ events) rest T a out ∧
       ∀ z, out z → CoversUnder (R.setting src) T a z → l.Is T a z p ∧ r.Is T a z q := by
-  obtain ⟨well, formed⟩ := row.1.formed h.accepts h.reads h.laws
-  have runs' := listed_after_read h.laws well ri (Bool.and_eq_true_iff.mp formed).1 runs
-  obtain ⟨mid, one, sx, valid, next, later⟩ := exchange_read h row ri px runs fun v hv c =>
+  obtain ⟨fi, fj⟩ : i.formedIn st = true ∧ (st.perform i).actsFormed [j] = true := Bool.and_eq_true_iff.mp formed
+  have wf : (st.perform i).WellFormed = true :=
+    FormsProof.acts_wellFormed laws (acts := [i]) well (Bool.and_eq_true_iff.mpr ⟨fi, rfl⟩)
+  have runs' := listed_after_read laws well ri fi runs
+  obtain ⟨mid, one, sx, valid, next, later⟩ := exchange_read laws well fi row ri px runs fun v hv c =>
     ⟨(first v hv c).1, (first v hv c).2.2⟩
   have both : ∀ z, mid z → CoversUnder (R.setting src) (st.perform i) a z →
       l.Is (st.perform i) a z p ∧ r.Is (st.perform i) a z q := by
@@ -157,15 +158,13 @@ theorem exchange_saved {R : Reader} {src : SourceProgram} {env : Env} {start : E
     obtain ⟨v, hv, cv, step⟩ := later z hz c
     obtain ⟨lp, rq, _⟩ := first v hv cv
     exact ⟨FormsProof.is_later step lp, FormsProof.is_later step rq⟩
-  obtain ⟨out, two, sy, valid', done, later'⟩ := exchange_read h next rj qy runs' fun z hz c =>
-    let rq := (both z hz c).2
-    ⟨rq, second mid next z hz c rq⟩
-  obtain ⟨wf, formed'⟩ := next.1.formed h.accepts h.reads h.laws
-  have fj : (st.perform i).actsFormed [j] = true :=
-    Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp formed').1, rfl⟩
+  obtain ⟨out, two, sy, valid', done, later'⟩ :=
+    exchange_read laws wf (Bool.and_eq_true_iff.mp fj).1 next rj qy runs' fun z hz c =>
+      let rq := (both z hz c).2
+      ⟨rq, second mid next z hz c rq⟩
   rw [List.append_assoc] at done
   have saved : Saved ((st.perform i).perform j) a out left (.owned x) :=
-    FormsProof.valued_kept h.laws two wf fj (rootless_one (reading_rootless _ _ _ rj))
+    FormsProof.valued_kept laws two wf fj (rootless_one (reading_rootless _ _ _ rj))
       (x := left) (h := .owned x) sx
   have reads := validOn_after valid valid'
   refine ⟨mid, out, one, two, saved, sy, reads, done, ?_⟩

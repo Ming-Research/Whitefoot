@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.StateProof.Header.Invariants
+public import Whitefoot.StateProof.Header
+public import Whitefoot.StateProof.Header.Iterations
 public import Whitefoot.DescribeProof.ClauseReads.TargetNodes
 
 /-!

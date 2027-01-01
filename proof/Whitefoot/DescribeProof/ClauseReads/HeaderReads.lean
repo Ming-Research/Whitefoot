@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.StateProof.Header.Invariants
 
 /-!
 # The names, roots and versions of a loop's header (part L8)

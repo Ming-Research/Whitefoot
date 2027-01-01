@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
+public import Whitefoot.DescribeProof.Expressions.ExchangeStore
 public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 
 /-!
@@ -61,8 +62,10 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
       (fun _ v value => StandsFor rd (st.applyAll acts) e result v value) [] (.gives last events (.owned .unit)) := by
   obtain ⟨u, v, made, kept, made', kept', _⟩ :=
     exchange_records h free reach ready found plain actual px qy one two
+  have prefixEdge := onEdge_first (xs := [i, j]) (ys := [c, d, .lit result .unit ty]) row.1
+  obtain ⟨wf, formed⟩ := prefixEdge.formed h.accepts h.reads h.laws
   obtain ⟨_, out, readLeft, readRight, sx, sy, valid, edge, both⟩ :=
-    exchange_saved h row ri rj px qy runs first second
+    exchange_saved h.laws wf formed row ri rj px qy runs first second
   have reads := readLeft.append readRight
   obtain ⟨b, final, taken, store, _, after, value⟩ :=
     exchange_store h writes led ready found wc wd edge tc td unit.2 sx sy px one two made (kept _)

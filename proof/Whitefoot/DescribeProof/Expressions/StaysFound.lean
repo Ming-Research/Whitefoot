@@ -373,16 +373,45 @@ theorem Carried.projectionOf (h : Carried S T v w) (r : String) : T.projectionOf
   unfold State.projectionOf
   rw [Iterations.formal?_known h.after, Iterations.formal?_known h.before, h.known]
 
+/-- The entry check uses the index of the selected slot. Its suffix is
+checked against the entry held by the same root version. -/
+private theorem entryPart_congr {idx idx' : String → Option Int} (src : RangeSource)
+    (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty) (path : SPath)
+    (same : ∀ y ∈ path.subscripts, idx y = idx' y) :
+    src.entryPart σ idx base parent capture ty path = src.entryPart σ idx' base parent capture ty path := by
+  funext value q
+  cases path with
+  | nil =>
+    cases capture with
+    | none => rfl
+    | some g => cases g <;> rfl
+  | cons step rest =>
+    cases capture with
+    | none => rfl
+    | some g =>
+      cases g with
+      | owned | ref => rfl
+      | range =>
+        cases step with
+        | index x =>
+          have eq := same x (show x ∈ x :: SPath.subscripts rest from List.mem_cons_self)
+          simp only [RangeSource.entryPart, eq]
+        | _ => rfl
+
+private theorem Carried.version_value (h : Carried S T v w) {root : String}
+    (versionEq : T.rootVer root = S.rootVer root) :
+    (T.rootVer root).bind (contentValue (evalAll σ w T)) =
+      (S.rootVer root).bind (contentValue (evalAll σ v S)) := by
+  rw [versionEq]
+  cases at_ : S.rootVer root with
+  | none => rfl
+  | some ver => exact h.value (h.version at_)
+
 theorem rangeAddress_carried (h : Carried S T v w) {src : RangeSource} {path : SPath}
     (versionEq : T.rootVer src.root = S.rootVer src.root)
     (projection : src.projection = S.projectionOf src.root) (ref : S.has src.ref = true)
     (path_ : ∀ y ∈ path.subscripts, S.has y = true) : rangeAddress σ T w src path = rangeAddress σ S v src path := by
-  have version : (T.rootVer src.root).bind (contentValue (evalAll σ w T)) =
-      (S.rootVer src.root).bind (contentValue (evalAll σ v S)) := by
-    rw [versionEq]
-    cases at_ : S.rootVer src.root with
-    | none => rfl
-    | some ver => exact h.value (h.version at_)
+  have version := h.version_value versionEq
   have parent : src.projection.bind (contentIn (evalAll σ w T)) = src.projection.bind (contentIn (evalAll σ v S)) := by
     rw [projection]
     cases here : S.projectionOf src.root with
@@ -392,6 +421,11 @@ theorem rangeAddress_carried (h : Carried S T v w) {src : RangeSource} {path : S
   dsimp only
   rw [version, parent, h.content ref, h.type ref, h.place,
     address_congr src _ _ _ _ _ path fun y inside => h.index (path_ y inside)]
+  have eq := entryPart_congr (σ := σ) (idx := contentIndex (evalAll σ w T))
+    (idx' := contentIndex (evalAll σ v S)) src (v.place src.root)
+    (src.projection.bind (contentIn (evalAll σ v S))) (contentIn (evalAll σ v S) src.ref)
+    (S.tyOf src.ref) path fun y inside => h.index (path_ y inside)
+  simp only [eq]
 
 theorem rangeAddress_later (h : Later S T v w) {src : RangeSource} {path : SPath}
     (projection : src.projection = S.projectionOf src.root) (ref : S.has src.ref = true)
@@ -679,7 +713,7 @@ theorem throughPlace_carried (h : Carried S T v w) {s : Store} {ref : String} {t
     rw [same, rangeAddress_carried h (src := S.rangeSource t.root (t.capture.source (S.canon ref))) versionEq rfl (by
       show S.has (S.canon (t.capture.source (S.canon ref))) = true
       rw [canon_of_has h.before source]
-      exact source) (targetPath _ below), heldWithin_carried h source t versionEq]
+      exact source) (targetPath _ below), heldWithin_carried h source t versionEq, h.version_value versionEq]
     exact place
 
 theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : RefTarget} {path : SPath} {q : Place}
