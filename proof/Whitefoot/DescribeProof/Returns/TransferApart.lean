@@ -99,9 +99,10 @@ theorem TransferReturn.apart_of_coverage (pr : DescribePremises w permits src en
     t.row.ready c.at_ gives ?_ handed.wellFormed hv cov taken (returned _ v hv cov) (fun x hx => ?_)
     separate apart lookups
   · intro x region written ty rty param refers u passed
-    refine tail_part_replayed pr.static stores taken
-      (P.written pr free (soFar_before so inner).execution L current handed.mem point handed.callee c.at_.into
-        written param refers passed) ?_
+    have fit := P.written pr free (soFar_before so inner).execution L current handed.mem point handed.callee c.at_.into
+      written param refers passed
+    rw [← ended] at fit
+    refine tail_part_replayed pr.static stores taken fit ?_
     intro p hp mixed
     have old := P.reference_old pr current rfl handed.mem point handed.callee c.at_.into param refers passed p hp
     have edits : KeptOutside W.Old
