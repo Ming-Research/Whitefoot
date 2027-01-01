@@ -667,11 +667,16 @@ private def atomicPicks : List Pick := [("map_new", [u8], []), ("shared_new", [u
 #guard rules (atomicOf "" "    set value^ = 1_u8;") atomicPicks == some []
 #guard rules (atomicOf "" "    set value^ = 1_u8;\n    std::process::exit_now(exit: &e, status: 0_u8);") atomicPicks == some ["SHARE-2"]
 -- Only the chapter 12 guard conditions are tested here. map_count reads its
--- reference and is repeatable, whereas map_clear writes through its reference.
+-- reference and is repeatable. map_clear writes through its reference and is
+-- not repeatable, so its rule alone does not show that the write was read: the
+-- payload must name the written argument, which is judged before the boundary.
 #guard rules (atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;")
   (atomicPicks ++ [("map_count", [u8], [])]) == some []
-#guard rules (atomicOf " when map_clear::<u8>(map: &m)" "    set value^ = 1_u8;")
-  (atomicPicks ++ [("map_clear", [u8], [])]) == some ["SHARE-2"]
+#guard ((link (atomicOf " when map_clear::<u8>(map: &m)" "    set value^ = 1_u8;")
+    (atomicPicks ++ [("map_clear", [u8], [])])).map fun l =>
+  (sourceRejections l.prm l.src viewTyping).map fun r =>
+    (r.rule, (r.payload.replace " " "").startsWith "theguardwritesthrough&m;")) ==
+  some [("SHARE-2", true)]
 -- A host function without a write is refused for its boundary alone, and a
 -- comparison of stored instants, which has a body, is not [REP-1].
 private def guardedBy (body : String) : String := textOf (
