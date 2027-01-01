@@ -383,9 +383,10 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     unfold Store.root? at none
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
     simp at no
-  have apart := passed_apart d rfl last called body free outside param passed ht (read a at'.state)
+  have apart := fun direct : Prop =>
+    passed_apart (direct := direct) d rfl last called body free outside param passed ht (read a at'.state)
   exact passed_valid made pending mode stack row point caller node last called body path reach run res ours passed
-    ht (fun c hc => (apart c hc).1) fun c hc => (apart c hc).2
+    ht (fun c hc => (apart _ c hc).1) fun c hc => (apart _ c hc).2
 
 end CallWrites
 end Kernel

@@ -3711,7 +3711,7 @@ theorem RowDone.calledWrites (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb :
   have source : ∀ (rows : List RowEntry),
       underRow d.R.tc d.context.proves rows true (l.extend (r.path.steps.map RowStep.toStepR)) = true →
       d.toRowRun.WrittenFrom rows opened q := fun _ under =>
-    d.callWrites last callee named found under
+    d.callWrites last callee (named.elim fun w h => ⟨w, h.1, h.2.1, h.2.2.1⟩) found under
       (d.passedStored last callee body inRow cat row sel.resolved sel.checks hq) held
   have from' := source d.b.row (under _ found)
   refine ⟨⟨from', fun name root => ?_⟩, fun structural => ?_⟩
