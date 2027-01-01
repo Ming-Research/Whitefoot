@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.ReadProgram.HostEntries
 public import Whitefoot.SafetyProof.HostWriteReading
 public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.DescribeProof.WaysKept.Enters
@@ -9,16 +10,6 @@ public import Whitefoot.DescribeProof.WaysKept.Enters
 @[expose] public section
 
 namespace Kernel.MemberEntry
-
-/-- Evaluate just one operand, retaining the check of its passing mode. -/
-def readHostAtom (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
-    (scope : List (String × String)) (fuel : Nat) (store : Store)
-    (p : String × PassMode) (atom : Tree) : Option Held :=
-  let row : Row SourcePt := withAtom prm src act scope fuel atom fun v =>
-    withPassed [p] [v] fun args => .finish (.call pt args [] pt)
-  match execRow {} row store [] with
-  | .ok _ _ (.call _ ((_, v) :: _) _ _) => some v
-  | _ => none
 
 private theorem atomMode {prm src pt act scope fuel store p atom v}
     (ok : readHostAtom prm src pt act scope fuel store p atom = some v) :
@@ -44,12 +35,6 @@ private theorem atomMode {prm src pt act scope fuel store p atom v}
   · contradiction
 
 variable {σ : StateSetting}
-
-def readHostEntries (sig : EntrySig σ) (t : CallTarget) (prm : RowParams) (src : Source)
-    (pt : SourcePt) (act : ActId) (scope : List (String × String)) (fuel : Nat) (store : Store)
-    (args : List (Option String × Tree)) : List (RootEntry σ.toRelSetting) :=
-  ((sig.params.zip t.params).zip args).filterMap fun (((x, ty, _), p), _, atom) =>
-    (readHostAtom prm src pt act scope fuel store p atom).map fun v => ⟨x, .binding act x, v, ty⟩
 
 private theorem zipSame {α β γ : Type} {f : α → γ} {g : β → γ}
     {xs : List α} {ys : List β} (eq : xs.map f = ys.map g) :

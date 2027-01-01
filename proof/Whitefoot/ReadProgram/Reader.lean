@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ReadProgram.Hosts
+public import Whitefoot.ReadProgram.HostEntries
 public import Whitefoot.TypeProof.Expansion
 public import Whitefoot.TypeProof.Sources
 public import Whitefoot.TypeProof.Execution
@@ -151,12 +152,8 @@ def hostRoots (pt : SourcePt) (act : ActId) (store : Store) :
     let some target := instanceAt prm pt.fn call | continue
     let .host fn _ _ := target.kind | continue
     let some (sig, _, _) := declarationOf? r.built r.outer r.input.chapterSetting some fn | continue
-    return ((sig.params.zip target.params).zip (callArgs call.kids)).filterMap fun
-      (((x, t, _), param), _, atom) => do
-        let row : Row SourcePt := withAtom prm src act (scopeAt f pt.pos) (s.tokens.length * 4 + 8)
-          atom fun v => withPassed [param] [v] fun args => .finish (.call pt args [] pt)
-        let .ok _ _ (.call _ ((_, v) :: _) _ _) := execRow {} row store [] | none
-        return ⟨x, .binding act x, v, t⟩
+    return MemberEntry.readHostEntries sig target prm src pt act (scopeAt f pt.pos)
+      (s.tokens.length * 4 + 8) store (callArgs call.kids)
   return []
 
 def inputType (pt : SourcePt) : Option MT := do

@@ -276,7 +276,7 @@ namespace Kernel.ReadProgram.Fixtures.Review2428
 /-- The caller has an instance key containing the directory. Both calls
 select the same external declaration with opposite argument orders. -/
 def hostProgram (dir : String) (adjacent : Bool) : SourceProgram :=
-  let between := if adjacent then "" else "  let saved = a;\n"
+  let between := if adjacent then "" else "  if a == 0_u64 {\n    return a;\n  }\n"
   let root := [dir]
   let std := Modules.Reader.stdDir
   Modules.Fixtures.Forms.inputOf (.graph root) [root, std, std ++ ["a"]]
@@ -289,7 +289,7 @@ def hostProgram (dir : String) (adjacent : Bool) : SourceProgram :=
        "public fn probe(p: u64, q: u64) -> result: u64 pure doc \"Asks.\";\n")]
 
 /-- Adjacent calls form a site. Even in source order each member has
-its own origin and makes its first call. With an intervening copy the
+its own origin and makes its first call. With an intervening return branch the
 two calls instead use successive inputs of the initial origin. -/
 def hostTrace (dir : String) (adjacent : Bool) : Bool := Id.run do
   let p := hostProgram dir adjacent
