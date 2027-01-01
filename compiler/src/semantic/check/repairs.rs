@@ -856,6 +856,13 @@ pub(super) fn unmet_supplied_requirement(
     )
 }
 
+/// [REL-6] the binding owes the invariant carried by the type itself.
+pub(super) fn unmet_binding_invariant(formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "split {written} into smaller invariants on the parts it relates so each can be proved when binding `{supplied}` to `{formal}`"
+    )
+}
+
 /// [REL-6] a formal promises what the supplied function's contract and row do
 /// not give.
 pub(super) fn unmet_formal_promise(formal: &str, supplied: &str, written: &str) -> String {

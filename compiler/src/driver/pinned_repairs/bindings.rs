@@ -4,6 +4,61 @@
 use super::RepairPair;
 
 pub(super) const BINDINGS: &[RepairPair] = &[
+    RepairPair {
+        name: "binding-invariant.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/rel6-neg-binding-invariant-over-ceiling.wf"
+        ),
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  instance: s.x == s.y\n",
+            "\n  atom: s.x == s.y\n",
+            "\n  disposition: OverAtoms\n",
+            "\n  mechanical_fix: split `invariant same(s): s.x == s.y;` (line 16) into smaller invariants on the parts it relates so each can be proved when binding `take_back` to `take`\n",
+        ],
+        repaired: &[br#"struct Part {
+  p0: Array<u64, 500>;
+  p1: Array<u64, 500>;
+  p2: Array<u64, 500>;
+  p3: Array<u64, 500>;
+  p4: Array<u64, 500>;
+  p5: Array<u64, 500>;
+  p6: Array<u64, 500>;
+  p7: Array<u64, 500>;
+  p8: Array<u64, 500>;
+}
+
+struct Span {
+  x: Part;
+  y: Part;
+  invariant same0(s): s.x.p0 == s.y.p0;
+  invariant same1(s): s.x.p1 == s.y.p1;
+  invariant same2(s): s.x.p2 == s.y.p2;
+  invariant same3(s): s.x.p3 == s.y.p3;
+  invariant same4(s): s.x.p4 == s.y.p4;
+  invariant same5(s): s.x.p5 == s.y.p5;
+  invariant same6(s): s.x.p6 == s.y.p6;
+  invariant same7(s): s.x.p7 == s.y.p7;
+  invariant same8(s): s.x.p8 == s.y.p8;
+}
+
+interface Take {
+  fn take(window: &Slots<Span, 4>) -> value: Span writes(window) contract {
+    requires window^.len > 0_u64;
+  };
+}
+
+binding Bound : Take {
+  take = take_back::<Slots<Span, 4>, Span>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // A requirement of the supplied function the formal does not give.
     RepairPair {
         name: "binding-requirement.wf",

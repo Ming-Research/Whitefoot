@@ -279,9 +279,24 @@ impl TypeContext<'_> {
                     &self.declarations.quoted(&by.clause),
                 ),
             ),
-            // The body owes a carried invariant as any call and exit do; each
-            // function gives those of what it hands back and writes [CALL-6].
-            _ => return unjudged(),
+            OwnKind::CarriedInvariant => (
+                RelationPlace::TypeInvariant,
+                by.clause.clone(),
+                named(&payload.obligation, &by.clause),
+                repairs::unmet_binding_invariant(
+                    &formal.name,
+                    &actual.name,
+                    &self.declarations.quoted(&by.clause),
+                ),
+            ),
+            OwnKind::IntegerDomain
+            | OwnKind::ConversionDomain
+            | OwnKind::CallRequirement
+            | OwnKind::RangeEndpoints
+            | OwnKind::RangeHeaderInvariant
+            | OwnKind::RequirementReads
+            | OwnKind::HeaderReads
+            | OwnKind::LocalReads => return unjudged(),
         };
         let atom = match &payload.first_not_derived {
             Some(atom) if !atom.contains(DESCRIBED_OPEN) => atom.clone(),
@@ -301,7 +316,7 @@ impl TypeContext<'_> {
         )
     }
 
-    /// The relation the `requires` or `ensures` clause at `clause` states, as
+    /// The relation the contract or invariant clause at `clause` states, as
     /// written, without its keyword and its route.
     fn stated(&self, clause: &NodePath) -> String {
         let text = self
@@ -315,6 +330,11 @@ impl TypeContext<'_> {
             .or_else(|| text.strip_prefix("ensures "))
             .unwrap_or(&text);
         let text = text.strip_suffix(';').unwrap_or(text);
+        if text.starts_with("invariant ")
+            && let Some((_, relation)) = text.split_once(':')
+        {
+            return relation.trim().to_owned();
+        }
         // A route ends at the first `:` outside its pattern's parentheses.
         let route = text.strip_prefix("when ").and_then(|routed| {
             let mut depth = 0_u32;
