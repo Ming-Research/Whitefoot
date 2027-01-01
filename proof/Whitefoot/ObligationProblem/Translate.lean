@@ -816,9 +816,17 @@ def operandsTr (E : Env σ) (C : Ctx) : List Term → Tr σ (List Affine × Opti
       let rest ← operandsTr E C ts
       return (e :: rest.1, both r.need rest.2.1, r.facts ++ rest.2.2)
 
-/-- A domain predicate's truth value at integers. -/
+/-- The value of an operand whose integer is `z`: that integer, or the float of
+the given width whose bits it is. -/
+def operandVal : Option Nat → Int → Val
+  | none, z => .int z
+  | some n, z => .other (.float n z.toNat)
+
+/-- A query receives the same typed operands as the underlying operation. -/
 def DomKey.at (d : DomKey σ) (zs : List Int) : Option Bool :=
-  match σ.rowValue d.row d.tys d.ats (zs.map Val.int) with
+  let vs := if d.ats.any (fun t => (σ.floatOf t).isSome) then
+    List.zipWith operandVal (d.ats.map σ.floatOf) zs else zs.map Val.int
+  match σ.rowValue d.row d.tys d.ats vs with
   | some (.other w) => w.bool?
   | _ => none
 
@@ -836,7 +844,7 @@ def domLit (E : Env σ) (d : DomKey σ) (es : List Affine) : Tr σ Lit :=
     return .dom k es true
 
 /-- A domain atom's translation. -/
-def domainTr (E : Env σ) (C : Ctx) (q : String) (tys : List σ.Ty) (args : List Term) (ats : List σ.Ty) :
+def integerDomainTr (E : Env σ) (C : Ctx) (q : String) (tys : List σ.Ty) (args : List Term) (ats : List σ.Ty) :
     Tr σ RelRes := do
   let x ← operandsTr E C args
   let k ← domLit E ⟨q, tys, ats, false⟩ x.1
@@ -963,6 +971,19 @@ def rowOperands (E : Env σ) (C : Ctx) : Terms → Tr σ (List Affine × List (O
     return (x.1 :: y.1, x.2.1 :: y.2.1, x.2.2 ++ y.2.2)
 end
 
+/-- Float bits travel with their widths. Outside a context that checks
+needs, only unconditional operands can be used directly. -/
+def domainTr (E : Env σ) (C : Ctx) (q : String) (tys : List σ.Ty) (args : Terms) (ats : List σ.Ty) :
+    Tr σ RelRes :=
+  if ats.any (fun t => (σ.floatOf t).isSome) then do
+    let x ← rowOperands E C args
+    if x.2.1 = ats.map σ.floatOf ∧ (C.needs = true ∨ x.2.2 = []) then do
+      let k ← domLit E ⟨q, tys, ats, false⟩ x.1
+      let m ← domLit E ⟨q, tys, ats, true⟩ x.1
+      return { lit := k, need := some (x.2.2 ++ [m]), made := [m] }
+    else .error .none
+  else integerDomainTr E C q tys args.toList ats
+
 /-- That a row's result holds a variant: its literal, the literals under which
 the operands have values, and the one that says that the row gives a value
 then. -/
@@ -1083,6 +1104,30 @@ def readIsV (E : Env σ) (C : Ctx) (t : Term) (neg : Bool) (vn : String) : Tr σ
     | _, _ => .error .none
   | _ => .error .none
 
+def application : Term → Bool
+  | .row .. => true
+  | _ => false
+
+/-- Compare integer applications by the same result reads that occur in
+nested operands. The existence of both operands is a separate obligation. -/
+def applicationCmp (E : Env σ) (C : Ctx) (op : Cmp) (a b : Term) : Tr σ RelRes := do
+  let x ← operandTr E C a
+  let y ← operandTr E C b
+  if x.2.1 = none ∧ y.2.1 = none then
+    return { lit := cmpLit op x.1 y.1, need := some (x.2.2 ++ y.2.2) }
+  else .error .none
+
+def plainCmp (E : Env σ) (C : Ctx) (op : Cmp) (a b : Term) : Tr σ RelRes := do
+    let x ← termTr E C a
+    let y ← termTr E C b
+    if !ordered op && !(x.sure || y.sure) && !(C.needs && x.ints && y.ints) then .error .none
+    else do
+      let e ← x.num E C
+      let e' ← y.num E C
+      return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts,
+        (if C.bound.isEmpty then madeOf E C a ++ madeOf E C b else []) ++
+          (madeHere E C .int a ++ madeHere E C .int b)⟩
+
 /-- The translation of a relation over the state's values. A row's result has one
 where what it needs is asked for; `rowTrue` says what such a relation states as
 a fact. -/
@@ -1095,16 +1140,9 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
     let y ← relTr E C b
     let l ← rowLit k x.lit y.lit
     return ⟨l, both x.need y.need, x.facts ++ y.facts, x.made ++ y.made⟩
-  | .cmp op a b => do
-    let x ← termTr E C a
-    let y ← termTr E C b
-    if !ordered op && !(x.sure || y.sure) && !(C.needs && x.ints && y.ints) then .error .none
-    else do
-      let e ← x.num E C
-      let e' ← y.num E C
-      return ⟨cmpLit op e e', x.needs y, x.facts ++ y.facts,
-        (if C.bound.isEmpty then madeOf E C a ++ madeOf E C b else []) ++
-          (madeHere E C .int a ++ madeHere E C .int b)⟩
+  | .cmp op a b =>
+    if C.needs && (application a || application b) then applicationCmp E C op a b
+    else plainCmp E C op a b
   | .paired a b => do
     let x ← termTr E C a
     if a.beq b then return ⟨Lit.top, x.need, x.facts, madeHere E C .value a⟩
@@ -1121,11 +1159,11 @@ def relTr (E : Env σ) (C : Ctx) : Rel → Tr σ RelRes
   | .isV t neg vn => readIsV E C t neg vn
   | .defined q a b =>
     match typesOf σ.toRelSetting (E.typeName C) (.cons a (.cons b .nil)) with
-    | some [ta, tb] => domainTr E C q [ta] [a, b] [ta, tb]
+    | some [ta, tb] => domainTr E C q [ta] (.cons a (.cons b .nil)) [ta, tb]
     | _ => .error .none
   | .bare (.row q tys args) =>
     match tys.mapM σ.named, typesOf σ.toRelSetting (E.typeName C) args with
-    | some ts, some ats => if σ.rowQuery q then domainTr E C q ts args.toList ats else .error .none
+    | some ts, some ats => if σ.rowQuery q then domainTr E C q ts args ats else .error .none
     | _, _ => .error .none
   | _ => .error .none
 
@@ -2880,17 +2918,32 @@ def Env.readsRow (E : Env σ) (q : String) : Bool :=
 /-- Whether two values may be one by what computed them: reads along one path of
 versions of a root, measures of such reads, or results of one row at such
 operands [STATE-3]. The definitions of the versions say where they are. -/
-def Env.mayBeOne (E : Env σ) : Nat → String → String → Bool
-  | 0, a, b => a == b
-  | n + 1, a, b => a == b ||
-    match E.st.node? a, E.st.node? b with
-    | some ⟨_, .val (.read _ p), _⟩, some ⟨_, .val (.read _ q), _⟩ => p == q
-    | some ⟨_, .val (.measure x m), _⟩, some ⟨_, .val (.measure y m'), _⟩ => m == m' && E.mayBeOne n x y
-    | some ⟨_, .val (.row r xs), _⟩, some ⟨_, .val (.row s ys), _⟩ =>
-      r == s && σ.sameOperands (fun x y => E.mayBeOne n x y) r xs ys
-    | _, _ => false
+abbrev ComparedOperands := List ((String × String) × Bool)
 
-def Env.similarOperands (E : Env σ) (a b : String) : Bool := E.mayBeOne E.st.nodes.length a b
+/-- Compare each pair once, including unsuccessful comparisons. For a
+commutative row, prepare both orders before consulting the row's equality. -/
+def Env.compareOperands (E : Env σ) : Nat → String → String → ComparedOperands → ComparedOperands
+  | 0, _, _, seen => seen
+  | n + 1, a, b, seen =>
+    if a == b || (seen.lookup (a, b)).isSome then seen
+    else
+      let finish (m : ComparedOperands) (same : Bool) := ((a, b), same) :: m
+      let same (m : ComparedOperands) (x y : String) := x == y || (m.lookup (x, y)).getD false
+      match E.st.node? a, E.st.node? b with
+      | some ⟨_, .val (.read _ p), _⟩, some ⟨_, .val (.read _ q), _⟩ => finish seen (p == q)
+      | some ⟨_, .val (.measure x m), _⟩, some ⟨_, .val (.measure y m'), _⟩ =>
+        if m != m' then finish seen false else
+          let next := E.compareOperands n x y seen
+          finish next (same next x y)
+      | some ⟨_, .val (.row r xs), _⟩, some ⟨_, .val (.row s ys), _⟩ =>
+        if r != s || xs.length != ys.length then finish seen false else
+          let pairs := xs.zip ys ++ (if σ.commutes r && xs.length == 2 then xs.zip ys.reverse else [])
+          let next := pairs.foldl (fun m p => E.compareOperands n p.1 p.2 m) seen
+          finish next (σ.sameOperands (same next) r xs ys)
+      | _, _ => finish seen false
+
+def Env.similarOperands (E : Env σ) (a b : String) : Bool :=
+  a == b || ((E.compareOperands E.st.nodes.length a b []).lookup (a, b)).getD false
 
 /-- Whether the problem has another value that the row `r` computed of operands
 that may be those of the value `name`. A row whose result its operands define,

@@ -304,3 +304,27 @@ def once := writeAt before "p1" "i"
 
 end FieldEffect
 end RowResultsTesting
+
+namespace RowResultsTesting
+open Kernel ChapterSettingCases ObligationProblem
+
+/-- Two chains of results, each using the preceding result twice. Comparing
+the tips should visit just one distinct pair at each depth. -/
+def twins : Nat → State σ × String × String
+  | 0 => ((entry []).applyAll readOne, "one", "zero")
+  | k + 1 =>
+    let (st, x, y) := twins k
+    let a := "left" ++ toString k
+    let b := "right" ++ toString k
+    (st.applyAll [.row a "fadd.strict" [x, x] (.owned f64),
+      .row b "fadd.strict" [y, y] (.owned f64)], a, b)
+
+def comparedPairs (k : Nat) : ComparedOperands :=
+  let (st, a, b) := twins k
+  let E : Env σ := { st }
+  E.compareOperands st.nodes.length a b []
+
+#guard (comparedPairs 16).length == 17
+#guard (comparedPairs 16).all fun p => !p.2
+
+end RowResultsTesting
