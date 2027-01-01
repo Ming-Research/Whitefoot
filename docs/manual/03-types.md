@@ -600,6 +600,82 @@ fn forward<const m: u8>() -> r: u64 pure {
 }
 ```
 
+## `opaque` 要写在 `nodrop` 前面
+
+两种修饰都需要时按这一顺序写。
+
+能过：
+
+```whitefoot
+opaque nodrop struct Ticket {
+  serial: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：把两个修饰词调换了。
+
+```whitefoot reject GRAM-2
+nodrop opaque struct Ticket {
+  serial: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 返回类型要和交出的值相同
+
+交出 `Box` 的内容时，要写出内容字段。
+
+能过：
+
+```whitefoot
+fn read(holder: Box<i32>) -> result: i32 pure {
+  return holder.inner;
+}
+```
+
+被拒：函数声明返回整数，实际交出的是整个 `Box`。
+
+```whitefoot reject FN-1
+fn read(holder: Box<i32>) -> result: i32 pure {
+  return move holder;
+}
+```
+
+## 一个接口成员的名字要指向唯一的函数
+
+同一作用域中，接口名和成员名应能一起指出唯一的成员。
+
+能过：
+
+```whitefoot
+interface Reader<T: copy> {
+  fn read(value: T) -> result: u64 pure;
+}
+
+fn select<interface Reader<A>>(first: A) -> result: u64 pure {
+  return Reader::read(value: first);
+}
+```
+
+被拒：又声明了一份同名接口参数，成员名因此有两个候选。
+
+```whitefoot reject FN-5
+interface Reader<T: copy> {
+  fn read(value: T) -> result: u64 pure;
+}
+
+fn select<interface Reader<A>, interface Reader<B>>(first: A, second: B) -> result: u64 pure {
+  return Reader::read(value: first);
+}
+```
+
 ## 接受了也要看
 
 - 静默（代码和构建变大）：泛型按实参逐组展开，每组不同的实参生成一份代码，调用仍是直接调用。实参组合多时，代码和构建时间成倍增长；查组合数和产物大小。

@@ -131,15 +131,10 @@ variable {σ : StateSetting} {T : Type}
 The substituted writes of a call are effects, so only its arguments and
 an update's target can form fresh captures. A range formation carries
 its two endpoints separately from its base. -/
-def Ev.capturesSymbol (e : Ev T) (i : Sym) : Bool :=
-  let written := match e with
-    | .call f args _ dst tail => Ev.call f args [] dst tail
-    | .update p f args _ => Ev.update p f args []
-    | _ => e
-  (written.places.any fun p => p.steps.any fun s => s.syms.contains i) ||
-    match e with
-    | .formRange _ _ lo hi => i == lo || i == hi
-    | _ => false
+def Ev.capturesSymbol (e : Ev T) (b : Body T) (i : Sym) : Bool :=
+  let written := e.writtenEvent
+  ((written.places ++ written.operandPlaces b).any fun p => p.steps.any fun s => s.syms.contains i) ||
+    e.endsOfRange.contains i
 
 /-- A node's entering state can name the binding read by a formation at
 its first event. A retained reference keeps its old symbol even after
@@ -148,7 +143,7 @@ def symTerm (b : Body T) (j : Nat) (st : State σ) (i : Sym) : Option Term := do
   let .at _ := i | none
   let node ← b.nodes[j]?
   let e ← node.evs.head?
-  guard (e.capturesSymbol i)
+  guard (e.capturesSymbol b i)
   let x ← b.syms.lookup i
   return .name (← st.sourceNameOf x)
 
@@ -331,7 +326,7 @@ execution, and a referent root is where its reference pointed at the entry
 of the activation or of the atomic statement (`placesAt`). -/
 structure ArrivalReading (σ : StateSetting) (P : Type) where
   history : Array Event → σ.History
-  joinOf : P → Option String
+  joinOf : JoinMap P
   preds : P → List P
   opens : P → List (String × String)
   referent : String → Option String

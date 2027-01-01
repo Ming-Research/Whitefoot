@@ -243,6 +243,17 @@ def rowAnswers (src : Source) (m : SitePair.Merged (siteStateSetting src)) (rela
       f.stated matches .rel (.cmp .eq _ (.sub _ (.mul _ (.row "/" ..))))
       else (rowFamily f).isSome))
   guard (without.length + 1 == st.facts.length)
+  -- The successful quotient comparison needs a concrete instance
+  -- of this side's conditional row, with no change of route.
+  if !related && second == lower then
+    let family ← st.facts.find? fun f => f.id.startsWith (sideTag second) && (rowFamily f).isSome
+    let selected ← rowProblem st (.entails [] (.rel goal))
+    guard (!selected.facts.any fun f => f.id == family.id)
+    guard (selected.facts.any fun f =>
+      f.id.startsWith (family.id ++ " at ") && f.cond == family.cond && f.route == family.route &&
+        f.source == .row && (match f.stated with
+          | .range c => c.binders.isEmpty
+          | _ => false))
   return (ask st, ask { st with facts := without })
 
 #eval show IO Unit from do

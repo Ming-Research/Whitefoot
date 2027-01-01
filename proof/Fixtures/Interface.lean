@@ -1,5 +1,6 @@
 import Fixtures.Lowering
 import Fixtures.Relations
+import Whitefoot.Interface.Constructs
 
 /-!
 # What part L4 gives its neighbours, put to the machine

@@ -184,10 +184,10 @@ theorem arrivals_choice {sig : EntrySig σ} (entry : sp.entry f = some sig) {a}
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
   obtain ⟨hx, same⟩ := List.mem_filter.1 hx
   obtain ⟨⟨e, vs, last, hdr⟩, hc, rfl⟩ := List.mem_map.1 hx
-  obtain ⟨e', he', shape⟩ := List.mem_map.1 hc
-  have edge := Formed.chainOf_edge f (sp.localInvariant f) e'
-  rw [shape] at edge
-  have edge : e = e' := edge
+  obtain ⟨walk, hw, shape⟩ := List.mem_map.1 hc
+  obtain ⟨e', he', rfl⟩ := List.mem_map.1 hw
+  have edge : e = e' := (congrArg Prod.fst shape).symm.trans
+    (Formed.chainOf_edge f (sp.localInvariant f) e')
   subst edge
   refine ⟨e, he', (eq_of_beq same).symm, ?_⟩
   show (Arrive.withHeader _ _ _ _).choice = _

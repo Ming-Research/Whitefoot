@@ -82,7 +82,7 @@ theorem leaves_present : ∀ {gone : List (Act σ)}, AllLeave gone → ∀ {S : 
 theorem legs_present (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, stateAt c derives q = some T) ∨ SymCode.into c q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act σ)} (legs : Legs c H End p made gone d) :
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act σ)} (legs : Legs c H End p made gone d) :
     ∀ {st : State σ}, stateAt c derives p = some st → AllLeave gone →
       ∀ root, .leave root ∈ gone → ∃ ver, (root, ver) ∈ (st.applyAll made).roots := by
   have parts : ∀ {p q : SPt} {made now : List (Act σ)} {st T : State σ}, stateAt c derives p = some st →
@@ -96,7 +96,7 @@ theorem legs_present (laws : StateLaws σ) {derives : State σ → Obligation �
     intro st at_ all root mem
     obtain ⟨T, there⟩ := enters_stated stays at_ enters
     exact leaves_present all (parts at_ there enters) root mem
-  | via p made now later q d enters _ _ _ _ _ ih =>
+  | via p made now later q d _ enters _ _ _ _ _ ih =>
     intro st at_ all root mem
     obtain ⟨T, there⟩ := enters_stated stays at_ enters
     have first : AllLeave now := fun x mem => all x (List.mem_append_left later mem)
@@ -189,7 +189,7 @@ theorem edge_legs (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts 
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
     (noExit : e.exit = none) (acts : e.acts = made ++ roots.map Act.leave)
     (early : ∀ root, .leave root ∈ made → ∀ pos, root ∉ rootsBefore fn pos) :
-    ∃ (H : Prop) (End : Option (String × Nat) → Prop) (gone : List (Act (R.setting src))),
+    ∃ (H : Prop) (End : List (String × Nat) → Prop) (gone : List (Act (R.setting src))),
       gone.Perm (roots.map Act.leave) ∧ AllLeave gone ∧
         Legs (R.symbolic src) H End (SPt.of f.point) made gone (SPt.of e.dst) := by
   obtain ⟨hf, source, live⟩ := edge_live accepts reads h.caller h.state h.fn_ edge_ noExit
@@ -217,7 +217,7 @@ theorem edge_on (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : 
       exact ⟨now, mem⟩
   cases legs with
   | last _ _ _ _ _ enters _ _ _ => exact one enters
-  | via _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
+  | via _ _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
 
 /-- Each root an edge leaves is a root after the acts the edge begins with. -/
 theorem edge_present (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
@@ -257,12 +257,13 @@ theorem made_closed (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src)
 
 /-- Each root the acts leave is at its own binding, or outside the activation. -/
 theorem end_places (h : Here R src m prior s f strand fn s0 st0 inputs) (kept : OthersKeep R src env m prior)
-    (laws : StateLaws (R.setting src)) (closed : Opening.Closed made) (formed : st0.actsFormed made = true)
+    {T : State (R.setting src)}
+    (fromRow : ∀ r ∈ T.roots, referentBinding r.1 = none ∨ ∃ r' ∈ st0.roots, r'.1 = r.1)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r) :
-    OwnPlaces f.readAct (st0.applyAll made) a := by
+    OwnPlaces f.readAct T a := by
   intro r mem p at_ x root
   rw [places] at at_
-  rcases closed_roots laws closed h.wellFormed formed r mem with own | ⟨r', mem', eq⟩
+  rcases fromRow r mem with own | ⟨r', mem', eq⟩
   · rw [reading_place own] at at_
     obtain rfl := Option.some.inj at_
     exact (Root.binding.inj root).2

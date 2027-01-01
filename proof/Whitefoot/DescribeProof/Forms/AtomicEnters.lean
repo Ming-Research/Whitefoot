@@ -290,7 +290,8 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
     exact (valid_emit_quiet m st.id quiet _).symm
   have follows : ∀ v, out' v → CoversUnder (R.setting src) (state.applyAll (pre ++ gs)) b v →
       versionsFollow (R.setting src) (state.applyAll (pre ++ gs)) v b = true :=
-    acts_follow h.laws O.change along.state O.wellFormed O.formed along.stands gs pre O.along.taken O.follows takenGs
+    more_follow h.laws O.change (.point _ _ along.state along.stands) O.wellFormed O.formed
+      gs pre O.along.taken O.follows takenGs
       O.edge (rootless_stated O.quiet) (fun act mem crossed => nomatch (O.quiet.within act mem).symm.trans crossed)
       (fun pre root post eq => nomatch (show true = false from O.quiet (.leave root) (by rw [eq]; simp)))
   refine ⟨inputs, O.atRow, ?_⟩

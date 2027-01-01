@@ -16,13 +16,44 @@ argument acts. Attribution only needs the particular listed write.
 @[expose] public section
 
 
-namespace Kernel.DescribeProof.Returns.BodyReturn
+namespace Kernel.DescribeProof.Returns
+
+/-- The caller at the argument arrival. The continuation and the
+callee's frame play no part in identifying the caller's observations. -/
+structure ObservationCall (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) where
+  s : StrandId
+  f : Frame SourcePt
+  made : Machine SourcePt
+  earlier : List (Machine SourcePt)
+  g : Frame SourcePt
+  strand : Strand SourcePt
+  store : Store
+  events : List RowEvent
+  control : Control SourcePt
+  q : SPt
+  before : List (Act (R.setting src))
+  info : CallInfo (R.setting src)
+  after : List (Act (R.setting src))
+  st : State (R.setting src)
+  inputs : SValuation → Prop
+  a1 : ArrivalAt (R.setting src)
+  args : SValuation → Prop
+  row : CallRow R src prior s f.readAct made earlier g strand store events control
+  at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args
+
+def ObservationCall.state {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior) :=
+  b.st.applyAll b.before
+
+end Kernel.DescribeProof.Returns
+
+namespace Kernel.DescribeProof.Returns.ObservationCall
 
 open StateProof StateProof.CallWrites ReferentVersions RootsMade CallWriteApart
 
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
-  {prior : List (Machine SourcePt)} (b : BodyReturn R src m prior)
+  {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
   (h : DescribePremises w permits src env start received)
   (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
@@ -87,4 +118,4 @@ theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorag
   obtain ⟨e, he, cat, name, cut⟩ := rows _ _ _ _ _ formal root parts.verTy cap region member
   exact ⟨e, he, cat, name, by rw [name, S.saved _ _ (S.formal formal), cap], cut⟩
 
-end Kernel.DescribeProof.Returns.BodyReturn
+end Kernel.DescribeProof.Returns.ObservationCall

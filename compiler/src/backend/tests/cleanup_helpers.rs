@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::backend::emitter::{emit_prepared_llvm, prepare_dispatch_layout};
 use crate::target::TargetLayout;
 
-use super::{compile, match_dispatch::HANDLER_CELLS, system::with_ir};
+use super::{compile, match_dispatch::handler_words::HANDLER_CELLS, system::with_ir};
 
 const PREFIX: &str = "@wf.drop.run.";
 

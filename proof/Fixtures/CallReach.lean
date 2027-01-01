@@ -2,6 +2,7 @@ import Fixtures.ArgumentRuns
 import Fixtures.States
 import Whitefoot.DescribeProof.Returns.AfterReads
 import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.WindowComparisons
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Edges
@@ -431,6 +432,16 @@ example (part : WinPart) (last : part.holdsLast = true) :
 example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
     (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
   after frames reach windows
+
+/-- Even the live index passes the row comparison but cannot satisfy the
+ownership comparison of the two prefixes before the slots. -/
+example (b : Body T) (pr : Query T → Bool) :
+    rowApart (boundary .next) point ⟨.refParam "x", [index]⟩
+      ⟨.refParam "y", [.part "Slots<u64>" .next]⟩ = true ∧
+    apartGround cells pr b (atIndex 1) shared act ⟨.refParam "x", [index]⟩
+      ⟨.refParam "y", [.part "Slots<u64>" .next]⟩ ≠ true := by
+  exact ⟨by decide +kernel, windowSlotsNotGrounded (xs := []) (ys := []) (rest := [])
+    (w := w) (a := index) (by rfl) ⟨rfl, rfl⟩ ⟨rfl, rfl⟩⟩
 
 end Growth
 end CallReach
