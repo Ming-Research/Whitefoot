@@ -40,6 +40,9 @@ open Addresses
 #print axioms SavedInput.NamesSelection.atSummary
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_saved
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_saved
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.summaryVersion
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_at
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_at
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.summaryAt
 #print axioms DescribeProof.SavedPlaces.SelectionAt.carried
 #print axioms DescribeProof.SavedPlaces.SelectionAt.argument

@@ -56,6 +56,35 @@ theorem SelectionAt.of_saved {target : RefTarget}
     rw [← root, same, parent, store, current.2.1, ← cover.2.1]
     exact names
 
+/-- The map operand names an owned value even if the selected range
+is empty. Thus its root cannot itself be a summarized reference. -/
+theorem SelectionOrigin.summaryVersion (origin : SelectionOrigin S v a x t p el ev)
+    {h : HeaderInfo} {nexts : List (State σ)} {l : HeaderLoc} {ls : List HeaderLoc}
+    (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (input : S = E ∨ S ∈ nexts)
+    (cover : CoversUnder σ S a v) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
+    (root : t.root = l.root) :
+    (headerSummaries E h).rootVer l.root = some (h.target (headerBases E h) r l).ver := by
+  have ok := HeaderSummary.headerFormed_of formed
+  obtain ⟨old, first⟩ := ok.located r ls hr l hl
+  rw [← root] at first
+  obtain ⟨last, _, _, _, _, _, _, _, _, _, _, _, names⟩ := origin
+  obtain ⟨_, _, _, _, _, _, ty, _, _, current, _, _, all⟩ := names p List.mem_cons_self
+  obtain ⟨_, value, _⟩ := all _ List.mem_cons_self
+  have typed : E.tyOf old = some ty := by
+    rcases input with rfl | next
+    · rw [Option.some.inj (first.symm.trans last)]
+      exact current
+    · obtain ⟨_, _, _, ver, typed, actual, same⟩ :=
+        ok.incoming S next t.root old (mem_of_lookup _ first)
+      rw [Option.some.inj (ver.symm.trans last), ← laws.same_ty _ _ same] at actual
+      exact typed.trans (actual.symm.trans current)
+  have unsummed := owned_input_unsummed laws wf wi formed input cover first typed last current value
+  obtain ⟨bv, base, _, summed⟩ := HeaderBinder.typed_base laws wf formed first typed
+  change (headerSummaries E h).rootVer l.root = some (((headerBases E h).rootVer l.root).getD "")
+  rw [← root, base, Option.getD_some]
+  exact summed unsummed
+
 /-- Instantiate the comparison for the target made by the header. The
 entering state and every back edge share the same formal table. -/
 theorem SelectionOrigin.summaryAt (origin : SelectionOrigin S v a x t p el ev)
@@ -64,8 +93,7 @@ theorem SelectionOrigin.summaryAt (origin : SelectionOrigin S v a x t p el ev)
     (formed : h.formedIn E nexts = true) (input : S = E ∨ S ∈ nexts)
     (cover : CoversUnder σ S a v) (current : CoversUnder σ (headerSummaries E h) a w)
     (caps : Captured S v a) (now : Captured (headerSummaries E h) w a)
-    (root : t.root = l.root)
-    (version : (headerSummaries E h).rootVer l.root = some (h.target (headerBases E h) r l).ver)
+    {ls : List HeaderLoc} (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (root : t.root = l.root)
     (names : let T := headerSummaries E h
              let target := h.target (headerBases E h) r l
              NamesSelection T target (h.summaryName r) (v.place t.root)
@@ -78,12 +106,48 @@ theorem SelectionOrigin.summaryAt (origin : SelectionOrigin S v a x t p el ev)
     · exact (headerParts_of laws formed).known S next
   have bases := Extend.headerBases_made (Extend.wellFormed_iff.1 wf) (Extend.headerOk_of formed)
   have summaries := Extend.headerSummaries_made laws (Extend.wellFormed_iff.1 wf) (Extend.headerOk_of formed)
+  have version := origin.summaryVersion laws wf wi formed input cover hr hl root
   refine SelectionAt.of_saved (t := t) cover current caps now origin.1 version root ?_ origin.2.1 ?_ names
   · rw [formal?_known summaries.wf.wellFormed, formal?_known wi, summaries.rooted.known, known]
   · change (headerBases E h).projectionOf l.root = t.projection
     rw [← origin.2.1, root]
     unfold State.projectionOf
     rw [formal?_known bases.wf.wellFormed, formal?_known wi, bases.rooted.known, known]
+
+section Visits
+
+variable {h : HeaderInfo} {nexts : List (State σ)} {l : HeaderLoc} {ls : List HeaderLoc}
+
+theorem SelectionOrigin.first_at (origin : SelectionOrigin S v a x t p el ev)
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
+    (formed : h.formedIn S nexts = true) (inputs : HeaderInputs σ S h a v w)
+    (describes : h.describesInput S = true)
+    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some x)
+    (root : t.root = l.root) (empty : l.suffix = [])
+    (current : CoversUnder σ (headerSummaries S h) a w)
+    (caps : Captured S v a) (now : Captured (headerSummaries S h) w a) :
+    SelectionAt (headerSummaries S h) w a (h.summaryName r) (h.target (headerBases S h) r l) p el :=
+  origin.summaryAt laws wf wf formed (.inl rfl) cover current caps now hr hl root
+    (origin.first_saved laws wf cover formal formed inputs describes hr hl hv root empty)
+
+theorem SelectionOrigin.next_at (origin : SelectionOrigin S v a x t p el ev)
+    (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : S.WellFormed = true)
+    (cover : CoversUnder σ S a v)
+    (formal : ∀ d, S.formal? t.root = some d → FormalSelection S v a t p ev d)
+    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (next : S ∈ nexts) (uncounted : h.counted.map (·.root) ≠ some t.root)
+    (describes : h.describesInput S = true)
+    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : S.rootVer r = some x)
+    (root : t.root = l.root) (empty : l.suffix = []) (caps : Captured S v a) :
+    let arrived := h.atArrival E S a v (h.indexValues S v)
+    let T := headerSummaries E h
+    CoversUnder σ T a arrived → Captured T arrived a →
+      SelectionAt T arrived a (h.summaryName r) (h.target (headerBases E h) r l) p el :=
+  fun current now => origin.summaryAt laws wf wi formed (.inr next) cover current caps now hr hl root
+    (origin.next_saved laws wf wi cover formal formed kept next uncounted describes hr hl hv root empty)
+
+end Visits
 
 /-- Carry the same location through operand evaluation and a possible
 renaming of the chosen root version. -/

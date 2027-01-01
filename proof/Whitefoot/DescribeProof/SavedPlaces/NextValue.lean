@@ -32,8 +32,8 @@ theorem partial_value {S : State σ} {w : SValuation} {old name : String}
 variable {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
   {a : ArrivalAt σ} {v w : SValuation} {r old now : String} {ty : σ.Ty}
 
-theorem owned_unsummed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (cover : CoversUnder σ I a v)
+theorem owned_input_unsummed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (input : I = E ∨ I ∈ nexts) (cover : CoversUnder σ I a v)
     (first : E.rootVer r = some old) (typed : E.tyOf old = some ty)
     (last : I.rootVer r = some now) (current : I.tyOf now = some ty)
     {x : Owned} (value : contentValue (evalAll σ v I) now = some x) :
@@ -44,7 +44,11 @@ theorem owned_unsummed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   subst s
   have ok := headerFormed_of formed
   have formal : I.formal? r = none := by
-    rw [formal?_known wi, (headerParts_of laws formed).known I next, ← formal?_known wf]
+    have known : I.known = E.known := by
+      rcases input with rfl | next
+      · rfl
+      · exact (headerParts_of laws formed).known I next
+    rw [formal?_known wi, known, ← formal?_known wf]
     exact (ok.typed r ls mem).2
   have base := ordinary_base cover last formal current (w := x) (by rw [value]; exact List.mem_cons_self)
   have proj : I.projectionOf r = none := by unfold State.projectionOf; rw [formal]; rfl
@@ -55,6 +59,14 @@ theorem owned_unsummed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 ref
   rw [laws.referent_no_value ty u x hu] at actual
   cases actual
+
+theorem owned_unsummed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (cover : CoversUnder σ I a v)
+    (first : E.rootVer r = some old) (typed : E.tyOf old = some ty)
+    (last : I.rootVer r = some now) (current : I.tyOf now = some ty)
+    {x : Owned} (value : contentValue (evalAll σ v I) now = some x) :
+    h.summaries.any (·.1 == r) = false :=
+  owned_input_unsummed laws wf wi formed (.inr next) cover first typed last current value
 
 /-- A partial write may leave the version node unchanged when the
 write list is empty. Both forms compute the same overlay. -/
