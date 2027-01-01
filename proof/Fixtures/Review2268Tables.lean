@@ -9,7 +9,7 @@ open Kernel Kernel.DescribeProof.HeldReferences Kernel.WaysKept Fixture Declared
 theorem noWrites (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
     (noneWritten : ∀ f, (R.setting src).rowWrites f = []) : CallTables R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs traced taken v hv cover
-    params result returned r ver addr keys mem place held before still value t ty known typed ref sel w eq z atMap inside
+    params result view returned r ver addr keys mem place held before still value t ty known typed ref sel w eq z atMap inside
   have same := returned.2.2.1 (w.map.below [Layout.lengths]) (by simp [callWrites, noneWritten])
   unfold ownedAt
   rw [same]

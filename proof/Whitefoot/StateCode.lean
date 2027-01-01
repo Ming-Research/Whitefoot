@@ -2135,7 +2135,8 @@ what `SymRun.continuation` asks beside the run at the call. The arguments are
 evaluated at `a1`, under the valuations `args`, and `a2` is the arrival the call
 leaves, before the acts that take its result. The contract uses one
 history for all valuations. The subsequent acts use the history of
-the actual continuation at `a2`. -/
+the actual continuation at `a2`. The two are one for a callee with an operation
+row, which runs no body that could transfer. -/
 inductive SymReturn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool) :
     P → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ →
       P → ArrivalAt σ → (SValuation → Prop) → Prop
@@ -2151,6 +2152,7 @@ inductive SymReturn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
         (FromCall (st.applyAll before) info a1 a2 result.held args) out →
+      (∀ op, σ.rowOp info.callee = some op → history = a2.history) →
       SymReturn c derives p a prior a1 args a2 q a' out
 
 /-- The arrivals of a symbolic code's points, as its edges and the acts on

@@ -215,6 +215,20 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (dests := dests) (store := store) ends running inside mutableRoot
     ⟨u, hu, cu⟩ edits separate parents listed
   refine ⟨a2, ?_⟩
+  -- A table row's operation runs no body that could transfer, so it reads the history it ends with.
+  have viewed : ∀ op, (R.setting src).rowOp info.callee = some op →
+      ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd = a2.history := by
+    intro op hop
+    obtain ⟨last, n, later, next, y, first, ret, firstAct, actual⟩ := interval
+    have atEntry := entries R w permits src env start received h free next (made :: earlier)
+      (soFar_before so (actual.prefixOfReturn.trans ret.before))
+    obtain ⟨_, _, _, inst, _⟩ := transfer R w permits src env start received h free m prior so s f.readAct
+      made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
+      at_ given k rs atEnd ends last n later ret next y first actual gives atEntry (entered n later ret.before)
+      (outside op hop) op hop
+    show R.history src (ClauseReads.contractHistory _ k.act _ atEnd.trace) = _
+    rw [ClauseReads.contractHistory, ite_eq_left (inst.act.trans firstAct)]
+    exact restored.history.symm
   have table : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ op, (R.setting src).rowOp info.callee = some op →
         rowExecuted (R.setting src) info.callee (parameters (g.origin, (made.counts g.origin).acts) info passed)
@@ -235,12 +249,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         parameters (g.origin, (made.counts g.origin).acts) info passed :=
       congrArg (fun id => parameters id info passed) (inst.act.trans firstAct)
     rw [rootsEq] at move
-    -- A table row's operation runs no body that could transfer, so it reads the history it ends with.
-    have viewed : ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd = a2.history := by
-      show R.history src (ClauseReads.contractHistory _ k.act _ atEnd.trace) = _
-      rw [ClauseReads.contractHistory, ite_eq_left (inst.act.trans firstAct)]
-      exact restored.history.symm
-    rw [viewed]
+    rw [viewed op hop]
     exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
@@ -269,6 +278,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            reads := reads_of_emptied (info := info) (params := parameters (g.origin, (made.counts g.origin).acts) info passed) (kept under running)
              fun e he read p hp => ⟨(places e he read).1 p (List.mem_append_left _ hp), (places e he read).2.1 p hp⟩
            written := fun v hv cov => (taken v hv cov).taken
+           tabled := viewed
            ends := ends
            returned := rfl
            named := ⟨rfl, rfl⟩

@@ -51,8 +51,8 @@ theorem library_end (pr : DescribePremises w permits src env start received)
     (f := h) (by rw [frames]; exact List.mem_cons_self) away
   obtain ⟨since, points⟩ := kept first earlier sub
   obtain ⟨_, _, found, _, _, _, stack⟩ := began.began
-  have point := points top (List.mem_of_find?_eq_some found) f (by rw [stack]; exact List.mem_cons_self)
-    same ⟨fn, began.entry⟩
+  have point := (points top (List.mem_of_find?_eq_some found) f (by rw [stack]; exact List.mem_cons_self)
+    same).2 ⟨fn, began.entry⟩
   cases Option.some.inj (point.symm.trans began.first)
   exact began.later since run same.symm marked
 
@@ -74,7 +74,7 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
     exact body_source pr free covered so row at_ handed gives kept sub bound source.mem point source.callee own initial
       end_
   obtain ⟨under, n, later, below, callers, ret, lt, frames, waits⟩ := kept.ends.returns
-  obtain ⟨first, f, sub, ready, point, same, began, fresh, bound, _⟩ :=
+  obtain ⟨first, f, sub, ready, point, same, born, fresh, bound, _⟩ :=
     returned_entry pr free inside so row ret lt frames waits
   have atFirst := soFar_before so (sub.trans ret.before)
   have atLast := soFar_before so ret.before
@@ -100,10 +100,10 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
   have mem := arguments_mem argForm argsAt other listed
   obtain ⟨arrives, firstRow⟩ := fresh_arrival pr free atFirst.execution ready fresh
   have lands := pr.lands free atFirst.execution
-  have arrived := (passed_arrived lands atFirst.execution bound handed gives ready arrives firstRow signed hv cover
+  have arrived := (passed_arrived lands atFirst.execution bound.received handed gives ready arrives firstRow signed hv cover
     argsAt mem).1
   rw [entry_reading atFirst.execution arrives firstRow] at arrived
-  have atEntry := body_parameters kept.ended began
+  have atEntry := body_parameters kept.ended born
   rw [same] at atEntry
   have initial := argument_constants pr.reads (newest_reached atFirst.execution) (newest_reached atMade.execution)
     at_.taken hv
@@ -112,7 +112,7 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
   -- A library function's body runs no transfer, so its contract is read at its end.
   have viewed : bodyHistory R src (m :: prior) made earlier g h atEnd = R.history src atEnd.trace := by
     show R.history src (contractHistory _ h.act _ atEnd.trace) = _
-    rw [contractHistory, ite_eq_left (same.symm.trans began)]
+    rw [contractHistory, ite_eq_left (same.symm.trans born)]
   exact library_result pr.base pr.laws pr.reads valid
     (closed covered formed typed others rows ways references reads R w permits src env start received pr free m prior so)
     ret agrees contract ctx resultTy (fun closing => ⟨_, _, _, target, name, closing⟩) run at_.into signed.entered

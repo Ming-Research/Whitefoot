@@ -207,7 +207,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
     exact .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
-      params result view at_.into at_.state at_.taken returned goes.typed goes.posts goes.invariants acts
+      params result view at_.into at_.state at_.taken returned goes.typed goes.posts goes.invariants acts kept.tabled
   have begins : R.Begins src m prior s f start b out :=
     .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row ⟨params, kept.ended⟩
       traced back leaves

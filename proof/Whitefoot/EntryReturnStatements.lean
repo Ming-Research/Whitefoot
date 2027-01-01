@@ -116,6 +116,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (ms : List (Machine Sourc
   reads : ∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
   written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2
+  tabled : ∀ op, (R.setting src).rowOp info.callee = some op → view = a2.history
 
 /-- What a call guarantees the caller: the result is one of the callee's result
 type, and the postconditions and the type invariants hold in the frame of the

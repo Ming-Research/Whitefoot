@@ -50,9 +50,9 @@ structure Replacement (w : Witness R) (src : SourceProgram) (env : Env) (start :
   kept : ∀ r, EntryRecords.Survives z.id z.holding old.act r → (∀ x, r ≠ .binding g.act x) →
     a.store.root? r = store.root? r
   current : ∃ n, ∃ le, ((W.atNumber k (Nat.le_of_lt later)).atNumber n le).At a
-  ready : ReadyArgs (ClauseReads.replacing (w.realized src env start received) a W.call.strand z g W.below
+  ready : ReadyArgs (CallWrites.replacing (w.realized src env start received) a W.call.strand z g W.below
     W.call.fn W.body) a store args
-  checked : Checked (ClauseReads.replacing (w.realized src env start received) a W.call.strand z g W.below
+  checked : Checked (CallWrites.replacing (w.realized src env start received) a W.call.strand z g W.below
     W.call.fn W.body) store args ((w.realized src env start received).run.rootTy st.frames store)
 
 private theorem only_top {C P T : Type} [Code C P] {A : Realized C P T} {W : Ongoing A.run} {m : Machine P}

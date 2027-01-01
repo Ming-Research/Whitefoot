@@ -26,7 +26,8 @@ variable {σ : StateSetting} {S : State σ} {info : CallInfo σ} {a b : ArrivalA
   {v w : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
 
 theorem reached_row (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
-    (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
+    (cover : CoversUnder σ S a v) {view : σ.History}
+    (back : CallReturned σ S info v a { b with history := view } params result)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w) :
     StateProof.CallWrites.Reached S w (rootContent S b) (PathAt S info w a.store) (PathAt S info w a.store)
@@ -42,7 +43,9 @@ given that it names its places in the store after the call. Each window is taken
 version before the call and that store, which the row's comparison of its operands speaks
 of (`leadsBelow`). -/
 theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
-    (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
+    (cover : CoversUnder σ S a v) {view : σ.History}
+    (back : CallReturned σ S info v a { b with history := view } params result)
+    (views : ∀ op, σ.rowOp info.callee = some op → view = b.history)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w) {root ev : String} (hroot : S.rootVer root = some ev) {refTy : Option σ.Ty}
     {g : Held} {locs : List HeaderLoc}
@@ -89,7 +92,9 @@ theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : 
     have hran : rowExecuted σ info.callee params result a.store b.store = true := back.2.2.2.2.2.2.2.2.2.1
     have hrow : rowAgrees σ S info w a b params = true := by
       rw [rowAgrees_same memo place took]
-      exact back.2.2.2.2.2.2.2.2.2.2
+      have agrees := back.2.2.2.2.2.2.2.2.2.2
+      rw [views op hop] at agrees
+      exact agrees
     have both := Extend.foldl_inv (fun X => ThroughInv S X ∧ NamedAfter S X w root ev refTy g locs
         [ownedOf (rootContent S b root), contentValue (evalAll σ w S) ev])
       (g := storedStep info.site (tableCall S info op)) (tableCall S info op).windows
@@ -103,7 +108,9 @@ theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : 
 to the windows it was passed. -/
 theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
-    (cover : CoversUnder σ S a v) (back : CallReturned σ S info v a b params result)
+    (cover : CoversUnder σ S a v) {view : σ.History}
+    (back : CallReturned σ S info v a { b with history := view } params result)
+    (views : ∀ op, σ.rowOp info.callee = some op → view = b.history)
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w)
     (al : AliveNumbers S v a A) (valid : ValidBefore S a b) (kept : NumberSurvives P S v a b) (hp : P)
@@ -229,7 +236,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     rw [stored]
     exact Kernel.StateProof.NamedPlaces.leads_on below mem known at_ still listed sel content (eq ▸ hc)
   obtain ⟨z, now, type, held⟩ :=
-    valued_named laws wf formed cover back after keeps inputs hroot leads (all.weaken (fun _ h => h) two)
+    valued_named laws wf formed cover back views after keeps inputs hroot leads (all.weaken (fun _ h => h) two)
   have hz : V.has z = true := has_of_isVer (wf_rootVer wv (t.root, z) (mem_of_lookup _ now))
   refine ⟨z, (q.rootVer t.root).trans now, (tyOf_cases wv wu q.adds.nodes (.inl hz)).trans type, ?_⟩
   have value : contentValue (evalAll σ w U) z = contentValue (evalAll σ w V) z := by
