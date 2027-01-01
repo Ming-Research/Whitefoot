@@ -451,6 +451,15 @@ private def savedInner : List (List String × List String × String) :=
    (["states", "first", "second", "i", "j"],
       round (taken "states^[i].users[first^]") (again "states^[j].other[second^]"), "1")]
 
+-- [REF-1] The parameter's own count arrives only on a conditional back edge.
+-- The inner selection has two keys and the outer one has one.
+#eval OwnFixture.expectEq "a nested length before the parameter count"
+  ([false, true].map fun flag =>
+    judged ["grid", "first", "flag"]
+      (within "grid^[0_u64]" "table"
+        (round (taken "table^[first^]") ["if flag {", "  set length = &grid^.len;", "}"]) ++ ["return 9_u64;"]) flag)
+  [("2", []), ("1", [])]
+
 #eval OwnFixture.expectEq "saved lengths of what entries and runs hold"
   (savedInner.map fun (names, body, _) => judged names body) (savedInner.map fun (_, _, n) => (n, []))
 
