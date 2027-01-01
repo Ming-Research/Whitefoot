@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReadBodies.Body
+public import Whitefoot.ReadBodies.Releases
 
 /-!
 # Checking the scopes of numbered bodies from their events
@@ -150,7 +150,7 @@ private theorem map_error_ok {ε δ α : Type} {x : Except ε α} {f : ε → δ
     (h : x.mapError f = .ok a) : x = .ok a := by
   cases x with
   | error => cases h
-  | ok => exact h
+  | ok => cases h; rfl
 
 theorem number_life {f : SourceFn} {sig : Body Ty} {pts : Drafts Ty} {m : Made Ty} {b : ReadBody Ty}
     (numbered : number f sig pts m = .ok b) : b.life = lifeOf b.body := by
@@ -181,12 +181,12 @@ theorem readBodies_part {inp : Inputs Ty} {place : Placing Ty} {r : ReadBodies T
     (part : (name, some b) ∈ r.parts) :
     b.body ∈ r.prog ∧ b.life = lifeOf b.body ∧
       ∃ f, inp.src.fn? name = some f ∧ readBody inp f place = .ok b := by
-  unfold readBodies at read
+  dsimp only [readBodies] at read
   split at read
   · cases read
     obtain ⟨row, found, eq⟩ := List.mem_map.mp part
     obtain ⟨⟨n, sig⟩, member, rfl⟩ := List.mem_map.mp found
-    dsimp only at eq
+    change (n, ((inp.src.fn? n).map (readBody inp · place)).bind (·.toOption)) = (name, some b) at eq
     have sameName : n = name := congrArg Prod.fst eq
     subst n
     cases fn : inp.src.fn? name with
@@ -194,17 +194,48 @@ theorem readBodies_part {inp : Inputs Ty} {place : Placing Ty} {r : ReadBodies T
     | some f =>
       cases body : readBody inp f place with
       | error =>
-        simp [fn, body, Except.toOption] at eq
+        rw [fn, Option.map_some, body] at eq
+        cases eq
       | ok actual =>
         have sameBody : some actual = some b := by
-          have pair := congrArg Prod.snd eq
-          simpa only [fn, Option.map_some, body, Option.bind_some, Except.toOption] using pair
+          rw [fn, Option.map_some, body] at eq
+          exact congrArg Prod.snd eq
         cases Option.some.inj sameBody
         refine ⟨?_, (readBody_passes body).1, f, rfl, body⟩
         apply List.mem_map.mpr
         refine ⟨_, List.mem_map.mpr ⟨(name, sig), member, rfl⟩, ?_⟩
         simp only [fn, Option.map_some, body]
   · cases read
+
+omit [DecidableEq Ty] in
+private theorem nodes_part {r : ReadBodies Ty} {pt : SourcePt} {b : ReadBody Ty} {js : List Nat}
+    (nodes : r.nodesOf pt = some (b, js)) : (pt.fn, some b) ∈ r.parts := by
+  unfold ReadBodies.nodesOf at nodes
+  obtain ⟨⟨name, part⟩, found, rest⟩ := Option.bind_eq_some_iff.mp nodes
+  have named : name = pt.fn := eq_of_beq (List.find?_some found)
+  subst name
+  obtain ⟨actual, present, more⟩ := Option.bind_eq_some_iff.mp rest
+  change part = some actual at present
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp more
+  cases result
+  subst part
+  exact List.mem_of_find?_eq_some found
+
+/-- The machine's remaining-field query uses the source phase itself.
+Its release functions come from the very body assembled for ownership,
+including when an ordinary second row asks other queries at phase zero. -/
+theorem readBodies_remaining {inp : Inputs Ty} {place : Placing Ty} {r : ReadBodies Ty}
+    {pt : SourcePt} {act : ActId} {ended : List String} {ws : List (Place × (Owned → List ObjId))}
+    (read : readBodies inp place = .ok r)
+    (remaining : (r.params inp.tc inp.prm).remaining pt act ended = some ws) :
+    ∃ f b js, inp.src.fn? pt.fn = some f ∧ readBody inp f place = .ok b ∧
+      b.body ∈ r.prog ∧ b.life = lifeOf b.body ∧ r.nodesOf pt = some (b, js) ∧
+      ws.length = (savingReleases inp.tc b js).length ∧
+      ∀ k : Nat, ws[k]? = (savingReleases inp.tc b js)[k]?.bind (savingWalk inp.tc act) := by
+  change r.remaining inp.tc pt act = some ws at remaining
+  obtain ⟨b, js, nodes, len, indexed⟩ := ReadBodies.remaining_ordered remaining
+  obtain ⟨mem, life, f, fn, body⟩ := readBodies_part read (nodes_part nodes)
+  exact ⟨f, b, js, fn, body, mem, life, nodes, len, indexed⟩
 
 def eventScopes (tc : TypeCells Ty) (b : Body Ty) : Bool :=
   let life := lifeOf b
