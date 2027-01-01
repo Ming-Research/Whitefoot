@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.ReadProgram.WindowProof
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
@@ -22,21 +21,6 @@ see a proof of race freedom over all executions. -/
 
 namespace Kernel.SafetyAssembly
 open PrefixInduction ReadyArrivalsProof
-
-/-- For the concrete reader, both window fields use the inventory already
-needed for the remaining chapter laws. -/
-theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowParams) :
-    let b := ReadProgram.builtOf g src
-    let I := ReadProgram.chapterInput b (ReadProgram.outerOf b) prm
-    L3.ProgramInventory I.inv →
-    (∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
-    (∀ id d, I.inv.find? id = some d →
-      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
-    (∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
-    I.Lawful := by
-  intro _ _ program variants fields constants
-  obtain ⟨keeps, changes⟩ := ReadProgram.chapterInput_windows g src prm program
-  exact ⟨program, variants, fields, constants, keeps, changes⟩
 
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
@@ -70,7 +54,7 @@ structure Static : Prop where
           OpensOnlyWhereWaiting (R.functions i.src) (i.calls d)
   unkeyed : letI := R.bodyTypes i.src;
             CoversUnkeyed (R.functions i.src) (i.calls d)
-  runs : RunsAgree d.views d.nodes.node (i.calls d) d.ownVal
+  runs : RunsAgree d.views d.nodes (i.calls d) d.ownVal
   listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length
   places : RowsNameTheirPlaces (P := SourcePt) i.code i.env
   tellsWaits : ViewsTellWaits (R.code i.src) (R.views i.src)
@@ -535,7 +519,7 @@ theorem OrderedLaunchParts.readTapes (p : OrderedLaunchParts) :
         ⟨below, tail, name, stack, ends, marked⟩
     · have tried := h.ownership.attempts free m s st f fn j c a node ⟨running, limit⟩ point found
       exact .inl ⟨fn, j, c, a, node, point, found,
-        p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried⟩
+        p.row i w h free launched mode m s st f fn j c a node ⟨running, limit⟩ active point found tried.1⟩
     · have member := h.calls.members.1 f.point name marked
       have returned : MemberControl.resumes w.nodeOf f below = true ∧
           HandBackReads (R.cells i.src) (R.bodies i.src) w.types.runs st.reach f.act m.store
