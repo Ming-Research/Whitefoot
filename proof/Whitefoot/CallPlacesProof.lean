@@ -95,7 +95,6 @@ theorem positions_given {canon : String → String} {d q : String × RowRegion}
   obtain ⟨ref, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨left, hl, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨right, hr, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨chosen, hs, _⟩ := Option.bind_eq_some_iff.mp h
   have known : ∀ n, ((info.values.lookup n).map canon).isSome = true → ∃ v, info.values.lookup n = some v := by
     intro n some_
     rw [Option.isSome_map] at some_
@@ -107,13 +106,14 @@ theorem positions_given {canon : String → String} {d q : String × RowRegion}
     · exact steps_known (f := fun n => (info.values.lookup n).map canon) hl n mem
     · cases sel with
       | interval lo hi =>
-        obtain ⟨l, el, hs⟩ := Option.bind_eq_some_iff.mp hs
-        obtain ⟨u, eu, _⟩ := Option.bind_eq_some_iff.mp hs
+        obtain ⟨l, el, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨u, eu, _⟩ := Option.bind_eq_some_iff.mp h
         simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
         rcases mem with rfl | rfl
         · exact Option.isSome_iff_exists.mpr ⟨l, el⟩
         · exact Option.isSome_iff_exists.mpr ⟨u, eu⟩
       | page i | segment i =>
+        obtain ⟨_, hs, _⟩ := Option.bind_eq_some_iff.mp h
         obtain ⟨v, ev, _⟩ := Option.map_eq_some_iff.mp hs
         cases List.mem_singleton.mp mem
         exact Option.isSome_iff_exists.mpr ⟨v, ev⟩

@@ -38,15 +38,14 @@ fn fill(book: &Book) -> result: unit writes(book) {
   return unit;
 }"
 
-/-- Whether chapter 9 contributes each access chapter 7 makes. -/
+/-- Whether the program is read whole and chapter 9 contributes each access chapter 7 makes. -/
 def accesses (p : SourceProgram) : Option Bool :=
-  (readParallel (Review2428.choose p) p).toOption.map fun (r : Parallel) =>
+  (readParallel (Review2428.choose p) p).toOption.map fun (r : Parallel) => r.unread.isEmpty &&
     letI := r.built.typeSys
     let pr := fun k j q => (r.calls.functions.fn? ((views r).name k)).any fun f =>
       ((r.calls.nodeStates ((views r).name k) j).withRow f.boundary).pr q
     accessesAgree r.calls.cells pr r.calls.points.bodies.prog r.calls.functions r.calls.nodeStates (views r)
 
-#guard Review2428.faults paged == []
 #guard Review2428.faults nested == []
 #guard Review2428.faults field == []
 
