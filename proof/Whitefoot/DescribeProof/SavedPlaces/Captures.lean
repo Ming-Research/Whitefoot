@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.StoreView
 public import Whitefoot.DescribeProof.HeldReferences.Parameters
 public import Whitefoot.DescribeProof.HeldReferences.Returns
 public import Whitefoot.StateProof.ValuesFor
@@ -24,11 +25,6 @@ namespace Kernel.DescribeProof.SavedPlaces
 open StateProof StateProof.Growing StateProof.Extend HeldReferences RootsMade
 
 variable {σ : StateSetting} {S T : State σ} {a b : ArrivalAt σ} {v w : SValuation}
-
-/-- Each referent root of the state is read of the capture its parameter
-had at the activation's entry. -/
-def Captured (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
-  ∀ r k d, (r, k) ∈ S.roots → S.formal? r = some d → contentIn (evalAll σ v S) d.capture = a.capture d
 
 theorem captured_rooted (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true) : Captured S v a :=
   fun _ _ _ mem formal => capture_held cover rooted mem formal

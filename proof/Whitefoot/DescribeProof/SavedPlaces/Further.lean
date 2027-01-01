@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.NextValue
 public import Whitefoot.DescribeProof.SavedPlaces.Backedge
 
 /-!
@@ -29,73 +30,6 @@ theorem next_types (laws : StateLaws σ) (formed : h.formedIn E nexts = true) (n
     (headerFormed_of formed).incoming I next r old (mem_of_lookup _ first)
   have eq := Option.some.inj (typed.symm.trans before)
   exact ⟨ver, last, by rw [eq, laws.same_ty _ _ same]; exact after⟩
-
-theorem owned_unsummed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (cover : CoversUnder σ I a v)
-    (first : E.rootVer r = some old) (typed : E.tyOf old = some ty)
-    (last : I.rootVer r = some now) (current : I.tyOf now = some ty)
-    {x : Owned} (value : contentValue (evalAll σ v I) now = some x) :
-    h.summaries.any (·.1 == r) = false := by
-  refine List.any_eq_false.2 ?_
-  rintro ⟨s, ls⟩ mem eq
-  have same : s = r := beq_iff_eq.1 eq
-  subst s
-  have ok := headerFormed_of formed
-  have formal := (formal_known wf wi ((headerParts_of laws formed).known I next) r).trans (ok.typed r ls mem).2
-  obtain ⟨p, _, actual, check⟩ := HeaderBinder.plain_agrees cover formal last
-  rw [Writes.contentValue_eq] at value
-  have ref := ok.referent r ls mem
-  rw [HeaderBinder.type_of_version (Extend.wellFormed_iff.1 wf) first typed, Option.bind_some] at ref
-  obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 ref
-  exact reference_not_owned laws hu (check _ _ (actual.trans (CallWrites.owned_of_some value)) current)
-
-/-- A partial write may leave the version node unchanged when the
-write list is empty. Both forms compute the same overlay. -/
-theorem next_value (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (inputs : HeaderInputs σ E h a v w)
-    (first : E.rootVer r = some old) (typed : E.tyOf old = some ty)
-    (unsummed : h.summaries.any (·.1 == r) = false) (uncounted : h.counted.map (·.root) ≠ some r)
-    {bv : String} (base : (headerBases E h).rootVer r = some bv)
-    (summed : (headerSummaries E h).rootVer r = some bv) :
-    let z := contentValue (evalAll σ w (headerSummaries E h)) bv
-    z = ownedOf (rootContent I a r) ∨
-      (h.takesPart r = true ∧ ∀ o x, contentValue (evalAll σ v E) old = some o →
-        rootContent I a r = some (.owned x) →
-        z = some (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r))) := by
-  have ext := headerExtends σ (fun _ _ => false) laws E h nexts wf formed
-  have ws := ext.2.1
-  have sub := ext.1.1.1
-  have has := has_of_tyOf typed
-  have oldType := (tyOf_cases wf ws sub (.inl has)).trans typed
-  have agree : rootContent I a r = rootContent E a r := by
-    unfold rootContent
-    rw [formal_known wf wi ((headerParts_of laws formed).known I next)]
-  have cases_ := base_cases laws wf formed inputs first typed base (fun _ => summed)
-  dsimp only
-  cases whole : (h.placesOf r).any ChangedPlace.whole with
-  | true =>
-    left
-    rcases cases_ with ⟨_, alt⟩ | ⟨own, node⟩
-    · rw [alt.resolve_left (by simp [unsummed])] at whole
-      cases whole
-    · rw [Writes.contentValue_eq, header_own ws w node whole, own, agree]
-  | false =>
-    right
-    refine ⟨?_, fun o x start held => ?_⟩
-    · unfold HeaderInfo.takesPart
-      rw [unsummed, bne_iff_ne.2 uncounted]
-      simp only [Bool.not_false, Bool.true_and, Bool.not_eq_true', List.any_eq_false]
-      intro c hc both
-      obtain ⟨eq, all⟩ := Bool.and_eq_true_iff.1 both
-      exact List.any_eq_false.1 whole c.2 (List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc, eq⟩, rfl⟩) all
-    · have carried : contentValue (evalAll σ w (headerSummaries E h)) old = some o := by
-        unfold contentValue at start ⊢
-        rw [FormsProof.content_carried wf ws sub inputs.1 has]
-        exact start
-      apply partial_value ws oldType carried whole
-      rcases cases_ with ⟨same, alt⟩ | ⟨own, node⟩
-      · exact .inl ⟨same, alt.resolve_left (by simp [unsummed])⟩
-      · exact .inr ⟨node, own.trans (agree.symm.trans held)⟩
 
 /-- A counted binding is an ordinary root. It cannot be one of
 the parameter referents, even in the input of a later iteration. -/

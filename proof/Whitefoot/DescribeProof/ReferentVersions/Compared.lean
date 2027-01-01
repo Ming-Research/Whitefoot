@@ -23,13 +23,6 @@ open StateProof.CallWrites
 variable {s : Store} {e : RowEntry} {h : Held} {v : Option Owned}
   {cut : Path} {z : Place}
 
-/-- The same suffix in the version and in the physical capture. -/
-theorem AgreesAt.below (agree : AgreesAt s e h v) (path : CutPath e h cut z)
-    {q : Path} (under : cut <+: q) :
-    v.bind (·.at? q) = (captureContents s h).bind (·.at? q) := by
-  obtain ⟨tail, rfl⟩ := under
-  rw [at_append, at_append (captureContents s h), agree _ _ path, agrees_entry s e h _ _ path]
-
 /-- Prefix shapes for a write or a later observation. -/
 theorem AgreesAt.shapes (agree : AgreesAt s e h v) (path : CutPath e h cut z)
     (above : ∀ y : Path, y <+: cut → y ≠ cut → shapeAt v y = shapeAt (captureContents s h) y)
@@ -52,13 +45,6 @@ theorem AgreesAt.alike (agree : AgreesAt s e h v) (path : CutPath e h cut z)
     fun i _ _ => congrArg (fun a => lengthAdmits a i) value⟩
 
 open StateProof StateProof.Writes
-
-/-- The part at each cut agrees, and the paths to it have the same
-aggregate shapes. Sibling values may differ. -/
-structure ComparedAt (s : Store) (e : RowEntry) (h : Held) (v : Option Owned) : Prop where
-  values : AgreesAt s e h v
-  above : ∀ r p, CutPath e h r p → ∀ y : Path, y <+: r → y ≠ r →
-    shapeAt v y = shapeAt (captureContents s h) y
 
 theorem ComparedAt.entry (s : Store) (e : RowEntry) (h : Held) :
     ComparedAt s e h (captureContents s h) :=

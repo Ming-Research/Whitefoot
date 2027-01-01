@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.RowBase
 public import Whitefoot.DescribeProof.ReferentVersions.Cuts
 
 /-!
@@ -66,14 +67,6 @@ theorem same_after_put (left : Put q y a a') (right : Put q y b b')
     rw [at_more, at_more b', (FollowsProof.put_at left).1, (FollowsProof.put_at right).1]
   rw [outside_put left below above, outside_put right below above, same]
 
-/-- A path in the version paired with the physical location selected
-by an entry of the ownership row. -/
-def CutPath (e : RowEntry) (h : Held) (r : Path) (p : Place) : Prop :=
-  match h with
-  | .ref z _ => r = e.path.below ∧ p = z.below r
-  | .range _ es _ => e.path.steps = [] ∧ ∃ i, r = [i] ∧ es[i]? = some p
-  | .owned _ => False
-
 variable {e : RowEntry} {h : Held} {p z : Place} {s t : Store} {c : Option Held}
 
 theorem CutPath.under (path : CutPath e h r p) {saved : Store} {act : ActId}
@@ -90,23 +83,6 @@ theorem CutPath.under (path : CutPath e h r p) {saved : Store} {act : ActId}
     obtain ⟨none, _, _, slot⟩ := path
     rw [heldRowPlaces_range, none]
     exact List.mem_of_getElem? slot
-
-def AgreesAt (s : Store) (e : RowEntry) (h : Held) (x : Option Owned) : Prop :=
-  ∀ r z, CutPath e h r z → x.bind (·.at? r) = ownedAt s z
-
-theorem agrees_entry (s : Store) (e : RowEntry) (h : Held) :
-    AgreesAt s e h (captureContents s h) := by
-  intro r z path
-  cases h with
-  | owned => exact False.elim path
-  | ref base =>
-    obtain ⟨_, rfl⟩ := path
-    exact (ownedAt_suffix s base r).symm
-  | range base es ks =>
-    obtain ⟨_, i, rfl, slot⟩ := path
-    change (projectRange s es).at? [i] = _
-    rw [projectRange_get, slot]
-    rfl
 
 theorem AgreesAt.beside (before : AgreesAt s e h x) (put : s.put p c = some t)
     (apart : ∀ r z, CutPath e h r z → p.overlaps z = false) : AgreesAt t e h x := by

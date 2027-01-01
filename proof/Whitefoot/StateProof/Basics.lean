@@ -2729,6 +2729,16 @@ theorem setAt_of_at {w c : Owned} {q : Path} (hq : q ≠ []) (h : w.at? q = some
     case keyed s => simp [Owned.setAt, Sparse.set?, Sparse.pack]
     all_goals simp [Owned.at?] at h
 
+theorem ordinaryParents_iff {w : Option Owned} {regions : List (List ObservedPart)} :
+    ordinaryParents w regions = true ↔
+      ∀ ps ∈ regions, ∀ part ∈ ps, w.all (·.unmapped part.path) = true := by
+  cases w <;> simp [ordinaryParents, List.all_eq_true]
+
+theorem ordinaryAgreement_iff {a b : Option Owned} {ps qs : List (List ObservedPart)} :
+    ordinaryAgreement a b ps qs = true ↔
+      ps = qs ∧ ordinaryParents a ps = true ∧ ordinaryParents b qs = true := by
+  simp only [ordinaryAgreement, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+
 theorem unmapped_iff {w : Owned} {q : Path} :
     w.unmapped q = true ↔ ∀ x r, q = x ++ r → r ≠ [] → ∀ m, w.at? x ≠ some (.keyed m) := by
   unfold Owned.unmapped
@@ -2752,6 +2762,63 @@ theorem unmapped_iff {w : Owned} {q : Path} :
     · rfl
 
 theorem unmapped_nil (w : Owned) : w.unmapped [] = true := rfl
+
+theorem WindowChanges.unmapped_one {w : Owned} (hw : ∀ m, w ≠ .keyed m) (i : Nat) : w.unmapped [i] = true := by
+  refine unmapped_iff.2 fun x r e hr m => ?_
+  cases x with
+  | nil =>
+    intro h
+    rw [show w.at? [] = some w by simp [Owned.at?]] at h
+    exact hw m (Option.some.inj h)
+  | cons a x =>
+    obtain ⟨_, e⟩ := List.cons.inj (e : i :: [] = a :: (x ++ r))
+    exact absurd (List.append_eq_nil_iff.1 e.symm).2 hr
+
+theorem clear_join {w u : Owned} {p q : Path} (above : w.unmapped p = true) (at_ : w.at? p = some u)
+    (below : u.unmapped q = true) : w.unmapped (p ++ q) = true := by
+  refine unmapped_iff.2 fun x r eq ne m held => ?_
+  rcases List.append_eq_append_iff.1 eq with ⟨s, rfl, rest⟩ | ⟨s, rfl, rest⟩
+  · rw [rel_at?_append, at_, Option.bind_some] at held
+    exact unmapped_iff.1 below s r rest ne m held
+  · cases s with
+    | nil =>
+      rw [List.append_nil] at at_
+      obtain rfl := Option.some.inj (at_.symm.trans held)
+      exact unmapped_iff.1 below [] r (by rw [rest]; rfl) ne m (by simp [Owned.at?])
+    | cons i s => exact unmapped_iff.1 above x (i :: s) rfl (List.cons_ne_nil _ _) m held
+
+theorem step_clear (laws : StateLaws σ) {w : Owned} {ty el : σ.Ty} {s : ObservationStep} {p : Path}
+    (typed : σ.typed w ty = true) (part : s.part σ w ty = some (p, el)) : w.unmapped p = true := by
+  obtain ⟨plain, slots⟩ := laws.parts_unmapped ty w typed
+  cases s with
+  | field f =>
+    obtain ⟨e, _, eq⟩ := Option.map_eq_some_iff.1 (show (σ.field ty f).map _ = some (p, el) from part)
+    cases eq
+    exact WindowChanges.unmapped_one plain _
+  | payload vn f =>
+    simp only [ObservationStep.part] at part
+    split at part
+    · split at part
+      · cases part
+        exact WindowChanges.unmapped_one plain _
+      · cases part
+    · cases part
+  | index z =>
+    simp only [ObservationStep.part] at part
+    split at part
+    · next element _ =>
+      cases part
+      exact slots _ _ element
+    · cases part
+  | _ => cases part
+
+theorem layout_clear (laws : StateLaws σ) {w : Owned} {ty : σ.Ty} {q : LayoutQuery} {p : Path}
+    (typed : σ.typed w ty = true) (mem : p ∈ layoutPaths σ ty w q) : w.unmapped p = true := by
+  have bound := (laws.layout_flat ty w q).1 p mem
+  rcases p with _ | ⟨i, _ | ⟨j, rest⟩⟩
+  · rfl
+  · exact WindowChanges.unmapped_one (laws.parts_unmapped ty w typed).1 i
+  · simp at bound
 
 theorem partAt_unmapped {w : Owned} {q : Path} (h : w.partAt q = true) : w.unmapped q = true :=
   (Bool.and_eq_true_iff.1 h).2

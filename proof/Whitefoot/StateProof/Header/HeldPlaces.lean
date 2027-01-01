@@ -24,40 +24,6 @@ variable {σ : StateSetting} {S : State σ} {x y : String} {t : RefTarget}
   {ty refTy newTy : Option σ.Ty} {cs : List (Option Owned)}
   {b : RunBase} {es ks keys : List Place} {mode : RangeMode} {lo hi : String}
 
-/-- A projected root's entry capture has disjoint elements, as given by
-`versionOf_apart`. There is no condition on an ordinary root. -/
-def Apart (projection : Option String) (parent : Option Held) : Prop :=
-  ∀ c, projection = some c → ∀ b es ks, parent = some (.range b es ks) → placesApart es = true
-
-/-- Recover the computed path from a decomposition of the physical place.
-Disjointness makes the slot unique even for a place far below the element. -/
-theorem path_of_lands {src : RangeSource} {p : Place} {q : Path}
-    (apart : Apart src.projection parent) (lands : LandsFrom src.projection base parent p q) :
-    src.versionPath base parent p = some q := by
-  cases hp : src.projection with
-  | none =>
-    rw [hp] at lands
-    obtain ⟨a, rfl, rfl⟩ := lands
-    exact versionPath_plain hp _ _ _
-  | some c =>
-    rw [hp] at lands
-    obtain ⟨a, elems, sel, i, e, rest, rfl, he, rfl, rfl⟩ := lands
-    have ha := apart c hp a elems sel rfl
-    let z : Place := ⟨e.root, e.path ++ rest⟩
-    have covers : e.covers z = true := covers_append e rest
-    have found : elems.find? (fun f => f.covers z) = some e := by
-      cases hf : elems.find? (fun f => f.covers z) with
-      | none => exact absurd covers (List.find?_eq_none.1 hf e (List.mem_of_getElem? he))
-      | some f =>
-        obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 (List.mem_of_find?_eq_some hf)
-        have eq := placesApart_index ha hj he (by simpa using List.find?_some hf) covers
-        rw [eq, he] at hj
-        exact hj.symm
-    change src.versionPath base (some (.range a elems sel)) z = some (i :: rest)
-    unfold RangeSource.versionPath
-    rw [hp]
-    simp [found, idxOf_nodup (placesApart_nodup ha) he, show z.path = e.path ++ rest from rfl]
-
 theorem path_below {src : RangeSource} {p : Place} {q : Path}
     (apart : Apart src.projection parent) (path : src.versionPath base parent p = some q) (r : Path) :
     src.versionPath base parent (p.below r) = some (q ++ r) :=

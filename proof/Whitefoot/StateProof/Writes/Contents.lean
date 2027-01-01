@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.StateProof.Writes.Visible
 public import Whitefoot.StateProof.Extend.Acts
 public import Whitefoot.StateProof.Header.Iterations
 public import Whitefoot.StateProof.Values
@@ -745,10 +745,9 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
       ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, R.same.content _ (hpar x (List.mem_cons_of_mem _ hx)).1⟩
   have hobsS : ∀ w, observedEach S d (evalAll σ u S) a.entry ty w = observedEach st d (evalAll σ v st) a.entry ty w :=
     fun w => by simp only [observedEach, hidxS]
-  have hafter : ∀ ps ∈ observedEach S d (evalAll σ u S) a'.entry ty (captureContents a'.store c),
-      ∀ part ∈ ps, part.typed = true := by
-    intro ps hps part hp
-    rw [R.entry] at hps
+  have checked : ordinaryParents (captureContents a'.store c)
+      (observedEach S d (evalAll σ u S) a'.entry ty (captureContents a'.store c)) = true ∧
+      (observed S d (evalAll σ u S) a'.entry ty (captureContents a'.store c)).all (·.typed) = true := by
     have h1 := List.all_eq_true.1 (show S.roots.all _ = true from R.typed) (root, new) R.newRoot
     have hcap' : a'.capture d = some c := by
       unfold ArrivalAt.capture at hcap ⊢
@@ -759,14 +758,28 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
       rw [R.places, R.entry]
     simp only [hf', hcap', R.newTy, Bool.and_eq_true] at h1
     rw [hin', R.entry] at h1
-    refine List.all_eq_true.1 h1.2 part (List.mem_flatten.2 ⟨ps, ?_, hp⟩)
-    rw [hobsS] at hps
     have hidx' : frozenIndex S a.entry (a.inputs d) d = frozenIndex st a.entry (evalAll σ v st) d := by
       rw [← hidx]
       exact frozenIndex_eq (st := S) (st' := st) (d := d) a.entry fun x hx =>
         ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, rfl⟩
-    simp only [observedEach, hidx']
-    exact hps
+    unfold observed at h1 ⊢
+    rw [R.entry, hobsS]
+    simp only [observedEach, hidx'] at h1
+    exact h1.2
+  have hafter : ∀ ps ∈ observedEach S d (evalAll σ u S) a'.entry ty (captureContents a'.store c),
+      ∀ part ∈ ps, part.typed = true :=
+    fun ps hps part hp => List.all_eq_true.1 checked.2 part (List.mem_flatten.2 ⟨ps, hps, hp⟩)
+  have oldClear : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+      ∀ x ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+        (contentValue (evalAll σ v st) old) d.mode.isSome,
+        (contentValue (evalAll σ v st) old).all (·.unmapped x.path) = true :=
+    fun o ho => ordinaryParents_iff.mp F.versionParents _ (List.mem_map_of_mem ho)
+  have newClear : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+      ∀ x ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+        (captureContents a'.store c) d.mode.isSome, (captureContents a'.store c).all (·.unmapped x.path) = true := by
+    have actual := checked.1
+    rw [R.entry, hobsS] at actual
+    exact fun o ho => ordinaryParents_iff.mp actual _ (List.mem_map_of_mem ho)
   have hregion : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
       ∀ part ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
         (captureContents a'.store c) d.mode.isSome, part.typed = true := by
@@ -781,7 +794,10 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
         observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
             (captureContents a'.store c) d.mode.isSome =
           observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
-            (contentValue (evalAll σ u S) new) d.mode.isSome) ∧
+            (contentValue (evalAll σ u S) new) d.mode.isSome ∧
+          ∀ x ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+            (contentValue (evalAll σ u S) new) d.mode.isSome,
+            (contentValue (evalAll σ u S) new).all (·.unmapped x.path) = true) ∧
       ((∀ b es ks, c ≠ .range b es ks) → (contentValue (evalAll σ u S) new).isSome = (captureContents a'.store c).isSome ∧
         (contentValue (evalAll σ u S) new).all (fun w => inTypeRange σ (.owned w) ty) = true ∧
         (captureContents a'.store c).all (fun w => inTypeRange σ (.owned w) ty) = true) := by
@@ -798,7 +814,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
     rw [projection_of_formal hf] at hl
     cases hmo : d.mode with
     | none =>
-      rw [hmo] at hl hpart hmode hagree
+      rw [hmo] at hl hpart hmode hagree oldClear newClear
       simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hl
       cases c with
       | range _ _ _ => exact nomatch hmode
@@ -812,10 +828,12 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
         obtain ⟨r, hr, hreach, hval, hroot⟩ := observe_terminal _ o0 [] ty _ hno part hpart hsup
         have hpart' := hpart
         rw [hagree o0 ho0] at hpart'
-        obtain ⟨r', hr', _, hval', _⟩ := observe_terminal _ o0 [] ty _ hno part hpart' hsup
+        obtain ⟨r', hr', hreachV, hval', _⟩ := observe_terminal _ o0 [] ty _ hno part hpart' hsup
         rw [List.nil_append] at hr hr'
         have hrr : r' = r := hr'.symm.trans hr
-        rw [hrr] at hval'
+        rw [hrr] at hval' hreachV
+        have ancestor := oldClear o0 ho0 part hpart'
+        rw [hr] at ancestor
         have hpre : r <+: q := by
           have h1 : (⟨p0.root, p0.path ++ part.path⟩ : Place) = z := Option.some.inj hz
           rw [← h1, hl, hr] at hcov
@@ -831,10 +849,15 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
         rw [e1] at hreach hval
         refine ⟨fun _ _ _ he => (nomatch he), fun o ho => ?_, fun _ => ?_⟩
         · have hag' := hagree o ho
-          rw [contentValue_eq] at hag' ⊢
+          have clear := oldClear o ho
+          have after := newClear o ho
+          rw [contentValue_eq] at hag' hreachV clear ancestor ⊢
           rw [e1] at hag'
-          rw [e2]
-          exact observe_set laws hreach hpre (hval.symm.trans hval') p1 p2 _ o [] hag'
+          rw [e2] at after ⊢
+          have equal := observe_set laws hreach hpre (hval.symm.trans hval') p1 p2 _ o [] hag'
+          refine ⟨equal, ?_⟩
+          rw [Option.isSome_none, equal] at after
+          exact version_clear laws hreachV hpre (hval'.symm.trans hval) p2 p1 ancestor _ o clear after
         · have hne0 : observedEach st d (evalAll σ v st) a.entry ty (captureContents a.store (.ref p0 ks)) ≠ [] := by
             intro h0
             unfold observedEach at h0
@@ -880,7 +903,7 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
             have t3 := setAt_tag g3
             exact ⟨rfl, (inRange_tag ty t3).symm.trans hv0, (inRange_tag ty t1).symm.trans hc0⟩
     | some mode =>
-      rw [hmo] at hl hpart hmode hagree
+      rw [hmo] at hl hpart hmode hagree oldClear newClear
       simp only [Option.isSome_some, ↓reduceIte] at hl hpart hagree
       cases c with
       | ref _ _ => exact nomatch hmode
@@ -911,10 +934,10 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           have hpart2 := hpart
           rw [hagree o0 ho0, hv] at hpart2
           obtain ⟨n, r, hr, hreach, hval⟩ := range_terminal laws _ hel _ o0 hno part hpart1 hsup
-          obtain ⟨n', r', hr', _, hval'⟩ := range_terminal laws _ hel _ o0 hno part hpart2 hsup
+          obtain ⟨n', r', hr', hreachV, hval'⟩ := range_terminal laws _ hel _ o0 hno part hpart2 hsup
           rw [hr] at hr'
           obtain ⟨hnn, hrr⟩ := List.cons.inj hr'
-          rw [← hnn, ← hrr] at hval'
+          rw [← hnn, ← hrr] at hval' hreachV
           -- The row's element is the one written.
           have hz' : (es[n]?).map (fun p => (⟨p.root, p.path ++ r⟩ : Place)) = some z := by
             unfold physicalObservation at hz
@@ -934,7 +957,10 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
               unfold Place.overlaps at h1
               rw [hcove, Bool.true_or] at h1
               cases h1
-          rw [hni] at hen hreach hval hval'
+          rw [hni] at hen hreach hval hval' hreachV hr
+          rw [hv] at oldClear
+          have ancestor := oldClear o0 ho0 part hpart2
+          rw [hr] at ancestor
           rw [hi] at hen
           have hee : e = en := Option.some.inj hen
           rw [← hee] at hcov
@@ -958,19 +984,28 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
           have hag' := hagree o ho
           rw [hcA, hv] at hag'
           rw [hcA', hnewv]
-          refine observe_range_set laws hel (by rw [projectRange_count, hcount]) S1 (slots_of_setAt hset)
-            (fun i' o' base' hch => ?_) _ o [] hag'
           have hreach' : Reach σ (ownedOf (a.store.get? e)) el r := by
             rw [← hatA]
             exact hreach
           have p2 : Put tail (ownedOf h) (w.at? [i]) (w'.at? [i]) :=
             put_child (t := [i]) (List.cons_ne_nil _ _) hset
-          rw [hatA] at hch hval
-          rw [hatA']
-          exact observe_set laws hreach' hpre (hval.symm.trans hval') (written_put (store_written hput)) p2 i' o' base'
-            hch
+          rw [hatA] at hval
+          have p1 := written_put (store_written hput)
+          have equal := observe_range_set laws hel (by rw [projectRange_count, hcount]) S1 (slots_of_setAt hset)
+            (fun i' o' base' hch => by
+              rw [hatA] at hch
+              rw [hatA']
+              exact observe_set laws hreach' hpre (hval.symm.trans hval') p1 p2 i' o' base' hch) _ o [] hag'
+          refine ⟨equal, ?_⟩
+          have after := newClear o ho
+          rw [hcA', Option.isSome_some, equal] at after
+          refine projected_clear laws hel (A := projectRange a'.store es) hreachV hpre hset ?_
+            ancestor _ o (oldClear o ho) after
+          have same := put_equal_below hpre (hval'.symm.trans hval) p2 p1
+          rw [← hatA', ← rel_at?_append, ← rel_at?_append] at same
+          exact same
   refine FormalParts.agreement laws (c := c) (ty := ty)
-    ⟨?_, ?_, R.newTy, ?_, R.newVer, ?_, ?_, ?_, hcontents.1, fun hnr _ => hcontents.2.2 hnr, ?_, ?_⟩
+    ⟨?_, ?_, R.newTy, ?_, R.newVer, ?_, ?_, ?_, hcontents.1, fun hnr _ => hcontents.2.2 hnr, ?_, ?_, checked.1, ?_⟩
   · rw [R.same.content _ hcapH]
     exact F.capture
   · rw [R.same.types _ hentH]
@@ -984,7 +1019,11 @@ theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt
     exact F.snapshot
   · exact hafter
   · rw [R.entry, hobsS, hobsS]
-    exact List.map_congr_left hcontents.2.1
+    exact List.map_congr_left fun o ho => (hcontents.2.1 o ho).1
+  · rw [R.entry, hobsS, ordinaryParents_iff]
+    intro ps hps
+    obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hps
+    exact (hcontents.2.1 o ho).2
 
 /-- STATE-1's agreement of the root a write changes, after the write. -/
 theorem Rewrite.agreement (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation}

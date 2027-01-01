@@ -226,17 +226,6 @@ theorem still_unkeyed {w w' : Owned} {i : Nat} {rest : Path} {x : Option Owned} 
     simp [Owned.tag?] at ht
   · exact hw n hn
 
-theorem unmapped_one {w : Owned} (hw : ∀ m, w ≠ .keyed m) (i : Nat) : w.unmapped [i] = true := by
-  refine unmapped_iff.2 fun x r e hr m => ?_
-  cases x with
-  | nil =>
-    intro h
-    rw [show w.at? [] = some w by simp [Owned.at?]] at h
-    exact hw m (Option.some.inj h)
-  | cons a x =>
-    obtain ⟨_, e⟩ := List.cons.inj (e : i :: [] = a :: (x ++ r))
-    exact absurd (List.append_eq_nil_iff.1 e.symm).2 hr
-
 theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i x = some ps') :
     ps.length = ps'.length :=
   (setAt_shape (a := .agg false 0 ps) (b := .agg false 0 ps') (i := i) (rest := []) (x := x)

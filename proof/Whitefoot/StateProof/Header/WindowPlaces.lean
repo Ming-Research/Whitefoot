@@ -26,12 +26,6 @@ open HeaderPlaces Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting}
 
-theorem TagsKept.below {a b : Option Owned} {p q : Path} (h : TagsKept a b (p ++ q)) :
-    TagsKept (a.bind (·.at? p)) (b.bind (·.at? p)) q := by
-  intro r i s eq
-  have at_ := h (p ++ r) i s (by rw [eq, List.append_assoc])
-  rwa [bind_at_append b, bind_at_append a] at at_
-
 theorem aggregates_stand {w : Option Owned} {s : Path} : aggregatesAbove w s = true ↔ Stands w s := by
   constructor
   · intro h r i t eq

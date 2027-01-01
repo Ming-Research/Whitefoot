@@ -1,8 +1,10 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
+public import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
 public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
-public import Whitefoot.StateProof.Header.TargetLocations
+public import Whitefoot.StateProof.Header.SelectionOverlay
 public import Whitefoot.StateProof.Header.ReturnedPlaces
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.VersionsKept
@@ -28,17 +30,6 @@ open StateProof.Iterations StateProof.SavedInput
 variable {σ : StateSetting} {E : State σ} {h : HeaderInfo} {nexts : List (State σ)}
   {a : ArrivalAt σ} {v w : SValuation}
 
-/-- The two contents of the target's root that a live reference needs.
-The reference's own version supplies the locations, including steps
-inherited from parents that no binding holds any longer. -/
-def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (x root : String) (g : Held) (locs : List HeaderLoc) : Prop :=
-  let memo := evalAll σ v S
-  let proj := S.projectionOf root
-  ∃ ev, S.rootVer root = some ev ∧
-    NamesHeld σ locs root proj (v.place root) (proj.bind (contentIn memo))
-      (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
-
 /-- A write needs a witness on the selected arm. A location from
 another arm at the same offset cannot justify a payload write, and the length of
 selected entries is no place a write has. -/
@@ -51,31 +42,6 @@ theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefT
   dsimp only [State.writeSource, State.rangeSource]
   rw [ver, Option.any_some, value, ordinary]
   exact named.within laws (E.canon ref) List.mem_cons_self
-
-/-- `Under` in the view a state has of a root. -/
-def SourceUnder (S : State σ) (v : SValuation) (root : String) (h g : Held) : Prop :=
-  Under (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) h g
-
-/-- What a target records of its source, beside the names of the reference `g` itself: the
-values above one of the places of `g` are above all of them, and where the target is a part
-of another reference `y`, the locations of `y` name each place `y` holds. It does not say
-that a binding holds `y`, nor that `y` is valid. -/
-def Sourced (S : State σ) (v : SValuation) (a : ArrivalAt σ) (t : RefTarget) (g : Held) : Prop :=
-  SourceUnder S v t.root g g ∧ ∀ y below, t.capture = .element y below →
-    ∃ h, S.has y = true ∧ contentIn (evalAll σ v S) y = some h ∧ (∃ c, c ∈ heldPlaces g) ∧
-      SourceUnder S v t.root h g ∧ NamedReference S v a y t.root h (S.locationsOf t y)
-
-/-- The names of a reference at its selected target, and of that target's source. -/
-def NamedTarget (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
-  NamedReference S v a x t.root g (S.locationsOf t x) ∧ Sourced S v a t g
-
-/-- A length of selected entries is named by its own place in a map's table. So is one below
-a cover, which no write goes through either. An ordinary target uses the version and the
-source witnesses above. -/
-def NamedCase (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
-  NamedTarget S v a x t g ∨
-    t.writable = false ∧ t.capture ≠ .plain ∧ (S.tyOf x).bind σ.referent = some (σ.int 64 false) ∧
-      ∃ word : EntriesWord, g = word.held ∧ word.count < 2 ^ 64
 
 theorem NamedCase.ordinary {x : String} {t : RefTarget} {g : Held}
     (n : NamedCase E v a x t g) (writes : t.writable = true) : NamedTarget E v a x t g :=
@@ -114,94 +80,6 @@ def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
     ∀ t, (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
     ∀ g, a.store.get? p = some g →
       NamedCase S v a x t g
-
-/-- The content of one version made by the header. This includes an
-unoccupied root and an input that has no parts. -/
-theorem version_mix {S : State σ} (wf : S.WellFormed = true) (w : SValuation)
-    {name ev : String} {pats : List ChangedPlace} {pj : Bool} {ty : σ.Ty}
-    (node : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes)
-    (typed : S.tyOf ev = some ty) :
-    OMix (contentValue (evalAll σ w S) ev) (ownedOf (w.own name)) (contentValue (evalAll σ w S) name) := by
-  by_cases whole : pats.any (·.whole) = true
-  · right
-    left
-    rw [Writes.contentValue_eq, header_own wf w node whole]
-  have old : contentValue (evalAll σ w S) ev = none ∨ (∀ x, w.own name ≠ some (.owned x)) →
-      contentValue (evalAll σ w S) name = contentValue (evalAll σ w S) ev := by
-    intro absent
-    rw [Writes.contentValue_eq, header_entering wf w node whole absent, Writes.contentValue_eq]
-  cases prev : contentValue (evalAll σ w S) ev with
-  | none => exact .inl ((old (.inl prev)).trans prev)
-  | some o =>
-    by_cases has : ∃ x, w.own name = some (.owned x)
-    · obtain ⟨x, hx⟩ := has
-      rw [Writes.contentValue_eq, header_over wf w node whole prev typed hx, hx]
-      exact .inr (.inr ⟨o, x, _, rfl, rfl, rfl, headerOverlay_mix pj o x ty pats⟩)
-    · exact .inl ((old (.inr (fun x hx => has ⟨x, hx⟩))).trans prev)
-
-/-- Before the summaries are added, the target's version is the
-entering version or the overlay node for that root. -/
-theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
-    {r ev bv : String} {ty : σ.Ty}
-    (first : E.rootVer r = some ev) (type : E.tyOf ev = some ty)
-    (base : (headerBases E h).rootVer r = some bv)
-    (summed : h.summaries.any (·.1 == r) = false → (headerSummaries E h).rootVer r = some bv) :
-    (bv = ev ∧ (h.summaries.any (·.1 == r) = true ∨ h.placesOf r = [])) ∨
-      (w.own bv = rootContent E a r ∧
-      (⟨bv, .ver (.header ev (patterns h r) (E.projectionOf r).isSome), ty⟩ : SNode σ) ∈
-        (headerSummaries E h).nodes) := by
-  cases hs : h.summaries.any (·.1 == r) with
-  | true =>
-    obtain ⟨x, hx, eq⟩ := List.any_eq_true.1 hs
-    have mem : r ∈ h.summaries.map (·.1) := List.mem_map.2 ⟨x, hx, beq_iff_eq.1 eq⟩
-    have eq := (summariesShape (headerFormed_of formed)).summarized r mem
-    exact .inl ⟨Option.some.inj (base.symm.trans (eq.trans first)), .inl rfl⟩
-  | false =>
-    have now := summed hs
-    rcases root_cases wf (headerParts_of laws formed)
-        (rv := (r, bv)) (mem_of_lookup _ now) hs with
-      ⟨_, empty⟩ | ⟨written, x, u, found, typed, named, node⟩
-    · have no : ∀ z ∈ h.writes, z.1 ≠ r := by
-        intro z hz eq
-        have one : z.2 ∈ patterns h r :=
-          List.mem_map.2 ⟨z, List.mem_filter.2 ⟨hz, beq_iff_eq.2 eq⟩, rfl⟩
-        rw [show patterns h r = [] from empty] at one
-        cases one
-      exact .inl ⟨Option.some.inj (now.symm.trans ((HeaderBinder.headerSummaries_rootVer hs no).trans first)),
-        .inr empty⟩
-    · have eq : bv = versionName h r := named
-      have sameVer : x = ev := Option.some.inj (found.symm.trans first)
-      subst x
-      have sameType : u = ty := Option.some.inj (typed.symm.trans type)
-      subst u
-      rw [eq]
-      refine .inr ⟨inputs.2.2.2 (versionName h r, _) ?_, node⟩
-      refine List.mem_filterMap.2 ⟨r, written, ?_⟩
-      show (if (E.rootVer r).isNone = true then none else _) = _
-      rw [first]
-      rfl
-
-theorem entering_mix (laws : StateLaws σ) (wf : E.WellFormed = true)
-    (formed : h.formedIn E nexts = true) (inputs : HeaderInputs σ E h a v w)
-    {root ev bv : String} {ty : σ.Ty}
-    (first : E.rootVer root = some ev) (typed : E.tyOf ev = some ty)
-    (base : (headerBases E h).rootVer root = some bv)
-    (summed : h.summaries.any (·.1 == root) = false → (headerSummaries E h).rootVer root = some bv) :
-    OMix (contentValue (evalAll σ v E) ev) (ownedOf (rootContent E a root))
-      (contentValue (evalAll σ w (headerSummaries E h)) bv) := by
-  have ext := headerExtends σ (fun _ _ => false) laws E h nexts wf formed
-  have kept := FormsProof.content_carried wf ext.2.1 ext.1.1.1 inputs.1 (has_of_tyOf typed)
-  rcases base_cases laws wf formed inputs first typed base summed with ⟨rfl, _⟩ | ⟨own, node⟩
-  · left
-    unfold contentValue
-    rw [kept]
-  · have oldType := (tyOf_cases wf ext.2.1 ext.1.1.1 (.inl (has_of_tyOf typed))).trans typed
-    have result := version_mix ext.2.1 w node oldType
-    rw [own] at result
-    unfold contentValue at result ⊢
-    rw [kept] at result
-    exact result
 
 /-- The entry case of the comparison, for a single reference. -/
 theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g : Held}

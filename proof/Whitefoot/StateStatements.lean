@@ -709,6 +709,8 @@ def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option
     | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName r.1) = some ty →
         observedEach st d memo a.entry ty (captureContents a'.store h) =
           observedEach st d memo a.entry ty (captureContents a.store h) ∧
+        ordinaryParents (captureContents a'.store h) (observedEach st d memo a.entry ty (captureContents a.store h)) =
+          ordinaryParents (captureContents a.store h) (observedEach st d memo a.entry ty (captureContents a.store h)) ∧
         ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo a.entry ty (captureContents a.store h) ≠ [] →
           (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
           ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
@@ -912,13 +914,15 @@ def ChangedPlace.Names (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (c : 
 /-- The parts a header's overlay takes from `h`, place after place. -/
 def overlayParts (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty) : Owned → List ChangedPlace → List Path
   | _, [] => []
-  | o, c :: cs => c.partsIn σ projected o ty ++ overlayParts σ projected h ty (overlayPlace σ projected o h ty c) cs
+  | o, c :: cs => c.partsIn σ projected o ty (h.storedKeys (h.size + 1)) ++
+      overlayParts σ projected h ty (overlayPlace σ projected o h ty c) cs
 
 /-- The slot sequences it may lengthen: those of the windows a measure of which
 it takes. -/
 def overlayRooms (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty) : Owned → List ChangedPlace → List Path
   | _, [] => []
-  | o, c :: cs => c.roomsIn σ projected o ty ++ overlayRooms σ projected h ty (overlayPlace σ projected o h ty c) cs
+  | o, c :: cs => c.roomsIn σ projected o ty (h.storedKeys (h.size + 1)) ++
+      overlayRooms σ projected h ty (overlayPlace σ projected o h ty c) cs
 
 /-- What a value is above its parts: an aggregate with its tag, and whether it
 is an allocation, or no aggregate. -/

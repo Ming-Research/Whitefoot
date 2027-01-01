@@ -124,9 +124,10 @@ structure Beside (o z : Owned) (P R : Path → Prop) : Prop where
   shape : ∀ q, (∀ p, P p → ¬ p <+: q) → ¬ R q → shapeAt (some z) q = shapeAt (some o) q
 
 theorem beside_overlay (h o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
-    Beside o (overlayPlace σ false o h ty c) (· ∈ c.partsIn σ false o ty) (· ∈ c.roomsIn σ false o ty) := by
-  have T := HeaderPlaces.Laid.takes (c.partsIn σ false o ty) [] _
-    (HeaderPlaces.Laid.rooms (c.roomsIn σ false o ty) [] o (HeaderPlaces.Laid.start h o))
+    Beside o (overlayPlace σ false o h ty c)
+      (· ∈ c.partsIn σ false o ty (h.storedKeys (h.size + 1))) (· ∈ c.roomsIn σ false o ty (h.storedKeys (h.size + 1))) := by
+  have T := HeaderPlaces.Laid.takes (c.partsIn σ false o ty (h.storedKeys (h.size + 1))) [] _
+    (HeaderPlaces.Laid.rooms (c.roomsIn σ false o ty (h.storedKeys (h.size + 1))) [] o (HeaderPlaces.Laid.start h o))
   rw [List.nil_append, List.nil_append] at T
   exact ⟨T.beside, fun q hq => (takes_top _ _ hq).trans (rooms_top _ _), T.shape⟩
 
@@ -652,9 +653,9 @@ theorem steps_nil {pj : Bool} {ty t : σ.Ty} {S : SPath} {q : Path} (h : StepsTo
 
 /-- A place whose path starts with one that leads to a part leads to what the
 rest does from the part. -/
-theorem wild_hit {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
+theorem wild_hit {extra : List Nat} {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
     (hf : p = [] → S2 = [] ∧ w = none ∧ r = false) : ∀ (S : SPath) (o z : Owned) (ty : σ.Ty) (x : Path × σ.Ty),
-    x ∈ wildParts σ false (some o) ty S →
+    x ∈ wildParts σ false (some o) ty S extra →
     (∀ o' z', o.at? x.1 = some o' → z.at? x.1 = some z' → Hit σ o' z' x.2 S2 w r p) →
     Hit σ o z ty (S.map SStep.wide ++ S2) w r (x.1 ++ p)
   | [], o, z, ty, x, hx, h => by
@@ -664,7 +665,7 @@ theorem wild_hit {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
   | s :: rest, o, z, ty, x, hx, h => by
     -- one step into the part `t`, and `y` from there
     have go : ∀ (t : Path) (el : σ.Ty) (y : Path × σ.Ty), StepPart σ o ty s.wide t el →
-        y ∈ wildParts σ false (o.at? t) el rest → x = (t ++ y.1, y.2) →
+        y ∈ wildParts σ false (o.at? t) el rest extra → x = (t ++ y.1, y.2) →
         Hit σ o z ty ((s :: rest).map SStep.wide ++ S2) w r (x.1 ++ p) := by
       rintro t el y h1 hy rfl
       show Hit σ o z ty (s.wide :: (rest.map SStep.wide ++ S2)) w r (t ++ y.1 ++ p)
@@ -721,8 +722,8 @@ theorem wild_hit {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
             rw [List.append_assoc]
             rfl
 
-theorem parts_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty) :
+theorem parts_hit {extra : List Nat} (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty extra) :
     Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) false p := by
   cases hw : c.word with
   | some m =>
@@ -757,8 +758,8 @@ theorem parts_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c 
         fun _ _ _ _ => .here _ _ _ _
       rwa [List.append_nil, List.append_nil] at h1
 
-theorem rooms_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (hs : SlotsBeside σ ty) (h : p ∈ c.roomsFrom σ false o ty) :
+theorem rooms_hit {extra : List Nat} (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (hs : SlotsBeside σ ty) (h : p ∈ c.roomsFrom σ false o ty extra) :
     Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) true p := by
   unfold ChangedPlace.roomsFrom at h
   cases hw : c.word with
@@ -781,8 +782,8 @@ theorem rooms_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c 
       cases hp
 
 /-- Each value at or below another is one some path leads to. -/
-theorem tail_hit (laws : StateLaws σ) : ∀ (n : Nat) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
-    y ∈ tailValues σ n false o ty → SlotsBeside σ ty →
+theorem tail_hit {extra : List Nat} (laws : StateLaws σ) : ∀ (n : Nat) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
+    y ∈ tailValues σ n false o ty extra → SlotsBeside σ ty →
     ∃ T : SPath, (y.1 = [] → T = []) ∧ SlotsBeside σ y.2.2 ∧
       ∀ (S : List ZStep) (w : Option ZWord) (r : Bool) (p : Path), (∀ z', Hit σ y.2.1 z' y.2.2 S w r p) →
         ∀ z, Hit σ o z ty (T.map SStep.wide ++ S) w r (y.1 ++ p)
@@ -818,11 +819,11 @@ def placePath (c : ChangedPlace) (T : SPath) : SPath :=
   | none => c.path
   | some R => R ++ (T ++ c.path)
 
-theorem each_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {r : Bool} {p : Path}
+theorem each_hit {extra : List Nat} (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {r : Bool} {p : Path}
     {f : Bool → Owned → σ.Ty → List Path}
     (hf : ∀ o z ty p, SlotsBeside σ ty → p ∈ f false o ty →
       Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) r p)
-    (hs : SlotsBeside σ ty) (h : p ∈ c.fromEach σ f false o ty) (z : Owned) :
+    (hs : SlotsBeside σ ty) (h : p ∈ c.fromEach σ f false o ty extra) (z : Owned) :
     ∃ T, Hit σ o z ty ((placePath c T).map SStep.wide) (c.word.map wideWord) r p := by
   unfold ChangedPlace.fromEach at h
   unfold placePath

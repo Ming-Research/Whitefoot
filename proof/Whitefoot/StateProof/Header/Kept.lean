@@ -138,6 +138,8 @@ store, through the observations `see`: they are observed alike, both are there w
 something is observed, and a range's have one number of parts. -/
 structure SeenAlike (see : Option Owned → List (List ObservedPart)) (d : FormalReads) (V C : Option Owned) : Prop where
   agree : see C = see V
+  actualParents : ordinaryParents C (see C) = true
+  versionParents : ordinaryParents V (see V) = true
   there : see C ≠ [] → V.isSome = C.isSome
   count : d.mode.isSome = true → ∀ y x, V = some y → C = some x → y.partCount = x.partCount
 
@@ -145,10 +147,16 @@ theorem seenAlike_of {st : State σ} {d : FormalReads} {memo : List (String × O
     {ver : String} {p : Place} {c : Held} {ty : σ.Ty} (A : FormalParts st d memo a0.entry now r ver p c ty)
     (index : frozenIndex st a0.entry memo d = frozenIndex entering a0.entry (a0.inputs d) d) :
     SeenAlike (seen entering a0 d ty) d (contentValue memo ver) (captureContents now c) := by
-  refine ⟨?_, fun some_ => ?_, fun mode y x hy hx => ?_⟩
+  refine ⟨?_, ?_, ?_, fun some_ => ?_, fun mode y x hy hx => ?_⟩
   · have agree := A.agree
     rw [observedEach_of_index index, observedEach_of_index index] at agree
     exact agree
+  · have actual := A.actualParents
+    rw [observedEach_of_index index] at actual
+    exact actual
+  · have version := A.versionParents
+    rw [observedEach_of_index index] at version
+    exact version
   · by_cases range : ∃ b es ks, c = .range b es ks
     · obtain ⟨b, es, ks, rfl⟩ := range
       obtain ⟨w, is, _⟩ := A.count b es ks rfl
@@ -176,10 +184,11 @@ theorem observed_settled (laws : StateLaws σ) (wf : entering.WellFormed = true)
     (follows : SeenAlike (seen entering a0 d ty) d (contentValue (evalAll σ v input) now) C)
     (element : d.mode.isSome = true → (σ.element ty).isSome = true) {o x : Owned}
     (was : contentValue (evalAll σ v0 entering) old = some o) (is : C = some x) :
-    seen entering a0 d ty (some (over entering h r ty o x)) = seen entering a0 d ty (some x) := by
+    seen entering a0 d ty (some (over entering h r ty o x)) = seen entering a0 d ty (some x) ∧
+    ordinaryParents (some (over entering h r ty o x)) (seen entering a0 d ty (some x)) = true := by
   subst is
   by_cases nothing : seen entering a0 d ty (some x) = []
-  · exact (seen_nil entering a0 d ty _ _ nothing).trans nothing.symm
+  · exact ⟨(seen_nil entering a0 d ty _ _ nothing).trans nothing.symm, by rw [nothing]; rfl⟩
   have start : contentValue (evalAll σ v entering) old = some o := by
     unfold contentValue at was ⊢
     rw [F.content (has_of_tyOf type)]
@@ -190,20 +199,42 @@ theorem observed_settled (laws : StateLaws σ) (wf : entering.WellFormed = true)
   have projected := projection_mode formal
   have count : d.mode.isSome = true → (σ.element ty).isSome = true ∧ y.partCount = x.partCount :=
     fun mode => ⟨element mode, follows.count mode y x finish rfl⟩
+  have parents := follows.versionParents
+  rw [finish, ← alike] at parents
   unfold over
   rcases source with rfl | next
   · obtain rfl := Option.some.inj (first.symm.trans last)
     obtain rfl := Option.some.inj (start.symm.trans finish)
     rw [projected]
-    exact headerOverlayObserved σ _ d (a0.inputs d) a0.entry ty _ x (patterns h r) laws count alike.symm
+    exact ⟨headerOverlayObserved σ _ d (a0.inputs d) a0.entry ty _ x (patterns h r) laws count alike.symm,
+      (headerOverlay_mix (σ := σ) d.mode.isSome o x ty (patterns h r)).ordinaryParents parents follows.actualParents⟩
   · have takes := takes_part kept next alone part
     have ends := backedge_differs laws wf shares.wf formed kept next cover takes first last type start finish
     rw [projected] at ends ⊢
+    have listed := (backedge_listed kept next takes first last).1
+    constructor
+    case right =>
+      refine ordinaryParents_iff.2 fun ps mem item hi => ?_
+      have hy := ordinaryParents_iff.1 parents ps mem item hi
+      have hx := ordinaryParents_iff.1 follows.actualParents ps mem item hi
+      unfold seen observedEach at mem
+      obtain ⟨path, _, rfl⟩ := List.mem_map.1 mem
+      exact overlay_clear laws listed ends
+        (observed_above laws _ x path [] ty x d.mode.isSome (by simp [Owned.at?]) item hi) hy hx
     unfold seen observedEach at alike ⊢
     dsimp only at alike ⊢
     refine List.map_congr_left fun path mem => ?_
-    exact overlay_observed laws (backedge_listed kept next takes first last).1 x ends _ (regions_divide d _ _ path mem)
-      [] count (List.map_inj_left.1 alike.symm path mem)
+    refine overlay_observed laws (backedge_listed kept next takes first last).1 x ends _ (regions_divide d _ _ path mem)
+      [] count (List.map_inj_left.1 alike.symm path mem) ?_
+    have clear := follows.versionParents
+    rw [finish] at clear
+    unfold seen observedEach at clear
+    dsimp only at clear
+    rintro _ w hw part hp p eq
+    obtain rfl := Option.some.inj hw
+    have good := ordinaryParents_iff.1 clear _ (List.mem_map_of_mem mem) part hp
+    rw [eq] at good
+    exact good
 
 end Iterations
 end StateProof
@@ -407,7 +438,8 @@ theorem StateProof.Iterations.kept_from
     have hkept := F.formal _ hev hs d hfm p' tyI c' hp0 hty hcap0
     have hover0 : ∀ {old : String}, entering.rootVer r.1 = some old → (patterns h r.1).any (·.whole) = false →
         ∀ {o x : Owned}, contentValue (evalAll σ v0 entering) old = some o → captureContents a.store c' = some x →
-          seen entering a0 d tyI (some (over entering h r.1 tyI o x)) = seen entering a0 d tyI (some x) := by
+          seen entering a0 d tyI (some (over entering h r.1 tyI o x)) = seen entering a0 d tyI (some x) ∧
+          ordinaryParents (some (over entering h r.1 tyI o x)) (seen entering a0 d tyI (some x)) = true := by
       intro old first part o x was is
       obtain ⟨p1, hp1, hag1⟩ := F.covers.2.2.2.1 (r.1, old) (mem_of_lookup _ first)
       unfold RootAgreement at hag1
@@ -443,7 +475,11 @@ theorem StateProof.Iterations.kept_from
     have hfirst := fun (hnr : ∀ b es ks, c' ≠ .range b es ks)
         (hne : seen entering a0 d tyI (captureContents a.store c') ≠ []) =>
       FE.plain hnr fun h0 => hne (observedEach_nil ((observedEach_of_index hiE _ _).symm.trans h0))
-    have hcurrent : seen entering a0 d tyI (captureContents a.store c') =
+    have oldParents := (seenAlike_of FE hiE).versionParents
+    have nowParents := (seenAlike_of FI hiI).actualParents
+    have hcurrent : ordinaryParents (contentValue (evalAll σ w (headerSummaries entering h)) r.2)
+          (seen entering a0 d tyI (captureContents a.store c')) = true ∧
+        seen entering a0 d tyI (captureContents a.store c') =
           seen entering a0 d tyI (contentValue (evalAll σ w (headerSummaries entering h)) r.2) ∧
         (∀ b es ks, c' = .range b es ks → ∃ x, contentValue (evalAll σ w (headerSummaries entering h)) r.2 = some x ∧
           x.partCount = es.length) ∧
@@ -498,8 +534,8 @@ theorem StateProof.Iterations.kept_from
               rw [hpat]
               rfl
             rw [h2, ← ho] at h1
-            exact h1.symm.trans G.agree.symm
-        refine ⟨hsame.trans hagree0, FE.count, fun hnr hne => ?_⟩
+            exact h1.1.symm.trans G.agree.symm
+        refine ⟨by rw [hsame, hagree0]; exact oldParents, hsame.trans hagree0, FE.count, fun hnr hne => ?_⟩
         obtain ⟨h1, h2, _⟩ := hfirst hnr hne
         exact ⟨h1.trans (hpresent hne), h2, hactual hnr hne⟩
       · have hown : w.own (versionName h r.1) = (captureContents a.store c').map Held.owned := by
@@ -511,9 +547,13 @@ theorem StateProof.Iterations.kept_from
         rw [he]
         by_cases hany : (patterns h r.1).any (·.whole) = true
         · rw [contentValue_map ((header_own hwS w hn hany).trans hown)]
-          exact ⟨rfl, hnowCount, fun hnr hne => ⟨rfl, hactual hnr hne, hactual hnr hne⟩⟩
+          exact ⟨nowParents, rfl, hnowCount, fun hnr hne => ⟨rfl, hactual hnr hne, hactual hnr hne⟩⟩
         · by_cases hsee : seen entering a0 d tyI (captureContents a.store c') = [] ∧ ∀ b es ks, c' ≠ .range b es ks
-          · exact ⟨hsee.1.trans (seen_nil entering a0 d tyI _ _ hsee.1).symm,
+          · have empty : ∀ v, ordinaryParents v (seen entering a0 d tyI (captureContents a.store c')) = true := by
+              rw [hsee.1]
+              intro v
+              cases v <;> rfl
+            exact ⟨empty _, hsee.1.trans (seen_nil entering a0 d tyI _ _ hsee.1).symm,
               fun b es ks he' => absurd he' (hsee.2 b es ks), fun _ hne => absurd hsee.1 hne⟩
           have hpresent : (captureContents a0.store c').isSome = (captureContents a.store c').isSome := by
             rcases hkept with h1 | h1 | h1
@@ -539,7 +579,7 @@ theorem StateProof.Iterations.kept_from
               cases h1
             rw [hval]
             cases hx : captureContents a.store c' with
-            | none => exact ⟨rfl, fun b es ks he' => absurd he' (hnr b es ks), fun _ _ => ⟨rfl, rfl, rfl⟩⟩
+            | none => exact ⟨rfl, rfl, fun b es ks he' => absurd he' (hnr b es ks), fun _ _ => ⟨rfl, rfl, rfl⟩⟩
             | some x =>
               -- The entering state observes nothing of a content it does not have.
               have hnil : seen entering a0 d tyI (some x) = [] := by
@@ -547,7 +587,7 @@ theorem StateProof.Iterations.kept_from
                 obtain ⟨h1, _⟩ := hfirst hnr (by rw [hx]; exact hne)
                 rw [hc0, hpresent, hx] at h1
                 cases h1
-              refine ⟨?_, fun b es ks he' => absurd he' (hnr b es ks), fun _ hne => absurd hnil hne⟩
+              refine ⟨rfl, ?_, fun b es ks he' => absurd he' (hnr b es ks), fun _ hne => absurd hnil hne⟩
               rw [hnil]
               exact (observedEach_nil hnil).symm
           | some o =>
@@ -569,7 +609,7 @@ theorem StateProof.Iterations.kept_from
                 exact Option.not_isSome_iff_eq_none.1 (by rw [hpresent]; exact Bool.false_ne_true)
               rw [h0, hc0] at hagree0
               rw [hval]
-              refine ⟨hagree0, fun b es ks he' => ?_, fun hnr hne => ?_⟩
+              refine ⟨by rw [hagree0, ← hc0]; exact oldParents, hagree0, fun b es ks he' => ?_, fun hnr hne => ?_⟩
               · obtain ⟨x, h1, _⟩ := hnowCount b es ks he'
                 rw [hx] at h1
                 cases h1
@@ -583,7 +623,7 @@ theorem StateProof.Iterations.kept_from
                 contentValue_of (header_over hwS w hn hany hc
                   ((tyOf_cases hw hwS hsub (Or.inl hevHas)).trans hty) (hown.trans (by simp only [hx, Option.map_some])))
               rw [hval]
-              refine ⟨hstep.symm, fun b es ks he' => ⟨_, rfl, ?_⟩, fun hnr hne => ?_⟩
+              refine ⟨hstep.2, hstep.1.symm, fun b es ks he' => ⟨_, rfl, ?_⟩, fun hnr hne => ?_⟩
               case refine_2 =>
                 have h1 := hactual hnr (by rw [hx]; exact hne)
                 obtain ⟨_, h2, _⟩ := hfirst hnr (by rw [hx]; exact hne)
@@ -598,8 +638,8 @@ theorem StateProof.Iterations.kept_from
               cases h3
               exact headerOverlay_count _ x tyI h4 _ o h2
     rw [F.entry]
-    refine FormalParts.agreement hl (c := c') (ty := tyI) ⟨?_, ?_, hrTy, ?_, hver, ?_, FE.held, ?_, hcurrent.2.1,
-      fun hnr hne => hcurrent.2.2 hnr fun h0 => hne ((observedEach_of_index hiS _ _).trans h0), ?_, ?_⟩
+    refine FormalParts.agreement hl (c := c') (ty := tyI) ⟨?_, ?_, hrTy, ?_, hver, ?_, FE.held, ?_, hcurrent.2.2.1,
+      fun hnr hne => hcurrent.2.2.2 hnr fun h0 => hne ((observedEach_of_index hiS _ _).trans h0), ?_, ?_, ?_, ?_⟩
     · rw [hcont _ (Or.inl hcapHas)]
       exact FE.capture
     · rw [tyOf_cases hw hwS hsub (Or.inl hentHas)]
@@ -615,7 +655,13 @@ theorem StateProof.Iterations.kept_from
       rw [observedEach_of_index hiS]
       exact h1
     · rw [observedEach_of_index hiS, observedEach_of_index hiS]
-      exact hcurrent.1
+      exact hcurrent.2.1
+    · rw [observedEach_of_index hiS]
+      exact nowParents
+    · rw [observedEach_of_index hiS]
+      have good := hcurrent.1
+      rw [hcurrent.2.1] at good
+      exact good
 
 /-- STATE-5's header versions agree with every arrival at the header. -/
 theorem headerIterationsKept : HeaderIterationsKept := by

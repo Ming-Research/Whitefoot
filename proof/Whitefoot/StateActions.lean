@@ -444,7 +444,8 @@ def storeTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Bool :=
     | some d =>
       match a.capture d, st.tyOf ver with
       | some h, some ty =>
-        (observed st d (a.inputs d) a.entry ty (captureContents a.store h)).all (·.typed)
+        ordinaryParents (captureContents a.store h) (observedEach st d (a.inputs d) a.entry ty (captureContents a.store h)) &&
+          (observed st d (a.inputs d) a.entry ty (captureContents a.store h)).all (·.typed)
       | _, _ => false
 
 def StoreTyped (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : Prop :=

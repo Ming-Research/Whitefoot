@@ -142,7 +142,7 @@ theorem foldl_id {α β : Type} (f : β → α → β) (b : β) (h : ∀ a, f b 
 
 theorem overlayPlace_self (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
     overlayPlace σ projected o o ty c = o := by
-  unfold overlayPlace
+  dsimp only [overlayPlace]
   rw [foldl_id (roomFrom o) o (roomFrom_self o), foldl_id (takeFrom o) o (takeFrom_self o)]
 
 /-- The overlay of a content on itself is that content. -/

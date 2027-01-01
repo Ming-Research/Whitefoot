@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.StateProof.CallWrites.Parents
 public import Whitefoot.StateProof.Writes
 
 /-!
@@ -72,6 +72,24 @@ theorem shape_placeless (s t : Store) {c : Held} {x : Path} (h : placeOf c x = n
       have hn : es[i]? = none := Option.map_eq_none_iff.1
         (show es[i]?.map (fun p => (⟨p.root, p.path ++ r⟩ : Place)) = none from h)
       show ((projectRange s es).at? (i :: r)).map Owned.shape = ((projectRange t es).at? (i :: r)).map Owned.shape
+      rw [projectRange_at, projectRange_at, hn]
+      rfl
+
+theorem layout_placeless (s t : Store) {c : Held} {x : Path} (h : placeOf c x = none) :
+    writeShapeAt (captureContents s c) x = writeShapeAt (captureContents t c) x := by
+  cases c with
+  | owned _ => rfl
+  | ref p => cases h
+  | range b es =>
+    cases x with
+    | nil =>
+      rw [writeShapeAt_nil, writeShapeAt_nil]
+      show some (some (.agg false 0 (projectSlots s es).length)) = some (some (.agg false 0 (projectSlots t es).length))
+      rw [projectSlots_length, projectSlots_length]
+    | cons i r =>
+      have hn : es[i]? = none := Option.map_eq_none_iff.1
+        (show es[i]?.map (fun p => (⟨p.root, p.path ++ r⟩ : Place)) = none from h)
+      show ((projectRange s es).at? (i :: r)).map Owned.writeShape = ((projectRange t es).at? (i :: r)).map Owned.writeShape
       rw [projectRange_at, projectRange_at, hn]
       rfl
 
@@ -205,6 +223,14 @@ theorem KeptAbove.shape {W : Place → Prop} {s t : Store} (K : KeptAbove W s t)
     simp only [Option.map_some, Owned.shape, h3]
   · simp only [h1, h2, Option.map_some, Owned.shape]
 
+theorem KeptAbove.layout {W : Place → Prop} {s t : Store} (K : KeptAbove W s t) {q z : Place} (hq : W q)
+    (hz : z.covers q = true) (hne : z ≠ q) (hno : ∀ q', W q' → q'.covers z = false) :
+    (ownedAt t z).map Owned.writeShape = (ownedAt s z).map Owned.writeShape := by
+  rcases K q hq z hz hne hno with ⟨hp, tg, ps, qs, h1, h2, h3⟩ | ⟨m, n, h1, h2, same⟩
+  · rw [h1, h2]
+    simp only [Option.map_some, Owned.writeShape, h3]
+  · simp only [h1, h2, Option.map_some, Owned.writeShape, same]
+
 /-- A place no written place covers keeps the shape of its value. -/
 theorem Changed.shape {W : Place → Prop} {s t : Store} (C : Changed W s t) {z : Place}
     (h : ∀ q, W q → q.covers z = false) : (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape := by
@@ -306,14 +332,14 @@ theorem shape_above {Q : Path → Prop} {own : Place → Prop} {c : Held} (ha : 
     (ho : ∀ q, Q q → ∃ z, placeOf c q = some z ∧ own z) (ho' : ∀ z, own z → ∃ q, Q q ∧ placeOf c q = some z)
     {s t : Store} (K : KeptAbove own s t) {q y : Path} (hq : Q q) (hy : y <+: q) (hne : y ≠ q)
     (hno : ∀ q', Q q' → ¬ q' <+: y) :
-    shapeAt (captureContents t c) y = shapeAt (captureContents s c) y := by
+    writeShapeAt (captureContents t c) y = writeShapeAt (captureContents s c) y := by
   obtain ⟨z, hz, hw⟩ := ho q hq
   cases hx : placeOf c y with
-  | none => exact shape_placeless t s hx
+  | none => exact layout_placeless t s hx
   | some z' =>
-    unfold Kernel.shapeAt
+    unfold Kernel.writeShapeAt
     rw [content_placeOf t hx, content_placeOf s hx]
-    refine K.shape hw (placeOf_mono hx hz hy) (fun he => hne ?_) fun z2 h2 => ?_
+    refine K.layout hw (placeOf_mono hx hz hy) (fun he => hne ?_) fun z2 h2 => ?_
     · obtain ⟨r, rfl⟩ := hy
       rw [placeOf_append hx r, he] at hz
       have h1 := congrArg (fun p : Option Place => p.map fun p => p.path.length) hz
@@ -332,22 +358,22 @@ theorem value_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop
     (T : ∀ q, Q q → Due Q w p q) {x : Path} {z : Place} (hx : placeOf c x = some z)
     (hv : w.at? x = (captureContents s c).bind fun v => v.at? x) (hf : ∀ q, F q → q.overlaps z = false) :
     p.at? x = m.at? x := by
-  refine content_ext fun r => ?_
+  refine write_content_ext fun r => ?_
   rw [← rel_at?_append, ← rel_at?_append]
   by_cases h1 : ∃ q, Q q ∧ q <+: x ++ r
   · obtain ⟨q, hq, h⟩ := h1
     obtain ⟨q', hq', h', T'⟩ := taken_at T hq
     exact Or.inl (M.under q' _ hq' T' (h'.trans h)).symm
   have h1' : ∀ q, Q q → ¬ q <+: x ++ r := fun q hq h => h1 ⟨q, hq, h⟩
-  have hs : ∀ v : Owned, Kernel.shapeAt (v.at? x) r = Kernel.shapeAt (some v) (x ++ r) := by
+  have hs : ∀ v : Owned, Kernel.writeShapeAt (v.at? x) r = Kernel.writeShapeAt (some v) (x ++ r) := by
     intro v
-    rw [shapeAt_some, rel_at?_append]
+    rw [writeShapeAt_some, rel_at?_append]
     rfl
   by_cases h2 : ∃ q, Q q ∧ x ++ r <+: q
   · obtain ⟨q, hq, h⟩ := h2
     obtain ⟨g1, g2⟩ := shape_over T hq h h1'
     refine Or.inr ?_
-    rw [hs, hs, M.above _ h1', ← g1]
+    rw [hs, hs, M.parents _ h1', ← g1]
     exact ⟨rfl, g2⟩
   · refine Or.inl ?_
     rw [M.beside _ fun q hq => ⟨h1' q hq, fun h => h2 ⟨q, hq, h⟩⟩]
@@ -398,7 +424,7 @@ theorem alike_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop
     · have h2' : ∀ q', Q q' → ¬ q' <+: y := fun q' hq' h' => h2 ⟨q', hq', h'⟩
       have hyq : y <+: q := (List.prefix_or_prefix_of_prefix hy h).resolve_right (h2' q hq)
       rw [M.above y h2']
-      exact (shape_over T hq hyq h2').1.symm
+      exact shapeAt_of_parents (shape_over T hq hyq h2').1.symm
   · have h1' : ∀ q, Q q → ¬ q <+: part.path := fun q hq h => h1 ⟨q, hq, h⟩
     obtain ⟨a1, a2, a3⟩ := hs.resolve_left h1
     cases hl : part.lookup with
@@ -413,7 +439,7 @@ theorem alike_after {W : Place → Prop} {Q : Path → Prop} {F : Place → Prop
         by_cases h2 : ∃ q, Q q ∧ part.path <+: q
         · obtain ⟨q, hq, h⟩ := h2
           have h3 := (shape_over T hq h h1').2
-          rw [admits_shape h3, admits_shape (by rw [M.above _ h1']; exact h3)]
+          rw [admits_parent h3, admits_parent (by rw [M.parents _ h1']; exact h3)]
         · rw [M.beside _ fun q hq => ⟨h1' q hq, fun h => h2 ⟨q, hq, h⟩⟩]
     | none =>
       have hf := hf hl

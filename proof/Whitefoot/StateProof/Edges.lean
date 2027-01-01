@@ -59,6 +59,8 @@ theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (St
     (hk : ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
       observedEach st d memo entry ty (captureContents now' h) =
         observedEach st d memo entry ty (captureContents now h) ∧
+      ordinaryParents (captureContents now' h) (observedEach st d memo entry ty (captureContents now h)) =
+        ordinaryParents (captureContents now h) (observedEach st d memo entry ty (captureContents now h)) ∧
       ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
         (captureContents now' h).isSome = (captureContents now h).isSome ∧
         ∀ t : σ.Ty, (captureContents now' h).all (fun w => inTypeRange σ (.owned w) t) =
@@ -76,8 +78,9 @@ theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (St
       | none => simp [hc, ht, hu] at h
       | some cur =>
         simp only [hc, ht, hu] at h ⊢
-        obtain ⟨hobs, hshape⟩ := hk c ty hc ht
-        rw [hobs]
+        obtain ⟨hobs, parents, hshape⟩ := hk c ty hc ht
+        unfold ordinaryAgreement at h ⊢
+        rw [hobs, parents]
         by_cases hne : observedEach st d memo entry ty (captureContents now c) = []
         · rw [hne] at h ⊢
           cases c <;> exact h
@@ -98,6 +101,8 @@ theorem rootAgreement_store {st : State σ} {memo : List (String × Option Held)
       | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
           observedEach st d memo entry ty (captureContents now' h) =
             observedEach st d memo entry ty (captureContents now h) ∧
+          ordinaryParents (captureContents now' h) (observedEach st d memo entry ty (captureContents now h)) =
+            ordinaryParents (captureContents now h) (observedEach st d memo entry ty (captureContents now h)) ∧
           ((∀ b es ks, h ≠ .range b es ks) → observedEach st d memo entry ty (captureContents now h) ≠ [] →
             (captureContents now' h).isSome = (captureContents now h).isSome ∧
             ∀ t : σ.Ty, (captureContents now' h).all (fun w => inTypeRange σ (.owned w) t) =
@@ -232,7 +237,7 @@ theorem readsKept_off {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} (hc
     simp only [hf] at hag
     intro h ty hcap hty
     rw [captureContents_same hz (formalAgreement_capture hag hcap hty).1]
-    exact ⟨rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩⟩
+    exact ⟨rfl, rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩⟩
 
 /-- A put at a new root's place, apart from every root's, keeps what the
 state reads. -/
@@ -481,6 +486,89 @@ theorem partApart_covers {p z : Place} {part : ObservedPart} (h : PartApart p z 
   · exact h
   · unfold Place.overlaps at h
     exact (Bool.or_eq_false_iff.1 h).1
+
+theorem ordinaryParents_paths (a : Option Owned) (regions : List (List ObservedPart)) :
+    ordinaryParents a regions = (regions.all fun ps => ps.all fun part =>
+      (List.range part.path.length).all fun i => ordinaryNode (a.bind (·.at? (part.path.take i)))) := by
+  cases a with
+  | none => simp [ordinaryParents, ordinaryNode, List.all_eq_true]
+  | some w =>
+    rw [ordinaryParents, Option.all_some]
+    refine listAll_congr _ fun ps _ => listAll_congr _ fun part _ => ?_
+    unfold Owned.unmapped
+    refine listAll_congr _ fun i _ => ?_
+    simp only [Option.bind_some]
+    cases w.at? (part.path.take i) with
+    | none => rfl
+    | some x => cases x <;> rfl
+
+/-- A projected path starts in the logical sequence. Only its suffix
+has parents in the store of the captured element. -/
+theorem ordinaryParents_store {s t : Store} {c : Held} {regions : List (List ObservedPart)}
+    (same : ∀ ps ∈ regions, ∀ part ∈ ps, ∀ z, physicalObservation c part = some z →
+      ∀ q : Place, q.covers z = true → q ≠ z →
+        ordinaryNode (ownedAt t q) = ordinaryNode (ownedAt s q)) :
+    ordinaryParents (captureContents t c) regions = ordinaryParents (captureContents s c) regions := by
+  rw [ordinaryParents_paths, ordinaryParents_paths]
+  refine listAll_congr _ fun ps hp => listAll_congr _ fun part hm => listAll_congr _ fun i hi => ?_
+  have atPrefix : ∀ (p : Place) (r : Path) (j : Nat), j < r.length →
+      physicalObservation c part = some ⟨p.root, p.path ++ r⟩ →
+      ordinaryNode (ownedAt t ⟨p.root, p.path ++ r.take j⟩) =
+        ordinaryNode (ownedAt s ⟨p.root, p.path ++ r.take j⟩) := by
+    intro p r j lt phys
+    refine same ps hp part hm _ phys _ (covers_iff.2 ⟨rfl, r.drop j, ?_⟩) ?_
+    · simp only [List.append_assoc, List.take_append_drop]
+    · intro eq
+      have len := congrArg (fun z : Place => z.path.length) eq
+      simp only [List.length_append, List.length_take] at len
+      omega
+  have lt := List.mem_range.1 hi
+  cases c with
+  | owned _ => rfl
+  | ref p ks =>
+    have eq := atPrefix p part.path i lt rfl
+    rw [ownedAt_suffix, ownedAt_suffix] at eq
+    exact eq
+  | range b es ks =>
+    cases path : part.path with
+    | nil => rw [path] at lt; cases lt
+    | cons k r =>
+      cases i with
+      | zero => rfl
+      | succ j =>
+        change ordinaryNode ((projectRange t es).at? (k :: r.take j)) =
+          ordinaryNode ((projectRange s es).at? (k :: r.take j))
+        rw [projectRange_at, projectRange_at]
+        cases hk : es[k]? with
+        | none => rfl
+        | some p =>
+          rw [path, List.length_cons] at lt
+          exact atPrefix p r j (Nat.lt_of_succ_lt_succ lt) (by simp [physicalObservation, path, hk])
+
+theorem ordinaryParents_put {s t : Store} {p : Place} {h : Option Held} (hw : s.put p h = some t)
+    {c : Held} {regions : List (List ObservedPart)}
+    (apart : ∀ ps ∈ regions, ∀ part ∈ ps, ∀ z, physicalObservation c part = some z → PartApart p z part) :
+    ordinaryParents (captureContents t c) regions = ordinaryParents (captureContents s c) regions := by
+  refine ordinaryParents_store fun ps hp part hm z hz q cov _ => ?_
+  have off : p.covers q = false := by
+    cases hq : p.covers q with
+    | false => rfl
+    | true =>
+      obtain ⟨r, a⟩ := covers_iff.1 hq
+      obtain ⟨r', b⟩ := covers_iff.1 cov
+      have bad := partApart_covers (apart ps hp part hm z hz)
+      have yes : p.covers z = true := covers_iff.2 ⟨r'.trans r, a.trans b⟩
+      rw [yes] at bad
+      cases bad
+  rcases shape_put hw off with eq | ⟨a, b, ha, hb, _, _, variants⟩
+  · rw [eq]
+  rw [ha, hb]
+  rcases variants with ⟨tag, ta, tb⟩ | ⟨m, n, rfl, rfl⟩
+  · have plain : ∀ x : Owned, x.tag? = some tag → ordinaryNode (some x) = true := by
+      intro x hx
+      cases x <;> first | rfl | cases hx
+    rw [plain a ta, plain b tb]
+  · rfl
 
 theorem partApart_overlaps {p z : Place} {part : ObservedPart} (h : PartApart p z part)
     (hp : part.prefixOnly = false) : p.overlaps z = false := by
@@ -964,8 +1052,31 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
     unfold protectedApart at hap
     simp only [hacap, hcur, observed, observedEach, hidx, List.all_eq_true, List.mem_flatten, List.mem_map,
       Bool.and_eq_true, Bool.false_and, Bool.false_or] at hap
-    refine ⟨?_, fun hnr hne => ?_⟩
+    have separated : ∀ path ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+        ∀ part ∈ observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x))
+          path [] ty (captureContents a.store c) d.mode.isSome,
+          ∀ z, physicalObservation c part = some z → PartApart p z part := by
+      intro path hpath part hm z hz
+      have hpart := (hap part ⟨_, ⟨path, hpath, rfl⟩, hm⟩).2
+      rw [hz] at hpart
+      unfold PartApart
+      split
+      · rename_i hpre
+        have h' : (if part.prefixOnly = true then !p.covers z else !z.overlaps p) = true := hpart
+        rw [ite_eq_left hpre] at h'
+        simpa using h'
+      · rename_i hpre
+        have h' : (if part.prefixOnly = true then !p.covers z else !z.overlaps p) = true := hpart
+        rw [ite_eq_right hpre] at h'
+        rw [overlaps_comm]
+        simpa using h'
+    refine ⟨?_, ?_, fun hnr hne => ?_⟩
     case refine_2 =>
+      apply ordinaryParents_put hw
+      intro ps mem
+      obtain ⟨path, hpath, rfl⟩ := List.mem_map.1 mem
+      exact separated path hpath
+    case refine_3 =>
       cases c with
       | owned _ => cases hct
       | range b es ks => exact absurd rfl (hnr b es ks)
@@ -1008,21 +1119,7 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
     dsimp only
     apply List.map_congr_left
     intro path hpath
-    apply captured_put laws hw _ path hct
-    intro part hm z hz
-    have hpart := (hap part ⟨_, ⟨path, hpath, rfl⟩, hm⟩).2
-    rw [hz] at hpart
-    unfold PartApart
-    split
-    · rename_i hpre
-      have h' : (if part.prefixOnly = true then !p.covers z else !z.overlaps p) = true := hpart
-      rw [ite_eq_left hpre] at h'
-      simpa using h'
-    · rename_i hpre
-      have h' : (if part.prefixOnly = true then !p.covers z else !z.overlaps p) = true := hpart
-      rw [ite_eq_right hpre] at h'
-      rw [overlaps_comm]
-      simpa using h'
+    exact captured_put laws hw _ path hct (separated path hpath)
 
 /-! ## A place for a root no node names -/
 

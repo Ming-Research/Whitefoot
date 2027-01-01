@@ -80,7 +80,7 @@ theorem identical_leads {x y : Option Owned} : leadsBelow σ st v a root p x y y
     apply Bool.or_eq_true_iff.mpr
     right
     exact Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp both).2, List.all_eq_true.mpr fun _ _ =>
-      Bool.or_eq_true_iff.mpr (.inr (beq_iff_eq.mpr rfl))⟩
+      Bool.or_eq_true_iff.mpr (.inr (decide_eq_true rfl))⟩
   · rw [Bool.eq_false_iff.mpr both]
     simp
 

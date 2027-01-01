@@ -147,7 +147,7 @@ theorem unwritten_stay (laws : StateLaws σ) (hc : CoversUnder σ st a u) (hr : 
       rw [h, eq]
       rfl
     · have nr : ∀ base es ks, c ≠ .range base es ks := fun x y z eq => range ⟨x, y, z, eq⟩
-      rw [(H.plain nr (observed_some sees)).1, ← ((keep c ty H.capture H.entryTy).2 nr (observed_some sees)).1]
+      rw [(H.plain nr (observed_some sees)).1, ← ((keep c ty H.capture H.entryTy).2.2 nr (observed_some sees)).1]
       cases captureContents b.store c <;> rfl
 
 theorem Stay.holds {x N : Option Held} (stay : Stay plain x (rootContent st b r))

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.StoreView
 public import Whitefoot.StateProof.Header.HeldPlaces
 
 /-!
@@ -18,17 +19,6 @@ open StateProof
 open StateProof.NamedPlaces StateProof.SavedInput
 
 variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {v : SValuation}
-
-/-- Where a projected root starts in an entry capture, its slots are
-disjoint. This also applies to a reference below one of those slots. -/
-theorem capture_apart (laws : StateLaws σ) (cover : CoversUnder σ S a v)
-    {root ev : String} (ver : S.rootVer root = some ev) :
-    StateProof.SavedInput.Apart (S.projectionOf root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) := by
-  intro c hp b es ks value
-  obtain ⟨d, formal, _, rfl⟩ := projection_formal hp
-  rw [hp] at value
-  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (root, ev) (mem_of_lookup _ ver)
-  exact versionOf_apart (versionOf_of_agreement laws agree) formal value
 
 /-- Only taking a run of a single place requires a bound on its
 storage, and the same tags above each slot in both contents. Taking a subrange inherits its parent's witnesses. -/

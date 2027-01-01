@@ -27,6 +27,7 @@ def mapTrail (l : HeaderLoc) (T : SPath) : SPath :=
 structure NamedMap (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned)
     (ty : σ.Ty) (T : SPath) (el : σ.Ty) (q : Path) : Prop where
   run : l.mode = some .run
+  stands : Stands (some w) q
   along : ∃ map, (q, map) ∈ wildParts σ projected (some w) ty (mapTrail l T) ∧ entryTy σ map = some el
   slots : ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s)
 
@@ -34,7 +35,7 @@ theorem Named.selectEntries {map : σ.Ty} (n : Named σ l projected w ty T map q
     (single : l.mode = none) (typed : entryTy σ map = some el)
     (slots : ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s)) :
     NamedMap σ (runLoc l [.entries] (some .run)) projected w ty T el q := by
-  refine ⟨by unfold runLoc; split <;> rfl, ⟨map, ?_, typed⟩, slots⟩
+  refine ⟨by unfold runLoc; split <;> rfl, n.stands, ⟨map, ?_, typed⟩, slots⟩
   have eq : mapTrail (runLoc l [.entries] (some .run)) T = trail l T := by
     by_cases cover : l.cover = true
     · simp [mapTrail, runLoc, trail, single, cover, HeaderLoc.storage, lastOf]
@@ -43,18 +44,80 @@ theorem Named.selectEntries {map : σ.Ty} (n : Named σ l projected w ty T map q
   rw [eq]
   exact n.along
 
-/-- The same map is named at a header that covers the incoming location. -/
-theorem NamedMap.widen (n : NamedMap σ d projected w ty T el q)
-    (takes : l.takesIn d = true) (empty : l.suffix = []) :
-    ∃ U, NamedMap σ l projected w ty U el q := by
+/-- Choose the path once for all contents of the map. -/
+theorem mapTrail_of_takes (takes : l.takesIn d = true) (empty : l.suffix = []) (T : SPath) :
+    l.mode = d.mode ∧ ∃ U, mapTrail l U = mapTrail d T := by
   obtain ⟨mode, U, path⟩ := trail_of_takes takes empty T
   have same : mapTrail l U = mapTrail d T := by
     have both : mapTrail l U ++ lastOf d.mode = mapTrail d T ++ lastOf d.mode := by
       simpa only [mapTrail, List.append_assoc, mode, trail] using path
     exact List.append_cancel_right both
-  refine ⟨U, mode.trans n.run, ?_, n.slots⟩
+  exact ⟨mode, U, same⟩
+
+/-- The same map is named at a header that covers the incoming location. -/
+theorem NamedMap.widen (n : NamedMap σ d projected w ty T el q)
+    (takes : l.takesIn d = true) (empty : l.suffix = []) :
+    ∃ U, NamedMap σ l projected w ty U el q := by
+  obtain ⟨mode, U, same⟩ := mapTrail_of_takes takes empty T
+  refine ⟨U, mode.trans n.run, n.stands, ?_, n.slots⟩
   rw [same]
   exact n.along
+
+/-- A wildcard may choose a different offset in each content. Its
+result type is fixed by the steps alone. -/
+theorem steps_type {P : SPath} {r : Path} {a b : σ.Ty}
+    (left : StepsTo σ projected ty P q a) (right : StepsTo σ projected ty P r b) : a = b := by
+  induction left generalizing r b with
+  | here => cases right; rfl
+  | field field _ ih =>
+    cases right with
+    | field other rest =>
+      obtain ⟨_, eq⟩ := Prod.mk.inj (Option.some.inj (field.symm.trans other))
+      cases eq
+      exact ih rest
+  | payload field _ ih =>
+    cases right with
+    | payload other rest =>
+      obtain ⟨_, eq⟩ := Prod.mk.inj (Option.some.inj (field.symm.trans other))
+      cases eq
+      exact ih rest
+  | index _ elem _ ih =>
+    cases right with
+    | index _ other rest =>
+      cases Option.some.inj (elem.symm.trans other)
+      exact ih rest
+
+/-- The slot sequence remains sparse when both inputs have sparse
+slots, even if their stored keys differ. -/
+private theorem mixed_slots {a b c : Owned} (mix : Mix a b c)
+    (ha : ∃ s, a.at? q = some (.keyed s)) (hb : ∃ s, b.at? q = some (.keyed s)) :
+    ∃ s, c.at? q = some (.keyed s) := by
+  obtain ⟨x, hx⟩ := ha
+  obtain ⟨y, hy⟩ := hb
+  have parts := mix.at q
+  rw [hx, hy] at parts
+  rcases parts with h | h | ⟨_, _, z, ex, ey, ez, m⟩
+  · exact ⟨x, h⟩
+  · exact ⟨y, h⟩
+  cases ex
+  cases ey
+  cases m with
+  | left => exact ⟨_, ez⟩
+  | right => exact ⟨_, ez⟩
+  | parts _ _ _ head _ _ _ _ =>
+    rcases head with head | head <;> cases head <;> exact ⟨_, ez⟩
+
+theorem NamedMap.mixed {a b c : Owned} (mix : Mix a b c)
+    (ha : NamedMap σ l projected a ty T el q) (hb : NamedMap σ l projected b ty T el q) :
+    NamedMap σ l projected c ty T el q := by
+  obtain ⟨m, first, typed⟩ := ha.along
+  obtain ⟨u, second, _⟩ := hb.along
+  have eq : m = u := steps_type (wildParts_steps _ _ _ _ _ first) (wildParts_steps _ _ _ _ _ second)
+  subst u
+  have both : OMix (some a) (some b) (some c) := .inr (.inr ⟨a, b, c, rfl, rfl, rfl, mix⟩)
+  have st := Stands.mixed both ha.stands hb.stands
+  exact ⟨ha.run, st, ⟨m, wild_mixed _ (tags_mixed both _) st first second, typed⟩,
+    mixed_slots mix ha.slots hb.slots⟩
 
 theorem NamedMap.namesEntry (laws : StateLaws σ) (n : NamedMap σ l projected w ty T el q)
     (i : Nat) : l.namesEntry σ projected w ty el (q ++ [Layout.slots, i]) = true := by

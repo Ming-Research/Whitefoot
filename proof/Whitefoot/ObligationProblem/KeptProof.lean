@@ -926,8 +926,8 @@ theorem lies_prefix : ∀ (R T : SPath) (ty : σ.Ty) (p : Path), Lies σ ty (R +
     · exact Or.inl ⟨t, el, p', ht, hp, lies_prefix R T el p' hl⟩
     · exact Or.inr ⟨(List.append_eq_nil_iff.1 hS).1, hx, he, hp⟩
 
-theorem parts_lies (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty) : Lies σ ty c.path p := by
+theorem parts_lies {extra : List Nat} (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (hs : SlotsBeside σ ty) (h : p ∈ c.partsFrom σ false o ty extra) : Lies σ ty c.path p := by
   cases hw : c.word with
   | some m =>
     rw [HeaderPlaces.partsFrom_word (projected := false) hw rfl] at h
@@ -957,8 +957,8 @@ theorem parts_lies (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPl
       have h1 := steps_lies (HeaderPlaces.wildParts_steps _ _ _ _ y hy) rfl [] [] trivial
       rwa [List.append_nil, List.append_nil] at h1
 
-theorem rooms_lies {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (h : p ∈ c.roomsFrom σ false o ty) : Lies σ ty c.path p := by
+theorem rooms_lies {extra : List Nat} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (h : p ∈ c.roomsFrom σ false o ty extra) : Lies σ ty c.path p := by
   unfold ChangedPlace.roomsFrom at h
   cases hw : c.word with
   | none =>
@@ -978,8 +978,8 @@ theorem rooms_lies {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
 
 /-- What a changed place names lies at or below the path the place gives from
 the root: below an unknown tail, the known prefix. -/
-theorem each_lies {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path} {f : Bool → Owned → σ.Ty → List Path}
-    (hf : p ∈ f false o ty → Lies σ ty c.path p) (h : p ∈ c.fromEach σ f false o ty) : Lies σ ty c.known p := by
+theorem each_lies {extra : List Nat} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path} {f : Bool → Owned → σ.Ty → List Path}
+    (hf : p ∈ f false o ty → Lies σ ty c.path p) (h : p ∈ c.fromEach σ f false o ty extra) : Lies σ ty c.known p := by
   unfold ChangedPlace.fromEach at h
   unfold ChangedPlace.known
   cases ha : c.above with
@@ -1047,21 +1047,22 @@ theorem overlay_aligned (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ 
   | c :: pats, o, hc, ha => by
     refine overlay_aligned laws hs pats (overlayPlace σ false o h ty c)
       (fun c' h' => hc c' (List.mem_cons_of_mem _ h')) ?_
-    unfold overlayPlace
+    dsimp only [overlayPlace]
+    let keys := h.storedKeys (h.size + 1)
     refine aligned_changed laws (P := fun p => Spares σ path ty p) (fun _ hp => hp) (Changed.trans
-      (rooms_changed (c.roomsIn σ false o ty) o fun p hp => ?_)
-      (takes_changed (c.partsIn σ false o ty) _ fun p hp => ?_)) ha
+      (rooms_changed (c.roomsIn σ false o ty keys) o fun p hp => ?_)
+      (takes_changed (c.partsIn σ false o ty keys) _ fun p hp => ?_)) ha
     all_goals
       have hpast := hc c List.mem_cons_self
       unfold changePast at hpast
       rw [Bool.or_eq_true] at hpast
       rcases hpast with hpast | hpast
-    · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.roomsFrom σ pj o ty) rooms_lies hp)
+    · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.roomsFrom σ pj o ty keys) rooms_lies hp)
     · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at hpast
       obtain ⟨⟨habove, hword⟩, hpast⟩ := hpast
       unfold ChangedPlace.roomsIn ChangedPlace.fromEach at hp
       rw [habove] at hp
-      have hp : p ∈ c.roomsFrom σ false o ty := hp
+      have hp : p ∈ c.roomsFrom σ false o ty keys := hp
       unfold ChangedPlace.roomsFrom at hp
       rw [hword] at hp
       simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hp
@@ -1074,12 +1075,12 @@ theorem overlay_aligned (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ 
           (word_steps hst rfl _ ⟨steps_slots laws hst hs hel, .inl ⟨StateSetting.wild_some hel, rfl⟩⟩)
       · rw [ite_eq_right hel] at hp
         cases hp
-    · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.partsFrom σ pj o ty) (parts_lies laws hs) hp)
+    · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.partsFrom σ pj o ty keys) (parts_lies laws hs) hp)
     · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at hpast
       obtain ⟨⟨habove, hword⟩, hpast⟩ := hpast
       unfold ChangedPlace.partsIn ChangedPlace.fromEach at hp
       rw [habove] at hp
-      have hp : p ∈ c.partsFrom σ false o ty := hp
+      have hp : p ∈ c.partsFrom σ false o ty keys := hp
       rw [HeaderPlaces.partsFrom_word (projected := false) hword rfl] at hp
       obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 hp
       obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)

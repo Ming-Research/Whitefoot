@@ -1075,28 +1075,40 @@ theorem contents_slots {src : RangeSource} {base : Option Place} {parent : Optio
   exact hg
 
 /-- A part an entry of a call's row selects of what a reference holds is at or
-below a place the entry's changes name, where no value above it is a map. -/
+below a place the entry's changes name, including an implicit key. -/
 theorem row_named (laws : StateLaws σ) {src : RangeSource} {row : RowRegion} {cs : List ChangedPlace}
     {base : Option Place} {parent : Option Held} {h : Held} {refTy : Option σ.Ty} {ty arr : σ.Ty} {w sel : Owned}
     (apart : ApartIn parent) (within : src.within σ base parent (some h) refTy (some ty) (some w) = true)
     (some_ : src.locs.isEmpty = false) (changes : src.changes row = some cs)
     (href : refTy.bind σ.referent = some arr) (hsel : src.selected base parent h w = some sel)
     {idx : String → Option Int} {ps : List Place} (places : row.places σ idx arr h (some sel) = some ps) {p : Place}
-    (hp : p ∈ ps) {q : Path} (hq : src.versionPath base parent p = some q) (plain : w.unmapped q = true) :
+    (hp : p ∈ ps) {q : Path} (hq : src.versionPath base parent p = some q) :
     namedAt σ cs src.projection.isSome ty (tagsTo (some w) q) := by
   obtain ⟨part, mem, sup, place⟩ := places_part places hp
   -- What the entry names of the selected content, the part is at or below.
   have own : ∀ {pj : Bool} {c0 : ChangedPlace}, row.changed [] = some c0 →
       part ∈ row.parts σ idx arr (some sel) pj →
-      (∀ q s k, sel.at? q = some (.keyed s) → q ++ [k] <+: part.path → k ∈ s.keys ∨ q ++ [k] = part.path) →
       Under (TagNames σ c0 pj arr) (tagsTo (some sel) part.path) := by
-    intro pj c0 h0 mem keys
-    obtain ⟨pp, hpp, le⟩ := changedPlaceCoversRow σ idx arr sel pj [] row c0 laws h0 part mem sup keys
-    rw [partsIn_here (changed_above h0)] at hpp
+    intro pj c0 h0 mem
+    have keys : KeysStored (some sel) [] part.path part.path := by
+      intro q s k _ pre
+      left
+      have hit : k ∈ part.path := by
+        obtain ⟨tail, eq⟩ := pre
+        rw [← eq]
+        simp
+      cases path : part.path with
+      | nil => rw [path] at hit; cases hit
+      | cons i rest =>
+        rw [path] at hit
+        exact List.mem_append.mpr (.inr hit)
+    unfold RowRegion.parts at mem
+    obtain ⟨pp, hpp, le⟩ := row_covered laws (base := []) (r := row)
+      (ev := fun t => match t with | .name x => idx x | _ => none) h0 sup keys List.nil_prefix mem
+    change pp <+: part.path at le
     obtain ⟨u, hu⟩ := le
     refine ⟨_, tagsTo ((some sel).bind fun a => a.at? pp) u, ?_, partsFrom_tags hpp⟩
     rw [← hu, tagsTo_append]
-  have noMap := unmapped_iff.1 plain
   cases h with
   | owned _ => cases place
   | ref p0 ks =>
@@ -1107,11 +1119,7 @@ theorem row_named (laws : StateLaws σ) {src : RangeSource} {row : RowRegion} {c
     obtain ⟨_, l, root, c, hc, mode, changed, names⟩ := within_loc within some_ changes
       href hq0
     obtain ⟨a, b, eq, n⟩ := loc_named laws (versionPath_flag hq0) names changed (r := tagsTo (some sel) part.path)
-      (fun c0 h0 => .inl ⟨mode, own h0 mem fun x s k hx le => by
-        obtain ⟨u, hu⟩ := le
-        refine absurd ?_ (noMap (q0 ++ x) (k :: u) (by rw [← hu]; simp) (List.cons_ne_nil _ _) s)
-        rw [rel_at?_append, hw]
-        exact hx⟩)
+      (fun c0 h0 => .inl ⟨mode, own h0 mem⟩)
     refine ⟨c, hc, a, b, ?_, n⟩
     rw [tagsTo_append, Option.bind_some, hw]
     exact eq
@@ -1136,16 +1144,7 @@ theorem row_named (laws : StateLaws σ) {src : RangeSource} {row : RowRegion} {c
       rw [href, Option.bind_some] at hel
       obtain ⟨a, b', eq, n⟩ := loc_named_of_steps laws (versionPath_flag hq0) names changed (r := tagsTo (w.at? q0) rest)
         (fun c0 h0 => .inr ⟨mode, arr, (some 0, i), hel, by
-          have u := own h0 mem fun x s k held le => by
-            rw [hx] at le
-            cases x with
-            | nil => simp [Owned.at?] at held
-            | cons j x =>
-              obtain ⟨rfl, u, hu⟩ := List.cons_prefix_cons.1 le
-              refine absurd ?_ (noMap (q0 ++ x) (k :: u) (by rw [← hu]; simp) (List.cons_ne_nil _ _) s)
-              rw [at_cons, at_part, slot] at held
-              rw [rel_at?_append]
-              exact held
+          have u := own h0 mem
           rw [hx, tagsTo_agg, slot] at u
           exact u⟩)
       refine ⟨c, hc, a, b', ?_, n⟩

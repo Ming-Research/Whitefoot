@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.JoinedSelection
 public import Whitefoot.DescribeProof.HeldReferences.Join
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
 
@@ -20,21 +21,6 @@ open StateProof StateProof.Growing StateProof.JoinCovered HeldReferences
 
 variable {σ : StateSetting} {j : String} {fork : State σ} {inputs : List (State σ)}
   {i k : Nat} {S first J : State σ} {v : SValuation} {a : ArrivalAt σ}
-
-/-- Reading the version of the referent in the joined state gives the
-value of the old node in that state, whether or not it got a new name. -/
-theorem joined_version (take : Take j fork inputs i k S first J v)
-    (common : ∀ r ver, (r, ver) ∈ S.roots → ∀ q ∈ liveInputs σ inputs, (q.2.rootVer r).isSome = true)
-    (root ev : String) (old : S.rootVer root = some ev) :
-    ∃ y, J.rootVer root = some y ∧ J.tyOf y = J.tyOf ev ∧
-      contentIn (evalAll σ v J) y = contentIn (evalAll σ v J) ev := by
-  obtain ⟨y, ver⟩ := join_retains take common root ev (mem_of_lookup _ old)
-  obtain ⟨z, found, type, which⟩ := join_input take (rv := (root, y)) (mem_of_lookup _ ver)
-  obtain rfl := Option.some.inj (old.symm.trans found)
-  refine ⟨y, ver, type, ?_⟩
-  rcases which with same | ⟨_, ins, ty, input, node⟩
-  · exact congrArg (contentIn (evalAll σ v J)) same
-  · exact (node_content take.jwf v node).trans (joined_content J v (evalAll σ v J) y ty take.took input)
 
 theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin S a j i))
     (fresh : S.namesJoin j = false)

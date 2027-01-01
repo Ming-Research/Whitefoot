@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.CaptureBase
 public import Whitefoot.DescribeProof.ReferentVersions.Calls
 
 /-!
@@ -20,20 +21,6 @@ open StateProof StateProof.CallWrites
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v u : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {d : FormalReads} {ty : σ.Ty} {h : Held}
-
-/-- Both paths continue from the same cut by the same suffix. This
-requires a cut at or above the window, even for an operation on length. -/
-def BelowCut (row : List RowEntry) (d : FormalReads) (h : Held) (p : Place) (q : Path) : Prop :=
-  ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-    ∃ cut z tail, CutPath e h cut z ∧ q = cut ++ tail ∧ p = z.below tail
-
-theorem BelowCut.window {s : Store} {w : Option Owned} {p : Place} {q : Path}
-    (below : BelowCut row d h p q)
-    (agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h w) :
-    w.bind (·.at? q) = ownedAt s p := by
-  obtain ⟨e, mem, cat, param, cut, z, tail, path, rfl, rfl⟩ := below
-  rw [at_append, agrees e mem cat param cut z path]
-  exact (ownedAt_suffix s z tail).symm
 
 private theorem puts_same {c : TableCall} {k : Nat} {target : TableTarget} {x y : Owned}
     {p : Place} {q : Path}

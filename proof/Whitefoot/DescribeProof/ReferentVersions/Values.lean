@@ -22,38 +22,6 @@ variable {σ : StateSetting} {st T : State σ} {a b : ArrivalAt σ} {v u : SValu
   {row : List RowEntry} {alive : String → Prop} {d : FormalReads} {h : Held} {ty : σ.Ty} {x : Option Owned}
   {root : String} {p : Place}
 
-/-- The parameters whose referent keeps a content for as long as the activation
-runs: those the row writes, which no other write can end, and those of `alive`,
-which a later use finds valid. A parameter the row does not name can end by a
-write through another one, and the store then holds nothing at its place, or
-something of another type. Its version keeps the entry contents
-(`EntryContent`). -/
-def Tracked (row : List RowEntry) (alive : String → Prop) (r : String) (d : FormalReads) : Prop :=
-  alive r ∨ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
-
-theorem tracked_row {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter) :
-    Tracked row alive root d :=
-  .inr ⟨e, mem, cat, param⟩
-
-/-- The row names a write of the parameter, of its elements or of a length alone. -/
-def WrittenByRow (row : List RowEntry) (d : FormalReads) : Prop :=
-  ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
-
-/-- The type of the complete version and the comparisons needed when a
-later update uses the contents of a window. All is said of the parameters that are
-`Tracked`. `EntryContent` says of the others what they had at the entry. -/
-structure ValueAt (σ : StateSetting) (row : List RowEntry) (alive : String → Prop) (s : Store) (r : String)
-    (d : FormalReads) (ty : σ.Ty) (h : Held) (x : Option Owned) : Prop where
-  base : Tracked row alive r d → ReadBase σ ty x d.mode.isSome
-  present : Tracked row alive r d → x.isSome = true
-  counted : d.mode.isSome = true → x.isSome = true
-  filled : Tracked row alive r d → FilledSlots h x
-  compared : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → ComparedAt s e h x
-
-theorem ValueAt.agrees {s : Store} (value : ValueAt σ row alive s root d ty h x)
-    (e : RowEntry) (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter) :
-    AgreesAt s e h x := (value.compared e mem cat param).values
-
 /-- Of a parameter that is not followed only the slots of a range are asked. -/
 theorem ValueAt.untracked {s : Store} {r : String} (no : ¬ Tracked row alive r d)
     (counted : d.mode.isSome = true → x.isSome = true) : ValueAt σ row alive s r d ty h x :=

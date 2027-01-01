@@ -1272,7 +1272,7 @@ theorem versionOf_of_agreement (hl : StateLaws σ) {s : State σ} {memo : List (
       obtain ⟨⟨⟨⟨⟨⟨⟨_, hsame⟩, _⟩, hcap⟩, _⟩, hlen⟩, htyped⟩, hobs⟩ := h
       have hct : ty = cur := hl.same_ty _ _ hsame
       subst hct
-      refine ⟨hc, ty, hh, hcur, hcap, hobs, htyped, ?_, ?_⟩
+      refine ⟨hc, ty, hh, hcur, hcap, (ordinaryAgreement_iff.mp hobs).1, htyped, ?_, ?_⟩
       · rintro b es ks rfl
         dsimp only at hlen
         cases hv : contentValue memo ver with

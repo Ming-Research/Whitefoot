@@ -35,20 +35,20 @@ variable {σ : StateSetting}
 /-! ## The parts a changed place gives are those it names -/
 
 /-- What a payload step gives where the content holds the step's variant. -/
-theorem wildParts_payload {projected : Bool} {o : Option Owned} {ty el : σ.Ty} {vn f : String} {vs : List String}
+theorem wildParts_payload {extra : List Nat} {projected : Bool} {o : Option Owned} {ty el : σ.Ty} {vn f : String} {vs : List String}
     {i : Nat} {P : SPath} (hv : σ.variants ty = some vs) (hf : σ.payloadField ty vn f = some (i, el))
     (hc : ((o.bind Owned.tag?).isSome && indexIn vn vs == o.bind Owned.tag?) = true) :
-    wildParts σ projected o ty (.payload vn f :: P) =
-      (wildParts σ false (o.bind (·.at? [i])) el P).map fun x => (i :: x.1, x.2) := by
+    wildParts σ projected o ty (.payload vn f :: P) extra =
+      (wildParts σ false (o.bind (·.at? [i])) el P extra).map fun x => (i :: x.1, x.2) := by
   rw [wildParts, hv, hf]
   exact ite_eq_left hc
 
 /-- A payload step gives a part only where the content holds its variant. -/
-theorem payload_mem {projected : Bool} {o : Option Owned} {ty : σ.Ty} {vn f : String} {P : SPath}
-    {x : Path × σ.Ty} (h : x ∈ wildParts σ projected o ty (.payload vn f :: P)) :
+theorem payload_mem {extra : List Nat} {projected : Bool} {o : Option Owned} {ty : σ.Ty} {vn f : String} {P : SPath}
+    {x : Path × σ.Ty} (h : x ∈ wildParts σ projected o ty (.payload vn f :: P) extra) :
     ∃ vs i el, σ.variants ty = some vs ∧ σ.payloadField ty vn f = some (i, el) ∧
       ((o.bind Owned.tag?).isSome && indexIn vn vs == o.bind Owned.tag?) = true ∧
-      ∃ z ∈ wildParts σ false (o.bind (·.at? [i])) el P, x = (i :: z.1, z.2) := by
+      ∃ z ∈ wildParts σ false (o.bind (·.at? [i])) el P extra, x = (i :: z.1, z.2) := by
   rw [wildParts] at h
   cases hv : σ.variants ty with
   | none =>
@@ -69,8 +69,8 @@ theorem payload_mem {projected : Bool} {o : Option Owned} {ty : σ.Ty} {vn f : S
         exact ⟨vs, i, el, rfl, rfl, hc, z, hz, rfl⟩
       · cases h
 
-theorem wildParts_steps : ∀ (path : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty) (x : Path × σ.Ty),
-    x ∈ wildParts σ projected o ty path → StepsTo σ projected ty path x.1 x.2
+theorem wildParts_steps {extra : List Nat} : ∀ (path : SPath) (projected : Bool) (o : Option Owned) (ty : σ.Ty) (x : Path × σ.Ty),
+    x ∈ wildParts σ projected o ty path extra → StepsTo σ projected ty path x.1 x.2
   | [], projected, o, ty, x, h => by
     rw [wildParts, List.mem_singleton] at h
     subst h
@@ -109,16 +109,16 @@ theorem wildParts_steps : ∀ (path : SPath) (projected : Bool) (o : Option Owne
 
 /-- Where no measure is changed, the place ends at a subscript or its path
 names its parts. -/
-theorem partsFrom_slots {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {x : String}
+theorem partsFrom_slots {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {x : String}
     (hw : c.word = none) (hl : c.path.getLast? = some (.index x)) :
-    c.partsFrom σ projected o ty = (wildParts σ projected (some o) ty c.path.dropLast).filterMap fun y =>
+    c.partsFrom σ projected o ty extra = (wildParts σ projected (some o) ty c.path.dropLast extra).filterMap fun y =>
       (σ.wildElement y.2).map fun _ => y.1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) y.2 := by
   unfold ChangedPlace.partsFrom
   rw [hw, hl]
 
-theorem partsFrom_path {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace}
+theorem partsFrom_path {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace}
     (hw : c.word = none) (hl : ∀ x, c.path.getLast? ≠ some (.index x)) :
-    c.partsFrom σ projected o ty = (wildParts σ projected (some o) ty c.path).map (·.1) := by
+    c.partsFrom σ projected o ty extra = (wildParts σ projected (some o) ty c.path extra).map (·.1) := by
   unfold ChangedPlace.partsFrom
   rw [hw]
   cases h : c.path.getLast? with
@@ -128,23 +128,23 @@ theorem partsFrom_path {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedP
     | index x => exact absurd h (hl x)
     | _ => rfl
 
-theorem partsFrom_word {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
+theorem partsFrom_word {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
     (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = false) :
-    c.partsFrom σ projected o ty = (wildParts σ projected (some o) ty c.path).flatMap fun x =>
+    c.partsFrom σ projected o ty extra = (wildParts σ projected (some o) ty c.path extra).flatMap fun x =>
       (((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map (x.1 ++ ·)).toList := by
   unfold ChangedPlace.partsFrom
   rw [hw]
   exact ite_eq_right (by rw [hp]; decide)
 
 /-- A captured range has no measure's word. -/
-theorem partsFrom_run {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
-    (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = true) : c.partsFrom σ projected o ty = [] := by
+theorem partsFrom_run {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {m : String}
+    (hw : c.word = some m) (hp : (projected && c.path.isEmpty) = true) : c.partsFrom σ projected o ty extra = [] := by
   unfold ChangedPlace.partsFrom
   rw [hw]
   exact ite_eq_left hp
 
-theorem partsFrom_names {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (h : p ∈ c.partsFrom σ projected o ty) : c.NamesFrom σ projected ty p := by
+theorem partsFrom_names {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (h : p ∈ c.partsFrom σ projected o ty extra) : c.NamesFrom σ projected ty p := by
   cases hw : c.word with
   | some m =>
     cases hr : (projected && c.path.isEmpty) with
@@ -222,8 +222,8 @@ theorem stepsTo_append {projected : Bool} {ty t u : σ.Ty} {a b : SPath} {p q : 
     rw [List.append_assoc]
     exact .index k he (ih (by rw [Bool.false_and]; exact h2))
 
-theorem tailValues_steps : ∀ (n : Nat) (projected : Bool) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
-    y ∈ tailValues σ n projected o ty → ∃ T, StepsTo σ projected ty T y.1 y.2.2
+theorem tailValues_steps {extra : List Nat} : ∀ (n : Nat) (projected : Bool) (o : Owned) (ty : σ.Ty) (y : Path × Owned × σ.Ty),
+    y ∈ tailValues σ n projected o ty extra → ∃ T, StepsTo σ projected ty T y.1 y.2.2
   | 0, projected, o, ty, y, h => by
     rw [tailValues, List.mem_singleton] at h
     subst h
@@ -240,8 +240,8 @@ theorem tailValues_steps : ∀ (n : Nat) (projected : Bool) (o : Owned) (ty : σ
       rw [List.isEmpty_cons, Bool.and_false]
       exact hT
 
-theorem valuesBelow_steps {projected : Bool} {o : Owned} {ty : σ.Ty} {R : SPath} {y : Path × Owned × σ.Ty}
-    (h : y ∈ valuesBelow σ projected o ty R) : ∃ T, StepsTo σ projected ty (R ++ T) y.1 y.2.2 := by
+theorem valuesBelow_steps {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {R : SPath} {y : Path × Owned × σ.Ty}
+    (h : y ∈ valuesBelow σ projected o ty R extra) : ∃ T, StepsTo σ projected ty (R ++ T) y.1 y.2.2 := by
   unfold valuesBelow at h
   obtain ⟨x, hx, w, _, z, hz, rfl⟩ := mem_underParts.1 h
   obtain ⟨T, hT⟩ := tailValues_steps _ _ _ _ z hz
@@ -250,13 +250,13 @@ theorem valuesBelow_steps {projected : Bool} {o : Owned} {ty : σ.Ty} {R : SPath
   exact ⟨T, stepsTo_append hs hT⟩
 
 /-- A place known from the root names its own path's parts. -/
-theorem partsIn_here {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} (ha : c.above = none) :
-    c.partsIn σ projected o ty = c.partsFrom σ projected o ty := by
+theorem partsIn_here {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} (ha : c.above = none) :
+    c.partsIn σ projected o ty extra = c.partsFrom σ projected o ty extra := by
   unfold ChangedPlace.partsIn ChangedPlace.fromEach
   rw [ha]
 
-theorem partsIn_names {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
-    (h : p ∈ c.partsIn σ projected o ty) : c.Names σ projected ty p := by
+theorem partsIn_names {extra : List Nat} {projected : Bool} {o : Owned} {ty : σ.Ty} {c : ChangedPlace} {p : Path}
+    (h : p ∈ c.partsIn σ projected o ty extra) : c.Names σ projected ty p := by
   unfold ChangedPlace.partsIn ChangedPlace.fromEach at h
   unfold ChangedPlace.Names
   cases ha : c.above with
@@ -658,8 +658,9 @@ theorem Laid.overlay {h o : Owned} {projected : Bool} {ty : σ.Ty} : ∀ (pats :
     rw [List.append_nil, List.append_nil]
     exact L
   | c :: cs, w, P, R, L => by
-    have h1 := Laid.overlay (projected := projected) (ty := ty) cs (overlayPlace σ projected w h ty c) (P ++ c.partsIn σ projected w ty)
-      (R ++ c.roomsIn σ projected w ty) (Laid.takes _ P _ (Laid.rooms _ R w L))
+    have h1 := Laid.overlay (projected := projected) (ty := ty) cs (overlayPlace σ projected w h ty c)
+      (P ++ c.partsIn σ projected w ty (h.storedKeys (h.size + 1)))
+      (R ++ c.roomsIn σ projected w ty (h.storedKeys (h.size + 1))) (Laid.takes _ P _ (Laid.rooms _ R w L))
     rw [List.append_assoc, List.append_assoc] at h1
     exact h1
 
@@ -941,13 +942,13 @@ theorem strict_below (laws : StateLaws σ) {idx : String → Option Int} (s : Ob
           rw [List.length_append, List.length_cons] at hl
           omega
 
-/-- A map's keys on the way to a part are ones it stores an entry for. -/
-def KeysStored (w : Option Owned) (base path : Path) : Prop :=
+/-- The wildcard traversal includes each key needed above a part. -/
+def KeysStored (w : Option Owned) (base path : Path) (extra : List Nat := []) : Prop :=
   ∀ q s k, (w.bind fun a => a.at? q) = some (.keyed s) → base ++ (q ++ [k]) <+: path →
-    k ∈ s.keys ∨ base ++ (q ++ [k]) = path
+    k ∈ (Owned.keyed s).wildNumbers extra ∨ base ++ (q ++ [k]) = path
 
-theorem KeysStored.below {w : Option Owned} {base path : Path} (h : KeysStored w base path) (t : Path) :
-    KeysStored (w.bind fun a => a.at? t) (base ++ t) path := by
+theorem KeysStored.below {extra : List Nat} {w : Option Owned} {base path : Path} (h : KeysStored w base path extra) (t : Path) :
+    KeysStored (w.bind fun a => a.at? t) (base ++ t) path extra := by
   intro q s k hq hp
   rw [← bind_at_append] at hq
   rw [List.append_assoc, ← List.append_assoc t q [k]] at hp ⊢
@@ -955,12 +956,12 @@ theorem KeysStored.below {w : Option Owned} {base path : Path} (h : KeysStored w
 
 /-- An observation along the changed place's path meets the part at one that
 `wildParts` lists. -/
-theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : ObservationPath}
+theorem walk_part {extra : List Nat} (laws : StateLaws σ) {idx : String → Option Int} {tail : ObservationPath}
     (hev : ObservationStep.every ∉ tail) {part : ObservedPart} (hn : part.support = false) :
     ∀ (S : ObservationPath) (P : SPath), StepsOf S P → (tail = [] → ∀ x, P.getLast? ≠ some (.index x)) →
-      ∀ (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool), KeysStored w base part.path →
+      ∀ (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool), KeysStored w base part.path extra →
         part ∈ observePath σ idx (S ++ tail) base ty w projected →
-        ∃ x ∈ wildParts σ projected w ty P,
+        ∃ x ∈ wildParts σ projected w ty P extra,
           part ∈ observePath σ idx tail (base ++ x.1) x.2 (w.bind fun a => a.at? x.1) (projected && P.isEmpty)
   | [], [], _, _, base, ty, w, projected, _, h => by
     refine ⟨([], ty), by simp [wildParts], ?_⟩
@@ -974,7 +975,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
     -- What the rest of the path gives below the part at `q`, of type `el`.
     have next : ∀ (q : Path) (el : σ.Ty),
         part ∈ observePath σ idx (S ++ tail) (base ++ q) el (w.bind fun a => a.at? q) false →
-        ∃ x ∈ wildParts σ false (w.bind fun a => a.at? q) el P,
+        ∃ x ∈ wildParts σ false (w.bind fun a => a.at? q) el P extra,
           part ∈ observePath σ idx tail (base ++ (q ++ x.1)) x.2 (w.bind fun a => a.at? (q ++ x.1))
             (projected && (t :: P).isEmpty) := by
       intro q el h
@@ -1058,10 +1059,11 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
       | some e =>
         rw [slotAt_eq, bind_at_append] at hw
         obtain ⟨slots, h1, h2⟩ := Option.bind_eq_some_iff.1 hw
-        have hmem : k ∈ slots.partNumbers := by
+        have hmem : k ∈ slots.wildNumbers extra := by
           cases slots with
           | agg hp tg ps =>
             rw [at_part] at h2
+            rw [show (Owned.agg hp tg ps).wildNumbers extra = List.range ps.length by cases extra <;> rfl]
             refine List.mem_range.2 ?_
             cases hg : ps.get? k with
             | none =>
@@ -1069,7 +1071,7 @@ theorem walk_part (laws : StateLaws σ) {idx : String → Option Int} {tail : Ob
               cases h2
             | some o => exact get?_lt ps k o hg
           | keyed m =>
-            -- The part lies below the entry, so the map stores the entry.
+            -- The key is stored or supplied by the observed path.
             have hbelow := observe_prefix idx _ _ el _ part h
             rw [slotAt_eq] at hbelow
             refine (hk _ m k h1 hbelow).resolve_right fun he => ?_
@@ -1111,8 +1113,8 @@ where
 
 /-- A part observed from one that a path names lies at or below it, where it
 lies at or below the place the path starts at. -/
-theorem from_part {idx : String → Option Int} {P : SPath} {projected : Bool} {o W : Option Owned} {ty t : σ.Ty}
-    {x : Path × σ.Ty} (hx : x ∈ wildParts σ projected o ty P) {base : Path} {tail : ObservationPath}
+theorem from_part {extra : List Nat} {idx : String → Option Int} {P : SPath} {projected : Bool} {o W : Option Owned} {ty t : σ.Ty}
+    {x : Path × σ.Ty} (hx : x ∈ wildParts σ projected o ty P extra) {base : Path} {tail : ObservationPath}
     {part : ObservedPart} (hb : base <+: part.path)
     (hp : part ∈ observePath σ idx tail (base ++ x.1) t W (projected && P.isEmpty)) : base ++ x.1 <+: part.path := by
   cases hf : (projected && P.isEmpty) with
@@ -1127,12 +1129,12 @@ theorem from_part {idx : String → Option Int} {P : SPath} {projected : Bool} {
 
 /-- Where an entry's steps start with a place's, its parts lie at or below
 those of the place. -/
-theorem contents_covered (laws : StateLaws σ) {idx : String → Option Int} {S : ObservationPath} {P : SPath}
+theorem contents_covered {extra : List Nat} (laws : StateLaws σ) {idx : String → Option Int} {S : ObservationPath} {P : SPath}
     (hS : StepsOf S P) {tail : ObservationPath} (hev : ObservationStep.every ∉ tail) {base : Path} {ty : σ.Ty}
     {w : Owned} {projected : Bool} {part : ObservedPart} (hn : part.support = false)
-    (hk : KeysStored (some w) base part.path) (hb : base <+: part.path)
+    (hk : KeysStored (some w) base part.path extra) (hb : base <+: part.path)
     (h : part ∈ observePath σ idx (S ++ tail) base ty (some w) projected) :
-    ∃ p ∈ ({ path := P } : ChangedPlace).partsFrom σ projected w ty, base ++ p <+: part.path := by
+    ∃ p ∈ ({ path := P } : ChangedPlace).partsFrom σ projected w ty extra, base ++ p <+: part.path := by
   by_cases hl : ∃ y, P.getLast? = some (.index y)
   · obtain ⟨y, hl⟩ := hl
     have hP := last_split P _ hl
@@ -1221,13 +1223,13 @@ theorem changed_above {base : SPath} {r : RowRegion} {c : ChangedPlace} (hc : r.
 
 /-- Below a value at any path, the changed place of an entry covers what the
 entry selects there. -/
-theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Term → Option Int} {start : Path}
+theorem row_covered {extra : List Nat} (laws : StateLaws σ) {idx : String → Option Int} {ev : Term → Option Int} {start : Path}
     {ty : σ.Ty} {w : Owned} {projected : Bool} {base : SPath} {r : RowRegion} {c : ChangedPlace}
     (hc : r.changed base = some c) {part : ObservedPart} (hn : part.support = false)
-    (hk : KeysStored (some w) start part.path) (hb : start <+: part.path)
+    (hk : KeysStored (some w) start part.path extra) (hb : start <+: part.path)
     (h : part ∈ observePath σ idx (({ r with path := base ++ r.path } : RowRegion).region ev) start ty (some w)
       projected) :
-    ∃ p ∈ c.partsFrom σ projected w ty, start ++ p <+: part.path := by
+    ∃ p ∈ c.partsFrom σ projected w ty extra, start ++ p <+: part.path := by
   obtain ⟨path, sel, suffix⟩ := r
   rw [region_split] at h
   have h : part ∈ observePath σ idx (pathSteps ev (base ++ path) ++ selSteps sel ++ pathSteps ev suffix) start ty
@@ -1296,9 +1298,9 @@ theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Te
 
 /-! ## The values an unknown tail leads to are listed -/
 
-theorem wildParts_cons {s : SStep} {P : SPath} {projected : Bool} {o : Option Owned} {ty : σ.Ty} {x : Path × σ.Ty} :
-    x ∈ wildParts σ projected o ty (s :: P) ↔ ∃ y ∈ wildParts σ projected o ty [s],
-      ∃ z ∈ wildParts σ false (o.bind fun w => w.at? y.1) y.2 P, x = (y.1 ++ z.1, z.2) := by
+theorem wildParts_cons {extra : List Nat} {s : SStep} {P : SPath} {projected : Bool} {o : Option Owned} {ty : σ.Ty} {x : Path × σ.Ty} :
+    x ∈ wildParts σ projected o ty (s :: P) extra ↔ ∃ y ∈ wildParts σ projected o ty [s] extra,
+      ∃ z ∈ wildParts σ false (o.bind fun w => w.at? y.1) y.2 P extra, x = (y.1 ++ z.1, z.2) := by
   cases s with
   | field f =>
     constructor
@@ -1360,7 +1362,7 @@ theorem wildParts_cons {s : SStep} {P : SPath} {projected : Bool} {o : Option Ow
           refine ⟨(slotsBelow σ projected ty ++ [k], el), ?_, z, ?_, ?_⟩
           · rw [wildParts, he, hs]
             exact List.mem_flatMap.2 ⟨k, hk, by simp [wildParts]⟩
-          · show z ∈ wildParts σ false (o.bind fun w => w.at? (slotsBelow σ projected ty ++ [k])) el P
+          · show z ∈ wildParts σ false (o.bind fun w => w.at? (slotsBelow σ projected ty ++ [k])) el P extra
             rw [bind_at_append, hs]
             exact hz
           · show (slotsBelow σ projected ty ++ k :: z.1, z.2) = (slotsBelow σ projected ty ++ [k] ++ z.1, z.2)
@@ -1383,7 +1385,7 @@ theorem wildParts_cons {s : SStep} {P : SPath} {projected : Bool} {o : Option Ow
           obtain ⟨k, hk, hy⟩ := List.mem_flatMap.1 hy
           have hy : y = (slotsBelow σ projected ty ++ [k], el) := by simpa [wildParts] using hy
           subst hy
-          have hz : z ∈ wildParts σ false (o.bind fun w => w.at? (slotsBelow σ projected ty ++ [k])) el P := hz
+          have hz : z ∈ wildParts σ false (o.bind fun w => w.at? (slotsBelow σ projected ty ++ [k])) el P extra := hz
           rw [bind_at_append, hs] at hz
           rw [wildParts, he, hs]
           refine List.mem_flatMap.2 ⟨k, hk, List.mem_map.2 ⟨z, hz, ?_⟩⟩
@@ -1393,13 +1395,13 @@ theorem wildParts_cons {s : SStep} {P : SPath} {projected : Bool} {o : Option Ow
 
 /-- The parts of a path are those the rest of it names from the parts of its
 start. -/
-theorem wildParts_append : ∀ (a : SPath) {b : SPath} {projected : Bool} {o : Option Owned} {ty : σ.Ty}
-    {x : Path × σ.Ty}, x ∈ wildParts σ projected o ty (a ++ b) → ∃ y ∈ wildParts σ projected o ty a,
-      ∃ z ∈ wildParts σ (projected && a.isEmpty) (o.bind fun w => w.at? y.1) y.2 b, x = (y.1 ++ z.1, z.2)
+theorem wildParts_append {extra : List Nat} : ∀ (a : SPath) {b : SPath} {projected : Bool} {o : Option Owned} {ty : σ.Ty}
+    {x : Path × σ.Ty}, x ∈ wildParts σ projected o ty (a ++ b) extra → ∃ y ∈ wildParts σ projected o ty a extra,
+      ∃ z ∈ wildParts σ (projected && a.isEmpty) (o.bind fun w => w.at? y.1) y.2 b extra, x = (y.1 ++ z.1, z.2)
   | [], b, projected, o, ty, x, h => by
     refine ⟨([], ty), by simp [wildParts], x, ?_, rfl⟩
     rw [List.isEmpty_nil, Bool.and_true]
-    show x ∈ wildParts σ projected (o.bind fun w => w.at? []) ty b
+    show x ∈ wildParts σ projected (o.bind fun w => w.at? []) ty b extra
     rw [Writes.bind_at_nil]
     exact h
   | s :: a, b, projected, o, ty, x, h => by
@@ -1408,7 +1410,7 @@ theorem wildParts_append : ∀ (a : SPath) {b : SPath} {projected : Bool} {o : O
     obtain ⟨u, hu, v, hv, rfl⟩ := wildParts_append a hz
     refine ⟨(y.1 ++ u.1, u.2), wildParts_cons.2 ⟨y, hy, u, hu, rfl⟩, v, ?_, ?_⟩
     · rw [List.isEmpty_cons, Bool.and_false]
-      show v ∈ wildParts σ false (o.bind fun w => w.at? (y.1 ++ u.1)) u.2 b
+      show v ∈ wildParts σ false (o.bind fun w => w.at? (y.1 ++ u.1)) u.2 b extra
       rw [bind_at_append]
       rw [Bool.false_and] at hv
       exact hv
@@ -1495,9 +1497,9 @@ theorem Enough.path : ∀ (q : Path) {n : Nat} {o w : Owned}, q ≠ [] → o.at?
     exact ⟨k + 1, rfl, hk.mono (Nat.le_succ k)⟩
 
 /-- What a step names, one of the steps a tail tries names. -/
-theorem step_listed (laws : StateLaws σ) {s : SStep} {projected : Bool} {o : Option Owned} {ty : σ.Ty}
-    {y : Path × σ.Ty} (h : y ∈ wildParts σ projected o ty [s]) :
-    ∃ t ∈ (σ.partSteps ty).map Prod.fst ++ [SStep.index "*"], y ∈ wildParts σ projected o ty [t] := by
+theorem step_listed {extra : List Nat} (laws : StateLaws σ) {s : SStep} {projected : Bool} {o : Option Owned} {ty : σ.Ty}
+    {y : Path × σ.Ty} (h : y ∈ wildParts σ projected o ty [s] extra) :
+    ∃ t ∈ (σ.partSteps ty).map Prod.fst ++ [SStep.index "*"], y ∈ wildParts σ projected o ty [t] extra := by
   cases s with
   | field f =>
     cases hf : σ.field ty f with
@@ -1515,9 +1517,9 @@ theorem step_listed (laws : StateLaws σ) {s : SStep} {projected : Bool} {o : Op
     rw [wildParts] at h ⊢
     exact h
 
-theorem tail_listed (laws : StateLaws σ) : ∀ (T : SPath) (n : Nat) (projected : Bool) (o : Owned) (ty : σ.Ty)
-    (x : Path × σ.Ty) (v : Owned), Enough n o → x ∈ wildParts σ projected (some o) ty T → o.at? x.1 = some v →
-      (x.1, v, x.2) ∈ tailValues σ n projected o ty
+theorem tail_listed {extra : List Nat} (laws : StateLaws σ) : ∀ (T : SPath) (n : Nat) (projected : Bool) (o : Owned) (ty : σ.Ty)
+    (x : Path × σ.Ty) (v : Owned), Enough n o → x ∈ wildParts σ projected (some o) ty T extra → o.at? x.1 = some v →
+      (x.1, v, x.2) ∈ tailValues σ n projected o ty extra
   | [], n, projected, o, ty, x, v, _, hx, hv => by
     rw [wildParts, List.mem_singleton] at hx
     subst hx
@@ -1544,9 +1546,9 @@ theorem tail_listed (laws : StateLaws σ) : ∀ (T : SPath) (n : Nat) (projected
       ⟨y, hy, w, hw, (z.1, v, z.2), tail_listed laws T m false w y.2 z v hm hz hv, rfl⟩⟩)
 
 /-- Each value that some path below a prefix leads to is among those listed. -/
-theorem below_listed (laws : StateLaws σ) {R T : SPath} {projected : Bool} {o v : Owned} {ty : σ.Ty}
-    {x : Path × σ.Ty} (hx : x ∈ wildParts σ projected (some o) ty (R ++ T)) (hv : o.at? x.1 = some v) :
-    (x.1, v, x.2) ∈ valuesBelow σ projected o ty R := by
+theorem below_listed {extra : List Nat} (laws : StateLaws σ) {R T : SPath} {projected : Bool} {o v : Owned} {ty : σ.Ty}
+    {x : Path × σ.Ty} (hx : x ∈ wildParts σ projected (some o) ty (R ++ T) extra) (hv : o.at? x.1 = some v) :
+    (x.1, v, x.2) ∈ valuesBelow σ projected o ty R extra := by
   obtain ⟨y, hy, z, hz, rfl⟩ := wildParts_append R hx
   have hv : o.at? (y.1 ++ z.1) = some v := hv
   rw [rel_at?_append] at hv

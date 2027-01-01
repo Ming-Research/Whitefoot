@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 public import Whitefoot.DescribeProof.WritesFollow
 public import Whitefoot.StateProof.PlacesSeen
 public import Whitefoot.StateProof.WholeTyped
+public import Whitefoot.StateProof.OrdinaryParents
 public import Whitefoot.WriteBackStatements
 public import Whitefoot.RowActsStatements.WriteComposition
 
@@ -207,6 +208,7 @@ def RootTyped (st : State σ) (a : ArrivalAt σ) (r ver : String) : Prop :=
   match st.formal? r with
   | none => ∀ p h ty, a.place r = some p → a.store.get? p = some h → st.tyOf ver = some ty → typedHeld σ h ty = true
   | some d => ∃ c ty, a.capture d = some c ∧ st.tyOf ver = some ty ∧
+      ordinaryParents (captureContents a.store c) (observedEach st d (a.inputs d) a.entry ty (captureContents a.store c)) = true ∧
       ∀ y ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c), y.typed = true
 
 theorem storeTyped_of {st : State σ} {a : ArrivalAt σ}
@@ -233,10 +235,10 @@ theorem storeTyped_of {st : State σ} {a : ArrivalAt σ}
         exact typed p c ty hp hg hty
   | some d =>
     rw [hd] at typed
-    obtain ⟨c, ty, cap, hty, typed⟩ := typed
+    obtain ⟨c, ty, cap, hty, parents, typed⟩ := typed
     dsimp only
     rw [cap, hty]
-    exact List.all_eq_true.2 typed
+    exact Bool.and_eq_true_iff.2 ⟨parents, List.all_eq_true.2 typed⟩
 
 /-- A root whose version agrees with the store observes typed parts. -/
 theorem typed_agreement (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {memo : List (String × Option Held)}
@@ -260,7 +262,10 @@ theorem typed_agreement (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
     have idx : frozenIndex st a.entry (a.inputs d) d = frozenIndex st a.entry memo d :=
       frozenIndex_eq (st := st) (st' := st) (d := d) a.entry fun x hx =>
         ⟨rfl, StateProof.inputs_content (fun y hy => held y (List.mem_cons_of_mem _ hy)) x hx⟩
-    refine ⟨c, ty, (held d.parameter List.mem_cons_self).trans F.parameter, F.verTy, fun y hy => ?_⟩
+    refine ⟨c, ty, (held d.parameter List.mem_cons_self).trans F.parameter, F.verTy, ?_, fun y hy => ?_⟩
+    · unfold observedEach
+      rw [idx]
+      exact F.actualParents
     have same : observed st d (a.inputs d) a.entry ty (captureContents a.store c) =
         observed st d memo a.entry ty (captureContents a.store c) := by
       unfold observed observedEach
@@ -285,10 +290,13 @@ theorem typed_moved {S T : State σ} {a : ArrivalAt σ} {r o ver : String} (form
     exact typed p h t hp hg (ty.symm.trans ht)
   | some d =>
     rw [hd] at typed
-    obtain ⟨c, t, cap, ht, typed⟩ := typed
-    refine ⟨c, t, cap, ty.trans ht, fun y hy => typed y ?_⟩
+    obtain ⟨c, t, cap, ht, parents, typed⟩ := typed
     have idx : frozenIndex T a.entry (a.inputs d) d = frozenIndex S a.entry (a.inputs d) d :=
       frozenIndex_eq a.entry fun x hx => ⟨params d hd x hx, rfl⟩
+    refine ⟨c, t, cap, ty.trans ht, ?_, fun y hy => typed y ?_⟩
+    · unfold observedEach
+      rw [idx]
+      exact parents
     unfold observed observedEach at hy ⊢
     rw [idx] at hy
     exact hy
@@ -388,9 +396,14 @@ theorem formal_written (laws : StateLaws σ) {st : State σ} {a a1 : ArrivalAt �
   unfold RootTyped at before ⊢
   rw [hd] at before ⊢
   dsimp only at before ⊢
-  refine ⟨c, ty, cap1.trans cap, hty, fun y hy => ?_⟩
+  refine ⟨c, ty, cap1.trans cap, hty, ?_⟩
+  suffices all : ∀ y ∈ observed st d (a1.inputs d) a1.entry ty (captureContents a1.store c),
+      (captureContents a1.store c).all (·.unmapped y.path) = true ∧ y.typed = true from
+    ⟨ordinaryParents_iff.mpr fun ps mem y hy => (all y (List.mem_flatten.mpr ⟨ps, mem, hy⟩)).1,
+      fun y hy => (all y hy).2⟩
+  intro y hy
   rw [inputs1, entry] at hy
-  obtain ⟨c', ty', capc, htyc, before⟩ := before
+  obtain ⟨c', ty', capc, htyc, _, before⟩ := before
   obtain rfl := Option.some.inj (cap.symm.trans capc)
   obtain rfl := Option.some.inj (hty.symm.trans htyc)
   unfold observed observedEach at hy before
@@ -410,21 +423,23 @@ theorem formal_written (laws : StateLaws σ) {st : State σ} {a a1 : ArrivalAt �
       (Bool.and_eq_true_iff.1 there).2 present way part owned
     have now : captureContents a1.store (.ref z ks) = some w' :=
       (ownedAt_eq a1.store z).trans (congrArg ownedOf get)
-    rw [now] at hy
+    rw [now] at hy ⊢
+    refine ⟨OrdinaryParents.whole laws _ w' o [] ty w' rfl (by simp [Owned.at?]) typed y hy, ?_⟩
     exact whole_typed laws _ o [] ty (some w') sel (fun _ e => by cases e; exact typed) (fun e => nomatch e) y hy
   | range b es ks =>
     obtain ⟨_, _, el, he, each⟩ := there
     have among : u ∈ (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el) := among
     rw [he] at among
     obtain ⟨el', hel, held⟩ := List.mem_flatMap.1 among
-    obtain rfl := List.mem_singleton.1 hel
+    have sameEl : el' = el := List.mem_singleton.1 hel
+    subst el'
     obtain ⟨e, he', rfl⟩ := List.mem_map.1 held
     have apart := apart b es ks rfl
     obtain ⟨j, hj⟩ := List.getElem?_of_mem he'
-    refine run_typed laws _ he (a := projectRange a.store es) (b := projectRange a1.store es) ?_ (fun i hi => ?_) sel
-      before y hy
-    · rw [projectRange_count, projectRange_count]
-    · rw [projectRange_count] at hi
+    have elems : ∀ i < (projectRange a1.store es).partCount,
+        ∃ x, (projectRange a1.store es).at? [i] = some x ∧ σ.typed x el = true := by
+      intro i hi
+      rw [projectRange_count] at hi
       have hi' : es[i]? = some es[i] := List.getElem?_eq_getElem hi
       rw [projectRange_get, hi', Option.bind_some]
       obtain ⟨x, at_, typed⟩ := each es[i] (List.getElem_mem hi)
@@ -437,6 +452,10 @@ theorem formal_written (laws : StateLaws σ) {st : State σ} {a a1 : ArrivalAt �
           rw [overlaps_comm]
           exact apart_of_covers (placesApart_get apart hj hi' same) (below_covers e q)
         exact ⟨x, (ownedAt_put put off).trans at_, (Bool.and_eq_true_iff.1 typed).2⟩
+    exact ⟨OrdinaryParents.projected laws _ (o := o) he (b := projectRange a1.store es) elems
+        (by simp [projectRange]) y hy,
+      run_typed laws _ he (a := projectRange a.store es) (b := projectRange a1.store es)
+        (by rw [projectRange_count, projectRange_count]) elems sel before y hy⟩
 
 /-! ## A node added -/
 

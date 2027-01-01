@@ -78,9 +78,10 @@ theorem new_step {N R : PlaceSet} {w z : Owned} {q : Path} {i : Nat}
     exact absurd (.inr ⟨s', hu⟩) old
 
 theorem place_laid (h w : Owned) (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) :
-    Laid h w (overlayPlace σ projected w h ty c) (c.partsIn σ projected w ty) (c.roomsIn σ projected w ty) :=
-  Laid.takes (c.partsIn σ projected w ty) [] _
-    (Laid.rooms (c.roomsIn σ projected w ty) [] w (Laid.start h w))
+    Laid h w (overlayPlace σ projected w h ty c) (c.partsIn σ projected w ty (h.storedKeys (h.size + 1)))
+      (c.roomsIn σ projected w ty (h.storedKeys (h.size + 1))) :=
+  Laid.takes (c.partsIn σ projected w ty (h.storedKeys (h.size + 1))) [] _
+    (Laid.rooms (c.roomsIn σ projected w ty (h.storedKeys (h.size + 1))) [] w (Laid.start h w))
 
 /-- A listed path can traverse stored keys. Only the named prefix needs to
 accept the replacement, even if the rest of the path changes shape. -/
@@ -89,7 +90,7 @@ theorem place_takes_listed (laws : StateLaws σ) {c : ChangedPlace} (hc : c.ever
     (named : namedAt σ [c] projected ty (tagsTo (some w) p))
     (above : HasAbove h p)
     (parts : ∀ q, q <+: p → FromEach σ (TagNames σ c) c projected ty (tagsTo (some w) q) →
-      ListedIn (some w) q ∧ (q = [] ∨ (w.setAt q (h.at? q)).isSome = true)) :
+      ListedIn (some w) q (h.storedKeys (h.size + 1)) ∧ (q = [] ∨ (w.setAt q (h.at? q)).isSome = true)) :
     (overlayPlace σ projected w h ty c).at? p = h.at? p := by
   obtain ⟨c', mem, s1, s2, e, n⟩ := named
   rw [List.mem_singleton.1 mem] at n
@@ -98,6 +99,43 @@ theorem place_takes_listed (laws : StateLaws σ) {c : ChangedPlace} (hc : c.ever
   obtain ⟨listed, put⟩ := parts p1 pre n
   refine at_below ((place_laid h w projected ty c).own p1 (named_partsIn laws hc n listed) ?_) pre
   exact put.imp_right fun set => ⟨set, above.above pre⟩
+
+/-- A last step into a table can take even an implicit slot of another
+table with the same representation. Earlier keys need only be reachable. -/
+theorem replacement_fits {w h : Owned} {p : Path} (reach : ReachesWithKeys w p)
+    (layout : ∀ q i, p = q ++ [i] → ∀ s, w.at? q = some (.keyed s) →
+      ∃ t, h.at? q = some (.keyed t) ∧ s.numbers = t.numbers) :
+    p = [] ∨ (w.setAt p (h.at? p)).isSome = true := by
+  by_cases empty : p = []
+  · exact .inl empty
+  obtain ⟨q, i, rfl⟩ := snoc_of_ne empty
+  refine .inr ((setAt_isSome q w i _).2 ?_)
+  rcases reach q i (List.prefix_refl _) with ⟨hp, tag, ps, at_, lt⟩ | ⟨s, at_⟩
+  · exact ⟨_, at_, setAt_lt lt _⟩
+  obtain ⟨t, ht, same⟩ := layout q i rfl s at_
+  refine ⟨_, at_, ?_⟩
+  rw [rel_at?_append, ht, Option.bind_some, at_keyed]
+  change (s.set? i (t.get i)).isSome = true
+  have fits := congrArg Option.isSome (Sparse.set_get t i)
+  simp only [Sparse.set?, Option.isSome_map, Option.isSome_some] at fits ⊢
+  rw [same]
+  exact fits
+
+/-- For a listed walk only a named part ending at a key needs a compatible
+table. In particular, a write below a payload ends at an aggregate. -/
+theorem place_takes_compatible (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false)
+    {projected : Bool} {ty : σ.Ty} {h w : Owned} {p : Path}
+    (named : namedAt σ [c] projected ty (tagsTo (some w) p)) (above : HasAbove h p)
+    (reach : ReachesWithKeys w p) (listed : ListedIn (some w) p (h.storedKeys (h.size + 1)))
+    (layout : ∀ q i, q ++ [i] <+: p →
+      FromEach σ (TagNames σ c) c projected ty (tagsTo (some w) (q ++ [i])) →
+      ∀ s, w.at? q = some (.keyed s) → ∃ t, h.at? q = some (.keyed t) ∧ s.numbers = t.numbers) :
+    (overlayPlace σ projected w h ty c).at? p = h.at? p := by
+  refine place_takes_listed laws hc named above ?_
+  intro r pre own
+  refine ⟨listed.above pre, replacement_fits (fun q i sub => reach q i (sub.trans pre)) ?_⟩
+  rintro q i rfl
+  exact layout q i pre own
 
 theorem room_differs {N R : PlaceSet} (closed : ∀ r s, N r → N (r ++ s)) {h o w : Owned} {q : Path}
     (d : DiffersAt N R o w) (named : N (tagsTo (some o) q) ∨ R (tagsTo (some o) q)) :

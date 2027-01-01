@@ -70,7 +70,8 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     {q : Path} {w y : Owned} (path : placeOf (.range base es ks) q = some z)
     (version : x = some w) (stored : captureContents s (.range base es ks) = some y) (taken : StateProof.CallWrites.Takes w y q)
     {part : ObservedPart} {loc : Place} (physical : physicalObservation (.range base es ks) part = some loc) :
-    StateProof.CallWrites.Alike x (captureContents s (.range base es ks)) part := by
+    StateProof.CallWrites.Alike x (captureContents s (.range base es ks)) part ∧
+      x.all (·.unmapped part.path) = (captureContents s (.range base es ks)).all (·.unmapped part.path) := by
   obtain ⟨_, mem, _⟩ := under
   rw [param, held, heldRowPlaces_range] at mem
   have empty : e.path.steps = [] := by
@@ -85,14 +86,21 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     obtain ⟨slot, found, _⟩ := Option.map_eq_some_iff.mp physical
     have cut : CutPath e (.range base es ks) [i] slot := ⟨empty, i, rfl, found⟩
     have value := (agree ⟨e, member, cat, param⟩ e (fun _ _ _ _ => member) param).1
-    refine value.alike cut ?_ (by rw [atPath]; exact ⟨tail, rfl⟩)
-    intro u pre ne
-    have zero : u = [] := by
-      have lt : u.length < [i].length := Nat.lt_of_le_of_ne pre.length_le (fun eq => ne (pre.eq_of_length eq))
-      exact List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ lt))
     have nonempty : [] ≠ q := by rintro rfl; cases path
-    rw [zero, version, stored]
-    exact (taken.above [] List.nil_prefix nonempty).1
+    obtain ⟨shape, agg⟩ := taken.above [] List.nil_prefix nonempty
+    have below : [i] <+: part.path := by rw [atPath]; exact ⟨tail, rfl⟩
+    refine ⟨value.alike cut ?_ below, ?_⟩
+    · intro u pre ne
+      have zero : u = [] := by
+        have lt : u.length < [i].length := Nat.lt_of_le_of_ne pre.length_le (fun eq => ne (pre.eq_of_length eq))
+        exact List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ lt))
+      rw [zero, version, stored]
+      exact shape
+    · have same := value.below cut (List.prefix_refl _)
+      rw [version, stored] at same ⊢
+      rw [shapeAt_nil, shapeAt_nil, Option.map_some, Option.map_some] at shape
+      rw [shapeAt_nil] at agg
+      exact unmapped_projected (Option.some.inj shape) agg same below
 
 end Kernel.DescribeProof.Returns
 
@@ -126,7 +134,9 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
       ∀ part ∈ observed b.state d (evalAll (R.setting src) v b.state) b.a1.entry ty (ownedAt a2.store base),
         ∀ loc, physicalObservation (.ref base ks) part = some loc →
         (∀ q, (r, q) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store → q.covers loc ≠ true) →
-        StateProof.CallWrites.Alike (contentValue (evalAll (R.setting src) v b.state) ver) (ownedAt b.a1.store base) part) :
+        StateProof.CallWrites.Alike (contentValue (evalAll (R.setting src) v b.state) ver) (ownedAt b.a1.store base) part ∧
+        (contentValue (evalAll (R.setting src) v b.state) ver).all (·.unmapped part.path) =
+          (ownedAt b.a1.store base).all (·.unmapped part.path)) :
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   rintro r ver mem d formal ⟨z, listed⟩ p c ty parts different _ part seen loc physical missed
   obtain ⟨one, rooted⟩ := b.observation_roots h

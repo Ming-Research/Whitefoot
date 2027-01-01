@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.JoinedSelection
 public import Whitefoot.DescribeProof.SavedPlaces.Quiet
 
 /-!
@@ -39,27 +40,6 @@ theorem Sourced.heldWithin (laws : StateLaws σ) (wf : S.WellFormed = true) {t :
     have c := canon_of_has wf hasY
     exact NamedReference.heldWithin (a := a) laws (ref := y) (by rw [c]; exact names) (by rw [c]; exact value) ordinary
   | _ => exact direct
-
-/-- More conditions on a path leave the locations of the other. -/
-theorem locations_more (wf : S.WellFormed = true) {t t' : RefTarget} {y : String} (has : S.has y = true)
-    (choice : t'.choice = t.choice) (cond : ∀ l ∈ t.cond, l ∈ t'.cond) :
-    S.locationsOf t y ⊆ S.locationsOf t' y := by
-  apply Locations.filtered_mono (f := State.onTargetPath t) (g := State.onTargetPath t') wf has
-  intro u ok
-  simp only [State.onTargetPath, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at ok ⊢
-  exact ⟨ok.1.trans choice.symm, fun l h => cond l (ok.2 l h)⟩
-
-/-- Another target of the same root and the same source: one below it, one a
-join gives a further condition, or one with no source, as a header saves. -/
-theorem Sourced.target (wf : S.WellFormed = true) {t t' : RefTarget} {g : Held} (n : Sourced S v a t g)
-    (root : t'.root = t.root)
-    (cap : ∀ y below, t'.capture = .element y below → (∃ way, t.capture = .element y way) ∧
-      t'.choice = t.choice ∧ ∀ l ∈ t.cond, l ∈ t'.cond) : Sourced S v a t' g := by
-  refine ⟨by rw [root]; exact n.1, fun y below eq => ?_⟩
-  obtain ⟨⟨way, old⟩, choice, cond⟩ := cap y below eq
-  obtain ⟨h, has, value, some_, under, ev, ver, names⟩ := n.2 y way old
-  rw [root]
-  exact ⟨h, has, value, some_, under, ev, ver, names.weaken (locations_more wf has choice cond) (fun _ h => h)⟩
 
 /-- A reference to one place with no source. -/
 theorem sourced_place {t : RefTarget} {p : Place} {ks : List Place}

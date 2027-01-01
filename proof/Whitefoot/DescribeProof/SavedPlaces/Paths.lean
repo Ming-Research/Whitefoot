@@ -28,44 +28,6 @@ variable {σ : StateSetting} {S : State σ} {v : SValuation} {a : ArrivalAt σ}
 
 /-! ## Walks go through sequences -/
 
-theorem clear_join {w u : Owned} {p q : Path} (above : w.unmapped p = true) (at_ : w.at? p = some u)
-    (below : u.unmapped q = true) : w.unmapped (p ++ q) = true := by
-  refine unmapped_iff.2 fun x r eq ne m held => ?_
-  rcases List.append_eq_append_iff.1 eq with ⟨s, rfl, rest⟩ | ⟨s, rfl, rest⟩
-  · rw [rel_at?_append, at_, Option.bind_some] at held
-    exact unmapped_iff.1 below s r rest ne m held
-  · cases s with
-    | nil =>
-      rw [List.append_nil] at at_
-      obtain rfl := Option.some.inj (at_.symm.trans held)
-      exact unmapped_iff.1 below [] r (by rw [rest]; rfl) ne m (Writes.at_nil _)
-    | cons i s => exact unmapped_iff.1 above x (i :: s) rfl (List.cons_ne_nil _ _) m held
-
-theorem step_clear (laws : StateLaws σ) {w : Owned} {ty el : σ.Ty} {s : ObservationStep} {p : Path}
-    (typed : σ.typed w ty = true) (part : s.part σ w ty = some (p, el)) : w.unmapped p = true := by
-  obtain ⟨plain, slots⟩ := laws.parts_unmapped ty w typed
-  cases s with
-  | field f =>
-    obtain ⟨e, _, eq⟩ := Option.map_eq_some_iff.1 (show (σ.field ty f).map _ = some (p, el) from part)
-    cases eq
-    exact WindowChanges.unmapped_one plain _
-  | payload vn f =>
-    simp only [ObservationStep.part] at part
-    split at part
-    · split at part
-      · cases part
-        exact WindowChanges.unmapped_one plain _
-      · cases part
-    · cases part
-  | index z =>
-    simp only [ObservationStep.part] at part
-    split at part
-    · next element _ =>
-      cases part
-      exact slots _ _ element
-    · cases part
-  | _ => cases part
-
 theorem walk_clear (laws : StateLaws σ) {idx : String → Option Int} : ∀ (path : SPath) (w : Owned) (ty el : σ.Ty)
     (q : Path), σ.typed w ty = true → walkPath σ idx w ty path = some (q, el) → w.unmapped q = true
   | [], w, ty, el, q, _, walk => by

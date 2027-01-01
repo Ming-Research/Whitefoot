@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.Projected
 public import Whitefoot.DescribeProof.SavedPlaces.Slots
 public import Whitefoot.StateProof.Header.Written
 
@@ -32,17 +33,6 @@ private theorem clear_below {w u : Owned} {p q : Path} (clear : w.unmapped (p ++
   refine unmapped_iff.1 clear (p ++ x) r (by rw [eq, List.append_assoc]) ne m ?_
   rw [rel_at?_append, at_]
   exact hm
-
-/-- A numbered part of a sequence, whether or not it holds a value. -/
-theorem stands_part {w : Owned} {k : Nat} (inside : k < w.partCount) : Stands (some w) [k] := by
-  intro r i s eq
-  cases r with
-  | nil =>
-    cases eq
-    cases w with
-    | agg hp t ps => exact ⟨hp, t, ps, Writes.at_nil _, inside⟩
-    | _ => exact absurd inside (Nat.not_lt_zero _)
-  | cons _ _ => simp at eq
 
 theorem stands_at {w u : Owned} {p q : Path} (clear : w.unmapped (p ++ q) = true)
     (at_ : w.at? p = some u) (rest : u.unmapped q = true → Stands (some u) q) : Stands (some w) (p ++ q) := by

@@ -172,12 +172,12 @@ theorem tagsTo_append : ∀ (p : Path) (w : Option Owned) (q : Path),
     | none => rfl
     | some a => exact congrArg (fun z => tagsTo z q) (at_cons a i p).symm
 
-/-- Along a path that leads into no place of `N` the two contents have the
-same tags. -/
-theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
-    N (tagsTo (some a) p) ∨ tagsTo (some a) p = tagsTo (some b) p := by
+/-- A change of tag below a listed prefix leaves the path listed
+in both versions, even though the rest of the tags may differ. -/
+theorem DiffersAt.listed_or_tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
+    (N (tagsTo (some a) p) ∧ N (tagsTo (some b) p)) ∨ tagsTo (some a) p = tagsTo (some b) p := by
   induction h with
-  | named here => exact fun closed p => .inl (closed [] _ here)
+  | named here => exact fun closed p => .inl ⟨closed [] _ here, closed [] _ here⟩
   | same a => exact fun _ _ => .inr rfl
   | @parts N R hp t ps qs room one kids ih =>
     intro closed p
@@ -185,7 +185,7 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
     | nil => exact .inr rfl
     | cons i p =>
       rw [tagsTo_agg, tagsTo_agg]
-      refine Classical.byCases (fun n => .inl (closed [(some t, i)] _ n)) fun n => ?_
+      refine Classical.byCases (fun n => .inl ⟨closed [(some t, i)] _ n, closed [(some t, i)] _ n⟩) fun n => ?_
       cases hu : (ps.get? i).join with
       | none =>
         rw [(one i n).1 hu]
@@ -206,7 +206,7 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
     | nil => exact .inr rfl
     | cons i p =>
       rw [tagsTo_keyed, tagsTo_keyed]
-      refine Classical.byCases (fun n => .inl (closed [(none, i)] _ n)) fun n => ?_
+      refine Classical.byCases (fun n => .inl ⟨closed [(none, i)] _ n, closed [(none, i)] _ n⟩) fun n => ?_
       cases hu : (ps.get i) with
       | none =>
         rw [(one i n).1 hu]
@@ -220,6 +220,12 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
           rcases ih i u v hu hv (fun r s => closed ((none, i) :: r) s) p with h | h
           · exact .inl h
           · exact .inr (congrArg _ h)
+
+/-- Along a path that leads into no place of `N` the two contents have the
+same tags. -/
+theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
+    N (tagsTo (some a) p) ∨ tagsTo (some a) p = tagsTo (some b) p := by
+  exact fun closed p => (h.listed_or_tags closed p).imp_left And.left
 
 /-- What differs from a sequence is one, of the same tag. -/
 theorem DiffersAt.from_agg {hp : Bool} {t : Nat} {ps : Parts} {b : Owned} (h : DiffersAt N R (.agg hp t ps) b) :
@@ -883,26 +889,13 @@ theorem DiffersAt.unmapped_before {o w a : Owned} {q : Path} (closed : ∀ r s, 
   obtain ⟨s, hs⟩ := (current.map_at closed x away).1 ((before.map_at closed x away).2 ⟨m, hm⟩)
   exact unmapped_iff.1 clear x r eq ne s hs
 
-/-- The effect of a row at one selected path. When a part is taken, the
-shape check gives an aggregate at each step above it. -/
+/-- A row takes only a listed path, including through a sparse parent. -/
 theorem DiffersAt.takeShared {o a post : Owned} {q : Path} (current : DiffersAt N R o a)
-    (listed : a.unmapped q = true → N (tagsTo (some o) q)) :
+    (here : N (tagsTo (some o) q)) :
     DiffersAt N R o (Kernel.takeShared post a q) := by
   unfold Kernel.takeShared
   split
-  · next alike =>
-    have clear : a.unmapped q = true := by
-      refine unmapped_iff.2 fun x r eq ne m hm => ?_
-      have shorter : x ≠ q := by
-        have pos := List.length_pos_iff.2 ne
-        have len := congrArg List.length eq
-        rw [List.length_append] at len
-        intro same
-        have := congrArg List.length same
-        omega
-      have shape := ((CallWrites.takes_of_alike alike).above x ⟨r, eq.symm⟩ shorter).2
-      simp [shapeAt, hm, Owned.shape] at shape
-    have here := listed clear
+  · next =>
     cases q with
     | nil => exact .named here
     | cons i rest =>
