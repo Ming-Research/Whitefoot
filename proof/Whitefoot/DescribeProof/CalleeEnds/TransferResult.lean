@@ -241,7 +241,8 @@ theorem transfer_end (pr : DescribePremises w permits src env start received)
     have at' : stateAt (R.symbolic src) (R.derives src) q = some T := state
     simp only [Into.formedIn, at', Option.map_some, Option.getD_some] at postOk
     have more := Grows.acts pr.laws grown.two postOk
-    rw [← (forwards _ resultTy).1]
+    have named : info.result = x.value := (forwards _ resultTy).1
+    rw [← named]
     exact (more.trans (Grows.measures pr.laws more.two)).holds keep valueT
   · intro start' sig' into same o owed t ht y early through param route p held place value refers
     rw [ended]
