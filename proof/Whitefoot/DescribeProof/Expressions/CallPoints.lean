@@ -380,7 +380,7 @@ theorem joined_shut {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
   intro x hx
   have has := (symEdges_ended stands joined x hx).1
   rcases symEdges_sited stands hx (.inl has) with tail | ⟨five, _⟩ | ⟨_, _, _, _, rowed, _⟩ | ⟨es, i, second, stage⟩
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, read⟩ := tail
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, read, _⟩ := tail
     exact SiteEdges.closed_rootless (SiteEdges.call_rootless read)
   · rw [joined] at five
     exact absurd five (by decide)
@@ -399,7 +399,7 @@ theorem transfer_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
     x.start = none ∧ ∃ s rd fuel written e dc c, Transfer R src p f s rd fuel written e dc x.acts c.info ∧
       x.call = some c := by
   obtain ⟨stage, s, rd, fuel, written, rowed, _, _, named, listed, kind, outside, iff, quiet,
-    e, dc, c, nm, result, site, sole, made, called, read⟩ := tail
+    e, dc, c, nm, result, site, sole, made, called, read, _⟩ := tail
   have found : (R.source src).fn? p.fn = some f := by
     rw [edgeFn]
     exact found_fn reads hf

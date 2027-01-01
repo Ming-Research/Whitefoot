@@ -27,7 +27,7 @@ alone (`CallEdges.symEdges_stage`), so there the edge the point goes on by
 namespace Kernel.DescribeProof.EntryCalls
 
 open CallEdges SourceStarts
-open _root_.Kernel.DescribeProof.Formed (edge_from edge_into found_fn point_edge)
+open _root_.Kernel.DescribeProof.Formed (edge_from edge_into exitEdges fnEdges_eq found_fn point_edge)
 open RootTypes (Each letParts let_parts among among_prods few_kids one_among node_of found_prod stmt_derived)
 
 /-! ## The expression a row evaluates -/
@@ -844,7 +844,8 @@ theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
     (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
 
 /-- An owed call listed at the position of a transfer's row is that transfer's:
-at its point, with a continuation for the logical return. The listed point can be
+at its point, with a continuation for the logical return, on an edge that ends
+its activation and after which only roots leave. The listed point can be
 given by its phase, or by whether the function's calls are joined first. The
 arguments use the scope of the row, including the bindings left by a part move. -/
 theorem transfer_edge (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
@@ -856,9 +857,11 @@ theorem transfer_edge (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     (phase' : p'.phase = p.phase ∨ (p.phase = 16 ↔ startsWhole f.body = true)) :
     p' = SPt.of p ∧ info.callee = f.name ∧
       (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ dc, declaredTail? (R.params src) (R.stateParams src) (R.source src) f e = some dc ∧
+      (∃ dc, declaredTail? (R.params src) (R.stateParams src) (R.source src) f e = some dc ∧
         GivenBy (R.params src) (R.source src) (rowNames f p.pos s0)
-          (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before info := by
+          (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before info) ∧
+      ∃ ed ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f, ed.src = p ∧ before = ed.acts ∧
+        ∃ c, ed.call = some c ∧ info = c.info ∧ ∀ x ∈ c.after, ∃ root, x = .leave root := by
   obtain ⟨f', hf', e', he', lies, kind'⟩ := owed_edge reads listed
   obtain ⟨here, edgeFn, edgeCaller⟩ := edge_from he'
   rw [SPt.of_plain edgeCaller] at lies
@@ -873,7 +876,7 @@ theorem transfer_edge (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     · exact .inr (by rw [started]; exact Option.some_ne_none _)
   have stands' : stmtAt f'.body e'.src.pos = some s0 := by rw [posEq]; exact stands
   rcases symEdges_sited stands' here has with
-      ⟨_, s', _, _, _, rowed', place, measure, names', _, _, _, joins, noStart, y, dc, c, _, _, _, sole, made, called, read⟩ |
+      ⟨_, s', _, _, _, rowed', place, measure, names', _, _, _, joins, noStart, y, dc, c, _, _, _, sole, made, called, read, ends, leaves⟩ |
       ⟨five, noStart, _⟩ | ⟨_, s', _, _, rowed', _, _, _, sited, startEq, callEq, _⟩ | ⟨es, i, second, stage⟩
   · obtain rfl := rewritten_same posEq rowed.rewritten rowed'.rewritten
     obtain rfl : e = y := by simpa using (returned_sole kind at_).symm.trans sole
@@ -892,7 +895,15 @@ theorem transfer_edge (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       have given := given_of measure (declared_tail made).1 read
       rw [names'.names, place, ← acts, ← eq, posEq] at given
       rw [whole] at into
-      exact ⟨whole, given.callee.trans (declared_tail made).2.1, into, dc, made, given⟩
+      have ending : e' ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f' := by
+        refine he'.resolve_left fun live => ?_
+        have mem := (List.mem_filter.1 live).1
+        rw [fnEdges_eq] at mem
+        have none_ := (List.mem_filter.1 mem).2
+        rw [ends] at none_
+        cases none_
+      exact ⟨whole, given.callee.trans (declared_tail made).2.1, into, ⟨dc, made, given⟩, e', ending, point, acts,
+        c, called, eq, leaves⟩
     · rw [noStart] at started
       cases started
   · rcases kind' with ⟨_, phase, _⟩ | ⟨_, started⟩
@@ -929,8 +940,9 @@ theorem transfer_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller 
       ∃ dc, declaredTail? (R.params src) (R.stateParams src) (R.source src) f e = some dc ∧
         GivenBy (R.params src) (R.source src) (rowNames f p.pos s0)
           (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before info :=
-  (transfer_edge reads caller hf named stands rowed kind at_ transfers listed (by rw [SPt.of_plain caller]; exact named)
-    (by rw [SPt.of_plain caller]) (.inl (by rw [SPt.of_plain caller]))).2
+  have edge := transfer_edge reads caller hf named stands rowed kind at_ transfers listed
+    (by rw [SPt.of_plain caller]; exact named) (by rw [SPt.of_plain caller]) (.inl (by rw [SPt.of_plain caller]))
+  ⟨edge.2.1, edge.2.2.1, edge.2.2.2.1⟩
 
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source or a library definition, and the
@@ -966,7 +978,7 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       simp only [resolveCall, Tree.kids, same.2]
     obtain ⟨p', before, info, listed, fn', pos', -⟩ := owed_of_written accepts.complete.2.1 hf stands own
       (.inl ⟨_, alike.trans resolved⟩)
-    obtain ⟨rfl, callee, into, dc, _, given⟩ :=
+    obtain ⟨rfl, callee, into, ⟨dc, _, given⟩, _⟩ :=
       transfer_edge reads caller hf named stands rowed kind at_ transfers listed fn' pos' (.inr joins)
     exact ⟨f.name, .inl ⟨f, hf, point, rfl⟩, before, info, ⟨_, _, _, _, dc, given⟩,
       callee, listed, .inl ⟨rfl, into⟩⟩
