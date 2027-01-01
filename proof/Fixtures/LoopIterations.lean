@@ -24,14 +24,14 @@ the offsets their formation read. The store after the third is compared with the
 one the machine has where the next iteration begins. They differ at two kinds of
 bindings:
 
-- those of the iterations' own activations, which the launch made and the
-  source's statements have no step for;
+- those of the iterations' own activations and the launch's private references to
+  the starter's bindings, for which the source's statements have no step;
 - a reference variable the finished iteration declared. No edge releases one, so
   it stays in the store after its scope, in a run of the source too, until it is
   declared again. The machine drops it with the iteration's activation. The
   state at the update does not have it in scope.
 
-The judgment asks nothing at the three nodes. The sites are written by hand, so
+The judgment of these programs asks nothing at the three nodes. The sites are written by hand, so
 nothing here says that the judgment permits them.
 -/
 
@@ -148,11 +148,11 @@ def dependsOn (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn j : Nat) : List Str
       whole (fun _ _ => given) != whole fun g k q => given q && !(g == fn && k == j && q.isApart == apart)
   (if uses false then ["a comparison or bound"] else []) ++ if uses true then ["a separation"] else []
 
-/-- The kinds the judgment depends on at some node of `main`, for a control. -/
-def dependsSomewhere (txt : String) : List String :=
+/-- The kinds the judgment depends on at some node of a function, for a control. -/
+def dependsSomewhere (txt fn : String) : List String :=
   match (inputsFrom (headText ++ txt)).bind fun inp => (readBodies inp).toOption.map (inp, ·) with
   | none => ["no body"]
-  | some (inp, r) => match r.nodeAt "main" ([0], 0) with
+  | some (inp, r) => match r.nodeAt fn ([0], 0) with
     | none => ["no node"]
     | some (fn, _) =>
       let all := List.range ((r.prog[fn]?).elim 0 (·.nodes.length))
@@ -288,7 +288,7 @@ def shows (txt : String) (sites : List SourceSite) (change : Change := {}) : Exc
         store.root? r != vv.store.root? r
       let members := (v.strands.flatMap (·.frames)).filter (·.point.inside.isSome)
       let inMember := fun (r : Root) => match r with
-        | .binding a _ => a != base && members.any (·.act == a)
+        | .binding a _ => launchPrivate r || (a != base && members.any (·.act == a))
         | _ => false
       let left := fun (r : Root) => match r with
         | .binding a x => a == base && !atUpdate.scope.contains x && (vv.store.root? r).isNone &&
@@ -360,9 +360,19 @@ def exact : Ev Ty → Ev Ty
 #eval expectEq "the header skipped" (stopped { skip := true })
   ["main [1, 0]/10: the row at [1]/19 misses its node"]
 
-#eval expectEq "the answers an indexed write beside a reference uses"
-  (dependsSomewhere (withMain "" ("let a = array_filled::<u64, 3>(value: 0_u64); let i = 0_u64; let k = 1_u64; " ++
-    "let r = &a[i]; set a[k] = 1_u64; let b = r^;")))
-  ["a comparison or bound", "a separation"]
+-- Two elements passed apart compare their offsets, and two references passed on
+-- are separate by an answer alone.
+def both : String := "fn both(p: &u64, q: &u64) -> result: unit writes(p), writes(q) " ++
+  "{ set p^ = 1_u64; set q^ = 2_u64; return unit; } "
+
+def passed : String := "fn pass(p: &u64, q: &u64) -> result: unit writes(p), writes(q) " ++
+  "{ both(p: p, q: q); return unit; } "
+
+#eval expectEq "the answers two elements passed together use"
+  (dependsSomewhere (withMain both ("let a = array_filled::<u64, 3>(value: 0_u64); let i = 0_u64; let k = 1_u64; " ++
+    "both(p: &a[i], q: &a[k]);")) "main") ["a comparison or bound"]
+#eval expectEq "the answers two references passed on use"
+  (dependsSomewhere (withMain (both ++ passed) "let a = 0_u64; let b = 1_u64; pass(p: &a, q: &b);") "pass")
+  ["a separation"]
 
 end Kernel.ReadBodies.LoopIterations
