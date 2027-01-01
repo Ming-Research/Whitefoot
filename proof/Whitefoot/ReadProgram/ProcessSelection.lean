@@ -157,7 +157,90 @@ theorem signatureBodyModes {b : Built} {o : Outer} {J : ChapterInput} {c : Calla
   obtain ⟨_, mode, _⟩ := p
   cases mode <;> rfl
 
+private theorem readBoundary {b : Built} {o : Outer} {ps : Points} {I inputs prog}
+    {f : SourceFn} {c : Callable} {v : FunctionReading}
+    (found : b.callable? f.name = some c)
+    (read : readFunction ps b o I inputs prog f = some v) :
+    ∃ bd, b.boundary? c = some bd := by
+  obtain ⟨r, record, more⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨bd, boundary, _⟩ := Option.bind_eq_some_iff.mp more
+  unfold recordBody at record
+  rw [found, Option.bind_some] at record
+  obtain ⟨⟨_,_,_⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
+  obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
+  cases record
+  exact ⟨bd, boundary⟩
+
+private theorem noFailures {A : Type} {xs : List A} (ok : ¬ (!xs.isEmpty) = true) : xs = [] := by
+  cases xs with
+  | nil => rfl
+  | cons => exact (ok rfl).elim
+
+private theorem checkedFunction {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
+    {f : SourceFn} {c : Callable}
+    (read : readCallsChecked b o sites = .ok calls)
+    (mem : f ∈ b.source.fns) (found : b.callable? f.name = some c) :
+    (∃ bd, b.boundary? c = some bd) ∧ ∃ v, calls.readings.lookup f.name = some v := by
+  unfold readCallsChecked at read
+  cases hp : readPointsChecked b o sites with
+  | error => rw [hp] at read; cases read
+  | ok ps =>
+    rw [hp] at read
+    simp only [bind, Except.bind] at read
+    split at read
+    · cases read
+    rename_i good
+    cases read
+    have clear := noFailures good
+    let I := chapterInput b o ps.code.base.params
+    let get := readFunction ps b o I (ps.inputs b o I) (functionsOf b o fun _ => none)
+    have inside : (f.name, get f) ∈ b.source.fns.map (fun a => (a.name, get a)) :=
+      List.mem_map.mpr ⟨f, mem, rfl⟩
+    have ok := List.filterMap_eq_nil_iff.mp clear _ inside
+    cases result : get f with
+    | none => rw [result] at ok; contradiction
+    | some v =>
+      refine ⟨readBoundary found result, ?_⟩
+      let rows := (b.source.fns.map (fun a => (a.name, get a))).filterMap
+        fun (name, body) => body.map (name, ·)
+      have listed : (f.name, v) ∈ rows :=
+        List.mem_filterMap.mpr ⟨(f.name, get f), inside, by rw [result]; rfl⟩
+      change ∃ x, rows.lookup f.name = some x
+      cases lookup : rows.lookup f.name with
+      | some x => exact ⟨x, rfl⟩
+      | none =>
+        have missing := List.lookup_eq_none_iff.mp lookup _ listed
+        simp at missing
+
+/-- The same process instance supplies the first callable, the boundary
+and the function body used for the call judgment. -/
+theorem processFunction {g : Given} {src : SourceProgram} {o : Outer}
+    {sites : List SourceSite} {calls : CallReading} {f : SourceFn}
+    (read : readCallsChecked (builtOf g src) o sites = .ok calls)
+    (found : (builtOf g src).source.fn? "main" = some f) :
+    ∃ r c rest bd fn v, entryOf g (typedProgram g src) = some r ∧
+      (builtOf g src).callables = c :: rest ∧ c.name = "main" ∧
+      c.inst = ⟨r, [], []⟩ ∧ c.bodied = true ∧ (builtOf g src).boundary? c = some bd ∧
+      calls.functions.fn? "main" = some fn ∧ fn.boundary = bd ∧ fn.body = some v ∧
+      ∀ (J : ChapterInput) sig,
+        ((builtOf g src).callable? f.name).bind (signatureOf (builtOf g src) o J.chapterSetting some) = some sig →
+        sig.params.map (fun p => (p.1,p.2.2)) = bd.bodyParams.map (fun p => (p.1,p.2.2 == .ref)) := by
+  obtain ⟨r,c,rest,selected,head,name,inst,body,_⟩ := processCallable found
+  have main : f.name = "main" := by simpa using List.find?_some found
+  have lookup : (builtOf g src).callable? f.name = some c := by
+    simp [Built.callable?, head, name, main]
+  obtain ⟨⟨bd, boundary⟩, v, hv⟩ := checkedFunction read (List.mem_of_find?_eq_some found) lookup
+  rw [main] at hv
+  refine ⟨r,c,rest,bd,⟨"main", bd, some v.view, false⟩,v.view,selected,head,name,inst,body,boundary,
+    ?_,rfl,rfl,?_⟩
+  · rw [(callFunctions read).1]
+    simp [functionsOf, head, body, boundary, name, Prog.fn?, hv]
+  · intro J sig entry
+    rw [lookup, Option.bind_some] at entry
+    exact signatureBodyModes (J := J) entry boundary
+
 end Kernel.ReadProgram.Declarations
 
 #print axioms Kernel.ReadProgram.Declarations.processCallable
 #print axioms Kernel.ReadProgram.Declarations.signatureBodyModes
+#print axioms Kernel.ReadProgram.Declarations.processFunction
