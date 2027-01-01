@@ -169,8 +169,27 @@ def borrowLimit := bundle
    "fn g(a: &u64, b: u64) -> result: u64 reads(a) {\n  return a^;\n}\n\n" ++
    "fn main() -> result: u64 pure {\n  let b = 9_u64;\n  return g(a: &limit, b: b);\n}\n")
 
-#guard testRead borrowLimit fun r => r.built.constants.length == 1
-#guard execute borrowLimit == "2"
+-- The record spells the bare name. Only the expanded declaration's
+-- qualified root is a valid argument, and forming it has no read of its own.
+def limitArgument : Option (List CodePath × List PathAccess) := do
+  let b := builtOf given borrowLimit
+  let o := outerOf b
+  let r ← recordBody b (← b.source.fn? "main")
+  let (i, stmt) ← r.statement [1]
+  let sc := r.places [1] i (fun _ => none) (fun a => some (toString a.site.start))
+  let [(_, site)] ← r.callsAt o (functionsOf b o (fun _ => none)) sc i stmt | none
+  let [.ref paths, .byValue false (some ⟨.binding _, []⟩) [] _] := site.args | none
+  return (paths, ← r.contributions sc i stmt)
+
+#guard limitArgument == some ([⟨.constant (constantName (.named (.decl (bundleModuleOf borrowLimit) "limit"))), []⟩], [])
+#eval show IO Unit from do
+  match readParallel given borrowLimit with
+  | .error why => throw (IO.userError s!"constant argument: {reprStr why}")
+  | .ok r =>
+    unless r.unread.isEmpty && r.built.constants.length == 1 do
+      throw (IO.userError s!"constant argument: {reprStr r.unread}, {r.built.constants.length} constants")
+    let result := execute borrowLimit
+    unless result == "2" do throw (IO.userError s!"borrowed limit returned {result}, expected 2")
 
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
