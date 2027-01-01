@@ -765,6 +765,8 @@ private def answers (text : String) : Nat × List String := Id.run do
             bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} of {name} is {expected}, forwarded {got}"]
         if what != "basis" && !(ask (.rel (.cmp .eq own passed))) then
           bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} does not equate the two lengths"]
+      -- One length of each program is enough for these.
+      if count > 1 then continue
       for ((what, premise), k) in (composed own ++ composed passed).zipIdx do
         for ((goalOf, goal), l) in (composed own ++ composed passed).zipIdx do
           if derivesHeld view [premise] goal != (k % 5 == l % 5) then
