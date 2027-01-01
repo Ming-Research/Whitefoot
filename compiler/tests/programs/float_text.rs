@@ -146,6 +146,24 @@ fn reads_and_writes_agree_with_the_exact_rational_oracle() {
     });
 }
 
+/// TEMPORARY: the part of the library test whose family is extended.
+#[test]
+fn the_named_reads_agree_with_the_exact_rational_oracle() {
+    let directory = fixture_directory();
+    let output = run_command(
+        Command::new("python3")
+            .arg("-I")
+            .arg("-B")
+            .arg(float_text_directory().join("reference.py"))
+            .arg("generate")
+            .arg(directory.path())
+            .arg("named_read"),
+    );
+    assert!(output.status.success(), "{output:?}");
+    let program = build_program(&compile_program("float_text/driver.wf"));
+    compare_family(&program, &directory.path().join("named_read.in"));
+}
+
 /// Answers one family's requests with the driver and compares every reply.
 fn compare_family(program: &CompiledProgram, requests: &Path) {
     let name = requests.display().to_string();
