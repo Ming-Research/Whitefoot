@@ -107,7 +107,7 @@ call runs, and no premise asks for that bound. -/
 machine place, yet the substituted row still compares with w.last.
 Omitting just the call's contribution loses the bound while f runs. -/
 private def emptyEnd : Case :=
-  let x := besidePath (.range "j" "j") "Range<u64>" (fun w => .range w.run [])
+  let x := besidePath (.range "j" "j") "Range<u64>" (fun w => .range (w.run.advance 4) [])
     [ent .reads "x" [.measure "len"]] [] takeRow (fun w => takeFrom w (goTo (1, 4)))
   { x with facts := [0, 1].flatMap fun k =>
       [((1, k), .leLen (.at 101) ⟨.refParam "w", []⟩), ((1, k), .le (.at 101) (.at 101))] }
@@ -117,7 +117,7 @@ private def emptySelection : Option (Bool × Bool) := do
   let q ← u.place
   guard (q.2 == lenPath (par "w" [.range "j" "j"]))
   let l ← emptyEnd.reading.loc (1, 0) q
-  let st := activation (.range (v ([], 0) "a").run [])
+  let st := activation (.range ((v ([], 0) "a").run.advance 4) [])
   let sel ← rootSel st ([], 1) (.refParam "x")
   return (sel.reach.isEmpty, (l.duringCall.select cells values st ([], 1) (fun _ => none)).isNone)
 
