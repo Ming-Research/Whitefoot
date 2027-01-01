@@ -96,6 +96,9 @@ theorem byte_place (mem : sa ∈ directAccesses kw c a p) (byte : KeyByte sa) {v
       | page t i =>
         simp only [hs, List.mem_append, List.mem_singleton] at inside
         exact (inside.elim (fun h => h.elim (sym i) (word _ _ _)) (words _ _ _ _ _)).elim
+      | keys i =>
+        simp only [hs] at inside
+        exact (sym i inside).elim
       | segment t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h

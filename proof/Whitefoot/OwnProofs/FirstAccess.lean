@@ -319,6 +319,9 @@ theorem direct_first (fit : DirectFit c a p) (h : (directAccesses kw c a p).head
           · exact sym i (by simp [StepR.syms]) h
           · exact word rfl _ _
           · exact words rfl _ _ _ _ h
+        | keys i =>
+          simp only [hs] at inside
+          exact sym i (by simp [StepR.syms]) inside
         | segment t i =>
           simp only [hs, List.mem_append] at inside
           rcases inside with h | h

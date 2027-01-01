@@ -196,6 +196,9 @@ theorem resolveAccesses_position {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
         · exact (length _ rfl h).elim
         · refine words _ _ (by simp) (fun on v hv => ?_) h
           rcases hv with rfl | rfl <;> simp [StepR.positionWords, on]
+      | keys i =>
+        simp only [hs] at inside
+        exact (sym i inside).elim
       | segment t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h

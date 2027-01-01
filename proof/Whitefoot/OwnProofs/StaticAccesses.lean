@@ -74,6 +74,7 @@ private theorem resolveWith_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState T
   | none => exact .refl _
   | some s =>
     cases s with
+    | keys i => exact listed i
     | key i => exact keyAccesses_listed c.body st i
     | index _ i | segment _ i => exact .append (listed i) (.refl _)
     | range _ i j => exact .append (.append (listed i) (listed j)) (.refl _)

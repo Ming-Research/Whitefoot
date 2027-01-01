@@ -274,7 +274,7 @@ theorem prefixSelects {g : Given} {program : SourceProgram} (read : readParallel
       (stepCells r read s).2.1.trans (by rw [found]; rfl)
     refine ⟨fun _ e => by rw [noSlot] at e; contradiction, fun _ _ => ⟨?_,?_,noSlot⟩⟩
     · change (if (I).cells.keyed t then ((I).cells.elem t).map MT.owned else none).isSome = true
-      rw [keyed,if_pos rfl,elem]; rfl
+      rw [keyed,ite_eq_left rfl,elem]; rfl
     · change (I).element (.owned t) = none
       simp [ChapterInput.element,keyed]
 

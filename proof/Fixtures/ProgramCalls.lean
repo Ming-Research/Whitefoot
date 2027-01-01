@@ -450,7 +450,7 @@ def entrySelection : Bool := Id.run do
   let write : CallEffect := { arg := 0, declared := none, access := ⟨true, .mk (.refParam "k") []⟩ }
   let conflict := fun c => firstOverlap node (comparedPairs [write] [] (keySetReads c))
   let omitted := { site with selectors := [] }
-  return node.sameSelectors st [arg] site && !node.sameSelectors st [arg] omitted &&
+  return node.sameSelectors body st [arg] site && !node.sameSelectors body st [arg] omitted &&
     (conflict site).isSome && (conflict omitted).isNone &&
     target.root == .refParam "m" && target.steps.map StepR.tag == [.keys] &&
     target.steps.flatMap StepR.syms == [.at 7] && ps.selectors == [.mk (.refParam "k") []]
@@ -1001,13 +1001,15 @@ def joinedEntries := bundle
   let args : List (Arg Ty) := [.ref ⟨.binding (binderName "entries" [0]), [.deref]⟩,
     .ref ⟨.binding "second", [.deref]⟩]
   let second : CodePath := ⟨.refParam "second", []⟩
+  let some fn := b.source.fns.find? (·.params == ["m", "first", "second", "pick"]) | return false
+  let some (part, _) := data.points.bodies.nodesOf { fn := fn.name, pos := [2] } | return false
   let dropped := { site with selectors := site.selectors.filter (·.2 != second) }
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
   let atCall := node.withRow self
   let pair := (eff5Check atCall callee site).toList.flatMap fun clash => [clash.first, clash.second]
   return site.selectors.contains (0, ⟨.refParam "first", []⟩) && site.selectors.contains (0, second) &&
-    node.sameSelectors st args site && !node.sameSelectors st args dropped &&
+    node.sameSelectors part.body st args site && !node.sameSelectors part.body st args dropped &&
     pair.contains ⟨true, second⟩ && pair.contains ⟨false, second⟩ && (eff5Check atCall callee dropped).isNone) == some true
 
 #guard (atRecordedCall beforeRebind ["a", "b"] [0] fun b _ self node site st answers => Id.run do
@@ -1083,7 +1085,7 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
   let atCall := node.withRow self
   return actualTail == tail && selected == k && node.stepwise path &&
     site.selectors == [(index, keys)] && node.sameArg use.state arg (.ref [path]) &&
-    node.sameSelectors use.state args site && !node.sameSelectors use.state args empty &&
+    node.sameSelectors part.body use.state args site && !node.sameSelectors part.body use.state args empty &&
     (eff5Check atCall callee empty).isNone &&
     eff5Check atCall callee site == (if tail then none else some ⟨⟨false, keys⟩, ⟨true, keys⟩⟩)
 

@@ -136,6 +136,7 @@ theorem walk {child : Sym → List (SAccess Ty)} {src : Sym → List (RPlace Ty)
       simpa only [List.append_nil] using
         (Projects.same (xs := symRead c.body i)).append sub
     cases s with
+    | keys i => exact off i (by simp [StepR.offsets, StepR.syms])
     | index _ i | segment _ i => exact (off i (by simp [StepR.offsets, StepR.syms])).append .same
     | range _ i j =>
       exact ((off i (by simp [StepR.offsets, StepR.syms])).append
@@ -289,7 +290,7 @@ theorem checked_operand {ps : Sym → List (RPlace Ty)} {xs : Sym → ReadWidths
       (resolveWith (fun i => symRead c.body i ++ xs i kw) kw c a p ++ valueRead kw c a p)
       ((placeRejection c b p).orElse fun _ =>
         ((writtenSteps c p).2.findSome? (stepOperandRejection c b err)).orElse fun _ =>
-          spellingRejection c p sp) := by
+          selectorSpelling c p sp) := by
   have proj := walk (child := fun i => xs i kw) (fun i => (children i).projection) p
   refine ⟨(proj.append .same).operand, ?_⟩
   intro ok q hq

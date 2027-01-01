@@ -167,7 +167,7 @@ def probe (p : SourceProgram) : List String := Id.run do
 def observations (_ : Unit) := samples.map probe
 -- The length of a fixed array is a stored word [TYPE-12], so `&xs.len` is read.
 #guard (observations ()).all (!·.contains "callee")
-#guard observations () == [
+private def expectedObservations : List (List String) := [
   [], [], [], ["partial"], [], [], [], [], [], [],
   ["empty","partial","unread"], ["byteConstruct","TYPE-5"], ["nullary","partial"],
   ["arity","partial"], ["propagate","expressions","partial"],
@@ -176,8 +176,14 @@ def observations (_ : Unit) := samples.map probe
   ["borrow"], ["expressions","partial"], ["arity","partial"], ["expressions","partial"],
   ["byteConstruct","TYPE-5"], ["passed"], ["list","packing","passed","TYPE-6"], ["TYPE-6"],
   ["expressions","partial"], [], ["place","expressions","partial","TYPE-7"],
-  ["key","expressions","partial","unread"], ["expressions"], [], [], [], [],
+  ["key","expressions","partial","unread"], [], [], [], [], [],
   [], [], ["passed","TYPE-5"]]
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| Id.run do
+  let actual := observations ()
+  if actual.length != expectedObservations.length then return ["reading probe count"]
+  return (actual.zip expectedObservations).zipIdx.filterMap fun ((got, want), i) =>
+    if got == want then none else some s!"sample {i} expected {reprStr want}, got {reprStr got}"
 
 -- Choose the step of the actual segment borrow. Its subscript is absent,
 -- but no offset in the nonempty value has an ordinary slot.

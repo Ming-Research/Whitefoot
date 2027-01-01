@@ -162,7 +162,7 @@ theorem argument_missed
       unfold argSetsApart at sets
       simp only [List.all_eq_true] at sets
       rw [stEq] at dep
-      have test := sets a passed k dep p
+      have test := sets a passed k (List.mem_append_left _ dep) p
         (List.mem_append_left _ (List.mem_filterMap.mpr ⟨(i, .writes, p), writes, by simp⟩)) l hl'
       exact dependency_missed events cut place hl left hq selects ((Bool.not_eq_true' _).mp test)
   · exact absurd root (direct x)

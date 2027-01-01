@@ -70,13 +70,13 @@ theorem node_at (va : ViewsAgree tc pr bodies prog states vm) {fn j : Nat} {b : 
 /-- What `argumentsAt` says of an event that makes a call. -/
 structure CallAt (tc : TypeCells T) (bodies : OwnProgram T) (prog : Prog T K) (states : String → Nat → OverlapAt T)
     (vm : ViewMap) (fn j : Nat) (st : AState T) (e : Ev T) (args : List (Arg T)) (off : Nat) (f : Fn T K)
-    (v : BodyView T) (n : Nat) (o : OverlapAt T) (site : CallSite) (callee : Boundary T K) : Prop where
+    (v : BodyView T) (n : Nat) (o : OverlapAt T) (site : CallSite) (callee : Boundary T K) (b : Body T) : Prop where
   view : viewAt prog states vm fn j = some (f, v, n, o)
   makes : (v.node n).callSite? = some site
   calls : boundaryOf prog site.callee = some callee
   count : args.length = site.args.length
   same : ∀ (i : Nat) (a : Arg T), args[i]? = some a → ∃ x, site.args[i]? = some x ∧ o.sameArg st a x = true
-  selectors : o.sameSelectors st args site = true
+  selectors : o.sameSelectors b st args site = true
   paths : ∀ a ∈ callPaths callee site, o.stepwise a = true ∧ (o.resolve a).any (Loc.plain tc) = true
   effects : ∀ sub ws, e.calledRow bodies = some (sub, ws) →
     o.sameEffects st off (callee.cut.substRow site.args) sub = true
@@ -85,7 +85,7 @@ omit [TypeSys T] [ContractReads K] in
 theorem call_at {fn : Nat} {c : Ctx T} {st : AState T} {e : Ev T}
     (h : argumentsAt tc bodies prog states vm fn c st e = true) {g off : Nat} {args : List (Arg T)}
     (hm : e.madeCall c = some (g, args, off)) :
-    ∃ f v n o site callee, CallAt tc bodies prog states vm fn c.node st e args off f v n o site callee ∧
+    ∃ f v n o site callee, CallAt tc bodies prog states vm fn c.node st e args off f v n o site callee c.body ∧
       ∀ (i : Nat) a x, args[i]? = some a → site.args[i]? = some x → o.sameOffsets c.body st a x = true := by
   unfold argumentsAt at h
   rw [hm] at h
@@ -188,9 +188,9 @@ theorem moved_arg {o : OverlapAt T} {st : AState T} {p : RPlace T} {sp : Spell} 
 
 omit [TypeSys T] [ContractReads K] in
 /-- Each key set a reference argument depends on is one of the call's. -/
-theorem selector_of {o : OverlapAt T} {st : AState T} {args : List (Arg T)} {site : CallSite}
-    (h : o.sameSelectors st args site = true) {i : Nat} {q : RPlace T} (hq : args[i]? = some (.ref q))
-    {d : SelectionDep T} (hd : d ∈ dependenciesOf st q) :
+theorem selector_of {b : Body T} {o : OverlapAt T} {st : AState T} {args : List (Arg T)} {site : CallSite}
+    (h : o.sameSelectors b st args site = true) {i : Nat} {q : RPlace T} (hq : args[i]? = some (.ref q))
+    {d : SelectionDep T} (hd : d ∈ argumentDependencies b st q) :
     ∃ s ∈ site.selectors, s.1 = i ∧ o.resolve s.2 = some d.selector := by
   unfold OverlapAt.sameSelectors at h
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 i

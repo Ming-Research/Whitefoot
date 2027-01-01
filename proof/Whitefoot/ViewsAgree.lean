@@ -243,15 +243,15 @@ def callPaths (callee : Boundary T K) (site : CallSite) : List CodePath :=
 
 /-- Whether the key sets the reference arguments depend on are the call's
 selectors [PRE-1]. -/
-def OverlapAt.sameSelectors (o : OverlapAt T) (st : AState T) (args : List (Arg T)) (site : CallSite) : Bool :=
+def OverlapAt.sameSelectors (o : OverlapAt T) (b : Body T) (st : AState T) (args : List (Arg T)) (site : CallSite) : Bool :=
   ((List.range args.length).all fun i =>
     match args[i]? with
-    | some (.ref p) => (dependenciesOf st p).all fun d =>
+    | some (.ref p) => (argumentDependencies b st p).all fun d =>
         site.selectors.any fun s => s.1 == i && o.resolve s.2 == some d.selector
     | _ => true) &&
     site.selectors.all fun s =>
       match args[s.1]? with
-      | some (.ref p) => (dependenciesOf st p).any fun d => o.resolve s.2 == some d.selector
+      | some (.ref p) => (argumentDependencies b st p).any fun d => o.resolve s.2 == some d.selector
       | _ => false
 
 /-- Whether the callee's row substituted at the call is one set of accesses in
@@ -508,7 +508,7 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
               match args[i]?, site.args[i]? with
               | some a, some b => o.sameArg st a b && o.sameOffsets c.body st a b
               | _, _ => false) &&
-            o.sameSelectors st args site &&
+            o.sameSelectors c.body st args site &&
             ((callPaths callee site).all fun a => o.stepwise a && (o.resolve a).any (Loc.plain tc)) &&
             match e.calledRow bodies with
             | some (sub, _) => o.sameEffects st off (callee.cut.substRow site.args) sub

@@ -2085,7 +2085,7 @@ theorem RowDone.consumedApart (last : d.node.evs.getLast? = some e)
     | update => exact List.mem_filterMap.mpr ⟨_, passed, rfl⟩
     | _ => simp [Ev.callee] at callee
   intro l hl
-  have apart := sets p reference k dep q
+  have apart := sets p reference k (List.mem_append_left _ dep) q
     (List.mem_append_right _ (List.mem_filterMap.mpr ⟨(true, q), consumed, by simp⟩)) l hl
   exact (Bool.not_eq_true' _).mp apart
 

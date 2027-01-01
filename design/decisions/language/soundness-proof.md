@@ -611,6 +611,11 @@ Lean references carry their targets and selecting key sets through aliases, proj
 In the Lean model one symbolic act of its own selects a map's entries by a key set, from a reference to the map and a reference to the set.
 - rejected: an agent proposed extending the two acts that form a run between integer endpoints to take a key set too; the architect rejected it for the owner, because the key set rules would be written twice and the proofs about endpoints redone.
 
+### decision lean-direct-key-set-arguments
+A direct map selection in a Lean call reads the selecting key set once at that argument and passes the entries with their dependencies.
+- replaced: Forming a hidden binding before the call in the ownership model was on main; the architect changed it for the owner, because it selected before earlier arguments and added a write and a read absent from execution (data: `research/investigations/spec-redesign/S5-PREMISES/1225.md`).
+- rejected: an agent proposed saving and rereading a temporary in both models at that argument; the architect rejected it for the owner, because the extra accesses require proofs of the binding's type, lifetime, release and invisibility.
+
 ### decision update-target-is-marked-on-the-access
 An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.

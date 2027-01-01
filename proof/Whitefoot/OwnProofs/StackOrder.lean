@@ -517,7 +517,7 @@ selected without a referent step, so it lies at most as new as the
 activation reading the store on entry. -/
 private theorem argSelectors_keys [Named] {entry : Store} (hc : Closed ord a entry) (hk : KeysClosed ord a entry)
     {act : ActId} (ha : Le ord act a) {sa : AState Ty} {p : RPlace Ty} {qs : List Place}
-    (h : argSelectorsMatch tc val entry entry act sa p qs = true) : Keys ord a qs := by
+    {deps : List (SelectionDep Ty)} (h : argSelectorsMatch deps tc val entry entry act sa p qs = true) : Keys ord a qs := by
   intro q hq
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h q hq) with target | dependency
   · obtain ⟨_, _, inherited⟩ := List.any_eq_true.mp target
@@ -1311,7 +1311,7 @@ private theorem tail_args [Named] {c : Ctx Ty} {val : Valuation} {store : Store}
     (refs : Refs ord old store) {cut : ActOrder} (low : ∀ r, Below ord act r → Before cut a r) :
     ∀ {tys : List Ty} {written : List (Arg Ty)} {vs : List Held},
       (∀ p, Arg.ref p ∈ written → (resolve sa p).all Loc.fromRefParam = true ∧
-        (dependenciesOf sa p).all (fun d => d.selector.fromRefParam) = true) →
+        (argumentDependencies c.body sa p).all (fun d => d.selector.fromRefParam) = true) →
       argsMatch c val store act sa tys written vs = true → ∀ v ∈ vs, Bounded cut a v := by
   have inherits : ∀ {q : Place} {x : String}, inheritedSelector store act q (.refParam x) = true →
       Before cut a q.root := by
@@ -1395,7 +1395,7 @@ theorem tail_params [Code C P] {R : SeqRun C P Ty}
     {st0 : AState Ty} {node : Node Ty} (hat : nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node))
     {st : AState Ty} {written : List (Arg Ty)} (first : tailCallArgs c st0 node.evs = some (st, written)) :
     ∀ p, Arg.ref p ∈ written → (resolve st p).all Loc.fromRefParam = true ∧
-      (dependenciesOf st p).all (fun d => d.selector.fromRefParam) = true := by
+      (argumentDependencies c.body st p).all (fun d => d.selector.fromRefParam) = true := by
   obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some hat
   obtain ⟨pre, f, ws, d, post, events, rfl⟩ := RowPrefixReferencesProof.first_tail first
   have checked := ReleaseOwners.check_at _ real.2.2.2.2.1 hb hn (Realized.stateAt_of hb hi) events
@@ -1456,7 +1456,7 @@ private theorem pushOf [Named] {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {n
     {act : ActId} {ctl : Control P} (refs : Refs ord old store)
     (tail : ∀ st written, tailCallArgs c st0 evs = some (st, written) →
       ∀ p, Arg.ref p ∈ written → (resolve st p).all Loc.fromRefParam = true ∧
-        (dependenciesOf st p).all (fun d => d.selector.fromRefParam) = true)
+        (argumentDependencies c.body st p).all (fun d => d.selector.fromRefParam) = true)
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (hm : callArgsMatch c prog val store act st0 evs rows ctl = true) : Push ord act ctl := by
   have post := refs.closed act

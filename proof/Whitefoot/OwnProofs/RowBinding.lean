@@ -210,7 +210,7 @@ def BindingSelectors : Prop :=
     (evStep c s.input e).2 = [] → h ∈ (evStep c s.input e).1.holders →
     h.name ∈ e.boundRefs → e.formedPlace c h.name = some p → h.targets ≠ [] →
     let prior := pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors))
-    let fromPath := fun a => argSelectorsMatch c.tc val entry now act s.input a (prior a) = true
+    let fromPath := fun a => argSelectorsMatch (dependenciesOf s.input a) c.tc val entry now act s.input a (prior a) = true
     let selects := fun q (l : Loc T) =>
       argLocHolds c.tc val (formationStore entry now act l.known.root) act l [q] none = true
     fromPath p →

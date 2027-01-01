@@ -444,15 +444,6 @@ theorem EventJudged.rooted (J : EventJudged c a e) {xs : List (Arg Ty)}
   rintro y hy q m rfl z hz
   rcases (J.named q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
 
-/-- Only the formation of a map's entries adds a keys step. -/
-theorem no_keys {p : RPlace Ty} (typed : stepsTyped c.tc c.body p = true) (k : Sym) : .keys k ∉ p.steps := by
-  intro mem
-  obtain ⟨_, steps⟩ := slot_path_typed typed (List.any_eq_true.mpr ⟨_, mem, rfl⟩)
-  obtain ⟨n, lt, at_⟩ := List.getElem_of_mem mem
-  have here := steps n lt
-  have get : p.steps[n]? = some (.keys k) := by rw [List.getElem?_eq_getElem lt, at_]
-  cases ty : c.body.placeTy c.tc (p.take n) <;> simp [slotStepTyped, ty, get] at here
-
 /-- What the reads of the binding a captured value is of ask: none of them
 comes after an access that consumed a place of that binding. -/
 theorem EventJudged.captured (J : EventJudged c a e) {A B : List (SAccess Ty)} (eq : evAccesses oneRead c a 0 e = A ++ B)
@@ -462,10 +453,7 @@ theorem EventJudged.captured (J : EventJudged c a e) {A B : List (SAccess Ty)} (
   rintro ⟨s, hs, i, hi, y, found, rfl⟩
   have kept := J.kept
   rw [eq] at kept
-  have written : ∀ k, s ≠ .keys k := by
-    rintro k rfl
-    exact no_keys (J.direct p hp) k hs
-  obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) hs written hi found
+  obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) hs hi found
   refine readsKept_split kept first consumes hit (List.mem_filterMap.mpr ⟨i, ?_, by simp only [found, Option.map_some]⟩)
     (later sb (OffsetReads.direct mem)) reads bound
   exact List.mem_append_left _ (List.mem_flatMap.mpr
@@ -489,11 +477,7 @@ theorem EventJudged.inner_capture (J : EventJudged c a e) {A B : List (SAccess T
     {sa : SAccess Ty} (first : sa ∈ A) (consumes : sa.kind = .consume) {x : String}
     (hit : (sa.locs.any fun l => l.root == .binding x) = true) : ¬ Captured c q x := by
   rintro ⟨s, hs, i, hi, y, found, rfl⟩
-  have typed := (OffsetReads.facts ((J.named p hp).inner q hq)).2.2.1
-  have written : ∀ k, s ≠ .keys k := by
-    rintro k rfl
-    exact no_keys (c := c) typed k hs
-  obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) hs written hi found
+  obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) hs hi found
   have sub := (OffsetReads.checked_source (a := a) (kw := oneRead) ok hq).2.2
   have kept := (Bool.and_eq_true_iff.mp J.inners).2
   rw [eq] at kept

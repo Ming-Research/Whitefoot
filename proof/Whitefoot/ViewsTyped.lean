@@ -215,7 +215,7 @@ def otherEventsTyped (tc : TypeCells T) (bodies : OwnProgram T) : Bool :=
     match bodies[fn]? with
     | some b => b.nodes.all fun node => node.evs.all fun e =>
         otherTyped tc bodies fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
-          (e.places ++ e.guardPlaces).all (keysTyped tc b)
+          (e.places ++ e.guardPlaces).all (eventKeysTyped tc b e)
     | none => true
 
 end Kernel

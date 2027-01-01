@@ -129,6 +129,19 @@ def dependenciesOf (st : AState Ty) (p : RPlace Ty) : List (SelectionDep Ty) :=
     | none => []
   | _, _ => []
 
+/-- Both a saved selection and an argument depend on the set itself
+and on every selector needed to reach that set. -/
+def selectionDependencies (st : AState Ty) (targets : List (Loc Ty)) (keys : RPlace Ty) :
+    List (SelectionDep Ty) :=
+  let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
+  targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
+
+def argumentDependencies (b : Body Ty) (st : AState Ty) (p : RPlace Ty) : List (SelectionDep Ty) :=
+  dependenciesOf st p ++ match p.steps.getLast? with
+    | some (.keys i) => (b.offset? i).toList.flatMap fun (keys, _) =>
+        selectionDependencies st (resolve st p) keys
+    | _ => []
+
 /-- Whether a written place names a window's part. -/
 def namesPart (p : RPlace Ty) : Bool :=
   p.steps.any fun
@@ -172,9 +185,14 @@ reads its reference, while integer operands may themselves name places. -/
 def stepOperandRejection (c : Ctx Ty) (st : AState Ty) (offset : Sym → Option OwnRejection) :
     StepR Ty → Option OwnRejection
   | .key i => (c.body.keyVar? i).bind fun k => placeRejection c st (keyPlace k)
-  | .index _ i | .segment _ i | .page _ i => offset i
+  | .keys i | .index _ i | .segment _ i | .page _ i => offset i
   | .range _ lo hi => (offset lo).orElse fun _ => offset hi
   | _ => none
+
+/-- OP-4 reads a KeySet place without copying or consuming it. -/
+def selectorSpelling (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnRejection :=
+  if sp == .bare && (c.body.placeTy c.tc p).any c.tc.keySet then none
+  else spellingRejection c p sp
 
 /-- A selector is evaluated in the state left by earlier operands. Integer
 offsets are copies. A generic instance has already resolved its spelling. -/
@@ -182,7 +200,7 @@ def offsetRejection (c : Ctx Ty) (st : AState Ty) : Sym → Option OwnRejection 
   c.body.foldOffset (fun _ => none) fun p sp child =>
     (placeRejection c st p).orElse fun _ =>
       ((writtenSteps c p).2.findSome? (stepOperandRejection c st child)).orElse fun _ =>
-        spellingRejection c p sp
+        selectorSpelling c p sp
 
 /-- Check only newly written selectors. Steps in a holder's saved target
 were checked at formation. -/
@@ -596,8 +614,7 @@ def AState.bindEntries (st : AState Ty) (c : Ctx Ty) (r : String) (map keys : RP
     AState Ty :=
   let place := map.extend [.keys i]
   let targets := (resolve st map).map (·.extend [.keys i])
-  let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
-  let fresh := targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
+  let fresh := selectionDependencies st targets keys
   st.bindRef r targets (formationSubjects c st place) (formationCapturesRange c st place)
     (dependenciesOf st place ++ fresh).eraseDups
 
@@ -1678,10 +1695,10 @@ def AState.takeTarget (c : Ctx Ty) (st : AState Ty) (l : Loc Ty) (why : String) 
       if h.invalid.isNone && h.endedByTake c l then { h with invalid := some why }
       else h }
 
-/-- The captured values a step takes as offsets or endpoints: all but the
-map key and key-set selectors [OP-4]. -/
+/-- The captured values a step takes as offsets, sets or endpoints: all but the
+byte keys, whose reads expand by their width [OP-4]. -/
 def StepR.offsets : StepR Ty → List Sym
-  | .key _ | .keys _ => []
+  | .key _ => []
   | s => s.syms
 
 /-- Written operands, including the operands of their own selectors.
@@ -1761,7 +1778,7 @@ certainly in the target has no value left [OWN-17]. -/
 def laterReferenceRejection (c : Ctx Ty) (st : AState Ty) (p q : RPlace Ty) : Option OwnRejection :=
   if (resolve st p).any fun l => (resolve st q).any (definitelyWithin c l) then
     some (c.reject "OWN-17" "a later argument refers into the taken update target")
-  else if (resolve st p).any fun l => takeEnds c l (referentIsRun c q) (resolve st q) (dependenciesOf st q) then
+  else if (resolve st p).any fun l => takeEnds c l (referentIsRun c q) (resolve st q) (argumentDependencies c.body st q) then
     some (c.reject "REF-2" "the update may have taken the place a later argument refers to")
   else none
 

@@ -518,7 +518,11 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d.toInput)
   · by_cases some_ : ∃ k, .keys k ∈ (writtenSteps d.context p).2
     · obtain ⟨k, inside⟩ := some_
       have written := PlaceReads.written_sub inside
-      have clean := EventCut.no_keys (J.direct q mem) k
+      have clean : .keys k ∉ q.steps := by
+        intro step
+        have arg := keys_argument d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
+          (d.mem_whole (by simp [split])) mem step
+        cases e <;> simp [Ev.refArgs, Ev.formedPlace] at arg place
       rcases steps with same | ⟨a, same, why⟩
       · rw [same] at written
         exact absurd written clean

@@ -192,6 +192,7 @@ def resolveWith (offset : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : Ctx 
     match written[n]? with
     | some (.index t i) => offset i ++ reads t
     | some (.key i) => keyAccesses kw c.body st i
+    | some (.keys i) => offset i
     | some (.segment _ i) => offset i ++ (if last then [wordRead pre base Layout.bounds] else [])
     | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
     | some (.range t lo hi) => offset lo ++ offset hi ++ reads t
@@ -1099,9 +1100,9 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .measure m => measureStepTyped tc t m (n + 1 == p.steps.length)
     | .index u _ => (tc.elem t).isSome && (base.formsRange || (t == u && (!tc.segmented t && !tc.keyed t)))
     | .key _ => tc.keyed t && (tc.elem t).isSome && !base.formsRange
-    -- Only formEntries introduces this resolved step. A written place
-    -- must also supply its selector operand.
-    | .keys _ => false
+    | .keys i => tc.keyed t && (tc.elem t).isSome && !base.formsRange &&
+        n + 1 == p.steps.length && (b.offset? i).any fun (keys, sp) =>
+          sp == .bare && slotRootTyped b keys && (b.placeTy tc keys).any tc.keySet
     | .range u .. => (tc.elem t).isSome &&
         (base.formsRange || (t == u && (!tc.segmented t && !tc.keyed t && (tc.entryView t).isNone)))
     | .page u _ => descriptor u (decide (0 < tc.pageSize t) && !tc.segmented t)
@@ -1538,6 +1539,20 @@ def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
       | _ => false
     | _ => true
 
+/-- The places of a call's or an update's reference arguments. -/
+def Ev.refArgs : Ev Ty → List (RPlace Ty)
+  | .call _ args .. | .update _ _ args _ => args.filterMap fun
+    | .ref p => some p
+    | .own _ => none
+  | _ => []
+
+/-- A written key-set step is the final selection of a direct
+reference argument. A named formation carries its selector in formEntries. -/
+def eventKeysTyped (tc : TypeCells Ty) (b : Body Ty) (e : Ev Ty) (p : RPlace Ty) : Bool :=
+  keysTyped tc b p && (e.refArgs.contains p || p.steps.all fun
+    | .keys _ => false
+    | _ => true)
+
 /-- Each event agrees with the callee's signature and the declarations of
 its bindings (`evTyped`) [FN-1, FN-6, FN-10, OP-12, OWN-13, TYPE-8, EXEC-2].
 Every slot path, including those in value operands, has a typed root and
@@ -1567,7 +1582,7 @@ def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
     match prog[fn]? with
     | some b => b.nodes.all fun node => node.evs.all fun e =>
         evTyped tc prog fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
-          (e.places ++ e.guardPlaces).all (keysTyped tc b)
+          (e.places ++ e.guardPlaces).all (eventKeysTyped tc b e)
     | none => true
 
 /-- The event and each of its operands are typed at the same program point. -/
@@ -1595,7 +1610,21 @@ theorem keysTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
   simp only [hb] at h
   have hx := List.all_eq_true.mp (List.all_eq_true.mp h node hn) e he
-  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hx).2 p hp
+  exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hx).2 p hp)).1
+
+theorem keys_argument {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : node ∈ b.nodes) (he : e ∈ node.evs) {p : RPlace Ty} (hp : p ∈ e.places)
+    {k : Sym} (step : .keys k ∈ p.steps) : p ∈ e.refArgs := by
+  unfold callsTyped at ht
+  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb, List.all_eq_true, Bool.and_eq_true] at h
+  have test := (h node hn e he).2 p (List.mem_append_left _ hp)
+  unfold eventKeysTyped at test
+  rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).2 with arg | plain
+  · simpa using arg
+  · cases List.all_eq_true.mp plain _ step
 
 /-- Whether a location names a place under a reference parameter's target. -/
 def Loc.fromRefParam : Loc Ty → Bool
@@ -1629,12 +1658,12 @@ the transfer ends the activation, and its storage with it. It is a premise of
 (`ViewsAgree`), it follows from FN-10's judgment (part L6's `fn10Check`,
 `tailArgs_of_views`). -/
 def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  programEvsAll tc pr prog fun _ _ _ st e =>
+  programEvsAll tc pr prog fun _ _ c st e =>
     match e with
     | .call _ args _ _ true =>
       args.all fun
         | .ref p => (resolve st p).all Loc.fromRefParam &&
-            (dependenciesOf st p).all (fun d => d.selector.fromRefParam)
+            (argumentDependencies c.body st p).all (fun d => d.selector.fromRefParam)
         | .own _ => true
     | _ => true
 
@@ -2197,13 +2226,6 @@ def copyTargetApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
         k != .writes || (resolve st q).all fun r => !overlapsLoc c.tc c.proves l r
   | _ => true
 
-/-- The places of a call's or an update's reference arguments. -/
-def Ev.refArgs : Ev Ty → List (RPlace Ty)
-  | .call _ args .. | .update _ _ args _ => args.filterMap fun
-    | .ref p => some p
-    | .own _ => none
-  | _ => []
-
 /-- Whether each key set a reference argument depends on is apart, by the one
 overlap judgment [OWN-7] in the state before the event, from every place the
 substituted row writes and every argument the call consumes, the argument's
@@ -2213,7 +2235,7 @@ def argSetsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
     (sub : List (Nat × RowCat × RPlace Ty)) : Bool :=
   let ends := (sub.filterMap fun (_, k, p) => if k == .writes then some p else none) ++
     (e.argPlaces c).filterMap fun (k, p) => if k then some p else none
-  e.refArgs.all fun q => (dependenciesOf st q).all fun d =>
+  e.refArgs.all fun q => (argumentDependencies c.body st q).all fun d =>
     ends.all fun p => (resolve st p).all fun l => !overlapsLoc c.tc c.proves l d.selector
 
 /-- Whether every call and atomic update keeps each `writes` entry of its
@@ -2912,11 +2934,11 @@ or from a selector on that path. A selector can itself be reached through
 an incoming reference with key sets of its own. The formation check fixes
 the actual list, including its order, among the alternatives of a join.
 This checks the lowering of ordinary and self calls alike [REF-1, PRE-1]. -/
-def argSelectorsMatch (tc : TypeCells Ty) (val : Valuation) (entry now : Store)
+def argSelectorsMatch (deps : List (SelectionDep Ty)) (tc : TypeCells Ty) (val : Valuation) (entry now : Store)
     (act : ActId) (sa : AState Ty) (p : RPlace Ty) (selectors : List Place) : Bool :=
   selectors.all fun q =>
     (resolve sa p).any (fun l => inheritedSelector entry act q l.root) ||
-    (dependenciesOf sa p).any fun d =>
+    deps.any fun d =>
       inheritedSelector entry act q d.selector.root ||
       argLocHolds tc val (formationStore entry now act d.selector.known.root) act d.selector [q] none
 
@@ -3618,7 +3640,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
     variantsProved (fun q => q.holds c.tc val store act) p &&
     ((resolveFormation c val store act [] p).any h.selects &&
       (h.selectors == pathSelectors store act (fun _ => none) p &&
-       argSelectorsMatch c.tc val store store act sa p h.selectors)) &&
+       argSelectorsMatch (argumentDependencies c.body sa p) c.tc val store store act sa p h.selectors)) &&
     argsMatch c val store act sa ts as hs
   | _, _, _ => false
 

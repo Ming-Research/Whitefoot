@@ -115,8 +115,6 @@ structure Made (Ty : Type) where
   syms : List (Sym × String) := []
   /-- The atom each symbol captures, with the point that captures it. -/
   captures : List (Sym × SPos × Nat × Tree) := []
-  /-- The key set each selection of a map's entries reads. -/
-  selections : List (Sym × RPlace Ty) := []
   locals : List (String × Ty × BindMode) := []
   consts : List (String × Ty) := []
 
@@ -301,8 +299,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
               | _, _ => throw .key
             | .val _ => throw .key
           if at_.inp.tc.keySet k then
-            let i ← capture at_ a none
-            modify fun m => { m with selections := m.selections ++ [(i, q)] }
+            let i ← capture at_ a none (some (q, .bare))
             go (.keys i)
           else
             match q.root, q.steps with

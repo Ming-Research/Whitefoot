@@ -86,8 +86,9 @@ def form (r : String) (p : RPlace Ty) : Rd Ty Unit := do
   match p.steps.getLast? with
   | some (.range _ lo hi) => emit (.formRange r { p with steps := p.steps.dropLast } lo hi)
   | some (.keys i) =>
-    let ks ← need ((← get).selections.find? (·.1 == i)) (.form "a selection of no key set")
-    emit (.formEntries r { p with steps := p.steps.dropLast } ks.2 i)
+    let .at n := i | throw (.form "a selection of no key set")
+    let (ks, _) ← need ((← get).offsets[n]?.join) (.form "a selection of no key set")
+    emit (.formEntries r { p with steps := p.steps.dropLast } ks i)
   | _ => emit (.formRef r p)
 
 /-- An argument of a call. -/
@@ -95,21 +96,10 @@ def argOf : Operand Ty → Arg Ty
   | .val l => .own l
   | .ref p => .ref p
 
-/-- A direct entries borrow has the same selector as one first bound
-to a variable. Only formEntries introduces a resolved keys step. Give
-each such argument its own reference at this point, so the transfer
-and the substituted writes both use the captured selection. -/
+/-- A direct selection is evaluated at its argument, after any earlier
+operands. Only an explicit binding emits a reference write. -/
 def callArguments (at_ : At Ty) (as : List Tree) : Rd Ty (List (Arg Ty)) := do
-  as.zipIdx.mapM fun (a, index) => do
-    let op ← atomOf at_ (fuelOf a) a
-    if let .ref p := op then
-      if let some (.keys _) := p.steps.getLast? then
-        let (t, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "an entries argument")
-        let x := hiddenName s!"entries{at_.phase}.{index}" at_.pos
-        declare x t .ref
-        form x p
-        return .ref ⟨.binding x, [.deref]⟩
-    return argOf op
+  return (← atomsOf at_ as).map argOf
 
 /-- The written paths of a call are its callee's row's, with the arguments'
 places for its parameters (`Ev.calledRow`); an update's target is no argument

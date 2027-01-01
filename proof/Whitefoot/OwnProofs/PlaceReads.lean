@@ -1008,6 +1008,9 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
         · exact sym i (by simp [StepR.syms]) h
         · exact word rfl _ _ h
         · exact words rfl _ _ _ _ h
+      | keys i =>
+        simp only [hs] at inside
+        exact sym i (by simp [StepR.syms]) inside
       | segment t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h

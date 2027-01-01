@@ -268,7 +268,7 @@ theorem readsKept_split {xs : List String} {A B : List (SAccess Ty)} (kept : rea
 omit [DecidableEq Ty] in
 /-- The resolution of a written place reads each binding a captured value of it
 is of. -/
-theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written : ∀ k, s ≠ .keys k) {i : Sym}
+theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) {i : Sym}
     (hi : i ∈ s.syms) {x : Sym × String} (found : c.body.syms.find? (·.1 == i) = some x) :
     ∃ sa ∈ directAccesses kw c a p, sa.kind = .read ∧ bindingLoc x.2 ∈ sa.locs := by
   have mem : s ∈ (writtenSteps c p).2 := by
@@ -300,7 +300,12 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
     refine ⟨⟨.read, [bindingLoc x.2], false, none, some (.key ⟨x.2, j, none⟩)⟩, ?_, rfl, List.mem_singleton_self _⟩
     simp [keyAccesses, Body.keyVar?, found]
   cases s <;> simp only [StepR.syms, List.mem_cons, List.not_mem_nil, or_false] at hi
-  case keys k => exact absurd rfl (written k)
+  case keys j =>
+    refine ⟨⟨.read, [bindingLoc x.2], false, none, none⟩, List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨n, List.mem_range.mpr lt, ?_⟩), rfl, List.mem_singleton_self (bindingLoc x.2)⟩
+    dsimp only at here ⊢
+    rw [here]
+    exact read j hi.symm
   case key j =>
     obtain ⟨sa, h, facts⟩ := key j hi.symm rfl
     refine ⟨sa, List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, List.mem_range.mpr lt, ?_⟩), facts⟩
@@ -418,6 +423,9 @@ theorem resolve_subjects (mem : sa ∈ directAccesses kw c st p) :
         · exact .inl (sym i (by simp [StepR.syms]) h)
         · exact .inr (.inl (word rfl _ h))
         · exact .inr (.inl (words rfl _ _ _ h))
+      | keys i =>
+        simp only [hs] at inside
+        exact .inl (sym i (by simp [StepR.syms]) inside)
       | segment t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h

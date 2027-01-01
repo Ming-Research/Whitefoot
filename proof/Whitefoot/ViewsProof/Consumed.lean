@@ -128,7 +128,7 @@ theorem ref_param (va : ViewsAgree tc pr bodies prog states vm) (typed : callsTy
     (hn : b.nodes[j]? = some node) (he : e ∈ node.evs) {c : Ctx T} {st : AState T} {g off : Nat}
     {args : List (Arg T)} (hm : e.madeCall c = some (g, args, off)) (ordinary : e.isStart = false) {f : Fn T K}
     {v : BodyView T} {n : Nat} {o : OverlapAt T} {site : CallSite} {callee : Boundary T K}
-    (ca : CallAt tc bodies prog states vm fn j st e args off f v n o site callee) {i : Nat} {q : RPlace T}
+    {caller : Body T} (ca : CallAt tc bodies prog states vm fn j st e args off f v n o site callee caller) {i : Nat} {q : RPlace T}
     (hi : args[i]? = some (.ref q)) :
     (callee.params.map (·.name)).Nodup ∧ ∃ p, callee.params[i]? = some p ∧ p.mode ≠ .owned := by
   have cl := clauses va.program
