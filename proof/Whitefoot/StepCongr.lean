@@ -429,6 +429,7 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   emitEnds : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId,
     R (a.emit s (acts.flatMap (activationEnd a))) (b.emit s (acts.flatMap (activationEnd b)))
   drops : ∀ {a b : Machine P}, R a b → ∀ acts : List ActId, R (a.dropActivations acts) (b.dropActivations acts)
+  retire : ∀ {a b : Machine P}, R a b → ∀ g : GuardAttempt P, R (g.retire a) (g.retire b)
   commits : ∀ {a b : Machine P}, R a b → ∀ es : List Effect, R (commit a es) (commit b es)
 
 variable {R : Machine P → Machine P → Prop} {a b : Machine P} {s : StrandId} (c : Congr s R T ok wk)
@@ -838,6 +839,48 @@ omit c in
 theorem changeSteps_reached (st : Strand P) (k : Nat) (ws : Carried) :
     ({ st with steps := k, windows := ws } : Strand P).reached = st.reached := rfl
 
+theorem Congr.states (h : R a b) (os : List ObjId) : guardStates a os = guardStates b os := by
+  simp only [guardStates, (c.like h).root?]
+
+theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
+    (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
+    (hk : ok k st.steps) (hw : wk ws st.windows) (g : GuardAttempt P) :
+    StepLike R (finishGuard order es a { st with steps := k, windows := ws } g)
+      (finishGuard order es b st g) := by
+  subst hid
+  simp only [finishGuard, (c.like h).test]
+  split
+  · exact .stop _
+  · rename_i answer reads eq
+    have plain : Plain (reads.map EvKind.access ++ [.scopeEnd [g.result]]) := by
+      refine .append ?_ (.cons rfl .nil)
+      intro e mem
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+      show x.deferred.isEmpty = true
+      rw [evalTest_plain eq (fun _ hm => by cases hm) x hx]
+      rfl
+    have emitted := c.emit h _ plain
+    have cleared := c.withStore emitted (c.stores.setRoot (c.store emitted) g.result none)
+    rw [c.shared cleared, c.states cleared]
+    split
+    · have point : Plain (g.header.effects g.target) := by
+        intro e mem
+        obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
+        rfl
+      exact c.install (c.emit cleared _ point) ⟨_, _, rfl, hk, hw⟩ rfl
+    · exact c.install (c.retire cleared g) ⟨_, _, rfl, hk, hw⟩ rfl
+
+theorem Congr.resume (h : R a b) (order : List StrandId) (es : List Effect)
+    {x y : Strand P} (hs : Steps ok wk x y) (hid : y.id = s) (dests : List Place) :
+    StepLike R (resumeCaller order es a x dests) (resumeCaller order es b y dests) := by
+  obtain ⟨k, ws, rfl, hk, hw⟩ := hs
+  simp only [resumeCaller]
+  split
+  · split
+    · exact c.finishTest h _ _ _ hid _ _ hk hw _
+    · exact c.install h ⟨_, _, rfl, hk, hw⟩ hid
+  · exact c.install h ⟨_, _, rfl, hk, hw⟩ hid
+
 set_option maxHeartbeats 2000000 in
 theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
     (hk : ok k st.steps) (hw : wk ws st.windows) (f : Frame P) (fs : List (Frame P)) (ctl : Control P) (xs : List Access)
@@ -872,7 +915,7 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
         Bool.false_eq_true, ↓reduceIte]
       repeat' split
       all_goals first
-        | (rename_i hx _ _ hy; exact c.install ((c.writePairs hd _ _).ok_ok hx hy) ⟨_, _, rfl, hk, hw⟩ rfl)
+        | (rename_i hx _ _ hy; exact c.resume ((c.writePairs hd _ _).ok_ok hx hy) _ _ ⟨_, _, rfl, hk, hw⟩ rfl _)
         | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).ok_error hx hy).elim)
         | (rename_i hx _ _ hy; exact ((c.writePairs hd _ _).error_ok hx hy).elim)
         | (rename_i hx _ _ hy; obtain rfl := (c.writePairs hd _ _).error_error hx hy; exact .stop _)
@@ -1090,7 +1133,8 @@ theorem Congr.atomic (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (ws
     (hk : ok k st.steps) (hw : wk ws st.windows) (o : ObjId) (hd : Atomic) (seen : List (Held × Nat)) (p : P) :
     StepLike R (atomicStep a { st with steps := k, windows := ws } o hd seen p) (atomicStep b st o hd seen p) := by
   subst hid
-  simp only [atomicStep, (c.like h).defined, (c.like h).get, (c.like h).test, c.obj h, c.busy h]
+  simp only [atomicStep, (c.like h).defined, (c.like h).get, (c.like h).test, c.obj h, c.busy h,
+    c.states h, c.shared h, c.counts h]
   split
   · split
     · exact c.install (c.emit h _ (by exact .cons rfl .nil)) ⟨_, _, rfl, hk, hw⟩ rfl
@@ -1098,13 +1142,19 @@ theorem Congr.atomic (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (ws
   · split
     · exact .stop _
     · split
-      · exact .stop _
-      · rename_i eq
-        have point := Plain.point hd o (evalTest_plain eq fun _ mem => by cases mem)
-        exact c.install (c.emit h _ point) (Steps.goto ⟨_, _, rfl, hk, hw⟩) (goto_id _ _)
       · split
-        · exact c.install h ⟨_, _, rfl, hk, hw⟩ rfl
         · exact .stop _
+        · split
+          · exact .stop _
+          · exact c.install h (Steps.goto ⟨_, _, rfl, hk, hw⟩) (goto_id _ _)
+      · split
+        · exact .stop _
+        · rename_i eq
+          have point := Plain.point hd o (evalTest_plain eq fun _ mem => by cases mem)
+          exact c.install (c.emit h _ point) (Steps.goto ⟨_, _, rfl, hk, hw⟩) (goto_id _ _)
+        · split
+          · exact c.install h ⟨_, _, rfl, hk, hw⟩ rfl
+          · exact .stop _
 
 /-! ## A strand and its turn -/
 

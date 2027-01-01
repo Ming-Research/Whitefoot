@@ -119,7 +119,6 @@ structure GuardAttempt (P : Type) where
   result : Root
   origin : StrandId
   base : Counts
-  windows : List (ActId × List WindowExtent)
 
 -- spec WAIT-2 3d9627450e19ec2f
 /-- A strand: a context, the entry executing in the root context `[]` and

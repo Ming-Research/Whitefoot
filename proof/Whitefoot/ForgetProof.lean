@@ -151,6 +151,10 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   emit h ks _ := h.emit s ks
   emitEnds h := h.emitEnds s
   drops h acts := ⟨h.view (·.dropActivations acts), h.2⟩
+  retire h g := by
+    refine ⟨?_, h.2⟩
+    have eq := h.view (fun m => g.retire m)
+    simpa only [GuardAttempt.retire, Machine.setCounts, Machine.forget, List.filter_map] using eq
   commits h es := ⟨h.view (fun m : Machine P => commit m es), h.2⟩
 
 private theorem forgetRows [Code C P] (T U : Array Event) (s : StrandId) (c : C) :

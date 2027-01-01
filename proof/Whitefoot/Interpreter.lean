@@ -665,7 +665,7 @@ def finishGuard (order : List StrandId) (eff : List Effect) (m : Machine P) (st 
   | .ok (answer, reads) =>
     let m := m.emit st.id (reads.map EvKind.access ++ [.scopeEnd [a.result]])
     let m := { m with store := m.store.setRoot a.result none }
-    let st := { st with attempt := none, windows := a.windows }
+    let st := { st with attempt := none }
     if answer && (order[m.shared + eff.count .shared]?).all (· == a.origin) then
       .next ((m.emit st.id (a.header.effects a.target)).setStrand
         { st with readOnly := a.header.readOnly }) (eff ++ [.shared])
@@ -1014,6 +1014,9 @@ def windowBoundary [Code C P] (c : C) (before after : Store) (st : Strand P)
   | .ret .. | .scopeExit .. => do
     let g :: rest := callers | none
     guard (f.origin == g.origin)
+    -- Returning to the guard owner cannot discharge a pending change
+    -- belonging to the suspended caller.
+    guard (st.attempt.all fun a => a.localAct g.act)
     let starter := before.windowStarter st.id st.member g.origin
     let nested := rest.head?.any fun h => h.origin == g.origin
     let holders := before.windowHolders g.act ++
@@ -1158,7 +1161,8 @@ def windowStrand (st : Strand P) (callers : List (Frame P)) (ctl : Control P)
       match rest with
       | [] => pending
       | parent :: _ =>
-        if receiver.origin != parent.origin || b.changes.isEmpty then pending else
+        if receiver.origin != parent.origin || b.changes.isEmpty ||
+            st.attempt.any (fun a => !a.localAct parent.act) then pending else
         let old := (pending.lookup parent.act).getD []
         (parent.act, mergeExtents old b.changes) :: pending.filter (·.1 != parent.act)
     | _, _, _ => st.windows }
@@ -1250,8 +1254,7 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         | f :: _ =>
           let a : GuardAttempt P :=
             { target := o, header := h, entry := next, frames := st.frames,
-              result := .binding f.act name, origin := f.origin, base := m.counts f.origin,
-              windows := st.windows }
+              result := .binding f.act name, origin := f.origin, base := m.counts f.origin }
           let running := { st with
             mode := .run
             holding := h.held o
