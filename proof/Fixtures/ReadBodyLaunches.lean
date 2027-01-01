@@ -965,17 +965,18 @@ private def headerControls (R : Realized (Started SiteCode) SourcePt Ty) (m : Ma
 
 /-- Both ranges have the same static inputs. Count actual events separately
 and check the saved references against the bindings read at the header. -/
-private def headerTapes (R : Realized (Started SiteCode) SourcePt Ty) (m : Machine SourcePt) (st : Strand SourcePt) :
+private def headerTapes (pos : SPos) (nested : Bool)
+    (R : Realized (Started SiteCode) SourcePt Ty) (m : Machine SourcePt) (st : Strand SourcePt) :
     List (List Nat × List Bool) :=
   match st.frames with
   | [] => []
   | f :: _ =>
     let code := R.code.code
     let pt := f.point
-    if pt.pos != [4] || pt.phase != 2 || !code.isLoop pt.fn pt.pos ||
-        pt.caller.isSome || (code.siteAt pt).isSome then [] else
+    if pt.pos != pos || pt.phase != 2 || !code.isLoop pt.fn pt.pos ||
+        pt.inside.isSome != nested || (code.siteAt pt).isSome then [] else
     match code.base.source.fn? pt.fn, (R.nodeOf pt).bind (fun p => nodeAt? R.tc R.prog R.pr p.1 p.2),
-        R.statementResult m st f with
+        execRow st.reach (code.rowAt pt f.act) m.store [] with
     | some fn, some (ctx, state, node), .ok _ events (.goto q) =>
       let formed := ctx.body.nodes.flatMap (·.evs)
       let table := fun x => formed.findSome? fun ev =>
@@ -991,17 +992,27 @@ private def headerTapes (R : Realized (Started SiteCode) SourcePt Ty) (m : Machi
         construction := fun _ => none
         runs := fun _ x => (table x).join }
       let names := usedRefs fn [pt.pos]
-      let actual := code.headerNames m.store f.act pt
+      let actual := R.headerNames m f
+      let home := match pt.inside with
+        | some w => w.home f.act
+        | none => fun _ => f.act
+      let wrong := fun (idx : Nat) (x : String) =>
+        if names.contains x then some false else types.runs idx x
       let tape := fun ns => nodeTape sourceWidths ctx (types.runs 0) state (node.preparing ns)
       let actualTape := nodeTape (keyWidths (R.val m f)).key ctx (types.runs 0) state (node.preparing actual)
       let typed := (names.all fun x => (table x).isSome) && referencesFormed R.prog types.runs [] &&
-        decide (actualTape = tape actual)
+        !referencesFormed R.prog wrong [] && decide (actualTape = tape actual)
       let walk := loopHeaderWalk R.tc fn pt
       let plan := codePlan types R.tc code pt f.act
       let check := plan.sound R.tc ctx.body (types.runs 0)
-      let saved := q.refs.map Prod.fst == actual && q.refs.all fun (x, v) =>
+      let viewed := match R.statementResult m st f with
+        | .ok _ es (.goto dest) => es.length == events.length && dest.refs.map Prod.fst == actual &&
+            dest.refs.all fun (x, v) => (R.statementStore m).get? (Place.binding f.readAct x) == some v
+        | _ => false
+      let saved := viewed && q.refs.map Prod.fst == actual && q.refs.all fun (x, v) =>
         match bindingKind ctx.body (types.runs 0) x, v with
-        | some .ref, .ref _ _ => m.store.get? (Place.binding f.act x) == some v
+        | some .ref, .ref _ _ => m.store.get? (st.reached (Place.binding (home x) x)) == some v &&
+            (!nested || (f.act != f.readAct && m.store.get? (Place.binding f.readAct x) != some v))
         | _, _ => false
       let missing := { ctx.body with params := [], locals := [] }
       [([names.length, actual.length, events.length, (tape []).length, (tape names).length],
@@ -1012,9 +1023,20 @@ private def headerTapes (R : Realized (Started SiteCode) SourcePt Ty) (m : Machi
 #eval show IO Unit from do
   for (range, n) in [("0_u64 .. 4_u64", 2), ("2_u64 .. 2_u64", 0)] do
     let .ok p := sited (twoReferences range) twoSites | throw (IO.userError "no loop")
-    let found := p.each headerTapes
+    let found := p.each (headerTapes [4] false)
     unless found.head? == some ([2, n, 2 + n, 2, 4], [false, true, true, false, false, true, true]) do
       throw (IO.userError s!"{range} header walks: {found}")
+
+-- Each outer iteration binds its own q. The inner header must read that
+-- binding in the outer member even though its source point names main.
+#eval show IO Unit from do
+  let text := withMain "" ("let a = array_filled::<u64, 2>(value: 7_u64); let r = &a; " ++
+    "for (i in 0_u64 .. 2_u64) { let q = r; for (j in 0_u64 .. 2_u64) { let x = q^[j]; } }")
+  let .ok p := sited text derived | throw (IO.userError "no nested header")
+  let found := p.each (headerTapes [2, 0, 1] true)
+  let check := fun (n : Nat) => ([1, n, 2 + n, 2, 3], [false, true, true, false, false, true, true])
+  unless found == [check 1, check 0, check 1, check 0] do
+    throw (IO.userError s!"nested header walks: {found}")
 
 #print axioms rowsAttemptTheirStatement_iff
 #print axioms statementRealizes_plain
