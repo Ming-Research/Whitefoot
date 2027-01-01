@@ -400,6 +400,15 @@ def localDelivery : Source :=
     "  let k = 1_u64;", "  let v = r^;", "  let j = 2_u64;"]
 
 #guard (localDelivery.fn? "main").any fun f =>
+  let gives := fun (p q : SPos) (x : String) =>
+    (sourceBindingAt f p).any fun b => b.declaration == some q && b.name == binderName x q
+  let n := [3, 0, 0]
+  let delivery := [3, 0, 2]
+  gives [3, 0, 0, 0, 0] [3] "r" && gives [3, 0, 0, 1, 0] n "n" &&
+    gives delivery [3] "r" && gives [3, 1, 0] [3] "r" &&
+    namedBases f ((SoloMember.statement delivery delivery).statementNodes f) == [binderName "t" [3, 0, 1]]
+
+#guard (localDelivery.fn? "main").any fun f =>
   let r := binderName "r" [3]
   usedRefs f [[3], [4]] == [] && usedRefs f [[5], [6]] == [r] &&
     boundRefs f [3] [r, binderName "t" [3, 0, 1], binderName "n" [3, 0, 0]] == [r]

@@ -37,9 +37,7 @@ def expectedRuns : List (String × Source × List Listed) := [
   ("a reference formed before replacement (#2118)",
     mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a = array_filled::<u64, 3>(value: 1_u64);"], []),
   ("a reference formed after replacement (#2118)",
-    mainOf [array "a" 3, "  set a = array_filled::<u64, 3>(value: 1_u64);", "  let r = &a[0_u64];"], []),
-  ("inner and outer members exchange two bindings", exchanged.source,
-    [lets, ([2], 2, .run), ([4], 2, .run), ([6], 2, .run), ([4, 0, 0], 2, .run)])]
+    mainOf [array "a" 3, "  set a = array_filled::<u64, 3>(value: 1_u64);", "  let r = &a[0_u64];"], [])]
 
 def automatic (p : Program) (sites : List Listed) : Program :=
   { p with sites := none, among := sites, every := p.observeDelivery }
@@ -79,15 +77,18 @@ def resumed (c : SiteCode) (env : Env) : Nat → Ledger → Machine SourcePt →
       e.target.formed == some [5] && e.values == [some 1] && e.whole.map (·.offsets) == some [.lit 1] &&
       e.target.place == some q.toTargetPlace && formedTargets here st f.act q == some [slot]
 
+/-- For these programs all selected sites launch. List them in selection
+order, with the enclosing block's runs before the runs in its branches. -/
 def runs : List Program := [
   captured,
-  automatic innerWrite [([3], 2, .run), ([3, 0, 0], 2, .run)],
-  automatic delivered [([2], 2, .run)],
-  automatic (branched 1 2 (refTo "y" [1])) [([3], 2, .run)],
-  automatic (branched 0 1 (refTo "x" [0])) [([3], 2, .run)],
-  automatic exchanged [([2], 2, .run), ([4], 2, .run), ([4, 0, 0], 2, .run), ([6], 2, .run)],
+  automatic innerWrite [lets, ([3], 2, .run), ([3, 0, 0], 2, .run)],
+  automatic delivered [lets, ([2], 2, .run)],
+  automatic (branched 1 2 (refTo "y" [1])) [lets, ([3], 2, .run)],
+  automatic (branched 0 1 (refTo "x" [0])) [lets, ([3], 2, .run)],
+  automatic exchanged [lets, ([2], 2, .run), ([4], 2, .run), ([6], 2, .run), ([4, 0, 0], 2, .run)],
   { name := "the next launch uses the delivered alias", source := localDelivery,
-    watch := [("r", [3], refTo "y" [1]), ("v", [5], u64V 2)], among := [([2], 3, .run), ([5], 2, .run)] },
+    watch := [("r", [3], refTo "y" [1]), ("v", [5], u64V 2)]
+    among := [lets, ([2], 3, .run), ([5], 2, .run), ([3, 0, 0], 2, .run)] },
   { name := "a new reference is read after a content write",
     source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 7_u64;", "  let v = r^;"],
     watch := [("r", [1], refToElement [0] 0), ("v", [3], u64V 7)], among := [([1], 2, .run)] }]
@@ -100,7 +101,10 @@ def runs : List Program := [
   let launches := [taking.inOrder, taking.unordered].filterMap fun env =>
     if resumed c env fuel {} (Machine.start c) then none
     else some s!"{captured.name}: missing launch or wrong slot, table or ledger (overlap {env.overlap [] 0})"
-  let problems := sites ++ launches ++ runs.flatMap wrong
+  let selected := runs.filterMap fun p =>
+    let got := p.code.sites.map fun s => (s.first, s.count, s.form)
+    if got == p.among then none else some s!"{p.name}: selected {reprStr got}, expected {reprStr p.among}"
+  let problems := sites ++ selected ++ launches ++ runs.flatMap wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-! ## The source conditions of the hand-back proof on these groups
