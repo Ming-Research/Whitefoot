@@ -1795,6 +1795,25 @@ example {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src :
     ∀ d ∈ x.2.deps, d ∈ core.map (·.1) :=
   SiteSteps.continuationKeys prm sp src fn entry settled core table mem call
 
+/-- A matching live call suffices even if the invariant reads after the call differ. -/
+example {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    ∀ (settled : List (SPt × HeaderInfo)) (core : List (SPt × Into (siteStateSetting source) SPt)),
+      (buildFn prm sp source fn settled).table =
+        core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn, ∀ p before info after,
+        x.2 = .continuation p before info after →
+        (∀ e ∈ liveEdges prm sp source fn, e.call.isSome = true → e.callPoint = x.1 →
+          ∃ b ∈ liveEdges prm (R.stateParams src) source fn,
+            b.src = e.src ∧ b.k = e.k ∧ b.call.isSome = true) →
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
+  SiteSteps.continuationTable read sites listed
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
