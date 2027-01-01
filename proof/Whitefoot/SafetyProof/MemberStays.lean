@@ -170,7 +170,7 @@ theorem member_shuts {q e : SPt} {eacts : List (Act (siteStateSetting src))} {h 
   constructor
   · intro r acts edge
     rcases List.mem_append.1 edge with edge | edge
-    · refine shut acts ((solo_opens flat entry table (r := r) rfl).1 (p, acts) ?_)
+    · refine shut acts ((solo_opens (ms := ms) flat entry table (r := r) rfl).1 (p, acts) ?_)
       generalize (SymCode.into (soloCode prm src f ms) r : Into (siteStateSetting src) SPt) = i at edge ⊢
       cases i <;> exact edge
     · obtain ⟨ins, mem, taken⟩ := solo_next edge

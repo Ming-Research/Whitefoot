@@ -120,7 +120,8 @@ theorem performs_good (laws : StateLaws (siteStateSetting src)) {r old : String}
     exact ih (siteAct_more laws wf formed).2 held (fun x mem => values x (List.mem_cons_of_mem _ mem)) next
   | known s act acts a b c prior x h out formed _ _ _ _ _ ih =>
     intro wf hold values good
-    obtain ⟨held, next⟩ := step s act a b prior _ wf formed hold (values act List.mem_cons_self) good fun _ h => h.1
+    obtain ⟨held, next⟩ := step s act a b prior (FromKnown s (taken s act) a b prior x h) wf formed hold
+      (values act List.mem_cons_self) good fun _ from_ => from_.1
     exact ih (siteAct_more laws wf formed).2 held (fun x mem => values x (List.mem_cons_of_mem _ mem)) next
 
 /-- The arrival after an edge a covered arrival takes is covered too, and the steps are those of
@@ -265,7 +266,8 @@ variable {loops : List (OpenLoop src)} {p r : SPt} {a b : ArrivalAt (siteStateSe
 
 /-- A run that begins is in no loop. -/
 theorem begin_ : LoopsKeep prm src f ms derive D [] p a prior :=
-  ⟨fun _ mem => by cases mem, .nil, fun _ mem => by cases mem, fun _ mem => by cases mem, .nil⟩
+  ⟨fun _ mem => (List.not_mem_nil mem).elim, .nil, fun _ mem => (List.not_mem_nil mem).elim,
+    fun _ mem => (List.not_mem_nil mem).elim, .nil⟩
 
 /-- The run leaves the innermost loop. -/
 theorem leave {loop : OpenLoop src} (h : LoopsKeep prm src f ms derive D (loop :: loops) p a prior) :
