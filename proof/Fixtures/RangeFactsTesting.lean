@@ -282,7 +282,7 @@ abbrev pages : StateSetting := { stSetting with rangeCells := some { cells with 
 /-- `let s = &xs.page(0); let t = &xs.page(1); set s^[0] = 3;` and, where
 `again`, `set t^[0] = 9;`, for the runs `first` and `second` of `xs`. Two pages,
 and two segments, have no element in common [OWN-7, REF-4]. -/
-def paired (first second : Capture × Int) (again : Bool) (offset := "zero") :
+def paired (first second : Capture × Int) (again : Bool) (offset := "zero") (initial := "zero") :
     State pages :=
   ((stateAtEntry pages
     { fn := "f", params := [("xs", .arr u64, false)], ctx := {},
@@ -290,7 +290,7 @@ def paired (first second : Capture × Int) (again : Bool) (offset := "zero") :
     [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "three" (u 3) u64, .lit "nine" (u 9) u64,
      .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) first.1 (lit first.2), .declare "s" "s" "rs" "s0",
      .formRange "rt" "tn" "xs" [] (.ref (.arr u64)) second.1 (lit second.2), .declare "t" "t" "rt" "t0",
-     .through "rs" [.index "zero"] (.value "three") "xs1"]).applyAll
+     .through "rs" [.index initial] (.value "three") "xs1"]).applyAll
     (if again then [.through "rt" [.index offset] (.value "nine") "xs2"] else [])
 def readBack : Stated := .rel (eq (.index (deref "s") (lit 0)) (lit 3))
 def stays (first second : Capture × Int) : Bool :=
@@ -307,6 +307,12 @@ def turns (first second : Capture × Int) : Bool :=
 #guard derived (paired (.page "zero", 4) (.page "one", 4) false) readBack
 #guard derived (paired (.segment "zero", 4) (.segment "one", 4) false) readBack
 #guard derived (paired (.all, 9) (.all, 9) false) readBack
+-- The stored element is selected by its relative offset within the run.
+def secondSlot := paired (.interval .contiguous "one" "three" none, 2)
+  (.interval .contiguous "zero" "one" none, 1) false (initial := "one")
+#guard secondSlot.WellFormed
+#guard derived secondSlot (.rel (eq (.index (deref "s") (lit 1)) (lit 3)))
+#guard !derived secondSlot readBack
 #guard stays (.page "zero", 4) (.page "one", 4)
 #guard stays (.segment "zero", 4) (.segment "one", 4)
 #guard stays (.interval .contiguous "zero" "one" none, 1) (.interval .contiguous "one" "three" none, 2)

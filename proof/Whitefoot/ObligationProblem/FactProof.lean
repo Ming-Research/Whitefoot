@@ -4,6 +4,7 @@ public import Whitefoot.ObligationProblem.ModelProof
 public import Whitefoot.ObligationProblem.MeasureProof
 public import Whitefoot.ObligationProblem.SameProof
 public import Whitefoot.StateProof.Values
+public import Whitefoot.StateProof.Header.Written
 
 /-!
 # The facts of a problem hold at an arrival
@@ -728,6 +729,141 @@ theorem Base.count_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
     intro l hl
     cases hl
 
+/-- The materialized run reads a write at the same captured offset. Locations
+restrict which writes are allowed, but do not change the slot numbering. -/
+theorem projected_write {src : RangeSource} {base : Option Place} {parent cap : Option Held}
+    {ty : Option σ.Ty} {idx : String → Option Int} {x : String} {z : Int}
+    {w post sel : Owned} {p : Place} {q : Path} {put : Option Owned}
+    (hz : idx x = some z)
+    (addr : src.address σ idx base parent cap ty (some w) [.index x] = some (p, q))
+    (written : post.at? q = put)
+    (read : src.contents base parent cap (some post) = some sel) :
+    0 ≤ z ∧ ∃ ps, sel = .agg false 0 ps ∧ z.toNat < ps.length ∧ sel.at? [z.toNat] = put := by
+  obtain ⟨b, es, ks, rfl⟩ : ∃ b es ks, cap = some (.range b es ks) := by
+    cases cap with
+    | none => cases read
+    | some c =>
+      cases c with
+      | owned _ => cases read
+      | ref .. => cases read
+      | range b es ks => exact ⟨b, es, ks, rfl⟩
+  obtain ⟨xs, rfl, slots⟩ := HeaderPlaces.contents_slots read
+  change src.elementAddress σ idx base parent (some (.range b es ks)) ty (some w) [.index x] = _ at addr
+  obtain ⟨i, e, r, _, tail, hi, pos, he, hr, _, eq, _, ⟨_, _, walk⟩, _⟩ := element_at addr
+  rw [hz] at hi
+  cases hi
+  simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
+  rw [← walk.1, List.append_nil] at eq
+  subst q
+  obtain ⟨a, ha, ha'⟩ := Option.map_eq_some_iff.1
+    (show es[z.toNat]?.map Sum.inl = some (Sum.inl e) from he)
+  cases ha'
+  obtain ⟨r', hr', hx⟩ := slots z.toNat a ha
+  rw [hr] at hr'
+  cases hr'
+  rw [written] at hx
+  refine ⟨pos, _, rfl, by rw [ofList_length]; exact (List.getElem?_eq_some_iff.1 hx).1, ?_⟩
+  cases put <;> simp only [Owned.at?, get?_ofList, hx]
+
+theorem Base.projection_facts (B : Base E v entry now hist) {J : Interp}
+    (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J)
+    {name ver : String} {src : RangeSource} {ty : σ.Ty}
+    (hn : (⟨name, .val (.projection ver src), ty⟩ : SNode σ) ∈ E.st.nodes)
+    {ls : List Lit} (h : projectionFacts E name ver src ty = .ok ls) : ∀ l ∈ ls, l.holds J := by
+  intro l hl
+  unfold projectionFacts at h
+  split at h <;> try (cases h; cases hl)
+  next nm chosen other tv hv =>
+  split at h <;> try (cases h; cases hl)
+  next nm' old target x y tc hc =>
+  split at h <;> try (cases h; cases hl)
+  next z arr hz _ =>
+  split at h
+  case isFalse => cases h; cases hl
+  next test =>
+  obtain ⟨root, ref, parent, element, same⟩ := test
+  obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 element
+  have ht := B.laws.same_ty _ _ same
+  subst ty
+  obtain ⟨r, hr, h⟩ := bind_ok h
+  obtain ⟨t, ht, h⟩ := bind_ok h
+  obtain ⟨a, ha, h⟩ := bind_ok h
+  obtain ⟨b, hb, h⟩ := bind_ok h
+  obtain ⟨ok, ho, h⟩ := bind_ok h
+  cases pure_ok h
+  rw [List.mem_singleton.1 hl, holds_under]
+  intro good
+  have present := holds_isOne.1 (good _ List.mem_cons_self)
+  obtain ⟨k, _, hk⟩ := endAt_ok ho
+  have R := B.reading hJ (c := []) rfl false
+  rw [R.read hk, ver_mem hJ hr] at present
+  change E.mem v (evalAll σ v E.st) name [.sub z, .sel k] = 1 at present
+  refine eq_holds ?_
+  rw [Affine.eval_var, Affine.eval_var, B.node_read hJ ht hb, B.key_val hJ ha]
+  change E.versMem v (evalAll σ v E.st) r [.sub z] = _
+  rw [Env.mem_ok v _ hr]
+  change E.mem v (evalAll σ v E.st) name [.sub z] = _
+  cases hs : contentValue (evalAll σ v E.st) name with
+  | none =>
+    have absent := congrFun (B.mem_fallback hn hs) [.sub z, .sel k]
+    change E.mem v (evalAll σ v E.st) name [.sub z, .sel k] = 0 at absent
+    rw [absent] at present
+    contradiction
+  | some sel =>
+    have seen := B.mem_content hn hs
+    dsimp only at seen
+    rw [seen] at present ⊢
+    have read := B.content hn hs
+    simp only [nodeContent] at read
+    obtain ⟨sel', read, eq⟩ := rel_map_some read
+    cases eq
+    cases postEq : contentValue (evalAll σ v E.st) ver with
+    | none =>
+      rw [postEq] at read
+      cases cap : contentIn (evalAll σ v E.st) src.ref with
+      | none => rw [cap] at read; cases read
+      | some c => cases c <;> rw [cap] at read <;> cases read
+    | some post =>
+      rw [postEq] at read
+      obtain ⟨mv, rfl⟩ := node?_mem hv
+      obtain ⟨mc, rfl⟩ := node?_mem hc
+      have hpost : contentIn (evalAll σ v E.st) chosen = some (.owned post) := B.ver_content mv postEq
+      have write := B.ver_content mc (Growing.contentValue_of hpost)
+      simp only [nodeContent] at write
+      obtain ⟨_, write⟩ := of_ite_some write
+      obtain ⟨w, _, write⟩ := rel_bind_some write
+      obtain ⟨⟨p, q⟩, addr, write⟩ := rel_bind_some write
+      have written : post.at? q = contentValue (evalAll σ v E.st) y := by
+        cases q with
+        | nil =>
+          have hc' : contentIn (evalAll σ v E.st) y = some (.owned post) := write
+          exact (Growing.contentValue_of hc').symm
+        | cons i rest =>
+          obtain ⟨post', set, eq⟩ := rel_map_some (show
+            (w.writeAt (i :: rest) (contentValue (evalAll σ v E.st) y)).map Held.owned = some (.owned post) from write)
+          cases eq
+          exact (setAt_reads _ _ _ _ _ (writeAt_some set).2).1
+      have sameSrc : src = {target with locs := src.locs} := by
+        cases src
+        cases target
+        simp only at root ref parent
+        subst_vars
+        rfl
+      rw [sameSrc] at read
+      have ix := Growing.LitIn.index B.wf v (Growing.litIndex_in E.st) _ _ hz
+      obtain ⟨pos, ps, rfl, bound, part⟩ := projected_write ix addr written read
+      obtain ⟨hel, _, _, slots⟩ := B.laws.projection_slots arr el he
+      have slot := slots ps z
+      rw [if_pos ⟨pos, bound⟩] at slot
+      obtain ⟨i, hi, path⟩ := Option.map_eq_some_iff.1 slot
+      simp only [leaf, partStep, ObservationStep.part, hel, hi, path, part] at present ⊢
+      cases hy : contentValue (evalAll σ v E.st) y with
+      | none => simp [hy] at present
+      | some val =>
+        obtain ⟨m, hm, rfl⟩ := node_of_content (Growing.contentValue_some hy)
+        rw [B.mem_content hm hy]
+        rfl
+
 /-- What a node's definition says of its integers holds. -/
 theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
     (hn : n ∈ E.st.nodes) {ls : List Lit} (h : nodeFacts E n = .ok ls) : ∀ l ∈ ls, l.holds J := by
@@ -805,6 +941,7 @@ theorem Base.node_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     · cases h
       intro l hl
       cases hl
+  · exact B.projection_facts hJ hn h
   · exact B.count_facts hJ hn h
   · exact B.count_facts hJ hn h
   · cases h

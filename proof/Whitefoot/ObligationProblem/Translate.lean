@@ -2721,6 +2721,29 @@ def countFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       return [.eq (Affine.var a - Affine.var b)]
   | none => .ok []
 
+/-- A whole-element assignment observed through the capture used to
+write it. Its locations constrain the write, not the order of the run. -/
+def projectionFacts (E : Env σ) (name ver : String) (src : RangeSource) (ty : σ.Ty) : Tr σ (List Lit) :=
+  match E.st.node? ver with
+  | some ⟨_, .ver (.cond [] none chosen _), _⟩ =>
+    match E.st.node? chosen with
+    | some ⟨_, .ver (.slots _ target [.index x] (.value y)), _⟩ =>
+      match E.st.litIndex x, (E.st.tyOf src.ref).bind σ.referent with
+      | some z, some arr =>
+        if src.root = target.root ∧ src.ref = target.ref ∧ src.projection = target.projection ∧
+            (σ.element arr).isSome = true ∧ σ.sameTy ty (σ.projectionTy arr) = true then do
+          let r ← E.ver (.node name)
+          let t ← E.ver (.node y)
+          let p := [Der.Step.sub (Affine.ofConst z)]
+          let a ← E.key (.read r p)
+          let b ← E.key (.read t [])
+          let ok ← E.endAt {} r p .present
+          return [under [isOne ok] (.eq (Affine.var a - Affine.var b))]
+        else .ok []
+      | _, _ => .ok []
+    | _ => .ok []
+  | _ => .ok []
+
 /-- What a node's definition says of its integers with no version written: a
 literal's value, a measure's, the tag of a construction, and an element
 count's. -/
@@ -2744,6 +2767,7 @@ def nodeFacts (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
       let a ← E.endAt {} v [] .tag
       return [.eq (Affine.var a - Affine.ofConst (tag : Int))]
     else .ok []
+  | .val (.projection ver src) => projectionFacts E n.name ver src n.ty
   | .val (.extent _) | .val (.guarded _ (some _)) => countFacts E n
   | _ => .ok []
 
