@@ -476,6 +476,64 @@ theorem Initial.of_process {i : Input R} {d : Reading R} {b : Body R.BodyTy}
     obtain rfl := Option.some.inj (eq.symm.trans found)
     exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys⟩
 
+/-- Restrict the two total typing witnesses to the storage actually
+present at invocation. The code points and all other readings are unchanged. -/
+def withDeclarations (ct : String → R.BodyTy) (ot : Nat → R.BodyTy) : Reading R :=
+  { d with nodes := { d.nodes with
+      caller := fun x => if x ∈ i.start.caller.map Prod.fst then some (ct x) else none
+      object := fun k => i.start.objects[k]?.map fun _ => ot k } }
+
+/-- Choose the storage tables once, before using the reading for the
+execution. The caller and object domains are exact even when no argument
+refers to them. No uniqueness of the typing witnesses is needed. -/
+theorem initialReading {i : Input R} {d : Reading R} {b : Body R.BodyTy}
+    {inputs : R.BodyTy}
+    (program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true)
+    (names : namesFormed (R.bodies i.src) = true)
+    (entry : d.nodes (Code.entry i.code) = some (0, 0))
+    (cells : LawfulCells (R.cells i.src))
+    (found : (R.bodies i.src)[0]? = some b) (nonempty : 0 < b.nodes.length)
+    (shape : EntryBindings.processParams inputs b.params)
+    (modes : ∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) :
+    ∃ ct ot,
+      let read := i.withDeclarations d ct ot
+      StartTyped (R.cells i.src) (R.bodies i.src)[0]?
+        ((R.bodies i.src).constants (Code.consts (R.code i.src))) i.start ct ot ∧
+      StatesMeet (σ := R.setting i.src) (R.ownType i.src)
+        (R.history i.src (R.startOf i.src i.start).trace) (R.startOf i.src i.start).store i.start ot ∧
+      i.Initial read ∧
+      (∀ x t, read.nodes.caller x = some t ↔ (∃ v, (x, v) ∈ i.start.caller) ∧ ct x = t) ∧
+      (∀ k t, read.nodes.object k = some t ↔ (∃ o, i.start.objects[k]? = some o) ∧ ot k = t) := by
+  obtain ⟨ct, ot, typed, meets⟩ := i.base.entry.2.typed
+  let read := i.withDeclarations d ct ot
+  have caller : ∀ x t, read.nodes.caller x = some t ↔
+      (∃ v, (x, v) ∈ i.start.caller) ∧ ct x = t := by
+    intro x t
+    have present : x ∈ i.start.caller.map Prod.fst ↔ ∃ v, (x, v) ∈ i.start.caller := by
+      constructor
+      · intro mem
+        obtain ⟨⟨y, v⟩, hv, eq⟩ := List.mem_map.mp mem
+        change y = x at eq
+        subst y
+        exact ⟨v, hv⟩
+      · rintro ⟨v, hv⟩
+        exact List.mem_map.mpr ⟨(x, v), hv, rfl⟩
+    rw [← present]
+    change (if x ∈ i.start.caller.map Prod.fst then some (ct x) else none) = some t ↔ _
+    by_cases mem : x ∈ i.start.caller.map Prod.fst <;> simp [mem]
+  have objects : ∀ k t, read.nodes.object k = some t ↔
+      (∃ o, i.start.objects[k]? = some o) ∧ ot k = t := by
+    intro k t
+    change (i.start.objects[k]?.map fun _ => ot k) = some t ↔ _
+    cases i.start.objects[k]? <;> simp
+  refine ⟨ct, ot, typed, meets, ?_, caller, objects⟩
+  exact Initial.of_process (d := read) program names entry cells found nonempty shape modes
+    (fun x t hit => ((caller x t).mp hit).1) typed meets
+    (fun x v mem => (caller x _).mpr ⟨⟨v, mem⟩, rfl⟩)
+    (fun k o hit => (objects k _).mpr ⟨⟨o, hit⟩, rfl⟩)
+
+#print axioms initialReading
+
 open InOrder.Numbering
 
 theorem Initial.checks {i : Input R} {d : Reading R} (h : i.Initial d)
