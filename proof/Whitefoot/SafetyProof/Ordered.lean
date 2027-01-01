@@ -72,7 +72,6 @@ structure Reading (R : Reader) where
   errTag : Nat
   types : SourceTypes R.BodyTy
   launch : LaunchReading SourcePt R.OverlapPlace R.BodyTy
-  entry : EntryCall R.BodyTy
   states : SourcePt → OverlapAt R.BodyTy
 
 variable {R : Reader}
@@ -96,6 +95,22 @@ abbrev code := R.started i.src i.start i.base.entry.2.formed
 abbrev view := d.witness.launchReading i.src
 abbrev real := d.witness.realized i.src i.env i.start i.base.entry.2.formed
 abbrev calls := d.witness.realization i.src
+
+/-- Read the invocation from the same function table and node state as
+the call induction. Static.processNode supplies the successful lookup. -/
+def invocationCall : EntryCall R.BodyTy :=
+  let name := d.views.name 0
+  let args := ((R.functions i.src).fn? name).map fun f => selfArgs f.boundary
+  CallProof.invocationCall name (args.getD []) ((i.calls d).states name (d.views.node 0 0)).tc
+
+theorem invocationCall_eq {f : Fn R.BodyTy R.Clause}
+    (found : (R.functions i.src).fn? (d.views.name 0) = some f) :
+    i.invocationCall d = CallProof.processCall (d.views.name 0) f.boundary
+      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc := by
+  unfold invocationCall
+  dsimp only
+  rw [found]
+  rfl
 
 def reading : RunReading SourcePt R.OverlapPlace R.BodyTy :=
   ⟨R.views i.src, d.states, d.launch.loc, d.callVal, d.targets⟩
@@ -145,17 +160,17 @@ structure Answers (read : Event → Store) (m : Event) : Prop where
 
 abbrev AtTurn (ms : Nat → Event) (n : Nat) :=
   letI := R.bodyTypes i.src
-  CallProof.CallsAt (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env d.entry
+  CallProof.CallsAt (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env (i.invocationCall d)
     (R.cells i.src) (R.answers i.src) d.nodes.node d.ownVal ms n
 
 abbrev Arriving (ms : Nat → Event) (n : Nat) :=
   letI := R.bodyTypes i.src
-  CallProof.CallArrival (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env d.entry
+  CallProof.CallArrival (R.functions i.src) i.code (i.calls d) (R.judges i.src) (i.reading d) i.env (i.invocationCall d)
     (R.cells i.src) (R.answers i.src) d.nodes.node d.ownVal ms n
 
 abbrev Basis :=
   letI := R.bodyTypes i.src
-  CallProof.CallBasis (R.functions i.src) i.code (i.calls d) d.entry (R.cells i.src) (R.answers i.src)
+  CallProof.CallBasis (R.functions i.src) i.code (i.calls d) (i.invocationCall d) (R.cells i.src) (R.answers i.src)
     d.views d.nodes.node d.ownVal
 
 /-- Use each machine's own renaming, including on the other side of a
@@ -214,7 +229,7 @@ structure MemberTurn (read : Event → Store) (ms : Nat → Event) (n : Nat) : P
         RowApartOn (ParamKept (ms n) b.boundary) b.boundary (R.nodeStates i.src fn j) v (read (ms n)) f.readAct
   paths : i.MemberCalls d read ms n
   selected : letI := R.bodyTypes i.src;
-    EntryCallKeptAt i.code i.env (R.functions i.src) (i.calls d) d.entry ms n
+    EntryCallKeptAt i.code i.env (R.functions i.src) (i.calls d) (i.invocationCall d) ms n
   judged : letI := R.bodyTypes i.src;
     CallsJudgedTrulyAt i.code i.env (R.functions i.src) (i.calls d) (ms n)
   ranges : letI := R.bodyTypes i.src;

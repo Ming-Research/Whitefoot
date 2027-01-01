@@ -85,10 +85,7 @@ def ProcessReading : Prop :=
   ∃ b inputs, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length ∧
     EntryBindings.processParams inputs b.params ∧
     (∀ sig, R.entrySig i.src = some sig → EntryBindings.sameModes sig.params b.params) ∧
-    d.nodes (Code.entry i.code) = some (0, 0) ∧
-    ∀ f, (R.functions i.src).fn? (d.views.name 0) = some f →
-    d.entry = CallProof.processCall (d.views.name 0) f.boundary
-      ((i.calls d).states (d.views.name 0) (d.views.node 0 0)).tc
+    d.nodes (Code.entry i.code) = some (0, 0)
 
 structure Static : Prop where
   views : letI := R.bodyTypes i.src;
@@ -134,7 +131,7 @@ theorem Static.processNode (s : i.Static d) :
       (d.views.name 0) view.entry f view ∧
       d.views.node 0 0 = view.entry ∧ view.entry < view.nodes.length := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, _, first, positive, _, _, entry, _⟩ := s.process
+  obtain ⟨b, _, first, positive, _, _, entry⟩ := s.process
   have clauses := ViewsProof.clauses s.views.agree.program
   obtain ⟨f, view, fn, body, bound⟩ := ViewsProof.view_exists clauses.functions clauses.numbered
     first (List.getElem?_eq_getElem positive)
@@ -153,9 +150,9 @@ theorem Static.processNode (s : i.Static d) :
 
 theorem Static.made (s : i.Static d) :
     letI := R.bodyTypes i.src
-    EntryCallMade i.code (R.functions i.src) (i.calls d) d.entry := by
+    EntryCallMade i.code (R.functions i.src) (i.calls d) (i.invocationCall d) := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, first, _, shape, modes, _, call⟩ := s.process
+  obtain ⟨b, inputs, first, _, shape, modes, _⟩ := s.process
   obtain ⟨f, view, node, same, _⟩ := s.processNode
   have sig := ViewsProof.functionsAll_at (ViewsProof.clauses s.views.agree.program).signatures
     first node.fn
@@ -183,7 +180,7 @@ theorem Static.made (s : i.Static d) :
   obtain ⟨decl, named, received, _⟩ := i.base.entry.1
   obtain ⟨ct, ot, typed, _⟩ := i.base.entry.2.typed
   rw [first] at typed
-  rw [call f node.fn, same]
+  rw [i.invocationCall_eq d node.fn, same]
   apply CallProof.process_made node owned row
   intro x h mem
   exact (EntryBindings.process_support shape (modes decl named) received typed mem).1
@@ -196,7 +193,7 @@ theorem Static.invocation (s : i.Static d) :
     ∃ (f : Fn R.BodyTy R.Clause) (view : BodyView R.BodyTy),
       AtNode (R.functions i.src) (i.calls d) (Code.entry i.code : SourcePt)
         (d.views.name 0) view.entry f view ∧ view.entry < view.nodes.length ∧
-      d.entry.Made f.boundary ((i.calls d).states (d.views.name 0) view.entry)
+      (i.invocationCall d).Made f.boundary ((i.calls d).states (d.views.name 0) view.entry)
         ((i.calls d).val (Machine.start i.code) (startFrame i.code))
         (Machine.start i.code : Machine SourcePt).store (startFrame (P := SourcePt) i.code).act := by
   letI := R.bodyTypes i.src
@@ -232,7 +229,7 @@ theorem Static.initialCreations (s : i.Static d) (initial : i.Initial d)
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src
-  exact prefixCallBasis d.witness i.base i.accepts d.entry s.nodes s.structural s.members
+  exact prefixCallBasis d.witness i.base i.accepts (i.invocationCall d) s.nodes s.structural s.members
     s.views.agree s.views.constArgs s.paths s.lawful s.written s.made s.opens s.unkeyed s.runs s.listed
 
 theorem Static.siteInputs (s : i.Static d)
@@ -345,7 +342,7 @@ structure Members : Prop where
   /-- No step leads to the start, so `Static.places` says nothing there. -/
   startRows : RowsStayLocalIn i.code i.env (Machine.start i.code : Event)
   mixed : letI := R.bodyTypes i.src;
-          i.AtCut d (CallProof.MixedReads (R.functions i.src) i.code i.env (i.calls d) (R.judges i.src) (i.view d) d.entry)
+          i.AtCut d (CallProof.MixedReads (R.functions i.src) i.code i.env (i.calls d) (R.judges i.src) (i.view d) (i.invocationCall d))
   other : letI := R.bodyTypes i.src;
           i.AtCut d (CallProof.LayerStep false (R.functions i.src) i.code i.env (i.calls d) (i.view d))
   calls : letI := R.bodyTypes i.src;
@@ -770,7 +767,7 @@ theorem Input.EntryLayout.initial {R : Reader} {i : Input R} {d : Reading R}
     (layout : i.EntryLayout) (s : i.Static (i.startReading d)) :
     i.Initial (i.startReading d) := by
   letI := R.bodyTypes i.src
-  obtain ⟨b, inputs, first, positive, shape, modes, entry, _⟩ := s.process
+  obtain ⟨b, inputs, first, positive, shape, modes, entry⟩ := s.process
   have cells := s.lawful ((i.startReading d).views.name 0) ((i.startReading d).views.node 0 0)
   rw [s.views.agree.cells] at cells
   obtain ⟨_, _, _, _, initial, _⟩ := Input.initialReading (i := i) (d := d)
