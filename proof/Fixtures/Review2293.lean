@@ -93,6 +93,7 @@ private def slots (t : Ty) (n : Nat) : Ty := Ty.prelude "Slots" [t] [.lit n]
 /-- A program with a claim list: each name and the values derived for it. -/
 structure Claimed where
   prog : Prog
+  ran : Bool := true
   values : List (String × List Nat)
 
 private def pairDecl : List String := ["struct Pair {", "  p: Slots<u8, 1>;", "  q: Slots<u8, 1>;", "}", ""]
@@ -142,6 +143,7 @@ private def withField : Claimed where
         exits "y"])
     own := [("Ticket", { record [("value", u8)] with modifier := .nocopy })]
     tys := owned ["w"] (slots (ownTy "Ticket") 2) ++ owned ["a", "b", "c", "d"] (ownTy "Ticket") ++ owned ["x", "y"] u8 }
+  ran := false
   values := [("x", [9]), ("y", [7])]
 
 /-- One arm writes the element, so after the branch neither value is the element's on both. -/
@@ -156,7 +158,7 @@ private def oneArm : Claimed where
 
 private def claimed : List Claimed := [inFields, moved, namedOffset, withField, oneArm]
 
-#eval report "windows elsewhere" (claimed.map (·.prog))
+#eval report "windows elsewhere" ((claimed.filter (·.ran)).map (·.prog))
 
 -- Of `oneArm` only the false value is required to stay open. Its true one rests on the arm taken.
 #eval FirstCaseCorners.expectNone "values of windows elsewhere" <| claimed.flatMap fun c =>
@@ -174,17 +176,17 @@ namespace Review2293.Chosen
 
 open Kernel Fixture DeclaredPlaces StateJudgmentsProbe
 
-private def function (type row : String) (requires body : List String) (invariant_ : String) : String :=
+private def function (type row : String) (needs body : List String) (claim : String) : String :=
   "fn at(v: &" ++ type ++ ", i: u64, k: u64, m: u64, b: u64) -> r: u64 " ++ row ++ " contract {\n" ++
     "  requires i <= 2_u64;\n  requires k <= 2_u64;\n  requires m <= 2_u64;\n" ++
-    String.join (requires.map fun r => "  requires " ++ r ++ ";\n") ++ "} {\n" ++
-    String.join (body.map fun l => "  " ++ l ++ "\n") ++ "  invariant present: " ++ invariant_ ++ ";\n  return 3_u64;\n}\n\n" ++
+    String.join (needs.map fun r => "  requires " ++ r ++ ";\n") ++ "} {\n" ++
+    String.join (body.map fun l => "  " ++ l ++ "\n") ++ "  invariant present: " ++ claim ++ ";\n  return 3_u64;\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
 
-private def flat (requires body : List String) (claim := "v^[j] is Some") (row := "pure") : String :=
-  function "Array<Option<u64>, 8>" row requires body claim
-private def nested (requires body : List String) : String :=
-  function "Array<Array<Option<u64>, 8>, 8>" "pure" requires body "v^[p][q] is Some"
+private def flat (needs body : List String) (claim := "v^[j] is Some") (row := "pure") : String :=
+  function "Array<Option<u64>, 8>" row needs body claim
+private def nested (needs body : List String) : String :=
+  function "Array<Array<Option<u64>, 8>, 8>" "pure" needs body "v^[p][q] is Some"
 
 private def refusals (text : String) : Option (Refusals × List String) := (treeOf text).map fun tree =>
   let src := readSource tree

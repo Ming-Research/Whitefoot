@@ -1,0 +1,32 @@
+name: Compare the tests of W2293 with the compiler
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the compiler
+        run: |
+          set -euo pipefail
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          perl .github/run-check.pl compiler/build cargo build \
+            --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Check each input
+        run: |
+          set -uo pipefail
+          git rev-parse HEAD
+          uname -a
+          rustc --version
+          for source in .github/tmp-review-2293/*.wf; do
+            status=0
+            said=$(timeout 60 compiler/target/gate/whitefootc --check "$source" 2>&1) || status=$?
+            name=$(awk -F '\t' -v n="$(basename "$source" .wf)" '$1 == n { print $2 }' .github/tmp-review-2293/names.tsv)
+            printf 'RESULT %s [%s] blob %s exit %s\n' "$(basename "$source")" "$name" "$(git hash-object "$source")" "$status"
+            printf '%s\n' "$said" | head -12 | sed 's/^/    /'
+          done

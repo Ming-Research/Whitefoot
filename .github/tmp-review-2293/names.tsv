@@ -1,0 +1,34 @@
+00	fields x == 7_u8
+01	fields y == 9_u8
+02	fields x == 9_u8
+03	fields y == 7_u8
+04	moved
+05	named offset
+06	one arm false
+07	field
+08	script both ends
+09	script front between
+10	script wrap
+11	script front writes
+12	script between takes
+13	script emptied front
+14	script emptied back
+15	script two writes
+16	chosen three
+17	chosen three no m
+18	chosen three no k
+19	chosen twice
+20	chosen twice no k
+21	chosen bounds
+22	chosen one bound
+23	chosen None
+24	chosen together
+25	chosen apart
+26	chosen together one
+27	chosen written
+28	chosen maybe written
+29	look &v[s.k]
+30	look &v[s.token.number]
+31	look &v[s.lo..s.hi][s.lo..s.hi][s.k]
+32	look &s.cells[0_u64..3_u64][s.k]
+33	look &s.cells[s.k]

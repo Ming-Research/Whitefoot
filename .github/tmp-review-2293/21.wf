@@ -1,0 +1,16 @@
+fn at(v: &Array<Option<u64>, 8>, i: u64, k: u64, m: u64, b: u64) -> r: u64 pure contract {
+  requires i <= 2_u64;
+  requires k <= 2_u64;
+  requires m <= 2_u64;
+  requires m <= k;
+  requires k <= m;
+  requires v^[k] is Some;
+} {
+  let j = m;
+  invariant present: v^[j] is Some;
+  return 3_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

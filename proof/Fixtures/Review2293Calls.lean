@@ -1,5 +1,6 @@
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.ProgramCalls
+import Fixtures.ReadBodyRows
 
 /-!
 # Borrowed elements and runs beside moves, read from the source [GRAM-13, REF-4, EFF-5]
@@ -36,17 +37,10 @@ private def kept : List (String × String) := [
     if judged source == some (true, true, true, 0, 0, 0) then none else some s!"{what}: {repr (judged source)}"
   unless wrong.isEmpty do throw (IO.userError ("\n".intercalate wrong))
 
-/-- The run lies in the record whose part moves. The move ends the whole record [WIN-3], and
-with it the run [REF-2]. -/
-private def ownCells (borrow : String) : String :=
-  ((text s!"look(at: {borrow}, token: move s.token)").replace "  token: Token;\n}" "  token: Token;\n  cells: Array<u64, 3>;\n}").replace
-    "token: move t)" "token: move t, cells: v)"
-
 #eval show IO Unit from do
-  for borrow in ["&s.cells[s.lo..s.hi][s.k]", "&s.cells[0_u64..3_u64][1_u64]"] do
-    let some (_, used, _, _, unformed, stopped) := judged (ownCells borrow)
-      | throw (IO.userError s!"{borrow}: no source")
-    if used && unformed == 0 && stopped == 0 then throw (IO.userError s!"{borrow}: accepted")
+  for call in ["look(at: &v[0_u64..3_u64][0_u64..3_u64][1_u64], token: move t2)", "look(at: &v[0_u64..3_u64][1_u64], token: move t2)",
+      "peek(run: &v[0_u64..3_u64][0_u64..3_u64][0_u64..1_u64], token: move t2)"] do
+    IO.println s!"BASELINE {call}: {repr (judged ((text call).replace "  let x = " "  let t2 = Token(number: 6_u64, mark: 4_u64);\n  let x = "))}"
 
 end Review2293.Runs
 
@@ -105,3 +99,40 @@ private def cases : List (String × SourceProgram × List String) := [
   else [s!"{what}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr (unreadIn src)}"]
 
 end Kernel.ReadProgram.Fixtures.Review2293
+
+namespace Review2293.Owners
+
+open Kernel Kernel.ReadBodies Kernel.ReadBodies.Fixtures
+open Kernel.Modules.Fixtures.Forms (headText mainText)
+
+local instance : DecidableEq Ty := Ty.decEq
+
+/-- The rules the ownership check refuses a body by. Every bound holds and no two offsets are
+told apart. -/
+private def rulesOf (body : String) : List String :=
+  let text := "nocopy struct Token { number: u64; } " ++
+    "nocopy struct Slot { k: u64; cells: Array<u64, 3>; token: Token; } " ++
+    "fn look(at: &u64, token: Token) -> made: u64 reads(at) { return at^; } " ++
+    "fn peek(run: &[u64], token: Token) -> made: u64 reads(run) { return run^.len; } " ++
+    "fn f(v: Array<u64, 3>, s: Slot) -> result: unit pure { " ++ body ++ " return unit; }"
+  match inputsFrom (headText ++ text ++ mainText) with
+  | none => ["no program"]
+  | some inp => match readBodies inp with
+    | .error us => [showUnread us]
+    | .ok r =>
+      let holds : Query Ty → Bool := fun q => match q with
+        | .apart .. | .ne .. => false
+        | _ => true
+      ((checkOwnership inp.tc (fun _ _ => holds) r.prog).map (·.rule)).eraseDups
+
+-- A move of a part ends the whole record [WIN-3], so a run of its own array has nothing left
+-- to refer to [REF-2]. The run of another array passes the same move.
+#eval show IO Unit from do
+  for (borrow, allowed) in [("look(at: &v[0_u64..3_u64][s.k]", true), ("look(at: &s.cells[0_u64..3_u64][s.k]", false),
+      ("look(at: &s.cells[0_u64..3_u64][1_u64]", false), ("peek(run: &v[0_u64..3_u64][0_u64..s.k]", true),
+      ("peek(run: &s.cells[0_u64..3_u64][1_u64..1_u64]", false)] do
+    let found := rulesOf s!"let x = {borrow}, token: move s.token);"
+    let good := if allowed then found == [] else !found.isEmpty && found.all fun r => r == "REF-2" || r == "OWN-17"
+    unless good do throw (IO.userError s!"{borrow}: {found}")
+
+end Review2293.Owners
