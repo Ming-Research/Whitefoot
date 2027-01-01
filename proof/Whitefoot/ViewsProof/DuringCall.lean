@@ -314,6 +314,51 @@ theorem separatedBefore_reached {pr' : Query T → Bool}
     (q := q.take (min a.steps.length q.steps.length)) (p' := a'.take (min a.steps.length q.steps.length))
     (q' := q'.take (min a.steps.length q.steps.length)) ra rq (ha.take _) (hq.take _) h.2 apart⟩
 
+theorem judgeLoc_reached {pr' : Query T → Bool}
+    (below : ∀ as bs base same, judgeSteps tc pr' base as bs same = judgeSteps tc pr base as bs same)
+    {l r : Loc T} (hj : judgeLoc tc pr l r = .disjoint)
+    (apart : ApartAnswered tc pr l r →
+      pr' (.apart (comparedPaths l.duringCall r.duringCall).1 (comparedPaths l.duringCall r.duringCall).2) = true) :
+    judgeLoc tc pr' l.duringCall r.duringCall = .disjoint := by
+  cases l with
+  | path p =>
+    cases r with
+    | path q =>
+      show judge tc _ p.duringCall q.duringCall = .disjoint
+      exact judge_reached below (p := p) (q := q) rfl rfl (.inr rfl) (.inr rfl) hj fun d n a => apart ⟨d, n, a⟩
+    | cover b u s' _ =>
+      have sep : separatedBefore tc pr b p = true := by
+        by_cases h : separatedBefore tc pr b p = true
+        · exact h
+        · simp [judgeLoc, h] at hj
+      exact ite_eq_left (separatedBefore_reached below (a := b) (q := p) (a' := b) (q' := p.duringCall)
+        rfl rfl (.inl rfl) (.inr rfl) sep
+        fun d n a => apart ⟨d, n, a⟩)
+  | cover a t s _ =>
+    cases r with
+    | path q =>
+      have sep : separatedBefore tc pr a q = true := by
+        by_cases h : separatedBefore tc pr a q = true
+        · exact h
+        · simp [judgeLoc, h] at hj
+      exact ite_eq_left (separatedBefore_reached below (a := a) (q := q) (a' := a) (q' := q.duringCall)
+        rfl rfl (.inl rfl) (.inr rfl) sep
+        fun d n a => apart ⟨d, n, a⟩)
+    | cover b u s' _ =>
+      by_cases eq : t = u
+      · subst u
+        simp only [judgeLoc, beq_self_eq_true, ite_true] at hj
+        simp only [Loc.duringCall, judgeLoc, beq_self_eq_true, ite_true, below]
+        exact judgeSteps_reached (.inr rfl) (.inr rfl) hj
+      · have ne : ¬(t == u) = true := fun h => eq (beq_iff_eq.mp h)
+        have sep : separatedBefore tc pr a b = true := by
+          by_cases h : separatedBefore tc pr a b = true
+          · exact h
+          · simp [judgeLoc, eq, h] at hj
+        exact (ite_eq_right ne).trans (ite_eq_left (separatedBefore_reached below (a := a) (q := b) (a' := a)
+          (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep
+          fun d n a => apart ⟨d, n, a⟩))
+
 /-- OWN-7 for two locations as the calls that name them reach them: where the
 judgment separates the two at a state whose answers are true, what they select
 with a last `next` as `free` and a last `last` as `filled` is apart outside frozen values, the base
@@ -342,44 +387,94 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
       rw [a] at h
       exact answers q a h
   refine locationsApart (RowComparison.Facts.sameStore cells held (fun q yes => Query.answer_of_holds (truly q yes))).rows ?_ hl hr tl tr hx hy
-  cases l with
-  | path p =>
-    cases r with
-    | path q =>
-      show judge tc _ p.duringCall q.duringCall = .disjoint
-      exact judge_reached answersAt_steps (p := p) (q := q) rfl rfl (.inr rfl) (.inr rfl) hj fun d n a => apart ⟨d, n, a⟩
-    | cover b u s' _ =>
-      have sep : separatedBefore tc pr b p = true := by
-        by_cases h : separatedBefore tc pr b p = true
-        · exact h
-        · simp [judgeLoc, h] at hj
-      exact ite_eq_left (separatedBefore_reached answersAt_steps (a := b) (q := p) (a' := b) (q' := p.duringCall)
-        rfl rfl (.inl rfl) (.inr rfl) sep
-        fun d n a => apart ⟨d, n, a⟩)
-  | cover a t s _ =>
-    cases r with
-    | path q =>
-      have sep : separatedBefore tc pr a q = true := by
-        by_cases h : separatedBefore tc pr a q = true
-        · exact h
-        · simp [judgeLoc, h] at hj
-      exact ite_eq_left (separatedBefore_reached answersAt_steps (a := a) (q := q) (a' := a) (q' := q.duringCall)
-        rfl rfl (.inl rfl) (.inr rfl) sep
-        fun d n a => apart ⟨d, n, a⟩)
-    | cover b u s' _ =>
-      by_cases eq : t = u
-      · subst u
-        simp only [judgeLoc, beq_self_eq_true, ite_true] at hj
-        simp only [Loc.duringCall, judgeLoc, beq_self_eq_true, ite_true, answersAt_steps]
-        exact judgeSteps_reached (.inr rfl) (.inr rfl) hj
-      · have ne : ¬(t == u) = true := fun h => eq (beq_iff_eq.mp h)
-        have sep : separatedBefore tc pr a b = true := by
-          by_cases h : separatedBefore tc pr a b = true
-          · exact h
-          · simp [judgeLoc, eq, h] at hj
-        exact (ite_eq_right ne).trans (ite_eq_left (separatedBefore_reached answersAt_steps (a := a) (q := b) (a' := a)
-          (q' := b) rfl rfl (.inl rfl) (.inl rfl) sep
-          fun d n a => apart ⟨d, n, a⟩))
+  exact judgeLoc_reached answersAt_steps hj apart
+
+open RowComparison Joins
+
+/-- Each side of a comparison with a standing selection has an actual
+selection at its known prefix, even for an empty range or a frozen target. -/
+private theorem selected_at_cut {p : RPlace T} {x : Sel} (h : Cut tc val st act p x) :
+    ∃ u, concretize tc val st act p = some u := by
+  have enc := h.facts.2.1
+  cases hit : concretize tc val st act p with
+  | some u => exact ⟨u, rfl⟩
+  | none =>
+    rw [hit] at enc
+    have impossible : ∀ q, Covered st none q → False := by
+      rintro q (⟨_, mem, _⟩ | ⟨_, mem, _⟩)
+      · exact ov_cell_none mem
+      · exact ov_reach_none mem
+    exfalso
+    cases x with
+    | one q => exact impossible q (enc.1 q (List.mem_singleton.mpr rfl))
+    | elems b es =>
+      rcases enc.2 b rfl with h | ⟨_, eq⟩
+      · exact impossible b h
+      · cases eq
+
+/-- Retain exactly the separation answers that also protect the two
+walks. A cover's selected places inherit clearance from its known prefix. -/
+theorem launchComparison (cells : LawfulCells tc)
+    (answers : ∀ q : Query T, q.isApart = false → pr q = true → q.holds tc val st act = true)
+    (held : heldWellFormed st act = true) {l r : Loc T} (hj : judgeLoc tc pr l r = .disjoint)
+    (apart : ApartAnswered tc pr l r → LaunchApart tc val st act (comparedPaths l.duringCall r.duringCall))
+    {targets : Nat × String → Option Sel} {x y : Sel}
+    (hl : l.duringCall.heldAt tc val st act targets = true) (hr : r.duringCall.heldAt tc val st act targets = true)
+    (tl : l.duringCall.targetHeld tc val st act targets = true)
+    (tr : r.duringCall.targetHeld tc val st act targets = true)
+    (hx : l.duringCall.select tc val st act targets = some x)
+    (hy : r.duringCall.select tc val st act targets = some y) :
+    ∃ test, RowFacts tc test val st st act ∧ RowsClear tc test val st act ∧
+      judgeLoc tc test l.duringCall r.duringCall = .disjoint := by
+  classical
+  let ready := fun p : RPlace T => ∃ u, concretize tc val st act p = some u
+  let checked := fun p q => LaunchApart tc val st act (p, q) ∧ ready p ∧ ready q
+  let test : Query T → Bool := fun
+    | .apart p q => decide (checked p q)
+    | q => pr q
+  have trueAnswer : ∀ q, test q = true → q.holds tc val st act = true := by
+    intro q yes
+    cases q with
+    | apart p q =>
+      have ok : checked p q := of_decide_eq_true yes
+      exact ok.1.1
+    | _ => exact answers _ rfl yes
+  refine ⟨test, (Facts.sameStore cells held (fun q yes => Query.answer_of_holds (trueAnswer q yes))).rows, ?_, ?_⟩
+  · intro p q k z y yes hit _ under
+    obtain ⟨u, eu⟩ := selected_at_cut under
+    have enc := under.facts.2.1.outside
+    rw [eu] at enc
+    refine clears_under ?_ enc
+    rcases yes with yes | yes
+    · have ok : checked p q := of_decide_eq_true yes
+      obtain ⟨v, ev⟩ := ok.2.1
+      exact (ok.1.2 v u ev eu).1 k z hit
+    · have ok : checked q p := of_decide_eq_true yes
+      obtain ⟨v, ev⟩ := ok.2.2
+      exact (ok.1.2 u v eu ev).2 k z hit
+  · have eq : noApart test = noApart pr := by
+      funext q
+      cases q <;> rfl
+    have below : ∀ as bs base same, judgeSteps tc test base as bs same = judgeSteps tc pr base as bs same := by
+      intro as bs base same
+      rw [← noApart_steps (pr := test), eq, noApart_steps]
+    have present {a : Loc T} {z : Sel} (ha : a.heldAt tc val st act targets = true)
+        (ta : a.targetHeld tc val st act targets = true) (hz : a.select tc val st act targets = some z) :
+        ready a.known ∧ ∀ n, ready (a.known.take n) := by
+      have all := fun n => selected_at_cut (cut_of_held ha ta hz n)
+      exact ⟨by simpa only [take_whole] using all a.known.steps.length, all⟩
+    have left := present hl tl hx
+    have right := present hr tr hy
+    refine judgeLoc_reached below hj fun ans => ?_
+    let ps := comparedPaths l.duringCall r.duringCall
+    change decide (checked ps.1 ps.2) = true
+    refine decide_eq_true (show checked ps.1 ps.2 from ⟨apart ans, ?_⟩)
+    dsimp only [ps]
+    cases l <;> cases r
+    · exact ⟨left.1, right.1⟩
+    · exact ⟨right.2 _, left.2 _⟩
+    · exact ⟨left.2 _, right.2 _⟩
+    · exact ⟨left.2 _, right.2 _⟩
 
 end
 
