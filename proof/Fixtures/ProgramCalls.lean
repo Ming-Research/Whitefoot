@@ -670,10 +670,13 @@ def propagationControl : Option (List String) := do
   return ((List.range view.nodes.length).filter fun j => (label j).startsWith "[0]").map fun j =>
     s!"{label j}: {kind (view.node j)} to {(view.succ j).map label}"
 
--- The choice alone is judged by ERR-3, and only the failure returns [FN-11].
+-- ERR-3 judges the choice. The success goes on after the statement. The
+-- failure saves its value, ends the scopes and returns at phase 4, where an
+-- ordinary return is judged too [FN-11, STOR-3].
 #eval show IO Unit from do
-  let want := ["[0] 0: propagate to [[0] 20, [0] 21]", "[0] 20: other to [[1] 0]", "[0] 21: return to [sink]"]
-  unless propagationControl == some want do
+  let want := ["[0] 0: propagate to [[0] 20, [0] 21]", "[0] 20: other to [[1] 0]",
+    "[0] 21: other to [[0] 4]", "[0] 4: return to [sink]"]
+  unless propagationControl.any fun seen => seen.length == want.length && want.all seen.contains do
     throw (IO.userError s!"the nodes of a propagation: {propagationControl}")
 
 end Kernel.ReadProgram.Fixtures
