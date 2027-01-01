@@ -497,6 +497,13 @@ def FixedSteps (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     FrameStep.Allocated u act →
     ∀ e ∈ stepEvents u v, ∀ ts b, e.kind ≠ .refBind (.binding act x) ts b
 
+private theorem source_in_past {v u : Event} {ys : Path}
+    (sub : v :: u :: ys <:+ m :: xs) : u :: ys <:+ xs := by
+  rcases List.suffix_cons_iff.mp sub with eq | shorter
+  · rw [(List.cons.inj eq).2]
+    exact List.suffix_refl _
+  exact (List.suffix_cons _ _).trans shorter
+
 /-- Only a strand with no outstanding releases needs a binding check.
 For delayed host writes use the source of this particular step, which
 is strictly earlier even when the target is the newest machine. -/
@@ -533,11 +540,7 @@ theorem FixedSteps.of_strands {i : Input R} {d : Reading R} {read : Event → St
     apply unbound
     apply Others.production_unbinding_of (R := (i.real d).run) (s := t) step
     intro z k dest writes next found mode
-    have prior : u :: ys <:+ xs := by
-      rcases List.suffix_cons_iff.mp sub with eq | shorter
-      · rw [(List.cons.inj eq).2]
-        exact List.suffix_refl _
-      exact (List.suffix_cons _ _).trans shorter
+    have prior := source_in_past sub
     have rows := places u v (.host t) reach (past.earlier_race_free ex u ys prior) step
     have id : z.id = t := by simpa using List.find?_some found
     subst t
@@ -580,9 +583,9 @@ private theorem no_new_bind {t : History} {r : Root} (events : List Kernel.Event
     rw [push, Creation.last_push] at kept
     have quiet : ∀ ts b, e.kind ≠ .refBind r ts b := by
       intro ts b kind
-      rw [kind] at kept
-      simp only [BEq.rfl, ↓reduceIte] at kept
-      have lt := OtherSteps.last_below kept.symm
+      have last : lastBind t r = some ((t ++ l.reverse.toArray).size, ts, b) := by
+        simpa [kind] using kept.symm
+      have lt := OtherSteps.last_below last
       simp only [Array.size_append] at lt
       omega
     intro z mem
@@ -616,11 +619,7 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
   intro v u ys sub trace allocated t st taken found due
   by_cases runs : st.mode = .run
   · exact row v u ys sub trace allocated t st taken found due runs
-  have prior : u :: ys <:+ xs := by
-    rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · rw [(List.cons.inj eq).2]
-      exact List.suffix_refl _
-    exact (List.suffix_cons _ _).trans shorter
+  have prior := source_in_past sub
   have earlier := (execution_tail (execution_suffix _ v (u :: ys) ex sub)).2
   have reach := newest_reached earlier
   have step : stepAt i.code i.env u (.strand t) = some v := taken
@@ -634,7 +633,7 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
   have mem : st ∈ u.strands := List.mem_of_find?_eq_some found
   obtain ⟨events, append⟩ := StateOrder.step_pre reach step
   rw [StepCounts.stepEvents_append append.symm]
-  apply no_new_bind
+  apply no_new_bind (t := u.trace)
   rw [← trace_append_of_list append]
   obtain ⟨n, effects, raw, rfl⟩ := ConsumeKeeps.stepBy_commit taken
   exact FrameSteps.waiting_silent found due runs (joins st mem) refs.result (refs.host st mem) raw _

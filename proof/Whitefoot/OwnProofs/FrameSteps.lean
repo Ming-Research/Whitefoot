@@ -603,7 +603,7 @@ theorem waiting_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {st : Str
   | joining ids cells next =>
     obtain rfl := joins ids cells next mode
     exact join_silent hend hs hc hx hp mode results step
-  | atomic .. => exact atomic_silent hend hs hc hx hp mode step
+  | atomic => exact atomic_silent hend hs hc hx hp mode step
   | host k dest writes next produced =>
     obtain ⟨v, m₁, out, hw, rfl⟩ := HostCalls.resume_step hend hs hc hx hp mode step
     rw [installed_trace]
