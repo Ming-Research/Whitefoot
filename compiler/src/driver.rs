@@ -907,8 +907,9 @@ pub fn compile_with_permission_ledger(
 pub enum ModuleEntry<'a> {
     /// A named entry of the graph, with its requirements.
     Named(&'a str),
-    /// Any ordinary function of a registered module, run as an unnamed entry
-    /// with no requirement: `module` is `pkg` or `pkg::a::b`.
+    /// A nongeneric function of a registered module with the signature PROG-3
+    /// fixes, public or private, run as an unnamed entry without `no_heap`:
+    /// `module` is `pkg` or `pkg::a::b`.
     Function {
         /// The module's qualified name.
         module: &'a str,

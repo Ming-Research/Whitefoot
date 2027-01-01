@@ -1015,6 +1015,7 @@ A code of the Lean model carries what its entry receives, as it carries its name
 The caller may retain objects when it starts the program, even at a nullary entry. Their handles count from the start. Frozen contents hold no shared handles [SHARE-1].
 - replaced: Allowing arbitrary shared handles as entry arguments was on main; the owner changed it, because the fixed invocation signature [PROG-3] leaves those arguments to ordinary calls.
 - rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
+- rejected: an agent proposed leaving frozen contents unrestricted and reworking the proofs not to need the exclusion; the owner rejected it, because the reference, stack and object cleanup proofs would be redone at much greater cost by a route not yet tried.
 
 ### decision lean-state-says-where-references-lead
 In the Lean state a reference to a run, or one a loop's header saved, has content only where it leads to the place the state records for it.
