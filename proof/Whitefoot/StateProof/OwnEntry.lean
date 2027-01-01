@@ -206,7 +206,7 @@ theorem region_mem {d : FormalReads} {row : RowRegion} (mem : row ∈ d.writes) 
 /-- A place under a path that stands from what the parameter holds lies under a place of
 the row that is counted for the compared written entry the path begins with. The row
 goes the whole way of that entry. -/
-theorem written_row {self : Boundary T K} {o : OverlapAt T} {S : State σ} {a : ArrivalAt σ} {root ver : String}
+theorem written_row {self : Boundary T K} {o : OverlapAt T} {S : State σ} {a : ArrivalAt σ}
     {d : FormalReads} {ty : σ.Ty} {t : T} {h : Held} (listed : ParameterListed σ tc self o d ty t)
     (read : CoversRead self o (positionTerms σ d) (frozenIndex S a.entry (a.inputs d) d) val)
     {c : CodePath} {ts : List (StepR T)} {k : Nat} (entry : (true, c) ∈ comparedCovers self)
