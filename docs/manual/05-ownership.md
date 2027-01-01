@@ -379,6 +379,163 @@ fn update(cell: &Box<Counter>) -> result: unit writes(cell) {
 }
 ```
 
+## 复制运行时长度的数组要逐个复制元素
+
+另建盒子再填。原盒里的数组不能整体取出。
+
+能过：
+
+```whitefoot
+fn copy_all(b: &Box<Array<u8>>) -> r: Box<Array<u8>> reads(b) {
+  let n = b^.inner.len;
+  let c = box_array_filled::<u8>(count: n, value: 0_u8);
+  for (i in 0_u64..n) {
+    set c.inner[i] = b^.inner[i];
+  }
+  return move c;
+}
+```
+
+被拒：把数组当作能复制的值。
+
+```whitefoot reject OWN-16
+fn copy_all(b: &Box<Array<u8>>) -> r: Box<Array<u8>> reads(b) {
+  let n = b^.inner.len;
+  let c = box_array_filled::<u8>(count: n, value: 0_u8);
+  set c.inner = b^.inner;
+  return move c;
+}
+```
+
+## 交换不要求先证明元素的不变式
+
+`swap` 直接对调两个位置。交还容器时仍要满足元素的不变式。
+
+能过：
+
+```whitefoot
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn turn<T>(part: &Slots<T, 4>, left: u64, right: u64) -> result: unit writes(part) contract {
+  requires left < part^.len;
+  requires right < part^.len;
+} {
+  swap(first: &part^[left], second: &part^[right]);
+  return unit;
+}
+
+fn use_it(w: &Slots<Sealed, 4>, left: u64, right: u64) -> result: unit writes(w) contract {
+  requires left < w^.len;
+  requires right < w^.len;
+} {
+  turn::<Sealed>(part: w, left: left, right: right);
+  return unit;
+}
+```
+
+被拒：交换前仍要证明下标在界内。
+
+```whitefoot reject OP-4
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn turn<T>(part: &Slots<T, 4>, left: u64, right: u64) -> result: unit writes(part) contract {
+  requires right < part^.len;
+} {
+  swap(first: &part^[left], second: &part^[right]);
+  return unit;
+}
+
+fn use_it(w: &Slots<Sealed, 4>, left: u64, right: u64) -> result: unit writes(w) contract {
+  requires left < w^.len;
+  requires right < w^.len;
+} {
+  turn::<Sealed>(part: w, left: left, right: right);
+  return unit;
+}
+```
+
+## 装箱后仍能证明内容满足不变式
+
+装箱、冻结、填满数组以及数组与窗口之间的转换，保留放入的值。
+
+能过：
+
+```whitefoot
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn give(x: Id) -> r: Box<Id> pure {
+  let b = box_new::<Id>(value: x);
+  set b.inner.n = 3_u8;
+  return move b;
+}
+```
+
+被拒：交出盒子时字段越界。
+
+```whitefoot reject REL-6
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn give(x: Id) -> r: Box<Id> pure {
+  let b = box_new::<Id>(value: x);
+  set b.inner.n = 4_u8;
+  return move b;
+}
+```
+
+## 区间带来的不变式也算调用处的读
+
+即使函数体没读元素，另一个参数也不能写要交接的元素。
+
+能过：
+
+```whitefoot
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn touch(part: &[Id], other: &Id) -> r: unit writes(other) {
+  set other^.n = 1_u8;
+  return unit;
+}
+
+fn send(a: &Array<Id, 3>) -> r: unit writes(a) {
+  touch(part: &a^[0_u64..2_u64], other: &a^[2_u64]);
+  return unit;
+}
+```
+
+被拒：第二个实参落在第一个里面。
+
+```whitefoot reject EFF-5
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn touch(part: &[Id], other: &Id) -> r: unit writes(other) {
+  set other^.n = 1_u8;
+  return unit;
+}
+
+fn send(a: &Array<Id, 3>) -> r: unit writes(a) {
+  touch(part: &a^[0_u64..2_u64], other: &a^[1_u64]);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（慢、占栈）：释放要走遍整个值。链表、树这样自己套自己的类型，释放的深度跟着值走，把遍历改成循环也不会让释放变浅。用 `whitefootc --stack-ledger` 看释放链。

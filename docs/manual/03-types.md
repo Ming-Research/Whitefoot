@@ -252,7 +252,7 @@ fn call() -> result: u8 pure {
 
 ## `T: copy` 的实参要能复制
 
-界写的是实参得有的本事：`copy` 要能复制。没写容量的 `Array<u8>` 不能复制，`Array<u8, 4>` 能。函数体只按界检查一次，所以体里可以把值裸用两次；实参没有这个本事，调用处被拒。
+`copy` 允许反复按值用。`Array<u8, 4>` 能复制，`Array<u8>` 即使经引用传入也不满足这个界，见[存储](04-storage.md)。
 
 能过：
 
@@ -665,6 +665,108 @@ interface Reader<T: copy> {
 
 fn select<interface Reader<A>, interface Reader<B>>(first: A, second: B) -> result: u64 pure {
   return Reader::read(value: first);
+}
+```
+
+## 递归字段要隔一层盒子或共享句柄
+
+长度为零的数组也算直接包含。
+
+能过：
+
+```whitefoot
+struct Node {
+  next: Box<Node>;
+}
+```
+
+被拒：字段直接包含自身。
+
+```whitefoot reject TYPE-2
+struct Node {
+  next: Node;
+}
+```
+
+被拒：元素又是自身。
+
+```whitefoot reject TYPE-2
+struct Node {
+  next: Array<Node, 0>;
+}
+```
+
+## 枚举常量的所有变体都要能放进常量
+
+即使只构造一个变体，也检查其他变体的载荷。
+
+能过：
+
+```whitefoot
+enum Item {
+  Code(n: u8);
+  Data(x: u8);
+}
+
+const item: Item = Item::Code(n: 3_u8);
+
+fn get() -> r: u8 pure {
+  match item {
+    Code(n: v) => {
+      return v;
+    }
+    Data(x: d) => {
+      return 0_u8;
+    }
+  }
+}
+```
+
+被拒：另一个变体带窗口。
+
+```whitefoot reject CONST-2
+enum Item {
+  Code(n: u8);
+  Data(x: Slots<u8, 2>);
+}
+
+const item: Item = Item::Code(n: 3_u8);
+
+fn get() -> r: u8 pure {
+  match item {
+    Code(n: v) => {
+      return v;
+    }
+    Data(x: d) => {
+      return 0_u8;
+    }
+  }
+}
+```
+
+## 长数组整体相等，不逐个给出元素相等
+
+超过 512 个整数或长度在模板里未定，证明把数组当整体。展开后数组外超过 4096 个整数的结构比较还会遇到推导上限。
+
+能过：
+
+```whitefoot
+fn check(a: &Array<u8, 4097>, b: &Array<u8, 4097>) -> r: unit pure contract {
+  requires a^ == b^;
+} {
+  invariant same: a^ == b^;
+  return unit;
+}
+```
+
+被拒：从整体相等推出首元素相等。
+
+```whitefoot reject REL-6
+fn check(a: &Array<u8, 4097>, b: &Array<u8, 4097>) -> r: unit pure contract {
+  requires a^ == b^;
+} {
+  invariant same: a^[0_u64] == b^[0_u64];
+  return unit;
 }
 ```
 

@@ -669,6 +669,84 @@ fn limit(x: u64) -> r: unit pure contract {
 }
 ```
 
+## 载荷值不同，不一定是变体不同
+
+比较整个 `Option`，两个 `Some` 也可以不同。要读载荷还得知道变体。
+
+能过：
+
+```whitefoot
+fn need(a: &[Option<u32>], b: &[Option<u32>]) -> r: unit pure contract {
+  requires forall unlike(k in 0_u64..2_u64): a^[k] != b^[k];
+} {
+  return unit;
+}
+
+fn send(a: &[Option<u32>], b: &[Option<u32>]) -> r: unit pure contract {
+  requires a^.len == 2_u64;
+  requires b^.len == 2_u64;
+  requires forall diff(k in 0_u64..2_u64): a^[k] != b^[k];
+} {
+  need(a: a, b: b);
+  return unit;
+}
+```
+
+被拒：只保证首元素不同。
+
+```whitefoot reject REL-6
+fn need(a: &[Option<u32>], b: &[Option<u32>]) -> r: unit pure contract {
+  requires forall unlike(k in 0_u64..2_u64): a^[k] != b^[k];
+} {
+  return unit;
+}
+
+fn send(a: &[Option<u32>], b: &[Option<u32>]) -> r: unit pure contract {
+  requires a^.len == 2_u64;
+  requires b^.len == 2_u64;
+  requires forall diff(k in 0_u64..1_u64): a^[k] != b^[k];
+} {
+  need(a: a, b: b);
+  return unit;
+}
+```
+
+## 前置条件能读常量表
+
+读哪个元素，就用那个元素的值。
+
+能过：
+
+```whitefoot
+const cap: Array<u8, 2> =[2_u8, 4_u8];
+
+fn take(n: u8) -> r: unit pure contract {
+  requires n <= cap[1_u64];
+} {
+  return unit;
+}
+
+fn call() -> r: unit pure {
+  return take(n: 4_u8);
+}
+```
+
+被拒：超过表中给出的界。
+
+```whitefoot reject REL-6
+const cap: Array<u8, 2> =[2_u8, 4_u8];
+
+fn take(n: u8) -> r: unit pure contract {
+  requires n <= cap[1_u64];
+} {
+  return unit;
+}
+
+fn call() -> r: unit pure {
+  return take(n: 5_u8);
+}
+```
+
 ## 接受了也要看
 
 用行为测试核对契约没写出的结果。

@@ -446,6 +446,109 @@ fn remainder() -> result: u32 pure {
 }
 ```
 
+## 常量参数可以作证明里的乘数
+
+`n * (x + 1_u64)` 能展开成 `n * x + n`。两个多项和相乘不展开，两个运行时值的乘积也不能当作仿射式。
+
+能过：
+
+```whitefoot
+fn scale<const n: u64>(x: u64) -> r: u64 pure contract {
+  requires n * x <= 100_u64;
+} {
+  let y = n * x;
+  return y;
+}
+```
+
+被拒：只给了一个因子的上界。
+
+```whitefoot reject OP-17
+fn scale<const n: u64>(x: u64) -> r: u64 pure contract {
+  requires x <= 100_u64;
+} {
+  let y = n * x;
+  return y;
+}
+```
+
+## 环形窗口只取元素引用也读了元素
+
+行里要列出这次读，写同一元素已包含读。
+
+能过：
+
+```whitefoot
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit reads(r[i]) contract {
+  requires i < r^.len;
+} {
+  let e = &r^[i];
+  return unit;
+}
+```
+
+被拒：没有声明读。
+
+```whitefoot reject EFF-2
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit pure contract {
+  requires i < r^.len;
+} {
+  let e = &r^[i];
+  return unit;
+}
+```
+
+## 分支选出的两个区间保留共同的长度下界
+
+分支选哪一个都成立的界，汇合后可以相加。
+
+能过：
+
+```whitefoot
+fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit pure contract {
+  requires ys^.len <= ps^.len;
+  requires ys^.len <= qs^.len;
+} {
+  let a = ys;
+  if c {
+    set a = ps;
+  } else {
+    set a = qs;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  } else {
+    set b = qs;
+  }
+  invariant both: ys^.len + ys^.len <= a^.len + b^.len;
+  return unit;
+}
+```
+
+被拒：少了一个候选区间的下界。
+
+```whitefoot reject REL-6
+fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit pure contract {
+  requires ys^.len <= ps^.len;
+} {
+  let a = ys;
+  if c {
+    set a = ps;
+  } else {
+    set a = qs;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  } else {
+    set b = qs;
+  }
+  invariant both: ys^.len + ys^.len <= a^.len + b^.len;
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（结果变了）：`+wrap`、`-wrap`、`*wrap`、`cvt.wrap` 取模，不报错。拿它们去消掉精确运算的拒绝，会让溢出悄悄变成取模，而不是证明它不会发生。`iabs.wrap` 对最小值仍给最小值。

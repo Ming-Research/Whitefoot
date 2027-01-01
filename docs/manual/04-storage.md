@@ -491,6 +491,110 @@ fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
 }
 ```
 
+## 运行时长度的数组不能满足复制界
+
+即使只传引用，类型实参仍须满足界。
+
+能过：
+
+```whitefoot
+fn look<T>(a: &T) -> r: unit pure {
+  return unit;
+}
+
+fn test(b: &Box<Array<u8>>) -> r: unit pure {
+  look::<Array<u8>>(a: &b^.inner);
+  return unit;
+}
+```
+
+被拒：要求数组能整体复制。
+
+```whitefoot reject FN-2
+fn look<T: copy>(a: &T) -> r: unit pure {
+  return unit;
+}
+
+fn test(b: &Box<Array<u8>>) -> r: unit pure {
+  look::<Array<u8>>(a: &b^.inner);
+  return unit;
+}
+```
+
+## 非空才有第零页
+
+页数不超过长度。要读后续页，先查页数；装了 512 个元素也未必有两页。
+
+能过：
+
+```whitefoot
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 512_u64);
+  for (i in 0_u64..512_u64) {
+    place_back(window: &p.inner, value: i);
+  }
+  let first = &p.inner.pages[0_u64];
+  return unit;
+}
+```
+
+被拒：不能由元素个数推算页边界。
+
+```whitefoot reject OP-4
+fn probe() -> result: unit pure {
+  let p = box_paged_new::<u64>(capacity: 512_u64);
+  for (i in 0_u64..512_u64) {
+    place_back(window: &p.inner, value: i);
+  }
+  let first = &p.inner.pages[1_u64];
+  return unit;
+}
+```
+
+## 带不变式的分页元素按区间交接
+
+`&Run<T>` 对应原位置。用页号取一页，无法从原下标推出页内元素的不变式。
+
+能过：
+
+```whitefoot
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn need(p: &Run<Id>) -> r: unit pure {
+  return unit;
+}
+
+fn send(a: &Paged<Id>) -> r: unit reads(a) contract {
+  requires 0_u64 < a^.len;
+} {
+  need(p: &a^[0_u64..1_u64]);
+  return unit;
+}
+```
+
+被拒：改传一页。
+
+```whitefoot reject REL-6
+struct Id {
+  n: u8;
+  invariant low(v): v.n < 4_u8;
+}
+
+fn need(p: &[Id]) -> r: unit pure {
+  return unit;
+}
+
+fn send(a: &Paged<Id>) -> r: unit reads(a) contract {
+  requires 0_u64 < a^.len;
+} {
+  need(p: &a^.pages[0_u64]);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（占栈）：固定容量的窗口把整个容量内联在栈帧或所有者里，`Slots<u8, 65536>` 就占 64 KiB；接受不证明栈够用，用 `whitefootc --stack-ledger` 看。
