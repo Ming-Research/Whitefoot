@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateProof.Header.VisitValues
+public import Whitefoot.StateProof.Header.SavedLengths
 public import Whitefoot.DescribeProof.ClauseReads.Selected
 
 /-! # Values that stay with their paths between two visits
@@ -8,7 +9,8 @@ public import Whitefoot.DescribeProof.ClauseReads.Selected
 A reference keeps its target and the integers of its path while the states
 between keep the nodes that name them. Every path and identity read later is
 carried from the visit that made it, not found again by its length or by the
-place it leads to. -/
+place it leads to. The length of a saved range is that of the path its holder
+was delivered there. -/
 
 @[expose] public section
 
@@ -80,14 +82,19 @@ theorem picks {ver : String} {t : RefTarget} (atE : E.rootVer name = some ver) (
   unfold RefTarget.selected
   rw [holds c hc, choice]
 
+/-- A summary the shared state has is the same in both. -/
+theorem summary {head g : String} (has : E.has (headSummary head g) = true) {S' : State σ}
+    (wf : S'.WellFormed = true) (nodes : ∀ n ∈ E.nodes, n ∈ S'.nodes) :
+    S'.summaryOf (headSummary head g) = E.summaryOf (headSummary head g) := by
+  unfold State.summaryOf
+  rw [node?_cases B.wf wf nodes (.inl has)]
+
 /-- An identity of a summary the shared state has is the same in both. -/
 theorem identity {l : Nat} {g head : String} {root : SRoot} {tags : List StepTag} {e : Nat}
     (known : heads l = some head) (has : E.has (headSummary head g) = true) {S' : State σ}
     (wf : S'.WellFormed = true) (nodes : ∀ n ∈ E.nodes, n ∈ S'.nodes) (formal : ∀ x, S'.formal? x = E.formal? x) :
     identityIn heads S' (.header l g root tags e) = identityIn heads E (.header l g root tags e) := by
-  have summary : S'.summaryOf (headSummary head g) = E.summaryOf (headSummary head g) := by
-    unfold State.summaryOf
-    rw [node?_cases B.wf wf nodes (.inl has)]
+  have summary := B.summary has wf nodes
   have rooted : ∀ x, root.isRootOf S' x = root.isRootOf E x := fun x => isRootOf_same (formal x) root
   unfold identityIn
   simp only [known, summary, rooted]
@@ -172,10 +179,12 @@ theorem Aligned.moved {L L' : Loc T} (here : Aligned I v val name L) (follows : 
 
 /-- What the state's valuation and the ownership side's have in common at one
 point of an activation: the path of each reference in use, the integer at each
-identity of the visits still in force, and the references saved there. -/
-structure Carried (heads : Nat → Option String) (S : State σ) (u : SValuation) (val : Valuation)
-    (hs : List (Holder T)) (tracks : Holder T → Loc T → Prop) (Known : Sym → Prop)
-    (saved : Nat → String → Option Held) : Prop where
+identity of the visits still in force, and the references saved there. A saved
+range has the length of the path that described its holder alone, at the store
+of its visit and the current integers of the path. -/
+structure Carried (tc : TypeCells T) (act : ActId) (heads : Nat → Option String) (S : State σ) (u : SValuation)
+    (val : Valuation) (hs : List (Holder T)) (tracks : Holder T → Loc T → Prop) (Known : Sym → Prop)
+    (saved : Nat → String → Option Held) (visited : Visits T) : Prop where
   paths : ∀ g ∈ hs, g.invalid = none → ∀ L ∈ g.targets, tracks g L → Aligned S u val g.name L
   named : ∀ i, Known i → ∃ l g root tags e head, i = .header l g root tags e ∧ heads l = some head ∧
     S.has (headSummary head g) = true
@@ -183,10 +192,19 @@ structure Carried (heads : Nat → Option String) (S : State σ) (u : SValuation
     contentIndex (evalAll σ u S) x = some (Int.ofNat (val i))
   ranges : ∀ l g head y, heads l = some head → saved l g = some y →
     S.has (headSummary head g) = true ∧ contentIn (evalAll σ u S) (headSummary head g) = some y
+  lengths : ∀ l g head p s t ty lo hi base es ks, heads l = some head → saved l g = some (.range base es ks) →
+    visited l g p s → S.summaryOf (headSummary head g) = [t] → p.root.isRootOf S t.root = true →
+    p.steps.getLast? = some (.range ty lo hi) →
+    (∀ i ∈ p.steps.flatMap StepR.syms, Known i ∧ ∃ root tags e, i = .header l g root tags e) →
+    lenOf tc val s act p = some es.length
+
+section Kept
+
+variable {tc : TypeCells T} {act : ActId} {visited visited' : Visits T}
 
 /-- The identities of visits a state keeps have the integers they had. -/
 theorem Carried.kept_reads {hs : List (Holder T)} {tracks : Holder T → Loc T → Prop} {Known : Sym → Prop}
-    {saved : Nat → String → Option Held} (c : Carried heads I v val hs tracks Known saved)
+    {saved : Nat → String → Option Held} (c : Carried tc act heads I v val hs tracks Known saved visited)
     (B : Between E I S v u) {i : Sym} (known : Known i)
     (there : ∀ l g root tags e head, i = .header l g root tags e → heads l = some head →
       E.has (headSummary head g) = true) (same : next i = val i) {x : String}
@@ -199,15 +217,32 @@ theorem Carried.kept_reads {hs : List (Holder T)} {tracks : Holder T → Loc T �
   rw [B.identity loop has B.before B.nodesBefore B.formalBefore]
   exact key
 
+/-- The saved ranges of visits a state keeps have the lengths they had. -/
+theorem Carried.kept_lengths {hs : List (Holder T)} {tracks : Holder T → Loc T → Prop} {Known : Sym → Prop}
+    {saved : Nat → String → Option Held} (c : Carried tc act heads I v val hs tracks Known saved visited)
+    (B : Between E I S v u) {l : Nat} {g head : String} {p : RPlace T} {s : Store} {t : RefTarget} {ty : T}
+    {lo hi : Sym} {base : RunBase} {es ks : List Place} (loop : heads l = some head)
+    (has : E.has (headSummary head g) = true) (stored : saved l g = some (.range base es ks))
+    (seen : visited l g p s) (single : S.summaryOf (headSummary head g) = [t])
+    (rooted : p.root.isRootOf S t.root = true) (last : p.steps.getLast? = some (.range ty lo hi))
+    (syms : ∀ i ∈ p.steps.flatMap StepR.syms, Known i ∧ ∃ root tags e, i = .header l g root tags e)
+    (same : ∀ i ∈ p.steps.flatMap StepR.syms, next i = val i) : lenOf tc next s act p = some es.length := by
+  rw [length_same same]
+  refine c.lengths l g head p s t ty lo hi base es ks loop stored seen ?_ ?_ last syms
+  · exact (B.summary has B.before B.nodesBefore).trans ((B.summary has B.after B.nodesAfter).symm.trans single)
+  · rw [isRootOf_same (B.formalBefore t.root), ← isRootOf_same (B.formalAfter t.root)]
+    exact rooted
+
 /-- A step inside the activation that adds nodes keeps every visit in force. -/
 theorem Carried.grown {hs hs' : List (Holder T)} {tracks tracks' : Holder T → Loc T → Prop}
     {Known Known' : Sym → Prop} {saved saved' : Nat → String → Option Held}
-    (c : Carried heads I v val hs tracks Known saved) (B : Between I I S v u)
+    (c : Carried tc act heads I v val hs tracks Known saved visited) (B : Between I I S v u)
     (fewer : ∀ i, Known' i → Known i) (less : ∀ l g y, saved' l g = some y → saved l g = some y)
+    (seen : ∀ l g p s, visited' l g p s → visited l g p s)
     (same : ∀ i, Known' i → next i = val i)
     (paths : ∀ g ∈ hs', g.invalid = none → ∀ L ∈ g.targets, tracks' g L → Aligned S u next g.name L) :
-    Carried heads S u next hs' tracks' Known' saved' := by
-  refine ⟨paths, ?_, ?_, ?_⟩
+    Carried tc act heads S u next hs' tracks' Known' saved' visited' := by
+  refine ⟨paths, ?_, ?_, ?_, ?_⟩
   · intro i known
     have known := fewer i known
     obtain ⟨l, g, root, tags, e, head, eq, loop, has⟩ := c.named i known
@@ -224,6 +259,12 @@ theorem Carried.grown {hs hs' : List (Holder T)} {tracks tracks' : Holder T → 
   · intro l g head y loop stored
     obtain ⟨has, content⟩ := c.ranges l g head y loop (less l g y stored)
     exact ⟨has_of_sub B.nodesAfter has, (B.content has).trans content⟩
+  · intro l g head p s t ty lo hi base es ks loop stored visit single rooted last syms
+    obtain ⟨has, _⟩ := c.ranges l g head _ loop (less l g _ stored)
+    exact c.kept_lengths B loop has (less l g _ stored) (seen l g p s visit) single rooted last
+      (fun i mem => ⟨fewer i (syms i mem).1, (syms i mem).2⟩) fun i mem => same i (syms i mem).1
+
+end Kept
 
 section Visit
 
@@ -246,18 +287,26 @@ noncomputable def savedAfter (heads : Nat → Option String) (E : State σ) (b :
     if ∃ x ∈ input.holders, required (reboundAt b j) x = true ∧ x.name = g then s.get? (Place.binding act g) else none
   else if ∃ head, heads l = some head ∧ E.has (headSummary head g) = true then saved l g else none
 
+/-- The whole paths that describe a holder after a visit of the header `j` with
+the store `now`. -/
+def visitedAfter (b : Body T) (j : Nat) (input : AState T) (now : Store) (visited : Visits T) : Visits T :=
+  fun l g p s =>
+    l = j ∧ s = now ∧ (∃ x ∈ input.holders, required (reboundAt b j) x = true ∧ x.name = g ∧
+      Loc.path p ∈ x.targets) ∨ l ≠ j ∧ visited l g p s
+
 /-- One visit of a header. The state's valuation is chosen here, before any
 question about the header is asked. -/
 theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Holder T → Loc T → Prop}
-    {Known : Sym → Prop} {saved : Nat → String → Option Held}
-    (c : Carried heads I v val hs before Known saved)
+    {Known : Sym → Prop} {saved : Nat → String → Option Held} {visited : Visits T}
+    (c : Carried tc act heads I v val hs before Known saved visited)
     (read : Reading tc own b pr j heads E I h input)
     (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
     (ha : ArrivesAtHeader σ E h nexts I a v)
     (from_ : SummaryFrom σ E I h v (h.atArrival E I a v (h.indexValues I v)) a)
     (one : Distinct (headerSummaries E h) b j input)
     (nodes : ∀ n ∈ E.nodes, n ∈ I.nodes)
-    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L)
+    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L ∧
+      Measures tc next a.store act g L)
     (selects : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ L ∈ g.targets, tracks g L →
       Selects tc own j E I h v (h.atArrival E I a v (h.indexValues I v)) next g L)
     (others : ∀ u, HeaderInputs σ E h a v u → Between E I (headerSummaries E h) v u →
@@ -268,13 +317,13 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
       inTypeRange σ (.owned (.int 64 false (Int.ofNat (next i)))) (σ.int 64 false) = true)
     (older : ∀ i, Known i → (∀ g root tags e, i ≠ .header j g root tags e) → next i = val i) :
     ∃ u, CoversUnder σ (headerSummaries E h) a u ∧ HeaderInputs σ E h a v u ∧ SummaryFrom σ E I h v u a ∧
-      Carried heads (headerSummaries E h) u next input.holders tracks (AfterVisit heads E b j input Known)
-        (savedAfter heads E b j input act a.store saved) := by
+      Carried tc act heads (headerSummaries E h) u next input.holders tracks (AfterVisit heads E b j input Known)
+        (savedAfter heads E b j input act a.store saved) (visitedAfter b j input a.store visited) := by
   obtain ⟨ix, keeps, values⟩ := visit_values read A one
     (fun g mem req => by
       have valid : g.invalid = none := by
         simpa using (Bool.and_eq_true_iff.1 req).1
-      obtain ⟨L, hL, track⟩ := chosen g mem valid
+      obtain ⟨L, hL, track, _⟩ := chosen g mem valid
       exact ⟨L, hL, selects g mem req L hL track⟩) fits
   obtain ⟨cover, inputs, summary⟩ := free_covered A ix keeps ha from_
   have B : Between E I (headerSummaries E h) v (h.atArrival E I a v ix) :=
@@ -286,7 +335,7 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
     obtain ⟨ls, hr⟩ := entry read.present mem req
     obtain ⟨_, _, D⟩ := (summariesShape A.ok).done _ _ hr
     exact has_of_node? (x := h.summaryName g.name) D.value
-  refine ⟨h.atArrival E I a v ix, cover, inputs, summary, ?_, ?_, ?_, ?_⟩
+  refine ⟨h.atArrival E I a v ix, cover, inputs, summary, ?_, ?_, ?_, ?_, ?_⟩
   · intro g mem valid L hL track
     by_cases bound : g.name ∈ reboundAt b j
     · have req : required (reboundAt b j) g = true := by
@@ -330,6 +379,48 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
         obtain ⟨_, content⟩ := c.ranges l g head y loop stored
         exact ⟨has_of_sub A.sub has, (B.content has).trans content⟩
       · cases stored
+  · intro l g head p s t ty lo hi base es ks loop stored visit single rooted last syms
+    unfold savedAfter at stored
+    split at stored
+    · next here =>
+      subst here
+      rcases visit with ⟨_, rfl, x, mem, req, rfl, whole⟩ | ⟨off, _⟩
+      · obtain rfl := Option.some.inj (read.head.symm.trans loop)
+        split at stored
+        · have valid : x.invalid = none := by
+            simpa using (Bool.and_eq_true_iff.1 req).1
+          obtain ⟨L, hL, track, measured⟩ := chosen x mem valid
+          obtain ⟨ls, d, _, hr, hd, _, roots, _, _, rootL, _⟩ := selects x mem req L hL track
+          have listed : h.target (headerBases E h) x.name d ∈ [t] := by
+            rw [← single, header_summary A hr]
+            exact List.mem_map.2 ⟨d, hd, rfl⟩
+          have root : d.root = t.root := congrArg RefTarget.root (List.mem_singleton.1 listed)
+          have picked := one.apart x mem req (.path p) whole L hL t.root rooted (by
+            rw [← root, roots]
+            exact rootL)
+          exact measured p ty lo hi base es ks picked.symm last stored
+        · cases stored
+      · exact (off rfl).elim
+    · next there =>
+      rcases visit with ⟨here, _⟩ | ⟨_, seen⟩
+      · exact (there here).elim
+      · split at stored
+        · next found =>
+          obtain ⟨head', loop', has⟩ := found
+          obtain rfl := Option.some.inj (loop.symm.trans loop')
+          have known : ∀ i ∈ p.steps.flatMap StepR.syms,
+              Known i ∧ ∃ root tags e, i = .header l g root tags e := by
+            intro i inside
+            obtain ⟨now, root, tags, e, eq⟩ := syms i inside
+            rcases now with ⟨g', mem, req, L, hL, inL⟩ | ⟨old, _⟩
+            · rw [← one.fixed g' mem req L hL] at inL
+              obtain ⟨_, _, _, eq'⟩ := headerSteps_tags _ _ _ inL
+              exact (there (Sym.header.inj (eq.symm.trans eq')).1).elim
+            · exact ⟨old, root, tags, e, eq⟩
+          refine c.kept_lengths B loop has stored seen single rooted last known fun i inside => ?_
+          obtain ⟨old, root, tags, e, eq⟩ := known i inside
+          exact older i old fun _ _ _ _ eq' => there (Sym.header.inj (eq.symm.trans eq')).1
+        · cases stored
 
 end Visit
 

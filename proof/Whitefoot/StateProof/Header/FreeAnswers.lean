@@ -22,7 +22,7 @@ variable {σ : StateSetting} {T : Type} [DecidableEq T] {tc : TypeCells T} {own 
   {pr : Nat → Query T → Bool} {j : Nat} {heads : Nat → Option String} {input : AState T} {E I : State σ}
   {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ} {v0 v : SValuation} {val next other : Valuation}
   {act : ActId} {hs : List (Holder T)} {before tracks : Holder T → Loc T → Prop} {Known : Sym → Prop}
-  {saved : Nat → String → Option Held}
+  {saved : Nat → String → Option Held} {visited : Visits T}
 
 omit [DecidableEq T] in
 /-- `other` differs from `next` only at the indices of locations the visit did
@@ -44,13 +44,14 @@ private theorem Positions.same {S : State σ} {u : SValuation} {t : RefTarget} {
 
 /-- The visit as `Carried.visited` has it, for any integers at the indices of
 the alternatives not selected. -/
-theorem Carried.visited_free (c : Carried heads I v val hs before Known saved)
+theorem Carried.visited_free (c : Carried tc act heads I v val hs before Known saved visited)
     (read : Reading tc own b pr j heads E I h input)
     (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
     (ha : ArrivesAtHeader σ E h nexts I a v)
     (from_ : SummaryFrom σ E I h v (h.atArrival E I a v (h.indexValues I v)) a)
     (one : Distinct (headerSummaries E h) b j input) (nodes : ∀ n ∈ E.nodes, n ∈ I.nodes)
-    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L)
+    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L ∧
+      Measures tc next a.store act g L)
     (selects : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ L ∈ g.targets, tracks g L →
       Selects tc own j E I h v (h.atArrival E I a v (h.indexValues I v)) next g L)
     (others : ∀ u, HeaderInputs σ E h a v u → Between E I (headerSummaries E h) v u →
@@ -63,10 +64,13 @@ theorem Carried.visited_free (c : Carried heads I v val hs before Known saved)
     (fits : ∀ i, HeaderSyms b j input i →
       inTypeRange σ (.owned (.int 64 false (Int.ofNat (other i)))) (σ.int 64 false) = true) :
     ∃ u, CoversUnder σ (headerSummaries E h) a u ∧ HeaderInputs σ E h a v u ∧ SummaryFrom σ E I h v u a ∧
-      Carried heads (headerSummaries E h) u other input.holders tracks (AfterVisit heads E b j input Known)
-        (savedAfter heads E b j input act a.store saved) := by
-  refine c.visited read A ha from_ one nodes chosen ?_ ?_ placed fits
+      Carried tc act heads (headerSummaries E h) u other input.holders tracks (AfterVisit heads E b j input Known)
+        (savedAfter heads E b j input act a.store saved) (visitedAfter b j input a.store visited) := by
+  refine c.visited read A ha from_ one nodes ?_ ?_ ?_ placed fits
     fun i known outer => (free.earlier i known outer).trans (older i known outer)
+  · intro g mem valid
+    obtain ⟨L, hL, track, measured⟩ := chosen g mem valid
+    exact ⟨L, hL, track, measured.moved (free.delivered g mem valid L hL track)⟩
   · intro g mem req L hL track
     have valid : g.invalid = none := by simpa using (Bool.and_eq_true_iff.1 req).1
     obtain ⟨ls, d, t, hr, hd, incoming, roots, loc, pick, rooted, reads⟩ := selects g mem req L hL track
@@ -81,13 +85,14 @@ derives at the header's node holds of any integers at the alternatives not
 selected on the visit. It covers neither a fixed subscript nor a length, and no
 later node. The premises are those of the visit; none of them speaks of the
 answer. -/
-theorem free_answer (c : Carried heads I v val hs before Known saved)
+theorem free_answer (c : Carried tc act heads I v val hs before Known saved visited)
     (read : Reading tc own b pr j heads E I h input)
     (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
     (ha : ArrivesAtHeader σ E h nexts I a v)
     (from_ : SummaryFrom σ E I h v (h.atArrival E I a v (h.indexValues I v)) a)
     (one : Distinct (headerSummaries E h) b j input) (nodes : ∀ n ∈ E.nodes, n ∈ I.nodes)
-    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L)
+    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L ∧
+      Measures tc next a.store act g L)
     (selects : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ L ∈ g.targets, tracks g L →
       Selects tc own j E I h v (h.atArrival E I a v (h.indexValues I v)) next g L)
     (others : ∀ u, HeaderInputs σ E h a v u → Between E I (headerSummaries E h) v u →

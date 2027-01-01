@@ -56,10 +56,11 @@ structure ActivationReads (Q : Realized C P Ty) (ms : Nat → Machine P) (ss : N
   admitted : ∃ u, (points start).admits u ∧ ∀ g ∈ (points start).holders, g.invalid = none →
     ∃ t, Picks (points start).state u g.name t ∧ (SRoot.refParam g.name).isRootOf (points start).state t.root = true
   stands : ∀ i, start ≤ i → i ≤ n → StandsAt Q (ms i) act (points i).holders
+  stores : ∀ i, start ≤ i → i ≤ n → (points i).arrival.store = (ms i).store
   stays : ∀ i, start ≤ i → i < n → Idle (ms i) (ms (i+1)) (ss i) act → StayTurn (points i) (points (i+1))
   rows : ∀ i, start ≤ i → i < n → ∀ (d : RowDone C P Ty) l, d.R.toRealized = { Q with val := d.R.val } →
     d.R.val d.m d.f = vs i act → Completes ms ss i act d l →
-      d.input.holders = (points i).holders ∧ RowTurn heads (points i) (points (i+1)) d l
+      d.input.holders = (points i).holders ∧ RowTurn Q.tc act heads (points i) (points (i+1)) d l
 
 /-- An activation no machine has had yet has the paths of its arguments. -/
 theorem Cut.unborn (cut : Cut Q ms ss b reads n tracks vs) :
@@ -91,15 +92,18 @@ theorem Cut.unborn (cut : Cut Q ms ss b reads n tracks vs) :
       exact (absent _ (List.mem_of_find?_eq_some look) f (by rw [frames]; exact List.mem_cons_self)
         (act'.trans same)).elim
 
-/-- Each reference in use where an activation stands has a path of its history. -/
+/-- Each reference in use where an activation stands has a path of its history,
+which selects what the reference holds in that machine. -/
 theorem StandsAt.chosen {hs : List (Holder Ty)} (stands : StandsAt Q (ms i) act hs)
     (cut : Cut Q ms ss b reads n tracks vs) (le : i ≤ n) :
-    ∀ x ∈ hs, x.invalid = none → ∃ L ∈ x.targets, tracks i act x L := by
+    ∀ x ∈ hs, x.invalid = none → ∃ L ∈ x.targets, tracks i act x L ∧
+      Measures Q.tc (vs i act) (ms i).store act x L := by
   obtain ⟨s, st, g, fn, k, c, x, found, _, _, speaks, same, point, decl, state, rfl⟩ := stands.live
   obtain ⟨G, paths, _⟩ := cut.path le found speaks point decl state
   intro h mem valid
   obtain ⟨w, wit, track⟩ := paths.selected h mem valid
-  exact ⟨w.loc, wit.1.2.2.1, same ▸ track⟩
+  subst same
+  exact ⟨w.loc, wit.1.2.2.1, track, measures_of_known wit.1⟩
 
 /-- The two sides take the same turn. The choice for the turn's end is the one
 already made for the paths; the state's valuation is found for it. -/
@@ -107,8 +111,10 @@ theorem ActivationReads.step (h : ActivationReads Q ms ss vs heads points act st
     (cut : Cut Q ms ss b reads n tracks vs)
     (fits : ∀ i ≤ n, ∀ x, inTypeRange σ (.owned (.int 64 false (Int.ofNat (vs i act x)))) (σ.int 64 false) = true)
     (lo : start ≤ i) (hi : i < n) :
-    VisitStep C P heads (points i) (points (i+1)) (vs i act) (vs (i+1) act) (tracks i act) (tracks (i+1) act) := by
+    VisitStep C P Q.tc act heads (points i) (points (i+1)) (vs i act) (vs (i+1) act) (tracks i act)
+      (tracks (i+1) act) := by
   have chosen := (h.stands (i+1) (Nat.le_succ_of_le lo) hi).chosen cut hi
+  rw [← h.stores (i+1) (Nat.le_succ_of_le lo) hi] at chosen
   have turn := (cut.history i hi act).origin
   generalize tracks (i+1) act = origin at turn chosen ⊢
   cases turn with
@@ -131,11 +137,12 @@ theorem ActivationReads.step (h : ActivationReads Q ms ss vs heads points act st
     exact .row _ _ _ value rfl renews.update input chosen (fits (i+1) hi) row
 
 /-- At every turn of the activation some valuation the state admits gives each
-path, each header index and each saved range what the choices give it. -/
+path, each header index and each saved range what the choices give it, the
+length of a saved range included. -/
 theorem ActivationReads.holds (h : ActivationReads Q ms ss vs heads points act start n) (le : start ≤ n)
     (cut : Cut Q ms ss b reads n tracks vs)
     (fits : ∀ i ≤ n, ∀ x, inTypeRange σ (.owned (.int 64 false (Int.ofNat (vs i act x)))) (σ.int 64 false) = true) :
-    ∀ i, start ≤ i → i ≤ n → (points i).Holds heads (vs i act) (tracks i act) := by
+    ∀ i, start ≤ i → i ≤ n → (points i).Holds Q.tc act heads (vs i act) (tracks i act) := by
   obtain ⟨c, s, origin⟩ := Cut.unborn cut start le h.new
   exact visits_hold (C := C) (P := P) (val := fun i => vs i act) (tracks := fun i => tracks i act)
     (VisitPoint.started origin h.unknown h.unsaved h.admitted) fun i lo hi => h.step cut fits lo hi

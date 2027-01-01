@@ -51,6 +51,7 @@ structure FrameWalk (w : Witness R) (src : SourceProgram) (env : Env) (start : E
     (points n).arrival f.act (vs n f.act)
   asked : ∀ u, (points n).admits u → Asked (R.cells src) (R.bodies src) heads (R.answers src) i j (points n).state
     (points n).arrival u f.act (vs n f.act) (points n).known (points n).saved
+    (points n).visited
 
 /-- The premises of one turn that are not about a header: the calls' separation,
 the laws of the reading, and row inputs that may depend on the answers. The

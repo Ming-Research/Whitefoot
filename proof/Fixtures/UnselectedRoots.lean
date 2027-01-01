@@ -187,6 +187,27 @@ def holds (k : Nat) (q : Query String) : Bool := q.holds OwnFixture.cells (numbe
 #guard answer (later true) (.leLen 5 range) && holds 7 (.leLen 5 range)
 #guard !answer (later false) (.leLen 5 range)
 
+/-! The length is the one the visit gave. It reaches the later node because `xs`
+is still a storage there, whatever the length is. -/
+
+def sized (n k : Nat) : Valuation := fun i => if i = bound 1 then n else number k i
+
+def lengthIn (s : Store) (n k : Nat) : Option Nat := lenOf OwnFixture.cells (sized n k) s ([], 0) range
+
+#guard [0, 1, 2].all fun n => lengthIn visit.store n 7 == some n && lengthIn moved.store n 7 == some n
+
+example {n k m : Nat} (at_ : lengthIn visit.store n k = some m) : lengthIn moved.store n k = some m := by
+  refine range_length ⟨?_, ?_⟩ rfl at_
+  · exact fun _ _ => ⟨Place.binding ([], 0) "xs", rfl, by decide +kernel⟩
+  · intro _ _ run
+    cases (show some (Sel.one (Place.binding ([], 0) "xs")) = some (.elems _ _) from run)
+
+/-- A store that no longer holds `xs` gives the same path no length. -/
+def lost : Store := (arriveCx [("ys", .owned (storage 8)), ("s", whole)]).store
+
+#guard (descriptor moved.store (Place.binding ([], 0) "xs")).isSome &&
+  (descriptor lost (Place.binding ([], 0) "xs")).isNone && lengthIn lost 2 7 == none
+
 end Body
 
 end HeaderIdentity.TwoRoots

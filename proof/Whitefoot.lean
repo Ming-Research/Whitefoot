@@ -2936,6 +2936,7 @@ public import Whitefoot.StateProof.Header.CapturePositions
 public import Whitefoot.StateProof.Header.VisitReads
 public import Whitefoot.StateProof.Header.FreeIndices
 public import Whitefoot.StateProof.Header.VisitValues
+public import Whitefoot.StateProof.Header.SavedLengths
 public import Whitefoot.StateProof.Header.CarriedReads
 public import Whitefoot.StateProof.Header.RowPaths
 public import Whitefoot.StateProof.Header.ChosenVisits

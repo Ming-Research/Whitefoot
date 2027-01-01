@@ -85,6 +85,17 @@ structure Distinct (S : State σ) (b : Body T) (j : Nat) (input : AState T) : Pr
   fixed : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ l ∈ g.targets,
     headerSteps j g.name l.known.root [] l.known.steps = l.known.steps
 
+/-- The targets the header's summary of a holder lists. -/
+theorem header_summary (A : Arrived E I h nexts a0 a v0 v w) {name : String} {ls : List HeaderLoc}
+    (hr : (name, ls) ∈ h.summaries) :
+    (headerSummaries E h).summaryOf (headSummary h.name name) = h.targets (headerBases E h) name ls := by
+  obtain ⟨_, _, D⟩ := (summariesShape A.ok).done _ _ hr
+  unfold State.summaryOf
+  change (match (headerSummaries E h).node? (h.summaryName name) with
+    | some ⟨_, .val (.summary ts), _⟩ => ts
+    | _ => []) = _
+  rw [D.value]
+
 /-- An identity is the last index of the steps it names. -/
 theorem identity_at {g : Holder T} {ls : List HeaderLoc} (read : Reading tc own b pr j heads E I h input)
     (A : Arrived E I h nexts a0 a v0 v w) (mem : g ∈ input.holders)
@@ -93,14 +104,7 @@ theorem identity_at {g : Holder T} {ls : List HeaderLoc} (read : Reading tc own 
     (key : identityIn heads (headerSummaries E h) (.header j g.name root tags e) = some x) :
     ∃ d ∈ ls, root.isRootOf (headerSummaries E h) d.root = true ∧ e = 0 ∧
       (h.indexPath g.name d.root d.path)[tags.length - 1]? = some (.index x) := by
-  obtain ⟨_, _, D⟩ := (summariesShape A.ok).done _ _ hr
-  have summary : (headerSummaries E h).summaryOf (headSummary h.name g.name) =
-      h.targets (headerBases E h) g.name ls := by
-    unfold State.summaryOf
-    change (match (headerSummaries E h).node? (h.summaryName g.name) with
-      | some ⟨_, .val (.summary ts), _⟩ => ts
-      | _ => []) = _
-    rw [D.value]
+  have summary := header_summary A hr
   unfold identityIn at key
   simp only [Sym.keyed, read.ordinary g mem req, Bool.false_eq_true, ite_false, read.head] at key
   rw [summary] at key
