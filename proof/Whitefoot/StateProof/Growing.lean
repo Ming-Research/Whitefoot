@@ -21,6 +21,39 @@ namespace Growing
 
 variable {σ : StateSetting}
 
+/-- Only a checked occurrence without a frame default can use another base. -/
+theorem scalarBase_cases (st : State σ) (y m : String) :
+    st.scalarBase y m = y ∨ ∃ x ty,
+      (⟨y, .val (.checkedMeasure x (st.scalarBase y m) m), ty⟩ : SNode σ) ∈ st.nodes ∧
+      defaultHeld σ ty = none ∧ st.isVal (st.scalarBase y m) = true := by
+  unfold State.scalarBase
+  split
+  · next nm x selected label ty hnode =>
+    split
+    · next checks =>
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at checks
+      obtain ⟨⟨⟨rfl, hd⟩, hv⟩, _⟩ := checks
+      obtain ⟨mem, eq⟩ := node?_mem hnode
+      change nm = y at eq
+      subst nm
+      exact .inr ⟨x, ty, mem, hd, hv⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- The version a check reads has the observation's type. -/
+theorem scalarBase_type {st : State σ} {y m : String} (ne : st.scalarBase y m ≠ y) :
+    ∃ ty, st.tyOf y = some ty ∧ (st.tyOf (st.scalarBase y m)).any (σ.sameTy ty) = true := by
+  unfold State.scalarBase at ne ⊢
+  split at ne
+  · next nm x selected label ty hnode =>
+    split at ne
+    · next checks =>
+      refine ⟨ty, by unfold State.tyOf; rw [hnode]; rfl, ?_⟩
+      rw [ite_eq_left checks]
+      exact (Bool.and_eq_true_iff.1 checks).2
+    · exact absurd rfl ne
+  · exact absurd rfl ne
+
 theorem has_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) : st.has x = true := by
   unfold State.has
   rw [h]
@@ -583,6 +616,43 @@ theorem val_content {st : State σ} (hw : st.WellFormed = true) {v : SValuation}
     nodeContent σ v (evalAll σ v st) st.tyOf n = some h := by
   rw [node_content hw v hn, evalNode_val hk] at hc
   exact filter_some_eq hc
+
+/-- Supplying two matching reads at the call preserves the actual
+observation, even if the version has different unobserved parts. -/
+theorem checkedMeasure_keeps {st : State σ} (hw : st.WellFormed = true) (v : SValuation)
+    {k x y m : String} {ty t : σ.Ty} {w u : Owned} {z : Int}
+    (hn : ⟨k, .val (.checkedMeasure x y m), ty⟩ ∈ st.nodes)
+    (hx : contentValue (evalAll σ v st) x = some w)
+    (hy : contentValue (evalAll σ v st) y = some u) (ht : st.tyOf y = some t)
+    (ha : σ.measure ty m w = some z) (hb : σ.measure t m u = some z)
+    (hr : inTypeRange σ (.owned w) ty = true) :
+    contentIn (evalAll σ v st) k = some (.owned w) := by
+  have h := node_content hw v hn
+  rw [evalNode_val rfl] at h
+  simp [nodeContent, checkedObservation, hx, hy, ht, ha, hb, Option.filter, hr] at h
+  exact h
+
+/-- At any later valuation, defined content recovers both observations
+and their common number. No hypothesis about the original batch is needed. -/
+theorem checkedMeasure_agrees {st : State σ} (hw : st.WellFormed = true) {v : SValuation}
+    {k x y m : String} {ty : σ.Ty} {h : Held}
+    (hn : ⟨k, .val (.checkedMeasure x y m), ty⟩ ∈ st.nodes)
+    (hc : contentIn (evalAll σ v st) k = some h) :
+    ∃ w u t z, h = .owned w ∧ contentValue (evalAll σ v st) x = some w ∧
+      contentValue (evalAll σ v st) y = some u ∧ st.tyOf y = some t ∧
+      σ.measure ty m w = some z ∧ σ.measure t m u = some z := by
+  have e := val_content hw (v := v) hn rfl hc
+  simp only [nodeContent, checkedObservation] at e
+  obtain ⟨w, hx, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨u, hy, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨t, ht, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨z, ha, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨b, hb, e⟩ := Option.bind_eq_some_iff.1 e
+  split at e
+  · rename_i eq
+    subst b
+    exact ⟨w, u, t, z, (Option.some.inj e).symm, hx, hy, ht, ha, hb⟩
+  · contradiction
 
 theorem contentValue_some {memo : List (String × Option Held)} {x : String} {w : Owned}
     (h : contentValue memo x = some w) : contentIn memo x = some (.owned w) := by

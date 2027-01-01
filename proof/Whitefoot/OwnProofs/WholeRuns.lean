@@ -198,7 +198,7 @@ theorem seen_own {b : Body Ty} {fn k : Nat} {n : NodeMap P Ty} {f : Frame P} {re
   cases res with
   | stuck => exact (Option.some.inj saw).symm
   | ok store evs ctl =>
-    have read : MemberControl.read b fn n f rest k node ctl = some ctl := by
+    have read : MemberControl.read store b fn n f rest k node ctl = some ctl := by
       cases ctl with
       | overlap ms cells next => exact (quiet _ _ _ _ _ rfl).elim
       | _ => simp [MemberControl.read, own]
@@ -304,8 +304,9 @@ theorem run_rowsRealizeAt (free : R.MemberFree)
   have on := free.ordered running
   have own := free.own running
   obtain ⟨rest, frames⟩ := on.1.2.2.2.2.2
+  have named := (rows.1 on.2 s st f rest on.1 frames).1.2
   rcases RowsRealizeAt.turn rows on frames with ⟨fn, j, at_, ok, joins, grounds⟩ | ⟨below, tail, _, ends⟩
-  · refine ⟨fn, j, at_, ?_, joins, fun p q yes => ?_⟩
+  · refine ⟨fn, j, at_, ?_, joins, by rw [frames]; exact named, fun p q yes => ?_⟩
     · unfold frameRealizes frameRealizesAt at ok
       obtain ⟨here, found, ok⟩ := (Option.any_eq_true _ _).mp ok
       obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
@@ -424,7 +425,7 @@ theorem run_starts (free : R.MemberFree) (walks : StartsWalkTheirType R) : R.run
 
 theorem run_attempts (free : R.MemberFree) (attempts : RowsAttemptTheirNode R) : R.run.RowsAttemptTheirNode := by
   intro m s st f fn j c a node running at_ inBody
-  have ok := attempts m s st f fn j c a node (free.ordered running) at_ inBody
+  have ok := (attempts m s st f fn j c a node (free.ordered running) at_ inBody).1
   rw [free.own running, free.frames running] at ok
   exact ok
 

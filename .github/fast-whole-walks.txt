@@ -21,3 +21,5 @@ semantic::tests::kernel_derive::probes::a_guarded_chain_with_a_goal_at_each_join
 semantic::tests::kernel_derive::probes::a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles	-	took over 10 s in 102 of 124 full gate runs, up to 28 s (works 1513 to 1886, read 2026-12-23)
 receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths	-	takes about 40 s on its own
 driver::tests::decided_conditions::no_condition_the_checker_decides_is_contradicted_by_a_run	-	judges every conformance case that runs one file with no arrangement and runs those with a decided condition; 36.1 s in its unit part (run 51558394800), 2026-12-24
+programs::float_text::reads_and_writes_agree_with_the_exact_rational_oracle	-	compiles one program and compares about 267,000 replies; solo 10.513 s (run 53042712366), 7.202 s (run 53042718887) and 5.478 s (run 53042715604) by runner, 2026-12-31
+programs::extended_float::extended_numbers_agree_with_the_exact_rational_oracle	-	compiles one program, builds the runtime once and compares about 34,800 replies; solo 11.363 s, 14.910 s and 15.936 s on three runners (run 53064056076), 2026-12-31

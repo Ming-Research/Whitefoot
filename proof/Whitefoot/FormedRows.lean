@@ -27,7 +27,7 @@ theorem membersStayInRegion_of_sitesOf (base : SourceCodeK) : MembersStayInRegio
 
 namespace FormedRows
 
-private theorem member_region {c : SiteCode} {w : MemberAt} (member : c.hasMember w = true) :
+theorem member_region {c : SiteCode} {w : MemberAt} (member : c.hasMember w = true) :
     ∃ s ∈ c.sites, s.fn = w.fn ∧ ∃ m ∈ s.solo, m.region = w.region := by
   rcases Bool.or_eq_true_iff.mp member with run | loop
   · obtain ⟨s, hs, ok⟩ := List.any_eq_true.mp run

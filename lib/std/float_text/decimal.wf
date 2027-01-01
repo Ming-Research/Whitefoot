@@ -1,0 +1,497 @@
+struct Decimal<const capacity: u64> {
+  doc "A positive decimal of at most capacity significant digits, most significant first: the value is 0.d1d2...dn times ten to the point, for the count n of digits held, each at most nine, with no trailing zero once trimmed. Digits past the capacity are dropped, and truncated notes that one of them was nonzero.";
+  digits: Array<u8, capacity>;
+  count: u64;
+  point: i64;
+  truncated: Bool;
+  invariant count_ceiling(decimal): decimal.count <= capacity;
+  invariant(decimal): forall below_ten(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8;
+}
+
+fn decimal_new<const capacity: u64>() -> result: Decimal<capacity> pure contract {
+  requires 20_u64 <= capacity;
+  ensures result.count == 0_u64;
+  ensures result.point == 0_i64;
+} {
+  doc "An empty decimal, which denotes zero.";
+  let digits = array_filled::<u8, capacity>(value: 0_u8);
+  let clean = False();
+  return Decimal<capacity>(digits: digits, count: 0_u64, point: 0_i64, truncated: clean);
+}
+
+fn decimal_trim<const capacity: u64>(decimal: &Decimal<capacity>) -> result: unit reads(decimal.digits), writes(decimal.count) contract {
+  requires 20_u64 <= capacity;
+  ensures decimal^.count <= entry(decimal)^.count;
+  ensures bor(entry(decimal)^.count == 0_u64, bor(decimal^.digits[0_u64] == 0_u8, 1_u64 <= decimal^.count));
+  ensures decimal^.point == entry(decimal)^.point;
+} {
+  doc "Drops the trailing zero digits, which do not change the value the decimal denotes.";
+  let original = decimal^.count;
+  let count = original;
+  loop @trim (
+    invariant within: count <= original,
+    invariant keep_first: bor(original == 0_u64, bor(decimal^.digits[0_u64] == 0_u8, 1_u64 <= count))
+  ) {
+    if 0_u64 < count {
+    } else {
+      invariant finished: count <= original;
+      break @trim;
+    }
+    let last = count - 1_u64;
+    let digit = decimal^.digits[last];
+    if digit == 0_u8 {
+      set count = last;
+    } else {
+      invariant finished: count <= original;
+      break @trim;
+    }
+  }
+  set decimal^.count = count;
+  return unit;
+}
+
+fn decimal_assign<const capacity: u64>(decimal: &Decimal<capacity>, input: &[u8], first: u64, last: u64) -> (negative: Bool, magnitude: u64) reads(input), writes(decimal) contract {
+  requires 20_u64 <= capacity;
+  requires first <= last;
+  requires last <= input^.len;
+  ensures decimal^.point == 0_i64;
+  ensures forall leading(k in 0_u64..1_u64) when 0_u64 < decimal^.count: 1_u8 <= decimal^.digits[k];
+} {
+  doc "Replaces the decimal by the digits of the significand text input[first..last), digits with at most one point as scan_significand read them. Leading zeros are not held; the point is the number of integer digits from the first nonzero one, or minus the number of zeros between the point and the first nonzero digit, and is returned as a sign and an unsigned magnitude so the explicit exponent can cancel it before any saturation. The stored point is zero until that combination.";
+  set decimal^.count = 0_u64;
+  set decimal^.truncated = False();
+  let stored = 0_u64;
+  let index = first;
+  let seen_point = False();
+  let before = 0_u64;
+  let leading = 0_u64;
+  loop @text (
+    invariant ahead: first <= index,
+    invariant inside: index <= last,
+    invariant stored_ceiling: stored <= capacity,
+    invariant before_seen: before <= index,
+    invariant leading_seen: leading <= index,
+    invariant first_nonzero: bor(stored == 0_u64, 1_u8 <= decimal^.digits[0_u64]),
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    if index < last {
+    } else {
+      invariant stored_done: stored <= capacity;
+      break @text;
+    }
+    let byte = input^[index];
+    let following = index + 1_u64;
+    if byte == 46_u8 {
+      set seen_point = True();
+      set index = following;
+      continue @text;
+    }
+    if 48_u8 <= byte {
+      if byte <= 57_u8 {
+        let digit = byte - 48_u8;
+        let zero_digit = digit == 0_u8;
+        let nothing_stored = stored == 0_u64;
+        let skip = band(zero_digit, nothing_stored);
+        if skip {
+          if seen_point {
+            set leading = leading + 1_u64;
+          }
+        } else {
+          if seen_point {
+          } else {
+            set before = before + 1_u64;
+          }
+          if stored < capacity {
+            set decimal^.digits[stored] = digit;
+            set stored = stored + 1_u64;
+          } else if digit != 0_u8 {
+            set decimal^.truncated = True();
+          }
+        }
+        set index = following;
+        continue @text;
+      }
+    }
+    invariant stored_finished: stored <= capacity;
+    break @text;
+  }
+  set decimal^.count = stored;
+  set decimal^.point = 0_i64;
+  decimal_trim::<capacity>(decimal: decimal);
+  if 0_u64 < before {
+    return False(), before;
+  }
+  return True(), leading;
+}
+
+fn decimal_multiply<const capacity: u64>(decimal: &Decimal<capacity>, multiplier: u64) -> result: u64 writes(decimal) contract {
+  requires 20_u64 <= capacity;
+  requires 2_u64 <= multiplier;
+  requires multiplier <= 1152921504606846976_u64;
+  requires 1_u64 <= decimal^.count;
+  ensures bor(entry(decimal)^.digits[0_u64] == 0_u8, bor(0_u64 < result, entry(decimal)^.digits[0_u64] < decimal^.digits[0_u64]));
+  ensures bor(entry(decimal)^.digits[0_u64] == 0_u8, multiplier <= 10_u64 * result + 9_u64);
+  ensures result < multiplier;
+  ensures decimal^.point == entry(decimal)^.point;
+  ensures decimal^.count == entry(decimal)^.count;
+} {
+  doc "The left shift multiplies the held integer by the given power of two, in place and from the least significant digit, and returns the carry out of the most significant digit: for a decimal whose point is zero, the integer part of the product, with the fraction left in the digits. Each step is at most nine times 2^60 plus a carry of at most 2^60. The caller prepends the decimal digits of a nonzero carry.";
+  let count = decimal^.count;
+  let original_first = decimal^.digits[0_u64];
+  let remaining = count;
+  let carry = 0_u64;
+  loop @digits (
+    invariant within: remaining <= count,
+    invariant one_left: 1_u64 <= remaining,
+    invariant first: decimal^.digits[0_u64] == original_first,
+    invariant carry_bound: carry < multiplier,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    if 1_u64 < remaining {
+    } else {
+      break @digits;
+    }
+    let index = remaining - 1_u64;
+    let digit = decimal^.digits[index];
+    invariant digit_small: digit <= 9_u8 {
+      use small(index);
+    }
+    let wide = cvt::<u8, u64>(digit);
+    let scaled = wide * multiplier;
+    invariant scaled_bound: scaled <= 9_u64 * multiplier {
+      use multiplier times (wide <= 9_u64);
+    }
+    let total = scaled + carry;
+    let low = total % 10_u64;
+    let high = total / 10_u64;
+    let narrow = cvt::<u64, u8>(low);
+    set decimal^.digits[index] = narrow;
+    set carry = high;
+    set remaining = index;
+  }
+  let first = decimal^.digits[0_u64];
+  invariant first_small: first <= 9_u8;
+  if first == 0_u8 {
+    let low = carry % 10_u64;
+    let high = carry / 10_u64;
+    set decimal^.digits[0_u64] = cvt::<u64, u8>(low);
+    return high;
+  }
+  let wide = cvt::<u8, u64>(first);
+  let scaled = wide * multiplier;
+  invariant grows: 2_u64 * wide <= scaled {
+    use wide times (2_u64 <= multiplier);
+  }
+  invariant scaled_bound: scaled <= 9_u64 * multiplier {
+    use multiplier times (wide <= 9_u64);
+  }
+  invariant scaled_floor: multiplier <= scaled {
+    use multiplier times (1_u64 <= wide);
+  }
+  let total = scaled + carry;
+  let low = total % 10_u64;
+  let high = total / 10_u64;
+  set decimal^.digits[0_u64] = cvt::<u64, u8>(low);
+  return high;
+}
+
+fn decimal_front<const capacity: u64>(decimal: &Decimal<capacity>, delta: u64) -> result: unit writes(decimal) contract {
+  requires 20_u64 <= capacity;
+  requires delta <= 20_u64;
+  ensures delta <= decimal^.count;
+  ensures decimal^.count <= entry(decimal)^.count + delta;
+  ensures decimal^.point == entry(decimal)^.point;
+} {
+  doc "Moves the digits delta places toward the end, dropping low digits past the capacity and recording every nonzero dropped digit. The vacated leading digits are zero until the caller fills them with its carry.";
+  let count = decimal^.count;
+  let available = capacity - delta;
+  let retained = imin(count, available);
+  for (lost in retained..count) {
+    let digit = decimal^.digits[lost];
+    if digit != 0_u8 {
+      set decimal^.truncated = True();
+    }
+  }
+  let remaining = retained;
+  loop @move (
+    invariant within: remaining <= retained,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    if 0_u64 < remaining {
+    } else {
+      break @move;
+    }
+    let index = remaining - 1_u64;
+    let digit = decimal^.digits[index];
+    invariant copied_small: digit <= 9_u8 {
+      use small(index);
+    }
+    let target = index + delta;
+    set decimal^.digits[target] = digit;
+    set remaining = index;
+  }
+  for (
+    index in 0_u64..delta,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    set decimal^.digits[index] = 0_u8;
+  }
+  set decimal^.count = retained + delta;
+  return unit;
+}
+
+fn prepend_digits<const capacity: u64>(decimal: &Decimal<capacity>, value: u64) -> added: u64 writes(decimal) contract {
+  requires 20_u64 <= capacity;
+  requires 1_u64 <= value;
+  ensures 1_u64 <= added;
+  ensures added <= 20_u64;
+  ensures bor(10_u64 <= value, added <= 1_u64);
+  ensures bor(100_u64 <= value, added <= 2_u64);
+  ensures bor(1000_u64 <= value, added <= 3_u64);
+  ensures bor(10000_u64 <= value, added <= 4_u64);
+  ensures bor(100000_u64 <= value, added <= 5_u64);
+  ensures bor(1000000_u64 <= value, added <= 6_u64);
+  ensures bor(10000000_u64 <= value, added <= 7_u64);
+  ensures bor(100000000_u64 <= value, added <= 8_u64);
+  ensures bor(1000000000_u64 <= value, added <= 9_u64);
+  ensures bor(10000000000_u64 <= value, added <= 10_u64);
+  ensures bor(100000000000_u64 <= value, added <= 11_u64);
+  ensures bor(1000000000000_u64 <= value, added <= 12_u64);
+  ensures bor(10000000000000_u64 <= value, added <= 13_u64);
+  ensures bor(100000000000000_u64 <= value, added <= 14_u64);
+  ensures bor(1000000000000000_u64 <= value, added <= 15_u64);
+  ensures bor(10000000000000000_u64 <= value, added <= 16_u64);
+  ensures bor(100000000000000000_u64 <= value, added <= 17_u64);
+  ensures bor(1000000000000000000_u64 <= value, added <= 18_u64);
+  ensures bor(10000000000000000000_u64 <= value, added <= 19_u64);
+  ensures added <= decimal^.count;
+  ensures decimal^.count <= entry(decimal)^.count + added;
+  ensures decimal^.point == entry(decimal)^.point;
+  ensures 1_u8 <= decimal^.digits[0_u64];
+} {
+  doc "Extracts low digits while the quotient still has another digit. After n divisions the remaining quotient times 10^n is at most the original value. The final quotient supplies the nonzero leading digit.";
+  let reversed = array_filled::<u8, 19>(value: 0_u8);
+  let rest = value;
+  let length = 0_u64;
+  loop @extract (
+    invariant positive: 1_u64 <= rest,
+    invariant bounded: length <= 19_u64,
+    invariant original: rest <= value,
+    invariant quotient_1: bor(length < 1_u64, 10_u64 * rest <= value),
+    invariant quotient_2: bor(length < 2_u64, 100_u64 * rest <= value),
+    invariant quotient_3: bor(length < 3_u64, 1000_u64 * rest <= value),
+    invariant quotient_4: bor(length < 4_u64, 10000_u64 * rest <= value),
+    invariant quotient_5: bor(length < 5_u64, 100000_u64 * rest <= value),
+    invariant quotient_6: bor(length < 6_u64, 1000000_u64 * rest <= value),
+    invariant quotient_7: bor(length < 7_u64, 10000000_u64 * rest <= value),
+    invariant quotient_8: bor(length < 8_u64, 100000000_u64 * rest <= value),
+    invariant quotient_9: bor(length < 9_u64, 1000000000_u64 * rest <= value),
+    invariant quotient_10: bor(length < 10_u64, 10000000000_u64 * rest <= value),
+    invariant quotient_11: bor(length < 11_u64, 100000000000_u64 * rest <= value),
+    invariant quotient_12: bor(length < 12_u64, 1000000000000_u64 * rest <= value),
+    invariant quotient_13: bor(length < 13_u64, 10000000000000_u64 * rest <= value),
+    invariant quotient_14: bor(length < 14_u64, 100000000000000_u64 * rest <= value),
+    invariant quotient_15: bor(length < 15_u64, 1000000000000000_u64 * rest <= value),
+    invariant quotient_16: bor(length < 16_u64, 10000000000000000_u64 * rest <= value),
+    invariant quotient_17: bor(length < 17_u64, 100000000000000000_u64 * rest <= value),
+    invariant quotient_18: bor(length < 18_u64, 1000000000000000000_u64 * rest <= value),
+    invariant quotient_19: bor(length < 19_u64, 10000000000000000000_u64 * rest <= value),
+    invariant forall small(k in 0_u64..reversed.len): reversed[k] <= 9_u8
+  ) {
+    if rest < 10_u64 {
+      break @extract;
+    }
+    let digit = rest % 10_u64;
+    set reversed[length] = cvt::<u64, u8>(digit);
+    set length = length + 1_u64;
+    set rest = rest / 10_u64;
+  }
+  let total = length + 1_u64;
+  decimal_front::<capacity>(decimal: decimal, delta: total);
+  set decimal^.digits[0_u64] = cvt::<u64, u8>(rest);
+  for (
+    index in 1_u64..total,
+    invariant leading: 1_u8 <= decimal^.digits[0_u64],
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    let source = length - index;
+    let digit = reversed[source];
+    set decimal^.digits[index] = digit;
+  }
+  return total;
+}
+
+fn decimal_left<const capacity: u64>(decimal: &Decimal<capacity>, multiplier: u64) -> result: unit writes(decimal) contract {
+  requires 20_u64 <= capacity;
+  requires 2_u64 <= multiplier;
+  requires multiplier <= 1152921504606846976_u64;
+  requires 1_u64 <= decimal^.count;
+  requires 1_u8 <= decimal^.digits[0_u64];
+  requires -1000000000000_i64 <= decimal^.point;
+  requires decimal^.point <= 1000000000000_i64;
+  ensures 1_u64 <= decimal^.count;
+  ensures forall leading(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k];
+  ensures entry(decimal)^.point <= decimal^.point;
+  ensures decimal^.point <= entry(decimal)^.point + 19_i64;
+  ensures bor(entry(decimal)^.point < decimal^.point, entry(decimal)^.digits[0_u64] < decimal^.digits[0_u64]);
+  ensures bor(10_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 1_i64);
+  ensures bor(100_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 2_i64);
+  ensures bor(1000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 3_i64);
+  ensures bor(10000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 4_i64);
+  ensures bor(100000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 5_i64);
+  ensures bor(1000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 6_i64);
+  ensures bor(10000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 7_i64);
+  ensures bor(100000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 8_i64);
+  ensures bor(1000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 9_i64);
+  ensures bor(10000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 10_i64);
+  ensures bor(100000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 11_i64);
+  ensures bor(1000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 12_i64);
+  ensures bor(10000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 13_i64);
+  ensures bor(100000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 14_i64);
+  ensures bor(1000000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 15_i64);
+  ensures bor(10000000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 16_i64);
+  ensures bor(100000000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 17_i64);
+  ensures bor(1000000000000000000_u64 < multiplier, decimal^.point <= entry(decimal)^.point + 18_i64);
+} {
+  doc "Multiplies a nonzero normalized decimal by a power of two. Schoolbook multiplication leaves a carry of at most 19 decimal digits; these are placed before the held digits. Digits displaced beyond the capacity contribute to the sticky tail.";
+  let carry = decimal_multiply::<capacity>(decimal: decimal, multiplier: multiplier);
+  if carry != 0_u64 {
+    let added = prepend_digits::<capacity>(decimal: decimal, value: carry);
+    let increase = cvt::<u64, i64>(added);
+    set decimal^.point = decimal^.point + increase;
+  }
+  decimal_trim::<capacity>(decimal: decimal);
+  return unit;
+}
+
+fn decimal_right<const capacity: u64>(decimal: &Decimal<capacity>, shift: u32) -> result: unit writes(decimal) contract {
+  requires 20_u64 <= capacity;
+  requires 1_u32 <= shift;
+  requires shift <= 60_u32;
+  requires 1_u64 <= decimal^.count;
+  requires 1_u8 <= decimal^.digits[0_u64];
+  requires -1000000000000_i64 <= decimal^.point;
+  requires decimal^.point <= 1000000000000_i64;
+  ensures 1_u64 <= decimal^.count;
+  ensures forall leading(k in 0_u64..1_u64): 1_u8 <= decimal^.digits[k];
+  ensures entry(decimal)^.point - 19_i64 <= decimal^.point;
+  ensures decimal^.point <= entry(decimal)^.point;
+  ensures bor(decimal^.point < entry(decimal)^.point, decimal^.digits[0_u64] < entry(decimal)^.digits[0_u64]);
+} {
+  doc "Divides a nonzero normalized decimal by 2^shift with schoolbook long division. Leading quotient zeros lower the decimal point. The prefix that ends them covers the divisor at least once, so the first digit is one more than the quotient of the rest. Later quotient digits occupy the consumed input slots, then remainder digits extend the tail. A remainder masked by the named power of two stays below the divisor, so every quotient is a decimal digit.";
+  let divisor = ishl(1_u64, shift);
+  let mask = divisor - 1_u64;
+  let count = decimal^.count;
+  let point = decimal^.point;
+  let first = decimal^.digits[0_u64];
+  invariant first_small: first <= 9_u8;
+  let prefix = cvt::<u8, u64>(first);
+  let skipped = 0_u64;
+  loop @leading (
+    invariant positive: 1_u64 <= prefix,
+    invariant initial: bor(0_u64 < skipped, prefix == first),
+    invariant bounded: prefix < 10_u64 * divisor,
+    invariant skipped_bound: skipped <= 19_u64,
+    invariant prefix_1: bor(skipped < 1_u64, 10_u64 <= prefix),
+    invariant prefix_2: bor(skipped < 2_u64, 100_u64 <= prefix),
+    invariant prefix_3: bor(skipped < 3_u64, 1000_u64 <= prefix),
+    invariant prefix_4: bor(skipped < 4_u64, 10000_u64 <= prefix),
+    invariant prefix_5: bor(skipped < 5_u64, 100000_u64 <= prefix),
+    invariant prefix_6: bor(skipped < 6_u64, 1000000_u64 <= prefix),
+    invariant prefix_7: bor(skipped < 7_u64, 10000000_u64 <= prefix),
+    invariant prefix_8: bor(skipped < 8_u64, 100000000_u64 <= prefix),
+    invariant prefix_9: bor(skipped < 9_u64, 1000000000_u64 <= prefix),
+    invariant prefix_10: bor(skipped < 10_u64, 10000000000_u64 <= prefix),
+    invariant prefix_11: bor(skipped < 11_u64, 100000000000_u64 <= prefix),
+    invariant prefix_12: bor(skipped < 12_u64, 1000000000000_u64 <= prefix),
+    invariant prefix_13: bor(skipped < 13_u64, 10000000000000_u64 <= prefix),
+    invariant prefix_14: bor(skipped < 14_u64, 100000000000000_u64 <= prefix),
+    invariant prefix_15: bor(skipped < 15_u64, 1000000000000000_u64 <= prefix),
+    invariant prefix_16: bor(skipped < 16_u64, 10000000000000000_u64 <= prefix),
+    invariant prefix_17: bor(skipped < 17_u64, 100000000000000000_u64 <= prefix),
+    invariant prefix_18: bor(skipped < 18_u64, 1000000000000000000_u64 <= prefix),
+    invariant prefix_19: bor(skipped < 19_u64, 10000000000000000000_u64 <= prefix)
+  ) {
+    if divisor <= prefix {
+      break @leading;
+    }
+    set skipped = skipped + 1_u64;
+    let digit = decimal_digit::<capacity>(decimal: decimal, index: skipped);
+    let wide = cvt::<u8, u64>(digit);
+    let tens = prefix * 10_u64;
+    set prefix = tens + wide;
+  }
+  let beyond = prefix - divisor;
+  let further = ishr(beyond, shift);
+  invariant further_small: further <= 8_u64;
+  let head = further + 1_u64;
+  invariant progress: bor(0_u64 < skipped, head < first);
+  set decimal^.digits[0_u64] = cvt::<u64, u8>(head);
+  let remainder = iand(prefix, mask);
+  let written = 1_u64;
+  let consumed = skipped + 1_u64;
+  for (
+    index in consumed..count,
+    invariant remainder_bound: remainder <= mask,
+    invariant consumed_digits: written + skipped == index,
+    invariant written_bound: written <= capacity,
+    invariant nonempty: 1_u64 <= written,
+    invariant head_kept: decimal^.digits[0_u64] == head,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    let digit = decimal^.digits[index];
+    invariant digit_small: digit <= 9_u8;
+    let wide = cvt::<u8, u64>(digit);
+    let scaled = remainder * 10_u64;
+    let total = scaled + wide;
+    let quotient = ishr(total, shift);
+    invariant quotient_small: quotient <= 9_u64;
+    let narrow = cvt::<u64, u8>(quotient);
+    set remainder = iand(total, mask);
+    set decimal^.digits[written] = narrow;
+    set written = written + 1_u64;
+  }
+  loop @tail (
+    invariant remainder_bound: remainder <= mask,
+    invariant written_bound: written <= capacity,
+    invariant nonempty: 1_u64 <= written,
+    invariant head_kept: decimal^.digits[0_u64] == head,
+    invariant forall small(k in 0_u64..decimal^.digits.len): decimal^.digits[k] <= 9_u8
+  ) {
+    if remainder != 0_u64 {
+    } else {
+      invariant written_finished: written <= capacity;
+      invariant skipped_finished: skipped <= 19_u64;
+      break @tail;
+    }
+    let total = remainder * 10_u64;
+    let quotient = ishr(total, shift);
+    invariant quotient_small: quotient <= 9_u64;
+    let narrow = cvt::<u64, u8>(quotient);
+    let kept = iand(total, mask);
+    set remainder = kept;
+    if written < capacity {
+      set decimal^.digits[written] = narrow;
+      set written = written + 1_u64;
+    } else if narrow != 0_u8 {
+      set decimal^.truncated = True();
+    }
+  }
+  let decrease = cvt::<u64, i64>(skipped);
+  set decimal^.point = point - decrease;
+  set decimal^.count = written;
+  decimal_trim::<capacity>(decimal: decimal);
+  return unit;
+}
+
+fn decimal_digit<const capacity: u64>(decimal: &Decimal<capacity>, index: u64) -> result: u8 reads(decimal) contract {
+  requires 20_u64 <= capacity;
+  ensures result <= 9_u8;
+} {
+  doc "Returns a held digit, or the zero that follows the exact stored prefix. The sticky flag is consulted separately when rounding.";
+  if index < decimal^.count {
+    let digit = decimal^.digits[index];
+    return digit;
+  }
+  return 0_u8;
+}

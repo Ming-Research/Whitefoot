@@ -1,6 +1,7 @@
 import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.References
+import Whitefoot.DescribeStatements.StartedCalls
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 
 /-!

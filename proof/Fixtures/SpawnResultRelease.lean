@@ -5,6 +5,7 @@ import Fixtures.OwnershipCases
 import Whitefoot.Realize
 import Whitefoot.Summaries
 import Whitefoot.TypeProof.Storage
+import Whitefoot.Interface.Constructs
 
 /-! WAIT-3 releases a whole-statement start's result in the child before
 the starter joins it. A bound result instead reaches the starter's binding. -/

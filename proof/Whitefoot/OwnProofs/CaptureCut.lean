@@ -273,12 +273,12 @@ def Installed (R : SeqRun C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSou
   ∃ origins ws, Chosen R.toRealized ms ss origins reads (i+1) ws ∧
     (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
     (∀ a, Outstanding R ms ss tracks vs i a → ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
-    ∀ j < i+1, ∀ a, TurnOrigin R.toRealized ms ss j a (ws j a) (ws (j+1) a)
+    ∀ j < i+1, ∀ a, TurnTaken R.toRealized ms ss reads j a (ws j a) (ws (j+1) a)
       (origins j a) (origins (j+1) a)
 
 theorem Continuing.install (kind : Continuing R ms ss tracks vs i)
     (chosen : Chosen R.toRealized ms ss tracks reads i vs)
-    (history : ∀ j < i, ∀ a, TurnOrigin R.toRealized ms ss j a (vs j a) (vs (j+1) a)
+    (history : ∀ j < i, ∀ a, TurnTaken R.toRealized ms ss reads j a (vs j a) (vs (j+1) a)
       (tracks j a) (tracks (j+1) a))
     (free : R.toRealized.MemberFree)
     (before : Reaches R.code R.env (Machine.start R.code) (ms i))
@@ -351,7 +351,7 @@ step. An ended execution instead has no later cut. -/
 theorem Chosen.advance_or_finish
     (chosen : Chosen R.toRealized ms ss tracks reads i vs)
     (run : RunTo R.code R.env ms i)
-    (history : ∀ j < i, ∀ a, TurnOrigin R.toRealized ms ss j a (vs j a) (vs (j+1) a)
+    (history : ∀ j < i, ∀ a, TurnTaken R.toRealized ms ss reads j a (vs j a) (vs (j+1) a)
       (tracks j a) (tracks (j+1) a))
     (free : R.toRealized.MemberFree)
     (live : (ms i).ended = none)
@@ -372,7 +372,7 @@ theorem Chosen.advance_or_finish
           (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
           (∀ a, Outstanding R ms ss tracks vs i a →
             ws (i+1) a = vs i a ∧ origins (i+1) a = tracks i a) ∧
-          ∀ j < i+1, ∀ a, TurnOrigin R.toRealized ms ss j a (ws j a) (ws (j+1) a)
+          ∀ j < i+1, ∀ a, TurnTaken R.toRealized ms ss reads j a (ws j a) (ws (j+1) a)
             (origins j a) (origins (j+1) a))) := by
   by_cases next : (ms (i+1)).ended = none
   · obtain ⟨reach, arrival, goes, starts, reading, kind⟩ := sources next

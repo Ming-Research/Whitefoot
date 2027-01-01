@@ -16,6 +16,7 @@ mod goal;
 pub(crate) mod kernel;
 pub(crate) mod model;
 mod obligations;
+mod order_key;
 pub(crate) mod overlap;
 mod place_graph;
 mod place_render;
@@ -30,9 +31,12 @@ mod postcondition;
 mod range_facts;
 mod storage_depth;
 mod tree;
+pub(crate) mod type_display;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use check::instance_work;
 
 use crate::{NodePath, ResolutionIssue, SyntaxCoordinate};
 
@@ -189,6 +193,8 @@ pub enum SemanticRule {
     Fn10,
     /// A waiting call outside the body of a waiting function.
     Wait1,
+    /// What a repeatable function's body may do.
+    Rep1,
     /// Effect-row canonicality.
     Eff1,
     /// Exact exhibited-versus-declared effect row.
@@ -293,6 +299,7 @@ impl SemanticRule {
             Self::Fn6 => "FN-6",
             Self::Fn10 => "FN-10",
             Self::Wait1 => "WAIT-1",
+            Self::Rep1 => "REP-1",
             Self::Wait3 => "WAIT-3",
             Self::Share1 => "SHARE-1",
             Self::Share2 => "SHARE-2",
@@ -393,7 +400,8 @@ impl SemanticRule {
             Self::Fn1 => Self::Fn11,
             Self::Fn11 => Self::Fn10,
             Self::Fn10 => Self::Wait1,
-            Self::Wait1 => Self::Eff1,
+            Self::Wait1 => Self::Rep1,
+            Self::Rep1 => Self::Eff1,
             Self::Eff1 => Self::Eff2,
             Self::Eff2 => Self::Eff5,
             Self::Eff5 => Self::Err2,
@@ -476,21 +484,22 @@ impl SemanticRule {
             Self::Fn11 => 50,
             Self::Fn10 => 51,
             Self::Wait1 => 52,
-            Self::Eff1 => 53,
-            Self::Eff2 => 54,
-            Self::Eff5 => 55,
-            Self::Err2 => 56,
-            Self::Err3 => 57,
-            Self::Rel5 => 58,
-            Self::Rel6 => 59,
-            Self::Call6 => 60,
-            Self::Prf1 => 61,
-            Self::Prf2 => 62,
-            Self::Inv2 => 63,
-            Self::Par3 => 64,
-            Self::Wait3 => 65,
-            Self::Share1 => 66,
-            Self::Share2 => 67,
+            Self::Rep1 => 53,
+            Self::Eff1 => 54,
+            Self::Eff2 => 55,
+            Self::Eff5 => 56,
+            Self::Err2 => 57,
+            Self::Err3 => 58,
+            Self::Rel5 => 59,
+            Self::Rel6 => 60,
+            Self::Call6 => 61,
+            Self::Prf1 => 62,
+            Self::Prf2 => 63,
+            Self::Inv2 => 64,
+            Self::Par3 => 65,
+            Self::Wait3 => 66,
+            Self::Share1 => 67,
+            Self::Share2 => 68,
         }
     }
 }
@@ -1305,17 +1314,20 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
-    /// A guard calls a boundary that can reach a one-shot decision cell [SHARE-2].
-    AtomicGuardDecisionCell {
-        /// The repair [DIAG-1].
-        mechanical_fix: &'static str,
+    /// An atomic statement's guard calls a function that does not declare that
+    /// it is repeatable [SHARE-2, REP-1].
+    AtomicGuardNotRepeatable {
+        /// The callee as written.
+        callee: String,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
     },
-    /// An atomic statement's guard whose call reads or writes a path with a
-    /// self-changing host handle part [SHARE-2, PRE-2].
-    AtomicGuardReadsSelfChanging {
-        /// The first self-changing part of the path's type, from its name.
-        handle: String,
-        /// The repair [DIAG-1].
+    /// The body of a repeatable function does what evaluating it again would
+    /// not repeat [REP-1].
+    NotRepeatable {
+        /// The offending call, write, move or release.
+        operation: String,
+        /// The repair [DIAG-5].
         mechanical_fix: &'static str,
     },
     /// A spawn failed its position or its callee's condition [WAIT-3].

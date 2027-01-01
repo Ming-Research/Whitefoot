@@ -610,10 +610,6 @@ fn forward<const m: u8>() -> r: u64 pure {
 opaque nodrop struct Ticket {
   serial: u64;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：把两个修饰词调换了。
@@ -621,10 +617,6 @@ fn main() -> status: std::process::ExitStatus pure {
 ```whitefoot reject GRAM-2
 nodrop opaque struct Ticket {
   serial: u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 ```
 

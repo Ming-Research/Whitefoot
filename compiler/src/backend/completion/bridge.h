@@ -482,7 +482,7 @@ void wf__shared_seen(unsigned moment);
  * given stays as it is until the hold is taken. */
 #define WF_TABLE_ENTRY_SIZE 40u
 #define WF_TABLE_ENTRY_ALIGN 8u
-#define WF_TABLE_HOLD_SIZE 304u
+#define WF_TABLE_HOLD_SIZE 288u
 #define WF_TABLE_HOLD_ALIGN 8u
 /* The first position of entries selected to be read, which no hold reaches. */
 #define WF_TABLE_READ_FIRST 18446744073709551615u
@@ -594,6 +594,18 @@ void *wf__table_lock_entry(
 void wf__table_unlock_entry(struct wf_table_entry *entry, uint32_t present);
 void wf__table_unlock_entry_unwritten(struct wf_table_entry *entry, uint32_t present);
 
+/* Cancellation group record: a uint64_t cursor initially zero followed
+ * by count object pointers. A suspension keeps the sorted pointers
+ * and the cursor at the first identity still needed. */
+int wf__atomic_group_take(void *record, uint64_t count, void *frame);
+/* The same take for a statement's first group, which holds nothing yet: it
+ * acquires the group's first object as `wf__shared_acquire` does. Both
+ * answer zero once the statement holds every target, and nonzero when it
+ * waits, holding the targets it has already taken; the frame then suspends
+ * and calls again with the same record. */
+int wf__atomic_group_acquire(void *record, uint64_t count, void *frame);
+void wf__atomic_group_release(void *record, uint64_t count);
+
 /* Several keys, or the whole table: begin, ask for the whole table or add
  * keys, each answering its position (a set's key i at the answer plus i),
  * take, reach each key's slot by its position, repeated keys sharing one,
@@ -605,22 +617,6 @@ void wf__table_unlock_entry_unwritten(struct wf_table_entry *entry, uint32_t pre
  * waits out every statement holding its entries and keeps new ones out
  * until the release.  A released hold is empty; one begun and never taken
  * is released too, which gives back its memory. */
-int wf__atomic_group_take(void *record, uint64_t count, void *frame);
-/* The same take for a statement's first group, which holds nothing yet: it
- * acquires the group's first object as `wf__shared_acquire` does. Both
- * answer zero once the statement holds every target, and nonzero when it
- * waits, holding the targets it has already taken; the frame then suspends
- * and calls again with the same record. */
-int wf__atomic_group_acquire(void *record, uint64_t count, void *frame);
-/* Each group has one entry layout; object-only groups consume no metadata.
- * A record's target is its object, its table hold or null, a 32-bit
- * flag saying whether the statement may write that object or map, and a
- * 32-bit word that is zero before the take and says how far it has come; the
- * release gives up an object no target may write as
- * `wf__shared_unlock_unwritten` does, and a map as `wf__table_hold_release`
- * does. */
-void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,
-                              uint32_t tag_width, uint64_t none_tag);
 void wf__table_hold_read(void *hold);
 void *wf__table_held_entry(void *table, const unsigned char *key, uint64_t length, uint32_t write);
 /* The entries a set's keys name in a map the caller's statement holds whole,

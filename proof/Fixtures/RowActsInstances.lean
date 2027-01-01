@@ -4,7 +4,9 @@ import Fixtures.ArrayLayout
 import Fixtures.StateCounterexamples
 import Fixtures.FirstCaseExecution
 import Whitefoot.FirstCaseProof.FactsClosure
-import Whitefoot.RowActsStatements
+import Whitefoot.DescribeStatements.Rows
+import Whitefoot.DescribeStatements.StartedCalls
+import Whitefoot.RowActsStatements.Common
 
 /-!
 # Instances of the parts of `RowTakesActs`

@@ -34,7 +34,7 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {s now : Store} {body : B
   {act : ActId} {base c dest : Place} {j : Nat}
 
 theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
-    (types : EntryTypes tc s body act) (apart : ParameterWritesApart s body act)
+    (types : EntryTypes tc s body act)
     {e : RowEntry} (mem : e ∈ body.row) (writes : e.cat = .writes) (under : UnderEntry s act e dest)
     {t : T} (param : (e.path.param, t, BindMode.ref) ∈ body.params)
     {cap : Held} (held : s.root? (.binding act (entryName e.path.param)) = some cap)
@@ -51,10 +51,8 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
     CallFill.address_of_typed site.fixed (by simpa only [bindingTyped, root] using bt)
   have below := fits_below_address types.law (by simpa only [rootSel, root, selFitsExcept] using fit) address
   obtain ⟨b, u, window, elem⟩ := site.address rt address below
-  obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
   obtain ⟨q, selected, over⟩ := under
-  have off := parent_spared apart hr measured ho ne foreign hit mem writes
-    (p := q) ⟨q, selected, ov_covers_refl q⟩
+  have off := site.safe e mem writes q ⟨q, selected, ov_covers_refl q⟩
   apply ov_apart_of_covers _ over (ov_covers_refl _)
   by_cases eq : q.root = c.root
   case neg => exact ov_overlaps_of_root eq
@@ -170,7 +168,7 @@ theorem Edit.support_off {R : Reader} {w : Witness R} {permits : HostPermits} {s
     have saved := (S.saved root target (S.formal destRoot)).trans capture
     obtain ⟨e, mem, writes, param, under, ty, decl, active⟩ :=
       row.edit_route h hg listed name destRoot W.rootVer parts.verTy capture parts.held saved edit.attributed
-    refine site.formal_off types S.apart mem writes under (t := ty) (by rw [param]; exact decl)
+    refine site.formal_off types mem writes under (t := ty) (by rw [param]; exact decl)
       (cap := held) (by rw [param]; exact saved) active ?_
     intro q keys eq
     exact parents root target (S.formal destRoot) q keys (saved.trans (congrArg some eq))
@@ -187,7 +185,7 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
     {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy}
     {m : Machine SourcePt} {prior ms : List (Machine SourcePt)} {s : StrandId}
     {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)

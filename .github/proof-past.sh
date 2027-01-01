@@ -3,9 +3,11 @@
 # one too and prints the errors they have, so that one red check shows the errors
 # of every layer and not the first one's alone:
 #
-#   proof-past.sh LOGDIR
+#   proof-past.sh LOGDIR [LOG ...]
 #
-# Run it from the root of the checkout, after proof-check.sh LOGDIR ended red.
+# Run it from the root of the checkout, after proof-check.sh LOGDIR ended red, or
+# after proof-join.sh put together the parts of a divided build of which one failed.
+# The errors already shown are those of the build's log in LOGDIR, or of each LOG.
 # Lake compiles nothing that imports a module with errors, since Lean writes no
 # file for one. Here a stand-in for `lean` has .github/proof-past.lean write
 # what such a module still holds: a proof with an error counts as given, and a
@@ -22,10 +24,12 @@
 # thousands follow from the failed one it shows what it reached.
 set -u
 logs=$1
+shift
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 build=$(awk '$1 ~ /^proof-build/ && $2 == 1 { print $1; exit }' "$logs/stages" 2>/dev/null)
 [ -n "$build" ] || exit 0
 [ "$(uname -s)" = Linux ] && sudo -n true 2>/dev/null || exit 0
+[ "$#" -gt 0 ] || set -- "$logs/$build.log"
 past=$(mktemp -d "${RUNNER_TEMP:-/tmp}/proof-past.XXXXXX")
 mkdir -p "$past/over" "$past/work" "$past/errors" "$past/lean/bin"
 real=$(cd proof && dirname "$(dirname "$(elan which lean)")") || exit 0
@@ -70,14 +74,15 @@ if [ "$status" -eq 125 ]; then
     echo "proof-past: this host cannot lay a build over the kept one: $(tail -1 "$past/log")"
     exit 0
 fi
-python3 -B - "$logs/$build.log" "$past/errors" "$PWD/proof" "$status" "$past/log" <<'PRINT'
+python3 -B - "$past/errors" "$PWD/proof" "$status" "$past/log" "$@" <<'PRINT'
 import json
 import pathlib
 import re
 import sys
 
-log, errors, proof, status = sys.argv[1:5]
-shown = set(re.findall(r"^error: ([^:\s]+\.lean):\d", pathlib.Path(log).read_text(errors="replace"), re.M))
+errors, proof, status, own, *logs = sys.argv[1:]
+shown = {name for log in logs if pathlib.Path(log).is_file()
+         for name in re.findall(r"^error: ([^:\s]+\.lean):\d", pathlib.Path(log).read_text(errors="replace"), re.M)}
 found = {}
 for file in sorted(pathlib.Path(errors).iterdir()):
     for line in file.read_text(errors="replace").splitlines():
@@ -102,7 +107,7 @@ else:
 if status == "124":
     print("proof-past: stopped at its time limit; modules it did not reach may have more")
 elif status != "0":
-    left = re.findall(r"^✖ \[\d+/\d+\] \S+ (\S+)", pathlib.Path(sys.argv[5]).read_text(errors="replace"), re.M)
+    left = re.findall(r"^✖ \[\d+/\d+\] \S+ (\S+)", pathlib.Path(own).read_text(errors="replace"), re.M)
     print(f"proof-past: not compiled, nor what imports them: {' '.join(sorted(set(left))) or 'Lake failed'}")
 PRINT
 exit 0

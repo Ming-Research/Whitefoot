@@ -205,7 +205,8 @@ an accepted program, checks these at each point of the code's order, and
 combines them for the source reading. -/
 structure TransfersFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop where
-  state : ∀ p a ins, SymRun σ c derives p a ins → ∃ st, stateAt c derives p = some st ∧ st.WellFormed = true
+  state : ∀ {good : P → ArrivalAt σ → (SValuation → Prop) → Prop} p a ins,
+    SymRun σ c derives good p a ins → ∃ st, stateAt c derives p = some st ∧ st.WellFormed = true
   step : ∀ q p acts st, SymCode.into c q = .step p acts → stateAt c derives p = some st → st.actsFormed acts = true
   join : ∀ q j f ins p acts st, SymCode.into c q = .join j f ins → (p, acts) ∈ ins →
     stateAt c derives p = some st → st.actsFormed acts = true ∧ (st.applyAll acts).namesJoin j = false
@@ -241,11 +242,11 @@ entering that loop. This is the second clause of `CapturesCarried` for the
 identities of loop heads. -/
 def HeadIdentitiesKept : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool)
-    (q : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
+    (good : P → ArrivalAt σ → (SValuation → Prop) → Prop) (q : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
     StateLaws σ → TransfersFormed σ c derives →
-    SymRun σ c derives q a inputs →
+    SymRun σ c derives good q a inputs →
     (∃ sig, SymCode.into c q = .entry sig) ∨
-      ∀ w, inputs w → ∃ p b prior s v, SymRun σ c derives p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧
+      ∀ w, inputs w → ∃ p b prior s v, SymRun σ c derives good p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧
         KeepsInputs s v w ∧
         ∀ heads rest, identityVal heads s w rest = identityVal heads s v rest
 

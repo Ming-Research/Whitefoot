@@ -187,6 +187,7 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
           | exact .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
           | exact .write _ _ _ h
     | exact fin_readRow fun _ => h
+    | exact .read _ _ fun _ => h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_captureRow fun _ _ => .write _ _ _ h
     | exact fin_captureRow fun _ _ => fin_onePlace fun _ => fin_captureRow fun _ _ => fin_onePlace fun _ =>

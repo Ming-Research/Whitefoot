@@ -323,7 +323,7 @@ strand's pending steps. Its next event consumes the object's root. Other
 strands may run between the two events [EXEC-2, EXEC-4, STOR-8]. -/
 def Machine.objectReleaseAt {P : Type} (m : Machine P) (i : Nat) : Bool :=
   match m.trace[i]? with
-  | some ⟨s, .access ⟨.consume, p, false, false⟩, origin, false⟩ =>
+  | some ⟨s, .access ⟨.consume, p, false, false, []⟩, origin, false⟩ =>
     (m.cleanupObject? p).any fun o =>
       ((m.trace.toList.take i).reverse.find? (·.strand == s)) ==
         some ⟨s, .endOfLife o false, origin, false⟩
@@ -2010,7 +2010,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic target h seen next ∧ o ∈ h.held target ∧
       seen.length = h.words.length ∧ evalTest (h.held target) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 5a52cd7654cdbef6
+-- spec SHARE-3 bb0f1dcaf25123ca
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -2038,7 +2038,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- [SHARE-1, SHARE-2]: a strand executing a statement, or a member of a site
 in the statement's block, makes no step that writes, replaces, exchanges or
 consumes the state of an object the statement holds beside its target, whatever

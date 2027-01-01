@@ -1,0 +1,68 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Counter {
+  stamp: u64;
+}
+
+fn bump(slot: &Option<Counter>) -> result: unit reads(slot), writes(slot.Some.value.stamp) repeatable {
+  match slot^ {
+    Some(value: counter) => {
+      set counter^.stamp = 1_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn through_a_call(table: &ConcurrentHashMap<Counter>, key: &[u8]) -> result: unit reads(key), writes(table) repeatable {
+  bump(slot: &table^[key]);
+  return unit;
+}
+
+fn through_a_name(table: &ConcurrentHashMap<Counter>, key: &[u8]) -> result: unit reads(key), writes(table) repeatable {
+  let slot = &table^[key];
+  match slot^ {
+    Some(value: counter) => {
+      set counter^.stamp = 2_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let table = map_new::<Counter>(capacity: 4_u64);
+  let first = &names[0_u64..1_u64];
+  let second = &names[1_u64..2_u64];
+  let before = std::process::heap_in_use(meter: &meter);
+  through_a_call(table: &table, key: first);
+  let called = std::process::heap_in_use(meter: &meter);
+  if called != before {
+    return std::process::exit_status(code: 1_u8);
+  }
+  through_a_name(table: &table, key: second);
+  let named = std::process::heap_in_use(meter: &meter);
+  if named != before {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let initial = Counter(stamp: 0_u64);
+  set table[first] = Some<Counter>(value: initial);
+  through_a_call(table: &table, key: first);
+  match &table[first] {
+    Some(value: counter) => {
+      if counter^.stamp != 1_u64 {
+        return std::process::exit_status(code: 3_u8);
+      }
+    }
+    None() => {
+      return std::process::exit_status(code: 4_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

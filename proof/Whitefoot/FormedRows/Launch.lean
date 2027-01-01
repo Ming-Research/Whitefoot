@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.FormedRows.Points
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.FormedRows.Plain
 
 /-! # The points reached by a launch

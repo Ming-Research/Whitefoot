@@ -198,7 +198,17 @@ impl Checker<'_, '_> {
             binding_names,
         } = tables.functions.get(index)?;
         text.label("function");
-        self.push_goal(tables, &analyzed_rendering(function), text)?;
+        let rendering = analyzed_rendering(function);
+        #[cfg(test)]
+        if function.body.iter().flatten().any(|statement| {
+            matches!(
+                statement,
+                crate::semantic::model::CheckedStatement::Atomic { .. }
+            )
+        }) {
+            crate::semantic::instance_work::add(|c| c.receipt_bytes += rendering.len());
+        }
+        self.push_goal(tables, &rendering, text)?;
         text.label("bindings");
         self.push_goal(tables, &format!("{binding_names:?}"), text)?;
         text.label("contracts");

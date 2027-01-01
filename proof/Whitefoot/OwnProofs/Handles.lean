@@ -223,7 +223,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
 
 /-- Events other than issuance, handle ends and frees. -/
 def quiet : EvKind → Prop
-  | .access _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. | .close _ => True
+  | .access _ | .window _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. | .close _ => True
   | .start _ | .join _ | .atomicEffect _ _ | .atomicEnd _ => True
   | .hostCall .. | .hostProduce .. | .hostResume _ | .hostNow .. => True
   | _ => False
@@ -881,8 +881,16 @@ private theorem atomic_ok (hm : ReleaseTrace m) {st : Strand P} {o : ObjId} {hd 
         · cases h
 
 private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) (store : Store)
-    (evs : List RowEvent) : ReleaseTrace (m.afterRow s store evs) ∧ bounded (m.afterRow s store evs) := by
-  have ht := emit_rows (m := {m with store}) hm s evs
+    (evs : List RowEvent) (w : WindowStamp) :
+    let next := (({m with store} : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs)
+    ReleaseTrace next ∧ bounded next := by
+  have ht := emit_quiet (m := {m with store}) hm s (w.kinds evs) (by
+    intro k hk
+    rcases List.mem_append.mp hk with row | boundary
+    · obtain ⟨e, _, rfl⟩ := List.mem_map.mp row
+      cases e <;> trivial
+    · obtain ⟨b, _, rfl⟩ := List.mem_map.mp boundary
+      trivial)
   refine note_claims _ ht ?_
   unfold Machine.emit
   split <;> exact hb
@@ -978,6 +986,7 @@ theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [D
               simp only [hfr, hex] at hss
               have hb : bounded m := (hWF _ _ _ R m hrm).2.2.2.2.1
               obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
+                (rowStamp R.code m store st f callers ctl)
               exact control_ok ht hb' admitted hss
         · exact joining_ok hm hend hs hcomp hexh hp hmode hss
         · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss

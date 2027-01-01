@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.CaptureHostEdits
-public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-! # The row and both phases of an immediate host call -/
 
@@ -27,7 +27,7 @@ theorem actual_control (d : RowDone C P Ty) (stack : d.st.frames = d.f :: rest)
       n = commit u e := by
   have result := d.result
   rw [d.starts] at result
-  obtain ⟨u, e, control, done⟩ := ReplaySteps.rowNextOf step d.running.2.2.1
+  obtain ⟨u, e, control, done⟩ := d.reached.rowNextOf step d.running.2.2.1
     d.running.2.2.2.1 d.running.2.2.2.2.1 stack result
   have row : ReplaySteps.rowMachine d.m d.st.id d.store d.events =
       d.m.afterRow d.strand d.store d.events :=
@@ -112,7 +112,7 @@ theorem edited_frames [PointReading P] {children : List StrandId} {p : P} {y : S
     (step : d.R.Goes d.m (.strand d.strand) n)
     (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some y)
     (frames : y.frames = { d.f with point := p, children := children } :: rest)
-    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p) (leaves : GoesOn d.ctl p)
     (topEdit : ∀ entry G chosen,
       Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store) →
       Delivery d entry G chosen n.store (d.R.rootTy d.st.frames n.store))
@@ -147,14 +147,15 @@ theorem edited_frames [PointReading P] {children : List StrandId} {p : P} {y : S
     have delivered : Delivery d (origins d.f.act) G chosen n.store (d.R.rootTy y.frames n.store) := by
       rw [types, ← stack]
       exact topEdit _ _ _ saved
-    obtain ⟨j, next, point, account, update⟩ := delivered.land (m := d.m) free after found was rfl
+    obtain ⟨j, next, point, account, update, renews⟩ := delivered.land (m := d.m) free after found was rfl
       ⟨k, pos, edge⟩ wf shape fresh (same d.f.act)
     have equal := (Prod.mk.inj (Option.some.inj (point.symm.trans pos))).2
     subst j
     have active := running_active (R := d.R) free before d.running.2.2.1 d.running.2.2.2.2.1 stack
-    rw [values d.f top] at update
+    rw [values d.f top] at update renews
     exact ⟨next, Arrived d k G (origins d.f.act) next, account, update, fun h => (active h).elim,
-      .edge d k G rfl rfl rfl step rfl (values d.f top) (RowControl.edge_cases edge)⟩
+      .edge d k G rfl rfl rfl step rfl (values d.f top) (RowControl.edge_cases edge) pos leaves
+        ⟨_, renews⟩, renews.draws⟩
   · obtain ⟨_, _, fn, j, b, a, site⟩ := waiting_at d stack below
     have source : g ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ below
     obtain ⟨G, paths⟩ := (previous g source).at_frame (R := d.R) free before d.running.2.2.1 source
@@ -170,7 +171,8 @@ theorem edited_frames [PointReading P] {children : List StrandId} {p : P} {y : S
     rw [silent _ waits]
     have both := Paths.account (R := d.R) (m := d.m) (old := old g.act) (reads := []) held free after
       found was site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
-    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨_, _, both.1, both.2, fun _ _ => rfl,
+      .kept (.inl rfl) (.below (R := d.R) before d.running.2.2.1 stack below), .same _ _⟩
 
 theorem host_frames [PointReading P] {p : P} {y : Strand P}
     {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}
@@ -183,7 +185,7 @@ theorem host_frames [PointReading P] {p : P} {y : Strand P}
     (step : d.R.Goes d.m (.strand d.strand) n)
     (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some y)
     (frames : y.frames = { d.f with point := p } :: rest)
-    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p) (leaves : GoesOn d.ctl p)
     (edits : HostEdits d.R (rowFrames d rest) d.store n.store)
     (wf : rangesWellFormed n.store = true)
     (shape : CaptureFresh.sourceShape d.b = true)
@@ -194,7 +196,7 @@ theorem host_frames [PointReading P] {p : P} {y : Strand P}
     ∀ g ∈ y.frames, ∃ v origin, Landing d.R.toRealized d.m n (.strand d.strand) g.act
       (old g.act) (origins g.act) (future g.act) v origin := by
   refine edited_frames (children := d.f.children) accounts values free before after step stack found
-    frames goes ?_ ?_ wf shape fresh same silent
+    frames goes leaves ?_ ?_ wf shape fresh same silent
   · intro entry G chosen saved
     rw [stack] at saved ⊢
     exact edits.delivery (static_row stack) (.inl ⟨rfl, rfl, rfl⟩) saved

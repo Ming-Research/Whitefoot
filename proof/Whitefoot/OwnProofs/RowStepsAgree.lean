@@ -8,7 +8,7 @@ public import Whitefoot.OwnProofs.CallSteps
 /-!
 # The row steps that keep the invariant (#1514)
 
-The statements of `OwnProofs/Interface.lean` about one kind of row step each: a
+The statements of `OwnProofs/StepObligations.lean` about one kind of row step each: a
 step to the next node, a creation, a step that leaves scopes
 and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`).
 `otherStrandsAgree` gives the frames of every strand but the stepping one, and

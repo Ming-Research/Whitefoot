@@ -131,6 +131,81 @@ def Row.StartsDefined (r : StrandReach) (row : Row P) (s : Store) : Prop :=
   | .outside why => stuckOwner why ≠ some .ownership
   | .finish => True
 
+/-- A preparation can advance through all its reads. The target of
+the saved reference need not be accessible through it. -/
+inductive Row.Prepared {P : Type} (r : StrandReach) (s : Store) : Row P → Prop where
+  | finish (ctl : Control P) : Prepared r s (.finish ctl)
+  | read {p : Place} {k : Held → Row P} {v : Held}
+      (allowed : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined s r.holding = true)
+      (found : s.get? (p.redirectBy r.redirect) = some v)
+      (ref : v.targets.isSome = true) (rest : Prepared r s (k v)) : Prepared r s (.read p k)
+
+theorem Row.Prepared.advance {x : Row P} (h : Row.Prepared r s x)
+    (move : RowAdvance r x s a added next t) : Row.Prepared r t next := by
+  cases h with
+  | finish => cases move
+  | read _ got _ rest =>
+    cases move with
+    | read eq _ lookup =>
+      subst eq
+      obtain rfl := Option.some.inj (got.symm.trans lookup)
+      exact rest
+
+theorem Row.Prepared.starts (h : Row.Prepared r initial start)
+    (path : RowPrefix r start initial row s acc) : row.StartsDefined r s := by
+  have remaining : Row.Prepared r s row := by
+    induction path with
+    | entry => exact h
+    | step _ move ih => exact ih.advance move
+  cases remaining with
+  | finish => exact True.intro
+  | read allowed found _ _ => exact ⟨_, _, _, RowAdvance.read rfl allowed found⟩
+
+/-- What is left of a row runs as the row does. -/
+theorem RowPrefix.runs (path : RowPrefix r start initial row s acc) :
+    execRow r start initial [] = execRow r row s acc := by
+  induction path with
+  | entry => rfl
+  | step _ move ih => exact ih.trans (move.runs _)
+
+/-- A row each of whose cuts goes on comes to its end, or gives a reason of its
+own. -/
+theorem Row.comes_to_end (goes : ∀ (row : Row P) (s : Store) (acc : List RowEvent),
+      RowPrefix r start initial row s acc → row.StartsDefined r s) :
+    ∀ (row : Row P) (s : Store) (acc : List RowEvent), RowPrefix r start initial row s acc →
+      ∃ last t all, RowPrefix r start initial last t all ∧
+        ((∃ ctl, last = .finish ctl) ∨ ∃ why, last = .outside why) := by
+  intro row
+  induction row with
+  | read p k ih =>
+    intro s acc path
+    obtain ⟨added, next, t, move⟩ : ∃ added next t, RowAdvance r (.read p k) s _ added next t := goes _ _ _ path
+    have path' := RowPrefix.step path move
+    cases move with
+    | read => exact ih _ _ _ path'
+  | consume p k mark ih =>
+    intro s acc path
+    obtain ⟨added, next, t, move⟩ : ∃ added next t, RowAdvance r (.consume p k mark) s _ added next t :=
+      goes _ _ _ path
+    have path' := RowPrefix.step path move
+    cases move with
+    | consume => exact ih _ _ _ path'
+  | write p v next ih =>
+    intro s acc path
+    obtain ⟨added, next', t, move⟩ : ∃ added next' t, RowAdvance r (.write p v next) s _ added next' t :=
+      goes _ _ _ path
+    have path' := RowPrefix.step path move
+    cases move with
+    | write => exact ih _ _ path'
+  | claim p u k ih =>
+    intro s acc path
+    obtain ⟨added, next, t, move⟩ : ∃ added next t, RowAdvance r (.claim p u k) s _ added next t := goes _ _ _ path
+    have path' := RowPrefix.step path move
+    cases move with
+    | claim => exact ih _ _ _ path'
+  | outside w => exact fun _ _ path => ⟨_, _, _, path, .inr ⟨w, rfl⟩⟩
+  | finish c => exact fun _ _ path => ⟨_, _, _, path, .inl ⟨c, rfl⟩⟩
+
 /-- A row each of whose cuts goes on is stuck for no reason of chapter 7's. -/
 theorem Row.not_stuck (goes : ∀ (row : Row P) (s : Store) (acc : List RowEvent),
       RowPrefix r start initial row s acc → row.StartsDefined r s) :

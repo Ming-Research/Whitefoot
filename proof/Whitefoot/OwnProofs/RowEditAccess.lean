@@ -94,21 +94,56 @@ private theorem find_map_names (f : Holder Ty → Holder Ty) (names : ∀ h, (f 
     · exact ih
     · rfl
 
-/-- A holder valid after the locations `ls` were taken was valid before, and
-none of them may be at or above one of its locations. -/
+/-- A holder valid after an update's target was taken at `l` was valid before,
+and the take does not end it. -/
+theorem takeTarget_survives (c : Ctx Ty) (a : AState Ty) (l : Loc Ty) (why : String) (h : Holder Ty)
+    (valid : h.invalid = none) (kept : h ∈ (a.takeTarget c l why).holders) :
+    h ∈ a.holders ∧ h.endedByTake c l = false := by
+  change h ∈ a.holders.map (fun old =>
+    if old.invalid.isNone && old.endedByTake c l then
+      { old with invalid := some why } else old) at kept
+  obtain ⟨old, mem, eq⟩ := List.mem_map.mp kept
+  split at eq
+  · have changed := congrArg Holder.invalid eq
+    simp [valid] at changed
+  · rename_i untouched
+    subst old
+    refine ⟨mem, ?_⟩
+    cases hit : h.endedByTake c l with
+    | false => rfl
+    | true => exact (untouched (by rw [valid, hit]; rfl)).elim
+
+/-- The place taken may not be at or above what such a reference names, or,
+where that is a run of elements, may not be above it; and it may not be at or
+above a key set the reference depends on. -/
+theorem outlives_take {c : Ctx Ty} {h : Holder Ty} {l : Loc Ty} (kept : h.endedByTake c l = false) :
+    (∀ t ∈ h.targets, mayPrefixOrSelf c.tc c.proves l t = false ∨
+      (namesRun c h.name = true ∧ mayProperPrefix c.tc c.proves l t = false)) ∧
+    ∀ k ∈ h.dependencies, mayPrefixOrSelf c.tc c.proves l k.selector = false := by
+  unfold Holder.endedByTake takeEnds at kept
+  obtain ⟨targets, keys⟩ := Bool.or_eq_false_iff.mp kept
+  refine ⟨fun t ht => ?_, fun k hk => by simpa using List.any_eq_false.mp keys k hk⟩
+  have one := List.any_eq_false.mp targets t ht
+  cases above : mayPrefixOrSelf c.tc c.proves l t with
+  | false => exact .inl rfl
+  | true =>
+    simp only [above, Bool.true_and, Bool.or_eq_true, Bool.not_eq_true', not_or] at one
+    exact .inr ⟨by simpa using one.1, by simpa using one.2⟩
+
+/-- A holder valid after an update's target was taken at the locations `ls`
+was valid before, and none of the takes ends it. -/
 theorem takes_survive (c : Ctx Ty) (why : String) (x : String) (ls : List (Loc Ty)) : ∀ (a : AState Ty) (g : Holder Ty),
-    (ls.foldl (fun s l => s.invalidate c (.consume l) why) a).holders.find? (·.name == x) = some g → g.invalid = none →
-    a.holders.find? (·.name == x) = some g ∧
-      ∀ l ∈ ls, ∀ t ∈ g.targets, mayPrefixOrSelf c.tc c.proves l t = false := by
+    (ls.foldl (fun s l => s.takeTarget c l why) a).holders.find? (·.name == x) = some g → g.invalid = none →
+    a.holders.find? (·.name == x) = some g ∧ ∀ l ∈ ls, g.endedByTake c l = false := by
   induction ls with
   | nil => exact fun a g found _ => ⟨found, by simp⟩
   | cons l ls ih =>
     intro a g found valid
-    obtain ⟨first, rest⟩ := ih (a.invalidate c (.consume l) why) g found valid
-    have hit := (invalidate_survives c a (.consume l) why g valid (List.mem_of_find?_eq_some first)).2
-    refine ⟨?_, fun m hm t ht => ?_⟩
+    obtain ⟨first, rest⟩ := ih (a.takeTarget c l why) g found valid
+    have hit := (takeTarget_survives c a l why g valid (List.mem_of_find?_eq_some first)).2
+    refine ⟨?_, fun m hm => ?_⟩
     · have mapped : (a.holders.map fun h =>
-          if h.invalid.isNone && h.endedBy c (.consume l) then { h with invalid := some why } else h).find?
+          if h.invalid.isNone && h.endedByTake c l then { h with invalid := some why } else h).find?
             (·.name == x) = some g := first
       rw [find_map_names _ (fun h => by split <;> rfl)] at mapped
       obtain ⟨old, before, eq⟩ := Option.map_eq_some_iff.mp mapped
@@ -117,8 +152,8 @@ theorem takes_survive (c : Ctx Ty) (why : String) (x : String) (ls : List (Loc T
         cases valid
       · exact eq ▸ before
     · rcases List.mem_cons.mp hm with rfl | hm
-      · exact hit t ht
-      · exact rest m hm t ht
+      · exact hit
+      · exact rest m hm
 
 theorem write_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     (h : Holder Ty) (valid : h.invalid = none) (kept : h ∈ (writeEffect c a p).holders) :

@@ -434,7 +434,7 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
         | call f as w d t => exact ⟨_, _, _, rfl⟩
         | update p f as w => exact ⟨_, _, _, rfl⟩
         | _ => cases hr
-      obtain ⟨f', v', n', o', site, callee, ca⟩ := call_at arg hm
+      obtain ⟨f', v', n', o', site, callee, ca, _⟩ := call_at arg hm
       have eqv := ca.view.symm.trans hv
       simp only [Option.some.injEq, Prod.mk.injEq] at eqv
       obtain ⟨rfl, rfl, rfl, rfl⟩ := eqv
@@ -538,7 +538,7 @@ theorem under_at (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accept
       dsimp only at target keptTarget
       have one := List.all_eq_true.mp target l hl
       obtain ⟨resolved, named⟩ := Bool.and_eq_true_iff.mp one
-      obtain ⟨f', v', n', o', site, callee, ca⟩ := call_at arg (g := g) (off := 1) rfl
+      obtain ⟨f', v', n', o', site, callee, ca, _⟩ := call_at arg (g := g) (off := 1) rfl
       have eqv := ca.view.symm.trans hv
       simp only [Option.some.injEq, Prod.mk.injEq] at eqv
       obtain ⟨rfl, rfl, rfl, rfl⟩ := eqv

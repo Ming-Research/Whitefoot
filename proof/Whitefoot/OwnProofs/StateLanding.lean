@@ -2121,7 +2121,7 @@ theorem update_clean (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {q : RPlace
       | mk s2 rs =>
         intro clean
         show rs = []
-        cases hb : accessRejection d.context s2 q with
+        cases hb : placeRejection d.context s2 q with
         | some r => simp [hb] at clean
         | none => simpa [hb] using clean
   have rs : (callStep d.context st args ws []).2 =

@@ -120,11 +120,9 @@ def owned := bundle (((argText "Array<u64, 4>" "buffer[buffer[i]]").replace "buf
 #guard calls nested == some (0,[],[(true,[["buffer^","i@[0]"]]),(true,[["buffer^","i@[0]"]])])
 #guard calls owned == some (0,[],[(true,[["buffer","i@[0]","buffer"]]),(true,[["buffer","i@[0]","buffer"]])])
 
--- Reading the outer reference before a complex offset is a separate
--- ownership reading failure, never a successful empty observation.
-#guard match readParallel given indirect with
-  | .error [{form := .order, ..}] => true
-  | _ => false
+-- An offset read through the same reference stays in the argument that
+-- uses it. Both reads of the reference and the index are listed.
+#guard calls indirect == some (0,[],[(true,[["buffer^","i@[0]","buffer^"]]),(true,[["buffer^","i@[0]","buffer^"]])])
 
 def names (src : SourceProgram) := (readParallel given src).toOption.map fun r =>
   r.calls.readings.flatMap fun (fn,body) =>

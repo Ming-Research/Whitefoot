@@ -1,9 +1,11 @@
 module
 
 public import Whitefoot.ConcurrencyProof.ReplayControl
+public import Whitefoot.ConcurrencyProof.ReplayWindows
 public import Whitefoot.ConcurrencyProof.ReplayPlaces
 public import Whitefoot.ConcurrencyProof.ReplaySides
 public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-! # One step of the child extends the replay (#1168)
 
@@ -30,6 +32,47 @@ namespace ReplayAdvance
 open Strands (setL)
 
 variable {C P Q : Type}
+
+/-- The launch was reached in the original environment. Continue its
+activation and frame facts along the starter's isolated execution. -/
+private theorem soloStack [Code C P] {c : C} {env : Env} {y : StrandId}
+    {a q : Machine P} (path : StepsAlone c env y (fun _ => True) a q)
+    (inv : FrameStep.Inv a) (all : StrandOrigins.Everyone a)
+    (home : ∀ s, a.strand? y = some s → StrandOrigins.Homed s.frames) :
+    ∀ s, q.strand? y = some s →
+      StrandOrigins.StrandAt q y s ∧ StrandOrigins.Homed s.frames := by
+  induction path with
+  | refl => exact fun s look => ⟨all y s look, home s look⟩
+  | step u v _ _ move _ ih =>
+    have step : stepAt c env u (.strand y) = some v := move
+    obtain ⟨s, t, found, moved⟩ :=
+      (StrandOrigins.moved inv all step).resolve_left (by intro h; cases h)
+    apply ih (FrameStep.stepAt_rel inv step).now (StrandOrigins.everyone_step inv all step)
+    intro r look
+    have eq : t = r := Option.some.inj (moved.here.symm.trans look)
+    rw [← eq]
+    exact moved.homed.homed (home s found)
+
+/-- On the starter's stack the replayed frames precede the paused
+suffix. ChildRecord supplies their activation origins, so the only
+separation needed from the suffix is that its origins lie outside z. -/
+theorem rowWindows [Code C P] {z : StrandId} {t : Strand P} {f : Frame P}
+    {fs rest : List (Frame P)} (child : ReplayControl.ChildRecord z t)
+    (frames : t.frames = f :: fs) (apart : ∀ g ∈ rest, ¬ z <+: g.origin)
+    (c : C) (before after : Store) (s : Strand P) (ctl : Control P) :
+    (windowStrand { s with steps := s.steps + 1 } (fs ++ rest) ctl
+      (windowBoundary c before after s f (fs ++ rest) ctl)).windows.filter
+        (ReplayPlaces.outsideWindow z) = s.windows.filter (ReplayPlaces.outsideWindow z) := by
+  apply ReplayPlaces.outsideWindows_row
+  intro g loc same
+  rcases List.mem_append.mp loc with inner | outer
+  · obtain ⟨inside, origin⟩ := child.origins g (by rw [frames]; exact List.mem_cons_of_mem _ inner)
+    rw [origin]
+    exact inside
+  · apply False.elim
+    apply apart g outer
+    rw [← same]
+    exact (child.origins f (by rw [frames]; exact List.mem_cons_self)).1
 
 theorem notDone {x : Bool} (h : x = false) (d : x = true) : False := by
   rw [h] at d
@@ -77,13 +120,6 @@ theorem foundRow {x n : Machine P} {s id : StrandId} {old new : Strand P} {store
   foundAt e h ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands x id store evs) s).trans look)
     same
 
-/-- A row keeps the activations. -/
-theorem rowActs {x : Machine P} {s : StrandId} {r : StrandReach} {row : Row P} {store : Store}
-    {evs : List RowEvent} {ctl : Control P} (ok : execRow r row x.store [] = .ok store evs ctl) :
-    (ReplaySteps.rowMachine x s store evs).store.acts = x.store.acts := by
-  rw [ReplaySteps.rowMachine_store]
-  exact (PlaceFrame.rowFrame ok).1
-
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
@@ -125,6 +161,79 @@ theorem recordAt
   rw [← same]
   exact rec₀
 
+/-- No frame below the member at the cut runs in its subtree. The only
+live activation there is the top frame's, and the stack has no repeats. -/
+theorem cutSeparation
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    (entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)) :
+    (∀ g ∈ rest, ¬ z <+: g.origin) ∧
+      ∀ x ∈ current.windows, ¬ z <+: x.1.1 := by
+  obtain ⟨_, birth, path, _⟩ := ReplaySides.starterPath given (.refl q)
+  have rows : ∀ w, StepsAlone c env.solo y (fun _ => True) start w → SoloRow c env w y :=
+    fun w past => (ReplaySides.soloFacts given.facts birth given.ready.live past).rows
+  have keys := ReplayWindows.waiting birth path rows (s := current)
+  obtain ⟨_, src, reached, step, _⟩ := birth
+  have launch : Reaches c env (Machine.start c) start :=
+    ReplayControl.reachesAppend reached (.step _ _ _ (.strand src) step (.refl _))
+  have look : q.strand? y = some current := by
+    rw [← given.paused.id]
+    exact given.input.running.1
+  obtain ⟨held, home⟩ := soloStack path (FrameStep.inv_reaches launch (FrameStep.inv_start c))
+    (StrandOrigins.everyone launch) (StrandOrigins.homes launch y) current look
+  obtain ⟨_, child, f, found, single, frames⟩ := given.input.frame
+  obtain ⟨t, atStart, record⟩ := ReplayControl.childStart given
+  have eq : t = child := Option.some.inj (atStart.symm.trans found)
+  subst t
+  obtain ⟨under, origin⟩ := record.origins f (by rw [single]; exact List.mem_singleton_self _)
+  have live : ∀ h ∈ current.frames, h.act ∈ q.store.acts := fun h mem =>
+    held.live h.act (List.mem_append_left _ (List.mem_map.mpr ⟨h, mem, rfl⟩))
+  have head := entry f.act (by rw [origin]; exact under)
+    (live f (by rw [frames]; exact List.mem_cons_self))
+  have unique := (List.nodup_append.mp held.nodup).1
+  rw [frames, List.map_cons] at unique
+  have apart : ∀ g ∈ rest, ¬ z <+: g.origin := by
+    intro g mem inside
+    have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
+    have same := entry g.act (by rw [home g member]; exact inside) (live g member)
+    exact (List.nodup_cons.mp unique).1 (List.mem_map.mpr ⟨g, mem, same.trans head.symm⟩)
+  refine ⟨apart, ?_⟩
+  intro x mem inside
+  obtain ⟨g, below, key⟩ := ReplayWindows.receiver (keys look x mem)
+  rw [frames, List.tail_cons] at below
+  have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ below
+  apply apart g below
+  rw [key, home g member] at inside
+  exact inside
+
+theorem suffixApart
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w) :
+    ∀ g ∈ rest, ¬ z <+: g.origin :=
+  (cutSeparation given pos.entry).1
+
+/-- The two window invariants after a return with at least one member
+frame remaining. They concern the real starter strand, including any
+entries that predate this replay. -/
+theorem returnWindows
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w)
+    {t : Strand P} (look : u.strand? z = some t) (s : Strand P)
+    {f g : Frame P} {gs : List (Frame P)} (frames : t.frames = f :: g :: gs)
+    (afterStore : Store) (results : List Owned)
+    (kept : s.windows.filter (ReplayPlaces.outsideWindow z) = current.windows)
+    (waiting : ∀ x ∈ s.windows, z <+: x.1.1 → ReplayPlaces.WaitingWindow x.1 t.frames) :
+    let callers := (g :: gs) ++ rest
+    let next := windowStrand { s with steps := s.steps + 1 } callers (.ret results)
+      (windowBoundary c w.store afterStore s f callers (.ret results))
+    next.windows.filter (ReplayPlaces.outsideWindow z) = current.windows ∧
+      ∀ x ∈ next.windows, z <+: x.1.1 → ReplayPlaces.WaitingWindow x.1 (g :: gs) := by
+  have child := recordAt given pos look
+  have apart := suffixApart given pos
+  have inside := (child.origins g (by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self)).1
+  rw [frames] at waiting
+  exact ⟨(rowWindows child frames apart c w.store afterStore s (.ret results)).trans kept,
+    ReplayPlaces.waitingWindowReturn c w.store afterStore s f g gs rest results inside apart waiting⟩
+
 /-- The objects the starter's statement holds live along its run from `q`. -/
 theorem starterHeld (held : SoloHeldObjectsLive)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
@@ -162,7 +271,7 @@ theorem starterRedirect
     {s t : Strand P}
     (hs : s = { current with
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
-      readOnly := s.readOnly, steps := s.steps }) :
+      readOnly := s.readOnly, steps := s.steps, windows := s.windows }) :
     s.redirect = b.starter.reach.redirect := by
   have same : s.redirect = current.redirect := by
     have h := congrArg Strand.redirect hs
@@ -201,9 +310,9 @@ theorem advanceSkip (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
   have counts : ∀ o, (commit n₁ e₁).counts o = u.counts o := by
     have h := ReplaySteps.pendingCounts pstep
     exact h
-  obtain ⟨s, lookS, hs, holdS, roS, queueS⟩ := run.stack
+  obtain ⟨s, lookS, hs, holdS, roS, windows, queueS⟩ := run.stack
   refine ⟨w, .refl _, advanceAt given pos step ⟨_, lookX, fun _ =>
-    ⟨⟨s, lookS, hs, holdS, roS, ?_⟩, run.member, run.redirect, ?_, run.others, ?_⟩,
+    ⟨⟨s, lookS, hs, holdS, roS, windows, ?_⟩, run.member, run.redirect, ?_, run.others, ?_⟩,
     fun d => (notDone active d).elim⟩ ?_ storage⟩
   · rw [queueS, hp, ReplayPlaces.filterSkip skip, queue']
   · intro a pre
@@ -239,9 +348,9 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
       path pos look active
   have pathQ₁ := path.trans path₁
   have run₁ := runningAt pos₁ look active
-  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, queue₀⟩ := run₁.stack
+  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, windows, queue₀⟩ := run₁.stack
   have sameS : s₀ = s₁ := Option.some.inj (lookS₀.symm.trans look₁)
-  rw [sameS] at hs₀ holdS₀ roS₀ queue₀
+  rw [sameS] at hs₀ holdS₀ roS₀ windows queue₀
   obtain ⟨f, fs, hfr⟩ : ∃ f fs, t.frames = f :: fs := by
     cases h : t.frames with
     | nil => exact absurd h (crec.frames active)
@@ -296,9 +405,9 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
         exact h
     have dropPre : z <+: a.1 := crec.drops a (by rw [hp]; exact List.mem_cons_self)
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
-      ⟨⟨_, lookY, ?_, holdS₀, roS₀, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
+      ⟨⟨_, lookY, ?_, holdS₀, roS₀, windows, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
-    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) ys
+    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) ys s₁.windows
     · intro a' pre
       rw [actsW, actsU, ReplaySteps.memDrop, ReplaySteps.memDrop]
       exact and_congr (run₁.own a' pre) Iff.rfl
@@ -335,9 +444,9 @@ theorem advanceOwed (held : SoloHeldObjectsLive) (cleanup : MemberReplayCleanup)
         have h := ReplaySteps.pendingKeepsActs pstepS notDropS
         exact h
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
-      ⟨⟨_, lookY, ?_, holdS₀, roS₀, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
+      ⟨⟨_, lookY, ?_, holdS₀, roS₀, windows, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
-    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) _
+    · exact ReplayPlaces.stackMove (tf := t.frames) hs₀ rfl framesEq (s₁.steps + 1) _ s₁.windows
     · intro a' pre
       rw [actsW, actsU]
       exact run₁.own a' pre
@@ -378,9 +487,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       path pos look active
   have pathQ₁ := path.trans path₁
   have run₁ := runningAt pos₁ look active
-  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, queue₀⟩ := run₁.stack
+  obtain ⟨s₀, lookS₀, hs₀, holdS₀, roS₀, windows, queue₀⟩ := run₁.stack
   have sameS : s₀ = s₁ := Option.some.inj (lookS₀.symm.trans look₁)
-  rw [sameS] at hs₀ holdS₀ roS₀ queue₀
+  rw [sameS] at hs₀ holdS₀ roS₀ windows queue₀
   obtain ⟨s₂, lookS₂, modeS, holdC, roC⟩ := ReplayControl.keepsAt given pathQ₁
   have sameS₂ : s₂ = s₁ := Option.some.inj (lookS₂.symm.trans look₁)
   rw [sameS₂] at modeS holdC roC
@@ -438,21 +547,23 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       obtain ⟨childless, strandsU, countsU, actsU⟩ := ReplayEffects.ret_cons ctlStep rfl
       obtain ⟨_, strandsW, countsW, actsW⟩ :=
         ReplayEffects.ret_cons (g := g) (gs := gs ++ rest) ctlStepS rfl
-      have lookX := foundRow e strandsU look rfl
-      have lookS' := foundRow e' strandsW look₁ rfl
+      simp only [ReplaySteps.stamped_strands] at strandsU strandsW
+      simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
+      simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW
+      have lookX := foundAt e strandsU look rfl
+      have lookS' := foundAt e' strandsW look₁ rfl
       have actsU' : ∀ a, a ∈ (commit m₂ e).store.acts ↔ a ∈ u.store.acts ∧ a ≠ f.act := by
         intro a
-        rw [← rowActs (s := t.id) (evs := evs) row]
         exact actsU a
       have actsW' : ∀ a, a ∈ (commit m₂' e').store.acts ↔ a ∈ w₁.store.acts ∧ a ≠ f.act := by
         intro a
-        rw [← rowActs (s := s₁.id) (evs := evs') row']
         exact actsW a
       refine advanceAt given pos step ⟨_, lookX, fun _ =>
-        ⟨⟨_, lookS', ?_, holdS₀, roS₀, ?_⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
+        ⟨⟨_, lookS', ?_, holdS₀, roS₀, ?_, ?_⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
         fun d => (notDone active d).elim⟩ ?_ storage'
       · exact ReplayPlaces.stackMove (F := (g :: gs) ++ rest) (tf := g :: gs) hs₀ rfl rfl
-          (s₁.steps + 1) s₁.pending
+          (s₁.steps + 1) s₁.pending _
+      · exact returnWindows given pos₁ look s₁ hfr store' r windows.1 windows.2
       · show s₁.pending.filter _ = (t.pending.filter _).map _
         simp only [idle, hp, List.filter_nil, List.map_nil]
       · intro a pre
@@ -477,7 +588,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           · exact .inr (.inr ⟨f₀, later, x, hx, eqa⟩)
       · intro o
         show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
-        rw [countsW o, countsU o, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+        rw [countsW o, countsU o, ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
         exact pos₁.counts o
     | nil =>
       -- The child's last return, and the starter's return to the suffix.
@@ -491,13 +602,26 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         rw [ReplaySteps.foundId look, starts.2.2.2.2.1]
         simp
       obtain ⟨⟨res, strandsU⟩, countsU, actsU⟩ := ReplayEffects.ret_last ctlStep crec.member named
+      have different : f.origin ≠ g.origin := by
+        intro eq
+        apply suffixApart given pos₁ g (by rw [hrest]; exact List.mem_cons_self)
+        rw [← eq]
+        exact top.1
+      have unchanged : windowStrand { s₁ with steps := s₁.steps + 1 } ([] ++ rest) (.ret r)
+          (windowBoundary c w₁.store store' s₁ f ([] ++ rest) (.ret r)) =
+          { s₁ with steps := s₁.steps + 1 } := by
+        rw [List.nil_append, hrest, ReplayPlaces.windowBoundary_other _ _ _ _ _ _ _ _ different]
+        rfl
+      rw [unchanged] at ctlStepS
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
         ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest)
-      have lookX := foundRow e strandsU look rfl
-      have lookS' := foundRow e' strandsW look₁ rfl
+      simp only [ReplaySteps.stamped_strands] at strandsU strandsW
+      simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
+      simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW
+      have lookX := foundAt e strandsU look rfl
+      have lookS' := foundAt e' strandsW look₁ rfl
       have actsW' : ∀ a, a ∈ (commit m₂' e').store.acts ↔ a ∈ w₁.store.acts ∧ a ≠ f.act := by
         intro a
-        rw [← rowActs (s := s₁.id) (evs := evs') row']
         exact actsW a
       have actsRet : ∀ a, a ∈ (commit m₂' e').store.acts ↔ a ∈ q.store.acts ∧ a ≠ (z, 0) := by
         intro a
@@ -521,9 +645,15 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           have fa : a ≠ f.act := fun eq => inside (by rw [eq]; exact ownAct)
           rw [← run₁.others a inside]
           exact ⟨fun h => ⟨h.1, z0⟩, fun h => ⟨h.1, fa⟩⟩
+      have restored : s₁.windows = current.windows := by
+        apply ReplayPlaces.outsideWindows_back (z := z) windows.1
+        intro x mem inside
+        have waiting := windows.2 x mem inside
+        rw [hfr] at waiting
+        exact waiting.single
       have returned : ReplayReturned b z q current rest (commit m₂' e') := by
         refine ⟨⟨s₁.steps + 1, lookS'.trans (congrArg some ?_)⟩, actsRet, ?_⟩
-        · exact ReplayPlaces.stackBack hs₀ (modeT.trans given.input.running.2.1.symm)
+        · exact ReplayPlaces.stackBack hs₀ restored (modeT.trans given.input.running.2.1.symm)
             (idle.trans given.input.running.2.2.1.symm) holdC roC (s₁.steps + 1)
         · intro name
           obtain ⟨birth, _⟩ := ReplayControl.starterBirth given
@@ -538,7 +668,6 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       have firstOnly : ∀ a : ActId, z <+: a.1 → a ∈ (commit m₂ e).store.acts → a = (z, 0) := by
         intro a inside mem
         obtain ⟨memR, toFirst⟩ := actsU a mem
-        rw [rowActs (s := t.id) (evs := evs) row] at memR
         rcases run₁.frames a inside memR with inF | inP | ⟨f₀, hf₀, x, hx, _⟩
         · obtain ⟨f₀, hf₀, eqa⟩ := List.mem_map.mp inF
           rw [hfr, List.mem_singleton] at hf₀
@@ -557,26 +686,29 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         ⟨_, lookX, fun d => (notRunning rfl d).elim, fun _ => ⟨returned, firstOnly⟩⟩ ?_ storage'
       intro o
       show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
-      rw [countsW o, countsU o, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+      rw [countsW o, countsU o, ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
       exact pos₁.counts o
   · -- A control with an effect.
     have notRet : ∀ r, ctl ≠ .ret r := fun r h => isRet ⟨r, h⟩
     obtain ⟨E, hE⟩ := ReplayEffects.controlEffect_some f (u.counts f.origin) now notEnd notRet
     have shapeU : ReplayEffects.controlEffect f
-        ((ReplaySteps.rowMachine u t.id store evs).counts f.origin) ctl = some E := by
-      rw [ReplaySteps.rowMachine_counts]
+        ((u.afterStampedRow t.id store evs (rowStamp c u store t f fs ctl)).counts f.origin) ctl = some E := by
+      rw [ReplaySteps.stamped_counts]
       exact hE
     have shapeW : ReplayEffects.controlEffect f
-        ((ReplaySteps.rowMachine w₁ s₁.id store' evs').counts f.origin) ctl = some E := by
-      rw [ReplaySteps.rowMachine_counts, sameCount]
+        ((w₁.afterStampedRow s₁.id store' evs' (rowStamp c w₁ store' s₁ f (fs ++ rest) ctl)).counts f.origin) ctl = some E := by
+      rw [ReplaySteps.stamped_counts, sameCount]
       exact hE
     obtain ⟨strandsU, countsU, actsU, _, childrenU⟩ :=
       ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) shapeU ctlStep
     obtain ⟨strandsW, countsW, actsW, _, _⟩ :=
       ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) shapeW ctlStepS
     obtain ⟨begunTop, keepAct, _, _⟩ := ReplayEffects.effect_shape hE
-    have lookX := foundRow e strandsU look rfl
-    have lookS' := foundRow e' strandsW look₁ rfl
+    simp only [ReplaySteps.stamped_strands] at strandsU strandsW
+    simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row).1] at actsU
+    simp only [ReplaySteps.stamped_store, (PlaceFrame.rowFrame row').1] at actsW
+    have lookX := foundAt e strandsU look rfl
+    have lookS' := foundAt e' strandsW look₁ rfl
     have activeS : s₁.completed = false :=
       by
         have h := congrArg Strand.completed hs₀
@@ -599,20 +731,23 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         (by have h := starterRedirect given hs₀; exact h) (ReplayPlaces.layerCells b z) apart
     have actsU' : ∀ a, a ∈ (commit m₂ e).store.acts ↔ a ∈ u.store.acts ∨ a ∈ E.begun := by
       intro a
-      rw [← rowActs (s := t.id) (evs := evs) row]
       exact actsU a
     have actsW' : ∀ a, a ∈ (commit m₂' e').store.acts ↔ a ∈ w₁.store.acts ∨ a ∈ E.begun := by
       intro a
-      rw [← rowActs (s := s₁.id) (evs := evs') row']
       exact actsW a
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
-      ⟨⟨_, lookS', ?_, holdS₀, roS₀,
+      ⟨⟨_, lookS', ?_, holdS₀, roS₀, ?_,
         ReplayPlaces.newQueue (ss := { s₁ with steps := s₁.steps + 1 })
           (tt := { t with steps := t.steps + 1 }) idle hp keepU keepW sameP⟩,
         run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
     · exact ReplayPlaces.stackMove (F := E.top ++ (fs ++ rest)) (tf := E.top ++ fs) hs₀ rfl
-        (List.append_assoc E.top fs rest).symm (s₁.steps + 1) _
+        (List.append_assoc E.top fs rest).symm (s₁.steps + 1) _ _
+    · have away := suffixApart given pos₁
+      have waiting := windows.2
+      rw [hfr] at waiting
+      exact ⟨(rowWindows crec hfr away c w₁.store store' s₁ ctl).trans windows.1,
+        ReplayPlaces.waitingWindowEffect c w₁.store store' s₁ f fs rest ctl hE top.1 away waiting⟩
     · intro a pre
       rw [actsU' a, actsW' a]
       exact or_congr (run₁.own a pre) Iff.rfl
@@ -647,7 +782,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       rw [countsW o, countsU o]
       by_cases ho : o = f.origin
       · rw [ite_eq_left ho, ite_eq_left ho, ho, ite_eq_left pre]
-      · rw [ite_eq_right ho, ite_eq_right ho, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
+      · rw [ite_eq_right ho, ite_eq_right ho, ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
         exact pos₁.counts o
 
 end

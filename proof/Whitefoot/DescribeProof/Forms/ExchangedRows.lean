@@ -168,7 +168,7 @@ theorem comes_walk {α : Type} {act : ActId} {y : String} {W : (α → Row P) �
     obtain ⟨pre, v, more, split, silent⟩ := spends c _ _ _ _ _ alone
     refine rest x _ _ (prefix_after path (pass k)) ?_ _ _ _ ran
     rw [split]
-    exact unselected_emit recording rfl rfl rfl silent
+    exact unselected_emit recording rfl rfl rfl rfl silent
 
 end Rows
 
@@ -305,7 +305,8 @@ a root that no valid reference goes into.** -/
 theorem reads_off (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (X : Root) :
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (X : Root) :
     ReadsOff m s strand.reach (Code.rowAt (R.code src) f.point f.act) X := by
   intro p k u acc path un t events c ran v ts get targets
   letI := R.bodyTypes src
@@ -330,7 +331,7 @@ theorem reads_off (h : DescribePremises w permits src env start received)
       starts (by simp) get targets
   rw [← Others.read_ready (h.runsAt free reach).toLandsAt ready] at is
   subst is
-  have valid := (row_reads_valid (h.runsAt free reach) (h.tries free) ready found path (kind := .read) (by decide) starts get).resolve_left
+  have valid := (row_reads_valid (h.runsAt free reach) (h.tries free) ordinary ready found path (kind := .read) (by decide) starts get).resolve_left
     fun none_ => by
       rw [targets] at none_
       cases none_

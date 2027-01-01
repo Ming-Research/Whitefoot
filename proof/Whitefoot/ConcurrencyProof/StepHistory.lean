@@ -407,10 +407,10 @@ theorem modeAfter {x X : Strand P} {o : ObjId} {h : Atomic} {seen : List (Held �
       split at raw
       · cases raw
       rename_i store evs ctl row
-      obtain ⟨M, accs, eff, strands, raw⟩ : ∃ (M : Machine P) (accs : List Access) (eff : List Effect),
+      obtain ⟨M, accs, eff, pendingWindows, strands, raw⟩ : ∃ (M : Machine P) (accs : List Access) (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)),
           M.strands = m.strands ∧
-          applyControl env M { x with steps := x.steps + 1 } f callers ctl accs eff = .next v es :=
-        ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], raw⟩
+          applyControl env M { x with steps := x.steps + 1, windows := pendingWindows } f callers ctl accs eff = .next v es :=
+        ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], raw⟩
       have stay : ∀ {L : List (Strand P)}, L = M.strands → Strands.strandAt L s = some X → False := by
         intro L eq found
         rw [eq, strands] at found

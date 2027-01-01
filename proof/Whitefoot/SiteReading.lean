@@ -122,6 +122,20 @@ structure WriteAnalysis where
   overwritten. -/
   takenLater : List (SPos × Nat)
 
+/-- A site granted inside a member, as the reading of that member takes it:
+where its first statement stands, the members it lies in, the outermost first,
+its own members, and the cells its join combines, each with the row's key
+(`CellBy.key`) where that is by an operation, and with none where it is by a mark. -/
+structure InnerSite where
+  first : SPos
+  outer : List SoloMember := []
+  members : List SoloMember := []
+  joins : List (String × Option String) := []
+  deriving DecidableEq, Repr
+
+/-- The whole path that leads to each member of the site. -/
+def InnerSite.paths (s : InnerSite) : List (List SoloMember) := s.members.map fun m => s.outer ++ [m]
+
 /-- What the reading of a member's accesses takes besides its function's: the
 member, those it lies in, the outermost first, and what each reference variable
 may refer to with offsets read at this member's boundary.
@@ -135,7 +149,7 @@ structure MemberCtx extends FnReads where
   flow : RefFlow
   /-- Only a reference declared inside needs the member's choice of holder. -/
   innerFlow : Thunk RefFlow
-  within : List (List SoloMember) := []
+  within : List InnerSite := []
   withheld : Withheld := {}
   /-- The bindings the site may accumulate, in cell order. -/
   cells : List String := []
@@ -148,7 +162,7 @@ structure MemberCtx extends FnReads where
 longest of the paths granted inside the member that lead to it, and the member's
 own where none does. -/
 def MemberCtx.pathAt (c : MemberCtx) (p : SPos) : List SoloMember :=
-  (c.within.filter fun path => path.getLast?.any fun m => m.region.isPrefixOf p).foldl
+  ((c.within.flatMap InnerSite.paths).filter fun path => path.getLast?.any fun m => m.region.isPrefixOf p).foldl
     (fun best path => if best.length < path.length then path else best) (c.outer ++ [c.member])
 
 /-- Whether a type is known to hold no shared handle. -/
@@ -272,15 +286,50 @@ def isCell (r : SRoot) : Option Nat := c.cellOf { place := ⟨r, []⟩ }
 /-- An access of use `u` as one of cell `i` that does not accumulate it. -/
 def otherUse (i : Nat) (u : Use) : Use := if u.writes then .markWrite i "" false else .cellRead i false
 
+/-- Whether a resolved place is the member's own: its root is a binding declared
+inside the member. -/
+def isOwn (q : ResolvedPlace) : Bool :=
+  match q.place.root with
+  | .binding r => c.inner.contains r
+  | _ => false
+
 /-- An access of a resolved place, the member's own where its root is a
 binding declared inside the member. One of a cell is told as an access that
 does not accumulate it, of the whole cell. -/
 def access (p : SPos) (u : Use) (q : ResolvedPlace) : FootAccess SitePlace :=
   { use := ((c.cellOf q).map fun i => otherUse i u).getD u,
     place := some (if (c.cellOf q).isSome then c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none } else c.name p q),
-    own := match q.place.root with
-      | .binding r => c.inner.contains r
-      | _ => false }
+    own := c.isOwn q }
+
+/-- What the join of the site `s`, inside the member, accesses of the binding `r`,
+whether or not a member of that site contributed [WAIT-2]. By the row `key` it
+reads and writes the binding. A mark's join reads the copies of its members, each
+of which stands for the binding, and is told that read alone: it writes only where
+some member marked its copy, and the marking statement is told. The place is
+compared where the site's first statement begins and in the members the site lies
+in: a run's first statement is also the region of the run's own first member, which
+`pathAt` would name. Where the member's own site accumulates `r` too, the join
+combines the member's copy by the inner row. [PAR-1] does not list these accesses,
+so the reading permits less than its text can be read to permit. -/
+def joinAccess (s : InnerSite) (r : String) (key : Option String) : List (FootAccess SitePlace) :=
+  let q : ResolvedPlace := { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
+  let place := some { c.name s.first q with path := s.outer }
+  { use := ((c.cellOf q).map fun i => Use.cellRead i true).getD .read, place, own := c.isOwn q } ::
+    match key with
+    | some key =>
+      [{ use := ((c.cellOf q).map fun i => Use.opWrite i key true true).getD .write, place, own := c.isOwn q }]
+    | none => []
+
+/-- The accesses that the joins of the sites launched at a position make. -/
+def joinAccesses (p : SPos) : List (FootAccess SitePlace) :=
+  (c.within.filter (·.first == p)).flatMap fun s => s.joins.flatMap fun d => c.joinAccess s d.1 d.2
+
+/-- Those of every site inside the member. -/
+def joins : List (FootAccess SitePlace) := (c.member.positions c.f).flatMap c.joinAccesses
+
+/-- A site launched at the position combines cell `i` at its join. -/
+def JoinsAt (p : SPos) (i : Nat) : Prop :=
+  ∃ s ∈ c.within, s.first = p ∧ ∃ d ∈ s.joins, c.cellOf { place := ⟨.binding d.1, []⟩ } = some i
 
 end MemberCtx
 
@@ -984,7 +1033,7 @@ def withCells (cells : List String) : MemberCtx :=
 /-- The reading of a member of a site, whose members may accumulate the
 bindings `cells`. -/
 def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String := []) (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
+    (cells : List String := []) (within : List InnerSite := []) (withheld : Withheld := {}) : MemberCtx :=
   let fn := FnReads.of prm src f
   let c := { fn with inner := declaredInside m f }
   withCells { toFnReads := c, outer, within, withheld, member := m, flow := .of fn, innerFlow := .mk fun _ => .of c } cells
@@ -1108,13 +1157,15 @@ def outerRefs : List String :=
 
 /-- The accesses of the statement at a position, those of the statements it
 nests apart, those of a cell told as the statement accumulates it or keeps its
-value (`Accumulation.tell`), and a read of each cell whose value the statement
-takes from a temporary for another use (`misuses`), which it alone tells. -/
+value (`Accumulation.tell`), a read of each cell whose value the statement
+takes from a temporary for another use (`misuses`), which it alone tells, and
+what the joins of the sites launched at the statement access (`joinAccesses`). -/
 def statementAccesses (p : SPos) : List (FootAccess SitePlace) :=
   match c.stmt? p with
   | some s =>
     (c.accumulates p s).foldl (fun l x => l.map x.tell) (c.plainAccesses p s) ++
-      (c.cells.zipIdx.filter fun (_, i) => c.misuses p s i).map fun (r, _) => c.otherRead r
+      (((c.cells.zipIdx.filter fun (_, i) => c.misuses p s i).map fun (r, _) => c.otherRead r) ++
+        c.joinAccesses p)
   | none => [unresolvedWrite]
 
 /-- Every access of the member's statements. -/
@@ -1327,10 +1378,10 @@ statement of a run that moves a part out of a
 binding (`partMove?`), whose owner the machine ends in a row of its own [WIN-3],
 or that binds a reference variable (`MemberCtx.bindsReference`) has none. Nor
 has an invariant: it is erased [GRAM-13], so control never reaches it and a run
-that began with one would not be launched. `within` lists the paths of members
-granted inside this one. -/
+that began with one would not be launched. `within` lists the sites granted
+inside this member. -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String := []) (within : List (List SoloMember) := []) : Option (Member SitePlace × Bool) :=
+    (cells : List String := []) (within : List InnerSite := []) : Option (Member SitePlace × Bool) :=
   let c := MemberCtx.of prm src f outer m cells within
   match m with
   | .statement _ p =>

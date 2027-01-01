@@ -103,6 +103,7 @@ def arrayCells : TypeCells Whitefoot.Ty where
   fields _ := []
   variants _ := []
   elem := elementTy
+  run ty := (runElement ty).isSome
   window _ := false
   subscript _ := directSubscript
   rangeKind ty := (elementTy ty).map fun _ => .contiguous

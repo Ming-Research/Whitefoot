@@ -126,7 +126,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
         (all _ (List.mem_of_getElem? input) st at_)
       exact ⟨(base.joined laws joined wfs place possible _).measures laws (joinWF j fs sts joined wfs).1,
         by intro _ _ _ _ head; rw [into] at head; cases head⟩
-  | headerEnter q p acts info st a b prior out into at_ _ taken _ _ _ _ _ _ _ ih =>
+  | headerEnter q p acts info st a b prior out into at_ _ taken _ _ _ _ _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
     have ok := FormalsApart.formed_nexts know.formed state
@@ -150,7 +150,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
     rw [found] at origin
     cases origin
     exact vals
-  | headerNext q p e acts xs info st est prev a b last prior out into _ entering _ _ _ _ _ _ _ _ _ same _ _ ih _ =>
+  | headerNext q p e acts xs info st est prev a b last prior out into _ entering _ _ _ _ _ _ _ _ _ same _ _ _ ih _ =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
     have ok := FormalsApart.formed_nexts know.formed state
@@ -188,7 +188,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
     have after := (base.call laws well ok.1.2 c result.held).acts laws rest called ok.2
     exact ⟨after.measures laws (acts_wellFormed laws called ok.2),
       by intro _ _ _ _ head; rw [into] at head; cases head⟩
-  | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ ih =>
+  | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made know.formed.1 state)
     have ok := FormalsApart.formed_nexts know.formed state

@@ -25,9 +25,8 @@ use std::sync::LazyLock;
 
 mod generated {
     use super::{
-        Capability, Cells, Changes, Droppable, Equality, Form, HostCells, Layout, Measure,
-        Modifiers, Parts, Placement, ReferenceOrigin, Release, Row, Settles, SharedAccess, Storage,
-        Subscript, Table,
+        Capability, Cells, Droppable, Equality, Form, HostCells, Layout, Measure, Modifiers, Parts,
+        Placement, ReferenceOrigin, Release, Row, Settles, SharedAccess, Storage, Subscript, Table,
     };
 
     include!(concat!(env!("OUT_DIR"), "/type_properties.rs"));
@@ -180,16 +179,6 @@ pub(crate) enum Release {
     NotApplicable,
 }
 
-/// A Changes by itself cell.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Changes {
-    Yes,
-    No,
-    ByHostTable,
-    ByArgument,
-    NotApplicable,
-}
-
 /// A Settles once cell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Settles {
@@ -241,7 +230,6 @@ pub(crate) struct Cells {
     pub(crate) subscript: Vec<Subscript>,
     pub(crate) measures: Vec<Measure>,
     pub(crate) release: Vec<Release>,
-    pub(crate) changes: Vec<Changes>,
     pub(crate) settles: Vec<Settles>,
     pub(crate) shared_access: Vec<SharedAccess>,
     pub(crate) layout: Vec<Layout>,
@@ -267,7 +255,6 @@ pub(crate) struct HostCells {
     /// The module below `std`.
     pub(crate) module: String,
     pub(crate) name: String,
-    pub(crate) changes: Changes,
     pub(crate) settles: Settles,
 }
 
@@ -306,13 +293,6 @@ impl Table {
         self.host_cells
             .iter()
             .find(|cells| cells.module == module && cells.name == name)
-    }
-
-    /// Whether a host module's table says a value of its struct `name` changes
-    /// by itself [PRE-2].
-    pub(crate) fn changes_by_itself(&self, module: &str, name: &str) -> bool {
-        self.host_cells_of(module, name)
-            .is_some_and(|cells| cells.changes == Changes::Yes)
     }
 
     fn names_host_struct(&self, module: &str, name: &str) -> bool {

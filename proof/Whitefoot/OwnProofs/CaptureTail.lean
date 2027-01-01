@@ -177,7 +177,7 @@ theorem tail_frames [PointReading P] {y : Strand P}
       rw [tail_fresh]
       exact Hold.act_ne_called d.reached ht hh _
     refine ⟨v, FromArgument d.b n.store act, account, ?_, ?_,
-      .entry absent found (by rw [frames]; rfl) rfl pos d.body⟩
+      .entry absent found (by rw [frames]; rfl) rfl pos d.body, CaptureFresh.renew_draws 0 _ _ _⟩
     · intro s t h look member eq
       have oldPlain := free.stack before look
       rw [speakers_plain oldPlain] at member
@@ -197,6 +197,7 @@ theorem tail_frames [PointReading P] {y : Strand P}
     rw [silent _ waits]
     have both := Paths.account (R := d.R) (m := d.m) (old := old g.act) (reads := []) kept free after
       found dest site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
-    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨_, _, both.1, both.2, fun _ _ => rfl,
+      .kept (.inl rfl) (.below (R := d.R) before d.running.2.2.1 stack below), .same _ _⟩
 
 end Kernel.CaptureArrival

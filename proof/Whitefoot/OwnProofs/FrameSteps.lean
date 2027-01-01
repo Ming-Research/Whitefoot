@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.ExitLanding
 public import Whitefoot.OwnProofs.ExitPending
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # One induction over a run for a fact of a frame and its callers
@@ -30,8 +31,9 @@ Root tracking (`ExitFrames.lean`), the origins of state selections
 the saved calls (`CallHistory.lean`), the statement bindings no caller holds
 (`OpenBelow.lean`), the callers of a function that waits
 (`WaitingAbove.lean`), the authority to write a state
-(`WritableStates.lean`) and the reference variables that hold a run
-(`ReferenceTracking.lean`) are instances of this induction.
+(`WritableStates.lean`), the reference variables that hold a run
+(`ReferenceTracking.lean`) and the records of the bound reference variables
+(`BoundRecords.lean`) are instances of this induction.
 -/
 
 @[expose] public section
@@ -449,7 +451,7 @@ private theorem life_silent {o : ObjId} {recv : Option Place} {sid : StrandId} {
        refine emit_then ?_ _ _ (by simp)
        exact Silent.refl _)
 
-private theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
+theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
     Silent m.trace ((m.emit sid (activationEnd m act)).dropActivation act).trace := by
   unfold Machine.dropActivation
   rw [drops_trace]
@@ -1556,6 +1558,7 @@ theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m
           have run : R.Running m st.id st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           have admitted := admitted_control reach.1 run res
           have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
             (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
@@ -1620,6 +1623,7 @@ theorem step_records (reach : R.ReachedWith K m) (step : stepStrand R.code R.env
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           have admitted := admitted_control reach.1 run res
           have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
             (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
@@ -1839,6 +1843,7 @@ theorem control_after {es : List RowEvent} {ctl : Control P} {m' : Machine P} (r
     rw [show ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach from rfl] at hs
     have ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl := res
     simp only [frames, ran] at hs
+    replace hs := reach.plain run frames hs
     have admitted := admitted_control reach.1 run ran
     have vals := HostCalls.supplied_counts (m' := m.afterRow st.id u es)
       (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc ran)
@@ -1987,6 +1992,7 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           exact row k reach run hfr hc res step after live
     · have steps := StackOrder.joining_filled hend hs hc hex hp mode
         (StackOrder.result_plain reach) step

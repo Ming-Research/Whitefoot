@@ -16,7 +16,7 @@ fn raised(factory: &std::io::HandleFactory, wanted: u64) -> result: Bool reads(f
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "A guard that waits for the open-files limit to reach a value through a helper whose row only reads the factory reads a self-changing host handle.";
+  doc "A guard that waits for the open-files limit to reach a value through a helper whose row only reads the factory asks the host.";
   let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
   std::fs::close_directory_write(factory: &factory, directory: move directory_write);

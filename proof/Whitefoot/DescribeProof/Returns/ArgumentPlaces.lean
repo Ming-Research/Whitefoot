@@ -21,7 +21,7 @@ namespace Kernel.DescribeProof.Returns
 
 open HeldReferences SavedPlaces
 
-theorem argumentPlaces_of (rowsPass : RowsPassArguments) (covered : StepStaysCovered)
+theorem argumentPlaces_of (rowsPass : RowsPassArguments) (covered : RunsCovered)
     (formed : AcceptedCodeFormed) (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs) :
     EveryDescribed fun R src _ _ m prior => Kernel.WaysKept.CallTables R src (m :: prior) →
       ActiveCallTables R src (m :: prior) → R.NoEntrySelections src →

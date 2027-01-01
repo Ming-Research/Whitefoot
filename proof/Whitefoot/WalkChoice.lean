@@ -85,10 +85,10 @@ the row's accesses leave, as `rowStep` hands it to `applyControl`. -/
 def rowChoiceKey (c : C) (m : Machine P) (st : Strand P) : Option (StrandId × Nat) :=
   match st.frames with
   | [] => none
-  | f :: _ =>
+  | f :: fs =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-    | .ok store evs (.overlap _ _ _) =>
-      let m1 := (({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+    | .ok store evs (.overlap ms cells next) =>
+      let m1 := (({ m with store } : Machine P).emit st.id ((rowStamp c m store st f fs (.overlap ms cells next)).kinds evs)).noteClaims
         (RowEvent.accesses evs)
       some (f.origin, (m1.counts f.origin).sites)
     | _ => none
@@ -129,7 +129,7 @@ theorem rowStep_choice {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
         cases ctl with
         | overlap ms cells next =>
           have hkey := hk (f.origin, (((({ m with store } : Machine P).emit st.id
-            (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).counts f.origin).sites)
+            ((rowStamp c m store st f callers (.overlap ms cells next)).kinds evs)).noteClaims (RowEvent.accesses evs)).counts f.origin).sites)
             (by simp only [rowChoiceKey, hf, hr] <;> rfl)
           exact applyControl_overlap hkey
         | host _ _ _ _ _ _ => simp [rowReadsInputs, hf, hr, Control.readsInputs] at hin

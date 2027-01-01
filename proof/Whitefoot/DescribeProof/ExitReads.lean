@@ -205,9 +205,15 @@ theorem lookup_named {τ : RelSetting} {l : List (RootEntry τ)} (nodup : (l.map
     have same : e'.name = e.name := by simpa using List.find?_some found
     rw [eq_of_name (·.name) nodup (List.mem_of_find?_eq_some found) mem same]
 
+private theorem rootHeld_of_read {c : Contract} {g : RelFrame σ.toRelSetting}
+    {o : Obligation} {t : Term} (h : readHolds σ.toRelSetting g t = true) :
+    o.rootHeld σ c g t = true := by
+  unfold Obligation.rootHeld
+  split <;> simp [h]
+
 /-- What an exit's obligation reads reaches a value in the frame of the return,
-or in that of its route's fields, where each reference it reads through is
-valid at the binding that keeps what the function was given (`valid`). -/
+or in that of its route's fields. A count can use the retained argument
+only when every selection of that version in this obligation is a count. -/
 theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String} {a : ArrivalAt σ}
     {v : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {act : ActId}
     {o : Obligation} (names : sig.contract.params = sig.params.map (·.1))
@@ -217,6 +223,8 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     (route : ∀ i rt, exitRoute sig.contract o = some (i, rt) → RouteFits σ sig.contract result.ty rt)
     (valid : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
+      (o.onlyLengths x atEntry = true ∧
+        (contractCount σ sig.contract (returnFrame σ params result a.entry a.store a.history) x).isSome = true) ∨
       ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
         σ.refValid a.history (.binding act (entryName x)) = true ∧
           ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else a.store).get? q).isSome = true) :
@@ -231,6 +239,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     rw [List.map_cons, paramNames, resultName]
     exact nodup
   generalize whole : returnFrame σ params result a.entry a.store a.history = f
+  rw [whole] at valid
   have bound : f.bound = [] := by rw [← whole]; rfl
   have found : ∀ e ∈ result :: params, f.lookup e.name = some e := fun e mem => by
     rw [← whole]
@@ -250,7 +259,8 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
   -- A selection from a parameter reaches a place, in the frame of the return and in that of a route.
   have selects : ∀ (g : RelFrame σ.toRelSetting), g.entry = f.entry → g.now = f.now → g.history = f.history →
       ∀ t ∈ o.rootReads, ∀ x e, f.lookup x = some e → ∀ atEntry, t.throughParameter? = some (x, atEntry) →
-        Selects g atEntry e := by
+        (o.onlyLengths x atEntry = true ∧
+          (contractCount σ sig.contract f x).isSome = true) ∨ Selects g atEntry e := by
     intro g entry now history t mem x e look atEntry through
     obtain ⟨param, reference⟩ := named.through t mem x atEntry through
     obtain ⟨e', here, name, look'⟩ := paramHere x param
@@ -259,20 +269,40 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     obtain ⟨refers, plain⟩ := reference e here name
     obtain ⟨p, place, held⟩ := contents e here
     rw [name] at place
-    obtain ⟨good, places⟩ := valid t mem x atEntry through
-      (fun i rt eq b hb same => ((route i rt eq).fresh b hb).2.1 (same ▸ param)) p e.held place held plain
+    rcases valid t mem x atEntry through
+      (fun i rt eq b hb same => ((route i rt eq).fresh b hb).2.1 (same ▸ param)) with count | live
+    · exact .inl count
+    right
+    obtain ⟨good, places⟩ := live p e.held place held plain
     refine ⟨refers, ?_, plain, fun q formed eq => ?_⟩
     · rw [history, kept e here plain, name, ← whole]
       exact good
     · rw [entry, now, ← whole]
       exact places q formed eq
+  have root : ∀ (g : RelFrame σ.toRelSetting), g.entry = f.entry → g.now = f.now →
+      g.history = f.history → g.bound = [] → ∀ t ∈ o.rootReads, ∀ x e, t.rootName? = some x →
+        f.lookup x = some e → g.lookup x = some e →
+        o.rootHeld σ sig.contract g t = true := by
+    intro g entry now history empty t mem x e name left right
+    by_cases done : o.rootHeld σ sig.contract g t = true
+    · exact done
+    apply rootHeld_of_read
+    apply readHolds_root empty name right
+    intro early through
+    rcases selects g entry now history t mem x e left early through with ⟨onlyCounts, count⟩ | live
+    · have same : contractCount σ sig.contract g x = contractCount σ sig.contract f x := by
+        have held : g.retainedLength x = f.retainedLength x := by
+          simp only [RelFrame.retainedLength, empty, bound, left, right]
+        simp only [contractCount, left, right, held]
+      exact False.elim (done (by simp [Obligation.rootHeld, through, onlyCounts, same, count]))
+    · exact live
   cases routed : exitRoute sig.contract o with
   | none =>
-    simp only [exitReads, routed]
+    simp only [exitReads, exitCheck, routed]
     refine List.all_eq_true.2 fun t mem => ?_
     obtain ⟨x, name, sort⟩ := named.roots t mem
     cases look : f.lookup x with
-    | some e => exact readHolds_root bound name look (selects f rfl rfl rfl t mem x e look)
+    | some e => exact root f rfl rfl rfl bound t mem x e name look look
     | none =>
       rcases sort with rfl | param | ⟨i, rt, some_, _⟩ | constant
       · rw [resultHere] at look
@@ -282,7 +312,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
         cases look
       · rw [routed] at some_
         cases some_
-      · exact readHolds_constantRoot bound look (by rw [← whole]; exact constant)
+      · exact rootHeld_of_read (readHolds_constantRoot bound look (by rw [← whole]; exact constant))
   | some pair =>
     obtain ⟨i, rt⟩ := pair
     have fits := route i rt routed
@@ -319,7 +349,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
           rw [← name, ← paramNames]
           exact List.mem_map_of_mem (f := (·.name)) here
     have holds := evalRel_isV (f := f) (x := sig.contract.result) (by rw [bound]; rfl) resultHere variants content index
-    simp only [exitReads, routed, holds]
+    simp only [exitReads, exitCheck, routed, holds]
     by_cases same : tag = n
     · subst same
       obtain ⟨g, made, _⟩ := payloadFrame_made laws resultHere content typed fits variants index rfl free
@@ -345,6 +375,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
             have none_ := List.find?_eq_none.1 look fe (List.mem_append_left _ here)
             simp at none_
         obtain ⟨e', look⟩ := look
+        apply rootHeld_of_read
         refine readHolds_root stores.2.2.2 name look fun atEntry through => ?_
         have param := (named.through t mem _ atEntry through).1
         rw [bname] at param
@@ -352,8 +383,8 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       · have off : ∀ fe ∈ fields, fe.name ≠ x := fun fe here eq => binder ⟨fe, here, eq⟩
         cases look : f.lookup x with
         | some e' =>
-          exact readHolds_root stores.2.2.2 name ((other x off).trans look)
-            (selects g stores.1 stores.2.1 stores.2.2.1 t mem x e' look)
+          exact root g stores.1 stores.2.1 stores.2.2.1 stores.2.2.2 t mem x e' name look
+            ((other x off).trans look)
         | none =>
           rcases sort with rfl | param | ⟨i', rt', some_, b, bmem, rfl⟩ | constant
           · rw [resultHere] at look
@@ -365,8 +396,9 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
             cases some_
             obtain ⟨fe, here, bname, _⟩ := all b bmem
             exact absurd bname (off fe here)
-          · exact readHolds_constantRoot stores.2.2.2 ((other x off).trans look)
-              (by rw [stores.1, stores.2.1, ← whole]; exact constant)
+          · apply rootHeld_of_read
+            exact readHolds_constantRoot stores.2.2.2 ((other x off).trans look)
+                (by rw [stores.1, stores.2.1, ← whole]; exact constant)
     · have differs : (tag == n) = false := beq_eq_false_iff_ne.2 same
       simp only [differs]
 

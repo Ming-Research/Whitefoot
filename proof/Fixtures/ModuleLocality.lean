@@ -290,7 +290,7 @@ namespace Boundaries
 #guard
   let p := BundleSelection.direct
   let r := p.view x.interfaceFile
-  let filled := { r with uses := [useAt x.interfaceFile (.field (.decl x "T") "v") 12 15] }
+  let filled := { r with uses := [useAt x.interfaceFile (.field (.decl x "T") none "v") 12 15] }
   let q := { p with main := .bundle [stdBundleFile, rootMain, stdBundleFile],
                      records := [(x.interfaceFile, filled), (stdBundleFile, p.view stdBundleFile),
                                  (x.interfaceFile, {})] }

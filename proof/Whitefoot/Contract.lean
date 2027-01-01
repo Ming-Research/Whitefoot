@@ -809,6 +809,11 @@ def ScopedRead.obligation (place : PlaceKind) (i : Nat) (r : ScopedRead) : Oblig
   | [] => .defined place i r.term
   | bs => .scopedDefined place i bs r.term
 
+/-- The read whose definedness an obligation asks. -/
+def Obligation.definedRead? : Obligation → Option Term
+  | .defined _ _ t | .scopedDefined _ _ _ t => some t
+  | _ => none
+
 -- spec REL-4 4c64d03e05a3b335
 /-- The obligations a list of clauses owes at a point, clause by clause in
 written order: the definedness of each read the clause owes, outside a range

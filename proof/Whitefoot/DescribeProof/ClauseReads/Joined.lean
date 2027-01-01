@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.Points
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.SourceRowsProof
 
 /-!

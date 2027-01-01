@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 
 /-! # Sites inside sites
 
@@ -128,11 +128,10 @@ def keptAll (src : Source) : Bool := (sitesOf secondCaseParams src).all (sitePer
 -- The refused one of the two runs would take the permission of the run around
 -- them, which is permitted with either alone.
 #guard (sitesOf secondCaseParams (belowAbove [])).any fun s => s.count == 2 && s.outer.isEmpty &&
-  let first := [SoloMember.statement [0] [0]]
-  let second := [SoloMember.statement [0] [1]]
-  let inFirst := [0, 1].map fun k => first ++ [SoloMember.statement [0, 0, 0] [0, 0, k]]
-  let inSecond := [0, 1].map fun k => second ++ [SoloMember.statement [1, 0, 0] [1, 0, k]]
+  let run := fun (i : Nat) =>
+    ({ first := [i, 0, 0], outer := [.statement [0] [i]],
+       members := [0, 1].map fun k => .statement [i, 0, 0] [i, 0, k] } : InnerSite)
   let permitted := fun inner => sitePermitted secondCaseParams (belowAbove []) { s with inner }
-  permitted inFirst && permitted inSecond && !permitted (inFirst ++ inSecond)
+  permitted [run 0] && permitted [run 1] && !permitted [run 0, run 1]
 
 end NestedSites

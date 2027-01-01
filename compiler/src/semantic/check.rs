@@ -34,6 +34,7 @@ mod receipts;
 mod references;
 mod relation_formation;
 pub(in crate::semantic) mod repairs;
+mod repeatable;
 mod separations;
 mod spawn;
 mod support;
@@ -185,6 +186,9 @@ struct FunctionSignature {
     /// [WAIT-1] whether the declaration writes `waits`: a waiting function,
     /// whose calls are admitted only in the body of another waiting function.
     waits: bool,
+    /// [REP-1] whether the declaration writes `repeatable`: a function whose
+    /// calls a guard and another repeatable function may make.
+    repeatable: bool,
     /// A callable hypothesis used only while checking generic source spelling.
     /// Concrete calls always select a verified source function instead.
     formal_parameter: Option<generics::GenericParameterKey>,
@@ -267,16 +271,24 @@ struct ConstructorShape {
     determining_field: Vec<Option<usize>>,
 }
 
-#[derive(Clone)]
-struct NominalInstance {
-    id: NominalId,
-    substitution: GenericSubstitution,
+#[derive(Default)]
+struct NominalInstances {
+    by_arguments: HashMap<GenericSubstitution, NominalId>,
+    // Generic invariant formation follows discovery order.
+    ordered: Vec<NominalId>,
 }
 
 #[derive(Clone, Copy)]
 enum ConstructorTemplate {
     Struct { template: usize },
     Enum { template: usize, variant: u32 },
+}
+
+/// Why [SHARE-2] withholds write authority from a resolved atomic root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StateRestriction {
+    SharedRead,
+    ExternalSettling,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -293,7 +305,7 @@ struct LocalBinding {
     /// never writer-controlled storage [SET-1, OWN-11].
     compiler_updated: bool,
     /// SHARE-2 authority of this atomic state root; aliases retain the root.
-    read_only_state: bool,
+    read_only_state: Option<StateRestriction>,
     /// [REF-1] what this binding names when it is a reference variable: its
     /// path set, its kind, and its [REF-2] validity. `None` is storage of its
     /// own.
@@ -368,7 +380,7 @@ impl TypeContext<'_> {
             live: true,
             loop_depth: 0,
             compiler_updated: false,
-            read_only_state: false,
+            read_only_state: None,
             // [REF-1] a reference parameter arrives naming the caller's path
             // by substitution [EFF-5]; inside this body the parameter name is
             // that path, so its set anchors at itself and every resolution
@@ -598,6 +610,8 @@ struct TypeContext<'unit> {
     /// Changing the selected view separately invalidates the layout judgment
     /// in [`TypeContext::reject_recursive_nominal_layouts`].
     nominal_generation: u64,
+    /// Completed roots with an immutable acyclic inline closure.
+    layout_complete: std::collections::HashSet<NominalId>,
     /// The generation at which the table was last judged to hold no
     /// recursive layout.
     nominal_layouts_acyclic_at: Option<u64>,
@@ -630,7 +644,8 @@ struct TypeContext<'unit> {
     prelude_types: Vec<Option<PreludeType>>,
     nominal_templates: Vec<NominalTemplate>,
     nominal_templates_by_declaration: HashMap<DeclarationId, usize>,
-    nominals_by_declaration: HashMap<DeclarationId, Vec<NominalInstance>>,
+    identities: generics::TypeIdentities,
+    nominals_by_declaration: HashMap<DeclarationId, NominalInstances>,
     constructor_templates_by_declaration: HashMap<DeclarationId, ConstructorTemplate>,
     signatures: Vec<FunctionSignature>,
     function_templates: Vec<FunctionTemplate>,
@@ -753,6 +768,11 @@ struct BodyChecker {
     /// Every place a write, a move or a call inside an atomic statement being
     /// checked writes, with where it does.
     atomic_writes: Vec<(NodeId, Places)>,
+    /// [SHARE-2] whether the expression being checked is a guard, and the call
+    /// of a function that is not repeatable it holds, as a guard holds at most
+    /// one call [GRAM-5, GRAM-9].
+    checking_guard: bool,
+    unrepeatable_guard_call: Option<repeatable::UnrepeatableCall>,
     table_set_borrow: Option<NodeId>,
     /// What the function's loop headers state without obligation records,
     /// published with its finished body. Every retry starts empty.
@@ -1067,22 +1087,34 @@ impl<'unit> DeclarationInventory<'unit> {
         declaration: DeclarationId,
         name: &str,
     ) -> String {
-        match self.declaration_home(declaration) {
-            Some((crate::PackageKey::Standard, path)) => format!("std.{}.{name}", path.join(".")),
-            // [MOD-11] `package` is reserved, so no program module path
-            // begins with it and a bound package's symbols stay apart.
-            Some((crate::PackageKey::Bound(label), path)) => {
-                let mut base = format!("package.{label}.");
-                for component in path {
-                    base.push_str(component);
-                    base.push('.');
-                }
-                base.push_str(name);
-                base
-            }
-            Some((_, path)) if !path.is_empty() => format!("{}.{name}", path.join(".")),
-            _ => name.to_owned(),
+        let Some((package, path)) = self.declaration_home(declaration) else {
+            return name.to_owned();
+        };
+        // Build the name in one buffer, including the module path. Target
+        // diagnostics extend this same string with the displayed arguments.
+        let prefix = match package {
+            crate::PackageKey::Standard => "std.",
+            // [MOD-11] No program module path begins with reserved `package`.
+            crate::PackageKey::Bound(_) => "package.",
+            crate::PackageKey::Program => "",
+        };
+        let mut base = String::with_capacity(
+            prefix.len() + name.len() + path.iter().map(|part| part.len() + 1).sum::<usize>(),
+        );
+        base.push_str(prefix);
+        if let crate::PackageKey::Bound(label) = package {
+            base.push_str(label);
+            base.push('.');
+        } else if matches!(package, crate::PackageKey::Standard) && path.is_empty() {
+            // Preserve the separator after the empty standard module path.
+            base.push('.');
         }
+        for part in path {
+            base.push_str(part);
+            base.push('.');
+        }
+        base.push_str(name);
+        base
     }
     /// The package and path of the module whose records declare a
     /// declaration, as its key names them; `None` for a PRE-1 declaration
@@ -1473,7 +1505,21 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .declarations
             .wait_report_sources(&functions, &executable_functions);
 
+        let (nominal_lowering_alias, nominal_physical_alias) = self.types.nominal_aliases()?;
+        let mut displays = expressions::DisplayMemo::target_layout();
+        let mut nominal_spellings = vec![None; self.types.nominals.len()];
+        let mut nominal_displays = vec![None; self.types.nominals.len()];
+        for &id in &executable_nominals {
+            nominal_spellings[id.0 as usize] =
+                self.types.stable_type_spelling(CheckedType::Nominal(id));
+            nominal_displays[id.0 as usize] = Some(
+                self.types
+                    .type_display(CheckedType::Nominal(id), &mut displays)?,
+            );
+        }
         Ok(CheckedProgramData {
+            nominal_spellings,
+            nominal_displays,
             nominals: self.types.nominals.clone(),
             nominal_confinement: self
                 .types
@@ -1486,17 +1532,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 .collect::<Result<_, _>>()?,
             elements: self.types.elements.clone(),
             executable_nominals,
-            nominal_lowering_alias: self.types.nominal_lowering_aliases()?,
-            nominal_physical_alias: self.types.nominal_physical_aliases()?,
+            nominal_lowering_alias,
+            nominal_physical_alias,
             constants: self.types.checked_constants.clone(),
-            nominal_spellings: (0..self.types.nominals.len())
-                .map(|index| {
-                    u32::try_from(index).ok().and_then(|index| {
-                        self.types
-                            .stable_type_spelling(CheckedType::Nominal(NominalId(index)))
-                    })
-                })
-                .collect(),
             constant_spellings: self
                 .types
                 .checked_constants
@@ -2042,6 +2080,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             }
         }
         self.types.validate_release_graphs(&checked.statements)?;
+        if signature.repeatable && !declaration_only {
+            self.types
+                .check_repeatable_releases(check_context, &checked.statements)?;
+        }
         // [EFF-1] the row has exactly two categories, and [STOR-8] gives
         // allocation no entry in it, so [EFF-2]'s judgment is over `reads`
         // and `writes` alone. The allocation fact is [EFF-3] checked-program
@@ -2194,6 +2236,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 waits: signature.waits,
                 ..std::mem::take(&mut self.body.waiting)
             },
+            repeatable: signature.repeatable,
             obligations: Vec::new(),
         };
         Ok(CheckedFunctionInventory {
@@ -3249,6 +3292,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates: Default::default(),
             prelude_nominals: Default::default(),
             nominal_layouts_acyclic_at: Default::default(),
+            layout_complete: Default::default(),
             nominals: Default::default(),
             templates_by_declaration: Default::default(),
             element_ids: Default::default(),
@@ -3285,6 +3329,7 @@ impl<'unit> TypeContext<'unit> {
             #[cfg(test)]
             contradictions: Default::default(),
             functions_by_declaration: Default::default(),
+            identities: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),
         }

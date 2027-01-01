@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.CaptureDelivery
 public import Whitefoot.OwnProofs.StepSharesWaits
-public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-! # The turn entering a wait and the turn taking its continuation -/
 
@@ -30,6 +30,11 @@ structure Paused (d : RowDone C P Ty) (p : P) (y : Strand P) : Prop where
     d.st.frames = d.f :: rest
   mode : Awaiting d p y.mode
 
+theorem Paused.halted {d : RowDone C P Ty} {p : P} {y : Strand P} (h : Paused d p y) : Halted y := by
+  cases h.mode with
+  | all _ mode | one _ _ _ _ mode => exact .join mode
+  | guard _ mode => exact .guard mode
+
 omit [Code C P] in
 private theorem replaced_strand {s : StrandId} {st x : Strand P}
     (look : m.strand? s = some st) (set : n.strands = Strands.setL m.strands x) (id : x.id = st.id) :
@@ -46,7 +51,7 @@ theorem enter_wait (d : RowDone C P Ty) (step : stepBy d.R.code d.R.env d.m d.st
   have empty := d.running.2.2.2.1
   have result := d.result
   rw [d.starts] at result
-  obtain ⟨u, e, control, rfl⟩ := ReplaySteps.rowNextOf step look empty d.running.2.2.2.2.1 stack result
+  obtain ⟨u, e, control, rfl⟩ := d.reached.rowNextOf step look empty d.running.2.2.2.2.1 stack result
   have strands := ReplaySteps.rowMachine_strands d.m d.st.id d.store d.events
   rcases kind with ctl | ⟨q, ctl⟩ | ⟨o, hd, ctl⟩
   · rw [ctl] at control
@@ -150,7 +155,8 @@ theorem WaitingOn.resume [PointReading P]
     ∃ k next, d.R.nodeOf p = some (d.fn, k) ∧
       Account d.R.toRealized (ms (i+1)) d.f.act (Arrived d k G entry next) rs next ∧
       Advances d.R.toRealized (ms i) (ms (i+1)) d.f.act (d.R.val d.m d.f) next ∧
-      d.f.act ∉ CapturePrefix.waitingActs (ms (i+1)) := by
+      d.f.act ∉ CapturePrefix.waitingActs (ms (i+1)) ∧
+      CaptureFresh.Renews d.b k rs (d.R.val d.m d.f) next := by
   obtain ⟨_, _, _, look, wait⟩ := history.current
   have after := before.tail step
   rw [turn] at step
@@ -161,9 +167,9 @@ theorem WaitingOn.resume [PointReading P]
   · cases again.mode with
     | all _ mode | one _ _ _ _ mode | guard _ mode => rw [run] at mode; contradiction
   · have top : { f with point := p } ∈ z.frames := by rw [frames]; exact List.mem_cons_self
-    obtain ⟨k, next, point, account, update⟩ :=
+    obtain ⟨k, next, point, account, update, renews⟩ :=
       saved.land (m := ms i) free after hit top act wait.edge wf shape fresh same
     have active := running_active (R := d.R) free after hit run frames
-    exact ⟨k, next, point, account, update, by rw [← act]; exact active⟩
+    exact ⟨k, next, point, account, update, by rw [← act]; exact active, renews⟩
 
 end Kernel.CaptureArrival

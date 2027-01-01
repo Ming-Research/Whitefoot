@@ -1,5 +1,5 @@
 import Fixtures.Review2427
-import Fixtures.DescriptorPrograms
+import Fixtures.DescriptorPrograms.Programs
 import Whitefoot.ReadProgram.SelectionReading
 import Whitefoot.ReadProgram.OperationSpellings
 import Whitefoot.DescribeProof.Operations

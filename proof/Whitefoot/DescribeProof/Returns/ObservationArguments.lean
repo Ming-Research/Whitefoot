@@ -55,7 +55,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
   {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
   (h : DescribePremises w permits src env start received)
-  (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+  (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
 
 include h in

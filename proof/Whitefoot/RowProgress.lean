@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.RowTypeTables
 public import Whitefoot.TypingProof
 public import Whitefoot.WalkPrefix
 public import Whitefoot.ConcurrencyProof.OperandRows
@@ -306,7 +305,7 @@ theorem Gives.between (r : Rules tc R) (sound : x.Sound tc prm src)
       | none => exact r.outside _ _ (by decide +kernel)
       | some sub =>
         rw [RowProgress.bind] at check
-        refine slot r sound check (fun h c => k (.range q.run (slotPlaces sub q h c (offsets i.toNat j.toNat)) deps))
+        refine slot r sound check (fun h c => k (.range (q.run.advance i.toNat) (slotPlaces sub q h c (offsets i.toNat j.toNat)) deps))
           { q with path := q.path ++ [Layout.head] } { q with path := q.path ++ [Layout.cap] } ?_
         intro t ok h c
         apply cont _ t ok
@@ -318,7 +317,7 @@ theorem Gives.between (r : Rules tc R) (sound : x.Sound tc prm src)
         exact r.outside _ _ (by decide +kernel)
       simp only [past, ↓reduceIte]
       apply cont _ _ check
-      refine And.intro hb (fits _ ?_)
+      refine And.intro ((RunBase.advance_keyed _ _).trans hb) (fits _ ?_)
       simp only [List.length_take]
       omega
     · exact (untyped _ _ check).elim

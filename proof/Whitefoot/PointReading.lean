@@ -21,12 +21,14 @@ namespace Kernel
 
 /-- For the points of a code: the activation whose arrival a frame at a point
 is, given the frame's own, and the point of the statement a member's point
-belongs to. `plain` marks points read in the frame's own activation whichever
+belongs to. `saved` is the list of references a point holds for the members of
+the launch there, where it is one that does. `plain` marks points read in the frame's own activation whichever
 that is, by a test a walk can run. A code whose sites have no members has the
 defaults. -/
 class PointReading (P : Type) where
   act : P → ActId → ActId := fun _ own => own
   statement : P → P := id
+  saved : P → Option (List (String × Held)) := fun _ => none
   plain : P → Bool := fun _ => true
   plain_act : ∀ p a, plain p = true → act p a = a := by intros; rfl
 

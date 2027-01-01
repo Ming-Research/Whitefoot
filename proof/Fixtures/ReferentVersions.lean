@@ -1,8 +1,10 @@
+import Whitefoot.StateProof.CheckedOperands
 import Fixtures.SuppliedCallStates
 import Fixtures.CallValues
 import Fixtures.LedAlike
 import Fixtures.SelectedReferences
 import Whitefoot.StateTypesProof
+import Whitefoot.StateProof.CallWrites.Fold
 
 /-!
 # What the version of a parameter's referent holds along real runs (#2199)
@@ -111,6 +113,8 @@ structure Seen where
   each with whether its parameter holds a valid reference and whether its version
   has content of its type. -/
   aimed : List (String × Bool × Bool) := []
+  /-- Current versions equal to the entry snapshot at this cut. -/
+  snapshots : List String
   /-- Whether each selected range element needed for a further step is present. -/
   selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
@@ -121,6 +125,8 @@ structure Seen where
   /-- The call's resolved writes, the formals whose complete contents
   differ before it, and agreement on the parts seen after it. -/
   returnedWrites : Option (List (String × Path) × List String × Bool) := none
+  /-- The physical path and the corresponding path in the original range. -/
+  projectedWrites : List (String × Path × Option Path) := []
   /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
   /-- At a read of a holder just before forming a reference to a whole
@@ -150,6 +156,9 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
       let ty ← st.tyOf (← st.rootVer r)
       return (r, (ownedAt a.store p).map (σ.typed · ty))
     holding := formals.filter fun r => formalValid st a r
+    snapshots := formals.filter fun r => (st.rootVer r).any fun ver =>
+      let memo := evalAll σ v st
+      (contentValue memo (entryVerName r)).any fun old => contentValue memo ver == some old
     aimed := (later.flatMap fun act => match act.place? with
       | some ⟨.through ref, _⟩ =>
         ((st.targetsOf st.nodes.length ref).filter fun t =>
@@ -242,7 +251,13 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
         return root
       let checked := shownAlike (tracedOf r.d) before w b atReturn writes
       let paths := writes.map fun (root, p) => (root, p.path)
+      let projected := (callWrites (tracedOf r.d) c.info before.canon).flatMap fun entry =>
+        (StateProof.CallWrites.chosenTargets before w entry).flatMap fun t =>
+          if (before.projectionOf t.root).isNone then [] else
+            ((rowPlaces (tracedOf r.d) before w b.store entry.1 t entry.2).getD []).map fun z =>
+              (t.root, z.path, StateProof.CallWrites.pathOf before w t.root entry.1 z)
       let returned := { first with
+        projectedWrites := projected
         beforeWriteback := raw.unlike
         returnedWrites := some (paths, differ, checked) }
       return (edge, passed ++ (returned :: more))
@@ -331,7 +346,8 @@ private def projectedCall := calling bumpDecl "x: &[u64], i: u64"
   let bad := report "nested call beside a write" "f" besideCall fun ss =>
     held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("q^", [0, 1])], ["q^"], true)]
   let projected := report "nested call through a range" "f" projectedCall fun ss =>
-    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)]
+    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)] &&
+      (ss.flatMap fun e => e.2.flatMap (·.projectedWrites)) == [("x^", [Layout.slots, 2], some [1])]
   unless (bad ++ projected).isEmpty do throw (IO.userError ("nested call:\n" ++ "\n".intercalate (bad ++ projected)))
 
 /-- The referent's part passed to a call, and used after it. -/
@@ -410,7 +426,8 @@ def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads
       held ss && (ss.flatMap fun edge => edge.2.flatMap (·.beforeWriteback)) == ["p^"]) ++
     report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++
     report "copied twice" "f" copiedTwice wholeBorrow ++
-    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement
+    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement (fun ss =>
+      held ss && ss.any (·.2.any fun s => s.aimed.any (·.1 == "x^") && !s.snapshots.contains "x^"))
   unless bad.isEmpty do throw (IO.userError ("parameters' referents:\n" ++ "\n".intercalate bad))
 
 /-! ## A copy of a parameter that is assigned another reference
@@ -422,7 +439,8 @@ valid itself. -/
 
 #eval show IO Unit from do
   let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
-    (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
+    ss.any (·.2.any fun s => s.aimed.any (·.1 == "p^") && s.snapshots.contains "p^") &&
+      (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
       ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
@@ -479,9 +497,11 @@ def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3
   ["  let c = array_filled::<u64, 3>(value: 1_u64);", "  let s = Row(used: 2_u64, cells: c);"] "p: &s"
 
 #eval show IO Unit from do
-  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
+  let aims := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
+  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s =>
+    s.aimed == [("p^", false, true)] && s.snapshots.contains "p^")
   let afterWrite := fun (ss : List (String × List Seen)) =>
-    through ss && ss.all (·.2.all fun s => s.unlike.isEmpty)
+    aims ss && ss.all (·.2.all fun s => s.unlike.isEmpty)
   let bad := report "write old copy" "f" (writeOldCopy "set a^.left = 9_u64;") afterWrite ++
     report "pass old copy" "f" (writeOldCopy "let c = bump(slot: &a^.left);") (fun ss =>
       afterWrite ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("p^", [0])], [], true)]) ++
@@ -521,18 +541,7 @@ private def takingRow : Option String := do
 /-- The call in `f` occurs first in the text. Check both the value it
 returns and the length the caller reads through the original binding.
 `checkEnd` checks the argument passed to the host as well as the exit. -/
-private def takingProgram := taking ++ "\n" ++ FirstCaseCorners.textOf [
-  "fn main() -> status: std::process::ExitStatus pure {",
-  "  let w = slots_new::<u64, 4>();",
-  "  place_back(window: &w, value: 7_u64);",
-  "  let y = f(p: &w);",
-  "  if y == 7_u64 {",
-  "    if w.len == 0_u64 {",
-  "      return std::process::exit_status(code: 7_u8);",
-  "    }",
-  "  }",
-  "  return std::process::exit_status(code: 1_u8);",
-  "}"]
+private def takingProgram := include_str "Forwarded/take.wf"
 
 private def takingStates : SuppliedCallStates.Prog :=
   let elem : Kernel.Ty := .int 64 false
@@ -580,10 +589,234 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
   for p in [takingStates, takingWhole] do
     IO.println s!"{p.what}: {removalReads p}, failures={p.failures}"
 
-#eval SuppliedCallStates.report "linked window return" [takingWhole]
+#eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
+
+open Kernel.ObligationProblem in
+private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
+  E.keys.filterMap fun
+    | .read v path =>
+      let labels := path.map fun
+        | .sel i => reprStr E.labels[i]?
+        | .sub _ => "index"
+      some (reprStr E.vers[v]? ++ " " ++ String.intercalate "/" labels)
+    | .ex x => some ("exists " ++ x)
+    | _ => none
+
+open Kernel.ObligationProblem in
+private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
+    (goal : Stated) (prepare : Bool := false) (direct : Bool := false) : Option (Bool × Nat × Nat) := do
+  let us := goal.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  let g ← goal.checkedValues σ m []
+  let typed := mappedTyped st t m us
+  let (t, bs) := if direct then (t, [])
+    else if prepare then ContractMeasures.prepare t m (entryVersion st) us
+    else pointMeasures st t m us
+  guard t.WellFormed
+  let g := ContractMeasures.stated bs g
+  let made := mappedMade m us ++ ContractMeasures.suppliedNames t bs
+  let p ← problemOf t typed [] true g [] made
+  let E := envOf t typed made t.facts [] true g
+  let ver ← st.rootVer root
+  let (v, path) ← (E.nameVer (.node ver)).toOption
+  let a ← (E.endAt {} v path (.measure "len")).toOption
+  let .rel lit := p.goal | none
+  let eqs := p.facts.filter fun f => match f.2 with
+    | .eq _ => true
+    | _ => false
+  return (lit.atoms.contains a, eqs.length, (Der.complete p .negated).1.atomCount)
+
+/-- A forwarded first read must use the length already named by the
+requirement. Compare the actual problem with the direct read in that view. -/
+private def takeProblems (p : SuppliedCallStates.Prog) (prepare : Bool := false) : Option ((Bool × Nat × Nat) × (Bool × Nat × Nat)) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let st := (← Kernel.stateAt c p.derives pt).applyAll before
+  let (root, d) ← st.known.head?
+  let (view, args) := callArgView st info
+  let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
+  let [.holds _ _ forwarded _] := info.owed args | none
+  return (← lengthProblem view root direct (direct := true), ← lengthProblem view root forwarded prepare)
+
+#eval show IO Unit from do
+  for p in [takingWhole, takingStates] do
+    let some (direct, forwarded) := takeProblems p | throw (IO.userError s!"{p.what}: no length problem")
+    IO.println s!"{p.what}: direct {repr direct}, forwarded {repr forwarded}"
+    unless direct.1 && direct == forwarded do throw (IO.userError s!"{p.what}: length problem changed")
+
+-- Compare the prepared point independently of the production derivation.
+#eval show IO Unit from do
+  for p in [takingWhole, takingStates] do
+    let some (direct, checked) := takeProblems p true | throw (IO.userError s!"{p.what}: missing prepared point")
+    unless direct.1 && direct == checked do
+      throw (IO.userError s!"{p.what}: prepared point {repr checked} differs from direct {repr direct}")
+
+open Kernel.ObligationProblem in
+private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) (integrated := false) :
+    Option ((Bool × Nat × Nat) × Bool × List String) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, acts, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let before := (← Kernel.stateAt c p.derives pt).applyAll acts
+  let (st, m) := callReadMap p.setting before info
+  let [(param, ref)] := info.refs | none
+  let (s, old) ← st.checkedBase before.rootVer ref (← m.entryDeref param) [] "len"
+  let (t, cur) ← s.checkedBase s.rootVer ref (← m.deref param) [] "len"
+  let some ⟨_, .val (.checkedMeasure _ first _), _⟩ := t.node? old | none
+  let some ⟨_, .val (.checkedMeasure _ last _), _⟩ := t.node? cur | none
+  let [(body, none)] := info.returnClauses | none
+  let selected := { m with
+    deref := fun _ => some (if checked then cur else last)
+    entryDeref := fun _ => some (if checked then old else first) }
+  let id := info.site ++ " postcondition 0"
+  let (u, post) ← if integrated then do
+      let continuation := callContinuation p.setting before info
+      let fact ← continuation.facts.find? (·.id == id)
+      let bases := fact.stated.reads.filterMap fun
+        | .measure (.name y) "len" => some y
+        | _ => none
+      guard (bases.contains old && bases.contains cur)
+      pure (continuation.readMeasures, fact.stated)
+    else do
+      let post ← body.checkedValues p.setting selected []
+      pure ((t.addMapped id body selected .call).readMeasures, post)
+  let problem ← problemOf u [] [] true post
+  let E := envOf u [] [] u.facts [] true post
+  let eqs := problem.facts.filter fun f => match f.2 with
+    | .eq _ => true
+    | _ => false
+  let existing ← t.measureValue? first "len"
+  guard (t.measureValue? last "len").isNone
+  let existingVer ← (E.ver (.node existing)).toOption
+  let existingAtom ← (E.key (.read existingVer [])).toOption
+  let repeated ← E.reached.anyM fun n => do
+    let .val (.measure x "len") := n.kind | return false
+    if x != old then return false
+    let v ← (E.ver (.node n.name)).toOption
+    let a ← (E.key (.read v [])).toOption
+    let w ← (E.ver (.node x)).toOption
+    let b ← (E.endAt {} w [] (.measure "len")).toOption
+    return a != existingAtom && eqs.any fun f => f.2.atoms.contains a && f.2.atoms.contains b
+  let exitScalar ← u.measureValue? last "len"
+  guard (existing != exitScalar && u.measureValue? first "len" == some existing)
+  let again := u.readMeasures
+  guard (again.nodes.length == u.nodes.length && again.measureValue? first "len" == some existing &&
+    again.measureValue? last "len" == some exitScalar)
+  let .rel goal := problem.goal | none
+  let mut lengths : List Der.Atom := []
+  let mut eligible := true
+  for (x, scalar) in [(first, existing), (last, exitScalar)] do
+    let some ⟨_, .val (.read version []), _⟩ := u.node? x | none
+    eligible := eligible && u.measureAt? version [] "len" == some scalar
+    let (v, path) ← (E.nameVer (.node x)).toOption
+    let a ← (E.endAt {} v path (.measure "len")).toOption
+    eligible := eligible && goal.atoms.contains a && !lengths.contains a
+    lengths := a :: lengths
+  eligible := eligible && eqs.any fun f => lengths.all fun a => f.2.atoms.contains a
+  return ((repeated, eqs.length, (Der.complete problem .negated).1.atomCount), eligible, readKeys E)
+
+#eval show IO Unit from do
+  let some (direct, okD, ds) := returnProblem takingStates false | throw (IO.userError "missing direct return problem")
+  let some (checked, okC, cs) := returnProblem takingStates true | throw (IO.userError "missing checked return problem")
+  unless okD && okC && !checked.1 && checked == direct do
+    let onlyDirect := ds.filter fun k => !cs.contains k
+    let onlyChecked := cs.filter fun k => !ds.contains k
+    throw (IO.userError s!"duplicate entry scalar, equalities, atoms: direct {repr direct}, checked {repr checked}
+eligible {okD} {okC}
+direct only {repr onlyDirect}
+checked only {repr onlyChecked}")
+
+private def mappedTake (p : SuppliedCallStates.Prog) : Option Bool := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, acts, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let before := (← Kernel.stateAt c p.derives pt).applyAll acts
+  let (st, m) := callReadMap p.setting before info
+  let [(body, none)] := info.returnClauses | none
+  let .rel post ← body.checkedValues p.setting m [] | none
+  let (t, bindings) := ContractMeasures.prepare st m before.rootVer body.readUses
+  let (again, repeated) := ContractMeasures.prepare t m before.rootVer body.readUses
+  let .rel direct ← body.checkedValues p.setting { m with
+    deref := fun _ => (bindings.find? fun b => match b.base with
+      | .name x => m.inputs.any fun i => !i.atEntry && i.name == x
+      | _ => false).map (·.checked)
+    entryDeref := fun _ => (bindings.find? fun b => match b.base with
+      | .name x => m.inputs.any fun i => i.atEntry && i.name == x
+      | _ => false).map (·.checked) } [] | none
+  let rewritten := ContractMeasures.relation bindings post
+  let delivered := ContractMeasures.posts t info m bindings
+  let stored ← delivered.facts.find? (·.id == info.site ++ " postcondition 0")
+  let .rel actual := stored.stated | none
+  guard (delivered.WellFormed && delivered.nodes.length == t.nodes.length && actual.same rewritten)
+  return t.WellFormed && bindings.length == 2 && t.nodes.length == again.nodes.length &&
+    rewritten.same direct && rewritten.same (ContractMeasures.relation repeated post)
+
+#eval show IO Unit from do
+  unless mappedTake takingStates == some true do
+    throw (IO.userError "repeated mapped take did not keep its two checked measures")
+
+-- A deliberately mismatched batch still has both moments, but the named
+-- observations now supply the opposite legs. Neither may be reused.
+#eval show IO Unit from do
+  let p := takingStates
+  let some l := p.linked | throw (IO.userError "missing linked take")
+  let c := p.sym l
+  let some (pt, acts, info) := c.owedCalls.find? fun (pt, _, info) =>
+      pt.fn == "f" && info.callee == "take_back#0" | throw (IO.userError "missing take call")
+  let some start := Kernel.stateAt c p.derives pt | throw (IO.userError "missing call state")
+  let before := start.applyAll acts
+  let (st, m) := callReadMap p.setting before info
+  let [(body, none)] := info.returnClauses | throw (IO.userError "missing return clause")
+  let swapped := { m with inputs := m.inputs.map fun i => { i with atEntry := !i.atEntry } }
+  let (t, bs) := ContractMeasures.prepare st swapped before.rootVer body.readUses
+  unless m.inputs.length == 2 && bs.isEmpty && t.nodes.length == st.nodes.length do
+    throw (IO.userError "a different input at the same moment authorized a checked measure")
+
+-- Inspect the stored clause from the production continuation independently
+-- of the hand-selected map in the two controls.
+#eval show IO Unit from do
+  let some (direct, okD, _) := returnProblem takingStates false | throw (IO.userError "missing direct control")
+  let some (actual, okA, _) := returnProblem takingStates true true
+    | throw (IO.userError "stored return lacks checked entry and exit reads or their direct scalars")
+  unless okD && okA && !actual.1 && actual == direct do
+    throw (IO.userError s!"stored return differs from direct control {repr actual} vs {repr direct}")
 
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
+
+/-- Both declarations must select the original one-element window.
+Check the argument valuation before inspecting the supplied return. -/
+private def removalTarget {σ : StateSetting} (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a b : ArrivalAt σ) (root : String) : Bool := Id.run do
+  let some d := st.formal? root | return false
+  let some (.ref base _) := a.capture d | return false
+  let some ref := info.refs.lookup "window" | return false
+  let memo := evalAll σ v st
+  let selected := (tableCall st info "take_back").targets.filter fun t => (t.place v memo).isSome
+  let [t] := selected | return false
+  let len := base.below [Layout.len]
+  let last := base.below [Layout.slots, 0]
+  let writes := callPlaces σ st info v a.store
+  return d.parameter == "p" && t.src.root == root && t.src.ref == st.canon ref &&
+    t.place v memo == some (base, []) && writes.contains (root, len) && writes.contains (root, last) &&
+    ownedAt a.store len == some (.int 64 false 1) && ownedAt b.store len == some (.int 64 false 0) &&
+    ownedAt a.store last == some (.int 64 false 7) && (ownedAt b.store last).isNone
+
+/-- The prelude states exit length plus one equals entry length. Inspect
+both operands of the stored clause, including under a valuation that
+preserves the decrement but changes only the two private observations. -/
+private def takeLengths {σ : StateSetting} (st : State σ) (site : String)
+    (v : SValuation) : List (Option Int) := Id.run do
+  let some fact := st.facts.find? (·.id == site ++ " postcondition 0") | return []
+  let memo := evalAll σ v st
+  let names := fact.stated.reads.filterMap fun t => match t with
+    | .measure (.name y) "len" => some y
+    | _ => none
+  return names.map fun y => do
+    let ty ← st.tyOf y
+    let w ← contentValue memo y
+    σ.measure ty "len" w
 
 private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1)
     (sourceCall : Bool := false) (readBack : Bool := false) : Except String Unit := do
@@ -645,18 +878,58 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
       | some name => !sourceCall && name == op
       | none => sourceCall && call.info.callee == op
     if matchesTarget then
+      if op == "take_back" then
+        let lengths := takeLengths next call.info.site
+        let actual := lengths values
+        unless actual == [some 0, some 1] do
+          throw s!"stored exit and entry lengths from the call: {repr actual}"
+        let m := (callReadMap p.setting before call.info).2
+        if !m.inputs.isEmpty then
+          let shifted := values.supply (m.inputs.map fun i =>
+            let es := if i.atEntry then [8, 7] else [8]
+            (i.name, some (.owned (StateCounter.CallValues.slots es 4))))
+          let absent := values.supply (m.inputs.map fun i => (i.name, none))
+          for input in m.inputs do
+            let some ref := call.info.refs.lookup input.root | throw "missing reference"
+            let versions := if input.atEntry then before.rootVer else next.rootVer
+            let some (s, y) := next.checkedBase versions ref input.name [] "len"
+              | throw s!"unresolved length of {input.name}"
+            let read := fun v => contentValue (evalAll p.setting v s) y
+            let some held := read values | throw s!"empty check for {input.name}"
+            let some ty := s.tyOf y | throw "missing checked type"
+            unless p.setting.measure ty "len" held == some (if input.atEntry then 1 else 0) &&
+                (read shifted).isNone && (read absent).isNone do
+              throw s!"wrong version for {input.name}"
+          unless lengths absent == [none, none] do throw "missing inputs supplied a length"
+          unless lengths shifted == [none, none] do
+            throw s!"independent observations changed the stored lengths to {repr (lengths shifted)}"
       let some (root, _) := writes.find? (fun (r, _) =>
         (before.formal? r).isSome && !ownWritesB before w returned r)
         | throw s!"{op} did not distinguish the old version"
       unless contentB next values root && ownWritesB next values returned root do
         throw s!"{op} left an absent, mistyped or stale version of {root}"
-      if readBack then pending := (f.act, root) :: pending
+      if op == "take_back" then
+        unless removalTarget before call.info w b returned root do
+          throw "take_back selected the wrong window, length or slot"
+      if readBack then
+        -- Both calls in growing change length. Neither can use the
+        -- unchanged-path alternative for the length word.
+        let some d := before.formal? root | throw "missing window formal"
+        let some h := b.capture d | throw "missing window capture"
+        let some old := before.rootVer root | throw "missing window version"
+        let some x := contentValue (evalAll p.setting w before) old | throw "missing old window"
+        let some y := captureContents returned.store h | throw "missing returned window"
+        unless (x.at? [Layout.len]).isSome && (y.at? [Layout.len]).isSome &&
+            x.at? [Layout.len] != y.at? [Layout.len] do throw "expected a different length"
+        pending := (f.act, root) :: pending
       changed := changed + 1
   unless pending.isEmpty do throw s!"missing length read after {op}"
   unless changed == expected do throw s!"{changed} changes by {op}, expected {expected}"
   if expected > 1 && headers ≤ expected then throw s!"only {headers} header visits"
 
 #eval show IO Unit from do
+  FirstCaseCorners.expectNone takingWhole.what <|
+    CallForms.checkEnd takingWhole.text takingWhole.picks 7 (typed := takingWhole.typed)
   for p in [takingStates, takingWhole] do
     if let .error why := linkedCuts p "f" "take_back" then throw (IO.userError s!"{p.what}: {why}")
 
@@ -732,7 +1005,18 @@ private def growing : SuppliedCallStates.Prog :=
     typed := takingStates.typed
     env := SuppliedCallStates.ends 0 7 }
 
-#eval SuppliedCallStates.report "window growth" [growing]
+/-- Both callers forward the window. Neither row names its entire content. -/
+private def growingParts : SuppliedCallStates.Prog :=
+  let parts : List (String × RowRegion) :=
+    [("p", { path := [], selection := .measure "len" }),
+     ("p", { path := [], selection := .window "next" })]
+  { growing with
+    what := "place through two partial rows"
+    text := growing.text.replace "writes(p)" "writes(p.len), writes(p.next)"
+    through := []
+    parts := [("push", parts), ("grow", parts)] }
+
+#eval SuppliedCallStates.report "window growth" [growing, growingParts]
 
 #eval show IO Unit from do
   FirstCaseCorners.expectNone growing.what <|
@@ -740,6 +1024,411 @@ private def growing : SuppliedCallStates.Prog :=
       [("std::process::exit_status", [CallForms.codeV 7])]
   for (fn, target) in [("push", "place_back"), ("grow", "push")] do
     if let .error why := linkedCuts growing fn target 1 (target == "push") true then throw (IO.userError s!"{fn}: {why}")
+
+private def forwarded (append : Bool) : SuppliedCallStates.Prog :=
+  let elem := Kernel.Ty.int 64 false
+  let win := Kernel.Ty.prelude "Slots" [elem] [.lit 4]
+  let r := if append then "window" else "r"
+  let parts : List (String × RowRegion) :=
+    [(r, { path := [], selection := .measure "len" }),
+     (r, { path := [], selection := .window "next" })]
+  { what := if append then "append beside assignment" else "borrow beside another write"
+    text := if append then include_str "Forwarded/append.wf" else include_str "Forwarded/element.wf"
+    picks := [("place_back", [win, elem], []), ("slots_new", [elem], [.lit 4]), ("place_back", [win, elem], [])]
+    tys := if append then
+      [("old", .owned elem), (r, .ref (.one win)), ("v", .owned win), ("x", .owned elem)]
+      else [(r, .ref (.one win)), ("w", .owned win), ("v", .owned elem), ("x", .ref (.one elem)), ("e", .ref (.one elem))]
+    parts := if append then [("push_and_bump", parts)] else [("work", ("x", { path := [] }) :: parts)]
+    typed := takingStates.typed
+    env := SuppliedCallStates.ends 0 (if append then 4 else 3) }
+
+#eval SuppliedCallStates.report "forwarded measures" [forwarded true, forwarded false]
+
+#eval show IO Unit from do
+  for append in [true, false] do
+    let p := forwarded append
+    let req := if append then "  requires window^.len < window^.cap;\n" else "  requires 0_u64 < r^.len;\n"
+    let q := { p with text := p.text.replace req "" }
+    let some l := q.linked | throw (IO.userError q.what)
+    let c := q.sym l
+    let calls := callRejections c q.derives
+    let subs := subscriptRejections c q.derives
+    IO.println s!"{q.what} without requirement: {q.refused}"
+    unless (if append then !calls.isEmpty else !subs.isEmpty) do
+      throw (IO.userError s!"{q.what}: missing refusal")
+
+/-! ## Every form a clause reads a forwarded measure in
+
+The call of `take_back` in `f` gives the read of the window through the
+parameter and the forwarded one. Each form below is asked of the forwarded
+length from the same form over the direct length and the other way round, so
+only the length that the two share relates them. The direct goal is asked beside
+it, and none is derived without the premise. An element is read through one of
+the two in premise and goal alike, as only measures are shared. -/
+
+private def lengthOf (s : Stated) : Option Term := s.reads.findSome? fun
+  | .measure b "len" => some b
+  | _ => none
+
+/-- Each form with its premise and its goal, over the window whose length and the
+window whose elements they read. -/
+private def lengthForms (b e : Term) : List (String × Stated × Stated) :=
+  let len := Term.measure b "len"
+  let n (k : Int) := Term.lit 64 false k
+  let i := Term.name "i"
+  let least := Term.row "imin" [] (.cons len (.cons (n 3) .nil))
+  let over (hi : Term) (guards : List Rel) (r : Rel) : Stated := .range ⟨"", [⟨"i", n 0, hi⟩], guards, [r]⟩
+  let small : Rel := .cmp .lt (.index e i) (n 5)
+  let alike (what : String) (s : Stated) := (what, s, s)
+  [alike "a domain atom" (.rel (.defined "-defined" len (n 1))),
+   alike "a domain query" (.rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons len .nil)))),
+   alike "a row" (.rel (.cmp .lt least (n 2))),
+   alike "a row of a row" (.rel (.cmp .lt (.row "imax" [] (.cons least (.cons len .nil))) (n 2))),
+   ("the end of a range", .rel (.cmp .lt len (n 3)), over len [] (.cmp .lt i (n 3))),
+   alike "the elements of a range" (over len [] small),
+   alike "a guard of a range" (over (n 4) [.cmp .lt i len] small)]
+
+/-- What is not as it should be of the forwarded and of the direct reads. -/
+private def formProblems (p : SuppliedCallStates.Prog) : Option (List String) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let st := (← Kernel.stateAt c p.derives pt).applyAll before
+  let (_, d) ← st.known.head?
+  let (view, args) := callArgView st info
+  let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
+  let [.holds _ _ forwarded _] := info.owed args | none
+  let own ← lengthOf direct
+  let passed ← lengthOf forwarded
+  guard (!own.beq passed)
+  let ask := ObligationProblem.derivesHeld view
+  let forms := lengthForms own own |>.zip (lengthForms own passed) |>.zip (lengthForms passed passed)
+  return forms.flatMap fun (((what, p1, g1), (_, p2, g2)), (_, p3, g3)) =>
+    (if ask [p1] g1 then [] else [s!"{what}: the direct read is not derived"]) ++
+    (if ask [p2] g3 then [] else [s!"{what}: the forwarded read is not derived"]) ++
+    (if ask [p3] g2 then [] else [s!"{what}: the direct read is not derived from the forwarded one"]) ++
+    (if ask [] g1 || ask [] g3 then [s!"{what}: derived from nothing"] else [])
+
+#eval show IO Unit from do
+  let bad := [takingStates, takingWhole].flatMap fun p => match formProblems p with
+    | some bad => bad.map (s!"{p.what}: " ++ ·)
+    | none => [s!"{p.what}: no forwarded length"]
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- Whether the basis alone decides what a call requires of the direct and of the
+forwarded read, which a certificate for it would be redundant by [DER-3]. -/
+private def basisOfTake (p : SuppliedCallStates.Prog) : Option (Bool × Bool) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, before, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let st := (← Kernel.stateAt c p.derives pt).applyAll before
+  let (_, d) ← st.known.head?
+  let (view, args) := callArgView st info
+  let [.holds _ _ direct _] := info.owed [.name d.parameter] | none
+  let [.holds _ _ forwarded _] := info.owed args | none
+  return (Kernel.basisDecides view direct, Kernel.basisDecides view forwarded)
+
+#guard basisOfTake takingStates == some (true, true)
+#guard basisOfTake takingWhole == some (true, true)
+#guard basisOfTake { takingStates with text := takingProgram.replace "p^.len > 0_u64" "p^.len >= 0_u64" } ==
+  some (false, false)
+
+/-! ## What a measure observation establishes -/
+
+open ChapterSettingCases (storage full window slotsT)
+
+-- Local layout control only. No source parameter is claimed to have
+-- this type and mode together. A captured list contains just its elements.
+private def capturedLayout (ty : ChapterSettingCases.σ.Ty) (walks : Bool) : Bool := Id.run do
+  let p := Place.binding ([], 0) "container"
+  let q : Place := ⟨p.root, [0]⟩
+  let s : Store := { acts := [([], 0)], roots := [(p.root, .owned (.agg false 0 (Parts.ofList [some window])))] }
+  let h := Held.range p.run [q] []
+  let some V := captureContents s h | return false
+  let path : SPath := [.index "i"]
+  let memo : List (String × Option Held) :=
+    [("i", some (.owned (.int 64 false 0))), ("v", some (.owned V))]
+  let some u := ownedAt s q | return false
+  let actual := readContent ChapterSettingCases.σ memo (fun _ => some ty) "v" path
+  return captureTyped ChapterSettingCases.σ ty (some .run) s p h &&
+    selectedPlace ChapterSettingCases.σ s (contentIndex memo) ty h path == some q &&
+    ChapterSettingCases.σ.measure (.owned slotsT) "len" u == some 2 &&
+    (if walks then actual == some (.owned u) else actual.isNone)
+
+#guard capturedLayout (.owned (.run false slotsT)) true
+#guard capturedLayout (.owned (.run true slotsT)) true
+#guard (ChapterSettingCases.σ.listedLayout (.owned (.run false slotsT))).isSome
+#guard (ChapterSettingCases.σ.listedLayout (.owned (.run true slotsT))).isSome
+#guard (ChapterSettingCases.σ.listedLayout (.owned (Ty.prelude "Slots" [slotsT]))).isNone
+#guard capturedLayout (.owned (Ty.prelude "Slots" [slotsT])) false
+
+/-- Compare a version with the store through a length-only row and through
+a whole read. The extra occupied slot is outside the filled prefix. -/
+private def observedWindow (w : Owned) (whole : Bool) : Bool :=
+  let d : FormalReads :=
+    { parameter := "p", capture := "&p", mode := none, params := ["p"], byValue := [], result := "out"
+      reads := [{ path := [], selection := if whole then .whole else .measure "len" }]
+      writes := [], requirements := [], postconditions := [] }
+  let st : State ChapterSettingCases.σ :=
+    { nodes := [⟨"now", .ver .base, .owned slotsT⟩, ⟨entryVerName "p^", .ver .base, .owned slotsT⟩]
+      roots := [("p^", "now")], known := [("p^", d)] }
+  let p := Place.binding ([], 0) "w"
+  let s : Store := { acts := [([], 0)], roots := [(p.root, .owned window)] }
+  let memo : List (String × Option Held) :=
+    [("now", some (.owned w)), (entryVerName "p^", some (.owned window)),
+      ("&p", some (.ref p [])), (entryVerName "p", some (.ref p []))]
+  st.measureKnown "p^" [] "len" && !st.versionRead "p^" [] || whole
+    |> fun known => known && formalAgreement st d memo s s "p^" "now" p
+
+private def extraSlot := storage 2 4 0 (full [5, 6, 7] ++ [none])
+
+#guard observedWindow window true
+#guard observedWindow extraSlot false && !observedWindow extraSlot true && !ChapterSettingCases.typed slotsT extraSlot
+#guard !observedWindow (storage 1 4 0 (full [5] ++ [none, none, none])) false
+
+/-- At a join only the selected version has content. The two branches
+give different lengths. The second version also differs from the actual
+window in a part a length read cannot observe. -/
+private def joinedWindows (both : Bool) : State ChapterSettingCases.σ :=
+  let desc := fun (x : String) (known : Bool) =>
+    let d : FormalReads :=
+      { parameter := x, capture := "&" ++ x, mode := none, params := ["a", "b"], byValue := [], result := "out"
+        reads := if known then [{ path := [], selection := .measure "len" }] else []
+        writes := [], requirements := [], postconditions := [] }
+    (x, d)
+  let ref := fun (x : String) =>
+    SVal.ref [{ cond := [], root := x, ver := x ++ "0", path := [] }]
+  { nodes := [⟨"observation", .val .own, .owned slotsT⟩,
+              ⟨"arg", .val (.read "joined" []), .ref (.one slotsT)⟩,
+              ⟨"joined", .ver (.joined "j" ["left", "right"]), .ref (.one slotsT)⟩,
+              ⟨"left", .ver (.value "&a"), .ref (.one slotsT)⟩,
+              ⟨"right", .ver (.value "&b"), .ref (.one slotsT)⟩,
+              ⟨"&a", .val (ref "a"), .ref (.one slotsT)⟩, ⟨"&b", .val (ref "b"), .ref (.one slotsT)⟩,
+              ⟨"a0", .ver .base, .owned slotsT⟩, ⟨"b0", .ver .base, .owned slotsT⟩]
+    roots := [("a", "a0"), ("b", "b0")], known := [desc "a" true, desc "b" both]
+    joins := [([], "j", [0, 1])] }
+
+-- A local mapping control. Both versions allow the read. Changing
+-- only the second layout must never turn the first arm into a singleton.
+private def projectedWindows (layout : Ty) : State ChapterSettingCases.σ :=
+  let st := joinedWindows true
+  let d : FormalReads :=
+    { parameter := "b", capture := "capture", mode := some .run, params := ["a", "b"]
+      byValue := [], result := "out", reads := [{ path := [], selection := .whole }]
+      writes := [], requirements := [], postconditions := [] }
+  let target : RefTarget :=
+    { cond := [], root := "b", ver := "b0", path := [.index "i"], projection := some "capture" }
+  let nodes := st.nodes.map fun n =>
+    if n.name == "&b" then { n with kind := .val (.ref [target]) }
+    else if n.name == "b0" then { n with ty := .owned layout }
+    else n
+  { st with
+    nodes := nodes ++ [⟨"i", .val .own, .owned Ty.u64⟩]
+    known := ("b", d) :: st.known.filter (fun pair => pair.1 != "b") }
+
+private def joinedLayout (layout : Ty) (reuse : Bool) : Bool := Id.run do
+  let st := projectedWindows layout
+  let some (_, _, reads) := st.refReads "arg" [] (some "len") | return false
+  return reads.length == 2 && (st.measureSource st.rootVer "arg" [] "len").isSome == reuse &&
+    (st.checkedBase st.rootVer "arg" "observation" [] "len").isSome == reuse
+
+#guard joinedLayout (.run false slotsT) true
+#guard joinedLayout (.run true slotsT) true
+#guard joinedLayout (Ty.prelude "Slots" [slotsT]) false
+
+-- Entries offsets follow the capture, including when the type has no
+-- listed layout. The slot reached here has type Option<Slots<u8>>.
+private def entriesLayout : Bool := Id.run do
+  let st := projectedWindows (Ty.prelude "Entries" [slotsT])
+  let target : RefTarget :=
+    { cond := [], root := "b", ver := "b0", path := [.index "i"], projection := some "capture" }
+  let some read := st.refReadAt (.owned (Ty.option slotsT)) "arg" [] "&b" target | return false
+  return read.source.isSome && st.measureLayout read &&
+    (st.tyOf read.version).any (fun ty => (ChapterSettingCases.σ.listedLayout ty).isNone)
+
+#guard entriesLayout
+
+-- A saved input and the current root can have different layout evidence
+-- in this local state. Check the version actually used for each request.
+private def savedLayout (current saved : Ty) (reuse : Bool) : Bool := Id.run do
+  let st := projectedWindows current
+  let st := st.addNode "saved" (.ver .base) (.owned saved)
+  let entry := fun r => if r == "b" then some "saved" else st.rootVer r
+  let some (_, _, ordinary) := st.refReads "arg" [] (some "len") | return false
+  if ordinary.length != 2 || !(ordinary.any fun r => r.version == "b0") then return false
+  if (st.measureSource st.rootVer "arg" [] "len").isSome == reuse then return false
+  if (st.checkedBase entry "arg" "observation" [] "len").isSome != reuse then return false
+  match st.measureSource entry "arg" [] "len" with
+  | none => return !reuse
+  | some (_, .refRead reads _) =>
+    return reuse && reads.length == 2 && reads.any (fun r => r.version == "saved") &&
+      reads.any (fun r => r.version == "a0")
+  | _ => return false
+
+#guard savedLayout (.run false slotsT) (Ty.prelude "Slots" [slotsT]) false
+#guard savedLayout (Ty.prelude "Slots" [slotsT]) (.run true slotsT) true
+
+private def checkJoined : Bool := Id.run do
+  let st := joinedWindows true
+  let missing := joinedWindows false
+  if (missing.checkedBase missing.rootVer "arg" "observation" [] "len").isSome ||
+      (st.checkedBase st.rootVer "arg" "observation" [] "cap").isSome ||
+      (st.refReads "arg" []).isSome then return false
+  let some (t, x) := st.checkedBase st.rootVer "arg" "observation" [] "len" | return false
+  let some (t', y) := t.checkedBase t.rootVer "arg" "observation" [] "len" | return false
+  if x != y || t.nodes.length != t'.nodes.length then return false
+  let short := storage 1 4 0 (full [5] ++ [none, none, none])
+  return [false, true].all fun right =>
+    let v : SValuation :=
+      { took := fun j => if j == "j" then some (if right then 1 else 0) else none
+        place := fun r => some (.binding ([], 0) r)
+        base := fun n => if n == (if right then "b0" else "a0") then some (if right then extraSlot else short) else none
+        own := fun _ => none }
+    let read := fun w =>
+      contentValue (evalAll ChapterSettingCases.σ (v.supply [("observation", some (.owned w))]) t) x
+    decide (read (if right then window else short) = some (if right then window else short)) &&
+      (read (if right then short else window)).isNone
+
+#guard checkJoined
+
+/- A conditional record does not constrain a choice made outside its
+condition. Check the contract selection and the version selection together,
+for that choice and for the input the record lists. -/
+#eval show IO Unit from do
+  let base := joinedWindows true
+  let entries : List (SNode ChapterSettingCases.σ) := ["a", "b"].flatMap fun x =>
+    [⟨entryVerName ("param" ++ x), .ver (.value ("&" ++ x)), .ref (.one slotsT)⟩,
+     ⟨entryVerName x, .ver .base, .owned slotsT⟩]
+  let st := { base with nodes := entries ++ base.nodes
+                        known := base.known.map fun (r, d) => (r, { d with parameter := "param" ++ r })
+                        joins := [([⟨"outer", 0⟩], "j", [0])] }
+  let place := fun x => Place.binding ([], 0) x
+  let store : Store := { acts := [([], 0)], roots := ["a", "b"].map fun x => ((place x).root, .owned window) }
+  for (outer, input, root) in [(1, 1, "b"), (1, 0, "a"), (0, 0, "a")] do
+    let v : SValuation :=
+      { took := fun j => [("outer", outer), ("j", input)].lookup j
+        place := fun x => some (place x)
+        base := fun _ => some window
+        own := fun x => if x == "observation" then some (.owned window) else none }
+    let a : ArrivalAt ChapterSettingCases.σ :=
+      ⟨store, store, ValidityDigest.ofTrace #[], v.place, v.took⟩
+    let issues := (checkCovers ChapterSettingCases.σ st a v (fun _ => "")).problems
+    unless st.WellFormed && issues.isEmpty do throw (IO.userError s!"join setup: {st.WellFormed}, {issues}")
+    let memo := evalAll ChapterSettingCases.σ v st
+    let [target] := (st.targetsOf st.nodes.length "arg").filter (RefTarget.selected v memo)
+      | throw (IO.userError "no unique contract target")
+    let some h := contentIn memo "arg" | throw (IO.userError "no argument")
+    unless target.root == root && targetAt ChapterSettingCases.σ st v store target h (.owned slotsT) do
+      throw (IO.userError "unexpected contract target")
+    let [selected] := st.selectedReadTargets "arg" v memo
+      | throw (IO.userError "inactive record removed the selected input")
+    unless selected.root == root && v.holds selected.cond && (st.refReads "arg" [] (some "len")).isSome do
+      throw (IO.userError "ordinary length lost its selected version")
+    let some (t, y) := st.checkedBase st.rootVer "arg" "observation" [] "len"
+      | throw (IO.userError "missing checked length")
+    unless decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window) do
+      throw (IO.userError s!"contract selects {root} but the checked length lost its selected version")
+
+/- These are local selection witnesses. Only a protects its length.
+The same inner join is reached under distinct guards. -/
+private def sharedWindows (parents : Nat) (missing : Option Nat) : State ChapterSettingCases.σ :=
+  let base := joinedWindows false
+  let entries : List (SNode ChapterSettingCases.σ) := ["a", "b"].flatMap fun x =>
+    [⟨entryVerName ("param" ++ x), .ver (.value ("&" ++ x)), .ref (.one slotsT)⟩,
+     ⟨entryVerName x, .ver .base, .owned slotsT⟩]
+  let nodes : List (SNode ChapterSettingCases.σ) :=
+    [⟨"top", .ver (.joined "top" (List.replicate parents "outer" ++ ["left"])), .ref (.one slotsT)⟩,
+     ⟨"outer", .ver (.joined "outer" ["joined", "joined", "left"]), .ref (.one slotsT)⟩]
+  let guards : List Cond := if parents == 0 then [[]] else
+    (List.range parents).map fun i => [⟨"top", i⟩]
+  let restrictions := guards.flatMap fun g => [0, 1].map fun i => g ++ [⟨"outer", i⟩]
+  let records : List (Cond × String × List Nat) := restrictions.zipIdx.filterMap fun (g, i) =>
+    if missing == some i then none else some (g, "j", [0])
+  { base with
+      nodes := nodes ++ entries ++ base.nodes
+      known := base.known.map fun (r, d) => (r, { d with parameter := "param" ++ r })
+      joins := ([], "top", List.range (parents + 1)) :: ([], "outer", [0, 1, 2]) :: records }
+
+private def sharedRead (st : State ChapterSettingCases.σ) (root : String)
+    (top outer j : Nat) (expected : String) : Bool := Id.run do
+  let v : SValuation :=
+    { took := fun x => [("top", top), ("outer", outer), ("j", j)].lookup x
+      place := fun r => some (.binding ([], 0) r)
+      base := fun n => if n == expected ++ "0" then some window else none
+      own := fun x => if x == "observation" then some (.owned window) else none }
+  unless st.WellFormed && st.joins.all (fun (g, k, ins) =>
+      !v.holds g || (v.took k).any ins.contains) do return false
+  let memo := evalAll ChapterSettingCases.σ v st
+  let [target] := (st.targetsOf st.nodes.length root).filter (RefTarget.selected v memo) | return false
+  let [selected] := st.selectedReadTargets root v memo | return false
+  unless target.root == expected && selected.root == expected && v.holds selected.cond do return false
+  let direct := st.refReads root [] (some "len")
+  let source := st.measureSource st.rootVer root [] "len"
+  let checked := st.checkedBase st.rootVer root "observation" [] "len"
+  if expected == "b" then
+    return direct.isNone && source.isNone && checked.isNone &&
+      decide (contentValue memo "observation" = some window)
+  let some (_, targets) := st.readTargets root | return false
+  let some (t, y) := checked | return false
+  return direct.isSome && source.isSome && targets.all (fun e => e.2.root == "a") &&
+    decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window)
+
+private def sharedCases (parents : Nat) : Bool :=
+  let root := if parents == 0 then "outer" else "top"
+  let count := max 1 parents
+  let st := sharedWindows parents none
+  (List.range count).all (fun i =>
+    [0, 1, 2].all fun k => sharedRead st root i k 0 "a") &&
+  (parents == 0 || sharedRead st root parents 1 1 "a")
+
+private def withoutRestriction (parents i : Nat) : Bool :=
+  let root := if parents == 0 then "outer" else "top"
+  sharedRead (sharedWindows parents (some i)) root (i / 2) (i % 2) 1 "b"
+
+#guard sharedCases 0
+#guard sharedCases 1
+#guard sharedCases 2
+#guard (List.range 2).all (withoutRestriction 0)
+#guard (List.range 2).all (withoutRestriction 1)
+#guard (List.range 4).all (withoutRestriction 2)
+-- The same choice of right is excluded while its record is active.
+#guard !(sharedRead (sharedWindows 0 none) "outer" 0 0 1 "b")
+
+/-- A record without a condition leaves left as the only input. -/
+private def alwaysLeft : State ChapterSettingCases.σ :=
+  let st := sharedWindows 0 (some 0)
+  { st with joins := ([], "j", [0]) :: st.joins }
+
+#guard [0, 1, 2].all fun i => sharedRead alwaysLeft "outer" 0 i 0 "a"
+#guard !(sharedRead alwaysLeft "outer" 0 0 1 "b")
+#guard sharedRead (sharedWindows 1 none) "outer" 1 1 1 "b"
+#guard sharedRead (sharedWindows 2 none) "outer" 2 1 1 "b"
+
+-- The map knows both names, but only i has a requested observation.
+private def indexMap : ReadMap :=
+  { name := fun x => some ("mapped " ++ x)
+    requests := some [⟨[], "i", .name "i", none⟩] }
+
+#guard ContractMeasures.mappedIndices indexMap [.field "head"]
+#guard ContractMeasures.mappedIndices indexMap [.index "mapped i", .index "mapped i"]
+#guard !(ContractMeasures.mappedIndices indexMap [.index "mapped i", .index "mapped j"])
+
+#eval show IO Unit from do
+  let ty := ChapterSettingCases.pairT
+  let st : State ChapterSettingCases.σ :=
+    { nodes := [⟨"actual", .val .own, .owned ty⟩,
+                ⟨"arg", .val (.ref [{ cond := [], root := "r", ver := "prior", path := [] }]), .ref (.one ty)⟩,
+                ⟨"prior", .ver .base, .owned ty⟩]
+      roots := [("r", "prior")] }
+  unless st.WellFormed do throw (IO.userError "field setup")
+  let some (t, _) := st.checkedBase st.rootVer "arg" "actual" [.field "head"] "len"
+    | throw (IO.userError "field measure not resolved")
+  unless t.WellFormed do throw (IO.userError "field read of the private observation is not well formed")
+
+#print axioms Kernel.StateProof.plain_measure_source
+#print axioms Kernel.StateProof.checkedBase_keeps
+#print axioms Kernel.StateProof.Growing.checkedMeasure_keeps
+#print axioms Kernel.StateProof.Growing.checkedMeasure_agrees
 
 /-! ## Instances that fail
 

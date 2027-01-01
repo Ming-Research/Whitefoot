@@ -144,7 +144,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       exact gives _ ((keeps_acts laws w f3).value val)
   · rcases want_left want off with clean | ⟨stays, some_⟩
     · exact ⟨clean.want _ _, fun _ _ => clean⟩
-    · obtain ⟨passed, here, slots⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
+    · obtain ⟨passed, here, slots, _⟩ := slots_carried (edge_at prm sp src f (live_edge he).1).1 stays some_
       refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
       exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩

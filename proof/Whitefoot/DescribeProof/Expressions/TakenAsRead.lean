@@ -376,7 +376,7 @@ def takingWalk (h : RunsAt w permits src env start received m)
   bind := (rowWalking h tries ready found plain writes True).bind
   bind_stops := (rowWalking h tries ready found plain writes True).bind_stops
   stands_kept := fun row roots => ⟨validWith_kept row.valid roots,
-    row.row.imp_right fun ⟨real, seen, at_⟩ => ⟨real, seen, at_.stands, validWith_kept at_.valid roots⟩⟩
+    row.row.imp_right fun ⟨real, seen, at_⟩ => ⟨real, seen, at_.stands, validWith_kept at_.valid roots, at_.ordinary⟩⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
   edge_after := EdgeOf.after
@@ -567,7 +567,7 @@ theorem target_read {h : RunsAt w permits src env start received m}
       have ends := Walks.unique walk whole
       simp only [WalkEnd.after, WalkEnd.gives.injEq] at ends
       obtain ⟨rfl, rfl, rfl⟩ := ends
-      refine .inr ⟨_, z.place, _, t, b1, out, taken, value, rest, off, ⟨t, rest, keeps, False.elim⟩, ?_⟩
+      refine .inr ⟨_, z.place, _, t, b1, out, taken, value, rest, off, ⟨t, rest, keeps, False.elim⟩, ?_, row.ordinary⟩
       have valid := left.1
       rw [← List.append_assoc] at valid
       refine validWith_more (fun e mem => ⟨_, _, List.mem_singleton.mp mem⟩)

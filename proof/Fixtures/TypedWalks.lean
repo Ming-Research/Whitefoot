@@ -393,6 +393,7 @@ theorem held_atom {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (values : ValuesTake R src env start m prior)
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} (ready : Ready m s f)
     (found : m.strand? s = some strand) {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (ordinary : (R.code src).preparationNames f.point = none)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     (reads : (tree, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     {ak : List Tree} (inside : (f.point.pos, atomExpr (.node "atom" ak)) ∈ typedExprs fn)
@@ -411,7 +412,7 @@ theorem held_atom {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
       (fun _ v y => StandsFor rd (st.applyAll acts) (atomExpr (.node "atom" ak)) x v y) [] (.gives t events h) := by
   have taken := (values s f strand ready found fn fn_ tree rd fuel f.point.pos id reads
     (atomExpr (.node "atom" ak)) inside .plain name acts x gives st a held acc row).2
-  exact taken ⟨k, s0, path, kept⟩ _ walk (bound_at_end remain bound)
+  exact taken ordinary ⟨k, s0, path, kept⟩ _ walk (bound_at_end remain bound)
 
 end Ahead
 

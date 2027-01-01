@@ -48,7 +48,9 @@ theorem preserves_of_apart {Z : Root → Prop} {e : Event} (h : EvApart Z e) {r 
     exact ⟨fun same => h.2.2.1 rs kind x hx (by rw [same]; exact own),
       fun q hq same => h.2.2.1 rs kind x hx (by rw [← same]; exact all q hq)⟩
   · intro o kind q hq same
-    exact h.2.2.2 o kind (by rw [← same]; exact all q hq)
+    exact h.2.2.2.1 o kind (by rw [← same]; exact all q hq)
+  · intro w kind
+    exact Bool.eq_false_iff.mpr fun hit => h.2.2.2.2 w kind r (List.contains_iff_mem.mp hit) own
   · intro a kind ne
     refine ⟨fun q hq => Bool.eq_false_iff.2 fun over => h.2.1 a kind ne ?_,
       fun q hq => Bool.eq_false_iff.2 fun over => h.2.1 a kind ne ?_⟩
@@ -92,8 +94,8 @@ theorem roots_readable {m : Machine SourcePt} (reach : (w.realized src env start
       · exact held o (.inr ⟨q, hq, eq⟩)
     | _ => exact True.intro
 
-/-- From the entry of an activation of the strand `s` on, as long as a strand has
-a frame of it, the bindings `x` and `entryName x` hold the reference they were
+/-- From the entry of an activation of the strand `s` on, while that frame
+remains at its original depth, the bindings `x` and `entryName x` hold the reference they were
 given, and it is valid, where the strand's own steps keep the two
 (`ParameterKept.kept`). -/
 theorem kept_since (h : DescribePremises w permits src env start received)
@@ -102,13 +104,11 @@ theorem kept_since (h : DescribePremises w permits src env start received)
     {s : StrandId} {act : ActId} (own : act.1 = s) {x : String} {ts : List Place} {base : RefSupport}
     (near : ExitFacts.rootsOf ts base (ExitFacts.accessible .machine act))
     {v : Held} (targets : v.targets = some ts) (support : v.support = base)
-    (kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
-      stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
-      ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) v)
+    {sig : EntrySig (R.setting src)} {xty : (R.setting src).Ty} {depth : Nat}
+    (kept : ParameterKept R src env start sig m₀ s depth act x xty v)
     (given : ∀ y, y = x ∨ y = entryName x →
       (∃ i, lastBind m₀.trace (.binding act y) = some (i, ts, base)) ∧ refValid m₀.trace (.binding act y) = true)
-    (stays : ∀ n later, (m₀ :: before) <:+ (n :: later) → (n :: later) <:+ ms →
-      ∃ y ∈ n.strands, ∃ g ∈ y.frames, g.act = act) :
+    (stays : (FrameSlot.mk s depth act).Through (m₀ :: before) ms) :
     ∀ (later : List (Machine SourcePt)) (n : Machine SourcePt), (m₀ :: before) <:+ (n :: later) →
       (n :: later) <:+ ms → n.ended = none → Reaches (R.code src) env m₀ n ∧ ∀ y, y = x ∨ y = entryName x →
         (∃ i, lastBind n.trace (.binding act y) = some (i, ts, base)) ∧ refValid n.trace (.binding act y) = true := by
@@ -132,19 +132,19 @@ theorem kept_since (h : DescribePremises w permits src env start received)
       refine ⟨reach.tail step', fun y hy => ?_⟩
       obtain ⟨⟨i, last⟩, valid⟩ := was y hy
       by_cases mine : by_ = .strand s ∨ by_ = .host s
-      · obtain ⟨events, trace, facts⟩ := kept p n by_ reach mine step' (stays n _ since upTo) y hy
+      · obtain ⟨events, trace, facts⟩ := kept.kept p n by_ before rest
+          ((executionFrom_started (c := R.started src start received) _).mpr ex') since'
+          (stays.restrict (List.suffix_refl _) since upTo) mine step' y hy
         rw [trace]
         have preserves := facts ts targets
         rw [support] at preserves
         obtain ⟨last', valid'⟩ := CallWrites.valid_over events last valid preserves
         exact ⟨⟨i, last'⟩, valid'⟩
-      · obtain ⟨st, hst, g, hg, act_⟩ := stays p rest since' upTo'
+      · obtain ⟨st, found, g, hg, act_⟩ := FrameSlot.live_frame (stays.present p rest since' upTo')
+        have hst := List.mem_of_find?_eq_some found
         obtain ⟨reached, run⟩ := (h.runsAt free (newest_reached ex0)).owned
         have ids : g.act.1 = st.id := ExitHistory.frame_ids reached liveP hst g hg
         have id_ : st.id = s := ids.symm.trans ((congrArg Prod.fst act_).trans own)
-        have found : p.strand? s = some st := by
-          rw [← id_]
-          exact OtherRoots.strand_of reached hst
         obtain ⟨⟨j, copy⟩, _⟩ := was (entryName x) (.inr rfl)
         have roots := roots_readable reached liveP found hg (ids.trans id_) (by rw [act_]; exact copy)
           (by rw [act_]; exact near)
@@ -167,17 +167,17 @@ theorem kept_at_return (h : DescribePremises w permits src env start received)
     (ex : Execution (R.started src start received) env (n :: later))
     (returns : FrameReturns R src prior s st n later k rs atEnd)
     (run : RunningFrom (R.code src) env (R.startOf src start) n s st k)
-    (same : k.act = f₀.act) (own₀ : f₀.act.1 = s) (within : (m₀ :: before) <:+ (n :: later))
-    (stays : ∀ u l, (m₀ :: before) <:+ (u :: l) → (u :: l) <:+ (n :: later) →
-      ∃ y ∈ u.strands, ∃ j ∈ y.frames, j.act = f₀.act)
+    {st₀ : Strand SourcePt} (same : FrameSlot.Same (m₀ :: before) (n :: later) s s st₀ st f₀ k)
+    (own₀ : f₀.act.1 = s)
     (bindings : EntryRows.Bound m₀ store₀ f₀.act args)
     (given : (x, v) ∈ args) (copy : (entryName x, v) ∈ args) (targets : v.targets = some ts)
-    (keeps : ParameterKept R src env start sig m₀ s f₀.act x xty v) :
+    (keeps : ParameterKept R src env start sig m₀ s st₀.frames.tail.length f₀.act x xty v) :
     (R.setting src).refValid (R.history src n.trace) (.binding k.act x) = true ∧
     (R.setting src).refValid (R.history src atEnd.trace) (.binding k.act (entryName x)) = true ∧
     ∀ rty q, (R.setting src).referent xty = some rty →
       captureTyped (R.setting src) rty (sig.ranges.lookup x) m₀.store q v = true →
       captureTyped (R.setting src) rty (sig.ranges.lookup x) atEnd.store q v = true := by
+  have within := same.through.ordered
   have ex₀ := execution_suffix _ m₀ before ex within
   obtain ⟨reached₀, _⟩ := (h.runsAt free (newest_reached ex₀)).owned
   have bound : ∀ y, (y, v) ∈ args → m₀.store.root? (.binding f₀.act y) = some v := fun y mem => by
@@ -189,11 +189,13 @@ theorem kept_at_return (h : DescribePremises w permits src env start received)
     have mem : (y, v) ∈ args := by rcases hy with rfl | rfl <;> assumption
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reached₀ _ _ _ (bound y mem) targets
     exact ⟨⟨i, last⟩, bindings.valid y v ts mem targets⟩
-  obtain ⟨since, all⟩ := kept_since h free ex own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
-    targets rfl keeps.kept recorded stays later n within (List.suffix_refl _) returns.ready.1
+  obtain ⟨_, all⟩ := kept_since h free ex own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
+    targets rfl keeps recorded same.through later n within (List.suffix_refl _) returns.ready.1
   obtain ⟨store, events, row, rfl⟩ := returns.row
-  rw [same]
-  have end_ := keeps.atEnd n st k store events rs since run same row
+  rw [same.number]
+  have end_ := keeps.atEnd n st k store events rs before later
+    ((executionFrom_started (c := R.started src start received) _).mpr ex)
+    same.through same.depth run same.number row
   obtain ⟨new, trace, facts⟩ := end_.1
   obtain ⟨⟨_, last⟩, valid⟩ := all _ (.inr rfl)
   have still := (CallWrites.valid_over new last valid (facts ts targets)).2
@@ -223,21 +225,17 @@ theorem suppliedReferencesValid :
   -- the activation is of the strand that returns
   have ex₀ := execution_suffix _ m₀ before so'.execution entered.within
   obtain ⟨reached₀, _⟩ := (h.runsAt free (newest_reached ex₀)).owned
-  obtain ⟨reached, _⟩ := (h.runsAt free (newest_reached so'.execution)).owned
   obtain ⟨_, live₀, found₀, _, _, rest₀, frames₀⟩ := entered.run.began
   have own₀ : f₀.act.1 = s₀ := (ExitHistory.frame_ids reached₀ live₀ (List.mem_of_find?_eq_some found₀) f₀
     (by rw [frames₀]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found₀)
-  have own : k.act.1 = s := (ExitHistory.frame_ids reached live (List.mem_of_find?_eq_some found) k
-    (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
-  have same := entered.run.act
-  obtain rfl : s₀ = s := by rw [← own₀, ← own, same]
+  obtain rfl : s₀ = s := entered.stays.strand.symm
   -- its entry bound the reference
   obtain ⟨v, ts, given, copy, targets⟩ := entered.references x xty param
-  refine (kept_at_return (sig := sig) (xty := xty) h free so'.execution returns run same own₀ entered.within entered.stays entered.bound
+  refine (kept_at_return (sig := sig) (xty := xty) h free so'.execution returns run entered.stays.same own₀ entered.bound
     given copy targets ?_).imp_right And.left
   exact h.keeps m₀ _ st₀ f₀ _ _ _ _
-    ⟨entered.run.began, entered.run.entry, entered.run.first, .refl _, entered.run.began, rfl, entered.run.first,
-      entered.run.declared, entered.run.meets⟩ q p acts info after into callee x xty v param reads (by
+    ⟨entered.run.began, entered.run.entry, entered.run.first, .refl _, entered.run.began,
+      Invocation.refl entered.run.began, entered.run.first, entered.run.declared, entered.run.meets⟩ q p acts info after into callee x xty v param reads (by
         rw [entered.bound.stored]
         exact bindArgs_lookup _ _ _ entered.bound.distinct given)
 

@@ -980,8 +980,8 @@ requirements and native expected results.
 | `read_through::read_through_distinguishes_previous_and_fresh_loop_snapshots` | Old-snapshot capture presence and fresh-snapshot absence apply to either transfer form. |
 | `read_through::snapshot_materialization_is_local_to_the_use_unless_the_source_changed` | Capture counts, cold-block placement and immediately-before-call/return checks use the bounded transfer's end; result materialization still targets the result pointer. |
 | `read_through::destination_parameters_capture_before_invalidation_only_on_paths_that_need_it` | Incoming capture checks recognize bounded transfers while preserving write/read/path order. |
-| `match_dispatch::handler_words_preserve_copies_replacements_tags_and_four_byte_alignment` | The current three-u8-plus-u32 Cell fixture copies a 16-byte value in bounded intervals with a pointer-typed handler word at offset 8, rather than whole memmove. Exact load/store offsets, types, ordering and SSA correspondence cover every interval. The earlier u32/u8 fixture with a four-byte tag occupied 20 bytes with its word at offset 12. |
-| `match_dispatch::each_dispatch_family_gets_a_word_only_when_all_families_fit` | The same exact copy checks require both family words, now at offsets 8 and 16, once each. The retained ceiling still admits two families and rejects three. |
+| `match_dispatch::handler_words::handler_words_preserve_copies_replacements_tags_and_four_byte_alignment` | The current three-u8-plus-u32 Cell fixture copies a 16-byte value in bounded intervals with a pointer-typed handler word at offset 8, rather than whole memmove. Exact load/store offsets, types, ordering and SSA correspondence cover every interval. The earlier u32/u8 fixture with a four-byte tag occupied 20 bytes with its word at offset 12. |
+| `match_dispatch::handler_words::each_dispatch_family_gets_a_word_only_when_all_families_fit` | The same exact copy checks require both family words, now at offsets 8 and 16, once each. The retained ceiling still admits two families and rejects three. |
 | `match_dispatch::assert_handler_load` (handler-word, family-count and cursor callers) | Trace the actual indirect tail-call target through its aligned pointer load and word GEP to the received element. Earlier copy GEPs may share the offset, and copies may load the count-sized tag; tag-switch/table dispatch remains forbidden. |
 | `windows::a_projected_window_target_is_formed_once_before_rhs` | Count loads from the captured target field address, excluding the two Box-pointer loads that copy Columns. The complete target chain, unique projections and RHS/store order remain required. |
 
@@ -1595,7 +1595,7 @@ a replacement observed as 30, and an untouched element of 17, with call
 boundaries retained. A stale snapshot would observe the replacement; a
 missing transfer would leave the result incorrect. The old compiler fails
 the positive intrinsic assertions. The handler-word tests in
-`backend/tests/match_dispatch.rs` move their unchanged typed-interval
+`backend/tests/match_dispatch/handler_words.rs` move their unchanged typed-interval
 oracles to an executed internal source-to-target copy, and separately
 require the public union intrinsic. Omitting that internal copy leaves
 `Halt(0)` and returns 0 instead of 18. No native or IR test was run locally;

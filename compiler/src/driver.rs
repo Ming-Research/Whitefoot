@@ -413,54 +413,54 @@ impl CompilationFailure {
                 }
                 fallback
             });
-        fn type_name(program: &crate::IrProgram, ty: crate::IrType) -> String {
+        use crate::semantic::type_display::TypeDisplay;
+        fn type_name(program: &crate::IrProgram, ty: crate::IrType) -> TypeDisplay {
             let element_name = |element| program.element(element).map(|ty| type_name(program, ty));
-            match ty {
-                crate::IrType::Nominal(id) => program.nominal(id).map_or_else(
-                    || format!("{ty:?}"),
-                    |nominal| {
-                        nominal
-                            .stable_spelling()
-                            .unwrap_or(&nominal.name)
-                            .to_owned()
-                    },
-                ),
-                crate::IrType::Unit => "unit".to_owned(),
-                crate::IrType::Bool => "Bool".to_owned(),
-                crate::IrType::Integer { width, signed } => {
-                    format!("{}{width}", if signed { "i" } else { "u" })
+            let fallback = || TypeDisplay::written(format!("{ty:?}"));
+            let array = |shape: &str, element, capacity: Option<u64>| {
+                let Some(element) = element_name(element) else {
+                    return fallback();
+                };
+                let mut arguments = vec![element];
+                if let Some(capacity) = capacity {
+                    arguments.push(TypeDisplay::written(capacity.to_string()));
                 }
-                crate::IrType::Float { width } => format!("f{width}"),
-                crate::IrType::Array { element, length } => element_name(element)
-                    .map(|element| format!("Array<{element}, {length}>"))
-                    .unwrap_or_else(|| format!("{ty:?}")),
-                crate::IrType::Buffer { element } => element_name(element)
-                    .map(|element| format!("Array<{element}>"))
-                    .unwrap_or_else(|| format!("{ty:?}")),
-                crate::IrType::Segments { element } => element_name(element)
-                    .map(|element| format!("Segments<{element}>"))
-                    .unwrap_or_else(|| format!("{ty:?}")),
+                TypeDisplay::applied(shape, arguments)
+            };
+            match ty {
+                crate::IrType::Nominal(id) => {
+                    program.nominal(id).map_or_else(fallback, |nominal| {
+                        nominal
+                            .display
+                            .clone()
+                            .unwrap_or_else(|| TypeDisplay::written(nominal.name.clone()))
+                    })
+                }
+                crate::IrType::Unit => TypeDisplay::written("unit".to_owned()),
+                crate::IrType::Bool => TypeDisplay::written("Bool".to_owned()),
+                crate::IrType::Integer { width, signed } => {
+                    TypeDisplay::written(format!("{}{width}", if signed { "i" } else { "u" }))
+                }
+                crate::IrType::Float { width } => TypeDisplay::written(format!("f{width}")),
+                crate::IrType::Array { element, length } => array("Array", element, Some(length)),
+                crate::IrType::Buffer { element } => array("Array", element, None),
+                crate::IrType::Segments { element } => array("Segments", element, None),
                 crate::IrType::Window {
                     shape,
                     element,
                     capacity,
-                } => element_name(element)
-                    .map(|element| {
-                        let shape = match shape {
-                            crate::IrWindowShape::Slots => "Slots",
-                            crate::IrWindowShape::Ring => "Ring",
-                            crate::IrWindowShape::Paged => "Paged",
-                        };
-                        match capacity {
-                            Some(capacity) => format!("{shape}<{element}, {capacity}>"),
-                            None => format!("{shape}<{element}>"),
-                        }
-                    })
-                    .unwrap_or_else(|| format!("{ty:?}")),
-                _ => format!("{ty:?}"),
+                } => {
+                    let shape = match shape {
+                        crate::IrWindowShape::Slots => "Slots",
+                        crate::IrWindowShape::Ring => "Ring",
+                        crate::IrWindowShape::Paged => "Paged",
+                    };
+                    array(shape, element, capacity)
+                }
+                _ => fallback(),
             }
         }
-        let name = type_name(program, ty);
+        let name = type_name(program, ty).text();
         let layout = match (size, alignment) {
             (Some(size), Some(alignment)) => {
                 format!("size {size} bytes, alignment {alignment} bytes")

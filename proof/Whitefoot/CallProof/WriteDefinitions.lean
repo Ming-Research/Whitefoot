@@ -90,7 +90,7 @@ theorem binds_at_cursor {ctx : MemberCtx} {outside : List String} {own : ActId}
 this type reading. Explicit sites still need the transfer proof. -/
 theorem rejected_handback
     {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)}
+    {m : SoloMember} {cells : List String} {within : List InnerSite}
     {outside : List String} {own : ActId} {name : String} {i : Nat}
     (atCursor : ((boundRefs f m.region outside).filter
       fun n => (Place.binding own n).outsideCopies)[i]? = some name)

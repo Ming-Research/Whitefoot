@@ -45,7 +45,7 @@ def atom : AtomW → AtomW
 end
 
 def call (c : CallW) : CallW :=
-  { c with args := c.args.map fun (n, a) => (n, atom s a), calleeSite := c.calleeSite.map s, site := s c.site }
+  { c with args := c.args.map fun (n, a) => (n, atom s a), spawnSite := c.spawnSite.map s, calleeSite := c.calleeSite.map s, site := s c.site }
 
 def expr : ExprW → ExprW
   | .atom a => .atom (atom s a)
@@ -65,6 +65,8 @@ def stmt (x : StmtW) : StmtW :=
       | .ret es => .ret (es.map (expr s))
       | .give e => .give (expr s e)
       | .forLoop l b lo hi inner => .forLoop l b (atom s lo) (atom s hi) inner
+      | .atomicS hs k => .atomicS (hs.map fun h => { h with site := s h.site, source := place s h.source }) k
+      | .guardS e => .guardS (expr s e)
       | .ifS e a b => .ifS (expr s e) a b
       | .matchS e arms => .matchS (expr s e) (arms.map fun a => { a with site := s a.site })
       | k => k }
@@ -86,6 +88,10 @@ def decl (d : DeclView) : DeclView :=
     members := d.members.map fun m => { m with site := s m.site }
     entries := d.entries.map fun e => { e with site := s e.site, qualifierSite := e.qualifierSite.map s }
     clientNames := d.clientNames.map fun (u, f) => (use s u, f)
+    selections := d.selections.map fun a =>
+      { a with site := s a.site, steps := a.steps.map fun
+          | .field v x f => .field v x (s f)
+          | k => k }
     rawArgSites := d.rawArgSites.map fun (i, x) => (i, s x)
     rawQualifierSites := d.rawQualifierSites.map fun (i, x) => (i, s x)
     argumentSites := d.argumentSites.map fun (k, a) => (k, arguments s a)
@@ -104,7 +110,7 @@ def required (r : RecordView) : RecordView :=
       | .aliasItem a => .aliasItem { a with pathSite := none }
       | .decl d =>
         .decl { d with
-          argumentSites := [], rawArgSites := [], rawQualifierSites := [], clientNames := []
+          argumentSites := [], rawArgSites := [], rawQualifierSites := [], clientNames := [], selections := []
           entries := d.entries.map fun e => { e with qualifierSite := none }
           header := { d.header with generics := d.header.generics.map fun g => { g with groupSite := none, site := none } }
           stmts := d.stmts.map fun x => { x with kind := match x.kind with
@@ -117,6 +123,7 @@ def required (r : RecordView) : RecordView :=
                 | .call c => .call { c with calleeSite := none }
                 | e => e)
             | .give (.call c) => .give (.call { c with calleeSite := none })
+            | .guardS (.call c) => .guardS (.call { c with calleeSite := none })
             | .ifS (.call c) a b => .ifS (.call { c with calleeSite := none }) a b
             | .matchS (.call c) arms => .matchS (.call { c with calleeSite := none }) arms
             | k => k } }
@@ -149,6 +156,7 @@ def differences (written read : RecordView) : List String :=
     [(w.argumentSites.all r.argumentSites.contains, "a type argument's sites"),
      (w.rawArgSites.all r.rawArgSites.contains, "a function argument's site"),
      (w.rawQualifierSites.all r.rawQualifierSites.contains, "a function argument's qualifier site"),
+     (w.selections.isEmpty || w.selections == r.selections, "annotation selections"),
      (w.clientNames == r.clientNames || w.clientNames.isEmpty && !w.isPublic, "the names a client reads"),
      ((w.entries.zip r.entries).all fun (a, b) => keeps a.qualifierSite b.qualifierSite, "an entry's qualifier site"),
      ((w.header.generics.zip r.header.generics).all fun (a, b) => keeps a.groupSite b.groupSite && keeps a.site b.site,
@@ -194,6 +202,9 @@ def textFaults (text : Bytes) (r : RecordView) : List String :=
       | none => some s!"{d.name}: a site for no argument at {k}") ++
     (d.rawArgSites.filterMap fun (k, x) =>
       if (bytesOf "fn ").isPrefixOf (slice text x) then none else some s!"{d.name}: the site of function argument {k}") ++
+    (d.selections.flatMap fun a => a.steps.filterMap fun
+      | .field _ x f => if slice text f == bytesOf x then none else some s!"{d.name}: the site of field {x}"
+      | _ => none) ++
     (d.clientNames.filterMap fun (u, _) => if use u then none else some s!"{d.name}: the site of the client's name {reprStr u}")
 
 end Kernel.Modules.Records

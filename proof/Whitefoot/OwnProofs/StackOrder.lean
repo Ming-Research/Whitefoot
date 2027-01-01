@@ -7,15 +7,16 @@ public import Whitefoot.OwnProofs.RowNext
 public import Whitefoot.OwnProofs.RowPrefixBindings
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.RowSnapshots
 
 /-!
 # Stack order for the waiting frames of block F
 
-Activations of one origin are ordered by number. A start passes only
-values, so references in a binding can name only bindings of the same
-origin at most as new as that activation, constants or shared state
+Activations of one origin are ordered by number. An entry reference can
+name caller storage, a constant or a registered frozen object. A reference
+in a binding can also name shared state opened by an atomic statement
 (`Refs`). Entry copies can name only strictly older bindings. On one strand the frames share an origin and their numbers fall from the top, and each saved
 destination lies strictly below its frame's activation (`Frames`). A row
 forms its references in the snapshot of its row before their first access,
@@ -59,18 +60,20 @@ theorem Le.of_lt {a b : ActId} (e : ord.home b.1 = ord.home a.1) (lt : ord.rank 
   ⟨e, .inr lt⟩
 
 
-/-- The shared objects a reference may name. The bounds below are proved for
-any set of them that has each object an atomic statement begins on, so they
+/-- The objects a reference may name. The bounds below are proved for
+any set that includes the initial objects and each object an atomic statement begins on, so they
 hold with every object admitted and also say that no reference names an object
 not made yet (`unnamed`). -/
 class Named where
   admits : ObjId → Prop
 
 /-- A root a reference held by activation `a` may have: a binding of the same
-strand at most as new, a constant or the state of an admitted object. -/
+strand at most as new, a constant, or an admitted object. A frozen root
+must also meet the frame access bound. -/
 def Before [Named] (ord : ActOrder) (a : ActId) : Root → Prop
   | .binding b _ => Le ord b a
   | .state o => Named.admits o
+  | .frozen o => Named.admits o ∧ ExitFacts.accessible ord a (.frozen o)
   | .constant _ => True
   | _ => False
 
@@ -80,7 +83,7 @@ theorem Before.accessible [Named] {a : ActId} {r : Root} (h : Before ord a r) :
   | binding => exact h
   | state => exact True.intro
   | constant => exact True.intro
-  | frozen => exact h
+  | frozen => exact h.2
   | word => exact h
 
 /-- A root whose bindings are strictly below activation `a`. -/
@@ -231,7 +234,8 @@ theorem Limits.unnamed {k : ObjKind} {o : ObjId} {a : ActId} {x : String} {ts : 
     rintro r before rfl
     cases k with
     | shared => exact before rfl
-    | frozen | word => exact before.elim
+    | frozen => exact before.1 rfl
+    | word => exact before.elim
   refine ⟨fun q hq => apart _ (h.1.1 q hq), fun q hq => ?_⟩
   rcases List.mem_append.mp hq with hb | hk
   · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
@@ -474,7 +478,8 @@ private theorem location_of [Named] {act : ActId} {l : Loc Ty} {ts : List Place}
       · rename_i b' es he
         change Selected ord a (concretize tc val s act p) at hp
         rw [he] at hp
-        rw [← beq_iff_eq.mp hb]
+        have same : b'.toPlace = b.toPlace := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hb).1
+        rw [← same]
         exact hp.1
       · cases hb
 
@@ -1800,8 +1805,19 @@ private theorem inv_set [Named] {low : Nat} {m u : Machine P} {xs : List (Strand
   · subst eq'
     exact ⟨_, hz, g, rest, frames, act, mem⟩
 
+/-- The object of an admitted frozen target, range base or selector is
+already in the initial registry, with its actual kind. -/
+theorem frozen_at_start [Code C P] {c : C} {o : ObjId}
+    (admits : (Code.entryStart (P := P) c).admits (.frozen o)) :
+    ∃ obj, (Machine.start c : Machine P).obj? o = some obj ∧ obj.kind = .frozen := by
+  obtain ⟨i, x, rfl, get, kind⟩ := admits
+  exact ⟨_, Machine.start_obj?_of_get get, kind⟩
+
 private theorem inv_start [Named] [Code C P] (law : ord.Lawful) (root : ord.home [] = []) (c : C)
-    (shared : ∀ (i : Nat) x, (Code.entryStart (P := P) c).objects[i]? = some x → x.kind = .shared) :
+    (named : ∀ o, (Machine.start c : Machine P).obj? o ≠ none → Named.admits o)
+    (access : ∀ (x : String) (h : Held), (x, h) ∈ (Code.entryStart (P := P) c).args → h.targets.isSome = true →
+      ∀ p : Place, p ∈ h.targets.getD [] ∨ p ∈ h.support.places → ∀ o, p.root = .frozen o →
+        ExitFacts.accessible ord (Code.entryStart (P := P) c).act (.frozen o)) :
     Inv (Code.entryStart (P := P) c).act.2 ord (Machine.start c : Machine P) := by
   have none : ∀ b a, ¬ Owes (Machine.start c : Machine P).strands b a := by
     rintro b a ⟨x, hx, _, _, _, _, mem⟩
@@ -1810,7 +1826,7 @@ private theorem inv_start [Named] [Code C P] (law : ord.Lawful) (root : ord.home
     simp at mem
   refine ⟨?_, ?_⟩
   · intro r v hv ts ht
-    obtain ⟨x, rfl, _⟩ := Machine.start_reference hv ht
+    obtain ⟨x, rfl, arg⟩ := Machine.start_reference hv ht
     have older : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places →
         Before ord (Code.entryStart (P := P) c).act q.root ∧
           outsideAct (Code.entryStart (P := P) c).act q = true := by
@@ -1827,9 +1843,10 @@ private theorem inv_start [Named] [Code C P] (law : ord.Lawful) (root : ord.home
       | word o => rw [at_] at admits; exact admits.elim
       | frozen o =>
         rw [at_] at admits
-        obtain ⟨i, y, _, get, kind⟩ := admits
-        rw [shared i y get] at kind
-        cases kind
+        obtain ⟨_, registered, _⟩ := frozen_at_start admits
+        have part : q ∈ v.targets.getD [] ∨ q ∈ v.support.places := by rw [ht]; exact hq
+        exact ⟨⟨named o (by rw [registered]; simp), access x v arg (by rw [ht]; rfl) q part o at_⟩,
+          by simp [outsideAct, at_]⟩
     refine ⟨_, x, rfl, ⟨fun q hq => (older q (.inl hq)).1, fun b hb => (older b (.inr ?_)).1⟩,
       fun q hq => (older q (.inr (List.mem_append_right _ hq))).1,
       fun _ => ⟨List.all_eq_true.mpr fun q hq => (older q (.inl hq)).2,
@@ -2777,14 +2794,17 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
         | ok t evs ctl =>
           have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res, h.2.2.1.calm hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           simp only [hfr, res] at hu
+          replace hu := h.plain run hfr hu
           have post := (rowRecords h run (idle h run) inv.1 (fun o hd n eq i held => by
             rw [eq] at hu
             exact named m h.known i (noted_recorded (begun_recorded hu held))) res).1
           have pushed := pushRow h run res post
           have fresh : ∀ z v, (Root.binding (f.origin, (m.counts f.origin).acts) z, v) ∉ t.roots := by
             intro z v mem
-            have now : FrameStep.Inv (m.afterRow st.id t evs) := ((FrameStep.Rel.refl (s := st.id)
-              h.2.2.1.inv).row (y := st.id) res).now
+            have now : FrameStep.Inv (m.afterRow st.id t evs) := by
+              have rel := (FrameStep.Rel.refl (s := st.id) h.2.2.1.inv).row (y := st.id) (stamp := ⟨none, [], none⟩) res
+              rw [WindowStamp.kinds_none] at rel
+              exact rel.now
             have live : (t.root? (.binding (f.origin, (m.counts f.origin).acts) z)).isSome = true := by
               unfold Store.root?
               rw [Option.isSome_map, List.find?_isSome]
@@ -2850,23 +2870,22 @@ private theorem shift_inv [Named] {low : Nat} {m m' : Machine P} {s : StrandId} 
       exact inv.1
     · rw [store]
       refine inv.1.bind _ args fun z hz ts ht => ?_
-      obtain ⟨y, eq⟩ := refs z hz
       have own : R.order.home sh.f.act.1 = s := owned.1.trans hid
       have lt := above _ List.mem_cons_self
-      have within : Before R.order sh.next (Root.binding sh.f.act y) :=
-        ⟨own.trans home.symm, .inr lt⟩
-      have under : Below R.order sh.next (Root.binding sh.f.act y) :=
-        ⟨within, fun b x e => by obtain ⟨rfl, _⟩ := Root.binding.inj e; exact lt⟩
-      rw [eq] at ht ⊢
-      obtain rfl := Option.some.inj ht
-      refine ⟨⟨fun q hq => ?_, fun b hb => (by cases hb)⟩, fun q hq => (by cases hq), fun _ => ⟨?_, rfl⟩, ?_⟩
-      · rw [List.mem_singleton.mp hq]
-        exact within
-      · exact List.all_eq_true.mpr fun q hq => by
+      have source : Targets R.order sh.f.act ts z.2.support.base ∧
+          Keys R.order sh.f.act z.2.support.selectors := by
+        rcases refs z hz with ⟨y, eq⟩ | ⟨found, _⟩
+        · rw [eq] at ht ⊢
+          obtain rfl := Option.some.inj ht
+          refine ⟨⟨fun q hq => ?_, fun _ h => by cases h⟩, fun _ h => by cases h⟩
           rw [List.mem_singleton.mp hq]
-          exact Below.outside under
-      · rintro _ ⟨x, hx, g, rest, frames, act, _⟩
-        exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
+          exact ⟨rfl, .inl rfl⟩
+        · obtain ⟨b, x, same, limits⟩ := inv.1 _ _ (EntryStart.mem_of_lookup found) ts ht
+          obtain ⟨rfl, rfl⟩ := Root.binding.inj same
+          exact ⟨limits.1, limits.2.1⟩
+      refine Targets.passed (support := z.2.support) source.1 source.2 (own.trans home.symm) lt z.1 ?_
+      rintro _ ⟨x, hx, g, rest, frames, act, _⟩
+      exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
     · rw [store]
       exact inv.1.drop _
   · refine ⟨?_, ?_, ?_, stk.result, (fun _ _ _ mem => by cases mem),
@@ -2895,7 +2914,10 @@ private theorem kept [Named] {now : Prop} {m : Machine P} {K : Machine P → Pro
     (named : ∀ n, K n → ∀ o, n.obj? o ≠ none → Named.admits o) :
     Inv (Code.entryStart (P := P) R.code).act.2 R.order m := by
   refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2 R.order)
-    (inv_start h.2.2.1.lawful h.2.2.1.root R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
+    (inv_start h.2.2.1.lawful h.2.2.1.root R.code
+      (named _ (h.earlier h.2.2.1.start h.2.2.1.2).2.1) ?_) ?_
+  · intro x v arg ref p part o root
+    exact ((StartState.realized h.1).stack x v arg ref p part o root).elim
   intro m m' src hr _ inv goes
   have hrm := hr.2.2.1
   cases hrm.steps goes with
@@ -3008,7 +3030,8 @@ theorem unnamedArgs {k : ObjKind} {m : Machine P} {K : Machine P → Prop} (h : 
     rintro r before rfl
     cases k with
     | shared => exact before rfl
-    | frozen | word => exact before.elim
+    | frozen => exact before.1 rfl
+    | word => exact before.elim
   refine ⟨fun q hq => apart _ (tg.1 q hq), fun q hq => ?_⟩
   rcases List.mem_append.mp hq with hb | hk
   · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
@@ -3329,6 +3352,7 @@ theorem replacedBelow {now : Prop} {m : Machine P} {K : Machine P → Prop} (h :
     have pre : Before R.order k.act r := by
       cases r with
       | state => exact True.intro
+      | frozen => exact ⟨True.intro, acc⟩
       | _ => exact acc
     have below := Before.below pre (same.trans own.symm) lt
     exact ⟨below.1.accessible, below.off⟩

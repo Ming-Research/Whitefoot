@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Acts
 public import Whitefoot.DescribeProof.Forms.Routes
-public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The leavings of an edge along its way (part L8, #2026)

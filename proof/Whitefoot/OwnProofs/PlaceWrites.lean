@@ -397,7 +397,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
       rfl
     have quiet : ∀ kw, resolveAccesses kw d.context (d.after pre) (wholeOf x) = [] := by
       intro kw
-      simp [resolveAccesses, writtenSteps, holderOf, wholeOf]
+      simp [resolveAccesses, resolveWith, writtenSteps, holderOf, wholeOf]
     rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
       (fun kw k => by
         simp only [evAccesses, judged, same, resolve_same same, quiet, List.append_assoc, List.nil_append]
@@ -443,7 +443,13 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     rcases split_append _ _ tail with ⟨r, inside⟩ | ⟨l', rfl, rest⟩
     · have U := (usable (more := []) (fun s hs nr => absurd (reads s (by rw [inside]; exact List.mem_append_left _ hs)) nr)
         (by simp)).1
-      exact U.resolves (by rw [inside]; simp) mem T (fun _ => by simp) (by simp)
+      have check : keyRejection d.context (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 p = none := by
+        rw [← after]
+        exact assign_check clean
+      have inner := I.judged.inner_after (lead := []) U.operands (by rw [List.nil_append]; exact made' oneRead 0)
+        List.mem_cons_self check (fun sb hsb => List.mem_append_left _ hsb)
+      rw [List.append_nil] at U
+      exact U.resolves (by rw [inside]; simp) mem T (by simp) (U.nested inner)
     cases l' with
     | nil =>
       simp only [List.nil_append, List.cons.injEq] at rest
@@ -560,7 +566,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
                 simp only [Src.leaves, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_append, length]
                 omega) found (by rw [split, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl)
               (fun {row s acc} path size => by
-                obtain ⟨b, U⟩ := operand_usable (I.recut path) (xs := [.own (.use q m)]) made' clean' places' split size
+                obtain ⟨b, U, _⟩ := operand_usable (I.recut path) (xs := [.own (.use q m)]) made' clean' places' split size
                   (l := []) (r := []) rfl (left' := resolveAccesses d.widths d.context (d.after pre) q) rfl
                   (fun s hs => resolveAccesses_read hs) rfl
                 exact ⟨b, _, _, U⟩)

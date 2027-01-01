@@ -82,7 +82,10 @@ theorem atomic_stops (h : DescribePremises w permits src env start received)
     ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
       stuckOwner why = some .operations → R.SiteReached src := by
   obtain ⟨tag, acts, inner, made, edge⟩ := reads_on_edge H h.accepts h.reads first kind
-  have reads := H.evaluates h.laws expressions (tree := s0.stmt)
+  cases role : (R.code src).preparationNames f.point
+  case some names =>
+    exact fun why ran owner => (((H.preparing names role).2 strand.reach m.store).2 why ran owner).elim
+  have reads := H.evaluates role h.laws expressions (tree := s0.stmt)
     (rd := actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (fuel := s0.stmt.tokens.length * 4 + 8) (written := id) (by
       rw [rowReads, H.stands]

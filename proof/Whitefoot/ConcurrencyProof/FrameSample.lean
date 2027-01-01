@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.FrameReads
 public import Whitefoot.OpenOrders
+public import Whitefoot.Unrecorded
 public import Whitefoot.ConcurrencyProof.HeldLive
 
 /-!
@@ -57,20 +58,38 @@ def Repeats [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource)
 
 /-- What the frame of reads asks of each of the two machines: what a step
 keeps of the trace, the store and the counts (`FrameStep.Inv`), that no root
-and no activation is listed twice, and that the number of each object is below
-its origin's count of creations, so that an object a step creates is new. -/
+and no activation is listed twice, that the number of each object is below its
+origin's count of creations, so that an object a step creates is new, and that
+it holds no window record. A code that names no window operation keeps the last
+(`reached_bare`), and `FrameRepeated.lean` takes the frame from such codes to
+every code. -/
 structure Framed (m : Machine P) : Prop where
   inv : Inv m
   roots : (m.store.roots.map (·.1)).Nodup
   acts : m.store.acts.Nodup
   numbered : ReleaseTrace.bounded m
+  bare : m.unrecorded = m
 
 /-- Every machine an execution reaches is one. -/
-theorem Framed.reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Framed m where
+theorem Framed.reached [Code C P] [RecordFree C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Framed m where
   inv := inv_reaches path (inv_start c)
   roots := roots_nodup path
   acts := activationIds_nodup path
   numbered := (Reachability.reached path).bound
+  bare := reached_bare path
+
+/-- Two machines without window records that have the same for a strand but for
+such records have the same. -/
+theorem sameBare (bm : m.unrecorded = m) (bn : n.unrecorded = n) {t : StrandId}
+    (h : SameStrand (n.strand? t) (m.strand? t)) : n.strand? t = m.strand? t := by
+  have l := n.unrecorded_strand? t
+  have r := m.unrecorded_strand? t
+  rw [bn] at l
+  rw [bm] at r
+  exact Eq.trans l (Eq.trans h r.symm)
+
+theorem _root_.Kernel.ReadsAgree.same {env : Env} (ag : ReadsAgree env m n m' s) (bm : m.unrecorded = m)
+    (bn : n.unrecorded = n) : n.strand? s = m.strand? s := sameBare bm bn ag.strand
 
 /-! ## A step's turn -/
 
@@ -139,6 +158,14 @@ theorem afterRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List 
   rw [e]
   exact emit_members _ _ _
 
+theorem afterStampedRow_members (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent)
+    (stamp : WindowStamp) : (m.afterStampedRow y t evs stamp).members = m.members := by
+  rw [Machine.afterStampedRow_eq]
+  obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
+    (({ m with store := t } : Machine P).emit y (stamp.kinds evs))
+  rw [e]
+  exact emit_members _ _ _
+
 /-- Counting the claims of accesses makes no event. -/
 theorem claims_trace (xs : List Access) (m : Machine P) : (m.noteClaims xs).trace = m.trace := by
   obtain ⟨os, e⟩ := noteClaims_objects xs m
@@ -182,18 +209,19 @@ variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers :
 
 /-- A running strand that owes nothing executes its row, then the row's
 control. -/
-theorem stepRow (going : m.ended = none) (hs : m.strand? st.id = some st) (active : st.completed = false)
+theorem stepRow [RecordFree C P] (bare : m.unrecorded = m) (going : m.ended = none) (hs : m.strand? st.id = some st) (active : st.completed = false)
     (owes : st.pending = []) (mode : st.mode = .run) (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
     stepStrand c env.unordered m st.id =
       applyControl env.unordered (afterRow m st.id t evs) { st with steps := st.steps + 1 } f callers ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  refine Eq.trans ?_ (rowStep_bare c env.unordered (Machine.bare_members bare)
+    (st := { st with steps := st.steps + 1 }) (Machine.bare_strand (st := st) bare hs) top row)
   cases st
-  dsimp only at hs active owes mode top
-  subst active owes mode top
-  simp only [Strand.reach] at row
+  dsimp only at hs active owes mode
+  subst active owes mode
   unfold stepStrand
-  simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte, rowStep, Strand.reach, row, afterRow]
+  simp only [going, hs, exhausted_unordered, Bool.false_eq_true, ↓reduceIte]
 
 theorem stepAt_next {env : Env} (h : stepAt c env m (.strand s) = some m') :
     ∃ m₁ e, stepStrand c env m s = .next m₁ e ∧ stepInTurn env m s e = true ∧ m' = commit m₁ e := by
@@ -311,13 +339,14 @@ namespace Pair
 variable {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → Prop} {o : StrandId} {ks : List EvKind}
 
 /-- What a step reads of two machines that agree on it (`ReadsAgree`). -/
-theorem start {env : Env} (im : Inv m) (inn : Inv n) (ag : ReadsAgree env m n m' s) :
+theorem start {env : Env} (im : Inv m) (inn : Inv n) (bm : m.unrecorded = m) (bn : n.unrecorded = n)
+    (ag : ReadsAgree env m n m' s) :
     Pair (Named m m') (· ∈ m.stepActs m' s) (· = s) (m.originOf s) m n [] m n := by
   refine ⟨⟨im.record, inn.record, ag.ended.symm, ag.counts.symm, fun t ht => ?_, ?_, ?_⟩, List.prefix_refl _,
     List.prefix_refl _, ?_, ?_⟩
   · have ht : t = s := ht
     rw [ht]
-    exact ag.strand.symm
+    exact (ag.same bm bn).symm
   · rintro q ⟨e, he, x, k, rfl⟩
     obtain ⟨ex, entry, get⟩ := ag.places e he x k
     exact reads_of_agree ex.symm (fun l hl => (get l hl).symm) entry.symm
@@ -617,7 +646,7 @@ theorem Pair.shared {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → 
     exact right
 
 /-- A share is taken alike, with the whole conclusion of the frame of reads. -/
-theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+theorem repeats_share [Code C P] [RecordFree C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {t : Store} {evs : List RowEvent} {x : ObjId} {dest : Place} {next : P}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
@@ -632,7 +661,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
   have ho := originOf_top hs top
-  rw [stepRow going hs active owes mode top row] at hn
+  rw [stepRow rm.bare going hs active owes mode top row] at hn
   have hn : sharedStep { st with steps := st.steps + 1 } f callers next
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
       (share (afterRow m st.id t evs) st.id st.writes x (st.reached dest)) = .next m₁ e := hn
@@ -648,7 +677,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
     obtain rfl : t = t' := (RowResult.ok.inj (row.symm.trans run)).1
     obtain ⟨_, _, left, strands, ml, _⟩ := left.shared (y := st.id) rfl trivial ok rfl
     have kinds := left.kinds
-    have p := Pair.start im inn ag
+    have p := Pair.start im inn rm.bare rn.bare ag
     rw [ho] at p
     obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun z hz =>
       named_of kinds (List.mem_append_left _ (List.mem_append_left _ (access_kind hz)))
@@ -677,7 +706,7 @@ theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame 
           exact ⟨fun _ e => (by cases e), fun _ e => (by cases e)⟩
       · exact row_plain h
     refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
-    · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
+    · refine (stepRow rn.bare (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode top run').trans ?_
       show sharedStep { st with steps := st.steps + 1 } f callers next _
         (share (afterRow n st.id u evs) st.id st.writes x (st.reached dest)) = _
       rw [okn]
@@ -774,7 +803,7 @@ theorem freshStrand (h : Inv m) (o : StrandId) {j : Nat} (hj : (m.counts o).star
     exact absurd (r o _ (List.prefix_refl _)) (Nat.not_lt.mpr hj)
 
 /-- A start is taken alike, with the whole conclusion of the frame of reads. -/
-theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowEvent}
+theorem repeats_start [Code C P] [RecordFree C P] {c : C} {env : Env} {t : Store} {evs : List RowEvent}
     (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
@@ -788,7 +817,7 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
   obtain rfl : st.id = s := StepWalk.found_id hs
   have ho := originOf_top hs top
-  rw [stepRow going hs active owes mode top row] at hn
+  rw [stepRow rm.bare going hs active owes mode top row] at hn
   have hn : StrandStep.next (FrameSample.launched (afterRow m st.id t evs) { st with steps := st.steps + 1 } f
       callers ((afterRow m st.id t evs).counts f.origin)
       (f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) entry args dest next walk)
@@ -804,7 +833,7 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
     (k := (afterRow m st.id t evs).counts f.origin)
     (child := f.origin ++ [((afterRow m st.id t evs).counts f.origin).started]) (entry := entry) (args := args)
     (dest := dest) (next := next) (walk := walk) here trivial).kinds
-  have p := Pair.start im inn ag
+  have p := Pair.start im inn rm.bare rn.bare ag
   rw [ho] at p
   obtain ⟨u, run', p⟩ := p.row (y := st.id) rfl row fun x hx =>
     named_of kinds (List.mem_append_left _ (access_kind hx))
@@ -834,7 +863,7 @@ theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List Row
     rw [noL] at here
     cases here
   refine q.repeats (added := []) rfl ho (stepAt_of ?_ (turnAlike (fun i hi => ?_) turn)) ?_ ?_ ?_ ?_
-  · refine (stepRow (ag.ended.trans going) (ag.strand.trans hs) active owes mode top run').trans ?_
+  · refine (stepRow rn.bare (ag.ended.trans going) ((ag.same rm.bare rn.bare).trans hs) active owes mode top run').trans ?_
     show StrandStep.next (FrameSample.launched (afterRow n st.id u evs) { st with steps := st.steps + 1 } f
       callers ((afterRow n st.id u evs).counts f.origin)
       (f.origin ++ [((afterRow n st.id u evs).counts f.origin).started]) entry args dest next walk) _ = _

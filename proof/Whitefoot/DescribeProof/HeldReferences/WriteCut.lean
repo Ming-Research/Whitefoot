@@ -24,9 +24,9 @@ open ReferentVersions in
 /-- Use the same activation and transfer for the ownership cut and
 the version at the end of the prefix. The next act need not run. -/
 theorem edge_selected_values (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held) :
@@ -45,7 +45,7 @@ theorem edge_selected_values (h : DescribePremises w permits src env start recei
 
 /-- Standing points and in-place continuations both have typed
 live references before the first act of the transfer. -/
-theorem version_start_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem version_start_point (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -74,7 +74,7 @@ theorem version_start_point (covered : StepStaysCovered) (formed : AcceptedCodeF
 
 /-- A point and an in-place continuation both supply a typed
 origin. Propagate it only through the prefix preceding the write. -/
-theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_write_cut (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -178,7 +178,7 @@ theorem filled_after_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.A
 open StateProof StateProof.Extend StateProof.Growing in
 /-- Only a returned continuation outside VersionStart still needs a
 starting point. No hypothesis about the outcome of its writes is used. -/
-theorem filled_of_return_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem filled_of_return_points (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -315,7 +315,8 @@ theorem capture_from_whole_write {σ : StateSetting} {row : List RowEntry} {aliv
     (value : ReferentVersions.ValueAt σ row alive now root d ty c x)
     {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
     (whole : e.path.steps = []) : ReferentThere σ now ty c := by
-  have tracked : ReferentVersions.Tracked row alive root d := ReferentVersions.tracked_row mem cat param
+  have tracked : ReferentVersions.Tracked row alive root d :=
+    ReferentVersions.tracked_row mem cat param
   have base := value.base tracked
   have agrees := value.agrees e mem cat param
   cases c with
@@ -445,10 +446,10 @@ open ReferentVersions in
 used by the transfer, including a continuation after an operation. -/
 theorem ProjectedPaths.on_edge {t : RefTarget} {g : Held} {ty : (R.setting src).Ty}
     (paths : ProjectedPaths S v a t g ty)
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s f.readAct g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior))
     {acts : List (Act (R.setting src))} (edge : OnEdge R src m prior s f acts S a held)
@@ -529,7 +530,7 @@ theorem paths_from_target {σ : StateSetting} {T : State σ} {u : SValuation} {b
 /-- The referent is typed independently of the current parameter binding.
 A whole copy uses that referent directly. A projection can use a
 surviving binding of its parent before the write executes. -/
-theorem edge_write_paths (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem edge_write_paths (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)

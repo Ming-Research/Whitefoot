@@ -5,7 +5,7 @@ public import Whitefoot.SourceLaunches
 public import Whitefoot.ConcurrencyProof.Invariants
 public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.RaceByEvents
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.ConcurrencyProof.FlowRows
 public import Whitefoot.ConcurrencyProof.StandingFrames
@@ -103,7 +103,7 @@ theorem SourceSite.KeepsReferences.hasRows {prm : RowParams} {src : Source} {s :
   | loop | certified => rw [form] at atSite; exact atSite
 
 private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    {v : Member SitePlace × Bool} {cells : List String} {within : List InnerSite}
     (h : memberOf prm src f outer (.statement first p) cells within = some v)
     (normal : v.1.leaves = false) :
     (FnReads.of prm src f).keepsReferences p = true ∧
@@ -148,17 +148,17 @@ private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {ou
         have ne : (q == p) = false := one.1
         exact ⟨by simp only [bne, ne, Bool.not_false], one.2⟩
 
-/-- The sites derived for a source are such. -/
-theorem sitesKeepReferences (base : SourceCodeK) :
-    ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by
-  intro s hs f fn
-  obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
-  rcases form with ⟨form, two, placed, _⟩ | ⟨form, f', found, name, pi, info, kind, _⟩
-  · simp only [form]
+/-- The restriction on reference formations comes from permission itself.
+It applies even when the reader did not use the site enumerator. -/
+theorem SourceSite.permittedKeeps {base : SourceCodeK} {s : SourceSite} {f : SourceFn}
+    (ok : sitePermitted base.params base.source s = true)
+    (form : s.form = .run) (fn : base.source.fn? s.fn = some f) :
+    ∀ p ∈ s.positions, (FnReads.of base.params base.source f).keepsReferences p = true ∧
+      ∃ t, stmtAt f.body p = some t ∧ t.stmt.prod ≠ "invariant_stmt" := by
     unfold sitePermitted SourceSite.members membersOf at ok
     rw [fn] at ok
     dsimp only at ok
-    refine ⟨by omega, placed, fun p hp => ?_⟩
+    intro p hp
     cases views : s.solo.mapM (fun m => memberOf base.params base.source f s.outer m
         ((cellsOf base.params base.source f s.outer s.serves s.solo).map (·.root)) s.inner) with
     | none =>
@@ -172,6 +172,297 @@ theorem sitesKeepReferences (base : SourceCodeK) :
         exact List.mem_map.mpr ⟨p, hp, rfl⟩)
       have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
       exact member_keeps view (by simpa using (Bool.and_eq_true_iff.mp quiet).2)
+
+theorem SourceSite.permittedFormation {base : SourceCodeK} {s : SourceSite} {f : SourceFn}
+    (ok : sitePermitted base.params base.source s = true)
+    (form : s.form = .run) (fn : base.source.fn? s.fn = some f)
+    {p q : SPos} (member : p ∈ s.positions)
+    (inside : q ∈ (SoloMember.statement p p).positions f)
+    {x : String} {e : Option Tree}
+    (bind : (FnReads.of base.params base.source f).formsAt q = some (x, e)) :
+    q ≠ p ∧ x ∈ declaredInside (.statement p p) f := by
+  have kept := (SourceSite.permittedKeeps (base := base) ok form fn p member).1
+  unfold FnReads.keepsReferences at kept
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp kept).2 q inside
+  simp [bind] at one
+  exact one
+
+#print axioms SourceSite.permittedFormation
+
+private theorem guard_holds {p : Prop} [Decidable p] {u : Unit}
+    (h : (guard p : Option Unit) = some u) : p := by
+  by_cases hp : p
+  · exact hp
+  · have none_ : (guard p : Option Unit) = none := ite_eq_right hp
+    rw [none_] at h
+    cases h
+
+/-- Invert the actual list used by the wrapper. A delivery can be
+inside the region even though the declaration it delivers to is p. -/
+theorem boundRefs_origin {f : SourceFn} {p : SPos} {names : List String} {x : String}
+    (mem : x ∈ boundRefs f p names) :
+    isReference f ((fnPositions f).length + 1) x = true ∧
+    ∃ q ∈ (SoloMember.statement p p).positions f, ∃ b,
+      sourceBindingAt f q = some b ∧ b.name = x ∧ b.declaration.all (· == p) = true := by
+  obtain ⟨listed, test⟩ := List.mem_filter.mp mem
+  refine ⟨(Bool.and_eq_true_iff.mp test).2, ?_⟩
+  obtain ⟨q, atQ, found⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp listed)
+  obtain ⟨_, below, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨b, binding, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, decl, found⟩ := Option.bind_eq_some_iff.mp found
+  exact ⟨q, List.mem_filter.mpr ⟨atQ, guard_holds below⟩, b, binding,
+    Option.some.inj found, guard_holds decl⟩
+
+/-- The value delivered by a nested give belongs to the declaration
+at the member boundary. A set has no declaration and cannot establish
+the first binding by this argument. -/
+theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option MemberAt}
+    {act : ActId} {p : SPos} {pi : PosInfo} {refs : List String} {x : String}
+    (mem : x ∈ (runMember fn f inside act p pi refs).bound) :
+    x ∈ pi.here ∧ isReference f ((fnPositions f).length + 1) x = true ∧
+    ∃ q ∈ (SoloMember.statement p p).positions f, ∃ b,
+      sourceBindingAt f q = some b ∧ b.name = x ∧
+      (b.declaration = none ∨
+        (b.declaration = some p ∧ (q, b.value) ∈ initialValues f x)) := by
+  change x ∈ boundRefs f p pi.here at mem
+  obtain ⟨ref, q, pos, b, binding, name, decl⟩ := boundRefs_origin mem
+  have listed := (Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2).1
+  refine ⟨by simpa using listed, ref, q, pos, b, binding, name, ?_⟩
+  cases atDecl : b.declaration with
+  | none => exact Or.inl rfl
+  | some d =>
+    have same : d = p := by simpa [atDecl] using decl
+    refine Or.inr ⟨congrArg some same, List.mem_filterMap.mpr
+      ⟨q, (List.mem_filter.mp pos).1, ?_⟩⟩
+    simp [binding, atDecl, name, guard]
+
+#print axioms runMember_bound_source
+
+/-- Invert a new entry in the give branch of bindingsWith. Both
+the formation and the type read belong to this delivery, even when
+several arms deliver to the same declaration. -/
+theorem deliveryTypes_origin {f : SourceFn} {pos : SPos} {stmt : Tree}
+    {acc : List (String × MT)} {read : Tree → Option MT} {name : String} {t : MT}
+    (listed : pos ∈ fnPositions f) (atPos : stmtAt f.body pos = some stmt)
+    (give : stmt.stmt.prod = "give_stmt") (missing : acc.lookup name = none)
+    (after : (deliveryTypes f pos stmt.stmt acc read).lookup name = some t) :
+    ∃ q x e, enclosingInit f.body pos = some (q, x) ∧ name = binderName x q ∧
+      sourceBindingAt f pos = some ⟨name, some q, some e⟩ ∧
+      (pos, some e) ∈ initialValues f name ∧ read e = some t := by
+  have unchanged : acc.lookup name ≠ some t := by rw [missing]; nofun
+  unfold deliveryTypes at after
+  split at after
+  · rename_i q x u receiver value
+    split at after
+    · exact False.elim (unchanged after)
+    rw [List.lookup_cons] at after
+    split at after
+    · rename_i key
+      have same : name = binderName x q := eq_of_beq key
+      have typed : u = t := Option.some.inj after
+      obtain ⟨e, expr, result⟩ := Option.bind_eq_some_iff.mp value
+      have binding : sourceBindingAt f pos = some ⟨name, some q, some e⟩ := by
+        simp [sourceBindingAt, atPos, give, receiver, expr, same]
+      refine ⟨q, x, e, receiver, same, binding, ?_, result.trans (congrArg some typed)⟩
+      exact List.mem_filterMap.mpr ⟨pos, listed, by simp [binding, guard]⟩
+    · exact False.elim (unchanged after)
+  · exact False.elim (unchanged after)
+
+#print axioms deliveryTypes_origin
+
+/-- The executable function and the fallback parameter reader select
+the same declaration, even before checking for duplicate declarations. -/
+theorem readSource_selectedDeclaration (tree : Tree) (name : String) :
+    (readSource tree).fn? name = (secondCaseDecl (readSource tree) name).map readFn := by
+  change ((((readSource tree).decls.filter (·.prod == "fn_decl")).map readFn).find?
+    (·.name == name)) = (((readSource tree).decls.find? fun d =>
+      d.prod == "fn_decl" && (readFn d).name == name).map readFn)
+  induction (readSource tree).decls with
+  | nil => rfl
+  | cons d ds ih =>
+    cases isFn : (d.prod == "fn_decl") with
+    | false => simpa [isFn] using ih
+    | true =>
+      cases hit : ((readFn d).name == name) with
+      | false => simpa [isFn, hit] using ih
+      | true => simp [isFn, hit]
+
+#print axioms readSource_selectedDeclaration
+
+/-- For a match through a reference, each type inserted for an
+arm binder is a reference to the selected field. This applies to both
+the statement and initializer forms. -/
+theorem SiteTypes.throughBinding {d : SiteTypes} {prm : RowParams} {src : Source}
+    {fn : String} {env : List (String × MT)} {pos : SPos} {s e : Tree}
+    {name : String} {t : MT}
+    (stmt : s.prod ≠ "atomic_stmt")
+    (found : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e)
+    (through : (scrutineeThrough? e).isSome = true)
+    (inserted : (name, t) ∈ d.inside prm src fn env pos s) :
+    ∃ u, t = .ref (.one u) := by
+  unfold SiteTypes.inside at inserted
+  rw [ite_eq_right (by simpa using stmt)] at inserted
+  dsimp only at inserted
+  split at inserted
+  · cases inserted
+  · obtain ⟨⟨arm, i⟩, _, mem⟩ := List.mem_flatMap.mp inserted
+    obtain ⟨⟨field, x⟩, _, hit⟩ := List.mem_filterMap.mp mem
+    obtain ⟨e', atE, hit⟩ := Option.bind_eq_some_iff.mp hit
+    have same : e' = e := Option.some.inj (atE.symm.trans found)
+    subst same
+    obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨⟨_, fieldTy⟩, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    have hit := (ite_eq_left through).symm.trans hit
+    obtain ⟨mode, atMode, hit⟩ := Option.bind_eq_some_iff.mp hit
+    have atMode : firstCaseRefOf fieldTy = some mode := atMode
+    have last : mode = t := congrArg Prod.snd (Option.some.inj hit)
+    cases fieldTy with
+    | owned u => exact ⟨u, last.symm.trans (Option.some.inj atMode).symm⟩
+    | ref k => exact absurd atMode (by simp [firstCaseRefOf])
+    | unread b => exact absurd atMode (by simp [firstCaseRefOf])
+
+#print axioms SiteTypes.throughBinding
+
+/-- A typed declaration stays first in the filtered expression
+environment even if an older binding has the same spelling. -/
+private theorem scopedTypePresent {acc : List (String × MT)} {y n : String} {t : MT}
+    {scope : List (String × String)} (found : scope.lookup y = some n)
+    (present : acc.lookup n = some t) :
+    (scope.filterMap fun (k, b) => (acc.lookup b).map (k, ·)).lookup y = some t := by
+  induction scope with
+  | nil => cases found
+  | cons pair tail ih =>
+    obtain ⟨k, b⟩ := pair
+    by_cases key : y = k
+    · subst k
+      simp at found
+      subst b
+      simp [present]
+    · have miss : (y == k) = false := beq_eq_false_iff_ne.mpr key
+      have rest : tail.lookup y = some n := by
+        rw [List.lookup_cons, miss] at found
+        exact found
+      have last := ih rest
+      cases entry : acc.lookup b with
+      | none => simpa [entry] using last
+      | some u =>
+        simp [entry]
+        rw [List.lookup_cons, miss]
+        simpa using last
+
+/-- A direct alias in an initializer or delivery inherits the selected
+root's type in the fold prefix. This also covers a reference payload
+inserted by the enclosing match. -/
+theorem SiteTypes.aliasAtBinding {d : SiteTypes} {prm : RowParams} {src : Source}
+    {f : SourceFn} {pos : SPos} {acc : List (String × MT)} {y : Tok}
+    {e : Tree} {n : String} {t : MT}
+    (shape : e.kids = [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]])
+    (found : (scopeAt f pos).lookup y.text = some n)
+    (present : acc.lookup n = some t) :
+    d.expr prm src f.name
+      ((scopeAt f pos).filterMap fun (k, b) => (acc.lookup b).map (k, ·)) e = some t := by
+  simp only [SiteTypes.expr, instanceOf?, shape, exprTyWith]
+  exact scopedTypePresent found present
+
+#print axioms SiteTypes.aliasAtBinding
+
+/-- A delivery in the actual table walk reads its alias in the
+prefix before the give. Identify both the receiving declaration and
+the expression that supplied the new entry. -/
+theorem SiteTypes.deliveredAlias {d : SiteTypes} {prm : RowParams} {src : Source}
+    {f : SourceFn} {pos : SPos} {stmt : Tree} {before after : List SPos}
+    {name n : String} {y : Tok} {t u : MT}
+    (walk : bindingPositions f = before ++ pos :: after)
+    (listed : pos ∈ fnPositions f) (atPos : stmtAt f.body pos = some stmt)
+    (give : stmt.stmt.prod = "give_stmt")
+    (shape : ∀ e, stmt.stmt.kids.find? (·.prod == "expr") = some e →
+      e.kids = [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]])
+    (found : (scopeAt f pos).lookup y.text = some n) :
+    let step := bindingStep f d.base.field (d.expr prm src f.name) (d.inside prm src f.name)
+    let acc := before.foldl step (d.params src f.name)
+    let env := (scopeAt f pos).filterMap fun (k, b) => (acc.lookup b).map (k, ·)
+    d.inside prm src f.name env pos stmt.stmt = [] →
+    acc.lookup n = some t → acc.lookup name = none →
+    (step acc pos).lookup name = some u →
+    d.bindings src f prm = after.foldl step (step acc pos) ∧ u = t ∧
+      ∃ q x e, enclosingInit f.body pos = some (q, x) ∧ name = binderName x q ∧
+        sourceBindingAt f pos = some ⟨name, some q, some e⟩ ∧
+        (pos, some e) ∈ initialValues f name := by
+  intro step acc env empty present missing inserted
+  refine ⟨by simp only [SiteTypes.bindings, bindingsWith, walk, List.foldl_append,
+    List.foldl_cons, step, acc], ?_⟩
+  have eq : step acc pos = deliveryTypes f pos stmt.stmt acc (d.expr prm src f.name env) := by
+    unfold step bindingStep
+    unfold env at empty ⊢
+    simp [atPos, give, empty]
+  rw [eq] at inserted
+  obtain ⟨q, x, e, receiver, key, binding, init, read⟩ :=
+    deliveryTypes_origin listed atPos give missing inserted
+  have expr : stmt.stmt.kids.find? (·.prod == "expr") = some e := by
+    simpa [sourceBindingAt, atPos, give, receiver, key] using binding
+  have same := SiteTypes.aliasAtBinding (d := d) (prm := prm) (src := src)
+    (shape e expr) found present
+  exact ⟨Option.some.inj (read.symm.trans same), q, x, e, receiver, key, binding, init⟩
+
+#print axioms SiteTypes.deliveredAlias
+
+/-- A name on a permitted member's hand-back list that is not
+declared inside must have been classified as owned by the site table.
+This isolates the remaining type agreement obligation. -/
+theorem SourceSite.outerBoundOwned {c : SiteCode} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {p : SPos} {names : List String} {x : String}
+    (allowed : ∀ site ∈ c.sites, sitePermitted c.base.params c.base.source site = true)
+    (atSite : c.siteAt pt = some s) (form : s.form = .run)
+    (fn : c.base.source.fn? s.fn = some f) (member : p ∈ s.positions)
+    (bound : x ∈ boundRefs f p names)
+    (outer : x ∉ declaredInside (.statement p p) f) :
+    ∃ ty, (siteBindings c.base.source f c.base.params).lookup x = some (.owned ty) := by
+  obtain ⟨_, q, inside, b, atQ, name, _⟩ := boundRefs_origin bound
+  have permit := allowed s (List.mem_of_find?_eq_some atSite)
+  apply Classical.byContradiction
+  intro missing
+  have formed : (FnReads.of c.base.params c.base.source f).formsAt q =
+      some (x, b.value.bind borrowedBy) := by
+    simp only [FnReads.formsAt, FnReads.of]
+    rw [atQ]
+    simp only [Option.bind_some, name]
+    cases ty : (siteBindings c.base.source f c.base.params).lookup x with
+    | none => rfl
+    | some t =>
+      cases t with
+      | owned t => exact False.elim (missing ⟨t, ty⟩)
+      | _ => rfl
+  exact outer (SourceSite.permittedFormation (base := c.base) permit form fn member inside formed).2
+
+#print axioms SourceSite.outerBoundOwned
+
+/-- An alias of a reference payload with its actual table entry
+cannot be a first delivery skipped by a permitted run member outside
+the member's declarations. This concerns the list, before any hand-back. -/
+theorem SourceSite.noOuterRefDelivery {c : SiteCode} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {p : SPos} {x : String} {kind : RefKind}
+    (allowed : ∀ site ∈ c.sites, sitePermitted c.base.params c.base.source site = true)
+    (atSite : c.siteAt pt = some s) (form : s.form = .run)
+    (fn : c.base.source.fn? s.fn = some f) (member : p ∈ s.positions)
+    (outer : x ∉ declaredInside (.statement p p) f)
+    (typed : (siteBindings c.base.source f c.base.params).lookup x = some (.ref kind))
+    (names : List String) : x ∉ boundRefs f p names := by
+  intro bound
+  obtain ⟨_, owned⟩ := SourceSite.outerBoundOwned allowed atSite form fn member bound outer
+  rw [typed] at owned
+  cases owned
+
+#print axioms SourceSite.noOuterRefDelivery
+
+/-- The sites derived for a source are such. -/
+theorem sitesKeepReferences (base : SourceCodeK) :
+    ∀ s ∈ (siteCodeOf base).sites, s.KeepsReferences base.params base.source := by
+  intro s hs f fn
+  obtain ⟨ok, form⟩ := sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)
+  rcases form with ⟨form, two, placed, _⟩ | ⟨form, f', found, name, pi, info, kind, _⟩
+  · simp only [form]
+    exact ⟨by omega, placed, SourceSite.permittedKeeps (base := base) ok form fn⟩
   · rw [name] at fn
     have same : f' = f := by
       rw [found] at fn
@@ -1326,7 +1617,7 @@ def SiteCode.NoOutputs (c : SiteCode) : Prop :=
     (FnReads.of c.base.params c.base.source f).outputs m = []
 
 private theorem outputs_empty {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
     (view : memberOf prm src f outer m cells within = some v) :
     (FnReads.of prm src f).outputs m = [] := by
   have quiet : (MemberCtx.of prm src f outer m cells within).bindsReference = false := by
@@ -1771,7 +2062,7 @@ theorem memberBoundIsListed (base : SourceCodeK) (texts : ReaderTexts base.param
     {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
     (calls : ∀ a, g.point.caller ≠ some (.call a)) {f : SourceFn} (fn : base.source.fn? g.point.fn = some f)
     (outer : List SoloMember) (member : SoloMember) (cells : List String)
-    (within : List (List SoloMember)) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
+    (within : List InnerSite) (withheld : Withheld) (r : String) (outside : (declaredInside member f).contains r = false) :
     let ctx := MemberCtx.of base.params base.source f outer member cells within withheld
     let targets := ctx.targetsAt (g.point.pos, 0) r
     targets = [none] ∨ ((L.leave ctx.flow g).now ctx.flow.reads g.act r).target.place ∈ targets := by

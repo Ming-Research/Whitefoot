@@ -46,7 +46,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  rcases atRoot.2 b hb with under | ⟨es, elems⟩
+  rcases atRoot.2 b hb with under | ⟨base, es, elems, hp, _⟩
   · obtain ⟨p, hp, cover⟩ := under.reach
     have ok := ov_root_ok outside l.known.root p hp
     have e : b.toPlace.root = p.root := (ov_covers_iff.mp cover).1
@@ -70,7 +70,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
         | ref p ks => simp [rootSel, get] at elems
         | range c ps ks =>
           simp only [rootSel, get, Option.some.injEq, Sel.elems.injEq] at elems
-          obtain ⟨rfl, _⟩ := elems
+          rw [← elems.1] at hp
           have h : passedOutside act (.binding act (entryName name), .range c ps ks) = true :=
             List.all_eq_true.mp outside _ (ov_root?_mem get)
           have hne : (act != act) = false := by simp
@@ -79,7 +79,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
           have out : outsideAct act c.toPlace = true :=
             List.all_eq_true.mp h.2 c.toPlace (by simp [Held.support, RefSupport.places, Held.base])
           unfold outsideAct at out
-          rw [hr] at out
+          rw [hp, hr] at out
           simp at out
 
 end Roots
@@ -218,12 +218,25 @@ theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Oper
   ⟨fun l hl root => (O.dead y hy).2 (O.inv.targets g mem valid l hl y root),
     fun k hk root => (O.dead y hy).2 (live g mem valid k hk y root)⟩
 
+/-- Either the place or one of its written selectors uses this holder. -/
+def UsesHolder (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
+  ∃ q ∈ p :: p.innerPlaces c.body, Through c q x
+
+theorem UsesHolder.valid {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {x : String}
+    (h : UsesHolder c p x) (holder : ∀ y, holderOf c p = some y → FirstEvent.Valid a.holders y)
+    (ok : keyRejection c a p = none) : FirstEvent.Valid a.holders x := by
+  obtain ⟨q, hq, through⟩ := h
+  rcases List.mem_cons.mp hq with rfl | inner
+  · exact through.elim (holder x) (keys_valid ok x)
+  obtain ⟨ready, keys, _⟩ := OffsetReads.checked_source (a := a) (kw := oneRead) ok inner
+  exact through.elim (ready.1 x) (keys x)
+
 /-- Each reference that an operand after others goes through is one the state
 before them holds valid, and nothing of it lies in the bindings they take. -/
 theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nodup : a.live.Nodup)
     (live : LiveSelectors.SelectorsLive a) {l r : List (Arg Ty)} {x : Arg Ty} (rooted : ∀ y ∈ l, Rooted y)
     (clean : (RowEditEvents.argsFrom c (l ++ x :: r) a []).2 = []) {p : RPlace Ty}
-    (hp : FirstEvent.argPlace x = some p) {y : String} (through : Through c p y) :
+    (hp : FirstEvent.argPlace x = some p) {y : String} (through : UsesHolder c p y) :
     ∃ g ∈ a.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) := by
   rw [argsFrom_append] at clean
   have accepted := first_accepted clean
@@ -232,9 +245,7 @@ theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nod
   obtain ⟨keys, same⟩ := args_keep (c := c) l a [] live
   have ready := (operand_ready accepted hp).1
   have valid : FirstEvent.Valid (RowEditEvents.argsFrom c l a []).1.holders y := by
-    rcases through with holder | key
-    · exact ready.1 y holder
-    · exact operand_keys accepted hp y key
+    exact through.valid ready.1 (Option.or_eq_none_iff.mp (operand_check accepted hp)).2
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
   exact ⟨g, same g mem ok, by simpa using List.find?_some found, ok, apart_from O keys mem ok⟩
@@ -292,6 +303,12 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       · refine ⟨by rw [read]; simp, ?_⟩
         simp [keepsTests, invEvOf, read]
       · exact keeps path a sa (by omega) (by omega) index matched checked kind mark read
+    have raw : a.deferred = [] := by
+      cases move with
+      | read ha => rw [ha]
+      | consume ha => rw [ha]
+      | write ha => rw [ha]
+      | claim ha => rw [ha]
     obtain ⟨v, rfl⟩ : ∃ v, added = [.access a v] := by
       cases move with
       | read => exact ⟨_, rfl⟩
@@ -299,7 +316,7 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       | write ha => exact absurd (by rw [ha]) kept.1
       | claim ha => exact absurd (by rw [ha]) kept.1
     rw [logged_access]
-    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2⟩
+    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2 raw⟩
 
 omit [DecidableEq Ty] in
 /-- A consumption of a place in one binding of the activation keeps a
@@ -412,7 +429,7 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
-    (through : Through d.context p y) :
+    (through : UsesHolder d.context p y) :
     refValid (logged d d.events) (.binding d.f.act y) = true := by
   have strikes := operands_strike I clean places eq count hx before reads
   have rooted : ∀ y ∈ xs, Rooted y := by

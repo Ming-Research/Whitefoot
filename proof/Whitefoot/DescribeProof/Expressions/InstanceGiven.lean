@@ -327,7 +327,8 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostRe
     (phase : ArgumentPhase R src fn f.point stmt m.store ts m.store []) {dest : Place} {resume : Option SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
       targetRow (fun q _ => q) (R.params src) (R.source src) f.readAct rd.names fuel' t ts dest resume)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨argsEq, callee⟩ := instance_reading inst declared
   obtain ⟨values, order⟩ := instance_operands inst declared count
@@ -350,7 +351,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostRe
     (fun xs t' records ended => by
       obtain ⟨eq, _, given⟩ := (rest xs t' records).ok ended
       exact ⟨eq.symm, target_rest given⟩) True
-  have ends := (arguments_read H ready found fn_ reading state stands listed typed origins read full rest present).ok ran
+  have ends := (arguments_read H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found fn_ reading state stands listed typed origins read full rest present).ok ran
   exact instance_arguments matchHost H described ready found ran stands.standing state listed target
     (CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) read) callee ends order
 
@@ -380,7 +381,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (matchHost : HostR
     (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | ⟨why, stop, _⟩
   · refine instance_read borrows matchHost H described ready found at_.mem at_.found at_.listed state stands listed
       (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared inst count read source ⟨pi0, pos0, ?_⟩
-      (row.trans (eq.trans (by rw [sc]))) ran
+      (row.trans (eq.trans (by rw [sc]))) ran evaluates
     rw [stage0]
     refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
     rw [at_.name]
@@ -436,7 +437,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : Hos
     intro q args t v acc ended
     obtain ⟨eq, _, passed⟩ := (finish_target (R := R) (src := src) u.target q resume args t acc).ok ended
     exact ⟨eq.symm, passed⟩
-  have ends := update_evaluated (Q := TargetPassed u.target) H ready found at_ state stands listed args read names
+  have ends := update_evaluated (Q := TargetPassed u.target) H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed args read names
     isPlace node ((origins a List.mem_cons_self).kid (updated_kid updated))
     (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn)))
     (fun n hn => origins n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran

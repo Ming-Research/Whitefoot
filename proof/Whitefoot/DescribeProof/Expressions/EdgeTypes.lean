@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Transfers
-public import Whitefoot.RowActsStatements
 public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!

@@ -125,17 +125,17 @@ group. A member call needs its checked resume edge. Other controls
 execute in their own activation. -/
 def SingleControl (n : NodeMap P Ty) (f : Frame P) (rest : List (Frame P)) : Control P → Prop
   | .call p args dests resume =>
-    ∃ b fn k node seen, MemberControl.read b fn n f rest k node (.call p args dests resume) = some seen
+    ∃ store b fn k node seen, MemberControl.read store b fn n f rest k node (.call p args dests resume) = some seen
   | .overlap .. => False
   | _ => f.readAct = f.act
 
 theorem SingleControl.of_read {points : NodeMap P Ty} {frame : Frame P} {below : List (Frame P)}
-    {ctl seen : Control P} {b : Body Ty} {fn k : Nat} {node : Node Ty}
-    (read : MemberControl.read b fn points frame below k node ctl = some seen)
+    {ctl seen : Control P} {store : Store} {b : Body Ty} {fn k : Nat} {node : Node Ty}
+    (read : MemberControl.read store b fn points frame below k node ctl = some seen)
     (single : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
     SingleControl points frame below ctl := by
   cases ctl with
-  | call => exact ⟨b, fn, k, node, seen, read⟩
+  | call => exact ⟨store, b, fn, k, node, seen, read⟩
   | overlap => exact (single _ _ _ rfl).elim
   | _ =>
     change frame.readAct = frame.act
@@ -170,7 +170,7 @@ theorem same_checked {ctl : Control P}
   cases ctl with
   | overlap => exact False.elim here
   | call p args dests resume =>
-    obtain ⟨_, _, _, _, _, read⟩ := here
+    obtain ⟨_, _, _, _, _, _, read⟩ := here
     exact same_call clock n env m st f rest p args dests resume accs eff top read
       (fun here => continues here resume (by simp [Control.continuations])) (entry _)
   | goto next =>

@@ -539,12 +539,12 @@ def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :
       return (d, ← atomTy (bound ++ fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
 
 /-- How the measure a place's step names is read [TYPE-12, OP-15], from the
-type of the place the step is taken of: an array's length is the constant its
-type gives, a run's the number of its elements. -/
+type of the place the step is taken of. The array stores its type's length
+at the length word. A run counts its elements. -/
 def measureIn (src : Source) (step : Tree) : Option MeasureRead := do
   match (← stepBase src step).2 with
-  | .array _ n => some (.constant n)
-  | ty => ((namedArray ty).map fun (n, _) => .constant n).or ((runElement ty).map fun _ => .elements)
+  | .array _ _ => some (.word [Layout.len])
+  | ty => ((namedArray ty).map fun _ => .word [Layout.len]).or ((runElement ty).map fun _ => .elements)
 
 /-- The path step of a field or payload field, by the type of the place it is
 taken of. -/

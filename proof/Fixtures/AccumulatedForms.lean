@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 
 /-! # Accumulation in called functions and through temporaries (PAR-4)
 

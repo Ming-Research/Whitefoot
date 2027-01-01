@@ -490,7 +490,7 @@ one. -/
 theorem SeqRun.Shift.begun {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     (m'.store = m.store ∧ m'.trace = m.trace) ∨
     (∃ args : List (String × Held), (args.map (·.1)).Nodup ∧
-      (∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding sh.f.act y)) ∧
+      (∀ z ∈ args, SeqRun.MemberInput m.store sh.f.act z) ∧
       R.order.home sh.next.1 = s ∧ (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank sh.next) ∧
       sh.origin = sh.f.origin ∧ m'.store = bindArgs m.store sh.next args ∧
       m'.trace = (m.emit s (bindEvents sh.next args)).trace) ∨

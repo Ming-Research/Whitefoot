@@ -51,6 +51,7 @@ def effectsOf : EvKind → List Effect
   | .hostNow _ _ _ _ _ _ => [.host]
   | .free _ => []
   | .refBind _ _ _ => []
+  | .window _ => []
   | .scopeEnd _ => []
   | .ended => [.host, .ending]
   | .hostTermination _ => [.inner]
@@ -590,12 +591,13 @@ theorem Tally.inOrder {o : StrandId} {site : Nat} {entries : List (P × List (St
 
 /-! ## A row -/
 
-theorem rowEffects (evs : List RowEvent) : (evs.map RowEvent.toEvKind).flatMap effectsOf =
+theorem rowEffects (stamp : WindowStamp) (evs : List RowEvent) : (stamp.kinds evs).flatMap effectsOf =
     ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared := by
   induction evs with
-  | nil => rfl
+  | nil => unfold WindowStamp.kinds; cases stamp.boundary <;> rfl
   | cons e evs ih =>
-    rw [List.map_cons, List.flatMap_cons, ih]
+    change (stamp.kind e :: stamp.kinds evs).flatMap effectsOf = _
+    rw [List.flatMap_cons, ih]
     cases e with
     | access x v =>
       have eq : RowEvent.accesses (.access x v :: evs) = x :: RowEvent.accesses evs := rfl
@@ -604,14 +606,14 @@ theorem rowEffects (evs : List RowEvent) : (evs.map RowEvent.toEvKind).flatMap e
       cases x.shared <;> rfl
     | refBind r ts b => rfl
 
-theorem rowTally (hr : a.record = true) (t : Store) (y : StrandId) (evs : List RowEvent) :
-    Tally y a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+theorem rowTally (hr : a.record = true) (t : Store) (y : StrandId) (evs : List RowEvent) (stamp : WindowStamp) :
+    Tally y a ((({ a with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
         (RowEvent.accesses evs))
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   have base : Tally y a ({ a with store := t } : Machine P) [] := .silent rfl rfl rfl rfl rfl rfl
   have events : Tally y ({ a with store := t } : Machine P) (({ a with store := t } : Machine P).emit y
-      (evs.map RowEvent.toEvKind)) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) :=
-    emitTally (by exact hr) y (rowEffects evs)
+      (stamp.kinds evs)) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) :=
+    emitTally (by exact hr) y (rowEffects stamp evs)
       (fun h => by obtain ⟨_, _, e⟩ := List.mem_map.mp h; cases e)
       fun o => List.count_eq_zero.mpr fun h => by obtain ⟨_, _, e⟩ := List.mem_map.mp h; cases e
   exact (base.before rfl events).claims _
@@ -897,10 +899,11 @@ theorem strandTally {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} (hr
       unfold rowStep at ok
       split at ok
       · cases ok
-      · split at ok
+      · rename_i f callers frames
+        split at ok
         · cases ok
         · rename_i store evs ctl hrow
-          have row := rowTally hr store x.id evs
+          have row := rowTally hr store x.id evs (rowStamp c a store x f callers ctl)
           obtain ⟨more, rfl, t⟩ := controls (row.record.trans hr) ok
           exact row.trans ((Machine.noteClaims_strands _ _).trans (Machine.emit_strands _ _ _)) t
     case joining ids cells next =>

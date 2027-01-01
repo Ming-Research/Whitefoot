@@ -4,7 +4,7 @@ public import Whitefoot.DescribeProof.Forms.Binding
 public import Whitefoot.DescribeProof.Forms.EndedOwners
 public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.RowActsStatements.ArgumentBorrows
-public import Whitefoot.RowReasons
+public import Whitefoot.RowReasons.Operands
 public import Whitefoot.StateProof.DomainAtom
 
 /-!

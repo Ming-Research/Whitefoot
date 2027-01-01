@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.Start
+public import Whitefoot.WindowEvents
 
 /-!
 # Rows and what one step of a row does (EXEC-5)
@@ -97,7 +98,7 @@ theorem Cell.part_in {c : Cell} {cells : List Cell} {i : Nat} (h : cells[i]? = s
 [HOST-3]. -/
 abbrev HostFn := String
 
--- spec SHARE-2 7154f885d295a0a3
+-- spec SHARE-2 9dc6901b7d5f81ad
 /-- A guard's test at an atomic statement's point: reads of places, then a
 `Bool`. It has no write, claim or consumption, so a guard writes nothing
 [SHARE-2]. -/
@@ -112,7 +113,7 @@ inductive Test where
 handle is read-only [SHARE-1], the objects it names beside its target,
 one-word cells to read before the statement's point, each read a step of its
 own, and the test the point evaluates with the values those reads observed.
-SHARE-2 admits no guard that reaches a one-word cell, so the header of a source's statement names none (`atomicHeaderBy_words`): the
+SHARE-2 admits no guard that reads a one-word cell, so the header of a source's statement names none (`atomicHeaderBy_words`): the
 machine runs headers wider than the language's. A statement with no guard
 reads no word and tests `true`. -/
 structure Atomic where
@@ -287,6 +288,9 @@ that gives nothing has an entry that receives nothing. -/
 class Code (C : Type) (P : outParam Type) where
   entry : C → P
   rowAt : C → P → ActId → Row P
+  /-- A selected supplied entry and its operands in declaration order.
+  The second point is the continuation of the call that selected it. -/
+  windowEntry : C → P → P → Option (WinOp × List String × Bool) := fun _ _ _ => none
   consts : C → List (String × Owned) := fun _ => []
   consts_static : ∀ c, (consts c).all (fun x => !x.2.releaseWork) = true := by intro _; rfl
   consts_names : ∀ c, ((consts c).map (·.1)).Nodup := by intro _; exact List.nodup_nil
@@ -339,7 +343,7 @@ structure StrandReach where
   readOnly : Bool := false
   redirect : List (CellPlaces × Place) := []
 
--- spec SHARE-2 18ef00b7a68701b6
+-- spec SHARE-2 7102ea1d0cbe7866
 /-- The objects a write, consumption or claim is admitted under: the target of
 the statement, the first object it holds, where the target's handle is not
 read-only. A statement holds the state of each object beside its target for

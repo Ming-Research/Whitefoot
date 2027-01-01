@@ -147,7 +147,7 @@ def FieldRegion (t : RefTarget) (d : FormalReads) : Prop :=
 when its capture has no elements. Use the static path of the actual node
 before resolving any physical writes. -/
 theorem host_writer (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received made earlier)
     (ready : Ready made s g)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -279,7 +279,7 @@ def HostCallerCoverage {R : Reader} (w : Witness R) (src : SourceProgram) (made 
 /-- Follow the activation that supplied this saved reference back to its
 entry. A host call leaves the caller on top and has no frame of its own. -/
 theorem caller_body_at_host (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (sub : (made :: earlier) <:+ prior) (ready : Ready made s g)
@@ -346,12 +346,12 @@ theorem operand_below {σ : StateSetting} {st : State σ} {v : SValuation}
 entry. Attribution here concerns the actual argument, before rowPlaces
 can enumerate any writes. Empty ranges need a writer but no element. -/
 theorem formal_source_at_host (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (history : DescribedSoFar (R := R) src env start received m prior)
     (sub : (made :: earlier) <:+ prior)
     (ready : Ready made s g) (frames : FramesAgree) (reach : ParametersReachStorage)
-    (filled : EveryDescribed ThroughWritesFilled)
+    (filled : FilledAtSource R src env start received)
     (cuts : ∀ fn ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src fn body →
       RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (made :: earlier))
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}

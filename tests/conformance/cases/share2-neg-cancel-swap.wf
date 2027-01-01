@@ -1,0 +1,6 @@
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    swap(first: s, second: s);
+  }
+  return unit;
+}

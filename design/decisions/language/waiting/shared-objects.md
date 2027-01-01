@@ -25,7 +25,8 @@ A `DecisionCell` is an opaque owning handle that `decision_cell_share` shares, w
 - rejected: an agent proposed a source-addressable atomic field of a held object, or new permissions to share references to the cell; the owner rejected it, because a cell reached only through the held object would make a competing context wait for that object before it sees the verdict.
 
 ### decision guards-and-overlap-exclude-decision-cells
-Guard admission and optional overlap refuse a callable whose declared boundary, with its contained types and callable parameters, can reach a `DecisionCell`.
+Optional overlap refuses a callable whose declared boundary can reach a `DecisionCell`, and a guard reads no cell, because no call that reads one is `repeatable`.
+- replaced: refusing every guard call whose boundary can reach a cell was on main; the owner changed it, because a helper that never reads the cell beside its data waits on written state alone, and `repeatable` already refuses one that does.
 - rejected: an agent proposed recognizing only direct prelude calls on a cell; the owner rejected it, because a helper could then hide a changing verdict from guard wake dependencies and from source-order preservation.
 - rejected: an agent proposed inferring the cell's effects from implementation bodies; the owner rejected it, because module checking cannot depend on another module's body.
 - replaced: letting a guard read the cell, each claim waking the statements that wait on it was on main; the owner changed it, because the compiler and runtime would need a new wake at every verdict, while a verdict to wait for can be kept in the shared object.
@@ -40,7 +41,8 @@ An atomic statement counts as a waiting call, and its guard and block contain no
 - rejected: an agent proposed ordering separate handles by the struct fields that contain them; the owner rejected it, because the same two handles can occur in structs in opposite orders.
 
 ### decision an-atomic-statement-names-one-changing-object
-An atomic statement names at most one object whose state can change more than once, and any number whose state settles once, such as a cancellation.
+An atomic statement names at most one ordinary object and any number of settling states. Outside their declaring module, settling states admit only reads through every binding.
+- rejected: an agent proposed refusing a mutable handle at the statement header; the owner rejected it, because it would also refuse existing reads and require a separate read-only handle.
 - replaced: One object for each statement, cancellations included, was on main; the overseer changed it for the owner, because a wait for data or a cancellation then had no spelling with a watch, and existing programs, Firn's input wait among them, would have to be rewritten.
 - rejected: an agent proposed any number of read-only shares beside one written object; the overseer rejected it for the owner, because a statement would again read several ordinary objects at once, which the runtime must then always hold, and taking that back is hard.
 - rejected: an agent proposed a readable `fired` on the watch, each read at its own point; the overseer rejected it for the owner, because two reads in one statement may then differ, no fact from the guard holds in the block, and every existing program changes.
@@ -84,8 +86,18 @@ An optional `when` guard, a `Bool` expression that writes nothing, makes the sta
 An `atomic` statement's `when` guard may use the type invariants of the states it holds, while the guard's own relation becomes a fact only at the entry of the block [STATE-2].
 - replaced: Giving the state invariants only at block entry was on main; the owner changed it, because the statement already holds the state when it tests the guard, so a guard indexing by a bounded field can use that bound without testing it again.
 
+### decision guard-calls-only-repeatable-functions
+A guard calls only functions that declare `repeatable` after their effect row, and a body with the word calls only such functions; a formal parameter that has it takes only an actual that has it.
+- rejected: an agent proposed that functions which do not wait promise it by default and others declare `unrepeatable`; the owner rejected it, because ordinary functions and generic interfaces that scan or ask the host would change their declarations with no guard using them.
+- replaced: judging a guard's call by its row and the types it reaches was on main; the owner changed it, because a map scan or a host query passed though a second evaluation may answer otherwise with no write to wake the guard, or leaves a trace of its own.
+
+### decision repeatable-functions-make-and-end-no-storage
+A `repeatable` function makes, moves out of and releases no counted heap storage and makes or ends no shared handle; locals, stack computation and reads of existing heap data stay.
+- rejected: an agent proposed leaving a guard attempt's private allocations out of the heap readings; the owner rejected it, because the readings would understate the storage in use, and the runtime and proof would have to tell a private attempt's storage apart.
+
 ### decision guard-reaches-no-self-changing-handle
-A guard reaches no path that is or holds a self-changing host handle, which one PRE-2 table lists: `Clock`, `WallClock`, `MemoryMeter` and `HandleFactory`.
+A guard reads no value that changes with no write, such as a clock, because no host call that reads one is `repeatable`; a guard may read other data beside such a handle.
+- replaced: refusing a guard by a table column that marks the handles which change by themselves was on main; the owner changed it, because it also refused counting a map whose entries hold a clock, stated one fact twice, and needed a cell for each new host type.
 - rejected: an agent proposed accepting such a guard; the owner rejected it, because a waiting guard wakes only on a write to its targets' states, so a guard the host changes with no write may never wake, and the progress promise does not hold for it.
 - rejected: an agent proposed refusing every guard call that receives a struct holding a clock; the owner rejected it, because a call whose row reads only another field of that struct reads no clock.
 - rejected: an agent proposed a marker on the handles' declarations instead of a table; the owner rejected it, because the host modules' records are the specification's text, and a marker would add a declaration modifier for a handful of structs.

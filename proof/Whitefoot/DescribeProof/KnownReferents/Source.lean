@@ -118,18 +118,21 @@ theorem AtomicAt.known (h : AtomicAt f r q) (stable : Stable f r) : knownReferen
   simp only [hs, Option.any, is, beq_self_eq_true, Bool.true_and]
   exact List.any_eq_true.2 ⟨(x, t), mem, beq_self_eq_true _⟩
 
+/-- Stability does not depend on the reference naming the whole root. -/
+theorem fixed_stable {p : ReferentPlace} (found : referentPlaceAt f q r = some p) :
+    Stable f r := by
+  unfold referentPlaceAt referentWithin at found
+  simpa [Stable] using (RootTypes.guarded found).1
+
 theorem Points.stable (h : Points f r R) : Stable f r := by
   obtain ⟨pos, h⟩ := h
   unfold referentAt at h
   obtain ⟨_, found, _⟩ := Option.bind_eq_some_iff.1 h
-  unfold referentPlaceAt referentWithin at found
-  simpa [Stable] using (RootTypes.guarded found).1
+  exact fixed_stable found
 
-theorem Points.known (h : Points f r R) : knownReference f r = true := by
-  have stable := h.stable
-  obtain ⟨pos, h⟩ := h
-  unfold referentAt at h
-  obtain ⟨p, found, _⟩ := Option.bind_eq_some_iff.1 h
+theorem fixed_known {pos : SPos} {p : ReferentPlace} (found : referentPlaceAt f pos r = some p) :
+    knownReference f r = true := by
+  have stable := fixed_stable found
   cases eq : (staticRefs f pos).lookup r with
   | some root =>
     rcases (static_from (mem_of_lookup _ eq)).2 with param | ⟨q, a⟩
@@ -154,6 +157,48 @@ theorem Points.known (h : Points f r R) : knownReference f r = true := by
         rw [eq] at yes
         cases yes
     simp [knownReference, same]
+
+theorem Points.known (h : Points f r R) : knownReference f r = true := by
+  obtain ⟨pos, h⟩ := h
+  unfold referentAt at h
+  obtain ⟨_, found, _⟩ := Option.bind_eq_some_iff.1 h
+  exact fixed_known found
+
+/-- Two successful lookups of a fixed binding identify the same place.
+Only the static lookup sees the use position. A static hit and a local
+declaration are disjoint when the binding has a unique origin. -/
+theorem fixed_same {p p' : ReferentPlace} {q' : SPos}
+    (found : referentPlaceAt f q r = some p) (other : referentPlaceAt f q' r = some p')
+    (separate : ∀ y pos, (r, y) ∈ staticRefs f pos → referenceSource f (fnPositions f) r = none) :
+    p = p' := by
+  unfold referentPlaceAt at found other
+  rw [referentWithin] at found other
+  obtain ⟨_, left⟩ := RootTypes.guarded found
+  obtain ⟨_, right⟩ := RootTypes.guarded other
+  cases a : (staticRefs f q).lookup r with
+  | none =>
+    rw [a] at left
+    cases b : (staticRefs f q').lookup r with
+    | none =>
+      rw [b] at right
+      exact Option.some.inj (left.symm.trans right)
+    | some y =>
+      obtain ⟨_, hit, _⟩ := Option.bind_eq_some_iff.1 left
+      rw [separate y q' (mem_of_lookup _ b)] at hit
+      cases hit
+  | some x =>
+    rw [a] at left
+    cases b : (staticRefs f q').lookup r with
+    | none =>
+      rw [b] at right
+      obtain ⟨_, hit, _⟩ := Option.bind_eq_some_iff.1 right
+      rw [separate x q (mem_of_lookup _ a)] at hit
+      cases hit
+    | some y =>
+      rw [b] at right
+      have eq := (static_from (mem_of_lookup _ a)).1.trans (static_from (mem_of_lookup _ b)).1.symm
+      subst y
+      exact Option.some.inj (left.symm.trans right)
 
 /-- A declaration either borrows a binding directly or uses the whole
 referent of another fixed binding. The latter includes copying its name. -/

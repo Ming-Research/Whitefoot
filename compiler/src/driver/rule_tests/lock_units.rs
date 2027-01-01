@@ -14,7 +14,7 @@ struct State {
   shelf: Array<ConcurrentHashMap<u64>, 2>;
 INVARIANT}
 
-fn filled(slot: &Option<u64>, count: u64) -> result: Bool reads(slot) {
+fn filled(slot: &Option<u64>, count: u64) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: found) => {
       return found^ == count;

@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.WritesFollow
 public import Whitefoot.StateProof.PlacesSeen
 public import Whitefoot.StateProof.WholeTyped
 public import Whitefoot.WriteBackStatements
+public import Whitefoot.RowActsStatements.WriteComposition
 
 /-!
 # What a state observes after a row's own write is typed (part L8, #2010)

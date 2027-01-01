@@ -2036,8 +2036,8 @@ void wf_cmap_key_set_release(wf_key_set *set) {
  * do; it then holds the whole map instead, and a wait caused by another
  * statement's key of the same hash ends with the hold's patience, which
  * holds the whole map too. A hold lives in its statement's frame, so one
- * statement may hold entries of several maps, and of several header
- * bindings, at once. A hold asked to hold the whole map holds it from the
+ * statement may hold entries of several maps of one state at once.
+ * A hold asked to hold the whole map holds it from the
  * start, and its keys' entries under it. */
 
 /* How a hold's added keys stand. */
@@ -2124,8 +2124,6 @@ void wf_cmap_hold_begin(wf_cmap_holding *hold, wf_cmap *map) {
     hold->wants = 0;
     hold->whole = 0;
     hold->held = 0;
-    hold->primary = NULL;
-    hold->first = 0;
     hold->read = 0;
 }
 

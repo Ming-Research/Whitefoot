@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.EffectEntries
 public import Whitefoot.OperandIntervals
 public import Whitefoot.SiteTypes
 public import Whitefoot.Prelude.Boundary
@@ -48,38 +49,6 @@ fields and carried clauses. It shares the expression reader with
 
 
 namespace Kernel
-
-/-! ## Effect rows -/
-
-/-- One entry of a declared effect row: whether it writes, the reference
-parameter its path is rooted at, whether the path selects below that
-parameter, and the steps it writes there [EFF-1]. -/
-structure EffectEntry where
-  writes : Bool
-  param : String
-  below : Bool
-  steps : List Tree := []
-
-/-- The declaration of a function of the source. -/
-def Source.fnDecl? (src : Source) (name : String) : Option Tree :=
-  src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
-
-/-- The entries of the effect row a function declaration writes [EFF-1]; an
-entry of another shape counts as a write below a parameter no argument
-names, and a declaration with no row as one such entry. -/
-def rowEntries (d : Tree) : List EffectEntry :=
-  let unknown : EffectEntry := { writes := true, param := "", below := true }
-  match d.kids.find? (·.prod == "effects") with
-  | none => [unknown]
-  | some es =>
-    (es.kids.filter (·.prod == "effect")).map fun e =>
-      match e.kids.find? (·.prod == "effect_path") with
-      | some ep =>
-        match ep.kids with
-        | .node "epbase" [.leaf x] :: rest =>
-          { writes := hasLeaf e.kids "writes", param := x.text, below := !rest.isEmpty, steps := rest }
-        | _ => unknown
-      | none => unknown
 
 /-! ## The symbolic code of a source -/
 
@@ -348,14 +317,17 @@ def quotientIndices (first second : List Nat) : Option (List Nat) := do
 open ObligationProblem in
 def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g : Stated)
     (families : List (Fact × RangeClause × String × Term)) : Option (State σ) := do
-  let us := (ps ++ [g]).flatMap Stated.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  let ps' ← ps.mapM (Stated.checkedValues σ m · [])
-  let g' ← g.checkedValues σ m []
-  let fs := t.facts ++ ps'.map premise
-  let E := envOf t (mappedTyped st t m us) (mappedMade m us) fs [] false g'
-  let (goal, more) ← (goalTr E false g').toOption
-  let p := E.problem fs [] g' goal more
+  let c ← prepareClauses st [] ps g
+  let fs := c.state.facts ++ c.prems.map premise
+  let env := fun shown => envOf c.state c.typed c.made fs [] shown c.goal
+  -- As `derivesValues` asks it: a clause one of whose ranges need not have a
+  -- value is read with that known. That each has one is its own question there.
+  let shown := match c.goal with
+    | .rel _ => false
+    | .range _ => (goalTr (env false) false c.goal).toOption.isNone
+  let E := env shown
+  let (goal, more) ← (goalTr E shown c.goal).toOption
+  let p := E.problem fs [] c.goal goal more
   let (base, schemas) := Der.St.init p .negated
   let opened := Der.openAll p base
   let first := opened.allLits
@@ -386,6 +358,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
       out := out.addFact given.id given.cond given.stated given.source given.route
   return out
 
+open ObligationProblem in
 /-- The state a question uses. Only the finite instances of the stored
 families selected by this question are presented to DER-1. -/
 def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (State σ) :=
@@ -395,8 +368,8 @@ def rowProblem {σ : StateSetting} (st : State σ) (o : Obligation) : Option (St
     let (ps, g) := match o with
       | .entails ps g => (ps, g)
       | .holds _ _ g _ | .routed _ _ g => ([], g)
-      | .defined _ _ t => ([], Stated.rel (.paired t t))
-      | .scopedDefined _ _ bs t => ([], Stated.range ⟨"", bs, [], [.paired t t]⟩)
+      | .defined _ _ t => ([], definedQuestion st [] t)
+      | .scopedDefined _ _ bs t => ([], definedQuestion st bs t)
     selectedFamilies base ps g fs
 
 def rowDerives {σ : StateSetting} (st : State σ) (o : Obligation) : Bool :=
@@ -523,14 +496,9 @@ def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
 `ObligationProblem.derivesStated` reads it. -/
 def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   open ObligationProblem in
-  let us := g.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    statedShapedB g &&
-    match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
-        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
-    | none => false
+  readable st [g] && (prepareClauses st [] [] g).any fun c =>
+    (problemOf c.state c.typed [] false c.goal (made := c.made)).any fun p =>
+      decide p.WellFormed && Der.basis Der.TheoryChoice.first p
 
 /-- The value a term names in a state, where it is a name. -/
 def valueNamed {σ : StateSetting} (st : State σ) : Term → Option String

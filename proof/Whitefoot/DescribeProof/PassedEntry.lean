@@ -103,7 +103,7 @@ theorem passed_entry {m : Machine SourcePt} (h : RunsAt w permits src env start 
     · rintro rfl
       exact .inl ⟨g, mem, point, name, lookup⟩
 
-private theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
+theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
     (xs.lookup x).isSome = xs.any (·.1 == x) := by
   induction xs with
   | nil => rfl

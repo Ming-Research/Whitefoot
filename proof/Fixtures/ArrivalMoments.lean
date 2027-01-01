@@ -1,6 +1,7 @@
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
-import Whitefoot.RowActsStatements
+import Whitefoot.DescribeStatements.StartedCalls
+import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The references and the store at the arrivals on the way to a machine's

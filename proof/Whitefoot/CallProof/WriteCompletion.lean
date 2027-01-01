@@ -251,6 +251,20 @@ theorem Completes.once {ms : Nat → Machine SourcePt} {p i t : Nat} (run : RunT
   cases Option.some.inj (look.symm.trans look')
   exact other done
 
+/-- The member that starts at `start` completes in turn `i`. A member that is
+a call has no region of its own, and no turn completes it. -/
+def MemberCompletes (c : Started SiteCode) (ms : Nat → Machine SourcePt) (start : SourcePt)
+    (y : StrandId) (i : Nat) : Prop :=
+  ∃ w, start.inside = some w ∧ c.code.hasMember w = true ∧ Completes c ms w y i
+
+theorem MemberCompletes.once {ms : Nat → Machine SourcePt} {p i t : Nat} {start : SourcePt}
+    (run : RunTo c env ms p) (first : MemberCompletes c ms start y i) (after : i < t) (le : t ≤ p) :
+    ¬ MemberCompletes c ms start y t := by
+  rintro ⟨w', at', _, again⟩
+  obtain ⟨w, at_, has, completes⟩ := first
+  cases Option.some.inj (at_.symm.trans at')
+  exact completes.once run has after le again
+
 /-- A control of the member's own row which goes on at `n` in the same turn. -/
 def GoesOn (ctl : Control SourcePt) (n : SourcePt) : Prop :=
   ctl = .goto n ∨ (∃ ends rel, ctl = .scopeExit ends rel n) ∨
@@ -280,14 +294,14 @@ theorem row_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand Sour
       · exact some_ silent
       · exact other left
     · cases ran.mode.symm.trans joining
-  obtain ⟨u, es, control, done⟩ :=
-    ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨stamp, windows, u, es, control, done⟩ :=
+    ReplaySteps.rowNextOfWith step look ran.owes ran.mode ran.frames ran.row
   have kept : (ms (i + 1)).strand? y = u.strand? y := by
     rw [done]
     rfl
   have id : x.id = y := ReplaySteps.foundId look
-  have before : (ReplaySteps.rowMachine (ms i) x.id store evs).strand? y = some x :=
-    (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) y).trans look
+  have before : ((ms i).afterStampedRow x.id store evs stamp).strand? y = some x :=
+    (StrandOrigins.strand?_same (ReplaySteps.stamped_strands _ _ _ _ _) y).trans look
   suffices now : ∃ X : Strand SourcePt, u.strand? y = some X ∧ X.mode = .run ∧
       X.frames = [{ f with point := n }] by
     obtain ⟨X, at_, mode, frames⟩ := now
@@ -320,12 +334,12 @@ theorem return_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand S
       cases one
     · rw [ran.frames] at one
       cases one
-  obtain ⟨u, es, control, done⟩ :=
-    ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨stamp, windows, u, es, control, done⟩ :=
+    ReplaySteps.rowNextOfWith step look ran.owes ran.mode ran.frames ran.row
   have kept : (ms (i + 1)).strand? y = u.strand? y := by
     rw [done]
     rfl
-  suffices now : u.strand? y = some { x with steps := x.steps + 1, frames := [f] } from
+  suffices now : u.strand? y = some { x with steps := x.steps + 1, windows, frames := [f] } from
     ⟨_, kept.trans now, .inl ⟨ran.mode, .inr ⟨f, rfl, resumes⟩⟩⟩
   have id : x.id = y := ReplaySteps.foundId look
   simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at control
@@ -337,7 +351,7 @@ theorem return_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand S
        refine FrameStep.strand?_setStrand_self _ (y := x) id
          ((StrandOrigins.strand?_same ?_ y).trans look)
        rw [writePairs_strands written, Machine.dropActivation_strands, Machine.emit_strands,
-         ReplaySteps.rowMachine_strands])
+         ReplaySteps.stamped_strands])
 
 #print axioms Completes.once
 #print axioms row_completes

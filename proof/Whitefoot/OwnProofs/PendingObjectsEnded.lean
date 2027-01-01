@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.ExitPending
 public import Whitefoot.OwnProofs.ExitScopeOwn
 public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # Part L4, block E (#1605): a queued release of an object's root follows its end of life
@@ -315,6 +316,7 @@ theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           have admitted := admitted_control reach.1 run res
           have post : Dead D (m.afterRow st.id store es).strands := by
             rw [Machine.afterRow_strands]

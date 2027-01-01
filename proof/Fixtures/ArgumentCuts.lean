@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
+import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.EntryReturnStatements
 import Whitefoot.WindowRecords
 
@@ -17,6 +18,25 @@ example (op : WinOp) (x : String) (i : Nat) (mem : (x, i) ∈ windowRefs op) :
   windowRef_written mem
 
 example : (windowRefs .splitOff)[1]? = some ("destination", 2) := by decide
+
+-- The write must belong to this operand. Even a whole write through
+-- another parameter cannot justify it.
+example (x : String) : ¬ ∃ r, (x, r) ∈ ([] : List (String × RowRegion)) ∧ r.atWindow := by
+  simp
+
+example (x other : String) (ne : x ≠ other) :
+    ¬ ∃ r, (x, r) ∈ [(other, ({ path := [] } : RowRegion))] ∧ r.atWindow := by
+  rintro ⟨r, mem, _⟩
+  exact ne (congrArg Prod.fst (List.mem_singleton.mp mem))
+
+example (x : String) :
+    ∃ r, (x, r) ∈ [(x, ({ path := [] } : RowRegion))] ∧ r.atWindow :=
+  ⟨_, List.mem_cons_self, rfl, rfl, Or.inl rfl⟩
+
+-- A saved alternative must be selected under this valuation.
+example (t : TableTarget) (v : SValuation) (memo : List (String × Option Held))
+    (off : t.target.selected v memo = false) : t.place v memo = none := by
+  simp [TableTarget.place, off]
 
 -- A measure-only declaration and an additional field beyond a saved
 -- prefix both lose the justification for reading the complete window.
@@ -90,5 +110,24 @@ example {m : Machine SourcePt} {xs : List (Machine SourcePt)} {f : Frame SourceP
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       WindowCuts body.row (st.applyAll before) info v a1 :=
   row.windowCuts lands.toStaticPremises hg call.traced name call.into call.state call.taken
+
+-- The measured path in #2249 supplies existence. Its version induction
+-- supplies ValuesAt for the selected function, with no live formal required.
+example {m : Machine SourcePt} {xs : List (Machine SourcePt)} {f : Frame SourcePt}
+    (h : StaticPremises w permits src env start received)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : (SPt.of f.point).fn = g.name)
+    (call : ArgumentsAt R src m xs s f q before info after st inputs a1 args)
+    (values : ValuesAt body.row (fun _ => False) (R.symbolic src) (R.derives src)
+      (SPt.of f.point) (R.reading src m xs s f) inputs)
+    (support : ActsSupport body.row f.readAct st before (R.reading src m xs s f) inputs) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ op, (R.setting src).rowOp info.callee = some op →
+      ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ z path,
+        t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (z, path) →
+        (contentValue (evalAll (R.setting src) v (st.applyAll before)) t.before).bind (·.at? path) =
+          ownedAt a1.store z :=
+  row.windows_agree h hg call.traced name call.into call.state call.taken values support
+
+#print axioms FnRow.windows_agree
 
 end ArgumentCuts

@@ -135,6 +135,9 @@ def groups : List Case := [
     [.decl { kind := .interface, name := "I", site := z, members := [{ name := "a", site := z, sig := {
       results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }, { name := "t", ty := tyP "unit" }],
       row := pureRow } }] }]),
+  ("interface I { fn a() -> r: unit pure repeatable; }",
+    [.decl { kind := .interface, name := "I", site := z,
+             members := [{ name := "a", site := z, sig := { results := unitR, row := pureRow, repeatable := true } }] }]),
   ("binding B: I { }", [bindingOf (here "I") []]),
   ("binding B: I { m = g; }", [bindingOf (here "I") [] [{ member := "m", fn := here "g", site := z }]]),
   ("binding B: p::q::I { doc \"d\"; }", [bindingOf (pathOf (.ident "p") ["q", "I"]) []]),
@@ -209,6 +212,7 @@ def functions : List Case := [
     [.decl (fnD { params := [{ name := "a", kind := "&", ty := tyN "T" }],
                   results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }],
                   row := [.lit "reads", .binder "a"] })]),
+  ("fn f() -> r: unit pure repeatable { }", [.decl (fnD { results := unitR, row := pureRow, repeatable := true })]),
   ("fn f() -> r: unit pure { doc \"d\"; }", [.decl (fnD { results := unitR, row := pureRow })]),
   ("fn f<T>(a: T, b: &T, c: &[T]) -> (r: T, s: p::T, t: unit) reads(a), writes(b.x), reads(b.V.y), writes(c[i]), " ++
     "reads(c[i..j].x) waits contract { } { }",
@@ -313,6 +317,7 @@ def exprs : List (String × ExprW) :=
    ("p::G::m()", .call (callOf (pathOf (.ident "p") ["G"]) (member := some "m"))),
    ("p::S()", .call (callOf (pathOf (.ident "p") ["S"]))),
    ("cvt::<u8>(a)", .call (callOf (here "cvt") [("", r "a")] [tyP "u8"])),
+   ("spawn f()", .call { (callOf (here "f")) with spawnSite := some z }),
    ("musttail f()", .call (callOf (here "f"))),
    ("ineg.wrap(a, 1_u8)", .call (callOf (here "ineg.wrap") [("", r "a"), ("", one)])),
    ("bnot(a)", .call (callOf (here "bnot") [("", r "a")]))] ++
@@ -326,6 +331,7 @@ def fnOf (body : String) (stmts : List StmtW) : Case :=
 #eval demand (wrong (exprs.map fun (s, e) => fnOf s!"let x = {s};" (expr e)))
 
 def bodies : List (String × List StmtW) := [
+  ("spawn f(); f();", [st (.call { (callOf (here "f")) with spawnSite := some z }), st (.call (callOf (here "f")))]),
   ("let x = propagate f();", [st (.letProp "x" (.call (callOf (here "f"))))]),
   ("let (x, y) = f(); let (x, y, w) = f();",
     [st (.letList ["x", "y"] (callOf (here "f"))), st (.letList ["x", "y", "w"] (callOf (here "f")))]),
@@ -389,13 +395,13 @@ def bodies : List (String × List StmtW) := [
 
 /-- Each text with the text of every form it leaves unread, in order. -/
 def unreads : List (String × List (ReadRecords.Form × String)) := [
-  ("f(); atomic a = &b { f(); } f();", [(.atomicStmt, "atomic a = &b { f(); }")]),
+  ("f(); atomic a = &b { f(); } f();", []),
   ("atomic a = &b, c = &d.e when a < c { } atomic a = &b { spawn f(); f(); }",
-    [(.atomicStmt, "atomic a = &b, c = &d.e when a < c { }"), (.atomicStmt, "atomic a = &b { spawn f(); f(); }")]),
-  ("let x = spawn p::f(a); if a { spawn f(); }", [(.spawnCall, "spawn p::f(a)"), (.spawnCall, "spawn f()")]),
+    []),
+  ("let x = spawn p::f(a); if a { spawn f(); }", []),
   ("let x = entry(a.b)^; f(entry(b));", [(.entryPlace, "entry(a.b)"), (.entryPlace, "entry(b)")]),
   ("f(entry(a.b^).c);", [(.entryPlace, "entry(a.b^)")]),
-  ("atomic a = &b, c = &d, e = &g { }", [(.atomicStmt, "atomic a = &b, c = &d, e = &g { }")]),
+  ("atomic a = &b, c = &d, e = &g { }", []),
   ("let x = f(a);", [])]
 
 def sliced (src : String) (s : Site) : String :=
@@ -406,9 +412,11 @@ def sliced (src : String) (s : Site) : String :=
   let got := (itemsOf src).flatMap (unreadIn file) |>.map fun u => (u.form, sliced src u.site)
   if got == expected && !(itemsOf src).isEmpty then none else some s!"{src}\n  leaves unread {reprStr got}")
 
-/-- The statements beside an unread one stay in the record. -/
+/-- The atomic block has its own scope and retains the order of all three calls. -/
 def besideAtomic : Bool := reads (fnOf "f(); atomic a = &b { g(); } h();" []).1 ==
-  [.decl (fnD { results := unitR, row := pureRow } [st (.call (callOf (here "f"))), st (.call (callOf (here "h")))])]
+  [.decl (fnD { results := unitR, row := pureRow } [
+    st (.call (callOf (here "f"))), st (.atomicS [⟨"a", z, place "b" z⟩] 0),
+    st (.call (callOf (here "g"))) [0], st (.call (callOf (here "h")))])]
 
 #guard besideAtomic
 

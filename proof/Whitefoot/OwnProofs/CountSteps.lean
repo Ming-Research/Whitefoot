@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.CountReturns
 public import Whitefoot.OwnProofs.Receivers
 public import Whitefoot.OwnProofs.RowTyped
 public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # Every machine of a run counts its handles
@@ -966,6 +967,7 @@ theorem step (keeps : R.RowsKeepHandlesAt m) (bare : ∀ u, R.PassesThrough m u 
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have res : R.result m st f = .ok store evs ctl := ran
           simp only [frames, ran] at hss
+          replace hss := reach.plain running frames hss
           obtain ⟨fn, j, b, node, T⟩ := row_taken keeps joins reach run count listed names running frames res
           have none_ := bare m ⟨reach.2.2.1, .refl _⟩ st.id st f store evs ctl running res
           have recording : (m.afterRow st.id store evs).record = true :=
@@ -1022,7 +1024,7 @@ theorem typed_start (checks : R.EntryChecks) :
         · cases outer
     | state o =>
       obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .shared) rfl
-      obtain ⟨j, _, eq', _, type⟩ := (mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)).2
+      obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)
       obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
       exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
     | _ => exact root.elim
@@ -1062,7 +1064,7 @@ theorem initial (checks : R.EntryChecks) (law : LawfulCells R.tc) (home : R.orde
         exact .inr (.inl ⟨_, _, rfl⟩)
     · exact .inr (.inr (Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)))
   · obtain ⟨i, x, _, get, rfl⟩ := Machine.start_walk_mem h
-    obtain ⟨_, _, _, _, walked⟩ := entry.objects i x get
+    obtain ⟨_, _, _, walked⟩ := entry.objects i x get
     rw [walked]
     exact ReleaseWalks.releaseWalk_bare none_
   · exact List.contains_iff_mem.mp (Machine.start_rootExists (EntryStart.mem_of_lookup root))
@@ -1072,7 +1074,7 @@ theorem initial (checks : R.EntryChecks) (law : LawfulCells R.tc) (home : R.orde
     simp [hands, part, mark, claimed, kids, awaited, Mode.begun, Machine.start, Machine.startAt]
   · obtain ⟨i, x, rfl, get, _, value⟩ := state h
     obtain rfl := Held.owned.inj value
-    obtain ⟨_, t, _, fits, walked⟩ := entry.objects i x get
+    obtain ⟨t, _, fits, walked⟩ := entry.objects i x get
     obtain ⟨i', x', eq, get', rfl⟩ := Machine.start_walk_mem (EntryStart.mem_of_lookup walk)
     obtain rfl : i = i' := (Prod.mk.inj eq).2
     obtain rfl := Option.some.inj (get.symm.trans get')
@@ -1174,9 +1176,10 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
   · exact ⟨[], .still objects store walks ended source, fun _ h => (nomatch h), fun a ha _ => by rwa [store]⟩
   · have fresh : sh.next ∉ m.store.acts := fun h => sh.fresh (here.inv.acts _ h) rfl
     have none_ : (args.flatMap fun x => x.2.handleList) = [] := List.flatMap_eq_nil_iff.mpr fun x hx => by
-      obtain ⟨y, eq⟩ := refs x hx
-      rw [eq]
-      rfl
+      have ref := (refs x hx).reference
+      cases eq : x.2 with
+      | owned => rw [eq] at ref; cases ref
+      | ref | range => rfl
     have kept : ∀ y ∈ m'.strands, ∀ c ∈ y.frames, ∃ z ∈ m.strands, ∃ g ∈ z.frames, g.act = c.act := by
       intro y hy c hc
       rcases sh.mem hy with rfl | ⟨before, _⟩

@@ -11,9 +11,11 @@ was written before the readings.
 seconds the merges rebuild, and 1.5% to 3.5% when merges that landed together
 are counted as one build. Moving out just the declarations that changed saves
 2.6% to 3.4%. One file for every declaration, which nobody would keep, saves
-5.5% to 9.6% with the other imports as they are. The files are not split. Nor
-are ten other widely imported files, each of which would save at most 2.2%
-that way.
+5.5% to 9.6% with the other imports as they are. The files were not split for
+this. Nor were ten other widely imported files, each of which would save at most
+2.2% that way. One part of `OwnProofs/Interface` was moved out later, with the
+division of the slow files on the longest chain of imports:
+[lean-import-chains.md](lean-import-chains.md#what-the-division-changed).
 
 ## Method
 

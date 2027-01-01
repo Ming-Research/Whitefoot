@@ -657,6 +657,11 @@ fn lower_nominals(
                 CheckedNominalKind::Opaque => IrNominalKind::Opaque,
             };
             Ok(IrNominal {
+                display: data
+                    .nominal_displays
+                    .get(source.0 as usize)
+                    .cloned()
+                    .flatten(),
                 name: nominal.name.clone(),
                 link_name,
                 stable: data

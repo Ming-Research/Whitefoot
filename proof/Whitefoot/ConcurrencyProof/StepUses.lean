@@ -494,23 +494,29 @@ def Ending (c : C) (m : Machine P) (x : Strand P) : Prop :=
   (∃ p walk rest, x.pending = .release p walk :: rest) ∨
     ∃ f callers store evs ctl, Ran c m x f callers store evs ctl ∧ ctl.ends = true
 
+/-- The events `before` contain each read of `prior`. A row's stamp marks only
+its consumptions, so its reads are events as they are. -/
+def ReadsIn (before : List EvKind) (prior : List Access) : Prop :=
+  ∀ q, ReadIn prior q → .access { kind := .read, place := q } ∈ before
+
 /-- What an event of a step of the strand of record `x` at `m` comes from,
 `before` being the step's events before it. `known` holds of the objects that
-have a record after the step. -/
+have a record after the step. The event of a row's access can carry a mark the
+access in the row does not (`Access.deferred`). -/
 inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (before : List EvKind) :
     EvKind → Prop
   | idle {k : EvKind} (h : Idle k) (state : ∀ a, k = .access a → ∀ o, a.place.root = .state o →
       o ∈ x.reach.writeHolding ∨ ∃ i rest, x.pending = .endOfLife i (some a.place) :: rest)
       (join : ∀ i, k = .join i → x.pending = [] ∧ x.mode.joins i = true) : Src c m x known before k
-  | row {f callers store evs ctl prior a rest} (ran : Ran c m x f callers store evs ctl)
-      (split : RowEvent.accesses evs = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
+  | row {f callers store evs ctl prior a rest} (deferred : List Root) (ran : Ran c m x f callers store evs ctl)
+      (split : RowEvent.accesses evs = prior ++ { a with deferred } :: rest) (seen : ReadsIn before prior) :
       Src c m x known before (.access a)
   | share {f callers store evs o dest next} (ran : Ran c m x f callers store evs (.share o dest next))
-      (counted : HeldLive.Counted m o) (seen : ∀ b ∈ RowEvent.accesses evs, .access b ∈ before) :
+      (counted : HeldLive.Counted m o) (seen : ReadsIn before (RowEvent.accesses evs)) :
       Src c m x known before (.share o)
   | begin {f callers store evs t o h next} (ran : Ran c m x f callers store evs (.atomicBegin t h next))
       (named : o ∈ h.held t)
-      (seen : ∀ b ∈ RowEvent.accesses evs, .access b ∈ before) : Src c m x known before (.atomicBegin o)
+      (seen : ReadsIn before (RowEvent.accesses evs)) : Src c m x known before (.atomicBegin o)
   | create {o : ObjId} {f callers store evs kind walk value dest next} (fresh : m.obj? o = none) (there : known o)
       (ran : Ran c m x f callers store evs (.create kind walk value dest next)) : Src c m x known before (.create o)
   | made {o : ObjId} {f callers store evs walk value dest next} (kind : ObjKind) (after : .create o ∈ before)
@@ -525,7 +531,7 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
   | test {o h seen next reads prior a rest} (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
       (all : h.words[seen.length]? = none)
       (tested : evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads))
-      (split : reads = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
+      (split : reads = prior ++ a :: rest) (seen : ReadsIn before prior) :
       Src c m x known before (.access a)
   | complete {o : ObjId} {f callers store evs next} (held : o ∈ x.holding)
       (ran : Ran c m x f callers store evs (.atomicEnd next)) : Src c m x known before (.atomicEnd o)
@@ -650,13 +656,16 @@ theorem At.idle {before : List EvKind} {k : EvKind} (h : Kept x.reach.writeHoldi
 theorem idlePath (h : Adds (Kept x.reach.writeHolding) m n) : Path (At c m x known) m n :=
   pathOfAdds h fun _ _ _ hk => .idle hk
 
-theorem row_clean (evs : List RowEvent) : Clean (evs.map RowEvent.toEvKind) := by
+theorem row_clean (w : WindowStamp) (evs : List RowEvent) : Clean (w.kinds evs) := by
   intro o mem
-  obtain ⟨ev, _, eq⟩ := List.mem_map.mp mem
-  cases ev <;> cases eq
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨ev, _, eq⟩ := List.mem_map.mp mem
+    cases ev <;> cases eq
+  · obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
+    cases eq
 
-theorem row_seen {evs : List RowEvent} {a : Access} (mem : a ∈ RowEvent.accesses evs) :
-    EvKind.access a ∈ evs.map RowEvent.toEvKind := by
+theorem kind_seen (w : WindowStamp) {evs : List RowEvent} {a : Access} (mem : a ∈ RowEvent.accesses evs) :
+    EvKind.access (w.access a) ∈ evs.map w.kind := by
   unfold RowEvent.accesses at mem
   obtain ⟨ev, hev, eq⟩ := List.mem_filterMap.mp mem
   cases ev with
@@ -666,26 +675,54 @@ theorem row_seen {evs : List RowEvent} {a : Access} (mem : a ∈ RowEvent.access
     exact List.mem_map.mpr ⟨_, hev, rfl⟩
   | refBind => cases eq
 
+theorem row_seen (w : WindowStamp) {evs : List RowEvent} {a : Access} (mem : a ∈ RowEvent.accesses evs) :
+    EvKind.access (w.access a) ∈ w.kinds evs := List.mem_append_left _ (kind_seen w mem)
+
 /-- The events of a row, by its accesses. -/
-theorem row_events {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {ctl : Control P} (ran : Ran c m x f callers store evs ctl) {pre post : List EvKind} {k : EvKind}
-    (split : evs.map RowEvent.toEvKind = pre ++ k :: post) : At c m x known pre k := by
-  have clean : Clean pre := fun o mem => row_clean evs o (by rw [split]; exact List.mem_append_left _ mem)
-  obtain ⟨l₁, l₂, parts, rfl, tail⟩ := List.map_eq_append_iff.mp split
-  obtain ⟨ev, l₃, rfl, rfl, _⟩ := List.map_eq_cons_iff.mp tail
-  cases ev with
-  | access a v =>
-    refine ⟨.row ran (prior := RowEvent.accesses l₁) (a := a) (rest := RowEvent.accesses l₃) ?_
-      (fun b hb => row_seen hb), .inr (.inl clean)⟩
-    rw [parts]
-    simp [RowEvent.accesses]
-  | refBind r ts sup => exact .idle (.plain fun _ => rfl)
+theorem row_events (w : WindowStamp) {f : Frame P} {callers : List (Frame P)} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (ran : Ran c m x f callers store evs ctl)
+    {pre post : List EvKind} {k : EvKind} (split : w.kinds evs = pre ++ k :: post) : At c m x known pre k := by
+  have clean : Clean pre := fun o mem => row_clean w evs o (by rw [split]; exact List.mem_append_left _ mem)
+  have window : k ∈ w.boundary.toList.map EvKind.window → At c m x known pre k := by
+    intro mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    exact .idle (.plain fun _ => rfl)
+  rcases List.append_eq_append_iff.mp split with ⟨mid, _, right⟩ | ⟨mid, left, right⟩
+  · refine window ?_
+    have mem : k ∈ mid ++ k :: post := List.mem_append_right _ List.mem_cons_self
+    rw [← right] at mem
+    exact mem
+  cases mid with
+  | nil =>
+    refine window ?_
+    have mem : k ∈ k :: post := List.mem_cons_self
+    rw [right] at mem
+    exact mem
+  | cons d mid =>
+    obtain ⟨rfl, _⟩ := List.cons.inj right
+    obtain ⟨l₁, l₂, parts, rfl, tail⟩ := List.map_eq_append_iff.mp left
+    obtain ⟨ev, l₃, rfl, rfl, _⟩ := List.map_eq_cons_iff.mp tail
+    cases ev with
+    | access a v =>
+      refine ⟨.row (a := w.access a) a.deferred ran (prior := RowEvent.accesses l₁)
+        (rest := RowEvent.accesses l₃) ?_ (fun _ hb => kind_seen w hb), .inr (.inl clean)⟩
+      show RowEvent.accesses evs = RowEvent.accesses l₁ ++ a :: RowEvent.accesses l₃
+      rw [parts]
+      simp [RowEvent.accesses]
+    | refBind r ts sup => exact .idle (.plain fun _ => rfl)
 
 /-- The machine a row leaves, before its control. -/
 theorem row_lists (recs : m.record = true) (y : StrandId) (store : Store) (evs : List RowEvent)
     (accs : List Access) :
     Lists m ((({ m with store } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims accs)
       (evs.map RowEvent.toEvKind) := by
+  refine Lists.same (Lists.same (m := { m with store }) (Lists.emit _ y _ recs) rfl) ?_
+  exact PlaceFrame.trace_note _ _
+
+/-- The same of a row whose events a stamp marks. -/
+theorem stamped_lists (recs : m.record = true) (y : StrandId) (store : Store) (evs : List RowEvent)
+    (w : WindowStamp) : Lists m (m.afterStampedRow y store evs w) (w.kinds evs) := by
+  rw [Machine.afterStampedRow_eq]
   refine Lists.same (Lists.same (m := { m with store }) (Lists.emit _ y _ recs) rfl) ?_
   exact PlaceFrame.trace_note _ _
 
@@ -747,23 +784,20 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
   · cases raw
   rename_i store evs ctl row
   have ran : Ran c m x f callers store evs ctl := ⟨owes, mode, frames, row⟩
-  dsimp only at raw
-  have lists := row_lists recs x.id store evs (RowEvent.accesses evs)
-  have rec' : ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-      (RowEvent.accesses evs)).record = true := by
-    rw [Machine.noteClaims_record, Machine.emit_record]
+  obtain ⟨stamp, windows, raw⟩ := Machine.stamped raw
+  have lists := stamped_lists recs x.id store evs stamp
+  have rec' : (m.afterStampedRow x.id store evs stamp).record = true := by
+    rw [Machine.afterStampedRow_eq, Machine.noteClaims_record, Machine.emit_record]
     exact recs
-  have handles : ∀ o, (((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-      (RowEvent.accesses evs)).obj? o).map Obj.handles = (m.obj? o).map Obj.handles := fun o => by
-    rw [HeldLive.handles_noteClaims, HeldLive.obj?_emit]
+  have handles : ∀ o, ((m.afterStampedRow x.id store evs stamp).obj? o).map Obj.handles =
+      (m.obj? o).map Obj.handles := fun o => by
+    rw [Machine.afterStampedRow_eq, HeldLive.handles_noteClaims, HeldLive.obj?_emit]
     rfl
-  have counts : ∀ o, (((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-      (RowEvent.accesses evs)).counts o) = m.counts o := fun o => by
-    rw [Strands.noteClaims_counts, StepWalk.counts_emit]
+  have counts : ∀ o, (m.afterStampedRow x.id store evs stamp).counts o = m.counts o := fun o => by
+    rw [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]
     rfl
   revert raw
-  generalize (({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-    (RowEvent.accesses evs) = u at lists rec' handles counts
+  generalize m.afterStampedRow x.id store evs stamp = u at lists rec' handles counts
   intro raw
   by_cases creates : ∃ kind walk value dest next, ctl = .create kind walk value dest next
   · obtain ⟨kind, walk, value, dest, next, rfl⟩ := creates
@@ -787,11 +821,11 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       | [], right =>
         simp only [List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact ⟨.create absent there ran, .inr (.inl (by simpa using row_clean evs))⟩
+        exact ⟨.create absent there ran, .inr (.inl (by simpa using row_clean stamp evs))⟩
       | [d], right =>
         simp only [List.cons_append, List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, rfl, _⟩ := right
-        exact ⟨.made kind (by simp) ⟨_, rfl⟩ ran, .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
+        exact ⟨.made kind (by simp) ⟨_, rfl⟩ ran, .inr (.inr ⟨_, kind, _, rfl, row_clean stamp evs, rfl⟩)⟩
       | d :: d' :: mid, right =>
         simp at right
     · cases mid with
@@ -799,20 +833,20 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
         simp only [List.append_nil] at left
         simp only [List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact ⟨.create absent there ran, .inr (.inl (left ▸ row_clean evs))⟩
+        exact ⟨.create absent there ran, .inr (.inl (left ▸ row_clean stamp evs))⟩
       | cons d mid =>
         simp only [List.cons_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact row_events ran left
+        exact row_events stamp ran left
   · have adds := controls (fun kind walk value dest next e => creates ⟨kind, walk, value, dest, next, e⟩) raw
-    refine lists.after adds (fun pre k post split => row_events ran split) fun before k all hk => ?_
-    have clean : Clean (evs.map RowEvent.toEvKind ++ before) := by
+    refine lists.after adds (fun pre k post split => row_events stamp ran split) fun before k all hk => ?_
+    have clean : Clean (stamp.kinds evs ++ before) := by
       intro o mem
       rcases List.mem_append.mp mem with mem | mem
-      · exact row_clean evs o mem
+      · exact row_clean stamp evs o mem
       · exact (all _ mem).not_create o rfl
-    have seen : ∀ a ∈ RowEvent.accesses evs, EvKind.access a ∈ evs.map RowEvent.toEvKind ++ before :=
-      fun a ha => List.mem_append_left _ (row_seen ha)
+    have seen : ReadsIn (stamp.kinds evs ++ before) (RowEvent.accesses evs) :=
+      fun _ ha => List.mem_append_left _ (row_seen stamp ha)
     refine ⟨?_, .inr (.inl clean)⟩
     rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨t, h, next, rfl, o, named, rfl⟩ | ⟨o, held, next, rfl, rfl⟩ |
       ⟨ends, o, there, rfl | rfl⟩
@@ -981,7 +1015,7 @@ theorem atomicPath {es : List Effect} {st : Strand P} {o : ObjId} {h : Atomic} {
         · obtain ⟨l₁, l₂, eq, rfl, tail⟩ := List.map_eq_append_iff.mp parts
           obtain ⟨a, l₃, rfl, rfl, _⟩ := List.map_eq_cons_iff.mp tail
           exact .test owes mode all tested eq fun b hb =>
-            List.mem_append_right _ (List.mem_map.mpr ⟨b, hb, rfl⟩)
+            List.mem_append_right _ (List.mem_map.mpr ⟨_, hb, rfl⟩)
         · cases mid with
           | nil =>
             obtain ⟨a, l₃, eq, rfl, _⟩ := List.map_eq_cons_iff.mp parts.symm

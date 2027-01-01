@@ -330,17 +330,12 @@ theorem readCall_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "call") :
   obtain ⟨c, hc, ok⟩ := readCallee_ok (w := w) h false hk
   have targs := targsOf_ok (w := w) h
   have args := readArguments_ok (w := w) h
-  have start : Fine w.file (if writes n "spawn" then
-      { unread := [{ site := nodeSpan w.file n, form := .spawnCall }] } else {} : Met) := by
-    split
-    · exact fine_report (by exact trivial)
-    · exact fine_empty _
   obtain ⟨plain, grouped, member, dom⟩ := ok.parts.call
   unfold readCall
   dsimp only
   rw [hc, hk]
   dsimp only
-  refine ⟨_, rfl, (((start.append ok.fine).append targs.fine).append (fine_roots _ _)).append args.1, ?_, fun r hr => ?_⟩
+  refine ⟨_, rfl, ((ok.fine.append targs.fine).append (fine_roots _ _)).append args.1, ?_, fun r hr => ?_⟩
   · constructor
     · dsimp only
       cases hp : c.parts.pack with
@@ -363,8 +358,7 @@ theorem readCall_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "call") :
   · obtain ⟨hr, _⟩ := within_append.mp hr
     obtain ⟨hr, _⟩ := within_append.mp hr
     obtain ⟨hr, ht⟩ := within_append.mp hr
-    obtain ⟨_, hc'⟩ := within_append.mp hr
-    obtain ⟨look, bare⟩ := ok.covers r hc'
+    obtain ⟨look, bare⟩ := ok.covers r hr
     constructor
     · dsimp only
       rw [role_group, role_function]

@@ -372,7 +372,7 @@ theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel
         rootless
     have stood := begun.stood
     rw [one_row kind one (no_tail gives fn) call object (no_instance gives name none), row.scope, row.fuels] at stood ⊢
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
       (fun borrow => absurd value borrow) ?_
     intro w b out acc along _ stood says
     refine h.does row (.inl rfl) edges (by

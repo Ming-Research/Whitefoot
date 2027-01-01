@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.Forms.Carrying
 public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.DescribeProof.Forms.Simple
-public import Whitefoot.RowActsStatements
 
 /-!
 # A row that went on by an edge took it (part L8, #2025)
@@ -204,7 +203,7 @@ theorem going_leaves (reads : ReadsTrace (R.setting src) (R.history src)) (recor
 to the point it goes to, for the moment `v` that the row's trace and store give
 with the consumptions its strand owes. -/
 theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
-    (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    (bare : m.unrecorded = m) (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.started src entryStart received) env m s = some m1)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
@@ -226,7 +225,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     intro x mem
     rw [← eq]
     exact (mem_gone.1 mem).2
-  obtain ⟨st2, _, found', _, _, _, beside⟩ := end_step recording ready running plain row step going
+  obtain ⟨st2, _, found', _, _, _, beside⟩ := end_step recording bare ready running plain row step going
   obtain rfl := Option.some.inj (found'.symm.trans found)
   have left := going.left
   unfold Reader.EdgeTakenBy
@@ -309,7 +308,7 @@ theorem owed_next {r : StrandReach} {names : List String} {rel : List (Place × 
 /-- The row went on by an edge, whose acts were taken: what
 `GroupTakesEdges.goes` asks of the step. -/
 theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
-    (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    (bare : m.unrecorded = m) (ready : Ready m s f) (running : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     (own_ : f.readAct = f.act)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.started src entryStart received) env m s = some m1)
@@ -327,14 +326,14 @@ theorem went_taken (reads : ReadsTrace (R.setting src) (R.history src)) (recordi
       let gone := names.map (Root.binding f.act)
       R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
     | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
-  obtain ⟨st2, g', found', on', dst, same, _⟩ := end_step recording ready running plain row step going
+  obtain ⟨st2, g', found', on', dst, same, _⟩ := end_step recording bare ready running plain row step going
   obtain rfl : st1 = st2 := Option.some.inj (found.symm.trans found')
   obtain rfl : g = g' := Option.some.inj (on.symm.trans on')
   have near : g.readAct = f.readAct := by
     unfold Frame.readAct
     rw [dst, same]
     exact near
-  have taken := going_taken reads recording ready running plain row step fn_ edge_ noCall noExit noState
+  have taken := going_taken reads recording bare ready running plain row step fn_ edge_ noCall noExit noState
     started going rfl closes dst same near found
   rcases going.leads with ⟨rfl | rfl, none_⟩ | ⟨rel, rfl⟩
   · obtain ⟨_, _, _, _, _, _, store, trace⟩ := goto_step ready running row step

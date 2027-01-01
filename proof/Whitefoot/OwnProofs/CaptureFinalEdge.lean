@@ -22,11 +22,11 @@ private theorem final_stacks {c : C} {env : Env}
   rcases endsOnlyByItsSource C P c env m n src step live ended with
     rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
   · exact HeldLive.terminateStrands step
-  obtain ⟨u, e, control, eq⟩ :=
-    ReplaySteps.rowNextOf (show stepBy c env m s = some n from step) look pending mode frames exec
+  obtain ⟨stamp, windows, u, e, control, eq⟩ :=
+    ReplaySteps.rowNextOfWith (show stepBy c env m s = some n from step) look pending mode frames exec
   rw [eq]
   show u.strands = m.strands
-  refine Eq.trans ?_ (ReplaySteps.rowMachine_strands m st.id store evs)
+  refine Eq.trans ?_ (ReplaySteps.stamped_strands m st.id store evs stamp)
   rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
   · have empty : st.id = [] := (ReplaySteps.foundId look).trans root
     rw [empty]

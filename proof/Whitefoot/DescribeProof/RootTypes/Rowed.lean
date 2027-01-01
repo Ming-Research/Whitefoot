@@ -300,11 +300,12 @@ theorem mk_at {established : List String} {k p : Nat} {passed : List Passed} {ac
   cases eq
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- A part move's first row goes on at its second, which has its slots. -/
+/-- A part move's first row goes on at its second, which has its slots and is no
+statement's first row. -/
 theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
     (stays : leavingSlots prm src f pt.pos pt.phase = false) (some_ : slotsAt prm src f pt.pos pt.phase ≠ []) :
     e.passed = [] ∧ e.dst.pos = pt.pos ∧
-      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase := by
+      slotsAt prm src f pt.pos e.dst.phase = slotsAt prm src f pt.pos pt.phase ∧ e.dst.phase ≠ 0 := by
   unfold symEdgesOf at he
   cases hs : stmtAt f.body pt.pos with
   | none =>
@@ -348,7 +349,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
           split at he
           · obtain ⟨here, phase, passed, _⟩ := mk_at hs he
             rw [phase]
-            refine ⟨passed, here, ?_⟩
+            refine ⟨passed, here, ?_, by omega⟩
             rw [stage_slots hs stage', stage_held hs stage', elem, Option.bind_some, moves]
           · cases he
     | none =>
@@ -377,7 +378,7 @@ theorem slots_carried {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src f pt)
         split at he
         · cases List.mem_singleton.1 he
           have second := second_unstaged prm src f s0
-          refine ⟨rfl, rfl, ?_⟩
+          refine ⟨rfl, rfl, ?_, show afterPartMove ≠ 0 by decide⟩
           show slotsAt prm src f pt.pos afterPartMove = _
           rw [slots_second ((unstaged_leaving hs second).trans rfl), unstaged_held hs second, moves]
         · cases he

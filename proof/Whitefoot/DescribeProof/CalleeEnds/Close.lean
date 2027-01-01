@@ -137,7 +137,9 @@ theorem close_transfer {R : Reader} {src : SourceProgram} (laws : StateLaws (R.s
     (closing : t.closes = true) (e : Ensures) (he : e ∈ Prelude.closedInvariants (R.setting src) ty) :
     ExitHolds (R.setting src).toRelSetting
       (returnFrame (R.setting src) params result a1.store a2.store a2.history)
-      info.contract.result (e.atResult info.contract.result) := by
+      info.contract.result (returnClause (R.setting src) info.contract
+        (returnFrame (R.setting src) params result a1.store a2.store a2.history)
+        (e.atResult info.contract.result)) := by
   have promised := contract.trans decl.contract
   have name : info.contract.result = sig.contract.result := by
     have same := congrArg Contract.result promised
@@ -162,16 +164,35 @@ theorem close_transfer {R : Reader} {src : SourceProgram} (laws : StateLaws (R.s
     List.mem_append_left _ (List.mem_map.2 ⟨e, listed, rfl⟩)
   have over := close_scope (decl.closeFormed closing) info.contract.result he
   let r : RootEntry (R.setting src).toRelSetting := ⟨sig.contract.result, root, .owned w, ty⟩
-  have like := close_like (a := r) (b := result) (h := hist) (j := a2.history)
+  let frame := returnFrame (R.setting src) params result a1.store a2.store a2.history
+  obtain ⟨past, revalidated⟩ := countHistory_exists laws info.contract frame
+  have like := close_like (a := r) (b := result) (h := hist) (j := past)
     name.symm named.1 value.symm (named.2.trans (resultTy.trans decl.result.1)).symm free first last
-  refine exitHolds_like like (.inl rfl) _ (fun _ => over_names _ over) ?_ ?_
-  · intro x through
+  have direct : ∀ x, ¬ StatedThrough x (e.atResult info.contract.result).1 := by
+    intro x through
     obtain ⟨ne, ⟨u, hu, _⟩, _⟩ := read_parameter laws (fun y t k hk => (reads.constants y t k hk).1)
       shape outside mem x through
     have isConst := Or.resolve_left (over_names _ over (through_name _ through)) ne
     rw [constants x u hu] at isConst
     cases isConst
-  · rw [name]
-    exact closed e he
+  have held := exitHolds_like like (.inl rfl) _ (fun _ => over_names _ over)
+    (fun x through => absurd through (direct x)) (by rw [name]; exact closed e he)
+  -- The clause reads through no argument, so it reads none of their lengths.
+  have clauses := shape.clauses
+  simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at clauses
+  have rooted := return_rooted laws (fun y t k hk => (reads.constants y t k hk).1) shape mem
+  have means := ReadMapProof.counted_holds laws
+    (ReadMapProof.shaped_atResult laws info.contract.result (clauses.1 e listed))
+    (ReadMapProof.countsRead_contract revalidated) (fun u hu => Or.inl (by
+      cases sel : u.selection with
+      | none => rfl
+      | some _ => exact absurd (uses_through _ rooted u hu (by rw [sel]; rfl)) (direct _)))
+  generalize e.atResult info.contract.result = clause at held means ⊢
+  obtain ⟨s, tag⟩ := clause
+  cases tag with
+  | none => exact means.2 held
+  | some v =>
+    intro chosen
+    exact means.2 (held ((ExitProof.isV_history (f := frame) past _ _).trans chosen))
 
 end Kernel.DescribeProof.CalleeEnds

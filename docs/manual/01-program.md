@@ -269,7 +269,7 @@ fn keep(not: u8) -> result: u8 pure {
 保留字表，由门禁对着编译器和规范核对：
 
 ```text
-grammar: alias apart atomic band binding bnot bor break bxor const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
+grammar: alias apart atomic band binding bnot bor break bxor const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads repeatable requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
 operations: band bnot bor bxor cvt fabs fceil fcopysign feq ffloor fge fgt finf fle flt fmax fmin fnan fne fneg frem froundeven ftrunc iabs iand ibswap iclz ictz imax imin imulhi ineg inot ior ipopcount irotl irotr ishl ishr ixor reinterpret
 modes: checked defined nearest sat strict wrap
 ```

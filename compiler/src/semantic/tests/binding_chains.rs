@@ -188,8 +188,9 @@ fn holding(depth: usize) -> String {
 /// with the paths through it; and objects over two chains have two names.
 #[test]
 fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
-    let [short, long] = [8, 16].map(|depth| {
-        with_semantics(holding(depth).as_bytes(), |outcome| {
+    let [(short, few), (long, many)] = [8, 16].map(|depth| {
+        instance_work::take();
+        let bytes = with_semantics(holding(depth).as_bytes(), |outcome| {
             let SemanticOutcome::Complete(checked) = outcome else {
                 panic!("the program checks: {outcome:?}");
             };
@@ -211,11 +212,16 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
                 panic!("one target");
             };
             target.ledger_state.len()
-        })
+        });
+        (bytes, instance_work::take().diagnostic)
     });
     assert!(
         short > 0 && 2 * long <= 5 * short,
         "{short} bytes at 8 levels, {long} at 16"
+    );
+    assert!(
+        few > 0 && 2 * many <= 5 * few,
+        "{few} types displayed at 8 levels, {many} at 16"
     );
 }
 
@@ -304,4 +310,369 @@ fn a_generic_function_s_object_over_a_chain_has_the_name_its_caller_gives_it() {
         2 * long <= 5 * short,
         "{short} bytes at 8 levels, {long} at 16"
     );
+}
+
+#[test]
+fn repeated_type_arguments_share_identity_work() {
+    let counts = [5, 10].map(|depth| {
+        let mut source = String::from("struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\n");
+        for level in 0..depth {
+            let _ = writeln!(source, "fn level{level}<T: drop>() -> result: u8 pure {{\n  return level{}::<Pair<T, T>>();\n}}\n", level + 1);
+        }
+        let _ = writeln!(source, "fn level{depth}<T: drop>() -> result: u8 pure {{\n  return 7_u8;\n}}\n");
+        source.push_str("fn main() -> status: std::process::ExitStatus pure {\n  let value = level0::<u8>();\n  return std::process::exit_status(code: value);\n}\n");
+        instance_work::take();
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("the chain checks: {outcome:?}");
+            };
+            let names: Vec<_> = checked.data.executable_functions()
+                .filter(|f| f.name.starts_with("level"))
+                .map(|f| f.symbol.clone()).collect();
+            assert_eq!(names.len(), depth + 1, "{names:?}");
+        });
+        instance_work::take()
+    });
+    let [short, long] = counts;
+    for (before, after) in [
+        (short.identity_bytes, long.identity_bytes),
+        (short.concrete, long.concrete),
+        (short.ordered, long.ordered),
+        (short.written, long.written),
+    ] {
+        assert!(before > 0 && after > 0 && after <= 3 * before, "{counts:?}");
+    }
+}
+
+#[test]
+fn accepted_frozen_content_needs_no_diagnostic_path() {
+    let source = b"struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\nfn keep<T: drop>(data: Frozen<Pair<T, T>>) -> result: Frozen<Pair<T, T>> pure {\n  return move data;\n}\n";
+    instance_work::take();
+    super::assert_accepts(source);
+    let work = instance_work::take();
+    assert!(work.frozen_visits > 0 && work.path_bytes == 0, "{work:?}");
+}
+
+#[test]
+fn repeated_nominal_symbols_follow_the_ordered_leaves() {
+    let terminal = |seeds: &[&str], extra: &str| {
+        let mut source = format!("{extra}struct Pair<A: drop, B: drop> {{\n}}\n\n");
+        for level in 0..6 {
+            let _ = writeln!(
+                source,
+                "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n",
+                level + 1
+            );
+        }
+        source.push_str("fn step6<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n");
+        for (index, seed) in seeds.iter().enumerate() {
+            let _ = writeln!(source, "  let value{index} = step0::<{seed}>();");
+        }
+        source.push_str("  return std::process::exit_status(code: value0);\n}\n");
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("ordered arguments check: {outcome:?}");
+            };
+            checked
+                .data
+                .executable_functions()
+                .filter(|f| f.name == "step6")
+                .map(|f| f.symbol.clone())
+                .collect::<HashSet<_>>()
+        })
+    };
+    let a = "Pair<u8, u16>";
+    let b = "Pair<u16, u8>";
+    let first = terminal(&[a], "");
+    let second = terminal(&[b], "");
+    assert_eq!((first.len(), second.len()), (1, 1));
+    assert!(first.is_disjoint(&second));
+    let expected = first.union(&second).cloned().collect::<HashSet<_>>();
+    assert_eq!(terminal(&[b, a, b], "struct Extra {\n}\n\n"), expected);
+}
+
+fn tree(n: usize, wide: usize) -> String {
+    if n == 1 {
+        return if wide == 0 { "u8" } else { "u16" }.to_owned();
+    }
+    let left = tree(n / 2, wide.min(n / 2));
+    let right = tree(n - n / 2, wide.saturating_sub(n / 2));
+    format!("Pair<{left}, {right}>")
+}
+
+/// Each internal Pair adds eight punctuation/name bytes to its two children.
+/// The argument of Box straddles the byte limit by changing one leaf.
+#[test]
+fn type_argument_descriptions_start_after_one_thousand_bytes() {
+    let refusal = |wide| {
+        let ty = tree(100, wide);
+        assert_eq!(ty.len(), 992 + wide);
+        let source = format!(
+            "struct Pair<A: copy, B: copy> {{\n  left: A;\n  right: B;\n}}\n\nfn need(one: u8) -> result: u8 pure {{\n  return one;\n}}\n\nfn bad(one: Box<{ty}>) -> result: u8 pure {{\n  return need(one: move one);\n}}\n"
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(&outcome, SemanticOutcome::SourceIssue { .. }));
+            let text = format!("{outcome:?}");
+            if wide == 8 {
+                assert!(text.contains(&format!("Box<{ty}>")), "{text}");
+                return String::new();
+            }
+            let (_, rest) = text
+                .split_once("Box<‹arguments too long to write out, digest ")
+                .expect("outer Box is described");
+            rest.split_once("›>").unwrap().0.to_owned()
+        })
+    };
+    refusal(8);
+    let first = refusal(9);
+    assert_eq!(first.len(), 16);
+    assert_eq!(first, refusal(9));
+    assert_ne!(first, refusal(10));
+}
+
+/// The bounded spelling of an interface argument contributes its UTF-8
+/// bytes to the containing type. Measure it from the original ledger.
+#[test]
+fn lock_ledger_counts_an_already_described_function_once() {
+    let state = |source: &str| {
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::Complete(checked) = outcome else {
+                panic!("state checks: {outcome:?}");
+            };
+            checked
+                .data
+                .functions
+                .iter()
+                .find(|f| f.name == "hold")
+                .unwrap()
+                .body
+                .iter()
+                .flatten()
+                .find_map(|statement| match statement {
+                    CheckedStatement::Atomic { targets, .. } => {
+                        Some(targets[0].ledger_state.clone())
+                    }
+                    _ => None,
+                })
+                .expect("atomic target")
+        })
+    };
+    let original = holding(8);
+    let name = state(&original);
+    let args = name
+        .strip_prefix("Kept<")
+        .unwrap()
+        .strip_suffix('>')
+        .unwrap();
+    assert!(args.contains("mix::<‹"), "{args}");
+    let room = 1000 - args.len() - ", ".len();
+    let leaves = (room + 8) / 10;
+    let wide = (room + 8) % 10;
+    assert!(wide < leaves);
+    for extra in 0..=1 {
+        let padding = tree(leaves, wide + extra);
+        let source = original.replace("struct Kept<interface Work<T>>", "struct Pair<A: copy, B: copy> {\n  left: A;\n  right: B;\n}\n\nstruct Kept<interface Work<T>, U: drop>")
+            .replace("Kept<B8>", &format!("Kept<B8, {padding}>"));
+        let name = state(&source);
+        let full = format!("Kept<{args}, {padding}>");
+        assert_eq!(full.len(), "Kept<>".len() + 1000 + extra);
+        if extra == 0 {
+            assert_eq!(name, full);
+        } else {
+            assert!(
+                name.starts_with("Kept<‹arguments too long to write out, digest "),
+                "{name}"
+            );
+        }
+    }
+}
+
+/// Declarations whose instances differ in one argument of each kind.
+fn declared_leaves() -> String {
+    format!(
+        "{HEAD}{}{}struct Pair<A: drop, B: drop> {{\n}}\n\nstruct Packet<const n: u64> {{\n}}\n\nstruct Kept<interface Work<T>> {{\n}}\n\nstruct Twin<interface Work<T>> {{\n}}\n\n",
+        chain("B", "same", 3),
+        chain("C", "seven", 3)
+    )
+}
+
+/// [FN-2] two types are one only when their constructors and their ordered
+/// arguments are. Neighbours differ in one of these.
+const LEAVES: [&str; 26] = [
+    "u8",
+    "Bool",
+    "Option<u8>",
+    "Option<Option<u8>>",
+    "Result<u8, u16>",
+    "Result<u16, u8>",
+    "Box<u8>",
+    "Frozen<u8>",
+    "Shared<u8>",
+    "SharedRead<u8>",
+    "Array<u8, 2>",
+    "Array<u8, 3>",
+    "Array<u16, 3>",
+    "Slots<u8, 2>",
+    "Slots<u8, 3>",
+    "Ring<u8, 3>",
+    "Box<Array<u8>>",
+    "Box<Slots<u8>>",
+    "Box<Ring<u8>>",
+    "Packet<2>",
+    "Packet<3>",
+    "Kept<B0>",
+    "Kept<C0>",
+    "Twin<C0>",
+    "Kept<B3>",
+    "Kept<C3>",
+];
+
+/// [FN-2, MOD-8] a digest stands for a long argument, and still each kind of
+/// difference below it gives an instance and a symbol of its own.
+#[test]
+fn every_kind_of_difference_below_a_long_argument_gives_its_own_symbol() {
+    let mut source = declared_leaves();
+    for level in 0..6 {
+        let _ = writeln!(
+            source,
+            "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n",
+            level + 1
+        );
+    }
+    source.push_str("fn step6<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n");
+    for (index, leaf) in LEAVES.iter().enumerate() {
+        let _ = writeln!(source, "  let value{index} = step0::<{leaf}>();");
+    }
+    source.push_str("  return std::process::exit_status(code: value0);\n}\n");
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::Complete(checked) = outcome else {
+            panic!("every leaf checks: {outcome:?}");
+        };
+        let symbols = checked
+            .data
+            .executable_functions()
+            .filter(|function| function.name == "step6")
+            .map(|function| function.symbol.clone())
+            .collect::<Vec<_>>();
+        let distinct = symbols.iter().collect::<HashSet<_>>();
+        assert_eq!(
+            (symbols.len(), distinct.len()),
+            (LEAVES.len(), LEAVES.len())
+        );
+        // An ordinal stands where two instances would take one symbol.
+        assert!(
+            symbols.iter().all(|symbol| symbol
+                .rsplit('$')
+                .next()
+                .is_some_and(|suffix| suffix.len() == 16)),
+            "{symbols:?}"
+        );
+    });
+}
+
+/// The cost of an identity follows the shared structure whichever
+/// constructor repeats the argument [FN-2].
+#[test]
+fn every_constructor_that_repeats_an_argument_shares_its_identity() {
+    for repeated in [
+        "Result<T, T>",
+        "Pair<Option<T>, Box<T>>",
+        "Pair<Array<T, 2>, Slots<T, 2>>",
+        "Pair<Frozen<T>, Box<Ring<T>>>",
+    ] {
+        let [short, long] = [5, 10].map(|depth| {
+            let mut source = "struct Pair<A: drop, B: drop> {\n}\n\n".to_owned();
+            for level in 0..depth {
+                let _ = writeln!(
+                    source,
+                    "fn level{level}<T: drop>() -> result: u8 pure {{\n  return level{}::<{repeated}>();\n}}\n",
+                    level + 1
+                );
+            }
+            let _ = write!(
+                source,
+                "fn level{depth}<T: drop>() -> result: u8 pure {{\n  return 7_u8;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let value = level0::<u8>();\n  return std::process::exit_status(code: value);\n}}\n"
+            );
+            instance_work::take();
+            super::assert_accepts(source.as_bytes());
+            instance_work::take().identity_bytes
+        });
+        assert!(
+            short > 0 && long <= 3 * short,
+            "{repeated}: {short} bytes at 5 levels, {long} at 10"
+        );
+    }
+}
+
+/// [DIAG-1] the digest in a description tells apart two long types that
+/// differ in one argument of any kind, far below the described list.
+#[test]
+fn long_descriptions_tell_every_kind_of_argument_apart() {
+    let described = |leaf: &str| {
+        let mut ty = leaf.to_owned();
+        while ty.len() <= 1_000 {
+            ty = format!("Pair<{ty}, {ty}>");
+        }
+        let source = format!(
+            "{}fn need(one: u8) -> result: u8 pure {{\n  return one;\n}}\n\nfn bad(one: Box<{ty}>) -> result: u8 pure {{\n  return need(one: move one);\n}}\n",
+            declared_leaves()
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(
+                matches!(&outcome, SemanticOutcome::SourceIssue { .. }),
+                "{outcome:?}"
+            );
+            let text = format!("{outcome:?}");
+            let (_, rest) = text
+                .split_once("Box<\u{2039}arguments too long to write out, digest ")
+                .unwrap_or_else(|| panic!("{leaf} is described: {text:.2000}"));
+            rest.split_once("\u{203a}>").unwrap().0.to_owned()
+        })
+    };
+    // The leaves of a pair have one length, so they are repeated equally
+    // often and differ in themselves alone.
+    for (left, right) in [
+        ("Result<u8, u16>", "Result<u16, u8>"),
+        ("Array<u8, 2>", "Array<u8, 3>"),
+        ("Slots<u8, 2>", "Array<u8, 2>"),
+        ("Box<Array<u8>>", "Box<Slots<u8>>"),
+        ("Packet<2>", "Packet<3>"),
+        ("Kept<B0>", "Kept<C0>"),
+        ("Kept<C0>", "Twin<C0>"),
+        ("Kept<B3>", "Kept<C3>"),
+    ] {
+        assert_eq!(described(left), described(left));
+        assert_ne!(described(left), described(right), "{left} and {right}");
+    }
+}
+
+/// [DIAG-5, LIV-1] a list that fits still cannot stand in a source edit when
+/// a function argument in it is described, and a type that holds none keeps
+/// the edit.
+#[test]
+fn a_description_inside_a_short_list_stays_out_of_the_release_edit() {
+    let repair = |ty: &str| {
+        let source = format!(
+            "{}fn finish(pool: Box<{ty}>, flag: Bool) -> result: unit pure {{\n  if flag {{\n    let released_pool = move pool;\n  }}\n  return unit;\n}}\n",
+            declared_leaves() + &chain("D", "same", 8)
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue } = outcome else {
+                panic!("the owner is left on one edge: {outcome:?}");
+            };
+            assert_eq!(issue.rule_id(), "LIV-1");
+            format!("{:?}", issue.kind())
+        })
+    };
+    let short = repair("Packet<2>");
+    assert!(
+        short.contains("release::<Box<Packet<2>>>(value: move pool);"),
+        "{short}"
+    );
+    let described = repair("Kept<D8>");
+    assert!(
+        described.contains("consume it on every predecessor, on none, or commit a value back"),
+        "{described}"
+    );
+    assert!(!described.contains("release::<"), "{described}");
 }

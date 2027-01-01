@@ -1,4 +1,8 @@
+import Whitefoot.CallProof.Reasons
+import Whitefoot.CallProof.HandBackAccess
+import Whitefoot.TypingProof
 import Fixtures.OverlapStates
+import Whitefoot.ArgumentPaths
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
 import Whitefoot.OwnProofs.NamedAnswers
@@ -111,15 +115,17 @@ def trailingSites : List SourceSite :=
   let parent := SoloMember.statement [1] [1]
   let a := [1, 0, 0]
   let b := [1, 0, 2]
-  let paths : List (List SoloMember) := [[parent, .statement a a], [parent, .statement a [1, 0, 1]],
-    [parent, .statement b b], [parent, .statement b [1, 0, 3]]]
-  [{ at_ [1] with inner := paths }, { at_ a with outer := [parent] }, { at_ b with outer := [parent] }]
+  let sites : List InnerSite := [
+    { first := a, outer := [parent], members := [.statement a a, .statement a [1, 0, 1]] },
+    { first := b, outer := [parent], members := [.statement b b, .statement b [1, 0, 3]] }]
+  [{ at_ [1] with inner := sites }, { at_ a with outer := [parent] }, { at_ b with outer := [parent] }]
 
 def armSites : List SourceSite :=
   let parent := SoloMember.iteration [2]
   let a := [2, 0, 0, 0, 0]
-  let paths : List (List SoloMember) := [[parent, .statement a a], [parent, .statement a [2, 0, 0, 0, 1]]]
-  [at_ [0], { fn := "main", first := [2], form := .loop, inner := paths }, { at_ a with outer := [parent] }]
+  let sites : List InnerSite :=
+    [{ first := a, outer := [parent], members := [.statement a a, .statement a [2, 0, 0, 0, 1]] }]
+  [at_ [0], { fn := "main", first := [2], form := .loop, inner := sites }, { at_ a with outer := [parent] }]
 
 #eval show IO Unit from do
   let bad := derived "three members" threeText [at_ [0] 3, at_ [3] 3] (main [[3], [4], [5]]) ++
@@ -477,7 +483,38 @@ def handBackTargets : Bool := Id.run do
   let t := bindArgs (bindArgs (bindArgs {} base [("a", .owned (.int 64 false 1))]) parent
     [("r", old), ("q", old), ("b", .owned (.int 64 false 2))]) own
     [("r", kept), ("q", localRef), ("c", .owned (.int 64 false 3))]
-  let .ok u _ (.ret []) := execRow {} (w.handBack own) t [] | return false
+  let row := w.handBack own
+  let .ok u es (.ret []) := execRow {} row t [] | return false
+  let [.access rd none, .access wr none, .refBind dest [target] _, .access skip none] := es
+    | return false
+  unless rd == HandBack.read own "r" && wr == HandBack.write parent "r" &&
+    dest == .binding parent "r" && target == Place.binding parent "b" &&
+    skip == HandBack.read own "q" do return false
+  let some before := row.storeBefore {} (default : SourcePt) t 1 | return false
+  let some later := row.storeBefore {} (default : SourcePt) t 2 | return false
+  unless sameHeld (before.root? dest) (some old) && sameHeld (later.root? dest) (some kept) do
+    return false
+  let copy := copyPlace own 0
+  let reach : StrandReach := { redirect := [({ toPlace := Place.binding parent "r" }, copy)] }
+  let .ok moved events (.ret []) := execRow reach row (t.setRoot copy.root (some old)) []
+    | return false
+  let [.access _ none, .access redirected none, .refBind physical _ _, .access _ none] := events
+    | return false
+  unless redirected.place == copy && physical == copy.root &&
+    sameHeld (moved.root? dest) (some old) && sameHeld (moved.root? physical) (some kept) do
+    return false
+  -- Both values survive the departure test. Only the empty range
+  -- supplies a reference, even though it records no selected elements.
+  let source := Root.binding own "r"
+  let empty := Held.range (Place.binding parent "b").run []
+  let .ok ranged [.access _ none, .access _ none, .refBind root [] _, .access _ none] (.ret []) :=
+    execRow {} row (t.setRoot source (some empty)) [] | return false
+  unless root == dest && (ranged.dropActivation own).holdsReference dest do return false
+  let scalar := Held.owned (.int 64 false 7)
+  let .ok raw [.access _ none, .access _ none, .access _ none] (.ret []) :=
+    execRow {} row (t.setRoot source (some scalar)) [] | return false
+  unless sameHeld (raw.root? dest) (some scalar) && !(raw.dropActivation own).holdsReference dest do
+    return false
   return sameHeld (u.root? (.binding parent "r")) (some kept) &&
     sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
 
@@ -547,6 +584,30 @@ open Fixture OverlapStatesProbe
 
 end OrderedSelection
 
+namespace OrderedSelection
+
+open Kernel
+
+/-- Looking only at the program being executed cannot establish the
+all-sources displacement law used by the row correspondence. -/
+private def otherSource (src : Source) (prm : RowParams) : RowParams :=
+  { prm with displaced := fun arg pt a =>
+      if arg.aliases.length = src.aliases.length then prm.displaced arg pt a
+      else if a.2 = 0 then none else some .vacant }
+
+example (src : Source) (prm : RowParams) :
+    (otherSource src prm).displaced src = prm.displaced src ∧
+    ¬ RowsAlong.ReaderFollows (otherSource src prm) := by
+  constructor
+  · funext pt a
+    simp [otherSource]
+  · intro follows
+    have eq := follows.displaced { src with aliases := ("", []) :: src.aliases }
+      default ([], 0) ([], 1)
+    simp [otherSource] at eq
+
+end OrderedSelection
+
 namespace OrderedAnswers
 
 open Kernel
@@ -600,10 +661,186 @@ private def prefixChecks : Bool := Id.run do
     a.place == bad && (row.storeBefore {} 0 initial 4).isNone &&
     (claim.claimed {} now).any (·.same (.owned (.int 64 false 1))) &&
     v.same (.ref (y.renamed g)) && !v.same (.ref (x.renamed g)) &&
-    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, true⟩ [] &&
+    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, none⟩ [] &&
     same pair x.run [x, y] && !same pair x.run [y, x]
 
 #eval show IO Unit from do
   unless prefixChecks do throw (IO.userError "ordered prefix, claim, failure or capture mismatch")
 
 end OrderedSelection
+
+namespace HandBackChecks
+open Kernel
+
+private def parent : ActId := ([], 0)
+private def child : ActId := ([0], 0)
+private def owner (_ : String) := parent
+private def body : Body Unit := { locals := [("r", (), .ref)] }
+private def row : Row SourcePt := Row.handBackEach child owner ["r"]
+private def target (act : ActId) := Held.ref (Place.binding act "x")
+private def beforeRow (act : ActId) :=
+  bindArgs (bindArgs {} parent [("r", Held.ref (Place.binding parent "old"))]) child [("r", target act)]
+private def reads := [RowEvent.access (HandBack.read child "r") none]
+
+private theorem shape : MemberEndRow child row := ⟨owner, ["r"], rfl⟩
+
+example : row ≠ .finish (.ret []) := by intro eq; cases eq
+
+example (r : StrandReach) (s : Store) (why : String)
+    (stuck : execRow r row s [] = .stuck why) : ¬ L6Stuck why :=
+  (CallProof.row_reason shape.ends stuck).resolve_left id
+
+private theorem checked (tc : TypeCells Unit) (act : ActId) (after : Store) (es : List RowEvent)
+    (steps : HandBack.Steps child owner {} ["r"] (beforeRow act) [] after es) :
+    execRow {} row (beforeRow act) [] = .ok after es (.ret []) ∧
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow act) row := by
+  refine ⟨HandBack.Steps.run rfl steps, .inr ⟨owner, "r", [], after, es, 0, body, rfl, rfl, steps, rfl, ?_, ?_⟩⟩
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨(), rfl⟩
+  · intro h _ get
+    have eq : some (target act) = some h := get
+    obtain rfl := Option.some.inj eq
+    refine ⟨True.intro, ?_⟩
+    by_cases leaves : HandBack.departing child (target act) = true
+    · simp only [ite_eq_left leaves]
+      exact True.intro
+    · simp only [ite_eq_right leaves]
+      exact fun _ _ _ => True.intro
+
+example (tc : TypeCells Unit) :
+    execRow {} row (beforeRow child) [] = .ok (beforeRow child) reads (.ret []) ∧
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow child) row :=
+  checked tc child _ _ (.skip (v := target child) rfl rfl rfl (.done _ _))
+
+private def written := (beforeRow parent).setRoot (.binding parent "r") (some (target parent))
+private def events := reads ++ RowEvent.ofWrite (HandBack.write parent "r") (Place.binding parent "r") (target parent)
+
+-- The same stores and traces as the typing controls. The access index
+-- counts only accesses, while ofWrite also records the new binding.
+example : CallProof.HandBackVisit {} child parent "r" reads 0
+    (HandBack.read child "r") (beforeRow child) :=
+  ⟨[], [], target child, rfl, rfl, .inl ⟨rfl, rfl, rfl, rfl⟩⟩
+
+example : CallProof.HandBackVisit {} child parent "r" events 0
+    (HandBack.read child "r") (beforeRow parent) :=
+  ⟨[], [], target parent, rfl, rfl,
+    .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inl ⟨rfl, rfl⟩⟩⟩
+
+example : CallProof.HandBackVisit {} child parent "r" events 1
+    (HandBack.write parent "r") (beforeRow parent) :=
+  ⟨[], [], target parent, rfl, rfl,
+    .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inr ⟨rfl, rfl⟩⟩⟩
+
+private theorem one_access (a : Access) (q : Place) (v : Held) :
+    (RowEvent.accesses (RowEvent.ofWrite a q v)).length = 1 := by
+  unfold RowEvent.ofWrite
+  split <;> rfl
+
+/-- The write has access number 1 and no other. -/
+private theorem wrong_index {n : Nat} {now : Store} (ne : n ≠ 1) :
+    ¬ CallProof.HandBackVisit {} child parent "r" events n (HandBack.write parent "r") now := by
+  rintro ⟨pre, tail, v, _, _, ⟨_, _, _, same⟩ | ⟨_, _, _, eq, ⟨_, same⟩ | ⟨place, _⟩⟩⟩
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have count : 2 = (RowEvent.accesses pre).length + 1 + 1 + (RowEvent.accesses tail).length := by
+      have h := congrArg (fun es => (RowEvent.accesses es).length) eq
+      simp only [RowEvent.accesses_append, List.length_append, one_access] at h
+      exact h
+    omega
+
+/-- The child's own binding does not receive the value. -/
+private theorem wrong_receiver {n : Nat} {now : Store} :
+    ¬ CallProof.HandBackVisit {} child parent "r" events n (HandBack.write child "r") now := by
+  rintro ⟨pre, tail, v, _, _, ⟨_, _, _, same⟩ | ⟨_, _, _, _, ⟨_, same⟩ | ⟨_, same⟩⟩⟩
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have kind : AccessKind.write = .read := congrArg Access.kind same
+    cases kind
+  · have root : Root.binding child "r" = .binding parent "r" := congrArg (fun a => a.place.root) same
+    have act : (([0], 0) : ActId) = ([], 0) := (Root.binding.inj root).1
+    cases act
+
+private def recorded (act : ActId) :=
+  reads ++ RowEvent.ofWrite (HandBack.write parent "r") (Place.binding parent "r") (target act)
+
+/-- The targets that the records bind. -/
+private def bound (es : List RowEvent) : List (List Place) :=
+  es.filterMap fun
+    | .refBind _ ts _ => some ts
+    | .access _ _ => none
+
+/-- The value written is the one the private binding holds. The records of
+another value are no visit at any access number. -/
+private theorem wrong_value {held shown : ActId} (ne : held ≠ shown)
+    (stays : HandBack.departing child (target held) = false) {n : Nat} {a : Access} :
+    ¬ CallProof.HandBackVisit {} child parent "r" (recorded shown) n a (beforeRow held) := by
+  rintro ⟨pre, tail, v, _, get, rest⟩
+  have value : some (target held) = some v := get
+  obtain rfl := Option.some.inj value
+  rcases rest with ⟨leaves, _⟩ | ⟨_, _, _, eq, _⟩
+  · rw [stays] at leaves
+    cases leaves
+  · have mem : [Place.binding held "x"] ∈ bound (recorded shown) := by
+      rw [eq]
+      simp only [bound, List.filterMap_append]
+      exact List.mem_append_left _ (List.mem_append_right _
+        (show _ ∈ [[Place.binding held "x"]] from List.mem_singleton.mpr rfl))
+    have same : [Place.binding held "x"] = [Place.binding shown "x"] :=
+      List.mem_singleton.mp (show _ ∈ [[Place.binding shown "x"]] from mem)
+    have root : Root.binding held "x" = .binding shown "x" := congrArg Place.root (List.cons.inj same).1
+    exact ne (Root.binding.inj root).1
+
+-- The store holds the parent's place and the records show a sibling's, and the
+-- other way round.
+example {n : Nat} {a : Access} :
+    ¬ CallProof.HandBackVisit {} child parent "r" (recorded ([1], 0)) n a (beforeRow parent) :=
+  wrong_value (by intro eq; cases eq) rfl
+
+example {n : Nat} {a : Access} :
+    ¬ CallProof.HandBackVisit {} child parent "r" events n a (beforeRow ([1], 0)) :=
+  wrong_value (held := ([1], 0)) (shown := parent) (by intro eq; cases eq) rfl
+
+example (tc : TypeCells Unit) :
+    execRow {} row (beforeRow parent) [] = .ok written events (.ret []) ∧
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow parent) row :=
+  checked tc parent _ _ (.put (v := target parent) rfl rfl rfl rfl (.done _ _))
+
+example (tc : TypeCells Unit) :
+    HandBackReads tc [body] (fun _ _ => none) {} child {} (Row.handBackEach (P := SourcePt) child owner []) :=
+  .inl rfl
+
+/-- The common result control does not erase the first read or
+let a write to the child's binding stand in for the parent's. -/
+example (act : ActId) (u : Store) : execRow {} row (beforeRow act) [] ≠ .ok u [] (.ret []) := by
+  intro ran
+  have steps : HandBack.Steps child owner {} ["r"] (beforeRow act) [] u [] :=
+    (HandBack.stepsOfRun rfl (show execRow {} (Row.handBackEach (P := SourcePt) child owner ["r"])
+      (beforeRow act) [] = .ok u [] (.ret []) from ran)).2
+  cases steps with
+  | skip _ _ _ rest => cases rest
+  | put _ _ _ _ rest => cases rest
+
+example (u : Store) :
+    execRow {} row (beforeRow parent) [] ≠ .ok u
+      (reads ++ RowEvent.ofWrite (HandBack.write child "r") (Place.binding child "r") (target parent)) (.ret []) := by
+  intro wrong
+  have steps : HandBack.Steps child owner {} ["r"] (beforeRow parent) [] written events :=
+    .put (v := target parent) rfl rfl rfl rfl (.done _ _)
+  have right : execRow {} row (beforeRow parent) [] = .ok written events (.ret []) :=
+    HandBack.Steps.run rfl steps
+  have same := (RowResult.ok.inj (right.symm.trans wrong)).2.1
+  have owners := congrArg (fun es => (RowEvent.accesses es).map (fun a => a.place.root)) same
+  change [Root.binding child "r", Root.binding parent "r"] =
+    [Root.binding child "r", Root.binding child "r"] at owners
+  cases owners
+
+example (s u : Store) (es : List RowEvent) (pt : SourcePt) :
+    execRow {} row s [] ≠ .ok u es (.goto pt) := by
+  intro ran
+  have returned := shape.ends.exec ran
+  cases returned
+
+end HandBackChecks

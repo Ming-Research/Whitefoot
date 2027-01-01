@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Common
 public import Whitefoot.StateProof.DomainAtom
 public import Whitefoot.StateProof.Header.Iterations
 public import Whitefoot.StateProof.OperandViews

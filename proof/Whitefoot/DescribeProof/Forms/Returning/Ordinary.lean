@@ -51,9 +51,9 @@ theorem Here.returning_statement (h : Here R src m prior s f strand fn s0 st0 in
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
     rw [phase]
     rcases low with rfl | rfl | rfl <;> decide
-  rcases h.source_or_blocked ordinary jumps with source | blocked
+  rcases h.source_or_blocked ordinary jumps with ⟨role, source⟩ | blocked
   case inr => exact blocked _ _
-  have row := h.atRow premises.static expressions writes read
+  have row := h.atRow role premises.static expressions writes read
   have begun := h.begun premises.validity source read
   have point : f.point = ⟨fn.name, f.point.pos, p, none⟩ :=
     RootTypes.source_same h.named rfl phase h.caller

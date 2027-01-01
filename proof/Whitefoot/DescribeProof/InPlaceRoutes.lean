@@ -24,7 +24,7 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -118,7 +118,7 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -225,7 +225,7 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 expr : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
@@ -286,7 +286,7 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 expr : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (plain : m.Plain)
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
@@ -343,7 +343,7 @@ theorem return_opening {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (here : Here R src m prior s f strand fn s0 st inputs)
@@ -378,7 +378,7 @@ theorem opening_ends {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 stmt expr : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (plain : m.Plain)
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
