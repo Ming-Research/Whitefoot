@@ -1,5 +1,5 @@
 import Fixtures.SelectedAddresses
-import Whitefoot.StateProof.Header.NamedEntries
+import Whitefoot.StateProof.Header.SelectionOverlay
 import Whitefoot.StateProof.Header.KeyReach
 import Whitefoot.StateProof.Header.SparseOverlay
 
@@ -27,6 +27,19 @@ example (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKey) (hit : keys.key
   exact NamedPlaces.captured_address (σ := ChapterSettingCases.input.chapterSetting) (q := [])
     (p := table) (el := MT.owned (Ty.option Ty.u8))
     (fun _ _ _ h => by cases h) rfl rfl hit rfl rfl
+
+/-- A sparse table at the right offset alone does not identify a map
+parent. The same table can be under an aggregate with the wrong tag. -/
+private def wrongParent : Owned :=
+  .agg true 1 (.full .unit (.full (.int 64 false 0) (.full .unit
+    (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))))
+
+example : (Owned.emptyMap 0).at? [Layout.slots] = wrongParent.at? [Layout.slots] ∧
+    NamedPlaces.MapParent (.emptyMap 0) [] ∧ ¬ NamedPlaces.MapParent wrongParent [] := by
+  refine ⟨rfl, ⟨true, .full .unit (.full (.int 64 false 0) (.full .unit
+    (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))), rfl, by decide⟩, ?_⟩
+  rintro ⟨_, _, eq, _⟩
+  cases eq
 
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)

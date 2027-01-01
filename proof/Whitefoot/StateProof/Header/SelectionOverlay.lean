@@ -102,7 +102,7 @@ end Kernel.StateProof.NamedPlaces
 
 namespace Kernel.StateProof.SavedInput
 
-open HeaderPlaces NamedPlaces
+open HeaderPlaces NamedPlaces HeaderSummary
 
 /-- Retain the incoming target and the actual map path when the header
 overlays part of a shared root. The store remains the second witness. -/
@@ -142,5 +142,35 @@ theorem NamesSelection.backedge {σ : StateSetting} {E I : State σ} {h : Header
   rcases List.mem_cons.1 hc with eq | rest
   · exact ⟨_, eq, named⟩
   · exact all c (List.mem_cons_of_mem _ rest)
+
+/-- Use the computed partial version for every entry of the captured range.
+The summary variable and the root that holds the map can be different. -/
+theorem NamesSelection.backedge_placed {σ : StateSetting} {E I : State σ} {h : HeaderInfo}
+    {nexts : List (State σ)} {a : ArrivalAt σ} {v : SValuation} {old now ver : String}
+    {t : RefTarget} {base : Option Place} {parent : Option Held} {p : Place}
+    {ty el : σ.Ty} {y x : Owned}
+    (n : NamesSelection I t ver base parent (some ty) p el [some y, some x])
+    (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
+    (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true)
+    (next : I ∈ nexts) (cover : CoversUnder σ I a v) (part : h.takesPart t.root = true)
+    (first : E.rootVer t.root = some old) (last : I.rootVer t.root = some now)
+    (typed : E.tyOf old = some ty) (finish : contentValue (evalAll σ v I) now = some y)
+    (projection : E.projectionOf t.root = t.projection)
+    (parents : ∀ q, LandsFrom t.projection base parent p q →
+      (y.at? q).bind Owned.tag? = some 0 ∧ (x.at? q).bind Owned.tag? = some 0)
+    {r : String} {ls : List HeaderLoc} {l : HeaderLoc} {target : RefTarget} {z : Option Owned}
+    (describes : h.describesInput I = true) (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls)
+    (hv : I.rootVer r = some ver) (root : t.root = l.root) (empty : l.suffix = [])
+    (proj : target.projection = t.projection) (ordinary : target.entriesLength = false)
+    (apart : ApartIn parent)
+    (value : ∀ o, contentValue (evalAll σ v E) old = some o →
+      z = some (headerOverlay σ t.projection.isSome o x ty (h.placesOf t.root)))
+    (keys : Prelude.KeySet) (selectors : List Place) :
+    ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
+      target.placed σ l base parent (some ty) z (some el) e = true := by
+  obtain ⟨o, start, named⟩ := n.backedge laws wf wi formed kept next cover part first last typed
+    finish projection parents
+  exact named.placed laws wi (headerFormed_of formed) describes hr hl hv root empty proj ordinary
+    apart (.inl (value o start)) keys selectors
 
 end Kernel.StateProof.SavedInput
