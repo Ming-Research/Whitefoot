@@ -56,11 +56,18 @@ structure SuppliedRuns (m₀ : Machine SourcePt) (s₀ : StrandId) (st₀ : Stra
   first : (R.layout src).supplied f₀.point = some fn
   since : Reaches (R.code src) env m₀ m
   runs : RunningFrom (R.code src) env (R.startOf src start) m s st f
-  act : f.act = f₀.act
+  invocation : Invocation (R.code src) env (R.startOf src start) m₀ m s₀ s st₀ st f₀ f
   point : (R.layout src).supplied f.point = some fn
   declared : R.declaration src fn = some (sig, ty, written)
   meets : EntryMeets (R.setting src) sig
     (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)
+
+theorem SuppliedRuns.act {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt} {f₀ f : Frame SourcePt}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    (run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written) : f.act = f₀.act := by
+  obtain ⟨_, _, _, same⟩ := run.invocation
+  exact same.number
 
 /-- What the calls of the source give the definitions the build supplies, in
 one machine of an execution that overlaps no members. No state describes a

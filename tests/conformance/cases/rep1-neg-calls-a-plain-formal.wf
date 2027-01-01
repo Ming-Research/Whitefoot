@@ -1,0 +1,7 @@
+fn holds<fn test(value: &u64) -> result: Bool reads(value)>(value: &u64) -> result: Bool reads(value) repeatable {
+  return test(value: value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

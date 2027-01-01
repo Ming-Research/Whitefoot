@@ -79,7 +79,7 @@ def link (src : Source) (inputs : Inputs) (releaseRun := true) : Option Linked :
   let prm := params releaseRun
   let code ← LinkedCode.ofSource inv inputs prm src posInfo apps names
   return { src := code.withDeclarations src names, code,
-           prm := linkedParams prm cells apps (code.definitions.map (·.fn)) names }
+           prm := linkedParams prm (executionCells inv inputs) apps (code.definitions.map (·.fn)) names }
 
 def rows (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match spec? name with

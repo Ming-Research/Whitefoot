@@ -485,6 +485,18 @@ def capacity_reads():
     return texts
 
 
+def subnormal_reads():
+    """The midpoint above the least and the greatest number of each subnormal
+    width, where rounding keeps fewer than 53 bits, and a neighbour on each
+    side; the first is half the least number, which rounds to zero."""
+    texts = []
+    for pattern in [0] + [bound for width in range(53)
+                          for bound in (1 << width, (2 << width) - 1)]:
+        text = midpoint_text(pattern)
+        texts += [text, '-' + text + '1', text[:-1] + '49']
+    return texts
+
+
 def named_reads():
     texts = [
         '9007199254740993', '9007199254740995',
@@ -532,6 +544,7 @@ def named_reads():
               '9' * 3000 + 'e-3000', '4.' + '9' * 3000 + 'e-324',
               '2.' + '4' * 3000 + 'e-324']
     texts += capacity_reads()
+    texts += subnormal_reads()
     # A 17-digit mantissa exceeds the fast path's limit. Exercise both
     # normalization directions at every selected depth and across the cap.
     for depth in range(1, 21):
