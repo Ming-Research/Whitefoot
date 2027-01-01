@@ -420,10 +420,7 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
 
-end Kernel.ReadBodies.Fixtures
-
-namespace Kernel.ReadBodies.Fixtures
-
+/-- Check the first access independently of the comparison with the body. -/
 private def capRow (kind : String) : String :=
   let ty : Ty := .named (.prelude kind) [int 64] [.lit 3] []
   let how := measureOf (cellsOf (Modules.Fixtures.Forms.programOf "")) ty "cap"

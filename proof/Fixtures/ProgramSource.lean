@@ -128,13 +128,21 @@ def pick : String := nominalName (.program (bundleModuleOf generic) "Pick")
 def moved : SourceProgram := bundle
   "struct Both<T: drop> {\n  left: T;\n  right: T;\n}\n\nfn first<T: drop>(p: Both<T>, q: Both<T>) -> result: T pure {\n  let l = move p.left;\n  let Both(left: a, ..) = move q;\n  let k = move l;\n  return move a;\n}\n\nfn main() -> result: unit pure {\n  let p = Both<u8>(left: 1_u8, right: 2_u8);\n  let q = Both<u8>(left: 1_u8, right: 2_u8);\n  let a = first::<u8>(p: p, q: q);\n  let b = box_new::<u8>(value: 1_u8);\n  let c = box_new::<u8>(value: 1_u8);\n  let d = box_new::<u8>(value: 1_u8);\n  let e = box_new::<u8>(value: 1_u8);\n  let r = Both<Box<u8>>(left: move b, right: move c);\n  let s = Both<Box<u8>>(left: move d, right: move e);\n  let g = first::<Box<u8>>(p: move r, q: move s);\n  return unit;\n}\n"
 
-/-- How many words of each instance of `first` are `move`. -/
-def movesOf (src : SourceProgram) : List Nat :=
-  (((sourceOf given src).decls.filter fun d => d.prod == "fn_decl" && (readFn d).name != "main").map fun d =>
-    (texts d).countP (· == "move")).mergeSort
+/-- The operands of each instance in statement order, including the
+destructuring and the use of its binder. -/
+private def firstBody (ty : Modules.TyRef) : Option (List String) := do
+  let name := instanceName ⟨.decl (bundleModuleOf moved) "first", [ty], []⟩
+  return (← functionText moved name).dropWhile (· != "{")
+
+private def bothName := nominalName (.program (bundleModuleOf moved) "Both")
 
 #guard formsOf moved == []
-#guard movesOf moved == [0, 4]
+#guard firstBody [.head "u8" 0] == some
+  ["{", "let", "l", "=", "p", ".", "left", ";", "let", bothName, "(", "left", ":", "a", ",", "..", ")", "=", "q", ";",
+   "let", "k", "=", "l", ";", "return", "a", ";", "}"]
+#guard firstBody [.head "Box" 1, .head "u8" 0] == some
+  ["{", "let", "l", "=", "move", "p", ".", "left", ";", "let", bothName, "(", "left", ":", "a", ",", "..", ")", "=", "move",
+   "q", ";", "let", "k", "=", "move", "l", ";", "return", "move", "a", ";", "}"]
 
 -- a prelude variant is written alone
 def optional : SourceProgram := bundle

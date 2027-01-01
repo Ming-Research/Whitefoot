@@ -2,6 +2,7 @@ import Fixtures.FragmentRelations
 import Fixtures.ReadBodyTypes
 import Fixtures.RowsAgainstRealization
 import Whitefoot.ReadBodies.Body
+import Whitefoot.ReadProgram.RowInputs
 
 /-!
 # The bodies read from sources
@@ -140,9 +141,7 @@ def params : RowParams :=
           .ok (.agg false 0 (Parts.ofList
             [word 0, word cap, word 0, some (.agg false 0 (Parts.ofList (List.replicate cap none)))]))
         | none => .error "a window's capacity is no number"
-      | _, _, _ => Fixture.operation row targs xs
-    measure := fun src s =>
-      if s.tokens.any (·.text == "cap") then some (.word [Layout.cap]) else Fixture.measuring.measure src s }
+      | _, _, _ => Fixture.operation row targs xs }
 
 /-- The parameters with the answers that a callee's result types give. -/
 def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : RowParams) : RowParams :=
@@ -151,15 +150,32 @@ def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : Row
     copyResult := fun g i => ((results g)[i]?).map tc.copy
     discarded := fun _ g => some ((results g).map (releaseWalk tc)) }
 
-/-- A tree without the `move` of each place that is `copied`, as the source of
-an instance writes it [FN-2]. -/
-partial def copiesBare (copied : Tree → Bool) : Tree → Tree
-  | .leaf t => .leaf t
-  | .node p kids =>
-    let bare := kids.any fun k => k.prod == "place" && copied k
-    .node p ((kids.filter fun
-      | .leaf t => !(bare && t.text == "move")
-      | .node .. => true).map (copiesBare copied))
+/-- The fixtures keep the original names and spans for their signatures and
+calls. Take the spelling of each move from the actual instance at that span. -/
+private def instanceSource (p : Modules.Program) (tree : Tree) (instances : List Modules.Inst) : Option Source := do
+  let b : ReadProgram.Parts := {
+    given := { modules := fixtureParams, types := l3Fixture, fuel := 64 }
+    raw := p, typed := p.typed fixtureParams l3Fixture
+    inv := Inventory.ofProgram fixtureParams l3Fixture p, trees := [(file, tree)], instances }
+  let removed ← instances.mapM fun i => do
+    let u ← ReadProgram.functionUnit b i
+    guard u.out.unread.isEmpty
+    let retained := (u.out.toks.filter (·.text == "move")).map (·.start)
+    return (tree.tokens.filter fun t => t.text == "move" && u.site.start <= t.start &&
+      t.stop <= u.site.stop && !retained.contains t.start).map (·.start)
+  let tokens := tree.tokens.filter fun t => !removed.flatten.contains t.start
+  return readSource (← (derive "program" tokens).toOption)
+
+/-- The execution row asks the same typed step reader as a whole program. -/
+private def capacityReads (tc : TypeCells Ty) (src : Source) (types : String → Option (BodyTypes Ty)) :
+    List (Nat × MeasureRead) :=
+  src.fns.flatMap fun f => (types f.name).toList.flatMap fun bt =>
+    (fnPositions f).flatMap fun pos => (stmtAt f.body pos).toList.flatMap fun s =>
+      (ownNodes true ((s.tokens.length + 1) * 128) s).flatMap fun p =>
+        if p.prod != "place" then [] else
+        (ReadProgram.placeReads tc bt pos p).filterMap fun (step, answer) => do
+          guard (step.tokens.any (·.text == "cap"))
+          return (← ReadProgram.startOf step, ← (← answer).measure)
 
 /-- What the bodies of a whole source text are read from, `main` first. A text
 that does not parse has no function. `stands` declares a function in place of
@@ -175,17 +191,15 @@ def inputsWith (whole stands : String) (actuals : List (String × List Modules.T
   let inst := fun (n : String) => (⟨.decl rootMod n, (actuals.lookup n).getD [], []⟩ : Modules.Inst)
   let typesIn := fun (src : Source) (n : String) =>
     (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body
-  let spelled := readSource (.node "program" (itemsOf all))
-  guard (!spelled.fns.isEmpty)
-  let copied : List Nat := (spelled.fns.filter fun f => !((actuals.lookup f.name).getD []).isEmpty).flatMap fun f =>
-    (typesIn spelled f.name).toList.flatMap fun bt => (fnPositions f).flatMap fun pos =>
-      (stmtAt f.body pos).toList.flatMap fun s =>
-        ((ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place")).filterMap fun q =>
-          if (bt.place pos q (q.kids.length - 1)).any fun t => I.cells.copy t.1 then
-            q.tokens.head?.map (·.start) else none
-  let src := if written then spelled else readSource (.node "program"
-    ((itemsOf all).map (copiesBare fun q => (q.tokens.head?.map (·.start)).any copied.contains)))
+  let tree := Tree.node "program" (itemsOf all)
+  let src ← if written || actuals.isEmpty then some (readSource tree)
+    else instanceSource p tree (actuals.map fun (n, _) => inst n)
+  guard (!src.fns.isEmpty)
+  let caps := if tree.tokens.any (·.text == "cap") then capacityReads I.cells src (typesIn src) else []
   let standing : RowParams := { params with
+    measure := fun source step =>
+      if step.tokens.any (·.text == "cap") then (ReadProgram.startOf step).bind fun k => caps.lookup k
+      else params.measure source step
     callee := fun src path => match path with
       | [n] => if (src.fn? (n ++ "_at")).isSome then .function (n ++ "_at") else params.callee src path
       | _ => params.callee src path }

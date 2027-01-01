@@ -485,13 +485,14 @@ private def refusedWrite (x : String) : Bool := Id.run do
   let some src := sourceOf [x] (readTwo x ["set r^ = 3_u64;"]) | return false
   let F := spec src
   let states := Kernel.statesOf F.sym F.derives
-  return F.sym.table.any fun (_, edge) => match edge with
-    | .step p acts => p.fn == "main" && p.pos == [3] && (states.lookup p).any fun st => refusesNumber st acts
+  return F.sym.table.any fun (q, edge) => match edge with
+    | .step p acts => p == { fn := "main", pos := [3] } && q == { fn := "main", pos := [4] } &&
+        !SymCode.formedAt F.sym F.derives (fun pt => states.lookup pt) q &&
+        (states.lookup p).any fun st => refusesNumber st acts
     | _ => false
 
 #eval OwnFixture.expectEq "a write through a name that may be the number of entries"
   (["nums", "bare"].map refusedWrite) [true, true]
-#eval OwnFixture.expectEq "diagnose write" (["nums", "bare"].map fun x => lacks [x] (readTwo x ["set r^ = 3_u64;"])) []
 #eval OwnFixture.expectEq "a write through a saved payload"
   (judged ["nums"] (within "&nums^[0_u64]" "v" ["let r = v;", "for @each (k in 0_u64..2_u64) {", "  set r = v;", "}",
     "set r^ = 3_u64;", "return r^;"] ++ ["return 9_u64;"])) ("3", [])
