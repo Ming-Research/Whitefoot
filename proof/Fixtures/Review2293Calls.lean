@@ -188,8 +188,7 @@ private def positionVerdict (source : String) (saved : Bool) : List String :=
   let got := callVerdicts src
   let rest := (source.splitOn "  let x = ")[1]?.getD ""
   let line := (rest.splitOn "\n").headD ""
-  let call := (line.dropPrefix "spawn ").toString
-  let want := if saved then [] else ["EFF-5 " ++ call]
+  let want := if saved then [] else ["EFF-5 " ++ line]
   if errors.isEmpty && got == some want then []
   else
     let b := builtOf given src
@@ -284,7 +283,7 @@ private def rulesOf (body : String) (instance_ := false) : List String :=
     "fn f(v: Array<u64, 3>, s: Slot) -> result: unit pure { " ++ body ++ " return unit; }"
   match inputsFrom (headText ++ text ++ mainText) with
   | none => ["no program"]
-  | some inp => match readBodies { inp with concrete := fun _ => instance_ } with
+  | some inp => match readBodies { inp with prm := { inp.prm with concrete := fun _ => instance_ } } with
     | .error us => [showUnread us]
     | .ok r =>
       let holds : Query Ty → Bool := fun q => match q with

@@ -225,19 +225,25 @@ private theorem child_rewrite {p q : String} {ks ls : List Tree} {e : Setting}
   unfold Tree.subtrees at inside
   obtain ⟨ty, args, path, atom, suffix_, call, const_, base, range_⟩ :=
     enclosing_call good mem valid ne inside kind
-  have mapped : ∃ f : Tree → Out, ∃ b, rewrite e (fuel + 1) a (.node p ks) =
-      Out.join (ks.map f) ∧ f (.node q ls) = rewrite e fuel b (.node q ls) := by
+  have mapped : ∃ f : Tree → Out, ∃ b children, Tree.node q ls ∈ children ∧
+      rewrite e (fuel + 1) a (.node p ks) =
+      Out.join (children.map f) ∧ f (.node q ls) = rewrite e fuel b (.node q ls) := by
     rw [rewrite]
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, ty, args, path, atom, suffix_,
       call, const_, base, range_, false_and, false_or, or_false, ↓reduceIte]
     split
-    · exact ⟨_, _, rfl, rfl⟩
+    · have retained : Tree.node q ls ∈ e.withoutMove ks := by
+        unfold Setting.withoutMove
+        split
+        · exact List.mem_filter.mpr ⟨mem, rfl⟩
+        · exact mem
+      exact ⟨_, _, _, retained, rfl, rfl⟩
     split
-    · exact ⟨_, _, rfl, rfl⟩
-    split <;> exact ⟨_, _, rfl, rfl⟩
-  obtain ⟨f, b, eq, child⟩ := mapped
+    · exact ⟨_, _, _, mem, rfl, rfl⟩
+    split <;> exact ⟨_, _, _, mem, rfl, rfl⟩
+  obtain ⟨f, b, children, retained, eq, child⟩ := mapped
   rw [eq] at quiet ⊢
-  obtain ⟨clean, pre, post, toks⟩ := join_child mem quiet
+  obtain ⟨clean, pre, post, toks⟩ := join_child retained quiet
   rw [child] at clean toks
   exact ⟨b, pre, post, clean, toks⟩
 
