@@ -93,9 +93,9 @@ theorem local_prefix_empty (accepts : R.Accepts src) (reads : R.Reads src)
     (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (S.applyAll acts) b v)
     (placed : RootsPlaced R src m past s f a)
     (empty : a.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none) :
-    b.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
+    RootsPlaced R src m past s f b ∧ b.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
   induction acts generalizing S a inputs with
-  | nil => cases taken; exact empty
+  | nil => cases taken; exact ⟨placed, empty⟩
   | cons act acts ih =>
     obtain ⟨mid, vals, head, tail⟩ := taken_split [act] taken
     obtain ⟨next, vacant⟩ := local_step accepts reads laws mem here
@@ -127,7 +127,7 @@ theorem OperandPremises.projected_after_local {env : Env} {start : EntryStart}
     (taken : ActsTaken (R.setting src) S acts a b inputs out)
     (steps : ∀ act ∈ acts, LocalInstallation act)
     (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (S.applyAll acts) b v) :
-    b.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
+    RootsPlaced R src m past s f b ∧ b.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨v, hv, _⟩ := (acts_back taken admitted).1
   have begin_ : Kernel.OnEdge R src m past s f (acts ++ later) S a inputs :=

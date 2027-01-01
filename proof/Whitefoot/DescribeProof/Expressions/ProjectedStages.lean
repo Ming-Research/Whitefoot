@@ -178,7 +178,7 @@ theorem OperandPremises.projected_in_move {R : Reader} {src : SourceProgram}
     (taken : ActsTaken (R.setting src) initial before entry cut inputs out)
     (admitted : ∃ v, out v ∧ CoversUnder (R.setting src) (initial.applyAll before) cut v) :
     cut.store.root? (.binding f.readAct ("%" ++ name ++ " base")) = none :=
-  given.projected_after_local name listed origin taken
-    (fun a mem => ProjectionStages.moved made a (within.subset mem)) admitted
+  (given.projected_after_local name listed origin taken
+    (fun a mem => ProjectionStages.moved made a (within.subset mem)) admitted).2
 
 end Kernel.DescribeProof
