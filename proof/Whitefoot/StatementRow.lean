@@ -66,21 +66,36 @@ inductive RowExpr (s : Tree) : Tree → Prop
       RowExpr s (.node "expr" [c])
   | listed {e : Tree} (kind : s.prod = "return_stmt") (mem : e ∈ s.kids.filter (·.prod == "expr")) : RowExpr s e
 
-/-- A binding that the row of the statement accesses for itself: one that it
-makes, or one that the statement declares. -/
-inductive Touched (body : List Tree) (s : Tree) (pos : SPos) : String → Prop
-  | displaced : Touched body s pos displacedName
-  | hidden (x : String) : Touched body s pos (hiddenName x pos)
-  | listed (i : Nat) : Touched body s pos s!"#list{i}"
-  | binder : Touched body s pos (binderName (match s.kids with | _ :: .leaf t :: _ => t.text | _ => "") pos)
-  | after {x : String} (mem : x ∈ bindsAfter s) : Touched body s pos (binderName x pos)
-  | field {fl fb c : Tree} {fld b : Tok} (found : s.kids.find? (·.prod == "fieldbind_list") = some fl)
-      (mem : fb ∈ fl.kids) (kids : fb.kids = [.leaf fld, c, .leaf b]) : Touched body s pos (binderName b.text pos)
+/-- A binding that the row of the statement accesses for itself and that the
+statement's own scope makes: a temporary, or one of a block the statement nests. -/
+inductive Kept (s : Tree) (pos : SPos) : String → Prop
+  | displaced : Kept s pos displacedName
+  | hidden (x : String) : Kept s pos (hiddenName x pos)
+  | listed (i : Nat) : Kept s pos s!"#list{i}"
   | arm {k : Nat} {a : Tree} {fld b : String} (at_ : (armsOf s)[k]? = some a) (mem : (fld, b) ∈ armBinders a) :
-      Touched body s pos (binderName b (pos ++ [k]))
-  | given {q : SPos} {x : String} (is : enclosingInit body pos = some (q, x)) : Touched body s pos (binderName x q)
-  | counter : Touched body s pos (binderName ((bindsIn s 0).headD "") (pos ++ [0]))
-  | atomic {t : String × Tree} (mem : t ∈ atomicTargets s) : Touched body s pos (binderName t.1 (pos ++ [0]))
+      Kept s pos (binderName b (pos ++ [k]))
+  | counter (kind : s.prod = "for_stmt") : Kept s pos (binderName ((bindsIn s 0).headD "") (pos ++ [0]))
+  | atomic {t : String × Tree} (mem : t ∈ atomicTargets s) : Kept s pos (binderName t.1 (pos ++ [0]))
+
+/-- A binding that the row of the statement accesses for itself: one that it
+keeps, or one that the statement declares or delivers to. -/
+inductive Touched (body : List Tree) (s : Tree) (pos : SPos) : String → Prop
+  | kept {y : String} (is : Kept s pos y) : Touched body s pos y
+  | binder (kind : s.prod = "let_stmt") :
+      Touched body s pos (binderName (match s.kids with | _ :: .leaf t :: _ => t.text | _ => "") pos)
+  | after {x : String} (mem : x ∈ bindsAfter s) : Touched body s pos (binderName x pos)
+  | field {fl fb c : Tree} {fld b : Tok} (kind : s.prod = "let_stmt") (form : ∃ z, formOf s = some z)
+      (found : s.kids.find? (·.prod == "fieldbind_list") = some fl)
+      (mem : fb ∈ fl.kids) (kids : fb.kids = [.leaf fld, c, .leaf b]) : Touched body s pos (binderName b.text pos)
+  | given {q : SPos} {x : String} (kind : s.prod = "give_stmt") (is : enclosingInit body pos = some (q, x)) :
+      Touched body s pos (binderName x q)
+
+/-- The expression that a match, or a value match that a binding holds,
+dispatches on. -/
+inductive Dispatched (s e : Tree) : Prop
+  | stmt (kind : s.prod = "match_stmt") (is : s.kids.find? (·.prod == "expr") = some e)
+  | value {v : Tree} (form : valueForm? s = some v) (is : v.kids.find? (·.prod == "expr") = some e)
+      (other : ¬ (v.prod == "value_if") = true)
 
 /-- What `P` admits of the parts of a statement. -/
 structure StmtTells (Q : Type) (I : Store → Prop) (N : Place → Place) (V : Held → Held) (P : Act → Prop)
@@ -90,18 +105,20 @@ structure StmtTells (Q : Type) (I : Store → Prop) (N : Place → Place) (V : H
   keep : ∀ u d t, I u → u.put (N d) none = some t → I t
   own : ∀ y, Touched body s pos y → ∀ b u, P ⟨b, Place.binding act y, u⟩
   exprs : ∀ e, RowExpr s e → ExprTells Q I N V P prm src act scope fuel e
-  through : ∀ e q, RowExpr s e → scrutineeThrough? e = some q →
+  through : ∀ e q, Dispatched s e → scrutineeThrough? e = some q →
     if (measured? prm src q).isSome then ExprTells Q I N V P prm src act scope fuel (dispatchedExpr e)
     else PlaceTells Q I N V P prm src act scope fuel false q
   target : s.prod = "set_stmt" → ∀ q, s.kids.find? (·.prod == "place") = some q →
     PlaceTells Q I N V P prm src act scope fuel true q
-  update : ∀ u, updateOf prm src s = some u → PlaceTells Q I N V P prm src act scope fuel true u.place
-  external : ∀ u, targetUpdateOf? prm src caller s = some u → PlaceTells Q I N V P prm src act scope fuel true u.place
-  parts : s.prod = "let_stmt" → ∀ q, s.kids.find? (·.prod == "place") = some q →
+  update : s.prod = "set_stmt" → ∀ u, updateOf prm src s = some u → PlaceTells Q I N V P prm src act scope fuel true u.place
+  external : s.prod = "set_stmt" → ∀ u, targetUpdateOf? prm src caller s = some u →
+    PlaceTells Q I N V P prm src act scope fuel true u.place
+  parts : s.prod = "let_stmt" → (∃ z, formOf s = some z) → ∀ q, s.kids.find? (·.prod == "place") = some q →
     PlaceTells Q I N V P prm src act scope fuel (hasLeaf s.kids "move") q
-  bounds : ∀ b, s.kids.find? (·.prod == "for_binding") = some b → ∀ a ∈ b.kids.filter (·.prod == "atom"),
+  bounds : s.prod = "for_stmt" → ∀ b, s.kids.find? (·.prod == "for_binding") = some b →
+    ∀ a ∈ b.kids.filter (·.prod == "atom"),
     AtomTells Q I N V P prm src act scope fuel a
-  handles : ∀ t ∈ atomicTargets s, PlaceTells Q I N V P prm src act scope fuel false t.2
+  handles : s.prod = "atomic_stmt" → ∀ t ∈ atomicTargets s, PlaceTells Q I N V P prm src act scope fuel false t.2
 
 /-! ## The functions that a statement's row is built of -/
 
@@ -395,7 +412,7 @@ theorem StmtTells.object {r : ObjectOp × List Tree} (is : objectOf prm src e = 
 /-- A match on what a reference leads to reads a measure of it, or the value
 where it is. -/
 theorem StmtTells.matched {q : Tree} {k : Held → Row Q} {through : KeyedPlace → Held → Row Q}
-    (is : scrutineeThrough? e = some q) (at_ : RowExpr stmt e) (value : ∀ h t, Follows I N V P (k h) t Ended)
+    (is : scrutineeThrough? e = some q) (at_ : Dispatched stmt e) (value : ∀ h t, Follows I N V P (k h) t Ended)
     (place : ∀ kp h t, Follows I N V P (through kp h) t Ended) :
     Follows I N V P (if (measured? prm src q).isSome then withExpr prm src act scope fuel (dispatchedExpr e) k
       else withPlace prm src act scope fuel q fun q => .read q.place (through q)) s Ended := by
@@ -410,10 +427,11 @@ theorem StmtTells.matched {q : Tree} {k : Held → Row Q} {through : KeyedPlace 
 
 /-- A destructuring takes the value of its place. -/
 theorem StmtTells.taken {q : Tree} {k : KeyedPlace → Held → Row Q} (kind : stmt.prod = "let_stmt")
-    (is : stmt.kids.find? (·.prod == "place") = some q) (next : ∀ kp h t, Follows I N V P (k kp h) t Ended) :
+    (form : ∃ z, formOf stmt = some z) (is : stmt.kids.find? (·.prod == "place") = some q)
+    (next : ∀ kp h t, Follows I N V P (k kp h) t Ended) :
     Follows I N V P (withPlace prm src act scope fuel q fun q =>
       (if hasLeaf stmt.kids "move" then (fun p k => Row.consume p k) else Row.read) q.place (k q)) s Ended := by
-  refine h.parts kind q is _ _ fun kp t at_ => ?_
+  refine h.parts kind form q is _ _ fun kp t at_ => ?_
   by_cases moves : hasLeaf stmt.kids "move" = true
   · rw [ite_eq_left moves]
     exact .consume (at_ _ _ fun _ => moves) (fun _ => h.keep _ _ _) fun _ _ _ _ => next _ _ _
@@ -503,6 +521,11 @@ local macro "ownForm" : tactic => `(tactic|
    split
    all_goals try (exfalso; solve | contradiction | simp_all)))
 
+/-- Show that a match dispatches on the expression. -/
+local macro "dispatched" : tactic => `(tactic| first
+  | exact Dispatched.stmt (by assumption) (by assumption)
+  | exact Dispatched.value (by assumption) (by assumption) (by assumption))
+
 /-- One step of a statement's row, whose parts `h` tells. -/
 local macro "rowStep " h:ident : tactic => `(tactic| first
   | with_reducible exact .stop
@@ -514,14 +537,14 @@ local macro "rowStep " h:ident : tactic => `(tactic| first
   | with_reducible exact start_done (StmtTells.instance_ $h (by assumption) (by rowExpr))
   | with_reducible refine args_then (StmtTells.start $h (by assumption) (by rowExpr)) fun _ _ => ?_
   | with_reducible exact .every (StmtTells.object $h (by assumption) (by rowExpr))
-  | with_reducible refine StmtTells.matched $h (by assumption) (by rowExpr) (fun _ _ => ?_) fun _ _ _ => ?_
+  | with_reducible refine StmtTells.matched $h (by assumption) (by dispatched) (fun _ _ => ?_) fun _ _ _ => ?_
   | with_reducible refine ExprTells.value (StmtTells.exprs $h _ (by rowExpr)) _ _ fun _ _ => ?_
-  | with_reducible refine take_then (StmtTells.own $h _ (.hidden _)) (StmtTells.keep $h) fun _ _ => ?_
-  | with_reducible refine held_then (kept_told fun _ => StmtTells.own $h _ (.hidden _)) (StmtTells.keep $h) fun _ _ => ?_
+  | with_reducible refine take_then (StmtTells.own $h _ (.kept (.hidden _))) (StmtTells.keep $h) fun _ _ => ?_
+  | with_reducible refine held_then (kept_told fun _ => StmtTells.own $h _ (.kept (.hidden _))) (StmtTells.keep $h) fun _ _ => ?_
   | with_reducible refine nothing_then fun _ => ?_
-  | with_reducible refine write_then (StmtTells.own $h _ (.hidden _)) fun _ => ?_
-  | with_reducible refine write_then (StmtTells.own $h _ .binder) fun _ => ?_
-  | with_reducible refine writes_then (zip_told fun _ _ => StmtTells.own $h _ (.hidden _)) fun _ => ?_
+  | with_reducible refine write_then (StmtTells.own $h _ (.kept (.hidden _))) fun _ => ?_
+  | with_reducible refine write_then (StmtTells.own $h _ (.binder (by assumption))) fun _ => ?_
+  | with_reducible refine writes_then (zip_told fun _ _ => StmtTells.own $h _ (.kept (.hidden _))) fun _ => ?_
   | with_reducible refine writes_then (zip_told fun _ mem => StmtTells.own $h _ (.after mem)) fun _ => ?_
   | dsimp only
   | split)
@@ -543,7 +566,7 @@ local macro "armStep " h:ident : tactic => `(tactic|
             obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.mp got
             obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp got
             subst same
-            exact StmtTells.own $h _ (.arm at_ from_)
+            exact StmtTells.own $h _ (.kept (.arm at_ from_))
           · cases mem
         · cases mem)))
 
@@ -563,7 +586,7 @@ theorem StmtTells.give_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.
   simp only [stmtRow, kind]
   ownForm
   all_goals repeat' first
-    | with_reducible refine write_then (h.own _ (.given (by assumption))) fun _ => ?_
+    | with_reducible refine write_then (h.own _ (.given kind (by assumption))) fun _ => ?_
     | rowStep h
 
 set_option maxHeartbeats 8000000 in
@@ -578,14 +601,14 @@ theorem StmtTells.set_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.p
          | with_reducible exact edge_done
          | with_reducible refine write_then (fun _ _ => at_ _ _ fun _ => rfl) fun _ => ?_
          | with_reducible refine .read (at_ _ _ fun _ => rfl) fun _ _ => ?_
-         | with_reducible refine write_then (h.own _ .displaced) fun _ => ?_
+         | with_reducible refine write_then (h.own _ (.kept .displaced)) fun _ => ?_
          | dsimp only
          | split)
     | (unfold updateRow
-       refine updated_then (h.update _ (by assumption)) h.keep fun _ _ _ =>
+       refine updated_then (h.update kind _ (by assumption)) h.keep fun _ _ _ =>
          args_then (h.update_args (by assumption)) fun _ _ => ?_)
     | (unfold targetUpdateRow
-       exact updated_then (h.external _ (by assumption)) h.keep fun _ _ _ =>
+       exact updated_then (h.external kind _ (by assumption)) h.keep fun _ _ _ =>
          atoms_then (h.external_args (by assumption)) fun _ _ => enter_done)
     | rowStep h
 
@@ -614,7 +637,7 @@ theorem StmtTells.return_row (h : StmtTells Q I N V P prm src act f.body pt.fn p
     | exact .every ((es _ List.mem_cons_self).object _ (by assumption))
     | with_reducible refine (es _ List.mem_cons_self).value _ _ fun _ _ => ?_
     | with_reducible refine exprs_then es fun _ _ => ?_
-    | refine held_then (slots_told fun i => h.own _ (.listed i)) h.keep fun _ _ => ?_
+    | refine held_then (slots_told fun i => h.own _ (.kept (.listed i))) h.keep fun _ _ => ?_
     | rowStep h
 
 set_option maxHeartbeats 8000000 in
@@ -631,7 +654,7 @@ theorem StmtTells.let_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.p
   simp only [stmtRow, routeReturn, kind]
   ownForm
   all_goals repeat' first
-    | with_reducible refine h.taken kind (by assumption) fun _ _ _ => ?_
+    | with_reducible refine h.taken kind ⟨_, by assumption⟩ (by assumption) fun _ _ _ => ?_
     | with_reducible refine propagate_then (fun _ => ?_) (fun _ => ?_) _
     | (with_reducible refine writes_then (fun w mem => ?_) fun _ => ?_
        · first
@@ -644,7 +667,7 @@ theorem StmtTells.let_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.p
               split at got
               · rename_i kids
                 cases got
-                exact h.own _ (.field found (List.mem_filter.mp inside).1 kids)
+                exact h.own _ (.field kind ⟨_, by assumption⟩ found (List.mem_filter.mp inside).1 kids)
               · cases got
             · cases from_))
     | armStep h
@@ -656,11 +679,11 @@ theorem StmtTells.for_row (h : StmtTells Q I N V P prm src act f.body pt.fn pt.p
   simp only [stmtRow, kind]
   ownForm
   all_goals repeat' first
-    | with_reducible refine bounds_then (h.bounds _ (by assumption)) (by assumption) fun _ _ _ => ?_
-    | with_reducible refine .read (h.own _ .counter _ _) fun _ _ => ?_
-    | with_reducible refine .read (h.own _ (.hidden _) _ _) fun _ _ => ?_
-    | with_reducible refine write_then (h.own _ .counter) fun _ => ?_
-    | with_reducible refine write_then (h.own _ .displaced) fun _ => ?_
+    | with_reducible refine bounds_then (h.bounds kind _ (by assumption)) (by assumption) fun _ _ _ => ?_
+    | with_reducible refine .read (h.own _ (.kept (.counter kind)) _ _) fun _ _ => ?_
+    | with_reducible refine .read (h.own _ (.kept (.hidden _)) _ _) fun _ _ => ?_
+    | with_reducible refine write_then (h.own _ (.kept (.counter kind))) fun _ => ?_
+    | with_reducible refine write_then (h.own _ (.kept .displaced)) fun _ => ?_
     | rowStep h
 
 set_option maxHeartbeats 8000000 in
@@ -671,13 +694,13 @@ theorem StmtTells.atomic_row (h : StmtTells Q I N V P prm src act f.body pt.fn p
       PlaceTells Q I N V P prm src act pi.scope pi.fuel false q := by
     intro q mem
     obtain ⟨t, from_, rfl⟩ := List.mem_map.mp mem
-    exact h.handles t from_
+    exact h.handles kind t from_
   ownForm
   all_goals repeat' first
     | with_reducible refine handles_then handles fun _ _ => ?_
     | (with_reducible refine writes_then (fun w mem => ?_) fun _ => ?_
        · obtain ⟨⟨t, o⟩, from_, rfl⟩ := List.mem_map.mp mem
-         exact h.own _ (.atomic (List.of_mem_zip from_).1))
+         exact h.own _ (.kept (.atomic (List.of_mem_zip from_).1)))
     | rowStep h
 
 /-- The forms of statement that have a row. -/
