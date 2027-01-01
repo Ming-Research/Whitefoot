@@ -362,7 +362,9 @@ private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Sto
   by_cases same : f.origin = g.origin
   · refine ⟨same, ?_⟩
     cases allowed : s.attempt.all (fun a => a.localAct g.act) with
-    | false => cases ctl <;> simp [windowBoundary, same, guard, allowed] at recorded
+    | false =>
+      cases ctl <;> simp [windowBoundary, same, guard, allowed] at recorded <;>
+        (change none = some b at recorded; cases recorded)
     | true =>
       cases entry : windowApplication c before s f g with
       | none =>

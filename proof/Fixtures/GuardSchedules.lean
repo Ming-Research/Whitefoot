@@ -125,6 +125,13 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   guard (result.retiredOverlap == (returning.retiredOverlap || retired != 0))
   -- Isolate the evidence from the actual retiring strands.
   if taken && result.shared == returning.shared then
+    -- A completed private member cannot be recycled while another
+    -- strand still names it in a join or a frame's children.
+    let other ← returning.strand? [2]
+    let head :: tail := other.frames | none
+    let waiting := returning.setStrand { other with mode := .joining [[3]] [] head.point }
+    let listed := returning.setStrand { other with frames := { head with children := [[4]] } :: tail }
+    guard ((stepBy c env waiting []).isNone && (stepBy c env listed []).isNone)
     let noKeys ← stepBy c env { returning with members := [], retiredOverlap := false } []
     guard (noKeys.retiredOverlap && noKeys.retiredTaken == result.retiredTaken)
   -- Seed both kinds of private recipient at the last return. Reusing

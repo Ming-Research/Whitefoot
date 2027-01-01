@@ -503,7 +503,8 @@ theorem memberKeepsAt
   have initial : MemberKeeps y t start := ⟨t, look, mode, rfl, rfl, marked, clear⟩
   obtain ⟨s, hs, _, _, _, flag, plain⟩ :=
     starterKeeps given (given.paused.alone.trans pre) (.refl _) initial
-  obtain rfl : s = current := Option.some.inj (hs.symm.trans running)
+  have same : s = current := Option.some.inj (hs.symm.trans running)
+  rw [same] at flag plain
   have atQ : MemberKeeps y current q := ⟨current, running, given.input.running.2.1, rfl, rfl, flag, plain⟩
   exact starterKeeps given (weaken path) (given.paused.alone.trans pre) atQ
 
