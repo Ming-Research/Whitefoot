@@ -74,7 +74,7 @@ theorem callsUnderCuts_at (covered : RunsCovered) (roots : SourceRootsTyped) (wa
       h free m prior so s id g hg _ row ms p a inputs within trace name q a1 args a2 ended pre post info _ into state taken
       ⟨v, hv, cover⟩ ret.1.2.1 r d used (S.formal formal) valid
     obtain ⟨n, later, rfl⟩ := traced_some trace
-    exact called_there h covered (refs covered acceptedCodeFormed roots ways selects R w permits src env start received h free n later
+    exact called_there (a2 := a2) (view := view) h covered (refs covered acceptedCodeFormed roots ways selects R w permits src env start received h free n later
       (so_at so within)) (ways R w permits src env start received h free n later (so_at so within)) trace name state ended
       into taken each hv cover used earlier valid formal F.entryTy F.capture
   exact spots.there ret.1.1 h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
