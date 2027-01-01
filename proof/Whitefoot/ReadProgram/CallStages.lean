@@ -374,11 +374,11 @@ theorem live_list_sourceReads {σ : StateSetting} {prm : RowParams} {sp : Source
       es[i]? = some (.node "expr" [.node "call" original]) ∧
       callArgs original = (callArgs ck).map (fun p => (p.1, restore p.2)) ∧
       ∀ path callee, sourceReads path prm src f pt.pos pt.phase expr callee =
-        do
+        (do
           let (name, params) ← operandDeclaration prm src f.name expr
           if name == callee && (callArgs ck).length == params.length then
             resolvedReads path ((callArgs ck).map fun p => restore p.2)
-          else none := by
+          else none) := by
   obtain ⟨original, restore, item, found, _, decl, args, _⟩ :=
     live_list_operands reads hf live source here stage listed
   refine ⟨original, restore, item, args, ?_⟩
@@ -393,6 +393,10 @@ theorem live_list_sourceReads {σ : StateSetting} {prm : RowParams} {sp : Source
     obtain ⟨name, params⟩ := pair
     rw [h] at decl
     simp [writtenArguments, decl, Tree.kids, args]
-    split <;> simp [args, Function.comp_def]
+    split
+    · change resolvedReads path ((callArgs original).map Prod.snd) = _
+      rw [args, List.map_map]
+      rfl
+    · rfl
 
 end Kernel
