@@ -56,17 +56,17 @@ def SStep.readAs {Ty : Type} : SStep → StepR Ty → Bool
 
 /-- Whether chapter 7 can read the symbolic path as these steps (`SStep.readAs`). The state
 has the page selector and its position as two steps, and chapter 7 as one. -/
-def readAlong {Ty : Type} : SPath → List (StepR Ty) → Bool
+def readStepsAs {Ty : Type} : SPath → List (StepR Ty) → Bool
   | [], [] => true
-  | .field f :: .index _ :: path, .page .. :: rest => f == "pages" && readAlong path rest
-  | s :: path, t :: rest => s.readAs t && readAlong path rest
+  | .field f :: .index _ :: path, .page .. :: rest => f == "pages" && readStepsAs path rest
+  | s :: path, t :: rest => s.readAs t && readStepsAs path rest
   | _, _ => false
 
 /-- Whether the steps `steps` end with a step `lead` takes and then the path `path`. -/
 def endsAs {Ty : Type} (lead : StepR Ty → Bool) (path : SPath) (steps : List (StepR Ty)) : Bool :=
   (List.range steps.length).any fun i =>
     match steps.drop i with
-    | s :: rest => lead s && readAlong path rest
+    | s :: rest => lead s && readStepsAs path rest
     | [] => false
 
 /-- Whether the place `p` is the one `path` below the reference value `ref`: the
@@ -78,7 +78,7 @@ def State.writesThrough {σ : StateSetting} {Ty : Type} (st : State σ) (ref : S
     endsAs (fun | .range .. => true | _ => false) path p.steps
   else
     (match p.steps with
-      | .deref :: rest => readAlong path rest
+      | .deref :: rest => readStepsAs path rest
       | _ => false) &&
       (st.holdersOf ref).any fun r => p.root == .binding r.1
 

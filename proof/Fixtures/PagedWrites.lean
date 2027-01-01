@@ -71,7 +71,7 @@ private def at_ (own known : List RStep) (whole : Bool) : Bool :=
 #guard !at_ [.page "i", .index "j"] [.field "pages", .measure "len"] false
 
 -- A selection reads the length of each window on its way that has pages.
-#guard pageLengths [.field "a", .page "i", .index "j"] == [[.field "a", .measure "len"]]
-#guard pageLengths [.field "pages", .index "i"] == []
+#guard pagesRead [.field "a", .page "i", .index "j"] == [[.field "a", .measure "len"]]
+#guard pagesRead [.field "pages", .index "i"] == []
 
 end Kernel.ReadProgram.Fixtures.PagedWrites

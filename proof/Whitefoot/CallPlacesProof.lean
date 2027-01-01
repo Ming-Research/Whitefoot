@@ -28,7 +28,7 @@ private theorem isAt (p : CodePath) {xs ys : List RStep} {whole : Bool} (h : Ali
     | cons x xs => cases x <;> rfl
   | captured => rfl
   | @step x y xs ys w alike _ ih =>
-    cases x <;> cases y <;> simp [RStep.alike] at alike <;> simp [RStep.along, RStep.isBelow, RStep.alike, ih, *]
+    cases x <;> cases y <;> simp [RStep.alike] at alike <;> simp [RStep.along, RStep.isBelow, RStep.alike, *]
   | page _ ih => simpa [RStep.along, RStep.isBelow] using ih
 
 variable {σ : StateSetting} {T K : Type} {info : CallInfo σ} {st : State σ}
