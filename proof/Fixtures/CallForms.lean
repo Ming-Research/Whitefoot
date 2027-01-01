@@ -1,4 +1,5 @@
-import Fixtures.FirstCaseCorners
+import Fixtures.FirstCaseHelpers
+import Fixtures.FragmentRelations
 import Whitefoot.Prelude.Cancellation
 import Whitefoot.StateAcceptance
 import Whitefoot.SecondCaseState

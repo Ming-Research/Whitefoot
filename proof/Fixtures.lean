@@ -119,6 +119,7 @@ import Fixtures.PrefixInduction
 import Fixtures.ReaderJoint
 import Fixtures.PrefixSafety
 import Fixtures.RootPlaces
+import Fixtures.FirstCaseHelpers
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseCalls
 import Fixtures.LeavingAtomic

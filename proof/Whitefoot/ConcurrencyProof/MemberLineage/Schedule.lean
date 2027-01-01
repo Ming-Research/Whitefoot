@@ -97,7 +97,7 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
           · rename_i f fs frames
             have queue := d.ok.pending
             simp only [Strand.origin, frames, pending] at queue
-            simp only [Strand.goto, frames, Yields] at run
+            simp only [Strand.goto, frames, pending, Yields] at run
             exact d.quiet (.refl m)
               (Edit.hold d.ok frames _ _ _ _ _ _ (by simp [ctx]) queue) run
       · split at run
