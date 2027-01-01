@@ -25,6 +25,68 @@ variable {P : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : Ac
   {names : List (String × String)} {fuel : Nat} {args : List Tree} {cont : List Held → Row P}
   {initial : Store} {acc : List RowEvent}
 
+/-- The inputs to a range before dropping or taking slots. The lower and
+upper endpoints are relative to this occurrence's base, even for a slice
+of a slice. The continuation receives them before any descriptor reads. -/
+def rangeInputs (prm : RowParams) (src : Source) (act : ActId) (names : List (String × String))
+    (fuel : Nat) (run : RunBorrow) (k : Held × Held × Held → Row P) : Row P :=
+  withPlace prm src act names fuel (run.holder.getD run.base) fun q =>
+    withRunBase run.holder.isSome q fun base =>
+      withAtom prm src act names fuel run.lo fun lo =>
+        withAtom prm src act names fuel run.hi fun hi => k (base, lo, hi)
+
+private theorem inputsEnd (run : RunBorrow) :
+    Ends (P := P) r (rangeInputs prm src act names fuel run) := by
+  unfold rangeInputs
+  refine Ends.andThen (ends_place prm src act names fuel (run.holder.getD run.base)) ?_
+  intro q
+  have base : Ends (P := P) r (withRunBase run.holder.isSome q) :=
+    ends_of_upTo heldMark_names fun k =>
+      UpTo.operands.runBase _ _ k (fun h => .finish (heldMark h)) fun h => UpTo.here h
+  refine Ends.andThen base ?_
+  intro b
+  refine Ends.andThen (ends_atom prm src act names fuel run.lo) ?_
+  intro lo
+  refine Ends.andThen (ends_atom prm src act names fuel run.hi) ?_
+  exact fun hi => Ends.gives (b, lo, hi)
+
+/-- Split a successful source argument at the precise cut before withRun.
+This uses the occurrence's walk, independently of the event comparison.
+The input walk also determines the triple uniquely by Walks.unique. -/
+theorem rangeCut {run : RunBorrow} {last : Store} {events : List RowEvent} {u : Held}
+    (walk : Walks (Q := P) r initial (withRunOf prm src act names (fuel + 1) run)
+      (.gives last events u)) :
+    ∃ b lo hi t prior more, events = prior ++ more ∧
+      Walks (Q := P) r initial (rangeInputs prm src act names fuel run) (.gives t prior (b, lo, hi)) ∧
+      Passes (P := P) r initial (rangeInputs prm src act names fuel run) (.gives t prior (b, lo, hi)) ∧
+      Walks (Q := P) r t (withRun (prm.subscript src run.step) b lo hi) (.gives last more u) := by
+  let finish := fun v : Held × Held × Held =>
+    withRun (Q := P) (prm.subscript src run.step) v.1 v.2.1 v.2.2
+  have rest : ∀ v, Ends r (finish v) := fun v =>
+    ends_of_upTo heldMark_names fun k =>
+      UpTo.operands.run _ _ _ _ k (fun h => .finish (heldMark h)) fun h => UpTo.here h
+  have both : Walks r initial (fun k => rangeInputs prm src act names fuel run fun v => finish v k)
+      (.gives last events u) := by
+    intro k acc
+    have ran := walk k acc
+    rw [withRunOf] at ran
+    exact ran
+  obtain ⟨e, first, pass⟩ := inputsEnd (P := P) (r := r) (prm := prm) (src := src)
+    (act := act) (names := names) (fuel := fuel) run initial
+  cases e with
+  | stops why => cases Walks.unique both (Walks.bind_stops (V := finish) first)
+  | gives t prior v =>
+    obtain ⟨b, lo, hi⟩ := v
+    obtain ⟨e, second, _⟩ := rest (b, lo, hi) t
+    have same := Walks.unique both (Walks.bind (V := finish) first second)
+    cases e with
+    | stops why => cases same
+    | gives after more value =>
+      obtain ⟨rfl, eq, rfl⟩ := WalkEnd.gives.inj same
+      exact ⟨b, lo, hi, t, prior, more, eq, first, pass, second⟩
+
+#print axioms rangeCut
+
 private theorem operandCut {rest : List Tree} {fin : List Held → Row P} {s : Store}
     {es : List RowEvent} {values : List Held} {last : Store} {records : List RowEvent}
     (cut : ArgumentCut r prm src act names fuel args cont initial acc rest fin s es)

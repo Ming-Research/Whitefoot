@@ -1,6 +1,7 @@
 import Fixtures.OwnershipHostTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.UnreachedReads
+import Whitefoot.DescribeProof.HostArgumentCuts
 
 /-!
 # A borrow the comparison of rows does not see (#2231)
@@ -145,5 +146,38 @@ private def rangeCheck (two wrong : Bool) : Option (Bool × Bool) := do
 #eval expectEq "empty host ranges by membership and by position"
   [rangeCheck false false, rangeCheck false true, rangeCheck true false, rangeCheck true true]
   [some (true, true), some (false, false), some (true, true), some (true, false)]
+
+/-- Read both source arguments at the cut before withRun and compare with
+the actual atom results. The second case slices [1,2) at zero and [0,2)
+at one. The absolute origin is then identical, the relative inputs differ. -/
+private def sameArray (nested : Bool) : Option (Bool × Bool) := do
+  let stmt := if nested then "f(x: &r^[0_u64..0_u64], y: &s^[1_u64..1_u64]);"
+    else "f(x: &a[0_u64..0_u64], y: &a[1_u64..1_u64]);"
+  let (src, _, tree, _) ← UnreachedReads.reading false stmt
+  let call ← tree.stmt.own.find? (·.prod == "call")
+  let args := (callArgs call.kids).map (·.2)
+  let a := at0 "a"
+  let slot := fun i => a.below (Layout.slotPath i)
+  let st : Store := { acts := [([], 0)], roots := [
+    (a.root, .owned (full [.int 8 false 1, .int 8 false 2])),
+    ((at0 "r").root, .range (a.run.advance 1) [slot 1]),
+    ((at0 "s").root, .range a.run [slot 0, slot 1])] }
+  let scope := [("a", "a"), ("r", "r"), ("s", "s")]
+  let prm := { Fixture.params with subscript := fun _ _ => some (subscriptOf "Array<u8>") }
+  let inputs ← args.mapM fun arg => do
+    let [.node "borrow_expr" [_, p]] := arg.kids | none
+    let run ← runBorrow? p
+    let row : Row (Held × Held × Held) :=
+      DescribeProof.HostCalls.rangeInputs prm src ([], 0) scope 59 run fun v => .finish (.goto v)
+    let .ok _ _ (.goto (_, lo, hi)) := execRow {} row st [] | none
+    pure (lo, hi)
+  let row : Row (List Held) := withAtoms prm src ([], 0) scope 60 args fun hs => .finish (.goto hs)
+  let .ok _ _ (.goto [x, y]) := execRow {} row st [] | none
+  let ends := fun n => (Held.owned (u n), Held.owned (u n))
+  guard (inputs == [ends 0, ends 1] && y == Held.range (a.run.advance 1) [])
+  return (x == y, inputs == [ends 1, ends 0])
+
+#guard sameArray false == some (false, false)
+#guard sameArray true == some (true, false)
 
 end CallOperandGap
