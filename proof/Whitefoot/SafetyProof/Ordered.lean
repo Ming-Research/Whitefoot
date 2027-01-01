@@ -407,6 +407,10 @@ theorem Received.selections {i : Input R} {d : Reading R} (e : i.Received d)
     (EntryCreationTypes.canonical (nodes := d.nodes) objects)
     (fun _ _ held => Machine.start_root?_of_holds (c := i.code) held) param arg sel placed⟩
 
+theorem Received.entrySelections {i : Input R} {d : Reading R} (e : i.Received d) :
+    EntrySelections d.witness i.src i.start i.base.entry.2.formed :=
+  fun _ found _ _ _ param arg => e.selections found param arg
+
 /-- Both consumers take the same root evidence for the actual arguments. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
     (formed : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true) :

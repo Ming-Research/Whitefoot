@@ -204,7 +204,7 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
     rw [point, (Formed.entry_point g).1, Formed.found_fn h.reads hg]
     rfl
   obtain ⟨_, _, _, copies⟩ := first_entered h covered free so0 began.ready source began.first
-  obtain ⟨s0, callers, _, outside, gave⟩ := WaysKept.row_gave h.toSitePremises h.unlaunched free so0.execution
+  obtain ⟨s0, callers, _, _, _, _, outside, gave⟩ := WaysKept.row_gave h.toSitePremises h.unlaunched free so0.execution
     (EntryRows.noTransfer_before (h.lands free so0.execution) covered so0) began.ready began.first K.node K.code
   obtain ⟨live, st, found, _, pend, mode, rest, frames⟩ := began.ready
   have running : RunningFrame (R.started src start received) env m0 s st f :=
@@ -233,7 +233,8 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
     obtain ⟨v, one, two⟩ := copies _ _ _ K.node K.code x t param
     rw [own] at one two
     rw [← Option.some.inj (two.symm.trans saved)]
-    exact gave x t v param (by rw [own]; exact one)
+    obtain ⟨z, sel, placed, _⟩ := gave x t v param (by rw [own]; exact one)
+    exact ⟨z, sel, placed⟩
   · exact fun y => outside ⟨.constant y, []⟩ fun _ eq => by cases eq
 
 end Kernel.ReferentVersions

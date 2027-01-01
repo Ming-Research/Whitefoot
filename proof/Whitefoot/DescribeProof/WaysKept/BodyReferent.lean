@@ -142,7 +142,7 @@ theorem body_referent (h : DescribePremises w permits src env start received)
     (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty)
     (there : ReferentThere (R.setting src) a1.store ty held) :
     ReferentThere (R.setting src) a2.store ty held := by
-  obtain ⟨placeTy, places⟩ := h.places
+  obtain ⟨placeTy, places, _⟩ := h.places
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers

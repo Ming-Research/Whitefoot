@@ -321,7 +321,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     (tables : tg.entriesLength = true → TablesKept a1.store a2.store held)
     (hit : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
-  obtain ⟨placeTy, places⟩ := h.places
+  obtain ⟨placeTy, places, _⟩ := h.places
   have sub := List.suffix_cons m prior
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans sub))
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful ((h.runsAt free reach).owned).1

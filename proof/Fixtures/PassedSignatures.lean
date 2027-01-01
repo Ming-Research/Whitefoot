@@ -74,15 +74,6 @@ theorem borrows_of {fn x : String} {D : Realized (Started SiteCode) SourcePt R.B
   obtain ⟨g, tree, found, read, phase⟩ := source
   exact arguments names fuel args k u acc ⟨g, tree, found, read, phase_of phase⟩
 
-theorem stepWay_of {fn x : String} {passes : SPt → ArrivalAt ((shadow R fn x).setting src) → Prop} {p q : SPt}
-    {a b : ArrivalAt ((shadow R fn x).setting src)} {before after : SValuation → Prop}
-    (h : (shadow R fn x).StepWay src passes p a before q b after) : R.StepWay src passes p a before q b after := by
-  induction h with
-  | here p a inputs tag ok => exact .here (R := R) p a inputs tag ok
-  | last p q a b before after step ok => exact .last (R := R) p q a b before after step ok
-  | more p q r a b d before here after step ok tag _ ih =>
-    exact .more (R := R) p q r a b d before here after step ok tag ih
-
 /-- The probe changes no field but those given here: `h` gives each of the
 others, whose statement reads nothing of the changed table. -/
 theorem premises (h : DescribePremises w permits src env start received) (only : SourceOnly R src env start)
@@ -108,10 +99,6 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
         let origin := h.ownership.origins m xs ex limit
         ⟨origin.row, origin.header⟩
       borrows := fun free => borrows_of (h.ownership.borrows free) }
-    frozenArguments := fun free m prior s act p sig a ex into arrival begins frozen => by
-      obtain ⟨n, before, f, last, to_, sub, ready, arrives, first, own, eq, way⟩ := begins
-      exact h.frozenArguments free m prior s act p sig a ex into arrival
-        ⟨n, before, f, last, to_, sub, ready, arrives, first, own, eq, stepWay_of way⟩ frozen
     calls := { h.calls with }
     contexts := { h.contexts with }
     rows := { h.rows with }

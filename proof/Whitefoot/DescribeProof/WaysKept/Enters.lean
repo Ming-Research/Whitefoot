@@ -658,12 +658,15 @@ theorem row_gave (h : SitePremises w permits src env start received)
     (ready : Ready m s f) (first : R.lastPoint src prior s f = none)
     {k n : Nat} {b : Body R.BodyTy} (point : w.nodeOf.node f.point = some (k, n))
     (body : (R.bodies src)[k]? = some b) :
-    ∃ (s0 : Store) (frames : List (Frame SourcePt)),
+    ∃ (s0 : Store) (frames : List (Frame SourcePt)) (before : Machine SourcePt) H,
+      HandleTypes.Trail (w.realized src env start received).run before H ∧
       (∀ x, stackRootTy (R.bodies src) w.nodeOf frames s0 (.binding f.act x) = none) ∧
       (∀ q : Place, (∀ x, q.root ≠ .binding f.act x) → m.store.get? q = s0.get? q) ∧
       ∀ x t held, (x, t, BindMode.ref) ∈ b.params → m.store.get? (Place.binding f.act x) = some held →
         ∃ z, held.sel? = some z ∧
-          argPlaced (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames s0) b x t z = true := by
+          argPlaced (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames s0) b x t z = true ∧
+          (EntrySelections w src start received → argSelection (R.cells src) s0
+            (HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf frames s0) H) b x t z = true) := by
   have untyped : ∀ {act : ActId} {frames : List (Frame SourcePt)} {store : Store},
       ¬ FrameReach.Lends (R.started src start received) act → (∀ g ∈ frames, g.act ≠ act) →
       ∀ x, stackRootTy (R.bodies src) w.nodeOf frames store (.binding act x) = none := by
@@ -684,7 +687,9 @@ theorem row_gave (h : SitePremises w permits src env start received)
       rfl
     subst zero
     have given := rest.2.2.2.1.args b body
-    refine ⟨(Machine.start (R.started src start received)).store, [], untyped (fun lent => lent.act_ne rfl) (fun g hg => by cases hg), fun _ _ => rfl,
+    have init := (h.reachedAt quiet free _ (.refl _)).1
+    refine ⟨(Machine.start (R.started src start received)).store, [], _, _,
+      .start init.2.2.1.1, untyped (fun lent => lent.act_ne rfl) (fun g hg => by cases hg), fun _ _ => rfl,
       fun x t held param there => ?_⟩
     have mem : x ∈ (Code.entryStart (R.started src start received)).args.map Prod.fst := by
       rw [given.names]
@@ -693,7 +698,11 @@ theorem row_gave (h : SitePremises w permits src env start received)
     have root := Machine.start_arg (c := R.started src start received) (record := true) arg
     have same : held = v := Option.some.inj (there.symm.trans root)
     subst same
-    exact given.selections _ t param held arg
+    obtain ⟨z, sel, placed⟩ := given.selections _ t param held arg
+    refine ⟨z, sel, placed, fun initial => ?_⟩
+    obtain ⟨z', sel', typed⟩ := initial b body _ t held param arg
+    cases Option.some.inj (sel.symm.trans sel')
+    exact typed
   | cons made earlier =>
     have ex0 := (execution_tail ex).2
     have reach0 := newest_reached ex0
@@ -709,9 +718,9 @@ theorem row_gave (h : SitePremises w permits src env start received)
     | @call _ st g callers store events entry resume args dests row stored valid =>
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
-      obtain ⟨H, _, distinct, refs⟩ :=
+      obtain ⟨H, trail, distinct, refs⟩ :=
         call_history h quiet free reach0 row point body
-      refine ⟨store, st.frames, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
+      refine ⟨store, st.frames, made, H, trail, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
         away stored, fun x t held param there => ?_⟩
       · have live := frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
           reach0 row.found f hf
@@ -723,7 +732,7 @@ theorem row_gave (h : SitePremises w permits src env start received)
           exact bindArgs_lookup store _ args distinct mem
         have same : held = v := Option.some.inj (there.symm.trans root)
         subst same
-        refine ⟨z, sel, Bool.or_eq_true_iff.mpr ?_⟩
+        refine ⟨z, sel, Bool.or_eq_true_iff.mpr ?_, fun _ => placed⟩
         cases side : z.storage.root.isFrozen with
         | true => exact .inl rfl
         | false =>
@@ -751,7 +760,8 @@ theorem row_gave (h : SitePremises w permits src env start received)
       obtain rfl := Option.some.inj (callee.symm.trans body)
       have new : (g.origin ++ [(made.counts g.origin).started], 0) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)
-      refine ⟨store, [], untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf => by cases hf),
+      obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches owned.1.2.2.1
+      refine ⟨store, [], made, H, trail, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf => by cases hf),
         away stored, fun x t held param there => ?_⟩
       have own : BindMode.ref = .own := given.own _ param
       cases own
@@ -760,30 +770,30 @@ theorem row_gave (h : SitePremises w permits src env start received)
 
 /-- The references an activation begins with refer to places that steps of the types
 lead to. -/
-theorem enters_located (h : DescribePremises w permits src env start received)
+theorem enters_located (h : SitePremises w permits src env start received)
+    (quiet : LaunchesNone (R.started src start received) env)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {act : ActId} {p : SPt}
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLocated (R.setting src) sig a := by
-  have begun := begins
   obtain ⟨m', prior', f, last, to_, sub, ready, arrives, first, own, eq, way⟩ := begins
   have ex' := execution_suffix (m :: prior) m' prior' ex sub
   have reach := newest_reached ex'
   obtain ⟨g, hg, named, entry⟩ := entry_function h.reads into
   have fn : f.point.fn = g.name := (way_function h.reads way).trans named
-  obtain ⟨k, n, b, node, point, body, atNode⟩ := ready_body h.toSitePremises h.unlaunched free reach ready
-  obtain ⟨placeTy, types⟩ := h.places
-  obtain ⟨listed, spared⟩ := body_signature h.toSitePremises hg entry body atNode ((h.callees.functions _ _ _ point).source g hg fn).symm
+  obtain ⟨k, n, b, node, point, body, atNode⟩ := ready_body h quiet free reach ready
+  obtain ⟨placeTy, types, declarations⟩ := h.places
+  obtain ⟨listed, spared⟩ := body_signature h hg entry body atNode ((h.callees.functions _ _ _ point).source g hg fn).symm
   obtain ⟨rootTy, pageTy, _, given, agree⟩ := h.bindings g hg f.point k n b fn point body
   have earlier : prior' <:+ prior := by
     refine List.suffix_of_suffix_length_le ((List.suffix_cons _ _).trans sub) (List.suffix_cons _ _) ?_
     exact Nat.le_of_succ_le_succ sub.length_le
-  obtain ⟨s0, frames, fresh, same, passed⟩ := row_gave h.toSitePremises h.unlaunched free ex'
+  obtain ⟨s0, frames, before, H, trail, fresh, same, passed⟩ := row_gave h quiet free ex'
     (fun n later within => noTail n later (within.trans earlier)) ready first point body
   obtain ⟨atEntry, place⟩ := EntryRows.first_places ex' arrives first
-  have acts : f.readAct = f.act := Others.read_ready (h.runsAt free reach).toLandsAt ready
+  have acts : f.readAct = f.act := ready_act_of_unlaunched h quiet reach ready
   obtain ⟨sig', entry', _, params, _⟩ := h.reads.entry g hg
   rw [entry] at entry'
   cases entry'
@@ -792,18 +802,31 @@ theorem enters_located (h : DescribePremises w permits src env start received)
     unfold EntrySig.formed at formed
     simp only [Bool.and_eq_true] at formed
     exact (List.nodup_append.1 (of_decide_eq_true formed.1.1.1.1.2)).1
-  have distinct := boundNames_nodup (h.ownership.realizes free h.unlaunched).2.1 (List.mem_of_getElem? body)
+  have distinct := boundNames_nodup (h.ownership.realizes free quiet).2.1 (List.mem_of_getElem? body)
   have store : a.store = m'.store := by
     rw [eq]
     rfl
   have at_f : act = f.act := own.symm.trans acts
   subst at_f
-  by_cases frozen : FrozenArgument (R.setting src) sig f.act a
-  · exact h.frozenArguments free m prior s f.act p sig a ex into arrived begun frozen
-  refine arguments_located (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
-    (fun _ => word_type types.within types.one types.word (CountRows.cells_lawful ((h.runsAt free reach).owned).1)
+  classical
+  let base := stackRootTy (R.bodies src) w.nodeOf frames s0
+  let rt := if FrozenArgument (R.setting src) sig f.act a then HandleTypes.withFrozen base H else base
+  have images : ∀ r t, rt r = some t → ∃ u, placeTy u = some t := by
+    unfold rt
+    split
+    · rename_i frozen
+      obtain ⟨_, initial, created⟩ := declarations free quiet m' reach sig f.act a store frozen
+      have priorRun := (h.reachedAt quiet free before (Realized.run_at.mp trail.reaches)).1
+      exact roots_with_frozen types priorRun.1 (fun _ older => Or.inl older) trail initial created frames s0
+    · exact fun _ _ typed => root_typed types typed
+  have new : ∀ x, rt (.binding f.act x) = none := by
+    intro x
+    unfold rt
+    split <;> exact fresh x
+  refine arguments_located (rt := rt) (act := f.act) (s0 := s0) (b := b) types h.types.elements
+    (fun _ => word_type types.within types.one types.word (CountRows.cells_lawful (h.reachedAt quiet free m' reach).1)
       h.typed)
-    (fun r t typed => root_typed types typed) fresh (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
+    images new (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
   · intro x ty isRef q mem at_
     have plain := (h.reads.parameters g hg x (by rw [← params]; exact List.mem_map.2 ⟨_, mem, rfl⟩)).1
     rw [eq, place, EntryRows.parameter_place plain, acts] at at_
@@ -811,7 +834,7 @@ theorem enters_located (h : DescribePremises w permits src env start received)
   · intro x tx ty held mem there referent
     rw [store] at there
     obtain ⟨t, param⟩ := listed x tx mem
-    obtain ⟨z, sel, placed⟩ := passed x t held param there
+    obtain ⟨z, sel, placed, full⟩ := passed x t held param there
     have typed : rootTy x = some tx := by
       obtain ⟨t', one, two⟩ := given (some tx, rootTy x) (by
         unfold typeEquations
@@ -821,13 +844,17 @@ theorem enters_located (h : DescribePremises w permits src env start received)
     have ownTy := agree x tx t .ref typed (StructuralRow.param_decl distinct param)
     dsimp only at ownTy
     rw [referent] at ownTy
-    have ordinary : z.storage.root.isFrozen = false := by
-      cases root : z.storage.root.isFrozen with
-      | false => rfl
-      | true => exact (frozen ⟨x, tx, held, z, mem, by rw [store]; exact there, sel, root⟩).elim
-    have checked : argSelection (R.cells src) s0 (stackRootTy (R.bodies src) w.nodeOf frames s0) b x t z = true := by
-      simpa only [argPlaced, ordinary, Bool.false_or] using placed
-    exact ⟨t, z, ownTy, sel, checked, spared x⟩
+    refine ⟨t, z, ownTy, sel, ?_, spared x⟩
+    unfold rt
+    split
+    · rename_i frozen
+      exact full (declarations free quiet m' reach sig f.act a store frozen).1
+    · rename_i ordinary
+      have outside : z.storage.root.isFrozen = false := by
+        cases root : z.storage.root.isFrozen with
+        | false => rfl
+        | true => exact (ordinary ⟨x, tx, held, z, mem, by rw [store]; exact there, sel, root⟩).elim
+      simpa only [argPlaced, outside, Bool.false_or] using placed
 
 theorem enters (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -836,7 +863,7 @@ theorem enters (h : DescribePremises w permits src env start received)
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLed (R.setting src) sig a := by
-  exact (enters_located h free ex noTail into arrived begins).led
+  exact (enters_located h.toSitePremises h.unlaunched free ex noTail into arrived begins).led
 
 end Source
 

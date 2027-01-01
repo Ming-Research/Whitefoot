@@ -5,6 +5,8 @@ public import Whitefoot.TableOperands
 public import Whitefoot.SuppliedSites
 public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.PlaceTypes
+public import Whitefoot.OwnProofs.CreationTrail
+public import Whitefoot.OwnProofs.WholeRuns
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
 public import Whitefoot.DescribeStatements.SuppliedTables
@@ -297,6 +299,21 @@ structure HostReading (w : Witness R) (src : SourceProgram) (env : Env) (start :
   declared : HostDeclared w src
   interpreted : RaceFreeRuns (R.started src start received) env → HostInterpreted w src env start received
 
+/-- Entry selections use the declarations of the caller and the initial
+creation list. Ordinary calls obtain their list at the calling row. -/
+def EntrySelections (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
+  let store := (Machine.start (R.started src start received) : Machine SourcePt).store
+  ∀ b, (R.bodies src)[0]? = some b → ∀ x t v, (x, t, BindMode.ref) ∈ b.params → (x, v) ∈ start.args →
+    ∃ z, v.sel? = some z ∧ argSelection (R.cells src) store
+      (HandleTypes.withFrozen (stackRootTy (R.bodies src) w.nodeOf [] store)
+        (start.creations w.nodeOf.object)) b x t z = true
+
+/-- Whether an arrival at an entry passes activation `act` a reference into a
+frozen value. -/
+def FrozenArgument (σ : StateSetting) (sig : EntrySig σ) (act : ActId) (a : ArrivalAt σ) : Prop :=
+  ∃ x tx held z, (x, tx, true) ∈ sig.params ∧ a.store.get? (Place.binding act x) = some held ∧
+    held.sel? = some z ∧ z.storage.root.isFrozen = true
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -386,7 +403,11 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   accepts : R.Accepts src
   reads : R.Reads src
   types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
-  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
+  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf ∧
+    RaceFreeRuns (R.started src start received) env → LaunchesNone (R.started src start received) env →
+    ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
+      ∀ sig act (a : ArrivalAt (R.setting src)), a.store = m.store → FrozenArgument (R.setting src) sig act a →
+        EntrySelections w src start received ∧ HandleTypes.FrozenImages (w.realized src env start received).run placeTy
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
@@ -493,28 +514,21 @@ def ArgumentsLocated (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) 
   ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
     σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
 
-/-- Whether an arrival at an entry passes activation `act` a reference into a
-frozen value. -/
-def FrozenArgument (σ : StateSetting) (sig : EntrySig σ) (act : ActId) (a : ArrivalAt σ) : Prop :=
-  ∃ x tx held z, (x, tx, true) ∈ sig.params ∧ a.store.get? (Place.binding act x) = some held ∧
-    held.sel? = some z ∧ z.storage.root.isFrozen = true
-
-/-- One typing of the store's roots places every argument of an activation
-that receives a reference into a frozen value. The stack's roots type no
-frozen object, and the check of the call accepts such a reference by the
-handle it was formed from (`argPlaced`), so the type its content has comes
-from the creation of the object. -/
-def FrozenArgumentsLocated (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) : Prop :=
-  ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) (p : SPt)
-    (sig : EntrySig (R.setting src)) (a : ArrivalAt (R.setting src)),
-    Execution (R.started src start received) env (m :: prior) → SymCode.into (R.symbolic src) p = .entry sig →
-      EntryArrival (R.setting src) sig a → R.BeginsAt src s act (m :: prior) p a →
-        FrozenArgument (R.setting src) sig act a → ArgumentsLocated (R.setting src) sig a
-
 /-- No reference of a store selects, or depends on, a place of a frozen value. -/
 def ReferencesOrdinary (store : Store) : Prop :=
   ∀ (r : Root) (v : Held), store.root? r = some v → ∀ q ∈ v.places, q.root.isFrozen = false
+
+theorem ReferencesOrdinary.no_frozen_argument {σ : StateSetting} {a : ArrivalAt σ}
+    (ordinary : ReferencesOrdinary a.store) (sig : EntrySig σ) (act : ActId) :
+    ¬ FrozenArgument σ sig act a := by
+  rintro ⟨x, _, held, z, _, found, sel, frozen⟩
+  have part : z.storage ∈ held.places := by
+    cases held with
+    | owned => cases sel
+    | ref => cases sel; exact List.mem_cons_self
+    | range => cases sel; exact List.mem_append_right _ List.mem_cons_self
+  have plain := ordinary (.binding act x) held found z.storage part
+  exact Bool.false_ne_true (plain.symm.trans frozen)
 
 theorem ReferencesOrdinary.roots {store : Store} (h : ReferencesOrdinary store) {r : Root} {v : Held} {ts : List Place}
     (root : store.root? r = some v) (targets : v.targets = some ts) :
@@ -553,7 +567,6 @@ here even at the machines before the launch. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop extends SitePremises w permits src env start received where
   unlaunched : LaunchesNone (R.started src start received) env
-  frozenArguments : RaceFreeRuns (R.started src start received) env → FrozenArgumentsLocated R src env start received
   frozenUnread : FrozenUnread (P := SourcePt) (R.started src start received) env
   recordsOrdinary : RaceFreeRuns (R.started src start received) env →
     RecordsOrdinary (P := SourcePt) (R.started src start received) env

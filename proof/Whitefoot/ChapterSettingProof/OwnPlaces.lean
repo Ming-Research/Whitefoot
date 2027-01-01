@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ChapterSettingProof.OwnSteps
 public import Whitefoot.ChapterSettingProof.OwnTypes
+public import Whitefoot.OwnProofs.CreationTrail
 
 /-! # The stored types of a program
 
@@ -23,6 +24,15 @@ theorem placeable_of_runFree (fields : FieldsRunFree I.inv) {t : Ty} (free : run
   induction part with
   | here => exact (part_free free).1
   | part child _ ih => exact ih (runFree_child fields free child)
+
+/-- Use the ordinary place map for every frozen content declaration.
+An unused handle type requires no object declaration. -/
+theorem frozenImages {C : Type} [Code C P] (fields : FieldsRunFree I.inv) (run : SeqRun C P Ty)
+    (initial : ∀ o t, StartedWith run.code run.nodeOf o (.frozen, t) → runFree t = true)
+    (created : ∀ m s o t, HandleTypes.Creates run m s o (.frozen, t) → runFree t = true) :
+    HandleTypes.FrozenImages run I.placeTy :=
+  ⟨fun o t atStart => ⟨_, placeTy_owned (placeable_of_runFree fields (initial o t atStart))⟩,
+    fun m s o t made => ⟨_, placeTy_owned (placeable_of_runFree fields (created m s o t made))⟩⟩
 
 /-- Only bindings that hold values and references opened as atomic roots
 need stored types. Ordinary reference parameters may name runs. -/

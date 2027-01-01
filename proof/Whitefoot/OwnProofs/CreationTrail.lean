@@ -35,6 +35,13 @@ def Creates (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (o : ObjId) (t : 
     execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create t.1 w v d n) ∧
     R.nodeOf.creationType R.prog f.point t.1 = some t.2 ∧ o = (f.origin, (m.counts f.origin).creations)
 
+/-- A declaration of frozen content has an image under the same map
+as ordinary storage. Only actual initial objects and creation events
+contribute declarations. -/
+def FrozenImages {U : Type} (run : SeqRun C P Ty) (placeTy : U → Option Ty) : Prop :=
+  (∀ o t, StartedWith run.code run.nodeOf o (.frozen, t) → ∃ u, placeTy u = some t) ∧
+  ∀ m s o t, Creates run m s o (.frozen, t) → ∃ u, placeTy u = some t
+
 omit [DecidableEq Ty] in
 /-- A strand's row creates one object, of one kind and at one type. -/
 theorem creates_one {o o' : ObjId} {t t' : ObjKind × Ty} (h : Creates R m s o t) (h' : Creates R m s o' t') :
