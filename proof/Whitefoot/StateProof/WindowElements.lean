@@ -804,7 +804,7 @@ theorem exit_at {ver : String} {path : SPath} {d : BackExit} (found : st.exitAt 
   unfold State.exitAt at found
   obtain ⟨f, member, h⟩ := List.exists_of_findSome?_eq_some found
   obtain ⟨link, active⟩ := Option.filter_eq_some_iff.mp h
-  simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at active
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at active
   obtain ⟨free, matchRead⟩ := active
   cases read : st.readOf d.exitName with
   | none => rw [read] at matchRead; cases matchRead
