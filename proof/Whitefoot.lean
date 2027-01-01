@@ -3006,6 +3006,8 @@ public import Whitefoot.DescribeProof.Returns.TargetTypes
 public import Whitefoot.DescribeProof.Returns.MovedKept
 public import Whitefoot.DescribeProof.Returns.LengthKept
 public import Whitefoot.DescribeProof.Returns.CopiedWay
+public import Whitefoot.DescribeProof.Returns.CopiedWrites
+public import Whitefoot.DescribeProof.Returns.CopiedKept
 public import Whitefoot.DescribeProof.Returns.ObservationActs
 public import Whitefoot.DescribeProof.Returns.ObservationArguments
 public import Whitefoot.DescribeProof.Returns.ObservationCalls

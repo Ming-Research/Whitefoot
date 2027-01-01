@@ -134,6 +134,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
     rcases mem with ⟨isTarget, lt⟩ | support
     · exact (StepHeads.spared_apart valid since before isTarget he kind writes over above lt).elim
     · exact (StepHeads.spared_support valid since before support he kind writes (ov_covers_trans over above)).elim
-  · exact kept
+  · rw [kept]
+    exact .same _
 
 end Kernel.WaysKept

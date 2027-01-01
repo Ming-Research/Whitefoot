@@ -34,7 +34,6 @@ namespace Kernel.WaysKept
 
 open CallWrites StepHeads
 open FrameStep (Edits)
-open RowKept (SameHead)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' n : Machine P}
   {s : StrandId} {st : Strand P} {f k : Frame P} {callers rest gs : List (Frame P)} {store : Store}
@@ -59,7 +58,7 @@ structure WordHeld (w : Ongoing R.run) (p : Place) (i : Nat) (T : Ty) (m : Machi
   stands : Standing p.root m.store
   storage : RowEdit.storageAt R.tc m.store (R.run.rootTy w.below m.store) p = some T
   hosts : ∀ y, m.strand? w.call.strand = some y → ∀ k d ws q u, y.mode = .host k d ws q u →
-    ∀ x ∈ d :: ws, x ≠ p.below [i]
+    ∀ x ∈ d :: ws, (p.below [i]).covers x = false
 
 /-! ## Types over the whole stack -/
 
@@ -76,8 +75,8 @@ private theorem storage_above (reach : R.run.Reached m) (found : m.strand? s = s
 private theorem saved_off (reach : R.run.Reached m) (history : R.run.AgreedRun m) (live : m.ended = none)
     (found : m.strand? s = some st) (frames : st.frames = k :: f :: rest) {d : Place} (hd : d ∈ k.dests)
     (storage : RowEdit.storageAt R.tc m.store (R.run.rootTy st.frames m.store) p = some T)
-    (nc : ∀ c, p.root ≠ .constant c) : d ≠ p.below [i] := by
-  intro eq
+    (word : i ≠ Layout.slots) (nc : ∀ c, p.root ≠ .constant c) : (p.below [i]).covers d = false := by
+  refine Bool.eq_false_iff.mpr fun over => ?_
   have all := history.agree.2 live s st found
   rw [frames] at all
   obtain ⟨_, waiting⟩ := all
@@ -89,11 +88,10 @@ private theorem saved_off (reach : R.run.Reached m) (history : R.run.AgreedRun m
     rw [frames]
     exact List.suffix_cons _ _
   have root := WaitingKept.suffix_root reach (List.mem_of_find?_eq_some found) low typed
-  have fixed : ∀ c, d.root ≠ .constant c := fun c at' => nc c (by rw [eq] at at'; exact at')
+  have fixed : ∀ c, d.root ≠ .constant c := fun c at' => nc c ((ov_covers_iff.mp over).1.symm.trans at')
   have address : RowEdit.addressTy R.tc m.store (R.run.rootTy st.frames m.store) d = some t :=
     (RowOperands.addressTy_congr rfl root).trans (CallFill.address_of_typed fixed typed)
-  rw [eq, RowEdit.part_untyped i storage] at address
-  cases address
+  exact Bool.false_ne_true ((RowEditAccess.word_apart storage word address).symm.trans over)
 
 /-- So has each place a host call names, for its outcome or for a value the host
 gives. -/
@@ -104,35 +102,34 @@ private theorem host_off (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes next))
     (storage : RowEdit.storageAt R.tc m.store (R.run.rootTy st.frames m.store) p = some T)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (nc : ∀ c, p.root ≠ .constant c) {q : Place}
-    (hq : q ∈ dest :: writes) : q ≠ p.below [i] ∨ ReplacedBy evs p := by
+    (hq : q ∈ dest :: writes) : (p.below [i]).covers q = false ∨ ReplacedBy evs p := by
   have run : R.run.Running m s st f := ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
   obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨h⟩ := HostPlaces.host_call d (show d.ctl = .host name args waits dest writes next from rfl)
   rcases row_storage d storage word notLen (HostSites.quiet h) with ⟨x, ne, over⟩ | now
   · exact .inr ⟨x.access, RowKept.access_mem (d := d.toRowContext.toInput) x, ne, over⟩
-  refine .inl fun eq => ?_
+  refine .inl (Bool.eq_false_iff.mpr fun over => ?_)
   have typed : ∃ t, RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = some t := by
     rcases List.mem_cons.mp hq with rfl | mem
     · obtain ⟨t, _, position, _⟩ := HostSites.dest_ready stack h
       unfold pendingPosition at position
-      exact ⟨t, CallFill.address_of_typed (fun c at' => nc c (by rw [eq] at at'; exact at'))
+      exact ⟨t, CallFill.address_of_typed (fun c at' => nc c ((ov_covers_iff.mp over).1.symm.trans at'))
         (Bool.and_eq_true_iff.mp position).1⟩
     · rw [h.written] at mem
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
       obtain ⟨t, _, _, _, _, address⟩ := h.address hy
       exact ⟨t, address⟩
   obtain ⟨t, address⟩ := typed
-  rw [eq, RowEdit.part_untyped i now] at address
-  cases address
+  exact Bool.false_ne_true ((RowEditAccess.word_apart now word address).symm.trans over)
 
-/-- A row that writes at the word has replaced the storage. -/
+/-- A row that writes at the word or below it has replaced the storage. -/
 private theorem row_off (reach : R.run.Reached m) (history : R.run.AgreedRun m) (live : m.ended = none)
     (found : m.strand? s = some st) (pending : st.pending = []) (mode : st.mode = .run)
     (stack : st.frames = f :: callers) {ctl : Control P} (res : R.result m st f = .ok store evs ctl)
     (storage : RowEdit.storageAt R.tc m.store (R.run.rootTy st.frames m.store) p = some T)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) {a : Access} (mem : a ∈ RowEvent.accesses evs)
-    (ne : a.kind ≠ .read) (place : a.place = p.below [i]) : ReplacedBy evs p := by
+    (ne : a.kind ≠ .read) (place : (p.below [i]).covers a.place = true) : ReplacedBy evs p := by
   have run : R.run.Running m s st f := ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
   obtain ⟨fn, j, b, node, i', out, here⟩ := SharesKept.at_of reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
@@ -141,6 +138,15 @@ private theorem row_off (reach : R.run.Reached m) (history : R.run.AgreedRun m) 
   exact ⟨y.access, RowKept.access_mem (d := d.toRowContext.toInput) y, nr, over⟩
 
 /-! ## One step -/
+
+omit [DecidableEq Ty] in
+/-- Writes none of which meets a place leave it. -/
+private theorem edits_get {S : Place → Option Held → Prop} {r : Root} {t u : Store} {q : Place} (edits : Edits S r t u)
+    (root : q.root = r) (off : ∀ z v, S z v → z.overlaps q = false) : u.get? q = t.get? q := by
+  induction edits with
+  | refl => rfl
+  | put _ here _ put ih => exact (StateProof.get?_put_apart put (off _ _ here)).trans ih
+  | same _ eq ih => exact (FrameStep.get?_of_root (by rw [root]; exact eq)).trans ih
 
 omit [DecidableEq Ty] in
 private theorem storage_edits {tc : TypeCells Ty} {rt : Root → Option Ty} {S : Place → Option Held → Prop}
@@ -175,11 +181,10 @@ theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m) (binde
     (moves : ∀ r, w.Old r → Standing r m.store →
       Standing r m'.store ∧ Edits (WritesUnder.Under w.chosen) r m.store m'.store)
     (clean : ¬ Covered (stepEvents m m') p)
-    (off : ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.kind ≠ .read → a.place ≠ p.below [i])
+    (off : ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.kind ≠ .read → (p.below [i]).covers a.place = false)
     (hosts : ∀ y, m'.strand? w.call.strand = some y → ∀ k d ws q u, y.mode = .host k d ws q u →
-      ∀ x ∈ d :: ws, x ≠ p.below [i]) :
-    WordHeld (w.atNumber number le) p i T m' ∧
-      SameHead (m.store.get? (p.below [i])) (m'.store.get? (p.below [i])) := by
+      ∀ x ∈ d :: ws, (p.below [i]).covers x = false) :
+    WordHeld (w.atNumber number le) p i T m' ∧ m'.store.get? (p.below [i]) = m.store.get? (p.below [i]) := by
   have stands := (moves _ old h.stands).1
   have edits := rel.edits p.root fun act name eq => ⟨h.stands act name eq, stands act name eq⟩
   have away : ∀ q v, FrameStep.WrittenAt (stepEvents m m') q v → q.covers p ≠ true := by
@@ -188,18 +193,22 @@ theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.run.Reached m) (binde
   have types := below_types (m' := m') h.during reach binders fun r old off there =>
     CallKeeps.edits_none (moves r old there).2 fun q _ ⟨c, hc, over⟩ same =>
       off c hc ((ov_covers_iff.mp over).1.symm.trans same)
-  refine ⟨⟨next, stands, ?_, hosts⟩, edits_head edits rfl ?_⟩
+  refine ⟨⟨next, stands, ?_, hosts⟩, edits_get edits rfl ?_⟩
   · show RowEdit.storageAt R.tc m'.store (R.run.rootTy w.below m'.store) p = some T
     rw [types, storage_edits edits away]
     exact h.storage
-  · intro q v here over
+  · intro q v here
+    have inside : (p.below [i]).covers q = false := by
+      obtain ⟨e, he, x, kind, writes, rfl, _⟩ := here
+      exact off e he x kind fun read => by simp [Access.writes, read] at writes
+    refine Bool.or_eq_false_iff.mpr ⟨Bool.eq_false_iff.mpr fun over => ?_, inside⟩
     rcases cover_one over with above | place
     · exact away q v here above
-    · obtain ⟨e, he, x, kind, writes, rfl, _⟩ := here
-      exact off e he x kind (fun read => by simp [Access.writes, read] at writes) place
+    · rw [place, ov_covers_refl] at inside
+      cases inside
 
 /-- No event of the call's own step, or of the host's production for it, is at
-the word, where no row it ran replaced the storage. -/
+or below the word, where no row it ran replaced the storage. -/
 theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, p.root ≠ .constant c)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (live : m.ended = none)
@@ -207,11 +216,11 @@ theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, 
       {ctl : Control P}, m.strand? w.call.strand = some st → st.pending = [] → st.mode = .run →
         st.frames = f :: callers → R.result m st f = .ok store evs ctl → ¬ ReplacedBy evs p)
     {e : Event} (leaves : w.Leaves m m' e) {a : Access} (kind : e.kind = .access a) (ne : a.kind ≠ .read) :
-    a.place ≠ p.below [i] := by
-  intro place
+    (p.below [i]).covers a.place = false := by
+  refine Bool.eq_false_iff.mpr fun place => ?_
   rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, _, found, pending, mode, stack, res, mem, made⟩ |
     ⟨st, k, above, g, d, found, stack, hd, made⟩ | ⟨q, ⟨st, found, making | waiting⟩, made⟩
-  · exact apart.2.1 a kind ne (.inl (by rw [place]; exact old))
+  · exact apart.2.1 a kind ne (.inl (by rw [(ov_covers_iff.mp place).1]; exact old))
   · have mem : a ∈ RowEvent.accesses evs := by
       rw [kind] at made
       cases ev with
@@ -224,17 +233,19 @@ theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc : ∀ c, 
   · rw [kind] at made
     cases made
     cases above with
-    | nil => exact saved_off reach history live found stack hd (h.top reach found) nc place
-    | cons z above => exact saved_off reach history live found stack hd (h.top reach found) nc place
+    | nil =>
+      exact Bool.false_ne_true ((saved_off reach history live found stack hd (h.top reach found) word nc).symm.trans place)
+    | cons z above =>
+      exact Bool.false_ne_true ((saved_off reach history live found stack hd (h.top reach found) word nc).symm.trans place)
   · obtain ⟨f, callers, store, evs, name, args, waits, d, ws, next, _, pending, mode, stack, res, hq⟩ := making
     rw [kind] at made
     cases made
     exact (host_off reach history live found pending mode stack res (h.top reach found) word notLen nc hq).elim
-      (fun no => no place) (kept found pending mode stack res)
+      (fun no => Bool.false_ne_true (no.symm.trans place)) (kept found pending mode stack res)
   · obtain ⟨k, d, ws, q', u, mode, hq⟩ := waiting
     rw [kind] at made
     cases made
-    exact h.hosts st found k d ws q' u mode q hq.1 place
+    exact Bool.false_ne_true ((h.hosts st found k d ws q' u mode q hq.1).symm.trans place)
 
 /-- **A step of the call keeps the word**, or one of its events covers the
 storage. -/
@@ -244,14 +255,14 @@ theorem WordHeld.step (h : WordHeld w p i T m) (binders : BindersKept w) (old : 
     (deep : ∀ st, m'.strand? w.call.strand = some st → w.call.depth < st.frames.length) :
     Covered (stepEvents m m') p ∨
       ((∃ k le, WordHeld (w.atNumber k le) p i T m') ∧
-        SameHead (m.store.get? (p.below [i])) (m'.store.get? (p.below [i]))) := by
+        m'.store.get? (p.below [i]) = m.store.get? (p.below [i])) := by
   by_cases covered : Covered (stepEvents m m') p
   · exact .inl covered
   refine .inr ?_
   have one : ReachesAbove R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep (.refl _)
   obtain ⟨number, le, next⟩ := h.during.forward reach (after.edge reach.2.2.1 step) step deep
   suffices WordHeld (w.atNumber number le) p i T m' ∧
-      SameHead (m.store.get? (p.below [i])) (m'.store.get? (p.below [i])) from ⟨⟨number, le, this.1⟩, this.2⟩
+      m'.store.get? (p.below [i]) = m.store.get? (p.below [i]) from ⟨⟨number, le, this.1⟩, this.2⟩
   have live : m.ended = none := goes_before reach.2.2.1 (Realized.run_passesAbove.mpr one) ends
   have history : R.run.AgreedRun m := allAgree_of_agreeing returnAgrees R.run m reach
   have rel := FrameStep.stepAt_rel (reach.2.2.1.inv) step
@@ -328,8 +339,7 @@ theorem WordHeld.step (h : WordHeld w p i T m) (binders : BindersKept w) (old : 
     exact (RowOperands.storageAt_congr (q := p) (reads _ old) rfl).trans h.storage
   · intro y there
     exact h.hosts y ((DescribeProof.record_kept reach found mine given step ends).symm.trans there)
-  · rw [FrameStep.get?_of_root (q := p.below [i]) (reads _ old)]
-    exact .same _
+  · exact FrameStep.get?_of_root (q := p.below [i]) (reads _ old)
 
 /-- **The call keeps the word as far as it goes**, or one of its events covers
 the storage. -/
@@ -339,13 +349,13 @@ theorem WordHeld.steps (h : WordHeld w p i T m) (binders : BindersKept w) (old :
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n) (live : n.ended = none) :
     Covered (stepEvents m n) p ∨
       ((∃ k le, WordHeld (w.atNumber k le) p i T n) ∧
-        SameHead (m.store.get? (p.below [i])) (n.store.get? (p.below [i]))) := by
+        n.store.get? (p.below [i]) = m.store.get? (p.below [i])) := by
   suffices ∀ k le, WordHeld (w.atNumber k le) p i T m → Covered (stepEvents m n) p ∨
       ((∃ j hj, WordHeld (w.atNumber j hj) p i T n) ∧
-        SameHead (m.store.get? (p.below [i])) (n.store.get? (p.below [i]))) from this _ (Nat.le_refl _) h
+        n.store.get? (p.below [i]) = m.store.get? (p.below [i])) from this _ (Nat.le_refl _) h
   clear h
   induction path with
-  | refl => exact fun k le h => .inr ⟨⟨k, le, h⟩, .same _⟩
+  | refl => exact fun k le h => .inr ⟨⟨k, le, h⟩, rfl⟩
   | step m m' n src step deep rest ih =>
     intro k le h
     have above := Realized.run_passesAbove.mpr rest
@@ -360,7 +370,7 @@ theorem WordHeld.steps (h : WordHeld w p i T m) (binders : BindersKept w) (old :
     · exact .inl ⟨e, by rw [events]; exact List.mem_append_left _ he, more⟩
     · rcases ih (start.tail step) reach live j (Nat.le_trans le hj) held with ⟨e, he, more⟩ | ⟨last, second⟩
       · exact .inl ⟨e, by rw [events]; exact List.mem_append_right _ he, more⟩
-      · exact .inr ⟨last, first.trans second⟩
+      · exact .inr ⟨last, second.trans first⟩
 
 /-! ## A whole call -/
 
@@ -415,7 +425,7 @@ theorem call_word {before : Store} {args : List (String × Held)} {rt : Root →
     (storage : RowEdit.storageAt R.tc m.store (R.run.rootTy w.below m.store) p = some T)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) :
     Covered (stepEvents m (n.afterRow w.call.strand store evs)) p ∨
-      SameHead (m.store.get? (p.below [i])) (store.get? (p.below [i])) := by
+      store.get? (p.below [i]) = m.store.get? (p.below [i]) := by
   have inv := h.reached.2.2.1.inv
   have invₙ := reach.2.2.1.inv
   have way : StepHeads.Path m n := StepHeads.reaches_path path.reaches inv
@@ -455,6 +465,6 @@ theorem call_word {before : Store} {args : List (String × Held)} {rt : Root →
       | read => exact (ne hk).elim
       | write => simp [Access.writes, hk]
       | consume => simp [Access.writes, hk]
-  · exact .inr (same.trans kept)
+  · exact .inr (kept.trans same)
 
 end Kernel.WaysKept

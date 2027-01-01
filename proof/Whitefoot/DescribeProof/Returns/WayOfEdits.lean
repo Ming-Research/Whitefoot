@@ -63,16 +63,16 @@ theorem heads_of_edits {p : Place} {a b : Owned} {r : Path} (kept : KeptBeside Z
     exact heads
 
 /-- The way to a place of what a parameter holds is kept by edits that lie around no value
-on it and meet no word its slots are looked up by. A range's own element needs no word. -/
-theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty : σ.Ty} {a : Owned}
-    (laws : StateLaws σ) (kept : KeptBeside Z D before after) (root : Z dest.root)
+on it, where the slots selected on it are. A range's own element needs no word. -/
+theorem way_from {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty : σ.Ty} {a : Owned}
+    (kept : KeptBeside Z D before after) (root : Z dest.root)
     (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
     (at_ : placeOf h r = some dest) (old : captureContents before h = some a)
-    (one : ∀ p ks b, h = .ref p ks → ownedAt after p = some b →
-      SavedSlotWords σ before after D p ty a b r ∧ SavedGroupWords σ G idx D o p ty a r)
+    (one : ∀ p ks b, h = .ref p ks → ownedAt after p = some b → HeadsAbove a b r →
+      SlotsAbove σ ty a b r ∧ GroupsAbove σ G idx o ty a b r)
     (elements : ∀ base es ks i t e el c d, h = .range base es ks → r = i :: t → es[i]? = some e →
       σ.element ty = some el → ownedAt before e = some c → ownedAt after e = some d →
-        SavedSlotWords σ before after D e el c d t ∧ ∀ s rest, o = s :: rest → SavedGroupWords σ G idx D rest e el c t) :
+        HeadsAbove c d t → SlotsAbove σ el c d t ∧ ∀ s rest, o = s :: rest → GroupsAbove σ G idx rest el c d t) :
     r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ G idx o ty h a b r := by
   by_cases empty : r = []
   · exact .inl empty
@@ -83,9 +83,7 @@ theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty 
     obtain rfl : p.below r = dest := Option.some.inj at_
     have here : ownedAt before p = some a := old
     obtain ⟨b, there, heads⟩ := saved_ancestors kept root free here rfl empty
-    obtain ⟨slots, groups⟩ := one p ks b rfl there
-    exact ⟨b, there, heads, fun _ => ⟨saved_slots (p := p) laws kept root here there heads slots,
-      saved_groups (p := p) laws kept root here there heads groups⟩, fun range => by cases range⟩
+    exact ⟨b, there, heads, fun _ => one p ks b rfl there heads, fun range => by cases range⟩
   | range base es ks =>
     cases r with
     | nil => cases at_
@@ -128,9 +126,34 @@ theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty 
       · intro _ i' t' el c d split element left right
         obtain ⟨rfl, rfl⟩ := List.cons.inj split
         rw [part0] at left right
-        obtain ⟨slots, groups⟩ := elements base es ks i t e el c d rfl rfl slot element left right
-        have heads := heads_of_edits (p := e) (r := t) kept root free left right
-        exact ⟨saved_slots (p := e) laws kept root left right heads slots,
-          fun s rest eq => saved_groups (p := e) laws kept root left right heads (groups s rest eq)⟩
+        exact elements base es ks i t e el c d rfl rfl slot element left right
+          (heads_of_edits (p := e) (r := t) kept root free left right)
+
+/-- The way is kept where no such edit meets a word its slots are looked up by. -/
+theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty : σ.Ty} {a : Owned}
+    (laws : StateLaws σ) (kept : KeptBeside Z D before after) (root : Z dest.root)
+    (free : ∀ d, D d → ∀ q, q.covers dest = true → q ≠ dest → d.covers q = false)
+    (at_ : placeOf h r = some dest) (old : captureContents before h = some a)
+    (one : ∀ p ks b, h = .ref p ks → ownedAt after p = some b →
+      SavedSlotWords σ before after D p ty a b r ∧ SavedGroupWords σ G idx D o p ty a r)
+    (elements : ∀ base es ks i t e el c d, h = .range base es ks → r = i :: t → es[i]? = some e →
+      σ.element ty = some el → ownedAt before e = some c → ownedAt after e = some d →
+        SavedSlotWords σ before after D e el c d t ∧ ∀ s rest, o = s :: rest → SavedGroupWords σ G idx D rest e el c t) :
+    r = [] ∨ ∃ b, captureContents after h = some b ∧ WayKept σ G idx o ty h a b r := by
+  refine way_from kept root free at_ old (fun p ks b eq there heads => ?_)
+    fun base es ks i t e el c d eq split slot element left right heads => ?_
+  · obtain ⟨slots, groups⟩ := one p ks b eq there
+    subst eq
+    obtain rfl : p.below r = dest := Option.some.inj at_
+    exact ⟨saved_slots (p := p) laws kept root old there heads slots,
+      saved_groups (p := p) laws kept root old there heads groups⟩
+  · obtain ⟨slots, groups⟩ := elements base es ks i t e el c d eq split slot element left right
+    subst eq
+    subst split
+    obtain ⟨e', slot', eq⟩ := Option.map_eq_some_iff.1 (show es[i]?.map (fun p => (⟨p.root, p.path ++ t⟩ : Place)) = some dest from at_)
+    obtain rfl : e = e' := Option.some.inj (slot.symm.trans slot')
+    obtain rfl : e.below t = dest := eq
+    exact ⟨saved_slots (p := e) laws kept root left right heads slots,
+      fun s rest eq => saved_groups (p := e) laws kept root left right heads (groups s rest eq)⟩
 
 end Kernel.DescribeProof.Returns

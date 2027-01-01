@@ -71,7 +71,8 @@ theorem moved_kept (c : ArgumentsMade R src) (h : DescribePremises w permits src
         exact .inr (Option.isSome_iff_exists.1 (around.above q r nil (by rw [eq]; exact ov_covers_refl dest)))
   rcases content with nil | ⟨x, before⟩
   · exact .inl nil
-  · rcases way_beside h.laws (fun _ _ (grouped : Grouped _ _ _ _ _ _) => grouped.1) places.within places.windows kept beside at_ before typed with nil | ⟨y, later, way⟩
+  · rcases way_beside h.laws (fun _ _ (grouped : Grouped _ _ _ _ _ _) => grouped.1) places.within places.windows kept beside at_ before
+      (fun x mem over => (typed x mem over).1) with nil | ⟨y, later, way⟩
     · exact .inl nil
     · exact .inr ⟨x, y, before, later, way⟩
 

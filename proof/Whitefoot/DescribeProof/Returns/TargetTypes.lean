@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Points
 public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 public import Whitefoot.DescribeProof.Returns.CallBeside
+public import Whitefoot.DescribeProof.Returns.TerminalKept
 public import Whitefoot.DescribeProof.WaysKept.Enters
 public import Whitefoot.OwnProofs.RowEntriesTyped
 public import Whitefoot.OwnProofs.RowEstablished
@@ -246,7 +247,8 @@ theorem destination_typed (h : DescribePremises w permits src env start received
     (at_ : y.path.root = .refParam d.parameter) {c : Held}
     (saved : made.store.root? (.binding g.act (entryName d.parameter)) = some c) :
     ∀ x ∈ c.typedPlaces ty, x.1.covers dest = true →
-      TypedAt (R.cells src) ((w.realized src env start received).run.rootTy strand.frames store) placeTy now dest x.1 x.2 := by
+      TypedAt (R.cells src) ((w.realized src env start received).run.rootTy strand.frames store) placeTy now dest x.1 x.2 ∧
+        Rooted (R.cells src) placeTy (heldRange c) ty t := by
   letI := R.bodyTypes src
   obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨going, other, found, _, idle, mode, rest, stack⟩ := id row.ready
@@ -295,13 +297,17 @@ theorem destination_typed (h : DescribePremises w permits src env start received
     obtain rfl := List.mem_singleton.1 mem
     obtain ⟨e, is, address, tagged⟩ := below rfl (List.mem_singleton_self p) over
     obtain rfl : t = e := is
-    exact ⟨t, known own address, address, tagged⟩
+    exact ⟨⟨t, known own address, address, tagged⟩, fun _ => known own address, fun range => (Bool.false_ne_true range).elim⟩
   | range base es ks =>
     obtain ⟨el, element, mem⟩ := List.mem_flatMap.1 mem
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 mem
     obtain ⟨e, is, address, tagged⟩ := below rfl hq over
     obtain ⟨u, ownEl, elem⟩ := h.types.elements ty el t own (Option.mem_toList.1 element)
     obtain rfl : e = u := Option.some.inj ((show (R.cells src).elem t = some e from is).symm.trans elem)
-    exact ⟨e, known ownEl address, address, tagged⟩
+    refine ⟨⟨e, known ownEl address, address, tagged⟩, fun range => (Bool.false_ne_true range.symm).elim,
+      fun _ el' u element' elem' => ?_⟩
+    obtain rfl : el = el' := Option.some.inj ((Option.mem_toList.1 element).symm.trans element')
+    obtain rfl : e = u := Option.some.inj (elem.symm.trans elem')
+    exact known ownEl address
 
 end Kernel.DescribeProof.Returns
