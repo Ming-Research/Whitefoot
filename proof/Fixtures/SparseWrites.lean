@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
 import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
@@ -38,6 +39,9 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_placed
 #print axioms SavedInput.NamesSelection.backedge_placed
+#print axioms DescribeProof.SavedPlaces.SelectedNames.argument
+#print axioms DescribeProof.SavedPlaces.NamedCase.argument
+#print axioms DescribeProof.Returns.ArgumentLocation.heldWithin
 #print axioms DescribeProof.Returns.passedWithin_of_locations
 #print axioms DescribeProof.Returns.ArgumentLocation.of_selection
 #print axioms DescribeProof.HeldReferences.entries_parts

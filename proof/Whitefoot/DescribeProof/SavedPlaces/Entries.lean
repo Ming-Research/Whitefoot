@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
 public import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
 public import Whitefoot.DescribeProof.SavedPlaces.Slice
 public import Whitefoot.StateProof.Header.SavedEntries
@@ -19,15 +20,6 @@ open StateProof.NamedPlaces StateProof.SavedInput HeldReferences ClauseReads Ref
 
 variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {v w : SValuation}
   {made : List String}
-
-/-- The captured selection and its map in the version and in the store.
-The path to the map is independent of the key list. -/
-def SelectedNames (S : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (name : String) (t : RefTarget) (g : Held) : Prop :=
-  ∃ (p : Place) (keys : Prelude.KeySet) (selectors : List Place) (el view : σ.Ty) (ev : String),
-    g = .range p.keyedBase (keys.keys.map p.entry) selectors ∧
-    (S.tyOf name).bind σ.referent = some view ∧ σ.entryElement view = some el ∧ σ.element view = some el ∧
-    Sourced S v a t g ∧ SelectionOrigin S v a name t p el ev
 
 theorem NamedWith.entries (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len map set : String} {ty : σ.Ty} {e : Term}

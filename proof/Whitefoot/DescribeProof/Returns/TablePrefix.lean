@@ -238,10 +238,6 @@ theorem arguments_within {R : Reader} {src : SourceProgram} {st : State (R.setti
       true := by
     rw [typed, Option.bind_some, refers]
     rfl
-  obtain ⟨⟨ev, found, named⟩, _⟩ := (value known refer t only e.held read).resolve_right
-    fun ⟨_, _, _, word, same, _⟩ => noLength word (read.trans (congrArg some same))
-  have same := Option.some.inj (found.symm.trans version)
-  subst ev
-  exact .ordinary canon read named
+  exact (value known refer t only e.held read).argument canon read noLength version
 
 end Kernel.DescribeProof.Returns

@@ -96,6 +96,25 @@ theorem ArgumentLocation.within (laws : StateLaws σ) (wf : st.WellFormed = true
   | entries read names projection apart href viewed elem proj =>
     exact names.sourceWithin laws wf projection apart read href viewed elem proj
 
+/-- The same argument location justifies a through write at this
+valuation. The act still checks reference validity independently. -/
+theorem ArgumentLocation.heldWithin (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (loc : ArgumentLocation st v r t ver) (version : st.rootVer t.root = some ver)
+    (ordinary : t.entriesLength = false) :
+    Kernel.heldWithin σ st v t r = true := by
+  have within := loc.within laws wf
+  unfold SourceWithin at within
+  dsimp only [State.writeSource, State.rangeSource] at within
+  unfold Kernel.heldWithin
+  dsimp only [State.writeSource, State.rangeSource]
+  rw [version, Option.any_some, ordinary]
+  cases loc with
+  | ordinary canon _ _ => rw [canon] at within; exact within
+  | entries _ _ _ _ href _ _ _ =>
+    obtain ⟨_, ty, _⟩ := Option.bind_eq_some_iff.1 href
+    rw [Growing.canon_of_has wf (has_of_tyOf ty)] at within
+    exact within
+
 theorem passedWithin_of_locations (laws : StateLaws σ) (wf : st.WellFormed = true) {info : CallInfo σ}
     (locations : ∀ x r, info.refs.lookup x = some r →
       (∀ word : EntriesWord, contentIn (evalAll σ v st) (st.canon r) ≠ some word.held) →

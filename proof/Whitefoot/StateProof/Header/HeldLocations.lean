@@ -18,6 +18,11 @@ open HeaderSummary NamedPlaces
 variable {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
   {r : String} {ls : List HeaderLoc} {l : HeaderLoc}
 
+/-- Each value of the root above a place of `h` is strictly above every place of `g`. -/
+def Under (projection : Option String) (base : Option Place) (parent : Option Held) (h g : Held) : Prop :=
+  ∀ z ∈ heldPlaces h, ∀ q, LandsFrom projection base parent z q → ∀ r i tail_, q = r ++ i :: tail_ →
+    ∀ d, LandsFrom projection base parent d r → ∀ c ∈ heldPlaces g, d.covers c = true ∧ d ≠ c
+
 /-- The cover judgment of the input and uniqueness by root together pick
 the very location selected at the header. -/
 theorem takes_location (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)

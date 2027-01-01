@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SavedPlaces.ArgumentNames
 public import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
 public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
@@ -29,17 +30,6 @@ open StateProof.Iterations StateProof.SavedInput
 variable {σ : StateSetting} {E : State σ} {h : HeaderInfo} {nexts : List (State σ)}
   {a : ArrivalAt σ} {v w : SValuation}
 
-/-- The two contents of the target's root that a live reference needs.
-The reference's own version supplies the locations, including steps
-inherited from parents that no binding holds any longer. -/
-def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (x root : String) (g : Held) (locs : List HeaderLoc) : Prop :=
-  let memo := evalAll σ v S
-  let proj := S.projectionOf root
-  ∃ ev, S.rootVer root = some ev ∧
-    NamesHeld σ locs root proj (v.place root) (proj.bind (contentIn memo))
-      (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
-
 /-- A write needs a witness on the selected arm. A location from
 another arm at the same offset cannot justify a payload write, and the length of
 selected entries is no place a write has. -/
@@ -52,31 +42,6 @@ theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefT
   dsimp only [State.writeSource, State.rangeSource]
   rw [ver, Option.any_some, value, ordinary]
   exact named.within laws (E.canon ref) List.mem_cons_self
-
-/-- `Under` in the view a state has of a root. -/
-def SourceUnder (S : State σ) (v : SValuation) (root : String) (h g : Held) : Prop :=
-  Under (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) h g
-
-/-- What a target records of its source, beside the names of the reference `g` itself: the
-values above one of the places of `g` are above all of them, and where the target is a part
-of another reference `y`, the locations of `y` name each place `y` holds. It does not say
-that a binding holds `y`, nor that `y` is valid. -/
-def Sourced (S : State σ) (v : SValuation) (a : ArrivalAt σ) (t : RefTarget) (g : Held) : Prop :=
-  SourceUnder S v t.root g g ∧ ∀ y below, t.capture = .element y below →
-    ∃ h, S.has y = true ∧ contentIn (evalAll σ v S) y = some h ∧ (∃ c, c ∈ heldPlaces g) ∧
-      SourceUnder S v t.root h g ∧ NamedReference S v a y t.root h (S.locationsOf t y)
-
-/-- The names of a reference at its selected target, and of that target's source. -/
-def NamedTarget (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
-  NamedReference S v a x t.root g (S.locationsOf t x) ∧ Sourced S v a t g
-
-/-- A length of selected entries is named by its own place in a map's table. So is one below
-a cover, which no write goes through either. An ordinary target uses the version and the
-source witnesses above. -/
-def NamedCase (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) (t : RefTarget) (g : Held) : Prop :=
-  NamedTarget S v a x t g ∨
-    t.writable = false ∧ t.capture ≠ .plain ∧ (S.tyOf x).bind σ.referent = some (σ.int 64 false) ∧
-      ∃ word : EntriesWord, g = word.held ∧ word.count < 2 ^ 64
 
 theorem NamedCase.ordinary {x : String} {t : RefTarget} {g : Held}
     (n : NamedCase E v a x t g) (writes : t.writable = true) : NamedTarget E v a x t g :=

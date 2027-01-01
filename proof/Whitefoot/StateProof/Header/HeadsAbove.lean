@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.Header.HeldLocations
 public import Whitefoot.OwnProofs.RowKept
 public import Whitefoot.StateProof.Header.WrittenPlaces
 
@@ -183,11 +184,6 @@ theorem NamesHeld.put_above {old new x : Option Held}
   · exact all c mem
 
 /-! ## What lies above the elements of a run -/
-
-/-- Each value of the root above a place of `h` is strictly above every place of `g`. -/
-def Under (projection : Option String) (base : Option Place) (parent : Option Held) (h g : Held) : Prop :=
-  ∀ z ∈ heldPlaces h, ∀ q, LandsFrom projection base parent z q → ∀ r i tail_, q = r ++ i :: tail_ →
-    ∀ d, LandsFrom projection base parent d r → ∀ c ∈ heldPlaces g, d.covers c = true ∧ d ≠ c
 
 /-- So what keeps the heads above one place of `g` keeps those above all of `h`. -/
 theorem Under.heads (under : Under projection base parent h g) {c : Place} (mem : c ∈ heldPlaces g)
