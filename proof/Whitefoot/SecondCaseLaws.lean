@@ -599,15 +599,17 @@ theorem slots_aligned (ty : MT) (a b : Owned) (i z : Int) (p q : Nat) (hp : seco
 
 theorem part_slots (ty el : MT) (h : (∃ f i, secondCaseStateSetting.field ty f = some (i, el)) ∨
     (∃ vn f i, secondCaseStateSetting.payloadField ty vn f = some
-        (i, el)) ∨ secondCaseStateSetting.element ty = some el)
-    (_ : (secondCaseStateSetting.element el).isSome = true) : secondCaseStateSetting.slotsPath el ≠ [] := by
+        (i, el)) ∨ secondCaseStateSetting.wildElement ty = some el)
+    (_ : (secondCaseStateSetting.wildElement el).isSome = true) : secondCaseStateSetting.slotsPath el ≠ [] := by
   rcases h with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h
   · cases h
   · cases h
-  · obtain ⟨e, rfl, plain, _⟩ := element_spec h
-    show (if (runOf? (.owned e)).isSome then [] else [Layout.slots]) ≠ []
-    rw [run_of_not plain]
-    simp
+  · rcases StateSetting.wild_cases h with h | h
+    · obtain ⟨e, rfl, plain, _⟩ := element_spec h
+      show (if (runOf? (.owned e)).isSome then [] else [Layout.slots]) ≠ []
+      rw [run_of_not plain]
+      simp
+    · cases h
 
 /-! ## Measures -/
 
@@ -990,8 +992,8 @@ theorem laws : StateLaws secondCaseStateSetting where
   steps_payloads := fun _ _ _ _ _ h => nomatch h
   measure_inside := fun _ _ _ h => nomatch h
   lookup_reads := fun _ _ _ _ _ _ h => nomatch h
-  slots_beside := fun _ _ _ _ _ _ _ mem => nomatch mem
-  part_slots := part_slots
+  wild_slots_beside := fun _ _ _ _ _ _ _ mem => nomatch mem
+  wild_part_slots := part_slots
   parts_unmapped := by
     intro ty w typed
     constructor

@@ -287,7 +287,7 @@ theorem walk_lead {idx : String → Option Int} (hidx : ∀ x z, idx x = some z 
 def StepLies (σ : StateSetting) (ty : σ.Ty) : SStep → Path → σ.Ty → Prop
   | .field f, t, el => ∃ i, σ.field ty f = some (i, el) ∧ t = [i]
   | .payload u f, t, el => ∃ i, σ.payloadField ty u f = some (i, el) ∧ t = [i]
-  | .index _, t, el => σ.element ty = some el ∧ ∃ k, t = σ.slotsPath ty ++ [k]
+  | .index _, t, el => σ.wildElement ty = some el ∧ ∃ k, t = σ.slotsPath ty ++ [k]
 
 /-- Whether a part is at or below one a place may lead to in some content, a
 last subscript standing for the whole slot sequence too. -/
@@ -295,7 +295,7 @@ def Lies (σ : StateSetting) : σ.Ty → SPath → Path → Prop
   | _, [], _ => True
   | ty, s :: S, p =>
     (∃ t el p', StepLies σ ty s t el ∧ p = t ++ p' ∧ Lies σ el S p') ∨
-      (S = [] ∧ (∃ x, s = .index x) ∧ (σ.element ty).isSome = true ∧ p = σ.slotsPath ty ∧ p ≠ [])
+      (S = [] ∧ (∃ x, s = .index x) ∧ (σ.wildElement ty).isSome = true ∧ p = σ.slotsPath ty ∧ p ≠ [])
 
 theorem stepLies_ne {ty el : σ.Ty} {s : SStep} {t : Path} (h : StepLies σ ty s t el) : t ≠ [] := by
   cases s with
@@ -332,7 +332,7 @@ theorem stepPart_lies {w : Option Owned} {ty el : σ.Ty} {s : SStep} {t : Path}
     split at h
     · next el' k h1 _ =>
       cases h
-      exact ⟨h1, k, rfl⟩
+      exact ⟨StateSetting.wild_of_element h1, k, rfl⟩
     · cases h
 
 theorem lead_ne {w : Option Owned} {ty el : σ.Ty} : ∀ {path : SPath} {t : Path}, path ≠ [] →
@@ -477,9 +477,9 @@ def Spares (σ : StateSetting) : SPath → σ.Ty → Path → Prop
   | .payload u f :: rest, ty, p =>
       ∃ g i el p', σ.payloadField ty u g = some (i, el) ∧ p = i :: p' ∧ (f = g → Spares σ rest el p')
   | .index _ :: rest, ty, p =>
-      (∃ k el p', σ.element ty = some el ∧ p = σ.slotsPath ty ++ k :: p' ∧ Spares σ rest el p') ∨
+      (∃ k el p', σ.wildElement ty = some el ∧ p = σ.slotsPath ty ++ k :: p' ∧ Spares σ rest el p') ∨
         (rest.all isField = true ∧ p ≠ [] ∧
-          (((σ.element ty).isSome = true ∧ p = σ.slotsPath ty) ∨ ∃ a, σ.measurePath ty a "len" = some p))
+          (((σ.wildElement ty).isSome = true ∧ p = σ.slotsPath ty) ∨ ∃ a, σ.measurePath ty a "len" = some p))
 
 theorem spares_fields {ty : σ.Ty} {p : Path} : ∀ {path : SPath}, path.all isField = true → Spares σ path ty p
   | [], _ => trivial
@@ -535,7 +535,7 @@ theorem spares_lies : ∀ (path S : SPath) (ty : σ.Ty) (p : Path), leadsPast pa
 sequence beside it. -/
 def WordBelow (σ : StateSetting) : σ.Ty → SPath → Path → Prop
   | ty, [], p => p ≠ [] ∧
-      (((σ.element ty).isSome = true ∧ p = σ.slotsPath ty) ∨ ∃ a, σ.measurePath ty a "len" = some p)
+      (((σ.wildElement ty).isSome = true ∧ p = σ.slotsPath ty) ∨ ∃ a, σ.measurePath ty a "len" = some p)
   | ty, s :: S, p => ∃ t el p', StepLies σ ty s t el ∧ p = t ++ p' ∧ WordBelow σ el S p'
 
 theorem spares_word : ∀ (path S : SPath) (ty : σ.Ty) (p : Path), lenPast path S = true → WordBelow σ ty S p →
@@ -659,10 +659,10 @@ theorem aligned_set (laws : StateLaws σ) : ∀ (path : SPath) (ty : σ.Ty) (p :
         have hd' : d ∈ layoutPaths σ ty a' (.lookup i none) := List.mem_append_right _ hd
         rcases hs with ⟨k, el2, p', he, hpe, _⟩ | ⟨_, _, ⟨he, hpe⟩ | ⟨b, hb⟩⟩
         · exact (beside (p' := p') (t2 := σ.slotsPath ty ++ [k]) (by rw [hpe]; simp) (by simp)
-            (apart_extend [k] (laws.slots_beside ty el2 a' none i he d hd'))).symm
+            (apart_extend [k] (laws.wild_slots_beside ty el2 a' none i he d hd'))).symm
         · obtain ⟨el2, he⟩ := Option.isSome_iff_exists.1 he
           exact (beside (p' := []) (List.append_nil p).symm hp
-            (by rw [hpe]; exact laws.slots_beside ty el2 a' none i he d hd')).symm
+            (by rw [hpe]; exact laws.wild_slots_beside ty el2 a' none i he d hd')).symm
         · rw [laws.measure_path ty "len" b a'] at hb
           exact (beside (p' := []) (List.append_nil p).symm hp (laws.support_beside_len ty a' i p hb d hd)).symm
       · have h0 := hrest t el ht
@@ -800,7 +800,7 @@ theorem aligned_hit (laws : StateLaws σ) : ∀ (path : SPath) (a : Option Owned
       split at h3
       · next el' k he hk =>
         cases h3
-        refine Hit.step (st := .elems fun z => z = val x) ⟨StateSetting.wildElement_of_element he, k, rfl, fun z hz => ?_⟩ (fun o' w' ho _ => ?_) hnil
+        refine Hit.step (st := .elems fun z => z = val x) ⟨StateSetting.wild_of_element he, k, rfl, fun z hz => ?_⟩ (fun o' w' ho _ => ?_) hnil
         · exact ((laws.slots_aligned ty a' o (val x) z k k hwin.tag hwin.count (hwin.support (val x)) hk hz).1 rfl).symm
         · have h4 := hrest _ el1 h1
           rw [ho] at h4
@@ -943,11 +943,11 @@ theorem parts_lies (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPl
       obtain ⟨el, he, hp⟩ := Option.map_eq_some_iff.1 hp
       have hp' : y.1 ++ σ.slotsPath y.2 = p := hp
       have hst := HeaderPlaces.wildParts_steps _ _ _ _ y hy
-      have hel : (σ.element y.2).isSome = true := by
+      have hel : (σ.wildElement y.2).isSome = true := by
         rw [he]
         rfl
       have h1 := steps_lies hst rfl [.index x] (σ.slotsPath y.2)
-        (Or.inr ⟨rfl, ⟨x, rfl⟩, hel, rfl, steps_slots laws hst hs hel⟩)
+        (Or.inr ⟨rfl, ⟨x, rfl⟩, hel, rfl, (steps_slots laws hst hs).wild laws hel⟩)
       obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.1 hl
       rw [hp', hys, List.dropLast_concat, ← hys] at h1
       exact h1
@@ -1071,7 +1071,7 @@ theorem overlay_aligned (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ 
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hp
         have hst := HeaderPlaces.wildParts_steps _ _ _ _ x hx
         exact spares_word path _ ty _ hpast
-          (word_steps hst rfl _ ⟨steps_slots laws hst hs hel, .inl ⟨hel, rfl⟩⟩)
+          (word_steps hst rfl _ ⟨steps_slots laws hst hs hel, .inl ⟨StateSetting.wild_some hel, rfl⟩⟩)
       · rw [ite_eq_right hel] at hp
         cases hp
     · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.partsFrom σ pj o ty) (parts_lies laws hs) hp)

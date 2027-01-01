@@ -49,7 +49,7 @@ inductive TagSteps (σ : StateSetting) : Bool → σ.Ty → SPath → Tagged →
         TagSteps σ false el rest s t → TagSteps σ projected ty (.payload vn f :: rest) ((some n, i) :: s) t
   | index {projected : Bool} {ty el t : σ.Ty} {x : String} {b : Tagged} {e : Option Nat × Nat} {rest : SPath}
       {s : Tagged} :
-      σ.element ty = some el → b.map Prod.snd = slotsBelow σ projected ty → TagSteps σ false el rest s t →
+      σ.wildElement ty = some el → b.map Prod.snd = slotsBelow σ projected ty → TagSteps σ false el rest s t →
         TagSteps σ projected ty (.index x :: rest) (b ++ e :: s) t
 
 theorem TagSteps.empty {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged} (h : TagSteps σ projected ty P s t) :
@@ -176,7 +176,7 @@ theorem wildParts_tags : ∀ (P : SPath) (projected : Bool) (o : Option Owned) (
     exact .payload hv hf same (wildParts_tags rest false _ el y hy)
   | .index s :: rest, projected, o, ty, x, h => by
     rw [wildParts] at h
-    cases he : σ.element ty with
+    cases he : σ.wildElement ty with
     | none =>
       rw [he] at h
       cases h
@@ -288,7 +288,7 @@ inductive TagNames (σ : StateSetting) (c : ChangedPlace) (projected : Bool) (ty
   | part {s : Tagged} {t : σ.Ty} : c.word = none → (∀ x, c.path.getLast? ≠ some (.index x)) →
       TagSteps σ projected ty c.path s t → TagNames σ c projected ty s
   | slots {s b : Tagged} {t : σ.Ty} {x : String} : c.word = none → c.path.getLast? = some (.index x) →
-      TagSteps σ projected ty c.path.dropLast s t → (σ.element t).isSome = true →
+      TagSteps σ projected ty c.path.dropLast s t → (σ.wildElement t).isSome = true →
         b.map Prod.snd = slotsBelow σ (projected && s.isEmpty) t → TagNames σ c projected ty (s ++ b)
   | word {s b : Tagged} {t : σ.Ty} {m : String} {w : Owned} : c.word = some m → (projected && s.isEmpty) = false →
       TagSteps σ projected ty c.path s t → σ.measurePath t w m = some (b.map Prod.snd) →
@@ -462,23 +462,23 @@ theorem roomsIn_named {cs : List ChangedPlace} {c : ChangedPlace} (hc : c ∈ cs
 
 /-- A value stored in another keeps its slots beside their descriptor. -/
 theorem TagSteps.slots_apart (laws : StateLaws σ) {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged}
-    (h : TagSteps σ projected ty P s t) (he : (σ.element t).isSome = true) : s = [] ∨ σ.slotsPath t ≠ [] := by
+    (h : TagSteps σ projected ty P s t) (he : (σ.wildElement t).isSome = true) : s = [] ∨ σ.slotsPath t ≠ [] := by
   induction h with
   | here => exact .inl rfl
   | field hf rest ih =>
     refine .inr ?_
     cases rest with
-    | here => exact laws.part_slots _ _ (.inl ⟨_, _, hf⟩) he
+    | here => exact laws.wild_part_slots _ _ (.inl ⟨_, _, hf⟩) he
     | _ => exact (ih he).resolve_left (by simp)
   | payload hv hf hn rest ih =>
     refine .inr ?_
     cases rest with
-    | here => exact laws.part_slots _ _ (.inr (.inl ⟨_, _, _, hf⟩)) he
+    | here => exact laws.wild_part_slots _ _ (.inr (.inl ⟨_, _, _, hf⟩)) he
     | _ => exact (ih he).resolve_left (by simp)
   | index hel hb rest ih =>
     refine .inr ?_
     cases rest with
-    | here => exact laws.part_slots _ _ (.inr (.inr hel)) he
+    | here => exact laws.wild_part_slots _ _ (.inr (.inr hel)) he
     | _ => exact (ih he).resolve_left (by simp)
 
 theorem tags_split {o : Option Owned} {p : Path} {s b : Tagged} (h : tagsTo o p = s ++ b) :
@@ -510,7 +510,7 @@ theorem TagNames.partsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected :
     rw [partsFrom_slots hw hl]
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 he
     refine List.mem_filterMap.2 ⟨(p1, t), tags_wildParts steps (some o) p1 rfl (reach.above (List.prefix_append _ _)), ?_⟩
-    show (σ.element t).map (fun _ => p1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) t) = some (p1 ++ p2)
+    show (σ.wildElement t).map (fun _ => p1 ++ slotsBelow σ (projected && c.path.dropLast.isEmpty) t) = some (p1 ++ p2)
     rw [hel, hb, steps.empty]
     rfl
   | @word s b t m w hw hr steps hm =>
@@ -532,7 +532,7 @@ theorem TagRooms.roomsFrom (laws : StateLaws σ) {c : ChangedPlace} {projected :
     obtain ⟨p1, p2, rfl, rfl, rfl⟩ := tags_split e
     rw [tagsTo_numbers] at hb
     subst hb
-    obtain ⟨u, hu⟩ := Reaches.value reach ((steps.slots_apart laws he).symm.imp id fun h0 => by
+    obtain ⟨u, hu⟩ := Reaches.value reach ((steps.slots_apart laws (StateSetting.wild_some he)).symm.imp id fun h0 => by
       cases p1 with
       | nil => rfl
       | cons => simp [tagsTo] at h0)
@@ -573,7 +573,7 @@ theorem TagRooms.proper (laws : StateLaws σ) {c : ChangedPlace} {T : SPath} {pr
     s = [] ∨ r ≠ [] := by
   cases h with
   | @room s' b t' m w q hw hr own he hm hb =>
-    rcases (steps.append own).slots_apart laws he with h | h
+    rcases (steps.append own).slots_apart laws (StateSetting.wild_some he) with h | h
     · exact .inl (List.append_eq_nil_iff.1 h).1
     · refine .inr fun h1 => h ?_
       rw [← hb, (List.append_eq_nil_iff.1 h1).2]
@@ -630,7 +630,7 @@ theorem TagSteps.whole {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged
 /-- A path of steps that ends at a subscript passes the sequence it is in. -/
 theorem TagSteps.last {projected : Bool} {ty t : σ.Ty} {P : SPath} {x : String} {s : Tagged}
     (h : TagSteps σ projected ty P s t) (hl : P.getLast? = some (.index x)) :
-    ∃ s1 b e u, s = s1 ++ b ++ [e] ∧ TagSteps σ projected ty P.dropLast s1 u ∧ (σ.element u).isSome = true ∧
+    ∃ s1 b e u, s = s1 ++ b ++ [e] ∧ TagSteps σ projected ty P.dropLast s1 u ∧ (σ.wildElement u).isSome = true ∧
       b.map Prod.snd = slotsBelow σ (projected && s1.isEmpty) u := by
   rw [last_split P _ hl] at h
   obtain ⟨s1, s2, u, rfl, h1, h2⟩ := TagSteps.split _ h
@@ -934,11 +934,14 @@ theorem listed_rooms {listed places : List ChangedPlace} (h : placesListed liste
 /-! ## No place is exactly a part of a slot sequence -/
 
 /-- A type with elements has no field and no payload field. -/
-theorem no_field (laws : StateLaws σ) {ty e : σ.Ty} {f : String} {i : Nat} (he : (σ.element ty).isSome = true)
+theorem no_field (laws : StateLaws σ) {ty e : σ.Ty} {f : String} {i : Nat} (he : (σ.wildElement ty).isSome = true)
     (hf : σ.field ty f = some (i, e)) : False := by
   obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
-  have h := laws.layout_apart (.agg false 0 .nil) ty (.field f) (.field f) (.slot 0)
-  simp [layoutApart, ObservationStep.part, hf, he] at h
+  rcases StateSetting.wild_cases he with he | entry
+  · have h := laws.layout_apart (.agg false 0 .nil) ty (.field f) (.field f) (.slot 0)
+    simp [layoutApart, ObservationStep.part, hf, he] at h
+  · rw [(laws.entry_alone _ _ entry).2.1 f] at hf
+    cases hf
 
 theorem payload_part {ty el : σ.Ty} {vn f : String} {vs : List String} {n i : Nat} (hv : σ.variants ty = some vs)
     (hf : σ.payloadField ty vn f = some (i, el)) (hn : indexIn vn vs = some n) :
@@ -946,13 +949,16 @@ theorem payload_part {ty el : σ.Ty} {vn f : String} {vs : List String} {n i : N
   simp [ObservationStep.part, hv, hf, hn, Owned.tag?]
 
 theorem no_payload (laws : StateLaws σ) {ty e : σ.Ty} {vn f : String} {vs : List String} {n i : Nat}
-    (he : (σ.element ty).isSome = true) (hv : σ.variants ty = some vs) (hf : σ.payloadField ty vn f = some (i, e))
+    (he : (σ.wildElement ty).isSome = true) (hv : σ.variants ty = some vs) (hf : σ.payloadField ty vn f = some (i, e))
     (hn : indexIn vn vs = some n) : False := by
   obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
-  have h := laws.layout_apart (.agg false n .nil) ty (.payload vn f) (.payload vn f) (.slot 0)
-  unfold layoutApart at h
-  rw [payload_part hv hf hn] at h
-  simp [he] at h
+  rcases StateSetting.wild_cases he with he | entry
+  · have h := laws.layout_apart (.agg false n .nil) ty (.payload vn f) (.payload vn f) (.slot 0)
+    unfold layoutApart at h
+    rw [payload_part hv hf hn] at h
+    simp [he] at h
+  · rw [(laws.entry_alone _ _ entry).2.2 vn f] at hf
+    cases hf
 
 /-- Two ways to a place of a content pass the same values: one goes on from
 where the other ends. -/
@@ -1054,9 +1060,9 @@ theorem fromEach_site {F : Bool → σ.Ty → Tagged → Prop} {c : ChangedPlace
 
 /-- A step from a type with elements passes the slot sequence and one slot. -/
 theorem TagSteps.passes (laws : StateLaws σ) {projected : Bool} {ty t : σ.Ty} {P : SPath} {s : Tagged}
-    (h : TagSteps σ projected ty P s t) (he : (σ.element ty).isSome = true) :
+    (h : TagSteps σ projected ty P s t) (he : (σ.wildElement ty).isSome = true) :
     (s = [] ∧ t = ty) ∨ ∃ b e s' el Q, s = b ++ e :: s' ∧ b.map Prod.snd = slotsBelow σ projected ty ∧
-      σ.element ty = some el ∧ TagSteps σ false el Q s' t := by
+      σ.wildElement ty = some el ∧ TagSteps σ false el Q s' t := by
   cases h with
   | here => exact .inl ⟨rfl, rfl⟩
   | field hf => exact (no_field laws he hf).elim
@@ -1068,13 +1074,13 @@ a sequence or goes on below a slot. The value the slots are of is at `w`, and it
 slots are at `w ++ b`. -/
 theorem slot_no_part (laws : StateLaws σ) {d : ChangedPlace} (hd : d.everyValue = false) {projected : Bool}
     {ty tw : σ.Ty} {T : SPath} {w b : Tagged} {e : Option Nat × Nat} (hT : TagSteps σ projected ty T w tw)
-    (he : (σ.element tw).isSome = true) (hb : b.map Prod.snd = slotsBelow σ (projected && w.isEmpty) tw)
+    (he : (σ.wildElement tw).isSome = true) (hb : b.map Prod.snd = slotsBelow σ (projected && w.isEmpty) tw)
     (part : FromEach σ (TagNames σ d) d projected ty (w ++ b ++ [e])) : False := by
   have len : b.length = (slotsBelow σ (projected && w.isEmpty) tw).length := by rw [← hb, List.length_map]
   -- A value at or above `w ++ b ++ [e]`: the window, its element there, or one above the window.
   have site : ∀ {P : SPath} {v rem : Tagged} {tv : σ.Ty}, TagSteps σ projected ty P v tv →
       w ++ (b ++ [e]) = v ++ rem → (v = w ∧ tv = tw ∧ rem = b ++ [e]) ∨
-        (rem = [] ∧ v ≠ [] ∧ σ.element tw = some tv) ∨
+        (rem = [] ∧ v ≠ [] ∧ σ.wildElement tw = some tv) ∨
         ∃ d Q, d ≠ [] ∧ TagSteps σ (projected && v.isEmpty) tv Q d tw ∧ rem = d ++ (b ++ [e]) := by
     intro P v rem tv steps eq
     rcases hT.compare laws steps eq with ⟨d, Q, rfl, h⟩ | ⟨d, Q, rfl, h⟩
@@ -1100,8 +1106,8 @@ theorem slot_no_part (laws : StateLaws σ) {d : ChangedPlace} (hd : d.everyValue
         obtain ⟨_, rfl⟩ := h.whole hQ
         exact .inl ⟨(List.append_nil _).symm, rfl, eq.symm⟩
       · exact .inr (.inr ⟨d, Q, h0, h, eq.symm⟩)
-  have child : ∀ {el : σ.Ty}, σ.element tw = some el → (σ.element el).isSome = true → σ.slotsPath el ≠ [] :=
-    fun hel => laws.part_slots _ _ (.inr (.inr hel))
+  have child : ∀ {el : σ.Ty}, σ.wildElement tw = some el → (σ.wildElement el).isSome = true → σ.slotsPath el ≠ [] :=
+    fun hel => laws.wild_part_slots _ _ (.inr (.inr hel))
   obtain ⟨T', s1, t, r, steps, own, eq, root⟩ := fromEach_site part
   rw [List.append_assoc] at eq
   cases own with
@@ -1118,7 +1124,7 @@ theorem slot_no_part (laws : StateLaws σ) {d : ChangedPlace} (hd : d.everyValue
     obtain ⟨x, hx⟩ : ∃ x, d.path.getLast? = some x := ⟨_, List.getLast?_eq_some_getLast ne⟩
     rw [last_split d.path _ hx] at own
     obtain ⟨a1, a2, u, rfl, h1, h2⟩ := TagSteps.split _ own
-    obtain ⟨g, rfl, far⟩ : ∃ g, a2 = [g] ∧ ((σ.element u).isSome = true → False) := by
+    obtain ⟨g, rfl, far⟩ : ∃ g, a2 = [g] ∧ ((σ.wildElement u).isSome = true → False) := by
       cases h2 with
       | field hf rest =>
         cases rest
@@ -1168,9 +1174,9 @@ theorem slot_no_part (laws : StateLaws σ) {d : ChangedPlace} (hd : d.everyValue
       intro p h1 h2
       have h1 := List.isPrefixOf_iff_prefix.2 h1
       simp [pathsApart, h1] at h2
-    have beside : (σ.element t2).isSome = true → σ.slotsPath t2 <+: b2.map Prod.snd → False := fun he h => by
+    have beside : (σ.wildElement t2).isSome = true → σ.slotsPath t2 <+: b2.map Prod.snd → False := fun he h => by
       obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
-      exact over h (laws.slots_beside t2 el u (some m) 0 he _ (among u))
+      exact over h (laws.wild_slots_beside t2 el u (some m) 0 he _ (among u))
     rcases site (steps.append own) (eq.trans (List.append_assoc _ _ _).symm) with
       ⟨h, rfl, rfl⟩ | ⟨rfl, _, _⟩ | ⟨d', _, h0, onward, rfl⟩
     · exact beside he ⟨[e.2], by rw [List.map_append, hb, ← h, hr]; rfl⟩
@@ -1217,7 +1223,7 @@ theorem room_no_part (laws : StateLaws σ) {c d : ChangedPlace} (hd : d.everyVal
     {ty : σ.Ty} {s : Tagged} {e : Option Nat × Nat} (room : FromEach σ (TagRooms σ c) c projected ty s)
     (part : FromEach σ (TagNames σ d) d projected ty (s ++ [e])) : False := by
   obtain ⟨T, w, tw, b, hT, flag, he, hb, _, rfl⟩ := room_window laws room
-  exact slot_no_part laws hd hT he (by rw [flag]; exact hb) part
+  exact slot_no_part laws hd hT (StateSetting.wild_some he) (by rw [flag]; exact hb) part
 
 /-- The slot sequence of a window whose measure is listed is no value a path
 of the type leads to. -/
@@ -1227,7 +1233,7 @@ theorem room_no_value (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool
   have pos := List.length_pos_iff.2 ne
   rcases hT.compare laws steps (r := b) (r' := []) (List.append_nil _).symm with ⟨d, Q, e, h⟩ | ⟨d, Q, e, _⟩
   · obtain rfl := List.append_cancel_left e
-    rcases h.passes laws he with ⟨h0, _⟩ | ⟨b', e', s', _, _, h1, hb', _⟩
+    rcases h.passes laws (StateSetting.wild_some he) with ⟨h0, _⟩ | ⟨b', e', s', _, _, h1, hb', _⟩
     · exact ne h0
     · rw [flag] at hb'
       have len' := congrArg List.length (hb'.trans hb.symm)

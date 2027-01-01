@@ -20,6 +20,17 @@ private def at97 (v : Int) : Sparse :=
 
 private def cellsAt97 (v : Int) : Owned := .keyed (at97 v)
 
+/-- A final wildcard names the table before any key has been stored.
+The same map still has no ordinary integer element. -/
+example (σ : StateSetting) (laws : StateLaws σ) (ty el : σ.Ty) (entry : σ.entry ty = some el) :
+    σ.element ty = none ∧
+    ({ path := [.index "*"] } : ChangedPlace).partsFrom σ false (.emptyMap 0) ty = [[Layout.slots]] := by
+  have ordinary := (laws.entry_alone ty el entry).1
+  have wild : σ.wildElement ty = some el := by
+    rw [StateSetting.wildElement, ordinary]
+    exact entry
+  exact ⟨ordinary, by simp [ChangedPlace.partsFrom, wildParts, slotsBelow, wild, laws.entry_slots ty el entry]⟩
+
 /-- The first insertion succeeds where a finite walk of old cells
 cannot list the key, even for the empty byte string. -/
 example (i : Nat) :

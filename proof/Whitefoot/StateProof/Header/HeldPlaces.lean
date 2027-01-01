@@ -149,7 +149,7 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
   · rw [along]
     change ([i], el) ∈ wildParts σ true (some (projectRange s es)) u [.index "*"]
     have slots : (some (projectRange s es)).bind (·.at? (slotsBelow σ true u)) = some (projectRange s es) := rfl
-    rw [wildParts, element, slots]
+    rw [wildParts, StateSetting.wild_of_element element, slots]
     exact List.mem_flatMap.2 ⟨i, List.mem_range.2 lt, by simp [wildParts, slotsBelow]⟩
   · intro r j rest eq
     cases r with

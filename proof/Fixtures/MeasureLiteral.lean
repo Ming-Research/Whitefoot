@@ -205,11 +205,11 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   steps_payloads := by intro _ _ _ _ _ h; cases h
   measure_inside := by intro _ _ _ h; cases h
   lookup_reads := by intro _ _ _ _ _ _ _ h; cases h
-  slots_beside := by intro _ _ _ _ _ h; cases h
+  wild_slots_beside := by intro _ _ _ _ _ h; cases h
   layout_flat := by
     intro t a q
     exact ⟨fun _ h => (by cases h), Nat.le_refl 1⟩
-  part_slots := by intro _ _ _ h; change false = true at h; cases h
+  wild_part_slots := by intro _ _ _ h; change false = true at h; cases h
   parts_unmapped := by
     intro ty w hw
     refine ⟨?_, fun _ _ h => by cases h⟩

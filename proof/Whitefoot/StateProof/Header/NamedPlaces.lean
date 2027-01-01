@@ -224,7 +224,7 @@ theorem wild_mixed : ∀ (P : SPath) {projected : Bool} {a b c : Option Owned} {
     exact List.mem_map.2 ⟨y, wild_mixed P (TagsFrom.below (r := [i]) m) (Stands.below (p := [i]) st) hy hz, rfl⟩
   | .index s :: P, projected, a, b, c, ty, x, m, st, ha, hb => by
     rw [wildParts] at ha hb ⊢
-    cases he : σ.element ty with
+    cases he : σ.wildElement ty with
     | none =>
       rw [he] at ha
       cases ha
@@ -502,7 +502,7 @@ theorem Named.taken {l : HeaderLoc} {projected : Bool} {w s : Owned} {ty el e : 
   refine wild_join (trail l T) (y := (q, el)) (z := (_, e)) n.along ?_
   rw [← stepsTo_isEmpty (wildParts_steps _ _ _ _ _ n.along)]
   show _ ∈ wildParts σ (projected && q.isEmpty) (w.at? q) el [.index "*"]
-  rw [wildParts, element, slots]
+  rw [wildParts, StateSetting.wild_of_element element, slots]
   exact List.mem_flatMap.2 ⟨k, listed, by simp [wildParts]⟩
 
 end NamedPlaces

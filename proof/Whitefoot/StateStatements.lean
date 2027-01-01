@@ -882,7 +882,7 @@ inductive StepsTo (σ : StateSetting) : Bool → σ.Ty → SPath → Path → σ
       σ.payloadField ty vn f = some (i, el) → StepsTo σ false el rest q t →
         StepsTo σ projected ty (.payload vn f :: rest) (i :: q) t
   | index {projected : Bool} {ty el t : σ.Ty} {x : String} {rest : SPath} {q : Path} (k : Nat) :
-      σ.element ty = some el → StepsTo σ false el rest q t →
+      σ.wildElement ty = some el → StepsTo σ false el rest q t →
         StepsTo σ projected ty (.index x :: rest) ((if projected then [] else σ.slotsPath ty) ++ k :: q) t
 
 /-- STATE-5's reading of a changed place's own path, from a value of a type: a
@@ -894,7 +894,7 @@ inductive ChangedPlace.NamesFrom (σ : StateSetting) (projected : Bool) (ty : σ
   | part {p : Path} {t : σ.Ty} : c.word = none → (∀ x, c.path.getLast? ≠ some (.index x)) →
       StepsTo σ projected ty c.path p t → c.NamesFrom σ projected ty p
   | slots {p : Path} {t : σ.Ty} {x : String} : c.word = none → c.path.getLast? = some (.index x) →
-      StepsTo σ projected ty c.path.dropLast p t → (σ.element t).isSome = true →
+      StepsTo σ projected ty c.path.dropLast p t → (σ.wildElement t).isSome = true →
         c.NamesFrom σ projected ty (p ++ if projected && c.path.dropLast.isEmpty then [] else σ.slotsPath t)
   | word {p q : Path} {t : σ.Ty} {m : String} {w : Owned} : c.word = some m → StepsTo σ projected ty c.path p t →
       σ.measurePath t w m = some q → c.NamesFrom σ projected ty (p ++ q)

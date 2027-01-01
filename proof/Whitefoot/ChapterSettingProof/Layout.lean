@@ -917,7 +917,7 @@ theorem lookup_reads (ty : MT) (a : Owned) (k : Option String) (z : Int) (m : St
   simpa using this
 
 theorem slots_beside (ty el : MT) (a : Owned) (k : Option String) (z : Int)
-    (_ : I.chapterSetting.element ty = some el) :
+    (_ : I.chapterSetting.wildElement ty = some el) :
     ∀ d ∈ layoutPaths I.chapterSetting ty a (.lookup z k), pathsApart (I.chapterSetting.slotsPath ty) d = true := by
   intro d hd
   have hd' : d ∈ I.lookupPaths ty (.lookup z k) := hd
@@ -930,27 +930,14 @@ theorem slots_beside (ty el : MT) (a : Owned) (k : Option String) (z : Int)
     obtain ⟨i, rfl, ne⟩ := lookupPaths_words hd'
     exact pathsApart_ne (Ne.symm ne) _ _
 
-theorem entry_layout (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
-    I.chapterSetting.slotsPath ty = [Layout.slots] ∧ I.chapterSetting.slotsPath el ≠ [] ∧
-    ∀ (a : Owned) (k : Option String) (z : Int), ∀ d ∈ layoutPaths I.chapterSetting ty a (.lookup z k),
-      pathsApart (I.chapterSetting.slotsPath ty) d = true := by
+theorem entry_slots (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
+    I.chapterSetting.slotsPath ty = [Layout.slots] := by
   change I.entry ty = some el at h
   cases ty with
   | owned t =>
     rw [entry] at h
     split at h
-    · next keyed =>
-      obtain ⟨_, _, mode⟩ := Option.bind_eq_some_iff.mp h
-      have slots := keyed_slots (I := I) (t := t) keyed
-      refine ⟨slots, ?_, ?_⟩
-      · show (if el.isRun then [] else [Layout.slots]) ≠ []
-        rw [(partMode_some mode).2]
-        exact List.cons_ne_nil _ _
-      · intro a k z d hd
-        have member : d ∈ I.lookupPaths (.owned t) (.lookup z k) := hd
-        obtain ⟨i, rfl, ne⟩ := lookupPaths_words member
-        rw [slots]
-        exact pathsApart_ne (Ne.symm ne) _ _
+    · next keyed => exact keyed_slots keyed
     · cases h
   | _ => cases h
 
@@ -966,8 +953,8 @@ theorem layout_flat (ty : MT) (a : Owned) (q : LayoutQuery) :
     · exact Nat.le_refl 1
 
 theorem part_slots (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
-      (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el)
-    (_ : (I.chapterSetting.element el).isSome = true) : I.chapterSetting.slotsPath el ≠ [] := by
+      (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.wildElement ty = some el)
+    (_ : (I.chapterSetting.wildElement el).isSome = true) : I.chapterSetting.slotsPath el ≠ [] := by
   have run : el.isRun = false := by
     cases ty with
     | owned t =>
@@ -978,8 +965,14 @@ theorem part_slots (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = 
       · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         exact (partMode_some h).2
-      · obtain ⟨_, _, _, h⟩ := element_spec h
-        exact (partMode_some h).2
+      · rcases StateSetting.wild_cases h with h | h
+        · obtain ⟨_, _, _, h⟩ := element_spec h
+          exact (partMode_some h).2
+        · change (if I.cells.keyed t then (I.cells.elem t).bind partMode else none) = some el at h
+          split at h
+          · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+            exact (partMode_some h).2
+          · cases h
     | _ => rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
   show (if el.isRun then [] else [Layout.slots]) ≠ []
   rw [run]

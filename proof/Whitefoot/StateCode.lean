@@ -2617,12 +2617,9 @@ structure StateLaws (σ : StateSetting) : Prop where
   names no entries meets it. -/
   entry_alone : ∀ (ty el : σ.Ty), σ.entry ty = some el → σ.element ty = none ∧ (∀ f, σ.field ty f = none) ∧
       ∀ vn f, σ.payloadField ty vn f = none := by exact fun _ _ h => nomatch h
-  /-- A map stores its entries beside the words used by a lookup. Its
-  entry values are stored parts, never private run projections. -/
-  entry_layout : ∀ (ty el : σ.Ty), σ.entry ty = some el →
-    σ.slotsPath ty = [Layout.slots] ∧ σ.slotsPath el ≠ [] ∧
-    ∀ (a : Owned) (k : Option String) (z : Int), ∀ d ∈ layoutPaths σ ty a (.lookup z k),
-      pathsApart (σ.slotsPath ty) d = true := by exact fun _ _ h => nomatch h
+  /-- The map's physical slot sequence starts below its own root. -/
+  entry_slots : ∀ (ty el : σ.Ty), σ.entry ty = some el →
+    σ.slotsPath ty = [Layout.slots] := by exact fun _ _ h => nomatch h
   literal_measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →
@@ -2685,7 +2682,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart p d = true
   /-- In a type with elements, the words that find a slot or a measure lie
   beside the slot sequence, so no element is one (L3). -/
-  slots_beside : ∀ (ty el : σ.Ty) (a : Owned) (k : Option String) (z : Int), σ.element ty = some el →
+  wild_slots_beside : ∀ (ty el : σ.Ty) (a : Owned) (k : Option String) (z : Int), σ.wildElement ty = some el →
     ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true
   /-- L3 keeps each word a lookup reads, and the slot sequence, directly in the
   value they are of, or the value is its own slot sequence. -/
@@ -2694,9 +2691,9 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A value stored in another keeps its slots beside their descriptor. Only
   the private projection is its own slot sequence, and no part is of its type
   (L3). -/
-  part_slots : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
-    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) →
-    (σ.element el).isSome = true → σ.slotsPath el ≠ []
+  wild_part_slots : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
+    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.wildElement ty = some el) →
+    (σ.wildElement el).isSome = true → σ.slotsPath el ≠ []
   /-- A value of a type is no map, and where its type has elements no step to a slot
   goes through one: a map keeps its pairs behind the table's own operations, and no
   type with elements has a map's parts [TYPE-12] (L3). So a path of a type's steps
@@ -2858,6 +2855,17 @@ structure StateLaws (σ : StateSetting) : Prop where
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
+
+theorem StateLaws.slots_beside {σ : StateSetting} (laws : StateLaws σ) (ty el : σ.Ty) (a : Owned)
+    (k : Option String) (z : Int) (h : σ.element ty = some el) :
+    ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true :=
+  laws.wild_slots_beside ty el a k z (StateSetting.wild_of_element h)
+
+theorem StateLaws.part_slots {σ : StateSetting} (laws : StateLaws σ) (ty el : σ.Ty)
+    (part : (∃ f i, σ.field ty f = some (i, el)) ∨
+      (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el)
+    (h : (σ.element el).isSome = true) : σ.slotsPath el ≠ [] :=
+  laws.wild_part_slots ty el (part.imp id (fun p => p.imp id StateSetting.wild_of_element)) (StateSetting.wild_some h)
 
 /-- A history in which every binding `f` has valid is valid, and so is each
 argument whose count a contract may read. A clause read under it has the

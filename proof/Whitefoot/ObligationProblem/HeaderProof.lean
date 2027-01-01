@@ -222,30 +222,20 @@ inductive Hit (σ : StateSetting) : Owned → Owned → σ.Ty → List ZStep →
 /-- A type whose values hold their slots beside a descriptor. -/
 def SlotsBeside (σ : StateSetting) (ty : σ.Ty) : Prop := (σ.element ty).isSome = true → σ.slotsPath ty ≠ []
 
-private theorem wild_cases {ty el : σ.Ty} (he : σ.wildElement ty = some el) :
-    σ.element ty = some el ∨ σ.entry ty = some el := by
-  unfold StateSetting.wildElement at he
-  cases h : σ.element ty with
-  | none =>
-    rw [h] at he
-    exact .inr he
-  | some t =>
-    rw [h] at he
-    exact .inl he
-
-private theorem wild_beside (laws : StateLaws σ) {ty el : σ.Ty} {a : Owned} {k : Option String} {z : Int}
-    (he : σ.wildElement ty = some el) :
-    ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true := by
-  rcases wild_cases he with elem | entry
-  · exact laws.slots_beside _ _ _ _ _ elem
-  · exact (laws.entry_layout _ _ entry).2.2 a k z
+theorem SlotsBeside.wild (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ ty)
+    (he : (σ.wildElement ty).isSome = true) : σ.slotsPath ty ≠ [] := by
+  obtain ⟨el, found⟩ := Option.isSome_iff_exists.mp he
+  rcases StateSetting.wild_cases found with elem | entry
+  · exact hs (by rw [elem]; rfl)
+  · rw [laws.entry_slots _ _ entry]
+    exact List.cons_ne_nil _ _
 
 /-- A map has no ordinary integer, field or payload step. An observation
 that took such a step can meet only the ordinary wildcard case. -/
 private theorem observed_element (laws : StateLaws σ) {ty el t : σ.Ty} {o : Owned}
     {os : ObservationStep} {p : Path} (part : os.part σ o ty = some (p, t))
     (he : σ.wildElement ty = some el) : σ.element ty = some el := by
-  rcases wild_cases he with elem | entry
+  rcases StateSetting.wild_cases he with elem | entry
   · exact elem
   obtain ⟨no, fields, payloads⟩ := laws.entry_alone _ _ entry
   cases os with
@@ -277,11 +267,7 @@ theorem hit_nil (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZStep
     rw [hp] at hm
     exact absurd hm (laws.measure_inside _ _ _)
   | room he _ => exact absurd hp (hs (by rw [he]; rfl))
-  | slots he _ =>
-    rcases wild_cases he with elem | entry
-    · exact absurd hp (hs (by rw [elem]; rfl))
-    · rw [(laws.entry_layout _ _ entry).1] at hp
-      cases hp
+  | slots he _ => exact absurd hp (hs.wild laws (by rw [he]; rfl))
   | step h1 _ _ => exact absurd (List.append_eq_nil_iff.1 hp).1 (stepPart_ne h1)
 
 theorem apart_extend {p d : Path} (r : Path) (h : pathsApart p d = true) : pathsApart (p ++ r) d = true := by
@@ -302,14 +288,14 @@ theorem hit_apart (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZSt
   | word hm _ => exact laws.lookup_reads _ _ _ _ _ _ (hr _ rfl rfl) hm d hd
   | len hm _ => exact laws.lookup_reads _ _ _ _ _ _ (hr _ rfl rfl) hm d hd
   | room he _ => exact laws.slots_beside _ _ _ _ _ he d hd
-  | slots he _ => exact wild_beside laws he d hd
+  | slots he _ => exact laws.wild_slots_beside _ _ _ _ _ he d hd
   | @step _ _ _ el st _ _ _ t p h1 _ _ =>
     cases st with
     | field f => exact apart_extend p ((Writes.step_apart laws h1).2.1 _ d hd)
     | payload v f => exact apart_extend p ((Writes.step_apart laws h1).2.1 _ d hd)
     | elems I =>
       obtain ⟨he, k', rfl, _⟩ := h1
-      exact apart_extend p (apart_extend [k'] (wild_beside laws he d hd))
+      exact apart_extend p (apart_extend [k'] (laws.wild_slots_beside _ _ _ _ _ he d hd))
 
 /-! ## The paths a place touches -/
 
@@ -393,7 +379,7 @@ theorem hit_sub (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZStep
     · exact Or.inl (laws.lookup_reads _ _ _ _ _ _ (reads hn hx) hm)
     · exact Or.inr ⟨hm, hI x hx⟩
   | room he _ => exact Or.inl (laws.slots_beside _ _ _ _ _ he)
-  | slots he _ => exact Or.inl (wild_beside laws he)
+  | slots he _ => exact Or.inl (laws.wild_slots_beside _ _ _ _ _ he)
   | step h1 h2 h3 =>
     exact Or.inl fun d hd => hit_apart laws (.step h1 h2 h3) (fun h => by cases h.1) (fun _ h => by cases h) hd
 
@@ -656,7 +642,7 @@ theorem steps_slots (laws : StateLaws σ) {pj : Bool} {ty t : σ.Ty} {S : SPath}
   | here => exact id
   | field hf _ ih => exact fun _ => ih (laws.part_slots _ _ (.inl ⟨_, _, hf⟩))
   | payload hf _ ih => exact fun _ => ih (laws.part_slots _ _ (.inr (.inl ⟨_, _, _, hf⟩)))
-  | index k he _ ih => exact fun _ => ih (laws.part_slots _ _ (.inr (.inr he)))
+  | index k he _ ih => exact fun _ => ih fun h => laws.wild_part_slots _ _ (.inr (.inr he)) (StateSetting.wild_some h)
 
 theorem steps_nil {pj : Bool} {ty t : σ.Ty} {S : SPath} {q : Path} (h : StepsTo σ pj ty S q t) (hq : q = []) :
     S = [] := by
@@ -713,7 +699,7 @@ theorem wild_hit {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
       simp only [SStep.wide, StepPart, ObservationStep.part, hv, hf', hc', ↓reduceIte]
     | index i =>
       rw [wildParts] at hx
-      cases he : σ.element ty with
+      cases he : σ.wildElement ty with
       | none =>
         rw [he] at hx
         cases hx
@@ -728,7 +714,7 @@ theorem wild_hit {S2 : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
           obtain ⟨k, _, hk⟩ := List.mem_flatMap.1 hx
           obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hk
           have hs' : o.at? (σ.slotsPath ty) = some slots := hs
-          refine go (σ.slotsPath ty ++ [k]) el y ⟨StateSetting.wildElement_of_element he, k, rfl, fun _ _ => trivial⟩ ?_ ?_
+          refine go (σ.slotsPath ty ++ [k]) el y ⟨he, k, rfl, fun _ _ => trivial⟩ ?_ ?_
           · rw [rel_at?_append, hs']
             exact hy
           · show (σ.slotsPath ty ++ k :: y.1, y.2) = _
@@ -757,9 +743,9 @@ theorem parts_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c 
       obtain ⟨y, hy, hp⟩ := List.mem_filterMap.1 h
       obtain ⟨el, he, hp⟩ := Option.map_eq_some_iff.1 hp
       have hp' : y.1 ++ σ.slotsPath y.2 = p := hp
-      have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ y hy) hs (by rw [he]; rfl)
+      have hne := (steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ y hy) hs).wild laws (by rw [he]; rfl)
       have h1 := wild_hit (S2 := [(SStep.index x).wide]) (w := none) (r := false) (p := σ.slotsPath y.2)
-        (fun e => absurd e hne) c.path.dropLast o z ty y hy fun _ _ _ _ => .slots (StateSetting.wildElement_of_element he) fun _ => trivial
+        (fun e => absurd e hne) c.path.dropLast o z ty y hy fun _ _ _ _ => .slots he fun _ => trivial
       obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.1 hl
       rw [hp', hys, List.dropLast_concat] at h1
       rw [hys, List.map_append]
@@ -922,7 +908,7 @@ theorem tagged_hit {S : List ZStep} {w : Option ZWord} {p : Path}
         | cons => exact (Prod.mk.inj (List.cons.inj eq).1).1
       exact go [(some n, i)] _ el eq (by simp [SStep.wide, StepPart, ObservationStep.part, hv, hf, tag, hn]) tail
     | @index _ _ _ _ _ b e _ _ he hb tail =>
-      refine go (b ++ [e]) _ _ (by rw [List.append_assoc]; exact eq) ⟨StateSetting.wildElement_of_element he, e.2, ?_, fun _ _ => trivial⟩ tail
+      refine go (b ++ [e]) _ _ (by rw [List.append_assoc]; exact eq) ⟨he, e.2, ?_, fun _ _ => trivial⟩ tail
       rw [List.map_append, hb]
       rfl
 
@@ -953,11 +939,11 @@ theorem tagged_place_hit (laws : StateLaws σ) {c : ChangedPlace} {o z : Owned} 
         rw [empty] at nil
         have same := (path.whole (List.isEmpty_iff.mp nil.symm)).2
         subst u
-        exact hs he
+        exact hs.wild laws he
       · exact ne
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.mp he
     have hit := tagged_hit (S := [(SStep.index x).wide]) (w := none) (p := σ.slotsPath u)
-      (fun e => absurd e ne) _ o z _ _ _ path fun _ _ _ _ => .slots (StateSetting.wildElement_of_element hel) fun _ => trivial
+      (fun e => absurd e ne) _ o z _ _ _ path fun _ _ _ _ => .slots hel fun _ => trivial
     obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp hl
     rw [hys, List.dropLast_concat] at hit
     rw [hw, hys, ← List.append_assoc, List.map_append, ej]

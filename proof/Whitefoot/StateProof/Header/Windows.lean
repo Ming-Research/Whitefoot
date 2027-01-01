@@ -327,7 +327,7 @@ theorem slots_overlay {o h : Owned} {t : σ.Ty} {s : Nat} (hs : σ.slotsPath t =
     overlayPlace σ false o h t { path := [.index "*"] } = takeFrom h o [s] := by
   obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 he
   simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
-    ChangedPlace.roomsFrom, wildParts, slotsBelow, hs, hel]
+    ChangedPlace.roomsFrom, wildParts, slotsBelow, hs, StateSetting.wild_of_element hel]
 
 /-! A cell's window is its part 0, so an overlay below it is the window's. -/
 
