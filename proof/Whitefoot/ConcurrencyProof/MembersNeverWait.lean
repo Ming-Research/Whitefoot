@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+public import Whitefoot.ConcurrencyProof.MemberLineage.History
 public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
 public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 public import Whitefoot.ConcurrencyLemmas
@@ -22,12 +22,8 @@ theorem membersNeverWait : MembersNeverWait := by
   obtain ⟨openEnd, st, f, fs, store, evs, ctl, get, member, live, mode, pending, frames, row, wait⟩ := waits
   have id : st.id = s := Lineage.foundId get
   subst id
-  have steps : Lineage.Preserves c env m := by
-    apply Lineage.preservesOfRows localRows openEnd
-    intro u v t turn mode pending run
-    exact turn.row localRows sites permitted (Lineage.controls c env openEnd) mode pending run
   have here : PassesThrough c env m m := ⟨reach, .refl m⟩
-  have state := steps.state here
+  have state := (Lineage.trackedPrefix localRows sites permitted openEnd here).state
   exact absurd member (by
     rw [state.contextOfWait get live here sites permitted mode pending frames row wait]
     decide)

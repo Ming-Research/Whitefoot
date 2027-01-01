@@ -340,7 +340,7 @@ theorem WordHeld.steps (h : WordHeld w p i T m) (binders : BindersKept w) (old :
     have next : R.run.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above (rest.onRun R).above)
     have inv := here.2.2.1.inv
     have rel := FrameStep.stepAt_rel inv step
-    have events := (StepHeads.Path.of_rel rel).events (StepHeads.reaches_path rest.reaches rel.now)
+    have events := (StepHeads.Path.of_after rel).events (StepHeads.reaches_path rest.reaches rel.now)
     rcases h.step binders old nc word notLen here next (goes_before next.2.2.1 (rest.onRun R).above live) step deep direct with
       ⟨e, he, more⟩ | ⟨held, first⟩
     · exact .inl ⟨e, by rw [events]; exact List.mem_append_left _ he, more⟩
@@ -404,7 +404,7 @@ theorem call_word {before : Store} {args : List (String × Held)} {rt : Root →
       SameHead (m.store.get? (p.below [i])) (store.get? (p.below [i])) := by
   have inv := h.reached.2.2.1.inv
   have invₙ := reach.2.2.1.inv
-  have way : StepHeads.Path m n := StepHeads.reaches_path path.reaches inv
+  have way := StepHeads.reaches_path path.reaches inv
   have last : StepHeads.Path n (n.afterRow w.call.strand store evs) := (StepHeads.Path.refl n).row invₙ invₙ res w.call.strand
   have parts := way.events last
   have first : WordHeld w p i T m := by

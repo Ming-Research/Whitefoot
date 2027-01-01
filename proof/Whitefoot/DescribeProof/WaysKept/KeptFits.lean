@@ -96,6 +96,28 @@ theorem immediate {m₁ n : Machine P} {st : Strand P} {f : Frame P} {store : St
   rw [kind] at plain
   exact List.isEmpty_iff.mp plain
 
+/-- Follow the actual call one step at a time. A binding of the old root
+is live after each step, even if a nested attempt releases other numbers. -/
+theorem oldPath {w : Ongoing R.run} {m n : Machine P} {r : Root}
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m n)
+    (under : w.At m) (start : R.run.At m) (reach : R.run.Reached n)
+    (live : n.ended = none) (old : w.Old r) (stands : Standing r m.store) :
+    StepHeads.Path m n (fun a => ∃ x, r = .binding a x) := by
+  induction path with
+  | refl => exact (StepHeads.Path.refl _).restrict fun _ _ => trivial
+  | step m u n src step deep direct rest ih =>
+    have next := reach.earlier (start.tail step) (CallScope.reaches_of_above (rest.onRun R).above)
+    have one : DirectPath R.code R.env w.call.strand w.call.depth m u :=
+      .step _ _ _ src step deep direct (.refl _)
+    have openEnd := goes_before next.2.2.1 (rest.onRun R).above live
+    have later := (under.moves_passing start (one.onRun R) next (fun _ => openEnd) old stands).1
+    have now := (under.steps start (one.onRun R) next (fun _ => openEnd)).1
+    have rel := FrameStep.stepAt_rel start.inv step
+    refine StepHeads.Path.trans start.inv ((StepHeads.Path.of_after rel).restrict ?_)
+      (ih now (start.tail step) next live later)
+    rintro a ⟨x, eq⟩ _
+    exact rel.now.acts a (later a x eq)
+
 /-- History alone suffices for occupancy, even for a place below a
 passed argument whose type the caller's analysis no longer records.
 The edits and their covering row places come from the same execution. -/
@@ -112,11 +134,10 @@ theorem kept_present {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f
     ∀ p, Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)) p → p.root = q.root →
       ∃ c, w.chosen c ∧ c.covers p = true := by
   have stands := h.standing present
-  have inv₁ := h.reached.2.2.1.inv
   have invₙ := reach.2.2.1.inv
-  have way : StepHeads.Path m₁ n := StepHeads.reaches_path path.reaches inv₁
+  have way := oldPath (w := w) path h.under h.reached.2.2.1 reach run.2.1 older stands
   have last : StepHeads.Path n (n.afterRow w.call.strand store evs) := (StepHeads.Path.refl n).row invₙ invₙ res w.call.strand
-  have all := way.trans inv₁ last
+  have all := way.row h.reached.2.2.1.inv invₙ res w.call.strand
   have parts := way.events last
   -- The events of the callee's last row, as the trace has them.
   have rows : ∀ ev ∈ evs, ∀ e : Event, e.kind = ev.toEvKind → CallWrites.Passes e q := by
@@ -136,9 +157,9 @@ theorem kept_present {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f
   have holds := (atEnd.last_passing reach (allAgree_of_agreeing returnAgrees R.run n reach) run res ours older).2 q rfl rows
     (stay q rfl (fun e he => passes e (by rw [parts]; exact List.mem_append_left _ he)) (.inl present))
   -- The root changes by the writes of the events, each at a place the call may write.
-  have edits := all.edits q.root fun act name eq => ⟨stands act name eq, by
+  have edits := all.edits q.root fun act name eq => ⟨⟨stands act name eq, by
     rw [Machine.afterRow_store, RowFormedStep.row_acts res]
-    exact later act name eq⟩
+    exact later act name eq⟩, name, eq⟩
   rw [Machine.afterRow_store] at edits
   have wrote : Edits (Under (Wrote (stepEvents m₁ (n.afterRow w.call.strand store evs)))) q.root m₁.store store :=
     edits.mono fun p v here => ⟨p, ⟨v, here⟩, ov_covers_refl p⟩

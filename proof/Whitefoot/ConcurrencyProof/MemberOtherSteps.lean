@@ -1287,14 +1287,26 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
 
 theorem memberOtherSteps : MemberOtherSteps := by
   intro C P Q code c env J V den T m next src before after live still h y k st mem taken ne current
-  have steps : Lineage.Preserves c env next := by
-    apply Lineage.preservesOfRows after.faithful.stayLocal still
-    intro u v t turn mode pending run
-    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
-      (Lineage.controls c env still) mode pending run
-  have state : Lineage.State c env next m :=
-    steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
-  obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
+  have state := (Lineage.trackedPrefix (n := m) after.faithful.stayLocal after.faithful.sites
+    after.permitted still ⟨before.reached, .step _ _ _ src h (.refl _)⟩).state
+  have source : Lineage.Active m src.concerns := by
+    cases src with
+    | strand s =>
+      obtain ⟨t, rfl, turn⟩ := Lineage.turnOfStep (s := s) state before.reached h (.refl _)
+      exact ⟨t, turn.get, turn.live⟩
+    | host s =>
+      obtain ⟨t, get, ready, _⟩ := (Lineage.production (s := s) after.faithful.stayLocal
+        state before.reached h (.refl _)).stepping
+      exact ⟨t, get, ready⟩
+    | terminate =>
+      simp only [stepAt] at h
+      split at h <;> try contradiction
+      unfold terminateStep at h
+      split at h <;> try contradiction
+      split at h <;> try contradiction
+      cases h
+      cases still
+  obtain ⟨x, hx, active⟩ := source
   exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
     taken (concerns_ne state h still mem taken ne) current
 
