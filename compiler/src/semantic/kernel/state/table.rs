@@ -882,7 +882,9 @@ impl State<'_> {
                     meet: Meet::Stop,
                     ..
                 }
-        ) && let Some(at) = written.iter().position(|step| matches!(step, Step::Tail(_)))
+        ) && let Some(at) = written
+            .iter()
+            .position(|step| matches!(step, Step::Tail(_)))
         {
             let place = self.places.path(root, written);
             for form in self.read_forms(path)? {
