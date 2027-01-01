@@ -84,14 +84,15 @@ the work inserted at its head, and recurses on a strictly shorter interval. -/
 inductive ToRow (c : C) (env : Env) (s : StrandId) (f : Frame P) (fs : List (Frame P))
     (last : Machine P) (later : List (Machine P)) :
     Machine P → List (Machine P) → Strand P → Prop where
-  | idle {m prior st} :
+  | idle {m : Machine P} {prior : List (Machine P)} {st : Strand P} :
       BeforeDispatch c env s st m prior last later → last.strand? s = some st →
       ToRow c env s f fs last later m prior st
-  | row {m prior st a b earlier} :
+  | row {m a b : Machine P} {prior earlier : List (Machine P)} {st : Strand P} :
       BeforeDispatch c env s st m prior a earlier →
       (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
       RowTurn c env a b s st f fs → ToRow c env s f fs last later m prior st
-  | pending {m prior st a b earlier p ps n e} {added : List Pending} :
+  | pending {m a b n : Machine P} {prior earlier : List (Machine P)} {st : Strand P}
+      {p : Pending} {ps added : List Pending} {e : List Effect} :
       BeforeDispatch c env s st m prior a earlier →
       (m :: prior) <:+ (a :: earlier) → (b :: a :: earlier) <:+ (last :: later) →
       a.strand? s = some st → stepBy c env a s = some b → st.pending = p :: ps →
@@ -102,7 +103,8 @@ inductive ToRow (c : C) (env : Env) (s : StrandId) (f : Frame P) (fs : List (Fra
         { st with steps := st.steps + 1, pending := added ++ ps } →
       ToRow c env s f fs last later m prior st
 
-theorem toRow {start : Machine P} (history : ExecutionFrom c env start (last :: later))
+theorem toRow {m start : Machine P} {prior : List (Machine P)} {st : Strand P}
+    (history : ExecutionFrom c env start (last :: later))
     (sub : (m :: prior) <:+ (last :: later)) (initial : FrameStep.Inv m)
     (found : m.strand? s = some st) (mode : st.mode = .run) (frames : st.frames = f :: fs) :
     ToRow c env s f fs last later m prior st := by
@@ -132,6 +134,38 @@ decreasing_by
   simp only [List.length_cons] at h k ⊢
   omega
 
+/-- A supplied resume row can only return. If its activation survives
+through the cut, all intervening steps belong to other sources. This
+also covers a final row whose result is known without taking its step. -/
+theorem resumeIdle {R : Reader} {src : SourceProgram} {sites : Prelude.LinkedSites}
+    {first a z : Machine SourcePt} {strand : Strand SourcePt}
+    {top : Frame SourcePt} {below : List (Frame SourcePt)}
+    {past tail : List (Machine SourcePt)} {i : Nat} {name : String}
+    {row : ActId → Row SourcePt}
+    (prepared : R.codeFor src env.inputs = some sites)
+    (point : top.point = Prelude.resumePt i)
+    (selected : Prelude.suppliedRow? sites.definitions (Prelude.resumePt i) = some (name, row))
+    (initial : FrameStep.Inv a) (found : a.strand? s = some strand)
+    (empty : strand.pending = []) (mode : strand.mode = .run)
+    (stack : strand.frames = top :: below) (inner : s ≠ [] ∨ below ≠ [])
+    (history : ExecutionFrom sites env first (z :: tail))
+    (path : (FrameSlot.mk s below.length top.act).Through (a :: past) (z :: tail)) :
+    z.strand? s = some strand ∧ BeforeDispatch sites env s strand a past z tail := by
+  have returns : Returning sites s strand top below := by
+    refine ⟨empty, mode, stack, inner, ?_⟩
+    intro store out events ctl ran
+    change execRow strand.reach (Prelude.linkedRow sites.definitions sites.sites.rowAt
+      top.point top.act) store [] = _ at ran
+    rw [point, Prelude.linkedRow_at selected] at ran
+    obtain ⟨value, eq⟩ := Prelude.sourceResume_returns (Reader.execution_parts prepared).1 selected ran
+    exact ⟨[value], eq⟩
+  rcases locate_dispatch initial found mode history path.ordered with idle |
+    ⟨x, y, xs, left, right, look, _, step⟩
+  · exact idle
+  have live := path.present y _ (left.trans (List.suffix_cons y _)) right
+  exact False.elim ((returns.other (env := env) (src := .strand s) look step live).1 rfl)
+
+#print axioms resumeIdle
 #print axioms toRow
 
 end Kernel.FrameSlot
