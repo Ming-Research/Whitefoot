@@ -569,13 +569,11 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
     | none => rw [at_] at capture; simp at capture
     | some _ => rfl
   have used : q.InUse (st0.applyAll (done ++ acts)) [.read name' root q.path] := by
-    refine ⟨fun _ r eq => ?_, .inr ⟨_, rfl, _, listed, [], ?_⟩,
+    refine ⟨fun _ r eq => ?_, .inr ⟨_, listed, ActPath.UsedIn.head rfl⟩,
       fun none_ => absurd (atRoot.symm.trans none_) (by simp)⟩
-    · rw [atRoot] at eq
-      cases eq
-      exact known
-    · rw [List.append_nil]
-      rfl
+    rw [atRoot] at eq
+    cases eq
+    exact known
   have same : h.redirectBy strand.reach.redirect = h := by
     rw [row.plain]
     rfl

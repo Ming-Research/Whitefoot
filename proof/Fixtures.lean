@@ -217,6 +217,8 @@ import Fixtures.SiteCornerRefusals
 import Fixtures.SiteCornerRuns
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
+import Fixtures.SiteResults
+import Fixtures.SiteUndeclared
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.LaunchTargets
@@ -483,6 +485,12 @@ import Fixtures.MemberSupport
 import Fixtures.MemberWrites
 import Fixtures.MemberReading
 import Fixtures.MemberFirstRow
+import Fixtures.FirstTurnInputs
+import Fixtures.EdgeResults
+import Fixtures.EdgeWrites
+import Fixtures.FirstRowView
+import Fixtures.FirstRowOperands
+import Fixtures.PayloadsSettled
 import Fixtures.MemberOperands
 import Fixtures.MemberArguments
 import Fixtures.MemberOldValue
@@ -766,6 +774,7 @@ import Fixtures.SiblingsApplied
 import Fixtures.CallPrefix
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
+import Fixtures.RowBlocks
 import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes

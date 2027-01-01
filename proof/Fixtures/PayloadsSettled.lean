@@ -11,7 +11,8 @@ namespace PayloadsSettledTesting
 
 open Kernel Kernel.DescribeProof Kernel.FormsProof Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
-/-- What `PayloadsSettledOn` would say of every later use of the place, not of the next act. -/
+/-- What `PayloadsSettledOn` would say of every later use of the place, with an arm between
+allowed. -/
 def SettledFor {R : Reader} {src : SourceProgram} (rd : ActReads (R.setting src)) (W : EdgeSource (R.setting src)) :
     Prop :=
   ∀ {name fuel p acts at_ before later after st00}, placeActs rd name fuel p = some (acts, at_) →
@@ -51,6 +52,28 @@ theorem not_at_an_arm {R : Reader} {src : SourceProgram} {W : EdgeSource (R.sett
       exact whole.symm
     have no := (quiet (.arm s arms k site) (by rw [all]; exact List.mem_cons_self)).2
     cases no
+
+/-- Nor is the place in use there, since the arm comes first. -/
+theorem not_used_at_an_arm {σ : StateSetting} {n r u g s site : String} {arms : List ArmPattern} {k : Nat} :
+    ¬ (⟨.root r, [.payload u g]⟩ : ActPath).UsedIn ([.arm s arms k site, .read n r [.payload u g]] : List (Act σ)) := by
+  rintro ⟨between, act, after, more, eq, quiet, place⟩
+  cases between with
+  | nil =>
+    obtain ⟨rfl, _⟩ := List.cons.inj eq
+    cases place
+  | cons first between =>
+    obtain ⟨rfl, _⟩ := List.cons.inj eq
+    exact absurd (quiet _ List.mem_cons_self) (by simp [Act.opensPayload])
+
+/-- The base of a run is in use before the run's endpoints are made, as the act that forms
+the run comes after them. -/
+theorem used_past_endpoints {σ : StateSetting} {n length r u g x y : String} {lo hi : Owned} {ty tx : σ.Ty}
+    {selector : Capture} {extent : Term} :
+    (⟨.root r, [.payload u g]⟩ : ActPath).UsedIn
+      ([.lit x lo tx, .lit y hi tx, .formRange n length r [.payload u g] ty selector extent] : List (Act σ)) :=
+  ActPath.UsedIn.after (first := [.lit x lo tx, .lit y hi tx]) (fun a mem => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> rfl) (ActPath.UsedIn.head rfl)
 
 def program : SourceProgram :=
   bundle ("enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++

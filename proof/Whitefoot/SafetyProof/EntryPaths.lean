@@ -14,7 +14,7 @@ the reference, the reference was valid where the walk began (`Unbound.valid`).
 
 `EntryWays` asks for these walks. The reader's bodies and the map of points to
 their nodes are fields of an abstract reader, so the walks are owed by whoever
-relates them to the source (#2448). -/
+relates them to the source. -/
 
 @[expose] public section
 

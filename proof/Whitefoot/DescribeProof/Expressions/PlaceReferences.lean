@@ -804,7 +804,7 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   have some_ : at_.path ≠ [] := by
     rw [split_]
     simp
-  obtain ⟨act, mem, ⟨base, path⟩, reach, more, place⟩ := F.use.2.1.resolve_left some_
+  obtain ⟨⟨base, path⟩, reach, used⟩ := F.use.2.1.resolve_left some_
   obtain ⟨same, by_root, by_ref⟩ := paths_path reach
   have same : path = at_.path := same
   subst same
@@ -837,10 +837,9 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   cases step with
   | field _ => trivial
   | payload u g =>
-    exact step_payload given.cut settles F.found reach F.edge.whole F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
+    exact step_payload given.cut settles F.found reach F.edge.whole F.same F.taken used split_ typedU judges
   | index i =>
-    exact step_index given.cut F.found reach F.edge.whole F.same F.taken
-      ⟨act, List.mem_of_mem_head? mem, more, place⟩ offsets split_ typedU judges
+    exact step_index given.cut F.found reach F.edge.whole F.same F.taken used.one offsets split_ typedU judges
 
 end Steps
 

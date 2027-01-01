@@ -151,9 +151,41 @@ theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {
     rw [number] at ordinary
     cases ordinary
 
+/-- One of the acts goes to the place, or to a part of it, and none before it gives a
+payload step of the place its enum or its variant. The endpoints of a run are such acts:
+they come between those of its base and the one that forms it. -/
+def ActPath.UsedIn (p : ActPath) (later : List (Act σ)) : Prop :=
+  ∃ before act after more, later = before ++ act :: after ∧ (∀ a ∈ before, a.opensPayload p.base = false) ∧
+    act.place? = some ⟨p.base, p.path ++ more⟩
+
+namespace ActPath.UsedIn
+
+variable {p : ActPath} {later : List (Act σ)}
+
+/-- The next act goes to the place. -/
+theorem head {act : Act σ} (goes : act.place? = some p) : p.UsedIn (act :: later) :=
+  ⟨[], act, later, [], rfl, (fun _ mem => by cases mem), by rw [List.append_nil]; exact goes⟩
+
+theorem append (used : p.UsedIn later) (rest : List (Act σ)) : p.UsedIn (later ++ rest) := by
+  obtain ⟨before, act, after, more, rfl, quiet, goes⟩ := used
+  exact ⟨before, act, after ++ rest, more, List.append_assoc before (act :: after) rest, quiet, goes⟩
+
+theorem after {first : List (Act σ)} (quiet : ∀ a ∈ first, a.opensPayload p.base = false) (used : p.UsedIn later) :
+    p.UsedIn (first ++ later) := by
+  obtain ⟨before, act, rest, more, rfl, quiet', goes⟩ := used
+  exact ⟨first ++ before, act, rest, more, (List.append_assoc _ _ _).symm,
+    fun a mem => (List.mem_append.1 mem).elim (quiet a) (quiet' a), goes⟩
+
+theorem one (used : p.UsedIn later) : ∃ act ∈ later, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩ := by
+  obtain ⟨before, act, after, more, rfl, _, goes⟩ := used
+  exact ⟨act, List.mem_append_right _ List.mem_cons_self, more, goes⟩
+
+end ActPath.UsedIn
+
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, a place with
-steps is one that the next act goes to, or to a part of it, and where the code
+steps is one that the acts go to before any of them gives a variant
+(`ActPath.UsedIn`), and where the code
 does not know the root, every way to the point gives the reference a place.
 Without the first, a name whose binding has left the state, as at the end of an
 edge that leaves its block, would have to be found there. Without the second, so
@@ -165,7 +197,7 @@ arm alone (`copiedUnknown` in `Fixtures/SelectedReferences.lean`). Each act thro
 a reference asks the third where it is formed. -/
 def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :=
   (q.through = none → ∀ r, q.root = some r → (st.rootVer r).isSome = true) ∧
-    (q.path = [] ∨ ∃ act ∈ later.head?, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩) ∧
+    (q.path = [] ∨ ∃ p ∈ q.paths, p.UsedIn later) ∧
       (q.root = none → ∀ ref, q.through = some ref → st.placesKnown ref = true)
 
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
