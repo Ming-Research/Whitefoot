@@ -950,8 +950,8 @@ def entryVersion (st : State σ) (r : String) : Option String :=
   then some e else none
 
 /-- Resolve both the referent leg of the requested version and its
-extent. This is the domain check shared by ordinary definedness and a
-scoped prefix of a captured count. It does not compare a range value. -/
+extent. This is the domain check of a range's prefix, outside every binder
+and below one, whatever read follows it. It does not compare a range value. -/
 def rangeReferent (st : State σ) (t : Term) : Bool :=
   let made (x : String) (pick : ReadMap → String → Option String) : Bool :=
     let (_, m) := st.valuesFor [x] (entryVersion st) (some (t.readUses []))
