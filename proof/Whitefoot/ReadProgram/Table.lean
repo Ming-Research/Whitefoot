@@ -178,7 +178,7 @@ theorem supplied_entry (ok : (reader g std).Accepts p) {fn : String} {off : Nat}
     rw [idx]
   · change (r.calls.points.layout r.built r.outer).supplied (Prelude.suppliedPt i) = _
     have get : r.outer.apps[i]? = some (a,s) := app
-    simp [Points.layout, pointLayout, Prelude.LinkedPoints.linkedAt, Prelude.suppliedPt, get]
+    simp [Points.layout, pointLayout, Prelude.LinkedPoints.linkedAt, Prelude.suppliedPoint?, Prelude.suppliedPt, get]
 
 theorem supplied_lookup (ok : (reader g std).Accepts p) {fn : String} {off : Nat} {t : CallTarget}
     {e : SourcePt} (found : ((reader g std).params p).target fn off = some t)
