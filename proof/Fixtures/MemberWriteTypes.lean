@@ -128,10 +128,11 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (places : RowsNameTheirPlaces (P := SourcePt) c env)
     (counted : HandlesAreCounted (P := SourcePt) c env)
     (tails : FirstFramesMakeNoTail c env view.views)
+    (launchFacts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
     (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
     (spared : WritesSpareWords c env view)
     (localFacts : ∀ ms p, RunTo c env ms p → H (ms p) →
-      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p ∧
+      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r J view ms p ∧
         WriteSources c env view typeOf rootTy declared external listed ms p)
     (answers : AnswersFollowTypes J tc typeOf outside)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
@@ -143,7 +144,7 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     let den := denotesAt c env (physical c view.views (launchDenotes view)) m
     ViewsTellHandles c env J V den m ∧ LaunchValuesCovered c env J V den m :=
   siteCode_handleViews answers
-    (D.memberWritesTyped ends unordered live types places counted tails grounds spared localFacts)
+    (D.memberWritesTyped ends unordered live types places counted tails launchFacts own7 grounds spared localFacts)
     handles D.permitted formed read cells positions reach free
 
 /-- A write in the same list cannot turn a declaration into an

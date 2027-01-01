@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.MemberSteps
-public import Whitefoot.RenamedSelections
+public import Whitefoot.SelectionNames
 
 /-!
 # Selections before an access of an ordered member

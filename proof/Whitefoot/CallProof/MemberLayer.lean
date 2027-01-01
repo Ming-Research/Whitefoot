@@ -339,8 +339,6 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   waits : CallWaits prog c env r ms p y ((view.views g.point).member index)
   opens : OpensOnlyWhereWaiting prog r
   frames : FrameContributions prog c env r view ms p j g y index t x a
-  keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
-    ActivationKeepsArguments c env prog r ms u act
   readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
     NodeReadings prog r view ms j q u g fr index fn i b (if q = u then a.writes else false) a.place
@@ -485,6 +483,7 @@ theorem MemberInputs.mutable_of_origin (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberRows c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (mutable : a.place.root.immutableB = false)
@@ -505,7 +504,8 @@ theorem MemberInputs.mutable_of_origin (I : MemberInputs c env r J view ms p)
   · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · have inside := returns _ _ _ _ _ _ _ _ L form frame.calls t n s x a lt (end_.actor R.run L jt lt ys made)
     exact I.passed_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-      frame.calls frame.frames frame.keeps frame.readings functionRow
+      frame.calls frame.frames (fun u le act _ => kept u (Nat.le_trans le (Nat.le_of_lt lt)) act)
+      frame.readings functionRow
       (fun back d name place out => (out (inside back d name place)).elim) frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) (fun z fr fn i f b run own at_ => (frame.operands z fr fn i f b run own at_).summary)
@@ -518,12 +518,13 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (mutable : a.place.root.immutableB = false)
     (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     CallStepAt prog c env r view ms p t n s x a := by
-  refine I.mutable_of_origin R cut end_.rows tails lt made named history mutable ?_ inputs returns
+  refine I.mutable_of_origin R cut end_.rows tails kept lt made named history mutable ?_ inputs returns
   intro j st g xs cs pc y k L _ _ ys o root shared
   exact end_.word_owned R.run L lt made ys root shared
 
@@ -533,6 +534,7 @@ theorem MemberInputs.writeLayers (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberRows c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (kept : ∀ u, u ≤ p → ∀ act, InUse c env ms u act → ActivationKeepsArguments c env prog r ms u act)
     (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p)
@@ -545,7 +547,7 @@ theorem MemberInputs.writeLayers (I : MemberInputs c env r J view ms p)
   have origin := words t n s x a lt made write named
   have call : CallStepAt prog c env r view ms p t n s x a := by
     cases frozen : a.place.root.immutableB with
-    | false => exact I.mutable_of_origin R cut end_ tails lt made named history frozen origin inputs returns
+    | false => exact I.mutable_of_origin R cut end_ tails kept lt made named history frozen origin inputs returns
     | true =>
       intro j st g xs cs pc y k L jt free ys _ _ _ _
       by_cases own : OwnRoot y a.place.root

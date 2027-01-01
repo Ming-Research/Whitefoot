@@ -24,24 +24,6 @@ private theorem flagged_later {m m' : Machine SourcePt}
     exact ih (reach.tail step) (ChildEvents.flag_step (OtherStep.Inv.path reach (OtherStep.Inv.start c))
       (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step flag)
 
-/-- Use the facts at the original endpoint even when its chosen path has
-several turns in the suffix of the trace. -/
-def MemberEndpoint (c : Started SiteCode) (env : Env) (J : Judges Q)
-    (view : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
-  SitesFaithfulIn c J (viewsAt c view.views m) (denotesAt c env (launchDenotes view) m) env m ∧
-    CopiesUnnamedIn c env m ∧ PermittedChoice J (viewsAt c view.views m) env
-
-/-- Launch and waiting facts independent of decision-cell confinement. -/
-def MemberRows (c : Started SiteCode) (env : Env) (J : Judges Q)
-    (view : LaunchReading SourcePt Q T) (m : Machine SourcePt) : Prop :=
-  (LaunchesFitIn c J (viewsAt c view.views m) (denotesAt c env (launchDenotes view) m) env m ∧
-    WaitingRowsIn c (viewsAt c view.views m) env m) ∧
-    CopiesUnnamedIn c env m ∧ PermittedChoice J (viewsAt c view.views m) env
-
-theorem MemberEndpoint.rows {m : Machine SourcePt} (h : MemberEndpoint c env J view m) :
-    MemberRows c env J view m :=
-  ⟨⟨h.1.1, h.1.2.1⟩, h.2⟩
-
 theorem RedirectRows.endpoint (D : RedirectRows c env J view) :
     AfterRaceFree c env (MemberRows c env J view) := by
   intro m m' src reach free step

@@ -37,10 +37,11 @@ theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : Redi
     (places : RowsNameTheirPlaces (P := SourcePt) c env)
     (counted : HandlesAreCounted (P := SourcePt) c env)
     (tails : FirstFramesMakeNoTail c env view.views)
+    (launchFacts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
     (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
     (spared : WritesSpareWords c env view)
     (localFacts : ∀ ms p, RunTo c env ms p → H (ms p) →
-      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p ∧
+      ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r J view ms p ∧
         WriteSources c env view typeOf rootTy declared external listed ms p) :
     MemberWritesTyped c env view.views (physical c view.views (launchDenotes view)) tc typeOf outside rootTy := by
   have facts : AfterRaceFree c env (fun m => H m ∧ MemberRows c env J view m ∧ RowsStayLocalIn c env m ∧
@@ -57,6 +58,7 @@ theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : Redi
   have I : MemberInputs c env r J view ms p :=
     ⟨compare.values, rows, data.states, counts, D, grounds, spared, data.joint⟩
   have all := I.writeLayers data.row cut end_ tail
+    (data.mixed.keeps cut end_ (run.launchFacts D.cells launchFacts) own7)
     (I.copy_step data.row end_ data.reserved data.callCopies data.otherCopies) data.other data.calls data.returns sources.words
   obtain ⟨n, x, _, made, _⟩ := event.made run lt kind
   have program := end_.program run counts L lt event kind under made flag
