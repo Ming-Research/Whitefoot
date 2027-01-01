@@ -246,7 +246,7 @@ theorem values_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : coar
           some (g, .own (.use p .move) :: args, 1) := by simp [Ev.madeCall, take]
       obtain ⟨f, v, n, o, site, callee, ca, offsets⟩ := call_at arg made
       have at' := node_at va hb hn ca.view
-      have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2
+      have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2.1
       rw [← at'.answers] at whole
       unfold wholeCallOk accessesApart at whole
       have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by

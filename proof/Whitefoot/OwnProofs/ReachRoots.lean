@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.Interface
 public import Whitefoot.OwnProofs.Overlap
 
 /-!
