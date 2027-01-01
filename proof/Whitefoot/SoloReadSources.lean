@@ -547,3 +547,51 @@ theorem records_agree {c : Started SiteCode} {ms path : Nat → Machine SourcePt
 #print axioms records_agree
 
 end Kernel.SoloOffset.Visit
+
+namespace Kernel.SoloOffset.Visit
+open CallProof MemberEntry
+
+/-- Extend the selected history by the actual launch. Both children
+start from its recorded successor, while fixed offsets still use the
+pending frame at the old cut. The assignment need not predict the
+ledger of any machine outside the original prefix. -/
+theorem paired_recorded {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {permits : HostPermits} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {j : Nat} {f : Frame SourcePt} {p q : SitePlace} {k l : Nat} {history : Machine SourcePt → Ledger}
+    (prior : Ledger.OnPrefix (R.started src start received) env ms ss j history)
+    (a : Visit (R.started src start received) env (ms j) f k p (history (ms j)))
+    (b : Visit (R.started src start received) env (ms j) f l q (history (ms j)))
+    (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start) :
+    let c := R.started src start received
+    ∃ path choices later, ∃ cut : SelectedPrefix c env path choices (j+1),
+      Ledger.OnPrefix c env path choices (j+1) later ∧
+      (∀ i ≤ j, path i = ms i) ∧ (∀ i < j, choices i = ss i) ∧
+      (∀ i ≤ j, later (path i) = history (ms i)) ∧
+      launchLedger c env (path j) f later = launchLedger c env (ms j) f history ∧
+      a.first = path (j+1) ∧ b.first = path (j+1) ∧
+      OffsetsSeen c env a.strand p.fn p.offsets a.first (later (path (j+1))) a.last a.seen a.ledger ∧
+      OffsetsSeen c env b.strand q.fn q.offsets b.first (later (path (j+1))) b.last b.seen b.ledger ∧
+      ∃ st es cs next ka kb,
+        ∃ left : MemberLaunch c env path (j+1) j st f es cs next a.strand ka,
+        ∃ right : MemberLaunch c env path (j+1) j st f es cs next b.strand kb,
+        choices j = .strand st.id ∧ ka.index = k ∧ kb.index = l ∧
+        MemberEntry.Entry a.first a.strand ka ∧ MemberEntry.Entry b.first b.strand kb ∧
+        (LaunchInputs w src start received cut.run left → BirthValues w src start received cut.run left) ∧
+        (LaunchInputs w src start received cut.run right → BirthValues w src start received cut.run right) := by
+  let c := R.started src start received
+  obtain ⟨path, choices, cut, old, selected, first, second, st, es, cs, next, ka, kb, left, right,
+    chosen, ia, ib, ea, eb, va, vb⟩ := a.paired ⟨prior.start, prior.taken⟩ b w accepted base
+  obtain ⟨later, kept, added, pa, pb⟩ :=
+    extend_records cut old history a b left right chosen first second
+  refine ⟨path, choices, later, cut, ⟨cut.start, cut.taken, ?_⟩, old, selected, kept, ?_, first, second,
+    pa, pb, st, es, cs, next, ka, kb, left, right, chosen, ia, ib, ea, eb, va, vb⟩
+  · apply records_agree (c := c) old selected (prior.recorded 0 (Nat.zero_le _)) _ kept added
+      (Ledger.along c path choices) rfl (fun _ _ => rfl)
+    intro i lt
+    rw [prior.recorded (i+1) lt, prior.recorded i (Nat.le_of_lt lt)]
+    rfl
+  · unfold launchLedger
+    rw [kept j (Nat.le_refl _)]
+
+#print axioms paired_recorded
+end Kernel.SoloOffset.Visit
