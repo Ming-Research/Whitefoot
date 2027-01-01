@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.QuietArrival
 public import Whitefoot.DescribeProof.HeldReferences.Parts
 public import Whitefoot.DescribeProof.HeldReferences.Opened
 
@@ -51,18 +52,6 @@ theorem alive_reached (laws : StateLaws σ) {st : State σ} {v : SValuation} {a 
   exact aliveWith_reached laws al (fun _ => tracked_reached)
 
 /-! ## The act -/
-
-/-- An act that changes no root of the state leaves the arrival as it was. -/
-theorem quiet_same {S : State σ} {u : SValuation} {a b : ArrivalAt σ} {act : Act σ} (quiet : act.quiet = true)
-    (taken : ActTaken σ S u a b act) : b = a := by
-  cases act with
-  | constant | declare | write | through | atomic | leave => simp [Act.quiet] at quiet
-  | branch =>
-    obtain ⟨_, _, same⟩ := taken
-    exact same
-  | _ =>
-    obtain ⟨same, _⟩ := taken
-    exact same
 
 theorem alive_quiet (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {act : Act σ}
     (formed : act.formedIn S = true) (quiet : act.quiet = true) {u w : SValuation} {a b : ArrivalAt σ}

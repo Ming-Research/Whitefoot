@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.SelectedOperands
 import Whitefoot.DescribeProof.SavedPlaces.EntriesRead
 import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
@@ -26,6 +27,8 @@ open StateProof
 
 open Addresses
 
+#print axioms DescribeProof.Returns.SelectedOperand.after_quiet
+#print axioms DescribeProof.Returns.SelectedOperand.within
 #print axioms SavedInput.NamesHeld.selected_of_bases
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.argument
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.ordinary_within
