@@ -280,10 +280,10 @@ theorem judged_header {m : SoloMember} {ms : List SoloMember} {q e : SPt} {info 
         (info.stated.flatMap Stated.names).eraseDups = true := by
   intro nexts
   have here := formed_of_owes ok to inside
-  have enter := judged_beside ok from_ to inside (acts := acts)
-    (List.mem_append_left _ (by rw [into]; exact List.mem_singleton.2 rfl)) at_
+  have enter := (judged_edge ok from_ to inside (acts := acts)
+    (List.mem_append_left _ (by rw [into]; exact List.mem_singleton.2 rfl)) at_).beside
   have same := nexts_beside (edges := SymCode.nextInputs (soloCode prm src f ms) q) fun x mem t found =>
-    judged_beside ok (froms x mem) to inside (List.mem_append_right _ mem) found
+    (judged_edge ok (froms x mem) to inside (List.mem_append_right _ mem) found).beside
   unfold SymCode.formedAt at here
   dsimp only at here
   rw [into] at here

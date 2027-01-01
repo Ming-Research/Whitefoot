@@ -269,22 +269,37 @@ theorem edges_differ {lookup : SPt → Option (SiteState src)} :
     rw [at_]
     rfl
 
-/-- **Along each edge between two points of an accepted member**, a state of
-its own table is the ordinary one with the facts of the operations beside it. -/
-theorem judged_beside {m : SoloMember} {ms : List SoloMember} {p q : SPt} {t : SiteState src}
+/-- What the judgment of a member gives of an edge a run takes: the acts are
+formed and none is withheld, they have the shape and the names the source gives
+them, and no state on the way has the variable a quotient's certificate binds. -/
+structure Judged (t : SiteState src) (acts : List (Act (siteStateSetting src))) : Prop where
+  edge : EdgeFormed t acts
+  shaped : Batch acts
+  free : ∀ before after, acts = before ++ after → (siteActs t before).has "%quotient bound" = false
+
+/-- **Each edge between two points of an accepted member is judged.** It asks
+nothing of a run: an edge into the point, of a join or a header too, or one
+back to a header. -/
+theorem judged_edge {m : SoloMember} {ms : List SoloMember} {p q : SPt} {t : SiteState src}
     {acts : List (Act (siteStateSetting src))} (ok : m.owesNothing prm src f (soloCode prm src f ms) = true)
     (from_ : m.holds f.name p = true) (to : m.holds f.name q = true) (inside : q ∈ (soloCode prm src f ms).order)
     (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++
       SymCode.nextInputs (soloCode prm src f ms) q)
     (at_ : SiteSteps.siteAt (soloCode prm src f ms) (siteDerivationFor src (soloCode prm src f ms)) p = some t) :
-    RowsBeside (t.applyAll acts) (siteActs t acts) := by
+    Judged t acts := by
   have steps := judged_steps ok from_ to inside edge at_
   have shaped : Batch acts := by
     rcases edge_listed (states := siteStatesOf (soloCode prm src f ms)
       (siteDerivationFor src (soloCode prm src f ms))) edge with rfl | listed
     · exact fun _ mem => by cases mem
     · exact (solo_named prm src f ms).edge listed
-  exact siteActs_beside (.refl t) ⟨steps.formed, steps.kept⟩ shaped
+  refine ⟨⟨steps.formed, steps.kept⟩, shaped, fun before after eq => ?_⟩
+  exact actsFree (after := after) (by rw [← eq]; exact shaped) (states_free (solo_named prm src f ms) at_)
+
+/-- A state of the member's own table after such an edge is the ordinary one with
+the facts of the operations beside it. -/
+theorem Judged.beside {t : SiteState src} {acts : List (Act (siteStateSetting src))} (h : Judged t acts) :
+    RowsBeside (t.applyAll acts) (siteActs t acts) := siteActs_beside (.refl t) h.edge h.shaped
 
 /-- **A join of an accepted member's own table is formed**, each input has the
 roots of its parameters' referents, and none names the join. The judgment gives
@@ -304,7 +319,7 @@ theorem judged_join {m : SoloMember} {ms : List SoloMember} {q fork : SPt} {j : 
     have edge := List.mem_append_left (SymCode.nextInputs (soloCode prm src f ms) q)
       (show x ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges by
         rw [into]; exact mem)
-    exact judged_beside ok (froms x mem) to inside edge at_) states
+    exact (judged_edge ok (froms x mem) to inside edge at_).beside) states
   unfold SymCode.formedAt at here
   dsimp only at here
   rw [into] at here
@@ -324,7 +339,7 @@ theorem judged_join {m : SoloMember} {ms : List SoloMember} {q fork : SPt} {j : 
     simpa using (formed.1.1.1.1.2 t mem).1
 
 #print axioms joined_differ
-#print axioms judged_beside
+#print axioms judged_edge
 #print axioms judged_join
 
 end Kernel.SiteEdges
