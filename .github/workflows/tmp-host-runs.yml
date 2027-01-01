@@ -1,0 +1,35 @@
+name: Host runs of the conformance cases
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-Linux-none
+          restore-keys: proof-lake-v2-Linux-
+      - name: Build
+        run: |
+          cd proof
+          WHITEFOOT_CHECK_TIMEOUT=5400 perl ../.github/run-check.pl build-runs lake build runs
+          make -C ../compiler -f ../proof/host.mk CC=clang COMPLETION_TMP="$RUNNER_TEMP" lean-host
+      - name: Run
+        run: |
+          cd proof
+          exe=.lake/build/bin/runs
+          "$exe" --list > "$RUNNER_TEMP/ids"
+          wc -l "$RUNNER_TEMP/ids"
+          awk 'NR % 32 == 1' "$RUNNER_TEMP/ids" > "$RUNNER_TEMP/some"
+          one() { timeout 600 .lake/build/bin/runs --host "$RUNNER_TEMP/lean-host" "$1" | cut -c1-900 || echo "$1 ended ${PIPESTATUS[0]}"; }
+          export -f one
+          xargs -P 4 -I{} bash -c 'set -o pipefail; one {}' < "$RUNNER_TEMP/some" || true

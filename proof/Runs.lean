@@ -24,6 +24,7 @@ import Whitefoot.SecondCase
 import Whitefoot.ThirdCase
 import Whitefoot.DescribeStatements.Common
 import RunChecks.Chapter9
+import RunChecks.HostRuns
 import RunChecks.Ownership
 
 /-!
@@ -136,6 +137,9 @@ The record of each case transcribed for part L4 is then checked, and the
 bodies read from the case's own file are judged
 (`RunChecks/Ownership.lean`), and a last pass judges every case of the
 fragment by chapter 9's judgments (`RunChecks/Chapter9.lean`).
+
+With an argument it runs the `run` cases of the whole manifest with a native
+host instead (`RunChecks/HostRuns.lean`).
 -/
 
 namespace Kernel.Modules.Runs
@@ -2157,7 +2161,8 @@ def recordProblems (recorded : String) (computed : List (String × String)) : Li
     (lines.filter (!given.contains ·)).map ("monitor-totals.txt has a line the state monitor does not give: " ++ ·) ++
     (if lines.length == lines.eraseDups.length then [] else ["monitor-totals.txt repeats a line"])
 
-def main : IO UInt32 := do
+def main (args : List String) : IO UInt32 := do
+  unless args.isEmpty do return ← RunChecks.HostRuns.main args
   let cases ← match ← Conformance.load with
     | .error why => throw (IO.userError why)
     | .ok cs => pure cs

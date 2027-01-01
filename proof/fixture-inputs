@@ -78,6 +78,7 @@ tests/conformance/cases/cancel-run-fired-before-wait.wf HostSleepTesting
 tests/conformance/cases/cancel-run-never-is-independent.wf HostSleepTesting
 tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf FirstCaseCorners
 tests/conformance/cases/decision-cell-run-winners.wf HostIdentityTesting
+tests/conformance/cases/diag1-neg-graph-row-errors/modules.wfg CaseSourcesTesting
 tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf ProgramCalls
 tests/conformance/cases/eff1-pos-index-parameter-written-before-break.wf DeclaredHeaderWrites
 tests/conformance/cases/eff1-pos-range-formed-before-loop-writing-endpoint-parameter.wf DeclaredHeaderWrites
@@ -90,6 +91,7 @@ tests/conformance/cases/eff5-neg-swap-borrow-offset-beside-target.wf ProgramCall
 tests/conformance/cases/eff5-pos-one-argument-bystander-values.wf DeclaredHeaderWrites
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
+tests/conformance/cases/form8-neg-ill-formed-utf8-in-a-doc.wf CaseSourcesTesting
 tests/conformance/cases/io-class-description-run-boundary.wf HostDescriptionTesting
 tests/conformance/cases/msr3-neg-an-element-whose-field-is-written-and-given-back.wf WholeValues
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls

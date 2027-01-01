@@ -894,6 +894,9 @@ import Fixtures.HostIdentities
 import Fixtures.HostStorage
 import Fixtures.HostInvocation
 import Fixtures.HostArguments
+import Fixtures.CaseSources
+import Fixtures.CaseSourcesTesting
+import Fixtures.HostCases
 import Fixtures.HostProcess
 import Fixtures.HostSamples
 import Fixtures.SourceInvocation
