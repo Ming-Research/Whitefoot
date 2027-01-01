@@ -576,7 +576,8 @@ def Judges.certifiedPermitsOnly (J : Judges Q) (l : CertifiedLoop Q) : Bool :=
   cases judgeProofSteps (J.steps l) (firstOverlapping byBasis acc l.iteration).isNone l.steps with
   | error _ => rfl
   | ok rels =>
-    cases firstOverlapping (J.separateWith rels) acc l.iteration <;> rfl
+    dsimp only
+    cases firstOverlapping (J.separateWith rels) (J.accOf .certificate [l.iteration]) l.iteration <;> rfl
 
 /-- An overlap site as the judgment reads it: a run of adjacent statements,
 a counted loop, or a counted loop that carries a certificate. -/
