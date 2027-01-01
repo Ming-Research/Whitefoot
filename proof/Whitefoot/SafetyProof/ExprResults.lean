@@ -73,7 +73,9 @@ private theorem expr_rowFree {fuel : Nat} {name x : String} {e : Tree} {acts : L
     split at made
     · next row target =>
       rw [hk] at none_
-      dsimp only at none_
+      have none_ : (match resolveCall prm src (.node "call" ck) with
+          | .operation row => some (rowKeyOf row (callTargs ck), (callArgs ck).map Prod.snd)
+          | _ => none) = none := none_
       rw [target] at none_
       cases none_
     · next target => exact exchange_rowFree hk target whole
@@ -91,7 +93,7 @@ private theorem expr_rowFree {fuel : Nat} {name x : String} {e : Tree} {acts : L
 /-- After the acts of an expression's operands each operand's name stands for a
 value of the type the reading gives the operand. -/
 private theorem parts_types (laws : StateLaws σ) {B : String → Option σ.Ty} {fuel : Nat} {as : List Tree}
-    {ps : List (List (Act σ) × String)} (made : PartsOf rd fuel as ps) :
+    {ps : List (List (Act σ) × String)} (made : DescribeProof.PartsOf rd fuel as ps) :
     ∀ {st : State σ}, WF st → st.actsFormed (ps.flatMap (·.1)) = true → Rooted rd B st →
       (∀ a ∈ as, AtomTyped rd B a) →
       (ps.map (·.2)).map (valueTy (st.applyAll (ps.flatMap (·.1)))) = as.map fun a => rd.exprTy (atomExpr a) := by
@@ -172,6 +174,7 @@ theorem row_type
   · rw [← operands, mapM_over, mapM_over]
     refine mapM_same fun a _ => ?_
     rw [types, written_expr, site_expr]
+    rfl
 
 /-- **Each operation among an expression's acts has its row's type.** -/
 theorem expr_results
