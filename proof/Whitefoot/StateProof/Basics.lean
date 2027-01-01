@@ -382,7 +382,10 @@ theorem rangeAddress_spec {st : State σ} {v : SValuation} {src : RangeSource} {
     src.address σ (contentIndex (evalAll σ v st)) (v.place src.root) (src.projection.bind (contentIn (evalAll σ v st)))
         (contentIn (evalAll σ v st) src.ref) (st.tyOf src.ref)
         ((st.rootVer src.root).bind (contentValue (evalAll σ v st))) path = some (p, q) ∧
-      ((st.rootVer src.root).bind (contentValue (evalAll σ v st))).any (·.partAt q) = true := by
+      ((st.rootVer src.root).bind (contentValue (evalAll σ v st))).any (fun w =>
+        w.partAt q || src.entryPart σ (contentIndex (evalAll σ v st)) (v.place src.root)
+          (src.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) src.ref)
+          (st.tyOf src.ref) path w q) = true := by
   unfold rangeAddress at h
   obtain ⟨r, h1, h2⟩ := Option.bind_eq_some_iff.1 h
   split at h2

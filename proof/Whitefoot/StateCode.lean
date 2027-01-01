@@ -130,17 +130,41 @@ def intIn (memo : List (String × Option Held)) (x : String) : Option Int :=
   | some (.owned (.int _ _ z)) => some z
   | _ => none
 
+/-- The ordinary part test stops at sparse storage. For an Entries
+capture, check the selected slot in the backing version and restart
+the ordinary test below that slot. A terminal slot may still have its
+default value. This checks an address, not the replacement value. -/
+def RangeSource.entryPart (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
+    (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
+    (path : SPath) (w : Owned) (q : Path) : Bool :=
+  match capture, path, ty.bind σ.referent with
+  | some (.range _ es _), .index x :: rest, some view =>
+    (σ.entryElement view).any fun el =>
+      (σ.element view).any (σ.sameTy el) &&
+      (idx x).any fun z => decide (0 ≤ z) &&
+        es[z.toNat]?.any fun p =>
+          (src.versionPath base parent p).any fun slot =>
+            match w.at? slot.dropLast with
+            | some (.keyed s) =>
+              decide (s.numbers = .map false) && !slot.isEmpty &&
+                q.take slot.length == slot &&
+                (if rest.isEmpty then q == slot
+                 else (w.at? slot).any fun entry => entry.partAt (q.drop slot.length))
+            | _ => false
+  | _, _, _ => false
+
 /-- Match a range offset with the path in the version used by
-the transfer. For a formal the backing path starts with a logical
-slot. For an ordinary root it starts with the machine layout. The path
-ends at a part of an aggregate, never at a map's entry (`Owned.partAt`). -/
+the transfer. A projected formal starts with a logical slot. Captured
+entries of a map use their physical slots, including absent keys. -/
 def rangeAddress (σ : StateSetting) (st : State σ) (v : SValuation)
     (src : RangeSource) (path : SPath) : Option (Place × Path) :=
   let memo := evalAll σ v st
   let ver := (st.rootVer src.root).bind (contentValue memo)
   (src.address σ (contentIndex memo) (v.place src.root) (src.projection.bind (contentIn memo))
     (contentIn memo src.ref) (st.tyOf src.ref) ver path).bind fun r =>
-      if ver.any (·.partAt r.2) then some r else none
+      if ver.any (fun w => w.partAt r.2 || src.entryPart σ (contentIndex memo) (v.place src.root)
+          (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref) path w r.2)
+      then some r else none
 
 /-- The place in the store a path of a root names under a valuation: the
 root's place, followed by the machine path the symbolic path takes in the
