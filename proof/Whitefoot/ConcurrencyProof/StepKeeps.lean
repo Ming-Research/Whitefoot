@@ -781,10 +781,9 @@ theorem bareResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t
         · exact ih t y old to
         · exact bg.result
 
-/-- A member's result goes nowhere, so it has none. -/
-theorem memberResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t = some y)
-    (member : y.member = true) : y.result = none := by
-  refine bareResult reach ht ?_
+/-- A member's result goes nowhere. -/
+theorem memberUnbound (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t = some y)
+    (member : y.member = true) : y.resultTo = none := by
   suffices all : ∀ t y, m.strand? t = some y → y.member = true → y.resultTo = none from all t y ht member
   refine reaches_invariant (c := c) (env := env)
     (fun m : Machine P => ∀ t y, m.strand? t = some y → y.member = true → y.resultTo = none) ?_ ?_ reach
@@ -810,6 +809,11 @@ theorem memberResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand?
         rcases mv.others t y e hy with old | ⟨bg, _⟩
         · exact ih t y old isMember
         · exact bg.unbound isMember
+
+/-- A member's result goes nowhere, so it has none. -/
+theorem memberResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t = some y)
+    (member : y.member = true) : y.result = none :=
+  bareResult reach ht (memberUnbound reach ht member)
 
 /-- No strand is to be joined by two: at a reached machine a strand that two
 strands' frames started, or two joins wait for, is one strand's. -/

@@ -107,14 +107,20 @@ private def cap : RowRegion := { path := [], selection := .measure "cap" }
 
 private def length : ChangedPlace := { path := [], word := some "len" }
 
-/- The model does not derive the requirement of these two library calls, whose
-row and header are read. -/
-#eval check "last and length" (processBundle (include_str "DeclaredHeaderWrites/last-and-length.wf"))
+/- Forwarding w preserves the length fact from the guard. A condition on
+the loop counter alone leaves exactly the call requirement outstanding. -/
+private def lastText := include_str "DeclaredHeaderWrites/last-and-length.wf"
+private def nextText := include_str "DeclaredHeaderWrites/ring-next-and-length.wf"
+
+#eval check "last and length" (processBundle lastText)
   [("w", slot), ("w", length)] [⟨"w", slot, cap⟩, ⟨"w", length, cap⟩]
-  (refuses := [("requirement", "let taken = take_back(window: w);")])
-#eval check "ring next and length" (processBundle (include_str "DeclaredHeaderWrites/ring-next-and-length.wf"))
+#eval check "ring next and length" (processBundle nextText)
   [("w", slot), ("w", length)] [⟨"w", slot, cap⟩, ⟨"w", length, cap⟩]
-  (refuses := [("requirement", "place_back(window: w, value: i);")])
+#guard refused (processBundle (lastText.replace "0_u64 < w^.len" "i == 0_u64")) ==
+  [("requirement", "let taken = take_back(window: w);")]
+#guard refused (processBundle (nextText.replace "w^.len < 4_u64" "i == 0_u64")) ==
+  [("requirement", "place_back(window: w, value: i);")]
+
 #eval check "page" (processBundle (include_str "DeclaredHeaderWrites/page.wf")) [("w", slot)] [⟨"w", slot, len⟩]
 #eval check "segment" (processBundle (include_str "DeclaredHeaderWrites/segment.wf")) [("w", slot)] [⟨"w", slot, len⟩]
 #eval check "range" (processBundle (include_str "DeclaredHeaderWrites/range.wf")) [("w", slot)] [⟨"w", slot, len⟩]

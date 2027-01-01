@@ -171,6 +171,7 @@ public import Whitefoot.StateSetting
 public import Whitefoot.State
 public import Whitefoot.TypeSteps
 public import Whitefoot.StateSources
+public import Whitefoot.ContractMeasures
 public import Whitefoot.StateJoin
 public import Whitefoot.StateCall
 public import Whitefoot.StateListed
@@ -198,6 +199,7 @@ public import Whitefoot.StateProof.Extend.Reads
 public import Whitefoot.StateProof.Extend.Writes
 public import Whitefoot.StateProof.Extend.ValuesFor
 public import Whitefoot.StateProof.Extend.Acts
+public import Whitefoot.StateProof.Extend.Checked
 public import Whitefoot.StateProof.Extend.Call
 public import Whitefoot.StateProof.Extend.Entry
 public import Whitefoot.StateProof.Extend.Header
@@ -214,6 +216,12 @@ public import Whitefoot.StateProof.ReadMap.Counts
 public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Frozen
 public import Whitefoot.StateProof.FrozenValue
+public import Whitefoot.StateProof.CheckedReads
+public import Whitefoot.StateProof.CheckedClauses
+public import Whitefoot.StateProof.CheckedOperands
+public import Whitefoot.StateProof.CheckedPreparation
+public import Whitefoot.StateProof.CheckedSources
+public import Whitefoot.StateProof.CheckedTyping
 public import Whitefoot.StateProof.ReadKey
 public import Whitefoot.StateProof.PointReads
 public import Whitefoot.StateProof.ValuesFor
@@ -277,6 +285,7 @@ public import Whitefoot.StateProof.Header.Summaries
 public import Whitefoot.StateProof.Header.SummaryInputs
 public import Whitefoot.StateProof.Header.Windows
 public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallReadInputs
 public import Whitefoot.StateProof.CallReads
 public import Whitefoot.StateProof.CallWrites.Observed
 public import Whitefoot.StateProof.CallWrites.Mixed
@@ -377,6 +386,7 @@ public import Whitefoot.LaunchPlaces
 public import Whitefoot.SideSymbols
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.SiteViewsFormed
+public import Whitefoot.SiteNesting
 public import Whitefoot.SourceSitesFollow
 public import Whitefoot.RowReasons.Defs
 public import Whitefoot.RowReasons.Operands
@@ -403,6 +413,7 @@ public import Whitefoot.FirstCaseState
 public import Whitefoot.ObligationProblem.Theory
 public import Whitefoot.ObligationProblem.Leaf
 public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.ObligationProblem.Evaluated
 public import Whitefoot.ArrayRows
 public import Whitefoot.SecondCase
 public import Whitefoot.ThirdCase
@@ -1531,7 +1542,9 @@ public import Whitefoot.DerivationProof.Extend
 public import Whitefoot.DerivationProof.Evaluate
 public import Whitefoot.ObligationProblem.TheoryProof
 public import Whitefoot.ObligationProblem.LeafProof
+public import Whitefoot.ObligationProblem.CursorSteps
 public import Whitefoot.ObligationProblem.TermProof
+public import Whitefoot.ObligationProblem.TermTypes
 public import Whitefoot.ObligationProblem.RelProof
 public import Whitefoot.ObligationProblem.MeasureProof
 public import Whitefoot.ObligationProblem.Interp
@@ -2066,6 +2079,7 @@ public import Whitefoot.CalleeControl
 public import Whitefoot.CalleeSteps
 public import Whitefoot.CalleeExecution
 public import Whitefoot.CalleeTrail
+public import Whitefoot.JoinAlone
 public import Whitefoot.CalleeWork
 public import Whitefoot.CalleeSchedule
 public import Whitefoot.CalleeReady
@@ -2074,7 +2088,20 @@ public import Whitefoot.CalleeWaiting
 public import Whitefoot.CalleeReading
 public import Whitefoot.CalleeDescendants
 public import Whitefoot.CalleeInterval
+public import Whitefoot.MemberNames
+public import Whitefoot.JoinFrames
 public import Whitefoot.CellStatements
+public import Whitefoot.JoinListing
+public import Whitefoot.JoinCover
+public import Whitefoot.JoinArrival
+public import Whitefoot.MarkWrites
+public import Whitefoot.InnerRows
+public import Whitefoot.JoinMarked
+public import Whitefoot.MarkStatements
+public import Whitefoot.MarkCover
+public import Whitefoot.CalleeNumbers
+public import Whitefoot.CopyJoin
+public import Whitefoot.JoinConflicts
 public import Whitefoot.CalleeStatements
 public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall

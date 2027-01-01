@@ -168,7 +168,7 @@ def deeperLoop : SourceSite :=
   let guardPos := [4, 0, 0, 0, 0]
   { loop (guardPos ++ [0, 0]) with outer := [.statement guardPos guardPos] }
 
-#guard (sitesOf params deeper).contains ((run [4, 0, 0, 0, 0] 2).holding deeperLoop)
+#guard (sitesOf params deeper).contains ((run [4, 0, 0, 0, 0] 2).holding params deeper deeperLoop)
 #guard sitePermitted params deeper (loop [4, 0, 0, 0, 0, 0, 0])
 
 /-- `q`, declared before both loops, keeps what `r` led to in the round before,
@@ -234,7 +234,7 @@ def program : Source :=
 /-- The loop also records the two independent declarations of `x` and `y`
 as a run inside its iteration. The write that follows reads `x`. -/
 def programLoop : SourceSite :=
-  (loop [7]).holding { run [7, 0, 0] 2 with outer := [.iteration [7]] }
+  (loop [7]).holding params program { run [7, 0, 0] 2 with outer := [.iteration [7]] }
 
 def partCase : Case :=
   { what := "the part through r", source := program, site := programLoop, name := "q", array := ("a", [0]),

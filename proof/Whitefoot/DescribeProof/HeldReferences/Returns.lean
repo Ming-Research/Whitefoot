@@ -320,8 +320,11 @@ theorem aliveWith_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ}
     rcases (call_versions formed).roots (r, x) mem with prior | ⟨pref, _⟩
     · rw [node?_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ prior)))] at node
       exact al.plain r x n old y prior node kind
+    -- The root already names this node before any private field snapshots.
+    have valued := (callValued_inv laws (wellFormed_iff.1 wf) f).wf.wellFormed
+    rw [node?_cases valued well q.adds.nodes (.inl (has_of_isVer (wf_rootVer valued (r, x) mem)))] at node
     obtain ⟨hn, name⟩ := node?_mem node
-    have nothing := (call_versions formed).nodes n (q.versions n hn _ kind) (by rw [name]; exact pref)
+    have nothing := (call_versions formed).nodes n hn (by rw [name]; exact pref)
     rw [kind] at nothing
     exact nothing ⟨rfl, y, rfl⟩
   · intro r d hd

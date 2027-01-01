@@ -32,12 +32,18 @@ private theorem best (outer : List SoloMember) (xs : List (List SoloMember))
 
 variable {c : MemberCtx}
 
-private theorem accessNamed (inner : ∀ path ∈ c.within, path.take c.outer.length = c.outer)
+private theorem accessNamed (inner : ∀ x ∈ c.within, x.outer.take c.outer.length = c.outer)
     (at_ : SPos) (u : Use) (q : ResolvedPlace) : NamedAccess c (c.access at_ u q) := by
   have path : (c.pathAt at_).take c.outer.length = c.outer := by
     unfold MemberCtx.pathAt
-    apply best _ _ (fun x hx => inner x (List.mem_filter.mp hx).1)
-    simp
+    refine best _ _ (fun x hx => ?_) _ (by simp)
+    obtain ⟨site, mem, hx⟩ := List.mem_flatMap.mp (List.mem_filter.mp hx).1
+    obtain ⟨m, _, rfl⟩ := List.mem_map.mp hx
+    have same := inner site mem
+    have long := congrArg List.length same
+    rw [List.length_take] at long
+    rw [List.take_append_of_le_length (by omega)]
+    exact same
   intro p eq
   unfold MemberCtx.access at eq
   cases h : c.cellOf q <;> rw [h] at eq <;> cases eq <;> exact ⟨path, rfl⟩
@@ -54,7 +60,7 @@ private theorem accumulated {xs : List (FootAccess SitePlace)} (h : EachAccess (
     rw [(CellsTold.tell_kept x b).2] at eq
     exact h b hb p eq
 
-private theorem viewNamed (inner : ∀ path ∈ c.within, path.take c.outer.length = c.outer) :
+private theorem viewNamed (inner : ∀ x ∈ c.within, x.outer.take c.outer.length = c.outer) :
     EachAccess (NamedAccess c) c.view.accesses := by
   have holds : EachAccess.Holds c (NamedAccess c) :=
     ⟨(fun _ _ absent _ eq => by rw [absent] at eq; cases eq),
@@ -62,13 +68,19 @@ private theorem viewNamed (inner : ∀ path ∈ c.within, path.take c.outer.leng
      fun p u q _ _ _ _ _ => accessNamed inner p u q⟩
   have other (r : String) : NamedAccess c (c.otherRead r) :=
     accessNamed inner c.member.region .read (c.cellPlace r)
+  have joined {p : SPos} : EachAccess (NamedAccess c) (c.joinAccesses p) := by
+    intro a ha q eq
+    obtain ⟨site, mem, _, _, _, made⟩ := MemberCtx.mem_joinAccesses ha
+    rw [(c.joinAccess_told made).1] at eq
+    cases eq
+    exact ⟨inner site mem, rfl⟩
   refine EachAccess.append ?_ ?_
   · unfold MemberCtx.accesses
     refine EachAccess.flatMap fun p _ => ?_
     unfold MemberCtx.statementAccesses
     split
     · exact EachAccess.append (accumulated (EachAccess.treeAccesses p holds _ true _) _)
-        (EachAccess.map fun _ => other _)
+        (EachAccess.append (EachAccess.map fun _ => other _) joined)
     · exact EachAccess.unresolved holds
   · unfold MemberCtx.unseen
     split
@@ -88,7 +100,7 @@ private theorem listed {v : SiteView SitePlace} {k : Nat} {p : SitePlace} (h : v
 
 private theorem sourcePlace {base : SourceCodeK} {pt : SourcePt} {site : SourceSite} {k : Nat}
     {p : SitePlace} (here : (siteCodeOf base).siteAt pt = some site)
-    (inner : ∀ path ∈ site.inner, path.take site.outer.length = site.outer)
+    (inner : ∀ x ∈ site.inner, x.outer.take site.outer.length = site.outer)
     (h : ((siteCodeOf base).launchView pt).Lists k p) :
     p.path.take p.depth = site.outer ∧ p.withheld = {} := by
   obtain ⟨ms, v, made, view, read, _⟩ := siteCode_launchView here
@@ -112,7 +124,7 @@ private theorem sourcePlace {base : SourceCodeK} {pt : SourcePt} {site : SourceS
 
 theorem sourceKeys {base : SourceCodeK} {pt : SourcePt} {site : SourceSite} {k j : Nat}
     {p q : SitePlace} {s : SitePair} (here : (siteCodeOf base).siteAt pt = some site)
-    (inner : ∀ path ∈ site.inner, path.take site.outer.length = site.outer)
+    (inner : ∀ x ∈ site.inner, x.outer.take site.outer.length = site.outer)
     (first : ((siteCodeOf base).launchView pt).Lists k p)
     (second : ((siteCodeOf base).launchView pt).Lists j q)
     (found : sitePairOf base.source p q = some s) :

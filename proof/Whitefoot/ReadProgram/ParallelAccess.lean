@@ -208,7 +208,9 @@ def nodeKey (r : CallReading) (fn : String) (a : MemberAccess (Loc Ty)) : Option
   return accessKey (a.foot.place.map fun p => (pt.pos, p.root)) a.foot.use
 
 /-- Extras such as declaration writes and reads of reference variables
-must be distinguishable from every numbered occurrence. -/
+must be distinguishable from every numbered occurrence. What the join of a
+site inside the member accesses is no node's, and may have the key of one, as at
+the first statement of a run. It is counted by itself (`MemberCtx.joins`). -/
 def spare (keys extra : List AccessKey) : Bool :=
   extra.all fun k => k.forwarded.isNone && !keys.contains k
 
@@ -216,11 +218,11 @@ def consumeKeys (all : List AccessKey) : List AccessKey → List AccessKey → B
   | [], remaining => spare all remaining
   | k :: ks, available => available.contains k && consumeKeys all ks (available.erase k)
 
-def account (keys available : List AccessKey) := consumeKeys keys keys available
+def account (keys available : List AccessKey) (joins : List AccessKey := []) := consumeKeys keys (keys ++ joins) available
 
 def accountsFor (r : CallReading) (ctx : MemberCtx) : Bool :=
   ((memberAccesses r ctx).bind (List.mapM (nodeKey r ctx.f.name))).any fun ks =>
-    account ks (ctx.view.accesses.map viewKey)
+    account ks (ctx.view.accesses.map viewKey) (ctx.joins.map viewKey)
 
 private theorem consumed {all keys available : List AccessKey} (ok : consumeKeys all keys available = true) :
     ∃ extra, (keys ++ extra).Perm available ∧ spare all extra = true := by
@@ -232,8 +234,8 @@ private theorem consumed {all keys available : List AccessKey} (ok : consumeKeys
     exact ⟨extra, (List.Perm.cons k perm).trans
       (List.perm_cons_erase (List.contains_iff_mem.mp mem)).symm, clean⟩
 
-theorem account_perm {keys available : List AccessKey} (ok : account keys available = true) :
-    ∃ extra, (keys ++ extra).Perm available ∧ spare keys extra = true :=
+theorem account_perm {keys joins available : List AccessKey} (ok : account keys available joins = true) :
+    ∃ extra, (keys ++ joins ++ extra).Perm available ∧ spare keys extra = true :=
   consumed ok
 
 theorem noExtra {keys extra : List AccessKey} (ok : spare keys extra = true) {k : AccessKey}
@@ -243,7 +245,7 @@ theorem noExtra {keys extra : List AccessKey} (ok : spare keys extra = true) {k 
 theorem accounted {r : CallReading} {ctx : MemberCtx} (ok : accountsFor r ctx = true) :
     ∃ accesses keys extra, memberAccesses r ctx = some accesses ∧
       accesses.mapM (nodeKey r ctx.f.name) = some keys ∧
-      (keys ++ extra).Perm (ctx.view.accesses.map viewKey) ∧ spare keys extra = true := by
+      (keys ++ ctx.joins.map viewKey ++ extra).Perm (ctx.view.accesses.map viewKey) ∧ spare keys extra = true := by
   unfold accountsFor at ok
   cases h : memberAccesses r ctx with
   | none => simp [h] at ok
@@ -251,7 +253,7 @@ theorem accounted {r : CallReading} {ctx : MemberCtx} (ok : accountsFor r ctx = 
     cases mapped : xs.mapM (nodeKey r ctx.f.name) with
     | none => simp [h, mapped] at ok
     | some keys =>
-      have test : account keys (ctx.view.accesses.map viewKey) = true := by simpa [h, mapped] using ok
+      have test : account keys (ctx.view.accesses.map viewKey) (ctx.joins.map viewKey) = true := by simpa [h, mapped] using ok
       obtain ⟨extra, perm, clean⟩ := account_perm test
       exact ⟨xs, keys, extra, rfl, mapped, perm, clean⟩
 
