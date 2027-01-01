@@ -1136,7 +1136,7 @@ def memberCall (cx : TCtx) (pt : Point) (c : CallW) (r : DeclRef) (iface : DeclV
                    row := mem.sig.row })
     | .ok _, none => pure none
 
--- spec FN-5 e921309f229f595f
+-- spec FN-5 f6fb19fe8fe0ed00
 /-- A function parameter's signature, read in the enclosing declaration. -/
 def formalSig (cx : TCtx) (g : Generic) : CallSig :=
   match g.fnSig with

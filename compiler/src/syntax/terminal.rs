@@ -62,6 +62,8 @@ pub enum FixedTerminal {
     ThinArrow,
     /// `waits`.
     Waits,
+    /// `repeatable`.
+    Repeatable,
     /// `contract`.
     Contract,
     /// `define`.
@@ -245,7 +247,7 @@ pub enum FixedTerminal {
 }
 
 /// Every fixed raw-token predicate of the grammar.
-pub const ALL_FIXED_TERMINALS: [FixedTerminal; 114] = [
+pub const ALL_FIXED_TERMINALS: [FixedTerminal; 115] = [
     FixedTerminal::Public,
     FixedTerminal::Alias,
     FixedTerminal::Equal,
@@ -270,6 +272,7 @@ pub const ALL_FIXED_TERMINALS: [FixedTerminal; 114] = [
     FixedTerminal::Fn,
     FixedTerminal::ThinArrow,
     FixedTerminal::Waits,
+    FixedTerminal::Repeatable,
     FixedTerminal::Contract,
     FixedTerminal::Define,
     FixedTerminal::Requires,
@@ -390,6 +393,7 @@ impl FixedTerminal {
             Self::Fn => "fn",
             Self::ThinArrow => "->",
             Self::Waits => "waits",
+            Self::Repeatable => "repeatable",
             Self::Contract => "contract",
             Self::Define => "define",
             Self::Equal => "=",

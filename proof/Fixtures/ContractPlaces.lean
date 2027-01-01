@@ -2,9 +2,9 @@ import Fixtures.Chapter6Testing
 import Fixtures.Calls
 
 /-!
-# FN-4's condition 4
+# FN-4's conditions 4 and 5
 
-A supplied function's requirements and postconditions read only places that
+A repeatable formal takes a repeatable function alone. A supplied function's requirements and postconditions read only places that
 the formal's row or contract names. `Fixtures/ActualPostcondition.lean` shows
 why; the programs here meet the judgment, as a raw function argument and as
 an interface binding's entry. The last section compares the places the
@@ -35,7 +35,8 @@ private def keeps (p : String) : Clause :=
 private def bounded (p : String) : Clause := .requires (rightOf p ++ [.lit "<=", .lit "9_u64"])
 
 private def declared (name : String) (s : FnSigW) (a : Nat) : ItemView :=
-  .decl (fnView name { params := s.params, results := s.results, row := s.row, clauses := s.clauses }
+  .decl (fnView name
+    { params := s.params, results := s.results, row := s.row, repeatable := s.repeatable, clauses := s.clauses }
     [stmt (.ret [.atom (lit "unit" "" (cat (a + 3) (a + 6)))]) (cat (a + 2) (a + 7))] (cat a (a + 1)))
 
 private def pair : ItemView := structOf "Pair" [("left", tyP "u64"), ("right", tyP "u64")] 10
@@ -53,13 +54,24 @@ private def bound (formal actual : FnSigW) : Program :=
 
 private def unnamed (place : String) (p : Program) : Bool :=
   match runProbe p with
-  | .reject r => r.rule == "FN-4" && r.payload.head? == some "condition 4" && r.payload.getLast? == some place
+  | .reject r => r.rule == "FN-4" && r.payload.head? == some "condition 5" && r.payload.getLast? == some place
   | _ => false
 
 private def refusedBoth (place : String) (formal actual : FnSigW) : Bool :=
   unnamed place (raw formal actual) && unnamed place (bound formal actual)
 private def acceptedBoth (formal actual : FnSigW) : Bool :=
   Chapter6Testing.accepted (raw formal actual) && Chapter6Testing.accepted (bound formal actual)
+
+-- A repeatable formal needs a repeatable actual; a formal that is not takes either.
+private def unrepeatable (p : Program) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == "FN-4" && r.payload.head? == some "condition 4"
+  | _ => false
+private def repeats (s : FnSigW) : FnSigW := { s with repeatable := true }
+#guard unrepeatable (raw (repeats (writing "a" "b" [])) (writing "p" "q" [])) &&
+  unrepeatable (bound (repeats (writing "a" "b" [])) (writing "p" "q" []))
+#guard acceptedBoth (writing "a" "b" []) (repeats (writing "p" "q" []))
+#guard acceptedBoth (repeats (writing "a" "b" [])) (repeats (writing "p" "q" []))
 
 -- `act` states a postcondition, or a requirement, of a place `touch` does not name.
 #guard refusedBoth "parameter 0.right" (writing "a" "b" []) (writing "p" "q" [keeps "p"])

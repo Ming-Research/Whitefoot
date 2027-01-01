@@ -113,7 +113,13 @@ theorem supplied_target (ok : (reader g std).Accepts p) {fn : String} {off : Nat
   rw [target_read ok] at found
   let r := project g p
   cases key : (r.outer.names r.built).lookup (fn,off) with
-  | none => simp [rowInputs, Prelude.linkedParams, show ((project g p).outer.names (project g p).built).lookup (fn,off) = none from key] at found
+  | none =>
+    unfold rowInputs Prelude.linkedParams at found
+    dsimp only at found
+    unfold r at key
+    rw [key] at found
+    change (none : Option CallTarget) = some t at found
+    cases found
   | some k =>
     unfold rowInputs Prelude.linkedParams at found
     dsimp only at found
@@ -123,13 +129,16 @@ theorem supplied_target (ok : (reader g std).Accepts p) {fn : String} {off : Nat
     | host => cases found; cases kind
     | hostInstance => cases found; cases kind
     | supplied i =>
-      simp only [List.getElem?_map] at found
+      obtain ⟨_, _, ha, hf, _, same⟩ := Prelude.targetAtIndex_origin found
+      simp only [List.getElem?_map] at ha hf
       cases app : (project g p).outer.apps[i]? with
-      | none => rw [app] at found; cases found
+      | none => rw [app] at ha; cases ha
       | some pair =>
         obtain ⟨a,s⟩ := pair
-        rw [app] at found
-        cases found
+        rw [app] at ha hf
+        cases ha
+        cases hf
+        subst same
         cases kind
         have applied : Applied r.built a s := by
           apply outer_application
@@ -174,13 +183,16 @@ theorem host_target {g : Given} {std : Modules.DirId} {p : SourceProgram}
   unfold rowInputs Prelude.linkedParams at found
   dsimp only at found
   cases key : ((project g p).outer.names (project g p).built).lookup (caller,off) with
-  | none => rw [key] at found; cases found
+  | none =>
+    rw [key] at found
+    change (none : Option CallTarget) = some t at found
+    cases found
   | some k =>
     rw [key] at found
     rcases host_origin key with ⟨i,rfl⟩ | ⟨c,mem,h,f,caller',off',hit,hf,rfl⟩
-    · dsimp only at found
-      split at found <;> cases found
-      contradiction
+    · obtain ⟨_, _, _, _, _, same⟩ := Prelude.targetAtIndex_origin found
+      subst same
+      cases kind
     · cases found
       cases kind
       exact ⟨c,mem,h,f,caller',off',hit,hf,rfl,rfl,rfl,rfl⟩

@@ -113,6 +113,17 @@ def atomicSource (kind : String) := bundle ("fn main(cell: " ++ kind ++ ") -> re
 }
 ")
 
+/-- The same program with and without the word on the function `main` calls. -/
+def repeatableSource (word : String) := bundle ("fn add(x: u64) -> result: u64 pure" ++ word ++ " {
+  return x +wrap 1_u64;
+}
+
+fn main() -> result: unit pure {
+  let y = add(x: 2_u64);
+  return unit;
+}
+")
+
 def targetModes (kind : String) :=
   let p := atomicSource kind
   let g := inputs p none 64

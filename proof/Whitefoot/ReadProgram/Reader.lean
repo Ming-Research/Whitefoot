@@ -56,13 +56,18 @@ def checks (g : Given) : Modules.InstanceChecks L3.NominalDemand :=
   let atProgram := L3.entryChecks visit g.modules g.types
   ⟨fun fuel p => (atProgram p).schedule fuel p, fun p => (atProgram p).inspect p⟩
 
+/-- Whether the source declares no function repeatable. The writes of entries,
+the releases and the moves out of a box that REP-1 judges in such a body are
+not read, so a program with one gets no verdict. -/
+def Parallel.repeatableAbsent (r : Parallel) : Bool := r.code.base.source.fns.all (!·.repeatable)
+
 /-- Whether every part of the program was read. A generic function is judged
 at its concrete instances [FN-2]. Its body under symbolic bounds and the
 calls through its function parameters [FN-5] are left to #2267, so a generic
 function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
   (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
-    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && r.referencesFit)
+    certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit && r.repeatableAbsent))
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/
@@ -90,20 +95,11 @@ def proves (i j : Nat) (q : Query Ty) : Bool :=
   (r.calls.functions.fn? (r.mapping.name i)).any fun f =>
     ((r.calls.nodeStates (r.mapping.name i) j).withRow f.boundary).pr q
 
-def guardTypes (fn : String) (pos : SPos) : List Ty :=
-  let src := r.code.base.source
-  let g := (src.fn? fn).bind fun f => (stmtAt f.body pos).bind atomicGuard?
-  g.toList.flatMap fun guard =>
-    (r.built.types fn).toList.flatMap fun bt =>
-      guard.own.filterMap fun n =>
-        if n.prod == "place" then (bt.place pos n (n.kids.length - 1)).map Prod.fst else none
-
 def typeList : List Ty :=
   let ts := r.built.callables.flatMap Callable.types ++ r.outer.apps.flatMap (·.1.types)
   let localTypes := r.calls.points.bodies.prog.flatMap fun b =>
     (b.params ++ b.locals).map (·.2.1) ++ b.consts.map Prod.snd ++ b.results
-  let guardTypes := r.code.base.source.fns.flatMap fun f => f.positions.flatMap (r.guardTypes f.name)
-  let all := (ts ++ localTypes ++ guardTypes).eraseDups
+  let all := (ts ++ localTypes).eraseDups
   let states := all.filterMap r.calls.cells.state
   (all ++ states ++ (all ++ states).flatMap r.built.carrying.parts).eraseDups
 
@@ -116,7 +112,6 @@ def table : TypeTable where
       { name := reprStr t, linear := !r.calls.cells.drop t
         placesAsState := row.placement.admits .sharedState
         sharedAccess := row.shared.filled
-        changesByItself := (changesByItself inv t).getD false
         handleTo := (r.calls.cells.state t).map (r.typeList.idxOf ·) }
   parts i := match r.typeList[i]? with
     | none => [i]
@@ -135,12 +130,11 @@ def typing : SourceTyping where
   -- that settles counts as written from outside, which SHARE-2 refuses.
   atomicWrites _ _ _ := ["unread writes"]
   externalState _ _ _ := true
-  guardReaches fn pos := (r.guardTypes fn pos).map (r.typeList.idxOf ·)
-  reachesCell path := r.code.base.params.boundaries.any fun graph =>
-    let names := if path.length == 1 then
-      path ++ (r.outer.apps.filter (fun x => x.1.name == path.headD "")).map (·.1.id)
-    else ["::".intercalate path]
-    names.any fun name => (BoundaryGraph.calls graph [name]).any (BoundaryGraph.judges graph r.judges).reachesWord
+  -- No body of a repeatable function is judged here (`repeatableAbsent`).
+  -- These values refuse one [REP-1].
+  entryWrites _ := ["unread writes"]
+  releases _ := ["unread releases"]
+  boxMoves _ := ["unread moves"]
   resultDrops fn := (r.calls.functions.fn? fn).any fun f => f.boundary.results.all r.calls.cells.drop
 
 /-- Read each surviving operand separately in the store left by the row.

@@ -305,7 +305,7 @@ theorem references_fit (h : (reader g std).Accepts p) : (project g p).references
   have pass := (Bool.and_eq_true_iff.mp base).2
   unfold complete at pass
   rw [(projected h).1] at pass
-  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2
+  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).2).2).1
 
 theorem members_checked (h : (reader g std).Accepts p) :
     (project g p).memberFailures = some [] := by
@@ -581,6 +581,6 @@ theorem named_at (ok : (reader g std).Accepts p) {pt : SourcePt} {k j : Nat}
   intro fn host
   let r := project g p
   change (r.calls.points.layout r.built r.outer).supplied pt = some fn at host
-  simp [Points.layout, pointLayout, Prelude.LinkedPoints.linkedAt, ne] at host
+  simp [Points.layout, pointLayout, Prelude.LinkedPoints.linkedAt, Prelude.suppliedPoint?, ne] at host
 
 end Kernel.ReadProgram

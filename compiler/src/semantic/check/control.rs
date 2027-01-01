@@ -25,7 +25,9 @@ use super::super::model::{
 };
 use super::references::{REF3_RETURN_AN_INDEX, ReferenceInfo};
 use super::{CheckStop, Checker, EffectSet, LocalBinding};
-pub(super) use atomic::SHARE2_WAIT_OUTSIDE_THE_BLOCK;
+pub(super) use atomic::{
+    SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD, SHARE2_WAIT_OUTSIDE_THE_BLOCK,
+};
 pub(super) use commit::CommitReadOut;
 use loops::{LoopContext, LoopTransferState};
 pub(super) use refused_references::RefusedReferences;
