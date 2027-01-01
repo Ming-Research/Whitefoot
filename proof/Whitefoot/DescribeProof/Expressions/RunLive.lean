@@ -124,4 +124,94 @@ theorem RunForm.live_input (laws : StateLaws σ) {rd : ActReads σ} {run : RunBo
     · rw [State.applyAll_append]
       exact used
 
+/-- An interval checks the parent's type against its own reference
+type. The actual range operation also had to find its referent. -/
+private theorem single_range_parent {act : Act σ} {v : SValuation} (laws : StateLaws σ)
+    (formed : act.formedIn S = true) (taken : ActTaken σ S v a b act) :
+    PassedLive.RangeParents S [act] := by
+  intro first rest x len root path ty mode lo hi parent e eq _
+  cases first with
+  | cons =>
+    have size := congrArg List.length eq
+    simp only [List.length_cons, List.length_nil, List.length_append] at size
+    omega
+  | nil =>
+    have is := (List.cons.inj eq).1
+    subst act
+    obtain ⟨_, _, atRange, _⟩ := id taken
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨_, same⟩, _⟩ := formed.2.2
+    obtain ⟨t, typed, equal⟩ := (Option.any_eq_true ..).mp same
+    change ((S.tyOf (S.canon parent)).bind σ.referent).isSome = true
+    rw [typed, laws.same_ty _ _ equal, Option.bind_some]
+    unfold rangeAt at atRange
+    dsimp only [Id.run, pure, bind] at atRange
+    split at atRange
+    · cases h : σ.referent ty with
+      | some => rfl
+      | none => rw [h] at atRange; cases atRange
+    · cases atRange
+
+private theorem RunForm.divides_first {rd : ActReads σ} {run : RunBorrow}
+    {source : RunSource} {lo hi x : String} {ty : σ.Ty} {form : List (Act σ)}
+    (forms : RunForm rd name run source lo hi ty form) (parent : source.parent = some x) :
+    ∃ act rest, form = act :: rest ∧ x ∈ act.divides := by
+  cases forms with
+  | known => exact ⟨_, _, rfl, Option.mem_toList.mpr parent⟩
+  | part y _ same _ | below y _ _ same _ _ =>
+    cases Option.some.inj (same.symm.trans parent)
+    exact ⟨_, _, rfl, List.mem_cons_self⟩
+
+/-- The base of the first range in a place has no earlier range
+step. A parent therefore comes from a binding read. The formation
+itself witnesses the referent type needed to exclude an unheld alias. -/
+theorem RunActsOf.inner_held {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+    {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)}
+    {q : SPos} {written : Tree → Tree}
+    (given : OperandPremises env start received m prior s f K fn rd q written)
+    {fuel : Nat} {run : RunBorrow} {e : Tree} {bs ls us form later : List (Act (R.setting src))}
+    {at1 : PlaceAt} {source : RunSource} {lo hi : String} {ty : (R.setting src).Ty}
+    {st : State (R.setting src)} {initial before after : ArrivalAt (R.setting src)}
+    {ins vals final : SValuation → Prop}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty source form)
+    {pr : String} {x : Tok} {above : List Tree} {step : Tree}
+    (plain : ∀ k ∈ above, hasNode k.kids "range_tail" = false)
+    (borrowed : runBorrow? (.node pr ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run)
+    (edge : Kernel.OnEdge R src m prior s f ((bs ++ ls ++ us) ++ (form ++ later)) st initial ins)
+    (first : ActsTaken (R.setting src) st (bs ++ ls ++ us) initial before ins vals)
+    (made : ActsTaken (R.setting src) (st.applyAll (bs ++ ls ++ us)) form before after vals final)
+    (input : ∃ v, vals v ∧ CoversUnder (R.setting src) (st.applyAll (bs ++ ls ++ us)) before v) :
+    ∀ parent, source.parent = some parent → (st.applyAll (bs ++ ls ++ us)).holdersOf parent ≠ [] := by
+  intro parent from_ empty
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨_, _, listed⟩ := given.reads
+  obtain ⟨_, root, tail, scope, read⟩ :=
+    first_range_read plain borrowed parts.base (parent_through parts.source from_)
+  have own := (edge.named prem.accepts prem.reads prem.laws given.fn_ listed scope).1
+  have starts : FirstRead st (bs ++ ls ++ us) parent :=
+    ⟨root, tail ++ ls ++ us, own, by rw [read]; rfl⟩
+  have evals : Formed.ArgumentActs (bs ++ ls ++ us) := by
+    have walks := Formed.argument_walks rd fuel
+    intro act mem
+    rcases List.mem_append.mp mem with left | upper
+    · rcases List.mem_append.mp left with base | lower
+      · exact walks.place _ _ _ parts.base act base
+      · exact walks.atom _ _ _ parts.lower act lower
+    · exact walks.atom _ _ _ parts.upper act upper
+  obtain ⟨act, rest, rfl, divides⟩ := parts.forms.divides_first from_
+  obtain ⟨_, _, one, _⟩ := taken_split [act] (ys := rest) made
+  obtain ⟨v, holds, covers⟩ := input
+  obtain ⟨_, _, took⟩ := prepare_one one v holds covers
+  have formed := (onEdge_after edge first).formed prem.accepts prem.reads prem.laws
+  have ok := (RootTypes.formed_cons (a := act) (as := rest ++ later) formed.2).1
+  have ranges := single_range_parent prem.laws ok took
+  have typed := PassedLive.parent_type (first := []) (rest := []) (act := act)
+    prem.laws ranges ok took divides empty
+  obtain ⟨_, found⟩ := Option.isSome_iff_exists.mp typed
+  obtain ⟨_, type, refers⟩ := Option.bind_eq_some_iff.mp found
+  exact given.divided_held (act := act) (rest := rest ++ later) edge first evals starts divides
+    holds covers type refers empty
+
 end Kernel.DescribeProof
