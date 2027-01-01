@@ -1,6 +1,8 @@
 module
 
+public import Whitefoot.DescribeProof.FirstReads
 public import Whitefoot.MemberSteps
+public import Whitefoot.SiteSeparation
 public import Whitefoot.OwnProofs.ExitControlSame
 public import Whitefoot.SiteLaunches
 public import Whitefoot.SafetyProof.LaunchTurn
@@ -197,6 +199,146 @@ theorem guardReads {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
   exact ⟨i, parent, here, step, stable, rest⟩
 
 section
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p i : Nat}
+
+private def EarlierCell (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (i : Nat) (r : Root) : Prop :=
+  ∃ l < i, ∃ (parent : Strand SourcePt) (g : Frame SourcePt), ∃ entries cells next,
+    stepBy code env (ms l) parent.id = some (ms (l+1)) ∧
+    AtSite code.code (ms l) parent g entries cells next ∧
+    ∃ cl ∈ cells, cl.cell.root = r
+
+private theorem joiningSource (run : RunTo code env ms p) (le : i ≤ p) :
+    ∀ l ≤ i, ∀ s x, (ms l).strand? s = some x → ∀ ids cells next, x.mode = .joining ids cells next →
+      ∀ cl ∈ cells, EarlierCell code env ms i cl.cell.root := by
+  intro l
+  induction l with
+  | zero =>
+    intro _ s x look ids cells next mode
+    rw [run.1] at look
+    rw [(SerialJoins.start_strand look).1] at mode
+    cases mode
+  | succ l ih =>
+    intro lt s x look ids cells next mode cl mem
+    have prior := ih (Nat.le_of_lt lt)
+    have bound : l < p := Nat.lt_of_lt_of_le lt le
+    obtain ⟨src, step⟩ := run.2 l bound
+    rcases SerialJoins.records (run.started (Nat.le_of_lt bound)) step look with
+      same | ⟨y, rfl, old, _, entered⟩ | ⟨_, _, _, never⟩ | ⟨running, _⟩
+    · exact prior s x same ids cells next mode cl mem
+    · rcases entered ids cells next mode with ⟨_, eq⟩ |
+        ⟨active, idle, _, _, f, fs, store, evs, ctl, frames, row, how⟩
+      · exact prior s y old ids cells next (eq.symm.trans mode) cl mem
+      rcases how with ⟨rfl, _⟩ | ⟨entries, rfl, _⟩
+      · cases mem
+      refine ⟨l, lt, y, f, entries, cells, next, ?_,
+        ⟨Lineage.lookupSelf old, idle, active, ⟨fs, frames⟩, store, evs, row⟩, cl, mem, rfl⟩
+      rw [Lineage.foundId old]
+      exact step
+    · exact (never ids cells next mode).elim
+    · rw [running] at mode
+      cases mode
+
+private theorem redirectSource (run : RunTo code env ms p) (le : i ≤ p) :
+    ∀ l ≤ i, ∀ z ∈ (ms l).strands, ∀ e ∈ z.redirect, EarlierCell code env ms i e.1.root := by
+  intro l
+  induction l with
+  | zero =>
+    intro _ z hz e he
+    rw [run.1] at hz
+    cases List.mem_singleton.mp hz
+    cases he
+  | succ l ih =>
+    intro lt z hz e he
+    have prior := ih (Nat.le_of_lt lt)
+    obtain ⟨src, step⟩ := run.2 l (Nat.lt_of_lt_of_le lt le)
+    rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
+    · have before := prior x (List.mem_of_find?_eq_some get) e
+      rcases all z hz with was | rfl | born
+      · exact prior z was e he
+      · rw [fol.same.redirect] at he
+        exact before he
+      rcases born.layer with empty | ⟨ids, cells, next, mode, shape⟩
+      · rw [empty] at he
+        cases he
+      rw [shape, ReplayPlaces.redirectOf, fol.same.redirect] at he
+      rcases List.mem_append.mp he with added | inherited
+      · obtain ⟨n, hn, rfl⟩ := (JoinProtection.inLayer (z := z.id) (cells := cells)).mp added
+        exact joiningSource run le (l+1) lt _ X now ids cells next mode _ (List.getElem_mem hn)
+      · exact before inherited
+    · rw [same] at hz
+      exact prior z hz e he
+
+end
+
+/-- A redirect can only come from a cell installed by a strictly earlier
+launch in this run. The candidate occurrence need not be the current use. -/
+theorem redirectCandidate
+    {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i : Nat} {s : StrandId} {z : Strand SourcePt}
+    (run : RunTo code env ms p) (le : i ≤ p) (look : (ms i).strand? s = some z)
+    (act : ActId) (x : String)
+    (moved : z.reached (Place.binding act x) ≠ Place.binding act x) :
+    ∃ l < i, ∃ (parent : Strand SourcePt) (g : Frame SourcePt),
+      ∃ entries cells next, ∃ (site : SourceSite) (fn : SourceFn),
+      stepBy code env (ms l) parent.id = some (ms (l+1)) ∧
+      AtSite code.code (ms l) parent g entries cells next ∧
+      code.code.siteAt g.point = some site ∧ code.code.base.source.fn? site.fn = some fn ∧
+      act = homeIn g.point.inside g.act x ∧
+      (∃ cl ∈ cells, cl.cell = Place.binding act x) ∧
+      (∃ u, (siteBindings code.code.base.source fn code.code.base.params).lookup x = some (.owned u)) ∧
+      ∃ m ∈ site.solo, x ∉ declaredInside m fn ∧
+        ∃ pos node name, (pos,node) ∈ m.statementNodes fn ∧
+          name ∈ (MemberCtx.of code.code.base.params code.code.base.source fn site.outer m).mayCell node ∧
+          (scopeAt fn pos).lookup name = some x := by
+  unfold Strand.reached Place.redirectBy at moved
+  split at moved
+  · rename_i cell copy found
+    have mem := List.mem_of_find?_eq_some found
+    rw [ReplayPlaces.redirectOf] at mem
+    obtain ⟨l, lt, parent, g, entries, cells, next, step, launch, cl, listed, root⟩ :=
+      redirectSource run le i (Nat.le_refl _) z (List.mem_of_find?_eq_some look) _ mem
+    have hit := List.find?_some found
+    change cell.covers (Place.binding act x) = true at hit
+    obtain ⟨_, _, part, over⟩ := (CellPlaces.covers_iff _ _).mp hit
+    have eq : Root.binding act x = cl.cell.root := (ov_covers_iff.mp over).1.trans (part.root.trans root.symm)
+    obtain ⟨store, events, row⟩ := launch.2.2.2.2
+    obtain ⟨site, atSite, _, layout, _⟩ := SiteCode.launch_row row
+    have actual := listed
+    rw [layout, SourceSite.launchCells] at listed
+    obtain ⟨candidate, member, rfl⟩ := List.mem_map.mp listed
+    change Root.binding act x = Root.binding (homeIn g.point.inside g.act candidate.root) candidate.root at eq
+    obtain ⟨home, rfl⟩ := Root.binding.inj eq
+    cases known : code.code.base.source.fn? site.fn with
+    | none => simp [SourceSite.cells, known] at member
+    | some fn =>
+      obtain ⟨index, item⟩ := List.getElem?_of_mem member
+      obtain ⟨u, typed, _, occurrence⟩ := cellCandidate known item
+      refine ⟨l, lt, parent, g, entries, cells, next, site, fn, step, launch, atSite, known,
+        home, ?_, ⟨u, typed⟩, occurrence⟩
+      rw [home]
+      exact ⟨_, actual, rfl⟩
+  · exact (moved rfl).elim
+
+#print axioms redirectCandidate
+
+/-- Every redirect source was looked up by a source name. Compiler slots
+begin with a character that the source reading excludes from such names. -/
+theorem hiddenDirect {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i : Nat} {s : StrandId} {z : Strand SourcePt} {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (run : RunTo code env ms p) (le : i ≤ p) (look : (ms i).strand? s = some z)
+    (act : ActId) (label : String) (pos : SPos) :
+    z.reached (Place.binding act (hiddenName label pos)) = Place.binding act (hiddenName label pos) := by
+  apply Classical.byContradiction
+  intro moved
+  obtain ⟨_, _, _, _, _, _, _, _, fn, _, _, _, found, _, _, _, _, _, _, atPos, _, _, _, _, scope⟩ :=
+    redirectCandidate run le look act _ moved
+  have names := DescribeProof.FirstReads.reads_unhashed reads
+    (show fn ∈ code.code.base.source.fns from List.mem_of_find?_eq_some found)
+  exact DescribeProof.FirstReads.hidden_hashed label pos ((SourceNames.scopeAt names atPos).lookup scope)
+
+section
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
@@ -305,6 +447,20 @@ theorem guardUnchanged (x : String) :
       cases root
       exact change ⟨fun _ => live _ after le, fun _ => live l lt (Nat.le_of_lt before)⟩
 
+/-- The hidden upper word is read directly even inside a member. Only
+writes between this guard and its launch remain to be excluded. -/
+theorem guardUpper {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound) :
+    let x := hiddenName "upper" site.first
+    let d := Place.binding (homeIn inside g.act x) x
+    (∀ l, i.val < l → l < j → ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver d = false) →
+    (ms j).store.get? d = some (.owned (.int 64 false hi)) := by
+  intro x d quiet
+  have direct := hiddenDirect reads run (Nat.le_of_lt (Nat.lt_trans i.isLt L.begins.lt)) here
+    (homeIn inside g.act x) "upper" site.first
+  have same := guardUnchanged inputs run L atSite loop found lookup counter caller here changed stable x direct quiet
+  exact same.symm.trans (guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable).2.2.1
+
 /-- Other binding roots may be witnessed by an earlier word in the same activation. -/
 theorem guardPast :
     ∀ d : Place, (∀ act name, d.root = .binding act name →
@@ -398,5 +554,9 @@ theorem siteRootLive {code : Started SiteCode} {env : Env} {ms : Nat → Machine
 
 #print axioms siteBinding
 #print axioms siteRootLive
+
+
+#print axioms hiddenDirect
+#print axioms guardUpper
 
 end Kernel.MemberEntry
