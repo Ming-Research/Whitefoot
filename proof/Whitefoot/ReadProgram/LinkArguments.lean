@@ -40,7 +40,8 @@ theorem literalTypes (xs : List Argument) (literal : LiteralArguments xs) :
       obtain ⟨n, rfl⟩ := head c (.self _)
       exact rest
     | _ => exact rest
-termination_by structural xs
+termination_by sizeOf xs
+decreasing_by all_goals simp_wf <;> omega
 
 private theorem selectedConsts {inv : Inventory} {app : Application} {sel : Specialization}
     (chosen : specializationOf app.name app.types app.consts inv = some sel) :
