@@ -249,37 +249,70 @@ namespace Kernel.Prelude
 
 /-- The supplied alternative at a non-member-end point. The declaration
 map is the reader's map from instance names to ownership bodies. -/
-structure LinkedStatement {T : Type} (inv : Inventory) (inputs : Inputs) (apps : List Application)
-    (decl : String → Option Nat) (R : Realized (Started LinkedSites) SourcePt T)
+structure LinkedStatement {C T : Type} [Code C SourcePt] (inv : Inventory) (inputs : Inputs) (apps : List Application)
+    (decl : String → Option Nat) (R : Realized C SourcePt T) (sites : LinkedSites)
     (f : Frame SourcePt) (mark : SuppliedPoint T) : Prop where
   absent : R.nodeOf f.point = none
   notMemberEnd : R.nodeOf.memberEnd f.point = none
   marked : R.nodeOf.supplied f.point = some mark
   phase : suppliedPoint? f.point = some (mark.instanceIndex, mark.entry)
   body : (R.prog[mark.fn]?).isSome = true
-  linked : sourceDefinitions inv inputs apps = some R.code.code.definitions
-  lookup : ∃ name row, suppliedRow? R.code.code.definitions f.point = some (name, row) ∧
+  dispatch : Code.rowAt R.code f.point f.act = Code.rowAt sites f.point f.act
+  windows : Code.windowEntry R.code f.point = Code.windowEntry sites f.point
+  linked : sourceDefinitions inv inputs apps = some sites.definitions
+  lookup : ∃ name row, suppliedRow? sites.definitions f.point = some (name, row) ∧
     decl name = some mark.fn
 
 namespace LinkedStatement
 
-variable {T : Type} {inv : Inventory} {inputs : Inputs} {apps : List Application}
-  {decl : String → Option Nat} {R : Realized (Started LinkedSites) SourcePt T}
+variable {C T : Type} [Code C SourcePt] {sites : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Application}
+  {decl : String → Option Nat} {R : Realized C SourcePt T}
   {f : Frame SourcePt} {mark : SuppliedPoint T}
 
-theorem turn (h : LinkedStatement inv inputs apps decl R f mark) :
+/-- A started linked program inherits both dispatches definitionally.
+Other readers owe both equalities at the actual running frame. -/
+theorem of_started {S : Realized (Started LinkedSites) SourcePt T}
+    (absent : S.nodeOf f.point = none) (notEnd : S.nodeOf.memberEnd f.point = none)
+    (marked : S.nodeOf.supplied f.point = some mark)
+    (phase : suppliedPoint? f.point = some (mark.instanceIndex, mark.entry))
+    (body : (S.prog[mark.fn]?).isSome = true)
+    (linked : sourceDefinitions inv inputs apps = some S.code.code.definitions)
+    (lookup : ∃ name row, suppliedRow? S.code.code.definitions f.point = some (name, row) ∧
+      decl name = some mark.fn) :
+    LinkedStatement inv inputs apps decl S S.code.code f mark :=
+  ⟨absent, notEnd, marked, phase, body, rfl, rfl, linked, lookup⟩
+
+/-- The same machine, frame, callers and post-row store give the same
+local and published records. No comparison across histories is involved. -/
+theorem stamp (h : LinkedStatement inv inputs apps decl R sites f mark)
+    (m : Machine SourcePt) (after : Store) (st : Strand SourcePt)
+    (rest : List (Frame SourcePt)) (ctl : Control SourcePt) :
+    rowStamp R.code m after st f rest ctl = rowStamp sites m after st f rest ctl := by
+  have raw : windowBoundary R.code m.store after st f rest ctl =
+      windowBoundary sites m.store after st f rest ctl := by
+    cases rest with
+    | nil => cases ctl <;> rfl
+    | cons g gs =>
+      have app : windowApplication R.code m.store st f g = windowApplication sites m.store st f g := by
+        unfold windowApplication
+        rw [h.windows]
+      cases ctl <;> first | rfl | (unfold windowBoundary; dsimp only; rw [app])
+  unfold rowStamp
+  rw [raw]
+
+theorem turn (h : LinkedStatement inv inputs apps decl R sites f mark) :
     ∃ name, decl name = some mark.fn ∧ LinkedTurn inv inputs apps R f name := by
   obtain ⟨name, row, found, fn⟩ := h.lookup
-  exact ⟨name, fn, ⟨⟨_, row, h.linked, found, LinkedSites.rowAt_supplied (c := R.code.code) found f.act⟩⟩⟩
+  exact ⟨name, fn, ⟨⟨_, row, h.linked, found, h.dispatch.trans (LinkedSites.rowAt_supplied (c := sites) found f.act)⟩⟩⟩
 
-theorem ordered (h : LinkedStatement inv inputs apps decl R f mark)
+theorem ordered (h : LinkedStatement inv inputs apps decl R sites f mark)
     (m : Machine SourcePt) (st : Strand SourcePt) :
     InOrder.SuppliedTurn R m st f ∧ PointsStay f (R.result m st f) ∧
       joinsTakeUnboundStarts m f (R.result m st f) = true := by
   obtain ⟨_, _, linked⟩ := h.turn
   exact ⟨linked.memberTurn m st h.absent ⟨mark, h.marked⟩, linked.ordered m st⟩
 
-theorem resume (h : LinkedStatement inv inputs apps decl R f mark) (later : mark.entry = false)
+theorem resume (h : LinkedStatement inv inputs apps decl R sites f mark) (later : mark.entry = false)
     (rest : List (Frame SourcePt)) : appliesNoWindow R.code f rest = true := by
   have pt := suppliedPoint?_eq.mp h.phase
   rw [later] at pt
@@ -287,13 +320,13 @@ theorem resume (h : LinkedStatement inv inputs apps decl R f mark) (later : mark
   cases rest with
   | nil => rfl
   | cons g gs =>
-    change (Code.windowEntry R.code.code f.point g.point).isNone = true
-    rw [pt, LinkedSites.resume_window]
+    change (Code.windowEntry R.code f.point g.point).isNone = true
+    rw [h.windows, pt, LinkedSites.resume_window]
     rfl
 
 /-- At the marked entry the instance number is forced by dispatch, even
 when multiple instantiations have the same original function name. -/
-theorem selected (h : LinkedStatement inv inputs apps decl R f mark) (first : mark.entry = true) :
+theorem selected (h : LinkedStatement inv inputs apps decl R sites f mark) (first : mark.entry = true) :
     f.point = suppliedPt mark.instanceIndex ∧
     ∃ app sel, apps[mark.instanceIndex]? = some app ∧ decl app.id = some mark.fn ∧
       specializationOf app.name app.types app.consts inv = some sel := by
@@ -309,7 +342,7 @@ theorem selected (h : LinkedStatement inv inputs apps decl R f mark) (first : ma
 
 /-- The same lookup fixes the recorded operation and the physical row.
 Only operand resolution reads the pre-row store. -/
-theorem window (h : LinkedStatement inv inputs apps decl R f mark) (first : mark.entry = true)
+theorem window (h : LinkedStatement inv inputs apps decl R sites f mark) (first : mark.entry = true)
     {app : Application} {sel : Specialization} {row : WindowRow}
     (index : apps[mark.instanceIndex]? = some app)
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
@@ -318,14 +351,39 @@ theorem window (h : LinkedStatement inv inputs apps decl R f mark) (first : mark
     Code.windowEntry R.code f.point g.point = some (row.op,
       sel.fn.boundary.params.filterMap (fun p =>
         if p.mode == .ref || row.op == .freeEmpty then some p.name else none),
-      !R.code.code.indirect g.point) := by
+      !sites.indirect g.point) := by
   obtain ⟨orig, built, hit⟩ := linkDefinitions_selected h.linked index chosen
-  rw [(h.selected first).1]
-  change Code.windowEntry R.code.code (suppliedPt mark.instanceIndex) g.point = _
+  rw [h.windows, (h.selected first).1]
   rw [LinkedSites.entry_window hit]
   simp [Definition.windowEntry, window_tag lookup built, supply_declaration built]
 
-theorem retained (h : LinkedStatement inv inputs apps decl R f mark) (first : mark.entry = true)
+/-- The actual run and the linked lookup agree on the store, control,
+all row events, and the events with deferred consumptions and boundary. -/
+theorem events (h : LinkedStatement inv inputs apps decl R sites f mark)
+    {m : Machine SourcePt} {st : Strand SourcePt} {rest : List (Frame SourcePt)}
+    (frames : st.frames = f :: rest) {t es ctl}
+    (ran : R.result m st f = .ok t es ctl) :
+    execRow st.reach (Code.rowAt sites f.point f.act) m.store [] = .ok t es ctl ∧
+    (rowStamp R.code m t st f st.frames.tail ctl).kinds es =
+      (rowStamp sites m t st f rest ctl).kinds es := by
+  unfold Realized.result at ran
+  rw [h.dispatch] at ran
+  exact ⟨ran, by rw [frames, List.tail_cons, h.stamp]⟩
+
+/-- A code that always omits window records cannot witness an entry
+selected from the window table, even if its row function agrees. -/
+theorem window_requires_records (h : LinkedStatement inv inputs apps decl R sites f mark)
+    (first : mark.entry = true) {app : Application} {sel : Specialization} {row : WindowRow}
+    (index : apps[mark.instanceIndex]? = some app)
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (lookup : windowRows.find? (·.op.spelling == sel.fn.name) = some row) :
+    ¬ RecordFree C SourcePt := by
+  intro free
+  have entry := h.window first index chosen lookup f
+  rw [free.none R.code f.point f.point] at entry
+  cases entry
+
+theorem retained (h : LinkedStatement inv inputs apps decl R sites f mark) (first : mark.entry = true)
     {app : Application} {sel : Specialization} {row : WindowRow}
     (index : apps[mark.instanceIndex]? = some app)
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
@@ -338,8 +396,8 @@ theorem retained (h : LinkedStatement inv inputs apps decl R f mark) (first : ma
       WindowRun (executionCells inv inputs) row (sel.fn.boundary.params.map (·.type)) f.act hs
         (resumePt mark.instanceIndex) st.reach u ([] ++ es) t events ctl words edit vs writes result v fs gs := by
   unfold Realized.result at ran
-  rw [(h.selected first).1] at ran
-  exact (LinkedSites.window_entry (c := R.code.code) (a := f.act) (reach := st.reach) (s := m.store)
+  rw [h.dispatch, (h.selected first).1] at ran
+  exact (LinkedSites.window_entry (c := sites) (a := f.act) (reach := st.reach) (s := m.store)
     h.linked index chosen lookup kept ran).2
 
 end LinkedStatement

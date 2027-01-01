@@ -528,7 +528,7 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
 #guard loopEdges "continue" == some [
   [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
-/-- An atomic statement gives no control, so its body is left unread. The
+/-- A guarded atomic statement gives no control, so its body is left unread. The
 record holds the statement, its guard and its block [SHARE-2]. -/
 def atomicEdges : Option (Nat × List Bool) := do
   let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
@@ -537,6 +537,18 @@ def atomicEdges : Option (Nat × List Bool) := do
   let r ← recordBody b (← b.source.fn? "main")
   let ss := r.scope.d.stmts
   return (ss.length, (List.range ss.length).map fun i => (recordTargets ss i).isSome)
+
+/-- The unguarded form enters the block and completes it before the
+following return. The guard case below must still remain unread. -/
+def plainAtomicEdges : Option (List (List RecordTarget)) := do
+  let src := bundle ("fn main(c: Shared<u64>) -> result: unit pure waits {\n" ++
+    "  atomic v = &c {\n    set v^ = 1_u64;\n  }\n  return unit;\n}\n")
+  let b := builtOf given src
+  let r ← recordBody b (← b.source.fn? "main")
+  let ss := r.scope.d.stmts
+  [.stmt 0, .block [0], .stmt 1, .exit [0], .stmt 2].mapM (recordEdges ss)
+
+#guard plainAtomicEdges == some [[.block [0]], [.stmt 1], [.exit [0]], [.stmt 2], [.sink]]
 
 #guard atomicEdges == some (4, [false, false, true, true])
 

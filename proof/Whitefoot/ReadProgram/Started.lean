@@ -19,6 +19,8 @@ theorem Reader.startedFor_start {R : Reader} {src : SourceProgram} {env : Env}
 
 namespace ReadProgram
 
+local instance : DecidableEq Ty := Ty.decEq
+
 private theorem signatureNames {A B : Type} {xs : List A} {ys : List (String × B)}
     {read : A → Option (String × B)} (name : A → String)
     (keeps : ∀ x y, read x = some y → y.1 = name x) (ok : xs.mapM read = some ys) :
@@ -41,9 +43,11 @@ private theorem inputNames {b : Built} {o : Outer} {prm : RowParams} {I : Chapte
   refine signatureNames (fun f : Fn Ty RelClause => f.name) ?_ read
   intro f y hit
   split at hit
-  all_goals
+  · obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
-    obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    cases hit
+    rfl
+  · obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     cases hit
     rfl
 
@@ -190,7 +194,7 @@ theorem dispatch (read : readParallel g src = .ok r)
     (suppliedRow? S.code.code.definitions f.point = none ∧
       Code.rowAt S.code f.point f.act = Code.rowAt S.code.code.sites f.point f.act) ∨
     ∃ mark, LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
-      r.declarationIndex S f mark := by
+      r.declarationIndex S S.code.code f mark := by
   rcases S.code.code.rowAt_cases f.point f.act with site | ⟨name, row, found, _⟩
   · exact .inl site
   right
@@ -207,21 +211,19 @@ theorem dispatch (read : readParallel g src = .ok r)
     · rw [pt]; exact ⟨false, rfl, rfl⟩
   obtain ⟨first, atPoint, reserved⟩ := phase
   refine ⟨⟨fn, i, first, if first then S.code.code.definitions[i]?.bind creation else none⟩,
-    ?_, ?_, ?_, atPoint, ?_, link, name, row, found, decl⟩
+    ?_, ?_, ?_, atPoint, ?_, rfl, rfl, link, name, row, found, decl⟩
   · rw [nodes]; simp [linkedNodes, reserved]
   · rw [nodes]; simp [linkedNodes, reserved]
   · rw [nodes]
     change r.markAt S.code.code f.point = _
-    unfold markAt
-    rw [atPoint, Option.bind_some, found, Option.bind_some, decl]
-    rfl
+    simp [markAt, atPoint, found, decl]
   · rw [prog]; exact body
 
 theorem windowAt (library : R.library src = r.library formal)
     (prepared : R.codeFor src S.env.inputs = some S.code.code)
     {f caller : Frame SourcePt} {mark : SuppliedPoint Ty}
     (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
-      r.declarationIndex S f mark) (first : mark.entry = true)
+      r.declarationIndex S S.code.code f mark) (first : mark.entry = true)
     {app : Application} {sel : Specialization} {row : WindowRow}
     (index : (r.outer.apps.map Prod.fst)[mark.instanceIndex]? = some app)
     (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
