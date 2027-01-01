@@ -152,8 +152,8 @@ theorem enter_reads (described : info.describesInput enter = true) (binder : Bin
     ReadsHeld _ enter b (enter.valueReads info.endpoints) ∧
       VisitReads row alive derive enter enter (baseBatchState enter info) info nexts b out
         ((baseBatchState enter info).readsFor info.stated) := by
-  obtain ⟨available, endpoints, held, sources⟩ := visit_entering laws reads.counts H (constants_stand b) (constants_kept b)
-    (fun v hv cov => selecting_of (selects v hv cov) cov) uses ends binder
+  obtain ⟨available, endpoints, held, sources⟩ := visit_entering laws reads.counts H (constants_stand b)
+    (constants_kept b) (fun v hv cov => selecting_of (selects v hv cov) cov) uses ends binder
   refine ⟨endpoints, fun v hv cov => ?_, available, held, sources, cuts, tracked⟩
   exact summaryInputs_of
     { laws := laws, wf := H.wf, formed := H.formed, listed := H.stay, source := .inl rfl
