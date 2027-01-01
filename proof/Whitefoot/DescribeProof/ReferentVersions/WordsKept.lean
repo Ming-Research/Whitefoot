@@ -292,7 +292,7 @@ private theorem steps_kept {st : State (R.setting src)} {A : ArrivalAt (R.settin
     (saved : A.entry.root? (.binding id (entryName d.parameter)) = some (.ref base keys))
     (I : Isolated (R.setting src) body.row d ty c k e lead i t) :
     (∀ u, u <+: lead.map RowStep.part →
-      shapeAt (ownedAt A.store base) u = shapeAt (ownedAt A.entry base) u) ∧
+      FollowsProof.nodeAt (ownedAt A.store base) u = FollowsProof.nodeAt (ownedAt A.entry base) u) ∧
     ∀ j, Nonempty (SupportSite (R.cells src) A.entry id body base (base.below (lead.map RowStep.part)) j) →
       (ownedAt A.store base).bind (·.at? (lead.map RowStep.part ++ [j])) =
         ownedAt A.entry (base.below (lead.map RowStep.part ++ [j])) := by
@@ -302,7 +302,7 @@ private theorem steps_kept {st : State (R.setting src)} {A : ArrivalAt (R.settin
   · intro u pre
     have same := parents r d known base keys saved (base.below u) (ov_covers_below base u)
       (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj _).mpr pre⟩)
-    unfold shapeAt
+    unfold FollowsProof.nodeAt
     rw [← ownedAt_suffix, ← ownedAt_suffix]
     exact same
   · rintro j ⟨site⟩
@@ -409,7 +409,8 @@ theorem TypedWord.idle (h : DescribePremises w permits src env start received)
       have below : u <+: e.path.below := by
         rw [I.below]
         exact pre.trans (List.prefix_append _ _)
-      exact ((agree e (Or.inl fun _ _ _ _ => I.mem) I.param).2 base keys rfl u below ne).trans (shapes u pre)
+      exact shape_of_nodes (((agree e (Or.inl fun _ _ _ _ => I.mem) I.param).2 base keys rfl u below ne).trans
+        (shapes u pre))
     · intro j near
       let aux : RowEntry := ⟨.reads, ⟨d.parameter, (lead.map RowStep.part ++ [j]).map RowStep.field⟩⟩
       have auxPath : aux.path.below = lead.map RowStep.part ++ [j] := by
@@ -423,7 +424,7 @@ theorem TypedWord.idle (h : DescribePremises w permits src env start received)
     obtain ⟨shapes, words⟩ := steps_kept second physicalB known saved I
     have content : ownedAt B.store base = some x := actual
     rw [entries, content] at shapes words
-    exact ⟨shapes, words⟩
+    exact ⟨fun u pre => shape_of_nodes (shapes u pre), words⟩
 
 end Run
 

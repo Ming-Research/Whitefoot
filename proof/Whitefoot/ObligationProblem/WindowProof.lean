@@ -1158,7 +1158,7 @@ theorem steady_same (laws : StateLaws σ) {s : SStep} {P : SPath} {a : Option Ow
     obtain ⟨he, k, rfl⟩ := stepPart_lies h
     have hk := Writes.keeps_of_setAt laws ty hne hw
     have h5 : σ.slot ty o (sub x) = σ.slot ty m (sub x) :=
-      (hk.layout (.slot (sub x)) fun d hd => apart_extend [k] (laws.slots_beside ty el o none (sub x) he d hd)).2
+      (hk.layout (.slot (sub x)) fun d hd => apart_extend [k] (laws.wild_slots_beside ty el o none (sub x) he d hd)).2
     simp only [obsStep, ObservationStep.part, h5]
 
 /-- A change below the part such a path leads to leaves what the path reaches. -/
@@ -1319,7 +1319,14 @@ theorem takes_touches (hval : ∀ x, val { names := [x] } = sub x ∧ val (ZBoun
       exact ⟨hs, el1, by simp only [stepTy, hf, Option.map_some], ih⟩
     | payload u f => cases ha
     | index x =>
-      obtain ⟨he, _⟩ := stepPart_lies h1
+      have he : σ.element ty = some el1 := by
+        obtain ⟨a', _, h4⟩ := Option.bind_eq_some_iff.1 h1
+        simp only [ObservationStep.part] at h4
+        split at h4
+        · next he _ =>
+          cases h4
+          exact he
+        · cases h4
       show Touches σ L ty (ZoneStep.sem val (.exactly { names := [x] }) :: ((prefixSteps P).map (·.sem val) ++ S)) w
         (pv :: (p ++ q))
       simp only [ZoneStep.exactly, ZoneStep.sem, Touches]
