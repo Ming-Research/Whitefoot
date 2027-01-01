@@ -507,13 +507,52 @@ private theorem sparseStartFormed {es : List Place}
 
 private def sparseSetting := ({ ChapterSettingCases.input with inv := Inventory.of [] } : ChapterInput).chapterSetting
 
+private def sparseSig : EntrySig sparseSetting :=
+  let ty := MT.ref (.one viewTy)
+  { fn := "main", params := [("view", ty, true)], ranges := [("view", .run)]
+    ctx := { params := [("view", ty)] }
+    contract := { params := ["view"], result := "result", requires := [], ensures := [] } }
+
+private def sparseArrival (es : List Place) : ArrivalAt sparseSetting :=
+  let point : SourcePt := { fn := "main", pos := [] }
+  arrivalRead sparseSetting ValidityDigest.ofTrace referentBinding none []
+    { point, act := (sparseStart es).act, origin := [] } (Machine.startAt point [] (sparseStart es))
+
+private theorem sparseMeets {es : List Place}
+    (capture : captureTyped sparseSetting (MT.owned viewTy) (some .run)
+      (callerStore es) localMap (sparseArg es) = true) :
+    EntryMeets sparseSetting sparseSig (sparseArrival es) ∧
+      WritesNoFrozen sparseSetting sparseSig (sparseArrival es) := by
+  have parts : comparisonParts sparseSetting sparseSig (sparseArrival es).entry
+      (entryFrame sparseSetting sparseSig (sparseArrival es)).roots = some [] := by rfl
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  · intro x ty isRef param
+    obtain ⟨rfl, rfl, rfl⟩ : x = "view" ∧ ty = MT.ref (.one viewTy) ∧ isRef = true := by
+      simpa only [sparseSig, List.mem_singleton, Prod.mk.injEq] using param
+    refine ⟨Place.binding (sparseStart es).act "view", sparseArg es, rfl, rfl, rfl,
+      fun bad => by cases bad, fun _ => ⟨rfl, localMap, MT.owned viewTy, rfl, rfl, capture⟩⟩
+  · unfold comparedApart
+    rw [parts]
+    rfl
+  · intro s mem
+    cases mem
+  · intro x c mem
+    change (x, c, PlaceKind.requirement) ∈ [] at mem
+    cases mem
+  · intro ps eq
+    have empty := Option.some.inj (eq.symm.trans parts)
+    subst ps
+    intro p mem
+    cases mem
+
 -- The typed start and both argument bindings pass their checks,
 -- even though the selection length cannot be represented in a word.
 private theorem sparseStartUncounted : ∃ es : List Place,
     StartFormed tc (some viewBody) (sparseStart es) ∧
-    Receives [("view", viewTy, true)] (sparseStart es).args ∧
+    Receives sparseSig.params (sparseStart es).args ∧
     referencesFormed [viewBody] (fun _ _ => some true) (sparseStart es).args = true ∧
-    captureTyped sparseSetting (MT.owned viewTy) (some .run) (callerStore es) localMap (sparseArg es) = true ∧
+    EntryMeets sparseSetting sparseSig (sparseArrival es) ∧
+    WritesNoFrozen sparseSetting sparseSig (sparseArrival es) ∧
     EntryArguments tc (callerStore es) (callerRoots es) viewBody
       (sparseStart es).act (sparseStart es).args ∧ ¬ (sparseArg es).counted := by
   obtain ⟨es, size, ok, apart, reads⟩ := sparseSlots (2 ^ 64)
@@ -543,7 +582,8 @@ private theorem sparseStartUncounted : ∃ es : List Place,
     intro x t param v mem
     obtain ⟨rfl, rfl⟩ : x = "view" ∧ t = viewTy := by simpa [viewBody] using param
     exact ⟨rfl, sparseBinding mem⟩
-  refine ⟨es, sparseStartFormed ok, ⟨rfl, rfl⟩, rfl, capture,
+  obtain ⟨met, writes⟩ := sparseMeets capture
+  refine ⟨es, sparseStartFormed ok, ⟨rfl, rfl⟩, rfl, met, writes,
     ⟨rfl, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩,
     Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
   · simp [entriesPaired, viewBody, sparseStart, Held.sameRef, sparseArg, Held.targets]
