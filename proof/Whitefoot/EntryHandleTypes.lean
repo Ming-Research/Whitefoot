@@ -719,7 +719,7 @@ theorem StartTyped.declared_range {tc : TypeCells T} [DecidableEq T] {b : Body T
   obtain ⟨z, found, selected⟩ := (typed.declared_selection param arg).1
   change some (Sel.elems base es) = some z at found
   obtain rfl := Option.some.inj found
-  simp only [argSelection, RowEdit.selectionPlaced, Bool.or_false] at selected
+  simp only [argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
   rcases Bool.or_eq_true_iff.mp selected with direct | readonly
   · exact direct
   · exact (Bool.and_eq_true_iff.mp readonly).2
