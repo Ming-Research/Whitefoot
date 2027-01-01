@@ -17,6 +17,7 @@ structure ArmSelection where
   node : Nat
   variant : Nat
   target : Loc Ty
+  binders : List String
   ended : Option (Nat × Nat) := none
   deriving DecidableEq
 
@@ -32,6 +33,19 @@ theorem ArmSelection.ended_by (a : ArmSelection) (c : Ctx Ty) (i : Nat)
   by_cases hit : ∃ w ∈ ws, overlapsLoc c.tc c.proves a.target w.2 = true
   · simp [after, live, List.any_eq_true, hit]
   · simp [after, live, List.any_eq_true, hit]
+
+/-- Each loss of a live fact comes from an actual overlapping group of
+the same event, including callee effects after substitution. -/
+theorem ArmSelection.ended_group (a : ArmSelection) (prog : OwnProgram Ty)
+    (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) (i : Nat)
+    {ws : List (ReadBodies.WriteAccess × Loc Ty)}
+    (read : ReadBodies.eventWrites prog c st e = some ws) (live : a.ended = none)
+    (ended : (a.after c i ws).ended = some (c.node, i)) :
+    ∃ g ∈ ReadBodies.writeGroups prog c st e, ∃ loc ∈ g.2,
+      overlapsLoc c.tc c.proves a.target loc = true := by
+  obtain ⟨⟨access, loc⟩, member, hit⟩ := (a.ended_by c i ws live).mp ended
+  obtain ⟨g, group, _, here⟩ := (ReadBodies.eventWrites_iff read access loc).mp member
+  exact ⟨g, group, loc, here, hit⟩
 
 /-- Inspect only steps in the spelling. Resolving the prefix first would
 mistake a step inherited from an arm binder for a new selection. -/
@@ -49,7 +63,7 @@ def PayloadWrite.rejection (w : PayloadWrite) : OwnRejection :=
   ⟨"REF-1", w.useAt.1, "an overlapping write ended the arm fact before this payload selection"⟩
 
 /-- A substituted effect is a write, not a selection written by the caller. -/
-private def writtenUses (e : Ev Ty) : List (RPlace Ty) :=
+def writtenUses (e : Ev Ty) : List (RPlace Ty) :=
   match e with
   | .call f args _ dests tail => (Ev.call f args [] dests tail).places
   | .update p f args _ => (Ev.update p f args []).places
@@ -76,15 +90,17 @@ def FunctionInput.payloadWrites {ps : Points} (a : FunctionInput ps) :
       for arm in arms do
         if let some atWrite := arm.ended then
           if (writtenUses e).any (arm.selectedAgain st) then
-            found := found ++ [⟨arm.node, atWrite, (j, i)⟩]
+            found := found ++ [PayloadWrite.mk arm.node atWrite (j, i)]
       if !arms.isEmpty then
         let ws ← ReadBodies.eventWrites ps.bodies.prog c st e
         arms := arms.map (·.after c i ws)
-      if let .selectRef p v _ := e then
+      if let .scopeExit scopes := e then
+        arms := arms.filter fun arm => !arm.binders.any scopes.flatten.contains
+      if let .selectRef p v bs := e then
         let locs := resolve st p
         arms := arms.filter fun arm => !locs.contains arm.target
         if let [.path q] := locs then
-          arms := ⟨j, v, .path q, none⟩ :: arms
+          arms := ⟨j, v, .path q, bs.map Prod.fst, none⟩ :: arms
     outs := outs.push arms
   return found
 

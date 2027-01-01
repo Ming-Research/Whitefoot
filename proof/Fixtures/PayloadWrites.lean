@@ -8,7 +8,7 @@ private def payload := include_str "../../research/investigations/kept-place-fac
 
 local instance : DecidableEq Ty := Ty.decEq
 
-private def reselected (text expectedLine : String) (cascade : Option String) : IO Unit := do
+private def reselected (text written expectedLine : String) (cascade : Option String) : IO Unit := do
   let src := processBundle text
   let b := builtOf given src
   let o := outerOf b
@@ -30,8 +30,6 @@ private def reselected (text expectedLine : String) (cascade : Option String) : 
   let expected := match cascade with
     | some useLine => [("REF-1", some expectedLine), ("REF-2", some useLine)]
     | none => []
-  let written := if cascade.isSome then "set b.side.Held.cells[0_u64].left = 9_u64;"
-                 else "set inner^ = 41_u64;"
   let states := refused src
   let unread := unreadSource given src ++ b.unread o (selectedOf b)
   unless issues == expected && histories.flatten == [("REF-1", some written, some expectedLine)] &&
@@ -58,14 +56,19 @@ private def saved (text : String) : IO Unit := do
   unless r.unread.isEmpty && issues.isEmpty && states.isEmpty do
     throw (IO.userError s!"3d: {reprStr (r.unread.map (·.form))} {reprStr issues} {states}")
 
-#eval reselected payload "let last = &b.side.Held.cells[2_u64];" (some "set last^.right = 4_u64;")
+#eval reselected payload "set b.side.Held.cells[0_u64].left = 9_u64;"
+  "let last = &b.side.Held.cells[2_u64];" (some "set last^.right = 4_u64;")
 #eval saved (payload.replace "&b.side.Held.cells[2_u64]" "&p^[2_u64]")
 
 -- Writing through the selected binder leaves the binder usable, but
 -- does not authorize selecting the same payload again from the root.
 private def overwritten := include_str "../../tests/conformance/cases/ref1-neg-body-payload-field-written.wf"
 
-#eval reselected overwritten "let direct = cell^.Some.value;" none
+#eval reselected overwritten "set inner^ = 41_u64;" "let direct = cell^.Some.value;" none
 #eval saved (overwritten.replace "let direct = cell^.Some.value;" "let direct = inner^;")
+
+#eval reselected (include_str "../../tests/conformance/cases/ref1-neg-reselect-after-joined-write.wf")
+  "set x^[0_u64].left = 9_u64;" "let last = &b.side.Held.cells[2_u64];" (some "set last^.right = 4_u64;")
+#eval saved (include_str "../../tests/conformance/cases/ref1-pos-reuse-after-joined-write.wf")
 
 end Kernel.ReadProgram.Fixtures.PayloadWrites
