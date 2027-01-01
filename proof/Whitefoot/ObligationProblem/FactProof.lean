@@ -114,7 +114,8 @@ theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
     (h : relTr E C (.isV (.name x) false vn) = .ok r)
     (hd : ∀ t, E.st.tyOf x = some t → (defaultHeld σ t).isSome = true) :
     ∃ b, evalRel σ.toRelSetting f (.isV (.name x) false vn) = some b := by
-  unfold relTr at h
+  rw [relTr_isV rfl] at h
+  unfold readIsV at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   have hl : C.bound.lookup x = none := by rw [hb]; rfl
   simp only [termTr, hl] at hy
@@ -360,6 +361,222 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
     · rw [hcan]
       exact hh
   · cases hm
+
+/-! ## Values rows computed -/
+
+/-- The operands of a computed row are values of the state. -/
+theorem Base.row_vals (B : Base E v entry now hist) {name r : String} {args : List String} {ty : σ.Ty}
+    (hn : (⟨name, .val (.row r args), ty⟩ : SNode σ) ∈ E.st.nodes) : ∀ a ∈ args, E.st.isVal a = true := by
+  have hw := B.wf
+  simp only [State.WellFormed, Bool.and_eq_true] at hw
+  have hk := hw.2.1.1.1
+  unfold State.nodeKinds at hk
+  have h := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 _ hn
+  exact List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1
+
+/-- A row's value is what the row gives of its operands' values. -/
+theorem Base.row_applied (B : Base E v entry now hist) {name r : String} {args : List String} {ty : σ.Ty}
+    (hn : (⟨name, .val (.row r args), ty⟩ : SNode σ) ∈ E.st.nodes) {w : Owned}
+    (hw : contentValue (evalAll σ v E.st) name = some w) :
+    ∃ ws, args.mapM (operandValue σ (evalAll σ v E.st) E.st.tyOf) = some ws ∧ σ.apply r ws = some w := by
+  have h4 := Growing.val_content B.wf hn (sv := .row r args) rfl (Growing.contentValue_some hw)
+  obtain ⟨w', h5, h6⟩ := rel_map_some
+    (show ((args.mapM (operandValue σ (evalAll σ v E.st) E.st.tyOf)).bind (σ.apply r)).map Held.owned = some (.owned w)
+      from h4)
+  cases h6
+  exact rel_bind_some h5
+
+/-- A term has an owned value, and reads it at its type. -/
+def ReadsAs (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w : Owned) : Prop :=
+  evalVal σ.toRelSetting f t = some (Val.ofOwned w) ∧ ReadTyped σ f t w
+
+/-- Terms that read the operands' values, as the operands of a row. -/
+theorem operands_value {f : RelFrame σ.toRelSetting} (g : String → Term) : ∀ (args : List String) (ws : List Owned),
+    ws.length = args.length →
+    (∀ p ∈ args.zip ws, ReadsAs σ f (g p.1) p.2) →
+    evalVals σ.toRelSetting f (args.foldr (fun a acc => Terms.cons (g a) acc) .nil) = some (ws.map Val.ofOwned) ∧
+      ∀ p ∈ (args.foldr (fun a acc => Terms.cons (g a) acc) .nil).toList.zip ws, ReadTyped σ f p.1 p.2
+  | [], [], _, _ => ⟨by simp only [List.foldr_nil, evalVals, List.map_nil], fun _ m => by cases m⟩
+  | [], _ :: _, h, _ => by cases h
+  | _ :: _, [], h, _ => by cases h
+  | a :: args, w :: ws, hl, h => by
+    obtain ⟨h1, h2⟩ := h (a, w) (by rw [List.zip_cons_cons]; exact List.mem_cons_self)
+    obtain ⟨h3, h4⟩ := operands_value g args ws (Nat.succ.inj hl) fun p hp =>
+      h p (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ hp)
+    refine ⟨by simp only [List.foldr_cons, evalVals, h1, h3, List.map_cons], fun p m => ?_⟩
+    have m : p ∈ (g a, w) :: (args.foldr (fun a acc => Terms.cons (g a) acc) .nil).toList.zip ws := m
+    rcases List.mem_cons.1 m with rfl | m
+    · exact h2
+    · exact h4 p m
+
+/-- A term over the operands of the rows that computed a value has that value, and
+reads it at its type. -/
+theorem Base.operandTerm_value (B : Base E v entry now hist)
+    (hT : ∀ x a b, (frameOf σ E.st (evalAll σ v E.st) entry now hist).tyOf x = some a →
+      E.typeName { needs := true } x = some b → a = b) : ∀ (k : Nat) (x : String) (w : Owned),
+    E.st.isVal x = true → operandValue σ (evalAll σ v E.st) E.st.tyOf x = some w →
+    ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.operandTerm k x) w
+  | 0, x, w, hx, hw =>
+    ⟨termOf_value B.wf v entry now hist hx (operandValue_some hw).1, termOf_typed B.wf v entry now hist hx hw⟩
+  | k + 1, x, w, hx, hw => by
+    have base : ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist) (E.st.termOf x) w :=
+      ⟨termOf_value B.wf v entry now hist hx (operandValue_some hw).1, termOf_typed B.wf v entry now hist hx hw⟩
+    obtain ⟨hc, tx, htx, htw⟩ := operandValue_some hw
+    have hcan : E.st.canon x = x := Growing.canon_of_has B.wf (has_of_isVal hx)
+    -- a term with the value is read at the value's type where it has that type
+    have close : ∀ t : Term,
+        evalVal σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) t = some (Val.ofOwned w) →
+        ReadsAs σ (frameOf σ E.st (evalAll σ v E.st) entry now hist)
+          (if (typeOf σ.toRelSetting (E.typeName { needs := true }) t).any fun ty =>
+            (E.st.tyOf x).any (σ.sameTy ty) then t else E.st.termOf x) w := by
+      intro t ht
+      split
+      · next hty =>
+        refine ⟨ht, tx, htw, Or.inl ?_⟩
+        obtain ⟨ty, h1, h2⟩ := (Option.any_eq_true _ _).1 hty
+        rw [htx] at h2
+        have h3 : ty = tx := B.laws.same_ty _ _ h2
+        subst h3
+        exact val_ty hT t ty _ h1 ht
+      · exact base
+    unfold Env.operandTerm
+    rw [hcan]
+    refine close _ ?_
+    split
+    · next nm n b ty hnode =>
+      obtain ⟨hm, rfl⟩ := node?_mem hnode
+      have h1 := Growing.val_content B.wf hm (sv := .lit (.float n b)) rfl (Growing.contentValue_some hc)
+      have h2 : Held.owned (.float n b) = .owned w := Option.some.inj h1
+      cases h2
+      simp only [evalVal, Val.ofOwned]
+    · next nm r args ty hnode =>
+      obtain ⟨hm, rfl⟩ := node?_mem hnode
+      split
+      · next q tys hkey =>
+        obtain ⟨ws, h1, h2⟩ := B.row_applied hm hc
+        obtain ⟨h3, h4⟩ := operandValues_some args ws h1
+        have hvals := B.row_vals hm
+        obtain ⟨h5, h6⟩ := operands_value (f := frameOf σ E.st (evalAll σ v E.st) entry now hist)
+          (E.operandTerm k) args ws (mapM_length h3) fun p hp =>
+            B.operandTerm_value hT k p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
+        exact B.laws.row_value r q tys ws w _ _ hkey h2 h5 h6
+      · exact base.1
+    · exact base.1
+
+theorem valFits_of_typed (laws : StateLaws σ) {w : Owned} {ty : σ.Ty} (h : σ.typed w ty = true)
+    (hk : ((σ.range ty).isSome || (σ.floatOf ty).isSome || (σ.variants ty).isSome) = true) :
+    valFits σ ty (Val.ofOwned w) = true := by
+  cases hr : σ.range ty with
+  | some e =>
+    obtain ⟨b, s, z, rfl, _, _⟩ := laws.ranges w ty e.1 e.2 h hr
+    simp [valFits, hr, Val.ofOwned]
+  | none =>
+    cases hf : σ.floatOf ty with
+    | some n =>
+      obtain ⟨b, rfl⟩ := laws.float_values w ty n h hf
+      simp [valFits, hr, hf, Val.ofOwned]
+    | none =>
+      cases hv : σ.variants ty with
+      | none => simp [hr, hf, hv] at hk
+      | some vs =>
+        obtain ⟨hp, t, ps, rfl, _⟩ := laws.variants w ty vs h hv
+        simp [valFits, hr, hf, Val.ofOwned, Owned.tag?]
+
+theorem valLeaf_ofOwned (w : Owned) : valLeaf (Val.ofOwned w) = intLeaf w := by cases w <;> rfl
+
+theorem valTag_ofOwned (w : Owned) : valTag (Val.ofOwned w) = w.tag?.getD 0 := by cases w <;> rfl
+
+/-- What a problem says of a value that a row computed holds. -/
+theorem Base.row_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}
+    (hn : n ∈ E.st.nodes) {ls : List Lit} (h : rowTr E n = .ok ls) : ∀ l ∈ ls, l.holds J := by
+  have R := B.reading hJ (c := []) rfl true
+  obtain ⟨name, kind, ty⟩ := n
+  unfold rowTr at h
+  dsimp only at h
+  split at h
+  case h_2 =>
+    cases h
+    intro l hl
+    cases hl
+  next r args =>
+  split at h
+  case h_2 =>
+    cases h
+    intro l hl
+    cases hl
+  next q tys hkey =>
+  split at h
+  case isFalse =>
+    cases h
+    intro l hl
+    cases hl
+  obtain ⟨x, hx, h⟩ := bind_ok h
+  obtain ⟨a, ha, h⟩ := bind_ok h
+  obtain ⟨given, hgiven, h⟩ := bind_ok h
+  obtain ⟨o, ho, h⟩ := bind_ok h
+  obtain ⟨p, hp, h⟩ := bind_ok h
+  obtain ⟨same, hsame, h⟩ := bind_ok h
+  split at h
+  case isFalse => cases h
+  next hty =>
+  rw [Bool.and_eq_true] at hty
+  have hat : a.ty = ty := B.laws.same_ty _ _ hty.1
+  cases pure_ok h
+  intro l hl
+  obtain ⟨l0, hl0, rfl⟩ := List.mem_map.1 hl
+  rw [holds_under]
+  intro hh
+  have htyped : E.typed.contains name = true →
+      ∃ w, contentValue (evalAll σ v E.st) name = some w ∧ σ.typed w ty = true := fun ht =>
+    B.typed name (by simpa using ht) _ (node?_of_mem B.names hn) ⟨_, rfl⟩
+  have hcontent : ∃ w, contentValue (evalAll σ v E.st) name = some w := by
+    cases ht : E.typed.contains name with
+    | true =>
+      obtain ⟨w, hw, _⟩ := htyped ht
+      exact ⟨w, hw⟩
+    | false =>
+      rw [ht] at hgiven
+      obtain ⟨e, he, rfl⟩ := map_ok (show (E.exAt name).map (fun e => [exists_ e]) = .ok given from hgiven)
+      have h1 := holds_exists.1 (hh _ (List.mem_append_left _ (List.mem_singleton.2 rfl)))
+      rw [B.ex_val hJ he] at h1
+      cases hc : contentValue (evalAll σ v E.st) name with
+      | some w => exact ⟨w, rfl⟩
+      | none => simp [hc] at h1
+  obtain ⟨w, hw⟩ := hcontent
+  obtain ⟨ws, h1, h2⟩ := B.row_applied hn hw
+  obtain ⟨h3, h4⟩ := operandValues_some args ws h1
+  have hvals := B.row_vals hn
+  obtain ⟨h5, h6⟩ := operands_value (f := frameOf σ E.st (evalAll σ v E.st) entry now hist)
+    (E.operandTerm (E.rowDepth - 1)) args ws (mapM_length h3) fun p hp =>
+      B.operandTerm_value R.agree _ p.1 p.2 (hvals p.1 (List.of_mem_zip hp).1) (h4 p hp)
+  have hu := B.laws.row_value r q tys ws w _ _ hkey h2 h5 h6
+  have D := rowResult_den R ha (rowOperands_den B.laws R _ x hx fun l hl => hh l (List.mem_append_right _ hl))
+  have S := B.named_sub hJ hn (Growing.contentValue_some hw) ho
+  rcases List.mem_cons.1 hl0 with rfl | hl0
+  · refine eq_holds ?_
+    rw [Der.Affine.eval_var, Der.Affine.eval_var]
+    split at hsame
+    · obtain ⟨b, hb, hsame⟩ := bind_ok hsame
+      obtain ⟨c, hc, hsame⟩ := bind_ok hsame
+      cases pure_ok hsame
+      have h7 := S []
+      rw [List.append_nil] at h7
+      rw [R.toReading.read hb, h7, D.read R.toReading hc hu, valLeaf_ofOwned]
+      rfl
+    · obtain ⟨b, hb, hsame⟩ := bind_ok hsame
+      obtain ⟨c, hc, hsame⟩ := bind_ok hsame
+      cases pure_ok hsame
+      rw [R.toReading.tag hb S, D.tag R.toReading hc hu, valTag_ofOwned]
+  · split at hl0
+    · next ht =>
+      obtain ⟨w', h7, h8⟩ := htyped ht
+      rw [hw] at h7
+      cases h7
+      rw [List.mem_singleton.1 hl0]
+      refine (D.present R.toReading hp).2 ⟨_, hu, ?_⟩
+      rw [hat]
+      exact valFits_of_typed B.laws h8 (hat ▸ hty.2)
+    · cases hl0
 
 /-- The tag read of a node with a value. -/
 theorem Base.tag_val (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {n : SNode σ}

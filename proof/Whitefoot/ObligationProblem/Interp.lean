@@ -340,6 +340,10 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
   | .part x k => partMem E (E.mem v M) x k
   | .alt x i => altMem E (E.mem v M) (wholeMem E v M) x i
   | .taken x => wholeMem E v M (.taken x)
+  | .app i =>
+    match E.doms[i]? with
+    | some d => rowMem E.labels d
+    | none => fun _ => 0
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with

@@ -230,6 +230,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   row_cmp := ChapterInput.rowCmp I L
   row_truth := ChapterInput.rowTruth I L
   row_query := ChapterInput.rowQuery I L
+  row_value := ChapterInput.rowValue I L
+  float_values := ChapterInput.floatValues
   truth_variants := ChapterInput.truth_variants L
   row_facts_names := ChapterInput.rowFactsNames I L
   measure_facts_names := chapterMeasureFactsNames I L

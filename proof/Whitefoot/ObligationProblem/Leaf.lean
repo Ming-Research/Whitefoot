@@ -47,9 +47,10 @@ def partStep (L : Labels) : PathVal → Option ObservationStep
     | some (.payload v f) => some (.payload v f)
     | _ => none
 
-/-- The integer an owned value is, or 0. -/
+/-- The integer an owned value is, the bits of a float, or 0. -/
 def intLeaf : Owned → Int
   | .int _ _ z => z
+  | .float _ b => b
   | _ => 0
 
 /-- The integer a measure, a tag or a question gives at the end of a path, or

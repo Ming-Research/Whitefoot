@@ -832,6 +832,10 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
     intro d k h zs
     rw [U.dom]
     simp only [Env.interp, Env.domHolds, dom_ok B.laws h]
+  app := by
+    intro d i k h hk
+    rw [ver_mem U.toBelow hk]
+    simp only [verMem, dom_ok B.laws h]
 
 /-! ## Versions -/
 

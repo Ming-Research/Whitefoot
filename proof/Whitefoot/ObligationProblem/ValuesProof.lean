@@ -69,6 +69,7 @@ theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal 
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
@@ -232,8 +233,11 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
           exact B.typed_facts hJ ho l hl
       · exact B.left_facts hJ l hl
     · obtain ⟨n, hn, hl⟩ := List.mem_flatMap.1 hl
-      obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-      exact B.node_facts hJ (reached_mem hn) ho l hl
+      rcases List.mem_append.1 hl with hl | hl
+      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+        exact B.node_facts hJ (reached_mem hn) ho l hl
+      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+        exact B.row_facts hJ (reached_mem hn) ho l hl
 
 /-- What the types of the parts a clause reads state holds. -/
 theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}

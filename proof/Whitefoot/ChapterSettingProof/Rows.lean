@@ -50,6 +50,15 @@ def ChapterRowQuery : Prop := ChapterLaw fun σ =>
     (∀ p ∈ args.toList.zip ws, ReadTyped σ f p.1 p.2) →
     ∃ t, evalRel σ.toRelSetting f (.bare (.row r [] args)) = some t ∧ z = Owned.bool t
 
+/-- A relation over a row reads the value the state's row of that name gives of
+the same operands, each at the type of its value (`ReadTyped`) [OP-17]. -/
+def ChapterRowValue : Prop := ChapterLaw fun σ =>
+  ∀ (r q : String) (tys : List String) (ws : List Owned) (z : Owned) (args : Terms) (f : RelFrame σ.toRelSetting),
+    σ.rowKey r = some (q, tys) → σ.apply r ws = some z →
+    evalVals σ.toRelSetting f args = some (ws.map Val.ofOwned) →
+    (∀ p ∈ args.toList.zip ws, ReadTyped σ f p.1 p.2) →
+    evalVal σ.toRelSetting f (.row q tys args) = some (Val.ofOwned z)
+
 /-- A row's facts name only its operands and its result. -/
 def ChapterRowFactsNames : Prop := ChapterLaw fun σ =>
   ∀ (r : String) (args : List Term) (res : Term), ∀ rel ∈ σ.rowFacts r args res,
@@ -151,6 +160,70 @@ theorem rowQuery : ChapterRowQuery := by
   rw [show ([] : List MT).mapM MT.ownedTy? = some [] from rfl]
   cases read : List.mapM (m := Option) MT.ownedTy? ats <;>
     show _ = Option.bind (List.mapM (m := Option) MT.ownedTy? ats) _ <;> rw [read] <;> rfl
+
+private theorem named_types : ∀ (tys : List String) (ts : List Ty), tys.mapM numTyNamed? = some ts →
+    tys.mapM (fun s => (numTyNamed? s).map MT.owned) = some (ts.map MT.owned) ∧
+      List.mapM (m := Option) MT.ownedTy? (ts.map MT.owned) = some ts
+  | [], ts, h => by
+    cases (Option.some.inj h)
+    exact ⟨rfl, rfl⟩
+  | s :: tys, ts, h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨t, ht, h⟩ := rel_bind_some h
+    obtain ⟨ts', hts, h⟩ := rel_bind_some h
+    cases (Option.some.inj h)
+    obtain ⟨h1, h2⟩ := named_types tys ts' hts
+    constructor
+    · rw [List.mapM_cons, ht, h1]
+      rfl
+    · rw [List.map_cons, List.mapM_cons, h2]
+      rfl
+
+theorem rowValue : ChapterRowValue := by
+  intro I _ r q tys ws z args f key app vals typed
+  have key : rowKeyParts r = (q, tys) := Option.some.inj key
+  have app : (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption = some z := app
+  rw [key] at app
+  obtain ⟨o, ts, spelled, hts, ap⟩ := TableRows.tableOperation_at app
+  obtain ⟨ats, us, hats, hus, len, hws⟩ :=
+    TableRows.operands_read (σ := I.chapterSetting) (own := MT.ownedTy?) (reads_back f) args ws vals typed
+  obtain ⟨named, back⟩ := named_types tys ts hts
+  have named : tys.mapM I.chapterSetting.toRelSetting.named = some (ts.map MT.owned) := named
+  have hus : List.mapM (m := Option) MT.ownedTy? ats = some us := hus
+  simp only [evalVal, named, hats, vals]
+  show (match List.mapM (m := Option) MT.ownedTy? (ts.map MT.owned), List.mapM (m := Option) MT.ownedTy? ats with
+    | some ts, some us => opRowValue q ts us (ws.map Val.ofOwned)
+    | _, _ => none) = _
+  rw [back, hus]
+  exact TableRows.value_row spelled ap len hws
+
+/-- A value of a float type is a float of its width [TYPE-12]. -/
+theorem floatValues (w : Owned) (ty : I.chapterSetting.Ty) (n : Nat) (typed : I.chapterSetting.typed w ty = true)
+    (width : I.chapterSetting.floatOf ty = some n) : ∃ b, w = .float n b := by
+  obtain ⟨t, rfl⟩ := owned_type (I := I) (ty := ty) typed
+  have shape : t = .float n := by
+    cases t with
+    | float m =>
+      cases (Option.some.inj width)
+      rfl
+    | _ => cases width
+  subst shape
+  have h : I.typed w (.owned (.float n)) = true := typed
+  cases w with
+  | float m b =>
+    have fit : (Ty.float n == Ty.float m && (FloatFmt.ofWidth? m).any fun f => isFloatValue f b) = true :=
+      proper_of_typed h
+    have same : (n == m) = true := (Bool.and_eq_true_iff.mp fit).1
+    exact ⟨b, by rw [beq_iff_eq.1 same]⟩
+  | int b s z => cases int_type h
+  | handle _ =>
+    have bad : ((rowOf I.inv (.float n)).release == .handle) = true := h
+    have release : (rowOf I.inv (.float n)).release = .no := by
+      unfold rowOf
+      split <;> first | contradiction | rfl
+    rw [release] at bad
+    cases bad
+  | _ => exact (Bool.false_ne_true h).elim
 
 theorem rowFactsNames : ChapterRowFactsNames := fun _ _ => TableRows.exact_names
 

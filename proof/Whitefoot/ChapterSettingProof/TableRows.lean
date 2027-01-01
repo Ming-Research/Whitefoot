@@ -60,6 +60,52 @@ theorem int2_row {o : Op} {row : ScalarRow} (rows : o.rows = [row]) {read : row.
   obtain ⟨d, hd, hz⟩ := eval_some h
   exact ⟨d, (int2?_some (t := (read d).1) (x := (read d).2.1) (y := (read d).2.2) (decode ws d hd)).1, hz⟩
 
+/-- Where the table gives a value, it is its family's at the written types. -/
+theorem tableOperation_at {q : String} {tys : List String} {ws : List Owned} {z : Owned}
+    (h : (tableOperation q tys ws).toOption = some z) :
+    ∃ o ts, OpFamily.ofSpelling? q = some (.op o) ∧ tys.mapM numTyNamed? = some ts ∧ o.apply ts ws = some z := by
+  unfold tableOperation at h
+  split at h
+  · rename_i o spelled
+    split at h
+    · cases h
+    · rename_i ts named
+      refine ⟨o, ts, spelled, named, ?_⟩
+      cases applied : o.apply ts ws with
+      | some v =>
+        rw [applied] at h
+        cases h
+        rfl
+      | none =>
+        rw [applied] at h
+        cases domain : o.domainAt ts ws with
+        | none =>
+          rw [domain] at h
+          cases h
+        | some b =>
+          rw [domain] at h
+          cases b <;> cases h
+  · cases h
+  · cases h
+
+/-- A relation's row at operands read at their values' types gives the table's
+value. -/
+theorem value_row {q : String} {o : Op} {ts us : List Ty} {ws : List Owned} {z : Owned}
+    (spelled : OpFamily.ofSpelling? q = some (.op o)) (ap : o.apply ts ws = some z) (len : us.length = ws.length)
+    (hws : (us.zip (ws.map Val.ofOwned)).mapM (fun (p : Ty × Val) => valAt p.1 p.2) = some ws) :
+    opRowValue q ts us (ws.map Val.ofOwned) = some (Val.ofOwned z) := by
+  unfold opRowValue
+  rw [spelled]
+  dsimp only
+  rw [ite_eq_left (by simp [len])]
+  split
+  · rename_i os hos
+    have same : os = ws := Option.some.inj (hos.symm.trans hws)
+    rw [same, ap]
+    rfl
+  · rename_i none_
+    cases none_.symm.trans hws
+
 /-! ## Comparisons -/
 
 theorem int_or_other (w : Owned) : (∃ b s z, w = .int b s z) ∨ Val.ofOwned w = .other w := by
