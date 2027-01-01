@@ -29,10 +29,9 @@ theorem closeHandback {R : Reader} {src : SourceProgram} {env : Env} {start : En
     (chosen : specializationOf app.name app.types app.consts (R.library src).inventory = some sel)
     (name : sel.fn.name = "shared_close") (params : sel.fn.boundary.params = [param])
     (returned : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.ret rs))
-    {o : ObjId} {vs : List String} {state : (R.setting src).Ty} {H Z : Root → Prop}
-    (installed : m₀.store.get? (st₀.reached (Place.binding f₀.act param.name)) =
-      some (.owned (.handle o)))
-    (handle : ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, e.held = .owned (.handle o))
+    {vs : List String} {state : (R.setting src).Ty} {H Z : Root → Prop}
+    (handle : ∀ o, m₀.store.get? (st₀.reached (Place.binding f₀.act param.name)) =
+      some (.owned (.handle o)) → ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, e.held = .owned (.handle o))
     (apart : (st₀.reached (Place.binding f₀.act param.name)).overlaps
       (st₀.reached (resultPlace f₀.act)) = false)
     (binding : H (st₀.reached (Place.binding f₀.act param.name)).root)
@@ -48,12 +47,14 @@ theorem closeHandback {R : Reader} {src : SourceProgram} {env : Env} {start : En
       src' ≠ .strand s₀ → src' ≠ .host s₀ → SameOn Z u.store v.store)
     (counted : ∀ x : Machine SourcePt, Reaches (⟨c, start, formed⟩ : Started LinkedSites)
       env (startWith c start) x → HandlesCountedIn x)
-    (shared : ∀ x : Machine SourcePt, Reaches (⟨c, start, formed⟩ : Started LinkedSites)
+    (shared : ∀ o, m₀.store.get? (st₀.reached (Place.binding f₀.act param.name)) =
+      some (.owned (.handle o)) → ∀ x : Machine SourcePt, Reaches (⟨c, start, formed⟩ : Started LinkedSites)
       env (startWith c start) x → ∀ ob, x.obj? o = some ob → ob.kind = .shared)
     (variants : (R.setting src).variants ty = some vs)
     (tag : (packResults rs).tag? = some 1) (someIndex : indexIn "Some" vs = some 1)
     (field : (R.setting src).payloadField ty "Some" "value" = some (0, state)) :
-    ∃ n prior, HandedBack (R.setting src).toRelSetting (R.enteredWith src sig m₀ s₀ f₀)
+    ∃ o, m₀.store.get? (st₀.reached (Place.binding f₀.act param.name)) = some (.owned (.handle o)) ∧
+      ∃ n prior, HandedBack (R.setting src).toRelSetting (R.enteredWith src sig m₀ s₀ f₀)
       (m₀ :: before) (m :: later) (packResults rs) ty o n prior := by
   obtain ⟨a, b, earlier, fs, out, events, z, value, left, right, prior, turn, ran,
     init, found, scan, frame, rsEq, got, take⟩ :=
@@ -77,14 +78,14 @@ theorem closeHandback {R : Reader} {src : SourceProgram} {env : Env} {start : En
   obtain ⟨enter, resume⟩ := LinkedSites.close_rows (c := c)
     (Reader.execution_parts prepared).1 index chosen name params
   obtain ⟨_, _, _, _, _, stack, mode, reachEq, _⟩ := turn.closeQueue ran found
-  obtain ⟨closed, ob, get, hit, _, queue⟩ := turn.lastClose ran init apart found (resume f₀.act)
+  obtain ⟨o, ob, get, hit, _, queue⟩ := turn.lastClose ran init apart found (resume f₀.act)
     ex inv through h.runs.2.1 now changed root (by
       intro empty u v past src' l r step look
       exact keepResult u v past src' z fs (since.trans l) r step look stack mode empty)
   have sub := (List.suffix_cons b (a :: earlier)).trans right
   have kept := prior.sameOn sub keepHandle
   have sameHandle : out.get? (st₀.reached (Place.binding f₀.act param.name)) =
-      some (.owned (.handle o)) := by
+      m₀.store.get? (st₀.reached (Place.binding f₀.act param.name)) := by
     rw [point, enter] at ran
     simp only [execRow] at ran
     split at ran
@@ -93,13 +94,15 @@ theorem closeHandback {R : Reader} {src : SourceProgram} {env : Env} {start : En
       have disjoint := apart
       rw [StateProof.overlaps_comm] at disjoint
       exact (StateProof.get?_put_apart put disjoint).trans
-        ((kept.get? (st₀.reached (Place.binding f₀.act param.name)).path binding).trans installed)
+        (kept.get? (st₀.reached (Place.binding f₀.act param.name)).path binding)
     · cases ran
-  have oid := Owned.handle.inj (Held.owned.inj (Option.some.inj (get.symm.trans sameHandle)))
-  subst closed
+  have installed := sameHandle.symm.trans get
+  refine ⟨o, installed, ?_⟩
+  have kind := shared o installed
   have pre := DescribeProof.newest_reached (DescribeProof.execution_suffix _ _ _ history sub)
-  rw [shared a pre ob hit] at queue
-  refine scan.handback (c := code) (σ := (R.setting src).toRelSetting) (ty := ty) history since queue now h.runs.2.2.2.1 handle counted shared
+  rw [kind a pre ob hit] at queue
+  refine scan.handback (c := code) (σ := (R.setting src).toRelSetting) (ty := ty) history since queue now h.runs.2.2.2.1
+    (handle o installed) counted kind
     ?_ take variants someIndex field
   intro x y xs l r _ look step
   have after := l.trans (List.suffix_cons y _)

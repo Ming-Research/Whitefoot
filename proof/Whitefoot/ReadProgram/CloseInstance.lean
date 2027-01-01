@@ -64,7 +64,7 @@ theorem closeInstance {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : 
   rw [targets, releases] at lookup
   obtain ⟨i, app, idx, name, original, _⟩ :=
     closingTarget (b := r.built) (o := r.outer) (sel := selectedOf r.built)
-      (numbered read).2 lookup flag
+      (parallelSource read).2.1 lookup flag
   have index : (R.library src).applications[i]? = some app := by rw [library]; exact idx
   have linked := (Reader.execution_parts prepared).1
   have location := LinkedSites.entry_at (c := c) linked index (R.layout src)
@@ -111,7 +111,7 @@ theorem closeSignature {R : Reader} {src : SourceProgram} {r : Parallel} {g : Gi
   rw [targets, releases] at lookup
   obtain ⟨_, _, _, _, _, params⟩ :=
     closingTarget (b := r.built) (o := r.outer) (sel := selectedOf r.built)
-      (numbered read).2 lookup flag
+      (parallelSource read).2.1 lookup flag
   apply oneOwned
   · rw [agrees.params.1, params]; rfl
   · rw [agrees.modes, params]; rfl
@@ -222,9 +222,7 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
     (targets : (R.params src).target = r.code.base.params.target)
     (closes : R.Closes src fn)
     (returned : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.ret rs))
-    {o : ObjId} {vs : List String} {state : (R.setting src).Ty} {H Z : Root → Prop}
-    (installed : m₀.store.get? (st₀.reached (Place.binding f₀.act "shared")) =
-      some (.owned (.handle o)))
+    {vs : List String} {state : (R.setting src).Ty} {H Z : Root → Prop}
     (agree : DeclarationsAgree R src)
     (localArg : st₀.reached (Place.binding f₀.act "shared") = Place.binding f₀.act "shared")
     (localResult : st₀.reached (resultPlace f₀.act) = resultPlace f₀.act)
@@ -241,12 +239,13 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
       src' ≠ .strand s₀ → src' ≠ .host s₀ → SameOn Z u.store v.store)
     (counted : ∀ x : Machine SourcePt, Reaches (⟨c, start, formed⟩ : Started LinkedSites)
       env (startWith c start) x → HandlesCountedIn x)
-    (shared : ∀ x : Machine SourcePt, Reaches (⟨c, start, formed⟩ : Started LinkedSites)
+    (shared : ∀ o, m₀.store.get? (Place.binding f₀.act "shared") = some (.owned (.handle o)) →
+      ∀ x : Machine SourcePt, Reaches (⟨c, start, formed⟩ : Started LinkedSites)
       env (startWith c start) x → ∀ ob, x.obj? o = some ob → ob.kind = .shared)
     (variants : (R.setting src).variants ty = some vs)
     (tag : (packResults rs).tag? = some 1) (someIndex : indexIn "Some" vs = some 1)
     (field : (R.setting src).payloadField ty "Some" "value" = some (0, state)) :
-    ∃ n prior, HandedBack (R.setting src).toRelSetting (R.enteredWith src sig m₀ s₀ f₀)
+    ∃ o n prior, HandedBack (R.setting src).toRelSetting (R.enteredWith src sig m₀ s₀ f₀)
       (m₀ :: before) (m :: later) (packResults rs) ty o n prior := by
   obtain ⟨i, app, sel, p, point, index, chosen, name, params, named, _⟩ :=
     ReadProgram.Parallel.closeInstance read library targets prepared closes h.entry
@@ -255,19 +254,27 @@ theorem handbackOfCloses {R : Reader} {src : SourceProgram} {env : Env} {start :
       (st₀.reached (resultPlace f₀.act)) = false := by
     rw [localArg, localResult]
     apply Bool.eq_false_iff.mpr
-    rw [Place.overlaps, Bool.or_eq_true, StateProof.covers_iff, StateProof.covers_iff]
-    simp [Place.binding, resultPlace, resultName]
-  have direct := installed
-  rw [localArg] at direct
-  obtain ⟨e, one, held⟩ := closeArgument (R := R) (src := src) (sig := sig) (s := s₀)
-    point signature direct
-  have handle : ∃ x ∈ R.enteredWith src sig m₀ s₀ f₀, x.held = .owned (.handle o) :=
-    ⟨e, by rw [one]; exact List.mem_singleton_self _, held⟩
-  rw [← named] at installed apart binding
-  exact h.closeHandback formed prepared history same point index chosen name params returned
-    installed handle apart binding root keepHandle
+    intro overlap
+    rw [Place.overlaps, Bool.or_eq_true, StateProof.covers_iff, StateProof.covers_iff] at overlap
+    have distinct : (Place.binding f₀.act "shared").root ≠ (resultPlace f₀.act).root := by
+      intro eq
+      exact (by decide : "shared" ≠ resultName) (Root.binding.inj eq).2
+    exact overlap.elim (fun h => distinct h.1.symm) (fun h => distinct h.1)
+  have direct : st₀.reached (Place.binding f₀.act p.name) = Place.binding f₀.act "shared" := by
+    rw [named, localArg]
+  have handle : ∀ o, m₀.store.get? (st₀.reached (Place.binding f₀.act p.name)) =
+      some (.owned (.handle o)) → ∃ x ∈ R.enteredWith src sig m₀ s₀ f₀, x.held = .owned (.handle o) := by
+    intro o installed
+    rw [direct] at installed
+    obtain ⟨e, one, held⟩ := closeArgument (R := R) (src := src) (sig := sig) (s := s₀)
+      point signature installed
+    exact ⟨e, by rw [one]; exact List.mem_singleton_self _, held⟩
+  rw [← named] at apart binding
+  obtain ⟨o, _, back⟩ := h.closeHandback formed prepared history same point index chosen name params
+    returned handle apart binding root keepHandle
     (fun u v past src' z fs => keepResult u v past src' z fs i)
-    counted shared variants tag someIndex field
+    counted (by rw [direct]; exact shared) variants tag someIndex field
+  exact ⟨o, back⟩
 
 #print axioms handbackOfCloses
 
