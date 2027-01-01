@@ -477,6 +477,8 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         call_separations,
         separations,
         waiting,
+        // The checker judges the body and lowering reads it; no proof does.
+        repeatable: _,
         obligations,
     } = function;
     format!(

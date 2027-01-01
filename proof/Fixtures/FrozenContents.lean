@@ -763,7 +763,7 @@ private def checkedStop (L : OwnFixture.Lowered) (n : Nat) (o : ObjId) (t : Stri
 private def rejectsOrigin (L : OwnFixture.Lowered) : Bool :=
   let m := cutMachine L
   let result := execRow cutStrand.reach (L.rowAt cutFrame.point act) m.store []
-  (OwnFixture.premiseFindings cells {} L [] m cutStrand cutFrame "cut" result).contains ("RowsKeepHandleTypes", "cut")
+  (OwnFixture.premiseFindings cells {} L [] m cutStrand cutFrame "cut" result).contains ("PrefixHandleOrigins", "cut")
 
 #guard checkedStop (stopped false "Frozen<u8>") 1 other "u8"
 #guard checkedStop (stopped true "Frozen<u8>") 2 child "u8"

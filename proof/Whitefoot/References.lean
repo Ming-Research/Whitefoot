@@ -1629,7 +1629,7 @@ def writesFrozen (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   | .update p f args _ => through p || passed f args 1
   | .call f args _ _ _ => passed f args 0
   | .pop p _ => through p
-  | .init .. | .read _ | .formRef .. | .formRange .. | .formEntries .. | .test .. | .selectRef .. | .select ..
+  | .init .. | .read _ | .prepareRef _ | .formRef .. | .formRange .. | .formEntries .. | .test .. | .selectRef .. | .select ..
   | .destructure .. | .ret .. | .storeRef .. | .share .. | .scopeExit _ | .branch _ | .start ..
   | .join | .joinOne _ | .handle .. | .decide .. | .atomicBegin .. | .atomicEnd _ | .input .. | .close .. => false
 

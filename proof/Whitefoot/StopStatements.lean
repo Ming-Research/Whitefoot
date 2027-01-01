@@ -383,7 +383,8 @@ def FrozenValuesFit {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
     FrozenContentsFit R.code R.env R.tc R.prog R.nodeOf m
 
 /-- The row and entry obligations suffice to establish frozen value fit
-at ordered machines [SHARE-1, SHARE-3]. -/
+at ordered machines [SHARE-1, SHARE-3]. #2279 proves it. It is the one
+statement that takes `PrefixHandleOrigins`, which #1225 gives row by row. -/
 def FrozenContentsFitOfRealization : Prop :=
   ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
@@ -391,7 +392,8 @@ def FrozenContentsFitOfRealization : Prop :=
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
     RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
     (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
-    RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true → FrozenValuesFit R
+    RowsKeepHandleTypes R → (∀ m, PrefixHandleOrigins R m) → literalsWithoutHandles R.prog = true →
+    FrozenValuesFit R
 
 /-- In a realization with no race through the first launch that takes a site's
 permission, chapter 7 excludes its own stuck steps at each machine up to it.

@@ -373,8 +373,7 @@ example : ¬ creation.run.RealizesAt afterCreation := by
 /-- The creation's row and history, all the count of the next machine reads. -/
 private theorem creationEvidence : CountSteps.SourceEvidence creation.run (Machine.start firstCaseCode) ∧
     creation.run.RowsKeepHandleTypesAt (Machine.start firstCaseCode) :=
-  evidence_of_rows creationSource ((entryChecks 1).initial (startsRun 1))
-    (prefixOrigins_of_no_handles noFrozenTypes) fun s st f run => by
+  evidence_of_rows creationSource ((entryChecks 1).initial (startsRun 1)) fun s st f run => by
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     decide +kernel
 

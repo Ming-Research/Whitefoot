@@ -2,6 +2,7 @@ import Fixtures.OwnershipCases
 import Fixtures.FragmentRelations
 import Whitefoot.Safety
 import Whitefoot.TypeProof.Segments
+import Whitefoot.ViewsAgree
 
 /-!
 # Entries that receive arguments (PROG-3)
@@ -535,6 +536,81 @@ theorem mixed_started {l : List (ObjId × ObjKind × T)}
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (of_decide_eq_true (List.all_eq_true.mp all _ mem))
   exact ⟨0, _, rfl, rfl, rfl, rfl⟩
 
+/-- The caller keeps a frozen handle beside the binding it lends.
+The shared handle passed to the function still denotes object zero. -/
+private def unrelated : EntryStart :=
+  { mixedStart with
+    caller := ("keep", .handle ([], 1)) :: mixedStart.caller
+    objects := mixedStart.objects ++ [{ object "u64" 1 (u 9) with kind := .frozen }] }
+
+example : unrelated.Formed := formed_of_check (by decide +kernel)
+
+-- Keep the sole handle in the caller and lend the registered value itself.
+-- This checks the start boundary only, without a program or typing claim.
+private def lentFrozen : EntryStart :=
+  { args := passes "r" ⟨.frozen ([], 0), []⟩
+    caller := [("keep", .handle ([], 0))]
+    objects := [{ object "u64" 1 (u 9) with kind := .frozen }] }
+
+example : lentFrozen.Formed := formed_of_check (by decide +kernel)
+
+/-- A body whose declared `writes(r[lo..hi])` chapter 7 keeps as `writes(r)`,
+the steps before the first position. -/
+private def intervalWriter : Lowered :=
+  { prog := [{
+      params := [("r", "Slots<u64>", .ref)], row := [rowWrites "r"],
+      nodes := [nd [retStatus 0] []] }] }
+
+example : staticSteps [.range "lo" "hi"] = [] := rfl
+
+/-- The root of the first object, which is frozen. -/
+private abbrev frozenWindow : Place := ⟨.frozen ([], 0), []⟩
+
+/-- The caller keeps the handle of a frozen window with one filled slot and
+lends the window itself. -/
+private def lentWindow : EntryStart :=
+  { args := passes "r" frozenWindow
+    caller := [("keep", .handle ([], 0))]
+    objects := [{ object "Slots<u64>" 1 (slotsOf (u 1) (u 2)) with kind := .frozen }] }
+
+example : lentWindow.Formed := formed_of_check (by decide +kernel)
+
+/-- The caller's handle outlives the entry although the row's kept steps
+select the window. -/
+example : FrozenKept (intervalWriter.prog.getD 0 {}) lentWindow := by
+  intro x t h _ arg p part o root
+  have all : lentWindow.args.all (fun a =>
+      (a.2.targets.getD [] ++ a.2.support.places).all fun q => decide (q = frozenWindow)) = true := by
+    decide +kernel
+  have hp := of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp all _ arg) p (List.mem_append.mpr part))
+  rw [hp] at root
+  cases root
+  refine .caller (x := "keep") (v := .handle ([], 0)) (path := []) List.mem_cons_self rfl ?_
+  intro w mem
+  have apart : (startWrites (intervalWriter.prog.getD 0 {}) lentWindow).all
+      (fun w => !w.covers ⟨.binding ([], 0) "keep", []⟩) = true := by decide +kernel
+  split at mem
+  · have here := List.all_eq_true.mp apart w mem
+    simpa using here
+  · cases mem
+
+/-- The strict entry condition fails at this start for every typing of its
+roots: the kept steps select the frozen window even where the interval is
+empty and the states observe its support alone (`EntryRanges.rangeParts`). A
+frame for this entry needs evidence that does not pass through
+`EntryArguments`. -/
+example (rt : Root → Option T) : ¬ EntryArguments cells (startWith intervalWriter lentWindow).store rt
+    (intervalWriter.prog.getD 0 {}) lentWindow.act lentWindow.args := by
+  intro h
+  have written : (writeEntryPlaces (startWith intervalWriter lentWindow).store
+      (intervalWriter.prog.getD 0 {}) lentWindow.act).contains frozenWindow = true := by decide +kernel
+  exact h.unfrozen _ (List.contains_iff_mem.mp written) ([], 0) rfl
+
+example : ¬ ∀ (i : Nat) (obj : StartObject), unrelated.objects[i]? = some obj → obj.kind = .shared := by
+  intro shared
+  have wrong := shared 1 { object "u64" 1 (u 9) with kind := .frozen } rfl
+  cases wrong
+
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
@@ -650,6 +726,7 @@ example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩
 -- The argument names a shared state, but the object at that index is frozen.
 def frozenObject : EntryStart := { mixedStart with objects := [{ object "u64" 1 (u 5) with kind := .frozen }] }
 theorem frozenObject_formed : frozenObject.Formed := formed_of_check (by decide +kernel)
+
 example : ¬ EntryObjects (P := Pt) (⟨mixed, frozenObject, frozenObject_formed⟩ : Started Lowered)
     cells mixed.prog startTypes := by
   intro h

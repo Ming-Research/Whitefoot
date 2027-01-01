@@ -5,7 +5,7 @@ struct Gate {
   done: u8;
 }
 
-fn empty(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) {
+fn empty(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) repeatable {
   let count = map_count::<u8>(map: table);
   return count == 0_u64;
 }

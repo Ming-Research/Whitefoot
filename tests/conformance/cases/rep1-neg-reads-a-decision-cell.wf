@@ -1,0 +1,9 @@
+fn is_open(cell: &DecisionCell) -> result: Bool reads(cell) repeatable {
+  let seen = decision_cell_read(cell: cell);
+  let open = Open();
+  return seen == open;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

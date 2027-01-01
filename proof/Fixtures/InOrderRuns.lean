@@ -580,9 +580,7 @@ theorem contents (h : Tests R v ins known steps) : StateContentsFit R := by
     fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩
 
 theorem types (h : Tests R v ins known steps) : RowsKeepHandleTypes R := by
-  intro m
-  refine ⟨?_, h.frozen.2 m⟩
-  intro s st f fn j k a node store evs ctl run at_ found ran
+  intro m s st f fn j k a node store evs ctl run at_ found ran
   rw [h.valuation]
   exact ((h.attempted run at_ found).2 store evs ctl ran).2.1
 

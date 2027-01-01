@@ -615,7 +615,7 @@ def SiteCode.marking (c : SiteCode) : SiteCode :=
 
 /-- The row at a point of a code with sites: a site's launch, or the step
 before it that reads what its members are given, a step of a
-member, its last step with the lifetime check in `MemberAt.handBackEach`,
+member, its last step with the lifetime check in `Row.handBackEach`,
 or the row the source has there. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with

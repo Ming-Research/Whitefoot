@@ -528,7 +528,7 @@ theorem row_typed (rows : R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHan
   subst foundBody
   have sameNode := Option.some.inj (index.symm.trans atNode)
   subst foundNode
-  have kept := rows.1 s st f fn j c a node store evs ctl running point at_ res
+  have kept := rows s st f fn j c a node store evs ctl running point at_ res
   have state := Realized.stateAt_of (R := R) body input
   obtain ⟨callers, stack⟩ := running.2.2.2.2.2
   obtain ⟨⟨fn', j', b', a', point', body', state', agree⟩, _⟩ := OpenStates.running_agrees run running stack
@@ -567,7 +567,7 @@ theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (f
   have hz := realizes_at_node reach.1 running point
   rw [ran] at hz
   obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
-  have kept := rows.1 s st f fn j c a node' after evs _ running point at_ res
+  have kept := rows s st f fn j c a node' after evs _ running point at_ res
   obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')

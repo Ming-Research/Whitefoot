@@ -52,14 +52,16 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     (launched : ¬ LaunchesNone (R.started src start received) env → LaunchedRunFacts w src env start received) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
       ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
-  have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken :=
-    owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free)
-      (h.ownership.holds free) h.ownership.constants (fun m at_ => free m at_.1) (h.ownership.attempts free) (h.ownership.headers free)
-      h.ownership.named h.ownership.states h.ownership.results
-      (h.ownership.handles free) (h.ownership.quiet free)
-      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents accepts free) (h.ownership.frozen free)
-      (h.ownership.types free) h.ownership.literals
+  have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken := by
+    by_cases never : LaunchesNone (R.started src start received) env
+    · exact owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free never)
+          (h.ownership.holds free never) h.ownership.constants (fun m at_ => free m at_.1) (h.ownership.attempts free) (h.ownership.headers free)
+          h.ownership.named h.ownership.states h.ownership.results
+          (h.ownership.handles free) (h.ownership.quiet free)
+          (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+          h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents accepts free never) (h.ownership.frozen free never)
+          (h.ownership.types free) h.ownership.literals
+    · exact orderedOwnership h.ownership.ordered
   have own : StopsExcluded (R.started src start received) env .ownership := by
     intro m s why reach
     rcases memberKinds m with none_ | taken

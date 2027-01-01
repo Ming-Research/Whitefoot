@@ -1,3 +1,5 @@
+import Whitefoot.Prelude.InstanceApplications
+import Whitefoot.DescribeProof.TargetInstallation
 import Whitefoot.WalkRealizes
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
@@ -9,12 +11,12 @@ import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
-import Whitefoot.OwnProofs.CreationTrail
-import Whitefoot.EntryHandleTypes
-import Whitefoot.OwnProofs.Handles
 import Whitefoot.OwnProofs.MemberTails
 import Whitefoot.OwnProofs.SuppliedCreation
 import Whitefoot.OwnProofs.WholeRuns
+import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.EntryHandleTypes
+import Whitefoot.OwnProofs.Handles
 
 /-! # Entry storage and the first supplied frame
 
@@ -685,7 +687,7 @@ theorem stuck_entry {R : Reader} {permits : HostPermits} {src : SourceProgram} {
     ¬ R.TrustedBase permits src env input := by
   intro base
   exact (base.definitions m m s s st st f f fn sig ty written running entry mark
-    (.refl m) running rfl mark decl meets).1 whyUnlinked stuck
+    (.refl m) running (Invocation.refl running) mark decl meets).1 whyUnlinked stuck
 
 private def walk {C P : Type} [Code C P] (c : C) (env : Env) (start : Machine P) :
     Nat → { m : Machine P // Reaches c env start m } → List { m : Machine P // Reaches c env start m }
@@ -1372,6 +1374,101 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
 #guard inspectClose false
 #guard inspectClose true
 
+/-- A different type or length at the same index must not steal a
+resolved call. The unrelated definitions still link on their own. -/
+private def chosenArray : Bool := Id.run do
+  let entry : Modules.Inst := { fn := .decl bundleModule "main" }
+  let key := fun (ty : Ty) n =>
+    ({ fn := .prel "array_filled", tys := [ty.toTyRef 0, [.const n]] } : Modules.Inst)
+  let inv := Inventory.of []
+  let wanted := key Ty.u64 1
+  let some app := Prelude.Application.ofKey inv entry wanted | return false
+  let some defs := sourceDefinitions inv {} [app] | return false
+  let prm := linkedParams (CallForms.params []) (executionCells inv {}) [app] (defs.map (·.fn))
+    [(("main", 7), .supplied 0)]
+  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let build := fun keys => R.executionOf SafetyControls.program inv entry keys {}
+  let some a := build [wanted] | return false
+  let some b := build [key Ty.u8 1] | return false
+  let some c := build [key Ty.u64 2] | return false
+  let some target := a.sites.base.params.target "main" 7 | return false
+  let .supplied q := target.kind | return false
+  let act : ActId := ([], 1)
+  let x := Owned.int 64 false 7
+  let store : Store := { roots := [(.binding act "value", .owned x)], acts := [act] }
+  let .ok _ _ (.ret [v]) := execRow {} (Code.rowAt a q act) store [] | return false
+  return q == suppliedPt 0 && target.name == ReadRecords.unitName entry wanted &&
+    v == Owned.fullArray [x] && (a.sites.base.params.target "main" 8).isNone &&
+    (b.sites.base.params.target "main" 7).isNone && (c.sites.base.params.target "main" 7).isNone &&
+    (build [wanted, wanted]).isNone && (build []).isSome
+
+#guard chosenArray
+
+/-- The reader resolves clear at a nonzero index. An entry of the
+right spelling at the wrong index cannot use its operands. -/
+private def preparedClear : Bool := Id.run do
+  let inv := Inventory.of []
+  let entry : Modules.Inst := { fn := .decl bundleModule "main" }
+  let other : Modules.Inst := { fn := .prel "key_set_new" }
+  let some key := implicitKey? "clear" [slots1] | return false
+  let keys := [other, key]
+  let some apps := keys.mapM (Prelude.Application.ofKey inv entry) | return false
+  let some defs := sourceDefinitions inv {} apps | return false
+  let prm := linkedParams (CallForms.params []) (executionCells inv {}) apps (defs.map (·.fn))
+    [(("main", 7), .supplied 1)]
+  let R := SafetyControls.reader ⟨{ aliases := [], fns := [] }, prm⟩
+  let build := fun ks => R.executionOf SafetyControls.program inv entry ks {}
+  let some c := build keys | return false
+  let some wrong := build [key, other] | return false
+  let some target := c.sites.base.params.target "main" 7 | return false
+  let .supplied q := target.kind | return false
+  let a : ActId := ([], 1)
+  let p := Place.binding ([], 0) "w"
+  let second := Place.binding ([], 0) "other"
+  let full := Held.owned (.fullArray [.int 8 false 7])
+  let before : Store := { roots := [(p.root, full), (second.root, full)], acts := [([], 0)] }
+  let args := TargetInstallation.bindings target [.ref p]
+  unless args == [("window", .ref p), (entryName "window", .ref p)] do return false
+  let st := bindArgs before a args
+  let changed := st.setRoot (.binding a "window") (some (.ref second))
+  let .ok bad _ (.scopeExit [] [] _) := execRow {} (Code.rowAt c q a) changed [] | return false
+  unless bad.get? p == some full && bad.get? second != some full &&
+    bad.get? (Place.binding a (entryName "window")) == some (.ref p) do return false
+  let .ok out _ (.scopeExit [] [] next) := execRow {} (Code.rowAt c q a) st [] | return false
+  let some (.owned w) := out.get? p | return false
+  let some v := (WindowLayout.machine false).view w | return false
+  let .ok _ [] (.ret [.unit]) := execRow {} (Code.rowAt c next a) out [] | return false
+  return out.get? second == some full && q == suppliedPt 1 && next == resumePt 1 && v.len == 0 && v.cap == 1 &&
+    target.name == ReadRecords.unitName entry key && (wrong.sites.base.params.target "main" 7).isNone
+
+#guard preparedClear
+
+/-- Execute the reader's own sites and resolved targets. Compare the
+bare reader above and the independently linked CallPoint run. -/
+private def preparedClose (direct : Bool) : Bool := Id.run do
+  let p := test direct
+  let some l := p.linked | return false
+  let src := SafetyControls.program
+  let R := { SafetyControls.reader ⟨l.src, l.prm⟩ with
+    sites := fun _ => sitesOf l.prm l.src }
+  let apps : List Prelude.Application := p.picks.zipIdx.map fun ((name, types, consts), i) =>
+    { id := s!"{name}#{i}", name, types, consts }
+  let inv := Inventory.of p.own
+  let some c := R.executionCode src inv apps p.env.inputs | return false
+  let layout := c.layout (R.layout src)
+  let i := if direct then 0 else 1
+  let name := s!"shared_close#{i}"
+  let ms := traceFrom c p.env (if direct then handleInput else {})
+  let hit := fun q => ms.any fun m => (readyOf m).any fun (s, f) =>
+    !s.isEmpty && f.point == q && layout.supplied f.point == some name
+  return layout.entry name == some (suppliedPt i) && hit (suppliedPt i) && hit (resumePt i) &&
+    (ms.any fun m => m.strands.any fun st => !st.id.isEmpty && !st.pending.isEmpty) &&
+    ms.getLast?.any fun last => last.ended.isSome &&
+      hostCalls last.trace.toList == [("std::process::exit_status", [codeV 5])]
+
+#guard preparedClose false
+#guard preparedClose true
+
 /-! A reference to the last occupied slot, the first spare slot and the
 first slot past capacity. All three have the same admitted root. -/
 private def element (i : Nat) : EntryStart :=
@@ -1487,7 +1584,7 @@ open Probe.Calls in
 private def shrink (reqs : List RelClause) : Boundary Ty RelClause :=
   ⟨[⟨"v", .ref, .u64⟩, ⟨"w", .ref, window⟩], [.u64],
     [ent .reads "v" [], ent .writes "w" [.part .last], ent .writes "w" [.measure "len"]],
-    false, reqs, [], false⟩
+    false, reqs, [], false, false⟩
 
 private def resolved : OverlapAt Ty :=
   { tc := actual, opened := [], pr := fun _ => false

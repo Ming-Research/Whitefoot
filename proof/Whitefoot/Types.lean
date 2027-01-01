@@ -187,10 +187,9 @@ inductive DeclKind where
   | enum
   deriving DecidableEq, Repr
 
-/-- A declaration, as chapter 6's rules read it. `changes` and
-`settles` are a host opaque struct's cells in its module's table of the
-columns Changes by itself and Settles once (PRE-2); each is `false` for every
-other declaration. -/
+/-- A declaration, as chapter 6's rules read it. `settles` is a
+host opaque struct's cell in its module's table of the column Settles once
+(PRE-2), `false` for every other declaration. -/
 structure Decl where
   kind : DeclKind := .struct
   isOpaque : Bool := false
@@ -201,7 +200,6 @@ structure Decl where
   fparams : Nat := 0
   fields : List Field := []
   variants : List Variant := []
-  changes : Bool := false
   settles : Bool := false
   deriving Repr
 
@@ -527,17 +525,15 @@ end Prelude
 
 namespace Host
 
-/-- A fieldless host opaque struct with its modifier and its cell of the
-column Changes by itself. -/
-def handle (modifier : Modifier) (changes : Bool := false) : Decl :=
-  { isOpaque := true, modifier, changes }
+/-- A fieldless host opaque struct with its modifier. -/
+def handle (modifier : Modifier) : Decl :=
+  { isOpaque := true, modifier }
 
 /-- The host modules' opaque structs as appendix B's records declare them,
-with each one's cells in its module's table of Changes by itself and Settles
-once. -/
+with each one's cell in its module's table of the column Settles once. -/
 def decls : List (DeclId × Decl) :=
-  [ (.host "std::time::Clock", handle .nocopy true),
-    (.host "std::time::WallClock", handle .nocopy true),
+  [ (.host "std::time::Clock", handle .nocopy),
+    (.host "std::time::WallClock", handle .nocopy),
     (.host "std::time::Instant", { isOpaque := true, fields := [{ name := "ticks", ty := Ty.u64 }] }),
     (.host "std::time::CancelSource",
       { isOpaque := true,
@@ -547,7 +543,7 @@ def decls : List (DeclId × Decl) :=
         fields := [{ name := "state", ty := Ty.prelude "SharedRead" [.named (.host "std::time::CancelState") [] [] []] }] }),
     (.host "std::time::CancelState",
       { isOpaque := true, modifier := .nocopy, settles := true, fields := [{ name := "fired", ty := Ty.bool }] }),
-    (.host "std::io::HandleFactory", handle .nocopy true),
+    (.host "std::io::HandleFactory", handle .nocopy),
     (.host "std::io::OutputStream", handle .nocopy),
     (.host "std::io::InputStream", handle .nocopy),
     (.host "std::text::Args", handle .nocopy),
@@ -566,7 +562,7 @@ def decls : List (DeclId × Decl) :=
     (.host "std::process::ExitStatus", handle .nocopy),
     (.host "std::process::StopSignals", handle .nocopy),
     (.host "std::process::StopListener", handle .nodrop),
-    (.host "std::process::MemoryMeter", handle .nocopy true),
+    (.host "std::process::MemoryMeter", handle .nocopy),
     (.host "std::process::ProcessExit", handle .nocopy) ]
 
 end Host

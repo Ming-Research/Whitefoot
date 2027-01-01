@@ -103,7 +103,11 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       definitions := by
         intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
         cases (only.points f.point).symm.trans first }
-    ownership := { h.ownership with borrows := fun free => borrows_of (h.ownership.borrows free) }
+    ownership := { h.ownership with
+      origins := fun m xs ex limit =>
+        let origin := h.ownership.origins m xs ex limit
+        ⟨origin.row, origin.header⟩
+      borrows := fun free => borrows_of (h.ownership.borrows free) }
     frozenArguments := fun free m prior s act p sig a ex into arrival begins frozen => by
       obtain ⟨n, before, f, last, to_, sub, ready, arrives, first, own, eq, way⟩ := begins
       exact h.frozenArguments free m prior s act p sig a ex into arrival

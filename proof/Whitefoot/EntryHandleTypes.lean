@@ -785,31 +785,27 @@ theorem entry_readonly_source [Code C P] {c : C} {prog : OwnProgram T} {b : Body
     exact absent r ((congrArg Place.root eq).trans rfl) (EntryWriteObserved.whole formed meets declared place value whole target)
   · cases selected
 
-/-- The strict static conclusion for readers which also supply a writing
-observation for each partial selection. An inactive payload need not
-supply one. Keep the original paths for all clearance judgments. -/
+/-- Transfer the entry comparison to actual machine writes. The reader
+must match each written row place to a declared observation. An empty
+range has no such place, so this gives no conclusion about its base. -/
 theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
     {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
     (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
     (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
     (copies : entriesPaired b (Code.entryStart c).args = true)
     (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a)
-    (formed : sig.formed = true) (now : a.store = (Machine.start c : Machine P).store)
-    (bindings : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-      a.place x = some (Place.binding (Code.entryStart c).act x) ∧ ∃ u, (x, u, true) ∈ sig.params)
-    (partialWrites : ∀ e ∈ b.row, (e.cat == .writes) = true →
-      (e.path.param, { path := [] }) ∉ σ.rowWrites sig.fn →
-      ∀ h, (e.path.param, h) ∈ (Code.entryStart c).args →
-      ∀ q ∈ heldRowPlaces e.path (some h), ∃ r : Place, q.root = r.root ∧ EntryWriteObserved σ sig a r)
+    (observed : ∀ q ∈ startWrites b (Code.entryStart c), EntryWriteObserved σ sig a q)
     {q : Place} (written : q ∈ writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act) :
     (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
-  have impossible : ((∃ x, q.root = .constant x) ∨ ∃ o, q.root = .frozen o) → False := by
-    intro immutable
-    obtain ⟨absent, e, mem, writes, partialOnly, h, direct, selected⟩ :=
-      entry_readonly_source (c := c) rows entry names copies meets readonly formed now bindings written immutable
-    obtain ⟨r, same, seen⟩ := partialWrites e mem writes partialOnly h direct q selected
-    exact absent r same seen
-  exact ⟨fun x eq => impossible (.inl ⟨x, eq⟩), fun o eq => impossible (.inr ⟨o, eq⟩)⟩
+  rw [entry_writes_eq_start (c := c) rows entry names copies] at written
+  cases result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
+  | none =>
+    have apart := meets.2.1
+    simp [comparedApart, result] at apart
+  | some parts =>
+    obtain ⟨p, mem, writes, cover⟩ := (observed q written).compared result
+    rw [(ov_covers_iff.mp cover).1]
+    exact readonly parts result p mem writes
 
 /-- Keep the same caller handle and address type through edits below
 the entry writes. The source's clearance is available for a used

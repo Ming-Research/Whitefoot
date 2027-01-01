@@ -3,7 +3,7 @@ fn fire(source: std::time::CancelSource) -> result: unit pure waits {
   return unit;
 }
 
-fn stopped(state: &std::time::CancelState) -> result: Bool reads(state) {
+fn stopped(state: &std::time::CancelState) -> result: Bool reads(state) repeatable {
   return state^.fired;
 }
 

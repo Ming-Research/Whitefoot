@@ -181,7 +181,7 @@ private def stateReport (L : Lowered) : Bool × List Finding :=
 #eval expectEq "state at begin and after a take" ([(stateBegin false, 2), (stateBegin true, 2),
     (stateTake, 6)].map fun (L, j) => (stateShape L j (j == 6), stateReport L))
   [(some (true, true, true), true, []),
-   (some (false, true, false), false, [("RowsKeepHandleTypes", "function 0 node 1"),
+   (some (false, true, false), false, [("PrefixHandleOrigins", "function 0 node 1"),
      ("realizes", "function 0 node 2: creation type"),
      ("realizes", "function 0 node 2: guard state"), ("realizes", "function 0 node 3: open state"),
      ("FrameAgrees", "function 0 node 3")]),

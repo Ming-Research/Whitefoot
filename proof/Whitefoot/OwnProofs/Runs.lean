@@ -678,17 +678,20 @@ def RowsKeepHandles (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandlesAt m
 
 /-- `Kernel.RowsKeepHandleTypesAt` at a machine of the run. -/
 def RowsKeepHandleTypesAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
-  (∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
-      0 0 a node.evs = true) ∧
-  PrefixHandleOriginsOn R.toRealized m (·.frames) (R.Running m)
+      0 0 a node.evs = true
 
 /-- `Kernel.RowsKeepHandleTypes` at the machines of the run. -/
 def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandleTypesAt m
+
+/-- `Kernel.PrefixHandleOrigins` at every machine of the run. -/
+def PrefixHandleOrigins (R : SeqRun C P Ty) : Prop :=
+  ∀ m, PrefixHandleOriginsOn R.toRealized m (·.frames) (R.Running m)
 
 /-- `Kernel.HostValuesHoldNoHandleAt` at a machine of the run. -/
 def HostValuesHoldNoHandleAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=

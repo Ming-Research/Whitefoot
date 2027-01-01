@@ -648,24 +648,33 @@ def PrefixHandleOriginsOn (R : Realized C P Ty) (m : Machine P)
           (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf (frames st) m.store) m.store ∧
           RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t)
 
-/-- Include every running frame, even when the row stops. -/
+/-- The origins at every running frame, whether its row completes or stops.
+#1225 owes this for each row of the operation and construct tables. Of the
+statements about runs only `FrozenContentsFitOfRealization` takes it. -/
 def PrefixHandleOrigins [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
   PrefixHandleOriginsOn R m (fun st => readFrames R.nodeOf st.frames) (RunningFrame R.code R.env m)
 
-/-- A completed row hands on only handles found at their declared types.
-The operation and construct tables also account for intermediate storage,
-including the successful accesses preceding a stop. -/
-def RowsKeepHandleTypesAt [PointReading P] (R : Realized C P Ty) (m : Machine P) : Prop :=
-  (∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+/-- Every row step of a running frame hands on only handles its events' own
+accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
+an operation's result, in the arguments of a call, a self-tail transfer, an
+update and a start, in a
+returned value, and as the object of a further handle or of a statement begun.
+Realization holds these values to their shapes, and a handle's shape does not
+say of what kind its object is nor what type it was created at; what an assignment, an exchange, a
+selection and an aggregate write, realization follows to what the row found
+(`evWrites`). It speaks of one row and of no frame's agreement. The operation
+table's rows owe it for the operations, and the construct table for the rest,
+in #1225. -/
+def RowsKeepHandleTypesAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
-      0 0 a node.evs = true) ∧
-  PrefixHandleOrigins R m
+      0 0 a node.evs = true
 
-def RowsKeepHandleTypes [PointReading P] (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
+def RowsKeepHandleTypes (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/

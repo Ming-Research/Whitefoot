@@ -82,17 +82,6 @@ def rowCounted (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
 
 variable {R : Realized C P Ty} {m : Machine P}
 
-omit [DecidableEq Ty] in
-theorem prefixOrigins_of_no_handles (none_ : ∀ t, R.tc.frozenType t = none) :
-    PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m) := by
-  intro s st f run n u cut q o t head
-  have absent : ∀ a : Option Ty, a.bind R.tc.frozenType = none := by
-    intro a
-    cases a <;> simp [none_]
-  unfold RowEdit.handleHead at head
-  rw [absent] at head
-  split at head <;> contradiction
-
 /-- The private return must transfer the same handles even when there
 is no source node. A missing handle contradicts the row premise alone. -/
 example {s : StrandId} {st : Strand P} {f : Frame P} {out : Store} {events : List RowEvent}
@@ -107,7 +96,6 @@ example {s : StrandId} {st : Strand P} {f : Frame P} {out : Store} {events : Lis
 
 theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)}
     (looks : look = nodeAt? R.tc R.prog R.pr) (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
-    (origins : PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m))
     (same : ∀ (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P)
       (rel : List (Place × (Owned → List ObjId))), walks f.point = true → R.result m st f = .ok store evs ctl →
       ctl.exitReleases = some rel → ∀ (fn j : Nat) (b : Body Ty) (node : Node Ty) (a : AState Ty),
@@ -119,7 +107,7 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
   subst looks
   have all : ∀ s st f, R.run.Running m s st f → rowCounted R m st f walks = true :=
     fun s st f run => all s st f (Realized.run_running.mp run)
-  refine ⟨⟨reached, agreed, ?_, ?_, ?_, ?_⟩, ?_, fun s st f run => origins s st f (Realized.run_running.mp run)⟩
+  refine ⟨⟨reached, agreed, ?_, ?_, ?_, ?_⟩, ?_⟩
   · intro s st f store evs ctl run ok
     change R.result m st f = .ok store evs ctl at ok
     have kept := all s st f run
@@ -166,10 +154,9 @@ theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (C
     exact (Bool.and_eq_true_iff.mp both).1
 
 theorem evidence_of_rows (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
-    (origins : PrefixHandleOriginsOn R m (·.frames) (RunningFrame R.code R.env m))
     (all : ∀ s st f, RunningFrame R.code R.env m s st f → rowCounted R m st f = true) :
     CountSteps.SourceEvidence R.run m ∧ R.run.RowsKeepHandleTypesAt m :=
-  evidence_of_exits (walks := fun _ => false) rfl reached agreed origins
+  evidence_of_exits (walks := fun _ => false) rfl reached agreed
     (fun _ _ _ _ _ _ no => (Bool.false_ne_true no).elim) all
 
 /-- A mismatched walk fails at the creation row even without a later

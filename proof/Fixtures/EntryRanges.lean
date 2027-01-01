@@ -152,6 +152,12 @@ def rangeParts (i j k : Int) : List ObservedPart :=
 #guard (rangeParts 2 1 0).length == 1
 #guard (rangeParts 2 1 0).all fun part => part.support && part.typed
 
+-- Equal ends in a window with elements observe its support alone. A
+-- nonempty range at the same offset observes an element as well.
+#guard (rangeParts 0 0 0).length == 1
+#guard (rangeParts 0 0 0).all fun part => part.support && part.typed
+#guard (rangeParts 0 1 0).any (!·.support)
+
 /-! ## An end that is no offset
 
 The model keeps one comparison closed, the one of an end below zero, which no

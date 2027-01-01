@@ -427,12 +427,15 @@ theorem run_rowsKeepHandles (free : R.MemberFree) (keeps : RowsKeepHandles R) : 
   exact both
 
 theorem run_rowsKeepHandleTypes (free : R.MemberFree) (keeps : RowsKeepHandleTypes R) : R.run.RowsKeepHandleTypes :=
-  fun m => ⟨fun s st f fn j c a node store evs ctl running at_ inBody ran =>
-    (keeps m).1 s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran,
-    fun s st f run n u cut q o t head => by
-      have origins := (keeps m).2 s st f (run_running.mp run) n u cut q o t
-      simp only [free.frames run] at origins
-      exact origins head⟩
+  fun m s st f fn j c a node store evs ctl running at_ inBody ran =>
+    keeps m s st f fn j c a node store evs ctl (free.ordered running) at_ inBody ran
+
+theorem run_prefixHandleOrigins (free : R.MemberFree) (keeps : ∀ m, PrefixHandleOrigins R m) :
+    R.run.PrefixHandleOrigins := by
+  intro m s st f run n u cut q o t head
+  have origins := keeps m s st f (run_running.mp run) n u cut q o t
+  simp only [free.frames run] at origins
+  exact origins head
 
 omit [DecidableEq Ty] in
 theorem run_hostValues (free : R.MemberFree) (quiet : HostValuesHoldNoHandle R) : R.run.HostValuesHoldNoHandle :=
@@ -524,11 +527,12 @@ theorem premises_of_frozen_contents (fit : FrozenContentsFitOfRealization)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
-    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+    (rows : RowsKeepHandleTypes R) (origins : ∀ m, PrefixHandleOrigins R m)
+    (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.run.Reached m ∧ BeginsUnheld R.run m ∧ R.run.AgreedRun m ∧ HandlesCountedIn m :=
   reached_of_realizes free real holds constants keeps bare exits starts waiting contents
-    (fit C P Ty R real holds constants keeps bare exits starts waiting contents rows plain) rows plain m reach
+    (fit C P Ty R real holds constants keeps bare exits starts waiting contents rows origins plain) rows plain m reach
 
 end
 
