@@ -110,7 +110,7 @@ theorem exchange_destination (laws : StateLaws σ) (wf : S.WellFormed = true)
     HeldReferences.Settled σ T w b.store (Spared p A) tg g ty ∧
     selectedPlace σ b.store (contentIndex (evalAll σ w T)) ty g (path.canonical T.canon) = some q := by
   have spared := spares_of_event (w := .value ref) (y := some (.owned y)) (by intro h; cases h)
-    ((exchange_ended_iff sel slots safe).2 keys)
+    ((exchange_ended_iff (selected_below sel) slots safe).2 keys)
   exact exchange_moved_target laws wf write memo places took al led put safe one content typed settled sel spared
 
 end Kernel.DescribeProof

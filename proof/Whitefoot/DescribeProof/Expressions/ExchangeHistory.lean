@@ -57,14 +57,14 @@ theorem exchange_first_history {l : PlaceAt} {right ver : String} {op : Act σ}
     subst h
     exact ⟨put,same.2.1,history⟩
 
-/-- A selected place below a slot protects the common base as well
+/-- A place below a slot protects the common base as well
 as all the slots. Only coverage of a selector can end this reference. -/
-theorem exchange_ended_iff {idx : String → Option Int} {ty : σ.Ty} {path : SPath}
-    (sel : selectedPlace σ a.store idx ty g path = some q)
+theorem exchange_ended_iff
+    (below : ∃ e, ((∃ ks, g = .ref e ks) ∨ ∃ b es ks, g = .range b es ks ∧ e ∈ es) ∧ e.covers q = true)
     (slots : ∀ b es ks, g = .range b es ks → ExchangeSlots b.toPlace es)
     (safe : p.covers q = true → p = q) :
     g.endedBy (.write p) = false ↔ ∀ key ∈ g.selectors, p.covers key = false := by
-  obtain ⟨e,shape,above⟩ := selected_below sel
+  obtain ⟨e,shape,above⟩ := below
   have spared : ∀ z ∈ g.targets.getD [], p.covers z = true → p = z := by
     rcases shape with ⟨_,rfl⟩ | ⟨b,es,ks,rfl,mem⟩
     · intro z hz
@@ -135,21 +135,20 @@ theorem exchange_history_at {l : PlaceAt} {right ver : String} {op : Act σ}
     (first : a.store.get? p = some (.owned x))
     {r old : String} {h : Place} (root : (r,old) ∈ S.roots) (loc : a.place r = some h)
     (live : σ.refValid a.history h.root = true) (held : a.store.get? h = some g)
-    {idx : String → Option Int} {ty : σ.Ty} {path : SPath}
-    (sel : selectedPlace σ a.store idx ty g path = some q)
+    (below : ∃ e, ((∃ ks, g = .ref e ks) ∨ ∃ b es ks, g = .range b es ks ∧ e ∈ es) ∧ e.covers q = true)
     (slots : ∀ b es ks, g = .range b es ks → ExchangeSlots b.toPlace es)
     (safe : p.covers q = true → p = q) :
     b.place r = some h ∧ b.store.get? h = some g ∧
       (σ.refValid b.history h.root = true ↔ ∀ key ∈ g.selectors, p.covers key = false) := by
   obtain ⟨put,same,history⟩ := exchange_first_history made taken given cv dest saved
   have refers : g.targets.isNone = false := by
-    obtain ⟨_,shape,_⟩ := selected_below sel
+    obtain ⟨_,shape,_⟩ := below
     rcases shape with ⟨_,rfl⟩ | ⟨_,_,_,rfl,_⟩ <;> rfl
   obtain ⟨off,stored⟩ := exchange_binding_stored first held refers put
   have test := List.all_eq_true.1 (Bool.and_eq_true_iff.1 history).1 (r,old) root
   have eq : σ.refValid b.history h.root = !g.endedBy (.write p) := by
     simpa [loc,off,held,refers,live] using test
   refine ⟨by rw [same,loc],stored,?_⟩
-  rw [eq,Bool.not_eq_true',exchange_ended_iff sel slots safe]
+  rw [eq,Bool.not_eq_true',exchange_ended_iff below slots safe]
 
 end Kernel.DescribeProof

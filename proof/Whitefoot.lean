@@ -3311,6 +3311,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeComposition
 public import Whitefoot.DescribeProof.Expressions.ExchangePoints
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnbound
+public import Whitefoot.DescribeProof.Expressions.ExchangeStarts
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporarySlots
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnheld
 public import Whitefoot.DescribeProof.Expressions.ExchangeMoves

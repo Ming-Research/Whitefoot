@@ -175,7 +175,7 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
       have value : contentIn (evalAll σ w (S.perform op)) ((S.perform op).canon ref) = some g := by
         rw [write.rooted.canon,write.same.content _ (has_of_tyOf typed),memo,content]
       obtain ⟨pos,got,test⟩ := exchange_history_at made taken given cv dest saved first
-        (holder_kind oldMem).1 placed still found sel slots safe
+        (holder_kind oldMem).1 placed still found (selected_below sel) slots safe
       have held := PassedLive.holder_valid later pos (test.2 keys) got value
       have unmarked := exchange_unmarked laws wf form via (RootTypes.formed_cons tail).1 typed one
       have tracked := (numbers_ref laws wf cv alive live holders).ordinary (fun t eq => by
@@ -271,7 +271,7 @@ theorem exchange_single_holder (made : l.writing right ver = some op)
     (content : contentIn (evalAll σ w (S.perform op)) ((S.perform op).canon ref) = some g) :
     referenceValid (S.perform op) b w ref = true ↔ ∀ key ∈ g.selectors, p.covers key = false := by
   obtain ⟨pos,stored,test⟩ := exchange_history_at made taken given cv dest saved first
-    (holder_kind mem).1 loc live held sel slots safe
+    (holder_kind mem).1 loc live held (selected_below sel) slots safe
   have stays : (holder,k) ∈ (S.perform op).holdersOf ref := by rw [only]; simp
   constructor
   · intro valid
