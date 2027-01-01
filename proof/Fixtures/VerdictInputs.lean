@@ -435,7 +435,7 @@ def contaminated (d : DeclView) (us : List Use := []) : Program :=
 
 #guard !unfilled (contaminated { touchMain with typing := [(bundleModule, { types := [[]] })] })
 #guard !unfilled (contaminated { touchMain with typing := [(bundleModule, { written := [([], useSite)] })] })
-#guard !unfilled (contaminated touchMain [useAt mvFile (.field (.decl rootMod "S") "x") 2 3])
+#guard !unfilled (contaminated touchMain [useAt mvFile (.field (.decl rootMod "S") none "x") 2 3])
 
 def typeUse : Use := sigUse mvFile missingPath 16 38
 def fnUse : Use := useAt mvFile (.path .callable touchPath) 90 125
@@ -878,6 +878,12 @@ private def signaturePair (q : Path) : Program :=
   match mod15 fixtureParams (signaturePair foreignType) own with
   | [r] => r.rule == "MOD-15" && r.site == ⟨impl, 0, 40⟩ && r.payload == ["parameter 1"]
   | _ => false
+
+-- FN-1 puts repeatable there too [REP-1].
+#guard [false, true].all fun declares =>
+  let sig (b : Bool) := normalize (fun q => q.text) { ({} : Sig) with row := [.lit "pure"], repeatable := b }
+  firstDifference (sig declares) (sig declares) == none &&
+    firstDifference (sig declares) (sig (!declares)) == some "repeatable"
 
 -- WAIT-1 and FN-1 put waits in the callable boundary independently of
 -- the effect row. MOD-15 requires the definition to repeat it.

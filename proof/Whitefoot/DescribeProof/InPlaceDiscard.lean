@@ -87,7 +87,7 @@ variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
 
 theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -132,8 +132,8 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [eq, children]
     rfl
   refine following_returns h covered formed free known parts so reads ready arrives row here phase
-    (by simp [kind]) (by simp [kind]) passed moved mem call madeEdge next ?_
-  intro live domain a args at_ empty own r targs called b S vs T origin _ _ _ _ follow
+    (by simp [kind]) (by simp [kind]) (.inl passed) moved mem call madeEdge next ?_
+  intro live domain a args at_ _ empty own r targs called b S vs T origin _ _ _ _ follow
   have item : (rowExprs s0.stmt).head? = some (.node "expr" [child]) := by simp [rowExprs, kind, kids]
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ statement item shape called
   have ran := row.row
@@ -144,21 +144,17 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
     (first := []) (fun _ h => by cases h) Formed.within_nil (congrFun at_.place) along (.same stood.valid [])).1
   rw [phase] at went
   obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call (went _ _ _ ran)
+    (fun _ no => nomatch no)
   have nil : ActsTaken (R.setting src) S [] b last vs out := going.along.taken
   cases nil
-  have all : Formed.AllLeave (σ := R.setting src) (roots.map Act.leave) := by
-    intro act member
-    obtain ⟨x, _, eq⟩ := List.mem_map.1 member
-    exact ⟨x, eq.symm⟩
-  obtain ⟨taken, late, split, whole⟩ := walkLeaves_split (e := ed) (first := [])
-    (fun _ member => by cases member) all
+  obtain ⟨taken, late, split, whole⟩ := split_call_leaves (e := ed) Formed.within_nil ([] ++ roots)
   rw [← ends] at split
   have source : ed.src = g.point ∧ ed.dst.caller = none := by
     obtain ⟨⟨⟨pos, ph⟩, passed⟩, _, eq⟩ := List.mem_map.mp madeEdge
     rw [← eq]
     exact ⟨rfl, rfl⟩
-  exact operation_walk h free known so.execution ready arrives row here kept live source.1 dst
-    (by rw [dst, source.2, here.caller]) call at_ split whole empty going
+  exact operation_walk (extra := []) (roots := roots) h free known so.execution ready arrives row here kept live source.1 dst
+    (by rw [dst, source.2, here.caller]) call at_ split whole (SlotsAfterLeaves.empty empty) going
     Opening.closed_nil ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩ follow
 
 end Kernel.DescribeProof.InPlaceCalls

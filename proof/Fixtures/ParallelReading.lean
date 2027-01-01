@@ -1,5 +1,5 @@
 import Whitefoot.ReadProgram.ParallelLaws
-import Whitefoot.ReadProgram.Parallel
+import Whitefoot.ReadProgram.Parallel.Defs
 import Whitefoot.SafetyProof.MemberActions
 import Fixtures.SharedOffsets
 import Fixtures.ProgramSource
@@ -67,7 +67,7 @@ private def directLoop := bundle (withLoop "main" "")
 open CallPlaces
 private def boundary : Boundary Ty Unit :=
   ⟨[⟨"r", .ref, Ty.u64⟩, ⟨"v", .owned, Ty.u64⟩], [], [{ cat := .writes, root := "r", steps := [] }],
-    false, [], [], false⟩
+    false, [], [], false, false⟩
 private def place (x : String) : CodePath := ⟨.binding x, []⟩
 private def applied : CallSite :=
   { callee := "put", args := [.ref [place "a"], .byValue false (some (place "b")) [place "i", place "i"] "saved"]

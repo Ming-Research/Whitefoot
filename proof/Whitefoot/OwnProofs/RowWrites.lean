@@ -129,6 +129,7 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
           | Arg.ref p => resolveAccesses kw c st p).filter fun a : SAccess Ty => a.kind == .write).length
     rw [List.filter_append, List.filter_append, resolve, args]
     cases targetConsumed c p <;> rfl
+  | prepareRef _ => rfl
   | read p => simp [evWrites, evAccesses, resolve, filter_none (RowOwners.noWrites_valueRead (kw := kw) c st p)]
   | test p v => simp [evWrites, evAccesses, resolve]
   | branch p => simp [evWrites, evAccesses, resolve]

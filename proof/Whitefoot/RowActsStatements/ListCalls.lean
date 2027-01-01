@@ -40,7 +40,7 @@ def ListCallFills (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 /-- The calls among the items of a returned list that enter no body fill their
 slots. It takes what the group of returns takes (`GroupReachesEdges`). -/
 def ListCallsFill : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed ListCallFills

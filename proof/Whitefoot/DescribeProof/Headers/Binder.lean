@@ -200,7 +200,7 @@ theorem header_binds (reads : R.Reads src) (accepts : R.Accepts src) (laws : Sta
   exact ⟨x, e, word, root, lower, by rw [last], by rw [last], binds⟩
 
 /-- On entering a counted loop its binder holds what its lower endpoint does. -/
-theorem binder_enters (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem binder_enters (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (h : StaticPremises w permits src env start received) {q p : SPt} {acts : List (Act (R.setting src))} {i : HeaderInfo}
     {st : State (R.setting src)} {a a' : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .header p acts i) (state : R.stateAt src p = some st)

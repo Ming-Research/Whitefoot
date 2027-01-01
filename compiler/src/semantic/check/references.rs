@@ -499,7 +499,6 @@ impl LoopReferenceSummary {
         }
         prefix.push(PlaceStep::Descendant(target));
         let joined = ResolvedPlace {
-            atomic_aliases: path.atomic_aliases,
             root: path.root,
             path: prefix,
         };
@@ -1596,7 +1595,6 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let place = ResolvedPlace {
-            atomic_aliases: Vec::new(),
             root,
             path: path.iter().map(CheckedPlaceStep::place_step).collect(),
         };
@@ -1766,7 +1764,6 @@ impl<'unit> Checker<'_, 'unit> {
             let keys = crate::semantic::places::named_place(&index.offset)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             let key_place = ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: keys.root,
                 path: keys.steps.into_iter().chain(keys.suffix).collect(),
             };
@@ -1869,11 +1866,7 @@ impl<'unit> Checker<'_, 'unit> {
             };
         let step = segment.place_step();
         let (root, path) = base.place();
-        let formed = ResolvedPlace {
-            atomic_aliases: Vec::new(),
-            root,
-            path,
-        };
+        let formed = ResolvedPlace { root, path };
         let run = self.named_places(root_binding, &formed);
         let places = run.below([step]);
         // [REF-4, OP-4] the length the selection reads: a page's, wherever it
@@ -2154,7 +2147,6 @@ impl<'unit> Checker<'_, 'unit> {
                 }
             };
             let base = ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root,
                 path: path.iter().map(CheckedPlaceStep::place_step).collect(),
             };
@@ -2571,13 +2563,7 @@ impl BodyChecker {
         }
         let path = self.exactness().exact_path(local)?;
         let itself = path.root == PlaceRoot::Binding(local.binding) && path.path.is_empty();
-        (!itself).then(|| ResolvedPlace {
-            // A spelled place carries no SHARE-2 aliases either; the
-            // aliases only widen kills, which resolve the root again.
-            atomic_aliases: Vec::new(),
-            root: path.root,
-            path: path.path,
-        })
+        (!itself).then_some(path)
     }
 
     /// [STATE-1] records `alias`, bound by `let` to the bare range-reference
@@ -2776,28 +2762,8 @@ impl<'unit> TypeContext<'unit> {
         let EntryReading::Above(selected) = above else {
             return Ok(above);
         };
-        let entry = match step {
-            PlaceStep::Descendant(_) | PlaceStep::Entries(_) => true,
-            PlaceStep::Index(_) => match selected {
-                None
-                | Some(SelectedType {
-                    ty: CheckedType::Entries { .. },
-                    ..
-                }) => true,
-                Some(SelectedType {
-                    ty: CheckedType::Nominal(base),
-                    range: false,
-                }) => matches!(
-                    self.nominal(base)?.kind,
-                    CheckedNominalKind::Shared {
-                        shape: CheckedShared::Map { .. },
-                        ..
-                    }
-                ),
-                Some(_) => false,
-            },
-            _ => false,
-        };
+        let entry = matches!(step, PlaceStep::Descendant(_) | PlaceStep::Entries(_))
+            || self.selects_entry(selected, step)?;
         if entry {
             return Ok(EntryReading::Entry);
         }
@@ -2805,6 +2771,36 @@ impl<'unit> TypeContext<'unit> {
             Some(selected) => self.selected_below(selected, step)?,
             None => None,
         }))
+    }
+
+    /// Whether an index step below `above`, what the steps before it select
+    /// where that is known, selects an entry of a map, or may.
+    pub(super) fn selects_entry(
+        &self,
+        above: Option<SelectedType>,
+        step: PlaceStep,
+    ) -> Result<bool, CheckStop> {
+        if !matches!(step, PlaceStep::Index(_)) {
+            return Ok(false);
+        }
+        Ok(match above {
+            None
+            | Some(SelectedType {
+                ty: CheckedType::Entries { .. },
+                ..
+            }) => true,
+            Some(SelectedType {
+                ty: CheckedType::Nominal(base),
+                range: false,
+            }) => matches!(
+                self.nominal(base)?.kind,
+                CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { .. },
+                    ..
+                }
+            ),
+            Some(_) => false,
+        })
     }
 
     /// Whether forming `path` crosses a readonly member, and whether it
@@ -2904,7 +2900,6 @@ impl<'unit> TypeContext<'unit> {
                 .get(&root)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             return Ok(self.places.one(&ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: PlaceRoot::Constant(constant),
                 path: Vec::new(),
             }));
@@ -3325,7 +3320,7 @@ mod tests {
                     refinement_witnesses: Vec::new(),
                     handle_watch: None,
                     call_value: true,
-                    read_only_state: false,
+                    read_only_state: None,
                 };
                 let mut bindings = HashMap::from([(id, local)]);
                 let capture =
@@ -3422,17 +3417,13 @@ mod tests {
             compiler_updated: false,
             reference: Some(ReferenceInfo::formed(
                 ReferenceKind::Single,
-                sets.one(&ResolvedPlace {
-                    atomic_aliases: Vec::new(),
-                    root,
-                    path,
-                }),
+                sets.one(&ResolvedPlace { root, path }),
                 None,
             )),
             refinement_witnesses: Vec::new(),
             handle_watch: None,
             call_value: false,
-            read_only_state: false,
+            read_only_state: None,
         };
         for measure in [
             CheckedMeasure::Length,
@@ -3538,7 +3529,6 @@ mod tests {
             frozen_content: true,
         };
         let mut anchor = ResolvedPlace::fields(BindingId(1), vec![2]);
-        anchor.atomic_aliases.push(BindingId(4));
         let mut incoming = anchor.clone();
         incoming.path.push(PlaceStep::Descendant(sender));
         incoming.push_subscript(CapturedValue::new(
@@ -3889,7 +3879,7 @@ mod tests {
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,
                         call_value: false,
-                        read_only_state: false,
+                        read_only_state: None,
                     },
                 )])
             };

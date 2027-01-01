@@ -384,7 +384,7 @@ variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness
   {s : StrandId} {act : ActId}
 
 /-- A stretch inside a loop leaves each root of the header's state at its place. -/
-theorem since_places (covered : StepStaysCovered) (h : StaticPremises w permits src env start received) {q e : SPt}
+theorem since_places (covered : RunsCovered) (h : StaticPremises w permits src env start received) {q e : SPt}
     {eacts : List (Act (R.setting src))} {info : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts info) {st : State (R.setting src)}
     (state : R.stateAt src q = some st) {visited ms : List (Machine SourcePt)} {p : SPt}

@@ -18,22 +18,15 @@ def RunsSource (m : Machine SourcePt) (s : StrandId) : Prop :=
   ∀ st f rest, m.strand? s = some st → st.frames = f :: rest → R.InSource src f.point
 
 /-- What the states give of the executions that overlap no members, whose
-newest machine is `NoneTaken`.
-
-- `describes`: every strand that executes a row of the source next is reached by
-  a symbolic run of its activation (`ArrivalsDescribedIn`).
-- `stops`: where the states cover those strands, no strand of the newest
-  machine whose running frame, where it has one, is in the source is stuck for a
-  reason of an operation's, a subscript's or a run's, since acceptance derived
-  its obligation. Of a strand in a definition the build supplies it says nothing
-  (`SuppliedEntered`). A strand that waits at a guard is among them: it executes
-  no row next, so `describes` does not speak of it. -/
-structure DescribedInOrder : Prop where
-  describes : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
-    Execution (R.started src start received) env (m :: prior) → NoneTaken m →
-    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      ((m :: prior).map (Machine.asStatements (R.code src)))
+newest machine is `NoneTaken`. Where the states cover the strands that execute a
+row of the source next (`ArrivalsCoveredIn`), no strand of the newest
+machine whose running frame, where it has one, is in the source is stuck for a
+reason of an operation's, a subscript's or a run's, since acceptance derived
+its obligation. Of a strand in a definition the build supplies it says nothing
+(`SuppliedEntered`). A strand that waits at a guard is among them: it executes
+no row next, so its own arrival is none of those covered. That the states do
+cover them is proved from the edges that led there (`ArrivalPaths`). -/
+structure OperationsInOrder : Prop where
   stops : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
@@ -56,11 +49,18 @@ structure SuppliedRuns (m₀ : Machine SourcePt) (s₀ : StrandId) (st₀ : Stra
   first : (R.layout src).supplied f₀.point = some fn
   since : Reaches (R.code src) env m₀ m
   runs : RunningFrom (R.code src) env (R.startOf src start) m s st f
-  act : f.act = f₀.act
+  invocation : Invocation (R.code src) env (R.startOf src start) m₀ m s₀ s st₀ st f₀ f
   point : (R.layout src).supplied f.point = some fn
   declared : R.declaration src fn = some (sig, ty, written)
   meets : EntryMeets (R.setting src) sig
     (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀)
+
+theorem SuppliedRuns.act {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m₀ m : Machine SourcePt} {s₀ s : StrandId} {st₀ st : Strand SourcePt} {f₀ f : Frame SourcePt}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    (run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written) : f.act = f₀.act := by
+  obtain ⟨_, _, _, same⟩ := run.invocation
+  exact same.number
 
 /-- What the calls of the source give the definitions the build supplies, in
 one machine of an execution that overlaps no members. No state describes a
@@ -82,8 +82,9 @@ structure SuppliedEntered (m : Machine SourcePt) : Prop where
     stuckOwner why = some .operations →
       ∃ st f, RunningFrom (R.code src) env (R.startOf src start) m s st f ∧ ¬ R.InSource src f.point
 
-/-- What `StepStaysCovered` and `DescribedRunsCovered` take beside
-acceptance (part L8), and what chapter 8 concludes from covered states.
+/-- What the coverage of an execution's arrivals takes beside acceptance and the
+edges that led to them (part L8, `ArrivalPaths`), and what chapter 8 concludes
+from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
   the laws the states read (parts L3 and L5). `ChapterInput.stateLaws` gives
@@ -97,10 +98,6 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   run. Each reference an obligation reads through points where the state
   records (`FrameSources`): #2088 owes it at the frames of a run, and
   `inOrder` says who owes it elsewhere.
-- `ordered`: the symbolic code read from the source lists its points in an
-  order (part L8, from `DescribeStatements/Composition.lean`).
-  That each of its steps is formed is a condition
-  of acceptance (`unformedSteps`).
 - `inOrder`: the executions that take no parallel group's permission, whose
   members, if any, are read as the statements they are of the activation that
   reached them (`PointReading`; #1881, from the same statements). What a sound
@@ -126,8 +123,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
-  ordered : SymCode.Ordered (R.symbolic src)
-  inOrder : DescribedInOrder (R := R) src env start received
+  inOrder : OperationsInOrder (R := R) src env start received
   supplied : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.started src start received) env (m :: prior) → NoneTaken m → SuppliedEntered (R := R) src env start m
   overlapped : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),

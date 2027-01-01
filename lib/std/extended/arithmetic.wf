@@ -1,0 +1,575 @@
+fn extended_zero(negative: Bool) -> result: Extended pure {
+  doc "Both the exponent field and the significand of a zero are zero.";
+  return Extended(negative: negative, exponent: 0_u64, significand: 0_u64);
+}
+
+fn extended_infinity(negative: Bool) -> result: Extended pure {
+  doc "An infinity has the greatest exponent field and only the leading bit.";
+  return Extended(negative: negative, exponent: 32767_u64, significand: 9223372036854775808_u64);
+}
+
+fn extended_nan() -> result: Extended pure {
+  doc "A quiet NaN has the two highest bits of the significand set.";
+  let positive = False();
+  return Extended(negative: positive, exponent: 32767_u64, significand: 13835058055282163712_u64);
+}
+
+fn is_nan(value: Extended) -> result: Bool pure {
+  doc "Whether a value is NaN: the greatest exponent field with more than the leading bit.";
+  let top = value.exponent == 32767_u64;
+  let payload = value.significand != 9223372036854775808_u64;
+  return band(top, payload);
+}
+
+fn is_infinite(value: Extended) -> result: Bool pure {
+  doc "Whether a value is an infinity of either sign.";
+  let top = value.exponent == 32767_u64;
+  let bare = value.significand == 9223372036854775808_u64;
+  return band(top, bare);
+}
+
+fn significand_rounds_up(kept: u64, dropped: u64, below: Bool) -> result: Bool pure {
+  doc "Compares the dropped bits with a half, 2^63; at exactly a half of them, anything below or an odd kept integer decides for up.";
+  if 9223372036854775808_u64 < dropped {
+    return True();
+  }
+  if dropped < 9223372036854775808_u64 {
+    return False();
+  }
+  let odd_bit = iand(kept, 1_u64);
+  let odd = odd_bit == 1_u64;
+  return bor(below, odd);
+}
+
+fn normal_number(negative: Bool, exponent: i64, significand: u64) -> result: Extended pure contract {
+  requires 1_i64 <= exponent;
+  requires 9223372036854775808_u64 <= significand;
+} {
+  doc "The number of a rounded significand with its leading bit set, or an infinity when its exponent field passes the greatest finite one.";
+  if 32767_i64 <= exponent {
+    return extended_infinity(negative: negative);
+  }
+  let field = cvt::<i64, u64>(exponent);
+  return Extended(negative: negative, exponent: field, significand: significand);
+}
+
+fn small_number(negative: Bool, significand: u64) -> result: Extended pure contract {
+  requires significand <= 9223372036854775808_u64;
+} {
+  doc "The number of a multiple of the least spacing: a zero, a subnormal, or the least normal number when rounding reached it.";
+  if significand == 9223372036854775808_u64 {
+    return Extended(negative: negative, exponent: 1_u64, significand: significand);
+  }
+  return Extended(negative: negative, exponent: 0_u64, significand: significand);
+}
+
+fn extended_round(negative: Bool, exponent: i64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
+  requires -6000000000_i64 <= exponent;
+  requires exponent <= 6000000000_i64;
+  requires 9223372036854775808_u64 <= high;
+} {
+  doc "A normal magnitude keeps high and drops low. One below the least normal first moves down to the subnormal spacing, so it is rounded once, there; the bits of low then lie below every dropped bit of high.";
+  if 1_i64 <= exponent {
+    if significand_rounds_up(kept: high, dropped: low, below: sticky) {
+      if high == 18446744073709551615_u64 {
+        let next = exponent + 1_i64;
+        return normal_number(negative: negative, exponent: next, significand: 9223372036854775808_u64);
+      }
+      let raised = high + 1_u64;
+      return normal_number(negative: negative, exponent: exponent, significand: raised);
+    }
+    return normal_number(negative: negative, exponent: exponent, significand: high);
+  }
+  let low_nonzero = low != 0_u64;
+  let below = bor(low_nonzero, sticky);
+  let distance = 1_i64 - exponent;
+  if 65_i64 <= distance {
+    return extended_zero(negative: negative);
+  }
+  if distance == 64_i64 {
+    if significand_rounds_up(kept: 0_u64, dropped: high, below: below) {
+      return small_number(negative: negative, significand: 1_u64);
+    }
+    return extended_zero(negative: negative);
+  }
+  let shift = cvt::<i64, u32>(distance);
+  let back = 64_u32 - shift;
+  let kept = ishr(high, shift);
+  let dropped = ishl(high, back);
+  if significand_rounds_up(kept: kept, dropped: dropped, below: below) {
+    let raised = kept + 1_u64;
+    return small_number(negative: negative, significand: raised);
+  }
+  return small_number(negative: negative, significand: kept);
+}
+
+struct Magnitude {
+  doc "A 128-bit magnitude, high and low, whose top bit counts the exponent field place.";
+  place: i64;
+  high: u64;
+  low: u64;
+}
+
+fn normalized(exponent: i64, high: u64, low: u64) -> result: Magnitude pure contract {
+  requires -100000_i64 <= exponent;
+  requires exponent <= 100000_i64;
+  requires 1_u64 <= high;
+  ensures exponent - 63_i64 <= result.place;
+  ensures result.place <= exponent;
+  ensures 9223372036854775808_u64 <= result.high;
+} {
+  doc "Moves the top bit of a 128-bit magnitude with a nonzero high word to the top, halving the distance left at each step, and lowers the exponent by as many places.";
+  let given = Magnitude(place: exponent, high: high, low: low);
+  let by_32 = if given.high < 4294967296_u64 {
+    let raised = ishl(given.high, 32_u32);
+    let carried = ishr(given.low, 32_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(given.low, 32_u32);
+    let next_place = given.place - 32_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give given;
+  }
+  let by_16 = if by_32.high < 281474976710656_u64 {
+    let raised = ishl(by_32.high, 16_u32);
+    let carried = ishr(by_32.low, 48_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_32.low, 16_u32);
+    let next_place = by_32.place - 16_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_32;
+  }
+  let by_8 = if by_16.high < 72057594037927936_u64 {
+    let raised = ishl(by_16.high, 8_u32);
+    let carried = ishr(by_16.low, 56_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_16.low, 8_u32);
+    let next_place = by_16.place - 8_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_16;
+  }
+  let by_4 = if by_8.high < 1152921504606846976_u64 {
+    let raised = ishl(by_8.high, 4_u32);
+    let carried = ishr(by_8.low, 60_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_8.low, 4_u32);
+    let next_place = by_8.place - 4_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_8;
+  }
+  let by_2 = if by_4.high < 4611686018427387904_u64 {
+    let raised = ishl(by_4.high, 2_u32);
+    let carried = ishr(by_4.low, 62_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_4.low, 2_u32);
+    let next_place = by_4.place - 2_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_4;
+  }
+  let by_1 = if by_2.high < 9223372036854775808_u64 {
+    let raised = ishl(by_2.high, 1_u32);
+    let carried = ishr(by_2.low, 63_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_2.low, 1_u32);
+    let next_place = by_2.place - 1_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_2;
+  }
+  return by_1;
+}
+
+fn leading_form(value: Extended) -> (place: i64, significand: u64) pure contract {
+  requires 1_u64 <= value.significand;
+  ensures -62_i64 <= place;
+  ensures place <= 32767_i64;
+  ensures 9223372036854775808_u64 <= significand;
+} {
+  doc "A finite nonzero number with the leading bit of its significand set, a subnormal one under the exponent field it would have with no limit on it.";
+  if value.exponent == 0_u64 {
+    let raised = normalized(exponent: 1_i64, high: value.significand, low: 0_u64);
+    return raised.place, raised.high;
+  }
+  let field = cvt::<u64, i64>(value.exponent);
+  return field, value.significand;
+}
+
+fn extended_from_i64(value: i64) -> result: Extended pure {
+  doc "The magnitude is an integer below 2^64, so it fits the significand; the exponent field of a significand that counts units is 16446. Adding one before negation keeps the least input representable.";
+  let negative = value < 0_i64;
+  if value == 0_i64 {
+    return extended_zero(negative: negative);
+  }
+  let magnitude = if value < 0_i64 {
+    let nearer = value + 1_i64;
+    let positive = 0_i64 - nearer;
+    let less_one = cvt::<i64, u64>(positive);
+    give less_one + 1_u64;
+  } else {
+    give cvt::<i64, u64>(value);
+  }
+  let raised = normalized(exponent: 16446_i64, high: magnitude, low: 0_u64);
+  return normal_number(negative: negative, exponent: raised.place, significand: raised.high);
+}
+
+fn add_magnitudes(negative: Bool, place: i64, larger: u64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
+  requires -100_i64 <= place;
+  requires place <= 40000_i64;
+  requires 9223372036854775808_u64 <= larger;
+} {
+  doc "Adds an aligned magnitude, high and low with sticky below them, to the larger significand. The sum of the high words is taken modulo 2^64; it is below larger exactly when a carry left it, and the carry becomes the new leading bit.";
+  let total = larger +wrap high;
+  if total < larger {
+    let last_bit = iand(low, 1_u64);
+    let last_set = last_bit == 1_u64;
+    let below = bor(sticky, last_set);
+    let crossing = ishl(total, 63_u32);
+    let lowered = ishr(low, 1_u32);
+    let next_low = ior(crossing, lowered);
+    let halved = ishr(total, 1_u32);
+    let next_high = ior(halved, 9223372036854775808_u64);
+    let next = place + 1_i64;
+    return extended_round(negative: negative, exponent: next, high: next_high, low: next_low, sticky: below);
+  }
+  return extended_round(negative: negative, exponent: place, high: total, low: low, sticky: sticky);
+}
+
+fn rounded_magnitude(negative: Bool, place: i64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
+  requires -20000_i64 <= place;
+  requires place <= 50000_i64;
+} {
+  doc "Rounds a 128-bit magnitude wherever its top bit is, or gives positive zero when it is zero, as a difference of equal numbers is.";
+  if high == 0_u64 {
+    if low == 0_u64 {
+      let positive = False();
+      return extended_zero(negative: positive);
+    }
+    let lower_place = place - 64_i64;
+    let raised = normalized(exponent: lower_place, high: low, low: 0_u64);
+    return extended_round(negative: negative, exponent: raised.place, high: raised.high, low: raised.low, sticky: sticky);
+  }
+  let raised = normalized(exponent: place, high: high, low: low);
+  return extended_round(negative: negative, exponent: raised.place, high: raised.high, low: raised.low, sticky: sticky);
+}
+
+fn add_ordered(negative: Bool, place: i64, larger: u64, distance: i64, smaller: u64, opposite: Bool) -> result: Extended pure contract {
+  requires -62_i64 <= place;
+  requires place <= 32767_i64;
+  requires 9223372036854775808_u64 <= larger;
+  requires 9223372036854775808_u64 <= smaller;
+  requires 0_i64 <= distance;
+  requires distance <= 40000_i64;
+  requires bor(1_i64 <= distance, smaller <= larger);
+} {
+  doc "Adds the smaller magnitude, distance places down, to the larger, or takes it away when the signs are opposite. The smaller is aligned below the larger in 128 bits, with a note of any bit under them. Taking away a magnitude with such a bit takes one more unit of the last place and leaves the rest of that unit below it.";
+  let clear = False();
+  if distance == 0_i64 {
+    if opposite {
+      let high = larger - smaller;
+      return rounded_magnitude(negative: negative, place: place, high: high, low: 0_u64, sticky: clear);
+    }
+    return add_magnitudes(negative: negative, place: place, larger: larger, high: smaller, low: 0_u64, sticky: clear);
+  }
+  if distance <= 64_i64 {
+    let high = if distance == 64_i64 {
+      give 0_u64;
+    } else {
+      let shift = cvt::<i64, u32>(distance);
+      give ishr(smaller, shift);
+    }
+    let low = if distance == 64_i64 {
+      give smaller;
+    } else {
+      let shift = cvt::<i64, u32>(distance);
+      let back = 64_u32 - shift;
+      give ishl(smaller, back);
+    }
+    if opposite {
+      let less = larger - high;
+      if low == 0_u64 {
+        return rounded_magnitude(negative: negative, place: place, high: less, low: 0_u64, sticky: clear);
+      }
+      let borrowed = less - 1_u64;
+      let short = low - 1_u64;
+      let rest = 18446744073709551615_u64 - short;
+      return rounded_magnitude(negative: negative, place: place, high: borrowed, low: rest, sticky: clear);
+    }
+    return add_magnitudes(negative: negative, place: place, larger: larger, high: high, low: low, sticky: clear);
+  }
+  let low = if 128_i64 <= distance {
+    give 0_u64;
+  } else {
+    let deeper = distance - 64_i64;
+    let shift = cvt::<i64, u32>(deeper);
+    give ishr(smaller, shift);
+  }
+  let sticky = if 128_i64 <= distance {
+    give True();
+  } else {
+    let above = 128_i64 - distance;
+    let back = cvt::<i64, u32>(above);
+    let under = ishl(smaller, back);
+    give under != 0_u64;
+  }
+  if opposite {
+    if sticky {
+      let borrowed = larger - 1_u64;
+      let rest = 18446744073709551615_u64 - low;
+      return rounded_magnitude(negative: negative, place: place, high: borrowed, low: rest, sticky: sticky);
+    }
+    if low == 0_u64 {
+      return rounded_magnitude(negative: negative, place: place, high: larger, low: 0_u64, sticky: sticky);
+    }
+    let borrowed = larger - 1_u64;
+    let short = low - 1_u64;
+    let rest = 18446744073709551615_u64 - short;
+    return rounded_magnitude(negative: negative, place: place, high: borrowed, low: rest, sticky: sticky);
+  }
+  return add_magnitudes(negative: negative, place: place, larger: larger, high: 0_u64, low: low, sticky: sticky);
+}
+
+fn extended_add(left: Extended, right: Extended) -> result: Extended pure {
+  doc "Settles NaN, infinities and zeros, then adds two finite nonzero magnitudes with the larger first; the sum has its sign.";
+  let left_nan = is_nan(value: left);
+  let right_nan = is_nan(value: right);
+  let any_nan = bor(left_nan, right_nan);
+  if any_nan {
+    return extended_nan();
+  }
+  let opposite = bxor(left.negative, right.negative);
+  let left_infinite = is_infinite(value: left);
+  let right_infinite = is_infinite(value: right);
+  if left_infinite {
+    let undefined = band(right_infinite, opposite);
+    if undefined {
+      return extended_nan();
+    }
+    return left;
+  }
+  if right_infinite {
+    return right;
+  }
+  if left.significand == 0_u64 {
+    if right.significand == 0_u64 {
+      let negative = band(left.negative, right.negative);
+      return extended_zero(negative: negative);
+    }
+    return right;
+  }
+  if right.significand == 0_u64 {
+    return left;
+  }
+  let (left_place, left_leading) = leading_form(value: left);
+  let (right_place, right_leading) = leading_form(value: right);
+  if right_place < left_place {
+    let distance = left_place - right_place;
+    return add_ordered(negative: left.negative, place: left_place, larger: left_leading, distance: distance, smaller: right_leading, opposite: opposite);
+  }
+  if left_place < right_place {
+    let distance = right_place - left_place;
+    return add_ordered(negative: right.negative, place: right_place, larger: right_leading, distance: distance, smaller: left_leading, opposite: opposite);
+  }
+  if right_leading <= left_leading {
+    return add_ordered(negative: left.negative, place: left_place, larger: left_leading, distance: 0_i64, smaller: right_leading, opposite: opposite);
+  }
+  return add_ordered(negative: right.negative, place: right_place, larger: right_leading, distance: 0_i64, smaller: left_leading, opposite: opposite);
+}
+
+fn extended_subtract(left: Extended, right: Extended) -> result: Extended pure {
+  doc "Adds the right operand with its sign changed; a NaN stays one, whatever its sign.";
+  let changed = bnot(right.negative);
+  let negated = Extended(negative: changed, exponent: right.exponent, significand: right.significand);
+  return extended_add(left: left, right: negated);
+}
+
+fn extended_multiply(left: Extended, right: Extended) -> result: Extended pure {
+  doc "Settles NaN, infinities and zeros, then rounds the exact 128-bit product of the two significands. Each is at least 2^63, so the product has its top bit in one of the two highest places.";
+  let left_nan = is_nan(value: left);
+  let right_nan = is_nan(value: right);
+  let any_nan = bor(left_nan, right_nan);
+  if any_nan {
+    return extended_nan();
+  }
+  let negative = bxor(left.negative, right.negative);
+  let left_zero = left.significand == 0_u64;
+  let right_zero = right.significand == 0_u64;
+  let any_zero = bor(left_zero, right_zero);
+  let left_infinite = is_infinite(value: left);
+  let right_infinite = is_infinite(value: right);
+  let any_infinite = bor(left_infinite, right_infinite);
+  if any_infinite {
+    if any_zero {
+      return extended_nan();
+    }
+    return extended_infinity(negative: negative);
+  }
+  if left.significand == 0_u64 {
+    return extended_zero(negative: negative);
+  }
+  if right.significand == 0_u64 {
+    return extended_zero(negative: negative);
+  }
+  let (left_place, left_leading) = leading_form(value: left);
+  let (right_place, right_leading) = leading_form(value: right);
+  let high = imulhi(left_leading, right_leading);
+  let low = left_leading *wrap right_leading;
+  let places = left_place + right_place;
+  let place = places - 16382_i64;
+  let clear = False();
+  return rounded_magnitude(negative: negative, place: place, high: high, low: low, sticky: clear);
+}
+
+fn quotient_bits(dividend: u64, divisor: u64) -> (quotient: u64, rest: u64) pure contract {
+  requires 9223372036854775808_u64 <= divisor;
+  requires dividend < divisor;
+  ensures 9223372036854775808_u64 <= quotient;
+  ensures rest < divisor;
+} {
+  doc "Long division that follows a leading quotient bit of one with the 63 bits of dividend times 2^63 over the divisor. Doubling the rest is compared with the divisor through the divisor's distance from the rest, which cannot overflow.";
+  let quotient = 9223372036854775808_u64;
+  let rest = dividend;
+  for (
+    step in 0_u64..63_u64,
+    invariant leading: 9223372036854775808_u64 <= quotient,
+    invariant below: rest < divisor
+  ) {
+    let distance = divisor - rest;
+    if distance <= rest {
+      let amount = cvt::<u64, u32>(step);
+      let place = ishr(4611686018427387904_u64, amount);
+      set quotient = ior(quotient, place);
+      set rest = rest - distance;
+    } else {
+      set rest = rest + rest;
+    }
+  }
+  return quotient, rest;
+}
+
+fn divide_magnitudes(negative: Bool, place: i64, dividend: u64, divisor: u64) -> result: Extended pure contract {
+  requires -100000_i64 <= place;
+  requires place <= 100000_i64;
+  requires 9223372036854775808_u64 <= divisor;
+  requires dividend < divisor;
+} {
+  doc "Rounds a quotient whose leading bit is one and whose further bits are those of dividend over divisor. The bit after the 64 kept ones says whether the rest reaches half the divisor, and any remainder past it lies below.";
+  let (quotient, rest) = quotient_bits(dividend: dividend, divisor: divisor);
+  let distance = divisor - rest;
+  if distance <= rest {
+    let remainder = rest - distance;
+    let sticky = remainder != 0_u64;
+    return extended_round(negative: negative, exponent: place, high: quotient, low: 9223372036854775808_u64, sticky: sticky);
+  }
+  let sticky = rest != 0_u64;
+  return extended_round(negative: negative, exponent: place, high: quotient, low: 0_u64, sticky: sticky);
+}
+
+fn extended_divide(left: Extended, right: Extended) -> result: Extended pure {
+  doc "Settles NaN, infinities and zeros, then divides the significands. Both have their leading bit, so the quotient is at least one when the dividend is no smaller, and otherwise twice it is: either way the first bit of the result is known and the rest of the division starts below the divisor.";
+  let left_nan = is_nan(value: left);
+  let right_nan = is_nan(value: right);
+  let any_nan = bor(left_nan, right_nan);
+  if any_nan {
+    return extended_nan();
+  }
+  let negative = bxor(left.negative, right.negative);
+  let left_infinite = is_infinite(value: left);
+  let right_infinite = is_infinite(value: right);
+  if left_infinite {
+    if right_infinite {
+      return extended_nan();
+    }
+    return extended_infinity(negative: negative);
+  }
+  if right_infinite {
+    return extended_zero(negative: negative);
+  }
+  if right.significand == 0_u64 {
+    if left.significand == 0_u64 {
+      return extended_nan();
+    }
+    return extended_infinity(negative: negative);
+  }
+  if left.significand == 0_u64 {
+    return extended_zero(negative: negative);
+  }
+  let (left_place, left_leading) = leading_form(value: left);
+  let (right_place, right_leading) = leading_form(value: right);
+  let places = left_place - right_place;
+  if right_leading <= left_leading {
+    let rest = left_leading - right_leading;
+    let place = places + 16383_i64;
+    return divide_magnitudes(negative: negative, place: place, dividend: rest, divisor: right_leading);
+  }
+  let distance = right_leading - left_leading;
+  let rest = left_leading - distance;
+  let place = places + 16382_i64;
+  return divide_magnitudes(negative: negative, place: place, dividend: rest, divisor: right_leading);
+}
+
+fn extended_ceiling(value: Extended) -> result: Extended pure {
+  doc "From the exponent field 16446 on every bit of the significand counts at least one unit, which covers the infinities and NaN too. Below 16383 the magnitude is under one. Between them the low bits are the fraction: dropping them rounds toward zero, which is up for a negative value, and a positive one with a fraction then goes up one unit.";
+  if 16446_u64 <= value.exponent {
+    return value;
+  }
+  if value.significand == 0_u64 {
+    return value;
+  }
+  if value.exponent < 16383_u64 {
+    if value.negative {
+      return extended_zero(negative: value.negative);
+    }
+    return Extended(negative: value.negative, exponent: 16383_u64, significand: 9223372036854775808_u64);
+  }
+  let places = 16446_u64 - value.exponent;
+  let shift = cvt::<u64, u32>(places);
+  let one_unit = ishl(1_u64, shift);
+  let mask = one_unit - 1_u64;
+  let fraction = iand(value.significand, mask);
+  if fraction == 0_u64 {
+    return value;
+  }
+  let whole_mask = inot(mask);
+  let whole = iand(value.significand, whole_mask);
+  let kept = ior(whole, 9223372036854775808_u64);
+  if value.negative {
+    return Extended(negative: value.negative, exponent: value.exponent, significand: kept);
+  }
+  let greatest = 18446744073709551615_u64 - one_unit;
+  if kept <= greatest {
+    let raised = kept + one_unit;
+    return Extended(negative: value.negative, exponent: value.exponent, significand: raised);
+  }
+  let next = value.exponent + 1_u64;
+  return Extended(negative: value.negative, exponent: next, significand: 9223372036854775808_u64);
+}
+
+fn extended_to_i64(value: Extended) -> result: Option<i64> pure {
+  doc "Below the exponent field 16446 the magnitude is under 2^63 and shifting the significand down drops the fraction. At that field only negative 2^63 is an i64.";
+  if value.exponent < 16383_u64 {
+    return Some<i64>(value: 0_i64);
+  }
+  if 16446_u64 <= value.exponent {
+    let at_field = value.exponent == 16446_u64;
+    let bare = value.significand == 9223372036854775808_u64;
+    let magnitude_fits = band(at_field, bare);
+    let least = band(magnitude_fits, value.negative);
+    if least {
+      return Some<i64>(value: -9223372036854775808_i64);
+    }
+    return None<i64>();
+  }
+  let places = 16446_u64 - value.exponent;
+  let shift = cvt::<u64, u32>(places);
+  let magnitude = ishr(value.significand, shift);
+  let signed = cvt::<u64, i64>(magnitude);
+  if value.negative {
+    let negated = 0_i64 - signed;
+    return Some<i64>(value: negated);
+  }
+  return Some<i64>(value: signed);
+}

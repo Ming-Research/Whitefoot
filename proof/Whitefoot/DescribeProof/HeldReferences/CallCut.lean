@@ -202,7 +202,7 @@ the live reference need not still have a holder at this cut. -/
 theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -352,7 +352,7 @@ prefix, before any callee step or result write. -/
 theorem ProjectedPaths.at_arguments {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (filled : EveryDescribed ThroughWritesFilled)

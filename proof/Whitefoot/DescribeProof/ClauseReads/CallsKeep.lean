@@ -231,7 +231,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 
 /-- **What a relation after a call may read still stands when the callee has
 returned**, at the machine `y` an execution lands at. -/
-theorem calls_keep (covered : StepStaysCovered) {x n1 y : Machine SourcePt}
+theorem calls_keep (covered : RunsCovered) {x n1 y : Machine SourcePt}
     (h : LandsAt w permits src env start received y) {earlier before : List (Machine SourcePt)} {s : StrandId}
     {st : Strand SourcePt} {f : Frame SourcePt} {store : Store} {evs : List RowEvent} {entry : SourcePt}
     {args : List (String × Held)} {dests : List Place} {resume : SourcePt}

@@ -190,7 +190,7 @@ pub(super) fn attach(
         } else if expects(T::Literal) && (at(boundary, F::If) || at(boundary, F::Match)) {
             Some(CONDITIONAL_OPERAND_FIX)
         } else if expects(T::Fixed(F::Pure))
-            && (at(boundary, F::LeftBrace) || at(boundary, F::Waits))
+            && (at(boundary, F::LeftBrace) || at(boundary, F::Waits) || at(boundary, F::Repeatable))
         {
             Some(EFFECT_ROW_FIX)
         } else if (context.after_value_match || context.production == Production::ValueMatch)

@@ -1,0 +1,24 @@
+interface Test {
+  fn test(value: &u64) -> result: Bool reads(value);
+}
+
+fn positive(value: &u64) -> result: Bool reads(value) repeatable {
+  return value^ > 0_u64;
+}
+
+binding Positive : Test {
+  test = positive;
+}
+
+fn take_when<interface Test>(state: &Shared<u64>) -> result: unit reads(state) waits {
+  atomic count = &state^ when Test::test(value: count) {
+    set count^ = 0_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let state = shared_new::<u64>(value: 7_u64);
+  take_when::<Positive>(state: &state);
+  return std::process::exit_status(code: 0_u8);
+}

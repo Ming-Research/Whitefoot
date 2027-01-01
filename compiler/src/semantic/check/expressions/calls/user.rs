@@ -302,6 +302,9 @@ impl<'unit> Checker<'_, 'unit> {
                 self.check_spawn(check_context, node, signature)?;
             }
         }
+        if !signature.repeatable {
+            self.check_unrepeatable_call(node, signature, function)?;
+        }
         let target = signature.id;
         let fields = if let Some(list) = self
             .types
@@ -832,6 +835,7 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.body.note_atomic_write(node, &entry.place);
+            self.check_repeatable_write(function, node, &entry.place, bindings)?;
         }
         let taken_from = self
             .body
@@ -958,7 +962,6 @@ impl<'unit> Checker<'_, 'unit> {
             let ordinal =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             places.push(ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: PlaceRoot::Binding(BindingId(ordinal)),
                 path: Checker::substitute_effect_steps(signature, formal, &captures)?,
             });
@@ -1734,7 +1737,6 @@ impl<'unit> TypeContext<'unit> {
                 let local = bindings.values().find(|local| local.binding == root)?;
                 (local.reference.is_some() && exactness.exact_path(local).is_none()).then(|| {
                     let mut place = ResolvedPlace {
-                        atomic_aliases: Vec::new(),
                         root: PlaceRoot::Binding(exactness.proof_binding(root)),
                         path: named.steps,
                     };

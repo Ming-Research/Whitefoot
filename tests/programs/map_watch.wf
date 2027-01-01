@@ -9,7 +9,7 @@ struct Mail {
   closed: u64;
 }
 
-fn empty(observed: &Option<u64>) -> result: Bool reads(observed) {
+fn empty(observed: &Option<u64>) -> result: Bool reads(observed) repeatable {
   match observed^ {
     Some(value: unused) => {
       return False();
@@ -20,7 +20,7 @@ fn empty(observed: &Option<u64>) -> result: Bool reads(observed) {
   }
 }
 
-fn full(observed: &Option<u64>) -> result: Bool reads(observed) {
+fn full(observed: &Option<u64>) -> result: Bool reads(observed) repeatable {
   match observed^ {
     Some(value: unused) => {
       return True();
@@ -31,7 +31,7 @@ fn full(observed: &Option<u64>) -> result: Bool reads(observed) {
   }
 }
 
-fn ready(closed: &u64, observed: &Option<u64>) -> result: Bool reads(closed), reads(observed) {
+fn ready(closed: &u64, observed: &Option<u64>) -> result: Bool reads(closed), reads(observed) repeatable {
   if closed^ == 1_u64 {
     return True();
   }

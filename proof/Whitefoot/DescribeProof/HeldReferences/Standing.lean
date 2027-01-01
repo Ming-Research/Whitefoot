@@ -65,7 +65,7 @@ theorem Ordinary.run_points {w : Witness R} {permits : HostPermits}
         S state v hv cv⟩
 
 theorem Ordinary.standing_points {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
@@ -81,7 +81,7 @@ theorem Ordinary.standing_points {w : Witness R} {permits : HostPermits}
 /-- Selection uses the run without asking for the type of any written
 value. The continuation case recovers its origin from the same point. -/
 theorem Ordinary.edge_selection {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)

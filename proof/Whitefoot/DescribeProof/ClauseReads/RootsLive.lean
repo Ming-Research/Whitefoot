@@ -113,7 +113,7 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
 /-- A binding read where a way stands at `p`, whose code goes on to the machine
 point `d`, stands at the moment the way agrees with, as the body lists the read
 (`Reader.ListedAt`). `S` is the state at the next point `q`. -/
-theorem way_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem way_stands (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (plain : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -143,7 +143,7 @@ theorem way_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostP
 
 /-- The root of such a binding is live where it is read, in the state `T` that
 covers the arrival there. -/
-theorem way_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem way_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none) (arrives : Reader.Arrives (m :: prior) s f) {p q : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -191,7 +191,7 @@ theorem invariant_formed {w : Witness R} {permits : HostPermits} (h : StaticPrem
   exact here.2
 
 /-- The roots an invariant statement reads are live. -/
-theorem invariant_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem invariant_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (selects : TypesReferents R src env start m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (plain : f.point.caller = none)
     (arrives : Reader.Arrives (m :: prior) s f) {q p : SPt} {acts : List (Act (R.setting src))} {inv : LocalInvariant}
@@ -283,7 +283,7 @@ theorem nexts_known {σ : StateSetting} {i : HeaderInfo} {E : State σ} {nexts :
 /-- The roots a loop reads at its header are live, in the state of the edge that
 enters it and in that of a further iteration; and in the second the root the
 counter takes its next value from. -/
-theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem header_live (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (ordinary : f.point.caller = none)
     (arrives : Reader.Arrives (m :: prior) s f) {q p e : SPt} {acts eacts : List (Act (R.setting src))} {i : HeaderInfo}
@@ -398,7 +398,7 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
       (fun S stateS => by rw [counter_next h.reads inTable b hb]; exact (keeps S stateS).2 b hb)
 
 /-- **The roots the invariants read at a landed machine are live there**. -/
-theorem invariant_roots (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+theorem invariant_roots (covered : RunsCovered) {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (selects : TypesReferents R src env start m prior) : InvariantRoots R src m prior := by

@@ -17,7 +17,7 @@ theorem joined_entry {R : Reader} {src : SourceProgram} {w : Witness R} {permits
     {s t : StrandId} {act : ActId} {under : Strand SourcePt} {g h : Frame SourcePt} {rs : List Owned}
     {passed : List (String × Held)} {acts : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (pr : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ret : FrameReturns R src prior t under n later h rs atEnd) (alone : under.frames = [h])
     (before : (made :: earlier) <:+ prior)
     (started : R.StartRow src (made :: earlier) s act launch launchPrior g passed acts info)

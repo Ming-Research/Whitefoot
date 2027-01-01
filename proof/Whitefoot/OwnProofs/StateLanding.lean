@@ -452,12 +452,7 @@ theorem running_label (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   have A := hasl C P Ty d.R d.m d.strand d.st d.reached d.running.2.1 d.running.2.2.1
   have stack := A.1
   rw [frames] at stack
-  obtain ⟨fn', j', b', hn, hb, c⟩ := HoldingChanges.stackHolding_cons stack
-  rw [d.point] at hn
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
-  rw [d.body] at hb
-  cases hb
-  rcases c with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, _, hl, _⟩
+  rcases HoldingChanges.stackHolding_node stack d.point d.body with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, _, hl, _⟩
   · rw [atomic] at hA
     cases hA
   · exact ⟨none, hl⟩
@@ -2126,7 +2121,7 @@ theorem update_clean (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {q : RPlace
       | mk s2 rs =>
         intro clean
         show rs = []
-        cases hb : accessRejection d.context s2 q with
+        cases hb : placeRejection d.context s2 q with
         | some r => simp [hb] at clean
         | none => simpa [hb] using clean
   have rs : (callStep d.context st args ws []).2 =
@@ -2849,9 +2844,7 @@ open StateLanding ExitFacts in
 /-- `StateOriginsLanding` holds. -/
 theorem stateOriginsLanding : StateOriginsLanding := by
   intro hasl C P Ty _ _ R _ m s st f callers fn j b a store evs ctl reach run frames point body state tin res
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-  rw [point] at point'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

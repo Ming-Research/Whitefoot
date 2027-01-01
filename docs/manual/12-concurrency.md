@@ -73,6 +73,65 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 ```
 
+## 守卫只能调用 `repeatable` 函数
+
+守卫会反复算，它调用的函数在参数和所读数据不变时，结果必须不变。`repeatable` 写在效果行后面，和 `waits` 只能写一个。这种函数只能调用同类函数，可以递归，可以读写已有的数据；不能分配或释放堆存储、动共享句柄、写并发表的整个条目，也不能碰 `DecisionCell`。
+
+能过：
+
+```whitefoot
+fn some(count: &u64) -> result: Bool reads(count) repeatable {
+  return count^ > 0_u64;
+}
+
+fn take(state: Shared<u64>) -> result: unit pure waits {
+  atomic count = &state when some(count: count) {
+    set count^ = 0_u64;
+  }
+  return unit;
+}
+```
+
+被拒：`some` 没有声明。
+
+```whitefoot reject SHARE-2
+fn some(count: &u64) -> result: Bool reads(count) {
+  return count^ > 0_u64;
+}
+
+fn take(state: Shared<u64>) -> result: unit pure waits {
+  atomic count = &state when some(count: count) {
+    set count^ = 0_u64;
+  }
+  return unit;
+}
+```
+
+被拒：`some` 自己分配。
+
+```whitefoot reject REP-1
+fn some() -> result: Bool pure repeatable {
+  let buffer = box_slots_new::<u8>(capacity: 8_u64);
+  return buffer.inner.len > 0_u64;
+}
+```
+
+被拒：接口成员要求 `repeatable`，`some` 没有声明。函数形参也一样；没要求时也可以声明。
+
+```whitefoot reject FN-4
+interface Check {
+  fn test() -> result: Bool pure repeatable;
+}
+
+fn some() -> result: Bool pure {
+  return True();
+}
+
+binding Some : Check {
+  test = some;
+}
+```
+
 ## 冻结对象的内容不能藏着可修改的共享状态
 
 `Frozen` 的内容可以在多个上下文中直接只读访问。内容里的共享句柄会让其他上下文还能改它指向的状态，因此这种内容类型被拒。
@@ -87,10 +146,6 @@ struct MutablePart {
 fn pass(part: Frozen<MutablePart>) -> result: Frozen<MutablePart> pure {
   return move part;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 被拒：字段换成了可修改共享对象的句柄。
@@ -103,47 +158,33 @@ struct MutablePart {
 fn pass(part: Frozen<MutablePart>) -> result: Frozen<MutablePart> pure {
   return move part;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 ```
 
 ## 等待调用要写在声明为 `waits` 的函数里
 
-`waits` 写在效果行后面。调用一个等待函数的函数可以等待，也要在自己的签名上写出。
+`waits` 写在效果行后面。调用等待函数的函数也要写。
 
 能过：
 
 ```whitefoot
-fn close_it(factory: &std::io::HandleFactory, directory: std::fs::DirectoryRead) -> result: unit writes(factory) waits {
-  std::fs::close_directory(factory: factory, directory: move directory);
-  return unit;
+fn worker() -> out: u8 pure waits {
+  return 3_u8;
 }
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
-  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
-  std::fs::close_directory_write(factory: &factory, directory: move cwd_write);
-  close_it(factory: &factory, directory: move cwd);
-  return std::process::exit_status(code: 0_u8);
+fn caller() -> out: u8 pure waits {
+  return worker();
 }
 ```
 
-被拒：调用者的签名少写了 `waits`。
+被拒：`caller` 少写了 `waits`。
 
 ```whitefoot reject WAIT-1
-fn close_it(factory: &std::io::HandleFactory, directory: std::fs::DirectoryRead) -> result: unit writes(factory) waits {
-  std::fs::close_directory(factory: factory, directory: move directory);
-  return unit;
+fn worker() -> out: u8 pure waits {
+  return 3_u8;
 }
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: factory, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
-  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
-  std::fs::close_directory_write(factory: &factory, directory: move cwd_write);
-  close_it(factory: &factory, directory: move cwd);
-  return std::process::exit_status(code: 0_u8);
+fn caller() -> out: u8 pure {
+  return worker();
 }
 ```
 
@@ -154,38 +195,26 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
 能过：
 
 ```whitefoot
-fn halves(total: Shared<u8>) -> (low: u8, high: u8) pure waits {
-  let seen = 0_u8;
-  atomic value = &total {
-    set seen = value^;
-  }
-  return seen, seen +wrap 1_u8;
+fn halves() -> (low: u8, high: u8) pure waits {
+  return 3_u8, 4_u8;
 }
 
-fn main() -> status: std::process::ExitStatus pure waits {
-  let total = shared_new::<u8>(value: 3_u8);
-  let (low, high) = halves(total: move total);
-  let sum = low +wrap high;
-  return std::process::exit_status(code: sum);
+fn total() -> sum: u8 pure waits {
+  let (low, high) = halves();
+  return low +wrap high;
 }
 ```
 
 被拒：在解构式里用了 `spawn`。
 
 ```whitefoot reject WAIT-3
-fn halves(total: Shared<u8>) -> (low: u8, high: u8) pure waits {
-  let seen = 0_u8;
-  atomic value = &total {
-    set seen = value^;
-  }
-  return seen, seen +wrap 1_u8;
+fn halves() -> (low: u8, high: u8) pure waits {
+  return 3_u8, 4_u8;
 }
 
-fn main() -> status: std::process::ExitStatus pure waits {
-  let total = shared_new::<u8>(value: 3_u8);
-  let (low, high) = spawn halves(total: move total);
-  let sum = low +wrap high;
-  return std::process::exit_status(code: sum);
+fn total() -> sum: u8 pure waits {
+  let (low, high) = spawn halves();
+  return low +wrap high;
 }
 ```
 
@@ -220,6 +249,62 @@ fn put(store: Shared<Store>, key: &[u8]) -> result: unit reads(key) waits {
     set s^.values[key] = Some<u8>(value: 1_u8);
   }
   return unit;
+}
+```
+
+## 通过共享句柄能读取消状态，不能直接写它
+
+在声明模块外，用 `Shared<CancelState>` 也只能读状态。原先接受的直接赋值现在被拒，换名、整值替换、交换、移走或让函数代写也一样。要触发取消，在 `atomic` 外对取消源调用 `std::time::cancel_fire`。
+
+能过：
+
+```whitefoot
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    let seen = s^.fired;
+  }
+  return unit;
+}
+```
+
+被拒：把读取改成给同一字段赋值。
+
+```whitefoot reject SHARE-2
+fn main(h: Shared<std::time::CancelState>) -> result: unit pure waits {
+  atomic s = &h {
+    set s^.fired = True();
+  }
+  return unit;
+}
+```
+
+## 关闭共享句柄要移交它，只有最后一个句柄能取回状态
+
+`shared_close` 消耗句柄。还有别的句柄时返回 `None`，正在访问对象的 `atomic` 也算一个。关闭最后一个时返回 `Some`，里面的值归调用者。关闭取消状态不会触发取消。
+
+能过：若入口收到唯一的句柄，两次关闭依次得到 `None` 和 `Some`。
+
+```whitefoot
+alias CancelState = std::time::CancelState;
+
+fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
+  let other = shared_share::<CancelState>(shared: &h);
+  let first = shared_close::<CancelState>(shared: move other);
+  let second = shared_close::<CancelState>(shared: move h);
+  return move first, move second;
+}
+```
+
+被拒：第二次关闭时少了 `move`，共享句柄不能复制。
+
+```whitefoot reject OWN-16
+alias CancelState = std::time::CancelState;
+
+fn main(h: Shared<CancelState>) -> (a: Option<CancelState>, b: Option<CancelState>) pure waits {
+  let other = shared_share::<CancelState>(shared: &h);
+  let first = shared_close::<CancelState>(shared: move other);
+  let second = shared_close::<CancelState>(shared: h);
+  return move first, move second;
 }
 ```
 

@@ -1,0 +1,11 @@
+fn next(value: u64) -> result: u64 pure {
+  return value +wrap 1_u64;
+}
+
+fn after(value: u64) -> result: u64 pure repeatable {
+  return next(value: value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

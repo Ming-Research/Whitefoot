@@ -110,7 +110,9 @@ theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjI
     rw [none] at mem
     cases mem
   | g :: rest, objs, holds, mem => by
-    obtain ⟨fn, j, b, point, body, cases'⟩ := HoldingChanges.stackHolding_cons holds
+    rcases HoldingChanges.stackHolding_cons holds with ⟨_, below⟩ | ⟨fn, j, b, point, body, cases'⟩
+    · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
+      exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
     rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, label, _⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
       exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
@@ -250,7 +252,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
   have ended := h.callEnded hp hm hs hr
   have history := h.2.2.2.2.2.1
   -- The row, its node and its call.
-  obtain ⟨fn₁, j₁, b₁, node, i, o₁, here⟩ := SharesKept.at_of reach run hr
+  obtain ⟨fn₁, j₁, b₁, node, i, o₁, here⟩ := SharesKept.at_of_outside reach run hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.point.symm.trans point))
   obtain rfl := Option.some.inj (here.body.symm.trans body)
   obtain rfl := Option.some.inj (here.left.symm.trans out)

@@ -16,9 +16,9 @@ public fn now(clock: &Clock) -> result: Instant writes(clock) doc "Returns the c
 
 public fn instant_after(instant: Instant, nanoseconds: u64) -> result: Instant pure doc "Returns the instant nanoseconds after instant, or the latest instant when that lies beyond it.";
 
-public fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure doc "Returns the nanoseconds from earlier to later, or zero when later is not after earlier.";
+public fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure repeatable doc "Returns the nanoseconds from earlier to later, or zero when later is not after earlier.";
 
-public fn instant_reached(deadline: Instant, instant: Instant) -> result: Bool pure doc "Returns whether instant is at or after deadline.";
+public fn instant_reached(deadline: Instant, instant: Instant) -> result: Bool pure repeatable doc "Returns whether instant is at or after deadline.";
 
 public fn sleep_until(deadline: Instant, cancel: &CancelWatch) -> result: Result<unit, unit> reads(cancel) waits doc "Returns Ok with unit when the monotonic clock reaches deadline, or Err with unit when cancel ends the wait.";
 

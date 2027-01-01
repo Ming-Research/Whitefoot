@@ -200,18 +200,21 @@ theorem EntriesRecorded.held (logged : ExitHistory.Logged u t) {s : Store} {a : 
   rw [held_eq ht targets support.symm]
   exact hw'
 
-/-- A row goes on in its function. -/
+/-- A row of a source node goes on in its function. -/
 private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
-    ∃ fn j, ∃ node : Node Ty, R.nodeOf f.point = some (fn, j) ∧ Strands.ControlStays R.nodeOf fn node ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+    (∃ fn j, ∃ node : Node Ty, R.nodeOf f.point = some (fn, j) ∧ Strands.ControlStays R.nodeOf fn node ctl) ∨
+      R.SuppliedRow m st f := by
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact .inr library
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, hat, acts, _⟩ := stepRealizes_ok hz
   obtain ⟨b, body, _, hn, rfl⟩ := nodeAt?_some hat
   simp only [stepActs, Bool.and_eq_true] at acts
-  refine ⟨fn, j, node, point,
+  exact .inl ⟨fn, j, node, point,
     Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn acts.2⟩
 
 private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn j : Nat}
@@ -280,7 +283,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) :
     ∀ i b, (R.nodeOf entry).map Prod.fst = some i → R.prog[i]? = some b →
       ∀ x ty, (x, ty, BindMode.ref) ∉ b.params := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, _, hz⟩ := source_of_control reach.1 run res rfl
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, a, node, hat, acts, _⟩ := stepRealizes_ok hz
@@ -331,12 +334,7 @@ private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.Reac
       rw [none_] at mem
       simp at mem
     | constant c => exact ((real.args b body).constants _ hq c root).elim
-    | frozen o =>
-      rw [root] at admits
-      obtain ⟨i, z, _, found, kind⟩ : ∃ i z, o = (([], i) : ObjId) ∧
-        (Code.entryStart (P := P) R.code).objects[i]? = some z ∧ z.kind = .frozen := admits
-      rw [(real.objects i z found).1] at kind
-      cases kind
+    | frozen o => exact ((real.args b body).unfrozen _ hq o root).elim
     | state o =>
       rw [root] at admits
       exact False.elim admits
@@ -369,7 +367,7 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
     (h : WritesLent R m.store f.act ((R.nodeOf f.point).map Prod.fst)) :
     WritesLent R (bindArgs u (f.origin, (m.counts f.origin).acts) args) (f.origin, (m.counts f.origin).acts)
       ((R.nodeOf f.point).map Prod.fst) := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, point, hz⟩ := source_of_control reach.1 run res rfl
   have ok := res
   unfold Realized.result at ok
   rw [ok] at hz
@@ -413,10 +411,18 @@ def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFacts where
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by exact ⟨rfl, (start_lent reach).recorded (ExitHistory.recordedAt reach)⟩
-  landing := @fun m s st f _ u es _ reach run stack res _ input => by
-    obtain ⟨_, _, _, point, stays⟩ := row_stays reach run res
-    refine called_lands point stays (CalledBy.mono input (fun g hg _ old => old.keep
-      (FrameSteps.row_holds reach run res _ ?_)) fun _ old => ?_)
+  landing := @fun m s st f callers u es ctl reach run stack res _ input => by
+    suffices saved : Saved R u (m.afterRow s u es).trace f.act ((R.nodeOf f.point).map Prod.fst) f.dests callers by
+      rcases row_stays reach run res with ⟨_, _, _, point, stays⟩ | library
+      · exact called_lands point stays saved
+      · refine FrameSteps.Lands.library (library.control res) fun n mem => ?_
+        have same : (R.nodeOf n).map Prod.fst = (R.nodeOf f.point).map Prod.fst := by
+          rw [(library.stays _ _ _ res n mem).1, library.absent]
+        change Saved R u (m.afterRow s u es).trace f.act ((R.nodeOf n).map Prod.fst) f.dests callers
+        rw [same]
+        exact saved
+    refine CalledBy.mono input (fun g hg _ old => old.keep
+      (FrameSteps.row_holds reach run res _ ?_)) fun _ old => ?_
     · have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
       rw [stack] at order
       have lt := ((List.pairwise_cons.mp order).1 g hg).2
@@ -427,7 +433,9 @@ def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFacts where
     have kept := call_entries_recorded reach run res after store
     exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
   tail {m s st f callers u es entry args rel N} reach run _ res input reachN store _ kept := by
-    obtain ⟨fn, _, node, point, stays⟩ := row_stays reach run res
+    rcases row_stays reach run res with ⟨fn, _, node, point, stays⟩ | library
+    rotate_left
+    · exact (Bool.false_ne_true (library.control res)).elim
     have same : (R.nodeOf entry).map Prod.fst = (R.nodeOf f.point).map Prod.fst := by
       rw [point, show R.nodeOf entry = some (fn, 0) from stays]
       rfl

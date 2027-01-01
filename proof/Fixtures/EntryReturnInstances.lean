@@ -256,8 +256,9 @@ def goesOnFrom (st1 to_ : State secondCaseStateSetting) (info : CallInfo secondC
       (untouchedB secondCaseStateSetting next v2 a2 { a2 with store := t' } &&
       (secondCaseStateSetting.typed r info.resultTy &&
       ((info.contract.ensures.all fun e => decideStated secondCaseStateSetting.toRelSetting frame
-          (e.atResult info.contract.result).1) &&
-      ((info.carriedPosts.all (decideStated secondCaseStateSetting.toRelSetting frame)) &&
+          (returnClause secondCaseStateSetting info.contract frame (e.atResult info.contract.result)).1) &&
+      ((info.carriedPosts.all fun s => decideStated secondCaseStateSetting.toRelSetting frame
+          (s.withCounts (contractCount secondCaseStateSetting info.contract frame))) &&
       (coversB st1 a1 v1 && (keepsB st1 (placed v1 a1) v2 &&
       (sameHeld (contentIn (evalAll secondCaseStateSetting v2 next) info.result) (some (.owned r)) &&
       (inputsB st1 info a2 v2 &&
@@ -311,12 +312,7 @@ theorem returnB_sound {t : Store} {k0 k : FactsCarry} {m : Machine SourcePt} {f 
     · intro y _ _ hy
       rw [noConstants y] at hy
       cases hy
-    · have holds := decideStated_holds (List.all_eq_true.mp posts e he)
-      generalize e.atResult info.contract.result = clause at holds ⊢
-      obtain ⟨s, tag⟩ := clause
-      cases tag with
-      | none => exact holds
-      | some _ => exact fun _ => holds
+    · exact exitHolds_of_decide (List.all_eq_true.mp posts e he)
     · exact decideStated_holds (List.all_eq_true.mp invs s hs)
     · exact of_decide_eq_true (List.all_eq_true.mp places y hy)
   · cases h

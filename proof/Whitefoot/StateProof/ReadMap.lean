@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.ReadMap.Clause
+public import Whitefoot.StateProof.ReadMap.Counts
 
 /-!
 # A rewrite over values keeps a clause's meaning (`ReadMapMeans`)
@@ -8,7 +8,8 @@ public import Whitefoot.StateProof.ReadMap.Clause
 A clause a read map rewrites (`MapSource`) has one form (`ReadMap/Source.lean`), and its terms
 mean what their normal forms mean (`ReadMap/Norm.lean`). A read in this form is followed step by
 step beside its rewrite (`ReadMap/Steps.lean`, `ReadMap/Read.lean`), and the relations and the
-range clauses follow (`ReadMap/Clause.lean`).
+range clauses follow (`ReadMap/Clause.lean`). A contract's clause has its captured counts read
+from the arguments first (`ReadMap/Counts.lean`).
 -/
 
 @[expose] public section

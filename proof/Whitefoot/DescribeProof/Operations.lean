@@ -4,6 +4,7 @@ public import Whitefoot.SafetyProof.MemberIntervals
 public import Whitefoot.DescribeProof.MeasureBound
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.DescribeStatements.Operations
 
 /-!
 # Acceptance excludes every undefined operation, subscript and run
@@ -16,7 +17,7 @@ its offset. Acceptance refused nothing there, so what it asked holds of the
 operands' values (`JudgedViews.lean`), and an undefined site contradicts it.
 
 The proof takes no reading of a guard or an invariant to hold beside what
-`StepStaysCovered` gives, so it uses `ProvesHolds` at no step.
+`RunsCovered` gives, so it uses `ProvesHolds` at no step.
 -/
 
 @[expose] public section

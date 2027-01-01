@@ -680,6 +680,49 @@ theorem Grounded.widen {l r l' r' : Loc T} (h : Grounded o val entry now act l r
   let ⟨facts', rows'⟩ := facts_widened facts reach
   ⟨_, facts', rows', reach, judged.imp (judgeLoc_widen hl hr) (judgeLoc_widen hr hl)⟩
 
+/-- Ordinary answers may come from the two members' own states.
+Only answers about reference roots must come from the enclosing row. -/
+theorem grounded_answers (H : CoversApart ok self o val now act)
+    (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
+      l.known.root = .refParam x)
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
+      rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') (cells : LawfulCells o.tc)
+    (held : heldWellFormed now act = true) {l l' : Loc T}
+    {ans : Query T → Bool}
+    (answers : ∀ q, q.isApart = false → ans q = true → q.holds o.tc val entry act = true)
+    (rows : ∀ p q, ans (.apart p q) = true → rowApart self o p q = true)
+    (sep : judgeLoc o.tc ans l l' = .disjoint)
+    (kept : RootsKept ok l.known.root l'.known.root) : Grounded o val entry now act l l' := by
+  have stated : ∀ p q, atRoots ans l.known.root l'.known.root (.apart p q) = true →
+      rowApart self o p q = true ∧ RootsKept ok p.root q.root := by
+    intro p q h
+    refine ⟨rows p q (atRoots_given h), ?_⟩
+    rcases atRoots_roots h with ⟨ep, eq⟩ | ⟨ep, eq⟩
+    · rw [ep, eq]
+      exact kept
+    · rw [ep, eq]
+      exact fun a b ea eb => (kept b a eb ea).symm
+  obtain ⟨facts, clear⟩ := rowFacts (entry := entry) cells held
+    (fun q no yes => answers q no (atRoots_given yes)) stated (rowApartOn H rooted opened distinct)
+  have reach : ∀ P Q, widened (atRoots ans l.known.root l'.known.root) (.apart P Q) = true →
+      SeparateNow o.tc val now act P Q ∧ SeparateNow o.tc val now act Q P := by
+    intro P Q yes
+    obtain ⟨p, q, says, rp, rq, hp, hq⟩ := widened_apart.mp yes
+    obtain ⟨says, kept⟩ := stated p q says
+    have pair := separated_rows H rooted opened distinct kept says hp hq
+    rw [← rp, ← rq] at pair
+    exact pair
+  refine ⟨_, facts, clear, rowsRemoved H rooted opened distinct stated, ⟨?_, ?_⟩, .inl ((judgeLoc_atRoots l l').trans sep)⟩
+  · intro p q y yes
+    exact (yes.elim (fun h => (reach p q h).1) (fun h => (reach q p h).2)).standing y
+  · intro p q x yes hx
+    obtain ⟨one, two⟩ := (yes.elim (fun h => (reach p q h).2) (fun h => (reach q p h).1)) x (.inr hx)
+    exact ⟨fun y hy => (one y hy).swap, two⟩
+
 /-- A pair separated by true answers (`SeparatedByTrue`) is so in a store in
 which the function's covers are apart, where the reference parameters the two
 start at are ones the covers speak of. -/
@@ -696,31 +739,8 @@ theorem grounded (H : CoversApart ok self o val now act)
     (sep : SeparatedByTrue o.tc (o.withRow self).pr val entry act l l')
     (kept : RootsKept ok l.known.root l'.known.root) : Grounded o val entry now act l l' := by
   obtain ⟨ans, true_, sep⟩ := sep
-  have stated : ∀ p q, atRoots ans l.known.root l'.known.root (.apart p q) = true →
-      rowApart self o p q = true ∧ RootsKept ok p.root q.root := by
-    intro p q h
-    refine ⟨(true_ _ (atRoots_given h)).1, ?_⟩
-    rcases atRoots_roots h with ⟨ep, eq⟩ | ⟨ep, eq⟩
-    · rw [ep, eq]
-      exact kept
-    · rw [ep, eq]
-      exact fun a b ea eb => (kept b a eb ea).symm
-  obtain ⟨facts, clear⟩ := rowFacts (entry := entry) cells held
-    (fun q no yes => (true_ q (atRoots_given yes)).2 no) stated (rowApartOn H rooted opened distinct)
-  have reach : ∀ P Q, widened (atRoots ans l.known.root l'.known.root) (.apart P Q) = true →
-      SeparateNow o.tc val now act P Q ∧ SeparateNow o.tc val now act Q P := by
-    intro P Q yes
-    obtain ⟨p, q, says, rp, rq, hp, hq⟩ := widened_apart.mp yes
-    obtain ⟨says, kept⟩ := stated p q says
-    have pair := separated_rows H rooted opened distinct kept says hp hq
-    rw [← rp, ← rq] at pair
-    exact pair
-  refine ⟨_, facts, clear, rowsRemoved H rooted opened distinct stated, ⟨?_, ?_⟩, .inl ((judgeLoc_atRoots l l').trans sep)⟩
-  · intro p q y yes
-    exact (yes.elim (fun h => (reach p q h).1) (fun h => (reach q p h).2)).standing y
-  · intro p q x yes hx
-    obtain ⟨one, two⟩ := (yes.elim (fun h => (reach p q h).2) (fun h => (reach q p h).1)) x (.inr hx)
-    exact ⟨fun y hy => (one y hy).swap, two⟩
+  exact grounded_answers H rooted opened distinct cells held
+    (fun q no yes => (true_ q yes).2 no) (fun p q yes => (true_ (.apart p q) yes).1) sep kept
 
 end
 

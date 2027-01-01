@@ -1,5 +1,5 @@
 //! Atomic statements in the run phase [SHARE-2, SHARE-3]: each target's
-//! hold made the object and its state, a map target's table and entries, and
+//! hold made the object and its state, a map unit's table and entries, and
 //! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
@@ -14,7 +14,7 @@ use crate::{
     IrValueId, IrWakeTest,
 };
 
-/// A map target's table as its statement takes it.
+/// A map unit's table as its statement takes it.
 #[derive(Clone)]
 pub(super) struct Table {
     /// The map's nominal.
@@ -257,21 +257,12 @@ impl Representation<'_, '_> {
                     },
                 first,
             } => {
-                for (index, (unit, wrote)) in targets.iter().enumerate() {
+                // The only settling state is CancelState. A definition can
+                // take a writable formal, but appendix B exposes only views
+                // and cancel_fire writes its state alone. Executable groups
+                // therefore need neither a write flag nor a table hold.
+                for (index, (unit, _)) in targets.iter().enumerate() {
                     let (object, _) = self.object(unit.root)?;
-                    // A map member enters the group through its hold.
-                    let hold = match self.table(*unit).cloned() {
-                        Some(table) => {
-                            self.prepare_hold(out, &table)?;
-                            match table.take {
-                                IrTableTake::Hold { record, .. } => Some(record),
-                                IrTableTake::Entry { .. } => {
-                                    return Err(RewriteFailure::malformed());
-                                }
-                            }
-                        }
-                        None => None,
-                    };
                     self.define(
                         out,
                         IrType::Unit,
@@ -279,8 +270,6 @@ impl Representation<'_, '_> {
                             record,
                             index: u32::try_from(index).map_err(|_| RewriteFailure::malformed())?,
                             object,
-                            hold,
-                            wrote: *wrote,
                         },
                     )?;
                 }
@@ -342,20 +331,14 @@ impl Representation<'_, '_> {
                 group:
                     crate::IrAtomicGroup {
                         record: Some(record),
-                        targets,
+                        ..
                     },
                 ..
             } => {
-                // A group of maps gives up its holds through the first's
-                // nominal.
-                let nominal = targets
-                    .first()
-                    .and_then(|(unit, _)| self.table(*unit))
-                    .map(|table| table.map);
                 self.define(
                     out,
                     IrType::Unit,
-                    IrOperation::AtomicGroupRelease { record, nominal },
+                    IrOperation::AtomicGroupRelease { record },
                 )?;
             }
             IrAtomicStep::Release { group, watched } => {

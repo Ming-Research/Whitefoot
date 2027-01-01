@@ -32,19 +32,26 @@ def Control.evaluatesArguments : Control SourcePt → Bool
     | _ => true
   | _ => true
 
-/-- A start finishes in the argument store. A call into a body can take
+/-- A start finishes in the argument store. A host or body call can take
 its destination [OP-12], preserving the shape above it and the active
 activations. A declared operation can be followed by further
 evaluation in this row, including consumptions [EXEC-3]. -/
 def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   match c with
   | .start .. => t = store
-  | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
-      t.get? q = store.get? q
+  | .host _ _ _ dest _ _ => BodyStoresAgree t store [dest]
   | .call _ _ dests _ =>
       BodyStoresAgree t store dests
   | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
       t.get? q = store.get? q
+
+/-- The read comparison used by a host argument and its postconditions. -/
+theorem BodyStoresAgree.single_read {a b : Store} {dest : Place} (same : BodyStoresAgree a b [dest])
+    (p : Place) (away : b.get? dest = none → dest.overlaps p = false) : a.get? p = b.get? p := by
+  apply same.1
+  intro d hd empty
+  obtain rfl := List.mem_singleton.mp hd
+  exact away empty
 
 /-- What the evaluation of a call's arguments gives, of a row at a point that
 makes a call: from the row's arrival `a` the acts before the call are taken to
@@ -179,6 +186,6 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
 reads and give an atomic statement's state a place of its own. The state at
 each point covers the arrivals there, so what acceptance derived in it holds. -/
 def RowTakesActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
 
 end Kernel

@@ -82,13 +82,14 @@ private def probe : Option (List Sample) := do
 
 -- The identity argument takes exactly the formation supplied here.
 example (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) (q : SPt) (a : ArrivalAt (R.setting src)) (ins : SValuation → Prop) :
-    SymRun (R.setting src) (R.symbolic src) (R.derives src) q a ins →
+    (laws : StateLaws (R.setting src)) (good : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop) (q : SPt)
+    (a : ArrivalAt (R.setting src)) (ins : SValuation → Prop) :
+    SymRun (R.setting src) (R.symbolic src) (R.derives src) good q a ins →
     (∃ sig, SymCode.into (R.symbolic src) q = .entry sig) ∨
-      ∀ w, ins w → ∃ p b prior s v, SymRun (R.setting src) (R.symbolic src) (R.derives src) p b prior ∧
+      ∀ w, ins w → ∃ p b prior s v, SymRun (R.setting src) (R.symbolic src) (R.derives src) good p b prior ∧
         prior v ∧ ComesFrom (R.setting src) (R.symbolic src) (R.derives src) q p s ∧ KeepsInputs s v w := by
   intro run
-  rcases StateProof.Identities.headIdentitiesKept _ _ _ q a ins laws
+  rcases StateProof.Identities.headIdentitiesKept _ _ _ good q a ins laws
     (DescribeProof.acceptedTransfersFormed R src accepts reads laws) run with entry | kept
   · exact .inl entry
   right

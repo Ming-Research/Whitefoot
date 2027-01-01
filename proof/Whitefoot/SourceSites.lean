@@ -533,6 +533,15 @@ def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
     | _, some (.launch (some _) _ _) => true
     | _, _ => false
 
+/-- The expected preparation list depends only on the row selected
+at this source point, independently of its node and of the store. -/
+def SiteCode.preparationNames (c : SiteCode) (pt : SourcePt) : Option (List String) := do
+  let s ← c.siteAt pt
+  let f ← c.base.source.fn? s.fn
+  match s.form with
+  | .run => if s.ready f pt then none else some (usedRefs f s.positions)
+  | _ => none
+
 /-- A run is launched at the first point of its first statement. -/
 theorem SiteCode.siteAt_run {c : SiteCode} {pt : SourcePt} {s : SourceSite} (site : c.siteAt pt = some s)
     (form : s.form = .run) : pt.phase = 0 := by
@@ -606,7 +615,7 @@ def SiteCode.marking (c : SiteCode) : SiteCode :=
 
 /-- The row at a point of a code with sites: a site's launch, or the step
 before it that reads what its members are given, a step of a
-member, its last step with the lifetime check in `MemberAt.handBackEach`,
+member, its last step with the lifetime check in `Row.handBackEach`,
 or the row the source has there. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with

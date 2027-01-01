@@ -391,6 +391,73 @@ theorem onEdge_begins {pt : SourcePt} {established : List String} {k : Nat} {tar
     obtain ⟨after, eq⟩ := begins.1 acts _ (List.append_assoc _ _ _) plain
     exact ⟨after, eq ▸ mem⟩
 
+/-- The last two acts of a failure, wherever they are taken: the binding only
+the acts have leaves, and what was read from it makes a value. -/
+theorem failure_suffix_taken
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
+    {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
+    (formed : st0.actsFormed (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) = true)
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (typed : (R.setting src).typed (.agg false k (Parts.ofList [some y])) ty = true)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon pay) = some (.owned y)) :
+    ∃ out, ActsTaken (R.setting src) (st0.applyAll done) [.leave o, .construct failed k [(step, pay)] ty] a a held out ∧
+      ∀ w, out w →
+        contentIn (evalAll (R.setting src) w
+            (st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])))
+          ((st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])).canon failed) =
+            some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨before, constructs⟩ := formed
+  have before' := before
+  rw [actsFormed_append, Bool.and_eq_true] at before'
+  have wf := acts_wellFormed laws wf0 before'.1
+  have wf' := acts_wellFormed laws wf0 before
+  unfold State.actsFormed at constructs
+  have constructs := (Bool.and_eq_true_iff.1 constructs).1
+  have left := leave_aside at_ spares held
+  have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
+      CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
+          ((st0.applyAll (done ++ [.leave o])).canon pay) = some (.owned y) := by
+    rw [State.applyAll_append]
+    refine FormsProof.value_kept laws left wf before'.2 (fun act mem => ?_) value
+    rw [List.mem_singleton.1 mem]
+    rfl
+  obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := FromAct (st0.applyAll done) (.leave o) a a held)
+    (ws := [y]) laws wf' constructs typed fun w holds covers => by
+      have here := contentValue_of (value1 w holds covers)
+      simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
+  rw [State.applyAll_append] at taken content
+  refine ⟨_, left.append taken, fun w from_ => ?_⟩
+  have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
+      (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
+    rw [State.applyAll_append]
+    rfl
+  rw [last, State.applyAll_append]
+  exact content w from_
+
+/-- `failure_suffix_taken` after the acts `done`, from any origin. -/
+theorem outcome_failed_from {origin : Option (ArrivalAt (R.setting src))}
+    (laws : StateLaws (R.setting src)) (wf0 : st0.WellFormed = true)
+    {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
+    (formed : st0.actsFormed (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) = true)
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (typed : (R.setting src).typed (.agg false k (Parts.ofList [some y])) ty = true)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon pay) = some (.owned y)) :
+    ∃ out, AlongFrom R src m prior s f st0 inputs origin (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) a out ∧
+      ∀ w, out w →
+        contentIn (evalAll (R.setting src) w
+            (st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])))
+          ((st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])).canon failed) =
+            some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  obtain ⟨out, taken, content⟩ := failure_suffix_taken (held := held) laws wf0 formed at_ spares typed value
+  refine ⟨out, ?_, content⟩
+  rw [List.append_assoc]
+  exact along.step taken fun _ => rfl
+
 /-- The binding only the acts have leaves, and what was read from it makes a
 value. -/
 theorem outcome_failed {stmt : Tree} (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
@@ -410,35 +477,7 @@ theorem outcome_failed {stmt : Tree} (row : AtReads R src env entryStart m prior
   have formed : st0.actsFormed (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) = true := by
     obtain ⟨after, there⟩ := edge
     exact row.formed _ after there
-  rw [actsFormed_append, Bool.and_eq_true] at formed
-  obtain ⟨before, constructs⟩ := formed
-  have before' := before
-  rw [actsFormed_append, Bool.and_eq_true] at before'
-  have wf := acts_wellFormed row.laws row.wellFormed before'.1
-  have wf' := acts_wellFormed row.laws row.wellFormed before
-  unfold State.actsFormed at constructs
-  have constructs := (Bool.and_eq_true_iff.1 constructs).1
-  have left := leave_aside at_ spares held
-  have along1 := along.step left fun _ => rfl
-  have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
-      CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
-          ((st0.applyAll (done ++ [.leave o])).canon pay) = some (.owned y) := by
-    rw [State.applyAll_append]
-    refine FormsProof.value_kept row.laws left wf before'.2 (fun act mem => ?_) value
-    rw [List.mem_singleton.1 mem]
-    rfl
-  obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := FromAct (st0.applyAll done) (.leave o) a a held)
-    (ws := [y]) row.laws wf' constructs typed fun w holds covers => by
-      have here := contentValue_of (value1 w holds covers)
-      simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
-  refine ⟨_, along1.step taken fun _ => rfl, fun w from_ => ?_⟩
-  have last : st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) =
-      (st0.applyAll (done ++ [.leave o])).perform (.construct failed k [(step, pay)] ty) := by
-    rw [State.applyAll_append]
-    rfl
-  rw [last]
-  exact content w from_
+  exact outcome_failed_from row.laws row.wellFormed formed along at_ spares typed value
 
 /-! ## The row once it has the outcome -/
 
@@ -811,7 +850,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
       intro _ _ _ eq
       cases eq
       exact does_outside fun owner => absurd owner forwarded_apart
-    refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
+    refine does_expr_typed row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood
       (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
     intro o b out acc along _ stood says
     have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside origin _ acts v

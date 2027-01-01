@@ -25,7 +25,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {inputs : SValuation → Prop} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic} {next : SourcePt}
 
 theorem waiting_origin (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received made earlier)
     (H : Here R src made earlier s f x fn tree state inputs)
     {store : Store} {evs : List RowEvent}
@@ -71,7 +71,7 @@ theorem waiting_origin (h : DescribePremises w permits src env start received)
 /-- The row and the waiting machine use the same inputs. Coverage for
 the latter follows from its standing run, including the intervening steps. -/
 theorem waiting_start (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (live : m.ended = none)
     {seen : List (Held × Nat)} (look : m.strand? s = some st) (owes : st.pending = [])
@@ -103,8 +103,7 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
   obtain ⟨entry, walks⟩ :=
     waiting_handle h free so.execution live look H kind first ran tail step idle
   obtain ⟨current, v, atState, holds, covers, _⟩ :=
-    covered (R.setting src) (R.symbolic src) (R.derives src) _ _ inputs h.laws h.sound h.accepts.headers
-      (acceptedCodeFormed R src h.accepts h.reads) (standing_run stands.standing)
+    covered R src h.accepts h.reads h.laws h.sound _ _ inputs (standing_run stands.standing)
   have eq := Option.some.inj (atState.symm.trans H.state)
   subst current
   exact ⟨made, earlier, _, fn, tree, state, original, inputs, H, kind, first, atRow,
