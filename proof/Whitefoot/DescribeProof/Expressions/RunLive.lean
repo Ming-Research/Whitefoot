@@ -100,7 +100,7 @@ theorem RunForm.live_input (laws : StateLaws σ) {rd : ActReads σ} {run : RunBo
     obtain ⟨one, rest⟩ := RootTypes.formed_cons (a := part) (as := slice :: since) formed
     have live : LiveInput S entry inputs (pre ++ [part]) d vals ("%" ++ name ++ " base") := by
       refine live_production laws first wf (name := "%" ++ name ++ " base") (act := part) (since := [])
-        (by simp [State.actsFormed, one]) rfl rfl (fun _ _ bad => by cases bad)
+        (by simp [State.actsFormed, one]) rfl rfl (fun _ _ bad => by unfold part at bad; cases bad)
         projection (fun _ mem => by cases mem) ?_ sliced List.mem_cons_self
       intro x mem
       have eq : x = parent := List.mem_singleton.mp mem
@@ -110,7 +110,7 @@ theorem RunForm.live_input (laws : StateLaws σ) {rd : ActReads σ} {run : RunBo
     rw [← List.append_assoc]
     refine live_production laws (first.append projection) (act := slice) (since := since)
       (useAct := useAct) (c := c) (next := next)
-      ?_ ?_ rfl rfl (fun _ _ bad => by cases bad) ?_ safe ?_ ?_ divides
+      ?_ ?_ rfl rfl (fun _ _ bad => by unfold slice at bad; cases bad) ?_ safe ?_ ?_ divides
     · rw [State.applyAll_append]
       exact (RootTypes.perform_wf laws (wellFormed_iff.mp wf) one).wellFormed
     · rw [State.applyAll_append]
