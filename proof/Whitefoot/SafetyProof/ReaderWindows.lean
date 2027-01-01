@@ -132,10 +132,12 @@ theorem argumentInputs_of_installation (rules : MeasureRules R src)
     (ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src)))
     (entries : EntryRowsListed w src)
     (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R src env start n later)
+    (places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env)
+    (earlier : ∀ u ys, u :: ys <:+ xs → ¬ Race u.trace)
     (installed : ∀ s g, Ready m s g → ∀ n ys f e,
       BeganWith R src s g.readAct (m :: xs) (SPt.of g.point) (R.reading src m xs s g) n ys f e →
       ∀ fn ∈ (R.source src).fns, (SPt.of g.point).fn = fn.name →
-      f.point = entryOf fn ∧ EntryRecords.OutsideRefs n.store g.readAct ∧
+      f.point = entryOf fn ∧
       ∃ body, FnRow R w src fn body ∧ ParameterWritesApart n.store body g.readAct ∧
         ElementsKept n.store body g.readAct ∧ ∀ x t, (x, t, BindMode.ref) ∈ body.params →
           n.store.root? (.binding g.readAct (entryName x)) = n.store.root? (.binding g.readAct x))
@@ -148,10 +150,10 @@ theorem argumentInputs_of_installation (rules : MeasureRules R src)
   apply argumentInputs_of_trace rules ends entries
   intro s g ready st inputs state trace fn member name
   obtain ⟨n, ys, f, e, began⟩ := (traced_places know rules.accepts ex trace (List.suffix_refl _)).1
-  obtain ⟨point, outside, body, row, apart, elements, copies⟩ :=
+  obtain ⟨point, body, row, apart, elements, copies⟩ :=
     installed s g ready n ys f e began fn member name
   have starts := starts_at_installation know ex none_ rules.accepts formed texts once ends entries
-    began member name point row outside apart elements copies
+    began member name point row places earlier apart elements copies
   exact ⟨body, row, starts _ _ _ _ (List.suffix_refl _) trace name st state,
     trace_cases_on know rules.accepts ex ends entries filled row member starts
       (cuts s g ready fn member name body row)⟩
