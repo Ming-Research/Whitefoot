@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.CallWriteApart
 public import Whitefoot.DescribeProof.ClauseReads.Return
 public import Whitefoot.DescribeProof.InPlaceReturns
+public import Whitefoot.DescribeProof.ListCallsFill
 public import Whitefoot.DescribeProof.Returns.AfterReads
 
 /-!
@@ -35,8 +36,8 @@ theorem value_call_refs (h : DescribePremises w permits src env start received)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noHost : ∀ fn actual waits dest writes next, c ≠ .host fn actual waits dest writes next)
-    (noEnd : ∀ fn actual status dest, c ≠ .endExecution fn actual status dest)
     : info.refs = [] := by
+  have noEnd := ListCalls.not_ended h free so.execution ready arrival row
   have past := soFar_before so row.before
   by_cases join : ∃ dest next, c = .joinOne dest next
   · obtain ⟨dest, next, rfl⟩ := join
@@ -70,7 +71,6 @@ theorem value_call_reads (h : DescribePremises w permits src env start received)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noHost : ∀ fn actual waits dest writes next, c ≠ .host fn actual waits dest writes next)
-    (noEnd : ∀ fn actual status dest, c ≠ .endExecution fn actual status dest)
     (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     (taken : TakenAfter R src (m :: prior) s made earlier g store events c
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 params atEnd) :
@@ -78,7 +78,7 @@ theorem value_call_reads (h : DescribePremises w permits src env start received)
       PlaceApart (st.applyAll before) a2 z.1 z.2 (atCall := true)) ∧
     lookupsKept (st.applyAll before) a1 a2
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true := by
-  have refs := value_call_refs h free covered formed typed others rows so ready arrival row at_ noCall noHost noEnd
+  have refs := value_call_refs h free covered formed typed others rows so ready arrival row at_ noCall noHost
   have rooted := CallWriteApart.formed_roots (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
   rw [InPlaceCalls.places_none refs] at taken ⊢
   exact ⟨by simp, empty_lookups h.laws cov rooted taken.same (fun p => taken.outside p (by simp))⟩
