@@ -24,11 +24,6 @@ open StateProof
 
 variable {σ : StateSetting} {s t : State σ}
 
-/-- Facts of operations that all come of a state have the form they have there. -/
-theorem Published.rows (published : Published s.facts) (rows : RowsFrom s t) : Published t.facts := by
-  intro g mem c x q found
-  exact published g (rows g mem (recognized found).1) c x q found
-
 namespace RowsFrom
 
 theorem declare (s : State σ) (x root v ver : String) : RowsFrom s (s.declare x root v ver) :=

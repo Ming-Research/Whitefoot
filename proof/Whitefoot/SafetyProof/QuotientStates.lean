@@ -122,7 +122,7 @@ theorem states_published (laws : StateLaws (siteStateSetting src)) (named : Name
           obtain ⟨well, free, prior⟩ := given x.1 s (List.mem_cons_of_mem _ (List.mem_map_of_mem mem)) dx at_
           exact edge_published laws (edge s at_) (shaped x mem) well free prior
         refine published_joined j fs sts (fun empty => ?_) fun i s live =>
-          each s (List.mem_of_getElem? (mem_liveInputs live))
+          each s (List.mem_of_getElem? (JoinStages.mem_liveInputs live))
         have asked := formed.2 fs sts at_ arms
         rw [empty] at asked
         simp [joinFormed] at asked

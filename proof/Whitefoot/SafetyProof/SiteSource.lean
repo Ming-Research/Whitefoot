@@ -178,6 +178,21 @@ theorem SiteEdge.published (h : SiteEdge prm src f ms D p st (pre ++ post)) :
 
 end Typing
 
+/-- **Every edge between two points of an accepted member is one**, from the member's first
+point or any other. The judgment gives the formation and the clean acts. -/
+theorem member_edge {m : SoloMember} {q : SPt} (ok : m.owesNothing prm src f (soloCode prm src f ms) = true)
+    (from_ : m.holds f.name p = true) (to : m.holds f.name q = true) (inside : q ∈ (soloCode prm src f ms).order)
+    (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++
+      SymCode.nextInputs (soloCode prm src f ms) q)
+    (judged : D p) (look : (siteStatesOf (soloCode prm src f ms) (siteJudge prm src f ms)).lookup p = some st) :
+    SiteEdge prm src f ms D p st acts := by
+  have steps := judged_steps ok from_ to inside edge look
+  refine .plain q inside edge judged look ⟨steps.formed, steps.kept⟩ ?_
+  rcases edge_listed (states := siteStatesOf (soloCode prm src f ms) (siteJudge prm src f ms)) edge with rfl | listed
+  · rfl
+  · rw [look] at listed
+    exact MemberEntry.cleanEdge ok from_ listed
+
 /-! ## The arrivals -/
 
 /-- The edges the site judges from a point, taken from the arrivals `B` gives: the stores hold
@@ -362,6 +377,7 @@ theorem site_performs
 
 end Reader
 
+#print axioms member_edge
 #print axioms judged_beside
 #print axioms site_typing
 #print axioms site_facts

@@ -722,6 +722,11 @@ theorem entry (sig : EntrySig σ) : RowsFrom ({} : State σ) (stateAtEntry σ si
 
 end RowsFrom
 
+/-- Facts of operations that all come of a state have the form they have there. -/
+theorem Published.rows {s t : State σ} (published : Published s.facts) (rows : RowsFrom s t) : Published t.facts := by
+  intro g mem c x q found
+  exact published g (rows g mem (recognized found).1) c x q found
+
 namespace RowsFrom
 
 open StateProof
