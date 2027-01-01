@@ -438,6 +438,7 @@ public import Whitefoot.Prelude.LinkedWait
 public import Whitefoot.Prelude.LinkedPlaces
 public import Whitefoot.Prelude.LinkedSupply
 public import Whitefoot.Prelude.LinkedWindows
+public import Whitefoot.Prelude.LinkedTurn
 public import Whitefoot.Prelude.WindowEdits
 public import Whitefoot.SecondCaseState
 public import Whitefoot.StateAnswers

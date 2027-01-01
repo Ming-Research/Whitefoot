@@ -48,6 +48,22 @@ private theorem window_builder {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty
       exact built
   · cases built
 
+/-- The operation recorded by dispatch is the table row selected before
+the linker renamed the instance, including the consuming case. -/
+theorem window_tag {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause}
+    {types : List Ty} {consts : List CArg} {entry next : SourcePt} {d : Definition SourcePt}
+    {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == fn.name) = some row)
+    (built : supply tc inputs fn types consts entry next = some d) :
+    d.windowOp = some row.op := by
+  have made := window_builder lookup built
+  unfold supplyWindow at made
+  dsimp only at made
+  split at made
+  · split at made
+    · split at made <;> cases made <;> rfl
+    · split at made <;> cases made <;> rfl
+  · cases made
+
 private theorem admitted {ty : Option Ty} {results : List Ty}
     (one : results.length = 1) (eq : (ty == results.head?) = true) : ty.isSome = true := by
   cases results with

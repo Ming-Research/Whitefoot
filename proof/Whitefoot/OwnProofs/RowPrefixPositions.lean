@@ -45,23 +45,96 @@ theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d 
   rw [advance_count x.prior x.advance] at after
   exact after
 
+/-- A cut of a successful row, with the particular instruction at that
+ordinal and the continuation to the same outcome. Supplied rows have no
+source node, so the evidence depends only on execution. -/
+structure RowInstruction {P : Type} (reach : StrandReach) (start : Row P) (initial final : Store)
+    (events : List RowEvent) (ctl : Control P) (i : Nat) (a : Access) where
+  row : Row P
+  before : Store
+  prior : List RowEvent
+  added : List RowEvent
+  next : Row P
+  after : Store
+  path : RowPrefix reach start initial row before prior
+  advance : RowAdvance reach row before a added next after
+  rest : execRow reach next after (prior ++ added) = .ok final events ctl
+  position : (RowEvent.accesses prior).length = i
+
+namespace RowInstruction
+
+variable {P : Type} {reach : StrandReach} {start : Row P} {initial final : Store}
+  {events : List RowEvent} {ctl : Control P} {i : Nat} {a : Access}
+
+theorem stores (x : RowInstruction reach start initial final events ctl i a) (point : P) :
+    start.storeBefore reach point initial i = some x.before ∧
+    start.storeBefore reach point initial (i + 1) = some x.after := by
+  have after := (RowPrefix.step x.path x.advance).storeBefore (point := point)
+  rw [advance_count _ x.advance, x.position] at after
+  have before := x.path.storeBefore (point := point)
+  rw [x.position] at before
+  exact ⟨before, after⟩
+
+/-- Retain earlier witnesses when appending one access. A binding record
+does not advance the ordinal, and equal accesses retain distinct cuts. -/
+theorem at_index (ok : execRow reach start initial [] = .ok final events ctl)
+    (idx : (RowEvent.accesses events)[i]? = some a) :
+    Nonempty (RowInstruction reach start initial final events ctl i a) := by
+  suffices all : ∀ n b, (RowEvent.accesses events)[n]? = some b →
+      Nonempty (RowInstruction reach start initial final events ctl n b) from all i a idx
+  refine execRow_induction reach start initial final events ctl ok
+    (fun _ es => ∀ n b, (RowEvent.accesses es)[n]? = some b →
+      Nonempty (RowInstruction reach start initial final events ctl n b)) ?_ ?_
+  · simp [RowEvent.accesses]
+  · intro row s prior access added next t path step rest ih n b found
+    rw [RowEvent.accesses_append, step.one_access] at found
+    by_cases lt : n < (RowEvent.accesses prior).length
+    · rw [List.getElem?_append_left lt] at found
+      exact ih n b found
+    have le := Nat.le_of_not_lt lt
+    rw [List.getElem?_append_right le] at found
+    obtain ⟨h, _⟩ := List.getElem?_eq_some_iff.mp found
+    have eq : (RowEvent.accesses prior).length = n := by
+      simp only [List.length_singleton] at h
+      omega
+    rw [eq, Nat.sub_self] at found
+    have same : access = b := Option.some.inj found
+    rw [← same]
+    exact ⟨⟨row, s, prior, added, next, t, path, step, rest, eq⟩⟩
+
+/-- Every boundary has a prefix and a continuation of this same run. -/
+theorem cut (ok : execRow reach start initial [] = .ok final events ctl)
+    (n : Nat) (le : n ≤ (RowEvent.accesses events).length) :
+    ∃ s prior row, (RowEvent.accesses prior).length = n ∧
+      RowPrefix reach start initial row s prior ∧
+      execRow reach row s prior = .ok final events ctl := by
+  cases n with
+  | zero => exact ⟨initial, [], start, rfl, .entry, ok⟩
+  | succ i =>
+    obtain ⟨x⟩ := at_index ok (List.getElem?_eq_getElem (show i < (RowEvent.accesses events).length from le))
+    refine ⟨x.after, x.prior ++ x.added, x.next, ?_, .step x.path x.advance, x.rest⟩
+    rw [advance_count _ x.advance, x.position]
+
+/-- The last boundary includes even a final consumption or unchanged claim. -/
+theorem last_store (ok : execRow reach start initial [] = .ok final events ctl) (point : P) :
+    start.storeBefore reach point initial (RowEvent.accesses events).length = some final := by
+  refine execRow_induction reach start initial final events ctl ok
+    (fun s es => start.storeBefore reach point initial (RowEvent.accesses es).length = some s)
+    ?_ ?_
+  · exact (RowPrefix.entry (r := reach) (start := start) (initial := initial)).storeBefore
+  · intro row s prior access added next t path step _ _
+    exact (RowPrefix.step path step).storeBefore
+
+end RowInstruction
+
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- Retain every preceding witness. The new instruction supplies the
-witness at the old count, including the rest of this same execution. -/
 theorem RowRun.access_at (d : RowRun C P Ty) :
     ∀ i, i < (RowEvent.accesses d.events).length →
       ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i := by
-  refine execRow_induction d.st.reach d.start d.m.store
-    d.store d.events d.ctl d.result
-    (fun _ es => ∀ i, i < (RowEvent.accesses es).length →
-      ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i) ?_ ?_
-  · simp [RowEvent.accesses]
-  · intro row s prior a added next t path step rest ih i hi
-    rw [advance_count prior step] at hi
-    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with lt | eq
-    · exact ih i lt
-    · exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, eq.symm⟩
+  intro i hi
+  obtain ⟨x⟩ := RowInstruction.at_index d.result (List.getElem?_eq_getElem hi)
+  exact ⟨⟨x.row, x.before, x.prior, _, x.added, x.next, x.after, x.path, x.advance, x.rest⟩, x.position⟩
 
 /-- Cut just after the preceding instruction, including its possible
 binding. This also works at the very end, where no next access exists. -/
@@ -69,13 +142,8 @@ theorem RowRun.cut (d : RowRun C P Ty) (n : Nat)
     (le : n ≤ (RowEvent.accesses d.events).length) :
     ∃ s prior row, (RowEvent.accesses prior).length = n ∧
       RowPrefix d.st.reach d.start d.m.store row s prior ∧
-      execRow d.st.reach row s prior = .ok d.store d.events d.ctl := by
-  cases n with
-  | zero => exact ⟨d.m.store, [], _, rfl, .entry, d.result⟩
-  | succ i =>
-    obtain ⟨x, hi⟩ := d.access_at i le
-    refine ⟨x.after, x.prior ++ x.added, x.next, ?_, .step x.path x.advance, x.rest⟩
-    rw [advance_count _ x.advance, hi]
+      execRow d.st.reach row s prior = .ok d.store d.events d.ctl :=
+  RowInstruction.cut d.result n le
 
 theorem RowRun.boundary_exists (d : RowRun C P Ty) (pre : List (Ev Ty))
     (hp : pre <+: d.node.evs) : ∃ s prior, d.boundary pre s prior := by
