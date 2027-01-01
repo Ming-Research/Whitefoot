@@ -1345,7 +1345,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// The review's join witness: the owner and reference have distinct block
 /// parameters, so definition tracing cannot recover their common storage.
-/// The selector comes from `main`'s input so that both arms are lowered and
+/// The selector is an ordinary parameter so that both arms are lowered and
 /// joined.
 #[test]
 fn joined_reference_preserves_borrowed_call_entry_order() {
@@ -1359,10 +1359,10 @@ fn consume(value: Box<u64>) -> result: unit pure {
   return unit;
 }
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
+fn joined(pick: u64) -> status: std::process::ExitStatus pure {
   doc "Keeps an owner alive until a joined reference enters its call.";
   let p = box_new::<u64>(value: 0_u64);
-  let q = if inputs.drivers == 1_u64 {
+  let q = if pick == 1_u64 {
     give &p.inner;
   } else {
     give &p.inner;
@@ -1372,12 +1372,12 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_release_and_borrow_are_separate(source, "consume");
+    assert_release_and_borrow_are_separate(source, "joined", "consume");
 }
 
 /// A joined reference can name either owner. Keeping only one alternative
 /// would allow the other owner's release to race the borrowed call's entry.
-/// The selector comes from `main`'s input, so neither alternative is decided.
+/// The selector is an ordinary parameter, so neither alternative is decided.
 #[test]
 fn joined_reference_retains_every_borrowed_origin() {
     for consumed in ["left", "right"] {
@@ -1392,11 +1392,11 @@ fn consume(value: Box<u64>) -> result: unit pure {{
   return unit;
 }}
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {{
+fn joined(pick: u64) -> status: std::process::ExitStatus pure {{
   doc "Orders either origin's release after joined borrowed call entry.";
   let left = box_new::<u64>(value: 0_u64);
   let right = box_new::<u64>(value: 1_u64);
-  let q = if inputs.drivers == 1_u64 {{
+  let q = if pick == 1_u64 {{
     give &left.inner;
   }} else {{
     give &right.inner;
@@ -1407,7 +1407,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
 }}
 "#
         );
-        assert_release_and_borrow_are_separate(source.as_bytes(), "consume");
+        assert_release_and_borrow_are_separate(source.as_bytes(), "joined", "consume");
     }
 }
 
@@ -1438,7 +1438,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_release_and_borrow_are_separate(source, "replace");
+    assert_release_and_borrow_are_separate(source, "main", "replace");
 }
 
 /// An Entries descriptor owns nothing, but writing through it can release
@@ -1588,7 +1588,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_release_and_borrow_are_separate(source, "consume");
+    assert_release_and_borrow_are_separate(source, "main", "consume");
 }
 
 /// The review's sibling witness: selecting kept releases discarded while
@@ -1621,7 +1621,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_release_and_borrow_are_separate(source, "consume");
+    assert_release_and_borrow_are_separate(source, "main", "consume");
 }
 
 /// Isolate argument cleanup from ownership of heap storage by the callee:
@@ -1674,15 +1674,15 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
         );
-        assert_release_and_borrow_are_separate(source.as_bytes(), "consume");
+        assert_release_and_borrow_are_separate(source.as_bytes(), "main", "consume");
     }
 }
 
-fn assert_release_and_borrow_are_separate(source: &[u8], releasing: &str) {
+fn assert_release_and_borrow_are_separate(source: &[u8], caller: &str, releasing: &str) {
     with_ir_mode(source, OverlapLowering::On, |program| {
-        let main = function(program, "main");
+        let body = function(program, caller);
         let calls_named = |name: &str| {
-            main.blocks()
+            body.blocks()
                 .iter()
                 .flat_map(IrBlock::instructions)
                 .filter_map(|instruction| match instruction {
@@ -1700,12 +1700,12 @@ fn assert_release_and_borrow_are_separate(source: &[u8], releasing: &str) {
         assert_eq!(borrows.len(), 1, "one borrowing call");
         assert_eq!(releases.len(), 1, "one releasing call");
         assert!(
-            main.overlaps()
+            body.overlaps()
                 .iter()
                 .all(|group| !(group.members.contains(&releases[0])
                     && group.members.contains(&borrows[0]))),
             "{releasing} and the borrowing call must share no group: {:?}",
-            main.overlaps()
+            body.overlaps()
         );
     });
 }

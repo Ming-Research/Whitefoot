@@ -187,8 +187,8 @@ fn check_output(output: std::io::OutputStream) -> status: std::process::ExitStat
 fn an_external_index_needs_a_real_control_flow_fact() {
     let direct = br#"const bytes: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
-  let index = std::text::args_count(args: &inputs.args);
+fn from_args(args: std::text::Args) -> status: std::process::ExitStatus pure {
+  let index = std::text::args_count(args: &args);
   let value = bytes[index];
   return std::process::exit_status(code: value);
 }
@@ -199,8 +199,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
 
     let guarded = br#"const bytes: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
-  let index = std::text::args_count(args: &inputs.args);
+fn from_args(args: std::text::Args) -> status: std::process::ExitStatus pure {
+  let index = std::text::args_count(args: &args);
   let spare = bytes.len;
   if index < spare {
     let value = bytes[index];
@@ -227,7 +227,7 @@ fn an_external_call_actual_needs_a_real_control_flow_fact() {
 
 "#;
     let direct = format!(
-        "{function}fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &inputs.args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let value = read_at_index(bytes: bytes, index: index);\n  return std::process::exit_status(code: value);\n}}\n"
+        "{function}fn from_args(args: std::text::Args) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let value = read_at_index(bytes: bytes, index: index);\n  return std::process::exit_status(code: value);\n}}\n"
     );
     rejects_as(direct.as_bytes(), SemanticRule::Rel6, |kind| {
         matches!(
@@ -240,7 +240,7 @@ fn an_external_call_actual_needs_a_real_control_flow_fact() {
     });
 
     let guarded = format!(
-        "{function}fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &inputs.args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let spare = bytes.len;\n  if index < spare {{\n    let value = read_at_index(bytes: bytes, index: index);\n    return std::process::exit_status(code: value);\n  }} else {{\n    return std::process::exit_status(code: 0_u8);\n  }}\n}}\n"
+        "{function}fn from_args(args: std::text::Args) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let spare = bytes.len;\n  if index < spare {{\n    let value = read_at_index(bytes: bytes, index: index);\n    return std::process::exit_status(code: value);\n  }} else {{\n    return std::process::exit_status(code: 0_u8);\n  }}\n}}\n"
     );
     accepts(guarded.as_bytes());
 }
