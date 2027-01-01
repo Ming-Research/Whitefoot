@@ -219,6 +219,88 @@ theorem asked_bound (laws : StateLaws σ) {derives : State σ → Obligation →
 
 /-! ## The bound of a subscript below a root -/
 
+/-- Where a state knows neither a place nor its length, the value a judged length is of is
+a new one of the place's type, so some valuation gives it `U`, whatever `U` is. The operands
+keep their values. -/
+theorem fresh_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation}
+    (covers : CoversUnder σ st a v) {root ver : String} {path : SPath} {base ty : σ.Ty} {U : Owned}
+    (subs : path.subscripts.all st.readsVal = true) (at_ : st.rootVer root = some ver) (typeVer : st.tyOf ver = some base)
+    (pathType : pathTy σ base path = some ty) (unread : st.versionRead root path = false)
+    (known : st.measureKnown root path "len" ≠ true) (fits : σ.typed U ty = true) :
+    ∃ (u : SValuation) (S : State σ) (node : SNode σ), S.WellFormed = true ∧ CoversUnder σ S a u ∧ node ∈ S.nodes ∧
+      node.name = S.canon (st.unused "the base read") ∧ node.ty = ty ∧ (∀ w, node.kind ≠ .val (.lit w)) ∧
+      contentIn (evalAll σ u S) node.name = some (.owned U) ∧
+      (∀ x h, OperandHolds σ st v x h → OperandHolds σ S u x h) ∧
+      st.bindMeasured ⟨.root root, path⟩ "len" =
+        some ((S.bindOperand "the base" "the base's version" (st.unused "the base read")).1,
+          (S.bindOperand "the base" "the base's version" (st.unused "the base read")).2, ty) := by
+  have xname : VersionName st (st.unused "the base read") := versionName_unused laws st [] ⟨by decide, by decide⟩
+  have entry : ∀ y, st.unused "the base read" ≠ entryVerName y :=
+    madeName_ne_entry (MadeName.unused st (madeName_of (by decide)) [])
+  have readW := (readMeasured_wf laws (wellFormed_iff.1 well) (root := root) xname (subscripts_has subs) "len").2.wellFormed
+  have named := readMeasured_named laws (readable_of_wf well) xname.new xname.free entry root path "len"
+  have type' : (st.tyOf ver).bind (fun t => pathTy σ t path) = some ty := by
+    rw [typeVer]
+    exact pathType
+  have inRange := inTypeRange_of_typed laws fits
+  have unknown : st.measureKnown root path "len" = false := by simpa using known
+  have read : st.readMeasured (st.unused "the base read") root path "len" =
+      st.readPlace (st.unused "the base read") root path := by
+    unfold State.readMeasured
+    rw [ite_eq_left (by rw [unknown]; simp)]
+  have found := readPlace_found laws (readable_of_wf well) xname.new xname.free at_ type'
+  rw [← read] at found
+  obtain ⟨node, mem, called, ofType, _, found⟩ := found
+  obtain ⟨_, own, kind⟩ : st.versionRead root path = false ∧ node.name = st.unused "the base read" ∧
+      node.kind = .val .own := by
+    rcases found with own | ⟨known', _⟩
+    · exact own
+    · rw [unread] at known'
+      cases known'
+  let batch : List (String × Option Held) := [(st.unused "the base read", some (.owned U))]
+  have fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none := by
+    intro n inside
+    have apart : n.name ≠ st.unused "the base read" := not_named xname.new inside
+    simp [batch, List.lookup, beq_false_of_ne apart]
+  have given_ : (v.supply batch).own (st.unused "the base read") = some (.owned U) :=
+    supply_own v (by simp [batch, List.lookup])
+  have content := (holds1_of_node (v := v.supply batch) readW mem kind (by
+    rw [own_content _ _ _ kind, own]
+    exact given_) (by rw [ofType]; exact inRange)).content
+  have covered : CoversUnder σ (st.readMeasured (st.unused "the base read") root path "len") a (v.supply batch) :=
+    readSpec_covers laws well readW named.spec (by rw [← called, content]; rfl) (coversUnder_supply batch fresh covers)
+  have same := evalAll_supply v st batch fresh
+  have view_ : st.bindMeasured ⟨.root root, path⟩ "len" =
+      some (((st.readMeasured (st.unused "the base read") root path "len").bindOperand "the base" "the base's version"
+        (st.unused "the base read")).1, ((st.readMeasured (st.unused "the base read") root path "len").bindOperand
+          "the base" "the base's version" (st.unused "the base read")).2, ty) := by
+    have type_ : (st.readMeasured (st.unused "the base read") root path "len").tyOf
+        ((st.readMeasured (st.unused "the base read") root path "len").canon (st.unused "the base read")) = some ty := by
+      rw [← called, ← ofType]
+      exact tyOf_of_mem (wf_parts readW).1 mem
+    unfold State.bindMeasured
+    show ((st.readMeasured (st.unused "the base read") root path "len").tyOf _).map _ = _
+    rw [type_]
+    rfl
+  refine ⟨v.supply batch, _, node, readW, covered, mem, called, ofType, fun w is_ => ?_, content,
+    fun x h holds => ?_, view_⟩
+  · rw [kind] at is_
+    cases is_
+  · obtain ⟨content', t, type_, typed⟩ := holds
+    have hasI := has_of_content content'
+    have apart : x ≠ st.unused "the base read" := by
+      intro eq
+      have canon_ : st.canon x = st.unused "the base read" := by
+        rw [eq]
+        exact canon_unaliased xname.free
+      rw [canon_, xname.new] at hasI
+      cases hasI
+    refine ⟨?_, t, ?_, typed⟩
+    · rw [named.spec.canon x apart, content_cases (v.supply batch) well readW named.spec.sub (.inl hasI), same]
+      exact content'
+    · rw [named.spec.canon x apart, tyOf_cases well readW named.spec.sub (.inl hasI)]
+      exact type_
+
 /-- An unobserved length is the length of a fresh value. The derived
 bound therefore holds for any value of the base type. -/
 theorem below_length (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
@@ -233,84 +315,11 @@ theorem below_length (laws : StateLaws σ) {derives : State σ → Obligation �
     (is_ : ((st.bindMeasured ⟨.root root, path⟩ "len").bind fun (V, t, u) => boundLength σ V t u) = some (view, len))
     (asked : askRel derives (view.bindOperand "the offset" "the offset's version" i).1
       (.cmp .lt (view.bindOperand "the offset" "the offset's version" i).2 len) = []) : z < n := by
-  have xname : VersionName st (st.unused "the base read") := versionName_unused laws st [] ⟨by decide, by decide⟩
-  have entry : ∀ y, st.unused "the base read" ≠ entryVerName y :=
-    madeName_ne_entry (MadeName.unused st (madeName_of (by decide)) [])
-  have readW := (readMeasured_wf laws (wellFormed_iff.1 well) (root := root) xname (subscripts_has subs) "len").2.wellFormed
-  have named := readMeasured_named laws (readable_of_wf well) xname.new xname.free entry root path "len"
-  have type' : (st.tyOf ver).bind (fun t => pathTy σ t path) = some ty := by
-    rw [typeVer]
-    exact pathType
-  have inRange := inTypeRange_of_typed laws fits
-  -- The value the length is asked of, under a valuation that gives it `U`.
-  obtain ⟨u, node, covered, mem, called, ofType, written, content, same⟩ : ∃ u node,
-      CoversUnder σ (st.readMeasured (st.unused "the base read") root path "len") a u ∧
-      node ∈ (st.readMeasured (st.unused "the base read") root path "len").nodes ∧
-      node.name = (st.readMeasured (st.unused "the base read") root path "len").canon (st.unused "the base read") ∧
-      node.ty = ty ∧ (∀ w, node.kind ≠ .val (.lit w)) ∧
-      contentIn (evalAll σ u (st.readMeasured (st.unused "the base read") root path "len")) node.name =
-        some (.owned U) ∧ evalAll σ u st = evalAll σ v st := by
-    have unknown : st.measureKnown root path "len" = false := by simpa using known
-    have read : st.readMeasured (st.unused "the base read") root path "len" =
-        st.readPlace (st.unused "the base read") root path := by
-      unfold State.readMeasured
-      rw [ite_eq_left (by rw [unknown]; simp)]
-    have found := readPlace_found laws (readable_of_wf well) xname.new xname.free at_ type'
-    rw [← read] at found
-    obtain ⟨node, mem, called, ofType, _, found⟩ := found
-    obtain ⟨_, own, kind⟩ : st.versionRead root path = false ∧ node.name = st.unused "the base read" ∧
-        node.kind = .val .own := by
-      rcases found with own | ⟨known', _⟩
-      · exact own
-      · rw [unread] at known'
-        cases known'
-    let batch : List (String × Option Held) := [(st.unused "the base read", some (.owned U))]
-    have fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none := by
-      intro n inside
-      have apart : n.name ≠ st.unused "the base read" := not_named xname.new inside
-      simp [batch, List.lookup, beq_false_of_ne apart]
-    have given_ : (v.supply batch).own (st.unused "the base read") = some (.owned U) :=
-      supply_own v (by simp [batch, List.lookup])
-    have content := (holds1_of_node (v := v.supply batch) readW mem kind (by
-      rw [own_content _ _ _ kind, own]
-      exact given_) (by rw [ofType]; exact inRange)).content
-    refine ⟨v.supply batch, node, readSpec_covers laws well readW named.spec ?_ (coversUnder_supply batch fresh covers),
-      mem, called, ofType, fun w is_ => ?_, content, evalAll_supply v st batch fresh⟩
-    · rw [← called, content]
-      rfl
-    · rw [kind] at is_
-      cases is_
-  have view_ : st.bindMeasured ⟨.root root, path⟩ "len" =
-      some (((st.readMeasured (st.unused "the base read") root path "len").bindOperand "the base" "the base's version"
-        (st.unused "the base read")).1, ((st.readMeasured (st.unused "the base read") root path "len").bindOperand
-          "the base" "the base's version" (st.unused "the base read")).2, ty) := by
-    have type_ : (st.readMeasured (st.unused "the base read") root path "len").tyOf
-        ((st.readMeasured (st.unused "the base read") root path "len").canon (st.unused "the base read")) = some ty := by
-      rw [← called, ← ofType]
-      exact tyOf_of_mem (wf_parts readW).1 mem
-    unfold State.bindMeasured
-    show ((st.readMeasured (st.unused "the base read") root path "len").tyOf _).map _ = _
-    rw [type_]
-    rfl
+  obtain ⟨u, S, node, readW, covered, mem, called, ofType, written, content, keeps, view_⟩ :=
+    fresh_read laws well covers subs at_ typeVer pathType unread known fits
   rw [view_, Option.bind_some] at is_
-  obtain ⟨content', t, type_, typed⟩ := offset
-  have hasI := has_of_content content'
-  have apart : i ≠ st.unused "the base read" := by
-    intro eq
-    have canon_ : st.canon i = st.unused "the base read" := by
-      rw [eq]
-      exact canon_unaliased xname.free
-    rw [canon_, xname.new] at hasI
-    cases hasI
-  have offset' : OperandHolds σ (st.readMeasured (st.unused "the base read") root path "len") u i
-      (.owned (.int b g z)) := by
-    refine ⟨?_, t, ?_, typed⟩
-    · rw [named.spec.canon i apart, content_cases u well readW named.spec.sub (.inl hasI), same]
-      exact content'
-    · rw [named.spec.canon i apart, tyOf_cases well readW named.spec.sub (.inl hasI)]
-      exact type_
   subst ofType
-  exact asked_bound laws sound readW covered folds offset' mem called written content fits long is_ asked
+  exact asked_bound laws sound readW covered folds (keeps i _ offset) mem called written content fits long is_ asked
 
 /-- Below its first step the length of a place is that of the value there, whatever a
 reference captured. -/

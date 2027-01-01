@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.ElementsKnown
 public import Whitefoot.DescribeProof.Expressions.LengthsCounted
 public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
+public import Whitefoot.DescribeProof.Expressions.RunFormalRoots
 public import Whitefoot.DescribeProof.Expressions.RunKnownRoots
 public import Whitefoot.DescribeProof.Expressions.RunRanges
 public import Whitefoot.DescribeProof.Expressions.RunRoots
@@ -66,22 +67,22 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
     by_cases direct : at1.through = none
     · exact parts.of_root given (measures_of_reading given) P.settles P.divided is borrowed mem origin edge placed base of_
         says ends row stand input direct
-    by_cases known : made.parent = none ∧ ∃ r, at1.root = some r ∧
-        ((st.applyAll bs).applyAll (ls ++ us)).formal? r = none
-    · obtain ⟨none_, r, root, own⟩ := known
-      obtain ⟨ref, goes⟩ := Option.ne_none_iff_exists'.1 direct
-      exact parts.of_known given (measures_of_reading given) P.settles P.held P.through P.divided is borrowed mem origin
-        edge placed base of_ says rowBase ends row stand input none_ goes root own
-    cases h with
-    | range rb es ks =>
+    obtain ⟨ref, goes⟩ := Option.ne_none_iff_exists'.1 direct
+    by_cases held : ∃ rb es ks, h = .range rb es ks
+    · obtain ⟨rb, es, ks, rfl⟩ := held
       exact parts.of_run given P.held P.through.live P.through.captures P.through.parameters is borrowed mem origin edge
         placed base of_ says ends row stand input
-    | owned w =>
-      exact P.runs parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input
-        (fun _ _ _ bad => by cases bad) direct known
-    | ref p ks =>
-      exact P.runs parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input
-        (fun _ _ _ bad => by cases bad) direct known
+    have single : ∀ rb es ks, h ≠ .range rb es ks := fun rb es ks same => held ⟨rb, es, ks, same⟩
+    by_cases known : made.parent = none ∧ ∃ r, at1.root = some r
+    · obtain ⟨none_, r, root⟩ := known
+      cases formal : ((st.applyAll bs).applyAll (ls ++ us)).formal? r with
+      | none =>
+        exact parts.of_known given (measures_of_reading given) P.settles P.held P.through P.divided is borrowed mem origin
+          edge placed base of_ says rowBase ends row stand input none_ goes root formal
+      | some d =>
+        exact parts.of_formal given (measures_of_reading given) P.settles P.held P.through P.versions is borrowed mem origin
+          edge placed base of_ says rowBase ends row stand input single none_ goes root formal
+    exact P.runs parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input single direct known
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content
 

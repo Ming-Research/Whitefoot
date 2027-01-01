@@ -61,13 +61,27 @@ theorem unchanged_header {σ : StateSetting} {pj : Bool} {ty : σ.Ty}
 
 theorem FilledSlots.mixed (before : FilledSlots h (some w))
     (input : FilledSlots h (some x)) (mix : Mix w x m) : FilledSlots h (some m) := by
-  intro base es ks cap i p slot v eq
+  intro base es ks cap v eq
   cases eq
+  obtain ⟨tagW, slotsW⟩ := before base es ks cap w rfl
+  obtain ⟨tagX, slotsX⟩ := input base es ks cap x rfl
+  refine ⟨?_, fun i p slot => ?_⟩
+  · cases mix with
+    | left => exact tagW
+    | right => exact tagX
+    | parts _ _ _ head =>
+      rcases head with head | head
+      · cases head with
+        | agg => exact tagW
+        | keyed => cases tagW
+      · cases head with
+        | agg => exact tagX
+        | keyed => cases tagX
   rcases mix.at [i] with left | right | ⟨_, _, _, _, _, full, _⟩
   · rw [left]
-    exact before base es ks cap i p slot w rfl
+    exact slotsW i p slot
   · rw [right]
-    exact input base es ks cap i p slot x rfl
+    exact slotsX i p slot
   · rw [full]
     rfl
 

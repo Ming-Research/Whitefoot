@@ -7,13 +7,14 @@ public import Whitefoot.DescribeProof.Expressions.RunRoots
 /-!
 # A run of the storage a reference refers to, below a known ordinary root (#2272)
 
-`RunActsOf.of_known` is what the walk of a run asks of the act that forms it, where the run
-is taken of a place that a reference leads to and the acts know the ordinary root the
-reference is to. The act then goes to the place by the root. At the base's own cut the
-reference holds the root's place (`KnownRootsHeld`) and the steps after it hold of what is
-there (`ref_base`). The root still has its value after the endpoints (`DividedRootsHeld`),
-so the run is the one of that storage (`RunActsOf.of_storage`). The reference was selected
-by no key set, as its root is no parameter's (`BindingKeys.of_binding`).
+`RunActsOf.rooted`, `RunActsOf.base_cut` and `base_reached` are what the acts of a run have
+where its place is reached through a reference to a root the acts know. `RunActsOf.of_known` is
+what the walk of a run asks of the act that forms it, where that root is an ordinary one; a
+parameter's referent is in `RunFormalRoots`. The act then goes to the place by the root. At the
+base's own cut the reference holds the root's place (`KnownRootsHeld`) and the steps after it
+hold of what is there (`ref_base`). The root still has its value after the endpoints
+(`DividedRootsHeld`), so the run is the one of that storage (`RunActsOf.of_storage`). The
+reference was selected by no key set, as its root is no parameter's (`BindingKeys.of_binding`).
 -/
 
 @[expose] public section
@@ -27,6 +28,129 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
+
+/-- The shape of a run's acts where its place is reached through a reference to a root the acts
+know, and no reference holds a run the place lies in: the act that forms the run goes to the
+place by the root. -/
+theorem RunActsOf.rooted {name lo hi : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
+    {bs ls us form : List (Act (R.setting src))} {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form) (none_ : made.parent = none) {ref root : String}
+    (goes : at1.through = some ref) (known : at1.root = some root) :
+    ∃ x r s0 rest baseTy tc mode, run.base.kids = .node "pbase" [.leaf x] :: s0 :: rest ∧
+      List.lookup x.text rd.names = some r ∧ RootTypes.Below (s0 :: rest) true at1.path ∧
+      reachedSteps (run.base.kids.drop 1) = rest ∧ belowSteps (run.base.kids.drop 1) = rest ∧
+      belowSteps (reachedSteps (run.base.kids.drop 1)) = rest ∧ rd.referent r = some root ∧
+      rd.exprTy (.node "expr" [.node "atom" [run.base]]) = some baseTy ∧
+      (R.setting src).rangeCells = some tc ∧ tc.rangeKind baseTy = some mode ∧
+      form = [.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none)
+        (.sub (.name hi) (.name lo))] := by
+  obtain ⟨x, r, s0, t0, rest, kids, scope, word, as_, refers⟩ : ∃ x r s0 t0 rest,
+      run.base.kids = .node "pbase" [.leaf x] :: s0 :: rest ∧ List.lookup x.text rd.names = some r ∧
+        s0.kids = [.leaf t0] ∧ StepsAs rest at1.path ∧ rd.referent r = some root := by
+    have found := parts.base
+    cases fuel with
+    | zero =>
+      unfold placeActs at found
+      cases found
+    | succ fuel =>
+      obtain ⟨x, r, steps, kids, scope, ⟨_, _, _, direct, _⟩ | ⟨t, s, rest, _, is_, one, walk, _, root', _, _⟩ |
+        ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, root', _, _⟩⟩ := place_cases found
+      · rw [goes] at direct
+        cases direct
+      · exact ⟨x, r, s, t, rest, by rw [kids, is_], scope, one, steps_as _ _ _ _ _ walk, root'.symm.trans known⟩
+      · rw [known] at root'
+        cases root'
+  obtain ⟨baseTy, tc, mode, exprTy, cells, kind, isMode, ways⟩ := source_cases parts.source
+  have place : made.place = some (root, at1.path) := by
+    rcases ways with ⟨_, _, _, ⟨_, _, parent⟩, _⟩ | ⟨_, ⟨r', root', place, _⟩ | ⟨root', _⟩ | ⟨root', _⟩⟩
+    · cases none_.symm.trans parent
+    · rw [known] at root'
+      cases root'
+      exact place
+    · rw [known] at root'
+      cases root'
+    · rw [known] at root'
+      cases root'
+  have isForm : form = [.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none)
+      (.sub (.name hi) (.name lo))] := by
+    have forms := parts.forms
+    cases forms with
+    | known root' path' place' =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (place'.symm.trans place))
+      rw [none_, isMode]
+    | part _ no _ _ => cases no.symm.trans place
+    | below _ _ no _ _ _ => cases no.symm.trans place
+  obtain ⟨first, steps⟩ := reached_held word as_
+  replace steps : reachedSteps (run.base.kids.drop 1) = rest := by
+    rw [kids]
+    exact steps
+  refine ⟨x, r, s0, rest, baseTy, tc, mode, kids, scope, ⟨first, as_⟩, steps, ?_, ?_, refers, exprTy, cells, kind, isForm⟩
+  · have referent : (isReferentStep s0 || false) = true := first
+    rw [Bool.or_false] at referent
+    rw [kids]
+    show (if isReferentStep s0 = true then rest else s0 :: rest) = rest
+    exact ite_eq_left referent
+  · rw [steps]
+    exact below_own as_
+
+/-- The cut where the walk found the base of such a run, whose place the act after the
+endpoints uses. -/
+theorem RunActsOf.base_cut (given : OperandPremises env start received m prior s f K fn rd q written)
+    {name lo hi : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
+    {bs ls us form later : List (Act (R.setting src))} {at1 : PlaceAt} {ty : (R.setting src).Ty} {made : RunSource}
+    (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form)
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e)
+    {st : State (R.setting src)} {b c0 : ArrivalAt (R.setting src)} {held out0 : SValuation → Prop}
+    (edge : Kernel.OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (base : ActsTaken (R.setting src) st bs b c0 held out0)
+    (rowBase : ∃ recorded, InRow R src m prior s f recorded ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0)
+    {ref root : String} (goes : at1.through = some ref) (known : at1.root = some root)
+    (uses : ∃ act ∈ form, act.place? = some ⟨.root root, at1.path⟩) :
+    FoundCut R src m prior s f fn rd q written run.base at1 ((ls ++ us) ++ (form ++ later)) (st.applyAll bs) c0 out0 ∧
+      at1.InUse (st.applyAll bs) ((ls ++ us) ++ (form ++ later)) := by
+  obtain ⟨basePlace, walked⟩ := base_walked given is borrowed mem origin
+  obtain ⟨act, inside, place⟩ := uses
+  refine ⟨⟨basePlace, walked, ⟨name, fuel, bs, st, b, held, parts.base, edge, placed, base, rfl⟩, rowBase⟩,
+    ⟨fun direct => ?_, .inr ⟨act, List.mem_append_right _ (List.mem_append_left _ inside), ⟨.root root, at1.path⟩, ?_, [],
+      ?_⟩, fun unknown => ?_⟩⟩
+  · rw [goes] at direct
+    cases direct
+  · unfold PlaceAt.paths
+    rw [known]
+    exact List.mem_append_left _ (List.mem_singleton_self _)
+  · rw [List.append_nil]
+    exact place
+  · rw [known] at unknown
+    cases unknown
+
+/-- A base with no step is the reference itself. Where that holds one place, the walk reached
+the place with its key sets. -/
+theorem base_reached {at_ : PlaceAt} {above rest : List Tree} {S : State (R.setting src)} {c0 : ArrivalAt (R.setting src)}
+    {u : SValuation} {h : Held} {ref : String} (goes : at_.through = some ref) (below : belowSteps above = rest)
+    (single : at_.path = [] → contentIn (evalAll (R.setting src) u S) (S.canon ref) = some h → ∃ p0 ks, h = .ref p0 ks)
+    (says : BaseSays (R.params src) (R.source src) f.readAct at_ above S c0 u h) :
+    ∃ kp h1, h = KeyedPlace.borrowed kp ∧ Reached (R.params src) (R.source src) f.readAct at_ rest S c0 u kp ∧
+      contentIn (evalAll (R.setting src) u S) (S.canon ref) = some h1 := by
+  rcases says with ⟨ref', ⟨_, bare⟩, goes', empty, content⟩ | ⟨kp, is, reached⟩
+  · rw [goes] at goes'
+    cases goes'
+    obtain ⟨p0, ks, rfl⟩ := single empty content
+    refine ⟨⟨p0, ks⟩, _, rfl, .inr ⟨ref, goes, .inl ⟨p0, ks, content, ?_⟩⟩, content⟩
+    rw [← below, bare, empty]
+    exact ⟨rfl, [], congrArg (Place.mk p0.root) (List.append_nil p0.path).symm, fun _ => rfl, fun _ _ => ⟨rfl, rfl⟩,
+      fun _ mem => absurd mem List.not_mem_nil⟩
+  · rw [below] at reached
+    rcases reached with ⟨_, direct, _⟩ | ⟨ref', goes', ⟨p0, ks, content, _⟩ | ⟨rb, es, ks, content, _⟩⟩
+    · rw [goes] at direct
+      cases direct
+    · rw [goes] at goes'
+      cases goes'
+      exact ⟨kp, _, is, reached, content⟩
+    · rw [goes] at goes'
+      cases goes'
+      exact ⟨kp, _, is, reached, content⟩
 
 /-- The acts that form a run of a place through a reference to an ordinary root they know are
 taken, and form the run the row makes. -/
@@ -57,86 +181,23 @@ theorem RunActsOf.of_known (given : OperandPremises env start received m prior s
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out := by
   obtain ⟨_, _, prem⟩ := given.premises
-  obtain ⟨basePlace, walked⟩ := base_walked given is borrowed mem origin
   have empties : EmptiesAll rd.names (ls ++ us) := fun act inside => (List.mem_append.1 inside).elim
     ((operands_empty rd fuel).atom _ _ _ parts.lower act) ((operands_empty rd fuel).atom _ _ _ parts.upper act)
-  -- The binding whose reference the acts read, and the steps after it.
-  obtain ⟨x, r, s0, t0, rest, kids, scope, word, as_, refers⟩ : ∃ x r s0 t0 rest,
-      run.base.kids = .node "pbase" [.leaf x] :: s0 :: rest ∧ List.lookup x.text rd.names = some r ∧
-        s0.kids = [.leaf t0] ∧ StepsAs rest at1.path ∧ rd.referent r = some root := by
-    have found := parts.base
-    cases fuel with
-    | zero =>
-      unfold placeActs at found
-      cases found
-    | succ fuel =>
-      obtain ⟨x, r, steps, kids, scope, ⟨_, _, _, direct, _⟩ | ⟨t, s, rest, _, is_, one, walk, _, root', _, _⟩ |
-        ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, root', _, _⟩⟩ := place_cases found
-      · rw [goes] at direct
-        cases direct
-      · exact ⟨x, r, s, t, rest, by rw [kids, is_], scope, one, steps_as _ _ _ _ _ walk, root'.symm.trans known⟩
-      · rw [known] at root'
-        cases root'
-  -- The act that forms the run.
-  obtain ⟨baseTy, tc, mode, exprTy, cells, kind, isMode, ways⟩ := source_cases parts.source
-  have place : made.place = some (root, at1.path) := by
-    rcases ways with ⟨_, _, _, ⟨_, _, parent⟩, _⟩ | ⟨_, ⟨r', root', place, _⟩ | ⟨root', _⟩ | ⟨root', _⟩⟩
-    · cases none_.symm.trans parent
-    · rw [known] at root'
-      cases root'
-      exact place
-    · rw [known] at root'
-      cases root'
-    · rw [known] at root'
-      cases root'
-  have isForm : form = [.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none)
-      (.sub (.name hi) (.name lo))] := by
-    have forms := parts.forms
-    cases forms with
-    | known root' path' place' =>
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (place'.symm.trans place))
-      rw [none_, isMode]
-    | part _ no _ _ => cases no.symm.trans place
-    | below _ _ no _ _ _ => cases no.symm.trans place
+  obtain ⟨x, r, s0, rest, baseTy, tc, mode, kids, scope, as_, steps, belowWhole, belowOwn, refers, exprTy, cells, kind,
+    isForm⟩ := parts.rooted none_ goes known
+  have below : belowSteps above = rest := by
+    rcases of_ with rfl | rfl
+    · exact belowWhole
+    · exact belowOwn
   subst isForm
+  obtain ⟨cut, use⟩ := parts.base_cut given is borrowed mem origin edge placed base rowBase goes known
+    ⟨_, List.mem_singleton_self _, rfl⟩
+  have thr := cut.through goes use
   have edge0 := onEdge_after edge base
   have edgeT := onEdge_after edge0 ends
   have rootless0 : Formed.Rootless bs := (Formed.walks_rootless rd fuel).place _ _ _ parts.base
   have placedT := (placed.after base rootless0).after ends fun act mem => (empties act mem).1
   obtain ⟨tl, tu, words⟩ := ends_at_cut given is borrowed mem parts.lower parts.upper edge stand
-  obtain ⟨first, steps⟩ := reached_held word as_
-  replace steps : reachedSteps (run.base.kids.drop 1) = rest := by
-    rw [kids]
-    exact steps
-  have below : belowSteps above = rest := by
-    rcases of_ with rfl | rfl
-    · have referent : (isReferentStep s0 || false) = true := first
-      rw [Bool.or_false] at referent
-      rw [kids]
-      show (if isReferentStep s0 = true then rest else s0 :: rest) = rest
-      exact ite_eq_left referent
-    · rw [steps]
-      exact below_own as_
-  -- The place was found through the reference at its own cut.
-  have cut : FoundCut R src m prior s f fn rd q written run.base at1 ((ls ++ us) ++
-      ([.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo))] ++
-        later)) (st.applyAll bs) c0 out0 :=
-    ⟨basePlace, walked, ⟨name, fuel, bs, st, b, held, parts.base, edge, placed, base, rfl⟩, rowBase⟩
-  have use : at1.InUse (st.applyAll bs) ((ls ++ us) ++
-      ([.formRange name (name ++ " length") root at1.path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo))] ++
-        later)) := by
-    refine ⟨fun direct => ?_, .inr ⟨_, List.mem_append_right _ List.mem_cons_self, ⟨.root root, at1.path⟩, ?_, [], ?_⟩,
-      fun unknown => ?_⟩
-    · rw [goes] at direct
-      cases direct
-    · unfold PlaceAt.paths
-      rw [known]
-      exact List.mem_append_left _ (List.mem_singleton_self _)
-    · rw [List.append_nil]
-      rfl
-    · rw [known] at unknown
-      cases unknown
-  have thr := cut.through goes use
   have at_ : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v →
       ∃ p0 ver base t w part more, StorageAt p0 root at1.path ((st.applyAll bs).applyAll (ls ++ us)) c v h ver base t w
         part more := by
@@ -145,31 +206,13 @@ theorem RunActsOf.of_known (given : OperandPremises env start received m prior s
     obtain ⟨p1, w, at_p1, here⟩ := divided row own v holds covers
     obtain ⟨_, _, _, formals, _, u, hu, cu, _, after⟩ := operands_after given edge0 ends empties placedT holds covers
     have own0 : (st.applyAll bs).formal? root = none := (formals root).symm.trans own
-    -- A base with no step is the reference itself, which holds the root's place.
-    obtain ⟨kp, is, reached, h1, content⟩ : ∃ kp : KeyedPlace, h = kp.borrowed ∧
-        Reached (R.params src) (R.source src) f.readAct at1 (reachedSteps (run.base.kids.drop 1)) (st.applyAll bs) c0 u kp ∧
-          ∃ h1, contentIn (evalAll (R.setting src) u (st.applyAll bs)) ((st.applyAll bs).canon ref) = some h1 := by
-      rcases says u hu cu with ⟨ref', ⟨_, bare⟩, goes', empty, content⟩ | ⟨kp, is, reached⟩
-      · rw [goes] at goes'
-        cases goes'
-        obtain ⟨refTy, type⟩ := thr.typed given
-        obtain ⟨ty1, refers1⟩ := P.live.refers thr empty u hu cu h refTy content type
-        obtain ⟨_, held_, _⟩ := P.known thr known u hu cu h refTy ty1 content type refers1
-        obtain ⟨p0, ks, rfl, _⟩ := held_ own0
-        refine ⟨⟨p0, ks⟩, rfl, .inr ⟨ref, goes, .inl ⟨p0, ks, content, ?_⟩⟩, _, content⟩
-        have bare : rest = [] := below.symm.trans bare
-        rw [steps, bare, empty]
-        exact ⟨rfl, [], congrArg (Place.mk p0.root) (List.append_nil p0.path).symm, fun _ => rfl, fun _ _ => ⟨rfl, rfl⟩,
-          fun _ mem => absurd mem List.not_mem_nil⟩
-      · rw [below, ← steps] at reached
-        refine ⟨kp, is, reached, ?_⟩
-        rcases reached with ⟨_, direct, _⟩ | ⟨ref', goes', ⟨_, _, content, _⟩ | ⟨_, _, _, content, _⟩⟩
-        · rw [goes] at direct
-          cases direct
-        all_goals
-          rw [goes] at goes'
-          cases goes'
-          exact ⟨_, content⟩
+    obtain ⟨kp, h1, is, reached, content⟩ := base_reached goes below (fun empty content => by
+      obtain ⟨refTy, type⟩ := thr.typed given
+      obtain ⟨ty1, refers1⟩ := P.live.refers thr empty u hu cu h refTy content type
+      obtain ⟨_, held_, _⟩ := P.known thr known u hu cu h refTy ty1 content type refers1
+      obtain ⟨p0, ks, same, _⟩ := held_ own0
+      exact ⟨p0, ks, same⟩) (says u hu cu)
+    rw [← steps] at reached
     obtain ⟨refTy, ty1, B⟩ := ref_base given runTargets measured settles P cut goes use hu cu (fun empty w n => by
       have unknown := (number_read_of P (cut.whole goes use empty) empty hu cu n).1.1
       rw [known] at unknown
@@ -233,7 +276,7 @@ theorem RunActsOf.of_known (given : OperandPremises env start received m prior s
     unfold KeyedPlace.borrowed
     rw [place_, keys]
     exact ⟨p0, ver, ty1, t, w, part, more, A⟩
-  exact parts.of_storage given is borrowed mem origin kids (into := true) ⟨first, as_⟩ edgeT placedT
+  exact parts.of_storage given is borrowed mem origin kids as_ edgeT placedT
     (fun _ _ _ rooted version type => (rooted _ _ scope).2 _ refers _ (rootTyOf_some version type)) words input at_ exprTy
       cells kind
 

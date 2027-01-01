@@ -73,10 +73,11 @@ theorem siteInput_lawful {src : Source} (simple : src.structs = []) (enums : src
     change (SiteTypes.read src).inv = _
     simp [SiteTypes.read, simple, enums, linked]
   have every : (Inventory.of []).decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
-      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true := by decide +kernel
+      (d.fields.map (·.name)).Nodup ∧ (∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) ∧
+      (d.kind = .struct → d.variants = []))) = true := by decide +kernel
   have found (id : DeclId) (d : Decl) (h : (siteInput src).inv.find? id = some d) :
       (d.variants.map (·.name)).Nodup ∧ (d.fields.map (·.name)).Nodup ∧
-      ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup := by
+      (∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) ∧ (d.kind = .struct → d.variants = []) := by
     rw [inv] at h
     obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.mp h
     subst eq
@@ -85,10 +86,11 @@ theorem siteInput_lawful {src : Source} (simple : src.structs = []) (enums : src
     change (src.linked.lookup fn).bind (·.operation) = some op at h
     rw [linked] at h
     cases h
-  exact ⟨by rw [inv]; exact ⟨[], rfl⟩, fun i d h => (found i d h).1, fun i d h => (found i d h).2,
+  exact ⟨by rw [inv]; exact ⟨[], rfl⟩, fun i d h => (found i d h).1,
+    fun i d h => ⟨(found i d h).2.1, (found i d h).2.2.1⟩,
     (fun _ h => nomatch (show false = true from h)),
     fun f op _ _ _ _ _ _ _ _ _ h => (no f op h).elim,
-    fun f op _ _ _ _ _ _ _ _ _ h => (no f op h).elim⟩
+    fun f op _ _ _ _ _ _ _ _ _ h => (no f op h).elim, fun i d h => (found i d h).2.2.2⟩
 
 namespace ReadProgram
 private theorem programDecls (xs : List (DeclId × Decl))
@@ -143,11 +145,12 @@ theorem siteLawful (src : Source)
     (variants : ∀ id d, (siteInput src).inv.find? id = some d → (d.variants.map (·.name)).Nodup)
     (fields : ∀ id d, (siteInput src).inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)
+    (structs : ChapterInput.StructsPlain (siteInput src))
     (records : WindowRecords.RecordRows (siteStateSetting src)) :
     (siteInput src).Lawful := by
   have inv := siteInventory src
   exact ⟨inv, variants, fields, (fun _ h => nomatch (show false = true from h)),
-    ChapterInput.row_keeps inv records, ChapterInput.row_changes inv records⟩
+    ChapterInput.row_keeps inv records, ChapterInput.row_changes inv records, structs⟩
 
 theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     let b := builtOf g p
@@ -156,11 +159,11 @@ theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     (∀ id d, b.inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
     (∀ x, (constantTable b.constants x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
-    I.Lawful := by
-  intro b I variants fields names
+    ChapterInput.StructsPlain I → I.Lawful := by
+  intro b I variants fields names structs
   have inv := programInventory g p
   obtain ⟨keeps, changes⟩ := chapterInput_windows g p prm inv
-  exact ⟨inv, variants, fields, names, keeps, changes⟩
+  exact ⟨inv, variants, fields, names, keeps, changes, structs⟩
 
 end ReadProgram
 #print axioms siteInput_lawful
@@ -295,8 +298,9 @@ theorem siteLawfulOfRecords (src : Source)
     (variants : ∀ id d, (siteInput src).inv.find? id = some d → (d.variants.map (·.name)).Nodup)
     (fields : ∀ id d, (siteInput src).inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)
+    (structs : ChapterInput.StructsPlain (siteInput src))
     (checked : windowsRead src = true) : (siteInput src).Lawful :=
-  siteLawful src variants fields (siteRecords checked)
+  siteLawful src variants fields structs (siteRecords checked)
 
 theorem sourceRecords (g : Given) (p : SourceProgram) :
     RecordRows (siteStateSetting (sourceOf g p)) :=

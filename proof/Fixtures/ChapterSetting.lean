@@ -45,16 +45,19 @@ def σ : StateSetting := input.chapterSetting
 /-- The premises of the laws hold of this program. -/
 theorem input_lawful : input.Lawful := by
   have every : input.inv.decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
-      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true := by decide +kernel
+      (d.fields.map (·.name)).Nodup ∧ (∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) ∧
+      (d.kind = .struct → d.variants = []))) = true := by decide +kernel
   have found (id : DeclId) (d : Decl) (h : input.inv.find? id = some d) : (d.variants.map (·.name)).Nodup ∧
-      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup := by
+      (d.fields.map (·.name)).Nodup ∧ (∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) ∧
+      (d.kind = .struct → d.variants = []) := by
     obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
   refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
-    fun id d h => (found id d h).2, fun x h => ?_,
+    fun id d h => ⟨(found id d h).2.1, (found id d h).2.2.1⟩, fun x h => ?_,
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
-    (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
+    (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
+    fun id d h => (found id d h).2.2.2⟩
   by_cases name : x = "limit"
   · subst name
     decide +kernel

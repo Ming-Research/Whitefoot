@@ -2683,6 +2683,7 @@ public import Whitefoot.DescribeProof.Expressions.FoundForms
 public import Whitefoot.DescribeProof.Expressions.FormedTargets
 public import Whitefoot.DescribeProof.Expressions.FoundMeasures
 public import Whitefoot.DescribeProof.Expressions.KnownMeasures
+public import Whitefoot.DescribeProof.Expressions.FormalVersions
 public import Whitefoot.DescribeProof.Expressions.FoundReads
 public import Whitefoot.DescribeProof.Expressions.FoundRuns
 public import Whitefoot.DescribeProof.Expressions.StaysFound
@@ -2814,9 +2815,11 @@ public import Whitefoot.DescribeProof.Expressions.RunOrigins
 public import Whitefoot.DescribeProof.Expressions.RunOperands
 public import Whitefoot.DescribeProof.Expressions.RunParent
 public import Whitefoot.DescribeProof.Expressions.RunVersions
+public import Whitefoot.DescribeProof.Expressions.WalkTags
 public import Whitefoot.DescribeProof.Expressions.RunSnapshots
 public import Whitefoot.DescribeProof.Expressions.RunKnown
 public import Whitefoot.DescribeProof.Expressions.RunKnownRoots
+public import Whitefoot.DescribeProof.Expressions.RunFormalRoots
 public import Whitefoot.DescribeProof.Expressions.RunBases
 public import Whitefoot.DescribeProof.Expressions.RunExact
 public import Whitefoot.DescribeProof.Expressions.RunHeld

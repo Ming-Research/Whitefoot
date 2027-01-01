@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 public import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.Expressions.RunSnapshots
 public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-!
@@ -205,6 +206,12 @@ def ParametersHeld : Prop :=
     act.place? = some ⟨.root r, path⟩ → (st.formal? r).isSome = true → ∀ v, out v → CoversUnder (R.setting src) st c v →
       formalValid st c r = true ∧ VersionTyped st v r
 
+/-- At each cut the version of a parameter's referent has a value of its type, with each
+element the parameter captured (#2272, `ReferentVersions.versions_held`). -/
+def VersionsHeld : Prop :=
+  ∀ {acts st c out}, OnEdge R src m prior s f acts st c out → ∀ v, out v → CoversUnder (R.setting src) st c v →
+    ∀ r d, st.formal? r = some d → SliceVersion st v r d
+
 /-- Where a later act goes to a place through a reference, a parameter's referent that the
 reference's selected target lies below has a value of its type (#2263). -/
 def TargetsTyped : Prop :=
@@ -253,8 +260,8 @@ def RunTargets : Prop :=
 /-- The acts that form a run of storage name what the run is taken of and the run made, after
 its base and its endpoints (#2272). Of a run that a reference holds this is proved
 (`RunActsOf.of_run`), of a place reached with no reference (`RunActsOf.of_root`), and of one
-that a reference leads to where the acts know it below an ordinary root
-(`RunActsOf.of_known`). -/
+that a reference leads to where the acts know it below a root, an ordinary one
+(`RunActsOf.of_known`) or a parameter's referent (`RunActsOf.of_formal`). -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
@@ -270,7 +277,7 @@ def RunsNamed : Prop :=
     EndsStand rd run lo hi z u ((st.applyAll bs).applyAll (ls ++ us)) c out →
     (∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v) →
     (∀ rb es ks, h ≠ .range rb es ks) → at1.through ≠ none →
-    ¬ (made.parent = none ∧ ∃ r, at1.root = some r ∧ ((st.applyAll bs).applyAll (ls ++ us)).formal? r = none) →
+    ¬ (made.parent = none ∧ ∃ r, at1.root = some r) →
     NamedOf ((st.applyAll bs).applyAll (ls ++ us)) form lo hi c out h ∧
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
@@ -472,6 +479,7 @@ structure PlacesPremises : Prop where
   descriptors : ∀ {env start} {received : EntryStart.Formed start} {Q E} {K : Walking (R.setting src) Q f.readAct E},
     OperandPremises env start received m prior s f K fn rd q written →
     ∀ {n}, AtomsTo K fn rd q written n → DescriptorCuts K fn rd q written (n+1)
+  versions : VersionsHeld R src m prior s f
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
   entries : EntriesCounted R src m prior s f

@@ -222,6 +222,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
   part_inside := ChapterInput.part_inside
+  plain_tags := ChapterInput.plain_tags L
   slots_typed := slotsTyped I L
   entries_typed := entriesTyped I L
   slot_inside := slotInside I L

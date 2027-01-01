@@ -141,9 +141,13 @@ theorem measureFacts_layout (layout : Ty → Nat × Nat) (ty : MT) (m : String) 
       I.chapterSetting.fullMeasureFacts ty m x y := by
   cases ty <;> rfl
 
+/-- A struct declares no variant [GRAM-4]. -/
+def StructsPlain (I : ChapterInput) : Prop :=
+  ∀ id d, I.inv.find? id = some d → d.kind = .struct → d.variants = []
+
 /-- What the program's records owe the laws: its inventory is the prelude's,
 the hosts' and its own declarations; no enum declares a variant twice, and no
-struct or variant a field [TYPE-6]; and a constant's name holds none of the
+struct or variant a field [TYPE-6]; no struct declares a variant; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
 its record's effect row does not write (`RowKeeps`), and changes in them what
 its record lists (`RowChanges`). The setting computes the windows. The
@@ -157,6 +161,7 @@ structure Lawful (I : ChapterInput) : Prop where
   constNames : ∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
   rowKeeps : RowKeeps I.chapterSetting
   rowChanges : RowChanges I.chapterSetting
+  structs : StructsPlain I
 
 /-! ## Which types have which parts -/
 
@@ -198,6 +203,40 @@ theorem elem_none {t : Ty} (h : (rowOf I.inv t).parts.hasFields = true) : I.cell
     | (cases t with
        | named d ts cs fs => cases ts <;> rfl
        | _ => rfl)
+
+/-- A row of fields owned that is not the named row of a type is a struct's. -/
+theorem fields_struct {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl}
+    (h : (rowOf I.inv (.named id ts cs fs)).parts = .fieldsOwned) (found : I.inv.find? id = some d) :
+    d.kind = .struct := by
+  rw [rowOf] at h
+  split at h
+  · rename_i r named
+    unfold namedRow at named
+    split at named <;> (try split at named) <;> cases named <;> exact absurd h (by decide)
+  · rw [found] at h
+    dsimp only at h
+    unfold classRow at h
+    split at h
+    · exact absurd h (by decide)
+    · assumption
+
+/-- A type that holds no payloads has no variants. -/
+theorem struct_variants (plain : StructsPlain I) {t : Ty} {d : Decl} (decl : I.inv.declOf t = some d)
+    (no : (rowOf I.inv t).parts ≠ .payloadFieldsOwned) : I.cells.variants t = [] := by
+  cases t with
+  | named id ts cs fs =>
+    show L3.payloadTypes I.inv (.named id ts cs fs) = []
+    cases cell : (rowOf I.inv (.named id ts cs fs)).parts with
+    | fieldsOwned =>
+      have found : I.inv.find? id = some d := decl
+      have empty := plain id d found (fields_struct cell found)
+      have none_ : d.variantsByTag id = [] := by
+        unfold Decl.variantsByTag
+        split <;> simp [empty]
+      simp [L3.payloadTypes, cell, decl, none_]
+    | payloadFieldsOwned => exact absurd cell no
+    | _ => simp [L3.payloadTypes, cell]
+  | _ => cases decl
 
 theorem element_none {t : Ty} (h : (rowOf I.inv t).parts.hasFields = true) : I.element (.owned t) = none := by
   show (if _ then none else (I.cells.elem t).bind partMode) = none
