@@ -23,9 +23,6 @@ even though the host returns the same value for every argument. -/
 namespace Kernel
 namespace HeapCase
 
-def expectedReply (out : Held) : String × List Owned × Nat × Held × List Held :=
-  (exitFn.name, [.int 8 false 12], 0, out, [])
-
 theorem reply_mem {m : M} {e : Event} (mem : e ∈ m.trace.toList)
     {n : Int} {k : Nat} {out : Held} {ws : List Held} {acc : List Access}
     (kind : e.kind = .hostNow exitFn.name [.int 8 false n] k out ws acc) :
@@ -62,33 +59,33 @@ def finished (ms : List M) (m : M) : Bool :=
   decide (m.ended = some [.owned (exitStatusValue 12)] ∧ m.endedByHost = false ∧
     ownership (fromStart ms) = true ∧ replies m = [expectedReply (.owned (exitStatusValue 12))])
 
+private def checkNormal (node : M → Bool) (leaf : List M → M → Bool) : Bool :=
+  let env := normal 12
+  let l := program env.inputs
+  let a := startWith l.code {}
+  walk l.code env node collect leaf 100 [a] a
+
+private def bounded := checkNormal (fun _ => true) (fun _ _ => true)
+private def historyOK := checkNormal historyCheck (fun _ _ => true)
+private def statusOK := checkNormal (fun _ => true) (fun _ m =>
+  decide (m.ended = some [.owned (exitStatusValue 12)] ∧ m.endedByHost = false))
+private def ownershipOK := checkNormal (fun _ => true) (fun ms _ => ownership (fromStart ms))
+private def repliesOK := checkNormal (fun _ => true) (fun _ m =>
+  decide (replies m = [expectedReply (.owned (exitStatusValue 12))]))
+
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 32768 in
-private theorem normalWalk :
-    walk (program (normal 12).inputs).code (normal 12) historyCheck collect finished 48
-      [startWith (program (normal 12).inputs).code {}] (startWith (program (normal 12).inputs).code {}) = true := by
-  run_tac do
-    let goal ← Lean.Elab.Tactic.getMainGoal
-    let type ← Lean.instantiateMVars (← goal.getType)
-    let some (_, lhs, _) := type.headBeta.eq? |
-      Lean.throwError "expected an equation"
-    let env ← Lean.getEnv
-    let mut x := lhs
-    let mut names : List Lean.Name := []
-    for _ in [:80] do
-      let .ok y := Lean.Kernel.whnf env (← Lean.getLCtx) x | break
-      if let .proj name _ base := y.getAppFn then
-        names := name :: names
-        x := base
-        continue
-      let .const name _ := y.getAppFn | break
-      if name == ``Bool.true then break
-      names := name :: names
-      let some (.recInfo info) := env.find? name | break
-      let some major := y.getAppArgs[info.getMajorIdx]? | break
-      x := major
-    if !names.isEmpty then Lean.throwError (toString names)
-    goal.assign (← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true))
+private theorem normalWalk : checkNormal historyCheck finished = true := by
+  first
+  | decide +kernel
+  | run_tac do
+      let env ← Lean.getEnv
+      let mut failures : List Lean.Name := []
+      for name in [``bounded, ``historyOK, ``statusOK, ``ownershipOK, ``repliesOK] do
+        if !Lean.Kernel.isDefEqGuarded env (← Lean.getLCtx) (Lean.mkConst name)
+            (Lean.mkConst ``Bool.true) then
+          failures := name :: failures
+      Lean.throwError (toString failures)
 
 end HeapCase
 open HeapCase
@@ -97,7 +94,7 @@ theorem thirdCaseNormal : ThirdCaseNormal := by
   let env := normal 12
   let l := program env.inputs
   let a := startWith l.code {}
-  have checked : walk l.code env historyCheck collect finished 48 [a] a = true := normalWalk
+  have checked : walk l.code env historyCheck collect finished 100 [a] a = true := normalWalk
   refine ⟨⟨12, by decide, by decide, rfl⟩, l, link_program env.inputs, ?_, ?_⟩
   · exact fun _ hr => history_of_check (walk_reaches checked hr)
   obtain ⟨m, reach, final⟩ := walk_ends checked (.refl a)

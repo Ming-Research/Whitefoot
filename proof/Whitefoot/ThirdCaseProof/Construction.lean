@@ -47,4 +47,7 @@ theorem normalConstruction :
     constructorCheck l env (startWith l.code {}) = true := by
   decide +kernel
 
+def expectedReply (out : Held) : String × List Owned × Nat × Held × List Held :=
+  (exitFn.name, [.int 8 false 12], 0, out, [])
+
 end Kernel.HeapCase

@@ -65,12 +65,13 @@ theorem Apart.drop (apart : Apart start a) (s : Store) :
     simp [ne]
   | _ => rfl
 
+private theorem append_empty {α : Type} {xs ys : List α} (h : ys = []) : xs ++ ys = xs := by
+  rw [h, List.append_nil]
+
 theorem Apart.bindings (apart : Apart start a) (s : Store) :
     (retain start s).activationRoots a = s.activationRoots a := by
   simp only [retain, Store.activationRoots, List.filterMap_append]
-  suffices (start.roots.filterMap fun (r, _) => match r with
-    | .binding b _ => if b == a then some r else none
-    | _ => none) = [] by rw [this, List.append_nil]
+  apply append_empty
   apply List.filterMap_eq_nil_iff.mpr
   rintro ⟨r, h⟩ mem
   cases r with
@@ -82,9 +83,7 @@ theorem Apart.bindings (apart : Apart start a) (s : Store) :
 theorem Apart.held (apart : Apart start a) (s : Store) (copies : List Place) :
     (retain start s).held a copies = s.held a copies := by
   simp only [retain, Store.held, List.filterMap_append]
-  suffices (start.roots.filterMap fun (r, h) => match r with
-    | .binding b _ => if b == a && !copies.any (·.root == r) then some h else none
-    | _ => none) = [] by rw [this, List.append_nil]
+  apply append_empty
   apply List.filterMap_eq_nil_iff.mpr
   rintro ⟨r, h⟩ mem
   cases r with
