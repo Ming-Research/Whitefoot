@@ -277,13 +277,52 @@ def arrivalsInto {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds
     (w : ArrivalState P) (as : List (StepArrival P)) (m : Machine P) : ArrivalState P :=
   as.foldl (fun w a => arrivalStep joinOf preds opens w a m) w
 
+/-- A guard return that gives up its reservation goes back to the waiting
+mode. A successful return instead proceeds into the block. Only one strand
+can return in a step. This test needs neither trace events nor fresh ids. -/
+def retiredAttempt? {P : Type} (m n : Machine P) : Option (GuardAttempt P) :=
+  m.strands.findSome? fun st => do
+    let a ← st.attempt
+    let next ← n.strand? st.id
+    let .atomic .. := next.mode | none
+    guard next.attempt.isNone
+    return a
+
+/-- An overlapped member can read its starter's activation. Retire its
+strand key even when that activation belongs to the suspended caller. -/
+def GuardAttempt.ownsRecord {P : Type} (a : GuardAttempt P) (key : StrandId × ActId) : Bool :=
+  a.child key.1 || a.localAct key.2
+
+def ArrivalState.surviving {P : Type} (w : ArrivalState P) (m n : Machine P) : ArrivalState P :=
+  match retiredAttempt? m n with
+  | none => w
+  | some a => w.filter fun e => !a.ownsRecord e.1
+
+/-- Lookup after retirement keeps the complete previous record of every
+unrelated activation, including the caller. No uniqueness premise is needed. -/
+theorem ArrivalState.get_surviving {P : Type} (w : ArrivalState P) (m n : Machine P)
+    (key : StrandId × ActId) :
+    (w.surviving m n).get key =
+      if (retiredAttempt? m n).any (·.ownsRecord key) then none else w.get key := by
+  unfold surviving
+  cases retiredAttempt? m n with
+  | none => rfl
+  | some a =>
+    induction w with
+    | nil => simp [get]
+    | cons e rest ih =>
+      by_cases same : e.1 = key
+      · cases h : a.ownsRecord key <;> simp [get, same, h, List.find?_cons, Option.any] at ih ⊢
+        exact ih
+      · cases h : a.ownsRecord e.1 <;> simp [get, same, h, List.find?_cons] at ih ⊢ <;> exact ih
+
 /-- The records after each step of an execution, from machine `m` on to the
 machines `rest`, from the records `w` after the step into `m`. -/
 def recordsAfter {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String)) :
     ArrivalState P → Machine P → List (Machine P) → List (ArrivalState P)
   | _, _, [] => []
   | w, m, m' :: rest =>
-    let w' := arrivalsInto joinOf preds opens w (stepArrivals m m') m'
+    let w' := arrivalsInto joinOf preds opens (w.surviving m m') (stepArrivals m m') m'
     w' :: recordsAfter joinOf preds opens w' m' rest
 
 /-- The records of an execution whose machines `l` lists from its start, in

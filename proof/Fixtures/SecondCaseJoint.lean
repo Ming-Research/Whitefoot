@@ -75,7 +75,7 @@ def firstMoment : Moment :=
 
 def nextMoment (k : Moment) (m : M) : Moment :=
   visitMoment k.current m
-    (arrivalsInto reading.joinOf reading.preds reading.opens k.records (stepArrivals k.current m) m) k.trails k.ok
+    (arrivalsInto reading.joinOf reading.preds reading.opens (k.records.surviving k.current m) (stepArrivals k.current m) m) k.trails k.ok
 
 /-- The execution ends by the root's normal return with status zero. -/
 def lastMoment (k : Moment) (m : M) : Bool :=

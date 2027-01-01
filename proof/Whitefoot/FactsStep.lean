@@ -135,9 +135,20 @@ strand's running frame. -/
 def factsStart (F : FactsSpec σ) (m : Machine SourcePt) : FactsCarry :=
   factsFrom F [] [] [] (startArrivals m) m
 
+/-- Witnesses use the same installation boundary as the records they read. -/
+def survivingWits (wits : List (ActId × Wit)) (m n : Machine SourcePt) : List (ActId × Wit) :=
+  match retiredAttempt? m n with
+  | none => wits
+  | some a => wits.filter fun e => !a.localAct e.1
+
+/-- A step whose caller has also supplied the results of returns. -/
+def factsAdvance (F : FactsSpec σ) (k : FactsCarry) (wits : List (ActId × Wit))
+    (as : List (StepArrival SourcePt)) (m : Machine SourcePt) : FactsCarry :=
+  factsFrom F (k.records.surviving k.prev m) (survivingWits wits k.prev m) k.problems as m
+
 /-- The carry after the step to machine `m`. -/
 def factsStep (F : FactsSpec σ) (k : FactsCarry) (m : Machine SourcePt) : FactsCarry :=
-  factsFrom F k.records k.wits k.problems (stepArrivals k.prev m) m
+  factsAdvance F k k.wits (stepArrivals k.prev m) m
 
 end
 
@@ -155,19 +166,19 @@ theorem recordsAfter_succ :
       (m :: rest)[j]? = some x → (m :: rest)[j + 1]? = some y →
       (w :: recordsAfter joinOf preds opens w m rest)[j]? = some r →
       (w :: recordsAfter joinOf preds opens w m rest)[j + 1]? =
-        some (arrivalsInto joinOf preds opens r (stepArrivals x y) y)
+        some (arrivalsInto joinOf preds opens (r.surviving x y) (stepArrivals x y) y)
   | [], _, _, _, _, _, _, _, hy, _ => by simp at hy
   | m' :: rest, w, m, 0, x, y, r, hx, hy, hr => by
     have e : recordsAfter joinOf preds opens w m (m' :: rest) =
-        arrivalsInto joinOf preds opens w (stepArrivals m m') m' ::
-          recordsAfter joinOf preds opens (arrivalsInto joinOf preds opens w (stepArrivals m m') m') m' rest := rfl
+        arrivalsInto joinOf preds opens (w.surviving m m') (stepArrivals m m') m' ::
+          recordsAfter joinOf preds opens (arrivalsInto joinOf preds opens (w.surviving m m') (stepArrivals m m') m') m' rest := rfl
     rw [List.getElem?_cons_zero, Option.some.injEq] at hx hr
     rw [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at hy
     rw [← hx, ← hy, ← hr, List.getElem?_cons_succ, e, List.getElem?_cons_zero]
   | m' :: rest, w, m, j + 1, x, y, r, hx, hy, hr => by
     have e : recordsAfter joinOf preds opens w m (m' :: rest) =
-        arrivalsInto joinOf preds opens w (stepArrivals m m') m' ::
-          recordsAfter joinOf preds opens (arrivalsInto joinOf preds opens w (stepArrivals m m') m') m' rest := rfl
+        arrivalsInto joinOf preds opens (w.surviving m m') (stepArrivals m m') m' ::
+          recordsAfter joinOf preds opens (arrivalsInto joinOf preds opens (w.surviving m m') (stepArrivals m m') m') m' rest := rfl
     rw [List.getElem?_cons_succ] at hx hy hr ⊢
     rw [e] at hr ⊢
     exact recordsAfter_succ rest _ m' j hx hy hr
@@ -191,7 +202,7 @@ theorem arrivalRecords_zero {l : List (Machine P)} {m₀ : Machine P} (h : l[0]?
 arrivals. -/
 theorem arrivalRecords_succ {l : List (Machine P)} {j : Nat} {x y : Machine P} {r : ArrivalState P}
     (hx : l[j]? = some x) (hy : l[j + 1]? = some y) (hr : (arrivalRecords joinOf preds opens l)[j]? = some r) :
-    (arrivalRecords joinOf preds opens l)[j + 1]? = some (arrivalsInto joinOf preds opens r (stepArrivals x y) y) := by
+    (arrivalRecords joinOf preds opens l)[j + 1]? = some (arrivalsInto joinOf preds opens (r.surviving x y) (stepArrivals x y) y) := by
   cases l with
   | nil => simp at hx
   | cons m₀ rest =>

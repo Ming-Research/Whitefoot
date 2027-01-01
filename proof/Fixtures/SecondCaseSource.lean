@@ -171,7 +171,7 @@ def firstMoment : Moment :=
 
 def nextMoment (k : Moment) (m : M) : Moment :=
   visitMoment k.current m
-    (arrivalsInto secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens k.records (stepArrivals k.current m) m)
+    (arrivalsInto secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens (k.records.surviving k.current m) (stepArrivals k.current m) m)
     k.trails k.ok k.iterations k.returns
 
 /-- The execution ends with status zero, after each of its two loops went back

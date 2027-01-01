@@ -262,7 +262,7 @@ theorem recordsAt_one (m : Machine P) :
 
 theorem recordsAt_cons {m m0 : Machine P} {before : List (Machine P)} {r : ArrivalState P}
     (h : recordsAt joinOf preds opens (m0 :: before) = some r) :
-    recordsAt joinOf preds opens (m :: m0 :: before) = some (arrivalsInto joinOf preds opens r (stepArrivals m0 m) m) := by
+    recordsAt joinOf preds opens (m :: m0 :: before) = some (arrivalsInto joinOf preds opens (r.surviving m0 m) (stepArrivals m0 m) m) := by
   have len : (fromStart (m0 :: before)).length = before.length + 1 := by simp [fromStart]
   have h0 : (fromStart (m :: m0 :: before))[before.length]? = some m0 := by
     rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]

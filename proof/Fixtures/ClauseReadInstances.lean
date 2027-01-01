@@ -321,7 +321,7 @@ def shownOf (prm : RowParams) (text : String) : List (Except String (List Shown)
           match ks with
           | k :: _ =>
             let arrivals := stepArrivals k.prev m
-            factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
+            factsAdvance F k (withReturns code sym k arrivals) arrivals m :: ks
           | [] => []).reverse
     let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
       arrivalRead σ F.hist F.referent (some k.records) [] f k.prev

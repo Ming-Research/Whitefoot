@@ -618,7 +618,7 @@ private def selectionRead (copy : Bool) : Except String (List String × List Str
     | [] => []
     | k :: _ =>
       let arrivals := stepArrivals k.prev next
-      factsFrom F k.records (withReturns code F.sym k arrivals) k.problems arrivals next :: ks
+      factsAdvance F k (withReturns code F.sym k arrivals) arrivals next :: ks
   let k :: next :: _ := trace.reverse.dropWhile (fun k =>
       !(at_ k.prev).any fun p => p.pos == pos && p.phase == 0) | throw "missing length row"
   let some f := StatementInstances.atPoint k.prev | throw "missing frame"

@@ -333,7 +333,7 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
     let some f := st.frames.head? | throw "missing frame"
     let next := fun k => do
       let some n := stepBy code env.inOrder m [] | throw s!"stopped at {reprStr f.point}"
-      let after := arrivalsInto { terminal := fun _ => none } (fun _ => []) opens records (stepArrivals m n) n
+      let after := arrivalsInto { terminal := fun _ => none } (fun _ => []) opens (records.surviving m n) (stepArrivals m n) n
       openedAt code w opens fuel k n (L.stepIn code (flowAt code w) m (.strand []) n) after
     if f.point.pos != openingSite.first then next turn else
     match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with

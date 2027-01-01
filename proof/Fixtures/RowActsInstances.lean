@@ -301,7 +301,7 @@ def carried {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ) : List Fa
       match ks with
       | k :: _ =>
         let arrivals := stepArrivals k.prev m
-        factsFrom F k.records (DeclaredPlaces.withReturns code F.sym k arrivals) k.problems arrivals m :: ks
+        factsAdvance F k (DeclaredPlaces.withReturns code F.sym k arrivals) arrivals m :: ks
       | [] => []).reverse
 
 /-- For each step of the run from a phase of the statement at `[1]`, whether

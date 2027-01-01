@@ -410,9 +410,9 @@ reaches. -/
 def edgeKey (F : FactsSpec σ) (note : σ.History → Event → σ.History) (e : FactsKey σ) (M x : Machine SourcePt) :
     FactsKey σ :=
   { m := x.dropTrace,
-    records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x)
-      (pastAfter note e.past M x) x e.wits (stepArrivals M x)).1,
+    records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens (e.records.surviving M x) (stepArrivals M x) x,
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens (e.records.surviving M x) (stepArrivals M x) x)
+      (pastAfter note e.past M x) x (survivingWits e.wits M x) (stepArrivals M x)).1,
     past := pastAfter note e.past M x }
 
 /-- The checks at key `e` of the set `S`, on the machine `fix` gives of it:
@@ -430,7 +430,7 @@ def keyChecks (F : FactsSpec σ) (note : σ.History → Event → σ.History) (c
     (strandSteps c env M).all fun sx =>
       stepVisible M sx.2 sx.1 &&
         (witsAfter F (edgeKey F note e M sx.2).records
-            (edgeKey F note e M sx.2).past sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
+            (edgeKey F note e M sx.2).past sx.2 (survivingWits e.wits M sx.2) (stepArrivals M sx.2)).2.isEmpty &&
         FactsKey.memIn same S (edgeKey F note e M sx.2)
 
 /-- Whether the keys `S` pass the checks at each, the start's key among
@@ -648,13 +648,18 @@ theorem closedFacts_members (hS : closedFacts F note c ({} : Env).unordered node
     · have sa : stepArrivals m m' = stepArrivals m.dropTrace x :=
         stepArrivals_congr rfl (congrArg Machine.strands hdt : x.dropTrace.strands = m'.dropTrace.strands).symm
           (by rw [hxend, hend'])
-      have ai : arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) m' =
-          arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x :=
+      have ai : arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens (e.records.surviving m.dropTrace x) (stepArrivals m.dropTrace x) m' =
+          arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens (e.records.surviving m.dropTrace x) (stepArrivals m.dropTrace x) x :=
         arrivalsInto_store (congrArg Machine.store hdt : x.dropTrace.store = m'.dropTrace.store).symm
       rw [arrivalRecords_succ hm hm' hr, hre']
-      show some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m m') m') =
-        some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x)
-      rw [sa, ai]
+      show some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens (e.records.surviving m m') (stepArrivals m m') m') =
+        some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens (e.records.surviving m.dropTrace x) (stepArrivals m.dropTrace x) x)
+      have kept : e.records.surviving m m' = e.records.surviving m.dropTrace x := by
+        have eq : m'.strands = x.strands := (congrArg Machine.strands hdt).symm
+        unfold ArrivalState.surviving retiredAttempt? Machine.strand?
+        rw [eq]
+        rfl
+      rw [sa, kept, ai]
     · rw [hpe']
       show (x.trace.toList.drop m.dropTrace.trace.size).foldl note e.past = F.hist m'.trace
       have added : x.trace.toList.drop m.dropTrace.trace.size = es.toList := by

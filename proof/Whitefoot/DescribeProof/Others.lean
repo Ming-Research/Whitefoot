@@ -401,7 +401,7 @@ theorem recordsAfter_snoc {last m' : Machine P} :
     ∀ (rest : List (Machine P)) (w : ArrivalState P) (m : Machine P), (m :: rest)[rest.length]? = some last →
       (recordsAfter joinOf preds opens w m (rest ++ [m']))[rest.length]? =
         ((w :: recordsAfter joinOf preds opens w m rest)[rest.length]?).map
-          fun u => arrivalsInto joinOf preds opens u (stepArrivals last m') m'
+          fun u => arrivalsInto joinOf preds opens (u.surviving last m') (stepArrivals last m') m'
   | [], w, m, h => by
     have e : m = last := by simpa using h
     subst e
@@ -415,7 +415,7 @@ theorem arrivalRecords_snoc {l : List (Machine P)} {k : Nat} {last m' : Machine 
     (at_ : l[k]? = some last) :
     (arrivalRecords joinOf preds opens (l ++ [m']))[k + 1]? =
       ((arrivalRecords joinOf preds opens l)[k]?).map
-        fun u => arrivalsInto joinOf preds opens u (stepArrivals last m') m' := by
+        fun u => arrivalsInto joinOf preds opens (u.surviving last m') (stepArrivals last m') m' := by
   cases l with
   | nil => cases len
   | cons m rest =>
@@ -460,7 +460,7 @@ def recordOf (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (
 theorem recordsOf_cons (m m0 : Machine SourcePt) (before : List (Machine SourcePt)) :
     R.recordsOf src (m :: m0 :: before) =
       (R.recordsOf src (m0 :: before)).map fun u =>
-        arrivalsInto (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens u (stepArrivals m0 m) m := by
+        arrivalsInto (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (u.surviving m0 m) (stepArrivals m0 m) m := by
   show (arrivalRecords _ _ _ (fromStart (m :: m0 :: before)))[before.length + 1]? =
     ((arrivalRecords _ _ _ (fromStart (m0 :: before)))[before.length]?).map _
   rw [fromStart_cons]
