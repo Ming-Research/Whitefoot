@@ -77,6 +77,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     (none_ : NoneTaken m) (formed : SitesFormed (R.code src))
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
     (bindings : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
         BindingCuts R src n ys s f d.parameter ∧ FixedSteps R src n ys s f.readAct d.parameter) :
@@ -130,7 +131,7 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     intro r d used found
     obtain ⟨cuts, steps⟩ := bindings s f ready r d used found
     exact BindingHistory.of_steps know accepts formed texts once (execution_suffix _ n ys ex sub)
-      (noneTaken_suffix xs m n ys ex none_ sub) cuts steps
+      (noneTaken_suffix xs m n ys ex none_ sub) (fun u mem => calls u (sub.subset mem)) cuts steps
 
 #print axioms HistoryRows.support
 

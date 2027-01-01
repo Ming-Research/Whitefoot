@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.EdgeReleases
 
@@ -19,14 +20,42 @@ variable {R : Reader} {src : SourceProgram} {m : Event} {xs : Path}
   {s : StrandId} {f : Frame SourcePt} {act : ActId} {p : SPt}
   {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
 
+/-- A call member can run a call or return, but cannot end a
+scope. Preparing a launch outside a member keeps the frame's act. -/
+theorem scope_exit_owner {start : EntryStart} {received : start.Formed} {env : Env}
+    (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (calls : m.CallsOrLaunch (R.code src))
+    {ys earlier : Path} {strand store events names rel next}
+    (row : CallRow R src ys s act m earlier f strand store events (.scopeExit names rel next)) :
+    f.act = act := by
+  obtain ⟨_, st, look, _, _, _, _, frames⟩ := row.ready
+  have eq : st = strand := Option.some.inj (look.symm.trans row.running)
+  subst st
+  have mem := List.mem_of_find?_eq_some row.running
+  have head : f ∈ strand.frames := by rw [frames]; exact List.mem_cons_self
+  rcases (calls strand mem f head).1 with plain | ⟨caller, role⟩ | ⟨refs, launch⟩
+  · exact (MemberStacks.readAct_of_none (f := f) (MemberStacks.memberOf_plain plain)).symm.trans row.own
+  · have settle := siteCode_rowsSettle (c := R.started src start received)
+      accepts.contexts formed (sitesFollow_of_formed formed) texts once
+    have good : (R.code src).Good f.point :=
+      (SourceStops.settled settle reach strand mem).1 f head
+    rcases MemberStacks.call_row accepts.contexts texts once good role row.row with
+      ret | ⟨_, _, _, call, _⟩
+    · cases ret
+    · cases call
+  · have bare : f.point.memberOf = none := by
+      simp [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, launch]
+    exact (MemberStacks.readAct_of_none bare).symm.trans row.own
+
+#print axioms scope_exit_owner
+
 /-- Only bindings of fixed parameters need to be followed. A return
 with a plain point cannot end a walk at that point. -/
 structure BindingCuts (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) (x : String) : Prop where
-  exitOwner : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
-    g.readAct = f.readAct → ∀ n earlier h strand store events names rel next,
-    CallRow R src ys s g.readAct n earlier h strand store events (.scopeExit names rel next) →
-    names ≠ [] → h.act = g.readAct
   member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
     ∀ ms, ms <:+ m :: xs → ∀ q b before, R.Walked src s f.readAct ms q b before →
     ∀ a1 args a2 c out,
@@ -167,6 +196,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
+    (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
     {x : String} (cuts : BindingCuts R src m xs s f x)
     (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
   refine ⟨cuts, ?_, ?_⟩
@@ -192,11 +222,11 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     by_cases exits : ∃ names rel next, c = .scopeExit names rel next
     · obtain ⟨names, rel, next, rfl⟩ := exits
       obtain ⟨rfl, rfl⟩ := what
-      have own := cuts.exitOwner u ys sub g ready arrives same n earlier h strand store events
-        names rel next row
       have run := execution_suffix _ u ys ex sub
-      have reach := newest_reached (execution_suffix _ n earlier ex
-        (row.before.trans ((List.suffix_cons u ys).trans sub)))
+      have atRow := row.before.trans ((List.suffix_cons u ys).trans sub)
+      have reach := newest_reached (execution_suffix _ n earlier ex atRow)
+      have own := scope_exit_owner accepts formed texts once reach
+        (calls n (atRow.subset List.mem_cons_self)) row
       obtain ⟨v, source, within, step, live, changed⟩ :=
         left_changed run ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
       have mine : source.concerns = s := by
@@ -214,7 +244,7 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
         run (noneTaken_suffix xs m u ys ex none_ sub) within
         (.later v _ _ _ _ entry)
       rw [← same] at quiet
-      refine exit_valid (strand := strand) (rel := rel) record growth grows silent quiet ends own ?_
+      refine exit_valid (strand := strand) (rel := rel) record growth grows silent quiet ends (fun _ => own) ?_
         st ((R.stateAt src (SPt.of g.point)).elim (names.map (Root.binding g.readAct))
           (endedIn · g.readAct (names.map (Root.binding g.readAct)))) old
       intro z hz
