@@ -56,6 +56,22 @@ theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some 
       rw [List.getLast?_cons_cons] at he
       exact congrArg (List.cons x) (ih he)
 
+/-- Decoding a selection retains the map base, insertion order and distinctness,
+including when the selected list is empty. -/
+theorem selected_entries {q : Place} {code : Nat} {z : Sel} (h : entriesAt q code = some z) :
+    ∃ keys : List Prelude.MapKey, Prelude.KeySet.capturedKeys code = some keys ∧
+      (keys.map q.entry).Nodup ∧ z = .elems q.keyedBase (keys.map q.entry) := by
+  unfold entriesAt at h
+  cases hk : Prelude.KeySet.capturedKeys code with
+  | none => simp [hk] at h
+  | some keys =>
+    simp only [hk] at h
+    by_cases nd : (keys.map q.entry).Nodup
+    · have eq : some (Sel.elems q.keyedBase (keys.map q.entry)) = some z := (ite_eq_left nd).symm.trans h
+      exact ⟨keys, rfl, nd, (Option.some.inj eq).symm⟩
+    · have eq : none = some z := (ite_eq_right nd).symm.trans h
+      cases eq
+
 /-- A one-place selection cannot be the result of a range-forming step.
 This applies to both a written prefix and the argument passed. -/
 theorem single_not_selection [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
@@ -71,9 +87,8 @@ theorem single_not_selection [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : 
     cases s <;> simp at hr
     all_goals cases sel <;> simp [selStep, Option.map_eq_some_iff] at hs
     all_goals split at hs <;> try simp [Option.map_eq_some_iff] at hs
-    all_goals unfold entriesAt at hs
-    all_goals split at hs <;> try contradiction
-    all_goals split at hs <;> contradiction
+    obtain ⟨_, _, _, bad⟩ := selected_entries hs
+    cases bad
 
 theorem single_not_range [DecidableEq Ty] {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
     (hc : concretize tc val store act p = some (.one q)) (hr : p.formsRange = true) : False :=

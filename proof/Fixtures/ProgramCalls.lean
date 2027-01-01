@@ -1102,7 +1102,7 @@ local instance : DecidableEq Ty := Ty.decEq
 
 /-- Execute the self transfer in a frame with incoming references.
 Compare its accesses with the generated ownership node at the same point. -/
-private def incomingAccesses : Except String Unit := do
+private def incomingAccesses (keys : Prelude.KeySet) : Except String Unit := do
   let b := builtOf given incomingEntries
   let some data := readCalls b (outerOf b) [] | throw "missing calls"
   let some f := b.callables.find? (·.inst.fn.name == "walk") | throw "missing walk"
@@ -1115,7 +1115,6 @@ private def incomingAccesses : Except String Unit := do
   let act : ActId := ([], 1)
   let table := Place.binding caller "table"
   let set := Place.binding caller "set"
-  let keys : Prelude.KeySet := {}
   let args := boundArgs ["m", "keys", "entries"]
     [("m", .ref table), ("keys", .ref set), ("entries", (Sel.entries table keys).capture [set])]
   let bindings := args.map (fun (x, h) => (Root.binding act x, h))
@@ -1130,6 +1129,11 @@ private def incomingAccesses : Except String Unit := do
       match execRow {} (Row.beforeAccess pt i row) start [] with
       | .ok s es _ => some (s, RowEvent.accesses es)
       | _ => none
+    let expected := [Root.binding act "m", Root.binding act "keys", Root.binding act "m",
+      Root.binding act "keys", set.root]
+    if cuts.length != 6 || !cuts.zipIdx.all (fun ((_, reads), i) =>
+        reads.map (·.place.root) == expected.take i && reads.all (·.kind == .read)) then
+      return s!"wrong access prefix, lengths {reprStr (cuts.map (·.2.length))}"
     let before := fun i => (cuts[i]?).map Prod.fst
     let got := (cuts.getLast?.map Prod.snd).getD []
     let verdict := match execRow {} row start [] with
@@ -1147,14 +1151,16 @@ private def incomingAccesses : Except String Unit := do
     return s!"{verdict}, row {reprStr (got.map (·.place.root))}, matching node indices {reprStr matchesAt}"
   let actual := compareRow ps.code
   unless actual == "ok" do
-    -- The only subscript in walk selects by its incoming key set.
-    let params := { ps.code.base.params with key := fun _ _ => some .set }
-    let classified := compareRow { ps.code with base := { ps.code.base with params } }
-    throw s!"node {reprStr (want.map (·.kind))}, installed {actual}, classified {classified}"
+    throw s!"node {reprStr (want.map (·.kind))}, installed {actual}"
+  let numeric := { ps.code.base.params with key := fun _ _ => none }
+  if compareRow { ps.code with base := { ps.code.base with params := numeric } } == "ok" then
+    throw "numeric subscript accepted a key set"
 
-#eval Kernel.Modules.Fixtures.Forms.demand <| match incomingAccesses with
-  | .ok _ => []
-  | .error why => [why]
+#eval Kernel.Modules.Fixtures.Forms.demand <|
+  ([{}, { keys := [[], [0, 255]] }] : List Prelude.KeySet).filterMap fun ks =>
+    match incomingAccesses ks with
+    | .ok _ => none
+    | .error why => some s!"{ks.keys.length} keys: {why}"
 
 end
 

@@ -1950,30 +1950,23 @@ theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
       obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp elem
       obtain ⟨hpr, hh⟩ := hp.elemBase ht.layout hs rfl
       obtain ⟨heap, tag, ps, get, fit⟩ := TargetAt.aggregate h hpr hh
-      simp only [selStep, get, entriesAt] at hx
-      cases hk : Prelude.KeySet.capturedKeys (val i) with
-      | none => simp [hk] at hx
-      | some keys =>
-        simp only [hk] at hx
-        split at hx
-        · rename_i nd
-          obtain rfl := Option.some.inj hx
-          refine ⟨?_, e, he, ?_⟩
-          · simp only [rangeHeldOk, Bool.and_eq_true]
-            refine ⟨List.all_eq_true.mpr ?_, RowPrefixReferencesProof.distinct_of_nodup nd⟩
-            intro entry member
-            obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
-            have last (xs : Path) (j : Nat) : (xs ++ [Layout.slots, j]).getLastD 0 = j := by
-              induction xs with
-              | nil => rfl
-              | cons x xs ih => cases xs <;> exact ih
-            exact beq_iff_eq.mpr (congrArg (fun j => q.below [Layout.slots, j])
-              (last q.path (Sparse.index k)).symm)
-          · intro entry member
-            obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
-            obtain ⟨x, read, inner⟩ := keyed_present fit he keyed (Sparse.index k)
-            exact TargetAt.project h get read inner (by simp [typeAtPath, hpr, hh, he])
-        · contradiction
+      simp only [selStep, get] at hx
+      obtain ⟨keys, _, nd, rfl⟩ := StructuralRow.selected_entries hx
+      refine ⟨?_, e, he, ?_⟩
+      · simp only [rangeHeldOk, Bool.and_eq_true]
+        refine ⟨List.all_eq_true.mpr ?_, RowPrefixReferencesProof.distinct_of_nodup nd⟩
+        intro entry member
+        obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
+        have last (xs : Path) (j : Nat) : (xs ++ [Layout.slots, j]).getLastD 0 = j := by
+          induction xs with
+          | nil => rfl
+          | cons x xs ih => cases xs <;> exact ih
+        exact beq_iff_eq.mpr (congrArg (fun j => q.below [Layout.slots, j])
+          (last q.path (Sparse.index k)).symm)
+      · intro entry member
+        obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
+        obtain ⟨x, read, inner⟩ := keyed_present fit he keyed (Sparse.index k)
+        exact TargetAt.project h get read inner (by simp [typeAtPath, hpr, hh, he])
   | range a lo hi =>
     have ew : u = w := Option.some.inj hw
     subst w
