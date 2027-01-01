@@ -28,8 +28,7 @@ the destination. A parameter that refers to the destination itself has no way to
 theorem moved_kept (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (K : RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn view n o rt)
-    (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args) {v : SValuation}
-    (cover : CoversUnder (R.setting src) c.state c.a1 v)
+    (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) c.made)
     {prior : List (Machine SourcePt)} {act : ActId} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
     {ctl : Control SourcePt} (outside : ctl.suppliedRow = false)
