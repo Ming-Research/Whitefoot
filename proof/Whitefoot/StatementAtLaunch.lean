@@ -3,6 +3,8 @@ module
 public import Whitefoot.AtomTold
 public import Whitefoot.OperandNames
 public import Whitefoot.StatementTells
+public import Whitefoot.OperandForms
+public import Whitefoot.ConcurrencyProof.MemberAccumulates
 
 /-!
 # A statement's accesses at the chosen launch (PAR-1, PAR-2)
@@ -358,32 +360,97 @@ theorem told_at_launch {g' : Root → Root} (H : EntriesHeld c env history m₀ 
           simp [MemberCtx.name] at no
       · simp [Place.covers, Place.binding, under]
 
+/-- Marking changes the disposition of an assignment's old value. Its
+operands, places and call targets are still those of the source. -/
+theorem StmtTells.marked {code : SiteCode} {Q : Type} {I : Store → Prop} {N : Place → Place}
+    {V : Held → Held} {P : Act → Prop} {body : List Tree} {caller : String} {pos : SPos}
+    {sc : List (String × String)} {fuel : Nat} {s : Tree}
+    (h : StmtTells Q I N V P code.base.params code.base.source act body caller pos sc fuel s) :
+    StmtTells Q I N V P code.marking.base.params code.base.source act body caller pos sc fuel s := by
+  have atom : ∀ a, AtomTells Q I N V P code.base.params code.base.source act sc fuel a →
+      AtomTells Q I N V P code.marking.base.params code.base.source act sc fuel a := by
+    intro a told k u rest
+    rw [(RowProgress.marked (Q := Q) code act sc fuel).1]
+    exact told k u rest
+  have place : ∀ w t, PlaceTells Q I N V P code.base.params code.base.source act sc fuel w t →
+      PlaceTells Q I N V P code.marking.base.params code.base.source act sc fuel w t := by
+    intro w t told k u rest
+    rw [(RowProgress.marked (Q := Q) code act sc fuel).2.2.1]
+    exact told k u rest
+  have expr : ∀ e, ExprTells Q I N V P code.base.params code.base.source act sc fuel e →
+      ExprTells Q I N V P code.marking.base.params code.base.source act sc fuel e := by
+    intro e told
+    refine ⟨?_, fun a mem => atom a (told.args a mem), told.object⟩
+    intro k u rest
+    rw [RowProgress.markedExpr]
+    exact told.value k u rest
+  refine { keep := h.keep
+           own := h.own
+           exprs := fun e hit => expr _ (h.exprs e hit)
+           through := ?_
+           target := fun set t hit => place _ _ (h.target set t hit)
+           update := fun set u hit => place _ _ (h.update set u hit)
+           external := fun set u hit => place _ _ (h.external set u hit)
+           parts := fun let_ form t hit => place _ _ (h.parts let_ form t hit)
+           bounds := fun for_ b hit a mem => atom _ (h.bounds for_ b hit a mem)
+           handles := fun atomic t mem => place _ _ (h.handles atomic t mem) }
+  intro e t dispatched is
+  have told := h.through e t dispatched is
+  have same : measured? code.marking.base.params code.base.source t = measured? code.base.params code.base.source t := rfl
+  rw [same]
+  split at told <;> rename_i test
+  · rw [ite_eq_left test]
+    exact expr _ told
+  · rw [ite_eq_right test]
+    exact place _ _ told
+
+theorem context_params {code : SiteCode} {y : StrandId} (ctx : code.ctxOf? n y = some x) :
+    x.prm = code.base.params ∧ x.src = code.base.source := by
+  have fromSite : ∀ fn region, code.memberCtx? fn region = some x →
+      x.prm = code.base.params ∧ x.src = code.base.source := by
+    intro fn region read
+    obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := ctx_site read
+    exact ⟨rfl, rfl⟩
+  unfold SiteCode.ctxOf? at ctx
+  obtain ⟨f, _, read⟩ := Option.bind_eq_some_iff.mp ctx
+  split at read <;> exact fromSite _ _ read
+
+theorem point_info {pi : PosInfo} (info : posInfo x.f q.pos = some pi) :
+    x.stmt? q.pos = some pi.stmt ∧ pi.scope = scopeAt x.f q.pos := by
+  unfold posInfo at info
+  obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.mp info
+  unfold MemberCtx.stmt?
+  rw [at_]
+  exact ⟨rfl, rfl⟩
+
 /-- A completed statement row supplies the actual list of accesses, including
 consumptions. The store used to select each place can be later than the
 initial one. The access is compared at its original cell, leaving the
 physical access in the trace unchanged. -/
-theorem statement_at_launch {Q : Type} {mk : SourcePt → List Passed → Q} {info : PosLookup}
+theorem statement_at_launch {y : StrandId} {Q : Type} {mk : SourcePt → List Passed → Q} {info : PosLookup}
     {pi : PosInfo} {V : Held → Held} {g' : Root → Root} {acts : List Act} {ctl : Control Q} {out : Store}
     (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) g')
-    (stmt : x.stmt? q.pos = some pi.stmt) (ordinary : c.code.launching? q = none)
+    (ctx : c.code.ctxOf? n y = some x) (ordinary : c.code.launching? q = none)
     (inside : (x.member.positions x.f).contains q.pos = true)
-    (scope : pi.scope = scopeAt x.f q.pos)
+    (infoAt : posInfo x.f q.pos = some pi)
     (formed : StatementFormed x q.pos pi.fuel pi.stmt)
     (more : StatementGiven Q (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d)) O V
       x q.pos g.act now (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.fuel q.fn pi.stmt)
     (run : Runs (fun d => st.reached (IndependentOperand.home q g.act d)) V
-      (stmtRow mk x.prm x.src info { q with caller := none } g.act x.f pi) n.store acts (.finish ctl) out)
+      (stmtRow mk c.code.marking.base.params c.code.base.source info { q with caller := none } g.act x.f pi) n.store acts (.finish ctl) out)
     (a : Act) (mem : a ∈ acts) (e : Access) (mode : e.writes = a.writes)
     (original : n.standsFor e.place = a.place.renamed g') :
     O a.place ∨ own (n.standsFor e.place).root ∨
       ∃ u ∈ c.code.tells x q, u.Covers (launchDenotes (readingWith c env history values) m₀ f) i (n.asCell e) := by
+  have ⟨stmt, scope⟩ := point_info infoAt
+  have ⟨params, src⟩ := context_params ctx
   have retold := tells_retold stmt ordinary inside
   have all : ListsAll x q.pos true (x.plainAccesses q.pos pi.stmt ++ x.delivers q.pos) pi.stmt :=
     .inr ⟨(pi.stmt.tokens.length + 1) * 128, fun _ h => List.mem_append_left _ h⟩
   have tells := stmt_tells formed more all
-  rw [← scope] at tells
+  rw [← scope, params, src] at tells
   have follows := StmtTells.row (mk := mk) (info := info) (pt := { q with caller := none }) (pi := pi) (f := x.f)
-    (s := n.store) tells formed.kind
+    (s := n.store) (tells.marked (code := c.code)) formed.kind
   rcases told_at_launch H retold (follows.all (Later.refl _) run a mem) with local_ | mine |
     ⟨u, entry, external, writes, place⟩
   · exact .inl local_
@@ -462,17 +529,18 @@ theorem member_occurrence {w : MemberAt} {row : Row SourcePt} {s out : Store}
 
 /-- Apply statement coverage to an indexed event of the member's execution.
 Keep both the physical access and the original cell of that occurrence. -/
-theorem member_statement_at_launch {w : MemberAt} {pi : PosInfo}
+theorem member_statement_at_launch {y : StrandId} {w : MemberAt} {pi : PosInfo}
     {events : List RowEvent} {ctl : Control SourcePt} {out : Store} {j : Nat} {e : Access}
-    (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) (operandNames q g.act))
+    (H : EntriesHeld c env history m₀ n f g x q st i own values saved (c.code.tells x q) (PlaceWalk.operandNames q g.act))
     (caller : q.caller = some (.member w))
     (reach : Reaches c env (Machine.start c) n) (mem : st ∈ n.strands)
     (names : ReaderNames c.code.base.params c.code.base.source) (store : StorePlain n.store)
-    (row : Code.rowAt c.code q g.act = w.row g.act (stmtRow (fun p _ => p) x.prm x.src posInfo
-      { q with caller := none } g.act x.f pi))
-    (stmt : x.stmt? q.pos = some pi.stmt) (ordinary : c.code.launching? q = none)
+    (member : c.code.hasMember w = true) (first : q.phase = 0)
+    (fn : c.code.base.source.fn? q.fn = some x.f)
+    (stays : (pi.stmt.prod == "return_stmt") = false) (unmoved : partMove? pi.scope pi.stmt = none)
+    (ctx : c.code.ctxOf? n y = some x) (ordinary : c.code.launching? q = none)
     (inside : (x.member.positions x.f).contains q.pos = true)
-    (scope : pi.scope = scopeAt x.f q.pos)
+    (infoAt : posInfo x.f q.pos = some pi)
     (formed : StatementFormed x q.pos pi.fuel pi.stmt)
     (more : StatementGiven SourcePt (Later n.store) (fun d => st.reached (IndependentOperand.home q g.act d))
       (fun p => own (w.place g.act p).root) (w.held g.act) x q.pos g.act now
@@ -480,12 +548,18 @@ theorem member_statement_at_launch {w : MemberAt} {pi : PosInfo}
     (ran : execRow st.reach (Code.rowAt c.code q g.act) n.store [] = .ok out events ctl)
     (at_ : (RowEvent.accesses events)[j]? = some e) :
     ∃ acts d a, Runs (fun p => st.reached (w.place g.act p)) (w.held g.act)
-      (stmtRow (fun p _ => p) x.prm x.src posInfo { q with caller := none } g.act x.f pi)
+      (stmtRow (fun p _ => p) c.code.marking.base.params c.code.base.source posInfo { q with caller := none } g.act x.f pi)
       n.store acts (.finish d) out ∧ acts[j]? = some a ∧
       e.writes = a.writes ∧ e.place = st.reached (w.place g.act a.place) ∧
       n.standsFor e.place = w.place g.act a.place ∧
       (own (n.standsFor e.place).root ∨
         ∃ u ∈ c.code.tells x q, u.Covers (launchDenotes (readingWith c env history values) m₀ f) i (n.asCell e)) := by
+  have site : c.code.siteAt q = none := by
+    unfold SiteCode.launching? at ordinary
+    cases h : c.code.siteAt q with
+    | none => rfl
+    | some σ => rw [h] at ordinary; cases ordinary
+  have row := Varied.member_row (act := g.act) site caller member first fn infoAt stays unmoved
   have plain := SiteCode.rowAt_plain (c := c.code) names q g.act
   rw [row] at plain ran
   obtain ⟨acts, d, a, run, hit, mode, physical, outside⟩ := member_occurrence plain store ran at_
@@ -496,7 +570,7 @@ theorem member_statement_at_launch {w : MemberAt} {pi : PosInfo}
   simp only [IndependentOperand.home, caller] at renamed
   refine ⟨acts, d, a, run, hit, mode, physical, original, ?_⟩
   have covered := statement_at_launch (mk := fun p _ => p) (info := posInfo)
-    (acts := acts) (ctl := d) (out := out) H stmt ordinary inside scope formed more
+    (acts := acts) (ctl := d) (out := out) H ctx ordinary inside infoAt formed more
     (by simp only [IndependentOperand.home, caller]; exact run)
     a (List.mem_of_getElem? hit) e mode (original.trans renamed)
   exact covered.elim (fun mine => .inl (by rw [original]; exact mine)) id

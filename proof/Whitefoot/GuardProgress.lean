@@ -95,12 +95,13 @@ theorem marked {Q : Type} (c : SiteCode) (a : ActId) (sc : List (String × Strin
       simp only [withRangeStep, ha,hf] <;> rfl
     · funext p ss k; cases ss <;> simp only [withElement, ha,hd] <;> rfl
 
-private theorem markedExpr (c : SiteCode) (a : ActId) (sc : List (String × String)) (fuel : Nat) :
-    @withExpr Bool c.marking.base.params c.base.source a sc fuel =
-    @withExpr Bool c.base.params c.base.source a sc fuel := by
-  have ha := (marked (Q := Bool) c a sc fuel).1
-  have many : @withAtoms Bool c.marking.base.params c.base.source a sc fuel =
-      @withAtoms Bool c.base.params c.base.source a sc fuel := by
+omit [Journal T] in
+theorem markedExpr {Q : Type} (c : SiteCode) (a : ActId) (sc : List (String × String)) (fuel : Nat) :
+    @withExpr Q c.marking.base.params c.base.source a sc fuel =
+    @withExpr Q c.base.params c.base.source a sc fuel := by
+  have ha := (marked (Q := Q) c a sc fuel).1
+  have many : @withAtoms Q c.marking.base.params c.base.source a sc fuel =
+      @withAtoms Q c.base.params c.base.source a sc fuel := by
     funext args k
     induction args generalizing k with
     | nil => rfl
