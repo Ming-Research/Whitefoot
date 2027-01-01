@@ -360,7 +360,8 @@ theorem named_offset {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW} {place
     (clean : (atomAt (fuel + 3) w a).2.unread = [])
     (read : (atomAt (fuel + 3) w a).1 = some actual)
     (named : namedPlace actual = some place) :
-    ∃ p, offsetPlace a = some p ∧ (placeAt (fuel + 2) w p).1 = place ∧
+    ∃ p, offsetPlace a = some p ∧ p.size ≤ fuel + 2 ∧ (placeAt (fuel + 2) w p).2.unread = [] ∧
+      (placeAt (fuel + 2) w p).1 = place ∧
       (nestedAtoms a).mapM (fun t => (atomAt fuel w t).1) = some (place.steps.flatMap recordedAtoms) ∧
       ∀ t ∈ nestedAtoms a, Good t ∧ t.prod = "atom" ∧ t.size ≤ fuel ∧ (atomAt fuel w t).2.unread = [] := by
   have finish : ∀ p : Tree, Good p → p.prod = "place" → p.size ≤ fuel + 2 →
@@ -392,7 +393,7 @@ theorem named_offset {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW} {place
       have same : (placeAt (fuel + 2) w p).1 = place := Option.some.inj named
       have := fb.size
       have := fp.size
-      exact ⟨p, picked, same, finish p fp.good fp.prod (by omega) picked clean same⟩
+      exact ⟨p, picked, by omega, clean, same, finish p fp.good fp.prod (by omega) picked clean same⟩
     | none =>
       rw [borrow] at clean read
       cases hp : child? a "place" with
@@ -405,6 +406,6 @@ theorem named_offset {a : Tree} {w : Where} {fuel : Nat} {actual : AtomW} {place
           dsimp only at read
           split at read <;> cases read <;> exact Option.some.inj named
         have := fp.size
-        exact ⟨p, picked, same, finish p fp.good fp.prod (by omega) picked clean same⟩
+        exact ⟨p, picked, by omega, clean, same, finish p fp.good fp.prod (by omega) picked clean same⟩
 
 end Kernel.ReadRecords

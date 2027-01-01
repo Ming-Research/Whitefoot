@@ -96,7 +96,7 @@ private theorem stepAtoms_lt {step u : Tree} (h : u ∈ stepAtoms step) : u.size
     · exact Nat.lt_trans (kid_lt (List.mem_filter.mp inside).1) small
     · cases inside
 
-private theorem nestedAtoms_lt {a u : Tree} (h : u ∈ nestedAtoms a) : u.size < a.size := by
+theorem nestedAtoms_lt {a u : Tree} (h : u ∈ nestedAtoms a) : u.size < a.size := by
   unfold nestedAtoms at h
   split at h
   · next p found =>
