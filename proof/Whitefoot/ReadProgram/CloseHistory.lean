@@ -207,3 +207,62 @@ theorem ToRow.handback {c : Started Prelude.LinkedSites} {env : Env} {s : Strand
 #print axioms ToRow.handback
 
 end Kernel.FrameSlot
+
+namespace Kernel.FrameSlot
+open Prelude StrandLocal
+
+/-- Delivering the state to a receiver adds no work to the tail. -/
+theorem receiverDone {c : LinkedSites} {env : Env} {s : StrandId}
+    {x y : Machine SourcePt} {z : Strand SourcePt} {o : ObjId} {dest : Place}
+    (look : x.strand? s = some z) (due : z.pending = [.endOfLife o (some dest)])
+    (step : stepBy c env x s = some y) :
+    y.strand? s = some { z with steps := z.steps + 1, pending := [] } := by
+  obtain ⟨n, e, ran, rfl⟩ := ReplaySteps.pendingNext step look due
+  simp only [pendingStep] at ran
+  split at ran
+  · rename_i u ps life
+    obtain ⟨_, _, _, _, _, rfl⟩ := endOfLife_receiver life
+    cases ran
+    rw [ExitOthers.commit_strand?]
+    change Strands.strandAt _ s = _
+    rw [Strands.setStrand_strands, endOfLife_strands life]
+    exact Strands.strandAt_setL_self (y := z) look rfl
+  · cases ran
+
+/-- After the receiver ran, only steps of other sources can separate
+the written result from its read. Check isolation on these steps alone. -/
+theorem receiverKept {c : LinkedSites} {env : Env} {s : StrandId}
+    {start x y m : Machine SourcePt} {z st : Strand SourcePt} {o : ObjId} {dest : Place}
+    {earlier later : List (Machine SourcePt)} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {Z : Root → Prop}
+    (look : x.strand? s = some z) (due : z.pending = [.endOfLife o (some dest)])
+    (step : stepBy c env x s = some y) (mode : z.mode = .run) (stack : z.frames = f :: fs)
+    (result : Code.rowAt c f.point f.act = takeResult f.act)
+    (place : (resultPlace f.act).redirectBy z.reach.redirect = dest)
+    (history : ExecutionFrom c env start (m :: later)) (initial : FrameStep.Inv x)
+    (path : (FrameSlot.mk s fs.length f.act).Through (y :: x :: earlier) (m :: later))
+    (going : m.ended = none) (now : m.strand? s = some st)
+    (root : Z dest.root)
+    (keep : ∀ a b past src,
+      (y :: x :: earlier) <:+ (a :: past) → (b :: a :: past) <:+ (m :: later) →
+      stepAt c env a src = some b →
+      a.strand? s = some { z with steps := z.steps + 1, pending := [] } →
+      src ≠ .strand s → src ≠ .host s → SameOn Z a.store b.store) :
+    m.store.get? ((resultPlace f.act).redirectBy st.reach.redirect) = y.store.get? dest := by
+  have ready := receiverDone look due step
+  have inv := (FrameStep.stepAt_rel initial (env := env) (c := c) (src := .strand s) step).now
+  obtain ⟨final, idle⟩ := returnIdle inv ready rfl mode stack history going path (by
+    intro store out events ctl ran
+    rw [result] at ran
+    obtain ⟨v, eq, _⟩ := takeResult_ran ran
+    exact ⟨[v], eq⟩)
+  have same := idle.sameOn (List.suffix_refl _) keep
+  rw [Option.some.inj (now.symm.trans final)]
+  change m.store.get? ((resultPlace f.act).redirectBy z.reach.redirect) = _
+  rw [place]
+  exact same.get? dest.path root
+
+#print axioms receiverDone
+#print axioms receiverKept
+
+end Kernel.FrameSlot

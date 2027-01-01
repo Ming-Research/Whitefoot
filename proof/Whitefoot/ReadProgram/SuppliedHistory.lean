@@ -165,6 +165,28 @@ private theorem noReturn {a b : Machine P} {store : Store} {events : List RowEve
     exact Strands.strandAt_setL_self (y := st) look id.symm
   simp [FrameSlot.live, frame?, ExitOthers.commit_strand?, found, frames] at live
 
+/-- With a running endpoint, even a main return is excluded. The
+pending queue need only be empty at the beginning of this suffix. -/
+theorem returnIdle {start : Machine P}
+    (initial : FrameStep.Inv m) (found : m.strand? s = some st)
+    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: fs)
+    (history : ExecutionFrom c env start (last :: later)) (going : last.ended = none)
+    (path : (FrameSlot.mk s fs.length f.act).Through (m :: prior) (last :: later))
+    (returns : ∀ store out events ctl,
+      execRow st.reach (Code.rowAt c f.point f.act) store [] = .ok out events ctl →
+      ∃ results, ctl = .ret results) :
+    last.strand? s = some st ∧ BeforeDispatch c env s st m prior last later := by
+  rcases locate_dispatch initial found mode history path.ordered with idle |
+    ⟨a, b, xs, left, right, look, _, step⟩
+  · exact idle
+  have live := path.present b _ (left.trans (List.suffix_cons b _)) right
+  have turn : RowTurn c env a b s st f fs :=
+    ⟨look, empty, mode, stack, step, ReplaySteps.rowNext step look empty mode stack⟩
+  obtain ⟨_, _, _, _, _, ran, _⟩ := turn.2.2.2.2.2
+  obtain ⟨_, eq⟩ := returns _ _ _ _ ran
+  rw [eq] at ran
+  exact (noReturn turn (.inr (runningCut history going right)) live ran).elim
+
 /-- While a returning frame survives, cleanup can advance the step
 counter and change the pending queue, but cannot execute the return.
 This conclusion concerns the strand only, not the shared store. -/
