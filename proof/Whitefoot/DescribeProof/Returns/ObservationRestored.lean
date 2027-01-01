@@ -28,7 +28,7 @@ include h covered free so in
 theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name)
     (row : FnRow R w src g body) (targets : EarlierTargets R src g body)
     (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v) :
-    EntryTypes (R.cells src) b.a1.entry body b.g.readAct ∧ Physical R src g body b.g.readAct b.a1 ∧
+    Physical R src g body b.g.readAct b.a1 ∧
       AtFormals b.state v (Auxiliary R src body b.g.readAct b.a1.entry b.a1) := by
   have earlier := soFar_before so b.row.before
   obtain ⟨other, otherRow, begins⟩ := traced_start h covered free earlier b.at_.traced (List.suffix_refl _) hg name
@@ -42,7 +42,7 @@ theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b
   have old := fun x hx raw => (past x hx raw).1
   have entry := (unplaced_kept b.at_.taken ⟨v, given⟩).2.1
   rw [entry]
-  exact ⟨types, physical_prefix h row S types hg name full b.at_.taken old v given cover,
+  exact ⟨physical_prefix h row S types hg name full b.at_.taken old v given cover,
     auxiliary_prefix h row S types rfl hg name full b.at_.taken old (fun x hx raw => (past x hx raw).2) v given cover⟩
 
 include h covered free so in

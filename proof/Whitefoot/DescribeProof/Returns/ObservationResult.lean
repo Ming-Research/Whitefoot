@@ -41,7 +41,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
     exact auxiliary_standard past.2
   rintro g hg name body row S selected r ver mem d formal ⟨z, listed⟩ p base ks ty parts o e
     ⟨member, param, t, decl, _, typed⟩ part support _ _ _ pre i j _ path _ slot len _
-  obtain ⟨types, physical, history⟩ := b.auxiliary_at_arguments h covered free so hg name row
+  obtain ⟨physical, history⟩ := b.auxiliary_at_arguments h covered free so hg name row
     (targets g hg name body row) given cover
   obtain ⟨one, rooted⟩ := b.observation_roots h
   obtain ⟨writer, hw, cat, named, _⟩ :=
@@ -81,14 +81,8 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
       rfl
     have atEnd := b.restored_parents h covered free so frames reach taken given cover (g := g)
       S selected formal listed sameRoot below safe parents
-    have fixed : ∀ x, base.root ≠ .constant x := by
-      have write : base.below writer.path.below ∈ writeEntryPlaces b.a1.entry body b.g.readAct := by
-        apply WriteSource.entry_place hw cat
-        rw [named, saved, heldRowPlaces_ref]
-        exact List.mem_cons_self
-      exact types.mutableRoot (base.below writer.path.below) write
     refine .inr (.inr ⟨base, ks, pre, j, rfl, auxPath, ⟨⟨d.parameter, t, ⟨ks, saved⟩, decl,
-      ⟨writer, hw, named, cat⟩, fixed, below, ?_, ⟨e, member, i, measured, f, hf, different, y, under, hit⟩,
+      ⟨writer, hw, named, cat⟩, below, ?_, ⟨e, member, i, measured, f, hf, different, y, under, hit⟩,
       slot, len⟩⟩⟩)
     refine support_address (R := R) (src := src) (e := e) typed support path ?_
     intro u before

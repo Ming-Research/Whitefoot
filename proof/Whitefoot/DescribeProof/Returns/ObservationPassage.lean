@@ -28,7 +28,6 @@ structure SupportSite {T : Type} (tc : TypeCells T) (s : Store) (act : ActId)
   saved : ∃ ks, s.root? (.binding act (entryName x)) = some (.ref base ks)
   param : (x, t, .ref) ∈ body.params
   written : ∃ e ∈ body.row, e.path.param = x ∧ e.cat = .writes
-  fixed : ∀ y, base.root ≠ .constant y
   below : base.covers c = true
   address : ∀ rt, RowEdit.addressTy tc s rt base = some t → FitsBelow tc s rt base →
     ∃ b u, RowEdit.addressTy tc s rt c = some b ∧ tc.elem b = some u
@@ -146,6 +145,13 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     ((List.suffix_cons _ _).trans history) (List.suffix_cons _ _) (by
       have := history.length_le
       simpa only [List.length_cons, Nat.succ_le_succ_iff] using this)
+  have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
+  by_cases constant : ∃ y, base.root = .constant y
+  · obtain ⟨y, constant⟩ := constant
+    have root : (c.below [j]).root = .constant y := (ov_covers_iff.mp site.below).1.trans constant
+    exact support_constant root (execution_suffix _ now prev so.execution history) call ends leaves into state given
+      cover (Bool.and_eq_true_iff.mp formed).1 (passed pre info post st into state v given cover) change outside kept
+  have fixed : ∀ y, base.root ≠ .constant y := fun y eq => constant ⟨y, eq⟩
   have lands := h.lands free so.execution
   obtain ⟨ks, root⟩ := site.saved
   obtain ⟨W, first, before, begins, saved, rfl, rfl, origin, _, _⟩ :=
@@ -158,16 +164,15 @@ theorem support_passage (h : DescribePremises w permits src env start received)
   obtain ⟨ks, held⟩ := site.saved
   obtain ⟨e, mem, param, write⟩ := site.written
   have binding := origin.written_address runs.source runs.owned.2.agree (CountRows.cells_lawful runs.source)
-    site.param mem param write held site.fixed
+    site.param mem param write held fixed
   obtain ⟨b, u, addr, elem⟩ := site.address _ binding.1 binding.2
   obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
   have old : W.Old c.root := by rw [(ov_covers_iff.mp site.below).1]; exact origin.old
   have window := SupportWindow.of_entries origin.chosen apart hr measured ho ne foreign hit old elem site.slot site.len
-  have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
   exact support_end (lands.suffix so.execution history) (execution_suffix _ now prev so.execution history)
     (fun k l seg => direct_before lands covered so k l (seg.trans tail))
     (so.calls made ((atCall.trans (List.suffix_cons _ _)).subset List.mem_cons_self))
-    origin window (fun y => by rw [(ov_covers_iff.mp site.below).1]; exact site.fixed y) addr call ends leaves into state given cover
+    origin window (fun y => by rw [(ov_covers_iff.mp site.below).1]; exact fixed y) addr call ends leaves into state given cover
     (Bool.and_eq_true_iff.mp formed).1 (passed pre info post st into state v given cover) change outside kept
 
 end Kernel.ReferentVersions

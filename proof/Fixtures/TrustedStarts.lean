@@ -155,16 +155,7 @@ theorem retained_kind :
   simp only [← EntryStart.mem_creations, entries]
   simp [byte, Ty.u64]
 
-/-- The general object evidence below cannot supply the extra stack
-hypothesis of the old entry consumer. -/
-theorem retained_not_shared :
-    ¬ ∀ (i : Nat) (x : StartObject), (retained false).objects[i]? = some x → x.kind = .shared := by
-  intro all
-  have kind := all 0 ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩ rfl
-  cases kind
-
--- The same start passes an actual reference and owns a frozen handle.
--- Its object obligations hold even though the legacy stack bound fails.
+-- The start passes a reference into a frozen object and owns a handle of it.
 private def referenceTypes : NodeMap OwnFixture.Pt OwnFixture.T where
   node := some
   caller x := if x == "k" then some "Shared" else none
@@ -189,13 +180,145 @@ theorem keepsFrozen_objects :
     cases found
     rfl
 
-theorem keepsFrozen_not_shared_at_reference :
-    ¬ ∀ (x : String) (h : Held), (x, h) ∈ keepsFrozen.args → h.targets.isSome = true →
-      ∀ (i : Nat) (obj : StartObject), keepsFrozen.objects[i]? = some obj → obj.kind = .shared := by
-  intro all
-  have kind := all "r" (.ref frozenValue) List.mem_cons_self rfl 0
-    ⟨.frozen, 2, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩ rfl
-  cases kind
+namespace UnrelatedFrozen
+
+-- The entry reads a number of its caller, which also keeps a handle of a
+-- frozen object. A reference argument beside an object that is not shared
+-- is an ordinary start.
+private def body : Body OwnFixture.T :=
+  { params := [("r", "u64", .ref)], locals := [("y", "u64", .own)], row := [OwnFixture.rowReads "r"],
+    nodes := [OwnFixture.nd [.init "y" (.leaf (OwnFixture.bare (OwnFixture.via "r")))] [1],
+      OwnFixture.nd [OwnFixture.retStatus 0] []] }
+
+private def input : EntryStart :=
+  { args := passes "r" (lent "k")
+    caller := [("k", OwnFixture.u 4), ("f", .handle ([], 0))]
+    objects := [{ object "u64" 1 (OwnFixture.u 5) with kind := .frozen }] }
+
+private def callerTy (x : String) : OwnFixture.T := if x == "f" then "Shared" else "u64"
+
+private def types : NodeMap OwnFixture.Pt OwnFixture.T where
+  node := some
+  caller x := if x == "k" then some "u64" else if x == "f" then some "Shared" else none
+  object i := if i == 0 then some "u64" else none
+
+private theorem check : startCheck OwnFixture.EntryStartTesting.frozenCells body input callerTy
+    (fun _ => "u64") = true := by decide +kernel
+
+private def program : Started OwnFixture.Lowered :=
+  ⟨{ prog := [body] }, input, (checked_start check (one_walk rfl)).1⟩
+
+#guard OwnFixture.exitOf (ran { prog := [body] } input) == some 0
+
+private theorem bound {x : String} {v : Owned} (mem : (x, v) ∈ input.caller) :
+    (x = "k" ∧ v = OwnFixture.u 4) ∨ (x = "f" ∧ v = .handle ([], 0)) := by
+  change (x, v) ∈ [("k", OwnFixture.u 4), ("f", Owned.handle ([], 0))] at mem
+  rcases List.mem_cons.mp mem with eq | rest
+  · exact .inl (Prod.mk.inj eq)
+  · exact .inr (Prod.mk.inj (List.mem_singleton.mp rest))
+
+theorem realized : EntryRealized (P := OwnFixture.Pt) program
+    OwnFixture.EntryStartTesting.frozenCells [body] types where
+  toEntryObjects := by
+    refine HandleOrigin.entry_objects (callerTy := callerTy) (objectTy := fun _ => "u64")
+      (checked_start check (one_walk rfl)).2.2 (EntryCreationTypes.canonical ?_) ?_ ?_
+    · intro i x get
+      cases i with
+      | zero => rfl
+      | succ => cases get
+    · intro x v mem
+      rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide +kernel
+    · intro b found
+      cases found
+      rfl
+  typed x t decl := by
+    change (if x == "k" then some "u64" else if x == "f" then some "Shared" else none) = some t at decl
+    split at decl
+    · rename_i eq
+      obtain rfl := beq_iff_eq.mp eq
+      exact ⟨_, List.mem_cons_self⟩
+    · split at decl
+      · rename_i eq
+        obtain rfl := beq_iff_eq.mp eq
+        exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self⟩
+      · cases decl
+  caller x v mem := by
+    rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨"u64", by decide +kernel, by decide +kernel⟩
+    · exact ⟨"Shared", by decide +kernel, by decide +kernel⟩
+  named x v mem := by
+    rcases bound mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide +kernel
+  args b found := by
+    change some body = some b at found
+    obtain rfl := Option.some.inj found
+    have only : ∀ x t, (x, t, BindMode.ref) ∈ body.params → x = "r" ∧ t = "u64" := by
+      intro x t mem
+      cases List.mem_singleton.mp mem
+      exact ⟨rfl, rfl⟩
+    have arg : ∀ v, ("r", v) ∈ input.args → v = .ref (lent "k") := by
+      intro v mem
+      rcases List.mem_cons.mp mem with first | last
+      · exact (Prod.mk.inj first).2
+      · exact absurd (Prod.mk.inj (List.mem_singleton.mp last)).1 (by decide +kernel)
+    refine ⟨⟨by decide +kernel, by decide +kernel, ?_, ⟨?_, ?_, ?_, ?_⟩, by decide +kernel⟩, ?_, ?_, ?_⟩
+    · intro x t mem v hv
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      obtain rfl := arg v hv
+      exact ⟨.one (lent "k"), rfl, by decide +kernel⟩
+    · intro x t mem
+      cases List.mem_singleton.mp mem
+    · intro x t mem v hv
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      obtain rfl := arg v hv
+      exact ⟨.inl ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl⟩
+    · intro x t mem v hv
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      obtain rfl := arg v hv
+      decide +kernel
+    · intro x t mem write
+      obtain ⟨rfl, rfl⟩ := only x t mem
+      cases write
+    · rintro q ⟨p, mem, e, saved, sel⟩
+      obtain rfl := List.mem_singleton.mp mem
+      change some (Held.ref (lent "k")) = some e at saved
+      cases saved
+      cases sel
+    · intro q mem
+      cases mem
+    · intro q mem
+      cases mem
+
+end UnrelatedFrozen
+
+namespace SoleLoan
+
+-- The caller keeps the only handle. No argument owns one.
+private def input : EntryStart :=
+  { args := passes "r" frozenValue
+    caller := [("keep", .handle ([], 0))]
+    objects := [{ object "u64" 1 (OwnFixture.u 9) with kind := .frozen }] }
+
+private def body : Body OwnFixture.T :=
+  { params := [("r", "u64", .ref)], row := [OwnFixture.rowReads "r"] }
+
+private theorem formed : StartFormed OwnFixture.EntryStartTesting.frozenCells (some body) input :=
+  startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (by decide +kernel) (one_walk rfl)
+
+example : HandleKept input (startWrites body input) ([], 0) := by
+  obtain ⟨y, _, param, _, _, kept⟩ := formed.frozen_source rfl (by decide +kernel)
+    (x := entryName "r") (h := .ref frozenValue) (List.mem_cons_of_mem _ List.mem_cons_self) rfl
+    (p := frozenValue) (.inl List.mem_cons_self) (o := ([], 0)) rfl
+  obtain rfl := (Prod.mk.inj (List.mem_singleton.mp param)).1
+  exact kept
+
+end SoleLoan
+
+-- Read the generated binding back from a realized machine.
+example : ∃ y t, (y, t, BindMode.ref) ∈ (bodyOf mixed).params ∧
+    (entryName "r" = y ∨ entryName "r" = entryName y) ∧ (y, Held.ref (lent "k")) ∈ mixedStart.args :=
+  EntryRealized.saved_parameter mixed_realized (b := bodyOf mixed) rfl
+    (x := "r") (h := .ref (lent "k")) rfl rfl
 
 -- The entry copy has a generated name. It inherits the row use of r.
 example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
@@ -232,6 +355,42 @@ example {s t : Store}
     (v := OwnFixture.strct [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])
     (obj := ⟨.frozen, 1, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩)
     List.mem_cons_self rfl rfl rfl rfl (same.symm.trans (RowKept.walk_owned held _ _ _))
+
+namespace CallerChain
+
+-- Both k and j hold the same handle. Only j is spared by the actual
+-- write list, which the machine reads using the saved copy of q.
+private def input := lendsBoth [("j", .handle ([], 0))]
+private def program : Started OwnFixture.Lowered :=
+  ⟨readsAfterStore, input, (startFormed_of_check
+    (tc := OwnFixture.EntryStartTesting.frozenCells) (b := bodyOf readsAfterStore) (s := input) (constants := [])
+    (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64") (by decide +kernel) (one_walk rfl)).formed⟩
+private def initial := (Machine.start program : Machine OwnFixture.Pt).store
+private def writes := writeEntryPlaces initial (bodyOf readsAfterStore) input.act
+private def types := startRootTy [] (fun _ => "Shared") (fun _ => "u64")
+
+private theorem paired : writes = startWrites (bodyOf readsAfterStore) input :=
+  entry_writes_eq_start (c := program) (prog := readsAfterStore.prog) (b := bodyOf readsAfterStore)
+    (by decide +kernel) rfl rfl (by decide +kernel)
+
+example : writes = [lent "k"] := paired.trans (by decide +kernel)
+
+example {t : Store} {limits : StoreEdits.Limits}
+    (chain : StoreEdits.Chain limits OwnFixture.EntryStartTesting.frozenCells types initial t)
+    (kept : limits.kept (lent "j")) (listed : limits.under = writes) :
+    t.get? (lent "j") = some (.owned (.handle ([], 0))) ∧
+    RowEdit.addressTy OwnFixture.EntryStartTesting.frozenCells t types (lent "j") = some "Shared" := by
+  refine HandleOrigin.caller_chain (b := bodyOf readsAfterStore) (start := input) chain kept ?_ ?_ rfl rfl
+  · intro p mem
+    rw [listed, paired] at mem
+    exact ⟨p, mem, ov_covers_refl p⟩
+  · intro w mem
+    have eq : startWrites (bodyOf readsAfterStore) input = [lent "k"] := by decide +kernel
+    rw [eq] at mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+
+end CallerChain
 
 -- Only q is written. Initial formation of the copy requires no protection
 -- against that write, which covers the caller's sole handle.
@@ -283,6 +442,43 @@ private theorem formed : StartFormed cells (some body) (input keys) := by
   | 0 | 1 => cases get; rfl
   | _ + 2 => cases get
 
+-- Changing only the row to writes leaves the empty base frozen. No
+-- physical observation of that argument can mention a written element.
+private def writing : Body String := { body with row := [OwnFixture.rowWrites "r"] }
+
+private theorem writing_checked : (input keys).Formed ∧ FrozenKept writing (input keys) ∧
+    StartTyped cells (some writing) [] (input keys) ct ot := by
+  refine checked_start (by decide +kernel) ?_
+  intro i x get
+  match i with
+  | 0 | 1 => cases get; rfl
+  | _ + 2 => cases get
+
+example : StartFormed cells (some writing) (input keys) ∧ writing.writesParam "r" = true ∧
+    startWrites writing (input keys) = [] ∧
+    (Sel.elems frozenValue.run []).storage.root = .frozen ([], 0) ∧
+    ∀ part, physicalObservation (rangeArg keys) part = none := by
+  obtain ⟨form, kept, typed⟩ := writing_checked
+  refine ⟨⟨form, fun _ eq => by cases eq; exact kept, ct, ot, typed, trivial⟩, rfl, rfl, rfl, ?_⟩
+  intro part
+  cases path : part.path <;> simp [physicalObservation, rangeArg, path]
+
+-- Neither fact follows from the empty list of physical observations.
+example : RowEdit.selectionTyped cells { roots := (input keys).roots } (startRootTy [] ct ot)
+    "Range<u8>" (.elems frozenValue.run []) = true ∧
+    HandleKept (input keys) (startWrites writing (input keys)) ([], 0) := by
+  obtain ⟨_, kept, typed⟩ := writing_checked
+  exact typed.frozen_range kept (x := "r") (t := "Range<u8>") (base := frozenValue.run)
+    (es := []) (ks := [keys]) (o := ([], 0)) List.mem_cons_self List.mem_cons_self rfl
+
+-- An observation used for write coverage must survive the comparison.
+example {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    (empty : comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some []) :
+    ¬ EntryWriteObserved σ sig a frozenValue := by
+  intro seen
+  obtain ⟨_, mem, _⟩ := seen.compared empty
+  cases mem
+
 private theorem supported {p : Place} {o : ObjId} (part : p ∈ (rangeArg keys).support.places)
     (root : p.root = .frozen o) :
     HandleKept (input keys) (startWrites body (input keys)) o ∧
@@ -301,6 +497,41 @@ example : HandleKept (input keys) (startWrites body (input keys)) ([], 0) ∧
     (supported (p := keys) (List.mem_cons_of_mem _ List.mem_cons_self) rfl).1⟩
 
 end FrozenSupport
+
+namespace SelectorSlot
+
+-- Address typing follows the element type even at an empty slot.
+-- Keep the reference target and the selector address fixed.
+private def slot := (lent "keys").below [Layout.slots, 0]
+private def arg := Held.ref (lent "x") [slot]
+private def body : Body Ty := { params := [("r", .u64, .ref)] }
+private def ct (x : String) : Ty :=
+  if x == "keys" then .prelude "Slots" [.prelude "KeySet"] else .u64
+
+private def input (occupied : Bool) : EntryStart :=
+  let key := Prelude.KeySet.owned { capacity := 4, bytes := 8, keys := [[1], []] }
+  let slots := if occupied then OwnFixture.storage 1 1 0 [some key]
+    else OwnFixture.storage 0 1 0 [none]
+  { args := [("r", arg), (entryName "r", arg)]
+    caller := [("x", OwnFixture.u 7), ("keys", slots)] }
+
+example (occupied : Bool) :
+    StartFormed actual (some body) (input occupied) ∧
+    selectorBacked ((startStore (Ty := Ty) [] (input occupied)).get? slot) = occupied := by
+  constructor
+  · refine startFormed_of_check (callerTy := ct) (objectTy := fun _ => .unit)
+      (by cases occupied <;> decide +kernel) ?_
+    intro i obj get
+    cases i <;> cases get
+  · cases occupied <;> decide +kernel
+
+end SelectorSlot
+
+-- An empty range still needs both the declaration and the installed value.
+private def rangeConstant := storageConstant (bodyOf (readsAt 0))
+#guard constantCheck rangeConstant (constantRange [])
+#guard !constantCheck { prog := rangeConstant.prog } (constantRange [])
+#guard !constantCheck { rangeConstant with prog := [(bodyOf (readsAt 0))] } (constantRange [])
 
 namespace InitialObjects
 
@@ -1276,6 +1507,356 @@ theorem no_shrink_call (reqs : List RelClause) (val : Valuation) (e : EntryCall 
     ⟨⟨.refParam "v", []⟩, List.mem_append_left _ (by simp [Boundary.rowCovers, shrink, Probe.Calls.ent]), rfl, rfl⟩
     ⟨⟨.refParam "w", [.part .last]⟩, List.mem_append_left _ (by simp [Boundary.rowCovers, shrink, Probe.Calls.ent]), rfl, rfl⟩ val e
 
+namespace LastOnly
+
+-- Isolate physical comparisons even though EFF-2 rejects this body.
+-- Keep the signature, caller handle, capacity and machine row fixed.
+private def program : SuppliedCallStates.Prog :=
+  { what := "declare a last-slot write without executing it"
+    text := FirstCaseCorners.textOf [
+      "fn main(w: &Slots<u64, 2>) -> result: u64 writes(w.last) {",
+      "  return 0_u64;", "}"]
+    tys := [("w", .ref (.one window))]
+    parts := [("main", [("w", { path := [], selection := .window "last" })])] }
+
+private def body : Body Ty :=
+  { params := [("w", window, .ref)], results := [.u64], row := [⟨.writes, ⟨"w", []⟩⟩] }
+
+private def input (full : Bool) : EntryStart :=
+  let slots := if full then two else OwnFixture.storage 0 2 0 [none, none]
+  { args := passes "w" frozenValue
+    caller := [("k", .handle ([], 0))]
+    objects := [⟨.frozen, 1, slots, releaseWalk actual window⟩] }
+
+private def lastWrite := Probe.Calls.ent .writes "w" [.part .last]
+
+private def boundary : Boundary Ty RelClause :=
+  ⟨[⟨"w", .ref, window⟩], [.u64], [lastWrite], false, [], [], false⟩
+
+-- Returning the literal has no reference accesses at any node.
+private def literalReturn : BodyView Ty :=
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 2,
+    returnSink := 1, vertices := 3, succ := fun i => if i == 0 then [1] else [],
+    contributes := fun _ => [] }
+
+#guard resolved.sameRow boundary.row body.row
+#guard eff1Check boundary.params boundary.row == some ⟨0, .lengthMissing 0⟩
+#guard eff2Check [] boundary literalReturn == some (.unexhibited lastWrite)
+
+example (full : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty) (hist : σ.History) (s : Store) :
+    StartFormed actual (some body) (input full) (StatesMeet (σ := σ) own hist s (input full)) := by
+  refine startFormed_meets_of_check (callerTy := fun _ => Ty.prelude "Frozen" [window])
+    (objectTy := fun _ => window) (by cases full <;> decide +kernel) ?_ ?_
+  · intro i obj get
+    match i with
+    | 0 => cases get; rfl
+    | _ + 1 => cases get
+  · intro i obj get kind
+    match i with
+    | 0 => cases get; cases kind
+    | _ + 1 => cases get
+
+-- The saved argument still gives the static window root in both cases.
+-- Thus the unfrozen field alone rules out this input, whatever types the
+-- arguments are given.
+example (full : Bool) (rt : Root → Option Ty) :
+    ¬ EntryArguments actual { roots := (input full).roots } rt body (input full).act (input full).args := by
+  intro args
+  exact args.unfrozen frozenValue List.mem_cons_self ([], 0) rfl
+
+-- Support observations can still be present when there is no last slot.
+-- No place on any root can then supply the partialWrites witness.
+example {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} {ps : List ComparedPart}
+    (result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some ps)
+    (empty : ps.filter (·.writes) = []) :
+    WritesNoFrozen σ sig a ∧ ∀ q, ¬ EntryWriteObserved σ sig a q := by
+  have no : ∀ p ∈ ps, p.writes = true → False := by
+    intro p mem flag
+    have hit : p ∈ ps.filter (·.writes) := List.mem_filter.mpr ⟨mem, flag⟩
+    rw [empty] at hit
+    cases hit
+  constructor
+  · intro parts eq p mem flag
+    obtain rfl := Option.some.inj (eq.symm.trans result)
+    exact (no p mem flag).elim
+  · intro q seen
+    obtain ⟨p, mem, flag, _⟩ := seen.compared result
+    exact no p mem flag
+
+private def compareLast (full : Bool) : Option (Bool × List Place) := do
+  let l ← program.linked
+  let m := startWith (siteCodeOf ⟨l.src, l.prm⟩) (input full)
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let (params, contract, _) ← program.written l.src "main"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  guard (sig.formed && SafetyControls.meetsChecked sig (input full).args a)
+  guard (writeEntryPlaces m.store body f.act == [frozenValue])
+  let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
+  return (SafetyControls.writesChecked sig a, (ps.filter (·.writes)).map (·.place))
+
+#guard compareLast false == some (true, [])
+#guard compareLast true == some (false, [frozenValue.below [Layout.slots, 1]])
+
+end LastOnly
+
+namespace IntervalWrite
+
+-- The endpoints are arguments, so the static write names the whole
+-- window for every interval. Only 0..1 selects its one element.
+-- As in LastOnly the body exhibits no write, and EFF-2 rejects it.
+private def one := sized "Slots" 1
+private def element (q : Place) := q.below [Layout.slots, 0]
+
+private def program : SuppliedCallStates.Prog :=
+  { what := "declare a write of an interval without executing it"
+    text := FirstCaseCorners.textOf [
+      "fn main(w: &Slots<u64, 1>, lo: u64, hi: u64) -> result: u64 writes(w[lo..hi]) {",
+      "  return 0_u64;", "}"]
+    spelled := [("Slots<u64,1>", one)]
+    tys := [("w", .ref (.one one)), ("lo", .owned .u64), ("hi", .owned .u64)]
+    parts := [("main", [("w", { path := [], selection := .interval "lo" "hi" })])] }
+
+private def body : Body Ty :=
+  { params := [("w", one, .ref), ("lo", .u64, .own), ("hi", .u64, .own)]
+    results := [.u64], row := [⟨.writes, ⟨"w", []⟩⟩] }
+
+private def check (q : Place) (hi : Nat) : Option (Bool × List Place) := do
+  let v := OwnFixture.storage 1 1 0 [some (OwnFixture.u 7)]
+  let args := [("w", Held.ref q), ("lo", .owned (OwnFixture.u 0)), ("hi", .owned (OwnFixture.u hi)),
+    (entryName "w", Held.ref q)]
+  let start : EntryStart := if q == frozenValue then
+      { args, caller := [("k", .handle ([], 0))],
+        objects := [⟨.frozen, 1, v, releaseWalk actual one⟩] }
+    else { args, caller := [("x", v)] }
+  let ct := fun _ : String => if q == frozenValue then Ty.prelude "Frozen" [one] else one
+  guard (startCheck actual body start ct (fun _ => one))
+  let l ← program.linked
+  let m := startWith (siteCodeOf ⟨l.src, l.prm⟩) start
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let (params, contract, _) ← program.written l.src "main"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  guard (sig.formed && SafetyControls.meetsChecked sig args a)
+  guard (writeEntryPlaces m.store body f.act == [q])
+  let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
+  return (SafetyControls.writesChecked sig a, (ps.filter (·.writes)).map (·.place))
+
+#guard [frozenValue, lent "x"].all fun q => check q 0 == some (true, [])
+#guard check frozenValue 1 == some (false, [element frozenValue])
+#guard check (lent "x") 1 == some (true, [element (lent "x")])
+
+end IntervalWrite
+
+namespace FilledInterval
+
+-- fill and write_interval of range2-pos-call-interval-keeps-outside-element.wf,
+-- both bodies unchanged. The second is named main, where a run starts.
+private def ty := sized "Slots" 4
+private def window (n : Nat) : Owned :=
+  OwnFixture.storage 1 4 0 [some (OwnFixture.u n), none, none, none]
+
+private def program : SuppliedCallStates.Prog :=
+  { what := "fill the interval a caller chooses"
+    text := FirstCaseCorners.textOf [
+      "fn fill(part: &[u64]) -> result: unit writes(part) {",
+      "  for (k in 0_u64..part^.len) {",
+      "    set part^[k] = 9_u64;",
+      "  }",
+      "  return unit;", "}", "",
+      "fn main(rows: &Slots<u64, 4>, lo: u64, hi: u64) -> result: unit writes(rows[lo..hi]) contract {",
+      "  requires lo <= hi;",
+      "  requires hi <= rows^.len;",
+      "} {",
+      "  doc \"EFF-5 substitutes both by-value endpoints into the effect-row interval.\";",
+      "  fill(part: &rows^[lo..hi]);",
+      "  return unit;", "}"]
+    tys := [("rows", .ref (.one ty)), ("lo", .owned .u64), ("hi", .owned .u64)]
+    through := [("fill", ["part"])]
+    parts := [("main", [("rows", { path := [], selection := .interval "lo" "hi" })])]
+    -- The rows read one length, that of the run part names.
+    typed := fun prm => { prm with
+      measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none } }
+
+private def body : Body Ty :=
+  { params := [("rows", ty, .ref), ("lo", .u64, .own), ("hi", .u64, .own)]
+    results := [.unit], row := [⟨.writes, ⟨"rows", []⟩⟩] }
+
+private def target (frozen : Bool) : Place := if frozen then frozenValue else lent "x"
+
+/-- One element, behind a frozen handle the caller keeps or in a binding of
+the caller. The interval is 0..1 where `selects`, and 0..0 otherwise. -/
+private def input (frozen selects : Bool) : EntryStart :=
+  { args := [("rows", .ref (target frozen)), ("lo", .owned (OwnFixture.u 0)),
+      ("hi", .owned (OwnFixture.u (if selects then 1 else 0))), (entryName "rows", .ref (target frozen))]
+    caller := if frozen then [("k", .handle ([], 0))] else [("x", window 7)]
+    objects := if frozen then [⟨.frozen, 1, window 7, releaseWalk actual ty⟩] else [] }
+
+-- Both intervals have the same static cover, so the unfrozen field refuses
+-- the frozen window even where the interval is empty.
+example (selects : Bool) (rt : Root → Option Ty) :
+    ¬ EntryArguments actual { roots := (input true selects).roots } rt body (input true selects).act
+      (input true selects).args := by
+  intro args
+  exact args.unfrozen frozenValue (by cases selects <;> decide +kernel) ([], 0) rfl
+
+/-- What the entry allows and the places its row writes. An allowed entry
+runs to its end, where only a selected element has changed. -/
+private def check (frozen selects : Bool) : Except String (Bool × List Place) := do
+  let need : Bool → String → Except String Unit := fun ok what => unless ok do throw what
+  let q := target frozen
+  let start := input frozen selects
+  let ct := fun _ : String => if frozen then Ty.prelude "Frozen" [ty] else ty
+  need (startCheck actual body start ct (fun _ => ty)) "the start is not typed"
+  let some l := program.linked | throw "the program does not link"
+  let ms := traceFrom l.code program.env start
+  let some m := ms.head?.map machineOf | throw "no first machine"
+  let some f := (m.strand? []).bind (·.frames.head?) | throw "no entry frame"
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let some (params, contract, _) := program.written l.src "main" | throw "no declaration"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  let frame := entryFrame program.setting sig a
+  need sig.formed "the signature is not formed"
+  need (SafetyControls.meetsChecked { sig with contract := { contract with requires := [] } } start.args a)
+    "the arguments do not meet the parameters"
+  need (contract.requires.map (decideStated program.setting.toRelSetting frame) == [true, true])
+    "a requirement does not hold"
+  need (writeEntryPlaces m.store body f.act == [q]) "another static cover"
+  let some ps := comparisonParts program.setting sig a.entry frame.roots | throw "no compared parts"
+  need (ps.any fun p => p.support && !p.writes && p.place == q) "the window is no support"
+  let allowed := SafetyControls.writesChecked sig a
+  if allowed then
+    let some last := ms.getLast? | throw "no last machine"
+    need (last.ended == some [.owned .unit]) s!"no end after {ms.length} machines"
+    need (last.store.get? q == some (.owned (window (if selects then 9 else 7)))) "another window at the end"
+  return (allowed, (ps.filter (·.writes)).map (·.place))
+
+#eval show IO Unit from do
+  for (frozen, selects) in [(true, false), (true, true), (false, false), (false, true)] do
+    let want := (!(frozen && selects), if selects then [(target frozen).below [Layout.slots, 0]] else [])
+    match check frozen selects with
+    | .error why => throw (IO.userError s!"frozen {frozen}, selects {selects}: {why}")
+    | .ok got => unless got == want do
+        throw (IO.userError s!"frozen {frozen}, selects {selects}: allowed {got.1}, {got.2.length} places written")
+
+end FilledInterval
+
+namespace PayloadWrite
+
+-- The access projection of change_content in
+-- set1-neg-rhs-writes-the-payload-content.wf. Keep the match and both
+-- arms in the view even when the entry tag selects the first arm.
+private def ty := Ty.option .u64
+private def region : RowRegion := { path := [.payload "Some" "value"] }
+
+private def program : SuppliedCallStates.Prog :=
+  { what := "write only the selected Some payload"
+    text := FirstCaseCorners.textOf [
+      "fn main(cell: &Option<u64>) -> result: u64 reads(cell), writes(cell.Some.value) {",
+      "  match &cell^ {",
+      "    None() => { return 0_u64; }",
+      "    Some(value: inner) => { set inner^ = 41_u64; return 11_u64; }",
+      "  }", "}"]
+    spelled := [("Option<u64>", ty)]
+    tys := [("cell", .ref (.one ty)), ("inner", .ref (.one .u64))]
+    reads := [("main", [("cell", { path := [] })])]
+    parts := [("main", [("cell", region)])] }
+
+open Probe.Calls in
+private def boundary : Boundary Ty RelClause :=
+  ⟨[⟨"cell", .ref, ty⟩], [.u64],
+    [ent .reads "cell" [], ent .writes "cell" [.payload "Some" "value"]],
+    false, [], [], false⟩
+
+private def view : BodyView Ty :=
+  { nodes := [.other, .other, .other, .other], statements := [0, 1, 2, 3],
+    entry := 0, normalExit := 5, returnSink := 4, vertices := 6,
+    succ := fun i => match i with
+      | 0 => [1, 2] | 1 | 3 => [4] | 2 => [3] | _ => []
+    contributes := fun i => match i with
+      | 0 => [⟨false, ⟨.refParam "cell", []⟩⟩]
+      | 2 => [⟨true, ⟨.refParam "cell", [.payload "Some" "value"]⟩⟩]
+      | _ => [] }
+
+private def body : Body Ty :=
+  { params := boundary.bodyParams, results := [.u64],
+    row := [⟨.reads, ⟨"cell", []⟩⟩, ⟨.writes, ⟨"cell", [.payload 1 0]⟩⟩] }
+
+private def paths : OverlapAt Ty :=
+  { resolved with resolve := fun p => match p.steps with
+      | [] => some (.path ⟨p.root, []⟩)
+      | [.payload "Some" "value"] => some (.path ⟨p.root, [.payload 1 0]⟩)
+      | _ => none }
+
+#guard eff1Check boundary.params boundary.row == none
+#guard eff2Check [] boundary view == none
+#guard paths.sameRow boundary.row body.row
+
+private def declaration (active : Bool) : ConstItem :=
+  { name := "found", ty, value := if active then
+      .construct ty (some "Some") ["value"] [.num 7 .u64]
+    else .construct ty (some "None") [] [] }
+
+-- A named source argument that writes found is refused by CONST-2.
+-- The external entry is checked separately below.
+#guard [false, true].all fun active =>
+  let items := [declaration active]
+  (judgeConst2 (Inventory.of []) { items }).accepts &&
+    !(judgeConst2 (Inventory.of []) { items, writes := ["found"] }).accepts
+
+private def named : Place := ⟨.constant "found", []⟩
+
+-- Use the actual initial store and entry events. The constant is supplied
+-- to startAt, outside the caller's bindings and the object registry.
+private def check (q : Place) (active : Bool) : Option (Bool × List Place) := do
+  let v : Owned := if active then .agg false 1 (.full (OwnFixture.u 7) .nil) else .agg false 0 .nil
+  let args := passes "cell" q
+  let start : EntryStart := if q == frozenValue then
+      { args, caller := [("k", .handle ([], 0))],
+        objects := [⟨.frozen, 1, v, releaseWalk actual ty⟩] }
+    else if q == named then { args }
+    else { args, caller := [("x", v)] }
+  let ct := fun _ : String => if q == frozenValue then Ty.prelude "Frozen" [ty] else ty
+  let items := if q == named then [declaration active] else []
+  let constants := evalConsts (Inventory.of []) [] items
+  guard (startCheck actual body start ct (fun _ => ty) constants)
+  let consts := constants.map fun x => (x.1, x.2.2)
+  let l ← program.linked
+  let (params, contract, _) ← program.written l.src "main"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  let initial := Machine.startAt (Code.entry l.code) consts start
+  let m := machineOf initial
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
+  guard (sig.formed && SafetyControls.meetsChecked sig args a)
+  guard (a.place (referentName "cell") == some q && a.entry.get? q == some (.owned v))
+  guard (writeEntryPlaces m.store body f.act == [q.below [0]])
+  -- A listed write under a constant excludes nothing. Its base still
+  -- has the parameter's type in the store the entry starts with.
+  guard (RowEdit.selectionTyped actual m.store (startRootTy constants ct (fun _ => ty)) ty (.one q))
+  let observations := region.parts program.setting (fun _ => none) (.owned ty) (some v) false
+  let tag ← observations.head?
+  guard (tag.support && tag.path.isEmpty && tag.number == some (if active then 1 else 0))
+  let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
+  let allowed := SafetyControls.writesChecked sig a
+  if allowed then
+    let last ← (walk l.code program.env initial 64 ⟨initial, .refl _⟩).getLast?
+    guard (last.val.ended == some [.owned (OwnFixture.u (if active then 11 else 0))])
+    if active then
+      guard (last.val.store.get? (q.below [0]) == some (.owned (OwnFixture.u 41)))
+    else
+      guard (last.val.store.get? q == some (.owned v))
+  return (allowed, (ps.filter (·.writes)).map (·.place))
+
+#guard [frozenValue, named, lent "x"].all fun q => check q false == some (true, [])
+#guard [frozenValue, named].all fun q => check q true == some (false, [q.below [0]])
+#guard check (lent "x") true == some (true, [(lent "x").below [0]])
+
+end PayloadWrite
+
 private def pops : SuppliedCallStates.Prog :=
   { what := "two removals before a read"
     text := FirstCaseCorners.textOf [
@@ -1325,6 +1906,12 @@ private def popTrace (separate : Bool) := do
   let frame ← st.frames.head?
   let arrival := arrivalRead state.chapterSetting ValidityDigest.ofTrace referentBinding none [] frame projected
   let roots := (entryFrame state.chapterSetting sig arrival).roots
+  -- The static path of w.last stops at w. Its physical write is
+  -- below that path. The length write also shares the root.
+  let parts ← comparisonParts state.chapterSetting sig m.store roots
+  guard ((startWrites pairBody (pair separate)).contains a)
+  guard (parts.any fun p => p.writes && p.place == a.below [Layout.slots, 1])
+  guard (parts.all fun p => !p.writes || (p.place.root == a.root && !p.place.covers a))
   let apart := comparedApart state.chapterSetting sig m.store roots
   let stop := match stepStrand l.code pops.env last [] with
     | .stop (.stuck why) => why

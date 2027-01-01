@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.Safety
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.SourceSitesFormed
 public import Whitefoot.RetainedHandles
 public import Whitefoot.SourceHandles
 public import Whitefoot.ConcurrencyProof.HandleBridges
@@ -10,6 +12,8 @@ public import Whitefoot.ConcurrencyProof.MemberHandles
 public import Whitefoot.OwnProofs.CallEntry
 public import Whitefoot.OwnProofs.StartAgrees
 public import Whitefoot.OwnProofs.TypedHandles
+public import Whitefoot.OwnProofs.StoreEdits
+public import Whitefoot.OwnProofs.StartBegun
 public import Whitefoot.TypeProof.Storage
 
 /-! # The caller's creations and the types checked by SHARE-1 -/
@@ -578,33 +582,470 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
 
 end HandleOrigin
 
+private theorem argument_lookup {x : String} {v : Held} :
+    ∀ {args : List (String × Held)}, (args.map Prod.fst).Nodup →
+      (x, v) ∈ args → args.lookup x = some v
+  | [], _, h => by cases h
+  | (_, _) :: _, nd, h => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp h with eq | mem
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      simp [List.lookup]
+    · rw [List.lookup_cons]
+      split
+      · rename_i same
+        exact False.elim (nd.1 (List.mem_map.mpr ⟨(x, v), mem, beq_iff_eq.mp same⟩))
+      · exact argument_lookup nd.2 mem
+
+/-- The start checks the original names. The machine reads the saved
+copies. Pair them at each row entry before comparing their write lists. -/
+theorem entry_writes_eq_start [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
+    (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
+    (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b (Code.entryStart c).args = true) :
+    writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act =
+      startWrites b (Code.entryStart c) := by
+  rw [writeEntryPlaces, startWrites, List.flatMap_def, List.flatMap_def]
+  refine congrArg List.flatten (List.map_congr_left fun e mem => ?_)
+  obtain ⟨_, param⟩ := rowParameter rows (List.mem_of_getElem? entry) mem
+  obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
+  have root : (Machine.start c : Machine P).store.root?
+      (.binding (Code.entryStart c).act (entryName e.path.param)) = some v :=
+    Machine.start_arg copy
+  simp only [root, argument_lookup (Code.entryStart_formed c).args direct]
+
+/-- A declared write observes a physical ancestor of the machine place.
+The observation must be a written part, not just support for finding it. -/
+def EntryWriteObserved (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) (q : Place) : Prop :=
+  let params := (entryFrame σ sig a).roots
+  let st := entryRoots σ sig
+  ∃ name d, (name, d) ∈ st.known ∧
+    ∃ e ty, params.find? (fun x => x.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
+    ∃ row ∈ d.writes,
+      let eval := frozenIndex st a.entry (params.map fun v => (entryVerName v.name, some v.held)) d
+      ∃ y ∈ observePath σ (fun x => eval (.name x)) (row.region eval) [] ty (captureContents a.entry e.held)
+          (match e.held with | .range .. => true | _ => false),
+        y.support = false ∧ ∃ p, physicalObservation e.held y = some p ∧ p.covers q = true
+
+/-- Use the actual parameter lookup at the arrival. Only the path from
+the declared row to the observation depends on the particular selection. -/
+theorem EntryWriteObserved.of_row {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {x : String} {ty : σ.Ty} {pl q : Place} {h : Held} {row : RowRegion}
+    (formed : sig.formed = true) (meets : EntryMeets σ sig a) (param : (x, ty, true) ∈ sig.params)
+    (position : a.place x = some pl) (value : a.store.get? pl = some h)
+    (write : (x, row) ∈ σ.rowWrites sig.fn)
+    (path : ∀ t base, σ.referent ty = some t →
+      captureTyped σ t (sig.ranges.lookup x) a.entry base h = true →
+      let d := formalReads σ sig x
+      let eval := frozenIndex (entryRoots σ sig) a.entry
+        ((entryFrame σ sig a).roots.map fun v => (entryVerName v.name, some v.held)) d
+      ∃ y ∈ observePath σ (fun n => eval (.name n)) (row.region eval) [] t (captureContents a.entry h)
+          (match h with | .range .. => true | _ => false),
+        y.support = false ∧ ∃ p, physicalObservation h y = some p ∧ p.covers q = true) :
+    EntryWriteObserved σ sig a q := by
+  obtain ⟨loc, v, atLoc, get, _, _, valid⟩ := meets.1 x ty true param
+  rw [position] at atLoc
+  cases atLoc
+  rw [value] at get
+  cases get
+  obtain ⟨_, base, t, _, referent, capture⟩ := valid rfl
+  have lookup := StateProof.entryFrame_lookup formed param position value
+  refine ⟨referentName x, formalReads σ sig x, (StateProof.entry_formal formed param).1,
+    { name := x, root := pl.root, held := h, ty }, t, lookup, referent, row, ?_, ?_⟩
+  · exact List.mem_filterMap.mpr ⟨(x, row), write, by simp⟩
+  · have seen := path t base referent capture
+    cases h <;> exact seen
+
+/-- Whole writes select the reference itself or every captured range
+element. The indices are those of the capture, including repeated values. -/
+theorem EntryWriteObserved.whole {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {x : String} {ty : σ.Ty} {pl q : Place} {h : Held}
+    (formed : sig.formed = true) (meets : EntryMeets σ sig a) (param : (x, ty, true) ∈ sig.params)
+    (position : a.place x = some pl) (value : a.store.get? pl = some h)
+    (write : (x, { path := [] }) ∈ σ.rowWrites sig.fn)
+    (target : q ∈ h.targets.getD []) : EntryWriteObserved σ sig a q := by
+  apply EntryWriteObserved.of_row formed meets param position value write
+  intro t base _ capture d eval
+  cases h with
+  | owned => cases target
+  | ref r ks =>
+    have eq : q = r := List.mem_singleton.mp target
+    subst r
+    change ∃ y ∈ observePath σ (fun n => eval (.name n)) [] [] t (ownedAt a.entry q) false,
+      y.support = false ∧ ∃ p, physicalObservation (.ref q ks) y = some p ∧ p.covers q = true
+    cases el : σ.element t <;> cases data : ownedAt a.entry q <;>
+      simp [observePath, physicalObservation, ov_covers_refl]
+  | range b es ks =>
+    obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp (show q ∈ es from target)
+    cases el : σ.element t with
+    | none => simp [captureTyped, el] at capture
+    | some u =>
+      have inside : i ∈ List.range (projectRange a.entry es).partCount := by
+        rw [List.mem_range, StateProof.projectRange_count]
+        exact (List.getElem?_eq_some_iff.mp get).1
+      let data := projectRange a.entry es
+      change ∃ y ∈ observePath σ (fun n => eval (.name n)) [] [] t (some data) true,
+        y.support = false ∧ ∃ p, physicalObservation (.range b es ks) y = some p ∧ p.covers q = true
+      have projected : observePath σ (fun n => eval (.name n)) [] [] t (some data) true =
+          (List.range data.partCount).map fun i =>
+            { path := [] ++ [i], value := data.at? [i],
+              typed := (data.at? [i]).all fun w => typedHeld σ (.owned w) u } := by
+        rw [observePath] <;> first | exact el | rfl
+      rw [projected]
+      refine ⟨_, List.mem_map.mpr ⟨i, inside, rfl⟩, rfl, q, ?_, ov_covers_refl q⟩
+      simp [physicalObservation, get]
+
+/-- Follow the row into the comparison result, retaining its write flag
+and its place through both list traversals and the physical projection. -/
+theorem EntryWriteObserved.compared {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {q : Place} {parts : List ComparedPart} (seen : EntryWriteObserved σ sig a q)
+    (result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots = some parts) :
+    ∃ p ∈ parts, p.writes = true ∧ p.place.covers q = true := by
+  obtain ⟨name, d, known, e, ty, found, ref, row, written, y, observed, direct, p, physical, cover⟩ := seen
+  unfold comparisonParts at result
+  obtain ⟨groups, mapped, done⟩ := Option.bind_eq_some_iff.mp result
+  obtain ⟨group, member, step⟩ := (mapM_some_each mapped).2 (name, d) known
+  obtain ⟨v, lookup, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain rfl := Option.some.inj (lookup.symm.trans found)
+  obtain ⟨t, referent, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain rfl := Option.some.inj (referent.symm.trans ref)
+  obtain ⟨rows, rowMap, step⟩ := Option.bind_eq_some_iff.mp step
+  obtain ⟨contracts, _, finish⟩ := Option.bind_eq_some_iff.mp step
+  have listed : row ∈ d.rows := List.mem_append_right _ written
+  obtain ⟨items, inside, locate⟩ := (mapM_some_each rowMap).2 row listed
+  obtain ⟨_, _, located⟩ := Option.bind_eq_some_iff.mp locate
+  have out : groups.flatten = parts := Option.some.inj done
+  have inner : (rows ++ contracts).flatten = group := Option.some.inj finish
+  rw [← out]
+  refine ⟨⟨d.parameter, p, true, y.prefixOnly, y.descriptor, false, some row⟩,
+    List.mem_flatten.mpr ⟨group, member, ?_⟩, rfl, cover⟩
+  rw [← inner]
+  refine List.mem_flatten.mpr ⟨items, List.mem_append_left _ inside, ?_⟩
+  rw [← Option.some.inj located]
+  refine List.mem_filterMap.mpr ⟨y, observed, ?_⟩
+  simp [physical, direct, written]
+
+/-- A physical write from any declared region excludes both readonly
+roots, even when the static row stops above the selected place. -/
+theorem EntryWriteObserved.excludes {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    {q : Place} (seen : EntryWriteObserved σ sig a q)
+    (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a) :
+    (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
+  cases result : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
+  | none =>
+    have apart := meets.2.1
+    simp [comparedApart, result] at apart
+  | some parts =>
+    obtain ⟨p, listed, flag, cover⟩ := seen.compared result
+    rw [(ov_covers_iff.mp cover).1]
+    exact readonly parts result p listed flag
+
+/-- Recover the exact static selection when a readonly root occurs in
+the entry list. It must come from a partial declaration, with no
+physical write observed anywhere on that root at entry. This gives no
+permission to write after a change of tag or window length. -/
+theorem entry_readonly_source [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
+    {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
+    (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b (Code.entryStart c).args = true)
+    (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a)
+    (formed : sig.formed = true) (now : a.store = (Machine.start c : Machine P).store)
+    (bindings : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      a.place x = some (Place.binding (Code.entryStart c).act x) ∧ ∃ u, (x, u, true) ∈ sig.params)
+    {q : Place} (written : q ∈ writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act)
+    (immutable : (∃ x, q.root = .constant x) ∨ ∃ o, q.root = .frozen o) :
+    (∀ r : Place, q.root = r.root → ¬ EntryWriteObserved σ sig a r) ∧
+    ∃ e ∈ b.row, (e.cat == .writes) = true ∧
+      (e.path.param, { path := [] }) ∉ σ.rowWrites sig.fn ∧
+      ∃ h, (e.path.param, h) ∈ (Code.entryStart c).args ∧ q ∈ heldRowPlaces e.path (some h) := by
+  have absent : ∀ r : Place, q.root = r.root → ¬ EntryWriteObserved σ sig a r := by
+    intro r same seen
+    obtain ⟨constant, frozen⟩ := seen.excludes meets readonly
+    rw [same] at immutable
+    rcases immutable with ⟨x, eq⟩ | ⟨o, eq⟩
+    · exact constant x eq
+    · exact frozen o eq
+  refine ⟨absent, ?_⟩
+  rw [entry_writes_eq_start (c := c) rows entry names copies] at written
+  unfold startWrites at written
+  obtain ⟨e, mem, selected⟩ := List.mem_flatMap.mp written
+  split at selected
+  · rename_i writes
+    obtain ⟨t, param⟩ := rowParameter rows (List.mem_of_getElem? entry) mem
+    obtain ⟨h, direct, _, _⟩ := entry_pair names copies param
+    rw [argument_lookup (Code.entryStart_formed c).args direct] at selected
+    refine ⟨e, mem, writes, ?_, h, direct, selected⟩
+    intro whole
+    obtain ⟨place, u, declared⟩ := bindings _ t param
+    have value : a.store.get? (Place.binding (Code.entryStart c).act e.path.param) = some h := by
+      rw [now]
+      exact Machine.start_arg direct
+    obtain ⟨r, target, eq⟩ := heldRowPlaces_target selected
+    exact absent r ((congrArg Place.root eq).trans rfl) (EntryWriteObserved.whole formed meets declared place value whole target)
+  · cases selected
+
+/-- The strict static conclusion for readers which also supply a writing
+observation for each partial selection. An inactive payload need not
+supply one. Keep the original paths for all clearance judgments. -/
+theorem entry_writes_readonly [Code C P] {c : C} {prog : OwnProgram T} {b : Body T}
+    {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+    (rows : rowsOnRefParams prog = true) (entry : prog[0]? = some b)
+    (names : (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b (Code.entryStart c).args = true)
+    (meets : EntryMeets σ sig a) (readonly : WritesNoFrozen σ sig a)
+    (formed : sig.formed = true) (now : a.store = (Machine.start c : Machine P).store)
+    (bindings : ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+      a.place x = some (Place.binding (Code.entryStart c).act x) ∧ ∃ u, (x, u, true) ∈ sig.params)
+    (partialWrites : ∀ e ∈ b.row, (e.cat == .writes) = true →
+      (e.path.param, { path := [] }) ∉ σ.rowWrites sig.fn →
+      ∀ h, (e.path.param, h) ∈ (Code.entryStart c).args →
+      ∀ q ∈ heldRowPlaces e.path (some h), ∃ r : Place, q.root = r.root ∧ EntryWriteObserved σ sig a r)
+    {q : Place} (written : q ∈ writeEntryPlaces (Machine.start c : Machine P).store b (Code.entryStart c).act) :
+    (∀ x, q.root ≠ .constant x) ∧ ∀ o, q.root ≠ .frozen o := by
+  have impossible : ((∃ x, q.root = .constant x) ∨ ∃ o, q.root = .frozen o) → False := by
+    intro immutable
+    obtain ⟨absent, e, mem, writes, partialOnly, h, direct, selected⟩ :=
+      entry_readonly_source (c := c) rows entry names copies meets readonly formed now bindings written immutable
+    obtain ⟨r, same, seen⟩ := partialWrites e mem writes partialOnly h direct q selected
+    exact absent r same seen
+  exact ⟨fun x eq => impossible (.inl ⟨x, eq⟩), fun o eq => impossible (.inr ⟨o, eq⟩)⟩
+
+/-- Keep the same caller handle and address type through edits below
+the entry writes. The source's clearance is available for a used
+parameter, independently of whether the selected range is empty. -/
+theorem HandleOrigin.caller_chain [DecidableEq T] {tc : TypeCells T} {rt : Root → Option T}
+    {s t : Store} {limits : StoreEdits.Limits} {b : Body T} {start : EntryStart}
+    {q : Place} {k : ObjId} {e : T}
+    (chain : StoreEdits.Chain limits tc rt s t) (kept : limits.kept q)
+    (under : ∀ p ∈ limits.under, ∃ w ∈ startWrites b start, w.covers p = true)
+    (free : ∀ w ∈ startWrites b start, w.covers q = false)
+    (live : s.get? q = some (.owned (.handle k))) (address : RowEdit.addressTy tc s rt q = some e) :
+    t.get? q = some (.owned (.handle k)) ∧ RowEdit.addressTy tc t rt q = some e := by
+  refine ⟨chain.leaf kept ?_ live ?_, (chain.address kept).trans address⟩
+  · intro p mem
+    obtain ⟨w, listed, cover⟩ := under p mem
+    exact Bool.eq_false_iff.mpr fun hit => by
+      have no := free w listed
+      rw [ov_covers_trans cover hit] at no
+      cases no
+  · intro a head
+    cases head
+    rfl
+
+namespace HandleOrigin
+
+private theorem spared_edits {s t : Store} {q : Place} {k : ObjId} {chosen : Place → Prop}
+    {tc : TypeCells T} {rt : Root → Option T} {e : T}
+    (edits : FrameStep.Edits (WritesUnder.Under chosen) q.root s t)
+    (free : ∀ w, chosen w → w.covers q = false)
+    (live : s.get? q = some (.owned (.handle k))) (address : RowEdit.addressTy tc s rt q = some e) :
+    t.get? q = some (.owned (.handle k)) ∧ RowEdit.addressTy tc t rt q = some e := by
+  induction edits with
+  | refl => exact ⟨live, address⟩
+  | same _ eq ih =>
+    exact ⟨(FrameStep.get?_of_root (q := q) eq).trans ih.1,
+      (RowOperands.addressTy_congr (q := q) (tc := tc) (rt := rt) eq rfl).trans ih.2⟩
+  | @put a b p value _ under _ put ih =>
+    obtain ⟨w, chosen, cover⟩ := under
+    have off : p.covers q ≠ true := by
+      intro hit
+      have no := free w chosen
+      rw [ov_covers_trans cover hit] at no
+      cases no
+    have edit : RowKept.Edit a b p := .inr ⟨value, put⟩
+    have head := edit.head off
+    rw [ih.1] at head
+    have stable : ∀ z, RowKept.SameHead (some (.owned (.handle k))) z →
+        z = some (.owned (.handle k)) := by
+      intro z same
+      cases same
+      rfl
+    exact ⟨stable _ head, (RowEdit.addressTy_put (q := q) (tc := tc) (rt := rt)
+      put (fun hit => (off hit).elim)).trans ih.2⟩
+
+/-- At each live machine along a direct entry call, writes in the caller
+binding are under the entry's saved writes. Transport the particular
+source path, including its address type, even across calls above it. -/
+theorem caller_prefix [Code C P] [DecidableEq T] {R : SeqRun C P T} {n : Machine P}
+    {b : Body T} {x : String} {v : Owned} {q : Place} {k : ObjId} {e : T} {rt : Root → Option T}
+    (body : R.prog[0]? = some b) (reach : R.Reached n) (running : n.ended = none)
+    (path : CallWrites.RunDirectPath R [] 0 (Machine.start R.code) n)
+    (caller : (x, v) ∈ (Code.entryStart (P := P) R.code).caller)
+    (root : q.root = .binding ([], 0) x)
+    (free : ∀ w ∈ startWrites b (Code.entryStart R.code), w.covers q = false)
+    (atPath : v.at? q.path = some (.handle k))
+    (address : RowEdit.addressTy R.tc (Machine.start R.code : Machine P).store rt q = some e) :
+    n.store.get? q = some (.owned (.handle k)) ∧ RowEdit.addressTy R.tc n.store rt q = some e := by
+  have initial : R.Reached (Machine.start R.code) := reach.earlier reach.2.2.1.start reach.2.2.1.2
+  have args := (StartState.realized initial.1).args b body
+  have writes := entry_writes_eq_start (c := R.code) (CallWrites.reached_rows initial) body args.names args.copies
+  have name : x ∈ (Code.entryStart (P := P) R.code).caller.map Prod.fst := List.mem_map_of_mem caller
+  have old : (CallWrites.starting R b).Old q.root := by
+    rw [root]
+    change R.order.home [] = R.order.home (Code.entryStart (P := P) R.code).act.1 ∧
+      R.order.rank ([], 0) < R.order.rank (Code.entryStart (P := P) R.code).act
+    rw [EntryStart.act_of_caller name]
+    exact ⟨rfl, initial.2.2.1.lawful.rises [] Nat.zero_lt_one (.inr initial.2.2.1.root)⟩
+  have standing : CallWrites.Standing q.root (Machine.start R.code : Machine P).store := by
+    intro act y eq
+    rw [root] at eq
+    cases eq
+    exact EntryStart.caller_mem_acts name
+  obtain ⟨_, edits, _⟩ := (CallWrites.start_begun initial body).under.moves initial.2.2.1
+    path reach (fun _ => running) old standing
+  have live : (Machine.start R.code : Machine P).store.get? q = some (.owned (.handle k)) := by
+    have held : (Machine.start R.code : Machine P).store.root? q.root = some (.owned v) := by
+      rw [root]
+      exact Machine.start_root?_of_holds (.caller caller)
+    cases loc : q.path with
+    | nil =>
+      rw [loc] at atPath
+      change some v = some (.handle k) at atPath
+      rw [Option.some.inj atPath] at held
+      simpa only [Store.get?, loc] using held
+    | cons i rest =>
+      rw [loc] at atPath
+      simp only [Store.get?, loc, held, atPath, Option.map_some]
+  refine spared_edits edits ?_ live address
+  intro w chosen
+  apply free w
+  rw [← writes]
+  exact chosen
+
+end HandleOrigin
+
+/-- Match the binding name before using its value. Different parameters
+may receive equal references and have different uses in the row. -/
+private theorem reference_parameter {start : EntryStart} {b : Body T}
+    (formed : start.Formed) (names : start.args.map Prod.fst = b.boundNames)
+    (copies : entriesPaired b start.args = true)
+    (owned : ∀ x t, (x, t, BindMode.own) ∈ b.params → ∃ v, (x, Held.owned v) ∈ start.args)
+    {x : String} {h : Held} (arg : (x, h) ∈ start.args) (ref : h.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args := by
+  have bound : x ∈ b.boundNames := by
+    rw [← names]
+    exact List.mem_map_of_mem arg
+  have unique := EntryStart.lookup_of_mem formed.args arg
+  rcases bound_name_cases bound with ⟨t, own⟩ | ⟨y, t, param, which⟩
+  · obtain ⟨v, mem⟩ := owned x t own
+    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.args mem))
+    subst h
+    cases ref
+  · obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
+    have same : (x, v) ∈ start.args := which.elim (fun e => e.symm ▸ direct) (fun e => e.symm ▸ copy)
+    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.args same))
+    subst v
+    exact ⟨y, t, param, which, direct⟩
+
+/-- The entry-frame supplier for an externally backed argument. The
+lookup is at the saved name in the actual machine, including empty ranges. -/
+theorem EntryRealized.saved_parameter [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
+    {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T}
+    (real : EntryRealized c tc prog nodes) (entry : prog[0]? = some b)
+    {x : String} {h : Held}
+    (get : (Machine.start c : Machine P).store.root?
+      (.binding (Code.entryStart c).act (entryName x)) = some h)
+    (ref : h.targets.isSome = true) :
+    ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (entryName x = y ∨ entryName x = entryName y) ∧
+      (y, h) ∈ (Code.entryStart c).args := by
+  have args := real.args b entry
+  obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.mp ref
+  have arg := (StartState.reference get targets).2.1
+  refine reference_parameter (Code.entryStart_formed c) args.names args.copies ?_ arg ref
+  intro name ty own
+  obtain ⟨v, mem, _⟩ := args.values.owned name ty own
+  exact ⟨v, mem⟩
+
 /-- Recover the actual parameter even when the binding is its entry copy.
 The caller protects the handle against the row's writes exactly when that
 row uses the parameter. An empty range still has its base in the support. -/
 theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T}
     {start : EntryStart} {meets : (Nat → T) → Prop}
-    (formed : StartFormed tc (some b) start meets)
+    {constants : List (String × T × Owned)} (formed : StartFormed tc (some b) start meets constants)
     (names : start.args.map Prod.fst = b.boundNames) (copies : entriesPaired b start.args = true)
     {x : String} {h : Held} (arg : (x, h) ∈ start.args) (ref : h.targets.isSome = true)
     {p : Place} (part : p ∈ h.targets.getD [] ∨ p ∈ h.support.places) {o : ObjId}
     (root : p.root = .frozen o) :
     ∃ y t, (y, t, BindMode.ref) ∈ b.params ∧ (x = y ∨ x = entryName y) ∧ (y, h) ∈ start.args ∧
       HandleKept start (if b.inRow y then startWrites b start else []) o := by
-  have bound : x ∈ b.boundNames := by
-    rw [← names]
-    exact List.mem_map_of_mem arg
-  have unique := EntryStart.lookup_of_mem formed.formed.args arg
-  rcases bound_name_cases bound with ⟨t, own⟩ | ⟨y, t, param, which⟩
-  · obtain ⟨_, _, typed, _⟩ := formed.typed
-    obtain ⟨v, mem, _⟩ := typed.args b rfl x t own
-    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.formed.args mem))
-    subst h
-    cases ref
-  · obtain ⟨v, direct, copy, _⟩ := entry_pair names copies param
-    have same : (x, v) ∈ start.args := which.elim (fun e => e.symm ▸ direct) (fun e => e.symm ▸ copy)
-    have eq := Option.some.inj (unique.symm.trans (EntryStart.lookup_of_mem formed.formed.args same))
-    subst v
-    exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
+  obtain ⟨_, _, typed, _⟩ := formed.typed
+  have owned : ∀ x t, (x, t, BindMode.own) ∈ b.params → ∃ v, (x, Held.owned v) ∈ start.args := by
+    intro name ty own
+    obtain ⟨v, mem, _⟩ := typed.args b rfl name ty own
+    exact ⟨v, mem⟩
+  obtain ⟨y, t, param, which, direct⟩ := reference_parameter formed.formed names copies owned arg ref
+  exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
+
+/-- The entry selection uses the declared object and constant types.
+Keep the key address checks with it. Existence of the key descriptor
+in the running store is a separate obligation. -/
+theorem StartTyped.declared_selection {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T} {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot)
+    {x : String} {t : T} {h : Held}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args) :
+    (∃ z, h.sel? = some z ∧
+      argSelection tc (startStore constants start) (startRootTy constants ct ot) b x t z = true) ∧
+    ∀ q ∈ h.selectors,
+      (RowEdit.addressTy tc (startStore constants start) (startRootTy constants ct ot) q).any tc.keySet = true := by
+  have check := typed.refs b rfl x t param h arg
+  unfold startSelects at check
+  obtain ⟨selection, keys⟩ := Bool.and_eq_true_iff.mp check
+  exact ⟨(Option.any_eq_true _ _).mp selection, List.all_eq_true.mp keys⟩
+
+/-- Entry placement checks the storage even when there is no selected slot. -/
+theorem StartTyped.declared_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot)
+    {x : String} {t : T} {base : RunBase} {es ks : List Place}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args) :
+    RowEdit.selectionTyped tc (startStore constants start) (startRootTy constants ct ot) t (.elems base es) = true := by
+  obtain ⟨z, found, selected⟩ := (typed.declared_selection param arg).1
+  change some (Sel.elems base es) = some z at found
+  obtain rfl := Option.some.inj found
+  simp only [argSelection, RowEdit.selectionPlaced, Bool.or_false] at selected
+  rcases Bool.or_eq_true_iff.mp selected with direct | readonly
+  · exact direct
+  · exact (Bool.and_eq_true_iff.mp readonly).2
+
+/-- A constant range needs a declaration paired with an installed value.
+The entry comparison alone need not observe any of its elements. -/
+theorem StartTyped.constant_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot)
+    {x name : String} {t : T} {base : RunBase} {es ks : List Place}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args)
+    (root : base.root = .constant name) :
+    ∃ u v, (name, u, v) ∈ constants ∧ startRootTy constants ct ot base.root = some u := by
+  cases found : constants.find? (·.1 == name) with
+  | none =>
+    have selected := typed.declared_range param arg
+    simp [RowEdit.selectionTyped, RowEdit.storageAt, RowEdit.addressTy, root, startRootTy, found] at selected
+  | some item =>
+    have eq : item.1 = name := by
+      have test := List.find?_some found
+      simpa using test
+    refine ⟨item.2.1, item.2.2, ?_, ?_⟩
+    · rw [← eq]
+      exact List.mem_of_find?_eq_some found
+    · simp [root, startRootTy, found]
+
+/-- A range keeps its base even when it selects no elements. The reference
+check uses the declared object typing, and the retention check uses the
+original parameter's row membership, independently of the element list. -/
+theorem StartTyped.frozen_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T}
+    {constants : List (String × T × Owned)}
+    (typed : StartTyped tc (some b) constants start ct ot) (kept : FrozenKept b start)
+    {x : String} {t : T} {base : RunBase} {es ks : List Place} {o : ObjId}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args)
+    (root : base.root = .frozen o) :
+    RowEdit.selectionTyped tc (startStore constants start) (startRootTy constants ct ot) t (.elems base es) = true ∧
+    HandleKept start (if b.inRow x then startWrites b start else []) o := by
+  exact ⟨typed.declared_range param arg, kept x t _ param arg base.toPlace (.inr List.mem_cons_self) o root⟩
 
 /-- A frozen place of an entry argument has both a registered creation
 and a source at the original parameter. Use the object projection so this
@@ -612,7 +1053,7 @@ also applies before building the entry stack invariant. -/
 theorem EntryObjects.frozen_argument [Code C P] [DecidableEq T] {c : C} {tc : TypeCells T}
     {prog : OwnProgram T} {nodes : NodeMap P T} {b : Body T} {meets : (Nat → T) → Prop}
     (objects : EntryObjects c tc prog nodes) (entry : prog[0]? = some b)
-    (formed : StartFormed tc prog[0]? (Code.entryStart c) meets)
+    {constants : List (String × T × Owned)} (formed : StartFormed tc prog[0]? (Code.entryStart c) meets constants)
     (names : (Code.entryStart c).args.map Prod.fst = b.boundNames)
     (copies : entriesPaired b (Code.entryStart c).args = true)
     {x : String} {h : Held} (arg : (x, h) ∈ (Code.entryStart c).args) (ref : h.targets.isSome = true)

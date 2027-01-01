@@ -2,12 +2,16 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationRoute
 public import Whitefoot.DescribeProof.Returns.ObservationPassage
+public import Whitefoot.DescribeProof.WaysKept.Enters
 
 /-!
 # Protecting a window's auxiliary subtree during ordinary acts
 
 Both parameters use the types of the same entry stack. Only the
 ancestors within the writing parameter's saved target are compared.
+A saved target can lie under a named constant, where its address comes
+from the call's own test of the argument. No written place is in a
+frozen value, which the stack of the entry says (`writesNotFrozen`).
 -/
 
 @[expose] public section
@@ -20,10 +24,8 @@ open StateProof DescribeProof DescribeProof.FormalsApart
 structure EntryTypes {T : Type} [DecidableEq T] (tc : TypeCells T) (s : Store)
     (body : Body T) (act : ActId) : Prop where
   law : LawfulCells tc
-  types : ∃ rt, entriesTyped tc s rt body act = true
+  types : ∃ rt, WrittenAddresses tc s rt body act
   fit : entryTargetsFit tc s body act [] = true
-  mutableRoot : ∀ q ∈ writeEntryPlaces s body act, ∀ x, q.root ≠ .constant x
-  ordinary : ∀ q ∈ writeEntryPlaces s body act, q.root.isFrozen = false
 
 /-- Shapes accessible from a saved capture through the protected parent. -/
 def ParentsAt (known : List (String × FormalReads)) (s now : Store) (act : ActId) (c : Place) : Prop :=
@@ -44,56 +46,37 @@ theorem SupportSite.formal_off (site : SupportSite tc s act body base c j)
     (same : ∀ p ks, cap = .ref p ks → ∀ q : Place, p.covers q = true → q.covers c = true →
       (ownedAt now q).map Owned.shape = (ownedAt s q).map Owned.shape) :
     dest.overlaps (c.below [j]) = false := by
-  obtain ⟨rt, typed⟩ := types.types
+  obtain ⟨rt, addresses⟩ := types.types
   obtain ⟨ks, root⟩ := site.saved
   obtain ⟨w, hw, name, cat⟩ := site.written
-  obtain ⟨bt, fit⟩ := written_binding typed types.fit site.param hw name cat
-  have outside : base.root.isFrozen = false :=
-    types.ordinary (base.below w.path.below) (WriteSource.entry_place hw cat (by
-      rw [name, root, heldRowPlaces_ref]
-      exact List.mem_singleton_self _))
-  have here : typedAt tc s rt site.t base = true := by simpa only [bindingTyped, root] using bt
   have address : RowEdit.addressTy tc s rt base = some site.t :=
-    CallFill.address_of_typed site.fixed (RowEdit.typedAt_some site.fixed outside here) here
-  have below := fits_below_address types.law (by simpa only [rootSel, root, selFitsExcept] using fit) address
+    addresses _ _ site.param (written_param hw name cat) _ root
+  have below := fits_below_address types.law
+    (by simpa only [rootSel, root, selFitsExcept] using written_fit types.fit site.param hw name) address
   obtain ⟨b, u, window, elem⟩ := site.address rt address below
   obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
   obtain ⟨q, selected, over⟩ := under
   have off := parent_spared apart hr measured ho ne foreign hit mem writes
     (p := q) ⟨q, selected, ov_covers_refl q⟩
   apply ov_apart_of_covers _ over (ov_covers_refl _)
-  by_cases eq : q.root = c.root
-  case neg => exact ov_overlaps_of_root eq
-  have fixed : ∀ x, q.root ≠ .constant x := by
-    rw [eq, (ov_covers_iff.mp site.below).1]
-    exact site.fixed
-  obtain ⟨binding, fits⟩ := written_binding typed types.fit param mem rfl writes
-  have nf : q.root.isFrozen = false := types.ordinary q (WriteSource.entry_place mem writes selected)
+  have own := addresses _ _ param (written_param mem rfl writes) _ held
+  have listed := WriteSource.entry_place mem writes selected
   rw [held] at selected
   cases cap with
   | owned => rw [heldRowPlaces_owned] at selected; cases selected
   | range run es keys =>
     rw [heldRowPlaces_range] at selected
     split at selected
-    · simp only [bindingTyped, held] at binding
-      cases ht : tc.elem t with
-      | none => rw [ht] at binding; cases binding
-      | some a =>
-        rw [ht] at binding
-        have here := List.all_eq_true.mp binding q selected
-        have addr := CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf here) here
-        exact typed_spares_support window elem site.slot off addr
+    · obtain ⟨_, _, each⟩ := own
+      exact typed_spares_support window elem site.slot off (each q selected listed)
     · cases selected
   | ref p keys =>
     rw [heldRowPlaces_ref, List.mem_singleton] at selected
     subst q
     obtain ⟨steps, suffix, route⟩ := active p keys rfl
-    have here : typedAt tc s rt t p = true := by simpa only [bindingTyped, held] using binding
-    have fixed : ∀ x, p.root ≠ .constant x := fixed
-    have addr : RowEdit.addressTy tc s rt p = some t :=
-      CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf here) here
-    have valid := fits_below_address types.law (by simpa only [rootSel, held, selFitsExcept] using fits) addr
-    exact steps.spares route addr valid window elem site.slot (same p keys rfl) off
+    have valid := fits_below_address types.law
+      (by simpa only [rootSel, held, selFitsExcept] using written_fit types.fit param mem rfl) own
+    exact steps.spares route own valid window elem site.slot (same p keys rfl) off
 
 open StateProof.Writes StateProof.Growing
 
@@ -205,12 +188,24 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
     EntryTypes (R.cells src) a.entry body act := by
   letI := R.bodyTypes src
   have know := runsKnown covered acceptedCodeFormed h.static
-  obtain ⟨⟨m0, _, f, _, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
+  obtain ⟨⟨m0, prior0, f, _, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
   obtain ⟨point, own, reach, i, j, b, fn, view, n, o, K, _⟩ := began_row h covered free so began hg name
   obtain ⟨_, _, same⟩ := frame_rows h free reach began.ready K
   have node : w.nodeOf.node (entryOf g) = some (i, j) := by rw [← point]; exact K.node
   have eq := row.unique (other := b) ⟨i, j, fn, view, n, o, node, K.code, K.view, same⟩
   subst b
+  have so0 : DescribedSoFar (R := R) src env start received m0 prior0 := by
+    rcases List.suffix_cons_iff.1 began.sub with eq | sub
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact so
+    · exact soFar_before so sub
+  have source : R.InSource src f.point := by
+    show ((R.source src).fn? f.point.fn).isSome = true
+    rw [point, (Formed.entry_point g).1, Formed.found_fn h.reads hg]
+    rfl
+  obtain ⟨_, _, _, copies⟩ := first_entered h covered free so0 began.ready source began.first
+  obtain ⟨s0, callers, _, outside, gave⟩ := WaysKept.row_gave h free so0.execution
+    (EntryRows.noTransfer_before (h.lands free so0.execution) covered so0) began.ready began.first K.node K.code
   obtain ⟨live, st, found, _, pend, mode, rest, frames⟩ := began.ready
   have running : RunningFrame (R.started src start received) env m0 s st f :=
     ⟨reach, live, found, pend, mode, rest, frames⟩
@@ -226,13 +221,19 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
   have top := (SharesKept.agrees_top runs.owned.2.agree running frames loc code state).1
   rw [own] at top
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at top
+  have below := runs.source.stack live found
+  rw [frames] at below
+  have plain := writesNotFrozen rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
+  rw [own] at plain
   rw [began.entry]
-  refine ⟨CountRows.cells_lawful runs.source, ⟨_, top.1.2.1.2.1⟩, top.1.1.1.2, ?_, ?_⟩
-  all_goals
-    have below := runs.source.stack live found
-    rw [frames] at below
-    rw [← own]
-  · exact writesNotConstant rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
-  · exact writesNotFrozen rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
+  refine ⟨CountRows.cells_lawful runs.source, ⟨_, written_addresses (s0 := s0)
+    (rt0 := stackRootTy (R.bodies src) w.nodeOf callers s0) top.1.2.1.2.1 top.1.1.1.2
+    (Bool.and_eq_true_iff.mp top.1.2.2).2 plain ?_ ?_ fun _ => rfl⟩, top.1.1.1.2⟩
+  · intro x t held param saved
+    obtain ⟨v, one, two⟩ := copies _ _ _ K.node K.code x t param
+    rw [own] at one two
+    rw [← Option.some.inj (two.symm.trans saved)]
+    exact gave x t v param (by rw [own]; exact one)
+  · exact fun y => outside ⟨.constant y, []⟩ fun _ eq => by cases eq
 
 end Kernel.ReferentVersions

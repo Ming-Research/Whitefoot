@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationBody
 public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.OwnProofs.ConstantsKept
 
 /-!
 # Waiting for a host operation
@@ -135,6 +136,37 @@ private theorem now_pairs {s : StrandId} {seen atEnd : Machine SourcePt}
   · refine ⟨_, ?_, ok _ ended⟩
     rw [Machine.emit_store, ControlSame.setCounts_store, Machine.afterRow_store]
   · cases ended
+
+/-- The host's writes through the arguments touch no named constant. -/
+private theorem pairs_constants {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)} :
+    ∀ {m n : Machine SourcePt}, writePairs m s holding pairs = .ok n →
+      ConstantsKept.ConstsSame m.store n.store := by
+  induction pairs with
+  | nil =>
+    intro m n ok
+    simp only [writePairs, Except.ok.injEq] at ok
+    exact .of_eq (by rw [ok])
+  | cons pair rest ih =>
+    intro m n ok
+    obtain ⟨p, v⟩ := pair
+    cases first : lifecycleWrite m s holding p v with
+    | error err => simp [writePairs, first] at ok
+    | ok next =>
+      simp only [writePairs, first] at ok
+      exact (ConstantsKept.lifecycleWrite_keeps first).consts.trans (ih ok)
+
+/-- An immediate host call leaves every named constant as its caller had it. -/
+theorem immediate_constants {s : StrandId} {act : ActId} {atEnd : Machine SourcePt}
+    {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : SourcePt}
+    {v : Held} {values : List Held}
+    (row : CallRow R src prior s act made earlier f strand store events (.host fn args false dest writes next))
+    (wrote : HostWrote (now :: prior) s made earlier f strand store events
+      fn args false dest writes next v values atEnd) :
+    ConstantsKept.ConstsSame made.store atEnd.store := by
+  simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote
+  obtain ⟨seen, _, ended⟩ := wrote
+  obtain ⟨input, eq, pairs⟩ := now_pairs ended
+  exact (ConstantsKept.execRow_consts _ _ row.row).trans ((ConstantsKept.ConstsSame.of_eq eq).trans (pairs_constants pairs))
 
 /-- An immediate call performs the row and the host argument writes.
 The outcome destination has not been written at this endpoint. -/
