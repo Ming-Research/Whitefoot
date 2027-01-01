@@ -52,7 +52,8 @@ private theorem controlBinding {m u : Machine P} {env : Env} {st : Strand P} {k 
     apply start_same step
     rw [ReplaySteps.stamped_counts]
     exact fun _ eq => away (Root.binding.inj eq).1
-  | ret => exact ret_same step away.1 (fun _ eq => away.2.1 (Root.binding.inj eq).1)
+  | ret =>
+    exact ret_same step away.1 (fun _ eq => away.2.1 (Root.binding.inj eq).1)
       (fun q h => .other (away.2.2 q h))
   | create kind =>
     refine create_ctl_same step ?_ away.1 (.other away.2)
@@ -83,15 +84,16 @@ private theorem pendingBinding {m u : Machine P} {st : Strand P} {a : ActId} {x 
     split at step
     · rename_i w ps done
       cases step
-      exact release_same done (.other away)
+      exact release_same (u := w) done (.other away)
     · cases step
   | endOfLife =>
     simp only [pendingStep] at step
     split at step
     · rename_i w ps done
       cases step
-      exact endOfLife_same done (fun q hit =>
-        ⟨by intro eq; cases eq, by intro eq; cases eq, by intro eq; cases eq, (away q hit).symm⟩)
+      apply endOfLife_same (u := w) done
+      intro q hit
+      exact ⟨fun eq => nomatch eq, fun eq => nomatch eq, fun eq => nomatch eq, (away q hit).symm⟩
     · cases step
   | drop b =>
     simp only [pendingStep] at step
