@@ -155,10 +155,11 @@ theorem shared_context {base : Source} {calls : List ((String × Nat) × CallNam
 
 /-- The literal declaration has one value parameter. Check its mode
 before substitution, leaving its concrete type to the actual reader. -/
-private theorem shared_header {f : Function} (found : function? "shared_new" = some f) :
-    ∃ p, f.header.params = [p] ∧ p.name = "value" ∧ (p.kind == "&") = false := by
-  have shape : (function? "shared_new").map (fun fn =>
-      fn.header.params.map fun p => (p.name, p.kind == "&")) = some [("value", false)] := by decide
+private theorem owned_header {decl argName : String} {f : Function}
+    (shape : (function? decl).map (fun fn =>
+      fn.header.params.map fun p => (p.name, p.kind == "&")) = some [(argName, false)])
+    (found : function? decl = some f) :
+    ∃ p, f.header.params = [p] ∧ p.name = argName ∧ (p.kind == "&") = false := by
   rw [found, Option.map_some] at shape
   cases h : f.header.params with
   | nil => simp [h] at shape
@@ -173,10 +174,13 @@ private theorem shared_header {f : Function} (found : function? "shared_new" = s
 /-- Recover the value parameter and contract from the successful
 specialization. Its effect roots must all be reference parameters,
 so the single owned parameter forces an empty row. -/
-theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specialization}
+private theorem owned_boundary {decl argName : String}
+    (shape : (function? decl).map (fun fn =>
+      fn.header.params.map fun p => (p.name, p.kind == "&")) = some [(argName, false)])
+    {inv : Inventory} {app : Application} {sel : Specialization}
     (chosen : specializationOf app.name app.types app.consts inv = some sel)
-    (creator : app.name = "shared_new") :
-    sel.fn.name = "shared_new" ∧ ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧
+    (creator : app.name = decl) :
+    sel.fn.name = decl ∧ ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ p.name = argName ∧
       p.mode = .owned ∧ sel.fn.boundary.supplied = true ∧ sel.fn.boundary.row = [] ∧
       sel.contract.params = [p.name] ∧ ∃ result, sel.fn.boundary.results = [result] := by
   unfold specializationOf at chosen
@@ -197,14 +201,14 @@ theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specializat
     obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
     cases Option.some.inj built
     rw [creator] at found
-    obtain ⟨param, header, named, value⟩ := shared_header found
+    obtain ⟨param, header, named, value⟩ := owned_header shape found
     rw [header, List.mapM_cons] at read
     obtain ⟨p, arg, read⟩ := Option.bind_eq_some_iff.mp read
     obtain ⟨_, _, arg⟩ := Option.bind_eq_some_iff.mp arg
     have mode : p.mode = .owned := by
       rw [← Option.some.inj arg]
       simp [value]
-    have name : p.name = "value" := by
+    have name : p.name = argName := by
       rw [← Option.some.inj arg]
       exact named
     have single : [p] = ps := Option.some.inj read
@@ -215,6 +219,24 @@ theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specializat
       | cons e es => simp [guard, mode, show (failure : Option Unit) = none from rfl] at check
     exact ⟨same.trans creator, p, rfl, name, mode, rfl, empty, rfl, ty, rfl⟩
   · cases built
+
+theorem shared_boundary {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (creator : app.name = "shared_new") :
+    sel.fn.name = "shared_new" ∧ ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧ p.name = "value" ∧
+      p.mode = .owned ∧ sel.fn.boundary.supplied = true ∧ sel.fn.boundary.row = [] ∧
+      sel.contract.params = [p.name] ∧ ∃ result, sel.fn.boundary.results = [result] :=
+  owned_boundary (decl := "shared_new") (argName := "value") (by decide) chosen creator
+
+/-- The close consumes the one owned shared handle of the original declaration. -/
+theorem close_boundary {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    (original : app.name = "shared_close") :
+    sel.fn.name = "shared_close" ∧ ∃ p : BoundaryParam Ty, sel.fn.boundary.params = [p] ∧
+      p.name = "shared" ∧ p.mode = .owned := by
+  obtain ⟨name, p, params, named, mode, _⟩ :=
+    owned_boundary (decl := "shared_close") (argName := "shared") (by decide) chosen original
+  exact ⟨name, p, params, named, mode⟩
 
 /-- For the pure constructor the empty row always projects. Exhibit
 the declaration as well as its entry obligations so a missing lookup

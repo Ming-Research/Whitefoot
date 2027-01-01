@@ -3635,6 +3635,7 @@ public import Whitefoot.ReadProgram.GiveOrigin
 public import Whitefoot.ReadProgram.SuppliedHistory
 public import Whitefoot.ReadProgram.CloseHistory
 public import Whitefoot.ReadProgram.CloseHandback
+public import Whitefoot.ReadProgram.CloseInstance
 public import Whitefoot.ReadProgram.Created
 public import Whitefoot.ReadProgram.SharedEntry
 public import Whitefoot.ReadProgram.Parallel
