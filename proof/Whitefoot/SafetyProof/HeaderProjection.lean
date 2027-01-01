@@ -362,13 +362,13 @@ private theorem ordinarySlots {store : Store} {rt : Root → Option T} {base : R
 
 /-- Empty ranges need no descriptor. For nonempty ranges only a keyed
 storage still needs the evidence for its selection by keys. -/
-theorem entryRangesOfKeys (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+private theorem entryRanges (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
     (constants : constantsHeld tc prog (Machine.start code).store = true) (law : LawfulCells tc)
     (keyed : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ base es keys,
       (y, Held.range base es keys) ∈ (Code.entryStart code).args → es ≠ [] →
       ∀ u, RowEdit.storageAt tc (Machine.start code).store
         (stackRootTy prog nodes [] (Machine.start code).store) base = some u →
-      tc.keyed u = true → EntrySlots (Machine.start code).store base es) :
+      tc.keyed u = true → (tc.entryView t).isSome = true → EntrySlots (Machine.start code).store base es) :
     DescribeProof.StoreCounts (Machine.start code).store := by
   refine entryRangeBounds real first ?_
   intro y t param base es keys direct placed
@@ -380,15 +380,61 @@ theorem entryRangesOfKeys (real : EntryRealized code tc prog nodes) (first : pro
     rcases Bool.or_eq_true_iff.mp placed with valid | other
     · exact valid
     · simpa only [RowEdit.selectionPlaced, Bool.or_false] using (Bool.and_eq_true_iff.mp other).2
-  obtain ⟨u, storage, _⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp valid).1
+  obtain ⟨u, storage, shape⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp valid).1
   by_cases map : tc.keyed u = true
-  · exact keyed y t param base es keys direct empty u storage map
+  · have same : tc.keyed u = (tc.entryView t).isSome :=
+      beq_iff_eq.mp (Bool.and_eq_true_iff.mp shape).2
+    exact keyed y t param base es keys direct empty u storage map (same.symm.trans map)
   obtain ⟨ok, _, _, targets⟩ := ((real.args body first).values.reference y t param _ direct).1
   obtain ⟨q, mem⟩ := List.exists_mem_of_ne_nil es empty
   obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 q mem
   exact ordinarySlots law storage
     (entryStorage real constants law (RowEdit.storage_facts storage).1 (targets _ mem)) map
 
+theorem entryRangesOfKeys (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+    (constants : constantsHeld tc prog (Machine.start code).store = true) (law : LawfulCells tc)
+    (keyed : ∀ y t, (y, t, BindMode.ref) ∈ body.params → ∀ base es keys,
+      (y, Held.range base es keys) ∈ (Code.entryStart code).args → es ≠ [] →
+      ∀ u, RowEdit.storageAt tc (Machine.start code).store
+        (stackRootTy prog nodes [] (Machine.start code).store) base = some u →
+      tc.keyed u = true → EntrySlots (Machine.start code).store base es) :
+    DescribeProof.StoreCounts (Machine.start code).store := by
+  exact entryRanges real first constants law fun y t param base es keys direct ne u storage map _ =>
+    keyed y t param base es keys direct ne u storage map
+
+/-- At entry, only direct parameters declared as entry views need a
+separate length check. The saved copies follow from the same arguments. -/
+theorem entryCounts_iff (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+    (constants : constantsHeld tc prog (Machine.start code).store = true) (law : LawfulCells tc) :
+    DescribeProof.StoreCounts (Machine.start code).store ↔
+      ∀ y t, (y, t, BindMode.ref) ∈ body.params → (tc.entryView t).isSome = true →
+        ∀ base es keys, (y, Held.range base es keys) ∈ (Code.entryStart code).args →
+          es.length < 2 ^ 64 := by
+  constructor
+  · intro initial y t _ _ base es keys direct
+    exact entryArgumentCounts initial (y, .range base es keys) direct
+  · intro lengths
+    refine entryRanges real first constants law ?_
+    intro y t param base es keys direct _ _ _ _ view
+    have small := lengths y t param view base es keys direct
+    obtain ⟨ok, _⟩ := ((real.args body first).values.reference y t param _ direct).1
+    simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at ok
+    refine .inr ⟨es.map (fun p => p.path.getLastD 0), by simpa using small, ?_⟩
+    intro p mem
+    refine List.mem_map.mpr ⟨p.path.getLastD 0, List.mem_map.mpr ⟨p, mem, rfl⟩, ?_⟩
+    exact (ok.1 p mem).symm
+
+theorem entryCountsWithoutViews (real : EntryRealized code tc prog nodes) (first : prog[0]? = some body)
+    (constants : constantsHeld tc prog (Machine.start code).store = true) (law : LawfulCells tc)
+    (plain : ∀ y t, (y, t, BindMode.ref) ∈ body.params → tc.entryView t = none) :
+    DescribeProof.StoreCounts (Machine.start code).store := by
+  apply (entryCounts_iff real first constants law).mpr
+  intro y t param view
+  rw [plain y t param] at view
+  cases view
+
+#print axioms entryCounts_iff
+#print axioms entryCountsWithoutViews
 #print axioms entryRangesOfKeys
 
 end StartRanges
