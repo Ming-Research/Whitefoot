@@ -456,6 +456,7 @@ theorem anchor_spares {entry : Store} {pr : Query T → Bool} (facts : RowFacts 
             omega
           · cases same
             simp [Place.below] at le
+            exact Nat.not_succ_le_self _ le
       · have ne := Ne.symm eq
         simp only [judgeLoc, beq_iff_eq, eq, ne, ite_false] at hj
         exact (before (hj.imp (separated_of (by simp)) (separated_of (by simp)))).2.2

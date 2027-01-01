@@ -613,6 +613,16 @@ def entriesHeld : Machine Unit :=
 /-- Where a map keeps the number 1, the length of one selected entry. -/
 def lengthOne : Place := (Place.binding ([], 0) "x").below [Layout.lengths, 1]
 
+-- Even an empty keyed selection reaches the table. Testing only whether
+-- it holds the table misses equality, but it holds the child at index 1.
+private def emptyEntries : Sel := .elems (Place.binding ([], 0) "x").keyedBase []
+private def lengthsTable := (Place.binding ([], 0) "x").below [Layout.lengths]
+
+#guard emptyEntries.reach.contains lengthsTable
+#guard !emptyEntries.holds lengthsTable
+#guard emptyEntries.holds lengthOne
+#guard !lengthsTable.covers (Place.binding ([], 0) "x")
+
 -- The place `b` of a member's view covers a read of `b.len` where `b` holds
 -- selected entries, though no entry covers it; an ordinary range has no such place.
 #guard standsB (paramReading 0) entriesHeld paramFrame (paramVal 0) (.path b)
