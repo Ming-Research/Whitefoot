@@ -3,6 +3,7 @@ module
 public import Whitefoot.Forms
 public import Whitefoot.ReadRecords.ExprsProof
 public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
 public import Whitefoot.StateReading
 public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ViewsProof.Pairs
@@ -620,7 +621,7 @@ def CallGroups (sc : PlaceScope) (callee : Boundary Ty RelClause) (c : Modules.C
 theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     {target : String} {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
     (made : callAt tc concrete target callee c sc.read sc.value = some site) :
-    CallGroups sc callee c site := by
+    site.callee = target ∧ CallGroups sc callee c site := by
   unfold callAt at made
   obtain ⟨_, check, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨inputs, mapped, made⟩ := Option.bind_eq_some_iff.mp made
@@ -631,7 +632,7 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     · next eq => exact beq_iff_eq.mp eq
     · contradiction
   obtain ⟨len, atIndex⟩ := ordered_mapM mapped
-  refine ⟨inputs, by simp [len, count], count, rfl, ?_⟩
+  refine ⟨rfl, inputs, by simp [len, count], count, rfl, ?_⟩
   intro i formal label a hp ha
   obtain ⟨bp, ep⟩ := List.getElem?_eq_some_iff.mp hp
   obtain ⟨bound, ea⟩ := List.getElem?_eq_some_iff.mp ha
@@ -734,23 +735,24 @@ theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
     {use : CallUse} {node : NodeView Ty} {site : CallSite}
     (made : r.callNode ps o prog I flow pt i stmt tree c use = some node)
     (atSite : node.callSite? = some site) :
-    ∃ target callee, callTarget r.built o r.caller.inst c = some target ∧
-      boundaryOf prog target = some callee ∧ CallGroups use.places callee c site := by
+    ∃ callee, callTarget r.built o r.caller.inst c = some site.callee ∧
+      boundaryOf prog site.callee = some callee ∧ CallGroups use.places callee c site := by
   unfold RecordBody.callNode at made
   obtain ⟨target, resolved, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨callee, boundary, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨raw, read, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨⟨tail, sole, direct⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
-  refine ⟨target, callee, resolved, boundary, ?_⟩
+  obtain ⟨same, groups⟩ := callAt_groups (sc := use.places) read
+  subst target
   try dsimp only at made
   split at made
   · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
     cases made
     cases atSite
-    exact callAt_groups (site := raw) read
+    exact ⟨callee, resolved, boundary, groups⟩
   · cases made
     cases atSite
-    exact callAt_groups (site := raw) read
+    exact ⟨callee, resolved, boundary, groups⟩
 
 end Kernel.ReadProgram
 
@@ -791,7 +793,7 @@ private theorem named_records (w : Where) (xs : List Tree)
     have tail := ih fun x h => all x (List.mem_cons_of_mem _ h)
     obtain ⟨good, isField⟩ := all f List.mem_cons_self
     cases f with
-    | leaf t => contradiction
+    | leaf _ => exact absurd isField (by change "" ≠ "fieldinit"; decide)
     | node q ks =>
       change q = "fieldinit" at isField
       subst q
@@ -824,7 +826,7 @@ theorem arguments_ordered (w : Where) {ck : List Tree} (good : Good (.node "call
     have all : ∀ a ∈ children l "atom", Good a ∧ a.prod = "atom" := fun _ h =>
       ⟨(fl.good.childIn h).good, (fl.good.childIn h).prod⟩
     cases l with
-    | leaf => contradiction
+    | leaf => exact absurd isList (by change "" ≠ "atom_list"; decide)
     | node q ks =>
       change q = "atom_list" at isList
       subst q
@@ -841,7 +843,7 @@ theorem arguments_ordered (w : Where) {ck : List Tree} (good : Good (.node "call
       have all : ∀ a ∈ children l "fieldinit", Good a ∧ a.prod = "fieldinit" := fun _ h =>
         ⟨(fl.good.childIn h).good, (fl.good.childIn h).prod⟩
       cases l with
-      | leaf => contradiction
+      | leaf => exact absurd isList (by change "" ≠ "fieldinit_list"; decide)
       | node q ks =>
         change q = "fieldinit_list" at isList
         subst q
@@ -864,13 +866,81 @@ theorem arguments_ordered (w : Where) {ck : List Tree} (good : Good (.node "call
 positional correspondence fixed before any call judgment. -/
 theorem call_arguments_at {w : Where} {ck : List Tree} {c : CallW}
     (good : Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c) :
+    (∃ head, ck.find? (·.prod == "callee") = some head) ∧
     c.site = nodeSpan w.file (.node "call" ck) ∧ c.args.length = (callArgs ck).length ∧
       ∀ (i : Nat) arg, (callArgs ck)[i]? = some arg → recordOperand w arg = c.args[i]? := by
   unfold readCall at read
   dsimp only at read
-  split at read
-  · cases read
-    exact ⟨rfl, ordered_mapM (arguments_ordered w good)⟩
-  · cases read
+  cases child : child? (.node "call" ck) "callee" with
+  | none =>
+    rw [child] at read
+    split at read <;> cases read
+  | some k =>
+    rw [child] at read
+    split at read
+    · cases read
+      exact ⟨⟨k, child⟩, rfl, ordered_mapM (arguments_ordered w good)⟩
+    · cases read
 
 end Kernel.ReadRecords
+
+namespace Kernel.ReadProgram
+
+open ReadRecords
+
+/-- Only the declaration at the callee path enters the local GRAM-8
+judgment. Other context fields are not consulted by the call case. -/
+def functionContext (head : Tree) (names : List String) : Context :=
+  { declared := fun p => if p == calleePath (head.tokens.length * 4 + 8) head then
+        some (.function names) else none
+    classOf := fun _ => .other, constOf := fun _ => none, integerBound := fun _ => false
+    delivery := fun _ => "" }
+
+/-- A missing child or a failed declaration lookup has no verdict. -/
+def functionNamesAt (kids : List Tree) (decl : Option (List String)) : Option (List String) := do
+  let names ← decl
+  let head ← kids.find? (·.prod == "callee")
+  return namesFailures (functionContext head names) (.node "call" kids)
+
+theorem functionNamesAt_iff {ck : List Tree} {head : Tree}
+    (child : ck.find? (·.prod == "callee") = some head) (names : List String) :
+    functionNamesAt ck (some names) = some [] ↔ (callArgs ck).map Prod.fst = names.map some := by
+  have decl : (functionContext head names).declared (calleePath (head.tokens.length * 4 + 8) head) =
+      some (.function names) := by simp [functionContext]
+  unfold functionNamesAt
+  rw [child]
+  change some (namesFailures (functionContext head names) (.node "call" ck)) = some [] ↔ _
+  rw [Option.some.injEq]
+  exact function_names_iff child decl
+
+/-- The declaration of the actual node supplies the comparison, even when
+the written arguments do not pass it. All operand groups remain available. -/
+theorem RecordBody.callNode_arguments {r : RecordBody} {ps : Points} {o : Outer}
+    {prog : Prog Ty RelClause} {I : ChapterInput} {flow : ReferenceFacts}
+    {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
+    {use : CallUse} {node : NodeView Ty} {site : CallSite} {w : Where} {ck : List Tree}
+    (good : Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c)
+    (made : r.callNode ps o prog I flow pt i stmt tree c use = some node)
+    (atSite : node.callSite? = some site) :
+    ∃ callee, callTarget r.built o r.caller.inst c = some site.callee ∧
+      boundaryOf prog site.callee = some callee ∧ CallGroups use.places callee c site ∧
+      c.site = nodeSpan w.file (.node "call" ck) ∧ (callArgs ck).length = callee.params.length ∧
+      (∀ (k : Nat) arg, (callArgs ck)[k]? = some arg → recordOperand w arg = c.args[k]?) ∧
+      (functionNamesAt ck (some (callee.params.map (·.name))) = some [] ↔
+        (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some) := by
+  obtain ⟨callee, resolved, boundary, groups⟩ := r.callNode_groups made atSite
+  obtain ⟨⟨_, child⟩, span, len, args⟩ := call_arguments_at good read
+  have count := (Exists.choose_spec groups).2.1
+  exact ⟨callee, resolved, boundary, groups, span, len.symm.trans count, args,
+    functionNamesAt_iff child _⟩
+
+/-- A held call restores the operand at its own position, retaining its
+written label even when that label disagrees with the declaration. -/
+theorem restored_argument {m : PartMove} (atoms : DescribeProof.RootTypes.HeldAtoms m.held)
+    {ck : List Tree} {i : Nat} {label : Option String} {a : Tree}
+    (atRow : (callArgs ck)[i]? = some (label, a)) :
+    (callArgs (ck.map m.written))[i]? = some (label, m.written a) := by
+  rw [DescribeProof.args_back atoms, List.getElem?_map, atRow]
+  rfl
+
+end Kernel.ReadProgram

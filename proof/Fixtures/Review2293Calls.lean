@@ -154,15 +154,8 @@ def popPair (label : String) : String :=
   "  return i, take_back(" ++ label ++ ": &part^[i]);\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n"
 
-/-- Resolve just the path of this call. A missing child supplies no judgment. -/
-def labelCheck (kids : List Tree) (names : List String) : Option (List String) := do
-  let head ← kids.find? (·.prod == "callee")
-  let path := calleePath (head.tokens.length * 4 + 8) head
-  let ctx : Context :=
-    { declared := fun p => if p == path then some (.function names) else none
-      classOf := fun _ => .other, constOf := fun _ => none, integerBound := fun _ => false
-      delivery := fun _ => "" }
-  return namesFailures ctx (.node "call" kids)
+#guard (functionNamesAt [] (some [])).isNone
+#guard (functionNamesAt [.node "callee" []] none).isNone
 
 def badNames := ["a call does not name its callee's parameters in declared order"]
 
@@ -188,7 +181,7 @@ private def popReads (label : String) : Option (List Bool) := do
   let recover := fun phase name => sourceReads paths prm b.source f [0] phase e name
   let (kids, names) ← writtenArguments prm b.source f.name site.callee e
   let decl ← boundaryOf data.functions site.callee
-  let actual ← labelCheck kids names
+  let actual ← functionNamesAt kids (some (decl.params.map (·.name)))
   let span ← b.siteOf index
   let origin ← b.siteOf a
   let call ← b.siteOf (.node "call" kids)
@@ -258,7 +251,8 @@ end Review2293.Owners
 namespace HeldSubscriptsTesting
 
 open Kernel Fixture DeclaredPlaces Probe.Calls
-open Kernel.ReadProgram.Fixtures.Review2293 (labelCheck badNames)
+open Kernel.ReadProgram (functionNamesAt)
+open Kernel.ReadProgram.Fixtures.Review2293 (badNames)
 
 /-- Hold the same arguments in all three calls. The legacy projection checks
 the zipped names, which can conceal an omitted label. Offset attribution must
@@ -280,7 +274,7 @@ private def restoredLabels (labels : Bool) (name : String) : Option (List (Optio
     if k == 0 && i == 0 && a.tokens.map (·.text) == ["s", ".", "k"] then some [p] else none
   let (kids, names) ← writtenArguments DeclaredPlaces.params src f.name "look" w
   guard (names == ["at", "token"] && (callArgs kids).map Prod.fst == (callArgs ck).map Prod.fst)
-  guard (labelCheck kids names == some (if labels && name == "at" then [] else badNames))
+  guard (functionNamesAt kids (some names) == some (if labels && name == "at" then [] else badNames))
   let got := sourceReads paths DeclaredPlaces.params src f [3] afterPartMove e "look"
   return ((callArgs ck).map Prod.fst, (suppliedOperands DeclaredPlaces.params src "look" w).isSome,
     got == some [(0, p)])
