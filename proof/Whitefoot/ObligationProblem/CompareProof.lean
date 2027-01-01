@@ -232,7 +232,7 @@ theorem plain_append {p : List Der.Step} {n : Nat} (hp : p.all (plainStep L) = t
   rw [List.all_append, hp]
   simp [hn]
 
-theorem payload_part {ty u : σ.Ty} {w : Owned} {vn f : String} {pt : Path}
+theorem payload_variant {ty u : σ.Ty} {w : Owned} {vn f : String} {pt : Path}
     (h : (ObservationStep.payload vn f).part σ w ty = some (pt, u)) :
     ∃ vs, σ.variants ty = some vs ∧ w.tag?.isSome = true ∧ indexIn vn vs = w.tag? := by
   simp only [ObservationStep.part] at h
@@ -309,7 +309,7 @@ theorem shapeSteps_compares (laws : StateLaws σ) {E : Env σ} {part : Nat → �
               ((a.1.parts 0 l r (p ++ [Der.Step.sel n]) ++ []).map
                 fun q => .bor (Der.variantLit (l (p ++ [Der.Step.sel t])) k false) q) ++ c.1.parts 0 l r p := rfl
           rcases List.mem_cons.1 he with rfl | he
-          · obtain ⟨vs, hv, _, held⟩ := payload_part hpt
+          · obtain ⟨vs, hv, _, held⟩ := payload_variant hpt
             obtain ⟨same, tag⟩ := tags (by rw [hv]; rfl)
             have hpt' : (ObservationStep.payload vn f).part σ w' ty = some (pt, u) := by
               rw [← hpt]
