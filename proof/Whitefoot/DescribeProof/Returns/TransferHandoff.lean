@@ -26,7 +26,7 @@ private theorem first_same {whole left right : List (Machine SourcePt)}
   · exact (second x left (List.suffix_of_suffix_length_le one ((List.suffix_cons _ _).trans two)
       (by simp only [List.length_cons]; omega)) f rx act).elim
   · have len : (x :: left).length = (y :: right).length := by simp [eq]
-    exact List.cons.inj ((List.suffix_of_suffix_length_le one two len.le).eq_of_length len)
+    exact List.cons.inj ((List.suffix_of_suffix_length_le one two (Nat.le_of_eq len)).eq_of_length len)
   · exact (first y right (List.suffix_of_suffix_length_le two ((List.suffix_cons _ _).trans one)
       (by simp only [List.length_cons]; omega)) g ry act.symm).elim
 
@@ -65,23 +65,22 @@ theorem TransferReturn.handoff (pr : DescribePremises w permits src env start re
   obtain ⟨fn, j, body, _, _, _, node⟩ := SharesKept.at_of reach (Realized.run_running.mpr run) res
   let W := replacing A c.made c.s t.strand c.g t.callers fn body
   have current : W.At c.made := replacing_at reach run t.row.frames node.point node.body
-  have follows := current.follow made (t.segment.deep _ _ sub (Nat.lt_succ_self _))
-  rcases follows with same | ⟨k, lt, transfer, atV⟩
-  · obtain ⟨_, _, X, strands, sid, _, _, stack⟩ := made.tailControl pending mode t.row.frames res
-    obtain ⟨z, _, _, look, _⟩ := same.stack
-    have mem := List.mem_of_find?_eq_some look
-    rw [strands] at mem
-    rcases set_cases mem with eq | ⟨_, other⟩
-    · subst z
-      have act := (only_top (A := A) same look stack).1
-      have origin : c.g.act.1 = c.g.origin :=
-        (FrameReach.struct_reaches run.1).org _ (List.mem_of_find?_eq_some found) c.g
-          (by rw [t.row.frames]; exact List.mem_cons_self)
-      have old := frame_allocated run.1 (List.mem_of_find?_eq_some found) (head_framed t.row.frames)
-      change (c.g.origin, ((c.made.afterRow c.s t.store t.events).counts c.g.origin).acts) = c.g.act at act
-      rw [Machine.afterRow_counts, ← origin] at act
-      exact (BegunFrames.call_unnumbered (m := c.made) c.g.act.1 (by rw [act]; exact old)).elim
-    · exact (other ((ExitOthers.strand_id look).trans sid.symm)).elim
+  obtain ⟨_, _, X, strands, sid, _, _, stack⟩ := made.tailControl pending mode t.row.frames res
+  have seen := ReplaySteps.found (n := t.next) found sid strands
+  have deep : FrameReach.Deep t.next c.s t.callers.length := by
+    intro y lookup
+    obtain rfl := Option.some.inj (lookup.symm.trans seen)
+    rw [stack, List.length_cons]
+    exact Nat.lt_succ_self _
+  rcases current.follow made deep with same | ⟨k, lt, transfer, atV⟩
+  · have act := (only_top (A := A) same seen stack).1
+    have origin : c.g.act.1 = c.g.origin :=
+      (FrameReach.struct_reaches run.1).org _ (List.mem_of_find?_eq_some found) c.g
+        (by rw [t.row.frames]; exact List.mem_cons_self)
+    have old := frame_allocated run.1 (List.mem_of_find?_eq_some found) (head_framed t.row.frames)
+    change (c.g.origin, ((c.made.afterRow c.s t.store t.events).counts c.g.origin).acts) = c.g.act at act
+    rw [Machine.afterRow_counts, ← origin] at act
+    exact (BegunFrames.call_unnumbered (m := c.made) c.g.act.1 (by rw [act]; exact old)).elim
   have last : RunningFrame A.code A.env t.n c.s t.under t.k := by
     obtain ⟨ok, z, there, _, empty, going, frames⟩ := t.returns.ready
     obtain rfl : z = t.under := Option.some.inj (there.symm.trans t.returns.running)

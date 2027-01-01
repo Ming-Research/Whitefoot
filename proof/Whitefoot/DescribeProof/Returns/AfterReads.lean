@@ -468,28 +468,36 @@ theorem apart_below_write {w y : String × Place} {z : Place} {part : ObservedPa
   · exact (Bool.or_eq_false_iff.mp (show (w.2.covers z || z.covers w.2) = false from off)).1
   · exact off
 
+/-- A write by another root preserves admission at every lookup it covers. -/
+def LookupCrossings (st : State σ) (a b : ArrivalAt σ) (ws : List (String × Place)) : Prop :=
+  ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
+  a.capture d = some c → st.tyOf ver = some ty →
+  ∀ part ∈ observed st d (a.inputs d) a.entry ty
+    (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
+  ∀ z, placeOf c part.path = some z → ∀ i k, part.lookup = some (i, k) →
+  ∀ w ∈ ws, w.1 ≠ r → w.2.covers z = true →
+    LookupAgreement a.store b.store w.2 i
+
+/-- Each nonlookup observation of a written root is covered by its own write or was already visible. -/
+def WrittenObservations (st : State σ) (a b : ArrivalAt σ) (ws : List (String × Place)) : Prop :=
+  ∀ r ver d c ty, (r, ver) ∈ st.roots →
+  st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
+  (∃ y ∈ ws, y.1 = r) →
+  ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store c), ∀ z,
+    placeOf c part.path = some z → part.lookup = none →
+    (∃ y ∈ ws, y.1 = r ∧ y.2.covers z = true) ∨
+    ∃ old ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c),
+      placeOf c old.path = some z ∧ old.lookup = none ∧ old.prefixOnly = part.prefixOnly
+
 /-- Check old lookups for the roots left alone and new lookups for roots
 written through. Only the latter need a separate physical comparison. -/
 theorem after_reads (laws : StateLaws σ) (cov : CoversUnder σ st a u)
     (rooted : st.formalsRooted = true) (same : a.sameBut b)
     (changed : Changed (Listed ws) a.store b.store)
     (first : ∀ w ∈ ws, PhysicalApart st a w.1 w.2)
-    (crossing : ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
-      a.capture d = some c → st.tyOf ver = some ty →
-      ∀ part ∈ observed st d (a.inputs d) a.entry ty
-        (captureContents (if ws.any (fun w => w.1 == r) then b.store else a.store) c),
-      ∀ z, placeOf c part.path = some z → ∀ i k, part.lookup = some (i, k) →
-      ∀ w ∈ ws, w.1 ≠ r → w.2.covers z = true →
-        LookupAgreement a.store b.store w.2 i)
+    (crossing : LookupCrossings st a b ws)
     (separate : ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
-    (written : ∀ r ver d c ty, (r, ver) ∈ st.roots →
-      st.formal? r = some d → a.capture d = some c → st.tyOf ver = some ty →
-      (∃ y ∈ ws, y.1 = r) →
-      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents b.store c), ∀ z,
-        placeOf c part.path = some z → part.lookup = none →
-        (∃ y ∈ ws, y.1 = r ∧ y.2.covers z = true) ∨
-        ∃ old ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c),
-          placeOf c old.path = some z ∧ old.lookup = none ∧ old.prefixOnly = part.prefixOnly) :
+    (written : WrittenObservations st a b ws) :
     (∀ w ∈ ws, PhysicalApart st b w.1 w.2) ∧ lookupsKept st a b ws = true := by
   have checks : ∀ r ver d c ty, (r, ver) ∈ st.roots → st.formal? r = some d →
       a.capture d = some c → st.tyOf ver = some ty →
@@ -579,6 +587,41 @@ theorem empty_lookups (laws : StateLaws σ) (cov : CoversUnder σ st a u)
     lookupsKept st a b [] = true := by
   have changed : Changed (Listed []) a.store b.store :=
     changed_at_return (fun p _ => outside p) (by simp)
-  exact (after_reads laws cov rooted same changed (by simp) (by simp) (by simp) (by simp)).2
+  exact (after_reads laws cov rooted same changed (by simp) (by simp [LookupCrossings])
+    (by simp) (by simp [WrittenObservations])).2
+
+/-- Both a physical return and a restored transfer use the argument turn for
+the initial comparison. No later turn or result is needed for an empty list. -/
+theorem ArgumentsMade.apart_replayed {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (formed : AcceptedCodeFormed) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    {v : SValuation} (given : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
+    {a2 : ArrivalAt (R.setting src)} {finish : Store} :
+    let writes := callPlaces (R.setting src) c.state c.info v c.a1.store
+    ReplayedWrites writes c.a1 a2 finish →
+    (writes ≠ [] → LookupCrossings c.state c.a1 a2 writes) →
+    (writes ≠ [] → WrittenObservations c.state c.a1 a2 writes) →
+    (writes ≠ [] → (∀ x ∈ writes, ∀ y ∈ writes, y.2.covers x.2 = true → y.1 = x.1) →
+      (∀ x ∈ writes, PhysicalApart c.state a2 x.1 x.2) → lookupsKept c.state c.a1 a2 writes = true →
+      StoreTyped (R.setting src) c.state a2) →
+    (∀ x ∈ writes, PlaceApart c.state a2 x.1 x.2 true) ∧ lookupsKept c.state c.a1 a2 writes = true := by
+  intro writes replay crossing written typed
+  have rooted := CallWriteApart.formed_roots (CallWriteApart.call_formed h.accepts h.reads c.at_.into c.at_.state).1
+  by_cases empty : writes = []
+  · rw [empty] at replay ⊢
+    exact ⟨by simp, empty_lookups h.laws cov rooted replay.same (fun p => replay.outside p (by simp))⟩
+  have before := CallWriteApart.apart_at_arguments h frames reach covered formed free so c.ready c.at_ given cov
+  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ :=
+    CallWriteApart.facts_at_arguments h frames reach covered formed free so c.ready c.at_
+  have separate := covering_root K outside c.at_.into c.at_.state on
+    (fun r => .inl (congrFun c.at_.place r)) given cov rooted (fun z hz => (before z hz).1)
+  obtain ⟨apart, lookups⟩ := after_reads h.laws cov rooted replay.same
+    (changed_at_return replay.outside replay.around) (fun x hx => PhysicalApart.of_place (before x hx).2)
+    (crossing empty) separate (written empty)
+  have store := typed empty separate apart lookups
+  exact ⟨fun x hx => (apart x hx).place store, lookups⟩
 
 end Kernel.DescribeProof.Returns
