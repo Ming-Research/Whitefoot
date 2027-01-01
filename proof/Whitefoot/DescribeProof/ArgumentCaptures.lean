@@ -49,21 +49,27 @@ private theorem ref_eq (place : v.place = w.place) (took : v.took = w.took)
     · obtain ⟨keys, all⟩ := plain
       obtain ⟨run, saved⟩ := all t (List.mem_of_find?_eq_some found)
       simp only [found, RefTarget.given, run, saved, Bool.false_eq_true, ↓reduceIte, place] at keys ⊢
-      by_cases notPlain : (t.capture != .plain) = true
-      · simp only [notPlain, ↓reduceIte]
-      simp only [notPlain, ↓reduceIte] at keys ⊢
-      cases proj : t.projection with
-      | some => rfl
-      | none =>
-        simp only [proj] at keys
-        split
-        · next p y ty hp hy ht =>
-          cases path : walkPath σ (contentIndex memo) y ty t.path with
+      cases other : (t.capture != .plain) with
+      | true => rfl
+      | false =>
+        simp only [other, Bool.false_eq_true, ↓reduceIte] at keys ⊢
+        cases proj : t.projection with
+        | some => rfl
+        | none =>
+          cases hp : w.place t.root with
           | none => rfl
-          | some pair =>
-            simp only [hp, hy, ht, path, Option.map_some] at keys
-            exact same_ref keys
-        · rfl
+          | some p =>
+            cases hy : contentValue memo t.ver with
+            | none => rfl
+            | some y =>
+              cases ht : tyOf t.ver with
+              | none => rfl
+              | some ty =>
+                cases path : walkPath σ (contentIndex memo) y ty t.path with
+                | none => rfl
+                | some pair =>
+                  simp only [proj, hp, hy, ht, path, Option.map_some] at keys
+                  exact same_ref keys
 
 private theorem ref_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : act.formedIn st = true) (x : String) (ts : List RefTarget)
