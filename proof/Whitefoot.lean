@@ -1955,6 +1955,7 @@ public import Whitefoot.CellStatements
 public import Whitefoot.JoinListing
 public import Whitefoot.JoinCover
 public import Whitefoot.JoinArrival
+public import Whitefoot.MarkWrites
 public import Whitefoot.CalleeStatements
 public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall

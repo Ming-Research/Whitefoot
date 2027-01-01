@@ -19,7 +19,8 @@ namespace Kernel.JoinCopies
 variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n : Machine P}
   {st : Strand P} {ids : List StrandId} {cells : List Cell} {next : P}
 
-private theorem other (before : Reaches c env (Machine.start c) m) {src : StepSource}
+/-- A strand that stays at a join through a step is not the one that took it. -/
+theorem waiting_other (before : Reaches c env (Machine.start c) m) {src : StepSource}
     (step : stepAt c env m src = some n) (live : n.ended = none)
     (was : m.strand? st.id = some st) (now : n.strand? st.id = some st)
     (mode : st.mode = .joining ids cells next) : src.concerns ≠ st.id := by
@@ -139,7 +140,7 @@ theorem history (reach : Reaches c env (Machine.start c) last) (live : last.ende
         obtain ⟨key, starts, tk, invariant⟩ := kids y hy
         exact ⟨key, starts, ⟨adv.records _ tk.1, tk.2⟩,
           keep a y key u v source ⟨occ, starts, path, before, step, after, state, adv, tk,
-            p, js, same, how, hy, other before step (Lineage.openOfReaches after live) same now how⟩ invariant⟩
+            p, js, same, how, hy, waiting_other before step (Lineage.openOfReaches after live) same now how⟩ invariant⟩
       · subst source
         have id_ := Lineage.foundId here
         have self := Lineage.lookupSelf here

@@ -1,6 +1,7 @@
 import Fixtures.InheritedCopies
 import Whitefoot.CallProof.Launches
 import Whitefoot.Delivery
+import Whitefoot.JoinArrival
 import Whitefoot.Render
 import Whitefoot.SiteViewsFormed
 
@@ -523,6 +524,52 @@ def unmarked (s : SourceSite) : SourceSite :=
   let permitted := fun (l : List SourceSite) => l.all (sitePermitted p.code.base.params p.source)
   unless permitted (layers.map unmarked) && !permitted layers do
     throw <| IO.userError "the join of a mark is not what bars the inner site"
+
+/-! ## Alone, a taken member comes to each inner launch -/
+
+/-- Whether strand `y`, run alone, comes to stand at a statement within `n` steps. -/
+def comesTo (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (here : SPos) : Nat → Machine SourcePt → Bool
+  | 0, u => standsAt y fn here u
+  | n + 1, u => standsAt y fn here u || (stepBy c env.solo u y).any (comesTo c env y fn here n)
+
+theorem comes_run {c : Started SiteCode} {env : Env} {y : StrandId} {fn : String} {here : SPos} :
+    ∀ {n : Nat} {u : Machine SourcePt}, comesTo c env y fn here n u = true →
+      ∃ i w, CallProof.soloRun c env y i u = some w ∧ standsAt y fn here w = true
+  | 0, u, ok => ⟨0, u, rfl, ok⟩
+  | n + 1, u, ok => by
+    rcases Bool.or_eq_true _ _ ▸ ok with now | later
+    · exact ⟨0, u, rfl, now⟩
+    · obtain ⟨v, step, ok⟩ := Option.any_eq_true.mp later
+      obtain ⟨i, w, run, stands⟩ := comes_run ok
+      exact ⟨i + 1, w, by rw [CallProof.soloRun, step]; exact run, stands⟩
+
+/-- What the check below says of a member: the entry of the inner join has its value. -/
+theorem comes_value {c : Started SiteCode} {env : Env} {m₀ start : Machine SourcePt} {g : Frame SourcePt} {j n : Nat}
+    {y : StrandId} (begun : MemberStarts c env m₀ g j y start) {ctx : MemberCtx} {s : SourceSite}
+    (ok : comesTo c env y ctx.f.name s.first n start = true) (r : String) :
+    ∃ v, SiteValue c env m₀ g j (ctx.joinPlace s r) v := by
+  obtain ⟨_, _, run, stands⟩ := comes_run ok
+  exact CallProof.solo_arrives begun run stands r
+
+/-- For each join of cells that a taken member makes: whether the member, run alone
+from its launch, comes to the statement that `place` gives of the inner site. -/
+def comeAlone (c : Started SiteCode) (env : Env) (place : SourceSite → SPos) (steps : List Turn) : List Bool :=
+  steps.filterMap fun t => do
+    let x ← t.pre.strand? t.who
+    let .joining _ cells _ := x.mode | none
+    guard !cells.isEmpty
+    let key ← t.pre.members.lookup t.who
+    let s ← c.code.siteAt (← x.frames.head?).point
+    let (launch, _) ← starts steps t.who key
+    return key.taken && comesTo c env t.who s.fn (place s) fuel launch.post
+
+#eval show IO Unit from do
+  let started : Started SiteCode := ⟨oneAdds.program.code, {}, EntryStart.formed_empty⟩
+  let come := fun place => (traceOf started (fun _ _ => 0) fuel (Machine.start started)).map
+    (comeAlone started taking.unordered place)
+  let (first, other) := (come (·.first), come fun s => s.first ++ [9])
+  unless first == some [true, true] && other == some [false, false] do
+    throw <| IO.userError s!"alone at the inner launches {first}, and where no statement is {other}"
 
 /-! ## What is told of a join, and other readings of it -/
 
