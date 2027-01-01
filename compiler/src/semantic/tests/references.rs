@@ -855,7 +855,9 @@ fn a_borrow_offset_conflict_suggests_binding_the_offset_first() {
     );
     assert_rule_kind(source.as_bytes(), SemanticRule::Eff5, |kind| {
         matches!(kind, SemanticIssueKind::OverlappingCallEffects { mechanical_fix, .. }
-            if mechanical_fix.contains("before the call"))
+            if mechanical_fix.starts_with("bind ")
+                && mechanical_fix.contains("subscript")
+                && mechanical_fix.contains("range endpoint"))
     });
     let repaired = source.replace(
         "  let x = look(at: &v[s.k]",
@@ -901,7 +903,9 @@ fn exchange(offsets: &Array<Token, 2>, v: Array<Token, 1>, i: u64, j: u64) -> re
 "#;
     assert_rule_kind(source.as_bytes(), SemanticRule::Eff5, |kind| {
         matches!(kind, SemanticIssueKind::UndischargedCallSeparation { mechanical_fix, .. }
-            if mechanical_fix.contains("before the call"))
+            if mechanical_fix.starts_with("bind ")
+                && mechanical_fix.contains("subscript")
+                && mechanical_fix.contains("range endpoint"))
     });
     let repaired = source.replace(
         "  swap(first: &v[offsets^[i].number]",

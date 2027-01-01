@@ -384,48 +384,47 @@ fn use_it(x: &u64) -> result: unit writes(x) {
 
 ## 移走的按值实参，也算对那个位置的一次访问
 
-`move` 一个字段会消耗整个所有者。同一调用里，按值或借用实参为求下标和区间端点而读的位置都参加冲突比较。若 `look(at: &v[s.k], token: move s.token)` 因读取 `s.k` 而被拒，可先写 `let k = s.k;`，再以 `&v[k]` 调用。
+`move` 一个字段会消耗整个所有者。同一调用里，按值或借用实参为求下标和区间端点而读的位置都参加冲突比较。
 
-能过：引用实参读 `pair.input`，移走的是另一个局部变量 `c`。
+能过：先把 `s.k` 读入局部变量 `k`，再用 `k` 作借用下标。
 
 ```whitefoot
-struct Pair {
-  input: Box<u64>;
-  other: Box<u64>;
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
 }
 
-fn peek(input: &Box<u64>, consumed: Box<u64>) -> result: u64 reads(input) {
-  return input^.inner;
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let a = box_new::<u64>(value: 1_u64);
-  let b = box_new::<u64>(value: 2_u64);
-  let c = box_new::<u64>(value: 3_u64);
-  let pair = Pair(input: move a, other: move b);
-  let seen = peek(input: &pair.input, consumed: move c);
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let k = s.k;
+  let x = look(at: &v[k], token: move s.token);
   return std::process::exit_status(code: 0_u8);
 }
 ```
 
-被拒：移走的是 `pair.other`，这是在消耗 `pair` 整个所有者。
+被拒：借用实参求下标时读了 `s.k`，另一个实参消耗整个 `s`。
 
 ```whitefoot reject EFF-5
-struct Pair {
-  input: Box<u64>;
-  other: Box<u64>;
+nocopy struct Slot {
+  k: u64;
+  token: Box<u64>;
 }
 
-fn peek(input: &Box<u64>, consumed: Box<u64>) -> result: u64 reads(input) {
-  return input^.inner;
+fn look(at: &u64, token: Box<u64>) -> result: u64 reads(at) {
+  return at^ +wrap token.inner;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let a = box_new::<u64>(value: 1_u64);
-  let b = box_new::<u64>(value: 2_u64);
-  let c = box_new::<u64>(value: 3_u64);
-  let pair = Pair(input: move a, other: move b);
-  let seen = peek(input: &pair.input, consumed: move pair.other);
+  let v = array_filled::<u64, 3>(value: 3_u64);
+  let t = box_new::<u64>(value: 1_u64);
+  let s = Slot(k: 1_u64, token: move t);
+  let x = look(at: &v[s.k], token: move s.token);
   return std::process::exit_status(code: 0_u8);
 }
 ```
