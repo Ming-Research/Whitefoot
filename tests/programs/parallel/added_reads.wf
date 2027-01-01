@@ -17,11 +17,6 @@ struct Own {
   list: Slots<u64, 64>;
 }
 
-struct Keyed {
-  cells: Array<u64, 16>;
-  keys: KeySet;
-}
-
 fn add_cell(cells: &Array<u64, 16>, i: u64, x: u64) -> result: unit writes(cells[i]) contract {
   requires i < 16_u64;
 } {
@@ -291,13 +286,13 @@ fn conditional_helper() -> wrong: Bool pure {
   let log = slots_new::<u64, 64>();
   let s = Logged(cells: cells, log: move log);
   for (i in 0_u64..16_u64) {
-    if i == 0_u64 {
+    if i == 8_u64 {
       if s.log.len < s.log.cap {
         place_back(window: &s.log, value: 0_u64);
       }
     }
     for (j in 0_u64..200000_u64) {
-      if i == 0_u64 {
+      if i == 8_u64 {
         let x = j *wrap 11400714819323198485_u64;
         add_logged(s: &s, x: x);
       }
@@ -317,18 +312,37 @@ fn ancestor_scalar() -> wrong: Bool pure {
       set p.tag = 9_u64;
     }
     for (j in 0_u64..200000_u64) {
-      if i < p.cells.inner.len {
-        let x = j *wrap 11400714819323198485_u64;
-        add_owned(p: &p, i: i, x: x);
-      }
+      let x = j *wrap 11400714819323198485_u64;
+      add_owned(p: &p, i: i, x: x);
     }
   }
-  if 15_u64 < p.cells.inner.len {
-    let first = p.tag != 9_u64;
-    let second = p.cells.inner[15_u64] != 11050005041069808864_u64;
-    return bor(first, second);
+  let first = p.tag != 9_u64;
+  let second = p.cells.inner[15_u64] != 11050005041069808864_u64;
+  return bor(first, second);
+}
+
+fn own_row(w: &Slots<u64, 64>, k: u64) -> result: unit writes(w[k]) contract {
+  requires k < w^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set w^[k] = w^[k] +wrap x;
   }
-  return True();
+  return unit;
+}
+
+fn own_wrong(t: &Slots<Own, 16>) -> wrong: Bool reads(t) {
+  let wrong = False();
+  for (i in 0_u64..t^.len) {
+    if 0_u64 < t^[i].list.len {
+      if t^[i].list[0_u64] != 11050005041069808864_u64 {
+        set wrong = True();
+      }
+    } else {
+      set wrong = True();
+    }
+  }
+  return wrong;
 }
 
 fn own_windows() -> wrong: Bool pure {
@@ -343,26 +357,13 @@ fn own_windows() -> wrong: Bool pure {
     let made = Own(list: move list);
     place_back(window: &t, value: move made);
   }
-  let wrong = False();
   for (i in 0_u64..16_u64) {
     if t[i].list.len < t[i].list.cap {
       place_back(window: &t[i].list, value: 0_u64);
-      for (j in 0_u64..200000_u64) {
-        let x = j *wrap 11400714819323198485_u64;
-        set t[i].list[0_u64] = t[i].list[0_u64] +wrap x;
-      }
+      own_row(w: &t[i].list, k: 0_u64);
     }
   }
-  for (i in 0_u64..16_u64) {
-    if 0_u64 < t[i].list.len {
-      if t[i].list[0_u64] != 11050005041069808864_u64 {
-        set wrong = True();
-      }
-    } else {
-      set wrong = True();
-    }
-  }
-  return wrong;
+  return own_wrong(t: &t);
 }
 
 fn main() -> status: std::process::ExitStatus pure {

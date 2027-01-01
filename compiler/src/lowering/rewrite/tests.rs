@@ -2,6 +2,8 @@
 //! output passes the validator for its phase and differs from its input
 //! only as the step says.
 
+mod added_reads;
+
 use super::expand::Layout;
 use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, OVERLAP_MODES, byte_walk_source, with_checked};

@@ -35,19 +35,21 @@ jobs:
       - name: Probe
         run: |
           wf="$GITHUB_WORKSPACE/$(find . -path '*gate/whitefootc' -type f | head -1)"
-          cp research/investigations/indexed-reductions/added-reads/*records.wf tests/programs/parallel/added_reads.wf .tmp-probe/
+          cp research/investigations/indexed-reductions/added-reads/sibling_window.wf tests/programs/parallel/added_reads.wf .tmp-probe/
           cd .tmp-probe
           TSAN=1 WHITEFOOT_CHECK_TIMEOUT=2400 perl ../.github/run-check.pl probe/run sh run.sh "$wf" 5 $(ls *.wf | sed 's/.wf$//')
       - name: Ledgers
         run: |
           wf="$GITHUB_WORKSPACE/$(find . -path '*gate/whitefootc' -type f | head -1)"
+          set +e
           for p in $(ls tests/programs/*.wf tests/programs/*/*.wf); do
             echo "LEDGER $p"
             timeout 300 "$wf" --par --par-ledger "$p" -o /tmp/x.par 2>&1 | grep -E "^PAR (split|actualization|group|site)" | grep -v "call grain"
-          done; true
+          done
+          true
       - name: Lint
         if: matrix.side == 'after'
         run: perl .github/run-check.pl probe/lint make -C compiler lint
       - name: Test
         if: matrix.side == 'after' && (success() || failure())
-        run: perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- indexed rewrite overlap receipts
+        run: perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- lowering::rewrite permission

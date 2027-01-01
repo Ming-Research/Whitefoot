@@ -1,0 +1,44 @@
+struct W {
+  cells: Slots<u64, 64>;
+  invariant low(w): 16_u64 <= w.cells.len;
+}
+
+fn row(s: &W, i: u64) -> result: unit writes(s.cells[i]) contract {
+  requires i < 16_u64;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set s^.cells[i] = s^.cells[i] +wrap x;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = slots_new::<u64, 64>();
+  for (
+    k in 0_u64..16_u64,
+    invariant len: cells.len == k,
+    invariant cap: cells.cap == 64_u64
+  ) {
+    place_back(window: &cells, value: 0_u64);
+  }
+  let s = W(cells: move cells);
+  for (i in 0_u64..16_u64) {
+    invariant known: 16_u64 <= s.cells.len {
+      use low(s);
+    }
+    if i == 5_u64 {
+      if s.cells.len < s.cells.cap {
+        place_back(window: &s.cells, value: 0_u64);
+      }
+    }
+    row(s: &s, i: i);
+  }
+  if s.cells.len != 17_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if s.cells[3_u64] != 11050005041069808864_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
