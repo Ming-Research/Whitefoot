@@ -640,3 +640,10 @@ fn cancellation_write_lists_both_repairs() {
         );
     }
 }
+
+#[test]
+fn binding_invariant_probe() {
+    if let Err(error) = check_pair(&super::bindings::BINDINGS[0]) {
+        panic!("{error}");
+    }
+}
