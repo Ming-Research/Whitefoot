@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Forms.Names
 public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.ExchangeDestination
+public import Whitefoot.StateProof.Values
 
 /-! # The two reads, crossed writes and unit of an indirect exchange [OP-11] -/
 
@@ -22,6 +23,32 @@ open Kernel.DescribeProof.Formed (writing_rootless rootless_one)
 def _root_.Kernel.ExchangeOrigin.Site.readEvents {σ : StateSetting} (e : ExchangeOrigin.Site σ) :
     List RowEvent :=
   [.access { kind := .read, place := e.p } none, .access { kind := .read, place := e.q } none]
+
+/-- A successful resolution supplies an actual path type. The write
+typing rule equates it to the type of the left name, retained across
+the first edit. No inhabitedness of the output predicate is needed. -/
+theorem exchange_target_type {σ : StateSetting} {e : ExchangeOrigin.Site σ}
+    {mid : ArrivalAt σ} {out : SValuation → Prop} (p : ExchangeOrigin.Pending e mid out)
+    (laws : StateLaws σ) (wf : e.read.WellFormed = true) (formed : e.read.actsFormed [e.put] = true)
+    (known : e.last.WritesTyped p.cut.st) {z : SValuation} (hz : out z)
+    (d : ExchangeOrigin.Destination p.cut.st mid z e.ref e.right.path e.q) :
+    ((p.cut.st.tyOf (p.cut.st.canon e.ref)).bind σ.referent).bind (pathTy σ · e.right.path) = some e.ty := by
+  obtain ⟨v, _, _, _, captured, _⟩ := p.before hz
+  have left := FormsProof.type_kept laws wf formed
+    (rootless_one (writing_rootless _ _ _ _ e.writeLeft)) captured.leftType
+  obtain ⟨t, _, address⟩ := d.address
+  unfold throughPlace at address
+  dsimp only at address
+  obtain ⟨_, _, address⟩ := Option.bind_eq_some_iff.1 address
+  obtain ⟨_, _, address⟩ := Option.bind_eq_some_iff.1 address
+  obtain ⟨ty, refer, address⟩ := Option.bind_eq_some_iff.1 address
+  obtain ⟨_, selected, _⟩ := Option.bind_eq_some_iff.1 address
+  obtain ⟨u, path⟩ := selected_path_type selected
+  have actual : ((p.cut.st.tyOf (p.cut.st.canon e.ref)).bind σ.referent).bind
+      (pathTy σ · e.right.path) = some u := by
+    rw [refer, Option.bind_some]
+    exact (ValueActs.pathTy_canonical p.cut.st.canon e.right.path ty).symm.trans path
+  exact actual.trans ((known u actual).symm.trans left)
 
 /-- Retain both singleton reads and the first write, including their known
 outputs. The second write uses the saved left name across the first edit.
@@ -52,9 +79,6 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (firstKept : KeepsReferences (e.read.perform e.put) f.readAct u middle)
     (one : e.atReads.store.put e.p (some (.owned e.y)) = some middle)
     (known : e.last.WritesTyped (e.read.perform e.put))
-    (target : let st := e.read.perform e.put;
-      ((st.tyOf (st.canon e.ref)).bind (R.setting src).referent).bind
-        (pathTy (R.setting src) · e.right.path) = some e.ty)
     (resolve : ∀ mid out, ActsTaken (R.setting src) e.read [e.put] e.atReads mid right out →
       mid.store = middle → mid.place = e.atReads.place →
       InRow R src m prior s f (e.records ++ e.readEvents ++ changeRecords e.p (some (.owned e.y)))
@@ -104,7 +128,9 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (x := e.name ++ " operand 0") (h := .owned e.x)
     (fun v hv cv => ⟨(both v hv cv).left, typed v hv cv⟩)
   obtain ⟨b, after, finish, stored, place, valid, _⟩ :=
-    writes.finish s f strand ready found e mid out p _ row known target resolved saved t store made kept (by rw [same]; exact put)
+    writes.finish s f strand ready found e mid out p _ row known
+      (fun z hz cv => exchange_target_type p laws wf single known hz (resolved z hz cv).destination)
+      resolved saved t store made kept (by rw [same]; exact put)
   let st := (e.read.perform e.put).perform e.last
   have well : st.WellFormed = true := FormsProof.acts_wellFormed laws (acts := [e.put, e.last]) wf
     (by simp only [State.actsFormed, Bool.and_true]; exact Bool.and_eq_true_iff.mpr ⟨formed.1, formed.2.1⟩)

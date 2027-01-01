@@ -129,8 +129,9 @@ def FinishWrites (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ (site : ExchangeOrigin.Site (R.setting src)) a held (p : ExchangeOrigin.Pending site a held) acc,
     InRow R src m prior s f acc [site.last] p.cut.st a held → site.last.WritesTyped p.cut.st →
-    ((p.cut.st.tyOf (p.cut.st.canon site.ref)).bind (R.setting src).referent).bind
-      (pathTy (R.setting src) · site.right.path) = some site.ty →
+    (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
+      ((p.cut.st.tyOf (p.cut.st.canon site.ref)).bind (R.setting src).referent).bind
+      (pathTy (R.setting src) · site.right.path) = some site.ty) →
     (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v → ExchangeOrigin.Resolved site p.cut.st a v) →
     (∀ v, held v → CoversUnder (R.setting src) p.cut.st a v →
       contentIn (evalAll (R.setting src) v p.cut.st) (p.cut.st.canon (site.name ++ " operand 0")) =

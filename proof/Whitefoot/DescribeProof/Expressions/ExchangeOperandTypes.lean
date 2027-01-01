@@ -2,6 +2,7 @@ module
 
 import all Init.Data.String.Defs
 public import Whitefoot.DescribeProof.Expressions.BindingKeys
+public import Whitefoot.DescribeProof.Expressions.ExchangeEdit
 public import Whitefoot.DescribeProof.Expressions.ExchangeSite
 public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
@@ -131,23 +132,6 @@ theorem operand_token {σ : StateSetting} {src : Source} {prm : RowParams} {sp :
     subst head
     exact base (steps := []) mem rfl
   · cases refers
-
-/-- A path that selects a place reaches a type. -/
-theorem selected_path_type {σ : StateSetting} {s : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held}
-    {path : SPath} {p : Place} (sel : selectedPlace σ s idx ty h path = some p) : ∃ u, pathTy σ ty path = some u := by
-  have one : ∀ {ty : σ.Ty} {g : Place} {ks : List Place} {path : SPath},
-      selectedPlace σ s idx ty (.ref g ks) path = some p → ∃ u, pathTy σ ty path = some u := by
-    intro ty g ks path sel
-    rcases selected_from sel with ⟨rfl, _⟩ | ⟨_, _, _, u, _, walk, _⟩
-    · exact ⟨ty, rfl⟩
-    · exact ⟨u, StateProof.Writes.walk_type walk⟩
-  cases h with
-  | owned _ => simp [selectedPlace] at sel
-  | ref g ks => exact one sel
-  | range b es ks =>
-    obtain ⟨i, rest, z, el, e, rfl, _, _, elem, _, sel⟩ := HeldReferences.selected_run.1 sel
-    obtain ⟨u, last⟩ := one sel
-    exact ⟨u, by simpa only [pathTy, elem, Option.bind_some] using last⟩
 
 /-- What the acts name below a binding of the function's own is what the path selects from
 the binding's place in the store. -/

@@ -91,6 +91,8 @@ theorem finish_suffix {σ : StateSetting} {s : ExchangeOrigin.Site σ} {mid out}
 
 #print axioms Kernel.DescribeProof.exchange_wrote
 #print axioms Kernel.DescribeProof.exchange_write
+#print axioms Kernel.DescribeProof.selected_path_type
+#print axioms Kernel.DescribeProof.exchange_target_type
 #print axioms Kernel.DescribeProof.exchange_finish
 #print axioms finish_interface
 #print axioms finish_suffix

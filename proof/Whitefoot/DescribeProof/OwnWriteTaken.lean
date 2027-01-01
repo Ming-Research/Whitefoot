@@ -383,7 +383,8 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
     {acc : List RowEvent}
     (row : InRow R src m prior s f acc [site.last] pending.cut.st a held)
     (known : site.last.WritesTyped pending.cut.st)
-    (target : ((pending.cut.st.tyOf (pending.cut.st.canon site.ref)).bind (R.setting src).referent).bind
+    (target : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
+      ((pending.cut.st.tyOf (pending.cut.st.canon site.ref)).bind (R.setting src).referent).bind
       (pathTy (R.setting src) · site.right.path) = some site.ty)
     (destination : ∀ v, held v → CoversUnder (R.setting src) pending.cut.st a v →
       Destination pending.cut.st a v site.ref site.right.path site.q)
@@ -416,7 +417,7 @@ theorem exchange_taken (K : RowFacts R w permits src env start received m prior 
   intro v hv cover
   obtain ⟨at_, resolves, value⟩ := written v hv cover
   have edit := put.trans (congrArg some stored.symm)
-  refine SecondWrite.of_written at_ known target value resolves ?_ edit
+  refine SecondWrite.of_written at_ known (target v hv cover) value resolves ?_ edit
     ⟨entry, place, took, kept_constants edit (makes_no_constant made rfl)⟩
     (typed v hv cover a1 stored entry place) (after v hv cover)
   intro tg only

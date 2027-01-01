@@ -18,6 +18,43 @@ open StateProof StateProof.Extend StateProof.Writes StateProof.FollowsProof
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {held out : SValuation → Prop}
   {i : Act σ} {l : PlaceAt} {right fst : String} {p : Place} {y : Held} {z : SValuation}
 
+/-- A path that selects a place reaches a type. -/
+theorem selected_path_type {σ : StateSetting} {s : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held}
+    {path : SPath} {p : Place} (sel : selectedPlace σ s idx ty h path = some p) : ∃ u, pathTy σ ty path = some u := by
+  have one : ∀ {ty : σ.Ty} {g : Place} {ks : List Place} {path : SPath},
+      selectedPlace σ s idx ty (.ref g ks) path = some p → ∃ u, pathTy σ ty path = some u := by
+    intro ty g ks path sel
+    cases empty : path.isEmpty with
+    | true =>
+      obtain rfl := List.isEmpty_iff.1 empty
+      exact ⟨ty, rfl⟩
+    | false =>
+      simp only [selectedPlace, empty, Bool.false_eq_true, ite_false] at sel
+      obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.1 sel
+      obtain ⟨⟨_, u⟩, walk, _⟩ := Option.bind_eq_some_iff.1 sel
+      exact ⟨u, StateProof.Writes.walk_type walk⟩
+  cases h with
+  | owned _ => simp [selectedPlace] at sel
+  | ref g ks => exact one sel
+  | range b es ks =>
+    cases path with
+    | nil => cases sel
+    | cons step rest =>
+      cases step with
+      | field _ | payload _ _ => cases sel
+      | index i =>
+        obtain ⟨z, _, sel⟩ := Option.bind_eq_some_iff.1 (show (idx i).bind _ = some p from sel)
+        obtain ⟨_, _, sel⟩ := Option.bind_eq_some_iff.1 sel
+        obtain ⟨el, elem, sel⟩ := Option.bind_eq_some_iff.1 sel
+        cases hd : es[z.toNat]? with
+        | none =>
+          simp only [derefStep, hd, Option.map_none] at sel
+          cases sel
+        | some e =>
+          simp only [derefStep, hd, Option.map_some] at sel
+          obtain ⟨u, last⟩ := one (ty := el) (g := e) (ks := []) (path := rest) sel
+          exact ⟨u, by simpa only [pathTy, elem, Option.bind_some] using last⟩
+
 /-- The output valuation gives the original nodes the same contents.
 Use it to compute the new versions, including the selected version of
 a write through a reference. -/
