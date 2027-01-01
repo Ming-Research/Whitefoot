@@ -68,7 +68,7 @@ def pageCases := ["p^[1_u64..3_u64][0_u64].inner", "p^[1_u64].inner"].map fun pa
   bundle ("fn main(p: &Array<Box<Paged<u8>>, 4>) -> result: unit reads(p) {\n  if 0_u64 < " ++ path ++
     ".len {\n    let a = &" ++ path ++ ".pages[0_u64];\n  }\n  return unit;\n}\n")
 
-def pageStepSeen (program : SourceProgram) : Option (List (Bool × Bool × Bool × Bool × Bool)) := do
+def pageStepSeen (program : SourceProgram) : Option (List (Bool × Bool × Bool × Bool × Bool × Bool)) := do
   let r ← (readParallel given program).toOption
   let mut seen := []
   for f in r.built.source.fns do
@@ -86,7 +86,7 @@ def pageStepSeen (program : SourceProgram) : Option (List (Bool × Bool × Bool 
           let ss ← indexedStep r s
           let ii ← indexedStep r ix
           seen := ((r.input.field (.owned ty) "pages").isNone,ss.step.isNone,
-            !hasNode ix.kids "range_tail",ii.subscript.isSome,
+            !hasNode ix.kids "range_tail",ii.subscript.isSome,ii.key.isNone,
             (reachTy r.input.chapterSetting current k).isNone) :: seen
           break
         if hasNode s.kids "range_tail" then
@@ -123,6 +123,7 @@ def suffixOK (r : Parallel) (t : Ty) : List Tree → Bool
     match s.kids with
     | .leaf _ :: .node .. :: _ =>
       ((indexedStep r s).bind StepRead.subscript).isNone &&
+        ((indexedStep r s).bind StepRead.key).isNone &&
         if hasNode s.kids "range_tail" then suffixOK r t rest
         else rest.isEmpty && (r.input.element (.owned t)).isSome
     | _ => false
@@ -135,16 +136,18 @@ theorem suffixOK_sound (r : Parallel) (t : Ty) {ss : List Tree}
     rw [suffixOK] at ok
     split at ok <;> try contradiction
     rename_i form
-    obtain ⟨empty,step⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨both,step⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨empty,key⟩ := Bool.and_eq_true_iff.mp both
+    have unkeyed := Option.isNone_iff_eq_none.mp key
     have miss := Option.isNone_iff_eq_none.mp empty
     split at step
-    · exact .range form miss (by assumption) (ih step)
+    · exact .range form miss unkeyed (by assumption) (ih step)
     · rename_i h
       obtain ⟨ended,available⟩ := Bool.and_eq_true_iff.mp step
       obtain ⟨u,read⟩ := Option.isSome_iff_exists.mp available
       have e : ss = [] := by simpa using ended
       subst ss
-      exact .element form miss (by simpa using h) read (.done _)
+      exact .element form miss unkeyed (by simpa using h) read (.done _)
 
 def suffixes (p : SourceProgram) : Option (List Bool) := do
   let r ← (readParallel given p).toOption
@@ -173,7 +176,7 @@ theorem pageEnd {r : Parallel} {t : Ty} {s ix : Tree} {a : Tok} {n : String} {ks
     (plain : hasNode ix.kids "range_tail" = false)
     (cell : (indexedStep r ix).bind StepRead.subscript = some (r.input.cells.subscript t)) :
     Prefixes r (.owned t) [s,ix] :=
-  .page page absent empty (.sub shape plain cell (.done _))
+  .page page absent empty (.sub shape plain cell (subscript_unkeyed r cell) (.done _))
 
 theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
     (typed : TypedAs I.chapterSetting [.owned Ty.unit,t] ws) :
@@ -225,7 +228,7 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
 #guard suffixes guardedPage == some [true,true,true]
 #guard [guardedPage].append ([1,3].filterMap (fun i => pages[i]?)) |>.all fun p =>
   check p == [] && (prefixProbe p).isNone && (positional p).isNone &&
-    pageStepSeen p == some [(true,true,true,true,true)]
+    pageStepSeen p == some [(true,true,true,true,true,true)]
 #guard (pages[1]?).any fun p => Review2427Third.runSource p == some 1
 #guard (pages[4]?).any fun p => check p == [] && prefixProbe p == some [false,true,false,true,false,true]
 #guard (onPage[5]?).any fun p => check p == [] && Review2427Third.runSource p == some 2 && (prefixProbe p).isNone

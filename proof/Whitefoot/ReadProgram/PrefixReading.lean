@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.Modules.Selection
 public import Whitefoot.ReadProgram.SlotReading
 public import Whitefoot.ReadProgram.Equations
 public import Whitefoot.ReadProgram.BorrowProjection
@@ -17,6 +18,68 @@ local notation "p" => r.code.base.params
 local notation "src" => r.built.source
 
 def indexedStep (s : Tree) := (startOf s).bind ((selectedOf r.built).steps.lookup ·)
+
+private theorem ordinaryStep (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s : Tree) :
+    (stepRead tc bt t s).key = none := by
+  unfold stepRead
+  repeat' first | rfl | split
+
+private theorem typedStepKinds {tc : TypeCells Ty} {bt : BodyTypes Ty} {pos : SPos}
+    {t : Ty} {s : Tree} {v : StepRead} (hit : typedStep tc bt pos t s = some v) :
+    v.key = none ∨ v.subscript = none := by
+  unfold typedStep at hit
+  repeat' first
+    | contradiction
+    | (cases hit; exact Or.inl (ordinaryStep ..))
+    | (cases hit; exact Or.inr rfl)
+    | split at hit
+
+private theorem placeStepKinds {tc : TypeCells Ty} {bt : BodyTypes Ty} {pos : SPos}
+    {place s : Tree} {v : StepRead} (mem : (s, some v) ∈ placeReads tc bt pos place) :
+    v.key = none ∨ v.subscript = none := by
+  unfold placeReads at mem
+  obtain ⟨⟨i, step⟩, _, eq⟩ := List.mem_map.mp mem
+  dsimp only at eq
+  split at eq
+  · split at eq
+    · cases eq
+      exact Or.inl rfl
+    · cases eq
+      exact Or.inl (ordinaryStep ..)
+  · have hit := (Prod.mk.inj eq).2
+    obtain ⟨t, _, found⟩ := Option.bind_eq_some_iff.mp hit
+    exact typedStepKinds found
+
+/-- A numerical subscript and a key offset cannot be installed together,
+even if several source occurrences are looked up at the same offset. -/
+theorem subscript_unkeyed {s : Tree} {sub : Subscript}
+    (cell : (indexedStep r s).bind StepRead.subscript = some sub) :
+    (indexedStep r s).bind StepRead.key = none := by
+  obtain ⟨v, hit, slot⟩ := Option.bind_eq_some_iff.mp cell
+  rw [hit, Option.bind_some]
+  unfold indexedStep at hit
+  obtain ⟨i, _, lookup⟩ := Option.bind_eq_some_iff.mp hit
+  have mem := Modules.Selection.lookup_mem lookup
+  simp only [selectedOf] at mem
+  obtain ⟨item, found, eq⟩ := List.mem_filterMap.mp mem
+  rcases item with ⟨tree, _ | w⟩ | arm <;> try contradiction
+  obtain ⟨_, _, pair⟩ := Option.map_eq_some_iff.mp eq
+  cases pair
+  obtain ⟨f, _, occ⟩ := List.mem_flatMap.mp found
+  obtain ⟨pos, _, occ⟩ := List.mem_flatMap.mp occ
+  obtain ⟨stmt, _, occ⟩ := List.mem_flatMap.mp occ
+  rcases List.mem_append.mp occ with steps | arms
+  · obtain ⟨item, path, same⟩ := List.mem_map.mp steps
+    cases same
+    obtain ⟨place, _, step⟩ := List.mem_flatMap.mp path
+    split at step
+    · exact (placeStepKinds step).resolve_right (by rw [slot]; contradiction)
+    · obtain ⟨_, _, bad⟩ := List.mem_map.mp step
+      cases bad
+  · obtain ⟨_, _, bad⟩ := List.mem_map.mp arms
+    cases bad
+
+#print axioms subscript_unkeyed
 
 theorem stepCells {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
     (s : Tree) :
