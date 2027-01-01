@@ -48,7 +48,7 @@ theorem ExchangeSite.entry_outside (u : ExchangeSite R src m prior)
     (h.tries free).headers h.ownership.named h.ownership.states
     (fun a b more path => h.ownership.exchanges free _ _ _ _ _ _ _ _ _
       (Realized.run_running.mp run) point part.nodeAtRow a b more _ _ path) u.plain rfl
-  have away : outsideAct u.f.act key = true := EventCut.entry_outside I (entry fn j body point bodyAt)
+  have away : outsideAct u.f.act key = true := EventCut.entry_key_outside I (entry fn j body point bodyAt)
   rw [act] at same
   unfold outsideAct at away
   rw [same] at away
@@ -66,7 +66,7 @@ theorem ExchangePrefix.spare (c : ExchangePrefix u) (h : DescribePremises w perm
     PassedLive.Spared g u.endWalk u.bs := by
   obtain ⟨⟨_, _, place⟩, _⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   obtain ⟨g', _, _, content', _, _, sel⟩ := HeldReferences.through_parts place
-  cases Option.some.inj (content'.symm.trans content)
+  cases Option.some.inj (content.symm.trans content')
   have edge := u.located.edge.on
   have placed : NamesPlaced u.rd.names u.f.readAct (u.st.applyAll u.as) u.b u.mid := by
     intro v hv cv x r scope
@@ -168,7 +168,7 @@ theorem ExchangePrefix.within_points (c : ExchangePrefix u) (covered : StepStays
   have there := used_there h.laws wf c.cv live saved.typed.1 valid resolves known content typed refer
   have present : ∀ x ∈ heldPlaces g, (ownedAt c.b.store x).isSome = true := by
     intro x mem
-    obtain ⟨_, got⟩ := Option.isSome_iff_exists.1 (present_of_there there x mem)
+    obtain ⟨_, got⟩ := Option.isSome_iff_exists.1 (SavedInput.present_of_there there x mem)
     obtain ⟨_, now⟩ := exchange_occupied (a := u.endWalk) (b := c.b) c.put (ownedAt_get got) (spared.held g rfl x mem)
     rw [now]
     rfl

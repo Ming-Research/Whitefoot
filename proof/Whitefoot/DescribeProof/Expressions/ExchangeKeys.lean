@@ -84,7 +84,7 @@ theorem exchange_selector_origin (I : Inside d pre post (.swap p q))
     I.s₁ I.acc₁ I.S.row.finalBoundary g listed valid w.held root⟩
 
 /-- No key set an argument depends on is in the activation the call began. -/
-theorem entry_outside (I : Inside d pre post (.swap p q)) {key : Place} (entry : EntryKey d.m.store d.b d.f.act key) :
+theorem entry_key_outside (I : Inside d pre post (.swap p q)) {key : Place} (entry : EntryKey d.m.store d.b d.f.act key) :
     outsideAct d.f.act key = true := by
   obtain ⟨_, shared⟩ := I.S.row.shared
   exact (shared.2.2 key entry).1

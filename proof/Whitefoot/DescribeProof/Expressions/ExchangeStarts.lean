@@ -113,7 +113,7 @@ theorem exchange_start_kept {l : PlaceAt} {right fresh root old into : String} {
     start ∈ rootSpots σ (S.perform op) w b into := by
   obtain ⟨own, refers, pos', loc', stored⟩ := at_.stored cv al
   obtain ⟨ver, pos, el, t, mem, loc, live, content, typed, known, one, same, here⟩ := at_
-  cases Option.some.inj (loc'.symm.trans loc)
+  cases Option.some.inj (loc.symm.trans loc')
   have below : ∃ e, ((∃ ks, h = .ref e ks) ∨ ∃ b es ks, h = .range b es ks ∧ e ∈ es) ∧
       e.covers slot.1 = true := by
     have inside := places_held here

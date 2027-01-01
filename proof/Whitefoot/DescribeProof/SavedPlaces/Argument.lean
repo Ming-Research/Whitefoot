@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.EdgePoints
+public import Whitefoot.DescribeProof.SavedPlaces.Prefix
 public import Whitefoot.DescribeProof.SavedPlaces.Whole
 
 /-!
