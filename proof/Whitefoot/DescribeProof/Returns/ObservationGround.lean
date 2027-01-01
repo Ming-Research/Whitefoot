@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.DescribeProof.Returns.LookupGround
 public import Whitefoot.DescribeProof.Returns.ObservationSelectors
 public import Whitefoot.DescribeProof.Returns.ObservationSubtree
@@ -226,6 +228,57 @@ theorem written_supports_of_windows {st : State σ} {a b : ArrivalAt σ} {ws : L
 
 open RootsMade FormalsApart OwnWriteApart StateProof.UnderRow CallWriteApart
 
+/-- Argument evaluation can vacate whole local bindings. Its trail
+therefore needs no writes on the roots of reference parameters. -/
+private theorem argument_trail {R : Reader} {src : SourceProgram} {w : Witness R}
+    {m : Machine SourcePt} {g : Frame SourcePt} {fn : Fn R.BodyTy R.Clause}
+    {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
+    {S : State (R.setting src)} {a b : ArrivalAt (R.setting src)}
+    {acts : List (Act (R.setting src))} {inputs out : SValuation → Prop}
+    (laws : StateLaws (R.setting src)) (taken : ActsTaken (R.setting src) S acts a b inputs out)
+    (existsOut : ∃ v, out v) (args : Formed.ArgumentActs acts) (wf : S.WellFormed = true)
+    (formed : S.actsFormed acts = true) {made : List String} (kept : S.temporariesKept made acts = true)
+    (sep : Separate S a)
+    (initial : ∃ O, Trail R w src m g fn.boundary o rt S a m.store [] O) :
+    (S.applyAll acts).WellFormed = true ∧ Separate (S.applyAll acts) b ∧
+      ∃ O, Trail R w src m g fn.boundary o rt (S.applyAll acts) b m.store [] O := by
+  induction acts generalizing S a inputs made with
+  | nil =>
+    cases taken
+    exact ⟨wf, sep, initial⟩
+  | cons act acts ih =>
+    obtain ⟨_, _, head, rest⟩ := FormsProof.taken_split [act] taken
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    simp only [State.temporariesKept, Bool.and_eq_true] at kept
+    have wf' := (Identities.perform_ok laws wf formed.1).2
+    obtain ⟨v, hv⟩ := existsOut
+    obtain ⟨u, hu, _⟩ := Identities.acts_keep laws rest wf' formed.2 v hv
+    obtain ⟨_, _, _, cover, fresh, one, _⟩ := FormsProof.from_one head u hu
+    obtain ⟨O, trail⟩ := initial
+    obtain ⟨_, _, place⟩ := FormsProof.act_keeps one
+    refine ih rest (fun x hx => args x (List.mem_cons_of_mem _ hx)) wf' formed.2 kept.2
+      (act_apart laws wf formed.1 one sep) ?_
+    rcases PassedLive.argument_act_cases (args act List.mem_cons_self) with ⟨r, ver, rfl⟩ | ⟨_, quiet⟩
+    · have plain : S.formal? r = none := by
+        have edge := kept.1.2.2
+        simpa [State.edgeAct] using edge
+      obtain ⟨root, p, c, into, at_, put, _⟩ := taken_write fresh rfl one
+      change root = r at into
+      subst root
+      obtain ⟨old, p0, mem, _, hp, eq⟩ := written_root (r := r) laws wf cover formed.1 at_ rfl put
+      refine ⟨_, trail.beside laws wf formed.1 place (· = p.root) ?_ ?_⟩
+      · intro q ne
+        obtain ⟨_, store, _⟩ := SerialJoins.put_like rfl put
+        rw [store, Store.root?_setRoot_other _ _ ne]
+      · intro x d q has hd hq
+        show q.root ≠ p.root
+        rw [eq]
+        exact (sep.roots r ⟨old, mem⟩ ((Iterations.formal?_known wf r).symm.trans plain)
+          p0 hp x has (by rw [← Iterations.formal?_known wf, hd]; rfl) q hq).symm
+    · have same := (quiet _ _ _ _).2 one
+      exact ⟨_, trail.beside laws wf formed.1 place (fun _ => False) (fun _ _ => by rw [same])
+        fun _ _ _ _ _ _ h => h⟩
+
 theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
@@ -248,7 +301,14 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
   unfold ArgumentsMade.state at hd
   have cover := cov
   have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads c.at_.into c.at_.state).1
-  obtain ⟨wf, _, sep, t, _, _, trail⟩ := trail_on K outside on ⟨v, hv⟩
+  have stands : R.Standing src c.made c.earlier c.s c.g.readAct (SPt.of c.g.point)
+      (R.reading src c.made c.earlier c.s c.g) c.inputs := ⟨_, c.at_.traced, .inl rfl⟩
+  obtain ⟨wf, sep, _, trail⟩ := argument_trail (w := w) (fn := fn) (o := o) (rt := rt) (m := c.made) (g := c.g)
+    h.laws c.at_.taken ⟨v, hv⟩ (Kernel.WaysKept.call_operands h.reads c.at_.into)
+    (K.known.states _ _ c.at_.state) (arguments_formed h c.at_.into c.at_.state)
+    (PassedLive.continuation_kept h.accepts h.reads (EntryCalls.continuation_member h.accepts h.reads c.at_.into)
+      c.at_.state) (standing_apart K.known stands outside c.at_.state)
+    ⟨fun _ => False, .none, fun _ _ => rfl, fun _ h => by cases h, fun _ _ _ _ _ _ h => h⟩
   obtain ⟨ver0, p0, mem0, hver0, hp0, root⟩ := place_root K.premises.laws cover hz
   obtain ⟨ty', _, _, c', _, ht', F, _, under, _⟩ := formal_at K on cover rooted mem hd (trail.at_ mem hd)
   have eq : capRef = c' := Option.some.inj (cap.symm.trans F.held)
@@ -272,7 +332,7 @@ theorem ArgumentsMade.written_observations {R : Reader} {w : Witness R} {permits
     have source : UnderRow.Placed fn.boundary o (w.callVal c.made c.g) c.made.store c.g.act d0.parameter z.2 := by
       refine placed_of_attributed (step := false) K.node.lawful K.node.cells trail.wrote F0 K.node.whole K.node.below trail.since
         hd0 hver0 hty0 ?_
-      rw [attributed_at (a := c.a1) (b := { c.a1 with store := t }) hd0 F0.held F0.held rfl rfl content0]
+      rw [attributed_at (a := c.a1) (b := { c.a1 with store := c.made.store }) hd0 F0.held F0.held rfl rfl content0]
       exact auth
     have ne : d0.parameter ≠ d.parameter := by
       intro eq
