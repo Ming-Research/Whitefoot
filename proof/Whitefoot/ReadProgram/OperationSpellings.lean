@@ -62,6 +62,20 @@ private theorem appName {b : Parts} {cx i pt c n a}
   cases eq
   exact ⟨_, rfl⟩
 
+private theorem boundName' {b : Built} {x : FnTy} {a}
+    (h : boundCallee b x = some (some (.inl a))) : ∃ i, a.1.id = b.parts.name i := by
+  unfold boundCallee at h
+  split at h
+  · cases h
+  split at h
+  · obtain ⟨⟨a', s⟩, supplied, eq⟩ := Option.map_eq_some_iff.1 h
+    cases eq
+    obtain ⟨⟨i, _, name⟩, _⟩ := suppliedAt_origin supplied
+    exact ⟨i, name⟩
+  · split at h
+    · cases h
+    · split at h <;> cases h
+
 private theorem unitName {b : Built} {u : Piece} {tree : Option Tree} {c : OuterCall} {a}
     (mem : .inl c ∈ unitCalls b u tree) (call : c.called = .inl a) :
     ∃ i, a.1.id = b.parts.name i := by
@@ -80,7 +94,15 @@ private theorem unitName {b : Built} {u : Piece} {tree : Option Tree} {c : Outer
   · split at h <;> try contradiction
     split at h <;> cases h
     cases call
-  all_goals cases h
+  all_goals first
+    | cases h
+    | (split at h
+       · cases h
+       · rename_i k hk
+         cases h
+         obtain ⟨_, _, bound⟩ := Option.bind_eq_some_iff.1 hk
+         exact boundName' (bound.trans (congrArg (fun z => some (some z)) call))
+       · cases h)
 
 private theorem retained {A : Type} (skip : A → List A → Bool) (xs : List A) (a : A)
     (mem : a ∈ xs.foldr (fun x ys => if skip x ys then ys else x :: ys) []) : a ∈ xs := by
@@ -139,7 +161,7 @@ private theorem apartDeclared (b : Built) (o : Outer) (p : RowParams) (I : Chapt
 theorem rowSpelling (b : Built) (o : Outer) (sel : Selected) (path : List String) (row : String)
     (h : (rowInputs b o sel).callee b.source path = .operation row) :
     ∃ op, OpFamily.ofSpelling? row = some (.op op) :=
-  spelling (hosts := (b.callables.filter (fun c : Callable => !c.bodied)).map Callable.name)
+  spelling (hosts := calleeHosts b o)
     (src := b.source) (path := path) (r := row) h
 
 theorem operationUndeclared (g : Given) (src : SourceProgram) (p : RowParams) (I : ChapterInput)

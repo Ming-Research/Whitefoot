@@ -61,6 +61,10 @@ inductive Form where
   /-- A call through a function parameter or a bound member, whose contract and
   row are the formal's [FN-5]. -/
   | boundCall
+  /-- A call through a function parameter or a bound member where no chain of
+  the listed bindings leads from the formal to the function the call runs, or
+  either does not read [FN-5, REL-6]. -/
+  | unlistedBinding
   /-- A field that a clause or an effect row selects, where the writing module
   or a client cannot access it or its place has no type [MOD-5, MOD-14]. -/
   | fieldAccess

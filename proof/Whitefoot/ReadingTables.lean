@@ -86,6 +86,6 @@ theorem ofReader (I : ChapterInput) (types : SourceTypes Ty) (params : RowParams
 theorem rowInputs_tables (b : Built) (o : Outer) (sel : Selected) (types : SourceTypes Ty)
     (read : ∀ ck t, types.construction (.node "call" ck) = some t → FromDeclaration b.relationInput ck t) :
     RowTypeTables types b.relationInput.cells (rowInputs b o sel) b.source :=
-  ofReader b.relationInput types _ _ ((b.callables.filter (!·.bodied)).map (·.name)) rfl read
+  ofReader b.relationInput types _ _ (calleeHosts b o) rfl read
 
 end Kernel.RowTypeTables

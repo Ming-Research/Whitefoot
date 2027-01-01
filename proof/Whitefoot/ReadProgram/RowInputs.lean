@@ -187,10 +187,15 @@ def calleeAt (hosts : List String) (src : Source) : List String → Callee
 def Built.resultTypes (b : Built) (fn : String) : Option (List Ty) :=
   (b.callable? fn).bind fun c => c.results.mapM fun x => MT.ownedTy? x.2
 
+/-- The functions with no source body that a call names as their instances: the
+host functions, and those of the prelude that a call through a formal runs. -/
+def calleeHosts (b : Built) (o : Outer) : List String :=
+  (b.callables.filter (!·.bodied)).map (·.name) ++ o.apps.map (·.1.id)
+
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells
-  let hosts := (b.callables.filter (!·.bodied)).map (·.name)
+  let hosts := calleeHosts b o
   let at_ (s : Tree) : Option StepRead := (startOf s).bind (sel.steps.lookup ·)
   Prelude.linkedParams
     { boundaries := BoundaryGraph.read b o

@@ -114,11 +114,17 @@ theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (s
       ∀ (ws : List Owned) (r : Owned), TypedAs Σ₀ (dc.decl.ctx.params.map (·.2)) ws →
         (P).operation dc.callee (callTargs ck) ws = .ok r → (Σ₀).typed r dc.decl.resultTy = true := by
   intro f _ pt stmt scope fuel e dc ck _ _ h ends _
-  obtain ⟨ks, _, op, found⟩ := declaredCall_operation (DescribeProof.formalOf_empty (fun _ _ => rfl) _ _) h ends
+  have named : ∃ ks row d, resolveCall P (B).source (.node "call" ks) = .operation row ∧ (S).declared row = some d := by
+    rcases DescribeProof.declared_cases h with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+        ⟨ks, row, d, _, _, _, _, _, op, found, _⟩
+    · cases ends
+    · cases ends
+    · exact ⟨ks, row, d, op, found⟩
+  obtain ⟨_, row, _, op, found⟩ := named
   unfold resolveCall at op
   split at op
   · rename_i node _
-    exact absurd (declaredNotOp found) (operationName (((B).callables.filter (!·.bodied)).map (·.name)) (B).source (calleePath (node.tokens.length * 4 + 8) node) dc.callee op)
+    exact absurd (declaredNotOp found) (operationName (calleeHosts B O) (B).source (calleePath (node.tokens.length * 4 + 8) node) row op)
   · contradiction
 
 end Kernel.ReadProgram.Declarations

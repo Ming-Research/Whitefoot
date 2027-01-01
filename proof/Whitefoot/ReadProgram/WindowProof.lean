@@ -144,6 +144,19 @@ private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : 
   cases h
   exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
 
+private theorem boundTo {b : Built} {x : FnTy} {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : boundCallee b x = some (some (.inl (a, s)))) : FromPrelude b.parts a s := by
+  unfold boundCallee at h
+  split at h
+  · cases h
+  split at h
+  · obtain ⟨_, supplied, eq⟩ := Option.map_eq_some_iff.1 h
+    cases eq
+    exact suppliedAt_origin supplied
+  · split at h
+    · cases h
+    · split at h <;> cases h
+
 private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
     {a : Prelude.Application} {s : Prelude.Specialization}
     (h : .inl call ∈ unitCalls b u tree) (named : call.called = .inl (a, s)) :
@@ -166,7 +179,15 @@ private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : Oute
     · contradiction
     split at got <;> cases got
     contradiction
-  all_goals cases got
+  all_goals first
+    | cases got
+    | (split at got
+       · cases got
+       · rename_i k hk
+         cases got
+         obtain ⟨_, _, bound⟩ := Option.bind_eq_some_iff.1 hk
+         exact boundTo (bound.trans (congrArg (fun z => some (some z)) named))
+       · cases got)
 
 private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     (z : Prelude.Application × Prelude.Specialization) :

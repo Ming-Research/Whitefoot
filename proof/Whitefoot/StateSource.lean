@@ -681,6 +681,12 @@ def SourceStateParams.judgedName {σ : StateSetting} (sp : SourceStateParams σ)
     (name : String) : String :=
   ((sp.formalOf caller e).map (·.1)).getD name
 
+/-- The name a call node of the function `caller` is judged by, `name` being that
+of the function it names. -/
+def SourceStateParams.judgedCall {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (call : Tree)
+    (name : String) : String :=
+  ((sp.formalAt caller call).map (·.1)).getD name
+
 /-- The declaration a call is judged by. -/
 def SourceStateParams.judgedDecl {σ : StateSetting} (sp : SourceStateParams σ) (caller : String) (e : Tree)
     (d : DeclaredFn σ) : DeclaredFn σ :=

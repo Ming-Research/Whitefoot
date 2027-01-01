@@ -14,6 +14,7 @@ namespace Kernel.ReadProgram.Laws
 /-- The projections outside the expression, place and operation reading. -/
 structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
+  direct : ∀ caller e, sp.formalOf caller e = none
   instanceResults : InstanceResultsRead src prm sp
   parts : PartsMovedDirectly src
   returned : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, x.2.stmt.prod = "return_stmt" →
@@ -94,7 +95,6 @@ theorem stateReading (read : readParallel g program = .ok r)
   refine {
     other with
     table := ?_
-    direct := DescribeProof.formalOf_empty fun _ _ => rfl
     operation := ?_
     instanceArguments := StateReading.instanceArguments _ _ _ r.calls ok s.boundary
     rowKeys := StateReading.rowKeys r derives read states s.keys

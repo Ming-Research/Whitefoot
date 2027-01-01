@@ -387,8 +387,9 @@ theorem owed_of_written {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
       (p.phase = 0 ∨ p.phase = afterPartMove ∨ 20 ≤ p.phase) := by
   unfold missingCalls at complete
   obtain ⟨n, listed⟩ : ∃ n : String, (match resolveCall prm src (.node "call" ck) with
-      | .function g => g
-      | .external g => ((instanceAt prm f.name (.node "call" ck)).map (·.name)).getD g
+      | .function g => sp.judgedCall f.name (.node "call" ck) g
+      | .external g => sp.judgedCall f.name (.node "call" ck)
+          (((instanceAt prm f.name (.node "call" ck)).map (·.name)).getD g)
       | _ => "") = n := ⟨_, rfl⟩
   have written := erased_all (fun o : SPt × List (Act σ) × CallInfo σ =>
       (({ o.1 with phase := if o.1.phase == afterPartMove || 20 ≤ o.1.phase then 0 else o.1.phase } : SPt),

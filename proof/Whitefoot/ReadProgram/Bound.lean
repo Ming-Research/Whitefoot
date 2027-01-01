@@ -261,20 +261,23 @@ def entriesBound (sc : NameScope) : List BoundAt :=
         let [x] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
         return (f, ← actualAt {} [] x) }
 
+/-- A function with a body at an instance of it. -/
+def functionWriter (b : Parts) (i : Inst) : Option BindingWriter := do
+  let (m, f, d) ← Modules.definitionOf b.raw i.fn
+  let scope := NameScope.of b.given.modules b.given.types b.raw m f d
+  let (types, consts) ← instanceArgs b.inv (typeBinders d.header.generics).length i.tys
+  let args : ClosedArgs := { types, consts, fns := ← instanceFns b.inv i.fns }
+  return { scope, args, own := (formalsOf scope i.fn args).getD [] }
+
 /-- The declarations that write arguments: each function with a body at each
 instance of it, and each other declaration without parameters. -/
 def writersOf (b : Built) : List BindingWriter :=
-  let scope := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw
-  let functions := b.parts.instances.filterMap fun i => do
-    let (m, f, d) ← Modules.definitionOf b.parts.raw i.fn
-    let (types, consts) ← instanceArgs b.parts.inv (typeBinders d.header.generics).length i.tys
-    let args : ClosedArgs := { types, consts, fns := ← instanceFns b.parts.inv i.fns }
-    return { scope := scope m f d, args, own := (formalsOf (scope m f d) i.fn args).getD [] }
   let others := match Modules.boundUnit b.parts.raw with
     | .ok u => u.modules.flatMap fun m => (moduleDecls b.parts.raw m).filterMap fun (f, d) =>
-        if d.kind == .func || d.generic then none else some { scope := scope m f d }
+        if d.kind == .func || d.generic then none
+        else some { scope := .of b.parts.given.modules b.parts.given.types b.parts.raw m f d }
     | _ => []
-  functions ++ others
+  b.parts.instances.filterMap (functionWriter b.parts) ++ others
 
 /-! ## Generic types at the instances a program reaches [FN-2]
 
@@ -337,6 +340,85 @@ def bindingsWritten (b : Built) : List BoundAt :=
   let (generic, all) := typeWriters b.parts plain
   ((plain ++ generic).flatMap fun w => entriesBound w.scope ++ w.all) ++
     if all then [] else [{ site := programSite b.parts.raw, pair := none }]
+
+/-! ## Calls through a formal [FN-5]
+
+Such a call is judged by the formal and runs the function that the instance of
+its caller was given for it. The two are ends of a chain of bindings: each
+binds a formal to an actual, and a formal that is passed on is the actual of
+the one before. -/
+
+/-- The formal a call in the body of a function goes through, and the function
+it runs, at the instance of the caller. The two lists have one order [FN-3]. -/
+def BindingWriter.through (w : BindingWriter) (pt : Nat) (c : Modules.CallW) : Option (FormalAt × FnTy) :=
+  match calleeView w.scope 0 pt c with
+  | some (.formal k) => (w.own[k]?).bind fun x => (w.args.fns[k]?).map (x, ·)
+  | _ => none
+
+/-- The name of an actual: that of the declaration a caller reads of it. -/
+def ActualAt.name (b : Parts) : ActualAt → Option String
+  | .formal x => some x.name
+  | .declared i => some (b.name i)
+  | .supplied n a => (suppliedAt b n a).map (·.1.id)
+
+/-- Each formal that some bindings bind beside its actual, by their names. -/
+def bindingLinks (b : Parts) (bs : List BoundAt) : List (String × String) :=
+  (bs.filterMap fun x => x.pair.bind fun (f, a) => (a.name b).map (f.name, ·)).eraseDups
+
+/-- A chain of links from one name to another. -/
+inductive Chain (links : List (String × String)) : String → String → Prop
+  | last {f a : String} : (f, a) ∈ links → Chain links f a
+  | next {f g a : String} : (f, g) ∈ links → Chain links g a → Chain links f a
+
+theorem Chain.mono {few many : List (String × String)} (sub : ∀ x ∈ few, x ∈ many) {f a : String}
+    (h : Chain few f a) : Chain many f a := by
+  induction h with
+  | last link => exact .last (sub _ link)
+  | next link _ ih => exact .next (sub _ link) ih
+
+/-- The names that links lead to from some, in at most `n` rounds. Each link is
+followed once. -/
+def linkedFrom : Nat → List (String × String) → List String → List String
+  | 0, _, _ => []
+  | n + 1, links, xs =>
+    let now := links.filter fun l => xs.contains l.1
+    if now.isEmpty then [] else
+      now.map (·.2) ++ linkedFrom n (links.filter fun l => !xs.contains l.1) (now.map (·.2))
+
+theorem linkedFrom_chain : ∀ {n : Nat} {links : List (String × String)} {xs : List String} {a : String},
+    a ∈ linkedFrom n links xs → ∃ x ∈ xs, Chain links x a
+  | 0, _, _, _, h => by cases h
+  | n + 1, links, xs, a, h => by
+    unfold linkedFrom at h
+    dsimp only at h
+    split at h
+    · cases h
+    · rcases List.mem_append.1 h with one | more
+      · obtain ⟨⟨x, y⟩, mem, rfl⟩ := List.mem_map.1 one
+        obtain ⟨link, start⟩ := List.mem_filter.1 mem
+        exact ⟨x, List.contains_iff_mem.1 start, .last link⟩
+      · obtain ⟨y, from_, rest⟩ := linkedFrom_chain more
+        obtain ⟨⟨x, z⟩, mem, rfl⟩ := List.mem_map.1 from_
+        obtain ⟨link, start⟩ := List.mem_filter.1 mem
+        exact ⟨x, List.contains_iff_mem.1 start, .next link (rest.mono fun _ h => (List.mem_filter.1 h).1)⟩
+
+/-- Whether links lead from one name to another. -/
+def leadsTo (links : List (String × String)) (f a : String) : Bool :=
+  (linkedFrom links.length links [f]).contains a
+
+theorem leadsTo_chain {links : List (String × String)} {f a : String} (h : leadsTo links f a = true) :
+    Chain links f a := by
+  obtain ⟨x, mem, chain⟩ := linkedFrom_chain (List.contains_iff_mem.1 h)
+  exact List.mem_singleton.1 mem ▸ chain
+
+/-- A link is a listed binding. -/
+theorem bindingLinks_mem {b : Parts} {bs : List BoundAt} {f a : String} (h : (f, a) ∈ bindingLinks b bs) :
+    ∃ x ∈ bs, ∃ formal actual, x.pair = some (formal, actual) ∧ formal.name = f ∧ actual.name b = some a := by
+  obtain ⟨x, mem, got⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 h)
+  obtain ⟨⟨formal, actual⟩, pair, got⟩ := Option.bind_eq_some_iff.1 got
+  obtain ⟨name, named, eq⟩ := Option.map_eq_some_iff.1 got
+  cases eq
+  exact ⟨x, mem, formal, actual, pair, rfl, named⟩
 
 /-! ## The program with what its bindings name -/
 
