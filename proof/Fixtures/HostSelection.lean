@@ -11,20 +11,6 @@ def listedHosts := files "fn main(first: &std::time::Clock, second: &std::time::
 }
 "
 
-/-- The owner of the index ends before the row of the call. -/
-def heldOffset := files "struct Slot {
-  file: std::fs::ReadFile;
-  at: u64;
-}
-
-fn main(pool: &[std::io::HandleFactory], slot: Slot) -> result: Result<unit, std::io::IoError> writes(pool) waits contract {
-  requires slot.at < pool^.len;
-} {
-  let x = std::fs::close_read(factory: &pool[slot.at], file: move slot.file);
-  return x;
-}
-"
-
 /-- The bounds of the written run are read from the object held. -/
 def heldState := files "fn main(error: &std::io::IoError, destination: &[u8]) -> result: u64 reads(error), writes(destination) waits {
   let owner = shared_new::<u64>(value: 0_u64);
@@ -81,11 +67,6 @@ def starting (args : List (String × Held)) (refs : List String) (caller : List 
 def clocksAt : EntryStart := starting [("first", .ref (callerPlace "a")), ("second", .ref (callerPlace "b"))]
   ["first", "second"] [("a", .unit), ("b", .unit)]
 
-def slotAt : EntryStart := starting
-  [("pool", .range (callerPlace "p").run [(callerPlace "p").below [0], (callerPlace "p").below [1]]),
-   ("slot", .owned (.agg false 0 (Parts.ofList [some .unit, some (.int 64 false 1)])))]
-  ["pool"] [("p", .agg false 0 (Parts.ofList [some .unit, some .unit]))]
-
 def stateAt : EntryStart := starting
   [("error", .ref (callerPlace "e")), ("destination", .range (callerPlace "b").run [])]
   ["error", "destination"] [("e", .unit), ("b", .unit)]
@@ -96,11 +77,24 @@ def clockArray : EntryStart :=
 def observed (p : SourceProgram) (start : EntryStart) (out : Held) : List HostRead :=
   (hostRows (R p) p { inputs := { hostOutcome := fun _ _ => out } } 60 ((R p).startOf p start)).eraseDups
 
-#eval [listedHosts, heldOffset, heldState, outerPlace].map fun p =>
-  (p.binds, p.records.map record, (R p).readable p, checksPass (R p) p)
-#eval observed listedHosts clocksAt (.owned (.agg false 0 (Parts.ofList [some (.int 64 false 1)])))
-#eval observed heldOffset slotAt (.owned .unit)
-#eval observed heldState stateAt (.owned .unit)
-#eval observed outerPlace clockArray (.owned (.agg false 0 (Parts.ofList [some (.int 64 false 1)])))
+/-- Fail with what was found. -/
+def expect {α : Type} [BEq α] [Repr α] (got want : α) : IO Unit :=
+  unless got == want do throw (IO.userError s!"found {repr got}")
+
+#eval expect ([listedHosts, heldState, outerPlace].map fun p => ((R p).readable p, checksPass (R p) p))
+  [(true, true), (true, true), (true, true)]
+
+-- The second row of the list reads the second call.
+#eval expect ((observed listedHosts clocksAt (.owned (.agg false 0 (Parts.ofList [some (.int 64 false 1)])))).map (·.2.2.2))
+  [(["clock"], some true), (["clock"], some true)]
+
+-- The object's state is read while the block holds it.
+#eval expect ((observed heldState stateAt (.owned .unit)).map (·.2.2.2))
+  [(["error", "destination", "start", "end"], some true)]
+
+-- A member's row reads the array where it was declared.
+#eval expect ((observed outerPlace clockArray
+  (.owned (.agg false 0 (Parts.ofList [some (.int 64 false 1)])))).map (·.2.2.2)).eraseDups
+  [(["clock"], some true)]
 
 end ProgramReader

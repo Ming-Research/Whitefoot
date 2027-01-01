@@ -13,7 +13,7 @@ its statement. The reader finds the same call at the point of the row. -/
 
 namespace Kernel.MemberEntry
 
-open DescribeProof
+open DescribeProof OwedRows
 
 /-- The control calls the host and goes on. -/
 def CallsOut {P : Type} : Control P → Prop
@@ -64,7 +64,7 @@ private theorem updateRow_silent {u : UpdateCall} {resume : Option SourcePt} :
         match resume with
         | some r =>
           let (e, passed) := entryWith u.fn
-          .finish (.call ((fun q _ => q) e passed) (boundArgs u.fn.refParams ((u.param, v) :: args)) [q] r)
+          .finish (.call ((fun q _ => q) e passed) (boundArgs u.fn.refParams ((u.param, v) :: args)) [q.place] r)
         | none => .outside whyNormalExit) := by
     intro v
     refine RowFinishes.of_withArgs fun args => ?_
@@ -276,8 +276,8 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
       simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage]
       refine listRow_hosts.mono ?_
       rintro e scope fuel ⟨rfl, e₀, there, ⟨whole, rfl, rfl⟩ | ⟨m, whole, rfl, rfl, rfl⟩⟩
-      · simp [expressionAt, here, stage, there, whole]
-      · simp [expressionAt, here, stage, there, whole]
+      · simp [expressionAt, here, stage, there, whole, guard]
+      · simp [expressionAt, here, stage, there, whole, guard]
     | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
@@ -288,7 +288,7 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
         simp [expressionAt, here, stage, moves, first]
       | some m =>
         by_cases start : pt.phase = 0
-        · simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, start, ↓reduceIte]
+        · simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, if_pos start]
           exact .apart holdRow_silent
         · have row := (stmtRow_hosts (prm := prm) (src := src) (info := posInfo) (act := act) (f := f)
             (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase })
@@ -296,8 +296,8 @@ theorem sourceRow_hosts (fn : src.fn? pt.fn = some f) (plain : pt.caller = none)
               (other := fun e scope fuel => expressionAt prm src f pt = some (e, scope, fuel)) (by
                 rintro e scope fuel ⟨call, outside, rfl, rfl⟩
                 have first := CallShape.first_expression (moved pi m here moves) call outside
-                simp [expressionAt, here, stage, moves, start, first])
-          simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, start, ↓reduceIte]
+                simp [expressionAt, here, stage, moves, start, first, guard])
+          simp only [sourceRowOf, sourceRowWith, plain, fn, here, stage, moves, if_neg start]
           simpa only [plain] using row
 
 end Rows
