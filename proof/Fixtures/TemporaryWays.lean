@@ -69,8 +69,8 @@ def idle : Owned := .agg false 0 (Parts.ofList [some (u 5), some (u 6)])
 `length` the header says that it is a length of selected entries. -/
 def startWith (length : Bool) : Cx :=
   let loc : HeaderLoc := { root := "op", steps := [], cover := true }
-  let saved : RefTarget := { cond := [], root := "op", ver := "op0", path := [], capture := .saved loc, choice := some "pick",
-    entriesLength := length }
+  let saved : RefTarget := { cond := [], root := "op", ver := "op0", path := [], capture := .saved loc, choice := some "pick" }
+  let saved := { saved with entriesLength := length }
   let st := ({} : Cx).applyAll [.lit "b" (branch 1 2) T.insn, .declare "op" "op" "b" "op0", .lit "other" (branch 3 4) T.insn,
       .lit "idle" idle T.insn, .lit "w" (u 9) u64]
   let st := st.addNode "pick" (.val .own) (T.ref u64)
