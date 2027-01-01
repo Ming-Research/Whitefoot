@@ -98,6 +98,9 @@ jobs:
           run('after-different', branch(whole, apart, apart), 1)
           run('other-field-differs', branch(whole, ['invariant other: p.x != r.x;'], []))
           run('either-field-differs', branch(whole, ['invariant other: p.left != r.left;'], [], PAIR, 'Pair'), 1)
+          computed = ['let equal = p == r;', 'invariant known: band(band(p.x >= 0_u64, r.x >= 0_u64), equal is True);']
+          run('computed', two(ONE, 'Marked', ['p.x == r.x'], computed))
+          run('computed-unknown', two(ONE, 'Marked', [], computed), 1)
           ROW = 'struct Row {\n  items: Array<u64, 2>;\n  n: u64;\n}\n\n'
           items = ['p.n == r.n', 'p.items[0_u64] == r.items[0_u64]', 'p.items[1_u64] == r.items[1_u64]']
           run('array-field', two(ROW, 'Row', items, whole))
