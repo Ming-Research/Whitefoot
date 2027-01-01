@@ -1616,6 +1616,30 @@ example {src : Source} (prm : RowParams) (f : SourceFn) (path : List SoloMember)
     SymCode.Ordered (withheldCode prm src f path w) :=
   MemberEntry.routedOrder prm src f path w
 
+open Kernel.DescribeProof.Formed
+
+/-- Different actions and measured clauses still give the same predecessor list. -/
+example {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option LocalInvariant)
+    (base : SPt) (label : String) (ps : List Passed)
+    (same : ∀ p, Passed.invariant p ∈ ps → (left p).isSome = (right p).isSome)
+    (p : SPt) (xs : List (Act σ)) (ys : List (Act τ)) :
+    let a := passChain f left base label (p, xs) ps 0 []
+    let b := passChain f right base label (p, ys) ps 0 []
+    a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 :=
+  SiteSteps.passDependencies f left right base label ps same p xs ys
+
+example {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns)
+    (positions : ∀ p, Passed.invariant p ∈ (entryWith fn).2 → ∃ t, (p, t) ∈ statementsOf fn) :
+    let a := entryChain (σ := siteStateSetting (R.source src))
+      ((siteStateParams (R.source src) (R.params src)).localInvariant fn) fn
+    let b := entryChain (σ := R.setting src) ((R.stateParams src).localInvariant fn) fn
+    a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 :=
+  SiteSteps.entryDependencies read sites listed positions
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
