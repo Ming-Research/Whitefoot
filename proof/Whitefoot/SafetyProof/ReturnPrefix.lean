@@ -328,10 +328,16 @@ theorem StillRunning.foreign {v w : Machine SourcePt} {ys : List (Machine Source
       source.concerns x source a b :=
     ⟨ra, mv.before, ForeignNames.joinsDone ra move turn mv.before, .refl _, ra,
       rfl, rfl, move, turn, rows⟩
-  have last : ForeignNames.Stepping (R.started src start received) env a s under (.strand s) v w :=
-    ⟨ra, look, by intro _ i hi; rw [mode] at hi; cases hi, keeps_until ra path live, reach,
-      found.trans look.symm, rfl, step, by intro h; cases h, places v w _ reach free step⟩
-  exact last.foreign (act := act) (name := name) pair (siteCode_startArgsAreValues (R.code src)) he (first.compared mem) names
+  have last : ForeignNames.Stepping (R.started src start received) env a s under (.strand s) v w := by
+    refine ⟨ra, look, ?_, keeps_until ra path live, reach, found.trans look.symm,
+      rfl, step, ?_, places v w _ reach free step⟩
+    · intro _ i hi
+      rw [mode] at hi
+      cases hi
+    · intro h
+      cases h
+  exact last.foreign (act := act) (name := name) pair
+    (siteCode_startArgsAreValues (R.code src)) he (first.compared mem) names
 
 #print axioms StillRunning.foreign
 
