@@ -50,7 +50,7 @@ def loop_ (what sig : String) (clauses body : List String) (refused : List Strin
   at_ "an element as the lower end" range [two, "ensures " ++ over "0_u64..1_u64" "r^[i]..r^.len" "j <= 1_u64"],
   at_ "an element below another range's length" besideQ
     ["requires q^.len <= r^.len", "requires " ++ over "0_u64..q^.len" "q^[i]..r^[i]"],
-  at_ "the element after the first variable's" range ["requires r^.len == 3_u64", "ensures " ++ over "0_u64..2_u64" "i..r^[i + 1_u64]"],
+  at_ "the last element of the range" range ["requires r^.len == 3_u64", "ensures " ++ over "1_u64..3_u64" "i..r^[i]"],
   body_ "a field of an element" ofPairs [two, "requires " ++ over "0_u64..1_u64" "i..r^[i].left"] plainly (decls := pairDecl),
   at_ "an element of an element" ofArrays [two, "requires " ++ over "0_u64..1_u64" "i..r^[i][2_u64]"],
   at_ "the length of an element" ofArrays [two, "ensures " ++ over "0_u64..1_u64" "i..r^[i].len"]]
@@ -76,13 +76,11 @@ def part (to : Nat) : String := s!"let part = &r^[0_u64..{to}_u64];"
 
 /-! ## Not defined, or not so -/
 
-def nextElement : Term := .index r (.add (.name "i") (.lit 64 false 1))
-
 #eval report "a later endpoint that is refused" [
   at_ "an element within another range's length alone" besideQ ["requires " ++ over "0_u64..q^.len" "i..r^[i]"]
     ["state " ++ undefined 1 element],
-  at_ "the element after the last" range [two, "ensures " ++ over "0_u64..2_u64" "i..r^[i + 1_u64]"]
-    ["state " ++ undefined 1 nextElement],
+  at_ "the element after the last" range [two, "ensures " ++ over "1_u64..3_u64" "i..r^[i]"]
+    ["state " ++ undefined 1 element],
   -- `r` has an element there and the range taken of it has none.
   loop_ "an element past a range of the range" range [two] (around [part 1] (over "0_u64..2_u64" "i..part^[i]"))
     ["header " ++ undefined 1 (.index (.deref (.name "part")) (.name "i"))],
