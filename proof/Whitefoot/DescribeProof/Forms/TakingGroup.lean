@@ -215,8 +215,8 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
   have names := premises.contexts.names.source
   have plain := machine_plain premises.static
       (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
-  have standing : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
-    ⟨_, h.traced, .inl rfl⟩
+  have standing : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
+    h.walked.stands
   have prod : prodAt fn.body f.point.pos = some s0.stmt.prod := by simp [prodAt, h.stands]
   have apart : ∀ {k : String}, s0.stmt.prod = k → k ≠ "atomic_stmt" →
       prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun is ne atomic =>
@@ -307,8 +307,8 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
               (Went R src m prior s f st0 inputs strand.reach
                 (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
               (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
-            rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with source | blocked
-            · exact h.first_takes premises plain others expressions writes placeReads placeForms described source first
+            rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨ordinary, source⟩ | blocked
+            · exact h.first_takes ordinary premises plain others expressions writes placeReads placeForms described source first
                 listed moved kinds
             · exact blocked _ _
           refine .inr (.inl (.of_slotless h.own ?_ does fun e edge_ noCall => ?_))
@@ -343,7 +343,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
       · rw [one] at taken
         obtain ⟨_, returns, passed⟩ := taking_one taken
         refine .inr (.inl (finish (fun k => returns (read.kind.trans k)) (by rw [← is]; exact passed) (.inl one) ?_))
-        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with source | blocked
+        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, source⟩ | blocked
         · exact h.resumed_takes premises H.covered free so plain others expressions writes source one group
         · exact blocked _ _
       · exact .inr (.inl (finish (by rw [loops]; decide) (unpropagated (by rw [loops]; decide)) (.inr (.inl two))
@@ -351,7 +351,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
       · have ret : s0.stmt.prod ≠ "return_stmt" ∧ s0.stmt.prod ≠ "let_stmt" := by
           rcases kind with kind | kind <;> rw [kind] <;> decide
         refine .inr (.inl (finish ret.1 (unpropagated ret.2) (.inr (.inr (.inl three))) ?_))
-        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with source | blocked
+        rcases h.source_or_blocked (by unfold runLeavePhase; omega) jumps with ⟨_, source⟩ | blocked
         · rcases kind with kind | kind
           · exact h.results_released premises expressions writes source three kind
           · exact h.loop_updates premises H.covered plain expressions writes source three kind

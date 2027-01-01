@@ -1,4 +1,6 @@
 import Fixtures.HiddenSlots
+import Whitefoot.RowActsStatements.Forms
+import Fixtures.SelectedReferences
 
 /-!
 # A step of a strand and the edge it takes
@@ -22,6 +24,68 @@ decided in `ArrivalMoments.lean`, whose setting reads the trace.
 namespace EdgesTaken
 
 open Kernel Fixture DeclaredPlaces
+
+/-! ## The last step of main -/
+
+/-- What the machine and the outgoing edges say after one row. -/
+structure MainStep where
+  calls : Bool
+  returns : Bool
+  ended : Bool
+  samePoint : Bool
+  ready : Bool
+  exits : Bool
+  continues : Bool
+  deriving BEq, Repr
+
+/-- Check the frame and step conditions of `GroupTakesEdges.goes` directly.
+This checks the machine and the outgoing edges only. It does not instantiate
+all the premises on the reading of a source. -/
+def mainStep (text : String) (skip : Nat) (group : RowGroup) : Option MainStep := do
+  let tree ← treeOf text
+  let src := readSource tree
+  let prm := DeclaredPlaces.params
+  let sp := declaredParams tree none
+  let code := siteCodeOf { source := src, params := prm }
+  let m ← (List.range skip).foldlM (fun m _ => stepBy code {} m []) (Machine.start code)
+  let (s, f) ← (readyOf m).head?
+  guard (s.isEmpty && decide (pointGroup prm sp src f.point = group))
+  let sym := symOf tree none prm
+  let calls := sym.table.any fun p => match p.2 with
+    | .continuation from_ _ _ _ => from_ == SPt.of f.point
+    | _ => false
+  let st ← m.strand? s
+  let .ok _ _ ctl := execRow st.reach (Code.rowAt code f.point f.act) m.store [] | none
+  let m1 ← stepBy code {} m s
+  let st1 ← m1.strand? s
+  let g ← st1.goesOn
+  guard (m1.members.isEmpty && g.act == f.act)
+  let fn ← src.fn? f.point.fn
+  let edges := symEdgesOf prm sp src fn f.point
+  return {
+    calls := calls
+    returns := (ctl matches .ret _)
+    ended := m1.ended.isSome
+    samePoint := g.point == f.point
+    ready := !(readyOf m1).isEmpty
+    exits := edges.any (·.exit.isSome)
+    continues := edges.any fun e => e.dst == g.point && e.call.isNone && e.exit.isNone }
+
+def lastStep : MainStep :=
+  { calls := false, returns := true, ended := true, samePoint := true, ready := false, exits := true, continues := false }
+
+-- A direct return of exit_status passes a declared call, so goes excludes it.
+#guard mainStep (program "" []) 0 .returning == some { lastStep with calls := true }
+-- Bind the status first. The return now passes no call, yet goesOn still
+-- reads its frame and no edge meets the destination and exit tests of EdgeTakenBy.
+def boundStatus : String :=
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+  "  let done = std::process::exit_status(code: 0_u8);\n  return done;\n}\n"
+
+#guard mainStep boundStatus 1 .returning == some lastStep
+-- In the same activation an ordinary binding really does go to another row.
+#guard mainStep (program "" ["  let n = 0_u64;"]) 0 .plain == some {
+  calls := false, returns := false, ended := false, samePoint := false, ready := true, exits := false, continues := true }
 
 section Check
 
@@ -101,8 +165,10 @@ def step {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceS
     versions := versionsFollow σ after w b1
     slots := slotsAgree σ after w b1 g.act slots }
 
-/-- The steps strand `s` makes in a run from the points `at_` asks for. A step
-of another strand changes no count of this one's. -/
+/-- The steps strand `s` makes in a run from the points `at_` asks for, each
+where it executes the point's row or passes its guard: a strand that waits
+there for the calls it started makes one more. A step of another strand changes
+no count of this one's. -/
 def steps {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceStateParams σ) (F : FactsSpec σ)
     (s : StrandId) (at_ : SourcePt → Bool) (acts : List (Act σ) → List (Act σ)) (store : ActId → Store → Store)
     (run : List FactsCarry) : List (Option Step) :=
@@ -111,7 +177,7 @@ def steps {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : Source
     | k :: k' :: rest =>
       match k.prev.strand? s, k'.prev.strand? s with
       | some st, some st' =>
-        if st.steps != st'.steps && st.pending.isEmpty && st'.goesOn.isSome &&
+        if st.steps != st'.steps && !(st.mode matches .joining ..) && st.pending.isEmpty && st'.goesOn.isSome &&
             (st.frames.head?.any fun f => at_ f.point) then
           some (step code prm sp F s acts store k (k' :: rest))
         else none
@@ -216,6 +282,91 @@ def returned : Step :=
 #guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (store := other (hiddenName "ret0" [1])) ==
   [some { returned with slots := false }]
 
+/-- The acts without those that consume a root. -/
+def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ _ .consumed _ => false
+    | _ => true
+
+/-- Fails the build with what was found, where the steps are not those
+expected. -/
+def expect (what : String) (found want : List (Option Step)) : IO Unit :=
+  unless found == want do throw (IO.userError s!"{what}: found {reprStr found}")
+
+-- Without the act that consumes `s` the state keeps an owner that is gone.
+#eval expect "a missing release" (stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (acts := unconsumed))
+  [some { returned with state := false, versions := false }]
+
+def both : Step := { returned with full := [hiddenName "ret0" [1], hiddenName "ret1" [1]] }
+
+#eval expect "two values" (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0) [some both]
+#eval expect "another second value"
+  (stepsOf (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 0 (store := other (hiddenName "ret1" [1])))
+  [some { both with slots := false }]
+
+/-! ## A return that joins, and one out of an atomic block -/
+
+def idleDecl : String := "fn idle() -> result: unit pure waits {\n  return unit;\n}\n\n"
+
+/-- `go` starts a call as a whole statement and returns. -/
+def joined : String := SelectedReferences.waiting
+  (idleDecl ++ "fn go(n: u64) -> made: u64 pure waits {\n  spawn idle();\n  return n;\n}\n\n") ["  let x = go(n: 7_u64);"]
+
+/-- `go` does so, and returns out of an atomic block. -/
+def leftJoining : String := SelectedReferences.waiting
+  (idleDecl ++ "fn go(cell: Shared<u64>, n: u64) -> made: u64 pure waits {\n  spawn idle();\n" ++
+    "  atomic value = &cell {\n    return n;\n  }\n  return 1_u64;\n}\n\n")
+  ["  let cell = shared_new::<u64>(value: 3_u64);", "  let handle = shared_share::<u64>(shared: &cell);",
+   "  let x = go(cell: move handle, n: 7_u64);"]
+
+def leftParams : RowParams := LeavingAtomic.withVariants [("go", "cell"), ("main", binderName "cell" [0])]
+
+/-- A step between two phases of the return at `pos`, whose value is in its
+slot. -/
+def ending (pos : SPos) (phase next : Nat) (owed : Nat := 0) : Step :=
+  { returned with from_ := (pos, phase), to_ := (pos, next), full := [hiddenName "ret0" pos], owed }
+
+#guard stepsOf DeclaredPlaces.params joined "go" [1] 0 != [some (ending [1] 0 9)]
+#eval expect "a return before joining" (stepsOf DeclaredPlaces.params joined "go" [1] 0) [some (ending [1] 0 14)]
+#eval expect "another value where the calls are joined"
+  (stepsOf DeclaredPlaces.params joined "go" [1] 0 (store := other (hiddenName "ret0" [1])))
+  [some { ending [1] 0 14 with slots := false }]
+#eval expect "the join after saving the result" (stepsOf DeclaredPlaces.params joined "go" [1] 14)
+  [some (ending [1] 14 9)]
+#eval expect "another saved value after the join"
+  (stepsOf DeclaredPlaces.params joined "go" [1] 14 (store := other (hiddenName "ret0" [1])))
+  [some { ending [1] 14 9 with slots := false }]
+#eval expect "a return to its completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 0) [some (ending [1, 0, 0] 0 12)]
+#eval expect "a return past its completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 13)
+  [some (ending [1, 0, 0] 13 14)]
+#eval expect "a join past a completion" (stepsOf leftParams leftJoining "go" [1, 0, 0] 14) [some (ending [1, 0, 0] 14 9)]
+#eval expect "a release past a join" (stepsOf leftParams leftJoining "go" [1, 0, 0] 9)
+  [some (ending [1, 0, 0] 9 4 (owed := 1))]
+#eval expect "another value past a completion"
+  (stepsOf leftParams leftJoining "go" [1, 0, 0] 14 (store := other (hiddenName "ret0" [1, 0, 0])))
+  [some { ending [1, 0, 0] 14 9 with slots := false }]
+
+/-! ## Both ways of a propagation -/
+
+/-- `go` propagates the outcome a call gives, itself or by a binding, a
+failure first and then a success. -/
+def propagating (operand : String) : String := program (sumDecl ++ "fn checked(n: u64) -> made: Sum pure {\n" ++
+    "  if n == 0_u64 {\n    let o = Overflow();\n    return Err(error: o);\n  }\n  return Ok(value: n);\n}\n\n" ++
+    "fn go(n: u64) -> made: Sum pure {\n  let b = 7_u64;\n  let given = checked(n: n);\n" ++
+    s!"  let x = propagate {operand};\n" ++ "  return Ok(value: x);\n}\n\n")
+  ["  let failed = go(n: 0_u64);", "  let passed = go(n: 4_u64);"]
+
+def failing (phase : Nat) : Step := ending [2] phase 4 (owed := 1)
+def passing (phase : Nat) : Step := { returned with from_ := ([2], phase), to_ := ([3], 0), full := [], owed := 0 }
+
+def ofCall : String := propagating "checked(n: n)"
+
+#eval expect "a propagated binding" (stepsOf (releasing ["b"]) (propagating "given") "go" [2] 0)
+  [some (failing 0), some (passing 0)]
+#eval expect "a propagated call" (stepsOf (releasing ["b"]) ofCall "go" [2] 1) [some (failing 1), some (passing 1)]
+#eval expect "another payload" (stepsOf (releasing ["b"]) ofCall "go" [2] 1 (store := other (binderName "x" [2])))
+  [some (failing 1), some { passing 1 with state := false, versions := false }]
+
 /-! ## A scope's exit with a release -/
 
 /-- A block whose end releases the binding it made. -/
@@ -238,12 +389,6 @@ def apart : String := program purseDecl ["  let t = Token(number: 6_u64, mark: 4
   "  let Token(number: n, mark: m) = move t;", "  let x = n;"]
 
 def parted : Step := { assigned with from_ := ([1], 0) }
-
-/-- The acts without those that consume a place. -/
-def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
-  acts.filter fun
-    | .write _ _ .consumed _ => false
-    | _ => true
 
 -- The row consumes the binding and writes one for each field.
 #guard stepsOf DeclaredPlaces.params apart "main" [1] 0 == [some parted]
@@ -323,6 +468,47 @@ def listed (from_ to_ : Nat) (full : List String) : Step :=
   [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
 #guard stepsOf handling gaveUp "give_up" [3] 22 (acts := unmade) ==
   [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
+
+/-! ## The types of whole values kept between rows -/
+
+/-- For each occupied whole slot compare the content of its canonical name
+with the slot, then check that content at the node's type and at a wrong
+type. A missing node, type or content fails the comparison with the list
+of expected slots. A packed result's components have a different test. -/
+def slotTypes (prm : RowParams) (text fn : String) (pos : SPos) (phase : Nat) :
+    List (String × Bool × Bool × Bool) :=
+  (treeOf text).toList.flatMap fun tree =>
+    let σ := sourceStateSettingOf (typeDeclsOf tree)
+    let code : SourceCode := { source := readSource tree, params := prm }
+    let F : FactsSpec σ :=
+      { src := code.source, sym := symOf tree none prm, derives := srcDerives, hist := fun _ => ()
+        referent := referentBinding }
+    (RowActsInstances.Destructuring.carried code F).flatMap fun k =>
+      match readyAt F [] k with
+      | none => []
+      | some (_, f, a, v) =>
+        if f.point != { fn, pos, phase } then [] else
+        (stateAt F.sym F.derives (SPt.of f.point)).toList.flatMap fun st =>
+          let slots := hiddenSlots prm (declaredParams tree none) F.src F.sym (Code.rowAt code f.point f.act) f.point f.act
+          slots.filterMap fun (slot, x, part) => do
+            guard part.isNone
+            let h ← a.store.get? (Place.binding f.act slot)
+            let y := st.canon x
+            let value ← contentIn (evalAll σ v st) y
+            let ty ← st.tyOf y
+            return (slot, sameHeld (some h) (some value), typedHeld σ value ty,
+              typedHeld σ value (Whitefoot.Ty.int .u8))
+
+def checkedSlot (name : String) : String × Bool × Bool × Bool := (name, true, true, false)
+
+-- The two calls leave an Err and an Ok in the same slot.
+#guard slotTypes (releasing ["b"]) ofCall "go" [2] 1 ==
+  List.replicate 2 (checkedSlot (hiddenName "result" [2]))
+-- The first element keeps its type while the next row makes a handle.
+#guard slotTypes handling gaveUp "give_up" [3] 22 == [checkedSlot "#list0"]
+#guard slotTypes handling gaveUp "give_up" [3] 17 == [checkedSlot "#list0", checkedSlot "#list1"]
+-- Neither part of a packed pair is a whole value at the pair's type.
+#guard slotTypes (releasing ["s"]) HiddenSlots.listed "read_purse" [1] 4 == []
 
 /-! ## A match that takes its value, and a loop gone round -/
 

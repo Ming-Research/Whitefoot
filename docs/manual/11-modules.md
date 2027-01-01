@@ -328,6 +328,252 @@ package lib = "./lib";
 pkg::client: [lib];
 ```
 
+## 依赖的标准库模块要存在
+
+模块图用 `std` 指到标准库里的模块。
+
+能过：
+
+```whitefoot part=modules.wfg
+pkg: [std::process];
+
+entry main = pkg::main;
+```
+
+```whitefoot part=main.wf
+fn main() -> result: u64 pure {
+  return 0_u64;
+}
+```
+
+```whitefoot part=module.wfm
+public fn main() -> result: u64 pure doc "Returns zero.";
+```
+
+被拒：写了一个不存在的标准库模块。
+
+```whitefoot part=modules.wfg over=previous reject MOD-10
+pkg: [std::nope];
+
+entry main = pkg::main;
+```
+
+## 公开的签名只能用调用者看得见的类型
+
+签名引用自己的结构体时，类型也要向调用者公开。
+
+能过：
+
+```whitefoot part=modules.wfg
+pkg::data: [];
+pkg: [pkg::data, std::process];
+
+entry main = pkg::main;
+```
+
+```whitefoot part=data/leak.wf
+fn leak(value: Secret) -> result: i32 pure {
+  return value.value;
+}
+```
+
+```whitefoot part=data/module.wfm
+public struct Secret {
+  value: i32;
+}
+
+public fn leak(value: Secret) -> result: i32 pure doc "Reads the secret's value.";
+```
+
+```whitefoot part=main.wf
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
+```
+
+```whitefoot part=module.wfm
+alias ExitStatus = std::process::ExitStatus;
+
+public fn main() -> status: ExitStatus pure doc "Runs the program.";
+```
+
+被拒：去掉了类型的 `public`。
+
+```whitefoot part=data/module.wfm over=previous reject MOD-14
+struct Secret {
+  value: i32;
+}
+
+public fn leak(value: Secret) -> result: i32 pure doc "Reads the secret's value.";
+```
+
+## 依赖别的包要写已绑定的名字
+
+模块的依赖表用包绑定中写的名字。
+
+能过：
+
+```whitefoot part=modules.wfg
+pkg: [];
+```
+
+```whitefoot part=module.wfm
+public fn answer() -> result: u64 pure doc "Returns zero.";
+```
+
+```whitefoot part=answer.wf
+fn answer() -> result: u64 pure {
+  return 0_u64;
+}
+```
+
+被拒：依赖了图里没有绑定的包。
+
+```whitefoot part=modules.wfg over=previous reject MOD-16
+pkg: [codec];
+```
+
+## 同一模块的函数不能占用子模块的名字
+
+给同一层次下的子模块和本模块的函数各起一个名字。
+
+能过：
+
+```whitefoot part=modules.wfg
+pkg::util: [];
+pkg: [pkg::util, std::process];
+
+entry main = pkg::main;
+```
+
+```whitefoot part=main.wf
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn initialize() -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
+```
+
+```whitefoot part=module.wfm
+alias ExitStatus = std::process::ExitStatus;
+
+public fn main() -> status: ExitStatus pure doc "Runs the program.";
+```
+
+```whitefoot part=util/module.wfm
+
+```
+
+被拒：函数名正好和子模块名相同。
+
+```whitefoot part=main.wf over=previous reject MOD-3
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn util() -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
+```
+
+## 泛型类型间转发的实参组合有上限
+
+每层都把一个类型组合扩成许多个，最终到达同一声明的不同参数列表可能超过上限。
+
+能过：
+
+```whitefoot part=modules.wfg
+pkg::m3: [];
+pkg::m2: [pkg::m3];
+pkg::m1: [pkg::m2];
+pkg::m0: [pkg::m1];
+pkg: [pkg::m0, std::process];
+
+entry main = pkg::main;
+```
+
+```whitefoot part=m0/module.wfm
+public struct Link<T: drop> {
+  public one: Option<Box<pkg::m1::Link<Array<T, 1>>>>;
+  public two: Option<Box<pkg::m1::Link<Array<T, 2>>>>;
+  public three: Option<Box<pkg::m1::Link<Array<T, 3>>>>;
+  public four: Option<Box<pkg::m1::Link<Array<T, 4>>>>;
+  public five: Option<Box<pkg::m1::Link<Array<T, 5>>>>;
+  public six: Option<Box<pkg::m1::Link<Array<T, 6>>>>;
+  public seven: Option<Box<pkg::m1::Link<Array<T, 7>>>>;
+}
+```
+
+```whitefoot part=m1/module.wfm
+public struct Link<T: drop> {
+  public one: Option<Box<pkg::m2::Link<Array<T, 1>>>>;
+  public two: Option<Box<pkg::m2::Link<Array<T, 2>>>>;
+  public three: Option<Box<pkg::m2::Link<Array<T, 3>>>>;
+  public four: Option<Box<pkg::m2::Link<Array<T, 4>>>>;
+  public five: Option<Box<pkg::m2::Link<Array<T, 5>>>>;
+  public six: Option<Box<pkg::m2::Link<Array<T, 6>>>>;
+  public seven: Option<Box<pkg::m2::Link<Array<T, 7>>>>;
+}
+```
+
+```whitefoot part=m2/module.wfm
+public struct Link<T: drop> {
+  public one: Option<Box<pkg::m3::Link<Array<T, 1>>>>;
+  public two: Option<Box<pkg::m3::Link<Array<T, 2>>>>;
+  public three: Option<Box<pkg::m3::Link<Array<T, 3>>>>;
+  public four: Option<Box<pkg::m3::Link<Array<T, 4>>>>;
+  public five: Option<Box<pkg::m3::Link<Array<T, 5>>>>;
+  public six: Option<Box<pkg::m3::Link<Array<T, 6>>>>;
+}
+```
+
+```whitefoot part=m3/module.wfm
+public struct Link<T: drop> {
+  public item: T;
+}
+```
+
+```whitefoot part=main.wf
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn main() -> status: ExitStatus pure {
+  doc "Each module's Link names the next module's at seven types.";
+  return exit_status(code: 0_u8);
+}
+```
+
+```whitefoot part=module.wfm
+alias ExitStatus = std::process::ExitStatus;
+
+public fn main() -> status: ExitStatus pure doc "Runs the program.";
+```
+
+被拒：第三层也保留七种转发，从第一层到最后一层一共到达 343 种参数列表，超过 336 的上限。
+
+```whitefoot part=m2/module.wfm over=previous reject FN-12
+public struct Link<T: drop> {
+  public one: Option<Box<pkg::m3::Link<Array<T, 1>>>>;
+  public two: Option<Box<pkg::m3::Link<Array<T, 2>>>>;
+  public three: Option<Box<pkg::m3::Link<Array<T, 3>>>>;
+  public four: Option<Box<pkg::m3::Link<Array<T, 4>>>>;
+  public five: Option<Box<pkg::m3::Link<Array<T, 5>>>>;
+  public six: Option<Box<pkg::m3::Link<Array<T, 6>>>>;
+  public seven: Option<Box<pkg::m3::Link<Array<T, 7>>>>;
+}
+```
+
 ## 接受了也要看
 
 - 静默（单独能过）：接口里声明了、还没写实现的函数，不影响这个模块单独检查，也不影响别的模块用它；报错要等到拼成程序时才来，所以只检查模块的时候看不出这个缺口。

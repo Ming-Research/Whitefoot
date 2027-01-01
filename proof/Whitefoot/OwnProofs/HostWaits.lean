@@ -229,7 +229,7 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
     exact ⟨G, shared⟩
   · obtain ⟨younger, eq⟩ := suf
-    obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [dest] f low younger above g
+    obtain ⟨_, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [dest] f low younger above g
       rest eq.symm p hp
     have typed := (Bool.and_eq_true_iff.mp position).1
     have whole := suffix_root reach mem (gs := g :: rest)

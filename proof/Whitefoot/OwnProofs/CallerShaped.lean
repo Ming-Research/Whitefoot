@@ -52,7 +52,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- The control of a row, but for a host call, writes a binding of the entry's
 caller only as a return to a place in it. -/
-theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_caller (reach : R.Reached m) (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
@@ -98,12 +98,12 @@ theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers 
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | close handle dest n =>
-    obtain ⟨y, place, _⟩ := S.rf.closes _ _ _ rfl
+    obtain ⟨y, place⟩ := S.closes _ _ _ rfl
     exact close_ctl_same hss S.hred (.other fun root => away y (by rw [← root, place]; rfl))
   | create kind w v dest n =>
     exact create_ctl_same hss (by cases kind <;> intro same <;> cases same) S.hred
       (.other (off dest List.mem_cons_self rfl))
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 end Controls
 
@@ -227,17 +227,6 @@ theorem joining_outer (reach : R.Reached m) {s : StrandId} {st : Strand P} {m₂
     · exact here ((shape.2.2 y hy).done done)
 
 /-! ## The shape of the caller's storage -/
-
-/-- No frame of a strand runs the caller's activation, so a stack gives a
-binding of it the type the caller gave. -/
-theorem caller_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands) {gs : List (Frame P)}
-    (sub : ∀ k ∈ gs, k ∈ st.frames) (lent : CallerAct R ([], 0)) (s : Store) (x : String) :
-    R.rootTy gs s (callerRoot x) = R.nodeOf.callerTy (callerRoot x) := by
-  have none_ : gs.find? (·.act == ([], 0)) = none := by
-    rw [List.find?_eq_none]
-    intro k hk same
-    exact StackOrder.callerAct_apart reach mem (sub k hk) (by rw [beq_iff_eq.mp same]; exact lent)
-  simp only [SeqRun.rootTy, stackRootTy, none_]
 
 omit [Code C P] [DecidableEq Ty] in
 theorem callerKept_nil (s : Store) {root : Prop} (holes : List Place) (started : ¬ root) :
@@ -365,7 +354,7 @@ theorem row_caller (reach : R.Reached m) (run : R.AgreedRun m)
 theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R m)
     (from_ : R.StepFrom m s st m') (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
-    (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (host : ∀ name args waits d ws n, ctl = .host name args waits d ws n → CallerFit R m₂) : CallerFit R m₂ := by
@@ -537,7 +526,8 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
         rw [List.getLast?_cons_cons]
         exact last
       · have lent := StackOrder.callerAct_of_typed reach typed
-        refine return_root reach run from_ running stack res S hss
+        obtain ⟨_, _, _, _, rf⟩ := row_facts reach running res
+        refine return_root reach run from_ running stack res ⟨S, rf⟩ hss
           (outer_binding reach S.hmem here (.inr ⟨_, x, rfl, lent⟩)) (fun _ h => nomatch h) ?_ ?_
         · rw [caller_type reach S.hmem (gs := g :: rest) (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ hk) lent]
           exact typed
@@ -558,7 +548,7 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
     · rw [strand_eq_of_id reach hy S.hmem same, stack, Strand.awaited_run S.hmode]
       exact stays (fun _ h => nomatch h) rfl
     · exact callerKept_same (others y hy same) (old y hy)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 end Rows
 
@@ -621,10 +611,8 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+          have S : Hold.RowRan R m st f callers store ctl M1 :=
+            row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c
           have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after, goes⟩
           refine control_kept reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl
@@ -653,36 +641,6 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
         rw [frames]
         exact callerKept_head (f := g) (f' := { g with point := next }) rfl own
     · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after, goes⟩ hp ⟨_, _, _, _, _, hmode⟩
-
-/-- The caller's storage at the start holds the values the caller gave it,
-each of its type. -/
-theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) := by
-  intro y hy
-  rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
-  refine ⟨fun k last => ?_, fun _ _ x t typed => ?_, fun _ => List.cons_ne_nil _ _⟩
-  · obtain rfl := Option.some.inj last
-    rfl
-  · have real := StartState.realized reach.1
-    have given : R.nodeOf.caller x = some t := by simpa [NodeMap.callerTy, callerRoot] using typed
-    obtain ⟨v, held⟩ := real.typed x t given
-    obtain ⟨t', given', fits⟩ := real.caller x v held
-    obtain rfl := Option.some.inj (given.symm.trans given')
-    have get : (Machine.start R.code : Machine P).store.get? ⟨callerRoot x, []⟩ = some (.owned v) :=
-      Machine.start_root?_of_holds (.caller held)
-    have none_ : exemptUnder ⟨callerRoot x, []⟩ [] = [] := rfl
-    show holdsFitExcept R.tc _ t ⟨callerRoot x, []⟩ [] = true
-    unfold holdsFitExcept
-    simp only [none_, get, show ([] : List Path).contains [] = false from rfl, Bool.false_or]
-    exact fits
-
-/-- At every machine of an agreed run each binding of the entry's caller
-holds a value of its type, every part filled but the places the root
-context's frames write on their return and the one the outcome of its host
-call goes to. -/
-theorem callerFit (reach : R.Reached m) (run : R.AgreedRun m) : CallerFit R m := by
-  cases run with
-  | start _ _ => exact start_kept reach
-  | step _ _ _ _ _ fits => exact fits.2
 
 /-- The activation of the entry's caller exists at every machine of an agreed
 run: the root context keeps a frame, and no other strand runs its origin. -/

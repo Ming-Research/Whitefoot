@@ -196,15 +196,12 @@ theorem step_frames (reach : R.ReachedWith K m)
         have run : R.Running m s x f :=
           ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm room⟩, hend, found, owes, mode, callers, stack⟩
         simp only [stack, res] at raw
-        obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-        rw [res] at hz
-        obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-        simp only [stepActs, Bool.and_eq_true] at acts
+        have admitted := admitted_control reach.1 run res
         have within : ∀ {gs : List (Frame P)}, Within gs (f :: callers) → ∀ g ∈ gs, Had m g.act :=
           fun inside => Within.had (st := x) (by rw [stack]; exact inside) hx
         rcases control_frames (m := m.afterRow x.id store es)
             (st := { x with steps := x.steps + 1, frames := f :: callers })
-            (fun _ _ _ is => noTail run goes (by rw [← is]; exact res)) (controlMatches_realizable acts.2) rfl owes
+            (fun _ _ _ is => noTail run goes (by rw [← is]; exact res)) admitted rfl owes
             mode goes raw y mem with old | inside | ⟨g, rest, eq, run', none_, goes', new, inside⟩
         · rw [Machine.afterRow_strands] at old
           exact .inl fun g hg => ⟨y, old, g, hg, rfl⟩
@@ -222,7 +219,8 @@ activation it begins, and a start values. -/
 theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
     (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
     StackOrder.Passed m.counts f.origin ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  rcases running_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  case inr => exact StackOrder.Passed.library (library.control res)
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

@@ -22,12 +22,6 @@
 //! kept complete rather than counted: a count is a second record of the same
 //! thing and drifts, and this one already had.
 //!
-//! - `no operand in position {index} for this row` in
-//!   `check::expressions::calls` needs more operands than the selected row
-//!   takes; [OP-7] rejects the arity first.
-//! - [EFF-1]'s non-parameter-root reason and its repair need an effect root
-//!   that resolves to a value and is not a parameter; the resolver rejects
-//!   every such root as an unresolved `EffectRoot` use first.
 //! - The two subscript-operand sentences of `check::expressions::flat_storage`
 //!   -- "a written move, which consumes rather than indexes" and "an atom that
 //!   is not a place", both under the expectation "a place, which a subscript
@@ -35,10 +29,6 @@
 //!   `len_of(...)`, whose operand was an ordinary atom. v0.60 reads a measure
 //!   as the `psuffix` `P.len` [OP-15, MSR-1], and [GRAM-5] writes a subscript
 //!   only below a `place`, so no source presents either operand shape.
-//! - "an array, buffer, or slice place", the same module's scalar-base
-//!   sentence, retires with the same former for the same reason: a measure
-//!   member read on an unmeasured place is [MSR-1]'s own [TYPE-5] rejection
-//!   carrying the measured types, not this one.
 //!
 //! Two bullets this list used to carry are gone with their sentences rather
 //! than with their reachability: `check::expressions::region_spelling` and
@@ -691,13 +681,16 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  expected: a type in the Option type-argument position\n  found: a const argument in the Option type-argument position\n",
         ],
     },
-    // Retired with the measure-former call spelling. v0.59 read a measure by
-    // calling `len_of(P)`, and these three probes pinned that call's own
-    // operand sentences (`indexed-operand-is-a-move`,
-    // `indexed-operand-is-not-a-place`, `indexed-place-is-a-scalar`). v0.60
-    // reads a measure as the `psuffix` `P.len` [OP-15, MSR-1], so no source
-    // reaches those sentences; they join the unreachable list above. The
-    // measure place's own defects are pinned by the [OP-4] and [REL-3] probes.
+    Probe {
+        name: "indexed-place-is-a-scalar.wf",
+        source: br#"fn main() -> result: u8 pure {
+  let scalar = 0_u8;
+  return scalar[0_u64];
+}
+"#,
+        rule: "TYPE-5",
+        sentences: &["\n  expected: an array, buffer, or slice place\n  found: u8\n"],
+    },
     // Retired with the view kinds it named. `Slice<T>`, arenas and providers
     // are not types in v0.60, and [GRAM-3]'s `type` has no reference
     // production, so no written source reaches [TYPE-8] at all: the rule is
@@ -1701,17 +1694,30 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Every probe that fails is reported.
 #[test]
 fn every_diagnostic_sentence_is_pinned_by_a_probe() {
-    let failures = PROBES.iter().filter_map(|probe| checked(probe).err()).collect::<Vec<_>>();
-    assert!(failures.is_empty(), "{} probes fail:\n{}", failures.len(), failures.join("\n\n"));
+    let failures = PROBES
+        .iter()
+        .filter_map(|probe| checked(probe).err())
+        .collect::<Vec<_>>();
+    assert!(
+        failures.is_empty(),
+        "{} probes fail:\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
 }
 
 fn checked(probe: &Probe) -> Result<(), String> {
     let name = probe.name;
-    let Err(failure) = compile(&[SourceInput::new(name, probe.source)], CompilerLimits::default()) else {
+    let Err(failure) = compile(
+        &[SourceInput::new(name, probe.source)],
+        CompilerLimits::default(),
+    ) else {
         return Err(format!("{name}: accepted"));
     };
     if failure.kind() != CompilationFailureKind::Source {
-        return Err(format!("{name}: a probe rejects source, and never stops on compiler capability: {failure}"));
+        return Err(format!(
+            "{name}: a probe rejects source, and never stops on compiler capability: {failure}"
+        ));
     }
     if failure.rule_id() != Some(probe.rule) {
         return Err(format!("{name}: expected {}: {failure}", probe.rule));
@@ -1720,7 +1726,11 @@ fn checked(probe: &Probe) -> Result<(), String> {
     // field is one `\n  label: value` line; the closing newline lets a
     // probe pin a last field as a complete line too.
     let rendered = format!("{failure}\n");
-    match probe.sentences.iter().find(|sentence| !rendered.contains(**sentence)) {
+    match probe
+        .sentences
+        .iter()
+        .find(|sentence| !rendered.contains(**sentence))
+    {
         Some(sentence) => Err(format!(
             "{name}: the rendered rejection no longer carries this sentence.\nwanted: {sentence}\ngot:    {rendered}"
         )),

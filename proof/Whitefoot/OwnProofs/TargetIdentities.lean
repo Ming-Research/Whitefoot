@@ -183,7 +183,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | decide | test | storeRef | branch | join => exact ha
+  | read | prepareRef | decide | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p
   | formEntries x p _ _ =>
@@ -674,6 +674,8 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
     simp only [hvy, hn, Option.isSome_none, Bool.false_or, he, hts] at hr
     rcases Bool.or_eq_true_iff.mp hr with frozen | hr
     · exact Bool.or_eq_true_iff.mpr (.inl frozen)
+    by_cases inside : (held.intoFrozen && b.isRef x.name) = true
+    · exact Bool.or_eq_true_iff.mpr (.inl inside)
     obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
     obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
     obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
@@ -700,7 +702,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         exact hh
       obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
-      have located := (layouts x hx hv hm).1 ⟨v, by
+      have located := (layouts x hx hv hm).1 (by rw [he]; exact Bool.eq_false_iff.mpr inside) ⟨v, by
         simp only [holderLocated, he, hts]
         exact List.any_eq_true.mpr ⟨u, hu, sel⟩⟩
       simp only [holderLocated, he, hts] at located
@@ -757,13 +759,15 @@ theorem shares_stay {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val val' :
         simp only [Option.isSome_none, Bool.false_or, hts]
         rcases Bool.or_eq_true_iff.mp hr with frozen | hr
         · exact Bool.or_eq_true_iff.mpr (.inl frozen)
+        by_cases inside : (held.intoFrozen && b.isRef x.name) = true
+        · exact Bool.or_eq_true_iff.mpr (.inl inside)
         obtain ⟨qualified, hit⟩ := Bool.and_eq_true_iff.mp hr
         obtain ⟨l, hl, hw⟩ := List.any_eq_true.mp hit
         obtain ⟨hh, hb⟩ := Bool.and_eq_true_iff.mp hw
         refine Bool.or_eq_true_iff.mpr (.inr ?_)
         refine Bool.and_eq_true_iff.mpr ⟨qualified, List.any_eq_true.mpr ?_⟩
         by_cases hm : x.name ∈ rb
-        · have located := (layouts x hx hv hm).1 ⟨val, by
+        · have located := (layouts x hx hv hm).1 (by rw [he]; exact Bool.eq_false_iff.mpr inside) ⟨val, by
             simp only [holderLocated, he, hts]
             exact List.any_eq_true.mpr ⟨l, hl, hh⟩⟩
           simp only [holderLocated, he, hts] at located

@@ -1221,7 +1221,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
       all_goals first
         | exact hy
         | exact mem_write (mem_write hy)
-  | read | decide | test | branch | storeRef | join | atomicEnd =>
+  | read | prepareRef | decide | test | branch | storeRef | join | atomicEnd =>
     exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
   | atomicBegin x h g =>
     have live : (evStep c a (.atomicBegin x h g)).1.live = a.live := AState.bindStates_live _ _
@@ -1685,6 +1685,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
         revert hk
         cases targetConsumed c p <;> simp
     · exact absurd hk (noWrites_args c a args sa h)
+  | prepareRef _ => obtain rfl := List.mem_singleton.mp hsa; cases hk
   | read p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)
@@ -2600,9 +2601,7 @@ step, and its pending destination holds none. -/
 private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
     ownersLive d.store d.b d.f.act d.ctl.pendingDest d.ctl.releasedPlaces d.output = true := by
   -- The step's realization at the node.
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have real := realizes_at_node d.reached.1 d.running d.point
   have run := d.ran
   unfold Realized.result at run
   rw [run] at real
@@ -2754,9 +2753,7 @@ theorem dest_holds {C P : Type} [Code C P] (d : RowDone C P Ty) {q : Place}
     (hq : q ∈ d.ctl.pendingDest) :
     (∃ y, q = Place.binding d.f.act y) ∨ d.store.get? q = none ∨ ∃ p t, Copied d q p t := by
   -- The step's realization at the node, as `live` reads it.
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have real := realizes_at_node d.reached.1 d.running d.point
   have run := d.ran
   unfold Realized.result at run
   rw [run] at real

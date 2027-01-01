@@ -44,12 +44,13 @@ private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results :
                   row := reads.map (fun x => { cat := .reads, root := x, steps := [] }) ++
                     writes.map (fun x => { cat := .writes, root := x, steps := [] }) } }
 
-/-- The boundaries of appendix B's functions the programs call, and seven
+/-- The boundaries of appendix B's functions the programs call, and nine
 functions of no module: one whose three results and write no other has, one
 that writes through one of its two references and does not wait, one that
-gives the value `exit_now` takes, two that return their first argument's
-type, as an in-place update's callee does [OP-12], one whose outcome a
-propagation takes [ERR-3], and one that gives a condition. -/
+gives the value `exit_now` takes, three that return their first argument's
+type, as an in-place update's callee does [OP-12], one of which waits and
+writes through a reference beside it, one that fills a range, one whose outcome a propagation takes
+[ERR-3], and one that gives a condition. -/
 def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::process::exit_status" [⟨"code", .owned, u8⟩] [statusTy],
   hostFn "std::process::exit_share" [⟨"exit", .ref, exitTy⟩] [exitTy] (reads := ["exit"]),
@@ -70,11 +71,13 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::probe::triple" [⟨"left", .ref, u8⟩, ⟨"n", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8, u8, u8]
     (writes := ["into"]) (reads := ["left"]) (waits := true),
   hostFn "std::probe::stir" [⟨"left", .ref, u8⟩, ⟨"into", .ref, u8⟩] [u8] (writes := ["into"]) (reads := ["left"]),
+  hostFn "std::probe::fill" [⟨"dest", .rangeRef, .run false u8⟩] [u8] (writes := ["dest"]) (waits := true),
   hostFn "std::probe::exit" [] [exitTy],
   hostFn "std::probe::attempt" [⟨"into", .ref, u8⟩, ⟨"n", .owned, u8⟩] [Ty.prelude "Result" [u8, u8]]
     (writes := ["into"]) (waits := true),
   hostFn "std::probe::below" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [Ty.bool],
   hostFn "std::probe::step" [⟨"value", .owned, u8⟩, ⟨"by", .owned, u8⟩] [u8],
+  hostFn "std::probe::settle" [⟨"old", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8] (writes := ["into"]) (waits := true),
   hostFn "std::probe::renew" [⟨"ticket", .owned, .named (.program Kernel.bundleModule "Ticket") [] [] []⟩, ⟨"by", .owned, u8⟩]
     [.named (.program Kernel.bundleModule "Ticket") [] [] []]]
 
@@ -122,11 +125,12 @@ abbrev Pick := String × List Ty × List CArg
 
 /-- Each call of a function with no source body, in the order of the text:
 a host function's, or the next of the instances. -/
-def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick) : Option (List ((String × Nat) × CallName)) := do
+def namedCalls (src : Source) (noEnd : Bool) (picks : List Pick)
+    (prm : Kernel.RowParams := params []) : Option (List ((String × Nat) × CallName)) := do
   let sites := src.fns.flatMap fun f => f.positions.flatMap fun p =>
     match stmtAt f.body p with
     | some s => (s.stmt.own.filter (·.prod == "call")).filterMap fun c =>
-        match resolveCall (params []) src c, (c.kids.find? (·.prod == "callee")).bind (·.tokens.head?) with
+        match resolveCall prm src c, (c.kids.find? (·.prod == "callee")).bind (·.tokens.head?) with
         | .external name, some t => some ((f.name, t.start), name)
         | _, _ => none
     | none => []
@@ -154,11 +158,12 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let inv := Inventory.of own
   let src := readSource (← withCancellation (← treeOf text))
   let picks := if holdsCancellation src then picks ++ cancellationInstances else picks
-  let calls ← namedCalls src noEnd picks
+  let prm := typed (params handles)
+  let calls ← namedCalls src noEnd picks prm
   let apps : List Application := picks.zipIdx.map fun ((name, types, consts), i) =>
     { id := s!"{name}#{i}", name, types, consts }
   let tc := L3.actualCells inv L3.segmentsLengths
-  let prm := withCancellationReleases tc (typed (params handles)) owners
+  let prm := withCancellationReleases tc prm owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
   return { src := code.withDeclarations src calls, code,
            prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
@@ -641,7 +646,7 @@ private def rules (text : String) (picks : List Pick) (typing : SourceTyping := 
   (link text picks).map fun l => (sourceRejections l.prm l.src typing).map (·.rule)
 
 #guard rules startedClose closePicks == some []
--- `box_new` declares no `waits`, and `map_count` takes a reference.
+-- `box_new` declares no `waits`.
 #guard rules (textOf (mainOf ["  let r = spawn box_new::<u8>(value: 1_u8);", exits "0_u8"] " waits"))
   [("box_new", [u8], [])] == some ["WAIT-3"]
 #guard stops (textOf (["fn halves(x: u8) -> (low: u8, high: u8) pure waits {", "  return x, x;", "}", ""] ++
@@ -658,8 +663,12 @@ private def atomicPicks : List Pick := [("map_new", [u8], []), ("shared_new", [u
 
 #guard rules (atomicOf "" "    set value^ = 1_u8;") atomicPicks == some []
 #guard rules (atomicOf "" "    set value^ = 1_u8;\n    std::process::exit_now(exit: &e, status: 0_u8);") atomicPicks == some ["SHARE-2"]
+-- Only the chapter 12 guard effects are tested here. map_count reads its
+-- reference, whereas map_clear writes through its reference.
 #guard rules (atomicOf " when map_count::<u8>(map: &m)" "    set value^ = 1_u8;")
-  (atomicPicks ++ [("map_count", [u8], [])]) == some ["SHARE-2"]
+  (atomicPicks ++ [("map_count", [u8], [])]) == some []
+#guard rules (atomicOf " when map_clear::<u8>(map: &m)" "    set value^ = 1_u8;")
+  (atomicPicks ++ [("map_clear", [u8], [])]) == some ["SHARE-2"]
 
 /-- The same typing with no type an object's state may be. -/
 private def noStates : SourceTyping :=

@@ -15,8 +15,8 @@ public import Whitefoot.StateTypesProof
 # The rows the readings of the two whole programs give are their sources'
 
 `RowsRead.of_facts` proves the condition of a program without recursion whose
-types carry no invariant and whose rows name whole places, from what the kernel decides of its declarations and
-statements (`RowReadFacts`).
+types carry no invariant, from facts of its declarations and statements
+(`RowReadFacts`). `placed_of_plain` gives the regions of rows that name whole places.
 -/
 
 @[expose] public section
@@ -140,23 +140,26 @@ private theorem read_operand {prm : RowParams} {src : Source} {f : SourceFn} {pt
     refine ⟨pi.stmt, List.mem_cons_self, ?_⟩
     split at read <;> rename_i h <;> cases read <;> simp [h]
 
-/-- What the kernel decides of a program's rows: `names` are the parameters
+/-- Each region has the parameter, type and selection its path names. -/
+def PlacedRegion (sig : EntrySig σ) (x : String) (r : RowRegion) : Prop :=
+  ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true ∧
+    r.Selects σ t
+
+/-- What a program's rows require: `names` are the parameters
 the rows read below, and `order` the functions, each after those it calls. -/
 structure RowReadFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (names order : List String) : Prop where
   writes : (src.decls.all (writesRead σ)) = true
   reads : (src.decls.all fun d => names.all (readsRead σ d)) = true
   known : (src.decls.all fun d => (writtenEffects d "reads").all fun w => names.contains w.1) = true
-  placed : (src.fns.all fun f => (sp.entry f).all fun sig =>
-    ((σ.rowWrites f.name).all fun w => regionPlaced sig w.1 w.2) &&
-      names.all fun x => (σ.rowPaths f.name x).all (regionPlaced sig x)) = true
+  placed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → ∀ x r,
+    (x, r) ∈ σ.rowWrites f.name ∨ (x ∈ names ∧ r ∈ σ.rowPaths f.name x) → PlacedRegion sig x r
   ranges : (src.decls.all (rangesRead sp)) = true
   operands : (src.fns.all fun f => (bodyPositions f.body).all (operandsAt prm sp src f)) = true
   calls : (src.fns.all fun f => (calledFns prm src f).all fun g =>
     decide (order.idxOf g < order.idxOf f.name)) = true
 
 theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : regionPlaced sig x r = true) :
-    ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true ∧
-      r.Selects σ t := by
+    PlacedRegion sig x r := by
   obtain ⟨plain, h⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨plain, suffix⟩ := Bool.and_eq_true_iff.mp plain
   obtain ⟨whole, path⟩ := Bool.and_eq_true_iff.mp plain
@@ -169,6 +172,20 @@ theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : 
     rw [ht] at h
     exact ⟨p, hp, eq_of_beq hx, hr, t, ht, h, RowRegion.selects_plain (of_decide_eq_true whole)
       (List.isEmpty_iff.mp path) (List.isEmpty_iff.mp suffix) t⟩
+
+theorem placed_of_plain {src : Source} {sp : SourceStateParams σ} {names : List String}
+    (checked : (src.fns.all fun f => (sp.entry f).all fun sig =>
+      ((σ.rowWrites f.name).all fun w => regionPlaced sig w.1 w.2) &&
+        names.all fun x => (σ.rowPaths f.name x).all (regionPlaced sig x)) = true) :
+    ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → ∀ x r,
+      (x, r) ∈ σ.rowWrites f.name ∨ (x ∈ names ∧ r ∈ σ.rowPaths f.name x) → PlacedRegion sig x r := by
+  intro f hf sig he x r h
+  have all := List.all_eq_true.mp checked f hf
+  rw [he, Option.all_some] at all
+  obtain ⟨w, p⟩ := Bool.and_eq_true_iff.mp all
+  rcases h with h | ⟨hx, h⟩
+  · exact regionPlaced_spec (List.all_eq_true.mp w _ h)
+  · exact regionPlaced_spec (List.all_eq_true.mp (List.all_eq_true.mp p x hx) r h)
 
 /-- A relation that goes down in a measure goes down over any number of
 steps. -/
@@ -255,13 +272,11 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
       rw [elsewhere _ x hx, none_, List.map_nil, List.map_nil]
   placed := by
     intro f hf sig he x r h
-    have all := List.all_eq_true.mp facts.placed f hf
-    rw [he, Option.all_some] at all
-    obtain ⟨w, p⟩ := Bool.and_eq_true_iff.mp all
+    apply facts.placed f hf sig he x r
     rcases h with h | h
-    · exact regionPlaced_spec (List.all_eq_true.mp w _ h)
+    · exact .inl h
     · by_cases hx : x ∈ names
-      · exact regionPlaced_spec (List.all_eq_true.mp (List.all_eq_true.mp p x hx) r h)
+      · exact .inr ⟨hx, h⟩
       · rw [elsewhere _ x hx] at h
         exact absurd h List.not_mem_nil
   source := fun f _ => source f.name
@@ -329,7 +344,7 @@ theorem firstCaseRowFacts : RowReadFacts firstCaseSource firstCaseParams (stateP
   writes := by decide +kernel
   reads := by decide +kernel
   known := by decide +kernel
-  placed := by decide +kernel
+  placed := placed_of_plain (by decide +kernel)
   ranges := by decide +kernel
   operands := by decide +kernel
   calls := by decide +kernel
@@ -388,7 +403,7 @@ theorem secondCaseRowFacts : RowReadFacts secondCaseSource secondCaseParams (sec
   writes := by decide +kernel
   reads := by decide +kernel
   known := by decide +kernel
-  placed := by decide +kernel
+  placed := placed_of_plain (by decide +kernel)
   ranges := by decide +kernel
   operands := by decide +kernel
   calls := by decide +kernel

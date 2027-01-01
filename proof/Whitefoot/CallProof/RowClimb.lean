@@ -4,7 +4,7 @@ public import Whitefoot.CallProof.RowPaths
 public import Whitefoot.CallProof.RowSources
 public import Whitefoot.CallProof.RowApart
 public import Whitefoot.CallProof.RowComposes
-public import Whitefoot.CallProof.Kept
+public import Whitefoot.CallProof.ClosedStates
 
 /-!
 # From a cover where an access is made to the store its activation began in
@@ -520,14 +520,24 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
   rw [← eq] at aligned
   exact aligned.during here
 
+/-- The substituted entry chosen while climbing a real function call.
+Keep the declared steps and the actual argument before node projection. -/
+def SubstitutedFrom (prog : Prog T K) (site : CallSite) (a : PathAccess) : Prop :=
+  ∃ b, boundaryOf prog site.callee = some b ∧
+    ∃ e ∈ b.row, ∃ paths : List CodePath, ∃ path ∈ paths, ∃ X ∈ b.substRow site.args,
+      b.params.findIdx? (·.name == e.root) = some X.arg ∧ site.args[X.arg]? = some (.ref paths) ∧
+      X.declared = some e.steps ∧ X.access =
+        ⟨e.cat == .writes, { path with steps := path.steps ++ e.steps.map (substStep b site.args) }⟩ ∧
+      a = X.access
+
 /-- An entry of a callee's row covers a place as the call began it: so does a path
 that the call puts for the entry in its node. -/
-theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
+theorem RowPremises.call_over_source (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
     {s₁ : StrandId} {st₁ : Strand P} {g : Frame P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next)
     {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) {site : CallSite}
     (node : (gb.node k).callSite? = some site) {w : Bool} {d : Place} (passed : PassedTo c env r ms p g.act t d)
     (h : RowCovers c env prog r ms t next (ms (q + 1)).store w d) :
-    ∃ X ∈ nodeContributes prog gb k, (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
+    ∃ X, SubstitutedFrom prog site X ∧ X ∈ nodeContributes prog gb k ∧ (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
       (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
         (r.targets (ms q) g) w X.path d := by
   have qp : q ≤ p := by omega
@@ -581,7 +591,17 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
       (wr w) arg chm res target)
     shapes vals E.plain (List.length_map _) (.inr rfl) E.cuts
     (fun m _ => R.paths.cut gn k (ch en.root) m l res) (fun m => by rw [Nat.zero_add]; exact cuts m) cov
-  obtain ⟨X, hX, eq⟩ := row_access he arg chm
+  have supplied := arg
+  unfold Boundary.argument at supplied
+  obtain ⟨idx, found, actual⟩ := Option.bind_eq_some_iff.mp supplied
+  let X : CallEffect :=
+    { arg := idx, declared := some en.steps, access := ⟨en.cat == .writes, { ch en.root with
+      steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) }⟩ }
+  have eq : X.access = ⟨en.cat == .writes, { ch en.root with
+      steps := (ch en.root).steps ++ en.steps.map (substStep f.boundary site.args) }⟩ := rfl
+  have row : X ∈ f.boundary.substRow site.args :=
+    ViewsProof.mem_substRow.mpr ⟨en, he, idx, found, paths, actual, ch en.root, chm, rfl⟩
+  have hX : X ∈ callAccesses f.boundary site.args := List.mem_append_left _ row
   have mem := call_contributes node bo hX
   have writes : w = true → X.access.write = true := fun k => by
     rw [eq]
@@ -594,7 +614,8 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
   have over : ∀ ok : Root → Prop, v.RootsIn ok → ok d.root := fun ok hv => ur (fun R => R.isFrozen = false → ok R) (prefix_roots pre (vr ok hv)) passed.unfrozen
   obtain ⟨y, root⟩ := R.passed_root qp (Nat.le_of_lt less) begins.running at₀ node argm chm hv over passed
   rw [root] at hv known path hits res''
-  refine ⟨X.access, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
+  refine ⟨X.access, ⟨f.boundary, bo, en, he, paths, ch en.root, chm, X, row, found,
+    actual, rfl, eq, rfl⟩, mem, writes, ⟨y, by rw [path]⟩, ?_⟩
   rw [path]
   -- The two views of the store the call left hold the same where the path goes.
   let agrees := fun R' =>
@@ -647,6 +668,19 @@ theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (l
         rw [root_store_other (by intro h; cases h), recall_other (r := .frozen o) rfl]
       | _ => exact imp rfl
 
+/-- An entry of a callee's row covers a place as the call began it: so does a path
+that the call puts for the entry in its node. -/
+theorem RowPremises.call_over (R : RowPremises prog c r env ms p) {q t : Nat} (lt : q < p) (less : q < t) (upto : t ≤ p)
+    {s₁ : StrandId} {st₁ : Strand P} {g : Frame P} {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next)
+    {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb) {site : CallSite}
+    (node : (gb.node k).callSite? = some site) {w : Bool} {d : Place} (passed : PassedTo c env r ms p g.act t d)
+    (h : RowCovers c env prog r ms t next (ms (q + 1)).store w d) :
+    ∃ X ∈ nodeContributes prog gb k, (w = true → X.write = true) ∧ (∃ y, X.path.root = .refParam y) ∧
+      (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
+        (r.targets (ms q) g) w X.path d := by
+  obtain ⟨X, _, mem, facts⟩ := R.call_over_source lt less upto begins at₀ node passed h
+  exact ⟨X, mem, facts⟩
+
 /-- An entry of the row covers the access as the run of members began one: so
 does the same entry for the frame that began it. -/
 theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P}
@@ -696,3 +730,24 @@ theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} 
 
 end CallProof
 end Kernel
+
+namespace Kernel.CallProof
+
+variable {T Ty K C P : Type}
+
+variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {r : Realization T P}
+  {ms : Nat → Machine P} {p e : Nat}
+
+/-- No frame begun by a nonwaiting function has an open state. -/
+theorem DoesNotWait.unopened {c : C} {env : Env} {A : ActId} (calm : DoesNotWait prog r c env ms p A)
+    (M : RowPremises prog c r env ms p) (opens : OpensOnlyWhereWaiting prog r)
+    (le : e ≤ p) (o : ObjId) : ¬ OpenedUnder c env r ms p A e o := by
+  rintro ⟨t, y, h, fn, i, _, he, hy, hh, from_, site, _, a, ha, _⟩
+  have lt := Nat.le_trans he le
+  obtain ⟨gn, at_, began⟩ := (M.laid.frames_known M.paths.selfTail M.run t lt y hy).1 h hh
+  obtain ⟨rfl, f, b, hf, hb, hi⟩ := M.laid.at_site at_ site
+  have no := calm_below M.laid M.paths.selfTail M.run from_ calm lt began hf
+  rw [opens _ _ _ _ a hf hb hi (List.contains_iff_mem.mpr ha)] at no
+  cases no
+
+end Kernel.CallProof

@@ -225,13 +225,17 @@ theorem stores_same (t : Store) (events : List RowEvent) (c : Control SourcePt) 
     | exact fun _ _ => rfl
     | exact ⟨fun _ _ => rfl, rfl, fun _ _ => rfl⟩
 
+theorem single_destination {q : Place} {t store : Store} (same : SameOff q t store) :
+    BodyStoresAgree t store [q] :=
+  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
+    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
+
 /-- Reading an update's old value leaves it in the symbolic store, while
 a move empties the row's destination. -/
 theorem agrees_of_take {q : Place} {t store : Store} (same : SameOff q t store) {events : List RowEvent}
     {entry resume : SourcePt} {args : List (String × Held)} :
     ArgumentStoresAgree t store events (.call entry args [q] resume) :=
-  ⟨fun z off => same.holds z (off q List.mem_cons_self same.empty), same.acts,
-    fun z off => same.shape z (off q List.mem_cons_self same.empty)⟩
+  single_destination same
 
 /-- How a row that evaluates the arguments `as` first ends: each had a value, the
 acts before the call are taken to an arrival with a store agreeing where required, and
@@ -288,11 +292,12 @@ theorem present_of_end (H : Known w permits src env start received m prior) (rea
 at an undefined site of the edge. The reading may be the statement's own or
 the one of a stage of a result list. -/
 theorem arguments_read (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {dc : DeclaredCall (R.setting src)}
     (typed : ∀ n ∈ dc.args.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
@@ -313,7 +318,7 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
     ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
+  refine arguments_done ordinary rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed origins (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own
@@ -329,9 +334,10 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
 stops: for a reason of an operation's only where the edge has an undefined site
 among the acts of an argument. -/
 theorem arguments_row (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {ck : List Tree} (kids : e.kids = [.node "call" ck])
     {dc : DeclaredCall (R.setting src)} (sub : ∀ n ∈ dc.args.map (·.2), n ∈ (callArgs ck).map (·.2))
@@ -344,7 +350,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   rcases leads with ⟨fuel', fin, row, rest⟩ | ⟨why, row, owner⟩
   · have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-    exact arguments_read H ready found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
+    exact arguments_read H ready ordinary found at_.found at_.listed state stands listed (fun n hn => typed n (sub n hn))
       (fun n hn => call_origins ((at_.origin e ck call kids).origin at_.listed) kids n (sub n hn))
       read row rest (present fuel' fin row rest)
   · rw [row]
@@ -542,7 +548,7 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
-  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
   obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
     callEdge (R := A) (m := m) (f := f) here.atNode here.control
   obtain ⟨_, stack⟩ := run.2.2.2.2.2
@@ -605,7 +611,7 @@ theorem entered_present (H : Known w permits src env start received m prior) (re
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc) {g : SourceFn}
@@ -626,7 +632,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   have leads := call_leads H ready found at_ (siteless ran evaluates) call is plain
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := entered_present H ready found ran
-  have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
+  have ends := (arguments_row H ready (by simp [SiteCode.preparationNames, siteless ran evaluates]) found at_ state stands listed call kids sub read leads present).ok ran
   exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans same.1) ran ends
 
 /-! ## The statements -/

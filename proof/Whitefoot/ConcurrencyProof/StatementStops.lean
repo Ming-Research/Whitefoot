@@ -162,7 +162,7 @@ theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code
     | guard _ _ _ _ _ _ _ mem =>
       have apart : ∀ r ∈ guardStops, r ∉ statementStops := by decide +kernel
       exact apart why mem
-    | reducing _ _ mem =>
+    | reducing _ _ _ _ _ mem =>
       have apart : ∀ r ∈ reduceStops, r ∉ statementStops := by decide +kernel
       exact apart why mem
 
@@ -181,7 +181,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | beginning _ _ _ _ mem =>
       have apart : ∀ r ∈ statementStops, r ∉ guardStops := by decide +kernel
       exact apart why mem
-    | reducing _ _ mem =>
+    | reducing _ _ _ _ _ mem =>
       have apart : ∀ r ∈ reduceStops, r ∉ guardStops := by decide +kernel
       exact apart why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel

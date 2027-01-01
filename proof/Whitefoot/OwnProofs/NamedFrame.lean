@@ -50,7 +50,7 @@ theorem frame (pair : NamedRows g ok D C R entry source r u)
     (count : (RowEvent.accesses es).length = (nodeAccesses (keyWidths v) c st node.evs).length)
     {started : Nat} {result : Store} {raw control : Control SourcePt}
     (sourceRun : execRow R u source [] = .ok result (es.map (RowEvent.renamed g)) raw)
-    (read : MemberControl.read c.body fn nodes f rest started node raw = some control)
+    (read : MemberControl.read result c.body fn nodes f rest started node raw = some control)
     (each : ∀ {row now prior a added next after}, RowPrefix R r entry row now prior →
       RowAdvance R row now a added next after → execRow R next after (prior ++ added) = .ok final es ctl →
       Checks.input ⟨c, v, source, u.storeBefore R f.point source,

@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.BesideObjects
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.RowFound
 
 /-!
 # The word of a cell whose handle the machine holds is there
@@ -104,7 +104,7 @@ theorem listed_kind (trail : Trail R m H) :
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, run, res, _, _, _, _, key⟩ := made
+      obtain ⟨_, _, _, _, _, _, _, _, run, res, _, key⟩ := made
       rw [key]
       exact created_kind run res (SeqRun.At.ran run step)
     · exact goes before.reaches step (ih o t mem)

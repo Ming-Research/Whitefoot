@@ -159,10 +159,7 @@ theorem row_node {C : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
     ∃ node a o, b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧
       R.outAt fn j = some o := by
-  obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
-  obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans hn))
-  subst fg
-  subst ik
+  have hz := realizes_at_node reach.1 run hn
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -201,8 +198,8 @@ theorem pendingHeld_roots {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
     exact hfree z hz hinv x hx
-  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
-    refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
+  · obtain ⟨fa, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
+    refine ⟨fa, b', t', h1, h2, h3, ?_⟩
     have hsub : ∀ x ∈ g :: rest, x ∈ frames := by
       intro x hx
       rcases List.mem_cons.mp hx with rfl | hx

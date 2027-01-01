@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
+use super::super::diagnostic::relation_refusal_labels;
 use super::super::{
     CompilationFailureKind, CompilerLimits, check, compile, with_checked_program_using,
 };
-use super::super::diagnostic::relation_refusal_labels;
 use super::RepairPair;
 use super::module_pairs::{MODULE_PAIRS, ModulePair, check_module_pair};
 use crate::{CompilationStage, RelationRefusal, SourceInput};
@@ -75,12 +75,15 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::clause_requirements::CLAUSE_REQUIREMENTS)
         .chain(super::writer_operations::WRITER_OPERATIONS)
         .chain(super::writer_ownership::WRITER_OWNERSHIP)
+        .chain(std::iter::once(super::writer_ownership::long_join()))
         .chain(super::writer_references::WRITER_REFERENCES)
         .chain(super::postcondition_places::POSTCONDITION_PLACES)
         .chain(super::common_syntax::COMMON_SYNTAX)
         .chain(super::reserved_names::RESERVED_NAMES)
         .chain(super::place_separations::SEPARATIONS)
-        .chain(std::iter::once(&super::common_syntax::SUFFIXED_CONST_ARGUMENT))
+        .chain(std::iter::once(
+            &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
+        ))
         .chain(super::shared_state::SHARED_STATE)
         .chain(super::relations::RELATIONS)
         .chain(super::oversized::OVERSIZED)
@@ -94,7 +97,10 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::types::TYPES)
         .chain(super::type_invariants::TYPE_INVARIANTS)
         .chain(super::loop_headers::LOOP_HEADERS)
-        .chain([super::sources::over_ceiling(), super::sources::past_the_bounded_parts()])
+        .chain([
+            super::sources::over_ceiling(),
+            super::sources::past_the_bounded_parts(),
+        ])
         .chain(super::expansion::expansion())
 }
 
@@ -225,7 +231,10 @@ fn check_pair(pair: &RepairPair) -> Result<Printed, String> {
                 ));
             }
         }
-        match compile(&[SourceInput::new(pair.name, source)], CompilerLimits::default()) {
+        match compile(
+            &[SourceInput::new(pair.name, source)],
+            CompilerLimits::default(),
+        ) {
             Ok(_) => {}
             Err(stop)
                 if stop.kind() == CompilationFailureKind::Unsupported
@@ -434,8 +443,15 @@ pub(super) fn unreached_reasons(printed: &[String]) -> Vec<&'static str> {
 /// that carries out its repair or pins that it has none, with the condition
 /// it fails; the reasons checked are every reason the payload can print.
 pub(super) fn assert_every_relation_reason_has_a_pair() {
-    let labels: Vec<&str> = RelationRefusal::ALL.iter().map(|reason| reason_label(*reason)).collect();
-    assert_eq!(labels, relation_refusal_labels(), "the reasons checked are the reasons printed");
+    let labels: Vec<&str> = RelationRefusal::ALL
+        .iter()
+        .map(|reason| reason_label(*reason))
+        .collect();
+    assert_eq!(
+        labels,
+        relation_refusal_labels(),
+        "the reasons checked are the reasons printed"
+    );
     let run = run();
     let unreached = unreached_reasons(&run.printed);
     assert!(
@@ -544,8 +560,9 @@ fn type9_pair(
     }
 }
 
-const TYPE9_BOX_SWAP: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf");
+const TYPE9_BOX_SWAP: &[u8] = include_bytes!(
+    "../../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf"
+);
 
 /// A pair that pins another field of its rejection and not the repair line
 /// the rejection prints leaves that repair unchecked, so it fails.
@@ -594,9 +611,31 @@ fn a_reason_is_reached_only_with_its_rule_and_condition() {
     let all = unreached_reasons(&[]);
     assert_eq!(all.len(), RelationRefusal::ALL.len());
     let printed = |rule: &str, condition: u32| {
-        format!("f.wf:1:1: error[{rule}]: RelationNotFormed\n  place: Requirement\n  condition: {condition}\n  reason: ManyBinders\n")
+        format!(
+            "f.wf:1:1: error[{rule}]: RelationNotFormed\n  place: Requirement\n  condition: {condition}\n  reason: ManyBinders\n"
+        )
     };
     assert!(!unreached_reasons(&[printed("REL-5", 5)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-5", 1)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-1", 5)]).contains(&"ManyBinders"));
+}
+
+/// [SHARE-2] The full repair walk checks every listed program, but
+/// cannot detect an alternative missing from the list.
+#[test]
+fn cancellation_write_lists_both_repairs() {
+    let pair = all_pairs()
+        .find(|pair| pair.name == "cancel-state-write.wf")
+        .expect("the external cancellation write");
+    assert_eq!(pair.repaired.len(), 2);
+    for operation in ["s^.fired", "std::time::cancel_fire("] {
+        assert!(
+            pair.repaired.iter().any(|source| {
+                std::str::from_utf8(source)
+                    .expect("repair source")
+                    .contains(operation)
+            }),
+            "missing cancellation repair using {operation}"
+        );
+    }
 }

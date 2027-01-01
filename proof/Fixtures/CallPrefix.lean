@@ -264,6 +264,17 @@ theorem routes (twice : Bool) : CallProof.CheckedRoutes prog (code twice) real {
     exact Bool.and_eq_true_iff.mpr ⟨CallProof.static_routes agree at_.fn at_.body node resolved,
       path_checks rfl (fun _ => rfl) site callee⟩
 
+/-- The same turn supplies the path judgment before any argument bindings are passed. -/
+example (twice : Bool) : ComparedPathsApart real (ms twice 1) (head (ms twice 1)) "main" 1 callsDirect
+    fFn.boundary := by
+  obtain ⟨st, run⟩ := running (twice := twice) (k := 1) (by cases twice <;> decide +kernel)
+  have at_ : AtNode prog real (head (ms twice 1)).point "main" 1 mainFn mainBody :=
+    ⟨by rw [head_call]; rfl, main_fn, rfl⟩
+  exact (turns twice 1 (by decide)).comparedPathsApart (basis twice) (routes twice)
+    (fun _ _ _ _ _ _ _ _ l _ _ _ _ _ res => by
+      rw [(exact_some res).2]
+      rfl) run at_ rfl f_boundary
+
 /-- The arguments of the call are apart in the store the call is made in. -/
 theorem call_apart (twice : Bool) : ArgumentsApart real (ms twice 1) (head (ms twice 1)) "main" 1 callsDirect
     fFn.boundary (args ([], 0)) := by

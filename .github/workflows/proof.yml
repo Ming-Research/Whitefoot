@@ -36,20 +36,24 @@
 # The log names the CPU model.
 #
 # A build estimated at 300 seconds or more on one machine is divided over up to
-# eight, except in the engine's check of a waiting work before its turn
-# (decision `wide-lean-checks-build-on-eight-machines` in
+# eight (decision `wide-lean-checks-build-on-eight-machines` in
 # design/decisions/development/verification.md):
 #
-#   scope   chooses the kept build to start from and gives each module to
-#           rebuild to one machine (`share` of .github/proof-sources.pl)
-#   part    on each machine, restores that build and builds the machine's
-#           modules as `proof-build-part`. What they import from another
-#           machine's modules comes from that machine while both build
+#   scope   chooses the kept build to start from and whether several machines
+#           build what is left (`share` of .github/proof-sources.pl)
+#   part    on each machine, times a few small modules, from which machine 0
+#           gives each module to rebuild to one machine
+#           (.github/actions/proof-share), restores that build and builds the
+#           machine's modules as `proof-build-part`. What they import from
+#           another machine's modules comes from that machine while both build
 #           (.github/proof-share.pl). It uploads the files it made
 #   proof   restores the same build, puts the files of every part over it
 #           (.github/proof-join.sh) and runs the five stages, the whole
 #           `lake build --wfail` first among Lean's. Lake compares hashes, so it
 #           builds here whatever a part did not finish or made from other bytes.
+#
+# The build of a main that a batch has checked, which only fills the cache, is
+# divided alike: until it is kept, every check from that main rebuilds the same.
 #
 # `proof` runs after a failed part too, so that every error of Lean is in its log
 # as it is for a build on one machine, and it alone keeps the build. In a run the
@@ -177,10 +181,8 @@ jobs:
       kept: ${{ steps.start.outputs.kept }}
       began: ${{ steps.split.outputs.began }}
       parts: ${{ steps.split.outputs.parts || '[]' }}
-      targets: ${{ steps.split.outputs.targets }}
-      estimates: ${{ steps.split.outputs.estimates }}
       part_jobs: ${{ steps.split.outputs.part_jobs }}
-      plan: ${{ steps.split.outputs.plan }}
+      base: ${{ steps.split.outputs.base }}
     # Read the cache and, on main, the App's record and hosted receipts.
     permissions:
       contents: read
@@ -269,28 +271,21 @@ jobs:
       # `began` is before any part makes a file, and `part_jobs` names each
       # part's job for the check of the stage files.
       # A commit whose proof-check.sh cannot build a part is built on one
-      # machine. So is a waiting work that the engine checks before its turn:
-      # several are checked at once, and their parts would take the runners a
-      # lot's check needs. The engine says so in the input `kind`, `precheck`.
-      # The early run of the next lot (`ahead`) is divided, as that lot's check
-      # waits for it.
+      # machine.
       - name: Divide the build over the machines
         id: split
-        if: ${{ steps.scope.outputs.run == 'true' && steps.scope.outputs.build_only != 'true' }}
+        if: ${{ steps.scope.outputs.run == 'true' }}
         env:
           KEY: ${{ steps.start.outputs.key }}
-          KIND: ${{ inputs.kind }}
         run: |
           echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
-          if [[ $KIND == precheck ]]; then
-            echo "One machine builds it all: a waiting work's check before its turn."
-          elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" 8 300 "$RUNNER_TEMP/plan"
+          if grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" 8 300 "$RUNNER_TEMP/base"
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |
               jq -r '"part_jobs=" + (map("\"Lean part (\(.))\": \"success\"") | join(", "))' >> "$GITHUB_OUTPUT"
-            # Which machine makes each module. Packed, 2,000 of them take 30 kB.
-            echo "plan=$(gzip -9c "$RUNNER_TEMP/plan" | base64 | tr -d '\n')" >> "$GITHUB_OUTPUT"
+            # What the machines divide by. Packed, 3,900 modules take 43 kB.
+            echo "base=$(gzip -9c "$RUNNER_TEMP/base" | base64 | tr -d '\n')" >> "$GITHUB_OUTPUT"
           fi
 
   part:
@@ -337,6 +332,35 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
+      # The scripts of the exchange are this workflow's, as those that divide.
+      - name: Take the scripts of the exchange
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/share"
+          git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/share/proof-sources.pl"
+          mkdir -p .github/actions/proof-share/dist
+          for file in action.yml dist/index.js; do
+            git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
+          done
+
+      # GitHub's machines differ in speed by up to 1.7 times. Each compiles the
+      # same small modules and tells the others its seconds, and machine 0
+      # divides the build by them for all, while the kept build is restored.
+      - name: Measure this machine's speed
+        env:
+          PART: ${{ matrix.part }}
+          BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          printf '%s' "$BASE" | base64 -d | gzip -d > "$RUNNER_TEMP/share/base"
+          printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
+          cd proof
+          perl "$RUNNER_TEMP/proof-share.pl" sample "$RUNNER_TEMP/share" "$(elan which lean)"
+      - name: Divide the build and exchange products with the other machines
+        uses: ./.github/actions/proof-share
+        with:
+          directory: ${{ runner.temp }}/share
+
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ needs.scope.outputs.key != '' }}
@@ -346,28 +370,13 @@ jobs:
           key: ${{ needs.scope.outputs.key }}
           restore-keys: ${{ needs.scope.outputs.restore_keys }}
 
-      # The scripts of the exchange are this workflow's, as those that divide.
-      - name: Take the scripts of the exchange
+      # A machine that gets no division builds nothing: another division than
+      # the others' would leave modules out.
+      - name: Wait for the division
         run: |
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
-          mkdir -p .github/actions/proof-share/dist
-          for file in action.yml dist/index.js; do
-            git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
-          done
+          perl "$RUNNER_TEMP/proof-share.pl" wait "$RUNNER_TEMP/share"
       - name: Put the exchange in Lean's place
-        env:
-          PART: ${{ matrix.part }}
-          PLAN: ${{ needs.scope.outputs.plan }}
-        run: |
-          mkdir "$RUNNER_TEMP/share"
-          printf '%s' "$PLAN" | base64 -d | gzip -d > "$RUNNER_TEMP/share/plan"
-          printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
-          perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
-      - name: Exchange products with the other machines
-        uses: ./.github/actions/proof-share
-        with:
-          directory: ${{ runner.temp }}/share
+        run: perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
 
       # The files made since the mark are this part's products. Lake runs one
       # build of this machine's modules. Its `lean` waits for a module that
@@ -377,11 +386,12 @@ jobs:
         id: build
         env:
           WHITEFOOT_PROOF_CACHE: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'restored' || '' }}
-          WHITEFOOT_PROOF_TARGETS: ${{ fromJSON(needs.scope.outputs.targets)[matrix.part] }}
-          WHITEFOOT_PROOF_ESTIMATE: ${{ fromJSON(needs.scope.outputs.estimates)[matrix.part] }}
         run: |
           touch "$RUNNER_TEMP/mark"
           export LEAN_NUM_THREADS=$(( $(wc -l < "$RUNNER_TEMP/share/plan") + 4 ))
+          WHITEFOOT_PROOF_TARGETS=$(cat "$RUNNER_TEMP/share/targets")
+          WHITEFOOT_PROOF_ESTIMATE=$(cat "$RUNNER_TEMP/share/estimate")
+          export WHITEFOOT_PROOF_TARGETS WHITEFOOT_PROOF_ESTIMATE
           bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       # The posix format keeps the fractions of a file's time, which the module
@@ -621,6 +631,19 @@ jobs:
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+
+      # A cache entry cannot be read outside a run. The estimate before a check
+      # (`estimate` of .github/proof-sources.pl) takes the same times from this
+      # artifact, which has the entry's name.
+      - name: Leave the module timings for the estimate before a check
+        if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          path: proof/whitefoot-times
+          if-no-files-found: ignore
+          retention-days: 14
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.

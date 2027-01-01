@@ -376,7 +376,7 @@ def takingWalk (h : RunsAt w permits src env start received m)
   bind := (rowWalking h tries ready found plain writes True).bind
   bind_stops := (rowWalking h tries ready found plain writes True).bind_stops
   stands_kept := fun row roots => ⟨validWith_kept row.valid roots,
-    row.row.imp_right fun ⟨real, seen, at_⟩ => ⟨real, seen, at_.stands, validWith_kept at_.valid roots⟩⟩
+    row.row.imp_right fun ⟨real, seen, at_⟩ => ⟨real, seen, at_.stands, validWith_kept at_.valid roots, at_.ordinary⟩⟩
   left_kept := fun row roots => validOn_reads (fun _ mem => by cases mem) row.valid roots rfl
   left_after := validOn_after
   edge_after := EdgeOf.after
@@ -442,13 +442,13 @@ variable {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : T
 
 /-- At the last access both ways of passing the old value perform the
 same read for the acts. A move also empties the target in the row. -/
-private theorem target_step (h : RunsAt w permits src env start received m)
+theorem target_access (h : RunsAt w permits src env start received m)
     (tries : AttemptsMatch w src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
     {moves : Bool} {p : Place} {k : Held → Row SourcePt} {u : Store} {acc : List RowEvent}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (if moves then .consume p k true else .read p k) u acc) :
-    ∃ y t a v, Walks (Q := SourcePt) strand.reach u (fun k => .read p k)
+    ∃ y t a v, u.placeExists p = true ∧ Walks (Q := SourcePt) strand.reach u (fun k => .read p k)
         (.gives u [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none] y) ∧
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k y) t (acc ++ [.access a v]) ∧
       KeepsComplete t u ∧ (u = t ∨ Took p (acc ++ [.access a v]) ∧ SameOff p u t) := by
@@ -459,14 +459,24 @@ private theorem target_step (h : RunsAt w permits src env start received m)
       row_goes h tries ready found (row := .read p k) path
     cases step with
     | read _ defined holds =>
-      refine ⟨_, u, _, none, ?_, .step path (.read rfl defined holds), FormsProof.keepsComplete_refl _, .inl rfl⟩
+      refine ⟨_, u, _, none, ?_, ?_, .step path (.read rfl defined holds), FormsProof.keepsComplete_refl _, .inl rfl⟩
+      · unfold Access.defined at defined
+        have there := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp defined).1).1
+        change u.placeExists (p.redirectBy strand.reach.redirect) = true at there
+        rw [plain] at there
+        exact there
       intro k' acc'
       simp [execRow, defined, holds]
   | true =>
     have path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.consume p k true) u acc := path
     obtain ⟨y, t, there, put, step⟩ := row_consumes h tries ready found path
     have owned := row_takes_owned h tries ready found path there
-    refine ⟨y, t, _, some y, read_where_takes step there, .step path step,
+    have live := take_defined step
+    unfold Access.defined at live
+    have exists_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp live).1).1
+    change u.placeExists (p.redirectBy strand.reach.redirect) = true at exists_
+    rw [plain] at exists_
+    refine ⟨y, t, _, some y, exists_, read_where_takes step there, .step path step,
       KeepsComplete.of_consume put fun v get => ?_, .inr ⟨?_, ?_⟩⟩
     · obtain rfl := Option.some.inj (there.symm.trans get)
       exact owned
@@ -544,8 +554,8 @@ theorem target_read {h : RunsAt w permits src env start received m}
       cases Walks.unique walk whole
   | gives s1 evs z =>
     have path := FormsProof.prefix_after path (pass _)
-    obtain ⟨y, t, a, v, read, rest, keeps, off⟩ :=
-      target_step h tries ready found plain (moves := moves) (p := z.place) (k := enter z.place) path
+    obtain ⟨y, t, a, v, _, read, rest, keeps, off⟩ :=
+      target_access h tries ready found plain (moves := moves) (p := z.place) (k := enter z.place) path
     have whole := Walks.bind (V := fun (z : KeyedPlace) (k : Held → Row SourcePt) => .read z.place k) one read
     cases here with
     | stops _ walk _ =>
@@ -557,7 +567,7 @@ theorem target_read {h : RunsAt w permits src env start received m}
       have ends := Walks.unique walk whole
       simp only [WalkEnd.after, WalkEnd.gives.injEq] at ends
       obtain ⟨rfl, rfl, rfl⟩ := ends
-      refine .inr ⟨_, z.place, _, t, b1, out, taken, value, rest, off, ⟨t, rest, keeps, False.elim⟩, ?_⟩
+      refine .inr ⟨_, z.place, _, t, b1, out, taken, value, rest, off, ⟨t, rest, keeps, False.elim⟩, ?_, row.ordinary⟩
       have valid := left.1
       rw [← List.append_assoc] at valid
       refine validWith_more (fun e mem => ⟨_, _, List.mem_singleton.mp mem⟩)

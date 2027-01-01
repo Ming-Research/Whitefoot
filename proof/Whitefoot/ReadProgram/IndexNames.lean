@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.Parallel.Defs
 
 @[expose] public section
 

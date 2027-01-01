@@ -3,7 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Forms.Grown
 public import Whitefoot.DescribeProof.Forms.Scopes
-public import Whitefoot.DescribeProof.Forms.Writing
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The rows of the plain group (part L8, #2025)
@@ -48,22 +48,6 @@ def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : 
   { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := selectedReferent (prm.storage src) fn pt.pos,
     litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference fn }
-
-/-- What a position's data are of the statement there. -/
-theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
-    ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
-      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
-  cases known : posInfo fn pt.pos with
-  | none =>
-    unfold posInfo at known
-    rw [stands] at known
-    cases known
-  | some pi =>
-    unfold posInfo at known
-    rw [stands] at known
-    have known := Option.some.inj known
-    subst known
-    exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A point whose row is its own statement's: no stage of a returned list, and
 no part moved. -/
@@ -248,13 +232,13 @@ theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
   exact stood
 
 /-- What a form of the plain group is read by. -/
-theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
     (premises : StaticPremises w permits src env entryStart received)
     (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written :=
-  { h.atPoint premises.static read with whole := fun first => (read.whole first).2, expressions, writes, reads := read.reads }
+  { h.atPoint premises.static read with ordinary, opening := fun first => .inl (read.whole first).2, expressions, writes, reads := read.reads }
 
 end Begins
 

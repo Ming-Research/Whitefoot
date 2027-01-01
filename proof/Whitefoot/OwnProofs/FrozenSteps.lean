@@ -98,6 +98,19 @@ theorem dests_unfrozen (run : R.AgreedRun m) (running : R.Running m s st f)
     pending_of_suspended (g :: callers) [] f (running_agrees run running stack).2 [] f g callers rfl q hq
   exact pending_unfrozen position
 
+/-- The places a row's control returns to are in no frozen value. -/
+theorem row_dests_unfrozen {store : Store} {evs : List RowEvent} {ctl : Control P} (reach : R.Reached m)
+    (run : R.AgreedRun m) (running : R.Running m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs ctl) : ∀ q ∈ ctl.pendingDest, q.root.isFrozen = false := by
+  obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := running_agrees run running stack
+  obtain ⟨node, _, o, atNode, _, out⟩ := ExitOthers.row_node reach running res point body
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs
+      ctl, reached := reach, running, point, body, atNode, state
+      out, result := res, agrees, shared := SeqRun.shares_of_running run.share running point body state
+      history := run }
+  exact fun q hq => d.pendingUnfrozen hq
+
 /-! ## The object of a stored handle -/
 
 /-- The object `o` of machine `m` lives and counts a handle. -/

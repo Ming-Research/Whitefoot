@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.Realize
 public import Whitefoot.Prelude.LinkedSource
 
@@ -546,6 +546,50 @@ structure DescribesCall (t : CallTarget) (callee : Fn T K) (site : CallSite) : P
   params : t.params = callee.boundary.params.map fun p => (p.name, p.mode)
   waits : t.waits = callee.boundary.waits
   arity : site.args.length = t.params.length
+
+/-- The dynamic lookup uses the selected instance. Argument paths, selectors
+and the start flag are still those of the formal call. -/
+def CallTarget.executionSite (t : CallTarget) (site : CallSite) : CallSite :=
+  { site with callee := t.name }
+
+theorem CallTarget.executionSite_direct {t : CallTarget} {site : CallSite}
+    (same : t.name = site.callee) : t.executionSite site = site := by
+  unfold executionSite
+  rw [same]
+
+/-- Compare the complete list, including saved copies, against the ordered
+values of this evaluation, before the callee's bindings are installed. -/
+def CallTarget.bindsValues (t : CallTarget) (values : List Held) (passed : List (String × Held)) : Bool :=
+  match passArgs t.params values with
+  | .error _ => false
+  | .ok xs => decide (passed = boundArgs t.referenceParams xs)
+
+theorem CallTarget.bindsValues_iff {t : CallTarget} {values : List Held} {passed : List (String × Held)} :
+    t.bindsValues values passed = true ↔
+      ∃ xs, passArgs t.params values = .ok xs ∧ passed = boundArgs t.referenceParams xs := by
+  unfold bindsValues
+  cases passArgs t.params values <;> simp
+
+/-- The argument values are the ordinary prefix of the installed bindings.
+The saved copies cannot supply an operand at a missing ordinal. -/
+theorem CallTarget.values_of_pass {t : CallTarget} {values : List Held} {xs : List (String × Held)}
+    (pass : passArgs t.params values = .ok xs) :
+    ((boundArgs t.referenceParams xs).take t.params.length).map Prod.snd = values := by
+  obtain ⟨names, vals, _⟩ := passArgs_ok _ _ _ pass
+  have len : xs.length = t.params.length := by simpa using congrArg List.length names
+  unfold boundArgs
+  rw [← len, List.take_left]
+  exact vals
+
+/-- Resolve paths at the formal site and take each saved name at the
+same ordinal in the actual declaration. The lookup must succeed. -/
+theorem CallTarget.references {t : CallTarget} {site : CallSite} {prog : Prog T K}
+    {places : CodePath → List Place} {actual : Fn T K} {values : List Held} {passed : List (String × Held)}
+    (known : prog.fn? t.name = some actual) (call : DescribesCall t actual site)
+    (selected : SelectsPaths places site values) (bound : t.bindsValues values passed = true) :
+    RefArgsRealized prog places (t.executionSite site) passed := by
+  obtain ⟨xs, pass, rfl⟩ := bindsValues_iff.mp bound
+  exact passed_refArgs (site := t.executionSite site) known call.params call.arity pass selected
 
 /-- The instance a host call names describes the host function [HOST-2,
 HOST-3]: its name; the parameters it may write, each named whole by a write

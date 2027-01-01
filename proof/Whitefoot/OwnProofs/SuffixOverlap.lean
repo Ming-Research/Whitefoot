@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.Interface
 
 /-!
 # Suffixes of one captured target (L4, block D, part 5c3)

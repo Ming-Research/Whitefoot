@@ -121,8 +121,7 @@ impl<'unit> Checker<'_, 'unit> {
         ) || matches!(
             scrutinee.expression.ty(),
             CheckedType::Integer(_) | CheckedType::GenericInt(_)
-        ))
-            && scrutinee.reference_value
+        )) && scrutinee.reference_value
             && (matches!(
                 scrutinee.expression.ty(),
                 CheckedType::Integer(_) | CheckedType::GenericInt(_)
@@ -236,9 +235,7 @@ impl<'unit> Checker<'_, 'unit> {
         // to every resolved referent, at the most precise EFF-1 path; EFF-1
         // has no separate tag step. Operand reads remain in scrutinee.effects.
         if let Some(reference) = &scrutinee.reference {
-            for path in
-                self.effect_paths_for_place(&reference.paths, &base_bindings)
-            {
+            for path in self.effect_paths_for_place(&reference.paths, &base_bindings) {
                 effects.add_read(path);
             }
         }
@@ -624,7 +621,9 @@ impl<'unit> Checker<'_, 'unit> {
                     condition.expression,
                     CheckedExpression::Constant(super::super::super::model::CheckedValue::Bool(_))
                 ) {
-                    label.push_str("; constant conditions do not remove this structural edge [FN-11]");
+                    label.push_str(
+                        "; constant conditions do not remove this structural edge [FN-11]",
+                    );
                 }
                 label
             } else {
@@ -663,12 +662,16 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .declarations
                 .join_states(&base_keys, &give_states, &give_labels, node, bindings)
-                .map_err(|stop| self.conditional_join_repair(check_context, &base_bindings, stop))?;
+                .map_err(|stop| {
+                    self.conditional_join_repair(check_context, &base_bindings, stop)
+                })?;
         } else {
             self.types
                 .declarations
                 .join_states(&base_keys, &normal_states, &normal_labels, node, bindings)
-                .map_err(|stop| self.conditional_join_repair(check_context, &base_bindings, stop))?;
+                .map_err(|stop| {
+                    self.conditional_join_repair(check_context, &base_bindings, stop)
+                })?;
         }
         Ok(MatchResult {
             condition: Some(self.types.declarations.tree.path(expression_node)?.clone()),
@@ -719,8 +722,13 @@ impl<'unit> Checker<'_, 'unit> {
             })
             && local.mode == CheckedMode::Own
             && matches!(self.types.is_copy_type(context, local.ty), Ok(false))
-            && matches!(self.types.linear_release_obligation(context, local.ty), Ok(None))
+            && matches!(
+                self.types.linear_release_obligation(context, local.ty),
+                Ok(None)
+            )
             && let Ok(ty) = self.types.checked_type_name(local.ty)
+            // [DIAG-5] Only a writable type may enter the literal release edit.
+            && !ty.contains(crate::diagnostic_repairs::DESCRIBED_OPEN)
         {
             *mechanical_fix = super::super::repairs::writer_ownership::join(Some((binding, &ty)));
         }
@@ -1036,16 +1044,10 @@ impl<'unit> Checker<'_, 'unit> {
                 .iter()
                 .position(|field| field.name == spelling)
             else {
-                return self
-                    .types
-                    .declarations
-                    .invalid_match_fields(variant, site);
+                return self.types.declarations.invalid_match_fields(variant, site);
             };
             if offset > 0 && !rest {
-                return self
-                    .types
-                    .declarations
-                    .invalid_match_fields(variant, site);
+                return self.types.declarations.invalid_match_fields(variant, site);
             }
             covered.extend(cursor..cursor.saturating_add(offset));
             let index = cursor + offset;
@@ -1110,7 +1112,7 @@ impl<'unit> Checker<'_, 'unit> {
                         live: true,
                         loop_depth,
                         compiler_updated: false,
-                        read_only_state: false,
+                        read_only_state: None,
                         reference,
                         refinement_witnesses: Vec::new(),
                         handle_watch: None,

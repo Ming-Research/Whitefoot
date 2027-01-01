@@ -279,6 +279,15 @@ def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool 
     | .all | .interval .. | .window .. | .page .. | .segment .. =>
       (σ.element base).any fun el => (pathTy σ el row.suffix).isSome
 
+/-- A slice keeps its root path for version lookup. Its canonical parent
+names the place or run checked by `State.sliceFormed`, which can be a row
+inside that root. A run with no parent starts at the path itself [REF-4]. -/
+def State.runBackingElement {σ : StateSetting} (st : State σ) (t : RefTarget)
+    (backing : σ.Ty) : Option σ.Ty :=
+  match t.capture with
+  | .interval _ _ _ (some parent) => ((st.tyOf parent).bind σ.referent).bind σ.element
+  | _ => σ.element backing
+
 /-- The arguments and generated names of a call: each value and
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
@@ -308,7 +317,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
             t.writable && (st.versionType t.root t.path).any fun backing =>
               if t.capture.isSaved then !st.fromMap t
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
-              else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el)) &&
+              else (σ.element ty).any fun el => (st.runBackingElement t backing).any (σ.sameTy el)) &&
     (info.ctx.results.lookup info.contract.result).all (σ.sameTy info.resultTy) &&
     !State.madeByTransfer (info.site ++ " ") &&
     st.fresh info.result && !info.result.startsWith (info.site ++ " ") &&
@@ -333,18 +342,6 @@ after it as the exit. -/
 def returnFrame (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
     (result : RootEntry σ.toRelSetting) (before after : Store) (history : σ.History) : RelFrame σ.toRelSetting :=
   { entry := before, now := after, history, roots := result :: params }
-
--- spec CALL-6 0ab100b868d21ffc
-/-- The postconditions of a call's callee hold at the exit it returned from.
-At a call to a member of the caller's component of the call graph, the type
-invariants REL-3 gives as postconditions among them, this is the induction
-hypothesis on the order in which the component's calls return: each holds
-at delivery as at any call, and holds for the program only when
-every instance of every member derives them at each exit its route selects
-[REL-6]. This is partial correctness: a call that never returns hands back
-nothing, and so has no continuation arrival. -/
-def PostconditionsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
-  ∀ e ∈ info.contract.ensures, ExitHolds σ.toRelSetting f info.contract.result (e.atResult info.contract.result)
 
 /-- Whether a call's callee is a member of the caller's component of the call
 graph, where its postconditions are induction hypotheses. -/
@@ -451,14 +448,158 @@ def payloadFrame (σ : StateSetting) (f : RelFrame σ.toRelSetting) (result : St
 
 /-- Check outer reads at the actual return. Only an explicit different
 tag discharges a routed obligation without projecting its fields. -/
-def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
+def exitCheck (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation)
+    (check : RelFrame σ.toRelSetting → Bool) : Bool :=
   match exitRoute c o with
-  | none => frameReads σ f o.rootReads
+  | none => check f
   | some (_, rt) =>
     match evalRel σ.toRelSetting f (.isV (.name c.result) false rt.variant) with
     | some false => true
-    | some true => (payloadFrame σ f c.result rt).any fun g => frameReads σ g o.rootReads
+    | some true => (payloadFrame σ f c.result rt).any check
     | none => false
+
+/-- Only REF-4 runs carry a count independent of the store. An array
+also supplies an element type, and Entries also selects a sequence. -/
+def StateSetting.capturesLength (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  (σ.rangeCells.any fun tc => tc.run ty) && (σ.entryElement ty).isNone && (σ.element ty).isSome
+
+/-- Classify a formal using the state signature alone. A signature made
+from a declared call need not carry the source's list of range modes. -/
+def EntrySig.captures {σ : StateSetting} (sig : EntrySig σ) (x : String) : Bool :=
+  sig.params.any fun (y, ty, ref) =>
+    y == x && ref && (σ.referent ty).any σ.capturesLength
+
+/-- The callee's signature as its caller reads it: a parameter is a reference
+where its type has a referent. -/
+def CallInfo.sig {σ : StateSetting} (info : CallInfo σ) : EntrySig σ :=
+  { fn := info.callee, contract := info.contract, ctx := info.ctx,
+    params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+
+/-- Only a direct count of an ordinary range formal is absent from
+the contract footprint. A mixed clause still reads the same parameter
+through its other occurrences. -/
+def CallInfo.capturedCount {σ : StateSetting} (info : CallInfo σ) (u : ReadUse) : Bool :=
+  u.term.directLength?.isSome && info.sig.captures u.root
+
+/-- The runtime witness for a direct count must be an ordinary range
+parameter. In particular an Entries parameter cannot use its stored list
+of places as a substitute for reading its KeySet. -/
+def contractCount (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (x : String) : Option Int := do
+  guard (c.params.contains x)
+  let e ← f.lookup x
+  let ty ← σ.referent e.ty
+  guard (σ.capturesLength ty)
+  f.retainedLength x
+
+/-- Instantiation at return uses the argument value [REL-3]. Only the
+two direct count forms in formation order can turn into literals. In
+particular an index below the same root still goes through stepDeref. -/
+abbrev ArgumentCounts := String → Option Int
+
+mutual
+def Term.withCounts (counts : ArgumentCounts) : Term → Term
+  | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
+  | .name x => .name x
+  | .entry t => .entry (Term.withCounts counts t)
+  | .field t k => .field (Term.withCounts counts t) k
+  | .payload t v k => .payload (Term.withCounts counts t) v k
+  | .deref t => .deref (Term.withCounts counts t)
+  | .index t i => .index (Term.withCounts counts t) (Term.withCounts counts i)
+  | .measure t k =>
+    match (Term.measure t k).directLength?.bind (fun p => counts p.1) with
+    | some n => .lit 64 false n
+    | none => .measure (Term.withCounts counts t) k
+  | .row r tys args => .row r tys (Terms.withCounts counts args)
+  | .add a b => .add (Term.withCounts counts a) (Term.withCounts counts b)
+  | .sub a b => .sub (Term.withCounts counts a) (Term.withCounts counts b)
+  | .mul a b => .mul (Term.withCounts counts a) (Term.withCounts counts b)
+
+def Terms.withCounts (counts : ArgumentCounts) : Terms → Terms
+  | .nil => .nil
+  | .cons t ts => .cons (Term.withCounts counts t) (Terms.withCounts counts ts)
+end
+
+theorem Term.withCounts_direct {counts : ArgumentCounts} {x : String} {early : Bool}
+    {t : Term} {n : Int} (direct : t.directLength? = some (x, early)) (count : counts x = some n) :
+    t.withCounts counts = .lit 64 false n := by
+  have shape : ∃ a, t = .measure a "len" := by
+    unfold Term.directLength? at direct
+    split at direct
+    · exact ⟨_, rfl⟩
+    · cases direct
+  obtain ⟨a, rfl⟩ := shape
+  simp only [Term.withCounts, direct, Option.bind_some, count]
+
+def Rel.withCounts (counts : ArgumentCounts) : Rel → Rel
+  | .truth1 op a => .truth1 op (Rel.withCounts counts a)
+  | .truth2 op a b => .truth2 op (Rel.withCounts counts a) (Rel.withCounts counts b)
+  | .cmp op a b => .cmp op (a.norm.withCounts counts) (b.norm.withCounts counts)
+  | .defined q a b => .defined q (a.norm.withCounts counts) (b.norm.withCounts counts)
+  | .paired a b => .paired (a.norm.withCounts counts) (b.norm.withCounts counts)
+  | .unchanged t => .paired ((t.normAt false).withCounts counts) ((t.normAt true).withCounts counts)
+  | .isV t neg v => .isV (t.norm.withCounts counts) neg v
+  | .bare t => .bare (t.norm.withCounts counts)
+
+/-- A binder takes its name only after both endpoints have been read. -/
+def ArgumentCounts.under (counts : ArgumentCounts) (bs : List Binder) : ArgumentCounts :=
+  fun x => if bs.any (·.var == x) then none else counts x
+
+def bindersWithCounts (counts : ArgumentCounts) : List Binder → List Binder
+  | [] => []
+  | b :: bs =>
+    { b with lo := b.lo.norm.withCounts counts, hi := b.hi.norm.withCounts counts } ::
+      bindersWithCounts (ArgumentCounts.under counts [b]) bs
+
+def Stated.withCounts (counts : ArgumentCounts) : Stated → Stated
+  | .rel r => .rel (r.withCounts counts)
+  | .range c =>
+    let inside := ArgumentCounts.under counts c.binders
+    .range { c with
+      binders := bindersWithCounts counts c.binders
+      guards := c.guards.map (·.withCounts inside)
+      concl := c.concl.map (·.withCounts inside) }
+
+/-- Route selection still inspects the actual result. Only the clause
+body reads the captured argument counts. -/
+def returnClause (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (p : Stated × Option String) : Stated × Option String :=
+  (p.1.withCounts (contractCount σ c f), p.2)
+
+-- spec CALL-6 0ab100b868d21ffc
+/-- The postconditions of a call's callee hold at the exit it returned from.
+At a call to a member of the caller's component of the call graph, the type
+invariants REL-3 gives as postconditions among them, this is the induction
+hypothesis on the order in which the component's calls return: each holds
+at delivery as at any call, and holds for the program only when
+every instance of every member derives them at each exit its route selects
+[REL-6]. This is partial correctness: a call that never returns hands back
+nothing, and so has no continuation arrival. -/
+def PostconditionsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∀ e ∈ info.contract.ensures, ExitHolds σ.toRelSetting f info.contract.result
+    (returnClause σ info.contract f (e.atResult info.contract.result))
+
+/-- Check a root in its own clause or domain obligation. The entry and
+current versions use the same retained count, but their other reads
+remain separate. -/
+def ExitOccurrence.rootHeld (σ : StateSetting) (c : Contract) (g : RelFrame σ.toRelSetting)
+    (o : ExitOccurrence) (t : Term) : Bool :=
+  match t.throughParameter? with
+  | some (x, early) =>
+    if o.onlyLengths x early && (contractCount σ c g x).isSome then true
+    else readHolds σ.toRelSetting g t
+  | none => readHolds σ.toRelSetting g t
+
+def ExitOccurrence.readsHeld (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting)
+    (o : ExitOccurrence) : Bool :=
+  exitCheck σ c f o.obligation fun g => o.obligation.rootReads.all (o.rootHeld σ c g)
+
+/-- A standalone obligation can identify direct counts in its own
+terms, but cannot infer that a bare prefix belongs to another term.
+For a generated batch use the occurrences from ExitOccurrence.ofList. -/
+def exitReads (σ : StateSetting) (c : Contract) (f : RelFrame σ.toRelSetting) (o : Obligation) : Bool :=
+  (ExitOccurrence.mk o none).readsHeld σ c f
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The state an exit derives an obligation it owes in [REL-6], `r` naming
@@ -471,6 +612,45 @@ def exitState {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : Strin
   match exitRoute sig.contract o with
   | some (i, rt) => st.onRoute r rt.variant rt.binds s!"exit route {i}"
   | none => st
+
+/-- A scoped range prefix is not a comparable value. Its domain check
+resolves the reference leg and the extent. The matching measure must
+derive under the original binders, including their endpoint obligations.
+Only a written postcondition on an ordinary REF-4 parameter can use this
+rule. The occurrence list keeps the measure's own obligation as well. -/
+def ExitOccurrence.countDomain {σ : StateSetting} (sig : EntrySig σ)
+    (derives : State σ → Obligation → Bool) (view : State σ) (o : ExitOccurrence) : Bool :=
+  match o.obligation, o.lengthPrefix with
+  | .scopedDefined .postcondition i bs t, some (x, early) =>
+    !bs.isEmpty && t.throughParameter? == some (x, early) &&
+      bs.all (·.var != x) && (sig.ranges.lookup x).isSome &&
+      sig.captures x &&
+      ObligationProblem.rangeReferent view t &&
+      derives view (.scopedDefined .postcondition i bs (.measure t "len"))
+  | _, _ => false
+
+def ExitOccurrence.derived {σ : StateSetting} (sig : EntrySig σ)
+    (derives : State σ → Obligation → Bool) (asked : Obligation → State σ) (o : ExitOccurrence) : Bool :=
+  let view := asked o.obligation
+  derives view o.obligation || o.countDomain sig derives view
+
+/-- The original ordered batch, including every separate prefix. -/
+def ExitDerived {σ : StateSetting} (sig : EntrySig σ) (derives : State σ → Obligation → Bool)
+    (asked : Obligation → State σ) (os : List Obligation) : Prop :=
+  ∀ o ∈ ExitOccurrence.ofList os, o.derived sig derives asked = true
+
+theorem ExitDerived.ordinary {σ : StateSetting} {sig : EntrySig σ}
+    {derives : State σ → Obligation → Bool} {asked : Obligation → State σ} {os : List Obligation}
+    (checked : ExitDerived sig derives asked os) {o : Obligation} (mem : o ∈ os)
+    (plain : ∀ purpose, (ExitOccurrence.mk o purpose).countDomain sig derives (asked o) = false) :
+    derives (asked o) o = true := by
+  rw [← ExitOccurrence.obligations os] at mem
+  obtain ⟨⟨item, purpose⟩, here, eq⟩ := List.mem_map.mp mem
+  change item = o at eq
+  subst item
+  have h := checked _ here
+  change (derives (asked o) o || (ExitOccurrence.mk o purpose).countDomain sig derives (asked o)) = true at h
+  rwa [plain, Bool.or_false] at h
 
 -- spec CALL-6 462ec65049a03fc7
 /-- The state a route of a contract is judged in: the function's entry

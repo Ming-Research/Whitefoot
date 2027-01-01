@@ -839,9 +839,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Se
       (attemptRealizes c R.prog R.nodeOf st.reach st.frames (R.val m f) m.store f.act
         (rowStoreBefore R.code m st f) a node) m.store [] = true := by
   have real := reached.1
-  obtain ⟨fn', j', point', hz⟩ := realizes_at real run
-  rw [point] at point'
-  cases point'
+  have hz := realizes_at_node real run point
   rw [ok] at hz
   have sources := stepRealizes_sources hz at_
   obtain ⟨c', a', node', at', acts, leaves⟩ := stepRealizes_ok hz

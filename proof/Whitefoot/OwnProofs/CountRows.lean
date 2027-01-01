@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.RowOwners
 public import Whitefoot.OwnProofs.ExitQueue
 public import Whitefoot.OwnProofs.WordsKept
 public import Whitefoot.StateProof.Edges
+public import Whitefoot.OwnProofs.ReturnPlaces
 
 /-!
 # What a row leaves to its control
@@ -193,17 +194,23 @@ structure Judged (R : SeqRun C P Ty) (m : Machine P) (f : Frame P) (store : Stor
     store f.act ctl = true
   returns : retFits (ctxAt R.tc (R.pr fn) b j) ctl = true
 
-theorem judged (reach : R.Reached m) (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs ctl) :
-    ∃ fn j b node a, Judged R m f store ctl fn j b node a := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
+theorem judged_at {fn j : Nat} (reach : R.Reached m) (running : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) (point : R.nodeOf f.point = some (fn, j)) :
+    ∃ b node a, Judged R m f store ctl fn j b node a := by
+  have hz := realizes_at_node reach.1 running point
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, a, node, atNode, acts, leaves⟩ := stepRealizes_ok hz
   have control := (Bool.and_eq_true_iff.mp acts).2
   have returns := (stepLeaves_parts leaves).retFits
   obtain ⟨b, hb, hi, hj, rfl⟩ := nodeAt?_some atNode
-  exact ⟨fn, j, b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
+  exact ⟨b, node, a, point, hb, hj, Realized.stateAt_of (R := R) hb hi, control, returns⟩
+
+theorem judged (reach : R.Reached m) (running : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl) :
+    ∃ fn j b node a, Judged R m f store ctl fn j b node a := by
+  obtain ⟨fn, j, point, _⟩ := realizes_at reach.1 running
+  exact ⟨fn, j, judged_at reach running res point⟩
 
 /-- The names a call, a start or a self-tail transfer binds its arguments to
 are distinct. -/
@@ -220,7 +227,10 @@ theorem argument_names (reach : R.Reached m) (running : R.Running m s st f)
       have formed : namesFormed R.prog = true := reach.1.2.2.2.2.2.2.2.2.1
       have h := List.all_eq_true.mp formed b (List.mem_of_getElem? hb)
       exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
-  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+  have outside : ctl.suppliedRow = false := by
+    rcases is with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+  obtain ⟨fn, j, point, _⟩ := source_of_control reach.1 running res outside
+  obtain ⟨b, node, a, J⟩ := judged_at reach running res point
   have hc := J.control
   rcases is with ⟨entry, dests, n, rfl⟩ | ⟨entry, dest, n, w, rfl⟩ | ⟨entry, rel, rfl⟩
   rotate_right
@@ -253,10 +263,13 @@ theorem argument_names (reach : R.Reached m) (running : R.Running m s st f)
 where the function declares none. -/
 theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
     (running : R.Running m s st f) (res : R.result m st f = .ok store evs (.ret r))
-    (point : (R.nodeOf f.point).map Prod.fst = some fn) (body : R.prog[fn]? = some b) :
+    (point : R.nodeOf.functionAt f.point = some fn) (body : R.prog[fn]? = some b) :
     r.length = b.results.length ∨ (b.results = [] ∧ r.length ≤ 1) := by
-  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
-  rw [J.point] at point
+  rcases running_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
+  rotate_left
+  · exact .inl (library.returns _ _ _ res fn b point body).1
+  obtain ⟨b', node, a, J⟩ := judged_at reach running res at_
+  simp only [NodeMap.functionAt, J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
   have hc := J.control
@@ -276,10 +289,13 @@ theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reach
 /-- Each value a return carries fits the result it is returned for. -/
 theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
     (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (res : R.result m st f = .ok store evs (.ret r)) (point : R.nodeOf.functionAt f.point = some fn)
     (body : R.prog[fn]? = some b) : ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
-  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
-  rw [J.point] at point
+  rcases running_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
+  rotate_left
+  · exact (library.returns _ _ _ res fn b point body).2
+  obtain ⟨b', node, a, J⟩ := judged_at reach running res at_
+  simp only [NodeMap.functionAt, J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
   exact fun x mem => List.all_eq_true.mp J.returns x mem
@@ -287,7 +303,7 @@ theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached
 /-- The one value of a function with one result. -/
 theorem return_one {r : List Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
     (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (res : R.result m st f = .ok store evs (.ret r)) (point : R.nodeOf.functionAt f.point = some fn)
     (body : R.prog[fn]? = some b) (result : b.results = [t]) : ∃ v, r = [v] ∧ fitsTy R.tc t v = true := by
   have len := return_length reach running res point body
   have fits := return_fits reach running res point body
@@ -310,27 +326,21 @@ theorem cells_lawful {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOve
   unfold SeqRun.RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
-/-- A creation gives a walk that visits its state or value exactly, and nothing
-in a value that holds no handle. -/
-theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (reach : R.Reached m)
+omit [DecidableEq Ty] in
+/-- The creation type and the walk come from the same executing point.
+For a supplied constructor, the value must fit the selected content type,
+just as the operand of a source share must fit its declared type. -/
+theorem creation_visits_of_fit {k : ObjKind} {w : Owned → List ObjId} {v : Owned}
+    {d : Place} {n : P} {ty : Ty} (law : LawfulCells R.tc) (walks : R.creationsWalkAt m)
     (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs (.create k w v d n)) :
+    (res : R.result m st f = .ok store evs (.create k w v d n))
+    (mapped : R.nodeOf.creationType R.prog f.point k = some ty)
+    (fit : fitsTy R.tc ty v = true) :
     Visits (w v) v ∧ ∀ u : Owned, u.handles = [] → w u = [] := by
-  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
-  have hc := J.control
-  unfold controlMatches at hc
-  generalize nodeReleases _ a node.evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  have hk := (Bool.and_eq_true_iff.mp hc).2
-  refine ⟨?_, fun u none_ => ?_⟩
-  · split at hk
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      rw [hk.1.1.1.2]
-      exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
-    · contradiction
-  · have creates := (SeqRun.realizesAt_of (R := R) (m := m) reach.1 (.inr ⟨trivial, rfl⟩)).walks
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates s st f store evs k w v d n running res
-    exact ReleaseWalks.releaseWalk_bare none_
+  obtain ⟨actual, origin, walk⟩ := walks s st f store evs k w v d n running res
+  have same : actual = ty := Option.some.inj (origin.symm.trans mapped)
+  rw [walk, same]
+  exact ⟨ReleaseWalks.releaseWalk_perm law fit, fun _ bare => ReleaseWalks.releaseWalk_bare bare⟩
 
 /-- The places a row leaves to its control to write own nothing, where they
 are bindings of the running activation. -/
@@ -394,7 +404,7 @@ theorem return_act (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Runn
     {q : Place} (hq : q ∈ f.dests) {a : ActId} {x : String} (root : q.root = .binding a x) :
     a ∈ callers.map Frame.act ∨ CallerAct R a := by
   obtain ⟨_, waiting⟩ := running_agrees run running stack
-  obtain ⟨_, _, _, t, _, _, _, ready⟩ :=
+  obtain ⟨_, _, t, _, _, _, ready⟩ :=
     pending_of_suspended callers [] f waiting [] f g rest (by rw [split]; rfl) q hq
   have typed := (Bool.and_eq_true_iff.mp ready).1
   unfold typedAt at typed
@@ -431,44 +441,30 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
     rwa [Machine.afterRow_store] at quiet
   · exact return_quiet reach run running stack res hq (.inl ⟨o, root⟩)
 
-/-- A row takes the handles its control carries from the store. -/
-theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+/-- The counting argument shared by source and supplied rows. It uses
+the actual store permutation and the roots protected by this execution. -/
+theorem row_moves_of_roots {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))}
+    (unique : Unique m.store) (within : st.within = [])
     (keeps : R.RowsKeepHandlesAt m)
     (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
-    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (res : R.result m st f = .ok store evs ctl)
+    (outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store)
+    (value : ∀ o, RootKept.Same (.frozen o) m.store store)
+    (word : ∀ o, WordsKept.Kept o m.store store)
     (typed : Θ.holds m.store → Θ.holds store) :
     Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       (m.afterRow s store evs) Θ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have id : st.id = s := ExitOthers.strand_id running.2.2.1
-  have fid : R.order.home f.act.1 = s :=
-    (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
-  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
-  have wf := reach.2.2.1.wellFormed
-  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  have perm := (keeps s st f fn j store evs ctl running rf.point res).1
-  have agrees := (running_agrees run running stack).1
+  have perm := (keeps s st f store evs ctl running res).1
   have exec := res
   unfold Realized.result at exec
-  have kept : Kept m.store store := row_kept _ ⟨wf.2.1, count.active, rfl⟩ exec
+  have kept : Kept m.store store := row_kept _ ⟨unique, count.active, rfl⟩ exec
   have still : Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m := .still rfl rfl rfl rfl rfl
-  have outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store :=
-    fun a x ne =>
-    RootKept.execRow_same _ _ exec _ fun c hc write eq =>
-      ExitSeparate.exit_writes_apart (t := R.order.home a.1) (held := []) reach running res agrees fid within ne
-        (fun _ _ h => nomatch h) c hc write (by
-          rw [eq]
-          show R.order.home a.1 = R.order.home a.1
-          rfl)
   have apart : ∀ o, o ∉ st.holding → RootKept.Same (.state o) m.store store := fun o ho =>
     RootKept.execRow_same _ _ exec _ fun c hc write eq => ho (ExitSeparate.writeHolding_mem within (by
       have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
-  have value : ∀ o, RootKept.Same (.frozen o) m.store store := fun o =>
-    BinderSet.row_keeps reach running res rf.point rf.body rf.hn (r := .frozen o) (fun _ => rfl) (fun _ eq => nomatch eq)
-      (fun _ eq => nomatch eq) fun _ eq => nomatch eq
-  have word : ∀ o, WordsKept.Kept o m.store store := WordsKept.row_words reach running res rf.point rf.body rf.hn
   have base : Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
@@ -511,6 +507,71 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (r
       | frozen o => exact .inr (.inr ⟨.frozen, o, rfl⟩)
       | word o => exact .inr (.inr ⟨.word, o, rfl⟩)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
+
+/-- Private rows that only write bindings of this strand can discharge
+the root conditions from the actual access list, including consumes.
+A claim on a word requires the separate word preservation argument. -/
+theorem binding_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))}
+    (unique : Unique m.store) (within : st.within = [])
+    (keeps : R.RowsKeepHandlesAt m)
+    (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
+    (res : R.result m st f = .ok store evs ctl)
+    (writes : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read →
+      ∃ act x, a.place.root = .binding act x ∧ R.order.home act.1 = s)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+      (m.afterRow s store evs) Θ := by
+  have exec := res
+  unfold Realized.result at exec
+  refine row_moves_of_roots unique within keeps count running res ?_ ?_ ?_ typed
+  · intro act x other
+    refine RootKept.execRow_same _ _ exec _ ?_
+    intro a mem write eq
+    obtain ⟨owner, _, atRoot, home⟩ := writes a mem write
+    have same := (Root.binding.inj (atRoot.symm.trans eq)).1
+    exact other (same ▸ home)
+  · intro o
+    refine RootKept.execRow_same _ _ exec _ ?_
+    intro a mem write eq
+    obtain ⟨_, _, atRoot, _⟩ := writes a mem write
+    cases atRoot.symm.trans eq
+  · intro o
+    refine Or.inl (RootKept.execRow_same _ _ exec _ ?_)
+    intro a mem write eq
+    obtain ⟨_, _, atRoot, _⟩ := writes a mem write
+    cases atRoot.symm.trans eq
+
+/-- A row takes the handles its control carries from the store. -/
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+    (keeps : R.RowsKeepHandlesAt m)
+    (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+      (m.afterRow s store evs) Θ := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have id : st.id = s := ExitOthers.strand_id running.2.2.1
+  have fid : R.order.home f.act.1 = s :=
+    (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
+  have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
+  have wf := reach.2.2.1.wellFormed
+  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  have agrees := (running_agrees run running stack).1
+  have exec := res
+  unfold Realized.result at exec
+  have outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store :=
+    fun a x ne =>
+    RootKept.execRow_same _ _ exec _ fun c hc write eq =>
+      ExitSeparate.exit_writes_apart (t := R.order.home a.1) (held := []) reach running res agrees fid within ne
+        (fun _ _ h => nomatch h) c hc write (by
+          rw [eq]
+          show R.order.home a.1 = R.order.home a.1
+          rfl)
+  have value : ∀ o, RootKept.Same (.frozen o) m.store store := fun o =>
+    BinderSet.row_keeps reach running res rf.point rf.body rf.hn (r := .frozen o) (fun _ => rfl) (fun _ eq => nomatch eq)
+      (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+  have word : ∀ o, WordsKept.Kept o m.store store := WordsKept.row_words reach running res rf.point rf.body rf.hn
+  exact row_moves_of_roots wf.2.1 within keeps count running res outside value word typed
 
 end CountRows
 end Kernel

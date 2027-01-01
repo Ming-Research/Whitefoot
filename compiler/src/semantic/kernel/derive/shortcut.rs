@@ -35,7 +35,13 @@ use super::theory::AtomKind;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Shortcuts {
     On,
-    #[cfg_attr(not(test), expect(dead_code, reason = "the derivation's tests and recording turn the shortcut off; the checker runs with it on"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the derivation's tests and recording turn the shortcut off; the checker runs with it on"
+        )
+    )]
     Off,
 }
 
@@ -79,16 +85,29 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
             }
         }
     }
-    let named = named_atoms(problem, problem.given.iter().filter(|given| given.reaches), negated);
+    let named = named_atoms(
+        problem,
+        problem.given.iter().filter(|given| given.reaches),
+        negated,
+    );
     let mut versions: BTreeMap<u32, Vec<AtomId>> = BTreeMap::new();
     for (atom, kind) in problem.atoms.iter().enumerate() {
-        if named[atom] && let AtomKind::Read { base, .. } = kind {
-            versions.entry(*base).or_default().push(AtomId::try_from(atom).ok()?);
+        if named[atom]
+            && let AtomKind::Read { base, .. } = kind
+        {
+            versions
+                .entry(*base)
+                .or_default()
+                .push(AtomId::try_from(atom).ok()?);
         }
     }
     let mut reached = vec![false; count];
     let mut defining = Vec::new();
-    let mut pending = negated.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
+    let mut pending = negated
+        .iter()
+        .flatten()
+        .flat_map(Literal::atoms)
+        .collect::<Vec<_>>();
     while let Some(atom) = pending.pop() {
         let Some(seen) = reached.get_mut(atom as usize) else {
             continue;
@@ -99,7 +118,9 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         *seen = true;
         if let AtomKind::Read { base, subscripts } = &problem.atoms[atom as usize] {
             pending.extend(subscripts.iter().flat_map(Lin::atoms));
-            if named[atom as usize] && let Some(reads) = versions.remove(base) {
+            if named[atom as usize]
+                && let Some(reads) = versions.remove(base)
+            {
                 pending.extend(reads);
             }
         }
@@ -111,7 +132,11 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         }
         if let Some((_, choices)) = problem.named.iter().find(|(named, _)| *named == atom) {
             defining.extend(choices.iter().copied());
-            pending.extend(choices.iter().flat_map(|index| definition_atoms(problem, *index)));
+            pending.extend(
+                choices
+                    .iter()
+                    .flat_map(|index| definition_atoms(problem, *index)),
+            );
         }
     }
     let choice = negated.len() > 1;
@@ -129,7 +154,10 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         .map(|(given, _)| given.clone())
         .collect::<Vec<Given>>();
     let mut named = named_atoms(problem, given.iter(), negated);
-    for atom in defining.iter().flat_map(|index| definition_atoms(problem, *index)) {
+    for atom in defining
+        .iter()
+        .flat_map(|index| definition_atoms(problem, *index))
+    {
         named[atom as usize] = true;
     }
     let choices = choice
@@ -145,7 +173,13 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
             .atoms
             .iter()
             .zip(&named)
-            .map(|(kind, named)| if *named { kind.clone() } else { AtomKind::Plain })
+            .map(|(kind, named)| {
+                if *named {
+                    kind.clone()
+                } else {
+                    AtomKind::Plain
+                }
+            })
             .collect(),
         given,
         choices,
@@ -158,11 +192,19 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
 
 /// The atoms the cases of the definition `index` name.
 fn definition_atoms(problem: &Problem, index: usize) -> impl Iterator<Item = AtomId> + '_ {
-    problem.choices[index].alternatives.iter().flatten().flat_map(Literal::atoms)
+    problem.choices[index]
+        .alternatives
+        .iter()
+        .flatten()
+        .flat_map(Literal::atoms)
 }
 
 /// The atoms the literals name, directly or through a read's subscripts.
-fn named_atoms<'a>(problem: &Problem, given: impl Iterator<Item = &'a Given>, negated: &[Vec<Literal>]) -> Vec<bool> {
+fn named_atoms<'a>(
+    problem: &Problem,
+    given: impl Iterator<Item = &'a Given>,
+    negated: &[Vec<Literal>],
+) -> Vec<bool> {
     let mut named = vec![false; problem.atoms.len()];
     let mut pending = given
         .flat_map(|given| given.literal.atoms())

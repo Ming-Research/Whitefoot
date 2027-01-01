@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.CallProof.MemberOrigins
+public import Whitefoot.CallProof.RowNodes
 
 /-! # Reading a row through live callers before excluding earlier writes -/
 

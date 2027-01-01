@@ -58,7 +58,7 @@ theorem library_end (pr : DescribePremises w permits src env start received)
 
 theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedReturnsReadThere)
     (entered : BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (closed : OfEntries ClosedStateHolds) (inPlace : InPlaceCallsDescribed) :
+    (closed : OfEntries ClosedStateHolds) (inPlace : OfCalls BodilessCallDescribed) :
     OfCalls fun R src _ _ m prior => BodyGives R src m prior := by
   intro writes covered formed typed others rows ways references reads R w permits src env start received pr free m prior so
     s caller readyCaller arrives made earlier g strand store events entry passed dests resume row
@@ -77,7 +77,7 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
       (returned covered formed typed others rows ways references R w permits src env start received pr free m prior so)
       row at_ handed gives kept ret sub ready point same fresh bound
       (rows covered formed typed others R w permits src env start received pr free n later atLast).toFormsTake
-      (inPlace supplied writes covered formed typed others rows ways references reads R w permits src env start received
+      (inPlace writes covered formed typed others rows ways references reads R w permits src env start received
         pr free n later atLast).1 inside
   subst entry
   obtain ⟨offset, t, top, sig, ty, written, target, _, name, signed, _, began⟩ :=
@@ -114,7 +114,7 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
     (closed covered formed typed others rows ways references reads R w permits src env start received pr free m prior so)
     ret agrees contract ctx resultTy (fun closing => ⟨_, _, _, target, name, closing⟩) run at_.into signed.entered
     formedCall argsAt kept.named kept.returned arrived (Others.read_ready lands ready)
-    (fun p hp => (signed.plain p hp).1) atEntry initial (final_constants ret ending kept.same) ending
+    (fun p hp => (signed.plain p hp).1) atEntry kept.counts initial (final_constants ret ending kept.same) ending
     (entry_agrees gives hv cover argForm argsAt signed.signature bound) (fun _ _ _ => kept.history) kept.reads
 
 end Kernel.DescribeProof.CalleeEnds

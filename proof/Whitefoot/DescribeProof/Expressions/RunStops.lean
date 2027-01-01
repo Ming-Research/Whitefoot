@@ -1,8 +1,10 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.RunForms
-public import Whitefoot.DescribeProof.Expressions.RunsFormed
-public import Whitefoot.DescribeProof.Expressions.WildNames
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 
 /-!
 # Where a run is not formed (part L8, #2200)

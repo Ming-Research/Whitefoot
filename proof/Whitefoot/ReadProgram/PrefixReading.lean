@@ -123,10 +123,13 @@ theorem measureAnswer {t : Ty} {m : String} {how : MeasureRead}
   refine ⟨Option.not_isSome_iff_eq_none.mp no,?_⟩
   split at answer
   · split at answer <;> cases answer; trivial
+  by_cases ready : (I).measureReady t = true
+  case neg => simp [ready] at answer
+  rw [ite_eq_left ready] at answer
   obtain ⟨c,cell,h⟩ := Option.bind_eq_some_iff.mp answer
   have present : (σ).hasMeasure (.owned t) m = true := by
-    change ((I).measureCell (.owned t) m).isSome = true
-    rw [cell]; rfl
+    change (((I).measureCell (.owned t) m).isSome && (I).measureReady t) = true
+    rw [cell, ready]; rfl
   have measured (w : Owned) : (σ).measure (.owned t) m w =
       (c.read (measuresOf (I).inv t) (constCapacityOf t) ((I).measurePage t) w).map Int.ofNat := by
     change ((I).measureNat (.owned t) m w).map Int.ofNat = _

@@ -72,7 +72,7 @@ which ends the reference to `a[0..2]` [REF-2]. -/
 
 /-- The callee, with a postcondition that reads `r` at `steps`. -/
 def rangeCallee (steps : List FootStep) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
-  { Probe.Calls.bnd [{ Probe.Calls.refP "r" with mode := .rangeRef }, Probe.Calls.refP "v"]
+  { Probe.Calls.bnd [{ Probe.Calls.refP "r" .run with mode := .rangeRef }, Probe.Calls.refP "v"]
       [Probe.Calls.ent .writes "v" []] with
     ensures := [⟨[⟨"r", steps⟩]⟩] }
 
@@ -82,17 +82,13 @@ def rangeCall : CallSite :=
 def rangeLength : Boundary Probe.Calls.FTy Probe.Calls.Clause := rangeCallee [.plain (.measure "len")]
 
 #guard (eff5Check (Probe.Calls.overlapAt []) rangeLength rangeCall).isNone
-#guard rangeLength.lengthsNamed == ["r"]
-#guard !cutCallOk rangeLength (Probe.Calls.overlapAt []) [] rangeCall
+#guard cutCallOk rangeLength (Probe.Calls.overlapAt []) [] rangeCall
 -- A read of the elements is one EFF-5 compares.
 #guard (eff5Check (Probe.Calls.overlapAt []) (rangeCallee []) rangeCall).isSome
-#guard (rangeCallee []).lengthsNamed.isEmpty
+#guard !cutCallOk (rangeCallee []) (Probe.Calls.overlapAt []) [] rangeCall
 
-/-! The same callee stays within the limit where what the other argument
-writes neither meets the range nor lies above it: another array, or the
-elements after the range, `f(&a[0..2], &a[2..4])`, whose endpoints the state
-proves apart. Where the state proves nothing of them, chapter 9 has accepted
-the call, as it compares no captured length, and the limit leaves it out. -/
+/-! A captured length needs no comparison with a write to another array or
+to a second range of the same array, even without a proof of separation. -/
 
 /-- The call with `v` bound to the array `root` at `steps`. -/
 def lengthBeside (root : String) (steps : List RStep) : CallSite :=
@@ -106,7 +102,7 @@ def endsProved : OverlapAt Probe.Calls.FTy :=
 #guard cutCallOk rangeLength (Probe.Calls.overlapAt []) [] (lengthBeside "y" [])
 #guard cutCallOk rangeLength endsProved [] (lengthBeside "x" [.range "b" "c"])
 #guard (eff5Check (Probe.Calls.overlapAt []) rangeLength (lengthBeside "x" [.range "b" "c"])).isNone
-#guard !cutCallOk rangeLength (Probe.Calls.overlapAt []) [] (lengthBeside "x" [.range "b" "c"])
+#guard cutCallOk rangeLength (Probe.Calls.overlapAt []) [] (lengthBeside "x" [.range "b" "c"])
 
 /-! ## A cover resolved to a path
 

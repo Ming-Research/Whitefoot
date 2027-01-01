@@ -53,7 +53,7 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
     exact .of_frame (SharesKept.agrees_top agree running frames point code state).1
       (writesNotFrozen rest st.awaited f _ all.2 below _ _ _ point code)
   · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
-    have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn
+    have here := (Bool.and_eq_true_iff.mp (ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn)).1
     exact List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp inBody).1)
 
 end Kernel.ReferentVersions

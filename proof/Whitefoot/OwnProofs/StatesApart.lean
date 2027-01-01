@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.OwnProofs.RowBinding
-public import Whitefoot.OwnProofs.RowPrefixReferences
 public import Whitefoot.OwnProofs.RowBegins
 
 /-!

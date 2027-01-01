@@ -77,13 +77,18 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
   have origin : R.order.home f.origin = s := (StackOrder.frameOrigin reach mem f head).trans (ids f head)
   have own : ∀ g ∈ st.frames, ∀ x, ¬ Readable R.order.home t other.holding (.binding g.act x) :=
     fun g hg _ => OwedRetire.own_unread (ids g hg) ne
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
-  have exec := res
-  unfold Realized.result at exec
-  rw [exec] at hz
-  obtain ⟨c, input, node, hat, acts, _⟩ := stepRealizes_ok hz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have matched := acts.2
+  have matched : (∃ (c : Ctx Ty) (fn : Nat) (input : AState Ty) (node : Node Ty),
+      controlMatches c fn R.prog R.nodeOf (R.val m f) input node.evs store f.act ctl = true) ∨
+      R.SuppliedRow m st f := by
+    rcases running_cases reach.1 run with ⟨fn, j, _, hz⟩ | library
+    · have exec := res
+      unfold Realized.result at exec
+      rw [exec] at hz
+      obtain ⟨c, input, node, _, acts, _⟩ := stepRealizes_ok hz
+      simp only [stepActs, Bool.and_eq_true] at acts
+      exact .inl ⟨c, fn, input, node, acts.2⟩
+    · exact .inr library
+  refine ⟨?_, admitted_control reach.1 run res⟩
   constructor
   · exact fun _ _ => own f head
   · exact fun _ _ _ _ x _ => own f head x
@@ -101,14 +106,19 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     | shared => exact Hold.unheld reach hother f.origin named
     | _ => exact named
   · rintro kind w v d n rfl
-    obtain ⟨x, _, _, _, rfl, _⟩ := WaitingCreate.destination reach run res
+    obtain ⟨x, rfl⟩ := WaitingCreate.destination_own reach run res
     exact own f head x
   · rintro o d n rfl
-    obtain ⟨x, _, _, rfl⟩ := share_own matched
-    exact own f head x
+    rcases matched with ⟨_, _, _, _, matched⟩ | library
+    · obtain ⟨x, _, _, rfl⟩ := share_own matched
+      exact own f head x
+    · exact (Bool.false_ne_true (library.control res)).elim
   · rintro handle d n rfl
-    obtain ⟨_, y, _, eq, _⟩ := controlMatches_close matched
-    exact ⟨y, eq, own f head y⟩
+    rcases matched with ⟨_, _, _, _, matched⟩ | library
+    · obtain ⟨_, y, _, eq, _⟩ := controlMatches_close matched
+      exact ⟨y, eq, own f head y⟩
+    · obtain ⟨⟨y, eq⟩, _⟩ := library.closed res
+      exact ⟨y, eq, own f head y⟩
   · intro _ _ waits d hd plain
     cases callers with
     | nil => exact (waits rfl).elim
@@ -116,7 +126,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
       have stack := agree.2 live s st found
       rw [Strand.awaited_run run.2.2.2.2.1, frames] at stack
       obtain ⟨_, _, _, waiting, _⟩ := stack
-      obtain ⟨_, _, _, _, _, _, _, position⟩ := waiting.ready d hd
+      obtain ⟨_, _, _, _, _, _, position⟩ := waiting.ready d hd
       rcases typedAt_stack_root (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 with
         ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨x, root⟩
       · rw [root]
@@ -132,8 +142,11 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
   · exact given
   · exact handed
   · rintro d n rfl
-    obtain ⟨x, _, _, rfl, _⟩ := controlMatches_input matched
-    exact own f head x
+    rcases matched with ⟨_, _, _, _, matched⟩ | library
+    · obtain ⟨x, _, _, rfl, _⟩ := controlMatches_input matched
+      exact own f head x
+    · obtain ⟨x, rfl⟩ := library.dests res d (by simp [Control.pendingDest])
+      exact own f head x
   · rintro name args waits d ws n rfl q hq
     exact reached_unread reach live found ne hother (ids f head) (StackOrder.hostPlaces reach run res q hq)
       (StateHeld.host_held atomicStackHolds reach run frames res q hq)
@@ -272,9 +285,7 @@ theorem shift_quiet_of {Z : Root → Prop} (here : R.At m) (sh : R.Shift m s m')
   · exact start.same record store trace
   · have own := own _ ⟨home, above, .inl rfl⟩
     refine ((start.emit s _ (bind_kind own)).bound sh.next args own fun z hz r => ?_).same ?_ ?_ trace
-    · obtain ⟨y, eq⟩ := refs z hz
-      rw [eq]
-      rfl
+    · exact (refs z hz).ranged r
     · exact record.trans (Machine.emit_record m s _).symm
     · show m'.store = bindArgs (m.emit s _).store sh.next args
       rw [Machine.emit_store]

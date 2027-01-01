@@ -1,4 +1,8 @@
 import Fixtures.ReadingProbe
+import Fixtures.ProgramSource
+import Whitefoot.ReadProgram.Parallel.Defs
+import Whitefoot.StateReadingProof
+
 namespace Kernel.ReadProgram.Probes
 open Fixtures
 

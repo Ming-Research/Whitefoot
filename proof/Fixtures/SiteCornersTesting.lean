@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 
 /-! # Corner cases of derived sites and certificates
 

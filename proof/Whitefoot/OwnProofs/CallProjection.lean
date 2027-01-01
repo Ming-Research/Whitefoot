@@ -821,22 +821,12 @@ theorem before_slot {q₀ : Place} {a : StepR Ty}
       obtain ⟨_, eq⟩ := inner
       simpa using congrArg List.head? eq
     simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover ⊢
-    let n := (e.path.place (Ty := Ty)).steps.length
-    have le : n ≤ q.steps.length := by
-      by_cases le : n ≤ q.steps.length
-      · exact le
-      have steps : (e.path.place (Ty := Ty)).steps = (q.steps ++ b :: ts).take n :=
-        congrArg RPlace.steps (ov_judge_same (beq_iff_eq.mp cover.2))
-      have found : (e.path.place (Ty := Ty)).steps[q.steps.length]? = some b := by
-        rw [steps, List.getElem?_take, ite_eq_left (show q.steps.length < n by omega),
-          List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-        rfl
-      exact absurd (List.mem_of_getElem? found) (row_step_plain (by rw [same]; exact slot) e)
+    have whole := ov_judge_same (beq_iff_eq.mp cover.2)
+    obtain ⟨le, cut⟩ := rowPath_before_slot (p := q) (a := b) (rest := ts)
+      (by rw [same]; exact slot) whole cover.1.2
     refine ⟨⟨cover.1.1, le⟩, ?_⟩
-    have cut : (q.extend (b :: ts)).take n = q.take n := by
-      simp only [RPlace.take, RPlace.extend, List.take_append_of_le_length le]
     have near := cover.2
-    rw [cut] at near
+    rw [whole.symm.trans cut] at near
     exact near
 
 omit [DecidableEq Ty] in

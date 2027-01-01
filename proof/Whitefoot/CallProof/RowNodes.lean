@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.RowPlaces
 
 /-!
 # The path of a node that covers an access of its step [EFF-2]

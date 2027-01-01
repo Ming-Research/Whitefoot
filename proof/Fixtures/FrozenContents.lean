@@ -651,7 +651,7 @@ private def arrives (s : Store) (g : Holder String) (v : Valuation) :=
 
 example : ¬ arrives sharedSlots rebound (fun _ => 1) := by
   intro h
-  have hit := (h rebound (by simp) rfl (by simp [rebound])).2.1 ⟨fun _ => 0, by decide +kernel⟩
+  have hit := (h rebound (by simp) rfl (by simp [rebound])).2.1 (by decide +kernel) ⟨fun _ => 0, by decide +kernel⟩
   change holderWithHandle aliases slotBody (fun _ => 1) sharedSlots slotTypes act rebound = true at hit
   exact absurd hit (by decide +kernel)
 
@@ -663,7 +663,7 @@ private theorem arrives_of_joint {s : Store} {v : Valuation} {p : Place}
     arrives s rebound v := by
   intro x hx _ _
   obtain rfl : x = rebound := List.mem_singleton.mp hx
-  refine ⟨fun _ => located, fun _ => joint, ?_⟩
+  refine ⟨fun _ _ => located, fun _ _ => joint, ?_⟩
   intro held here q mem _ _
   have eq : held = .ref (byte child) [p] := Option.some.inj (here.symm.trans stored)
   subst held

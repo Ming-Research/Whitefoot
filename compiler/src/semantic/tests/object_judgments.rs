@@ -56,7 +56,10 @@ fn a_linear_state_judged_while_its_struct_completes_is_judged_again() {
         };
         assert_eq!(issue.rule_id(), "SHARE-1");
         assert!(
-            matches!(issue.kind(), SemanticIssueKind::SharedStateHoldsOwnHandle { .. }),
+            matches!(
+                issue.kind(),
+                SemanticIssueKind::SharedStateHoldsOwnHandle { .. }
+            ),
             "{issue:?}"
         );
         assert!(
@@ -100,7 +103,10 @@ fn rejected_and_judged(source: &str, handle: &str, reaches: &str, own_handle: bo
         assert_eq!(issue.rule_id(), "SHARE-1", "{source}\n{issue:?}");
         if own_handle {
             assert!(
-                matches!(issue.kind(), SemanticIssueKind::SharedStateHoldsOwnHandle { .. }),
+                matches!(
+                    issue.kind(),
+                    SemanticIssueKind::SharedStateHoldsOwnHandle { .. }
+                ),
                 "{source}\n{issue:?}"
             );
         } else {

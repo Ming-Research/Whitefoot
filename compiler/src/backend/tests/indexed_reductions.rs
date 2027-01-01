@@ -101,7 +101,8 @@ fn indexed_helper_calls_execute_private_blocks_and_preserve_sequential_values() 
 /// sibling field accumulates beside the call only with the call's operation
 /// [PAR-4].
 pub(crate) fn aliased_updates_of_one_operation() -> String {
-    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
+    let source =
+        include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
     let changed = source
         .replace("product *wrap 2_u64", "product +wrap 1_u64")
         .replace("65553_u64", "34_u64");
@@ -151,7 +152,8 @@ fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
 /// sequential one, exits 0 as it does unsplit.
 #[test]
 fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
-    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
+    let source =
+        include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
     let directory = test_directory();
     let executable = observed_executable(
         source,
@@ -161,7 +163,9 @@ fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
     for (zero, leaves) in [(false, 4), (true, 1)] {
         let report = run_observed(&executable, zero);
         assert!(
-            report.contains(&format!("indexed loops={leaves},{leaves},{leaves},{leaves},")),
+            report.contains(&format!(
+                "indexed loops={leaves},{leaves},{leaves},{leaves},"
+            )),
             "zero={zero}: {report}"
         );
     }
@@ -198,6 +202,155 @@ fn indexed_ir_contains_private_fill_ordered_combine_and_release() {
             .expect("release after combine");
         assert!(split < combine && free > 0);
         assert!(body.contains(".next = add i64 %indexed."));
+    }
+}
+
+/// Every admitted operation with its element type, a contribution, the update
+/// of the element `cell` and the identity as LLVM spells it.
+const JOINED: [(&str, &str, &str, &str, &str); 13] = [
+    ("add_wrap", "u64", "i", "{cell} +wrap amount", "0"),
+    ("add_sat", "u64", "i", "{cell} +sat amount", "0"),
+    ("multiply_wrap", "u64", "i", "{cell} *wrap amount", "1"),
+    (
+        "word_and",
+        "u64",
+        "i",
+        "iand({cell}, amount)",
+        "18446744073709551615",
+    ),
+    ("word_or", "u64", "i", "ior({cell}, amount)", "0"),
+    ("word_xor", "u64", "i", "ixor({cell}, amount)", "0"),
+    (
+        "least",
+        "u64",
+        "i",
+        "imin({cell}, amount)",
+        "18446744073709551615",
+    ),
+    ("greatest", "u64", "i", "imax({cell}, amount)", "0"),
+    (
+        "signed_least",
+        "i64",
+        "7_i64",
+        "imin({cell}, amount)",
+        "9223372036854775807",
+    ),
+    (
+        "signed_greatest",
+        "i64",
+        "-7_i64",
+        "imax({cell}, amount)",
+        "-9223372036854775808",
+    ),
+    (
+        "flag_and",
+        "Bool",
+        "i == 3_u64",
+        "band({cell}, amount)",
+        "1",
+    ),
+    ("flag_or", "Bool", "i == 3_u64", "bor({cell}, amount)", "0"),
+    (
+        "flag_xor",
+        "Bool",
+        "i == 3_u64",
+        "bxor({cell}, amount)",
+        "0",
+    ),
+];
+
+/// One loop for each operation that updates its array itself, whose leaves
+/// have dense slabs, and one whose helper does, whose leaves have blocks.
+fn joined_source() -> String {
+    let mut source = String::new();
+    let mut main = String::from("fn main() -> status: std::process::ExitStatus pure {\n");
+    for (name, ty, amount, update, _) in JOINED {
+        let seed = match ty {
+            "Bool" => "True()".to_owned(),
+            _ => format!("5_{ty}"),
+        };
+        let own = update.replace("{cell}", "cells.inner[bucket]");
+        let helped = update.replace("{cell}", "cells^.inner[at]");
+        source.push_str(&format!(
+            r#"fn {name}() -> made: Box<Array<{ty}>> pure {{
+  let seed = {seed};
+  let cells = box_array_filled::<{ty}>(count: 8_u64, value: seed);
+  for (i in 0_u64..262144_u64) {{
+    let bucket = i % 5_u64;
+    let amount = {amount};
+    set cells.inner[bucket] = {own};
+  }}
+  return move cells;
+}}
+
+fn {name}_into(cells: &Box<Array<{ty}, 8>>, at: u64, amount: {ty}) -> result: unit writes(cells) {{
+  if at < cells^.inner.len {{
+    set cells^.inner[at] = {helped};
+  }}
+  return unit;
+}}
+
+fn {name}_called() -> made: Box<Array<{ty}, 8>> pure {{
+  let seed = {seed};
+  let filled = array_filled::<{ty}, 8>(value: seed);
+  let cells = box_new::<Array<{ty}, 8>>(value: filled);
+  for (i in 0_u64..262144_u64) {{
+    let bucket = i % 5_u64;
+    let amount = {amount};
+    {name}_into(cells: &cells, at: bucket, amount: amount);
+  }}
+  return move cells;
+}}
+
+"#
+        ));
+        main.push_str(&format!(
+            "  let own_{name} = {name}();\n  let called_{name} = {name}_called();\n"
+        ));
+    }
+    main.push_str("  return std::process::exit_status(code: 0_u8);\n}\n");
+    source + &main
+}
+
+/// The join reads and writes no element its leaf left at the identity: an
+/// enclosing split may be writing it meanwhile. It compares the private cell
+/// with the identity of the operation before it reads or writes the element. A
+/// wrong constant there may leave every value right, so the code is checked.
+#[test]
+fn the_join_decides_from_the_private_cell_before_it_touches_the_element() {
+    let module = emit_with_overlap(joined_source().as_bytes());
+    for (name, _, _, _, identity) in JOINED {
+        for (function, blocks) in [(name.to_owned(), false), (format!("{name}_called"), true)] {
+            let body = super::emitted_body(&module, &function);
+            let joins = body.split(".combine.head:\n").skip(1).collect::<Vec<_>>();
+            let [join] = joins.as_slice() else {
+                panic!("{function}: one family has one join:\n{body}");
+            };
+            let join = &join[..join.find("wf__heap_give").unwrap_or(join.len())];
+            assert_eq!(join.contains(".block = load ptr"), blocks, "{function}");
+            let decided = join
+                .find(".untouched = icmp eq ")
+                .unwrap_or_else(|| panic!("{function}: the join tests no private cell:\n{join}"));
+            let (before, after) = join.split_at(decided);
+            assert!(
+                after
+                    .lines()
+                    .next()
+                    .is_some_and(|test| test.ends_with(&format!(".right, {identity}"))),
+                "{function}: the join must compare with {identity}:\n{join}"
+            );
+            assert_eq!(
+                before.matches(" = load i").count(),
+                1,
+                "{function}:\n{join}"
+            );
+            assert!(before.contains(".right = load i"), "{function}:\n{join}");
+            assert!(!before.contains("store "), "{function}:\n{join}");
+            assert!(
+                after.find("br i1 ") < after.find(".left = load i") && after.contains("store i"),
+                "{function}:\n{join}"
+            );
+        }
     }
 }
 
@@ -978,6 +1131,67 @@ fn indexed_reductions_split_inside_a_split_and_release_every_nested_private_rang
     std::fs::remove_dir_all(directory).expect("remove nested artifacts");
 }
 
+/// Each outer iteration accumulates into one element of its own of an array
+/// that outlives them all.
+#[test]
+fn iterations_that_own_their_elements_split_with_their_inner_loops() {
+    let mut source = String::from(
+        r#"fn disjoint_rows() -> made: Box<Array<u64>> pure {
+  let cells = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  for (batch in 0_u64..8_u64) {
+    for (offset in 0_u64..4096_u64) {
+      let scaled = offset *wrap 11400714819323198485_u64;
+      let amount = scaled +wrap batch;
+      set cells.inner[batch] = cells.inner[batch] +wrap amount;
+    }
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let made = disjoint_rows();
+  if made.inner.len != 8_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+"#,
+    );
+    for batch in 0..CELLS as u64 {
+        let expected = (0..INNER).fold(5_u64, |cell, offset| {
+            cell.wrapping_add(offset.wrapping_mul(11_400_714_819_323_198_485))
+                .wrapping_add(batch)
+        });
+        source.push_str(&format!(
+            "  if made.inner[{batch}_u64] != {expected}_u64 {{\n    return std::process::exit_status(code: {}_u8);\n  }}\n",
+            10 + batch
+        ));
+    }
+    source.push_str("  return std::process::exit_status(code: 0_u8);\n}\n");
+    let module = emit_with_overlap(source.as_bytes());
+    let chunks = chunk_bodies(&module, "disjoint_rows");
+    assert_eq!(chunks.len(), 2, "outer and inner chunk\n{module}");
+    let outer = chunks
+        .iter()
+        .filter(|chunk| enters_a_splitter(chunk))
+        .collect::<Vec<_>>();
+    let [outer] = outer.as_slice() else {
+        panic!("exactly the outer chunk enters the inner splitter\n{module}");
+    };
+    assert!(outer.contains(".allocation = call ptr @wf__heap_take"));
+    assert!(
+        !super::emitted_body(&module, "disjoint_rows")
+            .contains(".allocation = call ptr @wf__heap_take"),
+        "the outer split needs no private range"
+    );
+    let directory = test_directory();
+    let executable = observed_executable(&source, &["disjoint_rows"], &directory);
+    let report = run_observed(&executable, false);
+    assert!(
+        report.contains("indexed allocations=8 leaves=36\n"),
+        "{report}"
+    );
+    std::fs::remove_dir_all(directory).expect("remove nested artifacts");
+}
+
 const EXTENDED_FORMS: &str = r#"fn measured(extent: u64) -> made: Box<Array<u64>> pure {
   doc "Read the unchanged descriptor inside every colliding update; the caller supplies the extent, so the guard on it is a run-time test.";
   let cells = box_array_filled::<u64>(count: extent, value: 5_u64);
@@ -1237,7 +1451,9 @@ fn indexed_marks_and_fields_execute_private_dense_slabs_and_nested_joins() {
 
 #[test]
 fn indexed_field_family_acquisition_failure_releases_earlier_sibling_slabs() {
-    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf"
+    );
     let module = emit_with_overlap(source);
     let directory = test_directory();
     assert_llvm_verifies(&module, &directory, "indexed_fields");

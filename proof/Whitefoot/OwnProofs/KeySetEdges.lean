@@ -618,7 +618,7 @@ theorem holder_kept {rb : List String} {b : Body Ty} {x y : Holder Ty} (hn : y.n
       ∃ d ∈ x.dependencies, ∃ v, KeyVals val' v ∧ T v (renew k s act G) d.selector)
     (own : ∀ l ∈ x.targets, OwnAt k rb x.name l) (resolved : ∀ l ∈ y.targets, Joins.Resolved l)
     (hc : x.name ∉ rb → ∀ l ∈ x.targets, ∀ i ∈ l.syms, val' i = val i)
-    (layouts : x.name ∈ rb → ((∃ w, holderWithHandle tc b w s rt act x = true) →
+    (layouts : x.name ∈ rb → (b.isRef x.name = true → (∃ w, holderWithHandle tc b w s rt act x = true) →
       holderWithHandle tc b val' s rt act x = true) ∧ recordedCarried tc b val' s rt act x)
     (keys : HolderKeys tc val s rt b act G y) : HolderKeys tc val' s rt b act (renew k s act G) x := by
   intro held root
@@ -682,7 +682,7 @@ theorem holder_kept {rb : List String} {b : Body Ty} {x y : Holder Ty} (hn : y.n
     have before : Has (P val) y.targets := ⟨l, hl, ⟨resolved l hl, holds⟩, crosses⟩
     by_cases named : x.name ∈ rb
     · obtain ⟨w, z, hz, at'⟩ := rebound named (P := P) (fun _ => stable_crosses) (fun _ _ start => header_crosses start) val before
-      exact frozen_of_handle root ((layouts named).1
+      exact frozen_of_handle root ((layouts named).1 ref
         ⟨w, handle_of_frozen root inside hz (fun _ hm => own_handle (own z hz) named hm) at'.1.2 at'.2⟩)
     · obtain ⟨z, hz, at'⟩ := steady named (P := P val) stable_crosses before
       have now := crosses_congr (G' := renew k s act G) (hc named z hz)

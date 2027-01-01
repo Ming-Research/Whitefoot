@@ -139,7 +139,8 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Runn
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl) {dest : Place}
     (hd : dest ∈ ctl.pendingDest) :
     (∃ y, dest = Place.binding f.act y) ∨ ∀ q, EntryKeys.Backed u q → dest.covers q = false := by
-  obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
+  rcases row_facts_cases reach running res with ⟨fn, j, b, node, rf⟩ | library
+  case inr => exact .inl (library.dests res dest hd)
   obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
   rw [rf.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
@@ -156,7 +157,7 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Runn
   exact EntryKeys.dest_quiet d hd
 
 /-- No control installs a reference in a binding of a frame there was. -/
-theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_refs (reach : R.Reached m) (S : Hold.RowRan R m st f callers u ctl M1)
     (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
@@ -192,7 +193,7 @@ theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u 
   | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
   | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
   | endExecution name args status dest => exact equal (StackOrder.end_store hss)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 omit [Code C P] in
 /-- Replacing a strand, and perhaps adding one. -/
@@ -218,7 +219,7 @@ theorem set_clear_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') 
 theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Reached (commit m₂ e))
     (agree : R.AllAgree (commit m₂ e)) (ended : m₂.ended = none) (old : ∀ y ∈ m.strands, Clear R m.store y.frames)
     (running : R.Running m s st f) (stack : st.frames = f :: callers)
-    (res : R.result m st f = .ok u evs ctl) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (res : R.result m st f = .ok u evs ctl) (S : Hold.RowRan R m st f callers u ctl M1)
     (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) : ∀ y ∈ m₂.strands, Clear R m₂.store y.frames := by
@@ -367,7 +368,7 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     rw [S.hM1s] at h2
     exact set_clear_one (st := st) h2 rfl others (low.head (f' :=
       { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 end Controls
 
@@ -478,10 +479,8 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
-          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-          have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+          have S : Hold.RowRan R m st f callers store ctl M1 :=
+            row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c
           exact control_clear reach run reach' agree ended old running hfr res S
             (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
     · obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss

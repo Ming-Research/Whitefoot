@@ -2,7 +2,7 @@
 # No native tool fetches the llvm-mingw release this repository pins. Download
 # it from its publisher, check the digest the pins file records, and unpack it,
 # so the gate's Windows job and the release's Windows package start from the
-# same bytes (design/compiler/toolchain-resolution).
+# same bytes (design/decisions/compiler/command-line/toolchain-resolution.md).
 # Usage: fetch-llvm-mingw.sh PINS_JSON ARCHIVE_DIRECTORY UNPACK_DIRECTORY
 # Runs on a Windows host with Git's bash, 7z, curl, jq and sha256sum. An archive
 # already in ARCHIVE_DIRECTORY is reused once its digest checks. The last line

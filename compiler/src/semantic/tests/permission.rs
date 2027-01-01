@@ -13,7 +13,9 @@
 use crate::{SemanticOutcome, SemanticRule};
 
 use super::super::kernel::permission::{Exclusion, Verdict};
-use super::super::overlap::table::{FunctionPermissions, JudgedPair, PermissionTable, PermittedRun};
+use super::super::overlap::table::{
+    FunctionPermissions, JudgedPair, PermissionTable, PermittedRun,
+};
 use super::{assert_rule_kind, with_semantics};
 
 pub(super) mod key_sets;
@@ -52,7 +54,10 @@ fn main() -> result: unit pure {
         ("claim_written", "claim_killed"),
         ("claim_killed", "wrapped"),
     ] {
-        assert_eq!(pair_of(&table, "decide", first, second).verdict, Verdict::Excluded(Exclusion::OneWordCell));
+        assert_eq!(
+            pair_of(&table, "decide", first, second).verdict,
+            Verdict::Excluded(Exclusion::OneWordCell)
+        );
     }
 }
 
@@ -63,7 +68,8 @@ fn main() -> result: unit pure {
 /// helper with a cell-free factory must retain that overlap permission.
 #[test]
 fn decision_cell_boundaries_follow_function_kind_factory_results() {
-    let source = br#"fn factory_predicate<T: drop, fn make() -> result: T pure>() -> result: Bool pure {
+    let source =
+        br#"fn factory_predicate<T: drop, fn make() -> result: T pure>() -> result: Bool pure {
   let value = make();
   return True();
 }
@@ -267,7 +273,6 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
-
 /// [PAR-1] both calls are made only where the branch that makes the first is
 /// taken, so its condition separates them, and the other condition does not.
 #[test]
@@ -300,8 +305,14 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let table = permission_of(source);
-    assert!(pair_of(&table, "both", "a conditional call", "fill").verdict.is_granted());
-    let other = String::from_utf8(source.to_vec()).unwrap().replace("if m <= k {", "if k <= m {");
+    assert!(
+        pair_of(&table, "both", "a conditional call", "fill")
+            .verdict
+            .is_granted()
+    );
+    let other = String::from_utf8(source.to_vec())
+        .unwrap()
+        .replace("if m <= k {", "if k <= m {");
     let table = permission_of(other.as_bytes());
     let pair = pair_of(&table, "both", "a conditional call", "fill");
     assert!(left_overlapping(pair), "{:?}", pair.verdict);
@@ -389,7 +400,12 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let table = permission_of(source);
-    assert!(left_overlapping(pair_of(&table, "main", "predicate", "predicate")));
+    assert!(left_overlapping(pair_of(
+        &table,
+        "main",
+        "predicate",
+        "predicate"
+    )));
 }
 
 // Scalar state keeps the ordinary adjacency tests independent of a library
@@ -402,7 +418,13 @@ const MARKER: &str = "fn write_marker(output: &u64, source: &[u8], start: u64, e
 pub(super) fn permission_of(source: &[u8]) -> PermissionTable {
     // The marker follows the fixture, whose alias header leads its record
     // [MOD-4].
-    let combined = [source.trim_ascii_end(), b"\n\n", MARKER.trim_end().as_bytes(), b"\n"].concat();
+    let combined = [
+        source.trim_ascii_end(),
+        b"\n\n",
+        MARKER.trim_end().as_bytes(),
+        b"\n",
+    ]
+    .concat();
     judged(&combined)
 }
 
@@ -423,7 +445,6 @@ fn function_table<'table>(
         .named(name)
         .unwrap_or_else(|| panic!("no permission table for {name}"))
 }
-
 
 /// Every analyzed pair of one function whose two members carry the given
 /// ledger names. A call member is named by its callee; every other member is
@@ -592,7 +613,12 @@ fn two_opens_through_one_factory_never_overlap() {
     let table = permission_of(include_bytes!(
         "../../../../tests/conformance/cases/accept-sysfile-two-permits-shared-directory.wf"
     ));
-    let pair = pair_of(&table, "open_two", "open_directory_source", "open_directory_source");
+    let pair = pair_of(
+        &table,
+        "open_two",
+        "open_directory_source",
+        "open_directory_source",
+    );
     assert_eq!(pair.first.callee_name, "open_directory_source");
     assert_eq!(pair.second.callee_name, "open_directory_source");
     assert_eq!(pair.verdict, Verdict::Excluded(Exclusion::MayWait));
@@ -2075,7 +2101,9 @@ fn stamped(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), w
         function_table(&table, function)
             .pairs
             .iter()
-            .filter(|pair| pair.second.call.is_none() && pair.second.callee_name != "a return statement")
+            .filter(|pair| {
+                pair.second.call.is_none() && pair.second.callee_name != "a return statement"
+            })
             .map(|pair| pair.verdict.is_granted())
             .collect::<Vec<_>>()
     };
@@ -2901,13 +2929,48 @@ pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 13] = [
     ("through_alias", "total(", "fill(", "total", "fill", false),
     ("read_then_write", "total(", "fill(", "total", "fill", false),
     ("write_then_form", "fill(", "total(", "fill", "total", false),
-    ("key_bytes", "spell(", "seen_byte(", "spell", "seen_byte", false),
-    ("callee_selects", "first_byte(", "fill(", "first_byte", "fill", false),
-    ("one_entry", "seen_byte(", "fill(", "seen_byte", "fill", false),
-    ("length_only", "count_of(", "fill(", "count_of", "fill", false),
+    (
+        "key_bytes",
+        "spell(",
+        "seen_byte(",
+        "spell",
+        "seen_byte",
+        false,
+    ),
+    (
+        "callee_selects",
+        "first_byte(",
+        "fill(",
+        "first_byte",
+        "fill",
+        false,
+    ),
+    (
+        "one_entry",
+        "seen_byte(",
+        "fill(",
+        "seen_byte",
+        "fill",
+        false,
+    ),
+    (
+        "length_only",
+        "count_of(",
+        "fill(",
+        "count_of",
+        "fill",
+        false,
+    ),
     ("joined", "total(", "fill(", "total", "fill", false),
     ("rebound", "total(", "fill(", "total", "fill", false),
-    ("atomic_target", "total(", "fill(", "a set statement", "fill", false),
+    (
+        "atomic_target",
+        "total(",
+        "fill(",
+        "a set statement",
+        "fill",
+        false,
+    ),
     ("both_read", "total(", "size(", "total", "size", true),
     ("joined_third", "total(", "fill(", "total", "fill", true),
     ("other_set", "total(", "fill(", "total", "fill", true),
@@ -2928,7 +2991,8 @@ fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
         };
         (function, verdict)
     });
-    let expected = KEY_SET_PAIRS.map(|(function, .., granted)| (function, if granted { "granted" } else { "overlaps" }));
+    let expected = KEY_SET_PAIRS
+        .map(|(function, .., granted)| (function, if granted { "granted" } else { "overlaps" }));
     assert_eq!(verdicts, expected);
 }
 

@@ -9,6 +9,7 @@ public import Whitefoot.OwnProofs.RowBoundary
 public import Whitefoot.OwnProofs.StatementBindingsTyped
 public import Whitefoot.OwnProofs.TailArguments
 public import Whitefoot.OwnProofs.WaitingWrites
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # The key sets an activation's arguments were passed with stay held (#766)
@@ -740,7 +741,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- No control installs a reference in an entry binding of a frame there
 was. -/
-theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_entries (reach : R.Reached m) (S : Hold.RowRan R m st f callers u ctl M1)
     (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
@@ -776,12 +777,12 @@ theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers
   | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
   | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
   | endExecution name args status dest => exact equal (StackOrder.end_store hss)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 /-- A control that returns nothing writes no root in which an argument's key
 set lies. -/
 theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
-    (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id)
@@ -819,7 +820,7 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | share o dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | close handle dest n =>
-    obtain ⟨x, place, _⟩ := S.rf.closes _ _ _ rfl
+    obtain ⟨x, place⟩ := S.closes _ _ _ rfl
     refine close_ctl_same hss S.hred (.other fun root => ?_)
     rw [place] at root
     exact key_off_top reach run live S.hmem S.hfr hy hg key x root.symm
@@ -835,7 +836,7 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | input dest n => exact input_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 omit [Code C P] [DecidableEq Ty] in
 /-- Writes to places that cover no key set, but at a constant, keep it. -/
@@ -859,7 +860,7 @@ private theorem pairs_stay {sid : StrandId} {holding : List ObjId} {q : Place} :
 omit [Code C P] [DecidableEq Ty] in
 /-- The last return of a stack writes no root in which an argument's key set
 lies. -/
-theorem last_stays {r : List Owned} {q : Place} (S : Hold.RowStep R m st f [] u (.ret r) M1 fn j b node)
+theorem last_stays {r : List Owned} {q : Place} (S : Hold.RowRan R m st f [] u (.ret r) M1)
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r) accs eff = .next m₂ e)
     (away : ∀ x, q.root ≠ .binding f.act x) : Stays u m₂.store q := by
   have last : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } { f with dests := [] } [] (.ret r)
@@ -872,7 +873,7 @@ theorem last_stays {r : List Owned} {q : Place} (S : Hold.RowStep R m st f [] u 
 
 /-- A return keeps each key set none of its saved places covers. -/
 theorem ret_stays {r : List Owned} {q : Place} (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
-    (S : Hold.RowStep R m st f callers u (.ret r) M1 fn j b node)
+    (S : Hold.RowRan R m st f callers u (.ret r) M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.ret r)
       accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames)
     (key : Key R m.store g q) (clear : ∀ d ∈ f.dests, (∀ c, d.root ≠ .constant c) → d.covers q = false) :
@@ -1473,7 +1474,7 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames := by
     intro y hy ne
     obtain ⟨rows, held⟩ := row_others reach run old running stack res hy ne
-    refine held.keep (fun g hg => control_entries reach S vals hss hy hg) frozen fun g hg q key nf =>
+    refine held.keep (fun g hg => control_entries reach S.toRowRan vals hss hy hg) frozen fun g hg q key nf =>
       written_stays wrote fun p hp nc => Bool.eq_false_iff.mpr fun cover => ?_
     have root := (ov_covers_iff.mp cover).1
     obtain ⟨c, eq⟩ := both_read reach hy S.hmem ne (key_readable reach run live hy hg (key.back (rows g hg)) nf)
@@ -1486,7 +1487,7 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
       exact base.entries
     · exact CallScope.EntriesFrom.row reach running res g.act
   have stay : StackKeys R m₂.store (f :: callers) :=
-    base.held.keep (fun g hg => control_entries reach S vals hss S.hmem (by rw [stack]; exact hg)) frozen
+    base.held.keep (fun g hg => control_entries reach S.toRowRan vals hss S.hmem (by rw [stack]; exact hg)) frozen
       fun g hg q key _ => written_stays wrote
         fun p hp _ => off p hp g (by rw [stack]; exact hg) q (key.back (all g hg))
   obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
@@ -1525,11 +1526,11 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames := by
     intro y hy ne
     obtain ⟨rows, held⟩ := row_others reach run old running stack res hy ne
-    refine held.keep (fun g hg => control_entries reach S vals hss hy hg) frozen fun g hg q key nf => ?_
+    refine held.keep (fun g hg => control_entries reach S.toRowRan vals hss hy hg) frozen fun g hg q key nf => ?_
     have before := key.back (rows g hg)
     by_cases ret : ∃ r, ctl = .ret r
     · obtain ⟨r, rfl⟩ := ret
-      refine ret_stays reach run live S hss hy hg before fun d hd nc => Bool.eq_false_iff.mpr fun cover => ?_
+      refine ret_stays reach run live S.toRowRan hss hy hg before fun d hd nc => Bool.eq_false_iff.mpr fun cover => ?_
       obtain ⟨c, root⟩ := both_read reach hy S.hmem ne (key_readable reach run live hy hg before nf)
         (by
           rw [(ov_covers_iff.mp cover).1]
@@ -1537,7 +1538,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
           rw [← (ov_covers_iff.mp cover).1]
           exact nf)
       exact nc c ((ov_covers_iff.mp cover).1.symm.trans root)
-    · exact .same (control_root reach run live S hss homes own noHost (fun r eq => ret ⟨r, eq⟩) hy hg before nf)
+    · exact .same (control_root reach run live S.toRowRan hss homes own noHost (fun r eq => ret ⟨r, eq⟩) hy hg before nf)
   -- the frames of this strand, where the control returns nothing
   have stay : (∀ r, ctl ≠ .ret r) → StackKeys R m₂.store (f :: callers) := by
     intro noRet
@@ -1546,8 +1547,8 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       rcases List.mem_cons.mp hg with rfl | hg
       · exact base.entries
       · exact came g hg
-    exact base.held.keep (fun g hg => control_entries reach S vals hss S.hmem (by rw [stack]; exact hg)) frozen
-      fun g hg q key nf => .same (control_root reach run live S hss homes own noHost noRet S.hmem (by rw [stack]; exact hg)
+    exact base.held.keep (fun g hg => control_entries reach S.toRowRan vals hss S.hmem (by rw [stack]; exact hg)) frozen
+      fun g hg q key nf => .same (control_root reach run live S.toRowRan hss homes own noHost noRet S.hmem (by rw [stack]; exact hg)
         (key.back (all g hg)) nf)
   have moved : (∀ r, ctl ≠ .ret r) → ∀ (f' : Frame P) (k : Nat), f'.act = f.act → f'.dests = f.dests →
       R.nodeOf f'.point = some (fn, k) → StackKeys R m₂.store (f' :: callers) :=
@@ -1651,7 +1652,7 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       have mem' : g' ∈ st.frames := by
         rw [stack]
         exact hg'
-      have there := key'.back (control_entries reach S vals hss S.hmem mem')
+      have there := key'.back (control_entries reach S.toRowRan vals hss S.hmem mem')
       rcases base.dests dest hd with ⟨x, rfl⟩ | quiet
       · refine Bool.eq_false_iff.mpr fun cover => ?_
         have before : Key R m.store g' q := there.back (by
@@ -1691,10 +1692,10 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
         · obtain rfl := strand_eq_of_id reach hy S.hmem same
           have first : EntriesFrom m.store u f.act := base.entries
           rw [stack]
-          refine base.held.keep (fun g hg => control_entries reach S vals hss S.hmem (by rw [stack]; exact hg)) frozen
+          refine base.held.keep (fun g hg => control_entries reach S.toRowRan vals hss S.hmem (by rw [stack]; exact hg)) frozen
             fun g hg q key _ => ?_
           obtain rfl := List.mem_singleton.mp hg
-          exact last_stays S hss (key_off_top reach run live S.hmem S.hfr S.hmem top (key.back first))
+          exact last_stays S.toRowRan hss (key_off_top reach run live S.hmem S.hfr S.hmem top (key.back first))
         · exact others y hy same
       · rw [S.hM1s] at h2
         exact set_keys_one (st := st) h2 rfl others StackKeys.none
@@ -1707,8 +1708,8 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
         S.hM1s] at h2
       exact set_keys_one (st := st) h2 rfl others
-        (base.held.tail.keep (fun g' hg' => control_entries reach S vals hss S.hmem (low g' hg')) frozen
-          fun g' hg' q key _ => ret_stays reach run live S hss S.hmem (low g' hg') (key.back (came g' hg'))
+        (base.held.tail.keep (fun g' hg' => control_entries reach S.toRowRan vals hss S.hmem (low g' hg')) frozen
+          fun g' hg' q key _ => ret_stays reach run live S.toRowRan hss S.hmem (low g' hg') (key.back (came g' hg'))
             fun d hd _ => base.held.below g' hg' q key d hd)
   | input dest n =>
     have h2 := ctlInput_strands hss
@@ -2015,8 +2016,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+            ⟨row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c, rf⟩
           exact control_keys reach run old running hfr res S
             (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss homes
     · exact joining_keys reach run old hend hs hcomp hexh hp hmode hfr hjoin hss

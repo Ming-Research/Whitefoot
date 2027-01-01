@@ -139,6 +139,8 @@ fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: u
 
 要等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。一个 `atomic` 最多点名一个普通的共享对象，旁边可以再点名几个取消状态，它们只能读，点了名的都要用到。
 
+`cancel_source` 建立的状态初始为假，读到真就能确定它已触发，并看见首次触发前完成的共享更新。初始就为真的对象没有这项保证，它可能由入口传入，或用[取回并改过的值](12-concurrency.md)新建。
+
 能过：等到有活，或者被取消。
 
 ```whitefoot

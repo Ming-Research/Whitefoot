@@ -3,7 +3,6 @@ module
 public import Whitefoot.CallProof.OutsideKept
 public import Whitefoot.ConcurrencyProof.SerialJoins
 public import Whitefoot.ConcurrencyProof.SerialMemberStart
-public import Whitefoot.DescribeStatements
 public import Whitefoot.EntryReturnStatements
 public import Whitefoot.OwnProofs.FirstAccess
 public import Whitefoot.OwnProofs.StrandLocal
@@ -132,7 +131,7 @@ theorem after_arguments {s : StrandId} {held : List ObjId} {act : ActId}
   have ne : x ≠ act := fun eq => hn.2 n (congrArg (fun y => Root.binding y n) eq)
   rw [active, List.mem_cons, same.act x n hn, or_iff_right ne]
 
-private theorem beside (q : Place) : ∀ (ps : List Place) (a : Store), (∀ p ∈ ps, p.overlaps q = false) →
+theorem beside (q : Place) : ∀ (ps : List Place) (a : Store), (∀ p ∈ ps, p.overlaps q = false) →
     StorePut.Agrees a (a.emptied ps) q
   | [], a, _ => StorePut.Agrees.refl a q
   | p :: ps, a, apart => by
