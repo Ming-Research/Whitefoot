@@ -494,7 +494,7 @@ theorem caller_none (h : DescribePremises w permits src env start received)
     cases typed : w.nodeOf.caller x with
     | none => rfl
     | some t =>
-      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.typed x t typed
+      obtain ⟨v, mem⟩ := (h.ownership.realizes free h.unlaunched).2.2.2.1.typed x t typed
       exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
   · rfl
 
@@ -526,7 +526,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
   | nil =>
     obtain ⟨machine, -, frame⟩ := first_start ex ready
     subst machine frame
-    have rest := h.ownership.realizes free
+    have rest := h.ownership.realizes free h.unlaunched
     have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1.1
     have zero : k = 0 := by
       have same := point.symm.trans entry
@@ -645,7 +645,7 @@ theorem enters_located (h : DescribePremises w permits src env start received)
     unfold EntrySig.formed at formed
     simp only [Bool.and_eq_true] at formed
     exact (List.nodup_append.1 (of_decide_eq_true formed.1.1.1.1.2)).1
-  have distinct := boundNames_nodup (h.ownership.realizes free).2.1 (List.mem_of_getElem? body)
+  have distinct := boundNames_nodup (h.ownership.realizes free h.unlaunched).2.1 (List.mem_of_getElem? body)
   have store : a.store = m'.store := by
     rw [eq]
     rfl
