@@ -1162,7 +1162,8 @@ structure ShownDuring (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActI
   walks : ∀ m X, (⟨.refParam x, ts⟩ : RPlace T).WalksTo o.tc v s a m X →
     ∃ X', l.WalksTo og.tc vg S ga tg m X' ∧ X.IsPrefix X'
   starts : ∀ k Z, k < ts.length → (⟨.refParam x, ts.take k⟩ : RPlace T).WalksTo o.tc v s a true Z →
-    ∃ c tail Z', tail ≠ [] ∧ l = c.extend tail ∧ c.WalksTo og.tc vg S ga tg true Z' ∧ Z.storage = Z'.storage
+    ∃ (c : Loc T) (tail : List (StepR T)) (Z' : Sel), tail ≠ [] ∧ l = c.extend tail ∧
+      c.WalksTo og.tc vg S ga tg true Z' ∧ Z.storage = Z'.storage
 
 omit [TypeSys T] in
 theorem during_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)

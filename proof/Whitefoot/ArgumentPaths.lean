@@ -253,7 +253,8 @@ def Loc.WalksApart [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : St
     (targets : Nat × String → Option Sel) (l r : Loc T) : Prop :=
   ∀ m y, r.WalksTo tc val st act targets m y →
     (∀ m' x, l.WalksTo tc val st act targets m' x → x.Apart y) ∧
-      ∀ c tail z, tail ≠ [] → l = c.extend tail → c.WalksTo tc val st act targets true z → y.clears z
+      ∀ (c : Loc T) (tail : List (StepR T)) (z : Sel), tail ≠ [] → l = c.extend tail →
+        c.WalksTo tc val st act targets true z → y.clears z
 
 /-- The covers a caller of `bnd` compares keep apart in a store, for
 activation `act`, as they resolve at a point (`o`): the caller compared
