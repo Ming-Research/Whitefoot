@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.BindingChain
+public import Whitefoot.DescribeProof.ClauseReads.Return
 public import Whitefoot.ReadProgram.Applications
 public import Whitefoot.ReadProgram.Bindings
 public import Whitefoot.StateProof.DomainAtom
@@ -137,22 +138,62 @@ theorem actual_shape {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → 
     cases read
     exact ⟨rfl, params, supplied_params found, fields⟩
 
-/-- The remaining signature conditions are the FN-4 result type check
-and the formation and resolution of the formal's postconditions. -/
+/-- The FN-4 result type check and resolution of route binders. -/
 structure BindingChecks {σ : StateSetting} (y : BoundActual σ) : Prop where
   result : y.declared.resultTy = y.given.resultTy
-  clauses : y.returned.clausesFormed = true
-  owned : σ.referent y.given.resultTy = none
   apart : RouteNamesApart σ y.formal.contract
 
+/-- The call whose continuation uses this declaration. At the first link
+this is the caller's call. Further along it is the preceding binding's. -/
+def UsedAtReturn {σ : StateSetting} (d : DeclaredFn σ) : Prop :=
+  ∃ info : CallInfo σ, info.contract = d.contract ∧ info.ctx = d.ctx ∧
+    info.resultTy = d.resultTy ∧ info.clausesFormed = true
+
+theorem UsedAtReturn.of_continuation {R : Reader} {src : SourceProgram}
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {q p : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) {d : DeclaredFn (R.setting src)}
+    (contract : info.contract = d.contract) (ctx : info.ctx = d.ctx) (result : info.resultTy = d.resultTy) :
+    UsedAtReturn d :=
+  ⟨info, contract, ctx, result,
+    (ClauseReads.returnShape_of (ClauseReads.continuation_formed code into state)).clauses⟩
+
 theorem listed_signed {b : Built} {o : Outer} {prm : RowParams}
+    {derives : State (chapterInput b o prm).chapterSetting → Obligation → Bool}
+    (accepted : bindingRejections derives (bindingsOf b o prm) = [])
     {y : BoundActual (chapterInput b o prm).chapterSetting}
-    (listed : ∃ site, (site, some y) ∈ bindingsOf b o prm) (checked : BindingChecks y) :
-    BoundActual.Signed y := by
+    (listed : ∃ site, (site, some y) ∈ bindingsOf b o prm) (checked : BindingChecks y)
+    (used : UsedAtReturn y.given) : BoundActual.Signed y ∧ UsedAtReturn y.declared := by
   obtain ⟨_, mem⟩ := listed
+  obtain ⟨bound, eq, unread, _⟩ := bindingRejections_nil accepted mem
+  have same := Option.some.inj eq
+  subst bound
+  have shape := ClauseReads.returnShape_of (BoundActual.read_formed unread).2.2.2.1
+  refine ⟨?_, y.call, rfl, rfl, rfl, shape.clauses⟩
   obtain ⟨_, _, eq⟩ := List.mem_map.1 mem
   obtain ⟨contract, ctx, names, fields⟩ := actual_shape (Prod.mk.inj eq).2
-  exact ⟨contract, ctx, names, checked.result, ⟨checked.clauses, fields, checked.owned⟩, checked.apart⟩
+  obtain ⟨info, hc, hx, ht, clauses⟩ := used
+  have formed : y.returned.clausesFormed = true := by
+    unfold CallInfo.clausesFormed CallInfo.returnCtx at clauses
+    rw [hc, contract, hx, ht] at clauses
+    exact clauses
+  refine ⟨contract, ctx, names, checked.result, ⟨formed, fields, ?_⟩, checked.apart⟩
+  have owned := shape.result
+  unfold BoundActual.call at owned
+  rw [checked.result] at owned
+  exact owned
+
+private theorem sign_chain {σ : StateSetting} {ok : BoundActual σ → Prop}
+    (step : ∀ y, ok y → UsedAtReturn y.given → BoundActual.Signed y ∧ UsedAtReturn y.declared)
+    {ys : List (BoundActual σ)} {sig target : EntrySig σ} {given runs : DeclaredFn σ}
+    (chain : BoundActual.Leads ok ys sig given target runs) (used : UsedAtReturn given) :
+    BoundActual.Leads (fun y => ok y ∧ BoundActual.Signed y) ys sig given target runs := by
+  induction chain with
+  | last yes meets => exact .last ⟨yes, (step _ yes used).1⟩ meets
+  | next yes meets _ ih =>
+    obtain ⟨signed, nextUsed⟩ := step _ yes used
+    exact .next ⟨yes, signed⟩ meets (ih nextUsed)
 
 /-- In a program whose bindings have no rejection, each link stands for a binding
 that was read. -/
@@ -178,13 +219,25 @@ theorem formals_lead {b : Built} {prm : RowParams}
     (read : (outerOf b).unread = []) (accepted : bindingRejections derives (bindingsOf b (outerOf b) prm) = [])
     {sign : String → EntrySig (chapterInput b (outerOf b) prm).chapterSetting}
     {decl : String → DeclaredFn (chapterInput b (outerOf b) prm).chapterSetting}
+    (same : ∀ y, (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) → BoundActual.ReadAs sign decl y)
+    {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
+    ∃ ys, BoundActual.Leads (fun y => ∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm)
+      ys (sign c.formal) (decl c.formal) (sign c.target) (decl c.target) :=
+  BoundActual.Leads.of_chain (fun _ _ link => link_listed accepted link) same (formals_chained read mem).2.2
+
+/-- For a returning call, the caller's continuation starts the proof of
+formation. Every subsequent link uses the previous binding's call. -/
+theorem formals_signed {b : Built} {prm : RowParams}
+    {derives : State (chapterInput b (outerOf b) prm).chapterSetting → Obligation → Bool}
+    (read : (outerOf b).unread = []) (accepted : bindingRejections derives (bindingsOf b (outerOf b) prm) = [])
+    {sign : String → EntrySig (chapterInput b (outerOf b) prm).chapterSetting}
+    {decl : String → DeclaredFn (chapterInput b (outerOf b) prm).chapterSetting}
     (same : ∀ y, (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) →
       BindingChecks y ∧ BoundActual.ReadAs sign decl y)
-    {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
+    {c : FormalCall} (mem : c ∈ (outerOf b).formals) (used : UsedAtReturn (decl c.formal)) :
     ∃ ys, BoundActual.Leads (fun y => (∃ site, (site, some y) ∈ bindingsOf b (outerOf b) prm) ∧ BoundActual.Signed y)
       ys (sign c.formal) (decl c.formal) (sign c.target) (decl c.target) := by
-  refine BoundActual.Leads.of_chain (fun f g link => ?_) (fun y h => (same y h.1).2) (formals_chained read mem).2.2
-  obtain ⟨y, listed, formal, actual⟩ := link_listed accepted link
-  exact ⟨y, ⟨listed, listed_signed listed (same y listed).1⟩, formal, actual⟩
+  obtain ⟨ys, chain⟩ := formals_lead read accepted (fun y h => (same y h).2) mem
+  exact ⟨ys, sign_chain (fun y h => listed_signed accepted h (same y h).1) chain used⟩
 
 end Kernel.ReadProgram
