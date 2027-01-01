@@ -429,6 +429,7 @@ import Fixtures.Review2358Mixed
 import Fixtures.Review2358Reader
 import Fixtures.MemberPayloads
 import Fixtures.MemberSupport
+import Fixtures.MemberWrites
 import Fixtures.MemberReading
 import Fixtures.MemberFirstRow
 import Fixtures.MemberOperands
