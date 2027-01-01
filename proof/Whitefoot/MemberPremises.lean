@@ -44,7 +44,7 @@ def passedHead (c : SiteCode) (nodes : NodeMap SourcePt Ty) (b : Body Ty) (g g' 
 omit [DecidableEq Ty] in
 theorem passedHead_plain {c : SiteCode} {nodes : NodeMap SourcePt Ty} {b : Body Ty} {g g' : Frame SourcePt}
     (plain : g.point.inside = none) : passedHead c nodes b g g' = [] := by
-  simp only [passedHead, MemberControl.sameLoop, plain, Bool.and_false, Bool.false_eq_true, if_false]
+  simp only [passedHead, MemberControl.sameLoop, plain, Bool.and_false, Bool.false_eq_true, ite_false]
 
 namespace Realized
 
@@ -205,7 +205,7 @@ theorem statementStrand_plain (plain : ∀ u ∈ m.strands, ∀ g ∈ u.frames, 
   exact congrArg (fun fs => ({ st with frames := fs } : Strand SourcePt)) same
 
 /-- The frames of a strand that speak for an activation are among its own. -/
-theorem speakers_mem {fs : List (Frame SourcePt)} {g : Frame SourcePt} (mem : g ∈ speakers fs) : g ∈ fs := by
+theorem speakers_mem {P : Type} [PointReading P] {fs : List (Frame P)} {g : Frame P} (mem : g ∈ speakers fs) : g ∈ fs := by
   induction fs with
   | nil => exact mem
   | cons f fs ih =>
@@ -253,6 +253,7 @@ theorem statementRowsAt_iff (plain : m.CallMembersOnly R.code) :
     R.StatementRowsAt m ↔ RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m :=
   and_congr (forall_congr' fun _ => statementRows_iff plain) (statementAnswersGrounded_iff plain)
 
+omit [DecidableEq Ty] in
 theorem statementCreationsWalk_iff (plain : m.CallMembersOnly R.code) :
     R.StatementCreationsWalk m ↔ CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf m := by
   unfold StatementCreationsWalk CreationsWalkAt
@@ -262,6 +263,7 @@ theorem statementCreationsWalk_iff (plain : m.CallMembersOnly R.code) :
   have here := plain st (runningFrame_mem run.1).1 f (runningFrame_mem run.1).2
   rw [statementResult_plain plain.inside here.1]
 
+omit [DecidableEq Ty] in
 theorem statementHostValuesFit_iff (plain : m.CallMembersOnly R.code) :
     R.StatementHostValuesFit m ↔ HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m := by
   unfold StatementHostValuesFit HostValuesFitAt
@@ -271,6 +273,7 @@ theorem statementHostValuesFit_iff (plain : m.CallMembersOnly R.code) :
   have here := plain st (runningFrame_mem run.1).1 f (runningFrame_mem run.1).2
   rw [Machine.statementFrame_plain plain.inside here.1, statementResult_plain plain.inside here.1]
 
+omit [DecidableEq Ty] in
 theorem statementAnswersHold_iff (plain : m.CallMembersOnly R.code) :
     R.StatementAnswersHold m ↔ ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val m := by
   unfold StatementAnswersHold ProvesHoldsAt

@@ -35,9 +35,38 @@ namespace Kernel
 
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- A frame of a machine as the source has it. -/
+/-- A member as its rows read the activation that reached the site, with the
+bindings declared outside it still known. The last row of a member ends the
+scopes of its own bindings alone, and the body has a node after the run that
+ends the others. `MemberAt.whole` forgets which they are, since the source
+without the run ends all of them in that row. -/
+def MemberAt.atSite (w : MemberAt) : MemberAt := { w.whole with outer := w.outer.map fun x => (x.1, w.base) }
+
+/-- A point of a member as chapter 7's body has it. -/
+def SourcePt.atSite (names : Root → Root) (pt : SourcePt) : SourcePt :=
+  match pt.caller with
+  | some (.member w) => { pt with caller := some (.member w.atSite) }
+  | some (.launch range refs inside) =>
+    { pt with caller := some (.launch range (refs.map fun x => (x.1, x.2.renamed names)) (inside.map MemberAt.atSite)) }
+  | _ => pt
+
+theorem SourcePt.atSite_plain {names : Root → Root} {pt : SourcePt} (plain : pt.inside = none) :
+    pt.atSite names = pt.asStatement names := by
+  obtain ⟨fn, pos, phase, caller⟩ := pt
+  cases caller with
+  | none => rfl
+  | some role =>
+    cases role with
+    | call act => rfl
+    | member w => cases plain
+    | launch range refs inside =>
+      change inside = none at plain
+      subst plain
+      rfl
+
+/-- A frame of a machine as the source has it, for the bodies with launches. -/
 def Machine.statementFrame (m : Machine SourcePt) (f : Frame SourcePt) : Frame SourcePt :=
-  f.asStatement (viewNames m.running)
+  { f.asStatement (viewNames m.running) with point := f.point.atSite (viewNames m.running) }
 
 namespace Realized
 
@@ -167,7 +196,7 @@ theorem Realized.statementMachine_plain (plain : ∀ u ∈ m.strands, ∀ g ∈ 
 theorem Machine.statementFrame_plain (plain : ∀ u ∈ m.strands, ∀ g ∈ u.frames, g.point.inside = none)
     (here : f.point.inside = none) : m.statementFrame f = f := by
   unfold Machine.statementFrame
-  rw [Machine.running_plain plain]
+  rw [Machine.running_plain plain, SourcePt.atSite_plain here]
   exact Frame.asStatement_plain here
 
 omit [DecidableEq Ty] in
@@ -194,7 +223,7 @@ theorem Realized.headerNames_plain (plain : ∀ u ∈ m.strands, ∀ g ∈ u.fra
     (here : f.point.inside = none) (range : R.code.code.headerRange m.store f.act f.point = none) :
     R.headerNames m f = [] := by
   simp only [Realized.headerNames, SiteCode.headerNames, Realized.statementStore_plain plain,
-    Machine.statementFrame_plain plain here, range, Option.isSome_none, Bool.false_eq_true, if_false]
+    Machine.statementFrame_plain plain here, range, Option.isSome_none, Bool.false_eq_true, ite_false]
 
 /-- Without members but calls, the statement's row attempts what the frame's
 own does. -/
@@ -228,7 +257,7 @@ theorem statementRealizes_plain {rest : List (Frame SourcePt)} {fn j : Nat} (pla
     simp only [statementRealizesAt, others, Realized.statementStore_plain plain.inside,
       Machine.statementFrame_plain plain.inside here, Realized.statementBefore_plain plain.inside here,
       Realized.headerNames_plain plain.inside here range, Node.preparing_nil, NodeMap.forFrame_plain here, range, iterates,
-      Option.isSome_none, Bool.or_self, Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_eq_true, if_false]
+      Option.isSome_none, Bool.or_self, Bool.not_false, Bool.true_or, Bool.and_true, Bool.false_eq_true, ite_false]
 
 /-- In an execution whose members are calls, the two statements are one. -/
 theorem rowsAttemptTheirStatement_iff

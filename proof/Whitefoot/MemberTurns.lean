@@ -116,7 +116,7 @@ def NodeMap.forFrame (nodes : NodeMap SourcePt Ty) (f : Frame SourcePt) : NodeMa
 omit [DecidableEq Ty] in
 theorem NodeMap.forFrame_plain {nodes : NodeMap SourcePt Ty} {f : Frame SourcePt} (plain : f.point.inside = none) :
     nodes.forFrame f = nodes := by
-  simp only [NodeMap.forFrame, plain, Option.isSome_none, Bool.false_eq_true, if_false]
+  simp only [NodeMap.forFrame, plain, Option.isSome_none, Bool.false_eq_true, ite_false]
 
 namespace MemberControl
 
