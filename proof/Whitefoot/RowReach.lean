@@ -1498,7 +1498,9 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
         | exact .outside _
         | with_reducible exact reach_callRow S inner (oneDest slot)
         | with_reducible exact reach_targetRow S inner slot
-        | exact holdRow_reach S rd at_ hs (SourceNames.listedSaving (listedItem pi.scope i e) named) (partMove_ended hs moves) _
+        | (refine holdRow_reach S rd at_ hs ?_ ?_ _
+           · exact SourceNames.listedSaving (m := m) (listedItem pi.scope i e) named
+           · exact partMove_ended hs moves)
         | exact reach_apply (by assumption) slot
         | exact .write slot (by assumption) (finishQuiet rfl rfl rfl trivial trivial)
         | (refine reach_withAtom S inner ?_; intro _ _)

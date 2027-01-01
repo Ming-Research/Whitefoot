@@ -422,7 +422,8 @@ theorem stage_next {prm : RowParams} {src : Source} {c : String} {s : Tree} {ph 
     (h : listStage? prm src c s ph = some x) :
     x.2.1 = (if ph = 0 then 0 else (ph - 20) / 2) ∧
       ∀ p, 20 ≤ p → listStage? prm src c s p = some (x.1, (p - 20) / 2, (p - 20) % 2 == 1) := by
-  unfold listStage? at h ⊢
+  rw [listStage_eq] at h
+  conv => rhs; intro p _; lhs; rw [listStage_eq]
   split at h
   · next is =>
     dsimp only at h ⊢
@@ -447,7 +448,7 @@ theorem stage_next {prm : RowParams} {src : Source} {c : String} {s : Tree} {ph 
 
 theorem stage_return {prm : RowParams} {src : Source} {c : String} {s : Tree} {ph : Nat} {x : List Tree × Nat × Bool}
     (h : listStage? prm src c s ph = some x) : s.prod = "return_stmt" ∧ (ph = 0 ∨ 20 ≤ ph) ∧ (ph = 0 → x.2.2 = false) := by
-  unfold listStage? at h
+  rw [listStage_eq] at h
   split at h
   · next is =>
     refine ⟨eq_of_beq is, ?_⟩
@@ -525,7 +526,7 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
   have packed : ∀ s, stmtAt f.body pt.pos = some s → 2 ≤ (s.stmt.kids.filter (·.prod == "expr")).length := by
     intro s found
     obtain rfl := Option.some.inj (found.symm.trans hs)
-    unfold listStage? at stage
+    rw [listStage_eq] at stage
     split at stage
     · dsimp only at stage
       split at stage
@@ -601,6 +602,7 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
   split
   · exact to_nil
   · next e he =>
+    dsimp only [listedItem, ListedItem.resume]
     split
     · exact hValue _ _ _
     · next m moves =>
@@ -635,9 +637,11 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
               dsimp only at hm'
               rw [next _ (by omega), here] at hm'
               dsimp only at hm'
-              rw [he, Option.bind_some, ← names, moves] at hm'
+              simp only [he, Option.bind_some, listedItem, ← names, moves] at hm'
               cases List.mem_singleton.1 hm'
+              intro x hx
               exact acts_parts measure (fun _ => by rw [names]) made
+                (listedKey i x.1, x.2) (List.mem_map.mpr ⟨x, hx, rfl⟩)
             · have e : 20 + 2 * i + 1 = 1 := e
               omega
             · change 20 ≤ 20 + 2 * i + 1 → prodAt f.body pt.pos = some "return_stmt" →
@@ -649,7 +653,7 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
               dsimp only
               rw [next _ (by omega), here]
               dsimp only
-              rw [he, Option.bind_some, ← names, moves, Option.toList_some]
+              simp only [he, Option.bind_some, listedItem, ← names, moves, Option.toList_some]
               exact List.cons_ne_nil _ _
         · exact to_nil
 
@@ -676,14 +680,21 @@ theorem symEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
         intro e he none'
         refine (stmtEdges_land prm sp src s0.stmt _ _ prod e he none').arrives rfl (fun z => ?_) unstaged
         unfold evalPhase
-        rw [hs, Option.bind_some, none_, z]
-        rfl
+        have noStage := unstaged s0 hs
+        rw [z, listStage?] at noStage
+        cases h : stagedList? prm src f.name s0.stmt with
+        | some es => rw [h] at noStage; cases noStage
+        | none =>
+          rw [statementMove?, h] at none_
+          change partMove? (scopeAt f pt.pos) s0.stmt = none at none_
+          rw [hs, Option.bind_some, none_, z]
+          rfl
       · next m moves =>
-        have same : m.stmt.prod = s0.stmt.prod := partMove_prod moves
+        have same : m.stmt.prod = s0.stmt.prod := partMove_prod (statementMove_some moves)
         have prod' : prodAt f.body pt.pos = some m.stmt.prod := prod.trans (congrArg some same.symm)
         have phase : evalPhase f pt.pos = afterPartMove := by
           unfold evalPhase
-          rw [hs, Option.bind_some, moves]
+          rw [hs, Option.bind_some, statementMove_some moves]
           rfl
         split
         · next first =>

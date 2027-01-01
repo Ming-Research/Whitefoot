@@ -49,7 +49,9 @@ def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt
     | none => return (.node "return_stmt" [e], pi.scope, pi.fuel)
     | some m => return (m.stmt, item.names pt.pos m ++ pi.scope, pi.fuel)
   | none =>
-    match statementMove? prm src pt.fn pi.scope pi.stmt with
+    -- Collection and cleanup consume slots without evaluating an expression.
+    if (stagedList? prm src pt.fn pi.stmt).isSome then none else
+    match partMove? pi.scope pi.stmt with
     | none => return (pi.stmt, pi.scope, pi.fuel)
     | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
 

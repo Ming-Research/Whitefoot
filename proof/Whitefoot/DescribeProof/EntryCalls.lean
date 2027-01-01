@@ -144,7 +144,7 @@ theorem stage_facts {prm : RowParams} {src : Source} {caller : String} {s : Tree
     {second : Bool} (h : listStage? prm src caller s ph = some (es, i, second)) :
     s.prod = "return_stmt" ∧ es = s.kids.filter (·.prod == "expr") ∧ 2 ≤ es.length ∧
       listStage? prm src caller s 0 ≠ none := by
-  unfold listStage? at h ⊢
+  rw [listStage_eq] at h ⊢
   split at h
   · rename_i kind
     dsimp only at h
@@ -175,6 +175,7 @@ theorem listed_original {scope : List (String × String)} {s e : Tree} {i : Nat}
       x.kids = [.node "call" ck0] ∧ SameCall ck ck0 ∧ hasLeaf ck "musttail" = hasLeaf ck0 "musttail" := by
   unfold listedExpr at h
   obtain ⟨e0, there, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only [listedItem, ListedItem.evaluated] at h
   obtain ⟨_, kind⟩ := List.mem_filter.1 (List.mem_of_getElem? there)
   have kind : e0.prod = "expr" := by simpa using kind
   split at h
@@ -316,6 +317,22 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
     dsimp only
     rw [st, named] at stage
     have phase := (phase stage).imp_left fun first => first.resolve_right joined
+    unfold statementMove?
+    split
+    · rename_i staged
+      have ret : pi.stmt.prod = "return_stmt" := by
+        unfold stagedList? at staged
+        split at staged
+        · exact eq_of_beq (by assumption)
+        · cases staged
+      refine (stmtRow_quiet_of ?_).mono (fired_quiet id)
+      rcases phase with zero | later | ⟨eleven, _⟩
+      · rw [← st, ← named, zero, listStage?] at stage
+        obtain ⟨es, he⟩ := Option.isSome_iff_exists.mp staged
+        rw [he] at stage
+        cases stage
+      · exact .inl (by rw [st]; exact later)
+      · exact .inr ⟨ret, eleven⟩
     cases moved : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only
@@ -663,7 +680,7 @@ theorem staged_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   refine ⟨_, _, ⟨_, _, _, _, dc, given⟩, given.callee.trans (names_declared names made).2, List.mem_append_left _
     (List.mem_filter.2 ⟨mem, ?_⟩), .inl ⟨rfl, q, after, into⟩⟩
   have phase : e0.src.phase = 0 ∨ 20 ≤ e0.src.phase := by
-    unfold listStage? at stage
+    rw [listStage_eq] at stage
     repeat' split at stage
     all_goals first
       | (cases stage; done)

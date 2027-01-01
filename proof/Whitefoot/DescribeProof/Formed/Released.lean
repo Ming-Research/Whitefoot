@@ -307,7 +307,8 @@ theorem listEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       · exact to_nil
   split
   · exact to_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _
     · split
       · exact hValue _ _ _

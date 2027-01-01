@@ -122,7 +122,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 theorem stage_exprs {c : String} {s : Tree} {ph : Nat} {x : List Tree × Nat × Bool}
     (h : listStage? prm src c s ph = some x) : x.1 = s.kids.filter (·.prod == "expr") := by
-  unfold listStage? at h
+  rw [listStage_eq] at h
   dsimp only at h
   repeat' split at h
   all_goals first
@@ -151,7 +151,7 @@ theorem held_numbered (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
       unfold rowExprs
       rw [(stage_return stage).1]
       exact mem
-    · exact (partMove_restored (Option.mem_toList.1 hm) fun e he => row_written R he).1
+    · exact (partMove_restored (statementMove_some (Option.mem_toList.1 hm)) fun e he => row_written R he).1
 
 theorem held_one {phase : Nat} {m m' : PartMove} (h : m ∈ heldMoves prm src f pos phase)
     (h' : m' ∈ heldMoves prm src f pos phase) : m = m' := by
