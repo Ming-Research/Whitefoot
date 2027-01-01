@@ -32,7 +32,7 @@ theorem headerLocations {code : SiteCode} {pt : SourcePt} {f : SourceFn} {pi : P
     have row : code.rowAt pt act = w.row act (loopHeaderRow f {pt with caller := none} act) := by
       simp [SiteCode.rowAt, absent, member, has, phase, memberReturnPhase, SiteCode.plainRow,
         markedBody, markedSite]
-    rw [row, ordinaryHeader f _ act pi info, nestedHeader]
+    rw [row, ordinaryHeader f {pt with caller := none} act pi info, nestedHeader]
     have place (x : String) : w.place act (Place.binding act x) = Place.binding (w.home act x) x := by
       simp [MemberAt.place, Place.binding]
     simp only [SourcePt.inside, member, place]
@@ -73,7 +73,7 @@ theorem headerCut {r : StrandReach} {s : Store} {after : List RowEvent}
     split at done
     · rename_i lt
       refine ⟨lo, hi, _, low, high, lt, ?_, done⟩
-      simpa only [if_pos lt] using second
+      simpa only [ite_eq_left lt] using second
     · rw [execRow] at done
       cases done
       exact absurd rfl launch
@@ -98,15 +98,26 @@ theorem headerToMember {code : Started SiteCode} {env : Env} {ms : Nat → Machi
       (ms n).store.get? (parent.reached lower) = some (.owned (.int 64 false lo)) ∧
       (ms n).store.get? (parent.reached upper) = some (.owned (.int 64 false hi)) ∧ lo < hi ∧
       g.point.caller = some (.launch (some (lo,hi)) vs inside) ∧ vs.map Prod.fst = names ∧
+      (∀ x v, (x,v) ∈ vs →
+        (ms n).store.get? (parent.reached (Place.binding (home x) x)) = some v) ∧
+      Preparation code env ms j st g ∧
       ∀ x v, (x,v) ∈ g.point.refs → ∃ act name z,
         parent.reached (Place.binding (home x) x) = Place.binding act name ∧
         ReadAt code env ms j st g x v n (.binding act name) ∧
         (ms n).store.root? (.binding act name) = some v ∧ v.sel? = some z := by
   obtain ⟨lo, hi, events, low, high, lt, cut, done⟩ := headerCut shape ran launch
-  obtain ⟨vs, dest, keys, _⟩ := prepared done
+  obtain ⟨vs, dest, keys, reads⟩ := prepared done
   rw [List.nil_append] at dest
   obtain ⟨inside, caller⟩ := saves lo hi vs
-  refine ⟨lo, hi, vs, inside, low, high, lt, dest ▸ caller, keys, ?_⟩
+  refine ⟨lo, hi, vs, inside, low, high, lt, dest ▸ caller, keys, reads, ?_⟩
+  suffices saved : ∀ x v, (x,v) ∈ g.point.refs → ∃ act name z,
+      parent.reached (Place.binding (home x) x) = Place.binding act name ∧
+      ReadAt code env ms j st g x v n (.binding act name) ∧
+      (ms n).store.root? (.binding act name) = some v ∧ v.sel? = some z by
+    refine ⟨?_, saved⟩
+    intro x v mem
+    obtain ⟨a, y, _, _, read, _⟩ := saved x v mem
+    exact ⟨n, .binding a y, read⟩
   intro x v mem
   obtain ⟨act, name, whole⟩ := reachedWholeBinding (run.started (Nat.le_refl n)) lookup (home x) x
   have read : ReadAt code env ms j st g x v n (.binding act name) :=
@@ -116,7 +127,8 @@ theorem headerToMember {code : Started SiteCode} {env : Env} {ms : Nat → Machi
   have selected : ∃ z, v.sel? = some z := by
     cases v with
     | owned _ => cases ref
-    | ref .. | range .. => exact ⟨_, rfl⟩
+    | ref p _ => exact ⟨.one p, rfl⟩
+    | range b es _ => exact ⟨.elems b es, rfl⟩
   obtain ⟨z, sel⟩ := selected
   exact ⟨act, name, z, whole, read, get, sel⟩
 
