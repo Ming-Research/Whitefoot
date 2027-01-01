@@ -110,30 +110,32 @@ theorem actual_shape {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → 
   obtain ⟨c, _, read⟩ := Option.bind_eq_some_iff.1 read
   obtain ⟨sig, signature, read⟩ := Option.bind_eq_some_iff.1 read
   obtain ⟨given, decl, read⟩ := Option.bind_eq_some_iff.1 read
-  obtain ⟨⟨_, d⟩, target, read⟩ := Option.bind_eq_some_iff.1 read
-  cases read
   unfold signatureOf at signature
   obtain ⟨_, found, signature⟩ := Option.bind_eq_some_iff.1 signature
   rw [decl] at found
   cases found
   cases signature
   obtain ⟨_, len, fields⟩ := declared_params decl
-  refine ⟨rfl, ?_, ?_, fields⟩
-  · change given.ctx.params = ((c.params.zip given.ctx.params).map
-      (fun (p, x, ty) => (x, ty, p.2.isRef))).map (fun p => (p.1, p.2.1))
+  have params : given.ctx.params = ((c.params.zip given.ctx.params).map
+      (fun (p, x, ty) => (x, ty, p.2.isRef))).map (fun p => (p.1, p.2.1)) := by
     rw [List.map_map]
-    exact (List.map_snd_zip (Nat.le_of_eq len)).symm
-  · cases actual with
-    | formal _ | declared _ =>
-      obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.1 target
-      obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
-      cases eq
-      exact (declared_params found).1
-    | supplied _ _ =>
-      obtain ⟨⟨_, _⟩, _, target⟩ := Option.bind_eq_some_iff.1 target
-      obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
-      cases eq
-      exact supplied_params found
+    change given.ctx.params = (c.params.zip given.ctx.params).map Prod.snd
+    rw [List.map_snd_zip (Nat.le_of_eq len)]
+  cases actual
+  all_goals
+    obtain ⟨_, target, read⟩ := Option.bind_eq_some_iff.1 read
+    cases read
+    refine ⟨rfl, params, ?_, fields⟩
+  case formal | declared =>
+    obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.1 target
+    obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
+    cases eq
+    exact (declared_params found).1
+  case supplied =>
+    obtain ⟨⟨_, _⟩, _, target⟩ := Option.bind_eq_some_iff.1 target
+    obtain ⟨_, found, eq⟩ := Option.map_eq_some_iff.1 target
+    cases eq
+    exact supplied_params found
 
 /-- The remaining signature conditions are the FN-4 result type check
 and the formation and resolution of the formal's postconditions. -/
