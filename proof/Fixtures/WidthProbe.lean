@@ -18,8 +18,8 @@ def setting (w : Nat) : StateSetting :=
 
 def start (w : Nat) (reqs : List Stated) : State (setting w) :=
   stateAtEntry (setting w)
-    { fn := "f", params := [("xs", .arr .pair, false), ("ys", .arr .pair, false)],
-      contract := { params := ["xs", "ys"], result := "result", requires := .rel (eq (len (n "xs")) (len (n "ys"))) :: reqs, ensures := [] },
+    { fn := "f", params := [("xs", .arr .pair, false), ("ys", .arr .pair, false), ("i", u64, false)],
+      contract := { params := ["xs", "ys", "i"], result := "result", requires := .rel (eq (len (n "xs")) (len (n "ys"))) :: .rel (.cmp .lt (n "i") (len (n "xs"))) :: reqs, ensures := [] },
       ctx := {} }
 
 def clause (concl : List Rel) : Stated :=
@@ -56,10 +56,10 @@ def timed (what : String) (st : (w : Nat) → List Stated) (g : Stated) : IO Uni
       IO.println s!"translate {t1 - t0} ms, derive {t2 - t1} ms"
       last := t2 - t0
 
-#eval timed "goal" each whole
-#eval timed "goal less one" (fun w => each (w - 1)) whole
-#eval timed "back" (fun _ => [whole]) back
-#eval timed "beside" (fun _ => [beside]) low
+#eval timed "one element" each (.rel (eq (at_ "xs" "i") (at_ "ys" "i")))
+#eval timed "one element less one" (fun w => each (w - 1)) (.rel (eq (at_ "xs" "i") (at_ "ys" "i")))
+#eval timed "beside one element" (fun _ => [beside]) (.rel (le (.field (at_ "xs" "i") (name 0)) (lit 3)))
+#eval timed "beside one element, too low" (fun _ => [beside]) (.rel (le (.field (at_ "xs" "i") (name 0)) (lit 2)))
 #eval show IO Unit from throw (IO.userError "probe ends")
 
 end WidthProbe

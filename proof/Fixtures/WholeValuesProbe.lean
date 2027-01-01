@@ -20,11 +20,20 @@ def owned (posts body : List String) (top : String := "2_u64") : String :=
     (((List.range 2).map fun i => s!"requires forall same{i}(k in 0_u64..2_u64): a[k].g{i} == b[k].g{i}") ++ posts)
     (body ++ ["return 0_u64;"]) narrow
 
-#eval say "owned 2" (owned ["ensures forall whole(k in 0_u64..2_u64): a[k] == b[k]"] [])
-#eval say "owned 2, one field" (owned ["ensures forall whole(k in 0_u64..2_u64): a[k].g0 == b[k].g0"] [])
-#eval say "owned 2, one field, one element" (owned ["ensures a[0_u64].g0 == b[0_u64].g0"] [])
-#eval say "owned 2, one element" (owned ["ensures a[0_u64] == b[0_u64]"] [])
-#eval say "owned 2, an invariant at one element" (owned [] ["invariant whole: a[0_u64] == b[0_u64];"])
-#eval say "owned struct at the exit" (two single "Marked" ["p.x == r.x", "p.x <= 3_u64"] [] |>.replace "  requires p.x <= 3_u64;" "  ensures p == r;")
+def byLen (ref at_ : String) (post : String) : String :=
+  fnProgram s!"same(a: {ref}Array<Wide, 2>, b: {ref}Array<Wide, 2>) -> made: u64 pure"
+    (((List.range 2).map fun i => s!"requires forall same{i}(k in 0_u64..a{at_}.len): a{at_}[k].g{i} == b{at_}[k].g{i}") ++
+      [s!"ensures forall whole(k in 0_u64..a{at_}.len): {post}"]) ["return 0_u64;"] narrow
+#eval say "length, owned" (byLen "" "" "a[k] == b[k]")
+#eval say "length, owned, one field" (byLen "" "" "a[k].g0 == b[k].g0")
+#eval say "length, references" (byLen "&" "^" "a^[k] == b^[k]")
+#eval say "length, references, one field" (byLen "&" "^" "a^[k].g0 == b^[k].g0")
+#eval say "one field, references" ((byLen "&" "^" "a^[k].g0 == b^[k].g0").replace "a^.len" "2_u64")
+def ints (top : String) : String :=
+  fnProgram "same(a: &Array<u64, 2>) -> made: u64 pure"
+    [s!"requires forall low(k in 0_u64..{top}): a^[k] <= 3_u64", s!"ensures forall still(k in 0_u64..{top}): a^[k] <= 3_u64"] ["return 0_u64;"]
+#eval say "integers, literal" (ints "2_u64")
+#eval say "integers, length" (ints "a^.len")
+#eval IO.println (repr (ints "2_u64"))
 
 end WholeValuesProbe
