@@ -234,6 +234,22 @@ def OverlapAt.sameArg (o : OverlapAt T) (st : AState T) : Arg T → CallArg → 
   | .own (.lit _), .byValue move place _ _ => !move && place.isNone
   | _, _ => false
 
+/-- Simple integer selectors read the binding itself. A byte key reads
+the range named by its holder, represented by one static path [OP-4]. -/
+def RPlace.selectorInputs (p : RPlace T) (b : Body T) : List (RPlace T) :=
+  let integers := (p.steps.flatMap StepR.offsets).filterMap fun i =>
+    (b.syms.find? (·.1 == i)).map fun pair => wholeOf pair.2
+  integers ++ p.keyOperands b
+
+/-- The reads needed to select a by-value argument belong to that
+argument in the pairwise comparison [EFF-5]. -/
+def OverlapAt.sameOffsets (o : OverlapAt T) (b : Body T) (st : AState T) : Arg T → CallArg → Bool
+  | .own (.use p _), .byValue _ _ offsets _ =>
+    let inner := p.innerPlaces b
+    let named := fun q => (Kernel.resolve st q).all (o.names offsets)
+    inner.all named && (p :: inner).all fun q => (q.selectorInputs b).all named
+  | _, _ => true
+
 /-- The paths a call names, with its callee's row substituted. -/
 def callPaths (callee : Boundary T K) (site : CallSite) : List CodePath :=
   site.args.flatMap (fun
@@ -316,7 +332,8 @@ def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
 /-- The locations of the places an event's source reads the value of, its
 guard's in the state the statement begins with [SHARE-2]. -/
 def Ev.sourceReads (c : Ctx T) (st : AState T) (e : Ev T) : List (Loc T) :=
-  e.readPlaces.flatMap (Kernel.resolve st) ++ e.guardPlaces.flatMap (Kernel.resolve (evStep c st e).1)
+  (e.readPlaces ++ e.writtenEvent.operandPlaces c.body).flatMap (Kernel.resolve st) ++
+    (e.guardPlaces.flatMap fun p => p :: p.innerPlaces c.body).flatMap (Kernel.resolve (evStep c st e).1)
 
 /-! ## The relation's clauses about the program -/
 
@@ -505,7 +522,7 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
           args.length == site.args.length &&
             ((List.range args.length).all fun i =>
               match args[i]?, site.args[i]? with
-              | some a, some b => o.sameArg st a b
+              | some a, some b => o.sameArg st a b && o.sameOffsets c.body st a b
               | _, _ => false) &&
             o.sameSelectors st args site &&
             ((callPaths callee site).all fun a => o.stepwise a && (o.resolve a).any (Loc.plain tc)) &&
@@ -604,6 +621,27 @@ theorem RunsAgree.no_site {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty} {
   | some pair =>
     obtain ⟨_, _, node⟩ := h.placed pt pair.1 pair.2 site
     cases (h.supplied pt a atPoint).1.symm.trans node
+
+omit [DecidableEq T] in
+/-- A supplied start reads its result walk at the declaration of the
+actual entry. The shared layout rules out the same instance's resume. -/
+theorem RunsAgree.supplied_start {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty}
+    {r : Realization T P} {val : Machine P → Frame P → Valuation}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {pt next : P} {a : SuppliedPoint Ty}
+    {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
+    (h : RunsAgree vm nodeOf r val) (marked : nodeOf.supplied pt = some a)
+    (ok : StartWalkAgrees tc prog nodeOf (.start pt args dest next walk)) :
+    r.entry (vm.name a.fn) = some pt ∧ walk = startResultWalk tc prog[a.fn]? dest.isSome := by
+  obtain ⟨absent, _, phase⟩ := h.supplied pt a marked
+  obtain ⟨fn, entered, eq⟩ := ok
+  unfold NodeMap.entryFunction at entered
+  rw [absent, marked] at entered
+  cases first : a.entry with
+  | false => simp [first] at entered
+  | true =>
+    have same : a.fn = fn := by simpa [first] using entered
+    subst fn
+    exact ⟨phase.mp first, eq⟩
 
 /-- What the store before a step owes to `apartGround` at two places a node's
 answers hold apart: wherever two entries of chapter 7's row cover them, one a

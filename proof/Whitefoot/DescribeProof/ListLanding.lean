@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Forms.ListArrival
 public import Whitefoot.DescribeProof.RootTypes.Arrive
 public import Whitefoot.DescribeProof.CallLanding
 public import Whitefoot.DescribeProof.Formed.Targets
@@ -95,24 +96,6 @@ private theorem listed_phase {x e : Tree}
     (listed : listedExpr (scopeAt f pt.pos) xs i second = some e) (there : xs[i]? = some x) :
     (if (partMove? (scopeAt f pt.pos) (.node "return_stmt" [x])).isSome then 20 + 2 * i + 1
      else if i = 0 then 0 else 20 + 2 * i) = pt.phase := by
-  have reached : pt ∈ reachable (entryOf f) (fnEdges prm sp src f).2 := by
-    rw [← source]
-    exact List.contains_iff_mem.1 (List.mem_filter.1 live).2
-  have high : 20 ≤ pt.phase → pt.phase ≠ 20 ∧
-      (pt.phase % 2 = 1 → heldMoves prm src f pt.pos pt.phase ≠ []) := by
-    intro large
-    rcases reachable_from _ _ _ pt reached with first | ⟨y, _, mem⟩
-    · rw [List.mem_singleton] at first
-      rw [first, entry_phase] at large
-      omega
-    obtain ⟨prev, he, eq⟩ := List.mem_map.1 mem
-    have dst : prev.dst = pt := congrArg Prod.snd eq
-    rw [fnEdges_eq] at he
-    have at_ := (edge_at prm sp src f (List.mem_filter.1 he).1).1
-    have ends : prev.exit = none := by simpa using (List.mem_filter.1 he).2
-    have land := (RootTypes.symEdges_land prm sp src prev at_ ends).listed
-    rw [dst] at land
-    exact land large (by simp [prodAt, stands, (stage_facts stage).1])
   have idx : i = if pt.phase = 0 then 0 else (pt.phase - 20) / 2 := (RootTypes.stage_next stage).1
   unfold listedExpr at listed
   rw [there, Option.bind_some] at listed
@@ -122,8 +105,18 @@ private theorem listed_phase {x e : Tree}
     rcases (RootTypes.stage_return stage).2.1 with zero | large
     · simp [zero] at idx
       simp [idx, zero]
-    obtain ⟨skip, held⟩ := high large
-    have even : pt.phase % 2 ≠ 1 := fun odd => held odd (by simp [heldMoves, stands, stage, there, move])
+    have high := FormsProof.ListStage.live_stage_source live (s0 := t)
+      (by rw [source]; exact stands) (stage_facts stage).1 (by rw [source]; exact large)
+    rw [source] at high
+    obtain ⟨skip, held⟩ := high
+    have even : (pt.phase - 20) % 2 ≠ 1 := by
+      intro odd
+      obtain ⟨a, found, moved⟩ := held odd
+      rw [ite_eq_right (by omega : pt.phase ≠ 0)] at idx
+      rw [← (stage_facts stage).2.1, ← idx, there] at found
+      have eq := Option.some.inj found
+      subst a
+      simp [move] at moved
     split at idx <;> split <;> omega
   | some m =>
     cases second with
@@ -143,6 +136,30 @@ def ListName (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
     (pt : SourcePt) (xs : List Tree) (i : Nat) (ed : SymEdge σ) (c : SymCall σ) : Prop :=
   ed ∈ liveEdges prm sp src f → ed.src = pt →
     (listedValues prm sp src f.name pt.pos (scopeAt f pt.pos) xs)[i]? = some c.info.result
+
+/-- Both a body call and an operation derive the name from the original
+item. The expression evaluated at this stage may use held operands. -/
+theorem stage_call_lands (caller : pt.caller = none) (stands : stmtAt f.body pt.pos = some t)
+    (edge : ed ∈ symEdgesOf prm sp src f pt) (called : ed.call = some c)
+    (stage : listStage? prm src f.name t.stmt pt.phase = some (xs, i, second))
+    (original : ∃ x, xs[i]? = some x ∧ (declaredCall? prm sp src f.name x).isSome = true) :
+    ListLanding f pt xs i ed c ∧ ListName prm sp src f pt xs i ed c := by
+  obtain ⟨e, dc, listed, decl, _⟩ := (symEdges_stage stands stage edge).2.1 c called
+  unfold symEdgesOf at edge
+  simp only [stands, stage] at edge
+  have land := list_edge_lands caller stands rfl listed decl edge called
+  refine ⟨land, fun live source => ?_⟩
+  obtain ⟨_, rfl, _⟩ := stage_facts stage
+  obtain ⟨x, there, declared⟩ := original
+  have phase := listed_phase live source stands stage listed there
+  have zipped : (t.stmt.kids.filter (·.prod == "expr")).zipIdx[i]? = some (x, i) := by
+    simp [List.getElem?_zipIdx, there]
+  rw [listedValues, List.getElem?_map, zipped, Option.map_some, land.result]
+  dsimp only
+  rw [phase, ite_eq_left declared]
+  change some ((toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result") =
+    some (toString pt.pos ++ "." ++ toString pt.phase ++ " result")
+  rw [String.append_assoc, show " " ++ "result" = " result" by decide]
 
 /-- The result places and successor recorded by each returning control. -/
 inductive Resumes : Control SourcePt → List Place → SourcePt → Prop
@@ -216,20 +233,8 @@ theorem stage_lands (returns : Resumes ctl dests resume) (found : src.fn? pt.fn 
   refine ⟨?_, places, next, ?_⟩
   · rw [byDecl.callee, (names_declared names decl).2]
     exact entryAt
-  unfold symEdgesOf at edge
-  simp only [stands, stage] at edge
-  have land := list_edge_lands caller stands rfl listed decl edge called
-  refine ⟨land, fun live source => ?_⟩
+  apply stage_call_lands caller stands edge called stage
   obtain ⟨_, rfl, _⟩ := stage_facts stage
-  obtain ⟨x, there, declared⟩ := listed_declared listed origin decl
-  have phase := listed_phase live source stands stage listed there
-  have zipped : (t.stmt.kids.filter (·.prod == "expr")).zipIdx[i]? = some (x, i) := by
-    simp [List.getElem?_zipIdx, there]
-  rw [listedValues, List.getElem?_map, zipped, Option.map_some, land.result]
-  dsimp only
-  rw [phase, ite_eq_left declared]
-  change some ((toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result") =
-    some (toString pt.pos ++ "." ++ toString pt.phase ++ " result")
-  rw [String.append_assoc, show " " ++ "result" = " result" by decide]
+  exact listed_declared listed origin decl
 
 end Kernel.DescribeProof.CallLanding

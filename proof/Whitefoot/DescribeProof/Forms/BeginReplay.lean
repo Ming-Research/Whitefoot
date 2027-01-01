@@ -38,7 +38,7 @@ private theorem begin_prefix (hfrom : R.run.StepFrom m s st m')
       ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → a.place.root ≠ w.place.root := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of_outside reach run hres
   obtain ⟨x, p, guard, last⟩ : ∃ x p guard, node.evs.getLast? = some (.atomicBegin x p guard) := by
     have control := at'.control
     unfold controlMatches at control

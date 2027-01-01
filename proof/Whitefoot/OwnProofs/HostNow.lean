@@ -173,7 +173,8 @@ theorem moved_fit (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .host na
     (fits : StackStatesFit d.R types u (d.f :: callers) d.st.holding holes) :
     StackStatesFit d.R types u ({ d.f with point := n } :: callers) d.st.holding holes ∧
       HeaderFit d.R ({ d.f with point := n } :: callers) d.st.readOnly := by
-  obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts d.reached d.running d.ran
+  obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts_outside d.reached d.running d.ran
+    (by rw [ctl]; rfl)
   have goes := facts.edge
   rw [ctl] at goes
   obtain ⟨plain, k, next, edge⟩ := goes

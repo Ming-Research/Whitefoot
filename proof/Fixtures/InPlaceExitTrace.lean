@@ -1,4 +1,4 @@
-import Whitefoot.DescribeStatements.Common
+import Whitefoot.DescribeProof.InPlacePropagation
 
 /-!
 # A call on the first and last row of an activation (#2192)
@@ -100,5 +100,20 @@ theorem first_result (first : First s f.readAct (m :: prior))
   rcases trace with old | direct
   · exact no_trace old first (.inr (only y mem here))
   · exact wrong (direct_agrees direct found ran).1
+
+/-- The failure acts belong to the step after the empty continuation.
+The measured state must admit all five, including the construction. -/
+theorem direct_failure_step (accepts : R.Accepts src) (reads : R.Reads src)
+    (known : DescribeProof.CodeKnown R src) {q : SPt} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {inputs : SValuation → Prop}
+    (at_ : ArgumentsAt R src m prior s f q before info [] st inputs a out)
+    {ty : (R.setting src).Ty} {tag : Nat}
+    (step : SymCode.into (R.symbolic src) p = .step q
+      (FormsProof.failing f.point.pos 0 (some (ty, tag)) info.result)) :
+    let suffix := FormsProof.failing (σ := R.setting src) f.point.pos 0 (some (ty, tag)) info.result
+    suffix.length = 5 ∧
+      (callContinuation (R.setting src) (st.applyAll before) info).readMeasures.actsFormed suffix = true := by
+  have state := (DescribeProof.Arrivals.continuation_formed accepts reads known at_).1
+  exact ⟨rfl, DescribeProof.InPlaceCalls.exit_suffix_formed accepts reads step state⟩
 
 end Kernel.InPlaceExitTrace

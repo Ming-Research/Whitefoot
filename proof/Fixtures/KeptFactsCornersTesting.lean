@@ -1037,11 +1037,12 @@ def ranged (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [elem
 #guard (ranged 2).WellFormed && derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 /-- `bump(p: &ws[i]);` in two branches. The type of `ws[i]` carries `lo <= hi`, so
 `lo <= 5` still follows after each call. That relation is lost at the second join
-(`limit`, #2093), and only a bound below the entry's is false. -/
+(`limit`, #2093), at `i` and so for every element, and only a bound below the entry's is false. -/
 def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinuation stSetting st
     { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }) id st) ((ranged 0).applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #guard limit calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard limit calls (Elements.every lo 5)
 #guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #guard derived calls (Elements.every hi 5)
 #guard !derived calls (Elements.every hi 4)
@@ -1142,11 +1143,13 @@ def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit 
 #guard derived (beside 1 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
 #guard !derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 4)
 #guard !derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (eachW (le (l (n "k")) (lit 5)))
+#guard derived (beside 2 (base [Elements.every lo 9])) (Elements.every lo 9)
 
 /-! The field changed once, and steps beside it. -/
 def hiOnce (st : St) : St := iff 6 (acts [.write "ws" [.index "vi", .field "hi"] (.value "one") "h6"]) id st
 def bound : Stated := Elements.every hi 5
 #guard derived (beside 2 (hiOnce (base [bound]))) (except h 5)
+#guard derived (hiOnce (beside 1 (base [bound]))) (except h 5)
 #guard derived (beside 2 (hiOnce (base [bound]))) (Elements.every hi 9)
 #guard !derived (beside 2 (hiOnce (base [bound]))) bound
 #guard !derived (hiOnce (beside 2 (base [bound]))) bound
@@ -1202,6 +1205,7 @@ def paid (m : Nat) (f : String) : St := times m "ops" [.index "vi", .payload "Br
 #guard derived (paid 2 "t") (pays 5)
 #guard !derived (paid 2 "t") (pays 4)
 #guard !derived (paid 2 "c") (pays 5)
+#guard derived (paid 2 "c") (pays 9)
 
 /-! Through a choice of two arrays, and through a parameter. -/
 def to' (x : String) : List (Act stSetting) := [.form s!"r{x}" x [] (.ref (.arr .pair)) none, .declare "r" "r" s!"r{x}" s!"r at {x}"]
@@ -1234,6 +1238,8 @@ def rel2 (op : Cmp) : Stated := eachW (.cmp op (l (n "k")) (h (n "k")))
 #guard derived (secret 2 (base [rel2 .lt])) (rel2 .lt)
 def shifted (op : Cmp := .le) : Stated := eachW (.cmp op (h (n "k")) (h (.add (n "k") (lit 1)))) [lt (.add (n "k") (lit 1)) (len (n "ws"))]
 #guard !derived (beside 2 (base [shifted])) (shifted .lt)
+-- No write changes an `hi`, so the clause still holds (#2093).
+#guard limit (beside 1 (base [shifted])) shifted
 
 /-! Without a step the same clauses are derived, and through the chosen array after one. -/
 #guard derived (base [inside, inverse]) (back)
@@ -1247,7 +1253,16 @@ def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (ac
 #guard derived (thru 2 (eitherI 5)) bound
 #guard !derived (thru 2 (eitherI 5)) (viaRi 4)
 #guard derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]) (viaR 5)
+#guard derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0",
+  .through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]) (viaR 5)
 #guard derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)
+#guard derived (beside 2 (either [bound, hU "us" 5])) (viaR 5)
+#guard derived (beside 2 (either [bound, hU "us" 6])) (viaR 6)
+#guard derived (secret 2 (either [bound, hU "us" 5])) (viaR 5)
+#guard derived (thru 1 (eitherI 5)) (viaR 5)
+-- The write through `r` under a second condition: each `hi` is one value still (#2093).
+#guard limit (thru 2 (eitherI 5)) (viaR 5)
+#guard !derived (thru 2 (eitherI 5)) (viaR 4)
 
 end Ranges
 

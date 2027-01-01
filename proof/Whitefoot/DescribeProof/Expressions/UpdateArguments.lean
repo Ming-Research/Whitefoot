@@ -274,6 +274,7 @@ the values named by its acts and leaves the destination as its only possible
 difference. `ends`, `agrees` and `present` are what the continuation after
 the last operand does with them. -/
 theorem update_evaluated (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (ordinary : (R.code src).preparationNames f.point = none)
     (found : m.strand? s = some strand) {param : String} {place : Tree} {moves : Bool}
     {others : List (String × Tree)} (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
@@ -332,7 +333,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     rw [← actual]
     exact ⟨⟨m.store, .entry, FormsProof.keepsComplete_refl _, fun _ => rfl⟩,
       (FormsProof.Stood.start (R := R) (src := src) (m := m) (s := s) (f := f) (st0 := st) (strand := strand)
-        (prior := prior) H.base.validity).valid.validWith⟩
+        (prior := prior) H.base.validity).valid.validWith, ordinary⟩
   have given := H.for_walk (s := s) at_
     (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
     ready (fun e => e) (fun stands => stands.valid) (fun no => absurd trivial no)

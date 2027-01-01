@@ -100,7 +100,10 @@ private theorem opened_below {store : Store} : ∀ (fs : List (Frame P)) (objs :
     stackHolding R store fs objs → fs.Pairwise fun f g => Opened R f → ¬ Opened R g
   | [], _, _ => List.Pairwise.nil
   | f :: fs, objs, h => by
-    obtain ⟨fn, j, b, point, body, c⟩ := HoldingChanges.stackHolding_cons h
+    rcases HoldingChanges.stackHolding_cons h with ⟨absent, tail⟩ | ⟨fn, j, b, point, body, c⟩
+    · refine List.pairwise_cons.mpr ⟨fun _ _ o => ?_, opened_below fs _ tail⟩
+      obtain ⟨_, _, _, _, point, _⟩ := o
+      exact nomatch absent.symm.trans point
     have shut : (∀ x, labelAt b j ≠ some (some x)) → ¬ Opened R f := by
       rintro none ⟨fn', j', b', x, point', body', label⟩
       rw [point] at point'
@@ -146,7 +149,7 @@ structure Waits (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) (fn r : 
     coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store (parts R b) g.act) w = true ∧
       protectHeld (waitingRefs m.store a g.act) w = true
 
-theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above fn r b a := by
+theorem waits_of {edge : Option WaitEdge} (reach : R.Reached m) (h : R.WaitsHeldAt m g above edge) : ∃ fn r b a, Waits R m g above fn r b a := by
   obtain ⟨fn, r, fa, point, pointA, held⟩ := h
   unfold waitsHeld at held
   cases hb : R.prog[fn]? with
@@ -241,6 +244,28 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty �
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
       exact .inl ⟨q, ⟨fn, b, (by simp [NodeMap.functionAt, waits.point]), waits.body, hq⟩, ov_covers_trans hc over⟩
   · exact .inr fun foot => off foot.up
+
+/-- Each frame of a stack whose frames wait does so below the frame above it,
+and what the first one may write is under what the frame above may write, or in
+a root the frames below do not name. -/
+theorem stack_below (reach : R.Reached m) {frames : List (Frame P)} : ∀ (callers : List (Frame P)) (holes : List Place)
+    (f : Frame P), R.SuspendedAgree m frames holes f callers → Order R (f :: callers) → Apart R m id f callers p →
+      ∀ {above g : Frame P} {rest : List (Frame P)}, (above :: g :: rest) <:+ (f :: callers) →
+        (∃ fn r b a, Waits R m g above fn r b a) ∧ Apart R m id above (g :: rest) p
+  | [], _, _, _, _, _, _, _, _, suf => by
+    have len := suf.length_le
+    simp at len
+  | x :: callers, _, f, agree, order, place, _, _, _, suf => by
+    simp only [SeqRun.SuspendedAgree] at agree
+    obtain ⟨_, held, _, tail⟩ := agree
+    obtain ⟨fn, r, b, a, waits⟩ := waits_of reach held
+    rcases List.suffix_cons_iff.mp suf with eq | suf
+    · obtain ⟨head, more⟩ := List.cons.inj eq
+      obtain ⟨next, last⟩ := List.cons.inj more
+      subst head next last
+      exact ⟨⟨fn, r, b, a, waits⟩, place⟩
+    · exact stack_below reach callers _ x tail order.tail
+        (place.down waits (fun w hw => (waits.allows w hw).1) order.tail) suf
 
 /-- A root the callers name is no binding of the running activation and the
 state of no statement it holds a binding of. -/

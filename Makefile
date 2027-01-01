@@ -388,9 +388,7 @@ safety-claims:
 # over the limit, so the list stays current: a split file leaves it in the
 # change that splits it. Only `compiler/src/*.rs` is checked: the C runtime
 # units, such as the completion bridge, and Rust files elsewhere, such as
-# compiler/tests/, are not. The limit sits above every checked source except
-# the two entailment files, each thousands of lines past it, so it asks for no
-# items the evidence does not already call for; lower it once those are split.
+# compiler/tests/, are not.
 SOURCE_LINE_LIMIT ?= 4000
 SOURCE_SIZE_LIST ?= .github/oversized-sources.txt
 source-size:
