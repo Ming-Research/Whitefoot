@@ -421,7 +421,7 @@ theorem second_operation_spent (h : DescribePremises w permits src env start rec
       active, ↓reduceIte] at read <;> cases read
   refine operation_held_unselected none here called moved kids W ⟨pi.fuel, ?_⟩ member recorded later
   simp only [statementRead, info, Option.bind_eq_bind, Option.bind_some, here.named, st, unlisted,
-    if_neg ordinary, sc, moved]
+    ite_eq_right ordinary, sc, moved]
   <;> rfl
 
 /-- At a rewritten list stage the names come from the original item's

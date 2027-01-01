@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.FirstForms
+public import Whitefoot.DescribeProof.Forms.SecondRow
 public import Whitefoot.DescribeProof.Forms.Returning.CallReturn
 public import Whitefoot.RowActsStatements.SecondRows
 
