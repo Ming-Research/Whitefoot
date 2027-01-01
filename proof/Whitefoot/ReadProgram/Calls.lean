@@ -750,7 +750,7 @@ def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
   match s.kind with
   | .ret _ => return [.sink]
   | .letProp .. => return [next, .sink]
-  | .letValue _ k => return [child k]
+  | .letValue _ k | .atomicS _ k => return [child k]
   | .give _ =>
     let (j, t) ← (indexed ss).reverse.find? fun (_, t) =>
       match t.kind with
@@ -774,9 +774,8 @@ def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
   | .cont l =>
     let (j, t) ← loopOf ss s l
     return [← nextIteration j t]
-  -- The accesses of the handles and of the guard are not read here, so a body
-  -- with an atomic statement gives no control and stays unread [SHARE-2].
-  | .atomicS .. | .guardS _ => none
+  -- The guard heads the block. Only a successful test proceeds [SHARE-2].
+  | .guardS _ => return [next]
   | _ => return [next]
 
 /-- Empty blocks keep their exit, including the self-edge of an empty
@@ -792,7 +791,7 @@ def recordEdges (ss : List StmtW) : RecordTarget → Option (List RecordTarget)
     let (j, s) ← (indexed ss).find? fun (_, t) =>
       let owns := fun k => scope == t.scope ++ [k]
       match t.kind with
-      | .loop _ k | .forLoop _ _ _ _ k | .letValue _ k => owns k
+      | .loop _ k | .forLoop _ _ _ _ k | .letValue _ k | .atomicS _ k => owns k
       | .ifS _ a b => owns a || owns b
       | .matchS _ arms => arms.any fun a => owns a.inner
       | _ => false
