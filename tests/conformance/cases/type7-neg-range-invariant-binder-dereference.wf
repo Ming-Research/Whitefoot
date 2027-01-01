@@ -1,0 +1,19 @@
+struct Row {
+  cells: Array<u64, 2>;
+  invariant(r): forall zero(k in 0_u64..r.cells.len): r^.cells[k] == 0_u64;
+}
+
+fn build() -> result: Row pure {
+  let cells = array_filled::<u64, 2>(value: 0_u64);
+  return Row(cells: cells);
+}
+
+fn first(row: Row) -> result: u64 pure contract {
+  ensures result == 0_u64;
+} {
+  return row.cells[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
