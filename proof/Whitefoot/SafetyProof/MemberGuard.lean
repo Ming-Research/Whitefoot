@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.OwnStep
 public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.JoinCover
 public import Whitefoot.MemberSteps
 public import Whitefoot.SiteSeparation
 public import Whitefoot.OwnProofs.ExitControlSame
@@ -395,6 +396,30 @@ theorem localDirect {code : Started SiteCode} {env : Env} {ms : Nat → Machine 
 
 #print axioms localDirect
 
+private theorem counterInside {fn : SourceFn} {pos : SPos} {h : HeaderInfo} {n : Counted}
+    (counts : DescribeProof.RootTypes.Counts fn pos h) (counter : h.counted = some n)
+    (m : SoloMember) (pre : m.region <+: pos) : n.root ∈ declaredInside m fn := by
+  obtain ⟨t, x, atPos, kind, binds, root, _⟩ := counts n counter
+  have here : pos ∈ m.positions fn :=
+    List.mem_filter.mpr ⟨mem_bodyPositions atPos, List.isPrefixOf_iff_prefix.mpr pre⟩
+  have self : ∀ s : Tree, s.prod = "for_stmt" → s.stmt = s := by
+    intro s form
+    unfold Tree.stmt
+    split
+    · cases form
+    · rfl
+  have names : bindsIn t 0 = [x] := by
+    unfold bindsIn at binds ⊢
+    rw [self t.stmt kind] at binds
+    exact binds
+  have block : 0 ∈ List.range (blocksOf t).length := by
+    simp [blocksOf, valueForm?, formBlocks, kind]
+  unfold declaredInside
+  apply List.mem_append_right
+  refine List.mem_flatMap.mpr ⟨pos, here, List.mem_append_right _ ?_⟩
+  rw [atPos]
+  exact List.mem_flatMap.mpr ⟨0, block, List.mem_map.mpr ⟨x, by simp [names], root.symm⟩⟩
+
 section
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
@@ -411,6 +436,41 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
     {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
     (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+
+include inputs run L atSite found lookup counter in
+private theorem counterOwner {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound) :
+    st.id <+: (homeIn g.point.inside g.act n.root).1 := by
+  obtain ⟨fs, _, _, ready⟩ := L.running
+  have reach := L.begins.begins.running.1
+  have aligned := inputs.alignedAt run (Nat.le_of_lt L.begins.lt)
+  have head := head_line ready.lookup ready.frames
+  have under := ((StrandOrigins.everyone reach _ _ ready.lookup).ran g
+    (by rw [ready.frames]; exact List.mem_cons_self)).under
+  apply Classical.byContradiction
+  intro away
+  have outside : ¬ st.id <+: (reaching g.point.inside g.act).1 := fun pre =>
+    away (pre.trans ((aligned.reaching_above reach ready.lookup ready.active _ g
+      (Nat.lt_succ_self _) head).2 n.root))
+  obtain ⟨v, on, enc⟩ := aligned.climb reach ready.lookup ready.active _ g
+    (Nat.lt_succ_self _) head under outside
+  obtain ⟨w₀, w, one, two, near, region⟩ := enc.regions
+  obtain ⟨_, _, made, given⟩ := aligned.enclosing_launch reach ready.lookup ready.active on enc.act enc.origin one
+  have good : code.code.Good g.point := by
+    have line := aligned.line ((ms j).strands.length + 1) ready.lookup ready.active
+    simp only [Machine.frameLine, ready.lookup, ready.frames, List.cons_append] at line
+    exact line.1
+  obtain ⟨same, pre, _⟩ := inner_region atSite good two near region
+  have home := (enc.homes n.root).resolve_left away
+  obtain ⟨other, _⟩ := given n.root (by rw [← home]; exact away)
+  have member : ∃ m : SoloMember, m.region = w₀.region := by
+    obtain ⟨⟨outer, _, _, _, _, _, ⟨_, pos, _, _, rfl⟩ | ⟨_, _, rfl⟩⟩, _⟩ := id made
+    · exact ⟨.statement outer.first pos, rfl⟩
+    · exact ⟨.iteration outer.first, rfl⟩
+  obtain ⟨m, atRegion⟩ := member
+  have excluded := undeclared inputs.formed (MemberNames.unkeyed_of_reads reads) made other
+    (same.symm.trans found) atRegion
+  exact excluded (counterInside (siteCounts lookup) counter m (by rw [atRegion]; exact pre))
 
 include inputs run L atSite loop found lookup counter caller here changed stable
 
@@ -530,6 +590,27 @@ theorem guardLower (own : st.id <+: (homeIn inside g.act n.root).1) :
     n.root direct quiet
   exact same.symm.trans (guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable).2.1
 
+/-- The two comparisons required by siteBatch, restricted to writes between
+the saving turn and launch. No equality of the surrounding stores is needed. -/
+theorem guardEndpoints {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (quiet : ∀ x ∈ [n.root, hiddenName "upper" site.first], ∀ l, i.val < l → l < j →
+      ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver (Place.binding (homeIn inside g.act x) x) = false) :
+    ∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let d := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d := by
+  have owner := counterOwner inputs run L atSite found lookup counter reads
+  rw [show g.point.inside = inside by simp [SourcePt.inside, caller]] at owner
+  have saved := guardReadsAt inputs run L atSite loop found lookup counter caller here changed stable
+  intro x mem
+  have off := quiet x mem
+  rcases List.mem_cons.mp mem with rfl | last
+  · exact saved.2.1.trans
+      (guardLower inputs run L atSite loop found lookup counter caller here changed stable owner off).symm
+  obtain rfl := List.mem_singleton.mp last
+  exact saved.2.2.1.trans
+    (guardUpper inputs run L atSite loop found lookup counter caller here changed stable reads off).symm
+
 /-- Other binding roots may be witnessed by an earlier word in the same activation. -/
 theorem guardPast :
     ∀ d : Place, (∀ act name, d.root = .binding act name →
@@ -628,5 +709,6 @@ theorem siteRootLive {code : Started SiteCode} {env : Env} {ms : Nat → Machine
 #print axioms hiddenDirect
 #print axioms guardUpper
 #print axioms guardLower
+#print axioms guardEndpoints
 
 end Kernel.MemberEntry
