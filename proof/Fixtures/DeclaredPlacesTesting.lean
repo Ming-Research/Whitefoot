@@ -406,10 +406,12 @@ private def arrayLength := program "" [
   "  let v = array_filled::<u64, 3>(value: 6_u64);",
   "  let n = &v.len;", "  let x = n^;", "  let y = x;"]
 
-private def wordTrial : RowParams := { params with step := fun src s =>
-  match params.measure src s with
-  | some (.word [i]) => some i
-  | _ => params.step src s }
+private def wordTrial : RowParams :=
+  { params with
+    step := fun src s =>
+      match (params.measure src s) with
+      | some (.word [i]) => some i
+      | _ => params.step src s }
 
 private def atLength (prm : RowParams) : Bool :=
   (treeOf arrayLength).any fun tree => (machines { source := readSource tree, params := prm }).any fun m =>
@@ -437,4 +439,13 @@ private def taggedTrial : Option (Bool × Bool × Bool × List Int) := do
   return (t.writable, ordinary, st.canon "direct" == st.canon "alias", derived)
 
 #eval ("writable, ordinary read, same measure, derivable", taggedTrial)
+
+private def headerTrial : Bool × Bool × Bool :=
+  let root := binderName "v" [0]
+  let t : RefTarget := { cond := [], root, ver := "v0", path := [], entriesLength := true }
+  let base : HeaderLoc := { root, steps := [] }
+  let word : HeaderLoc := { root, steps := [.place (.field "len")] }
+  (base.describes t, word.describes t, word.describes { t with path := [.field "len"] })
+
+#eval ("entry flag alone seen as base, as length, as ordinary field", headerTrial)
 end DeclaredPlaces
