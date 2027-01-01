@@ -172,12 +172,12 @@ theorem tagsTo_append : ∀ (p : Path) (w : Option Owned) (q : Path),
     | none => rfl
     | some a => exact congrArg (fun z => tagsTo z q) (at_cons a i p).symm
 
-/-- Along a path that leads into no place of `N` the two contents have the
-same tags. -/
-theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
-    N (tagsTo (some a) p) ∨ tagsTo (some a) p = tagsTo (some b) p := by
+/-- A change of tag below a listed prefix leaves the path listed
+in both versions, even though the rest of the tags may differ. -/
+theorem DiffersAt.listed_or_tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
+    (N (tagsTo (some a) p) ∧ N (tagsTo (some b) p)) ∨ tagsTo (some a) p = tagsTo (some b) p := by
   induction h with
-  | named here => exact fun closed p => .inl (closed [] _ here)
+  | named here => exact fun closed p => .inl ⟨closed [] _ here, closed [] _ here⟩
   | same a => exact fun _ _ => .inr rfl
   | @parts N R hp t ps qs room one kids ih =>
     intro closed p
@@ -185,7 +185,7 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
     | nil => exact .inr rfl
     | cons i p =>
       rw [tagsTo_agg, tagsTo_agg]
-      refine Classical.byCases (fun n => .inl (closed [(some t, i)] _ n)) fun n => ?_
+      refine Classical.byCases (fun n => .inl ⟨closed [(some t, i)] _ n, closed [(some t, i)] _ n⟩) fun n => ?_
       cases hu : (ps.get? i).join with
       | none =>
         rw [(one i n).1 hu]
@@ -206,7 +206,7 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
     | nil => exact .inr rfl
     | cons i p =>
       rw [tagsTo_keyed, tagsTo_keyed]
-      refine Classical.byCases (fun n => .inl (closed [(none, i)] _ n)) fun n => ?_
+      refine Classical.byCases (fun n => .inl ⟨closed [(none, i)] _ n, closed [(none, i)] _ n⟩) fun n => ?_
       cases hu : (ps.get i) with
       | none =>
         rw [(one i n).1 hu]
@@ -220,6 +220,12 @@ theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r →
           rcases ih i u v hu hv (fun r s => closed ((none, i) :: r) s) p with h | h
           · exact .inl h
           · exact .inr (congrArg _ h)
+
+/-- Along a path that leads into no place of `N` the two contents have the
+same tags. -/
+theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
+    N (tagsTo (some a) p) ∨ tagsTo (some a) p = tagsTo (some b) p := by
+  exact fun closed p => (h.listed_or_tags closed p).imp_left And.left
 
 /-- What differs from a sequence is one, of the same tag. -/
 theorem DiffersAt.from_agg {hp : Bool} {t : Nat} {ps : Parts} {b : Owned} (h : DiffersAt N R (.agg hp t ps) b) :

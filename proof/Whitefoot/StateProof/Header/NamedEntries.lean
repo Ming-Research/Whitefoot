@@ -59,7 +59,7 @@ theorem NamedMap.widen (n : NamedMap σ d projected w ty T el q)
 
 /-- A wildcard may choose a different offset in each content. Its
 result type is fixed by the steps alone. -/
-private theorem steps_type {P : SPath} {r : Path} {a b : σ.Ty}
+theorem steps_type {P : SPath} {r : Path} {a b : σ.Ty}
     (left : StepsTo σ projected ty P q a) (right : StepsTo σ projected ty P r b) : a = b := by
   induction left generalizing r b with
   | here => cases right; rfl
