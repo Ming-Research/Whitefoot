@@ -48,6 +48,13 @@ theorem continuingEntry {ctl : Control SourcePt}
   change some (i, true) = some (mark.instanceIndex, mark.entry) at phase
   exact (Prod.mk.inj (Option.some.inj phase)).2.symm
 
+theorem creationEntry
+    (statement : LinkedStatement r.built.parts.inv S.env.inputs (r.outer.apps.map Prod.fst)
+      r.declarationIndex S S.code.code f mark)
+    (ran : S.result m st f = .ok out es (.create kind walk value dest next)) :
+    mark.entry = true :=
+  continuingEntry statement ran (next := next) (by simp [Control.continuations])
+
 /-- The argument is read before the row consumes it. The same linked table
 fixes the walk and the return point even if no next step is scheduled. -/
 theorem objectCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
@@ -66,7 +73,7 @@ theorem objectCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     m.store.get? ((Place.binding f.act param.name).redirectBy st.reach.redirect) = some (.owned value) ∧
     S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
     CreationFlow S.code f.point next kind walk := by
-  have first := continuingEntry statement ran (next := next) (by simp [Control.continuations])
+  have first := creationEntry statement ran
   have resumed := (continuation nodes statement ran (n := next) (by simp [Control.continuations])).2.2
   have pt := (statement.selected first).1
   obtain ⟨enter, after⟩ := LinkedSites.object_rows (c := S.code.code) statement.linked index chosen params creator
@@ -98,7 +105,7 @@ theorem decisionCreated (nodes : S.nodeOf = r.linkedNodes S.code.code base)
     walk = releaseWalk runCells SuppliedCreation.content ∧ dest = resultPlace f.act ∧
     next = resumePt mark.instanceIndex ∧ S.nodeOf.creationResume mark.instanceIndex f.point next = true ∧
     CreationFlow S.code f.point next kind walk := by
-  have first := continuingEntry statement ran (next := next) (by simp [Control.continuations])
+  have first := creationEntry statement ran
   have resumed := (continuation nodes statement ran (n := next) (by simp [Control.continuations])).2.2
   have pt := (statement.selected first).1
   obtain ⟨enter, after⟩ := LinkedSites.decision_rows (c := S.code.code) statement.linked index chosen name params
