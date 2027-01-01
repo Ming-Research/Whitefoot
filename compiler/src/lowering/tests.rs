@@ -649,7 +649,13 @@ pub(crate) fn with_checked<ResultValue>(
     source: &[u8],
     run: impl FnOnce(crate::semantic::CheckedProgram) -> ResultValue,
 ) -> ResultValue {
-    let inputs = [SourceInput::new("test.wf", source)];
+    with_checked_inputs(&[SourceInput::new("test.wf", source)], run)
+}
+
+fn with_checked_inputs<ResultValue>(
+    inputs: &[SourceInput<'_>],
+    run: impl FnOnce(crate::semantic::CheckedProgram) -> ResultValue,
+) -> ResultValue {
     let limits = CompilerLimits {
         source: SOURCE_LIMITS,
         lexer: LEX_LIMITS,
@@ -661,7 +667,7 @@ pub(crate) fn with_checked<ResultValue>(
         canonical: CANONICAL_LIMITS,
     };
     crate::driver::with_checked_program(
-        &inputs,
+        inputs,
         None,
         limits,
         crate::VerdictScope::Bundle,

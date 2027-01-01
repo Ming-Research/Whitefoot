@@ -933,6 +933,36 @@ def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option 
 
 end State
 
+namespace ObligationProblem
+
+variable {σ : StateSetting}
+
+/-- A root's version at the function's entry, where the state has it at the
+type of the root's version now. -/
+def entryVersion (st : State σ) (r : String) : Option String :=
+  let e := entryVerName r
+  if st.isVer e && match st.rootVer r with
+      | some cur =>
+        match st.tyOf e, st.tyOf cur with
+        | some a, some b => σ.sameTy a b
+        | _, _ => false
+      | none => true
+  then some e else none
+
+/-- Resolve both the referent leg of the requested version and its
+extent. This is the domain check shared by ordinary definedness and a
+scoped prefix of a captured count. It does not compare a range value. -/
+def rangeReferent (st : State σ) (t : Term) : Bool :=
+  let made (x : String) (pick : ReadMap → String → Option String) : Bool :=
+    let (_, m) := st.valuesFor [x] (entryVersion st) (some (t.readUses []))
+    (m.length x).isSome && (pick m x).isSome
+  match t with
+  | .deref (.name x) => made x ReadMap.deref
+  | .deref (.entry (.name x)) => made x ReadMap.entryDeref
+  | _ => false
+
+end ObligationProblem
+
 /-- What chapters 9 and 10 give a function's entry: its name, its parameters,
 each with its type and whether it is a reference parameter, its contract,
 and the place context REL-3's rows read, from which the type invariants its
@@ -996,6 +1026,27 @@ def Obligation.readUses : Obligation → List ReadUse
   | .holds _ _ s _ => s.readUses
   | .routed _ _ s => s.readUses
   | .entails ps g => ps.flatMap Stated.readUses ++ g.readUses
+
+/-- Restore the enclosing measure only for its own domain check. In a
+scoped check the endpoints are separate reads, even when they mention
+the same parameter at the same version as the checked term. -/
+def ExitOccurrence.readUses (o : ExitOccurrence) : List ReadUse :=
+  let domain := fun (bs : List Binder) (t : Term) =>
+    if o.lengthPrefix.isSome && t.throughParameter? == o.lengthPrefix then
+      (Term.measure t "len").readUses bs
+    else t.readUses bs
+  match o.obligation with
+  | .defined _ _ t => domain [] t
+  | .scopedDefined _ _ bs t => binderUses [] bs ++ domain bs t
+  | other => other.readUses
+
+/-- A common root check may dispense with the target only if *every*
+selection of this root at this version is a direct count. The separate
+domain obligations get their own occurrence lists. -/
+def ExitOccurrence.onlyLengths (o : ExitOccurrence) (x : String) (early : Bool) : Bool :=
+  let uses := o.readUses.filter fun u => u.root == x && u.selection == some early
+  !uses.isEmpty && uses.all fun u => u.term.directLength? == some (x, early) &&
+    u.scope.all (·.var != x)
 
 namespace State
 

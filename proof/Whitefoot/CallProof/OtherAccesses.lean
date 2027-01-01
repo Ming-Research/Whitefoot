@@ -90,7 +90,7 @@ theorem other_source (run : RunTo c env ms p) (controls : ∀ q, q < p → Contr
   have K := kept run t le y hy
   have named : ∀ {b : ActId}, NamedAt Control.ownPlaces c env ms t b a.place → OtherSource c env ms p t s A x a := by
     intro b h
-    obtain ⟨q, s₁, st, fr, ctl, less, ⟨running, store, evs, ran⟩, _, z, mem, eq⟩ := h
+    obtain ⟨q, s₁, st, fr, ctl, less, _, ⟨running, store, evs, ran⟩, _, z, mem, eq⟩ := h
     refine OtherSource.storage ?_
     rw [eq]
     exact (controls q (Nat.lt_trans less lt) s₁ st fr store evs ctl running ran z mem).1

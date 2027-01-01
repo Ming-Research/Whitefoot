@@ -4,7 +4,6 @@ public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.ConcurrencyProof.PlainPoints
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceArguments
-public import Whitefoot.DescribeStatements
 
 /-!
 # The rows an execution runs where a site's members are calls (part L8)

@@ -29,7 +29,7 @@ def ringFn (row : List RowEntry) (row9 : EffRow) (first : Ev T) (first9 : NodeVi
   low := { prog := [ringCaller,
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)],
         locals := [("e", "u64", .ref), ("g", "u64", .ref)],
-        row, syms := [(.at 100, "i")], offsetPlaces := [(.at 100, some (B "i"))], nodes := nd [first] [1] :: rest }] ++ more.map (·.1),
+        row, syms := [(.at 100, "i")], capturedFrom := [(.at 100, some (B "i"))], nodes := nd [first] [1] :: rest }] ++ more.map (·.1),
            facts := [(1, .ltLen (.at 100) (via "r"))] }
   prog := [
     fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],

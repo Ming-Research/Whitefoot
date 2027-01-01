@@ -766,7 +766,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | swap =>
     simp only [evStep]
     split <;> simp only [write_live] <;> exact same_live ha rfl
-  | read | decide | test | branch | storeRef | join | atomicEnd => exact same_live ha rfl
+  | read | prepareRef | decide | test | branch | storeRef | join | atomicEnd => exact same_live ha rfl
   | atomicBegin x p g =>
     show LiveStep c a (.atomicBegin x p g) (a.bindStates (g.named x p)).live _
     rw [AState.bindStates_live]
@@ -1656,9 +1656,7 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
   have real := realizes_of_runs hr
   obtain ⟨prem, ⟨strand, running⟩, point⟩ := hr
-  obtain ⟨fn', j', hpoint, step⟩ := realizes_at real running
-  rw [point] at hpoint
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hpoint)
+  have step := realizes_at_node real running point
   have runs : R.runs m st f fn j := ⟨prem, ⟨strand, running⟩, point⟩
   unfold Realized.result at run
   rw [run] at step

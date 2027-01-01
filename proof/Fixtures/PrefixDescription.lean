@@ -264,8 +264,8 @@ private theorem accepts : sourceRejections listedParams overlapCaseSource firstC
 
 private theorem once : firstCaseTyping.SettlesAsRows listedParams overlapCaseSource := by
   intro pt k b h
-  have h : none = some b := h
-  cases h
+  have h : some false = some b := h
+  exact Option.some.inj h
 
 theorem rows (env : Env) : SourceRows subject env :=
   .of_calls (ty := firstCaseTyping) calls accepts formed (listed_texts _) once

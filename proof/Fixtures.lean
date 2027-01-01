@@ -16,6 +16,7 @@ import Fixtures.Review2424Third
 import Fixtures.Review2268Runs
 import Fixtures.Review2268Tables
 import Fixtures.DescriptorBorrows
+import Fixtures.DescriptorPrograms.Programs
 import Fixtures.DescriptorPrograms
 import Fixtures.Provisional
 import Fixtures.Prelude
@@ -127,11 +128,18 @@ import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
+import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
+import Fixtures.MemberRunKept
+import Fixtures.HandBackNone
+import Fixtures.LentAccess
+import Fixtures.MemberNodes
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
+import Fixtures.CopyValues
+import Fixtures.StateReach
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
@@ -326,6 +334,7 @@ import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.InOrderRuns
+import Fixtures.MemberAnswers
 import Fixtures.MembersRealize
 import Fixtures.ParallelCaseRealizes
 import Fixtures.LaunchedRuns
@@ -348,6 +357,7 @@ import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.TerminalCaptures
 import Fixtures.CaptureWaits
+import Fixtures.CapturePrefixes
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
@@ -383,6 +393,7 @@ import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
+import Fixtures.MemberPrefixDomain
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
 import Fixtures.OverlapFacts.InOrder
@@ -473,6 +484,8 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.CaptureJoins
+import Fixtures.UnselectedRoots
 import Fixtures.QueryAnswers
 import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
@@ -496,6 +509,10 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.OffsetOrder
+import Fixtures.OffsetPrograms
+import Fixtures.UpdateOffset
+import Fixtures.BoundPathsTesting
 import Fixtures.DecisionCells
 import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
@@ -637,6 +654,10 @@ import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
+import Fixtures.CapturedReturn
+import Fixtures.CapturedFootprint
+import Fixtures.ScopedCountExit
+import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
@@ -658,6 +679,7 @@ import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
 import Fixtures.ReadBodyLaunches
+import Fixtures.PreparedReferenceShapesTesting
 import Fixtures.ReadBodyRows
 import Fixtures.ReadBodyTypes
 import Fixtures.ProgramAccess
@@ -674,6 +696,7 @@ import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.MeasureContents
+import Fixtures.MeasureLiteral
 import Fixtures.MeasureCuts
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
@@ -714,6 +737,8 @@ import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.WaysAcrossCalls
 import Fixtures.HostCallSpares
+import Fixtures.HostReading
+import Fixtures.HostTargetRoots
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.OffsetReads
@@ -721,13 +746,14 @@ import Fixtures.ParentRuns
 import Fixtures.HeldSubscripts
 import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
-import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
+import Fixtures.BorrowRoots
 import Fixtures.MeasureJoin
+import Fixtures.MeasuredOccurrences
 import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
@@ -741,7 +767,9 @@ import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
 import Fixtures.SelectedIndex
+import Fixtures.InPlaceExitTrace
 import Fixtures.HostWriteBack
+import Fixtures.SelectionCuts
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.WriteOccurrences
@@ -771,3 +799,4 @@ import Fixtures.CertificatePrograms
 import Fixtures.Review2400
 import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
+import Fixtures.DeclarationFormsTesting

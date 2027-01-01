@@ -57,6 +57,58 @@ fn locks<'text>(text: &'text str, function: &str) -> Vec<&'text str> {
         .collect()
 }
 
+/// Follow a handle parameter to its backing slot, then to the actual read
+/// of that slot. State address calculations can occur in a different order.
+fn handle_load<'a>(before: &'a str, parameter: &str) -> (usize, &'a str) {
+    let store = format!("store ptr {parameter}, ptr ");
+    let slot = before
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(&store))
+        .expect("the handle has a backing slot")
+        .split(',')
+        .next()
+        .unwrap();
+    before
+        .lines()
+        .enumerate()
+        .find_map(|(position, line)| {
+            let (value, address) = line.trim().split_once(" = load ptr, ptr ")?;
+            (address.split(',').next() == Some(slot)).then_some((position, value))
+        })
+        .unwrap_or_else(|| panic!("no handle read from {slot} in {before}"))
+}
+
+fn check_handle_order(text: &str) {
+    let body = text
+        .split("\ndefine ")
+        .find(|body| {
+            let header = body.lines().next();
+            header.is_some_and(|header| header.contains("wait_for_field("))
+        })
+        .expect("wait_for_field definition");
+    let (before, acquire) = body
+        .split_once("@wf__shared_acquire(ptr ")
+        .expect("first lock");
+    // The waiting entry receives the result and parent before the source parameters.
+    let header = before.lines().next().unwrap();
+    let (_, parameters) = header.split_once("wait_for_field(").unwrap();
+    let mut parameters = parameters
+        .split(',')
+        .skip(2)
+        .map(|arg| arg.split_whitespace().last().unwrap());
+    let (board_at, _) = handle_load(before, parameters.next().expect("board"));
+    let (stop_at, stop) = handle_load(before, parameters.next().expect("stop"));
+    assert!(
+        board_at < stop_at,
+        "board must be read before stop: {before}"
+    );
+    assert_eq!(
+        acquire.split_once(',').unwrap().0,
+        stop,
+        "stop must be acquired first: {before}"
+    );
+}
+
 /// [SHARE-3, WAIT-2] the wakes, the ways out and the loops beside a
 /// cancellation, with the locks in the other order. The program reads the flag
 /// before it reaches each part, and an update made without its part's lock is
@@ -67,10 +119,33 @@ fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
     let interface = "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let text = compile_in_a_late_module(source, interface, overlap);
+        check_handle_order(&text);
         let locks = locks(&text, "leave");
         assert!(
             locks.len() > 1 && locks[0].starts_with("state)"),
             "the cancellation's lock comes first: {locks:?}"
+        );
+        let output = crate::backend::tests::compile_and_run_with(&text, &[]);
+        assert_eq!(output.status.code(), Some(0), "{overlap:?}: {output:?}");
+        assert!(output.stderr.is_empty(), "{overlap:?}: {output:?}");
+    }
+}
+
+/// [SHARE-2, SHARE-3] the same with several cancellations, which are then the
+/// first locks of a statement: a statement that waits among them asks again,
+/// and one whose guard is false starts its next attempt from the first.
+#[test]
+fn several_cancellations_locked_before_an_object_are_held_at_one_point() {
+    let source = include_str!("../../../../tests/programs/cancellation_groups.wf");
+    let interface = "public fn main() -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
+    for overlap in [OverlapLowering::Off, OverlapLowering::On] {
+        let text = compile_in_a_late_module(source, interface, overlap);
+        let locks = locks(&text, "wait_direct");
+        assert!(
+            locks.len() == 2
+                && locks[0].starts_with("first, second)")
+                && locks[1].starts_with("t)"),
+            "the cancellations' locks come first: {locks:?}"
         );
         let output = crate::backend::tests::compile_and_run_with(&text, &[]);
         assert_eq!(output.status.code(), Some(0), "{overlap:?}: {output:?}");

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.Access
+public import Whitefoot.DescribeStatements.References
 
 /-!
 # The arrival after a write

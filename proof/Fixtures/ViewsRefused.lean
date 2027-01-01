@@ -178,7 +178,7 @@ the row writes `a`, which lies above what `x` refers to, so that `x` is still
 valid at the return does not follow from it. -/
 def elementNamed (gives : List Clause) : Both where
   low := { prog := [{
-      locals := [("a", "Array<u64>", .own)], offsetPlaces := [(.at 104, none)],
+      locals := [("a", "Array<u64>", .own)], capturedFrom := [(.at 104, none)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" (.at 104)]), .ref (B "a"), .own (lit (u 0))] [B "a"]

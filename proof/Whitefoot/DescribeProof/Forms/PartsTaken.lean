@@ -113,6 +113,7 @@ theorem consumed_operand {k : Nat} {e : Ev Ty} {s : SAccess Ty} (mem : s ∈ evA
       obtain ⟨p, rfl, locs⟩ := leaf l h
       exact ⟨p, List.mem_filterMap.mpr ⟨_, hy, rfl⟩, locs⟩
   | pop b x => exact absurd rfl (nopop b x)
+  | prepareRef _ => obtain rfl := List.mem_singleton.mp mem; cases kind
   | read p =>
     simp only [evAccesses, List.mem_append] at mem
     exact (mem.elim res val).elim
@@ -274,18 +275,19 @@ theorem moved_dead {mid : List (Ev Ty)} {e₀ : Ev Ty} (nodup : (d.after pre).li
   rw [List.append_assoc] at rest
   exact rest
 
-/-- An access of a place is in no owner that is not live before the event. -/
-theorem Usable.off_dead {I : Inside d pre post e} {b : AState Ty} {gone left : List String} {K : List Place}
+/-- An access that a place makes itself, not through an offset of its own, is
+in no owner that is not live before the event. -/
+theorem Usable.off_dead_direct {I : Inside d pre post e} {b : AState Ty} {gone left : List String} {K : List Place}
     {p : RPlace Ty} (U : Usable I b gone left K p) {y : String} (own : d.context.body.isOwn y = true)
     (dead : y ∉ (d.after pre).live) {sa : SAccess Ty}
-    (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) p ∨
+    (at_ : sa ∈ directAccesses d.widths d.context (d.after pre) p ∨
       ∃ kind mark, sa = ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa) :
     acc.place.root ≠ .binding d.f.act y := by
   intro root
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by
     rcases at_ with res | ⟨_, _, rfl⟩
-    · exact OffWord.resolve sa res
+    · exact OffWord.resolve sa (OffsetReads.direct res)
     · rfl)
   have known := matched_root (d := d) (u := d.store) (I.under inside l hl) conc root
   have gone' : ∀ z ∈ [y], z ∉ b.live := by
@@ -316,6 +318,27 @@ theorem Usable.off_dead {I : Inside d pre post e} {b : AState Ty} {gone left : L
     · exact U.operands.placed I.good gone' U.ready U.no_state (Usable.plain T.held) rfl rfl hl
   exact placed.1 y known own (List.mem_singleton_self y)
 
+/-- An access of a place, or of an operand inside one of its offsets, is in no
+owner that is not live before the event. -/
+theorem Usable.off_dead {I : Inside d pre post e} {b : AState Ty} {gone left : List String} {K : List Place}
+    {p : RPlace Ty} (U : Usable I b gone left K p) (inner : ∀ q ∈ p.innerPlaces d.b, Usable I b gone left K q)
+    {y : String} (own : d.context.body.isOwn y = true) (dead : y ∉ (d.after pre).live) {sa : SAccess Ty}
+    (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) p ∨
+      ∃ kind mark, sa = ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
+    (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa) :
+    acc.place.root ≠ .binding d.f.act y := by
+  rcases at_ with res | itself
+  · obtain ⟨q, hq, direct, _⟩ := (Names.resolves res).source
+    have V : Usable I b gone left K q := by
+      rcases List.mem_cons.mp hq with rfl | h
+      · exact U
+      · exact inner q h
+    refine V.off_dead_direct own dead ?_ inside T
+    rcases direct with ⟨res⟩ | ⟨kind, mark, _, same⟩
+    · exact .inl res
+    · exact .inr ⟨kind, mark, same⟩
+  · exact U.off_dead_direct own dead (.inr itself) inside T
+
 /-- The parts of an event where `Handles` speaks. -/
 theorem off_handles (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
     (dead : y ∉ (d.after pre).live) (eq : accs d pre e = left ++ sa :: right)
@@ -332,12 +355,14 @@ theorem off_handles (I : Inside d pre post e) {y : String} (own : d.context.body
   operands := by
     intro xs rest right' made clean places inside
     obtain ⟨l, x, r, left', p, hx, before, quiet, hp, at_⟩ := attempted_operand inside
-    obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before quiet hp
-    exact U.off_dead own dead (at_.imp_right fun ⟨kind, _, same⟩ => ⟨kind, false, same⟩) (by rw [eq]; simp) T
+    obtain ⟨b, U, inner⟩ := operand_usable I made clean places eq count hx before quiet hp
+    exact U.off_dead (U.nested inner) own dead (at_.imp_right fun ⟨kind, _, same⟩ => ⟨kind, false, same⟩) (by rw [eq]; simp) T
   resolves := fun _ ready parts named reads mem =>
-    (bare_usable I eq count reads ready parts named).off_dead own dead (.inl mem) (by rw [eq]; simp) T
+    have U := bare_usable I eq count reads ready parts named
+    U.off_dead (U.nested (bare_inner U.operands named)) own dead (.inl mem) (by rw [eq]; simp) T
   takes := fun _ kind mark _ ready parts named reads same =>
-    (bare_usable I eq count reads ready parts named).off_dead own dead (.inr ⟨kind, mark, same⟩) (by rw [eq]; simp) T
+    (bare_usable I eq count reads ready parts named).off_dead_direct own dead (.inr ⟨kind, mark, same⟩)
+      (by rw [eq]; simp) T
 
 /-! ## Each kind of event -/
 
@@ -419,6 +444,7 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (kind : sa.kind ≠ .write)
     {Q : Prop} (H : Handles d.widths d.context (d.after pre) (.assign p s) left sa Q)
     (after_ : ∀ {b : AState Ty} {gone : List String}, Usable I b gone gone [] p →
+      (∀ q ∈ p.innerPlaces d.b, Usable I b gone gone [] q) →
       (∀ t ∈ left, t.kind ≠ .read → ∃ y ∈ gone, Strikes t y) →
       (sa ∈ resolveAccesses d.widths d.context (d.after pre) p ∨
         ∃ kind mark, sa = ⟨kind, resolve (d.after pre) p, mark, some p, none⟩) → Q) : Q := by
@@ -446,7 +472,9 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
     · exact absurd (reads t ht) nonread
   have usable : targetJudgment d.context (useLeaves d.context (d.after pre) s.leaves).1 p = .displaces →
       (∀ t ∈ l, t.kind = .read) → Usable I (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1
-        ((s.leaves.map Arg.own).flatMap (takes d.context)) ((s.leaves.map Arg.own).flatMap (takes d.context)) [] p := by
+          ((s.leaves.map Arg.own).flatMap (takes d.context)) ((s.leaves.map Arg.own).flatMap (takes d.context)) [] p ∧
+        InnerJudges d.context (d.after pre) (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1
+          ((s.leaves.map Arg.own).flatMap (takes d.context)) p := by
     intro judged reads
     have U := (after_usable (more := []) I made clean places eq count before
       (fun t ht nonread => absurd (reads t ht) nonread) (by simp) List.mem_cons_self
@@ -454,7 +482,12 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
       (by rw [← after]; exact assign_keys accepted) parts
       (fun sb hsb => List.mem_append_left _ hsb)).1
     rw [List.append_nil] at U
-    exact U
+    have check : keyRejection d.context
+        (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 p = none := by
+      rw [← after]
+      exact assign_check accepted
+    exact ⟨U, I.judged.inner_after (lead := []) U.operands (by rw [List.nil_append]; exact made oneRead 0)
+      List.mem_cons_self check (fun sb hsb => List.mem_append_left _ hsb)⟩
   rcases split_append _ _ rest with ⟨r, inside⟩ | ⟨l', rfl, last⟩
   · have res : sa ∈ resolveAccesses d.widths d.context (d.after pre) p := by rw [inside]; simp
     have reads : ∀ t ∈ l, t.kind = .read := fun t ht => resolveAccesses_read (inside ▸ List.mem_append_left _ ht)
@@ -466,17 +499,20 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
       have whole := ExitPlaces.reinit_whole judged
       rcases p with ⟨r, steps⟩
       cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
-      simp [resolveAccesses, writtenSteps, holderOf] at res
-    | displaces => exact after_ (usable judged reads) (struck reads) (.inl res)
+      simp [resolveAccesses, resolveWith, writtenSteps, holderOf] at res
+    | displaces =>
+      obtain ⟨U, inner⟩ := usable judged reads
+      exact after_ U (U.nested inner) (struck reads) (.inl res)
   · obtain ⟨rfl, here, judged⟩ := first _ _ _ _ last kind
     have reads : ∀ t ∈ resolveAccesses d.widths d.context (d.after pre) p ++ [], t.kind = .read := by
       intro t ht
       rw [List.append_nil] at ht
       exact resolveAccesses_read ht
-    exact after_ (usable judged reads) (struck reads) (.inr ⟨_, _, here⟩)
+    obtain ⟨U, inner⟩ := usable judged reads
+    exact after_ U (U.nested inner) (struck reads) (.inr ⟨_, _, here⟩)
 
 /-- An access of an event is in no owner that is not live before it. -/
-theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
+theorem event_off (ordinary : e.preparedName = none) (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
     (dead : y ∉ (d.after pre).live) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) : acc.place.root ≠ .binding d.f.act y := by
@@ -484,7 +520,7 @@ theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.i
   have kind : sa.kind ≠ .write := fun write => reads ((matched_kind T.matched).1.trans write)
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   cases e with
-  | assign p s => exact assign_handled I eq count kind H fun U _ at_ => U.off_dead own dead at_ mem T
+  | assign p s => exact assign_handled I eq count kind H fun U inner _ at_ => U.off_dead inner own dead at_ mem T
   | swap p q => exact swap_handled I eq count kind H
   | pop b x =>
     obtain ⟨ready, parts, named, t, ty, typed⟩ := pop_ready I.judged
@@ -513,15 +549,16 @@ theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.i
       (by split <;> simp) rfl (by simp) whole H with done | ⟨l₁, before₁, rest⟩
     · exact done
     obtain ⟨l, x, r, left', q, hx, before, quiet, hq, at_⟩ := argument_split before₁ rest
-    obtain ⟨b, K, U⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q := by
+    obtain ⟨b, K, U, inner⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q ∧
+        ∀ u ∈ q.innerPlaces d.b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K u := by
       by_cases take : targetConsumed d.context p = true
-      · obtain ⟨b, a, U, _⟩ := taken_left I take eq count hx before quiet hq at_ T
-        exact ⟨b, _, U⟩
-      · obtain ⟨b, U⟩ := read_left I take eq count hx before quiet hq
-        exact ⟨b, _, U⟩
-    exact U.off_dead own dead (at_.imp_right fun ⟨kind, _, same⟩ => ⟨kind, false, same⟩) mem T
+      · obtain ⟨b, a, U, inner, _⟩ := taken_left I take eq count hx before quiet hq at_ T
+        exact ⟨b, _, U, inner⟩
+      · obtain ⟨b, U, inner⟩ := read_left I take eq count hx before quiet hq
+        exact ⟨b, _, U, U.nested inner⟩
+    exact U.off_dead inner own dead (at_.imp_right fun ⟨kind, _, same⟩ => ⟨kind, false, same⟩) mem T
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 /-! ## The accesses of one event -/
@@ -542,7 +579,7 @@ theorem record_at (d : RowPart C P Ty) {i : Nat} {a : Access} (at_ : (RowEvent.a
 
 /-- An access of an event that writes nothing overlaps no place that the event
 took before it. -/
-theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
+theorem event_apart (ordinary : e.preparedName = none) (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) {i : Nat} {a : Access} (low : (RowEvent.accesses I.acc₁).length ≤ i)
     (at_ : (RowEvent.accesses d.events)[i]? = some a) (nonread : a.kind ≠ .read) :
@@ -564,13 +601,13 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     takes := fun _ _ _ _ _ _ _ all _ => quiet all }
   cases e with
   | assign p s =>
-    refine assign_handled I eq count kind H fun {_ _} U struck here => ?_
+    refine assign_handled I eq count kind H fun {_ _} U inner struck here => ?_
     obtain ⟨y, hy, root⟩ := struck_root (fun s high index nonread =>
       struck s (I.since eq count low high index) nonread) at_ nonread
     have own := (U.operands.dead y hy).1
     have away : acc.place.root ≠ .binding d.f.act y := by
       rcases here with res | ⟨kind', mark, same⟩
-      · exact U.off_left (fun z hz => (U.operands.dead z hz).1) (.inl res) mem T y hy
+      · exact U.off_left inner (fun z hz => (U.operands.dead z hz).1) (.inl res) mem T y hy
       · intro at_y
         obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by rw [same]; rfl)
         have known := matched_root (d := d) (u := d.store) (I.under mem l hl) conc at_y
@@ -592,7 +629,7 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     · exact done
     exact update_apart I eq count before₁ rest T low at_ nonread
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 /-! ## The events of a row -/
@@ -649,6 +686,14 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
     (starts : d.row.attempt d.st.reach = .access acc value) (reads : acc.kind ≠ .write) {x : Access} {v : Option Held}
     (made : RowEvent.access x v ∈ d.events) (kind : x.kind = .consume) (part : x.place.path ≠ []) :
     x.place.overlaps acc.place = false := by
+  rcases d.role with ordinary | alone
+  case inr =>
+    obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
+      List.mem_filterMap.mpr ⟨_, made, rfl⟩)
+    obtain ⟨sb, _, _, index, same, _⟩ := record_at d at_
+    obtain ⟨_, _, _, _, read⟩ := d.prepared_access alone index
+    subst read
+    cases same.symm.trans kind
   obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
   have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
@@ -663,7 +708,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
   have hold := partBoundariesHold C P Ty d named
   obtain ⟨I⟩ := inside_at d headers named states hold split (by omega)
   by_cases low : (RowEvent.accesses I.acc₁).length ≤ i
-  · exact event_apart I eq count T reads low at_ (by rw [kind]; simp)
+  · exact event_apart (ordinary e (by rw [split]; simp)) I eq count T reads low at_ (by rw [kind]; simp)
   rw [I.count₁, Nat.not_le] at low
   have here : (nodeAccessesFrom d.widths d.context 0 d.input pre)[i]? = some sb := by
     rw [split] at index₂
@@ -698,7 +743,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
     rfl
   have dead := moved_dead I₀.good.liveNodup split' moved steps owned
   rw [← split₀] at dead
-  have away := event_off I own dead eq count T reads
+  have away := event_off (ordinary e (by rw [split]; simp)) I own dead eq count T reads
   exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct))
 
 end EventCut

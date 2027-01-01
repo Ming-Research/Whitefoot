@@ -2,8 +2,8 @@
 //! (compiler/waiting-contexts/state-locks): its first group holds
 //! nothing before it, so it waits as a first object's acquire does and a
 //! guard's reservation can refuse it; a later group is taken by a holder of
-//! an earlier object, which a reservation admits. The record's write flags
-//! are checked where the emitter stores them (backend/tests/wake.rs).
+//! an earlier object, which a reservation admits. The emitter tests check the
+//! group's shared cursor.
 
 use super::*;
 use crate::{IrRecord, IrRecordKind};
@@ -114,5 +114,88 @@ fn main() -> status: std::process::ExitStatus pure waits {
         }
         assert_eq!(acquired.len(), 1, "proof erasure must not erase the take");
         assert_eq!(released, [(acquired[0], false)]);
+    });
+}
+
+/// A definition of `std::time`, the one module whose atomic statements may
+/// write a cancellation state.
+const WRITABLE_CANCELLATION: &str = r#"fn update(a: Shared<CancelState>, b: SharedRead<CancelState>) -> result: unit pure waits {
+  atomic x = &a, y = &b {
+    let seen = y^.fired;
+    set x^.fired = seen;
+  }
+  return unit;
+}
+"#;
+
+#[test]
+fn writable_cancellation_formals_keep_separate_roots() {
+    let inputs = crate::library::beside_cancellation(WRITABLE_CANCELLATION);
+    with_checked_inputs(&inputs, |checked| {
+        let mut functions = checked.data.functions.iter();
+        let update = functions.find(|f| f.name == "update").unwrap();
+        let body = update.body.as_ref().unwrap();
+        let crate::semantic::CheckedStatement::Atomic { targets, .. } = &body[0] else {
+            panic!("expected atomic statement");
+        };
+        let reads = targets.iter().map(|t| t.reads).collect::<Vec<_>>();
+        assert_eq!(reads, [false, true]);
+    });
+}
+
+#[test]
+fn unused_update_lowers_a_write_to_the_first_cancellation_state() {
+    let inputs = crate::library::beside_cancellation(WRITABLE_CANCELLATION);
+    with_checked_inputs(&inputs, |checked| {
+        let program = lower_checked(checked, OverlapLowering::Off).expect("update must lower");
+        let blocks = function(&program, "std.time.update").blocks().iter();
+        let instructions = blocks.flat_map(|b| b.instructions());
+        let operations = instructions
+            .clone()
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Define {
+                    result, operation, ..
+                } => Some((*result, operation)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            operations
+                .iter()
+                .any(|(_, operation)| matches!(operation, IrOperation::AtomicGroupAcquire { .. }))
+        );
+        let first = operations
+            .iter()
+            .find_map(|(_, operation)| match operation {
+                IrOperation::AtomicGroupTarget {
+                    index: 0, object, ..
+                } => Some(*object),
+                _ => None,
+            })
+            .expect("the group includes x");
+        let definition = |id| {
+            let mut defined = operations.iter();
+            defined.find_map(|(result, operation)| (*result == id).then_some(*operation))
+        };
+        let written = instructions
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Store {
+                    address,
+                    referent: IrAddressed::Bool,
+                    ..
+                } => definition(*address),
+                _ => None,
+            })
+            .filter_map(|operation| match operation {
+                IrOperation::ProjectAddress {
+                    address,
+                    projection: crate::IrPlaceStep::Field { field: 0, .. },
+                } => definition(*address),
+                _ => None,
+            })
+            .any(|operation| {
+                matches!(operation, IrOperation::SharedState { object, .. } if *object == first)
+            });
+        assert!(written, "update must store into x^.fired");
     });
 }

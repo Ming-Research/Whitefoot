@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.WaysKept.Heads
 public import Whitefoot.DescribeProof.WaysKept.Walks
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.References
 
 /-!
 # Following a reference after a call (#2136)

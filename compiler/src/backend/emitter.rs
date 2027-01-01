@@ -3006,17 +3006,15 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 record,
                 index,
                 object,
-                hold,
-                wrote,
-            } => self.emit_atomic_group_target(result, *record, *index, *object, *hold, *wrote),
+            } => self.emit_atomic_group_target(result, *record, *index, *object),
             IrOperation::AtomicGroupTake { record } => {
                 self.emit_atomic_group_take(result, *record, "wf__atomic_group_take")
             }
             IrOperation::AtomicGroupAcquire { record } => {
                 self.emit_atomic_group_take(result, *record, "wf__atomic_group_acquire")
             }
-            IrOperation::AtomicGroupRelease { record, nominal } => {
-                self.emit_atomic_group_release(result, *record, *nominal)
+            IrOperation::AtomicGroupRelease { record } => {
+                self.emit_atomic_group_release(result, *record)
             }
             IrOperation::TableHoldRead { record } => {
                 self.emit_table_hold_call(result, *record, "wf__table_hold_read")

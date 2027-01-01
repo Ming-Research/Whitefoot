@@ -36,7 +36,7 @@ def library : List (FileId × String) :=
   [((Reader.stdDir, "modules.wfg"), "pkg::a: [];\npkg::b: [];\n"),
    (libFile "a" "module.wfm", "public fn g() -> result: unit pure doc \"Gives unit.\";\n"),
    (libFile "b" "module.wfm", "public fn h() -> result: unit pure doc \"Gives unit.\";\n"),
-   (libFile "b" "b.wf", "fn h() -> result: unit pure {\n  atomic x = &y {\n    g();\n  }\n  return unit;\n}\n")]
+   (libFile "b" "b.wf", "fn h() -> result: unit pure {\n  atomic x = &y {\n    g(entry(x));\n  }\n  return unit;\n}\n")]
 
 def libraryDirs : List DirId := [[], Reader.stdDir, Reader.stdDir ++ ["a"], Reader.stdDir ++ ["b"]]
 
@@ -55,7 +55,7 @@ def twice (f : FileId) (l : List (FileId × String)) : List (FileId × String) :
 #guard leftUnread "std::a::g" (without (libFile "b" "b.wf")) == []
 #guard leftUnread "std::a::g" (twice (libFile "b" "module.wfm")) == []
 -- one that it reaches gives its forms and its files without one record
-#guard leftUnread "std::b::h" == [(libFile "b" "b.wf", .atomicStmt)]
+#guard leftUnread "std::b::h" == [(libFile "b" "b.wf", .entryPlace)]
 #guard leftUnread "std::b::h" (without (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .missingRecord)]
 #guard leftUnread "std::b::h" (twice (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .repeatedRecord)]
 #guard leftUnread "std::a::g" (without (libFile "a" "module.wfm")) == [(libFile "a" "module.wfm", .missingRecord)]
@@ -74,7 +74,7 @@ def moduleInput (present : List (FileId × String) → List (FileId × String) :
      ((["b"], "b.wf"), "fn h() -> result: unit pure {\n  let t = spawn g();\n  return unit;\n}\n")]
   inputOf (.graph []) (([] : DirId) :: ["b"] :: libraryDirs.drop 1) (files ++ library) (present (files ++ library))
 
-#guard (unreadProgram moduleInput).map (fun u => (u.site.file, u.form)) == [((["b"], "b.wf"), .spawnCall)]
+#guard (unreadProgram moduleInput).map (fun u => (u.site.file, u.form)) == []
 #guard (unreadProgram (moduleInput (without (["b"], "b.wf")))).map (·.form) == [.missingRecord]
 #guard (readProgram moduleInput).graphs.map (·.1) == [[], Reader.stdDir]
 #guard (readProgram moduleInput).records.length == 7
@@ -103,7 +103,7 @@ def atomicInput (rhs : String) : SourceProgram :=
   inputOf (.bundle [mainFile]) libraryDirs
     ((mainFile, atomicPrefix ++ rhs ++ ";\n  }\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
 
-#guard (unreadProgram (atomicInput "p^")).map (·.form) == [.atomicStmt]
+#guard (unreadProgram (atomicInput "p^")).map (·.form) == []
 #guard (rejectedProgram (atomicInput "p^")).isEmpty
 #guard (rejectedProgram (atomicInput "entry(p)^")) ==
   [("REL-5", ⟨mainFile, atomicPrefix.utf8ByteSize, (atomicPrefix ++ "entry(p)").utf8ByteSize⟩)]
@@ -115,9 +115,9 @@ private def atomicInvariantInput (lhs : String) : SourceProgram :=
   inputOf (.bundle [mainFile]) libraryDirs
     ((mainFile, atomicInvariantPrefix ++ lhs ++ " == p^;\n    set a^ = p^;\n  }\n  set p^ = 1_u32;\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
 
--- An invariant in an unread atomic body still has only the current version
+-- An invariant in an atomic body still has only the current version
 -- of p's referent [REL-5 condition 2, MSR-3].
-#guard (unreadProgram (atomicInvariantInput "p^")).map (·.form) == [.atomicStmt]
+#guard (unreadProgram (atomicInvariantInput "p^")).map (·.form) == []
 #guard (rejectedProgram (atomicInvariantInput "p^")).isEmpty
 #eval show IO Unit from do
   let actual := rejectedProgram (atomicInvariantInput "entry(p)^")
@@ -125,6 +125,20 @@ private def atomicInvariantInput (lhs : String) : SourceProgram :=
   let stop := (atomicInvariantPrefix ++ "entry(p)").utf8ByteSize
   unless actual == [("REL-5", ⟨mainFile, start, stop⟩)] do
     throw (IO.userError s!"expected REL-5 over entry(p), got {reprStr actual}")
+
+-- The same holds of every proof form outside a postcondition: a statement's
+-- invariant and a loop header's.
+private def invariantPrefix (header : Bool) : String :=
+  "fn f(p: &u32) -> result: unit writes(p) {\n  " ++ (if header then "loop (\n    " else "") ++ "invariant held: "
+
+private def invariantInput (header : Bool) (lhs : String) : SourceProgram :=
+  inputOf (.bundle [mainFile]) libraryDirs
+    ((mainFile, invariantPrefix header ++ lhs ++ " == p^" ++ (if header then "\n  ) {\n    break;\n  }" else ";") ++
+      "\n  set p^ = 1_u32;\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
+
+#guard [false, true].all fun header => (unreadProgram (invariantInput header "p^")).isEmpty
+#guard [false, true].all fun header => rejectedProgram (invariantInput header "entry(p)^") ==
+  [("REL-5", ⟨mainFile, (invariantPrefix header).utf8ByteSize, (invariantPrefix header ++ "entry(p)").utf8ByteSize⟩)]
 
 private def apartPrefix : String :=
   "fn f(p: &u64) -> result: unit writes(p) {\n  for (\n    i in 0_u64..2_u64,\n    apart(a, b) {\n      use ("
@@ -187,6 +201,41 @@ def passesTruth (ty : String) : String :=
 -- a truth operation of a body is an operation, whose result has its row's type
 #guard accepted (passesTruth "Bool")
 #guard refusal (passesTruth "u8") == some ("TYPE-5", some "condition 4")
+
+-- GRAM-12, TYPE-5 and TYPE-7 use the live bound in both kinds of match.
+private def integerMatch (bound mode operand : String) : String :=
+  "fn pick<N: " ++ bound ++ ">(x: " ++ mode ++ "N) -> result: u8 " ++
+  (if mode == "" then "pure" else "reads(x)") ++
+  " { let y = match " ++ operand ++
+  " { 0_N => { give 0_u8; } else => { give 1_u8; } } return y; }"
+
+#guard accepted (integerMatch "Int" "" "x")
+#guard accepted (integerMatch "Int" "&" "x^")
+#guard refusal (integerMatch "Int" "&" "x") == some ("TYPE-7", some "condition 1")
+#guard refusal (integerMatch "copy" "" "x") == some ("TYPE-5", some "condition 4")
+
+/-- The rule a program is refused by, with the text at the rejection. -/
+private def refusedAt (src : String) : Option (String × String) :=
+  match runProbe (programOf src) with
+  | .reject r => some (r.rule, String.ofList (((headText ++ src).toList.drop r.site.start).take (r.site.stop - r.site.start)))
+  | _ => none
+
+private def guarded (ty guard value : String) : String :=
+  s!"fn f(c: Shared<{ty}>) -> result: unit pure waits \{ atomic v = &c when {guard} \{ set v^ = {value}; } return unit; }"
+
+private def branching (ty condition : String) : String :=
+  s!"fn f(x: {ty}) -> result: u8 pure \{ if {condition} \{ return 1_u8; } return 0_u8; }"
+
+-- A guard has the condition judgment of a branch [SHARE-2]: an owned `Bool`
+-- [OP-5], and TYPE-7 alone for a `Bool` read without its referent step. The
+-- record gives a borrow the site of its place (`AtomW.site`).
+#guard accepted (guarded "Bool" "v^" "False()")
+#guard refusedAt (guarded "Bool" "v" "False()") == some ("TYPE-7", "v")
+#guard refusedAt (guarded "Bool" "&v^" "False()") == some ("OP-5", "v^")
+#guard refusedAt (guarded "u64" "v^" "1_u64") == some ("OP-5", "v^")
+#guard refusedAt (guarded "u64" "v" "1_u64") == some ("OP-5", "v")
+#guard accepted (branching "Bool" "x")
+#guard refusedAt (branching "u64" "x") == some ("OP-5", "x")
 
 /-! ## PRE-1's functions
 

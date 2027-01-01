@@ -1084,7 +1084,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     simp only [evAccesses, targets_append, targets_flatMap]
     refine ⟨fun y _ => by simp, targets_bindings (name := Prod.fst) fun y hy => .source (hs _ ?_)⟩
     exact Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)
-  | read | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | prepareRef | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
@@ -2004,9 +2004,7 @@ private theorem row_facts (row : RowEventsAgree)
     (hn : R.nodeOf f.point = some (fn, j)) (hs : Stack R m.store st.frames)
     (hres : R.result m st f = .ok store evs ctl) :
     ∃ b node a, RowFacts R m f fn j store ctl b node a := by
-  obtain ⟨fn', j', hn', hstep⟩ := realizes_at hr.1 run
-  rw [hn] at hn'
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn')
+  have hstep := realizes_at_node hr.1 run hn
   unfold Realized.result at hres
   rw [hres] at hstep
   obtain ⟨c, a, node, hat, hacts, leaves⟩ := stepRealizes_ok hstep
@@ -2996,7 +2994,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     · rw [eq] at mode
       have at_ : (Mode.host _ dest writes next none : Mode P) = .host k d ws n v := mode
       cases at_
-      obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 made.running
+      obtain ⟨fn, j, hn, _⟩ := source_of_control reached.1 made.running made.row rfl
       obtain ⟨_, _, _, facts⟩ := row_facts row frames reached made.running hn
         (ih made.running.2.1 st (List.mem_of_find?_eq_some made.running.2.2.1)).stack made.row
       obtain ⟨_, safe⟩ := facts.route

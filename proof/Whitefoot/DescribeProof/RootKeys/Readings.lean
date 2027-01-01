@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.RootKeys.Steps
 public import Whitefoot.DescribeProof.KnownReferents.Atomic
-public import Whitefoot.RowActsStatements
 
 /-!
 # Which reading supplies a root (part L8)

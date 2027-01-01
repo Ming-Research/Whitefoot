@@ -54,7 +54,7 @@ def segmentFormed (row : RowEntry) (row9 : EffRow) (seen : List PathAccess) : Vi
         nd [retStatus 0] []] },
       { params := [("s", "Segments<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
         locals := [("a", "Range<u64>", .ref)], row := [row], syms := [(.at 100, "i"), (.at 101, "j")],
-        offsetPlaces := [(.at 100, some (B "i")), (.at 101, some (B "j"))],
+        capturedFrom := [(.at 100, some (B "i")), (.at 101, some (B "j"))],
         nodes := [
           nd [.formRef "a" (via "s" [.segment "Segments<u64>" (.at 100)])] [1],
           nd [.scopeExit [["a", "i", "j"]]] [2],

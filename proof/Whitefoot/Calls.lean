@@ -54,12 +54,16 @@ def keepOrWiden : List FootStep → List RStep
        | other => other) :: keepOrWiden rest
     else []
 
+/-- Only REF-4 range parameters carry a count independent of storage. -/
+def BoundaryParam.capturesLength [TypeSys T] (p : BoundaryParam T) : Bool :=
+  p.mode == .rangeRef && TypeSys.rangeReferent p.type
+
 -- spec EFF-5 9e341efd0a0e24fe
 /-- Whether a contract read is of the length of a parameter of either
 range-reference kind, which the reference's formation captured [REF-4], so
 that no write changes it and the read is of no place. -/
-def FootRead.isCapturedLength (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
-  r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.mode == .rangeRef
+def FootRead.isCapturedLength [TypeSys T] (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
+  r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.capturesLength
 
 /-- The values the kept positions of a path stand for. -/
 def keptValues : List FootStep → List Term
@@ -113,9 +117,14 @@ Two references to one page have one path and, where an element was placed
 between their formations, two lengths. No source name has a space, so it is no
 name of the caller's. The reading of the caller's node (#762) gives it the
 length its state holds of that reference [STATE-6]. -/
-def Boundary.capturedLength (callee : Boundary T K) (x : String) : Option Term :=
-  (callee.params.findIdx? fun p => p.name == x && p.mode == .rangeRef).map fun i =>
+def Boundary.capturedLength [TypeSys T] (callee : Boundary T K) (x : String) : Option Term :=
+  (callee.params.findIdx? fun p => p.name == x && p.capturesLength).map fun i =>
     .measure (.name s!"argument {i}") "len"
+
+/-- At entry a length is read from the parameter itself. -/
+def positionAtEntry (callee : Boundary T K) (args : List CallArg) (chosen : List (String × CodePath)) :
+    Term → Term :=
+  Term.atCall (substName callee args) (fun x => (chosen.lookup x).map (CodePath.asTerm true)) (fun _ => none)
 
 /-- A value of a kept position as the caller spells it at the call: each
 by-value parameter the value its argument supplies (`substName`), the length
@@ -123,15 +132,16 @@ of a range reference the one its argument captured (`capturedLength`), and
 each other read of a reference parameter a read of the path chosen for it. In
 the callee's own covers (`entry`) that length is the parameter's at the entry,
 which is the captured one. -/
-def positionAtCall (entry : Bool) (callee : Boundary T K) (args : List CallArg) (chosen : List (String × CodePath)) :
+def positionAtCall [TypeSys T] (entry : Bool) (callee : Boundary T K) (args : List CallArg) (chosen : List (String × CodePath)) :
     Term → Term :=
-  Term.atCall (substName callee args) (fun x => (chosen.lookup x).map (CodePath.asTerm entry))
-    fun x => if entry then none else callee.capturedLength x
+  if entry then positionAtEntry callee args chosen
+  else Term.atCall (substName callee args) (fun x => (chosen.lookup x).map (CodePath.asTerm false))
+    callee.capturedLength
 
 /-- `positionAtCall` for a read of an invariant a type carries, made through
 the referent of the parameter `chosen` begins with: only that referent stands
 for what the call passes, since every other name is the declaring type's. -/
-def typePositionAtCall (entry : Bool) (callee : Boundary T K) (chosen : List (String × CodePath)) (t : Term) : Term :=
+def typePositionAtCall [TypeSys T] (entry : Bool) (callee : Boundary T K) (chosen : List (String × CodePath)) (t : Term) : Term :=
   match chosen with
   | [] => t
   | (x, p) :: _ => Term.atReferent x (p.asTerm entry) (if entry then none else callee.capturedLength x) t
@@ -170,7 +180,7 @@ def ContractRead.others (rd : ContractRead) : List String :=
 
 /-- The steps of a contract read, its kept positions standing for the values
 the arguments give them (`footprintAt`). -/
-def ContractRead.stepsAt (rd : ContractRead) (entry : Bool) (callee : Boundary T K) (args : List CallArg)
+def ContractRead.stepsAt [TypeSys T] (rd : ContractRead) (entry : Bool) (callee : Boundary T K) (args : List CallArg)
     (chosen : List (String × CodePath)) : List RStep :=
   keepOrWiden (rd.read.steps.map (FootStep.rename
     (if rd.ofType then typePositionAtCall entry callee chosen else positionAtCall entry callee args chosen)))

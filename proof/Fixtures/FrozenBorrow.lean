@@ -390,6 +390,23 @@ def fromArg (p : Place) (v : Owned) : Read :=
 def passedLoan (p : Place) (ls : List Link) : Loan :=
   ⟨ls, p, .ref p, (nested p).machine.store, 0, none, 0, []⟩
 def bothLinks := [innerLink, callerLink "k"]
+
+/-- Reconstruct the links from retention alone, before choosing the
+concrete evaluation below. The caller holds object zero, not innerId. -/
+theorem nestedEntryLinks :
+    ∃ ls, EntryChain (nestedStart inside) [] ls innerId ∧
+      ∀ l ∈ ls, l.atStore (nested inside).machine.store := by
+  have outer : HandleKept (nestedStart inside) [] zero :=
+    .caller (x := "k") (v := .handle zero) (path := []) List.mem_cons_self rfl
+      (by intro w hw; cases hw)
+  have kept : HandleKept (nestedStart inside) [] innerId :=
+    .frozen (i := 0) (z := ⟨.frozen, 1, .handle innerId, Owned.handles⟩)
+      outer rfl rfl List.mem_cons_self
+  refine EntryChain.of_kept ?_ kept
+  intro r h held
+  exact Store.root?_of_mem (s := (nested inside).machine.store) (by decide +kernel)
+    (List.mem_append_left [] (EntryStart.mem_of_holds held))
+
 def inherited : Evaluation :=
   ⟨fromArg inside (OwnFixture.u 5), .borrowed (arg inside) (passedLoan inside bothLinks) 2⟩
 
