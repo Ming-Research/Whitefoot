@@ -65,7 +65,7 @@ private def firstTaken := "look(at: &v^[s.token.number], token: move s.token)"
 private def secondRead := "look(at: &v^[s2.k], token: move s2.token)"
 private def secondTaken := "look(at: &v^[s2.token.number], token: move s2.token)"
 
-private def cases : List (String × SourceProgram × List String) := [
+private def singleCases : List (String × SourceProgram × List String) := [
   ("two borrows", one "both(a: &v[s.k], b: &v[s.lo], token: move s.token)",
     ["EFF-5 both(a: &v[s.k], b: &v[s.lo], token: move s.token);"]),
   ("the first of two borrows", one "both(a: &v[s.token.number], b: &v[s.k], token: move s.token)",
@@ -96,8 +96,10 @@ private def cases : List (String × SourceProgram × List String) := [
     "  let r = &s2.token.number;\n  return look(at: &v[r^], token: move s.token);\n", []),
   ("a saved field through a reference", program ""
     "  let r = &s.token.number;\n  let k = r^;\n  return look(at: &v[k], token: move s.token);\n", []),
-  ("a previous capture", program "" "  let r = &v[s.k];\n  return look(at: r, token: move s.token);\n", []),
-  -- Each call numbers its own held operands from zero.
+  ("a previous capture", program "" "  let r = &v[s.k];\n  return look(at: r, token: move s.token);\n", [])]
+
+-- Each call numbers its own held operands from zero.
+private def pairCases : List (String × SourceProgram × List String) := [
   ("a list, neither", pair firstSafe secondSafe, []),
   ("a list, both siblings", pair firstRead secondRead, [s!"EFF-5 {firstRead}, {secondRead};"]),
   ("a list, the first", pair firstTaken secondRead, [s!"EFF-5 {firstTaken}, {secondRead};"]),
@@ -108,7 +110,65 @@ private def cases : List (String × SourceProgram × List String) := [
   ("a list, the second sibling", pair firstSafe secondRead, [s!"EFF-5 {secondRead};"]),
   ("a list, the second", pair firstSafe secondTaken, [s!"EFF-5 {secondTaken};"])]
 
-#eval Kernel.Modules.Fixtures.Forms.demand <| cases.flatMap fun (what, src, want) =>
+/-- Trace both calls independently of their verdict. A repeated field path
+still has two source spans, two capture symbols and two evaluation rows. -/
+private def pairOrigins (src : SourceProgram) : Option (List Bool) := do
+  let b := builtOf given src
+  let o := outerOf b
+  let data ← readCalls b o []
+  let prm := data.points.code.base.params
+  let f ← b.source.fns.find? (·.params == ["v", "s", "s2"])
+  let reading ← data.readings.lookup f.name
+  let part ← (data.points.bodies.parts.lookup f.name).join
+  let r ← recordBody b f
+  let self ← b.boundary? r.caller
+  let (i, stmt) ← r.statement [0]
+  let [left, right] ← r.boundaryCalls i stmt | none
+  let [(some 21, m), (some 23, n)] := heldRows prm b.source f [0] | none
+  let [x] := rowExprs m.stmt | none
+  let [y] := rowExprs n.stmt | none
+  let recover := writtenCallAt prm b.source f [0]
+  let point := fun phase => ({ fn := f.name, pos := [0], phase } : SourcePt)
+  let (fn, j, _) ← data.points.callOccurrence (point 21)
+  let (_, k, _) ← data.points.callOccurrence (point 23)
+  let facts := (data.points.inputs b o (chapterInput b o prm) r part self fn).facts
+  let check := fun (phase node : Nat) (call : Modules.CallW) (expr : Tree) => do
+    let written ← recover phase expr
+    let [child] := written.kids | none
+    let span ← b.siteOf child
+    let .call site _ ← reading.view.nodes[node]? | none
+    let target ← callTarget b o r.caller.inst call
+    let [(_, borrowed), _] ← (writtenArguments prm b.source f.name target written).map
+      (fun args => callArgs args.1) | none
+    let [.ref [path], _] := site.args | none
+    let some (.path ⟨.refParam "v", [.index _ actual]⟩) := (data.nodeStates f.name node).resolve path | none
+    let expected ← match borrowReads [borrowed] with
+      | [] => pure []
+      | [(0, offset)] => do
+        let place ← b.siteOf offset
+        let sym ← (facts node).captures.lookup place
+        let original ← part.written.lookup sym
+        guard (sym == actual && original.same offset)
+        let (root, steps) ← match offset.tokens.map (·.text) with
+          | [name, ".", "k"] => some (name, [RStep.field "k"])
+          | [name, ".", "token", ".", "number"] => some (name, [RStep.field "token", .field "number"])
+          | _ => none
+        pure [(0, CodePath.mk (.binding root) steps)]
+      | _ => none
+    return (actual, [span == call.site, reading.sites.lookup node == some span,
+      site.callee == target, site.borrowOffsets == expected])
+  let (a, first) ← check 21 j left x
+  let (d, second) ← check 23 k right y
+  return [decide (j < k), decide (left.site.start < right.site.start), a != d,
+    (recover 21 y).isNone, (recover 23 x).isNone,
+    [0, 22, 17].all fun ph => (data.points.callOccurrence (point ph)).isNone &&
+      (recover ph x).isNone && (recover ph y).isNone] ++ first ++ second
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| pairCases.flatMap fun (what, src, _) =>
+  let got := pairOrigins src
+  if got == some (List.replicate 14 true) then [] else [s!"{what}, return origins: {reprStr got}"]
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| (singleCases ++ pairCases).flatMap fun (what, src, want) =>
   let got := callVerdicts src
   let errors := typingRefusals src
   if errors.isEmpty && got == some want then []

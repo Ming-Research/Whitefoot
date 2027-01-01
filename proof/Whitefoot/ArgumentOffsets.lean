@@ -743,7 +743,7 @@ theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
   obtain ⟨raw, read, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨⟨tail, sole, direct⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨same, groups⟩ := callAt_groups (sc := use.places) read
-  subst target
+  rw [← same] at resolved boundary
   try dsimp only at made
   split at made
   · obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
@@ -865,7 +865,7 @@ theorem arguments_ordered (w : Where) {ck : List Tree} (good : Good (.node "call
 /-- The full original argument list, with both directions of the
 positional correspondence fixed before any call judgment. -/
 theorem call_arguments_at {w : Where} {ck : List Tree} {c : CallW}
-    (good : Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c) :
+    (good : ReadRecords.Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c) :
     (∃ head, ck.find? (·.prod == "callee") = some head) ∧
     c.site = nodeSpan w.file (.node "call" ck) ∧ c.args.length = (callArgs ck).length ∧
       ∀ (i : Nat) arg, (callArgs ck)[i]? = some arg → recordOperand w arg = c.args[i]? := by
@@ -874,7 +874,7 @@ theorem call_arguments_at {w : Where} {ck : List Tree} {c : CallW}
   cases child : child? (.node "call" ck) "callee" with
   | none =>
     rw [child] at read
-    split at read <;> cases read
+    split at read <;> first | contradiction | cases read
   | some k =>
     rw [child] at read
     split at read
@@ -919,7 +919,7 @@ theorem RecordBody.callNode_arguments {r : RecordBody} {ps : Points} {o : Outer}
     {prog : Prog Ty RelClause} {I : ChapterInput} {flow : ReferenceFacts}
     {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
     {use : CallUse} {node : NodeView Ty} {site : CallSite} {w : Where} {ck : List Tree}
-    (good : Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c)
+    (good : ReadRecords.Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c)
     (made : r.callNode ps o prog I flow pt i stmt tree c use = some node)
     (atSite : node.callSite? = some site) :
     ∃ callee, callTarget r.built o r.caller.inst c = some site.callee ∧
