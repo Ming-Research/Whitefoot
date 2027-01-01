@@ -1,5 +1,5 @@
 import Fixtures.HostInvocation
-import Whitefoot.ReadProgram.Reader
+import Whitefoot.ReadProgram.ReaderProof
 
 namespace Kernel.HostReplay
 open ReadProgram Prelude
@@ -29,7 +29,7 @@ theorem link_reading {p : SourceProgram} {entry : Option Modules.DeclRef} {fuel 
   have same : ReadProgram.project (ReadProgram.inputs p entry fuel) p = r := by
     unfold ReadProgram.project
     rw [read]
-  exact congrArg (fun a : Parallel =>
-    Reader.linkSites a.code r.built.inv (r.outer.apps.map Prod.fst) host) same
+  unfold Reader.executionCode programReader
+  rw [ReadProgram.actual_code, same]
 
 end Kernel.HostReplay
