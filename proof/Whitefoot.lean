@@ -15,6 +15,8 @@ public import Whitefoot.ReadProgram.JudgedKeys
 public import Whitefoot.ReadProgram.ReadingEvidence
 public import Whitefoot.ReadProgram.PrefixReading
 public import Whitefoot.ReadProgram.FormReading
+public import Whitefoot.ReadProgram.StaticConstants
+public import Whitefoot.ReadProgram.InstalledConstants
 public import Whitefoot.ReadProgram.StateEvidence
 public import Whitefoot.ReadProgram.RowSelection
 public import Whitefoot.ReadProgram.RowReading
