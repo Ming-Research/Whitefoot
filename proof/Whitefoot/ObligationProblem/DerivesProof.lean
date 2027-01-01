@@ -330,7 +330,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
   subst hbound
   let a : ArrivalAt σ := { store := now, entry, history, place := v.place, took := v.took }
   have hin : ∀ i ∈ m.inputs, st.has i.name = false := by
-    have h1 := StateProof.Extend.valuesFor_inv laws (wellFormed_iff.1 hw) (us.map (·.root)) (entryVersion st)
+    have h1 := StateProof.Extend.valuesFor_inv laws (StateProof.Extend.wellFormed_iff.1 hw) (us.map (·.root)) (entryVersion st)
       (some us) true
     rw [hr] at h1
     exact h1.new

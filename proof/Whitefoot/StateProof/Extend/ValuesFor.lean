@@ -767,7 +767,7 @@ theorem sameFormals_of_known {a b : State σ} (h : a.known = b.known) : a.sameFo
 theorem valuesFor_step (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
     (entryVers : String → Option String) (requests : Option (List ReadUse)) (parts : Bool := false) :
     MapInv st (st.valuesFor xs entryVers requests parts) ∧ NamesInv (st.valuesFor xs entryVers requests parts) := by
-  rw [valuesFor_eq]
+  rw [valuesFor_eq st xs entryVers requests parts]
   exact foldl_inv (fun r => MapInv st r ∧ NamesInv r) _ (fun r x _ hr => nameStep_inv hl entryVers hr x) _
     ⟨MapInv.start w rfl, fun _ _ h => by cases h⟩
 
