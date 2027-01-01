@@ -851,6 +851,7 @@ import Fixtures.WindowOrder
 import Fixtures.RecordFreeComparison
 import Fixtures.BoundaryWalk
 import Fixtures.ProgramReaderDefs
+import Fixtures.ProgramReports
 import Fixtures.ProgramReader
 import Fixtures.ProgramCorrespondenceDefs
 import Fixtures.ProgramCorrespondence

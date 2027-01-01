@@ -2,7 +2,6 @@ import Fixtures.ProgramReaderDefs
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
-open Kernel.SafetyControls (headersPass headersAccepted isAccept eq_accept)
 
 #guard checksPass (R loneReturn) loneReturn
 #guard checksPass (R pair) pair
@@ -118,7 +117,6 @@ end ProgramReader
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
-open Kernel.SafetyControls (isAccept)
 
 -- Probe the front end separately from the chapter checks.
 #guard [graphProgram,entries].map frontChecks ==

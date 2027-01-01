@@ -3819,6 +3819,8 @@ public import Whitefoot.ReadProgram.ViewAgreement
 public import Whitefoot.ReadProgram.ExternalRows
 public import Whitefoot.ReadProgram.EntryIndex
 public import Whitefoot.ReadProgram.RangeModes
+public import Whitefoot.ReadProgram.Checks
+public import Whitefoot.ReadProgram.Report
 public import Whitefoot.DescribeProof.InPlaceSteps
 public import Whitefoot.DescribeProof.InPlaceWay
 public import Whitefoot.DescribeProof.InPlaceScopes

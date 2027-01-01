@@ -1823,16 +1823,20 @@ def updateArgumentRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool
         (acc.1 ++ laterArgumentRejections c acc.2 e, (evStep c acc.2 e).1)) ([], st)).1
     | _, _ => []
 
+/-- The rejections of one body of a program, its derivation given by `pr`. -/
+def bodyOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (f : Nat)
+    (b : Body Ty) : List OwnRejection :=
+  let an := analyzeBody tc (pr f) b
+  an.rejections ++ measureRejections tc (pr f) prog b an.pass ++ updateArgumentRejections tc (pr f) b an.pass ++
+    clauseRejections tc (pr f) b an.pass
+
 /-- The rejections of a program's bodies, each function's derivation given
 by `pr`. -/
 def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) :
     List OwnRejection :=
   (List.range prog.length).flatMap fun f =>
     match prog[f]? with
-    | some b =>
-      let an := analyzeBody tc (pr f) b
-      an.rejections ++ measureRejections tc (pr f) prog b an.pass ++ updateArgumentRejections tc (pr f) b an.pass ++
-        clauseRejections tc (pr f) b an.pass
+    | some b => bodyOwnership tc pr prog f b
     | none => []
 
 -- spec OWN-8 84435b1d7435c227

@@ -107,7 +107,7 @@ private theorem body_clean {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
   have hf := (List.getElem?_eq_some_iff.mp hb).1
   unfold checkOwnership at hnil
   have one := List.flatMap_eq_nil_iff.mp hnil fn (List.mem_range.mpr hf)
-  simp only [hb] at one
+  simp only [hb, bodyOwnership] at one
   obtain ⟨rest, clauses⟩ := List.append_eq_nil_iff.mp one
   obtain ⟨both, later⟩ := List.append_eq_nil_iff.mp rest
   obtain ⟨own, measures⟩ := List.append_eq_nil_iff.mp both

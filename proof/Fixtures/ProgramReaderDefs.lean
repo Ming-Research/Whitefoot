@@ -1,53 +1,14 @@
 import Fixtures.ProgramCallables
 import Whitefoot.ConcurrencyProof.WaitCalls
 import Whitefoot.Attempts
-import Whitefoot.ReadProgram.Reader
+import Whitefoot.ReadProgram.Checks
 import Fixtures.ParallelPaths
 import Fixtures.SafetyControls
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ParallelLaws
-open Kernel.SafetyControls (headersPass headersAccepted isAccept eq_accept)
 
 def R (p : SourceProgram) := programReader p none 64
-
-def record (r : Modules.FileId × RecordKind × Bytes) : Bool :=
-  match judgeRecord r.2.1 r.2.2 with
-  | .derived tree _ => canonical tree r.2.2 && (giveFailures tree).isEmpty
-  | _ => false
-
-def checksPass (a : Reader) (p : SourceProgram) : Bool :=
-  letI := a.bodyTypes p
-  let c := a.symbolic p
-  let st := statesOf c (a.derives p)
-  a.readable p && (a.invariantFailures p).isEmpty && p.binds && p.records.all record &&
-    isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)) &&
-    accepted (a.cells p) (a.answers p) (a.bodies p) &&
-    ((a.functions p).all fun f => (fnCheck (a.functions p) (a.nodeStates p f.name) f).isNone) &&
-    (incompleteFlow (a.params p) (a.source p) c st).isEmpty &&
-    (missingCalls (a.params p) (a.stateParams p) (a.source p) c).isEmpty &&
-    (unformedCalls c st).isEmpty && (unformedSteps c (a.derives p) st).isEmpty &&
-    headersPass c (a.derives p) && (callRejections c (a.derives p)).isEmpty &&
-    (stateRejections (a.stateParams p) (a.source p) c (a.derives p)).isEmpty &&
-    (sourceRejections (a.params p) (a.source p) (a.typing p)).isEmpty &&
-    (a.certified p).all fun l => ((a.judges p).certificate l).isNone
-
-theorem accepts {a : Reader} {p : SourceProgram} (pass : checksPass a p = true) : a.Accepts p := by
-  letI := a.bodyTypes p
-  simp only [checksPass, Bool.and_eq_true, List.isEmpty_iff] at pass
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨read, invariants⟩, binds⟩, records⟩, mods⟩, own⟩, calls⟩, flow⟩, missing⟩,
-    formed⟩, steps⟩, headers⟩, req⟩, states⟩, contexts⟩, certs⟩ := pass
-  refine ⟨read, invariants, binds, ?_, eq_accept mods, own, ?_, ⟨flow, missing, formed, steps⟩,
-    headersAccepted headers, req, states, contexts, ?_⟩
-  · intro r h
-    have hr := List.all_eq_true.mp records r h
-    unfold record at hr
-    split at hr
-    · rename_i t ts eq
-      exact ⟨t, ts, eq, (Bool.and_eq_true_iff.mp hr).1, List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp hr).2⟩
-    · contradiction
-  · exact fun f h => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp calls f h)
-  · exact fun l h => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp certs l h)
 
 def bad := bundle "fn main() -> result: u64 pure {\n  return 1_u64 / 0_u64;\n}\n"
 
@@ -301,11 +262,10 @@ end ProgramReader
 
 namespace ProgramReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
-open Kernel.SafetyControls (isAccept)
 
 def frontChecks (p : SourceProgram) :=
   let a := programReader p (some (.decl ⟨[], []⟩ "first")) 64
-  (p.binds,p.records.map record,
+  (p.binds,p.records.map recordPasses,
     isAccept (Modules.check a.moduleParams (a.fuel p) a.select a.judgments a.instances a.suppliedDecl (a.modules p)))
 
 end ProgramReader
