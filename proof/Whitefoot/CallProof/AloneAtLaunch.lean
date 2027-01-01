@@ -58,7 +58,7 @@ theorem Twins.next (T : Twins c env m₀ f y k start q) (path : StepsAlone c env
 
 /-- The launch a reading takes starts the member that the execution started.
 Only the two launches are from race-free machines. -/
-theorem twins (I : Inputs c env) (reach : Reaches c env (Machine.start c) before)
+theorem twins (I : AccessComparison.Inputs c env) (reach : Reaches c env (Machine.start c) before)
     (step : stepBy c env before s = some start) (onward : Reaches c env start m) (free : ¬ Race before.trace)
     (new : (y, k) ∉ before.members) (listed : (y, k) ∈ start.members) (taken : k.taken = true)
     (chosen : Launched c env m k.origin k.site m₀ f)
@@ -108,8 +108,9 @@ def own (y : StrandId) (x : Strand SourcePt) : List (Frame SourcePt) := x.frames
 private theorem line_own {fuel : Nat} {z : StrandId} {x : Strand SourcePt} (every : StrandOrigins.Everyone n)
     (only : ∀ t, y <+: t → Lineage.Present n t → t = y) (look : n.strand? y = some x) :
     ∀ g ∈ (n.frameLine fuel z).filter (fun g => y.isPrefixOf g.origin), g ∈ own y x := by
-  intro g mem
-  obtain ⟨mem, under⟩ := List.mem_filter.mp mem
+  intro g both
+  obtain ⟨mem, under⟩ := List.mem_filter.mp both
+  clear both
   refine List.mem_filter.mpr ⟨?_, under⟩
   induction fuel generalizing z with
   | zero => simp [Machine.frameLine] at mem
