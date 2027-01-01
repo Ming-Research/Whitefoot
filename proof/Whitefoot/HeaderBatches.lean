@@ -485,7 +485,7 @@ theorem kept_batches {e : SPt} {acts : List (Act (siteStateSetting src))} {h inf
     obtain ⟨t, look⟩ := stated
     have dep : e ∈ before := ((SoloTable.stated_at _ _ once look).2.2 before after order' e
       (by rw [kept]; exact List.mem_cons_self)).1
-    rw [order', List.nodup_append] at unique
+    rw [show (c.without final).order = before ++ p :: after from order', List.nodup_append] at unique
     have rest := walk_table stable mine agree (p :: after) before [] (by rw [order, List.append_nil])
     rw [← order, whole] at rest
     rw [rest]

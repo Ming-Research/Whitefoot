@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Headers.Placing
 public import Whitefoot.DescribeProof.Headers.Stays
 public import Whitefoot.SafetyProof.MemberBody
 public import Whitefoot.SiteRuns
