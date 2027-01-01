@@ -1579,6 +1579,7 @@ public import Whitefoot.Problem
 public import Whitefoot.Theory
 public import Whitefoot.Completion
 public import Whitefoot.Naming
+public import Whitefoot.DomainValues
 public import Whitefoot.Derivation
 public import Whitefoot.DerivationStatements
 public import Whitefoot.DerivationParts
@@ -1588,6 +1589,7 @@ public import Whitefoot.DerivationProof.FM
 public import Whitefoot.DerivationProof.Theory
 public import Whitefoot.DerivationProof.Elaborate
 public import Whitefoot.DerivationProof.Names
+public import Whitefoot.DerivationProof.DomainValues
 public import Whitefoot.DerivationProof.Decide
 public import Whitefoot.DerivationProof.Choice
 public import Whitefoot.DerivationProof.Setwise

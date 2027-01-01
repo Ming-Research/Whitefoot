@@ -521,6 +521,18 @@ theorem mem_runsWithin {p w : Tree} : w ∈ runsWithin p ↔ ∃ k, k < p.kids.l
   · rintro ⟨k, lt, here, rfl⟩
     exact List.mem_map.2 ⟨k, List.mem_filter.2 ⟨List.mem_range.2 lt, here⟩, rfl⟩
 
+/-- Every range step contributes a borrow, including one whose prefix
+already contains other ranges. -/
+theorem run_at_step {p step : Tree} {front rest : List Tree} (kids : p.kids = front ++ step :: rest)
+    (range : hasNode step.kids "range_tail" = true) :
+    Tree.node p.prod (front ++ [step]) ∈ runsWithin p := by
+  refine mem_runsWithin.2 ⟨front.length, ?_, ?_, ?_⟩
+  · rw [kids, List.length_append, List.length_cons]
+    omega
+  · rw [kids, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    exact range
+  · rw [kids, List.take_append, List.take_of_length_le (Nat.le_succ _), Nat.add_sub_cancel_left] <;> rfl
+
 /-- The run a place's first range step forms is one of them. -/
 theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsWithin p := by
   unfold runWithin? at within
@@ -528,8 +540,58 @@ theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsW
   have here := List.find?_some found
   exact mem_runsWithin.2 ⟨k, List.mem_range.1 (List.mem_of_find?_eq_some found), here, rfl⟩
 
+/-- The later run is among the borrows of the original place. Its base
+is shorter even if the run ends the place. The suffix is exactly the
+part of the place left to walk after the capture. -/
+theorem later_within {p first last : Tree} {rest tail : List Tree}
+    (prod : first.prod = p.prod) (whole : p.kids = first.kids ++ rest)
+    (later : laterRun? first rest = some (last, tail)) :
+    last ∈ runsWithin p ∧ p.kids = last.kids ++ tail ∧
+      ∀ run, runBorrow? last = some run → run.base.kids.length < p.kids.length := by
+  unfold laterRun? at later
+  obtain ⟨i, found, later⟩ := Option.bind_eq_some_iff.1 later
+  have here := List.find?_some found
+  have lt : i < rest.length := List.mem_range.1 (List.mem_reverse.1 (List.mem_of_find?_eq_some found))
+  obtain ⟨_, _, later⟩ := Option.bind_eq_some_iff.1 later
+  obtain ⟨_, _, later⟩ := Option.bind_eq_some_iff.1 later
+  cases later
+  refine ⟨mem_runsWithin.2 ⟨first.kids.length + i, ?_, ?_, ?_⟩, ?_, ?_⟩
+  · rw [whole, List.length_append]
+    omega
+  · rw [whole, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+    exact here
+  · rw [whole, Nat.add_assoc, List.take_append, List.take_of_length_le (Nat.le_add_right _ _),
+      Nat.add_sub_cancel_left, prod]
+  · change p.kids = (first.kids ++ rest.take (i + 1)) ++ rest.drop (i + 1)
+    rw [List.append_assoc, List.take_append_drop, whole]
+  · intro run h
+    rw [run_base h, whole]
+    change (first.kids ++ rest.take (i + 1)).dropLast.length < (first.kids ++ rest).length
+    rw [List.length_dropLast, List.length_append, List.length_take, List.length_append]
+    omega
+
+/-- Both cuts leave a strictly smaller place to evaluate before the
+endpoints. This also covers an empty suffix of a terminal borrow. -/
+theorem suffix_within {p first last : Tree} {rest tail : List Tree}
+    (initial : runWithin? p = some first) (whole : p.kids = first.kids ++ rest)
+    (cut : runSuffix? first rest = some (last, tail)) :
+    last ∈ runsWithin p ∧ p.kids = last.kids ++ tail ∧
+      ∀ run, runBorrow? last = some run → run.base.kids.length < p.kids.length := by
+  have mem := first_within initial
+  obtain ⟨k, lt, _, shape⟩ := mem_runsWithin.1 mem
+  unfold runSuffix? at cut
+  split at cut
+  · exact later_within (first := first) (by rw [shape] <;> rfl) whole cut
+  · cases cut
+    refine ⟨mem, whole, ?_⟩
+    intro run h
+    rw [run_base h, shape]
+    change (p.kids.take (k + 1)).dropLast.length < p.kids.length
+    rw [List.length_dropLast, List.length_take]
+    omega
+
 /-- What a statement types is fit where the statement is. -/
-theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
+theorem source_trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ sourceTrees s, Each Fit e := by
   have own : ∀ {x}, x ∈ ownNodes true ((s.tokens.length + 1) * 128) s → Each Fit x := fun hx => h.below (own_desc hx)
   have atoms : ∀ a ∈ ((ownNodes true ((s.tokens.length + 1) * 128) s).filter fun n =>
       n.prod == "atom" || n.prod == "call").map atomExpr, Each Fit a := fun a ha => by
@@ -575,7 +637,7 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
       all_goals simp [Tree.prod]
     · cases hr
   intro e he
-  unfold typedTrees at he
+  unfold sourceTrees statementParts at he
   dsimp only at he
   simp only [List.mem_append] at he
   rcases he with (((he | he) | he) | he) | he
@@ -595,6 +657,14 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
     rcases List.mem_append.1 ha with ha | ha
     · exact base (atoms a ha) hrun
     · exact base (formed a ha) hrun
+
+theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
+  intro e he
+  rcases typedTrees_cases he with he | ⟨p, rfl, is, _, hp⟩
+  · exact source_trees_fit h e he
+  · have fit := source_trees_fit h _ hp
+    have fp : Each Fit p := (fit.kid (k := .node "atom" [p]) List.mem_cons_self).kid List.mem_cons_self
+    exact fit_borrow fp (by rw [is]; decide) (by rw [is]; decide)
 
 /-! ## The run a place forms -/
 
@@ -663,19 +733,19 @@ theorem index_first {P : Nat → Bool} {n k : Nat} (lt : k < n) (here : P k = tr
 
 /-- The borrow of each run a typed place goes on from is typed at the same
 position, and so is the place the run is taken of. -/
-theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
+theorem run_parts {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
     (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128) (typed : placeExpr p ∈ typedTrees s)
     (hk : p.kids = .node "pbase" [.leaf x] :: steps) (within : w ∈ runsWithin p) :
-    borrowOf w ∈ typedTrees s ∧ ∀ run, runBorrow? w = some run → placeExpr run.base ∈ typedTrees s := by
+    borrowOf w ∈ (statementParts s).1 ∧ ∀ run, runBorrow? w = some run → placeExpr run.base ∈ (statementParts s).2 := by
   have of_own : ∀ {q : Tree}, q ∈ (ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place") →
       w ∈ runsWithin q → borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
         (·.prod == "place")).flatMap runsWithin).map borrowOf) := fun hq hw =>
     List.mem_map.2 ⟨w, List.mem_flatMap.2 ⟨_, hq, hw⟩, rfl⟩
   suffices h : borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
       (·.prod == "place")).flatMap runsWithin).map borrowOf) by
-    unfold typedTrees
+    unfold statementParts
     dsimp only
-    refine ⟨List.mem_append_left _ (List.mem_append_right _ h), fun run hr => List.mem_append_right _ ?_⟩
+    refine ⟨List.mem_append_right _ h, fun run hr => ?_⟩
     refine List.mem_filterMap.2 ⟨_, List.mem_append_right _ h, ?_⟩
     have e : borrowedRun (borrowOf w) = some run := hr
     rw [e]
@@ -695,7 +765,13 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       injection e with e _
       exact e.symm
     · cases h
-  unfold typedTrees at typed
+  rcases typedTrees_cases typed with typed | extra
+  case inr =>
+    obtain ⟨basePlace, eq, _, _, _⟩ := extra
+    have e : p = .node "borrow_expr" [wordLeaf "&", basePlace] := by simpa [placeExpr, borrowOf] using eq
+    rw [e] at hk
+    cases hk
+  unfold sourceTrees statementParts at typed
   dsimp only at typed
   simp only [List.mem_append] at typed
   rcases typed with (((he | he) | he) | he) | he
@@ -773,6 +849,16 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       refine List.mem_map.2 ⟨_, List.mem_flatMap.2 ⟨p', hp', mem_runsWithin.2 ⟨k, by omega, here, ?_⟩⟩, rfl⟩
       show Tree.node p'.prod ((p'.kids.take (k' + 1)).dropLast.take (k + 1)) = _
       rw [List.dropLast_eq_take, List.take_take, List.take_take, cut]
+
+/-- The borrow of each run a typed place goes on from is typed at the same
+position, and so is the place the run is taken of. -/
+theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
+    (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128) (typed : placeExpr p ∈ typedTrees s)
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (within : w ∈ runsWithin p) :
+    borrowOf w ∈ typedTrees s ∧ ∀ run, runBorrow? w = some run → placeExpr run.base ∈ typedTrees s := by
+  obtain ⟨formed, bases⟩ := run_parts fit le typed hk within
+  exact ⟨source_typed (List.mem_append_left _ formed),
+    fun run hr => source_typed (List.mem_append_right _ (bases run hr))⟩
 
 section Reading
 
@@ -884,6 +970,27 @@ theorem typed_root (reads : StateReading src prm sp bound) {f : SourceFn} (hf : 
       have rank := DeliveryProof.rk_le g
       unfold DeliveryProof.Bnd at bound
       omega
+
+/-- A part borrowed for a later run has the type of the selected base.
+The forming act supplies the borrow type. Membership alone would not
+supply it, since the reading may leave an expression untyped. -/
+theorem run_part_refers (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
+    {q : SPos} {p w : Tree} {x : Tok} {steps : List Tree} {run : RunBorrow} {ty : σ.Ty}
+    (typed : (q, placeExpr p) ∈ typedExprs f) (hk : p.kids = .node "pbase" [.leaf x] :: steps)
+    (within : w ∈ runsWithin p) (forms : runBorrow? w = some run)
+    (place : run.base.prod = "place") (earlier : (runWithin? run.base).isSome = true)
+    (part : runBorrow? run.base = none) (borrow : sp.exprTy f q (borrowOf run.base) = some ty) :
+    ∃ t, σ.referent ty = some t ∧ BorrowTarget prm sp src f q run.base t := by
+  obtain ⟨s, fit, le, he, all⟩ := typed_root reads hf _ typed
+  have base := (run_parts fit le he hk within).2 run forms
+  have mem : borrowOf run.base ∈ typedTrees s := by
+    unfold typedTrees
+    dsimp only
+    refine List.mem_append_right _ (List.mem_filterMap.2 ⟨placeExpr run.base, base, ?_⟩)
+    simp [runBaseBorrow, placeExpr, place, earlier, part]
+  have outright : borrowedOutright (borrowOf run.base) = some run.base := by
+    simp [borrowedOutright, borrowOf, Tree.kids, part]
+  exact reads.types.borrows f hf _ (all _ mem) run.base ty outright borrow
 
 theorem typed_fit (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     ∀ x ∈ typedExprs f, Each Fit x.2 := by

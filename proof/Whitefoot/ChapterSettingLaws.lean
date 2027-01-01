@@ -230,6 +230,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   row_cmp := ChapterInput.rowCmp I L
   row_truth := ChapterInput.rowTruth I L
   row_query := ChapterInput.rowQuery I L
+  row_value := ChapterInput.rowValue I L
+  float_values := ChapterInput.floatValues
   truth_variants := ChapterInput.truth_variants L
   row_facts_names := ChapterInput.rowFactsNames I L
   measure_facts_names := chapterMeasureFactsNames I L
@@ -289,6 +291,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful) :
   entries_typed := chapterEntriesTyped I L
   slot_inside := chapterSlotInside I L
   run_slots := ChapterInput.run_slots
+  segment_order := ChapterInput.segment_order
+  descriptor_slots := ChapterInput.descriptor_slots
   slots_aligned := ChapterInput.slots_aligned
   support_beside_len := ChapterInput.support_beside_len
   slot_within_both := ChapterInput.slot_within_both

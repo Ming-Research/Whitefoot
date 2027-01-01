@@ -90,7 +90,7 @@ theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
   obtain ⟨_, ver, _, _, _, _, _, _, hr, _, _, _, _, _, own, _, _, refers, _, captured⟩ :=
     rangeAt_parts taken.2.2.1
   have node : (S.perform (.formRange name len root path t sel e)).node? name = some ⟨name, .val (.ref
-      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩]), t⟩ := by
+      [⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false, (S.formal? root).isNone⟩]), t⟩ := by
     show (S.formRange name len root path t sel (S.canonTerm e)).node? name = _
     unfold State.formRange
     rw [hr]
