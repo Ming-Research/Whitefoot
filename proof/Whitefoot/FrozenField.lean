@@ -76,6 +76,25 @@ theorem atCut {m : Machine P} {st : Strand P} {f : Frame P}
   obtain ⟨o, _, got, suffix⟩ := executed run
   exact ⟨o, got, suffix, fun _ => selected (p := p) (same.trans got) source⟩
 
+/-- The projection in the common place walker, before any suffix step. -/
+theorem stepsAtCut {m : Machine P} {st : Strand P} {f : Frame P}
+    {prm : RowParams} {src : Source} {a : ActId} {scope : List (String × String)}
+    {fuel : Nat} {step : Tree} {rest : List Tree} {dot name : Tok}
+    (shape : step.kids = [.leaf dot, .leaf name])
+    (cell : prm.throughFrozen src step = true)
+    (run : execRow st.reach (withSteps prm src a scope (fuel + 1) p (step :: rest) k) s prior =
+      .ok out es ctl)
+    (same : m.store.get? (access st.reach p).place = s.get? (access st.reach p).place)
+    (source : Origin m.store st f (RowEvent.accesses prior) (access st.reach p).place) :
+    ∃ o, s.get? (access st.reach p).place = some (.owned (.handle o)) ∧
+      execRow st.reach (withSteps prm src a scope fuel ⟨⟨.frozen o, []⟩, p.keys⟩ rest k) s
+        (prior ++ [.access (access st.reach p) none]) = .ok out es ctl ∧
+      ∀ later, SelectsHandle m.store st f (ReadIn
+        (RowEvent.accesses (prior ++ [.access (access st.reach p) none]) ++ later)) o := by
+  simp only [withSteps, shape, cell] at run
+  exact atCut run same source
+
+#print axioms stepsAtCut
 #print axioms atCut
 
 #print axioms executed

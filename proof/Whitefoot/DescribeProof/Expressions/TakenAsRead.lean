@@ -160,7 +160,8 @@ theorem NoEnd.keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (rest : 
 
 /-- The rows go on from no place whose last step is a name they have no field
 for. -/
-theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (none_ : prm.step src s = none) :
+theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (none_ : prm.step src s = none)
+    (plain : prm.throughFrozen src s = false) :
     ∀ fuel : Nat,
       (∀ (p : KeyedPlace) (ss : List Tree) (k : KeyedPlace → Row P), ss.getLast? = some s →
         NoEnd (withSteps prm src act scope fuel p ss k)) ∧
@@ -177,7 +178,7 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
     · rw [withElement]
       exact .outside _
   | fuel + 1 => by
-    obtain ⟨steps, range, element⟩ := last_stops two none_ fuel
+    obtain ⟨steps, range, element⟩ := last_stops two none_ plain fuel
     refine ⟨fun p ss k last => ?_, fun h s' ss k last => ?_, fun h ss k last => ?_⟩
     · cases ss with
       | nil => cases last
@@ -185,13 +186,11 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
         cases rest with
         | nil =>
           obtain rfl : s' = s := Option.some.inj last
-          rw [withSteps, two]
-          dsimp only
-          rw [none_]
+          simp only [withSteps, two, withField, plain, Bool.false_eq_true, ↓reduceIte, none_]
           exact .outside _
         | cons s2 more =>
           have last' : (s2 :: more).getLast? = some s := by rwa [List.getLast?_cons_cons] at last
-          simp only [withSteps, withSlot]
+          simp only [withSteps, withField, withSlot]
           repeat' first
             | exact .outside _
             | exact steps _ _ _ last'
@@ -265,7 +264,7 @@ theorem measured_stops (measures : ∀ s how, prm.measure src s = some how → p
           split at named
           · next o n two =>
             cases named
-            refine (last_stops two (measures _ _ cell) fuel).1 _ _ _ ?_
+            refine (last_stops two (measures _ _ cell) (by simp [RowParams.throughFrozen, cell]) fuel).1 _ _ _ ?_
             rw [kids] at last
             cases steps with
             | nil =>

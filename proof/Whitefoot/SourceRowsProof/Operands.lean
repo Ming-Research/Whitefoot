@@ -186,7 +186,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       cases ss with
       | nil => exact hk p
       | cons s rest =>
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withField, withSlot]
         repeat' first
           | exact rel.outside _
           | exact steps _ _ _ _ hk

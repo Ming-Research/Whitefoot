@@ -170,9 +170,13 @@ theorem pair (prm : RowParams) (src : Source) (a b : ActId) (sc : List (String �
       cases ss with
       | nil => simp only [withSteps]; exact h _ _
       | cons s ss =>
-        simp only [withSteps]
+        simp only [withSteps, withField]
         split
-        · split <;> first | exact steps _ _ _ _ _ h | exact Pair.stop
+        · split
+          · apply Pair.read
+            intro v
+            split <;> first | exact steps _ _ _ _ _ h | exact Pair.stop
+          · split <;> first | exact steps _ _ _ _ _ h | exact Pair.stop
         · split <;> first | exact steps _ _ _ _ _ h | exact Pair.stop
         · apply Pair.read
           intro v

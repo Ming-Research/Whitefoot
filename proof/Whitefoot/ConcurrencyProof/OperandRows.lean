@@ -310,11 +310,18 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
       cases ss with
       | nil => rw [withSteps, withSteps]
       | cons s rest =>
-        rw [withSteps, withSteps]
+        simp only [withSteps, withField]
         split
         · split
-          · exact steps _ _ _
-          · rfl
+          · simp only [graft]
+            congr 1
+            funext h
+            split
+            · exact steps _ _ _
+            · rfl
+          · split
+            · exact steps _ _ _
+            · rfl
         · split
           · exact steps _ _ _
           · rfl

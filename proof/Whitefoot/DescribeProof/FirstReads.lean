@@ -308,7 +308,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         rw [withSteps]
         exact hk p hp
       | cons s rest =>
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withField, withSlot]
         have base : N p.place.root := at_ref hp
         have keys : ∀ r ∈ p.keys, N r.root := keys_at hp
         repeat' first

@@ -412,11 +412,17 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           have ok := safe h
           rw [stepsKeepStore.eq_def] at ok
           exact (Bool.and_eq_true_iff.mp ok).1
-        rw [withSteps, withSteps]
+        simp only [withSteps, withField]
         split
         · split
-          · exact steps _ _ _ _ tail
-          · apply outside; decide
+          · apply reading
+            intro held
+            split
+            · exact steps _ _ _ _ tail
+            · apply outside; decide
+          · split
+            · exact steps _ _ _ _ tail
+            · apply outside; decide
         · split
           · exact steps _ _ _ _ tail
           · apply outside; decide

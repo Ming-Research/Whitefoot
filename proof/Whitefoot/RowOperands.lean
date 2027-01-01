@@ -274,9 +274,18 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
       cases ss with
       | nil => simp only [Walk.steps, withSteps]; apply Gives.pure; trivial
       | cons s ss =>
-        simp only [Walk.steps, withSteps]
+        simp only [Walk.steps, withSteps, withField]
         split <;> try simp only [*]
-        · split <;> simp only [*] <;> first | exact steps _ _ | exact Gives.stop r _ _
+        · split <;> try simp only [*]
+          · apply (Gives.read r p.place).bind
+            intro a v fit
+            cases a <;> simp only <;> try exact fun _ _ _ h => (untyped _ _ h).elim
+            split
+            · obtain ⟨w,rfl,hw⟩ := Kind.admits_value fit
+              obtain ⟨o,rfl⟩ := law.handle (by assumption) hw
+              exact steps _ _
+            · exact fun _ _ _ h => (untyped _ _ h).elim
+          · split <;> simp only [*] <;> first | exact steps _ _ | exact Gives.stop r _ _
         · split <;> simp only [*] <;> first | exact steps _ _ | exact Gives.stop r _ _
         · apply (Gives.read r p.place).bind
           intro a v fit

@@ -255,11 +255,20 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
         rw [withSteps, withSteps]
         exact hk p
       | cons s rest =>
-        simp only [withSteps]
+        simp only [withSteps, withField]
         split
         · split
-          · exact steps (p.below [_]) _ _ _ hk
-          · exact .outside _
+          · refine .read p.place fun v _ => ?_
+            cases v with
+            | owned v =>
+              cases v <;> try exact .outside _
+              rename_i o
+              simpa only [KeyedPlace.renamed, Place.renamed, Held.renamed, map.frozen] using
+                steps ⟨⟨.frozen o, []⟩, p.keys⟩ rest k l hk
+            | ref | range => exact .outside _
+          · split
+            · exact steps (p.below [_]) _ _ _ hk
+            · exact .outside _
         · split
           · exact steps (p.below [_]) _ _ _ hk
           · exact .outside _

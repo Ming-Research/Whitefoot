@@ -1627,13 +1627,17 @@ structure KeyedPlace where
 def KeyedPlace.below (q : KeyedPlace) (path : Path) : KeyedPlace :=
   { q with place := { q.place with path := q.place.path ++ path } }
 
+/-- A measure is read separately and cannot project a place. -/
+def RowParams.throughFrozen (prm : RowParams) (src : Source) (s : Tree) : Bool :=
+  prm.frozenInner src s && (prm.measure src s).isNone
+
 /-- Follow a field at its operand cut. A frozen projection reads the handle
 once and keeps the selectors used to reach it. The continuation evaluates
 the remaining steps, including any subscripts, on the selected root. -/
 def withField {Q : Type} (frozen : Bool) (field : Option Nat) (p : KeyedPlace)
     (k : KeyedPlace → Row Q) : Row Q :=
   if frozen then
-    .read p.place fun
+    .read p.place fun h => match h with
       | .owned (.handle o) => k ⟨⟨.frozen o, []⟩, p.keys⟩
       | _ => .outside "a frozen projection requires a handle"
   else
@@ -1803,9 +1807,8 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
   | fuel + 1, p, s :: rest, k =>
     match s.kids with
     | [.leaf _, .leaf _] =>
-      match prm.step src s with
-      | some i => withSteps prm src act scope fuel (p.below [i]) rest k
-      | none => .outside "a field place waits for part L4"
+      withField (prm.throughFrozen src s) (prm.step src s) p fun q =>
+        withSteps prm src act scope fuel q rest k
     | [.leaf _, .leaf _, .leaf _, .leaf _] =>
       match prm.step src s with
       | some i => withSteps prm src act scope fuel (p.below [i]) rest k

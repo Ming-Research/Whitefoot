@@ -211,7 +211,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       cases ss with
       | nil => exact hk p
       | cons s rest =>
-        simp only [withSteps, withSlot]
+        simp only [withSteps, withField, withSlot]
         repeat' first
           | exact steps _ _ _ hk
           | exact range _ _ _ _ hk

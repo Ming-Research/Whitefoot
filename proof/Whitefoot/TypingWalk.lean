@@ -408,9 +408,14 @@ def steps : Nat → List Tree → Walk T Unit
   | fuel + 1, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf _] =>
-      match prm.step src s with
-      | some _ => steps fuel rest
-      | none => outside "a field place waits for part L4"
+      if prm.throughFrozen src s then do
+        match ← next with
+        | .value t => if tc.handle t then steps fuel rest else untyped
+        | _ => untyped
+      else
+        match prm.step src s with
+        | some _ => steps fuel rest
+        | none => outside "a field place waits for part L4"
     | [.leaf _, .leaf _, .leaf _, .leaf _] =>
       match prm.step src s with
       | some _ => steps fuel rest

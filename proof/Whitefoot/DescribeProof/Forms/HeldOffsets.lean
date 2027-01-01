@@ -230,7 +230,7 @@ theorem spends_offsets (straight : r.redirect = []) (there : scope.lookup x = so
                 · exact quiet_outside _
               · exact (stops_outside _).spends _
         · have later := used.tail here
-          simp only [withSteps, withSlot]
+          simp only [withSteps, withField, withSlot]
           repeat' first
             | exact (stops_outside _).spends _
             | exact steps _ _ later
