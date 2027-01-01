@@ -8,11 +8,11 @@
 # merge base taken here is that commit itself; a ref that is not an ancestor of
 # HEAD is reduced to the one that is. An engine batch is checked at each
 # landing against the previous landing, starting at the manifest's base. A
-# merge of a main that moved must only join the two logs. A work merged by hand
-# because it conflicts is merged into the batch, so the union driver puts its
-# entry below the batch's, and only a repair may change that. Such a merge may
-# hold its one new entry below older ones when a repair of the same batch, made
-# before main is merged in, puts it on top; the batch's last log is in order.
+# merge of a main that moved must only join the two logs. When a work conflicts,
+# the union driver can put its new entry below older ones. A repair must restore
+# the order before the batch ends. The repair may follow a merge of main only
+# if main left its log unchanged and the merge preserved the batch's log.
+# If main changed its log, the repair must precede the merge.
 # The specification carries no version,
 # so two branches that amend it write no line in common to claim one; the
 # version of an entry is derived from spec/log.md (spec-version.sh). The
