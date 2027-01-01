@@ -63,10 +63,11 @@ theorem select_roots {l : Loc T} {x : Sel} (held : l.heldAt tc val st act target
     rw [covers_root cov]
     exact cell_root r hp
   refine ⟨v, hv, fun ok r => ⟨fun q hq => under ok r q (enc.1 q hq), fun b hb => ?_⟩⟩
-  rcases enc.2 b hb with low | ⟨es, eq⟩
+  rcases enc.2 b hb with low | ⟨zbase, es, eq, hp, _⟩
   · exact under ok r b low
   · cases eq
-    exact r.2 b rfl
+    rw [← hp]
+    exact r.2 zbase rfl
 
 /-- A path that reaches a storage starts at a root that selects places of the
 storage's root. -/

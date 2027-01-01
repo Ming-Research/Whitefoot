@@ -222,16 +222,8 @@ theorem atomicTurn (formed : SitesFormed b.code) (h : Located b.code m) (good : 
     change b.code.rowAt g.point g.act = _
     simp [SiteCode.rowAt, absent, plain, SiteCode.plainRow, found, phase, runLeavePhase, loopLaunchPhase]
   have turn := readyStep ready step own live
-  obtain ⟨open_, y, look, going, pending, mode, fs, frames⟩ := id ready
-  obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit turn
-  obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-  rw [stepStrand_row open_ look going room pending mode] at raw
-  unfold rowStep at raw
-  rw [show ({ y with steps := y.steps + 1 } : Strand SourcePt).reach = y.reach from rfl] at raw
-  simp only [frames] at raw
-  split at raw
-  · cases raw
-  rename_i store events ctl ran
+  obtain ⟨_, y, look, _, pending, mode, fs, frames⟩ := id ready
+  obtain ⟨store, events, ctl, _, _, ran, _⟩ := ReplaySteps.rowNext turn look pending mode frames
   have source := ran
   rw [row] at source
   obtain ⟨ws, ⟨o, hd, n, rfl, writes, targets⟩, _, values⟩ :=

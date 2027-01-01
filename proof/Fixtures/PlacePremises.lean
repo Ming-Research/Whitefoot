@@ -900,8 +900,15 @@ def nested : Option (List String × List String) := do
   | .stuck why => return (kinds, [why])
   | .ok .. => return (kinds, ["completed row"])
 
-/-- Report the symbolic checks independently of the machine exit. These
-checks cover the traced reading, not the other chapters of Reader.Accepts. -/
+/-- The statements with a range whose endpoints the state does not show to lie in
+the base. The setting reads no row of a statement and no contract, so what it says
+of the other judgments tells nothing of these programs. -/
+def refusedRanges (text : String) : Option (List (String × SPos)) := do
+  let tree ← treeOf text
+  let code := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
+  let sites := rangeRejections code ObligationProblem.derives
+  return (sites.map fun site => (site.point.fn, site.point.pos)).eraseDups
+
 def symbolicChecks (text : String) : List String := Id.run do
   let some tree := treeOf text | return ["no tree"]
   let src := readSource tree
@@ -928,17 +935,29 @@ def symbolicChecks (text : String) : List String := Id.run do
   ("empty branch", emptyChanged false), ("empty loop", emptyChanged true)].map fun (label, src) =>
     (label, symbolicChecks src)
 
--- Runs of a field below a local, a parameter and a copy, and runs whose reference a branch or
--- a loop binds again.
-#eval expectRun "runs of a field" (· == List.replicate 3 ["path 2 size 2", "length 2"])
-  ([field, parameter, copyField].mapM (trial ·))
-#eval expectRun "a reference bound again in a branch"
-  (· == ["path 0 size 3", "path 0 size 3", "slice size 1", "length 1"]) (trial (changed false))
-#eval expectRun "a reference bound again in a loop"
-  (· == ["path 0 size 3", "slice size 1", "length 1", "path 0 size 3", "slice size 1", "length 1", "path 0 size 3"])
-  (trial (changed true))
+/- `work` does not require four elements of `part`, and the header of the loop keeps
+no length of the run `r` is bound to. Every other range is shown to lie in its base. -/
+#eval expectRun "ranges not shown to lie in their base" (· == [("passed", some [("work", [1])]), ("below", some []),
+  ("beside", some []), ("empty", some []), ("consecutive", some []), ("local", some []), ("formal", some []),
+  ("copy", some []), ("branch", some []), ("loop", some [("main", [2, 0, 0])]), ("array", some [])])
+  (.ok ([("passed", passed), ("below", below), ("beside", beside), ("empty", emptyPart), ("consecutive", consecutive),
+    ("local", field), ("formal", parameter), ("copy", copyField), ("branch", changed false), ("loop", changed true),
+    ("array", copiedArray)].map fun (label, src) => (label, refusedRanges src)))
 
--- The row of consecutive ranges stops after the first, so it is compared with nothing.
-#guard nested == some (["root", "root", "length"], ["a run of elements outside a borrow"])
+/- Two fields lead from `s` to the array, and `1..3` takes two elements. -/
+#eval expectRun "a field's range" (· == ["path 2 size 2", "length 2"]) (trial field)
+#eval expectRun "a field's range below a parameter" (· == ["path 2 size 2", "length 2"]) (trial parameter)
+#eval expectRun "a field's range through a copy" (· == ["path 2 size 2", "length 2"]) (trial copyField)
+/- `0..3` and then `1..4` are bound, and `1..2` is taken of the second. -/
+#eval expectRun "a reference bound in a branch" (· == ["path 0 size 3", "path 0 size 3", "slice size 1", "length 1"])
+  (trial (changed false))
+/- Each of the two rounds takes `1..2` of what is bound and binds `1..4`. -/
+#eval expectRun "a reference bound in a loop" (· == ["path 0 size 3", "slice size 1", "length 1", "path 0 size 3",
+  "slice size 1", "length 1", "path 0 size 3"]) (trial (changed true))
+/- A known stop of the model: the acts form both ranges and take the length, and the
+machine has no step for a range taken of a range that no reference holds. The typing
+judgment is to exclude that stop (`stuckOwner`). -/
+#eval expectRun "consecutive ranges"
+  (· == some (["root", "root", "length"], ["a run of elements outside a borrow"])) (.ok nested)
 
 end PlacePremises.Trial

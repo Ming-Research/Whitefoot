@@ -24,7 +24,7 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -118,7 +118,7 @@ theorem continuing_calls {R : Reader} {src : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -204,18 +204,17 @@ private theorem second_edge_member {R : Reader} {src : SourceProgram}
     (opened : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel move.written
       (move.held.map fun x => binderName x.1 f.point.pos))
     (stmt : pi.stmt = move.stmt) {d : SymEdge (R.setting src)}
-    (mem : d ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn (opening f.point) move.stmt rd fuel) :
+    (mem : d ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn (opening f.point) move.stmt rd fuel)
+    (called : d.call ≠ none) :
     leaving f.point (move.held.map fun z => binderName z.1 f.point.pos) d ∈
       symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
-  rw [opened.edges _ rfl ?_, stmt]
-  · exact List.mem_map.2 ⟨d, mem, rfl⟩
-  intro a ha
-  rw [stmt] at ha
   have fine := Formed.stmtEdges_fine (f := fn) (pt := opening f.point) (R.params src)
     (R.stateParams src) (R.source src) move.stmt rd fuel
     (by simp [Formed.prodAt, opening, here.stands, Formed.partMove_prod moved])
     (Formed.partMove_binds (f := fn) here.stands moved)
-  exact (fine.2.1 a ha).1
+  have source := (fine.2.1 d mem).1
+  rw [← stmt] at mem
+  exact opened.calls d mem source called
 
 /-- A return on the held-operand row has the same machine result as the
 local return. Its symbolic call appends the leaves of the held names. -/
@@ -225,7 +224,7 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 expr : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
@@ -266,6 +265,7 @@ theorem second_return_ends {R : Reader} {src : SourceProgram}
   obtain ⟨d, mem, x, c, exit, called, empty, result⟩ := selected
   let gone := move.held.map fun z => binderName z.1 f.point.pos
   have member := second_edge_member here moved opened stmt mem
+    (by rw [called]; exact Option.some_ne_none _)
   have item : (rowExprs move.stmt).head? = some expr := by simp [rowExprs, kind, one]
   have same := single_walk here.at_ row here.fn_ read item shape returns
   have eq := (same _ _ _ _ _ op).2.1
@@ -286,7 +286,7 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 expr : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (plain : m.Plain)
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
@@ -320,6 +320,7 @@ theorem second_failure_ends {R : Reader} {src : SourceProgram}
     decoded_edge (pt := opening f.point) rfl kind form noValue current binds decl inside nonempty direct outcome decoded
   let gone := move.held.map fun z => binderName z.1 f.point.pos
   have member := second_edge_member here moved opened stmt mem
+    (by rw [called]; exact Option.some_ne_none _)
   refine failure_ends (gone := gone) (c := { c with after := c.after ++ gone.map Act.leave })
     (x := { value := s!"{f.point.pos}.0 {"failed"}", info := .propagated tag })
     h covered formed known free so plain described walks others here row member
@@ -343,7 +344,7 @@ theorem return_opening {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (here : Here R src m prior s f strand fn s0 st inputs)
@@ -352,7 +353,7 @@ theorem return_opening {R : Reader} {src : SourceProgram}
     (passes : PassesCall (R.symbolic src) (SPt.of f.point)) :
     ∃ stmt rd fuel written expr, CallPoints.At R src f.point fn stmt rd fuel written ∧ RowCall stmt expr := by
   obtain ⟨q, before, info, after, into⟩ := passes
-  rcases CallPoints.call_at h.reads here.caller into with five | listed | opening
+  rcases CallPoints.call_at h.reads here.caller into with five | listed | transfer | opening
   · have no := returning_not_join here row
     rw [SPt.of_plain here.caller] at no
     exact (no five).elim
@@ -365,6 +366,12 @@ theorem return_opening {R : Reader} {src : SourceProgram}
       return_operation h covered formed so.execution described walks here pass row
     have jump := (stage_operation h here pass stage row (fun _ eq => nomatch eq) read head decl inside).1
     cases jump
+  · obtain ⟨other, _, _, _, _, _, _, call⟩ := transfer
+    have eq := Option.some.inj (call.found.symm.trans here.fn_)
+    subst other
+    obtain ⟨_, _, _, _, _, _, _, _, _, read, head, decl, _⟩ :=
+      return_operation h covered formed so.execution described walks here ⟨q, before, info, after, into⟩ row
+    exact (call.no_operation read head decl).elim
   · obtain ⟨other, stmt, rd, fuel, written, point, x, _, called, _⟩ := opening
     have eq := Option.some.inj (point.found.symm.trans here.fn_)
     subst other
@@ -378,7 +385,7 @@ theorem opening_ends {R : Reader} {src : SourceProgram}
     {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 stmt expr : Tree}
     {st : State (R.setting src)} {inputs : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior) (plain : m.Plain)
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)

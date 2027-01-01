@@ -105,8 +105,9 @@ private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutsi
 private theorem selected_base {r : SRoot} {q : RunBase} (outside : passedRefsOutside u act = true)
     (sel : Joins.UnderBase (rootSel (formationStore u v act r) act r) q) :
     RootOK act r q.root := by
-  rcases sel with under | ⟨es, elems⟩
+  rcases sel with under | ⟨base, es, elems, place, _⟩
   · exact selected_root (v := v) outside under
+  rw [← place]
   cases r with
   | binding | constant => cases elems
   | state => simp only [rootSel] at elems; split at elems <;> cases elems

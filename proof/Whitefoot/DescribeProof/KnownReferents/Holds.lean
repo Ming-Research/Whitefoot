@@ -216,13 +216,12 @@ theorem passedRun_state {st : State σ} (wf : WF st) (g : Good F st) (R : String
 theorem Good.projection {st : State σ} (g : Good F st) (wf : WF st) {x : String} {t : RefTarget}
     (mem : t ∈ st.targetsOf st.nodes.length x) (single : t.capture.isRun = false) :
     t.projection = st.projectionOf t.root :=
-  (targetsVia_all g.projects (fun _ h _ => h) (fun _ => true) st.nodes.length x t mem single).trans
+  (targetsVia_all g.projects (fun _ _ h => h) (fun _ => true) st.nodes.length x t mem single).trans
     (passedRun_state wf g t.root)
 
 theorem Good.projected_act {st : State σ} (g : Good F st) (wf : WF st) (a : Act σ) :
     AllTargets (Projects F) (st.perform a) := by
-  refine (stores_act_of a ?_).clear g.projects
-  intro fresh
+  refine Stores.clear ?_ g.projects
   have here := fun r => (passedRun_state wf g r).symm
   cases a with
   | form name root path ty extent =>
@@ -251,7 +250,7 @@ theorem Good.projected_act {st : State σ} (g : Good F st) (wf : WF st) (a : Act
     obtain ⟨t, mem, made⟩ := List.mem_filterMap.mp hu
     unfold State.partTarget at made
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
-    have old := targetsVia_all g.projects (fun _ h _ => h) (fun _ => true) st.nodes.length ref t mem
+    have old := targetsVia_all g.projects (fun _ _ h => h) (fun _ => true) st.nodes.length ref t mem
     cases cap : t.capture with
     | plain | element => exact fun _ => old (by rw [cap]; rfl)
     | _ => exact fun _ => here t.root
@@ -275,7 +274,7 @@ theorem Good.projected_act {st : State σ} (g : Good F st) (wf : WF st) (a : Act
     unfold State.sliceTarget at made
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp made
     exact nofun
-  | _ => cases fresh
+  | _ => exact stores_other _ id
 
 /-- A binding whose referent the source fixes is no parameter's referent. -/
 theorem Fixes.Sound.formal_none (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {y : String}

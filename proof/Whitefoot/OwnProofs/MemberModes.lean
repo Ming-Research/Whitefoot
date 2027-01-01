@@ -54,7 +54,7 @@ theorem project_atomic (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
   cases h.words[seen.length]? with
   | some p =>
     dsimp only
-    cases p.root <;> cases (Access.mk .read p false false).defined m.store [] <;>
+    cases p.root <;> cases (Access.mk .read p false false []).defined m.store [] <;>
       cases m.store.get? p <;> try rfl
     simp only [projectStep, project_set]
     rfl

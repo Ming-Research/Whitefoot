@@ -289,7 +289,8 @@ theorem offsetIn_index {memo : List (String × Option Held)} {x : String} {n : N
 with the run's own base `b'`. -/
 def SelectedRun (σ : StateSetting) (memo : List (String × Option Held)) (b : Place) (ty : σ.Ty) :
     Capture → RunBase → List Place → Prop
-  | .interval _ lo hi (some ref), b', es => ∃ es' ks l u, contentIn memo ref = some (.range b' es' ks) ∧
+  | .interval _ lo hi (some ref), b', es => ∃ base es' ks, ∃ l u : Int, contentIn memo ref = some (.range base es' ks) ∧
+      b' = base.advance l.toNat ∧
       contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
       es = (es'.drop l.toNat).take (u.toNat - l.toNat)
   | .interval _ lo hi none, _, es => ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
@@ -312,8 +313,8 @@ theorem interval_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.ran
     {b : Place} {b' : RunBase} {ty : σ.Ty} {memo : List (String × Option Held)} {mode : RangeMode} {lo hi : String}
     {es : List Place}
     (hsel : selectorPlaces tc s b ty (contentIn memo) (.interval mode lo hi none) = some (.elems b' es)) :
-    b' = b.run ∧ tc.rangeKind ty ≠ none ∧ ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
-      0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] := by
+    b'.toPlace = b ∧ tc.rangeKind ty ≠ none ∧ ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
+      0 ≤ l ∧ l ≤ u ∧ b' = b.run.advance l.toNat ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] := by
   have laws := hl.run_slots tc ty hcells
   simp only [selectorPlaces] at hsel
   obtain ⟨l, hlo, hsel⟩ := Option.bind_eq_some_iff.1 hsel
@@ -332,13 +333,13 @@ theorem interval_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.ran
     have h3 := beq_iff_eq.1 (of_guard_some hk)
     rw [hn] at h3
     cases h3
-  have hsel' : (descriptor s b).map (fun (_, h, c) => Sel.elems b.run (slotPlaces (tc.subscript ty) b h c
+  have hsel' : (descriptor s b).map (fun (_, h, c) => Sel.elems (b.run.advance z1.toNat) (slotPlaces (tc.subscript ty) b h c
       (offsets z1.toNat z2.toNat))) = some (.elems b' es) := hsel
   rw [hdes] at hsel'
-  have he : Sel.elems b.run (slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat)) = .elems b' es :=
+  have he : Sel.elems (b.run.advance z1.toNat) (slotPlaces (tc.subscript ty) b hd cp (offsets z1.toNat z2.toNat)) = .elems b' es :=
     Option.some.inj hsel'
   cases he
-  exact ⟨rfl, hkind, z1, z2, hz1, hz2, h1, by omega, List.map_congr_left fun j _ =>
+  exact ⟨rfl, hkind, z1, z2, hz1, hz2, h1, by omega, rfl, List.map_congr_left fun j _ =>
     congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
 
 theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
@@ -357,7 +358,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | interval mode lo hi parent =>
     cases parent with
     | none =>
-      obtain ⟨_, hkind, l, u, h1, h2, h3, h4, h5⟩ := interval_run hl hcells hsel
+      obtain ⟨_, hkind, l, u, h1, h2, h3, h4, _, h5⟩ := interval_run hl hcells hsel
       have hres : ∃ l u, contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
           σ.slotsPath ty = [Layout.slots] ∧ es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j] :=
         ⟨l, u, h1, h2, h3, h4, laws.1 (Or.inl hkind) (hval rfl), h5⟩
@@ -386,20 +387,14 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           have he : (Sel.elems b1 es1, es1.length) = (src, n) := Option.some.inj hsrc
           cases he
           have hsel' : (if b1.keyed then none else
-              some (Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)))) = some (.elems b' es) := hsel
+              some (Sel.elems (b1.advance z1.toNat) ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)))) = some (.elems b' es) := hsel
           split at hsel'
           case isTrue => cases hsel'
           have he := Option.some.inj hsel'
           cases he
-          have hres : ∃ es' ks l u, contentIn memo ref = some (.range b' es' ks) ∧
-              contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
-              u ≤ Int.ofNat es'.length ∧ (es1.drop z1.toNat).take (z2.toNat - z1.toNat) =
-                (es'.drop l.toNat).take (u.toNat - l.toNat) :=
-            ⟨es1, ks1, z1, z2, hr, hz1, hz2, h1, by omega, by
-              have h4 : Int.ofNat es1.length = (es1.length : Int) := rfl
-              rw [h4]
-              omega, rfl⟩
-          exact hres
+          refine ⟨b1, es1, ks1, z1, z2, hr, rfl, hz1, hz2, h1, by omega, ?_, rfl⟩
+          show z2 ≤ (es1.length : Int)
+          omega
   | page i =>
     simp only [selectorPlaces] at hsel
     obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
@@ -550,7 +545,7 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
       rw [List.map_map]
       exact List.map_congr_left fun j _ => hslot rfl h3 j
     | some ref =>
-      obtain ⟨es', ks', l, u, hr, hlo, hhi, h1, h2, h3, rfl⟩ := hrun
+      obtain ⟨base, es', ks', l, u, hr, rfl, hlo, hhi, h1, h2, h3, rfl⟩ := hrun
       dsimp only
       rw [hr, hlo, hhi]
       dsimp only
@@ -782,9 +777,9 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
     (h : runPartOf tc s ty mode (contentIn memo) parent lo hi = some g) :
     ∃ b es ks l u, g = .range b es ks ∧ contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧
       0 ≤ l ∧ l ≤ u ∧
-      ((∃ es', contentIn memo parent = some (.range b es' ks) ∧ u ≤ Int.ofNat es'.length ∧
+      ((∃ base es', contentIn memo parent = some (.range base es' ks) ∧ b = base.advance l.toNat ∧ u ≤ Int.ofNat es'.length ∧
           es = (es'.drop l.toNat).take (u.toNat - l.toNat)) ∨
-        (contentIn memo parent = some (.ref b.toPlace ks) ∧
+        (contentIn memo parent = some (.ref b.toPlace ks) ∧ b = b.toPlace.run.advance l.toNat ∧
           es = (offsets l.toNat u.toNat).map fun j => b.toPlace.below [Layout.slots, j])) := by
   unfold runPartOf at h
   obtain ⟨c, hp, h⟩ := Option.bind_eq_some_iff.1 h
@@ -798,7 +793,7 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       · next u hhi =>
         obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨h1, h2, h3⟩ := of_guard_some hg
-        exact ⟨b, _, ks, l, u, (Option.some.inj h).symm, index_of hlo, index_of hhi, h1, h2, Or.inl ⟨es, hp, h3, rfl⟩⟩
+        exact ⟨b.advance l.toNat, _, ks, l, u, (Option.some.inj h).symm, index_of hlo, index_of hhi, h1, h2, Or.inl ⟨b, es, hp, rfl, h3, rfl⟩⟩
       · cases h
     · cases h
   | ref p ks =>
@@ -811,8 +806,8 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       split at hsel
       · next b' es' hpl =>
         cases hsel
-        obtain ⟨rfl, _, l, u, h1, h2, h3, h4, h5⟩ := interval_run hl hcells hpl
-        exact ⟨_, _, ks, l, u, rfl, h1, h2, h3, h4, Or.inr ⟨hp, h5⟩⟩
+        obtain ⟨_, _, l, u, h1, h2, h3, h4, rfl, h5⟩ := interval_run hl hcells hpl
+        exact ⟨_, _, ks, l, u, rfl, h1, h2, h3, h4, Or.inr ⟨hp, rfl, h5⟩⟩
       · cases hsel
     · cases h
 
@@ -836,11 +831,11 @@ theorem sliceAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     rw [ht]
     dsimp only
     rw [hlo, hhi]
-    rcases h3 with ⟨es', hp, h3, h4⟩ | ⟨hp, h4⟩
+    rcases h3 with ⟨base, es', hp, eq, h3, h4⟩ | ⟨hp, eq, h4⟩
     · rw [hp]
-      exact decide_eq_true ⟨rfl, h1, h2, h3, h4⟩
+      exact decide_eq_true ⟨eq, h1, h2, h3, h4⟩
     · rw [hp]
-      exact decide_eq_true ⟨rfl, h1, h2, h4⟩
+      exact decide_eq_true ⟨eq, h1, h2, h4⟩
   · cases h
 
 /-- What the evidence for selected entries says: both references hold one place,

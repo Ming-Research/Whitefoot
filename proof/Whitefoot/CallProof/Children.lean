@@ -166,15 +166,16 @@ theorem kids_back {m m' : Machine P} {src : StepSource} (reach : Reaches c env (
     | nil =>
       by_cases head : x.mode = .run ∧ ∃ g rest, x.frames = g :: rest ∧ g.act = act
       · obtain ⟨mode, g, callers, frames, own⟩ := head
-        obtain ⟨store, events, ctl, m2, more, row, control, eq2⟩ := ReplaySteps.rowNext step here owes mode frames
+        obtain ⟨store, events, ctl, stamp, windows, m2, more, row, control, eq2⟩ :=
+          ReplaySteps.rowNextWith step here owes mode frames
         have strands : m'.strands = m2.strands := by
           rw [eq2]
           rfl
         by_cases start : ∃ entry args dest next walk, ctl = .start entry args dest next walk
         · obtain ⟨entry, args, dest, next, walk, rfl⟩ := start
           obtain ⟨S, e, named, single, to, _⟩ := Strands.start_strands control
-          rw [ReplaySteps.rowMachine_strands] at e
-          rw [ReplaySteps.rowMachine_counts] at named
+          rw [ReplaySteps.stamped_strands] at e
+          rw [ReplaySteps.stamped_counts] at named
           have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
           have absent : ∀ z ∈ m.strands, z.id ≠ S.id := by
             intro z mem same
@@ -228,9 +229,9 @@ theorem kids_back {m m' : Machine P} {src : StepSource} (reach : Reaches c env (
               exact absurd kid List.not_mem_nil
         · have there := there
           rw [strands] at there
-          rcases control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1 }) frames mode
+          rcases control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1, windows }) frames mode
               ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control y there with there | ⟨moved, _⟩ | ⟨born, _⟩
-          · rw [ReplaySteps.rowMachine_strands] at there
+          · rw [ReplaySteps.stamped_strands] at there
             exact absurd held (old y there)
           · rcases row_kids moved held with held | start'
             · rw [← frames] at held

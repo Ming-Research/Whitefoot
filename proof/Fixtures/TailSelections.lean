@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.PassedValid
 import Fixtures.OwnershipCounterexamples
 
 /-!
@@ -122,5 +123,41 @@ def staleArg (k : ArgKind) (x y : String) : Lowered :=
   (argsMatchAt (staleArg .one "q" "a") (1, 4)) (some false)
 #eval expectEq "a stale argument does not realize its node"
   (firstUnrealized (staleArg .plain "q" "a")) (some "function 1 node 4: what it leaves")
+
+/-- Only the holder can leave scope without invalidating the selection.
+An empty range still depends on its base and a keyed selection on its key. -/
+private def selectionChecks : Bool :=
+  let holder := Root.binding ([], 1) (entryName "p")
+  let target := Place.binding ([], 0) "x"
+  let key := Place.binding ([], 0) "key"
+  let obj : ObjId := ([], 0)
+  let state : Place := ⟨.state obj, []⟩
+  let kept := fun ts base kind =>
+    CallWrites.selectionSurvives holder ts base ⟨[], kind, [], false⟩
+  kept [target] ⟨none, []⟩ (.scopeEnd [holder]) &&
+  !kept [target] ⟨none, []⟩ (.scopeEnd [target.root]) &&
+  !kept [target] ⟨none, []⟩ (.access { kind := .consume, place := target }) &&
+  kept [target] ⟨none, []⟩ (.access { kind := .write, place := target }) &&
+  !kept [target] ⟨none, [key]⟩ (.access { kind := .write, place := key }) &&
+  !kept [] ⟨some target.run, []⟩ (.access { kind := .write, place := target }) &&
+  !kept [state] ⟨none, []⟩ (.atomicEnd obj) &&
+  CallWrites.selectionSurvives holder [state] ⟨none, []⟩ ⟨[1], .atomicEnd obj, [1], false⟩
+
+#guard selectionChecks
+#print axioms Kernel.CallWrites.ReadyArgs.selection
+
+/-- A valid entry alone cannot justify a read if a later event consumes
+the selection. The alleged witness must account for that exact suffix. -/
+example (entry : History) (r : Root) (ts : List Place) (base : RefSupport)
+    (e : Event) (lost : CallWrites.selectionSurvives r ts base e = false) :
+    ¬ CallWrites.ContractSelection entry (entry ++ [e].toArray) r ts base := by
+  intro read
+  obtain ⟨events, trace, safe⟩ := read.kept
+  have same := congrArg Array.toList trace
+  rw [Array.toList_append, Array.toList_append, List.toList_toArray, List.toList_toArray] at same
+  have eq : [e] = events := List.append_cancel_left same
+  have ok := safe e (by rw [← eq]; exact List.mem_cons_self)
+  rw [lost] at ok
+  cases ok
 
 end OwnTail

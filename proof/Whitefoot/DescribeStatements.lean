@@ -13,4 +13,3 @@ public import Whitefoot.DescribeStatements.Entries
 public import Whitefoot.DescribeStatements.Headers
 public import Whitefoot.DescribeStatements.Sites
 public import Whitefoot.DescribeStatements.StartedCalls
-public import Whitefoot.DescribeStatements.Composition

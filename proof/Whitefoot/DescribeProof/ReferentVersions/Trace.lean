@@ -184,6 +184,15 @@ def PassedEntry {σ : StateSetting} (known : List (String × FormalReads)) (used
   ∃ ms a prior b out initial, ⟨ms, e, a, prior⟩ ∈ L ∧ ActsTaken σ est eacts a b prior out ∧ out initial ∧
     CoversUnder σ (est.applyAll eacts) b initial ∧ KeepsInputs (est.applyAll eacts) initial u ∧ Back known used b mid
 
+/-- The arrival that entered the loop, among those the run passed, with the
+contents of the parameters' versions there. The valuation `u` of the later
+arrival still has the values the entering edge gave. -/
+def EnteredWith {σ : StateSetting} (row : List RowEntry) (alive : String → Prop) (known : List (String × FormalReads))
+    (used : String → Prop) (L : List (Passage σ)) (e : SPt) (est : State σ) (eacts : List (Act σ)) (mid : ArrivalAt σ)
+    (u : SValuation) : Prop :=
+  ∃ ms a prior b out initial, ⟨ms, e, a, prior⟩ ∈ L ∧ ActsTaken σ est eacts a b prior out ∧ out initial ∧
+    Back known used b mid ∧ HeaderStart row alive (est.applyAll eacts) u b initial
+
 /-- The local cases of the induction, at the points of the one function `fn`
 the activation runs. The header takes the values after the incoming acts. A
 return only needs the values before reading measures. -/
@@ -206,18 +215,19 @@ structure TraceCases (R : Reader) (src : SourceProgram) (s : StrandId) (id : Act
       CoversUnder (R.setting src) (st.applyAll acts) mid u → PassedEntry known used L e est eacts mid u) ∧
     ∀ alive, Lasting known used alive mid → ValuesUnder row alive (st.applyAll acts) mid out →
       ∀ u, out u → CoversUnder (R.setting src) (st.applyAll acts) mid u →
+        ((p, acts) ∈ SymCode.nextInputs (R.symbolic src) q → EnteredWith row alive known used L e est eacts mid u) →
         HeaderCuts row alive (est.applyAll eacts) (st.applyAll acts) h
           (nextStates (R.symbolic src) (R.derives src) q) mid u
   returned : ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn → ∀ q a1 args a2,
     R.CallEnded src s id ms p q a a1 args a2 →
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+    ∀ params result view, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
       ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
     ResultEntry (R.setting src) info result →
-    PostconditionsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
-    InvariantsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+    PostconditionsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store view) →
+    InvariantsAtReturn (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store view) →
     ∀ b after, ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll pre) info) post a2 b
       (FromCall (st.applyAll pre) info a1 a2 result.held args) after → (∃ v, after v) →
     (ActsSupport row id st pre a prior ∧
@@ -299,20 +309,27 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
     intro e eacts h est into enter edge
     obtain ⟨entered, facts⟩ := cases_.header _ _ _ _ _ sub earlier before st state acts mid out taken q e eacts h est
       into enter edge
-    refine header_at_transfer laws formedCode states dest into state enter edge acted
-      ⟨fun _ u hu cover => ?_, facts alive lastsMid acted⟩
-    rcases edge with eq | next
-    · cases eq
-      cases enter.symm.trans state
-      exact ⟨mid, u, cover, fun _ _ => rfl, acted u hu cover⟩
-    · obtain ⟨ms', a', prior', b', out', initial, passed, taken', given', cover', keeps, since⟩ :=
+    have passed : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q → ∀ u, out u →
+        CoversUnder (R.setting src) (st.applyAll acts) mid u →
+        EnteredWith row alive known used L e est eacts mid u := by
+      intro next u hu cover
+      obtain ⟨ms', a', prior', b', out', initial, passed, taken', given', cover', keeps, since⟩ :=
         entered next u hu cover
       have F := all _ passed
       have lastsEntry := lastsMid.back since
       obtain ⟨formed', support', back'⟩ := cases_.acts _ _ _ _ F.within F.traced F.name est enter eacts b' out' taken'
         ⟨_, given'⟩ q _ _ (.headerEnter h into)
-      exact ⟨b', initial, cover', keeps, support'.apply laws (states _ _ enter) formed' taken'
-        (F.values alive (lastsEntry.back back') est enter) initial given' cover'⟩
+      exact ⟨ms', a', prior', b', out', initial, passed, taken', given', since, cover', keeps,
+        support'.apply laws (states _ _ enter) formed' taken'
+          (F.values alive (lastsEntry.back back') est enter) initial given' cover'⟩
+    refine header_at_transfer laws formedCode states dest into state enter edge acted
+      ⟨fun _ u hu cover => ?_, fun u hu cover => facts alive lastsMid acted u hu cover fun next => passed next u hu cover⟩
+    rcases edge with eq | next
+    · cases eq
+      cases enter.symm.trans state
+      exact ⟨mid, u, cover, fun _ _ => rfl, acted u hu cover⟩
+    · obtain ⟨_, _, _, b', _, initial, _, _, _, _, begun⟩ := passed next u hu cover
+      exact ⟨b', initial, begun⟩
   | returned L ms p q a b prior after a1 args a2 earlier back ended ih =>
     intro witnesses sub name x mem
     have before := (ReferencesSelect.return_fn reads back).trans name
@@ -327,7 +344,7 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
     obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts formedCode state
     subst eq
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret entry posts invs rest =>
       rw [into] at made formed
       simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
       simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -336,7 +353,7 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
       have called := ((transfersExtend _ (R.derives src) laws).2.2.2.2.1 _ info grown formed.1.2).2
       have wf := acts_wellFormed laws called formed.2
       obtain ⟨⟨first, continuation⟩, since, call⟩ := cases_.returned _ _ _ _ sub trace before _ _ _ _ ended pre post info
-        st into at_ taken params result ret entry posts invs _ _ rest ⟨w, given⟩
+        st into at_ taken params result view ret entry posts invs _ _ rest ⟨w, given⟩
       have argsHeld := first.apply laws (states _ _ at_) formed.1.1 taken
         ((all _ earlier.newest).values alive (lasts.back since) st at_)
       have values := continuation.apply laws called formed.2 rest (call alive lasts argsHeld)

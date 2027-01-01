@@ -22,7 +22,7 @@ open KnownReferents HeldReferences
 
 variable {R : Reader} {src : SourceProgram} {G : SourceFn → KnownReferents.Fixes}
 
-theorem Paths.runKeeps (D : Paths R src G) (covered : StepStaysCovered)
+theorem Paths.runKeeps (D : Paths R src G) (covered : RunsCovered)
     (sound : DerivesSound (R.setting src) (R.derives src))
     (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) :
     RunKeeps R src s act ms (ByFunction R src G) where

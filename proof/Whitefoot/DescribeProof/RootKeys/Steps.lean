@@ -206,7 +206,7 @@ theorem returned (before : Here R src G p a prior)
   obtain ⟨_, _, formedIn⟩ := FormsProof.formed_into formed state
   subst eq
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken _ _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken _ _ _ _ rest =>
     rw [into] at made formedIn I
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -220,14 +220,13 @@ theorem returned (before : Here R src G p a prior)
 
 /-- An admitted valuation covering the earlier arrival also covers the
 settled one. Agreement there lets us use any other covering valuation. -/
-theorem settled (covered : StepStaysCovered) (sound : DerivesSound (R.setting src) (R.derives src))
+theorem settled (covered : RunsCovered) (sound : DerivesSound (R.setting src) (R.derives src))
     (before : Here R src G p a prior) (run : R.Run src p a prior)
     (keeps : Settles (R.symbolic src) (R.derives src) p prior a b) (took : b.took = a.took) :
     Here R src G p b prior := by
   intro T state f hf fn w _ after
   obtain ⟨wf, g⟩ := D.at_point state hf fn
-  obtain ⟨s, v, hs, admit, cover, carried⟩ := covered _ _ _ _ _ _ D.laws sound D.accepts.headers
-    (acceptedCodeFormed R src D.accepts D.reads) run
+  obtain ⟨s, v, hs, admit, cover, carried⟩ := covered R src D.accepts D.reads D.laws sound _ _ _ run
   rw [state] at hs
   cases hs
   have now := (untouchedKeepsCovered _ T a b v D.laws wf.wellFormed cover carried keeps.1 keeps.2.1 took

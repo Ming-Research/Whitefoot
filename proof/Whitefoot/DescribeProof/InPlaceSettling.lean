@@ -87,7 +87,7 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     {x : String} {expr : Tree} {scope : List (String × String)} {n : Nat}
     {dc : DeclaredCall (R.setting src)} {ts : List String} {u : Store} {own : List RowEvent} {r value : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -129,12 +129,15 @@ theorem second_success_returns {pi : PosInfo} {rd : ActReads (R.setting src)} {f
     rcases List.mem_append.1 member with mem | mem
     · obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem
       rw [← eq]
+      exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩
     · simp only [failureEdges] at mem
       split at mem
       · obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
         rw [← eq]
+        exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩
       · obtain ⟨⟨⟨pos, ph⟩, pass⟩, _, eq⟩ := List.mem_map.mp mem
-        rw [← eq])
+        rw [← eq]
+        exact ⟨rfl, fun none_ => absurd none_ (Option.some_ne_none _)⟩)
   rcases settled_continues (pt := opening g.point) h.reads.places.releases here.named rfl
       here.reach_plain (continuing_control (h.lands free so.execution) so.execution ready arrives row).1 ran with
     ⟨payload, ok, ⟨q, found⟩, write⟩ | ⟨_, _, failed, _⟩
@@ -281,7 +284,7 @@ theorem second_propagation_source {x cond : Tree} {dc : DeclaredCall (R.setting 
 theorem second_propagation {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -324,7 +327,7 @@ held-operand row. -/
 theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

@@ -136,7 +136,8 @@ theorem goes_way (laws : StateLaws (R.setting src))
 /-- A run of an accepted program stands at a point that has a state: the code
 goes on to no other. -/
 theorem run_stated (accepts : R.Accepts src) (reads : R.Reads src) {p : SPt} {a : ArrivalAt (R.setting src)}
-    {inputs : SValuation → Prop} (run : SymRun (R.setting src) (R.symbolic src) (R.derives src) p a inputs) :
+    {good : SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop} {inputs : SValuation → Prop}
+    (run : SymRun (R.setting src) (R.symbolic src) (R.derives src) good p a inputs) :
     ∃ st, R.stateAt src p = some st := by
   have cases_ := stated_or_stays accepts reads
   induction run
@@ -148,11 +149,14 @@ theorem run_stated (accepts : R.Accepts src) (reads : R.Reads src) {p : SPt} {a 
       exact ⟨_, at_⟩
   case entry into _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
   case join into _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
-  case headerEnter into _ _ _ _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
-  case headerNext into _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  case headerEnter into _ _ _ _ _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
+  case headerNext into _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
     exact (cases_ _).elim id fun h => by rw [h] at into; cases into
-  case continuation into _ _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
-  case invariant into _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
+  case continuation back _ =>
+    cases back with
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ into =>
+      exact (cases_ _).elim id fun h => by rw [h] at into; cases into
+  case invariant into _ _ _ _ _ _ _ _ => exact (cases_ _).elim id fun h => by rw [h] at into; cases into
 
 /-! ## The edge the record takes -/
 

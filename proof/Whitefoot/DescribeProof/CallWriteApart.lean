@@ -257,25 +257,60 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
       exact formal_spared_call K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty writable ne
         source
 
+/-- The prefix up to argument evaluation suffices even when the frame
+will be replaced and never receive another arrival. -/
+theorem facts_at_arguments {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)} {q : SPt}
+    (h : DescribePremises w permits src env entryStart received)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received made earlier)
+    (ready : Ready made s g)
+    (atArgs : ArgumentsAt R src made earlier s g q before info after st inputs a1 args) :
+    EntryRecords.OutsideRefs (R.reading src made earlier s g).entry g.readAct ∧
+      OnEdge R src made earlier s g [] (st.applyAll before) a1 args ∧
+      ∃ i j body fn b n o rt, RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt := by
+  have runs := h.runsAt free (newest_reached so.execution)
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free so.inOrder) ready
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env entryStart received h free made earlier so s g ready
+    i j node.node body fn b n o node.code node.view
+  exact ⟨EntryRecords.reading_outside runs.toLandsAt so.execution ready,
+    ⟨st, R.reading src made earlier s g, before, [], inputs,
+      by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
+      .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩,
+    i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts,
+      runsKnown covered formed h.static, node, reaches⟩
+
+theorem apart_at_arguments {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)} {q : SPt}
+    (h : DescribePremises w permits src env entryStart received)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : RunsCovered)
+    (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received made earlier)
+    (ready : Ready made s g)
+    (atArgs : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (hv : args v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
+    ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      attributedWrite (st.applyAll before) a1 z.1 z.2 = true ∧
+      PlaceApart (st.applyAll before) a1 z.1 z.2 (atCall := true) := by
+  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ :=
+    facts_at_arguments h frames reach covered formed free so ready atArgs
+  intro z hz
+  exact call_apart K outside atArgs.into atArgs.state on (fun r => .inl (congrFun atArgs.place r)) hv cover hz
+
 /-- The call is made in a machine preceding this arrival. Its arguments
 are evaluated on the edge from the calling frame's point. -/
 theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
   intro frames reach covered formed _ _ _ _ _ _ R w permits src env start received h free m prior so
     s f _ _ made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover z hz
-  have soMade := soFar_before so row.before
-  have runs := h.runsAt free (newest_reached soMade.execution)
-  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered soMade
-  have outside := EntryRecords.reading_outside runs.toLandsAt noTail soMade.execution row.ready
-  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready
-  obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free made earlier soMade s g row.ready
-    i j node.node body fn b n o node.code node.view
-  have K : RowFacts R w permits src env start received made earlier s g i j body fn b n o rt :=
-    ⟨runs, (h.tries free).attempts, runsKnown covered formed h.static, node, reaches⟩
-  have on : OnEdge R src made earlier s g [] (st.applyAll before) a1 args :=
-    ⟨st, R.reading src made earlier s g, before, [], inputs,
-      by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
-      .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩
-  exact call_apart K outside atArgs.into atArgs.state on (fun r => .inl (congrFun atArgs.place r)) hv cover hz
+  exact apart_at_arguments h frames reach covered formed free (soFar_before so row.before)
+    row.ready atArgs hv cover z hz
 
 /-- Combine the two conclusions only after specializing to the same call,
 arrival and valuation. -/

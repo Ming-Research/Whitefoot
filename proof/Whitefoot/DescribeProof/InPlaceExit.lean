@@ -98,7 +98,7 @@ can therefore be read directly, without the later machine required by
 ReturnReadsOf. The current row is last in the history through itself. -/
 theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)
@@ -219,7 +219,7 @@ witness of PassesCall is used only for the arguments. The chosen edge
 will supply its own continuation to operation_goes_on. -/
 theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (expressions : EveryDescribed ExpressionsTake)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -241,11 +241,11 @@ theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
   have landed := pr.lands free so.execution
   obtain ⟨five, evaluates, _⟩ := row_in_place landed covered so ready arrives row noJoin call
   obtain ⟨q, before, info, after, into⟩ := call
-  obtain ⟨_, _, _, _, _, take⟩ := ListCalls.call_inputs pr free covered formed expressions so row
+  obtain ⟨_, _, _, _, _, take⟩ := ListCalls.call_inputs pr free covered expressions so row
   obtain ⟨_, _, at_, given⟩ := take q before info after into evaluates
   have noEnd := ListCalls.not_ended pr free so.execution ready arrives row
   obtain ⟨_, _, _, op, _, _, _, _, _, _, held, post⟩ :=
-    returned landed covered so row noCall noJoin noHost noEnd at_ given
+    returned landed covered so ready arrives row noCall noJoin noHost noEnd at_ given
   apply operation_read h op
   obtain ⟨d, decl, _, _, ty⟩ := (continuation_given pr.accepts pr.reads into five).1.contract
   obtain ⟨value, isValue, typed⟩ := post.typed.2.2
@@ -256,7 +256,7 @@ theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
 In particular a propagation can use this value to determine its tag. -/
 theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)
@@ -280,7 +280,7 @@ including every element of a range. The history is the actual row's. -/
 theorem failure_end_reads {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
     (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) {last : ArrivalAt (R.setting src)} {store : Store}
     {events : List RowEvent} {tmp : String} {r : Owned}
@@ -290,8 +290,7 @@ theorem failure_end_reads {w : Witness R} {permits : HostPermits} {env : Env}
     (history : last.history = R.history src (m.emit s (events.map RowEvent.toEvKind)).trace) :
     R.EndReads src f.act f.point.fn last (R.reading src m prior s f) (m.afterRow s store events) := by
   have lands := pr.lands free so.execution
-  have outside := EntryRecords.reading_outside lands (EntryRows.noTransfer_before lands covered so)
-    so.execution ready
+  have outside := EntryRecords.reading_outside lands so.execution ready
   refine ⟨entry, fun q sig into _ x param => ⟨congrFun places x, ?_⟩⟩
   intro p held loc got refers
   obtain ⟨g, mem, _, declared⟩ := ClauseReads.entry_declared pr.reads into
@@ -363,8 +362,8 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
   · refine ⟨strand, store, events, h.ready, h.at_, row, rfl, inputs, e.callPoint, e.acts, c.info,
       st, a1, args, targs, own, r, h.walked.traced, into, h.state, taken, op, op.first h.at_ row, ?_,
       c.after, state, step, atCall, suffix⟩
-    refine .mk _ _ _ [] _ _ _ _ _ _ _ _ _ params result into h.state taken returned
-      given.typed given.posts given.invariants ?_
+    refine .mk _ _ _ [] _ _ _ _ _ _ _ _ _ params result a2.history into h.state taken returned
+      given.typed given.posts given.invariants ?_ fun _ _ => rfl
     rw [held]
     exact .nil _ _ _
   · intro final atExit v holds covers
@@ -484,7 +483,7 @@ theorem exit_spent_history {w : Witness R} {permits : HostPermits} {env : Env}
 Their reference exclusions are checked against the actual row events. -/
 theorem single_ends_with_leaves {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)
@@ -542,7 +541,7 @@ continuation preserves the result node, and the last arrival reads the
 same entry and parameter places as the row that called the operation. -/
 theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)

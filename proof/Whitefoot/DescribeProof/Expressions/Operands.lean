@@ -66,7 +66,7 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
   storeCounts : StoreCounts m.store
-  covered : StepStaysCovered
+  covered : RunsCovered
   formed : AcceptedCodeFormed
   typed : SourceRootsTyped
   others : OthersAndAtomic

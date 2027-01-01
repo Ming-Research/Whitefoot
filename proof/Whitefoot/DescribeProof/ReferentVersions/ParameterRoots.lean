@@ -316,6 +316,18 @@ theorem parameter_roots (accepts : R.Accepts src) (reads : R.Reads src) (laws : 
   obtain ⟨wf, known⟩ := known_state accepts reads laws state hf name
   exact params_there accepts reads hf wf known (states_params accepts reads laws state f hf name)
 
+/-- Each referent a state at a point observes has a version there. -/
+theorem state_versions (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    {p : SPt} {st : State (R.setting src)} (state : R.stateAt src p = some st) {r : String} {d : FormalReads}
+    (formal : st.formal? r = some d) : (st.rootVer r).isSome = true := by
+  obtain ⟨i, mem⟩ := Formed.stated_entry reads state
+  rw [Formed.symbolic_table] at mem
+  obtain ⟨f, hf, mem⟩ := List.mem_flatMap.1 mem
+  have name : p.fn = f.name := Formed.part_named R src reads hf _ mem
+  obtain ⟨wf, known⟩ := known_state accepts reads laws state hf name
+  rw [KnownReferents.formal_known wf, known] at formal
+  exact states_params accepts reads laws state f hf name (r, d) (StateProof.mem_of_lookup _ formal) _ (.inl rfl)
+
 /-- The state each list of acts starts in has the parameters' roots, the one
 after a call too. -/
 theorem start_params (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))

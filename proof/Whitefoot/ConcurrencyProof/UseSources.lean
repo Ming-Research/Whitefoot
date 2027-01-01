@@ -68,8 +68,9 @@ theorem wordWhole (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
   · rw [kind] at from_
     cases from_ with
     | idle h _ _ => exact absurd h used
-    | @row _ _ _ _ _ _ a _ ran split _ =>
-      have tame := ChildEvents.execRow_tame _ ran.row (by simp [RowEvent.accesses]) a (by rw [split]; simp)
+    | @row _ _ _ _ _ _ a _ deferred ran split _ =>
+      have tame := ChildEvents.execRow_tame _ ran.row (by simp [RowEvent.accesses])
+        { a with deferred } (by rw [split]; simp)
       rcases (tame o).2 root with h | h
       · exact absurd h no
       · rw [plain] at h

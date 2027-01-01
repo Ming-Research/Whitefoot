@@ -1039,15 +1039,22 @@ theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.
   simp only [rowStep, h.store]
   split
   · exact goes_stop
-  · split
+  · rename_i f fs _
+    split
     · exact goes_stop
     · rename_i t evs ctl _
-      have count : ∀ z, (((({ a with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+      have same_ : rowStamp c b t st f fs ctl = rowStamp c a t st f fs ctl := by
+        obtain rfl := h
+        rfl
+      rw [same_]
+      have count : ∀ z, (((({ a with store := t } : Machine P).emit st.id
+          ((rowStamp c a t st f fs ctl).kinds evs)).noteClaims
           (RowEvent.accesses evs)).outstanding z) = a.outstanding z := fun z => by
         rw [outstanding_claims, HandleCount.outstanding_emit]
         exact outstanding_same rfl z
-      refine (((h.withStore t).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)).control
-        (fine.same count) (fun z => (count z).trans (same z)) (fun o => ?_) env st _ _ ctl _ (noAccesses _)
+      refine (((h.withStore t).emit st.id ((rowStamp c a t st f fs ctl).kinds evs)).claims
+        (RowEvent.accesses evs)).control (fine.same count) (fun z => (count z).trans (same z)) (fun o => ?_) env
+        (windowStrand st fs ctl (windowBoundary c a.store t st f fs ctl)) _ _ ctl _ (noAccesses _)
       rw [Strands.noteClaims_counts, emit_counts]
       exact fresh o
 

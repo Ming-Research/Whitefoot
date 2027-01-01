@@ -102,10 +102,11 @@ private def slice (p : Place) (i j : Nat) : Option Held := do
   let .ok s _ _ := execRow {} row { acts := [([], 0)] } [] | none
   s.root? (.binding ([], 0) "part")
 
+#guard slice (outer "x") 0 0 != slice (outer "x") 2 2
 #guard [0, 1, 2].all fun i =>
-  slice (outer "x") i i == some (.range (outer "x").run [] [outer "keys"])
-#guard slice (outer "y") 1 1 == some (.range (outer "y").run [] [outer "keys"])
-#guard slice (outer "x") 1 2 == some (.range (outer "x").run [(outer "x").below [Layout.slots, 1]] [outer "keys"]) &&
+  slice (outer "x") i i == some (.range ((outer "x").run.advance i) [] [outer "keys"])
+#guard slice (outer "y") 1 1 == some (.range ((outer "y").run.advance 1) [] [outer "keys"])
+#guard slice (outer "x") 1 2 == some (.range ((outer "x").run.advance 1) [(outer "x").below [Layout.slots, 1]] [outer "keys"]) &&
   (slice (outer "x") 2 3).isNone
 
 /-- Removing a field need not erase its address. Contrast the last step
@@ -195,7 +196,7 @@ private def emptyRuns : Option Bool := do
   let base := outer (binderName "v" [0])
   return ms.any fun machine =>
     let get := lookup machine.store ([], 0)
-    get "left" == some (.range base.run []) && get "right" == get "left" &&
+    get "left" == some (.range base.run []) && get "right" == some (.range (base.run.advance 2) []) &&
       get "x" == some (num 0) && get "y" == get "x"
 
 #guard emptyRuns == some true

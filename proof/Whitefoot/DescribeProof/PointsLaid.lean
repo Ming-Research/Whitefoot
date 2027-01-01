@@ -70,7 +70,7 @@ theorem enters_source (h : DescribePremises w permits src env entryStart receive
     (row : RanRow (R.started src entryStart received) m s st f callers store events ctl)
     {entry : SourcePt} {args : List (String × Held)} (enters : EntryRows.Entering ctl entry args) :
     R.InSource src f.point := by
-  rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;>
+  rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
     exact row_source h free reach row id (by intro _ eq; cases eq)
 
 end Kernel.DescribeProof

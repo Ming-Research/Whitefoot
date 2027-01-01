@@ -60,7 +60,7 @@ private theorem sharing_begin (H : Here R src m prior s f strand fn s0 st0 input
   simp [Strand.goesOn, mode] at on
 
 /-- All ordinary rows, including operation failures while finding a handle. -/
-theorem sharing_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem sharing_row (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (others : OthersKeep R src env m prior)

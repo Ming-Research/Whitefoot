@@ -78,15 +78,18 @@ theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
   have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
   rw [hreach] at hu
   simp only [hfr, res] at hu
+  rw [← Machine.afterStampedRow_eq m st.id store evs] at hu
   simp only [applyControl] at hu
+  have kept : ∀ stamp, (m.afterStampedRow st.id store evs stamp).strand? t = m.strand? t := fun stamp => by
+    unfold Machine.strand?
+    rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
   split at hu
   · cases hu
     split
-    · exact (commit_strand? _ _ _).trans
-        ((strand?_set_of_id (by exact hid) hne).trans (afterRow_strand? m st.id store evs t))
+    · exact (commit_strand? _ _ _).trans ((strand?_set_of_id (by exact hid) hne).trans (kept _))
     · exact (commit_strand? _ _ _).trans
         ((strand?_set_of_id (by exact hid) hne).trans
-          ((emit_strand? _ _ _ _).trans (afterRow_strand? m st.id store evs t)))
+          ((emit_strand? _ _ _ _).trans (kept _)))
   · cases hu
 
 /-! ## The events a step adds -/
@@ -96,7 +99,8 @@ theorem evApart_of_rowApart {Z : Root → Prop} {e : Event} {ev : RowEvent} (hr 
   cases ev with
   | access a v =>
     simp only [RowEvent.toEvKind] at hk
-    refine ⟨?_, ?_, ?_, fun o h => by rw [hk] at h; cases h⟩
+    refine ⟨?_, ?_, ?_, fun o h => (by rw [hk] at h; cases h),
+      fun w h => (by rw [hk] at h; cases h)⟩
     · intro q ts b h
       rw [hk] at h
       cases h
@@ -109,7 +113,8 @@ theorem evApart_of_rowApart {Z : Root → Prop} {e : Event} {ev : RowEvent} (hr 
       cases h
   | refBind r ts b =>
     simp only [RowEvent.toEvKind] at hk
-    refine ⟨?_, ?_, ?_, fun o h => by rw [hk] at h; cases h⟩
+    refine ⟨?_, ?_, ?_, fun o h => (by rw [hk] at h; cases h),
+      fun w h => (by rw [hk] at h; cases h)⟩
     · intro q ts' b' h
       rw [hk] at h
       cases h
@@ -123,7 +128,8 @@ theorem evApart_of_rowApart {Z : Root → Prop} {e : Event} {ev : RowEvent} (hr 
 
 theorem evApart_scopeEnd {Z : Root → Prop} {e : Event} {es : List Root} (hk : e.kind = .scopeEnd es)
     (hz : ∀ x ∈ es, ¬ Z x) : EvApart Z e := by
-  refine ⟨?_, ?_, ?_, fun o h => by rw [hk] at h; cases h⟩
+  refine ⟨?_, ?_, ?_, fun o h => (by rw [hk] at h; cases h),
+      fun w h => (by rw [hk] at h; cases h)⟩
   · intro q ts b h
     rw [hk] at h
     cases h

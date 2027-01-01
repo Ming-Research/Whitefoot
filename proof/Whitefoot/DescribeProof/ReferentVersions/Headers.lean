@@ -99,7 +99,7 @@ theorem ValueAt.assembled (laws : StateLaws σ)
   have full := filled_there there
   rw [actual] at full
   refine ⟨fun tracked => plan.rebuild laws (before.base tracked) ?_ ?_ there
-      (fun e mem cat param => (agree e mem cat param).values), fun _ => rfl,
+      (fun e mem cat param => (agree e mem cat param).values), fun _ => rfl, fun _ => rfl,
     fun tracked => (before.filled tracked).mixed full mix, agree⟩
   · intro p off
     rcases unchanged_node laid closed p (fun h => off p h (List.prefix_refl _)) with eq | shape
@@ -121,7 +121,8 @@ theorem ValueAt.header (laws : StateLaws σ)
     (change : DiffersAt N R w y) (laid : DiffersAt N R w m)
     (takes : TakesAt N m x) (room : Roomy R m x) (mix : Mix w x m)
     (reach : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      ∀ cut z, CutPath e h cut z → StateProof.Reaches m cut ∧ StateProof.Reaches x cut)
+      ∀ cut z, CutPath e h cut z →
+        StateProof.Reaches m cut ∧ StateProof.Reaches x cut)
     (plan : CallCuts σ row d ty h (HeaderChange N R w m) w t cuts) :
     ValueAt σ row alive t root d ty h (some m) := by
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →

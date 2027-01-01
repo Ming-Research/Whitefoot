@@ -112,10 +112,11 @@ private theorem strand (accepts : sourceRejections b.code.base.params b.code.bas
         · cases h
         · rename_i t evs ctl row
           have values := saves (b := b) accepts texts once good (here.straight st mem) row
+          obtain ⟨_, _, h⟩ := Machine.stamped h
           have left := control (code := b.code) h rfl fr rfl tail (by
-            rw [Machine.noteClaims_store, Machine.emit_store]
+            rw [ReplaySteps.stamped_store]
             exact values) none_
-          rw [Machine.noteClaims_strands, Machine.emit_strands] at left
+          rw [ReplaySteps.stamped_strands] at left
           exact left
     | joining ids cells next =>
       rw [hm] at h mode

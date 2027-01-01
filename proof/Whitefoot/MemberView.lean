@@ -29,13 +29,21 @@ the variable the source declares is. Every event keeps its position.
 
 namespace Kernel
 
+def WindowExtent.renamed (g : Root → Root) (w : WindowExtent) : WindowExtent :=
+  { w with base := w.base.renamed g }
+
+def WindowBoundary.renamed (g : Root → Root) (b : WindowBoundary) : WindowBoundary :=
+  { b with holders := b.holders.map g, operands := b.operands.map (Place.renamed g),
+           changes := b.changes.map (WindowExtent.renamed g) }
+
 /-- A copied reference may keep its binding name while its targets and
 support change names with the other places in the event. -/
 def EvKind.renameRoots (g binding : Root → Root) : EvKind → EvKind
   | .access a => .access (a.renamed g)
+  | .window b => .window (b.renamed g)
   | .refBind r ts b =>
     .refBind (binding r) (ts.map (Place.renamed g))
-      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
+      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.start⟩, b.selectors.map (Place.renamed g)⟩
   | .scopeEnd rs => .scopeEnd (rs.map g)
   | .hostNow fn args call outcome writes accesses =>
     .hostNow fn args call (outcome.renamed g) (writes.map (Held.renamed g)) (accesses.map (Access.renamed g))

@@ -232,10 +232,11 @@ theorem cell_under {u : Sel} (enc : Encloses (some u) x.places x.base?) {w : Pla
   | elems b es =>
     rcases ov_cell_elems.mp hw with hw | ⟨map, n, rfl⟩
     · exact enc.1 w hw
-    · rcases enc.2 b rfl with ⟨a, ha, cov⟩ | ⟨es', eq⟩
+    · rcases enc.2 b rfl with ⟨a, ha, cov⟩ | ⟨z, es', eq, hp, hk⟩
       · exact ⟨a, ha, ov_covers_trans cov (ov_covers_below b.toPlace _)⟩
       · cases eq
-        exact ⟨_, ov_cell_elems.mpr (.inr ⟨map, n, rfl⟩), ov_covers_refl _⟩
+        rw [← hp]
+        exact ⟨_, ov_cell_elems.mpr (.inr ⟨hk.trans map, n, rfl⟩), ov_covers_refl _⟩
 
 theorem clears_under {u : Sel} (h : u.clears y) (enc : Encloses (some u) x.places x.base?) :
     x.clears y := by
@@ -259,10 +260,10 @@ theorem clears_below (hy : SibsO (some y)) (hx : SibsO (some x)) (hz : SibsO (so
   cases y with
   | one q => exact under (enc.1 q List.mem_cons_self)
   | elems b es =>
-    rcases enc.2 b rfl with h | ⟨_, e⟩
+    rcases enc.2 b rfl with h | ⟨_, _, e, hp, _⟩
     · exact under h
     · cases e
-      exact Nat.le_refl _
+      simp only [Sel.storage, hp, Nat.le_refl]
 
 /-- Two walks from one selection, the first ending above the second. -/
 theorem clears_of_ends {s t : List (StepR Ty)} {u : Sel} (hwf : rangesWellFormed now = true)

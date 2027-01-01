@@ -233,7 +233,7 @@ theorem PassedHandBack.retainedFrom (back : PassedHandBack c r env ms t n s x a)
       .ok store evs (.ret []) := by rw [h.shape]; exact h.trace
   obtain ⟨next, eff, ctl, done⟩ := ReplaySteps.rowNextOf mine look empty mode frames row
   have root := exitRoot (root := a.place.root) (fun _ e => passed.not_own e below) ctl
-  rw [ReplaySteps.rowMachine_store] at root
+  rw [ReplaySteps.stamped_store] at root
   rw [done]
   change next.store.holdsReference a.place.root = true
   rw [Store.holdsReference, root]

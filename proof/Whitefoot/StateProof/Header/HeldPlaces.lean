@@ -164,8 +164,8 @@ theorem NamesHeld.sliced (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) (cap : t.capture = .interval mode lo hi (some y))
     (n : NamesHeld σ (S.locationsOf t y) t.root projection base parent ty refTy (.range b es ks) cs)
     (same : (newTy.bind σ.referent).bind σ.element = (refTy.bind σ.referent).bind σ.element)
-    (l k : Nat) :
-    NamesHeld σ (S.locationsOf t x) t.root projection base parent ty newTy (.range b ((es.drop l).take k) keys) cs := by
+    (l k : Nat) {b' : RunBase} :
+    NamesHeld σ (S.locationsOf t x) t.root projection base parent ty newTy (.range b' ((es.drop l).take k) keys) cs := by
   intro p hp
   have mem : p ∈ es := List.mem_of_mem_drop (List.mem_of_mem_take
     (show p ∈ (es.drop l).take k from hp))

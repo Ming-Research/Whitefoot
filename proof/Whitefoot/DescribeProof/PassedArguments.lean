@@ -6,7 +6,7 @@ public import Whitefoot.Realize
 /-!
 # The references a call passes are those its node names (part L8)
 
-`reference_passed`: at a step of a call or a start, what is passed for a
+`reference_passed`: at a step of a call, start or transfer, what is passed for a
 reference parameter, and kept at the callee's binding `entryName`, selects the
 places one of the paths names that the call's node gives for that argument.
 The states compare the places of the references passed (`comparedApart`) and
@@ -50,7 +50,7 @@ theorem takes_pass_none {copy : T → Bool} {reach : StrandReach} : ∀ {qs : Li
       · exact takes_pass_none (next _) hx
       · cases hx
 
-/-- At a step whose row ends with a call or a start, the arguments passed are
+/-- At a step whose row ends with a call, start or transfer, the arguments passed are
 the ones the call of its node resolves to. -/
 theorem refArgs_passed [DecidableEq T] [Code C P] [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
     (real : RealizesCalls c env prog r) {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String}
@@ -75,23 +75,41 @@ theorem refArgs_passed [DecidableEq T] [Code C P] [PointReading P] {c : C} {env 
       have eq : args' = args := Option.some.inj passed
       subst eq
       exact (show _ ∧ _ from ends).2
+    | tail entry xs rel =>
+      unfold NodeRealized at node
+      dsimp only at node
+      split at node
+      · rw [node] at ran
+        cases ran
+      · split at node
+        · obtain ⟨_, _, takes⟩ := node
+          rw [takes_pass_none takes ran] at passed
+          cases passed
+        · rw [e] at node
+          dsimp only at node
+          split at node
+          · split at node
+            · rcases RowEnds.exec node ran with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
+            · rcases RowEnds.exec node ran with ⟨_, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;> cases eq
+          · cases node
     | _ => simp [Control.passed] at passed
   | tail site' w =>
-    exfalso
+    rw [e] at call ends
+    have same : site' = site := Option.some.inj call
+    subst same
     unfold NodeRealized at node
     dsimp only at node
     split at node
     · rw [node] at ran
-      have ran : (RowResult.stuck whyNormalExit : RowResult P) = .ok store evs ctl := ran
       cases ran
     · split at node
       · obtain ⟨qs, _, takes⟩ := node
         rw [takes_pass_none takes ran] at passed
         cases passed
       · rw [e] at node
-        obtain ⟨_, _, _, eq, _⟩ := RowEnds.exec node ran
-        rw [eq] at passed
-        simp [Control.passed] at passed
+        obtain ⟨_, _, _, rfl, _⟩ := RowEnds.exec node ran
+        cases passed
+        exact ends
   | _ =>
     rw [e] at call
     simp [NodeView.callSite?] at call

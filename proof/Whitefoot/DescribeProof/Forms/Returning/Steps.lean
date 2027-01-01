@@ -10,6 +10,7 @@ public import Whitefoot.DescribeProof.Forms.Returning.Resuming
 public import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
 public import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
 public import Whitefoot.DescribeProof.Forms.Returning.SpentValues
+public import Whitefoot.DescribeProof.Forms.Returning.Transfer
 public import Whitefoot.DescribeProof.Forms.Returning.Waiting
 
 /-!
@@ -33,7 +34,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
     {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
     (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (premises : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (now : R.Described src env start (m :: prior))
@@ -58,9 +59,14 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
     · rcases (returning_opening opening).2 with ret | passes
       · by_cases single : (pi.stmt.kids.filter (·.prod == "expr")).length = 1
         · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
+          cases self : tailArgs (R.params src) (R.source src) fn e
+          case some as =>
+            exact h.first_transfer premises read statement zero opening ret only self
+              (h.return_call_stops H now (by rw [zero]; decide) (e := e)
+                (by rw [statement]; exact ret) (by rw [statement]; exact only)) jumps
           by_cases plain : callOf (R.params src) (R.source src) e = none ∧
               declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none
-          · exact h.single_step premises free ex expressions writes read statement zero opening ret only
+          · exact h.single_step premises free ex expressions writes read statement zero opening ret only self
               plain.1 plain.2 (values (read.kind.symm.trans ret)) jumps
           · exact h.first_call premises.accepts premises.reads read statement zero opening (.inl ⟨ret, only⟩) plain
               (h.return_call_stops H now (by rw [zero]; decide) (e := e)
@@ -95,23 +101,30 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
     · have kind := (partMove_prod moves).symm.trans ret
       by_cases single : (move.stmt.kids.filter (·.prod == "expr")).length = 1
       · obtain ⟨e, only⟩ := List.length_eq_one_iff.1 single
+        cases self : tailArgs (R.params src) (R.source src) fn e
+        case some as =>
+          exact h.second_transfer premises expressions writes none_ moves at_ opening' ret only self
+            (h.return_call_stops H now (by rw [at_]; decide) (e := e)
+              (by rw [RootTypes.rowStmt_some moves]; exact ret) (by rw [RootTypes.rowStmt_some moves]; exact only)) jumps
         by_cases plain : callOf (R.params src) (R.source src) e = none ∧
             declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none
         · have spent : HeldSpent R src m s f strand move :=
-            h.spent_return premises free (newest_reached ex) expressions writes none_ moves at_ kind only plain.1
+            h.spent_return premises free (newest_reached ex) expressions writes none_ moves at_ kind only self plain.1
               plain.2 ((returning_opening opening').1 e (by simp [rowExprs, ret, only])).1 jumps
-          refine h.second_return premises free ex others expressions writes none_ moves at_ kind opening' ?_
+          refine h.second_return premises free ex others expressions writes none_ moves at_ kind opening' ?_ ?_
             (values kind) spent jumps
-          intro e' only'
-          obtain rfl : e = e' := (List.cons.inj (only.symm.trans only')).1
-          exact plain
+          all_goals
+            intro e' only'
+            obtain rfl : e = e' := (List.cons.inj (only.symm.trans only')).1
+          · exact plain
+          · exact self
         · exact h.second_call premises.accepts premises.reads none_ moves at_ opening' (.inl ⟨ret, only⟩) plain
             (h.return_call_stops H now (by rw [at_]; decide) (e := e)
               (by rw [RootTypes.rowStmt_some moves]; exact ret) (by rw [RootTypes.rowStmt_some moves]; exact only))
       · have spent : HeldSpent R src m s f strand move :=
           h.spent_several premises free (newest_reached ex) expressions writes none_ moves at_ kind single jumps
         exact h.second_return premises free ex others expressions writes none_ moves at_ kind opening'
-          (fun e only => (single (by rw [only]; rfl)).elim) (values kind) spent jumps
+          (fun e only => (single (by rw [only]; rfl)).elim) (fun e only => (single (by rw [only]; rfl)).elim) (values kind) spent jumps
     · obtain ⟨e, passed⟩ := Option.isSome_iff_exists.1 passes
       by_cases plain : callOf (R.params src) (R.source src) e = none ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none

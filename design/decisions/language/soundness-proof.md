@@ -93,6 +93,10 @@ L8's act formation asks the truth type of each truth row operand, as a well-form
 A loop header whose counted binder has a known formal's referent root is refused by L8's formation check `HeaderInfo.formedIn`.
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
+### decision lean-header-formation-checks-that-listed-parts-are-declared
+The Lean model checks at formation that each part of a parameter's referent a loop header lists, short of the whole, is at or below a place the function declares to write.
+- rejected: an agent proposed proving it from the source instead; the architect rejected it for the owner, because the proof would wait for the reading of the source and give no stronger conclusion.
+
 ### decision lean-join-premises-are-asked-at-the-join
 The Lean model's join formation asks more of its inputs than that they are well formed, such as free bound and entry version names, `u64` measures, and no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
@@ -118,6 +122,14 @@ L8's `UnwrittenKept` says of an iteration which places stay and which roots stil
 ### decision l8-call-reads-are-corrected-in-the-model
 The Lean state reads a call's type invariants as postconditions over the result or referent, and takes no version's value for a returned read where that version may not hold it.
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
+
+### decision lean-forwarded-measures-share-the-direct-read
+A forwarded protected measure in Lean shares the atom and scalar of the direct read on the same version and path when every arm has them, and the actual observation supplies its type evidence.
+- rejected: an agent proposed linking separate measure reads by added derivation equalities; the architect rejected it for the owner, because the equalities would use up the derivation's allowance.
+
+### decision lean-forwarded-measures-check-each-observation
+Lean defines each protected contract measure only where the observed and selected readings give one number, an entry read selecting the version before the call's writes and an exit read the one after.
+- rejected: an agent proposed a condition on the whole symbolic state that active observations agree with their versions; the architect rejected it for the owner, because every state change, join and derivation proof would carry it, and it could constrain arms not taken.
 
 ### decision l8-lookups-take-only-whether-a-length-admits-the-index
 A Lean call comparison takes of the length an element or a segment is looked up by only whether it admits the index, and leaves out no accepted call for a length.
@@ -426,9 +438,10 @@ L12's statements that overlap keeps the in-order result take the members' facts 
 - rejected: an agent proposed asking the facts of the execution at hand alone and proving that they survive reordering; the architect rejected it for the owner, because moving a member's whole run alone to another start would take thousands more lines, by a guess, and delay the reordering proof.
 
 ### decision lean-machines-are-compared-by-one-relation-without-scope-end-order
-Parts L1 and L12 compare two machines by one relation, `Machine.Alike`, under which the roots a scope's end names may come in any order; L1 adds an equal external history.
+Parts L1 and L12 compare two machines by one relation, `Machine.Alike`, which leaves window records out and takes the roots a scope's end names in any order; L1 adds an equal external history.
 - replaced: events compared exactly in part L1, with a relation of its own, was on main; the architect changed it for the owner, because the order of a scope's ended bindings has no meaning in the specification and no program sees it.
 - rejected: an agent proposed that the machine sort the roots before it records a scope's end; the architect rejected it for the owner, because the machine would record an order the specification does not have.
+- rejected: an agent proposed counting what a window record reads among what decides whether two steps are independent; the architect rejected it for the owner, because the record would add a scheduling edge and fewer steps could be exchanged.
 - rejected: an agent proposed that the machine keep all its lists in one fixed order; the architect rejected it for the owner, because about 48,000 lines of proofs built on the machine would be redone.
 
 ### decision determinism-takes-what-strands-may-touch-as-premises
@@ -572,6 +585,14 @@ The coverage list counts the lines under a heading before its first rule as a bl
 ### decision machine-records-what-ownership-reads
 The model's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
+
+### decision lean-window-changes-return-one-caller-at-a-time
+Lean records actual accesses and the direct window caller, carries pending window changes with each call and checks the waiting caller's selections against the final changes on return.
+- rejected: an agent proposed tracking pending removals and replacements on each waiting reference; the architect rejected it for the owner, because copies, nested calls and replay would all have to preserve that intermediate state.
+
+### decision lean-positional-runs-keep-their-start
+A positional run in Lean keeps its start in the original storage, adding the lower offset on each slice, so even an empty run has an end to check after a split or return.
+- rejected: an agent proposed checking empty bounds only in the static judgment; the architect rejected it for the owner, because the trace could not distinguish empty runs on opposite sides of a split (data: `research/investigations/spec-redesign/S5-PREMISES/2094.md`).
 
 ### decision lean-map-entries-have-stable-sparse-places
 Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
@@ -1131,6 +1152,10 @@ The third Lean case uses the unchanged heap_run program for its boxed window, li
 - rejected: an agent proposed the IPv4 checksum program for constants and ranges; the architect rejected it for the owner, because it lacks release and needed constant, range and length support (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
 - rejected: an agent proposed a new example combining all four features; the architect rejected it for the owner, because it would need the same three additions and give up an existing program (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
 
+### decision self-tail-contract-reads-use-the-activation-entry
+Lean reads a replaced activation's contract through the ordinary references it was entered with, and proves apart that what they select lasts to the return.
+- rejected: an agent proposed a separate kind of reference for contract reads; the architect rejected it for the owner, because two invalidation rules would need maintenance and a proof that they agree.
+
 ### decision heap-case-separates-acceptance-and-execution
 The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
 - rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
@@ -1156,3 +1181,7 @@ In the Lean model an instance on library types must unfold to the library's wher
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
 - rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.
+
+### decision lean-permission-counts-the-joins-inside-a-member
+In the Lean model a site's permission counts the accesses that the join of each site inside its members makes of their places, under the conditions of reaching that inner site.
+- rejected: an agent proposed having the machine record whether any member contributed and leave the cell alone where none did; the overseer rejected it for the owner, because it would change the copying and joining every proof shares and need those proofs checked again.

@@ -50,7 +50,7 @@ group itself is proved from (`GroupReachesEdges`) and the borrows before a
 stopped argument. The rest of the group is proved from this (#2122). -/
 def SecondRowsReachEdges : Prop :=
   ArgumentBorrowsPresent →
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed SecondRowsTakeEdges

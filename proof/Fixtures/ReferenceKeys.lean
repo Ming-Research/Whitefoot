@@ -277,7 +277,7 @@ def cut (held run : List Place) : Bool :=
       history := [rootOf "p"] }
   let elements := [(pl "d").below [Layout.slots, 1], (pl "d").below [Layout.slots, 2]]
   let v := val a [(entryVerName (referentName "p"), words)]
-    [("&p", .ref (pl "d") held), ("r", .range (pl "d").run elements run)]
+    [("&p", .ref (pl "d") held), ("r", .range ((pl "d").run.advance 1) elements run)]
   rangeAt cx arrays v a "r" (referentName "p") [] (.ref (.arr u64)) (.interval .contiguous "one" "three" none) (lit 2)
 #guard cut keys keys && cut [] []
 #guard !cut keys [] && !cut [] keys
@@ -289,7 +289,7 @@ namespace Slice
 def ty := T.ref (T.arr T.pair)
 def slot (i : Nat) := (pl "d").below [Layout.slots, i]
 def parent : Held := .range (pl "d").run [slot 0, slot 1] keys
-def child (ks : List Place) : Held := .range (pl "d").run [slot 1] ks
+def child (ks : List Place) : Held := .range ((pl "d").run.advance 1) [slot 1] ks
 
 def start : ArrivalAt cx :=
   { arriveCx [("p", .ref (pl "d") keys), ("d", .owned pairs)] (places := [(referentName "p", "d")]) with

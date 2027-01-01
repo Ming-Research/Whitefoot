@@ -447,21 +447,21 @@ theorem strand_moves {x : Strand P} {es : List Effect} (here : a.strand? s = som
         split at ok
         · cases ok
         · rename_i store evs ctl ran
+          obtain ⟨stamp, windows, ok⟩ := Machine.stamped ok
           have base := control_moves (c := c)
-            (st := { x with steps := x.steps + 1, completed := false, pending := [], mode := .run }) frames rfl
+            (st := { x with steps := x.steps + 1, completed := false, pending := [], mode := .run, windows }) frames rfl
             ⟨_, _, _, _, ran⟩ (new := new) ?_ ok
           rotate_left
           · intro act no
             refine fresh act (fun al => no ?_) running owes mode
-            have same : ∀ o, ((({ a with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-                (RowEvent.accesses evs)).counts o = a.counts o := fun o => by
-              (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+            have same : ∀ o, (a.afterStampedRow x.id store evs stamp).counts o = a.counts o := fun o => by
+              (rw [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
             refine ⟨?_, FrameStep.reservedGrow al.2 fun y => Nat.le_of_eq (by rw [same])⟩
             rw [same]
             exact al.1
           intro t ht
           rcases base t ht with old | moved
-          · rw [Machine.noteClaims_strands, Machine.emit_strands] at old
+          · rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands] at old
             exact .inl old
           · refine .inr ?_
             unfold Moved at moved ⊢

@@ -17,27 +17,12 @@ variable {b : Started SiteCode} {env : Env} {m u : Machine SourcePt}
   {st : Strand SourcePt} {g f : Frame SourcePt} {fs : List (Frame SourcePt)}
   {t : Store} {evs : List RowEvent} {ctl : Control SourcePt} {next : SourcePt}
 
-private theorem control (run : Launch.Running b env m st g fs t evs ctl)
-    (step : stepBy b env m st.id = some u) :
-    ∃ n e accs eff, applyControl env (m.afterRow st.id t evs) (Launch.tick st) g fs ctl accs eff = .next n e ∧
-      commit n e = u := by
-  obtain ⟨n, e, raw⟩ := stepBy_next step
-  simp only [stepBy, raw] at step
-  split at step
-  · refine ⟨n, e, RowEvent.accesses evs,
-      ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared, ?_, Option.some.inj step⟩
-    rw [stepStrand_row run.live run.lookup run.active run.room run.empty run.mode] at raw
-    have row := run.row
-    simp only [rowStep, Launch.tick, run.frames, Strand.reach] at row raw ⊢
-    rw [row] at raw
-    exact raw
-  · cases step
-
 theorem advance (run : Launch.Running b env m st g fs t evs (.goto next))
     (step : stepBy b env m st.id = some u) :
     u.strand? st.id = some {Launch.tick st with frames := {g with point := next} :: fs} ∧
     u.store = t ∧ u.members = m.members := by
-  obtain ⟨n, e, _, _, raw, rfl⟩ := control run step
+  obtain ⟨n, e, raw, rfl⟩ :=
+    ReplaySteps.rowNextOfPlain step run.lookup run.empty run.mode run.frames run.row rfl
   simp only [applyControl] at raw
   cases raw
   refine ⟨strand?_setStrand_self _ rfl ((strand?_same (Machine.afterRow_strands _ _ _ _) _).trans run.lookup),
@@ -49,7 +34,7 @@ theorem invisible {c : SiteCode} (names : Root → Root) (frames : st.frames = g
   simp [Strand.asStatements, frames, between_]
 
 theorem returned {w : MemberAt} (run : Launch.Running b env m st g (f :: fs) t evs ctl)
-    (step : stepBy b env m st.id = some u) (plain : st.reach.redirect = [])
+    (bare : m.unrecorded = m) (step : stepBy b env m st.id = some u) (plain : st.reach.redirect = [])
     (role : g.point.caller = some (.member w)) (phase : g.point.phase = memberReturnPhase)
     (iter : b.code.iteration w = true) :
     b.code.loopStep g.point = true ∧ b.code.between g.point = true ∧
@@ -67,16 +52,17 @@ theorem returned {w : MemberAt} (run : Launch.Running b env m st g (f :: fs) t e
   change execRow st.reach (b.code.rowAt g.point g.act) m.store [] = _ at row
   simp only [SiteCode.rowAt, site, role, has, phase, beq_self_eq_true, ↓reduceIte] at row
   obtain ⟨rfl, writes⟩ := handBack plain row
-  obtain ⟨n, e, _, _, raw, rfl⟩ := control run step
+  obtain ⟨n, e, raw, rfl⟩ := ReplaySteps.rowNextOfBare bare (appliesNoWindow_free b g (f :: fs)) step run.lookup
+    run.empty run.mode run.frames run.row
   obtain ⟨classify, hidden⟩ := hidden_return role phase iter
   refine ⟨classify, hidden, writes, ?_, ?_⟩
   · change n.store = _
     rw [MemberStacks.ret_next raw, ReplayEffects.setStrand_store, Machine.dropActivation_store,
-      Machine.emit_store, Machine.afterRow_store]
+      Machine.emit_store, ReplaySteps.rowMachine_store]
   · change n.strand? st.id = _
     rw [MemberStacks.ret_next raw]
     refine strand?_setStrand_self _ rfl ((strand?_same ?_ _).trans run.lookup)
-    rw [Machine.dropActivation_strands, Machine.emit_strands, Machine.afterRow_strands]
+    rw [Machine.dropActivation_strands, Machine.emit_strands, ReplaySteps.rowMachine_strands]
 
 /-- A parked binding survives the actual return when it belongs to a
 different activation and is not one of the writeback targets. -/
@@ -121,7 +107,7 @@ theorem Installed.handoff (h : Installed d (ms j) (ms (j+1)) st g next fs)
   obtain ⟨act, origin_, inside⟩ := h.identity settle (run.before (Nat.le_succ n)) row.live lt index
     member found row.mode row.frames deeper depth
   have same : w = installed := by simpa [SourcePt.inside, role] using inside
-  obtain ⟨_, _, writes, drop, after⟩ := returned row step plain role phase iter
+  obtain ⟨_, _, writes, drop, after⟩ := returned row (reached_bare (run.started (Nat.le_succ n))) step plain role phase iter
   rw [id_] at after
   have start : ∃ z, (ms (j+1)).strand? st.id = some z ∧ pending <:+ z.frames := by
     refine ⟨_, h.left, (d.stack g.origin base).take (k+1), ?_⟩

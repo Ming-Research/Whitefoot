@@ -100,6 +100,7 @@ theorem ProgramFacts.parts (facts : ProgramFacts R src) :
   clauses read is there;
 - `entries` to `host`: what an entry or a return that has happened left;
 - `entry`, `further`: the join or header the arrival passed;
+- `seen`: that the state at each arrival an edge of its step reaches covers it;
 - `back`: that a binding valid now was valid at the arrival's moment;
 - `others`: what the last step left of a strand it did not move;
 - `incoming`: the edge of the row that led to the arrival;
@@ -122,6 +123,7 @@ structure LocalAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryS
   host : HostCallDescribed R src env start m prior
   entry : JoinsEnter R src m prior
   further : IterationKeeps R src m prior
+  seen : EdgesSeen R src m prior
   back : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
     ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x
   others : Others.OthersLocal R src m prior
@@ -175,7 +177,7 @@ theorem prefix_description : R.DescribedBefore src env start (m :: prior) := by
   intro ms sub
   rcases List.suffix_cons_iff.mp sub with rfl | shorter
   · exact describe_incoming facts.known so (others_field facts so here) here.incoming (objects_field facts so here)
-      (reads_field facts so here) (enters_field facts so calls here) (joins_field here) (since_field facts here)
+      (reads_field facts so here) (enters_field facts so calls here) (joins_field here) here.seen (since_field facts here)
       (sites_field facts so here)
   · exact so.before ms shorter
 
@@ -190,6 +192,7 @@ theorem prefix_pieces
   reads := reads_field facts so here
   enters := enters_field facts so calls here
   joins := joins_field here
+  seen := here.seen
   since := since_field facts here
   sites := sites_field facts so here
 
@@ -294,13 +297,14 @@ structure PartsAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryS
   host : HostCallDescribed R src env start m prior
   entry : JoinsEnter R src m prior
   further : IterationKeeps R src m prior
+  seen : EdgesSeen R src m prior
   local_ : ∀ n ∈ m :: prior, RowsStayLocalIn (R.started src start received) env n
 
 /-- **What the executed rows give of a machine's local facts.** The kept roots,
 the bindings valid at an arrival's moment, the arrivals of the last row and what
 the last step did to the shared objects are proved, for every strand, also for one
 that has just read what a run's members are given; `parts` has the rest. -/
-theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : RunsCovered)
     (h : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior) (parts : PartsAt R src env start received m prior) :
     LocalAt R src env start received m prior where
@@ -319,6 +323,7 @@ theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : Program
   host := parts.host
   entry := parts.entry
   further := parts.further
+  seen := parts.seen
   back := fun _ _ ready arrives _ _ moment state x => moment_back h so.execution ready arrives moment state x
   others := Others.others_local h covered so
   incoming := Arrivals.arrivals_reached covered facts.known facts.parts h so
@@ -332,7 +337,7 @@ theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : Program
 
 /-- The description of a machine from its executed prefix, up to and including
 one at which a site is about to be launched. -/
-theorem landed_description {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+theorem landed_description {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : RunsCovered)
     (h : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
@@ -340,7 +345,7 @@ theorem landed_description {w : Witness R} {permits : HostPermits} (facts : Prog
   prefix_description facts so calls (local_of_prefix facts covered h so parts)
 
 /-- The eight fields there, with the outgoing rows apart. -/
-theorem landed_pieces {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+theorem landed_pieces {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : RunsCovered)
     (h : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
@@ -350,7 +355,7 @@ theorem landed_pieces {w : Witness R} {permits : HostPermits} (facts : ProgramFa
   prefix_pieces facts so calls (local_of_prefix facts covered h so parts) outgoing
 
 /-- The reads of the guards at such a machine, whose object states come first. -/
-theorem landed_guards {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+theorem landed_guards {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : RunsCovered)
     (h : LandsAt w permits src env start received m)
     (so : DescribedSoFar (R := R) src env start received m prior) (parts : PartsAt R src env start received m prior)
     (kinds : GuardedStates.BeginsShared (R := R) src start received prior) : GuardedStates R src m :=

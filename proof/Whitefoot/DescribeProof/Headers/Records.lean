@@ -211,7 +211,7 @@ theorem return_took (h : StaticPremises w permits src env start received) {p r :
   have code := acceptedCodeFormed R src h.accepts h.reads
   have forms := acceptedTransfersFormed R src h.accepts h.reads h.laws
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into state taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into state taken returned _ _ _ rest =>
     obtain ⟨okPre, okCall, okPost⟩ := forms.call _ _ _ _ _ _ into state
     have wf := accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     have grown := (Identities.acts_ok h.laws pre _ wf okPre).2
@@ -228,7 +228,7 @@ theorem return_took (h : StaticPremises w permits src env start received) {p r :
 
 /-- A stretch inside a loop keeps the input each join the entering state names
 took. -/
-theorem since_took (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem since_took (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) :
     TookKept (est.applyAll eacts) previous a := by
@@ -254,7 +254,7 @@ theorem since_took (covered : StepStaysCovered) (h : StaticPremises w permits sr
 
 /-- What holds at the last arrival of a stretch holds with the acts of a further
 iteration's edge: they leave the joins, the entry store and the constants. -/
-theorem next_keeps (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
+theorem next_keeps (covered : RunsCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     {acts : List (Act (R.setting src))} (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) {a' : ArrivalAt (R.setting src)}

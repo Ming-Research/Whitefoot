@@ -76,6 +76,7 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 0)
     (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name pi.stmt = .returning)
     (kind : pi.stmt.prod = "return_stmt") {e : Tree} (one : pi.stmt.kids.filter (·.prod == "expr") = [e])
+    (tail : tailArgs (R.params src) (R.source src) fn e = none)
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
     (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
@@ -83,7 +84,7 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have original := read.kind.symm.trans kind
   refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_
-      (by rw [(read.whole phase).2]; exact .plain) call declared ?_
+      (by rw [(read.whole phase).2]; exact .plain) tail call declared ?_
       (values e (by rw [← (read.whole phase).1, one]; exact List.mem_singleton.2 rfl)) begun
   · obtain ⟨same, eq⟩ := read.whole phase
     rw [eq, id_eq]

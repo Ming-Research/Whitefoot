@@ -152,213 +152,6 @@ theorem atTuple_at (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup)
 
 end Tuple
 
-/-! ## Names a term with a value evaluates -/
-
-section Has
-
-variable {τ : RelSetting} {f : RelFrame τ}
-
-/-- A name that is no constant and no bound variable is bound to an owned
-value. -/
-def Has (f : RelFrame τ) (x : String) : Prop :=
-  τ.constant x = none → f.bound.lookup x = none → ∃ e w, f.lookup x = some e ∧ e.held = .owned w
-
-/-- A cursor at a root's content is at an owned value. -/
-def AtOwned (c : Cursor) : Prop := ∀ rt h, c = .held rt h → ∃ w, h = .owned w
-
-theorem atOwned_part {c c' : Cursor} {i : Nat} {pre : Path} (h : c.part i pre = some c') : AtOwned c := by
-  intro rt hd he
-  subst he
-  cases hd with
-  | owned w => exact ⟨w, rfl⟩
-  | ref _ _ => cases h
-  | range _ _ _ => cases h
-
-theorem atOwned_value {c : Cursor} {w : Owned} (h : c.value? = some w) : AtOwned c := by
-  intro rt hd he
-  subst he
-  cases hd with
-  | owned w => exact ⟨w, rfl⟩
-  | ref _ _ => cases h
-  | range _ _ _ => cases h
-
-theorem atOwned_field {r r' : ReadSoFar τ} {fl : String} (h : stepField τ fl r = some r') : AtOwned r.1 := by
-  obtain ⟨c, ty, e⟩ := r
-  simp only [stepField] at h
-  split at h
-  · obtain ⟨c', h1, _⟩ := rel_map_some h
-    exact atOwned_part h1
-  · cases h
-
-theorem atOwned_payload {r r' : ReadSoFar τ} {vn fl : String} (h : stepPayload τ vn fl r = some r') :
-    AtOwned r.1 := by
-  obtain ⟨c, ty, e⟩ := r
-  simp only [stepPayload] at h
-  split at h
-  · split at h
-    · split at h
-      · obtain ⟨c', h1, _⟩ := rel_map_some h
-        exact atOwned_part h1
-      · cases h
-    · cases h
-  · cases h
-
-theorem atOwned_index {r r' : ReadSoFar τ} {z : Int} (h : stepIndex τ z r = some r') : AtOwned r.1 := by
-  obtain ⟨c, ty, e⟩ := r
-  by_cases hc : ∃ s hd, c = .through s hd
-  · obtain ⟨s, hd, rfl⟩ := hc
-    intro rt h1 he
-    cases he
-  · rw [RelSubst.stepIndex_plain z c ty e (fun s hd he => hc ⟨s, hd, he⟩)] at h
-    simp only [RelSubst.plainIndex] at h
-    split at h
-    · split at h
-      · obtain ⟨c', h1, _⟩ := rel_map_some h
-        exact atOwned_part h1
-      · cases h
-    · cases h
-
-theorem atOwned_measure {r : ReadSoFar τ} {m : String} {v : Val} (h : relMeasureOf τ m (some r) = some v) :
-    AtOwned r.1 := by
-  obtain ⟨c, ty, e⟩ := r
-  obtain ⟨z, h1, _⟩ := rel_map_some (show (c.measure τ ty m).map Val.int = some v from h)
-  intro rt hd he
-  subst he
-  obtain ⟨w, h2, _⟩ := rel_bind_some (show ((Cursor.held rt hd).value?.bind (τ.measure ty m)) = some z from h1)
-  exact atOwned_value h2 rt hd rfl
-
-mutual
-theorem read_has : ∀ (t : Term) (r : ReadSoFar τ), readAt τ f false t = some r → AtOwned r.1 →
-    ∀ x ∈ evaluated t, Has f x
-  | .name y, r, h, hp, x, hx => by
-    rw [List.mem_singleton.1 hx]
-    intro hc hb
-    simp only [readAt, hb] at h
-    cases hl : f.lookup y with
-    | none =>
-      simp only [hl, constRead, hc] at h
-      cases h
-    | some e =>
-      simp only [hl] at h
-      cases h
-      obtain ⟨w, hw⟩ := hp _ _ rfl
-      exact ⟨e, w, rfl, hw⟩
-  | .field t fl, r, h, _, x, hx => by
-    rw [rel_readAt_field] at h
-    obtain ⟨r', h1, h2⟩ := rel_bind_some h
-    exact read_has t r' h1 (atOwned_field h2) x hx
-  | .payload t vn fl, r, h, _, x, hx => by
-    rw [rel_readAt_payload] at h
-    obtain ⟨r', h1, h2⟩ := rel_bind_some h
-    exact read_has t r' h1 (atOwned_payload h2) x hx
-  | .index t i, r, h, _, x, hx => by
-    cases hz : (evalVal τ f i).bind Val.asInt with
-    | none => rw [rel_readAt_index_none τ f hz] at h; cases h
-    | some z =>
-      rw [rel_readAt_index_some τ f hz] at h
-      obtain ⟨r', h1, h2⟩ := rel_bind_some h
-      obtain ⟨v, hv⟩ := int_of_some hz
-      rcases List.mem_append.1 hx with hx | hx
-      · exact read_has t r' h1 (atOwned_index h2) x hx
-      · exact val_has i v hv x hx
-  | .entry _, _, _, _, _, hx => by cases hx
-  | .deref _, _, _, _, _, hx => by cases hx
-  | .lit .., _, _, _, _, hx => by cases hx
-  | .flt .., _, _, _, _, hx => by cases hx
-  | .measure .., _, h, _, _, _ => by rw [rel_readAt_measure] at h; cases h
-  | .row .., _, h, _, _, _ => by rw [rel_readAt_row] at h; cases h
-  | .add .., _, h, _, _, _ => by rw [rel_readAt_add] at h; cases h
-  | .sub .., _, h, _, _, _ => by rw [rel_readAt_sub] at h; cases h
-  | .mul .., _, h, _, _, _ => by rw [rel_readAt_mul] at h; cases h
-
-/-- Each name a term with a value evaluates is bound to a value. -/
-theorem val_has : ∀ (t : Term) (v : Val), evalVal τ f t = some v → ∀ x ∈ evaluated t, Has f x
-  | .name y, v, h, x, hx => by
-    rw [List.mem_singleton.1 hx]
-    intro hc hb
-    simp only [evalVal, hb] at h
-    cases hl : f.lookup y with
-    | none =>
-      simp only [hl, constRead, hc] at h
-      cases h
-    | some e =>
-      simp only [hl] at h
-      cases hh : e.held with
-      | owned w => exact ⟨e, w, rfl, hh⟩
-      | ref _ _ => rw [hh] at h; cases h
-      | range _ _ _ => rw [hh] at h; cases h
-  | .field t fl, v, h, x, hx => by
-    rw [rel_evalVal_field, rel_readAt_field] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    obtain ⟨r', h1, h2⟩ := rel_bind_some hr
-    exact read_has t r' h1 (atOwned_field h2) x hx
-  | .payload t vn fl, v, h, x, hx => by
-    rw [rel_evalVal_payload, rel_readAt_payload] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    obtain ⟨r', h1, h2⟩ := rel_bind_some hr
-    exact read_has t r' h1 (atOwned_payload h2) x hx
-  | .index t i, v, h, x, hx => by
-    rw [rel_evalVal_index] at h
-    obtain ⟨r, hr⟩ := read_of_value h
-    cases hz : (evalVal τ f i).bind Val.asInt with
-    | none => rw [rel_readAt_index_none τ f hz] at hr; cases hr
-    | some z =>
-      rw [rel_readAt_index_some τ f hz] at hr
-      obtain ⟨r', h1, h2⟩ := rel_bind_some hr
-      obtain ⟨v', hv⟩ := int_of_some hz
-      rcases List.mem_append.1 hx with hx | hx
-      · exact read_has t r' h1 (atOwned_index h2) x hx
-      · exact val_has i v' hv x hx
-  | .measure t m, v, h, x, hx => by
-    rw [rel_evalVal_measure] at h
-    obtain ⟨r, hr⟩ := read_of_measure h
-    rw [hr] at h
-    exact read_has t r hr (atOwned_measure h) x hx
-  | .row r tys args, v, h, x, hx => by
-    simp only [evalVal] at h
-    split at h
-    · next hvs => exact vals_has args _ hvs x hx
-    · cases h
-  | .add a b, v, h, x, hx => by
-    simp only [evalVal] at h
-    split at h
-    · next h1 h2 =>
-      obtain ⟨y, hy⟩ := int_of_some h1
-      obtain ⟨z, hz⟩ := int_of_some h2
-      exact (List.mem_append.1 hx).elim (val_has a y hy x) (val_has b z hz x)
-    · cases h
-  | .sub a b, v, h, x, hx => by
-    simp only [evalVal] at h
-    split at h
-    · next h1 h2 =>
-      obtain ⟨y, hy⟩ := int_of_some h1
-      obtain ⟨z, hz⟩ := int_of_some h2
-      exact (List.mem_append.1 hx).elim (val_has a y hy x) (val_has b z hz x)
-    · cases h
-  | .mul a b, v, h, x, hx => by
-    simp only [evalVal] at h
-    split at h
-    · next h1 h2 =>
-      obtain ⟨y, hy⟩ := int_of_some h1
-      obtain ⟨z, hz⟩ := int_of_some h2
-      exact (List.mem_append.1 hx).elim (val_has a y hy x) (val_has b z hz x)
-    · cases h
-  | .lit .., _, _, _, hx => by cases hx
-  | .flt .., _, _, _, hx => by cases hx
-  | .entry _, _, _, _, hx => by cases hx
-  | .deref _, _, _, _, hx => by cases hx
-
-theorem vals_has : ∀ (ts : Terms) (vs : List Val), evalVals τ f ts = some vs → ∀ x ∈ evaluatedEach ts, Has f x
-  | .nil, _, _, _, hx => by cases hx
-  | .cons t r, vs, h, x, hx => by
-    simp only [evalVals] at h
-    split at h
-    · next h1 h2 => exact (List.mem_append.1 hx).elim (val_has t _ h1 x) (vals_has r _ h2 x)
-    · cases h
-end
-
-end Has
-
 /-! ## Bound variables -/
 
 theorem num_int {E : Env σ} {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp} {r : Res σ} {e : Affine} {t : Term}
@@ -597,7 +390,7 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       split at h
       · next hord =>
         cases pure_ok h
-        obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) hcl
+        obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) hcl
         unfold clauseWith at hcl
         obtain ⟨q, hb, hcl⟩ := bind_ok hcl
         obtain ⟨vars, C'⟩ := q
@@ -607,11 +400,11 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro hgiven xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := route.toList ++ gs.map (·.lit), concls, reads := ls, cond })
+        have hJ := below_tuple (s := { vars, guards := route.toList, concls := factConcls gs concls, reads := ls, cond })
           (xs := xs) hI hvars hbase
         have hv : v.holds fact.cond = true := (B.cond_iff hI hcond).1 hgiven
         have ht := hf hv (B.selected hJ hv hroute fun p hp =>
-          hguards p (List.mem_append_left _ hp))
+          hguards p hp)
         rw [hs] at ht
         obtain ⟨g', U', hconc⟩ := B.fact_binders c.binders 0 _ C' vars (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb
           { hJ with
@@ -636,14 +429,21 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         have R := reading_of B (U'.asks true)
         have hgs' : c.guards.mapM (relTr E { C' with needs := true }) = .ok gs := hgs
         have hds' : gs.mapM needOf = .ok ds := hds
+        have hcombined : cl ∈ factConcls gs concls := hcl
+        rcases List.mem_append.1 hcombined with h | h
+        · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
+          obtain ⟨y, hy, hl⟩ := List.mem_flatMap.1 hl
+          obtain ⟨g0, _, hy'⟩ := tr_mapM_mem hgs' hy
+          exact (relTr_den B.laws R g0 y hy').facts l hl
+        obtain ⟨cl', hcl', rfl⟩ := List.mem_map.1 h
         obtain ⟨r, hr, hc1⟩ := skipAll_mem (show skipAll (conclTr E C' false ds.flatten) c.concl = .ok concls
-          from hconcl) cl hcl
+          from hconcl) cl' hcl'
         unfold conclTr at hc1
         obtain ⟨x, hx, hc1⟩ := bind_ok hc1
         split at hc1
         · next ds1 hn =>
-          have hcl' : cl = (x.lit, ds.flatten ++ ds1) := (pure_ok hc1).symm
-          subst hcl'
+          have heq : cl' = (Der.bandAll (x.lit :: x.facts), ds.flatten ++ ds1) := (pure_ok hc1).symm
+          subst cl'
           have hgv : ∀ g0 ∈ c.guards, evalRel σ.toRelSetting g' g0 = some true := by
             intro g0 hg0
             obtain ⟨y, hy, hy'⟩ := tr_mapM_of hgs' hg0
@@ -657,19 +457,23 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
               · cases hd'
             have D := relTr_den B.laws R g0 y hy'
             have hmet : ∀ l ∈ d, l.holds _ := fun l hl =>
-              hcs l (List.mem_append_left _ (List.mem_flatten.2 ⟨d, hd, hl⟩))
+              hcs l (List.mem_append_right _ (List.mem_append_left _ (List.mem_flatten.2 ⟨d, hd, hl⟩)))
             obtain ⟨b, hb⟩ := D.need rfl d hyn hmet
-            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hguards y.lit (List.mem_append_right _ (List.mem_map_of_mem hy)))
+            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hcs y.lit (List.mem_append_left _ (List.mem_map_of_mem hy)))
             rw [hb, h1]
           have D := relTr_den B.laws R r x hx
-          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ hl)
+          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ (List.mem_append_right _ hl))
           obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet
           have ht := hconc r hr (fun t ht => by
             rcases List.mem_append.1 ht with ht | ht
             · obtain ⟨g0, hg0, ht⟩ := List.mem_flatMap.1 ht
               exact rel_valued g0 true (hgv g0 hg0) t ht
             · exact rel_valued r b hb t ht) hgv
-          exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
+          apply holds_and.2
+          intro l hl
+          rcases List.mem_cons.1 hl with rfl | hl
+          · exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
+          · exact D.facts l hl
         · cases hc1
       · cases h
   · cases h
@@ -745,6 +549,7 @@ theorem tagBounds_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSet
       cases t with
       | row q tys args =>
         unfold termTr at hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
         obtain ⟨_, _, hy⟩ := bind_ok hy
         cases pure_ok hy
@@ -924,7 +729,7 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
   split at h
   · next hord =>
     cases pure_ok h
-    obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) hcl
+    obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) hcl
     unfold heldWith at hcl
     obtain ⟨q, hb, hcl⟩ := bind_ok hcl
     obtain ⟨vars, C'⟩ := q
@@ -1045,12 +850,12 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       (frameOf σ E.st (evalAll σ v E.st) entry now hist) c.binders) (hord : readsOrdered s = true)
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) (hs : s.holds I) :
     ReadMapProof.Owed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) c := by
-  obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) h
+  obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) h
   unfold clauseWith at hcl
   obtain ⟨q, hb, hcl⟩ := bind_ok hcl
   obtain ⟨vars, C'⟩ := q
   obtain ⟨gs, hgs, hcl⟩ := bind_ok hcl
-  obtain ⟨ds, _, hcl⟩ := bind_ok hcl
+  obtain ⟨ds, hds, hcl⟩ := bind_ok hcl
   obtain ⟨concls, hconcl, hcl⟩ := bind_ok hcl
   cases pure_ok hcl
   have hvars := binders_atoms hb
@@ -1072,14 +877,23 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
     obtain ⟨x, hx, hc1⟩ := bind_ok hc1
     split at hc1
     · next ds1 hn =>
-      have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), x.facts) := (pure_ok hc1).symm
+      have hcl' : cl = (Der.bandAll (ds1 ++ [x.lit]), ds.flatten ++ x.facts) := (pure_ok hc1).symm
       subst hcl'
       have D := relTr_den B.laws R r x hx
+      have hguard : ∀ l ∈ ds.flatten, l.holds
+          (({ vars, guards := [] ++ gs.map (·.lit), concls, reads := ls } : Schema).atTuple I xs) := by
+        intro l hl
+        obtain ⟨d, hd, hl⟩ := List.mem_flatten.1 hl
+        obtain ⟨g0, _, hg0⟩ := skipAll_mem
+          (show skipAll (fun r => (relTr E { C' with needs := true } r).map (·.facts)) c.guards = .ok ds from hds) d hd
+        obtain ⟨y, hy, rfl⟩ := map_ok hg0
+        exact (relTr_den B.laws R g0 y hy).facts l hl
       have h1 := hs (fun _ hd => by cases hd) xs hlen hr (fun l hl => by
         have hl' : l ∈ gs.map (·.lit) := hl
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
         obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
-        exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl) _ hcl D.facts
+        exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl) _ hcl
+        (fun l hl => (List.mem_append.1 hl).elim (hguard l) (D.facts l))
       have h2 := holds_and.1 h1
       have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => h2 l (List.mem_append_left _ hl)
       obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet

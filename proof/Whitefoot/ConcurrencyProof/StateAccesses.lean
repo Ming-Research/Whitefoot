@@ -224,7 +224,8 @@ theorem completing (step : stepAt c env m (.strand s) = some n)
     {store : Store} {evs : List RowEvent} {next : P} (ran : Ran c m x f callers store evs (.atomicEnd next)) :
     ∃ X, n.strand? s = some X ∧ X.holding = [] := by
   obtain ⟨b, es, control, eq⟩ :=
-    ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames ran.row
+    ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames
+      ran.row rfl
   subst eq
   have strands₀ : (ReplaySteps.rowMachine m x.id store evs).strands = m.strands := by
     unfold ReplaySteps.rowMachine
@@ -538,7 +539,8 @@ theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have pre := step_pre reach step
   obtain ⟨b, es, control, eq⟩ :=
-    ReplaySteps.rowNextOf (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames ran.row
+    ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some n) look ran.owes ran.mode ran.frames
+      ran.row rfl
   subst eq
   obtain ⟨rows, tr₀, _⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
   change (ReplaySteps.rowMachine m x.id store evs).trace.toList = _ at tr₀
@@ -774,8 +776,8 @@ theorem accesses (on : StepOn c env n m₀ m₁ src) (low : m₀.trace.size ≤ 
       · exact .inl (within (ChildWrites.writeHolding_sub holds))
       · exact .inl (within (OwedReceivers.receives_reached reach x mem q a.place
           (by rw [owes]; exact List.mem_cons_self) o root))
-    | row ran split _ =>
-      have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) a
+    | row deferred ran split _ =>
+      have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred }
         (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
       exact .inl (within (admitted_state adm root))
     | made kind' _ ends =>

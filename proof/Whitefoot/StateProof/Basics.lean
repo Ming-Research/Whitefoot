@@ -872,6 +872,10 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
   | val sv =>
     cases sv with
     | own => rfl
+    | checkedMeasure x y m =>
+      have hx : x ∈ (⟨nm, .val (.checkedMeasure x y m), ty⟩ : SNode σ).reads := by simp [SNode.reads]
+      have hy : y ∈ (⟨nm, .val (.checkedMeasure x y m), ty⟩ : SNode σ).reads := by simp [SNode.reads]
+      simp only [nodeContent, hv x hx, hv y hy, ht y hy]
     | guarded ts src =>
       change ∀ x ∈ (ts.flatMap fun t => choiceReads t.choice) ++ src.toList,
         contentIn memo x = contentIn memo' x at hm

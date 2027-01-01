@@ -89,7 +89,7 @@ theorem step_run {tc : TypeCells Ty} {val : Valuation} {s : Store} {z y : Sel} {
       · cases h
       · rename_i plain
         obtain rfl := Option.some.inj h
-        exact congrArg some (Bool.eq_false_iff.mpr plain)
+        exact congrArg some ((RunBase.advance_keyed b (val lo)).trans (Bool.eq_false_iff.mpr plain))
     | measure i =>
       simp only [selStep] at h
       split at h
