@@ -1150,7 +1150,8 @@ private theorem range_storage {step : StepR T} {t : T} (base : step.baseTy? = so
   | elems r xs =>
     rcases ov_elems_shape (tc := tc) (val := val) (st := s) r xs step plain with h | ⟨_,_,h⟩ |
       ⟨_,_,h⟩ | ⟨_,_,h⟩ <;> rw [h] at last <;> cases last
-    cases h : RowEdit.storageAt tc s rt b with
+    change ∃ u, RowEdit.storageAt tc s rt r.toPlace = some u
+    cases h : RowEdit.storageAt tc s rt r.toPlace with
     | some u => exact ⟨u,rfl⟩
     | none => cases step <;> simp_all [StepR.baseTy?, RowEdit.slotBase]
 
