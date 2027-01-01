@@ -1906,6 +1906,49 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.
       b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome ∧ b.passed = e.passed :=
   SiteSteps.acceptedTransfer accepts reads listed left
 
+/-- Compare continuation dependencies from source rows outside loop control. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let right := R.stateParams src
+    (∀ pt ∈ fnPoints fn, ∀ s, stmtAt fn.body pt.pos = some s →
+      ¬ (s.stmt.prod = "for_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 2 ∨ pt.phase = 3)) →
+      ¬ ((s.stmt.prod = "loop_stmt" ∧ (pt.phase = 0 ∨ pt.phase = 1)) ∨
+        ((s.stmt.prod = "break_stmt" ∨ s.stmt.prod = "continue_stmt") ∧ (pt.phase = 0 ∨ pt.phase = 13)) ∨
+        (s.stmt.prod = "invariant_stmt" ∧ pt.phase = 0)) →
+      ∀ ordinary ∈ symEdgesOf prm right source fn pt,
+      ∀ a ∈ symEdgesOf prm sp source fn pt, a.exit.isSome = false →
+        ∃ b ∈ symEdgesOf prm right source fn pt, b.exit.isSome = false ∧
+          b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed) →
+    ∀ (settled : List (SPt × HeaderInfo)) (core : List (SPt × Into (siteStateSetting source) SPt)),
+      (buildFn prm sp source fn settled).table =
+        core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn, ∀ p before info after,
+        x.2 = .continuation p before info after →
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
+  SiteSteps.acceptedContinuation accepts read sites listed
+
+/-- Compare the invariant walk after a reached header at the actual destination phase. -/
+example {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns)
+    {σ : StateSetting} (sp : SourceStateParams σ) {e : SymEdge σ}
+    (live : e ∈ liveEdges (R.params src) sp (R.source src) fn) {q : SPos}
+    (head : DescribeProof.Formed.headerOf e.passed = some q) :
+    let source := R.source src
+    let H : SPt := { fn := fn.name, pos := q, tag := "header" }
+    let a := passChain (σ := siteStateSetting source) fn
+      ((siteStateParams source (R.params src)).localInvariant fn) H "header" (H, []) (headerTail e.passed) 0 []
+    let b := passChain (σ := R.setting src) fn
+      ((R.stateParams src).localInvariant fn) H "header" (H, []) (bodyStart fn.body q e.dst.phase) 0 []
+    a.1.map (fun t => (t.1, t.2.deps)) = b.1.map (fun t => (t.1, t.2.deps)) ∧
+      a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 :=
+  SiteSteps.headerDependencies read sites listed sp live head
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
