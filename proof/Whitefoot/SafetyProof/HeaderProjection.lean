@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.HeaderCopies
+public import Whitefoot.SafetyProof.EdgeFacts
 public import Whitefoot.DescribeProof.SiteReturn
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.NamedBindings
@@ -163,6 +164,82 @@ theorem memberReturnCounts {code : Started SiteCode} {env : Env}
 
 #print axioms handBackCounts
 #print axioms memberReturnCounts
+
+/-- A newly stored range can only have come from the selected strand's
+row or its argument list. The base witnesses this even at length zero. -/
+theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat}
+    (run : RunTo code env ms n) (localRows : RowsStayLocalIn code env (ms n))
+    (initial : DescribeProof.StoreCounts (Machine.start code).store)
+    (fresh : ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
+      ∀ src, stepAt code env (ms i) src = some (ms (i+1)) →
+      ∀ st, (ms i).strand? src.concerns = some st → st.pending = [] →
+      ∀ act name base es keys,
+        (ms i).store.root? (.binding act name) ≠ some (.range base es keys) →
+        (ms (i+1)).store.root? (.binding act name) = some (.range base es keys) →
+        FrameReach.SlotFrom code (ms i) st act name (.range base es keys) →
+        es.length < 2 ^ 64) :
+    ∀ i ≤ n, DescribeProof.StoreCounts (ms i).store := by
+  suffices all : ∀ i ≤ n, FrameReach.Refs code env (ms i) ∧
+      ∀ j ≤ i, DescribeProof.StoreCounts (ms j).store from (all n (Nat.le_refl n)).2
+  intro i
+  induction i with
+  | zero =>
+    intro _
+    refine ⟨by rw [run.1]; exact FrameReach.Refs.start, ?_⟩
+    intro j le
+    rw [show j = 0 by omega, run.1]
+    exact initial
+  | succ i ih =>
+    intro le
+    have lt : i < n := le
+    obtain ⟨refs, counts⟩ := ih (Nat.le_of_lt lt)
+    obtain ⟨src, step⟩ := run.2 i lt
+    have reached := run.started (Nat.le_of_lt lt)
+    have rest := PrefixInduction.run_reaches run (i+1) (n-(i+1)) (by omega)
+    rw [show i+1+(n-(i+1)) = n by omega] at rest
+    have given : ∀ st, (ms i).strand? src.concerns = some st →
+        FrameReach.Given code env (ms i) st src := by
+      intro st found
+      have named := Lineage.foundId found
+      have listed := List.mem_of_find?_eq_some found
+      cases src with
+      | terminate => trivial
+      | host s =>
+        change st.id = s at named
+        subst s
+        exact fun k d w nx mode => localRows.2.1 _ _ st k d w nx reached step rest found mode
+      | strand s =>
+        change st.id = s at named
+        subst s
+        refine ⟨?_, refs.plain, refs.result, refs.host st listed⟩
+        intro f fs t evs ctl frames mode clear ran
+        exact localRows.1 _ st f fs t evs ctl ⟨reached, _, step, rest⟩ listed mode clear frames ran
+    refine ⟨refs.step reached step given, ?_⟩
+    intro j bound
+    by_cases past : j ≤ i
+    · exact counts j past
+    rw [show j = i+1 by omega]
+    have inv := FrameReach.struct_reaches reached
+    have old := counts i (Nat.le_refl i)
+    rcases FrameReach.takenWithRows inv.inv inv.nd inv.org step with ⟨_, same⟩ |
+      ⟨st, _, _, _, _, found, _, feeds⟩
+    · rw [same]
+      exact old
+    apply DescribeProof.StoreCounts.of_roots
+    intro r h hit
+    cases h with
+    | owned | ref => trivial
+    | range base es keys =>
+      have nonempty : (Held.range base es keys).places ≠ [] := by
+        simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base]
+      by_cases kept : (ms i).store.root? r = some (.range base es keys)
+      · exact old ⟨r, []⟩ _ kept
+      obtain ⟨_, _, _, act, name, _, clear, rfl, _, _, slot⟩ :=
+        ((feeds (given st found)).1 r _ hit nonempty).resolve_left kept
+      exact fresh i lt counts src step st found clear act name base es keys kept hit slot
+
+#print axioms physicalRangeBounds
 
 section Prefix
 
