@@ -105,6 +105,41 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
+/-- A binding that an atomic guard reads holds, as long as there is content to read, a
+reference with one plain target and no key set: the row's first acts declare it, and no later
+act of the edge replaces what it refers to. -/
+theorem guard_read (given : OperandPremises env start received m prior s f K fn rd q written)
+    {acts : List (Act (R.setting src))} {S : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} {r ver : String} (guard : RootKeys.GuardBinding fn f.point r)
+    (edge : OnEdge R src m prior s f acts S b held) (version : S.rootVer r = some ver) {v : SValuation}
+    (holds : held v) {h : Held} (content : contentIn (evalAll (R.setting src) v S) ver = some h) :
+    h.selectors = [] ∧ (∀ rb es ks, h ≠ .range rb es ks) ∧
+      ∃ x ty t, FixedValue S ver x ty [t] ∧ t.capture = .plain := by
+  obtain ⟨_, _, H⟩ := given.premises
+  obtain ⟨initial, _, pre, post, _, transfer, rfl, _, ran⟩ := edge
+  rw [List.append_assoc] at transfer
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  have ident : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
+  have atPrefix := good_along (G := sourceFixes (R.params src) (R.source src) (R.stateParams src)) H.accepts H.reads H.laws
+    (source_sound H.accepts H.reads H.laws) (source_walks R src H.accepts H.reads H.laws) hf
+    (SPt.of f.point) initial (pre ++ (acts ++ post))
+  have binds := RootKeys.guard_transfer H.accepts H.reads given.fn_ guard transfer
+  have all := transfers_formed R src H.accepts H.reads _ _ _ transfer
+  obtain ⟨_, _, entry, _, atEntry, _⟩ := RootTypes.part_placed R src H.accepts H.reads H.laws hf
+  have formal := known_param H.reads hf entry (RootTypes.entry_formed atEntry entry)
+  have plain : ∀ xs ys, pre ++ (acts ++ post) = xs ++ ys →
+      (initial.applyAll xs).formal? (referentName r) = none := by
+    intro xs ys splitAt
+    obtain ⟨wt, gt⟩ := atPrefix xs ys transfer ident splitAt
+    rw [formal_known wt, gt.known]
+    obtain ⟨_, _, _, _, z, _, _, rfl⟩ := guard
+    cases lookup : (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn).known.lookup
+        (referentName (binderName z (f.point.pos ++ [0]))) with
+    | none => rfl
+    | some d => exact absurd rfl (KnownReferents.state_apart H.reads hf formal z _ _ (mem_of_lookup _ lookup))
+  have startWF := (atPrefix [] (pre ++ (acts ++ post)) transfer ident rfl).1
+  exact binds.noKeys H.laws startWF plain (post := acts ++ post) rfl all ran ver version v holds h content
+
 /-- Where the acts know the root a reference refers to, a run it refers to starts there, at any prefix containing the producing read. -/
 theorem known_run (given : OperandPremises env start received m prior s f K fn rd q written)
     {p at_ ref after later st c out root}
@@ -137,7 +172,8 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
       simp only [Act.formedIn, Bool.and_eq_true] at one
       exact one.1.2
     obtain ⟨ver, version⟩ := version_of_captured capture
-    obtain ⟨initial, _, pre, post, _, transfer, rfl, _, ran⟩ := edge
+    have onEdge := edge
+    obtain ⟨initial, _, pre, post, _, transfer, rfl, _, _⟩ := edge
     rw [List.append_assoc] at transfer
     have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
     have ident : (SPt.of f.point).fn = fn.name := (RootTypes.named_fn given.fn_).symm
@@ -153,24 +189,9 @@ theorem known_run (given : OperandPremises env start received m prior s f K fn r
       (fun a ha => roots a (List.mem_cons_of_mem _ ha)) (placed u holds first x r scope) taken admit covers
     have same := Option.some.inj (read.symm.trans value)
     subst h
-    have binds := RootKeys.guard_transfer H.accepts H.reads given.fn_ guard transfer
-    have all := transfers_formed R src H.accepts H.reads _ _ _ transfer
-    obtain ⟨_, _, entry, _, atEntry, _⟩ := RootTypes.part_placed R src H.accepts H.reads H.laws hf
-    have formal := known_param H.reads hf entry (RootTypes.entry_formed atEntry entry)
-    have plain : ∀ xs ys, pre ++ remaining = xs ++ ys →
-        (initial.applyAll xs).formal? (referentName r) = none := by
-      intro xs ys splitAt
-      obtain ⟨wt, gt⟩ := atPrefix xs ys transfer ident splitAt
-      rw [formal_known wt, gt.known]
-      obtain ⟨_, _, _, _, z, _, _, rfl⟩ := guard
-      cases lookup : (sourceFixes (R.params src) (R.source src) (R.stateParams src) fn).known.lookup
-          (referentName (binderName z (f.point.pos ++ [0]))) with
-      | none => rfl
-      | some d => exact absurd rfl (KnownReferents.state_apart H.reads hf formal z _ _ (mem_of_lookup _ lookup))
-    have startWF := (atPrefix [] (pre ++ remaining) transfer ident rfl).1
     have stored := RootKeys.stored_at first own version
     rw [placed u holds first x r scope, Option.bind_some, get] at stored
-    exact False.elim ((binds.noKeys H.laws startWF plain (post := remaining) rfl all ran ver version u holds _ stored).2 rb es ks rfl)
+    exact False.elim ((guard_read given guard onEdge version holds stored).2.1 rb es ks rfl)
 
 /-- A place that the acts know beside no root is of a run they form, or is the one their
 reading gives the binding they read first. -/

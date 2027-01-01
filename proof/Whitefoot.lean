@@ -2816,6 +2816,7 @@ public import Whitefoot.DescribeProof.Expressions.RunVersions
 public import Whitefoot.DescribeProof.Expressions.RunSnapshots
 public import Whitefoot.DescribeProof.Expressions.RunKnown
 public import Whitefoot.DescribeProof.Expressions.RunBases
+public import Whitefoot.DescribeProof.Expressions.RunExact
 public import Whitefoot.DescribeProof.Expressions.RunParts
 public import Whitefoot.DescribeProof.Expressions.RunNames
 public import Whitefoot.DescribeProof.Expressions.RunsFormed

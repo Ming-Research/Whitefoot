@@ -161,7 +161,7 @@ private theorem producer_prefix {S : State σ} {init tail : List (Act σ)} {act 
   obtain rfl := List.mem_singleton.mp hx
   exact not_given laws (acts_wellFormed laws wf formed.1) formed.2 (made.known laws wf formed.1) b mem
 
-private theorem align_producer {S : State σ} {init after : List (Act σ)} {act : Act σ}
+theorem align_producer {S : State σ} {init after : List (Act σ)} {act : Act σ}
     (laws : StateLaws σ) (wf : S.WellFormed = true)
     (formed : S.actsFormed ((init ++ [act]) ++ after) = true)
     (main : mainName act = some ref) (pre : List (Act σ)) (last : Act σ) (tail : List (Act σ))

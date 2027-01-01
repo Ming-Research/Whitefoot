@@ -103,6 +103,28 @@ theorem formal_exact {t : RefTarget} {ty : σ.Ty} {mode : RangeMode} (node : st.
   · rw [List.mem_singleton.1 mem, capture] at eq
     cases eq
 
+/-- A run divided at a place below a root starts at that place: the act that divides it is
+formed only where each target of the run is of the same root and the same path. -/
+theorem ExactRun.divided (wf : WF st) {name len lo hi y root' : String} {path' : SPath} {ty : σ.Ty} {mode : RangeMode}
+    {e : Term} (formed : (Act.formRange name len root path ty (.interval mode lo hi (some y)) e : Act σ).formedIn st = true)
+    (exact_ : ExactRun types proj st root' path' (st.canon y)) :
+    ExactRun types proj st root (path.canonical st.canon) (st.canon y) := by
+  obtain ⟨canon, t, inside, at_⟩ := exact_.targets wf
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have all := formed.2.2.2
+  have targets : st.targetsOf st.nodes.length y = st.targetsOf st.nodes.length (st.canon y) := by
+    cases st.nodes.length with
+    | zero => rfl
+    | succ n =>
+      unfold State.targetsOf State.targetsVia
+      rw [canon]
+  have one := List.all_eq_true.1 all t (by rw [targets]; exact inside)
+  simp only [Bool.and_eq_true, beq_iff_eq] at one
+  have eqRoot : root' = root := at_.atRoot.symm.trans one.1.1.1.1
+  have eqPath : path' = path.canonical st.canon := at_.steps.symm.trans one.1.1.1.2
+  rw [eqRoot, eqPath] at exact_
+  exact exact_
+
 /-- A run formed of a place below a root starts there, where a reference it divides does so
 at some fixed place: the act is formed only if that is the same place. -/
 theorem formRange_exact (laws : StateLaws σ) (wf : WF st) {name len : String} {ty : σ.Ty} {sel : Capture} {e : Term}
@@ -139,22 +161,7 @@ theorem formRange_exact (laws : StateLaws σ) (wf : WF st) {name len : String} {
       | some z =>
         cases eq
         obtain ⟨root', path', exact_⟩ := from_ _ _ _ z rfl
-        obtain ⟨canon, t, inside, at_⟩ := exact_.targets wf
-        simp only [Act.formedIn, Bool.and_eq_true] at formed
-        have all := formed.2.2.2
-        have targets : st.targetsOf st.nodes.length z = st.targetsOf st.nodes.length (st.canon z) := by
-          cases st.nodes.length with
-          | zero => rfl
-          | succ n =>
-            unfold State.targetsOf State.targetsVia
-            rw [canon]
-        have one := List.all_eq_true.1 all t (by rw [targets]; exact inside)
-        simp only [Bool.and_eq_true, beq_iff_eq] at one
-        have eqRoot : root' = root := at_.atRoot.symm.trans one.1.1.1.1
-        have eqPath : path' = path.canonical st.canon := at_.steps.symm.trans one.1.1.1.2
-        have kept := exact_.kept nodes
-        rw [eqRoot, eqPath] at kept
-        exact kept
+        exact (exact_.divided wf formed).kept nodes
     | plain | formal | page | segment | all | saved | element | entries => cases eq
 
 end Kernel.DescribeProof.KnownReferents

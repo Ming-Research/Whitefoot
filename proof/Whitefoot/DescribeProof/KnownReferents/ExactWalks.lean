@@ -217,6 +217,14 @@ theorem Count.off {x : String} (h : Count st (st.canon x)) : OffRuns st x := by
   rw [capture]
   rfl
 
+/-- A named run that an act divides at a place below a root starts at that place. -/
+theorem RunName.divided (wf : WF st) {name len root y lo hi : String} {path : SPath} {ty : σ.Ty} {mode : RangeMode}
+    {e : Term} (formed : (Act.formRange name len root path ty (.interval mode lo hi (some y)) e).formedIn st = true)
+    (h : RunName F types st y) : ExactRun types F.passedRun st root (path.canonical st.canon) (st.canon y) := by
+  rcases h with ⟨_, _, exact_⟩ | count
+  · exact exact_.divided wf formed
+  · exact (count.off.divides wf formed).elim
+
 theorem divides_exact (laws : StateLaws σ) (wf : WF st) (g : Good F st) (typed : RootTypes.Typed types st)
     {name len root : String} {path : SPath} {ty : σ.Ty} {sel : Capture} {e : Term}
     (formed : (Act.formRange name len root path ty sel e).formedIn st = true)
