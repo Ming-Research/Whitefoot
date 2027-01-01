@@ -23,9 +23,15 @@ variable {R : Reader} {src : SourceProgram} {m : Event} {xs : Path}
 with a plain point cannot end a walk at that point. -/
 structure BindingCuts (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) (x : String) : Prop where
-  moment : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
-    g.readAct = f.readAct → ∀ t ends, R.Moment src u ys s g t ends →
-    ∀ st, R.stateAt src (SPt.of f.point) = some st → BindingBack u g t ends st x
+  exitMoment : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
+    g.readAct = f.readAct → ∀ n earlier h strand store events names rel next,
+    CallRow R src ys s g.readAct n earlier h strand store events (.scopeExit names rel next) →
+    ∀ st, R.stateAt src (SPt.of f.point) = some st →
+    Kernel.refValid u.trace (.binding g.readAct x) = true →
+    let gone := names.map (Root.binding g.readAct)
+    let left := R.leftView src n s g strand.reach store events gone rel
+    Kernel.refValid (left.trace.push ⟨[], .scopeEnd (endedIn st g.readAct gone), [], false⟩)
+      (.binding g.readAct x) = true
   member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
     ∀ ms, ms <:+ m :: xs → ∀ q b before, R.Walked src s f.readAct ms q b before →
     ∀ a1 args a2 c out,
@@ -76,15 +82,65 @@ private theorem fixed_since {env : Env} {start : EntryStart} {received : start.F
     rw [StepCounts.stepEvents_append append.symm] at quiet
     have grows : m.trace = n.trace ++ events.toArray := by
       rw [← FrameStep.trace_toList_append] at append
-      simpa using congrArg List.toArray append.symm
+      have roundtrip (t : History) : t.toList.toArray = t := by simp
+      simpa only [roundtrip] using congrArg List.toArray append.symm
     rw [grows] at now
     have old := (valid_since events n.trace (r := .binding act x)
       (fun e mem q ts b bind eq => quiet e mem ts b (eq ▸ bind)) now).1
     exact ih (fun v w rest sub' => steps v w rest (sub'.trans (List.suffix_cons _ _)))
       earlier prev shorter old
 
+/-- The first reading of this trace precedes every ready frame
+reading that activation on the same history. Restrict just the entry,
+without moving any later transfer to an earlier machine. -/
+private theorem entry_before_ready {env : Env} {start : EntryStart} {received : start.Formed}
+    (ex : Execution (R.started src start received) env (m :: xs))
+    {n : Event} {ys : Path} (sub : n :: ys <:+ m :: xs) {g : Frame SourcePt}
+    (ready : Ready n s g) (same : g.readAct = act)
+    {ms : Path} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: xs) :
+    ∃ q b before, R.Traced src s act (n :: ys) q b before := by
+  induction trace with
+  | entry ms p sig a into arrival machine began =>
+    obtain ⟨u, zs, h, last, out, earlier, runs, arrives, first, own, eq, way⟩ := began
+    have origin := earlier.trans within
+    have before : u :: zs <:+ n :: ys := by
+      by_cases le : (u :: zs).length ≤ (n :: ys).length
+      · exact List.suffix_of_suffix_length_le origin sub le
+      have shorter := List.suffix_of_suffix_length_le sub origin (Nat.le_of_lt (Nat.lt_of_not_ge le))
+      rcases List.suffix_cons_iff.mp shorter with e | old
+      · cases e; exact List.suffix_refl _
+      exact (arrived_before (execution_suffix _ u zs ex origin) old ready
+        (same.trans own.symm) first).elim
+    obtain ⟨_, _, _, _, places⟩ := machine
+    refine ⟨p, a, _, .entry _ p sig a into arrival ?_
+      ⟨u, zs, h, last, out, before, runs, arrives, first, own, eq, way⟩⟩
+    exact ⟨u, before.subset List.mem_cons_self, congrArg (fun z : ArrivalAt (R.setting src) => z.store) eq,
+      congrArg (fun z : ArrivalAt (R.setting src) => z.history) eq, places⟩
+  | along _ _ _ _ _ _ _ _ _ _ ih => exact ih within
+  | returned _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih within
+  | later _ _ _ _ _ _ ih => exact ih ((List.suffix_cons _ _).trans within)
+  | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih within
+
+open OtherSteps in
+private theorem empty_end {σ : StateSetting} (st : State σ) {x : String}
+    (old : Kernel.refValid m.trace (.binding act x) = true) :
+    Kernel.refValid (m.trace.push ⟨[], .scopeEnd (endedIn st act []), [], false⟩)
+      (.binding act x) = true := by
+  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
+  have silent : Unbinding (⟨[], .scopeEnd [], [], false⟩ : Kernel.Event) :=
+    fun _ _ _ kind => by cases kind
+  exact Creation.valid_push last old _ (last_unbinding silent) (spares_none rfl)
+    (Creation.completes_none fun _ kind => by cases kind)
+
 structure BindingHistory (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
     (s : StrandId) (f : Frame SourcePt) (x : String) : Prop extends BindingCuts R src m xs s f x where
+  atMoment : ∀ u ys, u :: ys <:+ m :: xs → ∀ g, Ready u s g → Reader.Arrives (u :: ys) s g →
+    g.readAct = f.readAct → (∃ p a inputs, R.Traced src s f.readAct (u :: ys) p a inputs) →
+    ∀ t ends, R.Moment src u ys s g t ends →
+    ∀ st, R.stateAt src (SPt.of f.point) = some st →
+    Kernel.refValid m.trace (.binding f.readAct x) = true →
+    Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn st g.readAct ends), [], false⟩)
+      (.binding g.readAct x) = true
   since : ∀ u ys, u :: ys <:+ xs → ∀ g, Ready u s g ∨ Reader.WaitsAtGuard u s g →
     g.readAct = f.readAct → (∃ p a inputs, R.Traced src s f.readAct (u :: ys) p a inputs) →
     Kernel.refValid m.trace (.binding f.readAct x) = true →
@@ -98,10 +154,43 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     {x : String} (cuts : BindingCuts R src m xs s f x)
     (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
-  refine ⟨cuts, ?_⟩
-  rintro u ys sub _ _ _ ⟨p, a, inputs, trace⟩
-  exact fixed_since know accepts formed texts once steps ex none_
-    (sub.trans (List.suffix_cons _ _)) trace
+  refine ⟨cuts, ?_, ?_⟩
+  · rintro u ys sub g ready arrives same ⟨p, a, inputs, trace⟩ t ends moment st state now
+    have old := fixed_since know accepts formed texts once steps ex none_ sub trace now
+    rw [← same] at old
+    rcases moment with ⟨_, rfl, rfl⟩ | ⟨n, earlier, h, strand, store, events, c, row, what⟩
+    · exact empty_end st old
+    obtain ⟨q, b, before, entry⟩ := entry_before_ready ex
+      (row.before.trans ((List.suffix_cons u ys).trans sub)) row.ready
+      (row.own.trans same) trace sub
+    have atMachine : ∀ v zs, v :: zs <:+ u :: ys → earlier.length < zs.length →
+        Kernel.refValid v.trace (.binding g.readAct x) = true := by
+      intro v zs within later
+      have under : n :: earlier <:+ v :: zs :=
+        List.suffix_of_suffix_length_le (row.before.trans (List.suffix_cons _ _)) within
+          (Nat.succ_le_succ (Nat.le_of_lt later))
+      obtain ⟨more, eq⟩ := under
+      have startTrace := traced_later entry more
+      rw [eq] at startTrace
+      rw [same]
+      exact fixed_since know accepts formed texts once steps ex none_ (within.trans sub) startTrace now
+    by_cases exits : ∃ names rel next, c = .scopeExit names rel next
+    · obtain ⟨names, rel, next, rfl⟩ := exits
+      obtain ⟨rfl, rfl⟩ := what
+      exact cuts.exitMoment u ys sub g ready arrives same n earlier h strand store events
+        names rel next row st state old
+    by_cases joins : ∃ next, c = .join next
+    · obtain ⟨next, rfl⟩ := joins
+      obtain ⟨rfl, v, within, rfl⟩ := what
+      exact empty_end st (atMachine v _ within (Nat.lt_succ_self _))
+    split at what
+    · exact absurd ⟨_, _, _, rfl⟩ exits
+    · exact absurd ⟨_, rfl⟩ joins
+    · obtain ⟨rfl, v, zs, within, later, _, _, rfl⟩ := what
+      exact empty_end st (atMachine v zs within later)
+  · rintro u ys sub _ _ _ ⟨p, a, inputs, trace⟩
+    exact fixed_since know accepts formed texts once steps ex none_
+      (sub.trans (List.suffix_cons _ _)) trace
 
 #print axioms BindingHistory.of_steps
 
@@ -144,10 +233,9 @@ theorem BindingHistory.at_walk {x : String} (h : BindingHistory R src m xs s f x
   | edge u ys g p q a b before after prev ready arrives eq _ way _ _ =>
     obtain ⟨_, t, ends, moment, _, valid, _⟩ := way
     subst q
-    have back := (h.moment u ys sub g ready arrives eq t ends moment st state).1
-    have old := h.at_reading sub (.inl ready) eq ⟨_, _, _, prev.traced⟩ now
-    rw [← eq] at old ⊢
-    exact (beq_iff_eq.mp (List.all_eq_true.mp (valid st state).2.1 (x, ver) root)).trans (back old)
+    have back := h.atMoment u ys sub g ready arrives eq ⟨_, _, _, prev.traced⟩ t ends moment st state now
+    rw [← eq]
+    exact (beq_iff_eq.mp (List.all_eq_true.mp (valid st state).2.1 (x, ver) root)).trans back
   | returned ms q p b c before out a1 args a2 prev ret ended _ =>
     subst p
     by_cases member : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true
