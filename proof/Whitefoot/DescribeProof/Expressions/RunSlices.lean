@@ -1,0 +1,135 @@
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceReferences
+public import Whitefoot.DescribeProof.Expressions.RunBounds
+public import Whitefoot.DescribeProof.Expressions.RunVersions
+
+/-!
+# Slicing storage through a reference (#2272)
+
+The slice's own judgment sees the reference after any projection. At that point the
+selected target is a single place. Its length view therefore measures storage even
+when the reference has alternatives.
+-/
+
+@[expose] public section
+
+namespace Kernel.DescribeProof
+
+open FormsProof StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+  {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+  {written : Tree → Tree} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+  {name len ref lo hi : String} {mode : RangeMode} {ty base el : (R.setting src).Ty}
+  {later : List (Act (R.setting src))} {p : Place} {ks : List Place} {tc : TypeCells (R.setting src).Ty}
+  {z u : Int} {tl tu : (R.setting src).Ty}
+
+/-- A selected storage reference at the cut immediately before the slice. -/
+structure SliceAt {σ : StateSetting} (S : State σ) (c : ArrivalAt σ) (v : SValuation)
+    (x : String) (b : Place) (keys : List Place) (t : σ.Ty) : Prop where
+  content : contentIn (evalAll σ v S) (S.canon x) = some (.ref b keys)
+  known : RefKnown σ S c v x (.ref b keys) t
+  place : ({ root := none, through := some x, path := [] } : PlaceAt).Is S c v b
+
+theorem SliceAt.storage (given : OperandPremises env start received m prior s f K fn rd q written)
+    (versions : VersionsHeld R src m prior s f)
+    (edge : OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)
+    (words : RunEnds st a out lo hi z u tl tu)
+    (type : (st.tyOf (st.canon ref)).bind (R.setting src).referent = some base)
+    (kind : tc.rangeKind base = some mode) (element : (R.setting src).element base = some el)
+    {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) st a v)
+    (at_ : SliceAt st a v ref p ks base) :
+    ∃ w, Storage tc a.store p base el mode u w := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨well, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  have checked := (RootTypes.formed_cons formed).1
+  simp only [Act.formedIn, Bool.and_eq_true] at checked
+  have known : st.placesKnown ref = true := checked.1.2
+  obtain ⟨t, one, resolves⟩ := at_.known.selected
+  obtain ⟨_, _, _, _, _, _, _, source⟩ := sourceAt_of_targetAt (v' := v)
+    (memo := evalAll (R.setting src) v st) (tyOf := st.tyOf) resolves (fun _ _ => rfl)
+    (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  have among : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) := by
+    rw [one]
+    exact List.mem_singleton_self _
+  have mem := (List.mem_filter.1 among).1
+  have judged := slice_interval_judged prem.accepts edge
+  obtain ⟨view, length, _⟩ := interval_upper_asked judged
+  change st.lengthAt ⟨.through ref, []⟩ = some view at length
+  have whole := single_length mem source.ref_kind (by rw [length]; rfl)
+  obtain ⟨_, _, bound, _⟩ := lengthAt_whole length (.inr whole)
+  obtain ⟨w, found, fits⟩ := at_.known.there
+  have got := ownedAt_get (show ownedAt a.store p = some w from found)
+  have typed := typed_of_typedHeld (show typedHeld (R.setting src) (.owned w) base = true from fits)
+  have upper := (words.values v holds covers).2
+  refine ⟨w, Storage.of_judged prem.laws prem.sound
+    (edge.folds given.covered prem.accepts prem.reads prem.laws prem.sound ⟨v, holds⟩) judged
+    ⟨upper.1, tu, words.upper, upper.2⟩ kind element got typed rfl (.inr whole) ?_⟩
+  intro n long
+  have version : VersionTyped st v t.root := read_version_typed covers fun d formal => by
+    obtain ⟨ver, ty', _, current, atVer, value, read⟩ := (versions edge v holds covers t.root d formal).content
+    intro ver' ty'' current' atVer'
+    cases Option.some.inj (current.symm.trans current')
+    cases Option.some.inj (atVer.symm.trans atVer')
+    rw [value]
+    exact read
+  have runs := edge.runs_listed prem.accepts prem.reads prem.laws given.fn_
+  obtain ⟨_, one', leads⟩ := at_.place.names.2 rfl ref rfl
+  rw [one] at one'
+  cases one'
+  refine length_through prem.laws well runs covers at_.content type one resolves (at_.known.kept _ one)
+    (path := []) leads got version rfl typed long ?_ (by rw [bound]; rfl)
+  intro reads
+  refine based_through prem.laws well runs covers (q := { root := none, through := some ref, path := [] }) rfl rfl
+    (fun _ fresh => through_formed reads known fresh) got at_.place.names ?_ (by rw [type]; rfl)
+  refine reads_at prem.laws covers at_.place got (fun _ _ bad => by cases bad) ?_
+  intro _ x h tr b eq content tyOf refers
+  cases eq
+  rw [at_.content] at content
+  cases content
+  rw [tyOf, Option.bind_some, refers] at type
+  cases type
+  exact ⟨at_.known.there, fun _ _ => ⟨at_.known.selected, at_.known.kept⟩⟩
+
+/-- The last act is common to a bare slice and one following a projection.
+Only a nonempty run below a formal needs a separate proof about the version's slots. -/
+theorem slice_storage_named (given : OperandPremises env start received m prior s f K fn rd q written)
+    (versions : VersionsHeld R src m prior s f)
+    (edge : OnEdge R src m prior s f (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)
+    (words : RunEnds st a out lo hi z u tl tu) (input : ∃ v, out v ∧ CoversUnder (R.setting src) st a v)
+    (type : (st.tyOf (st.canon ref)).bind (R.setting src).referent = some base)
+    (cells : (R.setting src).rangeCells = some tc)
+    (kind : tc.rangeKind base = some mode) (element : (R.setting src).element base = some el)
+    {target : (R.setting src).Ty} (refers : (R.setting src).referent ty = some target)
+    (elements : (R.setting src).element target = some el) (ordinary : (R.setting src).entryElement target = none)
+    (at_ : ∀ v, out v → CoversUnder (R.setting src) st a v → SliceAt st a v ref p ks base)
+    {result : Held} (order : z.toNat ≤ u.toNat)
+    (made : RunMade (some (tc.subscript base)) a.store z u (.ref p ks) result)
+    (slots : z < u → ∀ v, out v → CoversUnder (R.setting src) st a v → ∀ t,
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+        ∀ d, st.formal? t.root = some d → runInVersion (R.setting src) st v a t.root (some result) = true) :
+    RunNamed st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name result a out := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨well, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  obtain ⟨least, ordered, counted⟩ := words.count prem.reads prem.laws input order made
+  obtain ⟨v0, holds0, covers0⟩ := input
+  obtain ⟨_, storage⟩ := (at_ v0 holds0 covers0).storage given versions edge words type kind element holds0 covers0
+  refine slice_run prem.laws well cells (RootTypes.formed_cons formed).1 refers elements ordinary type storage
+    least ordered made counted ?_
+  intro v holds covers
+  have A := at_ v holds covers
+  obtain ⟨t, one, _⟩ := A.known.selected
+  have ends := words.values v holds covers
+  refine ⟨⟨ends.1.1, ends.2.1⟩, A.content, A.known.valid, t, one, ?_⟩
+  cases formal : st.formal? t.root with
+  | none => exact (ordinary_run_version (v := v) (a := a) formal [] result).2
+  | some d =>
+    by_cases lt : z < u
+    · exact slots lt v holds covers t one d formal
+    have eq : z = u := by omega
+    rw [made_slots prem.laws cells storage.ranges made, eq, offsets, Nat.sub_self]
+    exact empty_run_version
+
+end Kernel.DescribeProof

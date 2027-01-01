@@ -554,6 +554,40 @@ theorem RefFound.stands (F : RefFound R src m prior s f fn rd q written p at_ re
   rw [← cut.is]
   exact row
 
+/-- A length judgment at a single selected place rules out any alternative
+that would read the extent of a run instead. -/
+theorem single_length {σ : StateSetting} {S : State σ} {ref : String} {t' : RefTarget}
+    (mem : t' ∈ S.targetsOf S.nodes.length ref) (single : t'.capture.isRun = false)
+    (length : (S.lengthAt ⟨.through ref, []⟩).isSome = true) :
+    S.startsInRun (.through ref) = false := by
+  unfold State.lengthAt at length
+  dsimp only at length
+  have some_ : (S.targetsOf S.nodes.length ref).isEmpty = false := by
+    cases targets : S.targetsOf S.nodes.length ref with
+    | nil =>
+      rw [targets] at mem
+      cases mem
+    | cons _ _ => rfl
+  have notAll : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) = false := by
+    cases all : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) with
+    | false => rfl
+    | true =>
+      have one := List.all_eq_true.1 all t' mem
+      rw [single] at one
+      cases one
+  rw [some_, notAll] at length
+  simp only [Bool.false_eq_true, ↓reduceIte] at length
+  cases none_ : (S.targetsOf S.nodes.length ref).all (!·.capture.isRun) with
+  | false =>
+    rw [none_] at length
+    cases length
+  | true =>
+    show (S.targetsOf S.nodes.length ref).any (·.capture.isRun) = false
+    rw [List.any_eq_false]
+    intro x inside_
+    have one := List.all_eq_true.1 none_ x inside_
+    simpa using one
+
 /-- The judgments of a place below a reference that a later act goes to by the reference
 read the value the walk found there. -/
 theorem through_judged (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -634,33 +668,7 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
         | owned _ => exact source.elim
         | ref _ _ => exact source.ref_kind
         | range _ _ _ => cases selected1
-      unfold State.lengthAt at length
-      dsimp only at length
-      have some_ : (S.targetsOf S.nodes.length ref).isEmpty = false := by
-        cases targets : S.targetsOf S.nodes.length ref with
-        | nil =>
-          rw [targets] at mem
-          cases mem
-        | cons _ _ => rfl
-      have notAll : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) = false := by
-        cases all : (S.targetsOf S.nodes.length ref).all (·.capture.isRun) with
-        | false => rfl
-        | true =>
-          have one := List.all_eq_true.1 all t' mem
-          rw [single] at one
-          cases one
-      rw [some_, notAll] at length
-      simp only [Bool.false_eq_true, ↓reduceIte] at length
-      cases none_ : (S.targetsOf S.nodes.length ref).all (!·.capture.isRun) with
-      | false =>
-        rw [none_] at length
-        cases length
-      | true =>
-        show (S.targetsOf S.nodes.length ref).any (·.capture.isRun) = false
-        rw [List.any_eq_false]
-        intro x inside_
-        have one := List.all_eq_true.1 none_ x inside_
-        simpa using one
+      exact single_length mem single length
     · exact .inl empty
   have reads : ReadsAt S c1 v1 { root := none, through := some ref, path := front } e U :=
     reads_at prem.laws covers1 is1 (ownedAt_get got1) (fun r d root => by cases root)
