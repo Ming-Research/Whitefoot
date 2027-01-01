@@ -97,7 +97,7 @@ def secondReads (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : SourceP
 
 /-- A reachable second row belongs to a statement-wide move. A staged
 return can reach its collection row but cannot resume at this phase. -/
-theorem Here.second_ordinary (h : Here R src m prior s f strand fn s0 st0 inputs)
+theorem Here.second_unstaged (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
@@ -131,7 +131,7 @@ theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
     dsimp only
     rw [stage]
     dsimp only
-    rw [statementMove?, h.second_ordinary accepts reads none_ moves second]
+    rw [statementMove?, h.second_unstaged accepts reads none_ moves second]
     simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, moves]
     rw [ite_eq_right (by rw [second]; decide), ite_eq_left (by rw [second]; rfl), start_]
     refine List.map_congr_left fun e _ => ?_
@@ -177,7 +177,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
   have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
     rw [← h.named]
     exact none_
-  have ordinary := h.second_ordinary premises.accepts premises.reads none_ moves second
+  have ordinary := h.second_unstaged premises.accepts premises.reads none_ moves second
   have chosen : statementMove? (R.params src) (R.source src) f.point.fn (scopeAt fn f.point.pos) s0.stmt = some move := by
     simp [statementMove?, h.named, ordinary, moves]
   have edges := h.second_edges premises.accepts premises.reads none_ moves second
@@ -502,7 +502,7 @@ theorem Here.second_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine h.return_typed premises.accepts premises.reads kind ?_
     rw [← written]
     exact List.mem_map_of_mem mem
-  have atoms := h.held_atoms premises.reads none_ (h.second_ordinary premises.accepts premises.reads none_ moves second) moves
+  have atoms := h.held_atoms premises.reads none_ (h.second_unstaged premises.accepts premises.reads none_ moves second) moves
   have plain : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none := by
     intro e mem
     refine second_plain premises.reads h.mem atoms (by simpa using (List.mem_filter.1 mem).2) (inside e mem)

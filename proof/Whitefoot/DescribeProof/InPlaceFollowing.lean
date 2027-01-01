@@ -25,9 +25,9 @@ theorem following_finishes {σ : StateSetting} {prm : RowParams} {fn : SourceFn}
     {owns : List (String × String)} {ed : SymEdge σ} (named : pt.fn = fn.name)
     (phase : pt.phase = 0)
     (mem : ed ∈ mkEdge fn pt names k (followingWith fn.body dest) acts call owns)
-    (act : ActId) (rel : List (Place × (Owned → List ObjId))) :
+    (act : ActId) (rel : List (Place × (Owned → List ObjId))) (ends : List String := []) :
     RowFinishes (FollowsAt ed.dst)
-      (edge (fun q _ => q) prm posInfo fn act pt.pos 0 names (followingWith fn.body dest) rel) := by
+      (edge (fun q _ => q) prm posInfo fn act pt.pos 0 names (followingWith fn.body dest) rel ends) := by
   unfold mkEdge at mem
   rw [phase] at mem
   unfold edge
@@ -51,7 +51,7 @@ theorem assignment_finishes {σ : StateSetting} {prm : RowParams} {src : Source}
           assignmentRow (prm.displaced src pt act) act q.place h (assignmentEdge prm fn pt act)) := by
   refine RowFinishes.of_withExpr fun h => RowFinishes.of_withPlace fun q => ?_
   have next : ∀ rel, RowFinishes (FollowsAt ed.dst) (assignmentEdge prm fn pt act rel) :=
-    following_finishes named phase mem act
+    fun rel => following_finishes named phase mem act rel
   unfold assignmentRow
   split
   · exact .outside _

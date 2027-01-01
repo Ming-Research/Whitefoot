@@ -30,8 +30,8 @@ variable {reach : StrandReach}
 
 theorem quiet_operation_edge (prm : RowParams) (fn : SourceFn) (act : ActId)
     (pos : SPos) (phase : Nat) (names : List String) (target : Option Arrival)
-    (rel : List (Place × (Owned → List ObjId))) :
-    Quiet reach (edge (fun q _ => q) prm posInfo fn act pos phase names target rel) := by
+    (rel : List (Place × (Owned → List ObjId))) (ends : List String := []) :
+    Quiet reach (edge (fun q _ => q) prm posInfo fn act pos phase names target rel ends) := by
   unfold edge
   split
   · exact quiet_outside _
@@ -458,6 +458,80 @@ theorem second_arguments {names : List String} {k : Nat} {target : Option Arriva
   exact second_arguments_before_leaves (extra := []) mem lift call at_
     (by rw [List.map_nil, List.append_nil]) within_
 
+/-- The operation resumes with a write, then ends the supplied operand
+bindings before the lexical roots. Only lexical roots request releases. -/
+private theorem binding_cut {S : State (R.setting src)} {vs out : SValuation → Prop}
+    {b last : ArrivalAt (R.setting src)} {es : List RowEvent}
+    {first : List (Act (R.setting src))} {dest : SPos} {ends : List String}
+    (named : g.point.fn = fn.name)
+    (mem : ed ∈ mkEdge fn (opening g.point) [] 0 (followingWith fn.body dest) before (some c) [])
+    (released : ReleasesLeaving (R.params src) g.readAct)
+    (bound : ∀ x ∈ ends, referentBinding x = none)
+    (own : NamesOwn fn.params)
+    (within_ : Formed.Within first)
+    (along : AlongFrom R src made earlier s g S vs (some b) first last out)
+    (valid : ValidAs made s g.readAct es (S.applyAll first) last)
+    (places : last.place = (R.reading src made earlier s g).place) :
+    Does strand.reach (fun t ev control =>
+      ∃ (gone : List String) (d : SymEdge (R.setting src)) last out,
+        ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
+        d.dst = ed.dst ∧ d.dst.caller = none ∧
+        GoingCut R src made earlier s g S vs (some b) strand.reach d t ev control
+          first [] [] (ends ++ gone) [] last out)
+      True (edge (fun q _ => q) (R.params src) posInfo fn g.readAct g.point.pos 0 []
+        (followingWith fn.body dest) [] ends) last.store es := by
+  unfold mkEdge at mem
+  dsimp only [opening] at mem
+  unfold edge
+  cases h : (followingWith fn.body dest).map (throughCompletion fn.body g.point.pos 0) with
+  | none => exact does_outside fun _ => trivial
+  | some q =>
+    obtain ⟨⟨pos, ph⟩, passed⟩ := q
+    rw [h] at mem
+    simp only [Option.toList_some, List.map_cons, List.map_nil, List.mem_singleton] at mem
+    subst ed
+    let gone := leavingRootsBy posInfo fn g.point.pos 0 pos ph []
+    let d : SymEdge (R.setting src) := { src := g.point, k := 0, dst := { fn := g.point.fn, pos, phase := ph },
+      passed, acts := first ++ (ends ++ gone).map Act.leave }
+    have go : ∀ control, Leads [] (ends ++ gone) d.dst control →
+        leftOwed strand.reach (S.applyAll d.acts) g.readAct control = [] →
+        GoingCut R src made earlier s g S vs (some b) strand.reach d last.store es control
+          first [] [] (ends ++ gone) [] last out := by
+      intro control leads owed
+      exact {
+        ordered := rfl
+        only := fun _ hx => by cases hx
+        acts := ⟨ends ++ gone, rfl, .refl _⟩
+        early := fun _ hx => (within_.leaves hx).elim
+        leaves := fun _ root _ eq => (within_.leaves (root := root) (by rw [eq]; simp)).elim
+        bound := by
+          intro x hx
+          change x ∈ ends ++ gone at hx
+          exact (List.mem_append.1 hx).elim (bound x) fun hg =>
+            (leaving_own own g.point.pos 0 pos ph x hg).1
+        extras := fun _ hx => by cases hx
+        leads
+        hidden := fun _ hx => by cases hx
+        along
+        places := congrFun places
+        left := by rw [owed]; exact .same valid [] }
+    simp only [List.nil_append]
+    have dst : d.dst = { fn := fn.name, pos, phase := ph } := by
+      change ({ fn := g.point.fn, pos, phase := ph } : SourcePt) = _
+      rw [named]
+    split
+    · rename_i empty _
+      exact does_finish ⟨gone, d, last, out, rfl, rfl, rfl, go _ (.inl ⟨.inl (congrArg Control.goto dst.symm), empty⟩) rfl⟩
+    · refine does_finish ⟨gone, d, last, out, rfl, rfl, rfl, go _ (.inr ⟨_, by rw [dst]⟩) ?_⟩
+      unfold leftOwed
+      refine owed_first strand.reach (names := ends ++ gone) (first := []) (rel := (R.params src).release
+        { fn := fn.name, pos := g.point.pos, phase := 0 } g.readAct gone)
+        (fun _ hx => by cases hx) fun x hx => ?_
+      obtain ⟨n, hn, eq⟩ := released _ _ x hx
+      refine ⟨n, List.mem_append_right ends hn, by rw [eq]; rfl, fun y hy same => ?_⟩
+      change y ∈ (S.applyAll (first ++ (ends ++ gone).map Act.leave)).roots at hy
+      exact (left_roots hy).2 (List.mem_append_right ends (same ▸ hn))
+
 /-- A rewritten let or give declares the result before the held names leave. -/
 theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fuel : Nat} {scope : List (String × String)}
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
@@ -465,10 +539,13 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
     (spent : SecondSpent made s g move own)
     (read : statementRead (R.params src) (R.source src) fn g.point = some (move.stmt, scope, fuel))
     (item : (rowExprs move.stmt).head? = some expr)
+    (ends pending : List String)
+    (order : (move.held.map fun z => binderName z.1 g.point.pos).Perm (ends ++ pending))
     (shape : Code.rowAt (R.code src) g.point g.act =
       withExpr (R.params src) (R.source src) g.readAct scope fuel expr fun v =>
         .write (Place.binding g.readAct (binderName x dest)) v
-          (bindingEdge (R.params src) fn g.point g.readAct dest))
+          (edge (fun q _ => q) (R.params src) posInfo fn g.readAct g.point.pos 0 []
+            (followingWith fn.body dest) [] ends))
     (bind : c.after = [.declare x (binderName x dest) c.info.result ver])
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
@@ -486,35 +563,67 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
     (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = [])
     : Receives R src m prior s f made earlier g e actual initial a args := by
-  refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
-  intro ev value ts called b S vs origin result typed held _
+  intro ev value ts called b S vs T origin result typed held admits follow
   have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
-    (quiet_binding _ _ _ _ _ _ _)
+    (quiet_owned_write _ _ (quiet_operation_edge _ _ _ _ _ _ _ _ ends))
+  have spentNames := second_spent_names (move := move) (f := g) off
+  have bound : ∀ x ∈ ends, referentBinding x = none :=
+    fun x hx => (spentNames x (order.mem_iff.2 (List.mem_append_left _ hx))).1
   have within_ : Formed.Within c.after := by rw [bind]; exact Formed.within_one rfl
   obtain ⟨same, taken, atWrite⟩ := second_arguments mem lift call at_ within_
   have acts : c.after = [.declare x (binderName x dest) actual.info.result ver] := by rw [same, bind]
-  rw [acts] at atWrite within_ ⊢
-  have closed := Opening.closed_cons (Opening.opening_binder (σ := R.setting src) x x dest actual.info.result ver) Opening.closed_nil
-  refine ⟨off, _, [], within_, closed, (fun _ no => nomatch no), ?_⟩
-  obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
-  have ran := row.row
-  rw [exec] at ran
-  unfold vs at origin ⊢
-  rw [← held] at origin ran stood ⊢
-  let first : List (Act (R.setting src)) := [.declare x (binderName x dest) actual.info.result ver]
-  let post := WentCut R src made earlier s g S (FromCall (initial.applyAll e.acts) actual.info a b result.held args)
-    (some b) strand.reach (mkEdge fn (opening g.point) [] 0 (followingWith fn.body dest) first none []) first [] []
-  refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)
-    h.accepts h.reads h.laws writes here.ready here.at_ here.reach_plain atWrite origin rfl typed stood ?_).1 _ _ _ ran
-  intro d out es more valid placed
-  exact does_edge_cut (a := d) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
-    (extra := []) (first := []) (target := followingWith fn.body dest)
-    (prm := R.params src) here.named rfl
-    (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
-    (fun _ member => by cases member) (fun _ member => by cases member)
-    (fun q ph y member => (leaving_own (params_own h.reads here.mem) g.point.pos 0 q ph y member).1)
-    (fun _ member => by cases member) within_ (congrFun (placed.trans at_.place))
-    more (.same valid []) (fun _ member => member)
+  have closed : Opening.Closed c.after := by
+    rw [acts]
+    exact Opening.closed_cons (Opening.opening_binder (σ := R.setting src) x x dest actual.info.result ver) Opening.closed_nil
+  have post : ∃ (gone : List String) (d : SymEdge (R.setting src)) last out,
+      ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
+      d.dst = ed.dst ∧ d.dst.caller = none ∧
+      GoingCut R src made earlier s g S vs (some b) strand.reach d store events ctl
+        c.after [] [] (ends ++ gone) [] last out := by
+    obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
+    have ran := row.row
+    rw [exec] at ran
+    unfold vs at origin ⊢
+    rw [← held] at origin ran stood ⊢
+    let first : List (Act (R.setting src)) := [.declare x (binderName x dest) actual.info.result ver]
+    let post := fun t ev ctl =>
+      ∃ (gone : List String) (d : SymEdge (R.setting src)) last out,
+        ed.call = some { c with after := c.after ++ gone.map Act.leave } ∧
+        d.dst = ed.dst ∧ d.dst.caller = none ∧
+        GoingCut R src made earlier s g S (FromCall (initial.applyAll e.acts) actual.info a b result.held args)
+          (some b) strand.reach d t ev ctl first [] [] (ends ++ gone) [] last out
+    have finished : post store events ctl := by
+      rw [acts] at atWrite
+      refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)
+        h.accepts h.reads h.laws writes here.ready here.at_ here.reach_plain atWrite origin rfl typed stood ?_).1 _ _ _ ran
+      intro d out es more valid placed
+      exact binding_cut here.named mem
+        (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
+        bound (params_own h.reads here.mem) (Formed.within_one rfl) more valid (placed.trans at_.place)
+    obtain ⟨gone, d, last, out, shape', dst, caller, going⟩ := finished
+    exact ⟨gone, d, last, out, shape', dst, caller, by rw [acts]; exact going⟩
+  obtain ⟨gone, d, last, out, shape', dst, caller, going⟩ := post
+  let saved := move.held.map fun z => binderName z.1 g.point.pos
+  have srcEq : e.src = g.point := by simp only [lift, leaving, shape']
+  have dstEq : d.dst = e.dst := by simp only [lift, leaving, shape', dst]
+  have after : actual.after = c.after ++ (gone ++ saved).map Act.leave := by
+    have eq := call
+    simp only [lift, leaving, shape', Option.some.injEq] at eq
+    rw [← eq, List.map_append, ← List.append_assoc] <;> rfl
+  obtain ⟨taken', late, split, whole⟩ := split_call_leaves (e := e) within_ (gone ++ saved)
+  rw [← after] at split
+  have perm : (gone ++ saved).Perm ((ends ++ gone) ++ pending) := by
+    refine (order.append_left gone).trans ?_
+    rw [← List.append_assoc]
+    exact List.perm_append_comm.append_right pending
+  have onEdge : FormsProof.OnEdge R src g S c.after := ⟨taken, after_listed atWrite⟩
+  obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws atWrite.into atWrite.state
+  obtain ⟨keeps, versions⟩ := write_keeps h.accepts h.reads h.laws writes here.ready wf admits follow
+    going.along onEdge within_ closed (show b.place = _ from at_.place)
+  exact operation_walk_order (extra := []) (own := []) (roots := ends ++ gone) h free known ex ready arrives
+    row here kept live srcEq dstEq (caller.trans here.caller.symm) call at_ pending
+    (fun y hy => spentNames y (order.mem_iff.2 (List.mem_append_right _ hy))) split whole perm
+    (SlotsAfterLeaves.empty empty) going closed keeps versions
 
 /-- Discard has no post-call action before the leaves. The concrete
 edge still runs at local phase zero, including on the second row. -/
@@ -716,10 +825,20 @@ theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : De
   have nonempty := opened.some_ (here.listed h.accepts h.reads).1
   rw [statement] at nonempty
   obtain ⟨before, info, ver, edges⟩ := binding_edges (pt := opening g.point) rfl binds passed decl inside nonempty
+  let saved := move.held.map fun z => binderName z.1 g.point.pos
+  let ends := if move.stmt.prod = "let_stmt" then saved.reverse else []
+  let pending := if move.stmt.prod = "let_stmt" then [] else saved
+  have order : saved.Perm (ends ++ pending) := by
+    unfold ends pending
+    split
+    · rw [List.append_nil]
+      exact (List.reverse_perm saved).symm
+    · exact .refl _
   have rowShape : Code.rowAt (R.code src) g.point g.act =
       withExpr (R.params src) (R.source src) g.readAct (move.names g.point.pos ++ scopeAt fn g.point.pos)
         fuel expr fun v => .write (Place.binding g.readAct (binderName x dest)) v
-          (bindingEdge (R.params src) fn g.point g.readAct dest) := by
+          (edge (fun q _ => q) (R.params src) posInfo fn g.readAct g.point.pos 0 []
+            (followingWith fn.body dest) [] ends) := by
     have atRow := (here.row row.row ordinary).resolve_right (by simp [phase, afterPartMove])
     have path := decl
     rw [← here.named] at path
@@ -728,11 +847,17 @@ theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : De
     rw [atRow, opened.row, here.own]
     cases binds with
     | give _ _ kind init rhs =>
+      have nil : ends = [] := by simp [ends, kind]
+      rw [nil]
       simp only [stmtRow, opening, Formed.early0, statement, kind, init, rhs, call, object, library, scope,
         opened.fuels, Nat.reduceBEq, Bool.or_self, Bool.false_eq_true, ↓reduceIte] <;> rfl
     | ordinary _ _ _ _ kind form noValue kids right rhs =>
+      obtain ⟨pi0, found, _, sc, _⟩ := position_info here.stands
+      have eq : savedOperandEnds posInfo fn g.point.pos (move.names g.point.pos ++ scopeAt fn g.point.pos) = ends := by
+        simp only [savedOperandEnds, found, sc, List.length_append, Nat.add_sub_cancel, List.take_left,
+          ends, kind, ↓reduceIte, PartMove.names, List.map_map, saved] <;> rfl
       simp only [stmtRow, opening, Formed.early0, statement, kind, form, noValue, kids, right, rhs, call,
-        spawn, object, library, noStart, opened.next, scope, opened.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
+        spawn, object, library, noStart, opened.next, scope, opened.fuels, eq, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
   rw [← statement] at edges
   refine second_following h covered formed free known parts so reads ready arrives row here phase moved opened
     edges (by rcases binds.kind with kind | kind <;> simp [kind]) passed ?_
@@ -741,9 +866,9 @@ theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : De
   · refine own_execRow_finishes strand.reach ?_ row.row
     rw [rowShape]
     exact RowFinishes.of_withExpr fun _ => .write _ _ _
-      (following_finishes (pt := opening g.point) here.named rfl mem g.readAct [])
+      (following_finishes (pt := opening g.point) here.named rfl mem g.readAct [] ends)
   intro edge call called live domain a args at_ current slots
-  exact second_binding_receives (ver := ver) op spent read item rowShape rfl h free known so.execution ready arrives
+  exact second_binding_receives (ver := ver) op spent read item ends pending order rowShape rfl h free known so.execution ready arrives
     row current kept writes mem rfl live called at_ slots
 
 open RootTypes in
