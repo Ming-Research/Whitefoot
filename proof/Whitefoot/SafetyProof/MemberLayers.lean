@@ -9,6 +9,7 @@ public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.DescribeProof.Formed
 public import Whitefoot.DescribeProof.Headers.Body
 public import Whitefoot.DescribeProof.SiteResume
+public import Whitefoot.DescribeProof.PointEdges
 public import Whitefoot.SiteRuns
 public import Whitefoot.SiteSeparation
 public import Whitefoot.SoloTable
@@ -975,6 +976,84 @@ theorem controlRows {σ τ : StateSetting} (prm : RowParams) (left : SourceState
                simp only [counted, ↓reduceIte] at mem ⊢ <;> exact plainEdge _ mem))
 
 #print axioms controlRows
+
+/-- At a point reached in the accepted reading there is an ordinary row edge. -/
+theorem acceptedRows {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} (listed : fn ∈ (R.source src).fns) {pt : SourcePt}
+    (named : pt.fn = fn.name) (caller : pt.caller = none)
+    (seen : pt ∈ reachable (entryOf fn) (fnEdges (R.params src) (R.stateParams src) (R.source src) fn).2) :
+    ∃ b, b ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn pt := by
+  obtain ⟨st, state⟩ := entered_stated R src accepts (m := pt) (by
+    rcases reachable_from _ _ _ pt seen with initial | ⟨y, prior, pair⟩
+    · exact .inl (List.mem_map.mpr ⟨fn, listed, (List.mem_singleton.mp initial).symm⟩)
+    obtain ⟨e, used, eq⟩ := List.mem_map.mp pair
+    have origin : e.src = y := congrArg Prod.fst eq
+    have dest : e.dst = pt := congrArg Prod.snd eq
+    have live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn :=
+      List.mem_filter.mpr ⟨used, List.contains_iff_mem.mpr (origin.symm ▸ prior)⟩
+    obtain ⟨settled, _, entry, _, arrivals⟩ := part_built R src reads fn listed
+    obtain ⟨a, ha, shape⟩ := buildFn_arrivals _ _ _ fn settled entry e live
+    refine .inr (List.mem_map.mpr ⟨a, ?_, by rw [shape]; exact dest⟩)
+    rw [symbolic_arrivals]
+    exact List.mem_flatMap.mpr ⟨fn, listed, arrivals ▸ ha⟩)
+  obtain ⟨g, hg, name, _, _, e, used, here⟩ := point_edge accepts reads caller state
+  have same := same_of_nodup_map reads.functionKeys g hg fn listed (name.symm.trans named)
+  subst g
+  have mem : e ∈ (fnPoints fn).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn) := by
+    rcases used with h | h <;>
+      · have raw := (List.mem_filter.mp h).1
+        rw [fnEdges_eq] at raw
+        exact (List.mem_filter.mp raw).1
+  have own := (edge_at _ _ _ fn mem).1
+  rw [here] at own
+  exact ⟨e, own⟩
+
+#print axioms acceptedRows
+
+private theorem countedStart {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (fn : SourceFn) (pt : SourcePt) {s : Tree}
+    (atRow : stmtAt fn.body pt.pos = some s) (kind : s.stmt.prod = "for_stmt")
+    (phase : pt.phase = 0) {a : SymEdge σ} (mem : a ∈ symEdgesOf prm sp src fn pt) :
+    let next := throughCompletion fn.body pt.pos pt.phase ((pt.pos, 2), [.header pt.pos])
+    a.exit.isSome = false ∧ a.src = pt ∧
+      a.dst = { fn := pt.fn, pos := next.1.1, phase := next.1.2 } ∧ a.k = 0 ∧
+      a.call.isSome = false ∧ a.passed = next.2 := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at atRow phase
+  subst ph
+  have moved : partMove? (scopeAt fn pos) s.stmt = none := by
+    simp [partMove?, endedOwners, rowExprs, kind]
+  have test : testKind? s.stmt = none := by simp [testKind?, valueForm?, kind]
+  have listed : listStage? prm src fn.name s.stmt 0 = none := by simp [listStage?, kind]
+  simp only [symEdgesOf, atRow, listed, moved] at mem
+  simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte] at mem
+  repeat' split at mem
+  all_goals first
+    | (cases mem; done)
+    | (obtain ⟨⟨⟨p, n⟩, rest⟩, hit, rfl⟩ := List.mem_map.mp mem
+       have eq : ((p, n), rest) = throughCompletion fn.body pos 0 ((pos, 2), [.header pos]) :=
+         List.mem_singleton.mp hit
+       dsimp only
+       rw [← eq]
+       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
+
+/-- Counted entry has the same destination even with different endpoint actions. -/
+theorem counterEntry {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} (listed : fn ∈ (R.source src).fns) {pt : SourcePt}
+    (named : pt.fn = fn.name) (caller : pt.caller = none)
+    (seen : pt ∈ reachable (entryOf fn) (fnEdges (R.params src) (R.stateParams src) (R.source src) fn).2)
+    {s : Tree} (atRow : stmtAt fn.body pt.pos = some s) (kind : s.stmt.prod = "for_stmt")
+    (phase : pt.phase = 0) {σ : StateSetting} (left : SourceStateParams σ)
+    {a : SymEdge σ} (mem : a ∈ symEdgesOf (R.params src) left (R.source src) fn pt) :
+    ∃ b ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn pt, b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed := by
+  obtain ⟨b, used⟩ := acceptedRows accepts reads listed named caller seen
+  obtain ⟨_, sa, da, ka, ca, pa⟩ := countedStart _ _ _ _ _ atRow kind phase mem
+  obtain ⟨exit, sb, db, kb, cb, pb⟩ := countedStart _ _ _ _ _ atRow kind phase used
+  exact ⟨b, used, exit, sb.trans sa.symm, db.trans da.symm, kb.trans ka.symm,
+    cb.trans ca.symm, pb.trans pa.symm⟩
+
+#print axioms counterEntry
 
 /-- Transfer reachability using only non-exit edges at the listed source points. -/
 theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
