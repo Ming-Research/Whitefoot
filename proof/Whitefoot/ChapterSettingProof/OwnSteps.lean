@@ -270,7 +270,7 @@ private theorem parts_no_handle {t : Ty}
   simpa using all
 
 /-- A type with elements or entries is neither a primitive nor a handle. -/
-private theorem elem_open {t v : Ty} (h : I.cells.elem t = some v) :
+theorem elem_open {t v : Ty} (h : I.cells.elem t = some v) :
     (I.cells.primitive t || I.cells.handle t) = false := by
   have he : L3.slotType I.inv t = some v := h
   unfold L3.slotType elementType at he

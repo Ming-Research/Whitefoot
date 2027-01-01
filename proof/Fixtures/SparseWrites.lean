@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.SelectionLayout
 import Whitefoot.DescribeProof.Returns.PassedLocations
 import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 import Fixtures.SelectedAddresses
@@ -21,6 +22,7 @@ open StateProof
 
 open Addresses
 
+#print axioms SavedInput.NamesHeld.selected_typed
 #print axioms DescribeProof.SavedPlaces.selection_entering
 #print axioms SavedInput.NamesSelection.backedge_placed
 #print axioms DescribeProof.Returns.passedWithin_of_locations
@@ -46,6 +48,25 @@ example : (Owned.emptyMap 0).at? [Layout.slots] = wrongParent.at? [Layout.slots]
     (.full (.keyed (.nil false)) (.full (.keyed (.nil true)) .nil)))), rfl, by decide⟩, ?_⟩
   rintro ⟨_, _, eq, _⟩
   cases eq
+
+/-- The stored slots alone cannot distinguish these two roots.
+The fit of the map rules out the other tag before choosing any key. -/
+example {I : ChapterInput} {ty el : MT} (entry : entryTy I.chapterSetting ty = some el) :
+    I.chapterSetting.typed wrongParent ty ≠ true := by
+  intro typed
+  have tag := (ChapterInput.typed_entry_layout (I := I) entry typed).1
+  cases tag
+
+private def byteMap := MT.owned (Ty.prelude "ConcurrentHashMap" [Ty.u8])
+
+#guard ChapterSettingCases.input.chapterSetting.typed (.emptyMap 0) byteMap
+#guard !ChapterSettingCases.input.chapterSetting.typed wrongParent byteMap
+
+example (w : Owned) (q : Path) (found : w.at? q = some (.emptyMap 0)) :
+    (w.at? q).bind Owned.tag? = some 0 ∧
+      ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s) := by
+  exact ChapterInput.typed_entry_at (I := ChapterSettingCases.input) (ty := byteMap)
+    (el := MT.owned (Ty.option Ty.u8)) rfl ⟨_, found, rfl⟩
 
 /-- The empty selection has a capture. A missing argument has neither
 kind of location, even if there would be no entries to enumerate. -/
