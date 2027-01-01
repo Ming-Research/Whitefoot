@@ -795,6 +795,7 @@ public import Whitefoot.HandBack
 public import Whitefoot.MemberRows
 public import Whitefoot.MemberRowsProof
 public import Whitefoot.RootNames
+public import Whitefoot.SelectionNames
 public import Whitefoot.RowsAlong
 public import Whitefoot.MemberView
 public import Whitefoot.MemberSteps
@@ -1454,6 +1455,7 @@ public import Whitefoot.CallProof.MemberWalk
 public import Whitefoot.CallProof.MemberStart
 public import Whitefoot.CallProof.MemberTouches
 public import Whitefoot.CallProof.MemberLengths
+public import Whitefoot.CallProof.MixedArguments
 public import Whitefoot.CallProof.MemberReleases
 public import Whitefoot.CallProof.MemberOrigins
 public import Whitefoot.CallProof.MemberLive
@@ -1491,6 +1493,12 @@ public import Whitefoot.CallProof.MemberBesideCall
 public import Whitefoot.CallProof.MemberHolderLayers
 public import Whitefoot.CallProof.MemberHolderStates
 public import Whitefoot.CallProof.MemberHolderAccess
+public import Whitefoot.CallProof.Allocated
+public import Whitefoot.CallProof.Renamings
+public import Whitefoot.CallProof.TouchNames
+public import Whitefoot.CallProof.FrameHomes
+public import Whitefoot.CallProof.SourceNaming
+public import Whitefoot.CallProof.HomeContexts
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.CallProof.MemberBases
 public import Whitefoot.CallProof.OtherAccesses
