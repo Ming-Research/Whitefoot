@@ -46,7 +46,7 @@ theorem headerPlacesAtTop {code : Started SiteCode} {env : Env}
 
 #print axioms headerPlacesAtTop
 
-private theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
+theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
     (role : pt.caller = none ∨ ∃ w, pt.caller = some (.member w) ∧ code.hasMember w = true)
     (phase : pt.phase = 2) : code.siteAt pt = none := by
   apply List.find?_eq_none.mpr
@@ -96,11 +96,11 @@ theorem statementHeader {code : SiteCode} {m : Machine SourcePt} {f : Frame Sour
 /-- The actual node determines the table, the two endpoint accesses and
 the preparation kinds. No row comparison on the original store is used. -/
 theorem headerAtFrame {T K : Type} [DecidableEq T] {R : Realized (Started SiteCode) SourcePt T}
-    {m b q : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
+    {m : Machine SourcePt} {P : Type} {b q : Machine P} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
     {fn : SourceFn} {pi : PosInfo} {c : Ctx T} {a : AState T} {node : Node T}
     {x : SourceTypes T} {fns : Prog T K} {site : SourcePt → Option (String × Nat)}
     {n j : Nat} {kw : KeyWidths} {widths : List Nat}
-    {u : StrandReach} {rest : Held → Held → Row SourcePt}
+    {u : StrandReach} {rest : Held → Held → Row P}
     (typed : SourceTyped x R.code.code R.tc R.pr R.prog R.nodeOf.node fns site)
     (point : R.nodeOf f.point = some (n,j)) (found : nodeAt? R.tc R.prog R.pr n j = some (c,a,node))
     (checks : StatementAttempts R m st f c a node)

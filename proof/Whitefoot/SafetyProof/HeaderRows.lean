@@ -86,6 +86,44 @@ theorem endpointTape {c : Ctx T} {node : Node T} {i top : String}
 
 #print axioms endpointTape
 
+/-- Endpoint and preparation reads share the same projection prefix.
+Reference formation uses only that prefix, including the retained names. -/
+private theorem headerBoundary (d : RowPart C P T) {x : SourceTypes T}
+    {m : Machine SourcePt} {b : Machine P} {k : InOrder.Kept}
+    {i top : String} {p : Place} {next : Held → Row P}
+    (shape : Code.rowAt d.R.code d.f.point d.f.act = .read p next)
+    (events : d.node.evs = [.read (wholeOf i), .branch (wholeOf top)])
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog x.runs (Code.entryStart (P := P) d.R.code).args = true)
+    (prior : ∀ u, d.R.StrictlyBefore d.m u → ∀ loc h, u.store.get? loc = some h → h.counted)
+    (physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted)
+    (kept : ∀ entry ∈ k.roots, entry.2.counted)
+    (view : b.store = m.asSource.store) (carry : k.Carries b d.m)
+    (word : ∀ h, fitsTy d.R.tc d.R.tc.word h = true ↔ h.isInt 64 false = true) :
+    d.st.reach.redirect = [] ∧ d.f.act ∈ d.m.store.acts ∧
+    (∀ loc h, d.m.store.get? loc = some h → h.counted) ∧
+    ReferenceKinds.HeldSo d.b (x.runs d.fn) d.m.store d.f.act ∧
+    RowAnswers d.R.tc d.st.reach (Code.rowAt d.R.code d.f.point d.f.act)
+      (nodeTape (keyWidths (d.R.val d.m d.f)).key d.context (x.runs d.fn) d.input d.node) d.m.store := by
+  obtain ⟨_, alive, found, _, _, _, stack⟩ := d.running
+  have red : d.st.redirect = [] :=
+    ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st
+      (List.mem_of_find?_eq_some found)).redirect
+  have straight : d.st.reach.redirect = [] := by
+    unfold Strand.reach
+    split <;> exact red
+  have current := projectedCounts view carry physicalCounts kept
+  have counts : ∀ u, d.R.UpTo d.m u → ∀ loc h, u.store.get? loc = some h → h.counted := by
+    rintro u (earlier | ⟨_, rfl⟩)
+    · exact prior u earlier
+    · exact current
+  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached alive
+    found stack d.fn d.j d.b d.point d.body
+  have live : d.f.act ∈ d.m.store.acts := by
+    exact d.reached.2.2.1.frameLive (f := d.f) found (by rw [stack]; exact List.mem_cons_self)
+  have answers := projectedHeaderRow d shape events named held current word
+  exact ⟨straight, live, current, held, answers⟩
+
 /-- The original two-word tape for the earlier turn of a counted
 launch. There is no hypothesis about preparation names, a successful
 launch, or the bounds that the consumer will infer from the answers. -/
@@ -98,7 +136,6 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {started :
     (typed : SourceTyped x started.code d.R.tc d.R.pr d.R.prog nodes fns site)
     (point : nodes f.point = some (d.fn,d.j))
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ started.code.hasMember w = true)
-    (absent : started.code.siteAt f.point = none)
     (body : started.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
     (loop : started.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
     (shape : Code.rowAt d.R.code d.f.point d.f.act =
@@ -121,28 +158,14 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {started :
     (act : (m.statementFrame f).act = d.f.act) :
     RowAnswers d.R.tc st.reach (started.code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key d.context (x.runs d.fn) d.input d.node) m.store := by
+  have absent := noHeaderLaunch role phase
   have mapped := (headerPlacesAtTop accepts sitesFormed texts once run).2
   rw [act] at mapped
   have checked := typed.rows _ f.act _ _ _ _ _ point d.nodeAtRow
   have header := headerPlan x d.R.tc f.act absent role body phase loop info
   have words := (headerKinds checked header).1
-  obtain ⟨_, alive, found, _, _, _, stack⟩ := d.running
-  have red : d.st.redirect = [] :=
-    ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st
-      (List.mem_of_find?_eq_some found)).redirect
-  have straight : d.st.reach.redirect = [] := by
-    unfold Strand.reach
-    split <;> exact red
-  have current := projectedCounts view carry physicalCounts kept
-  have counts : ∀ u, d.R.UpTo d.m u → ∀ loc h, u.store.get? loc = some h → h.counted := by
-    rintro u (earlier | ⟨_, rfl⟩)
-    · exact prior u earlier
-    · exact current
-  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached alive
-    found stack d.fn d.j d.b d.point d.body
-  have live : d.f.act ∈ d.m.store.acts := by
-    exact d.reached.2.2.1.frameLive (f := d.f) found (by rw [stack]; exact List.mem_cons_self)
-  have answers := projectedHeaderRow d shape events named held current typed.sound.word
+  obtain ⟨straight, live, _, _, answers⟩ :=
+    headerBoundary (x := x) d shape events named formed prior physicalCounts kept view carry typed.sound.word
   obtain ⟨_, _, row⟩ := headerLocations f.act absent role body phase loop info
   have widths := endpointTape (c := d.context) events (x.runs d.fn) d.input
   rw [shape, widths _ sourceWidths, words] at answers
@@ -150,5 +173,73 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {started :
   exact headerEndpoints view carry mapped straight live answers
 
 #print axioms headerTurn
+
+/-- With the statement comparison for this turn, the same two reads
+also justify the preparation suffix. No successful launch is required. -/
+theorem headerWithCopies (d : RowPart C P T) {K : Type} {x : SourceTypes T}
+    {R : Realized (Started SiteCode) SourcePt T} {s : StrandId}
+    {fns : Prog T K} {site : SourcePt → Option (String × Nat)} {fn : SourceFn} {pi : PosInfo}
+    {f : Frame SourcePt} {st : Strand SourcePt} {m : Machine SourcePt} {b : Machine P}
+    {k : InOrder.Kept} {rest : Held → Held → Row P}
+    (typed : SourceTyped x R.code.code R.tc R.pr R.prog R.nodeOf.node fns site)
+    (point : R.nodeOf f.point = some (d.fn, d.j))
+    (found : nodeAt? R.tc R.prog R.pr d.fn d.j = some (d.context, d.input, d.node))
+    (checks : StatementAttempts R m st f d.context d.input d.node)
+    (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧ R.code.code.hasMember w = true)
+    (body : R.code.code.base.source.fn? f.point.fn = some fn) (phase : f.point.phase = 2)
+    (loop : R.code.code.isLoop f.point.fn f.point.pos = true) (info : posInfo fn f.point.pos = some pi)
+    (shape : Code.rowAt d.R.code d.f.point d.f.act =
+      .read (Place.binding d.f.act (loopBinder pi.stmt f.point.pos)) fun v =>
+        .read (Place.binding d.f.act (hiddenName "upper" f.point.pos)) (rest v))
+    (events : d.node.evs = [.read (wholeOf (loopBinder pi.stmt f.point.pos)),
+      .branch (wholeOf (hiddenName "upper" f.point.pos))])
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog x.runs (Code.entryStart (P := P) d.R.code).args = true)
+    (prior : ∀ u, d.R.StrictlyBefore d.m u → ∀ loc h, u.store.get? loc = some h → h.counted)
+    (physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted)
+    (kept : ∀ entry ∈ k.roots, entry.2.counted)
+    (view : b.store = m.asSource.store) (carry : k.Carries b d.m)
+    {ty : SourceTyping}
+    (accepts : sourceRejections R.code.code.base.params R.code.code.base.source ty = [])
+    (sitesFormed : SitesFormed R.code.code)
+    (texts : ReaderTexts R.code.code.base.params R.code.code.base.source)
+    (once : ty.SettlesAsRows R.code.code.base.params R.code.code.base.source)
+    (run : OrderedFrame R.code R.env m s st f)
+    (act : (m.statementFrame f).act = d.f.act) :
+    let kw := (keyWidths (R.val m f)).key
+    RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act)
+      (nodeTape kw d.context (x.runs d.fn) d.input d.node) m.store ∧
+    RowAnswers R.tc st.reach (Code.rowAt R.code f.point f.act)
+      (nodeTape kw d.context (x.runs d.fn) d.input (d.node.preparing (usedRefs fn [f.point.pos]))) m.store := by
+  have cells : R.tc = d.R.tc := by
+    obtain ⟨_, _, _, _, eq⟩ := nodeAt?_some found
+    exact (congrArg Ctx.tc eq).symm
+  have word := typed.sound.word
+  rw [cells] at word
+  obtain ⟨straight, live, counts, held, answers⟩ :=
+    headerBoundary (x := x) d shape events named formed prior physicalCounts kept view carry word
+  have read : (m.statementFrame f).readAct = (m.statementFrame f).act := by
+    rcases role with bare | ⟨w, member, _⟩
+    · simp [Frame.readAct, PointReading.act, Machine.statementFrame, Frame.asStatement,
+        SourcePt.atSite, SourcePt.inside, SourcePt.callAct?, bare]
+    · simp [Frame.readAct, PointReading.act, Machine.statementFrame, Frame.asStatement,
+        SourcePt.atSite, SourcePt.inside, SourcePt.callAct?, member, MemberAt.atSite, MemberAt.whole]
+  have widths := endpointTape (c := d.context) events (x.runs d.fn) d.input
+  refine headerAtFrame (kw := (keyWidths (R.val m f)).key) (widths := []) (rest := rest)
+    typed point found checks role body phase loop info accepts sitesFormed texts once run
+    view carry counts ?_ ?_ events straight ?_ ?_
+  · rw [read, act]
+    exact held
+  · have checked := typed.rows _ f.act _ _ _ _ _ point found
+    have header := headerPlan x R.tc f.act (noHeaderLaunch role phase) role body phase loop info
+    rw [widths (keyWidths (R.val m f)).key sourceWidths, (headerKinds checked header).1]
+    rfl
+  · rw [act]
+    exact live
+  · rw [shape, widths _ (keyWidths (R.val m f)).key] at answers
+    rw [act, cells]
+    exact answers
+
+#print axioms headerWithCopies
 
 end Kernel.MemberEntry

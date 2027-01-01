@@ -28,7 +28,7 @@ theorem headerGet {P : Type} {b q : Machine P} (view : b.store = m.asSource.stor
   rw [carry.store] at kept
   exact kept
 
-theorem headerCounts (view : b.store = m.asSource.store) (carry : k.Carries b q)
+theorem headerCounts {P : Type} {b q : Machine P} (view : b.store = m.asSource.store) (carry : k.Carries b q)
     (counts : ∀ p v, q.store.get? p = some v → v.counted) :
     ∀ p v, m.store.get? p = some v → v.counted := by
   intro p v get
@@ -100,7 +100,7 @@ theorem projectedCounts {P : Type} {b q : Machine P}
 /-- Use the actual lookup to identify the prepared value before looking
 up its declaration in the projected activation. This covers a range
 with no elements, whose base still determines the key flag. -/
-theorem headerSelected {T : Type} {body : Body T} {runs : String → Option Bool}
+theorem headerSelected {T P : Type} {b q : Machine P} {body : Body T} {runs : String → Option Bool}
     {act : ActId} {p : Place} {x : String} {v : Held} {ty : T}
     (view : b.store = m.asSource.store) (carry : k.Carries b q)
     (get : m.store.get? p = some v) (ref : v.targets.isSome = true)

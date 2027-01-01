@@ -72,7 +72,7 @@ theorem headerReadKind {R : Realized (Started SiteCode) SourcePt T}
       (.read p next) (R.statementStore m) events)
     (offset : (RowEvent.accesses events).length =
       (nodeAccesses (keyWidths (R.val m f)) c a node.evs).length + past.length)
-    {physical : Place} {b q : Machine SourcePt} {k : InOrder.Kept}
+    {physical : Place} {P : Type} {b q : Machine P} {k : InOrder.Kept}
     {runs : String → Option Bool} {ty : T}
     (sites : R.code.code.sites.isEmpty = false)
     (mapped : physical.renamed (viewNames m.running) = p.redirectBy st.reach.redirect)
@@ -96,7 +96,7 @@ theorem headerReadKind {R : Realized (Started SiteCode) SourcePt T}
   exact ⟨value, value.admits word (headerCounts view carry counts _ _ get)⟩
 
 section
-variable {R : Realized (Started SiteCode) SourcePt T} {m b q : Machine SourcePt}
+variable {R : Realized (Started SiteCode) SourcePt T} {m : Machine SourcePt} {P : Type} {b q : Machine P}
   {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
   {base : ActId} {home : String → ActId} {runs : String → Option Bool}
 
@@ -262,7 +262,7 @@ The remaining reads use the statement attempts at their own cuts. -/
 theorem headerOnStatement {fn : SourceFn} {i top : String}
     {next done : Int → Int → List (String × Held) → SourcePt} {leave exit : SourcePt}
     {plan : RowWalk T} {kw : KeyWidths} {widths : List Nat}
-    {u : StrandReach} {rest : Held → Held → Row SourcePt}
+    {u : StrandReach} {rest : Held → Held → Row P}
     (checks : StatementAttempts R m st f c a node)
     (sites : R.code.code.sites.isEmpty = false)
     (phase : (m.statementFrame f).point.phase = 2)
