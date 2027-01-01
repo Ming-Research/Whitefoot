@@ -363,16 +363,18 @@ theorem support_rows {α : Type} {history : HistoryOf σ} {later : SValuation} {
 
 end Support
 
-/-- Acts of which none writes need the separation alone. -/
-theorem quiet_support {α : Type} {body : Body α} {id : ActId} {st : State σ} {acts : List (Act σ)} {a : ArrivalAt σ}
-    {prior : SValuation → Prop} (separate : Separate st a) (apart : rowsApartHeld a.entry body id = true)
-    (quiet : (splitWrite acts).isNone = true) : ActsSupport body.row id st acts a prior := by
+/-- Acts that write roots of the activation's own alone need no valuation. -/
+theorem later_support [DecidableEq σ.Ty] {α : Type} (laws : StateLaws σ) {body : Body α} {id : ActId} {st : State σ}
+    {acts : List (Act σ)} {a : ArrivalAt σ} {prior : SValuation → Prop} (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (separate : Separate st a) (apart : rowsApartHeld a.entry body id = true)
+    (ok : laterB a body id st acts = true) : ActsSupport body.row id st acts a prior := by
   refine ⟨separate, α, body, a.entry, rfl, parameterWritesApart apart, ?_⟩
-  intro pre act post eq writes
-  have no := splitWrite_none (Option.isNone_iff_eq_none.1 quiet) act
-    (eq ▸ List.mem_append_right _ List.mem_cons_self)
-  rw [writes] at no
-  cases no
+  intro pre act post eq writes c d inputs earlier x batch given _ _ _ _ _ _
+  rw [eq] at ok
+  rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨own, rows, all⟩ := laterB_at writes ok
+  obtain ⟨entry, place⟩ := unplaced_kept laws wf formed.1 all earlier ⟨x, given⟩
+  exact ⟨cutRows_same (cutRowsB_sound rows) entry place, ownWriteB_sound own⟩
 
 /-! ## Another store at the same point -/
 

@@ -273,7 +273,7 @@ def returnTo (z : Stand σ) (q : SPt) (s : Store) (w : Owned) : Option (Stand σ
                 (argsB mid info x.2 params && (inputsB mid info back v && (keepsB mid x.2 v &&
                   (sameHeld (contentIn (evalAll σ v cont) info.result) (some result.held) &&
                     (State.settled cont mid back v (CallInfo.regionNew info mid) [info.result] &&
-                      (after.all rooted && (splitWrite after).isNone)))))))))) then
+                      (after.all rooted && laterB back body id cont after)))))))))) then
             (pinActs history later cont after back v).bind fun y =>
               if State.settled t (cont.applyAll after) y.1 y.2 (fun _ => false) [] then some ⟨q, y.1, y.2, none⟩
               else none
@@ -605,7 +605,7 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
         case isTrue settled =>
           cases ok
           simp only [Bool.and_eq_true] at checks
-          obtain ⟨known, posts, carried, typed, back, passed, inputs, keeps, content, made, plain, quiet⟩ := checks
+          obtain ⟨known, posts, carried, typed, back, passed, inputs, keeps, content, made, plain, own⟩ := checks
           have wf := rules.wellFormed _ _ atP
           have formed := rules.intoFormed atQ
           rw [into] at formed
@@ -649,7 +649,8 @@ theorem returnTo_sound {s : Store} {w : Owned} (at_ : Stands c derive body.row i
             (fun before' info' after' into' => by
               rw [into] at into'
               cases into'
-              refine ⟨support, fun u _ _ _ _ _ => ⟨no_formal_cuts none_, quiet_support apartCont ?_ quiet⟩⟩
+              refine ⟨support, fun u _ _ _ _ _ =>
+                ⟨no_formal_cuts none_, later_support rules.laws wfCont formedAfter apartCont ?_ own⟩⟩
               show rowsApartHeld a1.entry body id = true
               rw [show a1.entry = z.arrival.entry from same.1]
               exact actsFrom_rows run)
