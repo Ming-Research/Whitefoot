@@ -320,8 +320,8 @@ theorem run_returned {good : SPt → ArrivalAt σ → (SValuation → Prop) → 
     (back : SymReturn c derive p a prior a1 args a2 q b out) : SymRun σ c derive good q b out := by
   cases back with
   | mk _ _ before after info st _ _ _ _ _ _ _ params result into state first call res posts invs last =>
-    exact .continuation q p before after info st a a1 a2 b prior args out params result into state run first call res
-      posts invs last
+    exact .continuation q p before after info st a a1 a2 b prior args out params result into state run first.edge call res
+      posts invs last.edge
 
 /-- The state at a point is the one its rule makes, with its measures read. -/
 theorem made_here {t : State σ} (raw : State σ) (rules : CodeRules c derive) (atQ : stateAt c derive q = some t)
@@ -466,7 +466,7 @@ theorem stepTo_sound (at_ : Stands c derive body.row id base z)
           (SymStep.step z.point q acts st z.arrival b prior out into atP taken) atQ (some_covers rules path atQ)).2
           fun s at' => Option.some.inj (atP.symm.trans at') ▸ r.separate
         exact ⟨inside, out, _, path, atQ, Pinned.close rules.laws wf' next settled, apart, r.shares.trans same, r.visit,
-          .step z.point q acts st z.arrival b prior out into atP r.run taken, r.runs⟩
+          .step z.point q acts st z.arrival b prior out into atP r.run taken.edge, r.runs⟩
 
 theorem enterTo_sound (at_ : Stands c derive body.row id base z)
     (ok : enterTo history later c derive body id z q = some y) : Stands c derive body.row id base y := by
@@ -500,7 +500,7 @@ theorem enterTo_sound (at_ : Stands c derive body.row id base z)
         have path := StatePath.enters inside [] z.point q z.arrival b prior out acts st t h r.path atP atQ taken support
           into fact fun _ no => absurd no List.not_mem_nil
         have run_ := SymRun.headerEnter (good := Seen c derive) q z.point acts h st z.arrival b prior out into atP r.run
-          taken fact.binder fact.summary formed.1.2 fact.available fact.ends fact.batch fact.sources
+          taken.edge fact.binder fact.summary formed.1.2 fact.available fact.ends fact.batch fact.sources
           (path_seen rules path)
         have apart := (step_apart rules.laws rules.formed rules.wellFormed own
           (SymStep.headerEnter q z.point acts h st z.arrival b prior out into atP taken) atQ
@@ -572,7 +572,7 @@ theorem repeatTo_sound (at_ : Stands c derive body.row id base z)
             (Identities.keeps_down wfE wf sub (trace.keeps rules.laws wf formed))
             (Identities.keeps_down wfE wf' within here))⟩
         have run_ := SymRun.headerNext (good := Seen c derive) _ z.point e acts eacts h st est prev z.arrival b valuations
-          prior out into next atE atP (r.runs _ old) r.run taken (fact []).unchanged (fact []).binder (fact []).next
+          prior out into next atE atP (r.runs _ old) r.run taken.edge (fact []).unchanged (fact []).binder (fact []).next
           (fact []).took (fact []).available (fun u given cover => ⟨(fact []).summary u given cover, back u given cover⟩)
           (fact []).batch (fact []).sources
           (path_seen rules path)

@@ -62,14 +62,14 @@ theorem step_onward {good : SPt → ArrivalAt (R.setting src) → (SValuation �
     (run : SymRun (R.setting src) (R.symbolic src) (R.derives src) good p a before) (has : good q b after) :
     SymRun (R.setting src) (R.symbolic src) (R.derives src) good q b after := by
   cases step with
-  | step _ _ acts st _ _ _ _ into at_ taken => exact .step p q acts st a b before after into at_ run taken
+  | step _ _ acts st _ _ _ _ into at_ taken => exact .step p q acts st a b before after into at_ run taken.edge
   | join _ j fork inputs i _ acts st _ a' _ out into input at_ taken =>
-    exact .join q j fork inputs i p acts st a a' before out into input at_ run taken
+    exact .join q j fork inputs i p acts st a a' before out into input at_ run taken.edge
   | headerEnter _ _ acts h st _ _ _ out into at_ taken =>
     obtain ⟨binder, summaries, apart⟩ := joins.enters s f ready arrives q p acts h st a b before out into at_ taken way
     obtain ⟨available, endpoints, clauses, sources⟩ :=
       reads.enters s f ready arrives q p acts h st a b before out into at_ taken way
-    exact .headerEnter q p acts h st a b before out into at_ run taken binder summaries apart available endpoints
+    exact .headerEnter q p acts h st a b before out into at_ run taken.edge binder summaries apart available endpoints
       clauses sources has
   | headerNext _ _ e acts eacts h st est _ _ _ out into next entering at_ taken =>
     obtain ⟨previous, earlier, before_, kept, binder, counts, took, summaries⟩ :=
@@ -78,11 +78,11 @@ theorem step_onward {good : SPt → ArrivalAt (R.setting src) → (SValuation �
       reads.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
     exact .headerNext q p e acts eacts h st est previous a b earlier before out into next entering at_
       (before_.weaken keeps) run
-      taken kept binder counts took available summaries held sources has
+      taken.edge kept binder counts took available summaries held sources has
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     obtain ⟨available, held⟩ :=
       reads.invariants s f ready arrives q p acts inv site st a b before out into at_ taken way
-    exact .invariant q p acts inv site st a b before out into at_ run taken
+    exact .invariant q p acts inv site st a b before out into at_ run taken.edge
       (joins.apart q p acts inv site st into at_) available held has
 
 /-- The run a walk goes on with over such a transfer keeps what a run of the

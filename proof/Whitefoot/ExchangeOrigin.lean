@@ -650,4 +650,41 @@ theorem At.exchange {s : Site σ} {mid out} (p : ExchangeOrigin.Pending s mid ou
   have finishRun : At p.cut [s.last] b := ⟨[.finish s], rfl, finish⟩
   exact walks.append (prefixRun.append (finishRun.append result))
 
+/-- The whole transfer starts and ends without an outstanding write.
+Only cuts inside it may carry a read or a pending second write. -/
+def Edge (σ : StateSetting) (st : State σ) (acts : List (Act σ)) (a b : ArrivalAt σ)
+    (prior out : SValuation → Prop) : Prop :=
+  At (.plain st a prior) acts (.plain (st.applyAll acts) b out)
+
+theorem edge {st : State σ} {u v : ArrivalAt σ} {prior out : SValuation → Prop}
+    (run : ActsTaken σ st xs u v prior out) : Edge σ st xs u v prior out :=
+  At.ordinary run
+
+/-- Peel one action without losing its tag, even for a known result. -/
+theorem At.uncons {act : Act σ} (run : At a (act :: xs) c) :
+    ∃ op : Instruction σ, ∃ mid, op.raw = act ∧ Runs a [op] mid ∧ At mid xs c := by
+  obtain ⟨ops, eq, taken⟩ := run
+  cases ops with
+  | nil => cases eq
+  | cons op rest =>
+    obtain ⟨first, more⟩ := List.cons.inj eq
+    obtain ⟨mid, step, tail⟩ := taken.split [op] (ys := rest)
+    exact ⟨op, mid, first, step, rest, more, tail⟩
+
+/-- Use an exchange inside an edge only after its result has cleared
+the origin. In particular a call cannot take a pending write with it. -/
+theorem Edge.exchange {s : Site σ} {mid out} (p : ExchangeOrigin.Pending s mid out)
+    {st last : State σ} {u v : ArrivalAt σ} {prior final : SValuation → Prop}
+    (walks : At (.plain st u prior) (s.leftActs ++ s.rightActs) (.plain s.start s.atReads p.prior))
+    (finish : Runs p.cut [.finish s] b)
+    (result : At b [.lit s.name .unit s.unitTy] (.plain last v final))
+    {acts : List (Act σ)}
+    (translated : exchangeActs s.rd s.fuel s.name s.first s.second = some (acts, s.name)) :
+    Edge σ st acts u v prior final := by
+  have run := At.exchange p walks finish result translated
+  have eq : last = st.applyAll acts := run.state
+  unfold Edge
+  rw [← eq]
+  exact run
+
 end Kernel.ActsTaken
