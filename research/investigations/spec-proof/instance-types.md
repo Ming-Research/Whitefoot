@@ -390,7 +390,9 @@ the library that has no list of its own the check asks what the library supplies
   another text for a list of lists. So for each library instance with such a
   premise the others are filled from the library in every way, and Lean is asked
   for the result without the declaration and with it. The two must agree. A premise
-  on the declaration's own parameters alone, as `Monad m`, is assumed.
+  on the declaration's own parameters alone, as `Monad m`, is assumed. A conversion
+  is asked for also from each type that the library first converts into its source:
+  `Coe (Option Nat) Int` leaves Nat to Int as it is and changes `Fin n` to Int.
 - Anything else is a meaning the library lacks, and is allowed.
 
 The check is compiled in `proof/StandardAxioms/Instances.lean`, which imports nothing
@@ -401,10 +403,10 @@ comparisons: it then reported none of the replaced instances
 
 `proof/test-standard-instances.sh` holds 39 replaced instances, those of the table
 and the conversions among them, and 29 that must pass.
-`.github/test-proof-cache.sh` holds 17 more, each with a false statement that then
-holds without an axiom, and 4 that must pass.
-The check of main refuses none of these 56 (the same run and
-[53068556118](https://github.com/Ming-Research/Whitefoot/actions/runs/53068556118)).
+`.github/test-proof-cache.sh` holds 18 more, each with a false statement that then
+holds without an axiom, and 6 that must pass.
+The check of main refuses none of these 57 (the same run and
+[53069425291](https://github.com/Ming-Research/Whitefoot/actions/runs/53069425291)).
 The whole model passes with no exemption ([53063900085](https://github.com/Ming-Research/Whitefoot/actions/runs/53063900085)).
 A first form of the rule let 6 of them pass, which have a type parameter inside a
 library type, a weaker premise, or a parameter that hides the library's instance,
@@ -431,8 +433,9 @@ Five gaps are left:
   way from `Option` to `StateT Nat Option`, which Lean may take before the
   library's. Neither is wrong alone, and the check looks at single declarations.
 - A new meaning is followed through one instance of the library, and through the
-  search for a lift, a state, an environment or a conversion that comes after it.
-  A longer way through other classes is not followed.
+  search for a lift, a state, an environment or a conversion that comes after it,
+  with one step of the library (`CoeOut`) before a conversion. A longer way is not
+  followed.
 - A library instance whose premises need a chain of more than four instances is not
   seen where the target has type parameters.
 - A dictionary written inline has no declaration, as before.

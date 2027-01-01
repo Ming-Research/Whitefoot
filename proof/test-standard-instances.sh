@@ -140,7 +140,7 @@ instance hashBare {α : Type} : Hashable (Bare × α) := ⟨fun p => hash p.1.n�
 instance liftFar : MonadLift Option (StateT Nat (ExceptT String Option)) := ⟨fun x => liftM x⟩
 instance liftFrom {m : Type → Type} [Monad m] : MonadLift Tree (StateT Nat m) := ⟨fun x => pure x.item⟩
 instance readInState {m : Type → Type} [Monad m] : MonadLift (ReaderT Q m) (StateT Q m) := ⟨fun x s => do let a ← x s; pure (a, s)⟩
-instance pairAtom : Inhabited (Nat × Bare) := ⟨(1, ⟨1⟩)⟩
+instance bareAtom : ReprAtom Bare := ⟨⟩
 instance innerState : MonadStateOf Nat (StateT String (StateM Nat)) := inferInstance
 instance controlForward {m : Type → Type} [Monad m] : MonadControl m (StateT Nat m) := inferInstance
 instance liftOwn {m : Type → Type} [Monad m] : MonadLiftT m (OptionT (ReaderT Q m)) := inferInstance

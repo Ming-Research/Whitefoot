@@ -358,10 +358,25 @@ private partial def fill (candidates : NameSet) (xs : Array Expr) (premises : Li
     if hit then return true
   return false
 
+-- Takes what a type leaves open as parameters: the library converts `Fin n` to Nat
+-- for every n.
+private partial def closed (type : Expr) (done : Expr → MetaM Bool) : MetaM Bool := do
+  let type ← instantiateMVars type
+  unless type.hasExprMVar do return ← done type
+  for x in ← getMVars type do
+    let kind ← instantiateMVars (← x.getType)
+    unless kind.hasExprMVar do
+      return ← withLocalDeclD `open kind fun y => do
+        x.assign y
+        closed type done
+  return false
+
 -- What Lean finds for a target of the library changes once the declaration is
 -- there, in the best place a search can give it. A search for the state or the
--- environment of a monad, and for a conversion, is asked for as programs do.
-private def redirected (target own result : Expr) : MetaM Bool := do
+-- environment of a monad, and for a conversion, is asked for as programs do. Lean
+-- may convert into the source first, as from `Fin n` to Nat, so each type the
+-- library converts into it is asked about too.
+private def redirected (xs : Array Expr) (target own result : Expr) (candidates : NameSet) : MetaM Bool := do
   let changed (goal : Expr) : MetaM Bool := do
     let some before ← synthInstance? (← openOutputs goal) | return false
     let goal ← openOutputs goal
@@ -373,8 +388,12 @@ private def redirected (target own result : Expr) : MetaM Bool := do
   if let some reader := readers.lookup cls then return ← changed (← asked reader result)
   if conversions.contains cls then
     let args := result.getAppArgs
-    return ← withLocalDeclD `a args[0]! fun a => do
-      changed (mkAppN (mkConst ``CoeT [← getLevel args[0]!, ← getLevel args[1]!]) #[args[0]!, a, args[1]!])
+    let converts (source : Expr) : MetaM Bool := withLocalDeclD `a source fun a => do
+      changed (mkAppN (mkConst ``CoeT [← getLevel source, ← getLevel args[1]!]) #[source, a, args[1]!])
+    if ← converts args[0]! then return true
+    let outer ← mkFreshTypeMVar
+    let first ← mkFreshExprMVar (mkAppN (mkConst ``CoeOut [← getLevel outer, ← getLevel args[0]!]) #[outer, args[0]!])
+    return ← fill candidates xs [(first, 2)] (closed outer converts)
   return false
 
 -- A new meaning may be the premise of an instance of the library and so lead to
@@ -395,7 +414,7 @@ private def redirects (xs : Array Expr) (target own : Expr) (candidates : NameSe
     fill candidates xs needs do
       let result ← instantiateMVars type
       if result.hasExprMVar then return false
-      redirected target own result
+      redirected xs target own result candidates
 
 private def replaces (ci : ConstantInfo) (xs : Array Expr) (target : Expr) (candidates : NameSet)
     (uses : NameMap (Array (Name × Nat))) : MetaM Bool := do
