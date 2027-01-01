@@ -186,6 +186,40 @@ def Aligned (y : StrandId) (fn : String) (os : List SiteOffset)
 variable {m : Machine SourcePt} {g : Frame SourcePt} {k : Nat} {place : SitePlace} {history : Ledger}
   {e : Entered src}
 
+/-- Reusing one cut for two visible activations forces the same
+direct read. Changing the frame alone does not refresh the binder. -/
+theorem Aligned.same_read {w : Machine SourcePt} {os : List SiteOffset} {i n n' : Nat} {r : String}
+    (first : Aligned y fn os u x) (second : Aligned y fn os w x)
+    (hit : os[i]? = some (.value r here))
+    (read : offsetAt y fn u (.value r here) = some n)
+    (again : offsetAt y fn w (.value r here) = some n') : n = n' := by
+  have binding : ∀ (v : Machine SourcePt) (k : Nat), Aligned y fn os v x →
+      offsetAt y fn v (.value r here) = some k →
+      ∃ p z, x.arrival.place r = some p ∧
+        x.arrival.store.get? p = some (.owned (.int 64 false z)) ∧ z.toNat = k := by
+    intro v k aligned got
+    have same := (aligned here (visible_read got)).2 r i k hit got
+    obtain ⟨s, strand, got⟩ := Option.bind_eq_some_iff.1 got
+    cases frames : s.frames with
+    | nil => simp [frames] at got
+    | cons g rest =>
+      obtain ⟨p, loc, eq⟩ := same s g rest strand frames
+      simp only [frames] at got
+      split at got
+      · unfold countIn at got
+        split at got
+        · rename_i z found
+          exact ⟨p, z, loc, eq.trans found, Option.some.inj got⟩
+        · cases got
+      · cases got
+  obtain ⟨p, z, loc, val, rfl⟩ := binding u n first read
+  obtain ⟨q, t, other, stored, rfl⟩ := binding w n' second again
+  cases Option.some.inj (loc.symm.trans other)
+  cases val.symm.trans stored
+  rfl
+
+#print axioms Aligned.same_read
+
 /-- One successful transition out of a specified cut. Support for its
 actions is part of the segment, including each continuation taken. -/
 def StepAt (c : Started SiteCode) (env : Env) (y : StrandId) (fn : String) (os : List SiteOffset)

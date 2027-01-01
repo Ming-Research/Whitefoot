@@ -451,5 +451,33 @@ def nestedCuts : Option (List (ActId × Option Nat) × Bool × Bool × Bool) := 
     (SymCode.nextInputs (soloCode prm src f outer) h).isEmpty,
     (SymCode.nextInputs (soloCode prm src f both) h).isEmpty)
 
-#eval nestedCuts
+#guard nestedCuts == some ([(([0,0],0), some 0), (([0,1],0), some 1), (([0,2],0), some 2)],
+  true, false, true)
+
+/-- Use the binder as an actual offset in the access list. -/
+def nestedIndex : Source :=
+  DerivedSites.mainOf ([DerivedSites.array "a" 3, "  let s = 10_u64;"] ++
+    DerivedSites.times 2 ["    for (j in 0_u64..3_u64) {", "      set s = s +wrap a[j];", "    }"])
+
+def readsAt (c : SiteCode) (y : StrandId) (p : SitePlace) :
+    Nat → Machine SourcePt → List (List (Option Nat))
+  | 0, _ => []
+  | fuel + 1, u =>
+    let now := if standsAt y p.fn p.here u then [p.offsets.map (offsetAt y p.fn u)] else []
+    match stepBy c SharedOffsets.env.solo u y with
+    | none => now
+    | some w => now ++ readsAt c y p fuel w
+
+def nestedReads : Option (List SPos × List (Bool × List (List (Option Nat)))) := do
+  let prm := DerivedSites.params
+  let sites := sitesOf prm nestedIndex
+  let c : SiteCode := ⟨{ source := nestedIndex, params := prm }, sites⟩
+  let (m, frame) ← SharedOffsets.launched c
+  let first ← stepBy c SharedOffsets.env m []
+  let (y, _) ← first.members.find? fun x => x.2.taken && x.2.index == 0
+  let ps := ((c.launchView frame.point).member 0).accesses.filterMap (·.place)
+  return (sites.map (·.first), (ps.filter (·.ranged)).map fun p =>
+    (p.path == [.iteration [2], .iteration [2, 0, 0]], readsAt c y p 60 first))
+
+#eval nestedReads
 end MemberBinding
