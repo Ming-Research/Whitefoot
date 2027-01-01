@@ -48,6 +48,7 @@ tests/conformance/cases/eff5-pos-one-argument-bystander-values.wf DeclaredHeader
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls
+tests/conformance/cases/msr3-neg-an-element-whose-field-is-written-and-given-back.wf WholeValues
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting

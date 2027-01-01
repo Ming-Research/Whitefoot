@@ -480,6 +480,8 @@ import Fixtures.JoinMeasures
 import Fixtures.StateComposition
 import Fixtures.StateVisits
 import Fixtures.JoinRunLengths
+import Fixtures.JoinedRanges
+import Fixtures.WholeValues
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -837,3 +839,4 @@ import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
 import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting
+import Fixtures.WholeValuesTesting

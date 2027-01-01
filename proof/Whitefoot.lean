@@ -1552,6 +1552,8 @@ public import Whitefoot.ObligationProblem.LeafProof
 public import Whitefoot.ObligationProblem.CursorSteps
 public import Whitefoot.ObligationProblem.TermProof
 public import Whitefoot.ObligationProblem.TermTypes
+public import Whitefoot.ObligationProblem.SameValues
+public import Whitefoot.ObligationProblem.CompareProof
 public import Whitefoot.ObligationProblem.RelProof
 public import Whitefoot.ObligationProblem.MeasureProof
 public import Whitefoot.ObligationProblem.Interp
