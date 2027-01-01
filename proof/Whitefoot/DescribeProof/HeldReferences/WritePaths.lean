@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.CapturedPaths
 public import Whitefoot.DescribeProof.HeldReferences.Continuation
 public import Whitefoot.RowActsStatements.Storage
 
@@ -87,20 +88,6 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed writes
   exact ordinary_from_target laws cover al target spots ordinary (writable_ordinary writes)
-
-/-- A captured range has an element type even when it names no places. -/
-theorem held_place_type {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h)
-    {p : Place} (mem : p ∈ heldPlaces h) : ∃ el, (p, el) ∈ h.typedPlaces ty := by
-  cases h with
-  | owned _ => cases mem
-  | ref q ks =>
-    rw [List.mem_singleton.1 mem]
-    exact ⟨ty, List.mem_cons_self⟩
-  | range b es ks =>
-    obtain ⟨_, _, _, _, el, he, _⟩ := there
-    refine ⟨el, List.mem_flatMap.2 ⟨el, ?_, List.mem_map.2 ⟨p, mem, rfl⟩⟩⟩
-    rw [he]
-    exact List.mem_cons_self
 
 private theorem single_snapshot {S : State σ} {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ S a v) (rooted : S.formalsRooted = true)
