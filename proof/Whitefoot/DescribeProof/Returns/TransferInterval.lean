@@ -4,6 +4,7 @@ public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
 public import Whitefoot.DescribeProof.Returns.EntryNode
 public import Whitefoot.DescribeProof.Returns.Source
+public import Whitefoot.DescribeProof.WaysKept.Heads
 
 /-!
 # Writes of a replacing activation up to the end of the call [CALL-6, EFF-2]
@@ -279,22 +280,62 @@ private theorem prefix_keeps_root {P : Type} {r : StrandReach} {initial now : St
     rw [eq]
     exact Store.root?_setRoot_other s v (fun hit => writes (quiet a (by simp) hit.symm))
 
-/-- The first write on a root sees its input value even after writes
-to other roots, including in a row with no recorded successor. -/
+private theorem prefix_keeps_head {P : Type} {r : StrandReach} {initial now : Store}
+    {start row : Row P} {events : List RowEvent} {q : Place} (path : RowPrefix r start initial row now events)
+    (quiet : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.covers q ≠ true) :
+    RowKept.SameHead (initial.get? q) (now.get? q) := by
+  induction path with
+  | entry => exact .same _
+  | @step row s acc a added next t _ move ih =>
+    rw [RowEvent.accesses_append, move.one_access] at quiet
+    have prev := ih fun b hb => quiet b (List.mem_append_left _ hb)
+    rcases move.storeEffect with ⟨same, _⟩ | ⟨_, put, writes, _⟩
+    · rw [same]
+      exact prev
+    exact prev.trans (RowKept.Edit.head (.inr ⟨_, put⟩) (quiet a (by simp) (by simp [Access.writes, writes])))
+
+/-- At a first write on a path the ancestors retain their heads,
+even when a sibling has already changed. -/
 private theorem before_first_write {P : Type} {r : StrandReach} {point : P} {row : Row P}
-    {s out now : Store} {evs : List RowEvent} {ctl : Control P} {i : Nat} {q : Root}
+    {s out now : Store} {evs : List RowEvent} {ctl : Control P} {i : Nat} {d : Place}
+    {ms : Nat → Machine P} {start finish : Nat}
     (ran : execRow r row s [] = .ok out evs ctl) (lt : i < (RowEvent.accesses evs).length)
     (before : row.storeBefore r point s i = some now)
-    (reads : ∀ a ∈ (RowEvent.accesses evs).take i, a.place.root = q → a.kind = .read) :
-    now.root? q = s.root? q := by
+    (first : FirstRowWrite ms start finish evs i d) :
+    ((∀ a ∈ (RowEvent.accesses evs).take i, a.place.root = d.root → a.kind = .read) →
+      now.root? d.root = s.root? d.root) ∧
+    ∀ q : Place, q.covers d = true → RowKept.SameHead (s.get? q) (now.get? q) := by
   obtain ⟨_, path⟩ := execRow_induction r row s out evs ctl ran
     (fun t acc => ∃ next, RowPrefix r row s next t acc)
     ⟨_, .entry⟩ (fun pre move _ _ => ⟨_, .step pre move⟩)
-  obtain ⟨_, _, _, _, _, _, _, _, pre, _, len, split⟩ := CutRow.cut_at path lt
-  rw [← len] at before reads
-  rw [split, List.append_assoc, RowEvent.accesses_append, List.take_left] at reads
-  rw [Option.some.inj (before.symm.trans pre.storeBefore)]
-  exact prefix_keeps_root pre reads
+  obtain ⟨_, _, acc, _, _, _, _, _, pre, _, len, split⟩ := CutRow.cut_at path lt
+  have cut : (RowEvent.accesses evs).take i = RowEvent.accesses acc := by
+    rw [← len, split, List.append_assoc, RowEvent.accesses_append, List.take_left]
+  rw [← len] at before
+  rw [Option.some.inj (before.symm.trans pre.storeBefore), cut]
+  refine ⟨prefix_keeps_root pre, fun q above => prefix_keeps_head pre ?_⟩
+  intro a mem writes over
+  obtain ⟨k, at_⟩ := List.mem_iff_getElem?.mp mem
+  have earlier : k < i := by rw [← len]; exact (List.getElem?_eq_some_iff.mp at_).1
+  rw [← cut, List.getElem?_take_of_lt earlier] at at_
+  exact first.2 ⟨k, earlier, a, at_, writes, ov_covers_trans over above⟩
+
+private theorem cuts_of_heads {T K P : Type} [DecidableEq T]
+    {prog : Prog T K} {r : Realization T P} {s now : Store} {fn : String} {i : Nat} {b : BodyView T} {d : Place}
+    (heads : ∀ q : Place, q.covers d = true → RowKept.SameHead (s.get? q) (now.get? q))
+    (layouts : CutStorage prog r s now fn i b d (fun step => step.baseTy? ≠ none)) :
+    CutStorage prog r s now fn i b d (fun _ => True) := by
+  intro X mem m small l res step hs _ q above
+  by_cases base : step.baseTy? = none
+  · refine ⟨fun t ht => by rw [base] at ht; cases ht, ?_, ?_⟩
+    · intro k t ps agg
+      have same := heads q above
+      rw [agg] at same
+      generalize s.get? q = v at same ⊢
+      cases same <;> exact ⟨_, _, _, rfl⟩
+    · rintro t j v rfl
+      simp [StepR.baseTy?] at base
+  exact layouts X mem m small l res step hs base q above
 
 /-- The actual returning node and the access in its own prefix store.
 When that root still has its input value, the node path covers the
@@ -314,7 +355,9 @@ def FinalSelection (w : Witness R) (src : SourceProgram) (env : Env) (start : En
       NodeReaches (R.functions src) r (ms e) fr now name j b true x.place ∧
       ((∀ a ∈ (RowEvent.accesses evs).take i, a.place.root = x.place.root → a.kind = .read) →
         now.root? x.place.root = (ms e).store.root? x.place.root) ∧
-      (now.root? x.place.root = (ms e).store.root? x.place.root →
+      (∀ q : Place, q.covers x.place = true → RowKept.SameHead ((ms e).store.get? q) (now.get? q)) ∧
+      (now.root? x.place.root = (ms e).store.root? x.place.root ∨
+        CutStorage (R.functions src) r (ms e).store now name j b x.place (fun step => step.baseTy? ≠ none) →
         NodePath (R.functions src) r (ms e) fr (ms e).store name j b true x.place)
 
 /-- From the store the arguments were read in to the end of the last row, a
@@ -384,9 +427,12 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
       rw [writes] at reaches
       have selected : FinalSelection w src env start received last history later.length g.act W.call.fn under f evs i x := by
         rw [P.act]
-        refine ⟨chain, passed, _, fn, body, now, node, before, reaches,
-          before_first_write (point := f.point) rowN (List.getElem?_eq_some_iff.mp at_).1 before, ?_⟩
-        exact F.premises.node_reached_root node reaches
+        obtain ⟨root, heads⟩ := before_first_write (point := f.point) rowN
+          (List.getElem?_eq_some_iff.mp at_).1 before untouched
+        refine ⟨chain, passed, _, fn, body, now, node, before, reaches, root, heads, ?_⟩
+        rintro (same | layouts)
+        · exact F.premises.node_reached_root node reaches same
+        · exact F.premises.node_reached_over node reaches (cuts_of_heads heads layouts)
       have covered := seen selected
       rw [← atA, P.act] at covered
       exact covered
