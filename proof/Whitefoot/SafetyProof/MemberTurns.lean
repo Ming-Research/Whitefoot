@@ -134,16 +134,16 @@ theorem member_next (reads : SiteReads src prm bound) (rules : SiteRules src) (h
     have before : CoversUnder _ (Kernel.header _ derive loop.enter loop.info) loop.at_ z :=
       DescribeProof.covers_down laws raw (is ▸ covers)
     have sub := performs_nodes laws edge.run wf.wellFormed
-    obtain ⟨t, n, was, holds, operand⟩ := step.stores reads laws wfE.wellFormed wf'.wellFormed formed.formed input counted
-      (own c counted) before cov (by rw [← is]; exact fun n mem => sub n (toH.nodes n mem)) (by rw [← is]; exact past)
-      (live c counted) place place'
+    obtain ⟨t, n, was, holds, operand⟩ := step.stores reads laws wfE.wellFormed wf'.wellFormed formed.formed input
+      counted (own c counted) before cov (by rw [← is]; exact fun n mem => sub n (toH.nodes n mem))
+      (by rw [← is]; exact past) (live c counted) place place'
     have pastE : KeepsInputs loop.enter z w :=
       Identities.keeps_down wfE.wellFormed wfH.wellFormed (L.enters laws F L.state (.inl rfl)).nodes past
     have again : KeepsInputs loop.enter u z := fun n mem => (since n mem).trans (pastE n mem).symm
     have upper : c.upper ∈ loop.info.endpoints := by simp [HeaderInfo.endpoints, counted]
     exact ⟨q, t.bits, t.signed, n, place, was, holds, step.upper laws wfE.wellFormed wf'.wellFormed formed.formed
-      formed.kept input counted (names _ input _ upper) before cov (first.under again) sums ends pastE unwritten operand,
-      step.endpoints⟩
+      formed.kept input counted (names _ input _ upper) before cov (first.under again) sums ends pastE
+      unwritten operand, step.endpoints⟩
 
 end Next
 
