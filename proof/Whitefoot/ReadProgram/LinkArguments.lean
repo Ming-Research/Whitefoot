@@ -85,6 +85,37 @@ theorem reachedArguments {e : SuccessfulEntry} {xs : List Argument}
   obtain ⟨n, rfl⟩ := values c hc
   rfl
 
+/-- Check only the argument columns consumed by each builder. In particular,
+a direct window operation need not have a separate reachable callee. -/
+theorem linkSources {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
+    {formal : String → Nat → Option String} (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (e : SuccessfulEntry) (inv : r.built.parts.inv = e.inv)
+    (fixed : ∀ app ∈ r.outer.apps.map Prod.fst, app.name ∉ coveredImplementations →
+      app.name ∈ fixedStorage → ∀ c ∈ app.consts, LinkCapacity.Origin e (.constant c))
+    (window : ∀ app ∈ r.outer.apps.map Prod.fst, app.name ∉ coveredImplementations →
+      ∀ row, windowRows.find? (·.op.spelling == app.name) = some row →
+        ∃ xs, app.types = typeParts xs ∧ ∀ x ∈ xs, LinkCapacity.Origin e x)
+    (page : ∀ app ∈ r.outer.apps.map Prod.fst, app.name = "paged_page_len" →
+      ∀ t ∈ app.types, ∃ pair, layoutOf e.inv t = some pair)
+    (inputs : Inputs) : ∃ c, R.codeFor src inputs = some c := by
+  refine linkStatic read library ?_ inputs
+  intro app mem other sel chosen
+  rw [inv] at chosen ⊢
+  refine ⟨?_, page app mem, ?_⟩
+  · intro name a ha
+    rw [selectedConsts chosen] at ha
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨n, rfl, small⟩ := (fixed app mem other name c hc).bound (.self _)
+    exact ⟨n, rfl, small⟩
+  · intro row lookup
+    obtain ⟨xs, types, origins⟩ := window app mem other row lookup
+    rw [types]
+    refine (literalTypes xs ?_).1
+    intro x hx v part
+    obtain ⟨n, hn, _⟩ := (origins x hx).bound part
+    exact ⟨n, hn⟩
+
 /-- Match each supplied application to its actual L3 expansion. The
 capacity bound comes from that same walk through the successful entry. -/
 theorem linkReached {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram}
@@ -96,17 +127,16 @@ theorem linkReached {r : Parallel} {g : Given} {R : Reader} {src : SourceProgram
     (page : ∀ app ∈ r.outer.apps.map Prod.fst, app.name = "paged_page_len" →
       ∀ t ∈ app.types, ∃ pair, layoutOf e.inv t = some pair)
     (inputs : Inputs) : ∃ c, R.codeFor src inputs = some c := by
-  refine linkStatic read library ?_ inputs
-  intro app mem other sel chosen
-  rw [inv] at chosen ⊢
-  obtain ⟨xs, reach, types, consts⟩ := expanded app mem other
-  obtain ⟨closed, same, _⟩ := reachedArguments reach types consts chosen
-  refine ⟨?_, page app mem, fun _ _ => closed⟩
-  intro _ a ha
-  rw [same, consts] at ha
-  have bounded : LinkCapacity.Bounded xs := LinkCapacity.reached e _ reach
-  exact bounded _ (GeneratedProof.constant_mem ha) a (.self _)
+  refine linkSources read library e inv ?_ ?_ page inputs
+  · intro app mem other _ c hc
+    obtain ⟨xs, reach, _, consts⟩ := expanded app mem other
+    rw [consts] at hc
+    exact ⟨_, reach, .inl ⟨_, GeneratedProof.constant_mem hc, .self _⟩⟩
+  · intro app mem other _ _
+    obtain ⟨xs, reach, types, _⟩ := expanded app mem other
+    exact ⟨xs, types, fun x hx => ⟨_, reach, .inl ⟨x, hx, .self _⟩⟩⟩
 
+#print axioms linkSources
 #print axioms literalTypes
 #print axioms reachedArguments
 #print axioms linkReached

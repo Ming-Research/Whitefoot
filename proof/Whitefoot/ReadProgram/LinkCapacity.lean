@@ -116,31 +116,39 @@ private theorem boundOfSource {r : DeclRef} {sc : NameScope} {ρ : List CArg} {c
 def Bounded (xs : List Argument) : Prop :=
   ∀ x ∈ xs, ∀ c, Subterm x (.constant c) → ∃ n, c = .lit n ∧ n < 2^64
 
+/-- A use can contribute a type or capacity without generating a call edge. -/
+theorem substituted (e : SuccessfulEntry) {i : Instance} (atI : e.reaches i)
+    (bounded : Bounded i.args) {sc : NameScope} (defined : Defined e.pr e.l3 e.p i.fn sc)
+    {a b : Argument} (used : (∃ s, Use sc s a) ∨ SignatureItem sc a)
+    (sub : substitute i.args a = some b) {v : CArg} (part : Subterm b (.constant v))
+    (closed : v.closed = true) : ∃ n, v = .lit n ∧ n < 2^64 := by
+  obtain ⟨sel, u, passed⟩ := e.modules
+  have evals := writtenConstsEvaluate _ _ sel _ u passed
+  obtain ⟨scope, kinds, quiet⟩ := definition_facts e (rootInstanceChecks e).1 i sc atI defined
+  have traced := (traced_at constsTraced passed scope).1 a used
+  have lits : ∀ c ∈ constants i.args, ∃ n, c = .lit n ∧ n < 2^64 :=
+    fun c hc => bounded _ (GeneratedProof.constant_mem hc) c (.self _)
+  rcases const_origin part rfl sub with ⟨y, hy, prev⟩ | ⟨c, hc, prev⟩
+  · exact bounded _ hy _ prev
+  · rcases boundOfSource scope lits (const_length kinds) quiet evals (traced c hc) with
+      ⟨n, hn, small⟩ | ⟨k, rfl, hk⟩
+    · rw [hn] at prev
+      exact ⟨n, lit_part prev, small⟩
+    · rw [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none hk, Option.getD_none] at prev
+      rw [param_part prev] at closed
+      cases closed
+
 /-- Follow the same call walk as rootArgumentsLiteral, retaining the
 range check when a written argument is evaluated or forwarded. -/
 theorem reached (e : SuccessfulEntry) (i : Instance) (reach : e.reaches i) : Bounded i.args := by
-  obtain ⟨sel, u, passed⟩ := e.modules
-  have evals := writtenConstsEvaluate _ _ sel _ u passed
   have step : ∀ i j, e.reaches i → Bounded i.args → Calls e.pr e.l3 e.p i j → Bounded j.args := by
     intro i j atI bounded call
     have atJ := GeneratedProof.joinWalk atI (.next i j j call (.refl j))
     obtain ⟨s, sc, a, defined, written, sub⟩ := call
-    obtain ⟨scope, kinds, quiet⟩ := definition_facts e (rootInstanceChecks e).1 i sc atI defined
-    have traced := (traced_at constsTraced passed scope).1 a (.inl ⟨s, .inl written⟩)
-    have lits : ∀ c ∈ constants i.args, ∃ n, c = .lit n ∧ n < 2^64 :=
-      fun c hc => bounded _ (GeneratedProof.constant_mem hc) c (.self _)
     intro x hx v hv
     have part : Subterm (.function j.fn j.args) (.constant v) := .function _ _ _ _ hx hv
-    rcases const_origin part rfl sub with ⟨y, hy, prev⟩ | ⟨c, hc, prev⟩
-    · exact bounded _ hy _ prev
-    · rcases boundOfSource scope lits (const_length kinds) quiet evals (traced c hc) with
-        ⟨n, hn, small⟩ | ⟨k, rfl, hk⟩
-      · rw [hn] at prev
-        exact ⟨n, lit_part prev, small⟩
-      · have closed := const_closed_of hv (closedArgs_mem (e.view e.r e.entry j atJ).1 hx)
-        rw [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none hk, Option.getD_none] at prev
-        rw [param_part prev] at closed
-        cases closed
+    exact substituted e atI bounded defined (.inl ⟨s, .inl written⟩) sub part
+      (const_closed_of hv (closedArgs_mem (e.view e.r e.entry j atJ).1 hx))
   have along : ∀ i j, Walk (Calls e.pr e.l3 e.p) i j → e.reaches i → Bounded i.args →
       Bounded j.args := by
     intro i j path
@@ -151,6 +159,24 @@ theorem reached (e : SuccessfulEntry) (i : Instance) (reach : e.reaches i) : Bou
       exact ih (GeneratedProof.joinWalk atI (.next i j j call (.refl j))) (step i j atI bounded call)
   exact along _ i reach (.refl _) (fun _ h => by cases h)
 
+/-- An inferred argument can be taken from inside a type at the caller. -/
+def Origin (e : SuccessfulEntry) (x : Argument) : Prop :=
+  ∃ i : Instance, e.reaches i ∧
+    ((∃ y ∈ i.args, Subterm y x) ∨
+      ∃ (sc : NameScope) (a b : Argument), Defined e.pr e.l3 e.p i.fn sc ∧
+        ((∃ s, Use sc s a) ∨ SignatureItem sc a) ∧ substitute i.args a = some b ∧
+        Subterm b x ∧ x.closed = true)
+
+theorem Origin.bound {e : SuccessfulEntry} {x : Argument} (source : Origin e x)
+    {v : CArg} (part : Subterm x (.constant v)) : ∃ n, v = .lit n ∧ n < 2^64 := by
+  obtain ⟨i, hi, fromArgs | fromUse⟩ := source
+  · obtain ⟨y, hy, nested⟩ := fromArgs
+    exact reached e i hi y hy v (nested.trans part)
+  · obtain ⟨sc, a, b, defined, used, sub, nested, closed⟩ := fromUse
+    exact substituted e hi (reached e i hi) defined used sub (nested.trans part)
+      (const_closed_of part closed)
+
+#print axioms Origin.bound
 #print axioms reached
 
 end Kernel.L3.LinkCapacity
