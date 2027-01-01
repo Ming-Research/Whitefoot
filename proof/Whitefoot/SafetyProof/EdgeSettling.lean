@@ -602,6 +602,40 @@ private theorem no_new_bind {t : History} {r : Root} (events : List Kernel.Event
       simpa [ne] using kept
     · exact kept
 
+private theorem reserved_at_site {u : Event} (o : StrandId)
+    (allocated : FrameStep.Allocated u act) :
+    Lineage.Reserved (u.setCounts o { u.counts o with sites := (u.counts o).sites + 1 }) act.1 := by
+  intro y i pre
+  have lt := allocated.2 y i pre
+  by_cases eq : y = o
+  · subst y
+    rw [StepWalk.counts_setCounts]
+    exact lt
+  rw [StepWalk.counts_setCounts_other _ _ eq]
+  exact lt
+
+private theorem ordered_bindings (start : Event) (sid o : StrandId) (site : Nat)
+    (ms : List (SourcePt × List (String × Held))) (old : Lineage.Reserved start act.1) :
+    let batch := inOrderMembers start o site 0 ms
+    FrameSteps.Quiet act start.trace (batch.1.emit sid
+      ((batch.2.zip ms).flatMap fun (f, (_, args)) => bindEvents f.act args)).trace := by
+  intro batch
+  have base : batch.1.trace = start.trace := MemberStacks.inOrder_trace o site ms start 0
+  refine FrameSteps.emit_quiet (x := batch.1) (a := act) base sid
+    ((batch.2.zip ms).flatMap fun (f, (_, args)) => bindEvents f.act args) ?_
+  intro k hk r ts b kind name same
+  obtain ⟨⟨f, _, args⟩, pair, bound⟩ := List.mem_flatMap.mp hk
+  have fresh := (CallProof.inOrder_new o site ms start 0 f (List.of_mem_zip pair).1).1
+  obtain ⟨⟨y, val⟩, _, made⟩ := List.mem_filterMap.mp bound
+  obtain ⟨us, _, rfl⟩ := Option.map_eq_some_iff.mp made
+  simp only [EvKind.refBind.injEq] at kind
+  have eq := (Root.binding.inj (kind.1.trans same)).1
+  rw [eq] at fresh
+  exact fresh old
+
+private theorem launch_trace (u : Event) (o : StrandId) (site : Nat) (pt : SourcePt) :
+    (u.noteLaunch o site pt).trace = u.trace := rfl
+
 /-- A site can push many frames in one step. Every binding event
 in the batch names one of their new origins, even when the argument
 names and the reference targets agree with an older parameter. -/
@@ -624,32 +658,40 @@ theorem launch_bindings {env : Env} {u v : Event} {st : Strand SourcePt}
         st.reach (List.cons_ne_nil item tail) start 0
       exact (Bool.false_ne_true ((none_ w mem).symm.trans taken)).elim
   · cases raw
-    have old : Lineage.Reserved start act.1 := by
-      intro o i pre
-      have started : (start.counts o).started = (u.counts o).started := by
-        unfold start
-        by_cases eq : o = g.origin
-        · subst o
-          exact congrArg Counts.started (StepWalk.counts_setCounts u g.origin
-            { count with sites := count.sites + 1 })
-        rw [StepWalk.counts_setCounts_other _ _ eq]
-      rw [started]
-      exact allocated.2 o i pre
-    let batch := inOrderMembers start g.origin count.sites 0 ms
-    have base : batch.1.trace = u.trace := MemberStacks.inOrder_trace g.origin count.sites ms start 0
-    refine FrameSteps.emit_quiet (x := batch.1) base st.id
-      ((batch.2.zip ms).flatMap fun (f, (_, args)) => bindEvents f.act args) ?_
-    intro k hk r ts b kind name same
-    obtain ⟨⟨f, _, args⟩, pair, bound⟩ := List.mem_flatMap.mp hk
-    have fresh := (CallProof.inOrder_new g.origin count.sites ms start 0 f (List.of_mem_zip pair).1).1
-    obtain ⟨⟨y, val⟩, _, made⟩ := List.mem_filterMap.mp bound
-    obtain ⟨us, _, rfl⟩ := Option.map_eq_some_iff.mp made
-    simp only [EvKind.refBind.injEq] at kind
-    have eq := (Root.binding.inj (kind.1.trans same)).1
-    rw [eq] at fresh
-    exact fresh old
+    rw [FrameSteps.installed_trace, launch_trace]
+    exact ordered_bindings (act := act) start st.id g.origin count.sites ms
+      (reserved_at_site g.origin allocated)
 
 #print axioms launch_bindings
+
+/-- Even when a member runs in a separate frame, the row records
+bindings in the activation used for the node check. A member handover
+has no row events. -/
+private theorem binding_reader {Ty : Type} [DecidableEq Ty]
+    {A : Realized (Started SiteCode) SourcePt Ty} {u : Event} {t : StrandId}
+    {st : Strand SourcePt} {g : Frame SourcePt} {rest store events ctl x ts b}
+    (rows : RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val u)
+    (run : RunningFrame A.code A.env u t st g) (stack : st.frames = g :: rest)
+    (res : execRow st.reach (Code.rowAt A.code g.point g.act) u.store [] = .ok store events ctl)
+    (mem : RowEvent.refBind (.binding act x) ts b ∈ events) :
+    act = g.readAct ∧ ∃ fn j, A.nodeOf g.point = some (fn, j) := by
+  rcases (rows t st g rest run stack).2 with ⟨fn, j, at_, checked, _⟩ | ⟨below, tail, _, ends⟩
+  · refine ⟨?_, fn, j, at_⟩
+    rw [res] at checked
+    unfold frameRealizes frameRealizesAt at checked
+    obtain ⟨⟨c, a, node⟩, _, seen⟩ := (Option.any_eq_true _ _).mp checked
+    obtain ⟨result, saw, valid⟩ := (Option.any_eq_true _ _).mp seen
+    obtain ⟨ctl', _, rfl⟩ := seenResult_ok saw
+    simp only [stepRealizesAt, Bool.and_eq_true] at valid
+    have recs := (stepLeaves_parts valid.1.2).refBindsMatch
+    simp only [refBindsMatch, Bool.and_eq_true] at recs
+    rcases matchRefRecords_origin recs.2 mem with ⟨_, _, eq, _⟩ | extra
+    · exact (Root.binding.inj eq).1
+    obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root extra
+    exact (Root.binding.inj eq).1
+  · rw [(MemberControl.handover ends).1, execRow] at res
+    cases res
+    cases mem
 
 /-- For a strand with no pending work, only running a row can
 introduce a binding. Join cells are excluded by earlier rows and
@@ -665,7 +707,8 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
       (∃ p a inputs, R.Traced i.src s act (u :: ys) p a inputs) →
       FrameStep.Allocated u act →
       ∀ t st, stepBy i.code i.env u t = some v → u.strand? t = some st → st.pending = [] →
-      st.mode = .run → ∀ g rest, st.frames = g :: rest → ∀ store events ctl,
+      st.mode = .run → ∀ g rest, st.frames = g :: rest → act = g.readAct →
+      ∀ fn j, d.nodes g.point = some (fn, j) → ∀ store events ctl,
       execRow st.reach (Code.rowAt i.code g.point g.act) u.store [] = .ok store events ctl →
       ∀ ts b, RowEvent.refBind (.binding act x) ts b ∉ events) :
     FixedSteps R i.src m xs s act x := by
@@ -691,20 +734,26 @@ theorem FixedSteps.of_rows {i : Input R} {d : Reading R} {read : Event → Store
     intro g rest stack store evs ctl res
     have sources := localRows.1 u st g rest store evs ctl ⟨reach, _, taken, .refl _⟩
       (List.mem_of_find?_eq_some found) runs due stack res
-    refine ⟨sources.1, ?_, check g rest stack store evs ctl res⟩
-    intro ms cells next overlap
-    subst ctl
     obtain ⟨live, ⟨z, look, active⟩, _⟩ := stepStrand_next_shape raw
     obtain rfl := Option.some.inj (found.symm.trans look)
-    have ready : Ready u st.id g := ⟨live, st, found, active, due, runs, rest, stack⟩
-    obtain ⟨_, _, _, callers, eff, w, es, control, eq⟩ := DescribeProof.row_step ready found res taken
-    have limit := none_.before (newest_reached (execution_suffix _ _ _ ex sub))
-      (ObjectsMade.reaches_between xs m ex sub)
-    change lastBind (commit n effects).trace (.binding act x) = _
-    rw [eq] at limit ⊢
-    have old := BegunFrames.allocated_counts (m := u.afterRow st.id store evs)
-      (fun o => (Machine.afterRow_counts u st.id store evs o).symm) allocated
-    exact launch_bindings (v := w) old control limit x
+    refine ⟨sources.1, ?_, ?_⟩
+    · intro ms cells next overlap
+      subst ctl
+      have ready : Ready u st.id g := ⟨live, st, found, active, due, runs, rest, stack⟩
+      obtain ⟨_, _, _, callers, eff, w, es, control, eq⟩ := DescribeProof.row_step ready found res taken
+      have limit := none_.before (newest_reached (execution_suffix _ _ _ ex sub))
+        (ObjectsMade.reaches_between xs m ex sub)
+      change lastBind (commit n effects).trace (.binding act x) = _
+      rw [eq] at limit ⊢
+      have old := BegunFrames.allocated_counts (m := u.afterRow st.id store evs)
+        (fun o => (Machine.afterRow_counts u st.id store evs o).symm) allocated
+      exact launch_bindings (v := w) old control limit x
+    · intro ts b mem
+      have run : RunningFrame i.code i.env u st.id st g :=
+        ⟨reach, live, found, due, runs, rest, stack⟩
+      obtain ⟨eq, fn, j, at_⟩ := binding_reader (A := i.real d)
+        (past.rows_before ex plain members u ys prior) run stack res mem
+      exact check g rest stack eq fn j at_ store evs ctl res ts b mem
   have refs := FrameReach.refs_reaches
     (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) localRows) reach
   have limit := none_.before reach (ObjectsMade.reaches_between xs m ex (prior.trans (List.suffix_cons _ _)))
