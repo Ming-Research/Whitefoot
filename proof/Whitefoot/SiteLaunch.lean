@@ -638,6 +638,83 @@ theorem siblingPoint {src : Source} (rules : SiteRules src) (prm : RowParams) (f
   intro q mem prev acts inv site eq scaled
   exact (Bool.false_ne_true ((plain q mem prev acts inv site eq).symm.trans scaled)).elim
 
+private theorem alongIncoming {src : Source} {c : SrcCode (siteStateSetting src)}
+    (ordered : SymCode.Ordered c) {p q : SPt} (start : p ∈ c.order)
+    (way : Relation.TransGen (fun a b : SPt => a ∈ (SymCode.into c b).incoming) p q) :
+    q ∈ c.order ∧ ∀ pre post, c.order = pre ++ q :: post → p ∈ pre := by
+  have one : ∀ {a b : SPt}, a ∈ c.order → a ∈ (SymCode.into c b).incoming →
+      b ∈ c.order ∧ ∀ pre post, c.order = pre ++ b :: post → a ∈ pre := by
+    intro a b mem dep
+    refine ⟨ordered.2.2 b (.inr ⟨a, dep, mem⟩), fun pre post cut => ordered.2.1 pre b post cut a ?_⟩
+    generalize SymCode.into c b = i at dep ⊢
+    cases i with
+    | join _ _ _ => exact List.mem_cons_of_mem _ dep
+    | _ => exact dep
+  induction way with
+  | single edge => exact one start edge
+  | @tail mid last _ edge ih =>
+    obtain ⟨mem, before⟩ := one ih.1 edge
+    refine ⟨mem, ?_⟩
+    intro pre post cut
+    obtain ⟨l, r, splitAt⟩ := List.append_of_mem (before pre post cut)
+    have seen := ih.2 l (r ++ last :: post) (by
+      rw [cut, splitAt, List.append_assoc, List.cons_append])
+    rw [splitAt]
+    exact List.mem_append_left _ seen
+
+/-- The first state locates the launch cut. An incoming path from that
+point puts each internal header strictly beyond the cut. -/
+theorem routedSibling {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
+    (outer : List SoloMember) (first here : SPos)
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation} :
+    let c := soloCode prm src f outer
+    let p : SPt := { fn := f.name, pos := first }
+    let base := soloCode prm src f (outer ++ [.statement first first])
+    let d := soloCode prm src f (outer ++ [.statement first here])
+    let later := Relation.TransGen (fun a b : SPt => a ∈ (SymCode.into c b).incoming) p
+    SymCode.Ordered c →
+    (first ≠ here → later { fn := f.name, pos := here }) →
+    (∀ q e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [first, here], (SoloMember.statement first z).holds f.name q = true → later q) →
+    (∀ pre post, c.order = pre ++ p :: post →
+      ∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, SiteSteps.siteAt base (siteDerivationFor src base) prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src base (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src d (siteActs st acts)) = true) →
+    SiteSteps.siteAt base (siteDerivationFor src base) p = some s → SitePoint row alive s a prior v →
+    ∃ start, SiteSteps.siteAt d (siteDerivationFor src d) { fn := f.name, pos := here } = some start ∧
+      CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
+  intro c p base d later ordered path headers checked look point
+  have initial : base.order = c.order ∧ SymCode.Ordered base := by
+    unfold base
+    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact SoloTable.enter_ordered (fn := f.name) (m := .statement first first) ordered
+      (fun ne => (ne rfl).elim)
+  have listed : p ∈ c.order := by
+    rw [← initial.1]
+    exact (SoloTable.stated_at base (siteDerivationFor src base) initial.2.1 look).1
+  obtain ⟨pre, post, cut⟩ := List.append_of_mem listed
+  refine checkedSibling rules prm f outer first here ordered cut
+    (fun ne => alongIncoming ordered listed (path ne)) ?_ (checked pre post cut) look point
+  intro q mem e acts h eq z pick
+  apply Bool.eq_false_iff.mpr
+  intro inside
+  have before := (alongIncoming ordered listed (headers q e acts h eq z pick inside)).2
+  have once : c.order.Nodup := ordered.1
+  rw [cut] at once
+  have no : p ∉ pre := fun hp => (List.nodup_append.mp once).2.2 _ hp _ List.mem_cons_self rfl
+  rcases List.mem_append.mp mem with priorMem | same
+  · obtain ⟨l, r, splitAt⟩ := List.append_of_mem priorMem
+    have seen := before l (r ++ p :: post) (by
+      rw [cut, splitAt, List.append_assoc, List.cons_append])
+    exact no (by rw [splitAt]; exact List.mem_append_left _ seen)
+  · have samePoint : q = p := List.mem_singleton.mp same
+    rw [samePoint] at before
+    exact no (before pre post cut)
+
+#print axioms routedSibling
 #print axioms checkedSibling
 #print axioms siblingPoint
 
