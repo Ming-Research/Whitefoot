@@ -960,6 +960,11 @@ def heldPlaces : Held → List Place
   | .range _ es _ => es
   | _ => []
 
+/-- Whether a place lies at or below an element that a run holds. -/
+def Held.holds : Held → Place → Bool
+  | .range _ es _, q => es.any (·.covers q)
+  | _, _ => false
+
 /-- Whether the locations of a reference name each place it holds, in the
 content `w` of a version of its root, of type `ty`, that a write through it is
 made in, a run's as a run's elements, and none inside a map
@@ -989,7 +994,8 @@ reference it was taken through leads to; those of a page, a segment or
 the whole storage are slots there; those a key set selects are entries of the map,
 with the key sets both references carry and the set itself, in that order, which
 entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
-the place of the path, or is the length of the selection a range formal passed, an element of a run in a slot of that place where it has
+the place of the path, or is the length of the selection a range formal passed or
+lies below one of its elements, an element of a run in a slot of that place where it has
 elements, and at a place the header's location names (`RefTarget.placed`), so
 that what is written through it is a place the header lists. A formal's run is the one the entry gives, and the place
 of a target with no capture, or of a part of a reference, is computed and so
@@ -1030,7 +1036,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     (if t.entriesLength && (t.path.isEmpty && t.projection.isSome) then
       t.projection.isSome == parent.isSome &&
         ((EntriesWord.saved σ base parent (tyOf t.ver) (.ref p ks)).isSome ||
-          t.leadsTo σ idx base parent (tyOf t.ver) p)
+          parent.any (·.holds p))
     else t.leadsTo σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) referent p
   | .plain, _ | .formal _, _ | .element .., _ => true

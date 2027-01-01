@@ -277,7 +277,6 @@ end AccessBlocks
 
 namespace KeyFormation
 
-omit kw in
 /-- The walk of a place consults its operands only at the captures of its steps. -/
 theorem walk_congr {offset offset' nested nested' : Sym → List (SAccess T)} {widths : ReadWidths}
     {c : Ctx T} {st : AState T} {p : RPlace T}

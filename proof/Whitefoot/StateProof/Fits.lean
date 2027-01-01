@@ -1018,12 +1018,11 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
             · obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 own
               change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
               simp [hpar, hw]
-            have lead := led (fun _ _ => by
+            have lead : parent.holds q = true := by
               cases parent with
               | owned _ => cases below
               | ref _ _ => cases below
               | range b es keys =>
-                refine ⟨b, es, keys, rfl, ?_⟩
                 obtain ⟨⟨r, x, el⟩, _, hit⟩ := List.any_eq_true.1 below
                 obtain ⟨u, saved, _⟩ := (Option.any_eq_true _ _).1 hit
                 obtain ⟨i, e, r, rfl, slot, at_⟩ := WaysKept.MapPaths.part_below saved
@@ -1035,9 +1034,7 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
                 rw [← List.append_assoc] at over
                 change e.covers (u.map.below [Layout.lengths, u.count]) = true
                 rw [map]
-                exact over)
-            rw [proj] at lead
-            simp only [Option.bind_some, hpar] at lead
+                exact over
             simp [hpar, lead]
           | false =>
             rw [emp] at check

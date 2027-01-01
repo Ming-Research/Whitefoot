@@ -921,11 +921,6 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
   | some r => contentIn memo r
   | none => some (.ref p)
 
-/-- Whether a place lies at or below an element that a run holds. -/
-def Held.holds : Held → Place → Bool
-  | .range _ es _, q => es.any (·.covers q)
-  | _, _ => false
-
 theorem Held.holds_range {h : Held} {q : Place} (inside : h.holds q = true) :
     ∃ b es ks, h = .range b es ks ∧ (es.any fun x => x.covers q) = true := by
   cases h with

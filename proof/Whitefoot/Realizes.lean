@@ -1574,7 +1574,6 @@ def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
       | none => (b.offset? i).any fun (q, _) => directByteRange tc b q
     | _ => true
 
-omit [DecidableEq Ty] in
 theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Sym} {x : String}
     (keys : keysTyped tc b p = true) (step : .key i ∈ p.steps) (var : b.keyVar? i = some x) :
     ∃ t, b.decl? x = some (t, .ref) ∧ (tc.rangeElem? t).any tc.primitive = true := by
@@ -1586,7 +1585,6 @@ theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : S
     exact ⟨t, decl, (Bool.and_eq_true_iff.mp key).1⟩
   · cases key
 
-omit [DecidableEq Ty] in
 theorem keysTyped_direct {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Sym}
     (keys : keysTyped tc b p = true) (step : .key i ∈ p.steps) (var : b.keyVar? i = none) :
     ∃ q sp, b.offset? i = some (q, sp) ∧ directByteRange tc b q = true := by

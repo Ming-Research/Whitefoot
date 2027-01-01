@@ -177,7 +177,6 @@ def stepOperandRejection (c : Ctx Ty) (st : AState Ty) (offset : Sym → Option 
   | .range _ lo hi => (offset lo).orElse fun _ => offset hi
   | _ => none
 
-omit [DecidableEq Ty] in
 /-- A key passes where its reference is usable and the range written there
 passes. -/
 theorem key_operand_clean {c : Ctx Ty} {st : AState Ty} {offset : Sym → Option OwnRejection} {i : Sym}
