@@ -217,7 +217,7 @@ theorem traced_spots (h : DescribePremises w permits src env start received) (co
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have done := (ret v hv cov).1
       obtain ⟨kept, place, _⟩ := done.1
-      have next := S.called h.laws call kept place
+      have next := S.called (b := a2) h.laws call kept place
       have passed := called_spots h covered free so row hg before sub filled earlier ended into at_ initial taken hv cov
         done spots
       obtain ⟨n, later, rfl⟩ := traced_some earlier
