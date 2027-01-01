@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.LengthCounts
+public import Whitefoot.CallProof.HandBackCaptures
 public import Whitefoot.OwnProofs.RowFormedStep
 public import Whitefoot.SafetyProof.HeaderValues
 public import Whitefoot.SafetyProof.FirstReturn
@@ -201,18 +202,11 @@ theorem headerInstalled {code : Started SiteCode} {env : Env} {ms : Nat → Mach
 #print axioms headerCut
 #print axioms headerToMember
 
-theorem launchArgumentCounts {code : Started SiteCode} {env : Env}
-    {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+private theorem countsOfSaved {code : Started SiteCode} {g : Frame SourcePt}
     {es : Entries} {site : SourceSite}
     (made : site.Launches code.code.base.params code.code.base.source g.point g.act es)
-    (prep : Preparation code env ms j st g)
-    (bounds : ∀ i < j, DescribeProof.StoreCounts (ms i).store) :
+    (saved : ∀ arg ∈ g.point.refs, arg.2.counted) :
     ∀ e ∈ es, ∀ arg ∈ e.2, arg.2.counted := by
-  have saved : ∀ arg ∈ g.point.refs, arg.2.counted := by
-    rintro ⟨x, v⟩ mem
-    obtain ⟨n, r, read, got, _⟩ := prep.lookup mem
-    obtain ⟨_, _, _, _, _, _, _, _, lt, _⟩ := read
-    exact bounds n lt ⟨r, []⟩ v got
   have inputs : ∀ w : MemberAt, ∀ arg ∈ w.inputs ++ g.point.refs, arg.2.counted := by
     intro w arg mem
     rcases List.mem_append.mp mem with given | ref
@@ -244,6 +238,59 @@ theorem launchArgumentCounts {code : Started SiteCode} {env : Env}
     rcases List.mem_cons.mp mem with rfl | rest
     · trivial
     · exact inputs _ arg rest
+
+theorem launchArgumentCounts {code : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    {es : Entries} {site : SourceSite}
+    (made : site.Launches code.code.base.params code.code.base.source g.point g.act es)
+    (prep : Preparation code env ms j st g)
+    (bounds : ∀ i < j, DescribeProof.StoreCounts (ms i).store) :
+    ∀ e ∈ es, ∀ arg ∈ e.2, arg.2.counted := by
+  have saved : ∀ arg ∈ g.point.refs, arg.2.counted := by
+    rintro ⟨x, v⟩ mem
+    obtain ⟨n, r, read, got, _⟩ := prep.lookup mem
+    obtain ⟨_, _, _, _, _, _, _, _, lt, _⟩ := read
+    exact bounds n lt ⟨r, []⟩ v got
+  exact countsOfSaved (code := code) (g := g) made saved
+
+/-- A saved selection has a physical source earlier on this same run.
+Use the earlier redirect and read the range base even for an empty view. -/
+theorem savedAtLaunch {code : Started SiteCode} {env : Env} {ty : SourceTyping}
+    {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms j)
+    (active : RunningFrame code env (ms j) st.id st g)
+    {x : String} {v : Held} (mem : (x,v) ∈ g.point.refs) :
+    ∃ i < j, ∃ s parent f z, RunningFrame code env (ms i) s parent f ∧ f.act = g.act ∧
+      (ms i).store.get? ((Place.binding (homeIn g.point.inside g.act x) x).redirectBy parent.redirect) =
+        some v ∧ v.sel? = some z := by
+  obtain ⟨_, i, lt, s, parent, f, frame, act, got⟩ :=
+    CallProof.HandBackCaptures.captured inputs run active x v mem
+  have ref : v.targets.isSome = true := by
+    unfold SourcePt.refs at mem
+    split at mem
+    · exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.mem_filter.mp mem).2).1).1
+    · cases mem
+  cases v with
+  | owned => cases ref
+  | ref p _ => exact ⟨i, lt, s, parent, f, .one p, frame, act, got, rfl⟩
+  | range b es _ => exact ⟨i, lt, s, parent, f, .elems b es, frame, act, got, rfl⟩
+
+#print axioms savedAtLaunch
+
+theorem launchCountsFromRun {code : Started SiteCode} {env : Env} {ty : SourceTyping}
+    {ms : Nat → Machine SourcePt} {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    {es : Entries} {site : SourceSite}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms j)
+    (active : RunningFrame code env (ms j) st.id st g)
+    (made : site.Launches code.code.base.params code.code.base.source g.point g.act es)
+    (bounds : ∀ i < j, DescribeProof.StoreCounts (ms i).store) :
+    ∀ e ∈ es, ∀ arg ∈ e.2, arg.2.counted := by
+  apply countsOfSaved (code := code) (g := g) made
+  rintro ⟨x, v⟩ mem
+  obtain ⟨i, lt, _, _, _, _, _, _, got, _⟩ := savedAtLaunch inputs run active mem
+  exact bounds i lt _ v got
+
+#print axioms launchCountsFromRun
 
 private theorem boundArgumentsCount (act : ActId) (args : List (String × Held))
     (allArgs : ∀ arg ∈ args, arg.2.counted) :
@@ -304,6 +351,75 @@ theorem noHeaderLaunch {code : SiteCode} {pt : SourcePt}
   · cases site.form <;> simp [plain, phase]
   · cases site.form <;> simp [member, phase]
 
+/-- The source of a saved launch is the last turn of this strand.
+The schedule may include turns of other strands before installation. -/
+def SavedFrom (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (j : Nat) (st : Strand SourcePt) : Prop :=
+  ∃ n parent f fs after dest, n < j ∧
+    Launch.Running code env (ms n) parent f fs (ms n).store after (.goto dest) ∧
+    parent.id = st.id ∧ stepBy code env (ms n) parent.id = some (ms (n+1)) ∧
+    (∀ l, n < l → l < j → ∃ src, src ≠ .strand parent.id ∧
+      stepAt code env (ms l) src = some (ms (l+1))) ∧
+    ((∃ names, code.code.preparationNames f.point = some names) ∨
+      ∃ fn pi, (f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w) ∧
+        code.code.hasMember w = true) ∧ code.code.base.source.fn? f.point.fn = some fn ∧
+        f.point.phase = 2 ∧ code.code.isLoop f.point.fn f.point.pos = true ∧
+        posInfo fn f.point.pos = some pi)
+
+/-- Resolve every saved reference at the earlier row, including the
+ordinary preparation whose reads begin at event zero. -/
+theorem SavedFrom.preparation {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {callers : List (Frame SourcePt)}
+    {es : Entries} {cs : List Cell} {q : SourcePt}
+    (source : SavedFrom code env ms j st) (run : RunTo code env ms j)
+    (running : Launch.Running code env (ms j) st g callers (ms j).store [] (.overlap es cs q)) :
+    Preparation code env ms j st g := by
+  obtain ⟨n, parent, f, fs, after, dest, earlier, header, same, step, others, origin⟩ := source
+  by_cases empty : g.point.refs = []
+  · intro x v mem
+    simp [empty] at mem
+  have stays := gotoPreserved (run.started (Nat.le_of_lt earlier)) header.lookup header.empty
+    header.mode header.frames header.row step others
+  have lookup := header.lookup
+  rw [same] at stays lookup step
+  have eq := Option.some.inj (running.lookup.symm.trans (stays j earlier (Nat.le_refl j)))
+  have kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st := by
+    intro l above below
+    exact (stays l above (Nat.le_of_lt below)).trans (congrArg some eq.symm)
+  have top : { f with point := dest } :: fs = g :: callers :=
+    (congrArg Strand.frames eq).symm.trans running.frames
+  have target : dest = g.point := congrArg Frame.point (List.cons.inj top).1
+  have ran := header.row
+  rw [target] at ran
+  rcases origin with ⟨names, prep⟩ | ⟨fn, pi, role, body, phase, site, info⟩
+  · let home := homeIn f.point.inside f.act
+    let next : List (String × Held) → SourcePt := fun refs =>
+      { f.point with caller := some (.launch none refs f.point.inside) }
+    have shape : Code.rowAt code f.point f.act =
+        readRefs home names [] (fun refs => .finish (.goto (next refs))) :=
+      DescribeProof.preparation_row prep f.act
+    rw [shape] at ran
+    intro x v mem
+    obtain ⟨act, name, whole⟩ := reachedWholeBinding (run.started (Nat.le_of_lt earlier))
+      lookup (home x) x
+    refine ⟨n, .binding act name, parent, f, fs, home, names, [], after, next, earlier,
+      lookup, step, kept, header.frames, ?_, ran, fun refs => ⟨none, f.point.inside, rfl⟩, whole, mem⟩
+    rw [shape]
+    exact .entry
+  obtain ⟨next, leave, shape, exit, routes⟩ :=
+    headerRoutes f.act (noHeaderLaunch role phase) role body phase site info
+  have launch : leave ≠ g.point := fun eq => empty (eq ▸ exit)
+  rcases routes with saves | outside
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, prep, _⟩ :=
+      headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup header.frames step kept shape ran launch saves
+    exact prep
+  · obtain ⟨lo, hi, _, _, _, _, _, done⟩ := headerCut shape ran launch
+    obtain ⟨vs, dest, _⟩ := prepared done
+    rw [List.nil_append] at dest
+    exact absurd (dest.symm ▸ outside lo hi vs : g.point.refs = []) empty
+
+#print axioms SavedFrom.preparation
+
 /-- At the ordered installation after a counted header, recover preparation
 from the actual earlier row, even for a member inside another loop. -/
 theorem headerLaunchCounts {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
@@ -325,33 +441,8 @@ theorem headerLaunchCounts {code : Started SiteCode} {env : Env} {ms : Nat → M
     (bounds : ∀ i ≤ j, DescribeProof.StoreCounts (ms i).store) :
     DescribeProof.StoreCounts (ms (j+1)).store := by
   refine orderedLaunchCounts run running choice install ?_ bounds
-  by_cases empty : g.point.refs = []
-  · intro x v mem
-    simp [empty] at mem
-  have stays := gotoPreserved (run.started (Nat.le_of_lt earlier)) header.lookup header.empty
-    header.mode header.frames header.row step others
-  have lookup := header.lookup
-  rw [same] at stays lookup step
-  have eq := Option.some.inj (running.lookup.symm.trans (stays j earlier (Nat.le_refl j)))
-  have kept : ∀ l, n < l → l < j → (ms l).strand? st.id = some st := by
-    intro l above below
-    exact (stays l above (Nat.le_of_lt below)).trans (congrArg some eq.symm)
-  have top : { f with point := dest } :: fs = g :: callers :=
-    (congrArg Strand.frames eq).symm.trans running.frames
-  have target : dest = g.point := congrArg Frame.point (List.cons.inj top).1
-  have ran := header.row
-  rw [target] at ran
-  obtain ⟨next, leave, shape, exit, routes⟩ :=
-    headerRoutes f.act (noHeaderLaunch role phase) role body phase site info
-  have launch : leave ≠ g.point := fun eq => empty (eq ▸ exit)
-  rcases routes with saves | outside
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, prep, _⟩ :=
-      headerToMember (run.before (Nat.le_of_lt earlier)) earlier lookup header.frames step kept shape ran launch saves
-    exact prep
-  · obtain ⟨lo, hi, _, _, _, _, _, done⟩ := headerCut shape ran launch
-    obtain ⟨vs, dest, _⟩ := prepared done
-    rw [List.nil_append] at dest
-    exact absurd (dest.symm ▸ outside lo hi vs : g.point.refs = []) empty
+  exact SavedFrom.preparation ⟨n, parent, f, fs, after, dest, earlier, header, same, step, others,
+    .inr ⟨fn, pi, role, body, phase, site, info⟩⟩ run running
 
 #print axioms headerLaunchCounts
 

@@ -925,7 +925,8 @@ theorem savedHeaderAtCut {K : Type} {x : SourceTypes T}
     (once : ty.SettlesAsRows R.code.code.base.params R.code.code.base.source) :
     RowAnswers S.tc st.reach (Code.rowAt R.code f.point f.act)
       (nodeTape (keyWidths (R.val (ms turn) f)).key c (x.runs n) a node) (ms turn).store := by
-  have physicalBounds := physicalRangeBounds prefixRun localRows initial sourcesAt
+  have physicalBounds := physicalRangeBounds prefixRun localRows initial (ty := ty)
+    ⟨accepts, sitesFormed, texts, once⟩ sourcesAt
   have run : OrderedFrame R.code R.env (ms turn) st.id st f :=
     ⟨⟨ReadyArrivalsProof.execution_reaches (PrefixInduction.actual prefixRun) _ _
       (ReadyArrivalsProof.fromStart_last _ _), actual.live, actual.lookup, actual.empty,

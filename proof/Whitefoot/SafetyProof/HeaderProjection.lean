@@ -233,10 +233,6 @@ theorem entryRangeBounds {T : Type} [DecidableEq T] {code : Started SiteCode}
 precedes installation. A handback is handled by its reads and writes. -/
 structure RangeSources (code : Started SiteCode) (env : Env)
     (ms : Nat → Machine SourcePt) (n : Nat) : Prop where
-  preparation : ∀ i < n, ∀ st f fs es cells dest,
-    Launch.Running code env (ms i) st f fs (ms i).store [] (.overlap es cells dest) →
-    stepBy code env (ms i) st.id = some (ms (i+1)) →
-    es ≠ [] → f.point.refs ≠ [] → Preparation code env ms i st f
   ordinary : ∀ i < n, (∀ j ≤ i, DescribeProof.StoreCounts (ms j).store) →
     ∀ st f fs t evs ctl, Launch.Running code env (ms i) st f fs t evs ctl →
     stepBy code env (ms i) st.id = some (ms (i+1)) →
@@ -256,6 +252,7 @@ theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
     {ms : Nat → Machine SourcePt} {n : Nat}
     (run : RunTo code env ms n) (localRows : RowsStayLocalIn code env (ms n))
     (initial : DescribeProof.StoreCounts (Machine.start code).store)
+    {ty : SourceTyping} (inputs : CalleeRows.Inputs code ty)
     (sources : RangeSources code env ms n) :
     ∀ i ≤ n, DescribeProof.StoreCounts (ms i).store := by
   suffices all : ∀ i ≤ n, FrameReach.Refs code env (ms i) ∧
@@ -348,14 +345,10 @@ theorem physicalRangeBounds {code : Started SiteCode} {env : Env}
         · exact (kept get).elim
         change (name, Held.range base es keys) ∈ entries.flatMap (·.2) at mem
         obtain ⟨e, listed, arg⟩ := List.mem_flatMap.mp mem
-        have prep : Preparation code env ms i st f := by
-          by_cases empty : f.point.refs = []
-          · intro x v hx
-            simp [empty] at hx
-          exact sources.preparation i lt st f fs entries cells dest running selected
-            (List.ne_nil_of_mem listed) empty
-        exact launchArgumentCounts made prep (fun j hj => counts j (Nat.le_of_lt hj))
-          e listed _ arg
+        have frame : RunningFrame code env (ms i) st.id st f :=
+          ⟨reached, active, found, clear, mode, fs, frames⟩
+        exact launchCountsFromRun inputs (run.before (Nat.le_of_lt lt)) frame made
+          (fun j hj => counts j (Nat.le_of_lt hj)) e listed _ arg
       exact sources.ordinary i lt counts st f fs t evs ctl running selected back launch
         act name base es keys kept hit (source.imp_right And.right)
 
