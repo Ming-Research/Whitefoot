@@ -49,6 +49,25 @@ theorem accepts {a : Reader} {p : SourceProgram} (pass : checksPass a p = true) 
   · exact fun f h => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp calls f h)
   · exact fun l h => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp certs l h)
 
+/-- The executable conjunction covers every field of the source judgment.
+A false conjunction alone does not identify a source rejection. -/
+theorem checksPass_iff (a : Reader) (p : SourceProgram) : checksPass a p = true ↔ a.Accepts p := by
+  refine ⟨accepts, fun ok => ?_⟩
+  letI := a.bodyTypes p
+  simp only [checksPass, Bool.and_eq_true, List.isEmpty_iff]
+  obtain ⟨flow, missing, formed, steps⟩ := ok.complete
+  refine ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨ok.read, ok.invariants⟩, ok.binds⟩, ?_⟩, ?_⟩, ok.ownership⟩, ?_⟩,
+    flow⟩, missing⟩, formed⟩, steps⟩, SafetyControls.headersPass_of_accepted ok.headers⟩,
+    ok.requirements⟩, ok.states⟩, ok.contexts⟩, ?_⟩
+  · apply List.all_eq_true.mpr
+    intro r mem
+    obtain ⟨t, ts, read, canon, give⟩ := ok.records r mem
+    simp [record, read, canon, give]
+  · rw [ok.modules]
+    rfl
+  · exact List.all_eq_true.mpr fun f mem => Option.isNone_iff_eq_none.mpr (ok.calls f mem)
+  · exact List.all_eq_true.mpr fun l mem => Option.isNone_iff_eq_none.mpr (ok.certificates l mem)
+
 def bad := bundle "fn main() -> result: u64 pure {\n  return 1_u64 / 0_u64;\n}\n"
 
 def invalid := bundle "fn main() -> result: unit pure { return unit; }\n"
