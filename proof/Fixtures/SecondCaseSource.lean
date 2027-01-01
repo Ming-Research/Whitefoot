@@ -42,7 +42,7 @@ def reader : Reader :=
   SafetyControls.readerOver secondCaseStateSetting (secondCaseStateParams secondCaseSource) secondCaseDerives
     ValidityDigest.ofTrace secondCaseCode
 
-private theorem modules : SafetyControls.isAccept (Modules.check reader.moduleParams 1 (fun _ => none) [] reader.instances
+private theorem modules : Kernel.isAccept (Modules.check reader.moduleParams 1 (fun _ => none) [] reader.instances
     (fun _ => false) (reader.modules program)) = true := by
   decide +kernel
 
@@ -78,7 +78,7 @@ theorem accepted : reader.Accepts program := by
       subst eq
       obtain ⟨toks, derived⟩ := secondCaseParses
       exact ⟨secondCaseTree, toks, derived, secondCaseCanonical, gives⟩
-    modules := SafetyControls.eq_accept modules
+    modules := Kernel.eq_accept modules
     ownership := rfl
     calls := by
       intro f mem

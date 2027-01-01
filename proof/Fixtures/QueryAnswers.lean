@@ -165,7 +165,9 @@ theorem visit : Visit position arrival a offset (.one xs) := by
 example : PathRead state arrival (.name "xs") RelProbe.T.wordStorage (.one xs) ∧
     concretize cells (changeKeys offset) contents a base = some (.one xs) :=
   (Base.read covered ⟨offsets, fun _ _ _ => rfl⟩
-    (v := changeKeys offset) (by intro i h; simp [changeKeys, h]) visit
+    (v := changeKeys offset) (term := symTerm body 0 state) visit
+    (pathOffsets covered (act := a) (val := offset) ⟨offsets, fun _ _ _ => rfl⟩
+      (by intro i h; simp [changeKeys, h]) _)
     (t := .name "xs") (ot := RelProbe.T.wordStorage) rfl).2
 
 example (sel : Sel) : ¬ Visit position { arrival with store := {} } a offset sel := by

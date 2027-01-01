@@ -491,7 +491,16 @@ def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
           | .cover .. => false
         if heldPage then !needsBound || c.proves (query subject.2)
         else provesBoundBefore c st.boundWrites subject capture query needsBound
-      else onlyExchanged || c.proves (query subject.2)
+      else onlyExchanged || c.proves (query subject.2) ||
+        -- On entry an exact slice or segment may also be known by its
+        -- resolved path. The holder and that path denote the same length
+        -- until a write or a rebinding. A cover gives no such path.
+        match subject.1 with
+        | .path k => subject.2 == base && base.steps == [.deref] &&
+            capture.any (·.generation == 0) &&
+            (k.steps.getLast?.any fun s => s matches .segment .. | .range ..) &&
+            c.proves (query k)
+        | .cover .. => false
 
 /-- The obligations of each range step a formation newly writes, over the
 locations of the place before the step: the base type's reference-origin

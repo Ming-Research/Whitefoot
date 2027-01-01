@@ -89,9 +89,9 @@ theorem translated (q : Query T) : q.translate term b j st = match q with
     | .ne x y => cmpObligation .ne (term x) (term y)
     | .lt x y => cmpObligation .lt (term x) (term y)
     | .le x y => cmpObligation .le (term x) (term y)
-    | .ltLen i p => lenObligation σ .lt (term i) (placeTerm b j st p)
-    | .leLen i p => lenObligation σ .le (term i) (placeTerm b j st p)
-    | .ltPageCount _ i p => pageCountObligation σ (term i) (placeTerm b j st p)
+    | .ltLen i p => lenObligation σ .lt (term i) (placeTerm b j st p term)
+    | .leLen i p => lenObligation σ .le (term i) (placeTerm b j st p term)
+    | .ltPageCount _ i p => pageCountObligation σ (term i) (placeTerm b j st p term)
     | _ => none := by
   cases q <;> rfl
 

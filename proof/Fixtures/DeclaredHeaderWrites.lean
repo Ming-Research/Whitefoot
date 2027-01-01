@@ -255,17 +255,13 @@ entry covers that element and not the slot. The filled and the free slots are ru
 #eval check "a range formed before the loop" (processBundle (include_str
   "../../tests/conformance/cases/eff1-pos-range-formed-before-loop-writing-endpoint-parameter.wf"))
   [("window", slot)] [⟨"window", slot, len⟩] "write_run"
-/- Another function of the two below writes an element at an offset its contract
-bounds by the array's written length, which the model does not take for the
-array's `len`. -/
-private def bystander : List (String × String) := [("state", "set values^[index] = BystanderRecord(value: 9_u8);")]
-
+-- The fixed array length now proves the bystander's index bound.
 #eval check "an element beside the written one" (processBundle (include_str
   "../../tests/conformance/cases/ref2-pos-bystander-preservation.wf"))
-  [("values", slot)] [⟨"values", slot, len⟩] "inspect_loop" (refuses := bystander)
+  [("values", slot)] [⟨"values", slot, len⟩] "inspect_loop"
 #eval check "values beside the written one" (processBundle (include_str
   "../../tests/conformance/cases/eff5-pos-one-argument-bystander-values.wf"))
-  [("values", slot)] [⟨"values", slot, len⟩] "inspect_loop" (refuses := bystander)
+  [("values", slot)] [⟨"values", slot, len⟩] "inspect_loop"
 
 private def inner : ChangedPlace := { path := [.field "inner"] }
 

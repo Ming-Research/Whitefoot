@@ -122,16 +122,16 @@ private def σ : StateSetting := input.chapterSetting
 private def plain (params : List String) : Contract := { params, result := "result", requires := [], ensures := [] }
 
 private def declared : String → Option (DeclaredFn σ)
-  | "map_new" => some ⟨["capacity"], plain ["capacity"], .owned mapT, {}⟩
-  | "shared_new" => some ⟨["value"], plain ["value"], .owned sharedT, {}⟩
-  | "key_set_new" => some ⟨["capacity"], plain ["capacity"], .owned keysT, {}⟩
-  | "key_set_insert" => some ⟨["keys", "key"], plain ["keys", "key"], .owned Ty.u64, {}⟩
-  | "std::process::exit_status" => some ⟨["code"], plain ["code"], .owned exitT, {}⟩
-  | "walk" => some ⟨["m", "first", "second"], plain ["m", "first", "second"], .owned Ty.u64, {}⟩
-  | "main" => some ⟨[], plain [], .owned exitT, {}⟩
-  | "size" | "fill" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }⟩
-  | "fetch" => some ⟨["word"], plain ["word"], .owned Ty.u64, { params := [("word", one Ty.u64)] }⟩
-  | "total" => some ⟨["run"], plain ["run"], .owned Ty.u64, { params := [("run", bytesT)] }⟩
+  | "map_new" => some ⟨["capacity"], plain ["capacity"], .owned mapT, {}, none⟩
+  | "shared_new" => some ⟨["value"], plain ["value"], .owned sharedT, {}, none⟩
+  | "key_set_new" => some ⟨["capacity"], plain ["capacity"], .owned keysT, {}, none⟩
+  | "key_set_insert" => some ⟨["keys", "key"], plain ["keys", "key"], .owned Ty.u64, {}, none⟩
+  | "std::process::exit_status" => some ⟨["code"], plain ["code"], .owned exitT, {}, none⟩
+  | "walk" => some ⟨["m", "first", "second"], plain ["m", "first", "second"], .owned Ty.u64, {}, none⟩
+  | "main" => some ⟨[], plain [], .owned exitT, {}, none⟩
+  | "size" | "fill" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }, none⟩
+  | "fetch" => some ⟨["word"], plain ["word"], .owned Ty.u64, { params := [("word", one Ty.u64)] }, none⟩
+  | "total" => some ⟨["run"], plain ["run"], .owned Ty.u64, { params := [("run", bytesT)] }, none⟩
   | _ => none
 
 private def isRef : MT → Bool

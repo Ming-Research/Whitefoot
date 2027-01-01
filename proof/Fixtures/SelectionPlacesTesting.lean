@@ -107,8 +107,8 @@ private def σ : StateSetting := input.chapterSetting
 private def plain (params : List String) : Contract := { params, result := "result", requires := [], ensures := [] }
 
 private def declared : String → Option (DeclaredFn σ)
-  | "size" | "fill" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }⟩
-  | "both" => some ⟨["es", "more"], plain ["es", "more"], .owned Ty.u64, { params := [("es", one viewT), ("more", one viewT)] }⟩
+  | "size" | "fill" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }, none⟩
+  | "both" => some ⟨["es", "more"], plain ["es", "more"], .owned Ty.u64, { params := [("es", one viewT), ("more", one viewT)] }, none⟩
   | _ => none
 
 private def isRef : MT → Bool

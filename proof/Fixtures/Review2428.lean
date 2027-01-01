@@ -172,12 +172,9 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
     z == some 256 && ((t : MT) matches .owned (.int 8 false)) && !r.input.chapterSetting.typed c.value t
 
 -- Independent control, an ordinary write to a parameter-indexed array.
-#guard recordsOK validWrite && modVerdict validWrite == "ok" && faults validWrite == ["states"]
+#guard recordsOK validWrite && modVerdict validWrite == "ok" && faults validWrite == []
 #guard testRead validWrite fun r =>
-  (subscriptRejections r.symbolic ObligationProblem.derives).any fun s =>
-    match s.fault with
-    | .unread what => what.startsWith "the length a subscript"
-    | _ => false
+  (subscriptRejections r.symbolic ObligationProblem.derives).isEmpty
 
 def reuse := bundle "fn main(b: Bool) -> result: u64 pure {\n  if b {\n    let result = 1_u8;\n  }\n  let result = 2_u64;\n  return result;\n}\n"
 def shadow := bundle "fn main(b: Bool) -> result: u64 pure {\n  let x = 2_u64;\n  if b {\n    let x = 1_u8;\n  }\n  return x;\n}\n"

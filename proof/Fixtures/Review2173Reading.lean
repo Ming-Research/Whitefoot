@@ -28,6 +28,8 @@ open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader Paralle
 #guard rootedChecks "x#" == (true,true,[(true,true)])
 #guard continuation ordinary == some (0,[1],[some 1],some ("main",1),none)
 #guard continuation middle == some (0,[6],[some 1],some ("main",1),none)
-#guard [swaps "u8",swaps "u64",libraryOnly,middle,branch].all fun p => checksPass (R p) p
+-- The constant comparison in branch is decided before either arm [OP-5].
+#guard !checksPass (R branch) branch
+#guard [swaps "u8",swaps "u64",libraryOnly,middle].all fun p => checksPass (R p) p
 
 end Review2173
