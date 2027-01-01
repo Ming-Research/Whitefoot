@@ -1130,7 +1130,7 @@ theorem OperandPremises.divided_unheld (given : OperandPremises env start receiv
     have keeps := keepsNames_acts prem.laws tail nextW more
     have old := keeps.known atRead
     rcases how with rfl | makes
-    · exact gives_fresh stepOk (main_gives main) old
+    · exact (gives_fresh stepOk (main_gives main) old).elim
     have fresh := unheld_fresh prem.laws well stepOk (evals producer (by simp)) makes unheld typed refers
     obtain ⟨_, readTy⟩ := main_typed prem.laws wf initial read
     have has := keeps.has _ (has_of_tyOf readTy)
