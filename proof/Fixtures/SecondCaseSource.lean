@@ -2,6 +2,7 @@ import Fixtures.SafetyControls
 import Fixtures.SecondCaseControls
 import Whitefoot.SafetyProof.ArrivalPaths
 import Whitefoot.SafetyProof.RunCovered
+import Whitefoot.SecondCaseProof.Canonical
 import Whitefoot.SecondCaseProof.Parses
 import Whitefoot.SecondCaseWalk
 
@@ -45,8 +46,7 @@ private theorem modules : SafetyControls.isAccept (Modules.check reader.modulePa
     (fun _ => false) (reader.modules program)) = true := by
   decide +kernel
 
-private theorem record :
-    (canonical secondCaseTree secondCaseBytes && (giveFailures secondCaseTree).isEmpty) = true := by
+private theorem gives : (giveFailures secondCaseTree).isEmpty = true := by
   decide +kernel
 
 private theorem flow :
@@ -66,8 +66,8 @@ private theorem judged :
 theorem accepted : reader.Accepts program := by
   have flow := flow
   have judged := judged
-  have record := record
-  simp only [Bool.and_eq_true, List.isEmpty_iff] at flow judged record
+  have gives := gives
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at flow judged gives
   exact {
     binds := rfl
     records := by
@@ -75,7 +75,7 @@ theorem accepted : reader.Accepts program := by
       have eq : r = (([], "main.wf"), RecordKind.source, secondCaseBytes) := List.mem_singleton.mp mem
       subst eq
       obtain ⟨toks, derived⟩ := secondCaseParses
-      exact ⟨secondCaseTree, toks, derived, record.1, record.2⟩
+      exact ⟨secondCaseTree, toks, derived, secondCaseCanonical, gives⟩
     modules := SafetyControls.eq_accept modules
     ownership := rfl
     calls := by

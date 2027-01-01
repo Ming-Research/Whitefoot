@@ -442,6 +442,7 @@ public import Whitefoot.StateRowsProof
 public import Whitefoot.StateReadingProof
 public import Whitefoot.SecondCaseBodies
 public import Whitefoot.SecondCaseStatements
+public import Whitefoot.SecondCaseProof.Canonical
 public import Whitefoot.SecondCaseProof.Parses
 public import Whitefoot.SecondCaseProof.Acceptance
 public import Whitefoot.SecondCaseWalk
