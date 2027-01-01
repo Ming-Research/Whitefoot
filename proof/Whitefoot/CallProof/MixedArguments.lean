@@ -121,6 +121,7 @@ theorem argument_touch (same : SameArguments self now later fr before h) {k : Bo
     (by
       rw [src, dst]
       exact fun z hz => refs k cv name z cover start hz)
+    frozen_meet
   have two := N.symm.locTouches (b := h.act) (tg' := h.seenTargets tg')
     (by
       rw [dst]
@@ -157,7 +158,8 @@ theorem external_touch (home : h.home name = fr.home name)
       exact congrArg (fun R => some (Sel.one ⟨R, []⟩)) step.symm)
     (fun _ => rfl) touch
   rw [place_back] at one
-  refine one.alike (reads_targets reads fun t t' eq => ?_) ?_
+  refine one.alike (reads_targets reads fun t t' eq => ?_) ?_ fun o =>
+    (frozen_meet (fr := h) (g := fr) (later := before) (before := later) o).symm
   · show (fr.seenTargets tg t).map _ = _
     rw [target_back, h.targets_eq, h.targets_eq, eq]
   rw [src, dst]
@@ -283,7 +285,7 @@ launch, and touches the same storage there. The storage was there before the
 launch. -/
 theorem Setting.pending (H : Setting prog c r env e ms n) (refs : ReferencesKept c env prog r ms n)
     (rows : RowsStayLocalIn c env (ms n)) (listed : ContributionsAt prog c env r view ms n)
-    (free : ∀ q, q ≤ n → (ms q).store.holdsReference w.root = false)
+    (free : ∀ q, q ≤ n → (ms q).store.holdsReference w.root = false) (plain : w.root.isFrozen = false)
     (L : MemberLaunch c env ms n j st g members cells next y k)
     {gn h gf gb} (at₀ : AtNode prog r g.point gn h gf gb) (node : (gb.node h).callSite? = none)
     {mode t s actor fr fn i f b x name}
@@ -297,7 +299,8 @@ theorem Setting.pending (H : Setting prog c r env e ms n) (refs : ReferencesKept
   obtain ⟨rfl, same⟩ := chain.referents H L.begins at₀ node used t s actor fr fn i f b le run rfl at'
   obtain rfl : gf = f := Option.some.inj (at₀.fn.symm.trans at'.fn)
   obtain rfl : gb = b := Option.some.inj (at₀.body.symm.trans at'.body)
-  obtain ⟨v, hv, roots⟩ := touch_root (H.paths.rooted gn i x.path) touches
+  obtain ⟨v, hv, roots⟩ :=
+    touch_root ((fr.rooted_isFrozen w.root).trans plain) (H.paths.rooted gn i x.path) touches
   obtain ⟨loc, res, touch⟩ := touches
   obtain ⟨a, ha, q, loc', val, external, ordinary, writes, place, resolved, value, reads⟩ :=
     listed _ _ _ _ _ _ _ _ L t s actor fr gn i gf gb x name loc after le run chain at' mem root res
@@ -350,7 +353,7 @@ private theorem renamed_touch {mode : Bool} {tc : TypeCells T} {v u : Valuation}
     (same : ∀ i ∈ loc.syms, u (side i) = v i) :
     LocTouches mode tc u S act tg (loc.mapSyms side) w := by
   have reads := renamed_location tg same
-  refine touch.alike reads ?_
+  refine touch.alike reads ?_ fun _ => rfl
   intro x hx
   rw [← reads_root reads]
   exact ⟨hx, fun _ _ => rfl, fun _ _ => rfl⟩
@@ -360,7 +363,7 @@ a prefix that selects. No standing hypothesis for the suffix is used. -/
 private theorem compared_touches (H : Setting prog c r env e ms n)
     (L : MemberLaunch c env ms n j st g members cells next y k)
     {fn i f b} (at_ : AtNode prog r g.point fn i f b) (reached : i ∈ reachableVertices b)
-    (used : InUse c env ms n (y, 0))
+    (used : InUse c env ms n (y, 0)) (plain : w.root.isFrozen = false)
     (held : heldWellFormed (g.recalled (ms j).store (ms n).store) g.act = true)
     (facts : LaunchFactsHoldAt J view (ms j) g) (sep : SeparatesAt J view g.point)
     (align : ComparisonAt prog r J view (ms j) g)
@@ -387,7 +390,7 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
   let now := g.recalled (ms j).store (ms n).store
   have transferred : CoversApart (ParamKept (ms n) f.boundary) f.boundary (r.states fn i) val now g.act :=
     covers_transfer apart rfl (fun m cv name ts mem root res => ⟨ts, res, rfl, offsets m cv name ts mem root res⟩)
-      (fun _ _ _ _ _ _ found => ⟨found, fun _ _ => rfl, fun _ _ => rfl⟩)
+      (fun _ _ _ _ _ _ found => ⟨found, fun _ _ => rfl, fun _ _ => rfl⟩) (closed_of_frozen fun _ => rfl)
   have proof : Grounded (r.states fn i) val (g.view (ms j).store) now g.act
       (loc.mapSyms (view.side q q' false)) (loc'.mapSyms (view.side q q' true)) := by
     refine grounded_answers transferred (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
@@ -419,9 +422,10 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
       exact ⟨.inl (A.named b e₁), .inl (B.named b' e₂)⟩
   have one := renamed_touch A.touches left
   have two := renamed_touch B.touches right
+  have ordinary := (g.rooted_isFrozen w.root).trans plain
   rcases modes with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact touches_apart one two proof
-  · exact touches_apart two one proof.swap
+  · exact touches_apart ordinary one two proof
+  · exact touches_apart ordinary two one proof.swap
 
 /-- What the prefix proof takes of an execution up to turn `p` and of its
 reading, under the names of each frame's code. None speaks of an access that
@@ -521,7 +525,7 @@ theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p)
   intro n np
   have prefixFacts := G.before (Nat.le_of_lt np)
   apply prefixFacts.beside (M.shut n np) (M.passes n np)
-  intro H j st g members cells next y z k l L B ne held used other w tc src actor unheld look under step changed writes reads
+  intro H j st g members cells next y z k l L B ne held used other w tc src actor unheld plain look under step changed writes reads
   obtain ⟨fn, i, f, b, at_, reached, node⟩ := L.node M.laid M.paths H.run
   have later := Nat.lt_trans L.begins.lt np
   have left := L.within later
@@ -530,12 +534,12 @@ theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p)
   · rcases writes with ⟨d', id', root', from'⟩ | ⟨_, _, _, _, _, _, _, _, _, _, write⟩
     · obtain ⟨rfl, _⟩ := Root.binding.inj (root.symm.trans root')
       exact members_part H.run L.begins B.begins ne from' from_
-    · have old := (H.pending prefixFacts.refs prefixFacts.rows (M.listed n np) unheld L at_ node write).1 d id root
+    · have old := (H.pending prefixFacts.refs prefixFacts.rows (M.listed n np) unheld plain L at_ node write).1 d id root
       exact begun_after H.run B.begins.begins B.begins.lt from_ old
-  obtain ⟨old, d, q', loc', v', D⟩ := H.pending prefixFacts.refs prefixFacts.rows (M.listed n np) unheld B at_ node read
+  obtain ⟨old, d, q', loc', v', D⟩ := H.pending prefixFacts.refs prefixFacts.rows (M.listed n np) unheld plain B at_ node read
   rcases writes with ⟨act, id, root, from_⟩ | ⟨_, _, _, _, _, _, _, _, _, _, write⟩
   · exact begun_after H.run L.begins.begins L.begins.lt from_ (old act id root)
-  obtain ⟨_, a, q, loc, v, A⟩ := H.pending prefixFacts.refs prefixFacts.rows (M.listed n np) unheld L at_ node write
+  obtain ⟨_, a, q, loc, v, A⟩ := H.pending prefixFacts.refs prefixFacts.rows (M.listed n np) unheld plain L at_ node write
   rcases left.changed_storage M.run cut np step look under changed with
     ⟨act, id, root, below⟩ | ⟨free, index, x, access, _, event, _, _, _⟩
   · exact L.not_old (old act id root) id (List.isPrefixOf_iff_prefix.mpr below)
@@ -556,11 +560,11 @@ theorem MixedInputs.keeps (M : MixedInputs prog c env r J view ms p)
   have back := proved_of_pairOk A.external D.external (by rw [A.writes rfl, Bool.true_or])
     ordinary A.place D.place (backward a A.listed d D.listed)
   rcases valid with rfl | ⟨loop, proof, rels, certified, checked, rfl⟩
-  · exact compared_touches H L at_ reached used held F sep align A D distinct (ask := none) forth (.inl ⟨rfl, rfl⟩)
+  · exact compared_touches H L at_ reached used plain held F sep align A D distinct (ask := none) forth (.inl ⟨rfl, rfl⟩)
   rcases Nat.lt_or_gt_of_ne distinct with lt | gt
-  · exact compared_touches H L at_ reached used held F sep align A D distinct (ask := some rels)
+  · exact compared_touches H L at_ reached used plain held F sep align A D distinct (ask := some rels)
       ⟨lt, loop, proof, certified, checked, forth⟩ (.inl ⟨rfl, rfl⟩)
-  · exact compared_touches H B at_ reached other held F sep align D A distinct.symm (ask := some rels)
+  · exact compared_touches H B at_ reached other plain held F sep align D A distinct.symm (ask := some rels)
       ⟨gt, loop, proof, certified, checked, back⟩ (.inr ⟨rfl, rfl⟩)
 
 #print axioms MixedInputs.keeps

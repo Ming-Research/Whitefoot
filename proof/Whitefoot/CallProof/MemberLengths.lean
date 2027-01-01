@@ -51,7 +51,7 @@ theorem storage_unchanged {tc : TypeCells T} {S S' : Store} {w : Place}
     unfold descriptor wordAt
     rw [len, head, cap]
   refine ⟨fun n h c before => ⟨n, same.trans before, Nat.le_refl _, id⟩,
-    fun k t ps before => ⟨k, t, ps, value.trans before⟩, ?_⟩
+    fun k t ps before => ⟨k, t, ps, value.trans before⟩, ?_, fun _ before => value.trans before⟩
   intro t i v v' before after
   rw [value, before] at after
   cases after

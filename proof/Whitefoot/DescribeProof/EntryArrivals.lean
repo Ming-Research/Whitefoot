@@ -174,7 +174,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 A call or start is adjacent. A transfer can have intervening cleanup
 and steps by other strands. -/
 theorem entered {w : Witness R} {permits : HostPermits} {m last : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
+    (h : LandsAt w permits src env entryStart received m) (plain : ReferencesOrdinary m.store) (covered : RunsCovered)
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (last :: prior))
     (calls : ∀ made earlier, (made :: earlier) <:+ (last :: prior) → CallsTake R src env entryStart made earlier)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
@@ -190,7 +190,7 @@ theorem entered {w : Witness R} {permits : HostPermits} {m last : Machine Source
     obtain ⟨_, point, passed⟩ := passed.source h.declarations source
     exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, List.suffix_refl _, point, bound.received, passed⟩
   obtain ⟨made, earlier, _, _, _, _, _, _, _, rel, _, sub, row, _, _, _, bound⟩ :=
-    clearing_received path h so.execution ready.1
+    clearing_received path h so.execution ready.1 plain
   have runs := h.earlier so.execution sub
   obtain ⟨_, _, _, _, _, _, passed⟩ := row_passes runs covered (so.before _ sub)
     (calls made earlier sub) row (.inr (.inr ⟨rel, rfl⟩))

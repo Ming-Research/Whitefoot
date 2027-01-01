@@ -78,6 +78,7 @@ theorem first_phase (h : DescribePremises w permits src env start received)
     rotate_left
     · obtain ⟨past, older, _, _, _, _, _, _, _, _, _, sub, row, _⟩ :=
         EntryRows.clearing_received path lands so.execution ready.1
+          (h.frozenUnread free _ (newest_reached so.execution)).1
       obtain ⟨g, _, eq, _⟩ := EntryRows.transfer_entry (lands.earlier so.execution sub) covered (so.before _ sub) row
       rw [eq]
       exact Formed.entry_phase _

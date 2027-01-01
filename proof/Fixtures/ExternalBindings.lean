@@ -61,7 +61,7 @@ theorem external_apart {i j : Nat} {ans : Query String → Bool} (A : Answers i 
     (home : h.home binder = fr.home binder) (home' : h.home binder = fr'.home binder)
     (array : ∀ s : Store, s = now ∨ s = later ∨ s = later' ∨ s = before →
       s.holdsReference (.binding (h.home binder) binder) = false)
-    (held : heldWellFormed (h.recalled before now) h.act = true)
+    (held : heldWellFormed (h.recalled before now) h.act = true) (plain : w.root.isFrozen = false)
     (write : LocTouches true siteCells (fun _ => i) (fr.recalled later now) fr.act (fr.seenTargets tg)
       (.path arrayPath) (w.renamed fr.rooted))
     (use_ : LocTouches false siteCells (fun _ => j) (fr'.recalled later' now) fr'.act (fr'.seenTargets tg)
@@ -72,7 +72,7 @@ theorem external_apart {i j : Nat} {ans : Query String → Bool} (A : Answers i 
   have two := external_touch (u := joinSides (fun _ => i) (fun _ => j)) (tg' := tg) (loc' := side 1) (before := before)
     home' (fun s hs => array s (by rcases hs with h | h | h <;> simp [h])) rfl
     (show (Loc.path arrayPath).ReadsAs (fun _ => j) (joinSides (fun _ => i) (fun _ => j)) tg tg (side 1) from ⟨rfl, rfl, rfl⟩) use_
-  exact touches_apart (o := rowless) (entry := before) one two (grounded A held)
+  exact touches_apart (o := rowless) (entry := before) ((h.rooted_isFrozen w.root).trans plain) one two (grounded A held)
 
 /-- At the loop's launch of an execution of `mixed`: the array was there before
 either iteration, neither iteration began its owner, and what one iteration's
@@ -90,13 +90,14 @@ theorem iterations_apart {ms : Nat → Machine SourcePt} {p j : Nat} {st : Stran
       g.home binder = fr.home binder → g.home binder = fr'.home binder →
       (∀ s : Store, s = now ∨ s = later ∨ s = later' ∨ s = (ms j).store →
         s.holdsReference (.binding (g.home binder) binder) = false) →
-      heldWellFormed (g.recalled (ms j).store now) g.act = true →
+      heldWellFormed (g.recalled (ms j).store now) g.act = true → w.root.isFrozen = false →
       LocTouches true siteCells (fun _ => k.index) (fr.recalled later now) fr.act (fr.seenTargets tg)
         (.path arrayPath) (w.renamed fr.rooted) →
       LocTouches false siteCells (fun _ => l.index) (fr'.recalled later' now) fr'.act (fr'.seenTargets tg)
         (.path arrayPath) (w.renamed fr'.rooted) → False := by
   obtain ⟨old, not_, not', _, _, _, _, _, _, _, _, A⟩ := compared run L B ok
-  exact ⟨old, not_, not', fun home home' array held write use_ => external_apart A home home' array held write use_⟩
+  exact ⟨old, not_, not', fun home home' array held plain write use_ =>
+    external_apart A home home' array held plain write use_⟩
 
 /-- Of one index there is no such answer: the element is one. -/
 theorem same_index {i : Nat} {ans : Query String → Bool} (truth : ans (.ne (.at 0) (.at 1)) = true) : ¬ Answers i i ans :=

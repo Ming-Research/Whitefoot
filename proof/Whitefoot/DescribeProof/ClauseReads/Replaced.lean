@@ -321,7 +321,7 @@ theorem clearing_checked {R : Reader} {w : Witness R} {permits : HostPermits} {s
   let A := w.realized src env start received
   refine ⟨begins_after_clearing path ex (List.suffix_refl _) ready, ?_⟩
   obtain ⟨made, earlier, _, st, f, callers, store, events, args, rel, _, before, row, dests, _, _, bound⟩ :=
-    EntryRows.clearing_received path h.toLandsAt ex ready.1
+    EntryRows.clearing_received path h.toLandsAt ex ready.1 (h.frozenUnread _ h.reaches).1
   obtain ⟨mem, below, frames⟩ := EntryRecords.clearing_top path
   have here := strand?_of_nodup (strandIds_nodup (newest_reached ex)) mem
   obtain ⟨live, z, found, _, pending, mode, _⟩ := ready

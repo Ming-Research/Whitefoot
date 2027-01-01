@@ -93,7 +93,8 @@ theorem clearing_received {w : Witness R} {permits : HostPermits} {m : Machine S
     {prior : List (Machine SourcePt)} {y : Strand SourcePt} {g : Frame SourcePt}
     (path : Clearing (R.started src entryStart received) env g m prior y)
     (h : LandsAt w permits src env entryStart received m)
-    (ex : Execution (R.started src entryStart received) env (m :: prior)) (live : m.ended = none) :
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) (live : m.ended = none)
+    (plain : ReferencesOrdinary m.store) :
     ∃ made earlier installed st f callers store events args rel,
       (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
       RanRow (R.started src entryStart received) made y.id st f callers store events (.tail g.point args rel) ∧
@@ -103,7 +104,7 @@ theorem clearing_received {w : Witness R} {permits : HostPermits} {m : Machine S
     own, selected, preserved, _⟩ := clearing_bound path h ex
   exact ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound,
     bound.after_cleanup (ExitHistory.recordedAt (h.suffix ex sub).landed.arrived)
-      (preserved live) own selected⟩
+      (preserved live) own (selected plain)⟩
 
 end Source
 

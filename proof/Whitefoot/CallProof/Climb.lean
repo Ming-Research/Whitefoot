@@ -415,7 +415,8 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
   | refParam y =>
     refine spared t s st g gn k gf gb le run rfl at₀ (cover_of_write (accepted_row H.laid.accepted at₀.fn at₀.body) bound
       mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_)
-      (H.paths.projection gn gf gb k at₀.fn at₀.body (ms t) g at₀.site a mem y root) P'.inside.ordinary reaches)
+      (H.paths.projection gn gf gb k at₀.fn at₀.body (ms t) g at₀.site a mem y root)
+      ((g.rooted_isFrozen w.root).trans P'.inside.ordinary) reaches)
     obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb k true cv y l at₀.fn at₀.body reached hc rt res
     exact ⟨ts, eq⟩
 

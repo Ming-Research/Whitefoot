@@ -476,6 +476,7 @@ theorem incoming (extra : BoundReading w src env entryStart received) (passes : 
     rintro ⟨y, _, path⟩
     obtain ⟨past, older, _, _, _, _, _, _, _, _, _, sub, row, _⟩ :=
       clearing_received path lands so.execution ready.1
+        (h.frozenUnread free _ (newest_reached so.execution)).1
     exact never sub row)
   obtain ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, bound, row⟩ :=
     began_with lands covered so calls (fun r _ => SiteCode.has_of_ran h.contexts.sites
@@ -644,7 +645,7 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
     rw [point, (Formed.entry_point g).1]
     exact Option.isSome_iff_exists.2 ⟨g, DescribeProof.Formed.found_fn h.reads hg⟩
   obtain ⟨atRow, past, caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, sub, point', bound, passed⟩ :=
-    EntryRows.entered runs.toLandsAt covered so (fun n prior sub =>
+    EntryRows.entered runs.toLandsAt (h.frozenUnread free _ (newest_reached so.execution)).1 covered so (fun n prior sub =>
       (rows covered formed typed others R w permits src env entryStart received h free n prior
         (soFar_before so sub)).calls) ready source first
   have before := soFar_before so sub

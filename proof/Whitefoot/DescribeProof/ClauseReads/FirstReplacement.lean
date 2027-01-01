@@ -267,7 +267,7 @@ theorem received_at {a m v : Machine SourcePt} {prior earlier : List (Machine So
   have kept := preserved ready.1
   refine ⟨st, f, callers, store, events, args, rel, row, dests,
     bound.after_cleanup (ExitHistory.recordedAt (runs.toLandsAt.suffix ex sub).landed.arrived)
-      kept own selected, ?_⟩
+      kept own (selected (runs.frozenUnread _ runs.reaches).1), ?_⟩
   intro r survives outside
   rw [kept.roots r survives, bound.stored]
   exact bindArgs_other _ _ _ _ outside

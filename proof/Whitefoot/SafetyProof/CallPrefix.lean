@@ -613,7 +613,7 @@ theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val m
     exact old
   · intro checked s st fr fn i f b site callee run at_ call boundary x mem write l resolved
     have routes : CheckedRoutes prog c r env e ms n :=
-      ⟨fun fn f b node => checked.entry fn f b ⟨node.site, node.fn, node.body⟩,
+      ⟨fun fn f b j node => checked.entry fn f b (j := j) ⟨node.site, node.fn, node.body⟩,
         fun j le s st g gn k gf gb site callee run node =>
           checked.call j le s st g gn k gf gb site callee run ⟨node.site, node.fn, node.body⟩⟩
     exact h.writes routes run ⟨at_.site, at_.fn, at_.body⟩ call boundary x mem write l resolved

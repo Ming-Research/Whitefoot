@@ -213,7 +213,7 @@ theorem entriesDescribed : EntriesDescribed := by
   | cons made earlier =>
     intro s f ready source arrives first
     obtain ⟨atRow, past, caller, g, st0, store, events, c, fn, args, st, acts, info, inputs, a1, values, sub, point, bound, passed⟩ :=
-      entered lands covered so (fun n prior sub =>
+      entered lands (h.frozenUnread free _ (newest_reached so.execution)).1 covered so (fun n prior sub =>
         (rows covered formed typed others R w permits src env entryStart received h free n prior
           (soFar_before so sub)).calls) ready source first
     have before := soFar_before so sub

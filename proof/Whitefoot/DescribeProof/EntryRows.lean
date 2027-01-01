@@ -405,7 +405,7 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
       EntryBindings m store g.act args ∧
       (∀ x, EntryRecords.Survives y.id y.holding f.act (.binding g.act x)) ∧
-      (∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∀ p ∈ ts ++ v.support.places,
+      (ReferencesOrdinary m.store → ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∀ p ∈ ts ++ v.support.places,
         EntryRecords.Survives y.id y.holding f.act p.root) ∧
       (m.ended = none → EntryRecords.Preserved (EntryRecords.Survives y.id y.holding f.act) installed m) ∧
       (∀ a : ActId, a.1 = y.id → a ≠ f.act → a ≠ g.act → ∀ x,
@@ -419,14 +419,16 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
   have runs := h.earlier ex before
   obtain ⟨st, f, callers, store, events, args, rel, ran, dests, fresh, bound, outgoing, held, drop⟩ :=
     replacement_bound runs row initial
+  have here : EntryBindings m store g.act args :=
+    ⟨fun x => (copies g.act id_ ne x).trans (bound.bindings.roots x), bound.distinct, bound.fresh⟩
   refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, ?_, grows, bindings,
-    ?_, ?_, ?_, ?_, ?_, ?_⟩
+    here, ?_, ?_, ?_, ?_, ?_⟩
   · intro x
     exact ((reaches_keeps_constants (newest_reached ex)).1 x).trans
       ((reaches_keeps_constants (h.earlier ex before).reaches).1 x).symm
-  · exact ⟨fun x => (copies g.act id_ ne x).trans (bound.bindings.roots x), bound.distinct, bound.fresh⟩
   · exact fun _ => ⟨id_, fun _ eq => ne ((Root.binding.inj eq).1.trans outgoing)⟩
-  · intro x v ts mem targets p hp
+  · intro plain x v ts mem targets p hp
+    have ordinary := plain.roots (here.placed x v mem) targets
     obtain ⟨z, hz, pending, rest, top⟩ := witness
     have below := StackOrder.replacedRefs (h.suffix ex sub).landed.arrived hz (a := f.act)
       (by rw [pending]; exact drop) top (bound.bindings.placed x v mem) targets
@@ -435,8 +437,8 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
     subst t
     have run : RunningFrame (R.started src entryStart received) env made y.id st f :=
       ⟨runs.reaches, live, ran.found, empty, mode, callers, ran.frames⟩
-    have here : f ∈ st.frames := by rw [ran.frames]; exact List.mem_cons_self
-    have fid := (ExitHistory.frame_ids runs.source live (List.mem_of_find?_eq_some ran.found) f here).trans
+    have inside : f ∈ st.frames := by rw [ran.frames]; exact List.mem_cons_self
+    have fid := (ExitHistory.frame_ids runs.source live (List.mem_of_find?_eq_some ran.found) f inside).trans
       (ReplaySteps.foundId ran.found)
     have leaves := StateHeld.row_leaves atomicStackHolds runs.source (Realized.run_running.mpr run) ran.frames
       (show (w.realized src env entryStart received).result made st f =
@@ -445,11 +447,13 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       apply uses_held
       intro o uses
       rw [← heldSame, ← held]
-      exact StateHeld.named_held atomicStackHolds runs.source live ran.found f here o
+      exact StateHeld.named_held atomicStackHolds runs.source live ran.found f inside o
         (leaves.tails _ _ _ rfl o ⟨x, v, ts, mem, targets, uses⟩)
     have safe : ExitFacts.rootsOf ts v.support (EntryRecords.Survives y.id y.holding f.act) :=
-      StrandLocal.rootsOf_and below states fun r near state =>
-        ⟨StrandLocal.readable_of_accessible fid r near.1 state, near.2⟩
+      ⟨fun q hq => ⟨StrandLocal.readable_of_accessible fid _ (ordinary.1 q hq) (below.1 q hq).1 (states.1 q hq),
+          (below.1 q hq).2⟩,
+        fun q hq => ⟨StrandLocal.readable_of_accessible fid _ (ordinary.2 q hq) (below.2 q hq).1 (states.2 q hq),
+          (below.2 q hq).2⟩⟩
     exact (List.mem_append.mp hp).elim (safe.1 p) (safe.2 p)
   · rw [outgoing]
     exact preserved

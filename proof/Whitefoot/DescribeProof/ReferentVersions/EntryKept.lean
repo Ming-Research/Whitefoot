@@ -433,6 +433,7 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       obtain ⟨_, _, path⟩ := delayed
       obtain ⟨_, _, _, _, _, _, _, _, _, rel, _, sub, row, _, _, _, bound⟩ :=
         EntryRows.clearing_received path lands so.execution ready.1
+          (h.frozenUnread free _ (newest_reached so.execution)).1
       have atRow := lands.earlier so.execution sub
       obtain ⟨g, hg, point, _⟩ := EntryRows.transfer_entry atRow covered (so.before _ sub) row
       refine ⟨g, hg, point, fun i j body node code x t param => ?_⟩

@@ -825,7 +825,7 @@ theorem row_gave (h : SitePremises w permits src env start received)
         rw [eq, none_ y] at typed
         cases typed
       have kept : m.store.root? (RowOperands.anchor z).root = store.root? (RowOperands.anchor z).root := by
-        rw [(preserved ready.1).roots _ (selected x held ts mem targets _ among), bound.stored]
+        rw [(preserved ready.1).roots _ (selected (h.frozenUnread free m (newest_reached ex)).1 x held ts mem targets _ among), bound.stored]
         exact bindArgs_other _ _ _ _ outside
       have now := (argSelection_congr kept).trans checked
       exact ⟨z, sel, Bool.or_eq_true_iff.mpr (.inr now), fun _ => (argSelection_ordinary side).trans now⟩
