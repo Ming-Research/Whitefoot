@@ -52,6 +52,10 @@ structure StepRead where
   subscript : Option Subscript := none
   measure : Option MeasureRead := none
   key : Option KeyOffset := none
+  frozenInner : Bool := false
+
+def frozenProjection {T : Type} (tc : TypeCells T) (t : T) (name : String) : Bool :=
+  name == "inner" && tc.handle t && (tc.object t).any (·.1 == .frozen)
 
 /-- Whether a step is the page selector of a type [TYPE-10]: a field of the
 word comes before it. -/
@@ -64,7 +68,9 @@ def selectsPages (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s : Tree) : B
 own: its offsets are those of the reference that names it [REF-4]. -/
 def stepRead (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s : Tree) : StepRead :=
   match s.kids with
-  | [.leaf _, .leaf x] => { step := bt.field t x.text, measure := bt.measure t x.text }
+  | [.leaf _, .leaf x] =>
+    { step := bt.field t x.text, measure := bt.measure t x.text,
+      frozenInner := frozenProjection tc t x.text }
   | [.leaf _, .leaf v, .leaf _, .leaf x] => { step := (bt.payload t v.text x.text).map (·.2) }
   | .leaf _ :: .node .. :: _ =>
     match t with
@@ -218,6 +224,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       copyResult := fun f k => ((b.resultTypes f.name).bind (·[k]?)).map tc.copy
       discarded := fun _ f => (b.resultTypes f.name).map (·.map (releaseWalk tc))
       step := fun _ s => (at_ s).bind (·.step)
+      frozenInner := fun _ s => (at_ s).any (·.frozenInner)
       arm := fun _ a => (startOf a).bind (sel.arms.lookup ·)
       storage := fun _ p => (sel.storageType p).map tc.selectorCells
       subscript := fun _ s => (at_ s).bind (·.subscript)

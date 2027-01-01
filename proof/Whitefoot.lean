@@ -384,6 +384,7 @@ public import Whitefoot.Sharing
 public import Whitefoot.Concurrency
 public import Whitefoot.LaunchViews
 public import Whitefoot.ContextParts
+public import Whitefoot.FrozenField
 public import Whitefoot.RowPlaceParts
 public import Whitefoot.FrozenBorrow
 public import Whitefoot.LaunchPlaces

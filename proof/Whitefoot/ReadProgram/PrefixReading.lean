@@ -98,6 +98,20 @@ theorem stepCells {g : Given} {program : SourceProgram} (read : readParallel g p
   rw [h]
   exact ⟨rfl,rfl,rfl⟩
 
+theorem installedFrozen {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)
+    {s : Tree} {dot name : Tok} {t : Ty} {bt : BodyTypes Ty}
+    (atStep : indexedStep r s = some (stepRead (I).cells bt t s))
+    (shape : s.kids = [.leaf dot, .leaf name]) :
+    (p).frozenInner src s = frozenProjection (I).cells t name.text := by
+  have installed : (p).frozenInner src s = (indexedStep r s).any StepRead.frozenInner := by
+    obtain ⟨tc,h⟩ := releases read
+    rw [h]
+    rfl
+  rw [installed, atStep]
+  simp [stepRead, shape]
+
+#print axioms installedFrozen
+
 /-- The type before a bracket comes from the prefix, and the offset table
 has the answer computed at that type. Runs use no independent slot. -/
 theorem bracket {g : Given} {program : SourceProgram} (read : readParallel g program = .ok r)

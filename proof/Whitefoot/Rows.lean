@@ -482,6 +482,8 @@ structure RowParams where
   step selects, by the type of the place it is taken of. One name may stand at
   different places of two types. -/
   step : Source → Tree → Option Nat
+  /-- A projection through a frozen handle changes roots [SHARE-3]. -/
+  frozenInner : Source → Tree → Bool := fun _ _ => false
   /-- Part L3, matches [TYPE-6, GRAM-12]: the tag and the payload fields, in
   declared order, of the variant this arm of a source's `match` names, in the
   enum its scrutinee has. Two enums may declare a variant of one name. -/
@@ -1624,6 +1626,20 @@ structure KeyedPlace where
 /-- The place at a path below, reached the same way. -/
 def KeyedPlace.below (q : KeyedPlace) (path : Path) : KeyedPlace :=
   { q with place := { q.place with path := q.place.path ++ path } }
+
+/-- Follow a field at its operand cut. A frozen projection reads the handle
+once and keeps the selectors used to reach it. The continuation evaluates
+the remaining steps, including any subscripts, on the selected root. -/
+def withField {Q : Type} (frozen : Bool) (field : Option Nat) (p : KeyedPlace)
+    (k : KeyedPlace → Row Q) : Row Q :=
+  if frozen then
+    .read p.place fun
+      | .owned (.handle o) => k ⟨⟨.frozen o, []⟩, p.keys⟩
+      | _ => .outside "a frozen projection requires a handle"
+  else
+    match field with
+    | some i => k (p.below [i])
+    | none => .outside "a field place waits for part L4"
 
 /-- The reference formed of the place. -/
 def KeyedPlace.borrowed (q : KeyedPlace) : Held := .ref q.place q.keys

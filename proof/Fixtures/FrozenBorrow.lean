@@ -1,3 +1,5 @@
+import Whitefoot.FrozenField
+import Whitefoot.ReadProgram.RowInputs
 import Fixtures.RowPlaces
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.FrozenBorrow
@@ -737,3 +739,33 @@ theorem orderedReads : Ordered sharedContext bothReads repeated (twice nextRead)
     exact ⟨trivial, rfl⟩
 
 end RowPlaces.Frozen.Review
+
+namespace RowPlaces.Frozen.Field
+
+open Kernel Kernel.ReadProgram OwnFixture.EntryStartTesting
+
+def handlePlace : KeyedPlace := ⟨Place.binding ([], 0) "h", []⟩
+def store : Store :=
+  { roots := [(handlePlace.place.root, .owned (.handle ([], 1))),
+              (.frozen ([], 1), .owned (.int 64 false 7))]
+    acts := [([], 0)] }
+
+def fetch (t : Ty) : Row Nat :=
+  withField (frozenProjection actual t "inner") (some 3) handlePlace fun q =>
+    .read q.place fun _ => .finish (.ret [])
+
+theorem frozen :
+    execRow {} (fetch (.prelude "Frozen" [.u64])) store [] =
+      .ok store [.access { kind := .read, place := handlePlace.place } none,
+                 .access { kind := .read, place := ⟨.frozen ([], 1), []⟩ } none] (.ret []) := by
+  kernel_rfl
+
+theorem ordinary :
+    fetch (.prelude "Box" [.u64]) =
+      .read (handlePlace.below [3]).place (fun _ => .finish (.ret [])) := by
+  kernel_rfl
+
+#print axioms frozen
+#print axioms ordinary
+
+end RowPlaces.Frozen.Field
