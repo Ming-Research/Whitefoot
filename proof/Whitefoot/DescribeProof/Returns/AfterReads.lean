@@ -73,241 +73,71 @@ theorem growth_keeps {T : Type} {step : StepR T} {val : Valuation} {s t : Store}
   rw [admission_at_length old, admission_at_length now, decide_eq_true inside,
     decide_eq_true (by omega : 0 ≤ i ∧ i < (m : Int))]
 
-/-- A standing strict descendant on the other path rules out a removal
-even when the rest of that path does not stand. -/
-theorem removed_prefix {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    {ok : String → Prop} {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
-    {s : Store} {act : ActId} {v : Bool} {x y : String} {xs ys : List (StepR T)}
-    {t : T} {part : WinPart} {w p : Place} {k : Nat}
-    (apart : CoversApart ok self o val s act)
-    (cx : o.CoverAt self v x xs) (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
-    (base : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (plain : PlainSteps (xs.take k))
-    (at_ : (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val s act (.one p))
-    (below : w.covers p = true) (strict : p ≠ w) : False := by
-  have out := (apart.removed v true x y xs ys t part cx cy ne kx ky (by simp) last w base).1
-    k (.one p) plain at_
-  exact strict (out.1 below)
+/-- No index of a compared interval past what was removed was below the old length. -/
+theorem removal_keeps {T : Type} {step : StepR T} {val : Valuation} {s t : Store}
+    {w : Place} {n m : Nat} {i : Int}
+    (old : wordAt s w Layout.len = some n) (now : wordAt t w Layout.len = some m)
+    (shrinks : m ≤ n) (bound : step.pastRemoval val n = true)
+    (position : match step with
+      | .index _ x => i = (val x : Int)
+      | .range _ lo hi => (val lo : Int) ≤ i ∧ i < (val hi : Int)
+      | _ => False) :
+    lengthAdmits (ownedAt s (w.below [Layout.len])) i =
+      lengthAdmits (ownedAt t (w.below [Layout.len])) i := by
+  have past : (n : Int) ≤ i := by
+    cases step <;> simp [StepR.pastRemoval] at bound position <;> omega
+  rw [admission_at_length old, admission_at_length now, decide_eq_false (by omega : ¬(0 ≤ i ∧ i < (n : Int))),
+    decide_eq_false (by omega : ¬(0 ≤ i ∧ i < (m : Int)))]
 
-/-- A removal cannot take a live element observed through another
-parameter. Build the standing prefix through the index, without
-assuming that the rest of the observation succeeds. -/
-theorem removal_excludes_index {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    {ok : String → Prop} {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
-    {s : Store} {act : ActId} {v : Bool} {x y : String} {xs ys rest : List (StepR T)}
-    {t baseTy : T} {part : WinPart} {w : Place} {i : Sym} {n head cap : Nat}
-    (apart : CoversApart ok self o val s act)
-    (cx : o.CoverAt self v x (xs ++ .index baseTy i :: rest))
-    (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
-    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (plain : PlainSteps xs) (storage : o.tc.segmented baseTy = false)
-    (desc : descriptor s w = some (n, head, cap)) (len : wordAt s w Layout.len = some n)
-    (fit : n ≤ cap) : n ≤ val i := by
-  apply Nat.le_of_not_gt
-  intro inside
-  let a := StepR.index baseTy i
-  let path := Layout.slotPath ((o.tc.subscript baseTy).slot head cap (val i))
-  have formed : formationStep o.tc val s (.one w) a = some (.one (w.below path)) := by
-    simp [a, formationStep, Sel.stepBound, Sel.len?, len, inside, Sel.stepShaped, Sel.lenShaped,
-      storage, desc, fit, selStep, slotPlaces, path]
-  obtain ⟨nd, z, root, steps⟩ := CallProof.steps_of_stands left
-  have tailStep : stepsFrom o.tc val s (.one w) [a] = some (.one (w.below path)) :=
-    CallProof.cons_from formed rfl
-  have no : StepR.deref ∉ xs ++ [a] := by simp [a, nd]
-  have stands := CallProof.stands_of_steps (act := act) no root (CallProof.append_from steps tailStep)
-  have cut : (xs ++ a :: rest).take (xs ++ [a]).length = xs ++ [a] := by
-    rw [show xs ++ a :: rest = (xs ++ [a]) ++ rest by simp, List.take_left]
-  refine removed_prefix (k := (xs ++ [a]).length) (p := w.below path) apart cx cy ne kx ky last right ?_ ?_ ?_ ?_
-  · rw [cut]
-    intro b hb
-    rcases List.mem_append.mp hb with h | h
-    · exact plain b h
-    · obtain rfl := List.mem_singleton.mp h
-      rfl
-  · rw [cut]
-    exact stands
-  · exact ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩
-  · intro eq
-    have size := congrArg (fun p : Place => p.path.length) eq
-    simp [Place.below, path, Layout.slotPath] at size
-
-/-- A terminal range can extend beyond the window. Its visible positions
-are still compared with every slot a removing body could reach. -/
-theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    {ok : String → Prop} {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
-    {s : Store} {act : ActId} {v : Bool} {x y : String} {xs ys : List (StepR T)}
-    {t : T} {part : WinPart} {w : Place} {lo hi : Sym} {i n head cap : Nat}
-    (apart : CoversApart ok self o val s act)
-    (cx : o.CoverAt self v x (xs ++ [.range t lo hi]))
-    (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
-    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (storage : o.tc.segmented t = false) (desc : descriptor s w = some (n, head, cap))
-    (fit : n ≤ cap) (lower : val lo ≤ i) (upper : i < val hi) : n ≤ i := by
-  apply Nat.le_of_not_gt
-  intro inside
-  let slots := slotPlaces (o.tc.subscript t) w head cap
-  let clipped := Sel.elems w.run (slots (offsets (val lo) (min (val hi) n)))
-  let filled := Sel.elems w.run (slots (offsets 0 n))
-  have visible : (⟨.refParam x, xs ++ [.range t lo hi]⟩ : RPlace T).Present o.tc val s act clipped := by
-    refine .inr ⟨xs, t, lo, hi, .one w, rfl, left, ?_⟩
-    simp [Sel.rangeBelow, desc, storage, fit, clipped, slots]
-  have formed : formationStep o.tc val s (.one w) (.part t .filled) = some filled := by
-    simp [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, desc, fit, storage,
-      selStep, partOffsets, filled, slots]
-  obtain ⟨nd, z, root, steps⟩ := CallProof.steps_of_stands right
-  have tailStep : stepsFrom o.tc val s (.one w) [.part t .filled] = some filled :=
-    CallProof.cons_from formed rfl
-  have no : StepR.deref ∉ ys ++ [.part t .filled] := by simp [nd]
-  have stands := CallProof.stands_of_steps (act := act) no root (CallProof.append_from steps tailStep)
-  have during : StepsReached (ys ++ [.part t part]) (ys ++ [.part t .filled]) := by
-    right
-    rw [CallProof.during_append (List.cons_ne_nil _ [])]
-    cases part <;> first | rfl | cases last
-  have sep := (apart.reached v true x y _ _ _ _ cx cy (.inl rfl) during ne kx ky
-    (by simp) filled (.inl stands)).1 clipped visible
-  let p := w.below (Layout.slotPath ((o.tc.subscript t).slot head cap i))
-  have found (l h : Nat) (lo' : l ≤ i) (hi' : i < h) : p ∈ slots (offsets l h) :=
-    List.mem_map.mpr ⟨i, mem_offsets.mpr ⟨lo', hi'⟩, rfl⟩
-  have overlap := sep.beside.1 p (found (val lo) (min (val hi) n) lower (by omega)) p (found 0 n (Nat.zero_le _) inside)
-  exact Bool.false_ne_true (overlap.symm.trans (meets (ov_covers_refl p) (ov_covers_refl p)))
-
-open RegionReads in
-/-- Every non-final step of an observed path traverses storage. The
-suffix is typed from a single value even when the first step indexes a run. -/
-private theorem lookup_tail {T : Type} {tc : TypeCells T} {u : T} {x : Sel}
-    {a b : StepR T} {ts : List (StepR T)} (path : FromTyped tc u x (a :: b :: ts)) :
-    a.isNamed = false ∧ (∀ t l h, a ≠ .range t l h) ∧ ∃ v y, FromTyped tc v y (b :: ts) := by
-  cases x with
-  | one p =>
-    change PathTyped tc u (a :: b :: ts) at path
-    cases path with
-    | field _ _ _ _ tail | payload _ _ _ _ tail | index _ _ _ tail =>
-      exact ⟨rfl, (fun _ _ _ eq => by cases eq), _, .one p, tail⟩
-  | elems base es =>
-    change RunTyped tc u (a :: b :: ts) at path
-    cases path with
-    | index tail => exact ⟨rfl, (fun _ _ _ eq => by cases eq), u, .one base.toPlace, tail⟩
-
-/-- The prefix up to a lookup is plain, and a range lookup ends the
-compared path. Neither fact needs a selected element at the offset. -/
-theorem lookup_path {T : Type} {tc : TypeCells T} {u : T} {x : Sel}
-    {xs rest : List (StepR T)} {r : StepR T}
-    (path : RegionReads.FromTyped tc u x (xs ++ r :: rest)) :
-    PlainSteps xs ∧ (∀ t l h, r = .range t l h → rest = []) := by
-  induction xs generalizing x u with
-  | nil =>
-    refine ⟨by simp [PlainSteps], fun t l h eq => ?_⟩
-    cases rest with
-    | nil => rfl
-    | cons b ts => exact absurd eq ((lookup_tail path).2.1 t l h)
-  | cons a xs ih =>
-    have more : ∃ b ts, xs ++ r :: rest = b :: ts := by
-      cases xs <;> exact ⟨_, _, rfl⟩
-    obtain ⟨b, ts, eq⟩ := more
-    rw [List.cons_append, eq] at path
-    obtain ⟨head, _, v, y, tail⟩ := lookup_tail path
-    rw [← eq] at tail
-    obtain ⟨plain, last⟩ := ih (x := y) (u := v) tail
-    refine ⟨fun step member => ?_, last⟩
-    rcases List.mem_cons.mp member with rfl | mem
-    · exact head
-    · exact plain step mem
-
-/-- The two paths are compared in the running frame. The argument
-store need only have the same length there. An unchanged length needs
-neither direction of the window comparison. -/
-theorem index_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+/-- The two paths are compared in the running frame, each position of an interval
+too, also one that was out of bounds at the call. The argument store need only
+have the same length there. An unchanged length needs no comparison. -/
+theorem position_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
     {s a b : Store} {act : ActId} {v : Bool} {x y : String} {xs ys rest : List (StepR T)}
-    {t baseTy : T} {part : WinPart} {w : Place} {i : Sym} {n m head cap : Nat}
-    (cx : o.CoverAt self v x (xs ++ .index baseTy i :: rest))
+    {step : StepR T} {t : T} {part : WinPart} {w : Place} {i : Int} {n m head cap : Nat}
+    (cx : o.CoverAt self v x (xs ++ step :: rest))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
     (ne : x ≠ y)
-    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (plain : PlainSteps xs) (storage : o.tc.segmented baseTy = false)
-    (desc : descriptor s w = some (n, head, cap)) (len : wordAt s w Layout.len = some n)
-    (fit : n ≤ cap) (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
-    (grow : n < m → RowWindowsApartOn self o val s act ∧ (part = .next ∨ part = .free))
-    (shrink : m < n → CoversApart (fun _ => True) self o val s act ∧ part.holdsLast = true) :
-    lengthAdmits (ownedAt a (w.below [Layout.len])) (val i) =
-      lengthAdmits (ownedAt b (w.below [Layout.len])) (val i) := by
-  rcases Nat.lt_trichotomy n m with up | eq | down
-  · obtain ⟨windows, growth⟩ := grow up
-    have bound := windows v x y xs ys (.index baseTy i) rest t part w n head cap cx cy ne growth left right desc
-    exact growth_keeps (step := .index baseTy i) (val := val) old now (Nat.le_of_lt up) bound rfl
-  · rw [admission_at_length old, admission_at_length now, eq]
-  · obtain ⟨apart, last⟩ := shrink down
-    have out := removal_excludes_index (xs := xs) (ys := ys) (rest := rest) (baseTy := baseTy)
-      (i := i) apart cx cy ne trivial trivial last left right plain storage desc len fit
-    rw [admission_at_length old, admission_at_length now]
-    apply Bool.eq_iff_iff.mpr
-    simp only [decide_eq_true_eq]
-    omega
-
-/-- Compare each position in the original interval, including positions
-that were out of bounds at the call. -/
-theorem range_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
-    {s a b : Store} {act : ActId} {v : Bool} {x y : String} {xs ys : List (StepR T)}
-    {t : T} {part : WinPart} {w : Place} {lo hi : Sym} {i n m head cap : Nat}
-    (cx : o.CoverAt self v x (xs ++ [.range t lo hi]))
-    (cy : o.CoverAt self true y (ys ++ [.part t part]))
-    (ne : x ≠ y)
-    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (storage : o.tc.segmented t = false) (desc : descriptor s w = some (n, head, cap))
-    (fit : n ≤ cap) (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
-    (grow : n < m → RowWindowsApartOn self o val s act ∧ (part = .next ∨ part = .free))
-    (shrink : m < n → CoversApart (fun _ => True) self o val s act ∧ part.holdsLast = true)
-    (lower : val lo ≤ i) (upper : i < val hi) :
+    (left : (⟨.refParam x, xs⟩ : RPlace T).WalksTo o.tc val s act true (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).WalksTo o.tc val s act true (.one w))
+    (desc : descriptor s w = some (n, head, cap))
+    (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
+    (windows : RowWindowsApartOn self o val s act)
+    (grow : n < m → part = .next ∨ part = .free) (shrink : m < n → part.holdsLast = true)
+    (position : match step with
+      | .index _ x => i = (val x : Int)
+      | .range _ lo hi => (val lo : Int) ≤ i ∧ i < (val hi : Int)
+      | _ => False) :
     lengthAdmits (ownedAt a (w.below [Layout.len])) i =
       lengthAdmits (ownedAt b (w.below [Layout.len])) i := by
+  have bound := windows v x y xs ys step rest t part w n head cap cx cy ne left right desc
   rcases Nat.lt_trichotomy n m with up | eq | down
-  · obtain ⟨windows, growth⟩ := grow up
-    have bound := windows v x y xs ys (.range t lo hi) [] t part w n head cap cx cy ne growth left right desc
-    refine growth_keeps (step := .range t lo hi) (val := val) old now (Nat.le_of_lt up) bound ?_
-    change (val lo : Int) ≤ (i : Int) ∧ (i : Int) < (val hi : Int)
-    omega
+  · exact growth_keeps old now (Nat.le_of_lt up) (bound.1 (grow up)) position
   · rw [admission_at_length old, admission_at_length now, eq]
-  · obtain ⟨apart, last⟩ := shrink down
-    have out := removal_excludes_range (xs := xs) (ys := ys) (lo := lo) (hi := hi) apart cx cy
-      ne trivial trivial last left right storage desc fit lower upper
-    rw [admission_at_length old, admission_at_length now]
-    apply Bool.eq_iff_iff.mpr
-    simp only [decide_eq_true_eq]
-    omega
+  · exact removal_keeps old now (Nat.le_of_lt down) (bound.2 (shrink down)) position
 
 /-- Compare the offset of an actual lookup with a change at the same
 window. The base type rules out a segment lookup on this window. -/
 theorem lookup_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
     {s a b : Store} {act : ActId} {v : Bool} {x y : String} {xs ys rest : List (StepR T)}
-    {t u : T} {sel : Sel} {r : StepR T} {part : WinPart} {w : Place} {i : Int} {n m head cap : Nat}
+    {t : T} {r : StepR T} {part : WinPart} {w : Place} {i : Int} {n m head cap : Nat}
     (cx : o.CoverAt self v x (xs ++ r :: rest))
     (cy : o.CoverAt self true y (ys ++ [.part t part]))
     (ne : x ≠ y)
-    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
-    (path : RegionReads.FromTyped o.tc u sel (xs ++ r :: rest))
+    (left : (⟨.refParam x, xs⟩ : RPlace T).WalksTo o.tc val s act true (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).WalksTo o.tc val s act true (.one w))
     (pos : PlacesSeen.LookupPosition o.tc val r i) (base : r.baseTy? = some t)
     (storage : o.tc.segmented t = false)
-    (desc : descriptor s w = some (n, head, cap)) (len : wordAt s w Layout.len = some n)
-    (fit : n ≤ cap) (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
-    (grow : n < m → RowWindowsApartOn self o val s act ∧ (part = .next ∨ part = .free))
-    (shrink : m < n → CoversApart (fun _ => True) self o val s act ∧ part.holdsLast = true) :
+    (desc : descriptor s w = some (n, head, cap))
+    (old : wordAt a w Layout.len = some n) (now : wordAt b w Layout.len = some m)
+    (windows : RowWindowsApartOn self o val s act)
+    (grow : n < m → part = .next ∨ part = .free) (shrink : m < n → part.holdsLast = true) :
     lengthAdmits (ownedAt a (w.below [Layout.len])) i =
       lengthAdmits (ownedAt b (w.below [Layout.len])) i := by
-  obtain ⟨plain, last⟩ := lookup_path path
   cases r with
   | index b j =>
-    change some b = some t at base
-    obtain rfl := Option.some.inj base
     change ∀ k : Nat, i = k → val j = k at pos
     by_cases negative : i < 0
     · rw [admission_at_length old, admission_at_length now]
@@ -316,14 +146,12 @@ theorem lookup_kept {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     have eq : i = (val j : Int) := by
       have natural : i = (i.toNat : Int) := by omega
       exact natural.trans (congrArg Int.ofNat (pos i.toNat natural).symm)
-    rw [eq]
-    exact index_kept cx cy ne left right plain storage desc len fit old now grow shrink
+    exact position_kept cx cy ne left right desc old now windows grow shrink eq
   | range b lo hi =>
-    change some b = some t at base
-    obtain rfl := Option.some.inj base
-    obtain rfl := last _ lo hi rfl
     obtain ⟨j, rfl, lower, upper⟩ := pos
-    exact range_kept cx cy ne left right storage desc fit old now grow shrink lower upper
+    refine position_kept cx cy ne left right desc old now windows grow shrink ?_
+    change (val lo : Int) ≤ (j : Int) ∧ (j : Int) < (val hi : Int)
+    omega
   | segment b j =>
     change some b = some t at base
     obtain rfl := Option.some.inj base

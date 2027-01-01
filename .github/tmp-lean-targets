@@ -41,3 +41,8 @@
 +Fixtures.AppendReading
 +Fixtures.SuppliedCallConditions
 +Fixtures.CallPrefix
++Whitefoot.DescribeProof.Returns.Lookup
++Whitefoot.DescribeProof.WindowComparisons
++Whitefoot.DescribeProof.Returns.Listed
++Whitefoot.DescribeProof.OwnWriteApart
++Fixtures.CallReach

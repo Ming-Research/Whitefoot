@@ -350,18 +350,28 @@ def StepR.beforeGrowth (val : Valuation) (n : Nat) : StepR T → Bool
   | .range _ lo hi => decide (val hi ≤ val lo ∨ val hi ≤ n)
   | _ => true
 
+/-- The position bound used to separate an index or range from the last element or
+the filled part [WIN-2]. -/
+def StepR.pastRemoval (val : Valuation) (n : Nat) : StepR T → Bool
+  | .index _ i => decide (n ≤ val i)
+  | .range _ lo hi => decide (val hi ≤ val lo ∨ n ≤ val lo)
+  | _ => true
+
 /-- At a window shared by two compared parameters, a write to next or free
-requires the other path's captured position to clear the growth. Only the
-prefixes up to the window must stand. Requiring the index to stand would
-assume the very bound needed to exclude a newly visible element. -/
+requires the other path's captured position to clear the growth, and one of the
+last element or the filled part requires it to be past what can be removed. Only
+the prefixes up to the window are followed, in whatever slot they go on below a
+`last` or `next`. Requiring the index to stand would assume the very bound needed
+to exclude a newly visible element. -/
 def RowWindowsApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ v x y xs ys step rest t part w n head cap,
-    o.CoverAt self v x (xs ++ step :: rest) → o.CoverAt self true y (ys ++ [.part t part]) →
-    x ≠ y → (part = .next ∨ part = .free) →
-    (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act (.one w) →
-    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one w) →
-    descriptor now w = some (n, head, cap) → step.beforeGrowth val n = true
+    o.CoverAt self v x (xs ++ step :: rest) → o.CoverAt self true y (ys ++ [.part t part]) → x ≠ y →
+    (⟨.refParam x, xs⟩ : RPlace T).WalksTo o.tc val now act true (.one w) →
+    (⟨.refParam y, ys⟩ : RPlace T).WalksTo o.tc val now act true (.one w) →
+    descriptor now w = some (n, head, cap) →
+    ((part = .next ∨ part = .free) → step.beforeGrowth val n = true) ∧
+      (part.holdsLast = true → step.pastRemoval val n = true)
 
 /-- Steps `xs` and `ys` are those of two entries of the function's row at its
 parameter `x` whose declared paths do not overlap at every position, which
