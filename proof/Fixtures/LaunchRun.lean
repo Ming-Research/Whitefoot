@@ -557,8 +557,22 @@ example {src : Source} {prm : RowParams} {f : SourceFn} {outer : List SoloMember
     (∀ q ∈ pre ++ [p], q ∈ b.order ∧ SymCode.into a q = SymCode.into b q) →
     (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into a q = .invariant prev acts inv site →
       (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) →
-    siteAt a (siteDerivationFor src a) p = siteAt b (siteDerivationFor src b) p := by
+    SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
   intro a b p oa ob cut common plain
   exact MemberEntry.sharedEntry oa ob cut common plain
+
+/-- Product tables may differ after the launch. The two successful checks
+must each use their own table at the same incoming state and action cut. -/
+example {src : Source} {a b : SrcCode (siteStateSetting src)}
+    {pre post : List SPt} {p : SPt} (oa : SymCode.Ordered a) (ob : SymCode.Ordered b)
+    (cut : a.order = pre ++ p :: post)
+    (common : ∀ q ∈ pre ++ [p], q ∈ b.order ∧ SymCode.into a q = SymCode.into b q)
+    (checked : ∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into a q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, SiteSteps.siteAt a (siteDerivationFor src a) prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src a (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src b (siteActs st acts)) = true) :
+    SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p :=
+  MemberEntry.checkedEntry oa ob cut common checked
 
 end LaunchRun
