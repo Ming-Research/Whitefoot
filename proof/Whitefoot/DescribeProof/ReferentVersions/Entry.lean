@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.ReferentVersions.CaptureBase
 public import Whitefoot.ReferentVersions
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.EntryWay
@@ -87,26 +88,6 @@ theorem FrameParametersValid.formBoth {R : Reader} {src : SourceProgram} {m : Ma
     (valid.atCut last given covers).form List.mem_cons_self⟩
 
 namespace ReferentVersions
-
-/-- A captured element has a value, even if its type and the length
-of the run are the only information available to the caller. -/
-def FilledSlots (h : Held) (x : Option Owned) : Prop :=
-  ∀ b es ks, h = .range b es ks → ∀ (i : Nat) p, es[i]? = some p →
-    ∀ w, x = some w → (w.at? [i]).isSome = true
-
-theorem filled_capture {s : Store} {h : Held} {ty : σ.Ty} {mode : Option RangeMode} {p : Place}
-    (hc : captureTyped σ ty mode s p h = true) : FilledSlots h (captureContents s h) := by
-  intro b es ks eq i q slot w val
-  subst h
-  change some (projectRange s es) = some w at val
-  cases val
-  simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at hc
-  obtain ⟨_, _, _, each⟩ := hc
-  obtain ⟨_, _, hw, _⟩ := each q (List.mem_of_getElem? slot)
-  rw [projectRange_get, slot]
-  change (ownedAt s q).isSome = true
-  rw [hw]
-  rfl
 
 /-- The binding itself is an ordinary root with an entry version. Its
 current value need not still be the one captured on entry. -/

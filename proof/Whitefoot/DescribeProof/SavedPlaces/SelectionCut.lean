@@ -66,7 +66,7 @@ theorem SelectionOrigin.of_referent {σ : StateSetting} {S : State σ} {v : SVal
   unfold VersionOf at current
   rw [formal] at current
   obtain ⟨c, u, read, type, held, _⟩ := current
-  obtain rfl : u = ty := Option.some.inj (type.symm.trans typed)
+  rw [show u = ty from Option.some.inj (type.symm.trans typed)] at held
   have actual := captured.symm.trans read
   have store := ReferentVersions.there_typed (a := a) (d := d) held (there c _ actual typed)
   have mode : t.projection.isSome = d.mode.isSome := by
@@ -85,6 +85,52 @@ theorem SelectionOrigin.of_referent {σ : StateSetting} {S : State σ} {v : SVal
     exact partialBase same ty typed
   rw [List.mem_singleton.1 rest]
   exact atStore
+
+open ReferentVersions in
+/-- In a partial version a map at a projected slot uses slot occupancy.
+For a deeper map, agreement at an enclosing row write gives the value
+at the very same physical path. -/
+theorem SelectionOrigin.formal_from_row {σ : StateSetting} {S : State σ} {v : SValuation}
+    {a : ArrivalAt σ} {x ev : String} {t : RefTarget} {p : Place} {el : σ.Ty} {d : FormalReads}
+    {row : List RowEntry} {c : Held}
+    (origin : SelectionOrigin S v a x t p el ev)
+    (laws : StateLaws σ) (cover : CoversUnder σ S a v) (caps : Captured S v a)
+    (formal : S.formal? t.root = some d) (capture : a.capture d = some c)
+    (there : ∀ ty, S.tyOf ev = some ty → ReferentThere σ a.store ty c)
+    (base : ∀ ty, S.tyOf ev = some ty → ReadBase σ ty (contentValue (evalAll σ v S) ev) d.mode.isSome)
+    (filled : FilledSlots c (contentValue (evalAll σ v S) ev))
+    (agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
+      AgreesAt a.store e c (contentValue (evalAll σ v S) ev))
+    (under : contentValue (evalAll σ v S) ev ≠ ownedOf (rootContent S a t.root) →
+      ∀ q, q ≠ [] → LandsFrom t.projection (v.place t.root)
+        (t.projection.bind (contentIn (evalAll σ v S))) p q →
+        (t.projection.isSome = true → ∀ i, q ≠ [i]) → BelowCut row d c p q) :
+    FormalSelection S v a t p ev d := by
+  refine origin.of_referent laws cover caps formal ?_ (fun _ => base) ?_
+  · intro h ty actual typed
+    rw [Option.some.inj (actual.symm.trans capture)]
+    exact there ty typed
+  intro different q nonempty lands
+  by_cases deeper : t.projection.isSome = true → ∀ i, q ≠ [i]
+  · rw [(under different q nonempty lands deeper).window agrees]
+    exact origin.2.2.1
+  obtain ⟨projected, short⟩ := Classical.not_imp.mp deeper
+  obtain ⟨i, single⟩ := Classical.not_forall.mp short
+  have one : q = [i] := Classical.byContradiction single
+  obtain ⟨name, proj⟩ := Option.isSome_iff_exists.mp projected
+  obtain ⟨f, hf, _, eq⟩ := projection_formal (origin.2.1.trans proj)
+  have same : f = d := Option.some.inj (hf.symm.trans formal)
+  subst f
+  have read := (caps _ _ _ (mem_of_lookup _ origin.1) formal).trans capture
+  rw [proj] at lands
+  obtain ⟨b, es, ks, j, z, tail, parent, slot, path, _⟩ := lands
+  rw [eq, Option.bind_some, read] at parent
+  have index := (List.cons.inj (one.symm.trans path)).1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, names⟩ := origin
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all⟩ := names p List.mem_cons_self
+  obtain ⟨w, found, _⟩ := all _ List.mem_cons_self
+  rw [one, index, found, Option.bind_some]
+  exact filled b es ks (Option.some.inj parent) j z slot w found
 
 variable {I : ChapterInput} {S : State I.chapterSetting} {v : SValuation}
   {a : ArrivalAt I.chapterSetting} {x ev : String} {t : RefTarget} {p : Place} {el : MT}
