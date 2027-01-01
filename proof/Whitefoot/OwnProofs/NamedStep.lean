@@ -181,10 +181,8 @@ inductive Onward (g : Root → Root) (p : P → Q) (k : List (Frame P) → List 
       Onward g p k test env env' counts a as b bs (.input dest next) (.input (dest.renamed g) next')
   | start {entry next : P} {entry' next' : Q} {args : List (String × Held)} {dest : Option Place}
       {walk : Option (Owned → List ObjId)} (fix : Fixed g (a.origin ++ [(counts a.origin).started], 0))
-      (first : k [{ point := entry, act := (a.origin ++ [(counts a.origin).started], 0),
-          origin := a.origin ++ [(counts a.origin).started] }] =
-        [{ point := entry', act := (a.origin ++ [(counts a.origin).started], 0),
-          origin := a.origin ++ [(counts a.origin).started] }])
+      (first : k [startFrame entry (a.origin ++ [(counts a.origin).started])] =
+        [startFrame entry' (a.origin ++ [(counts a.origin).started])])
       (stack : k ({ a with
             point := next, children := a.children ++ [a.origin ++ [(counts a.origin).started]] } :: as) =
         { b with point := next', children := b.children ++ [a.origin ++ [(counts a.origin).started]] } :: bs) :

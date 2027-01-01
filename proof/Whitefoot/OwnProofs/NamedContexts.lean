@@ -61,7 +61,7 @@ theorem Reading.last (h : Reading g f m n) (R : Names g) (s : StrandId) {act : A
   · exact (h.emit s s (activationEnd m act) (activationEnd n act)).drop R fix
 
 /-- What a strand does next, with its frames, given in both readings. -/
-theorem Reading.setMoving {md : StrandId → Mode P → Mode Q} (h : Reading g f m n) (F : StrandMap g k f)
+theorem Reading.setMoving {st : Strand P} {md : StrandId → Mode P → Mode Q} (h : Reading g f m n) (F : StrandMap g k f)
     (M : ModeMap md f) {fs : List (Frame P)} {fs' : List (Frame Q)} {x : Mode P} {x' : Mode Q} (stack : k fs = fs')
     (mode : md st.id x = x') :
     Reading g f (m.setStrand { st with mode := x, frames := fs })
@@ -133,14 +133,16 @@ variable {p : P → Q} {tests : StrandId → List Held → Test} {steps : Strand
   {st : Strand P} {a : Frame P} {as : List (Frame P)} {b : Frame Q} {bs : List (Frame Q)} {xs xs' : List Access}
   {es es' : List Effect}
 
+/-- The frame a started context begins with. -/
+def startFrame {X : Type} (entry : X) (child : StrandId) : Frame X :=
+  { point := entry, act := (child, 0), origin := child }
+
 theorem Reading.starts (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g)
     (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty) {entry next : P} {entry' next' : Q} {args : List (String × Held)}
     {dest : Option Place} {walk : Option (Owned → List ObjId)} (origin : b.origin = a.origin)
     (zero : ∀ s, steps s 0 = 0) (fix : Fixed g (a.origin ++ [(m.counts a.origin).started], 0))
-    (first : k [{ point := entry, act := (a.origin ++ [(m.counts a.origin).started], 0),
-        origin := a.origin ++ [(m.counts a.origin).started] }] =
-      [{ point := entry', act := (a.origin ++ [(m.counts a.origin).started], 0),
-        origin := a.origin ++ [(m.counts a.origin).started] }])
+    (first : k [startFrame entry (a.origin ++ [(m.counts a.origin).started])] =
+      [startFrame entry' (a.origin ++ [(m.counts a.origin).started])])
     (stack : k ({ a with
           point := next, children := a.children ++ [a.origin ++ [(m.counts a.origin).started]] } :: as) =
       { b with point := next', children := b.children ++ [a.origin ++ [(m.counts a.origin).started]] } :: bs)
@@ -160,8 +162,7 @@ theorem Reading.starts (h : Reading g (namedStrand g p tests k steps) m n) (R : 
         store := bindArgs m.store (a.origin ++ [(m.counts a.origin).started], 0) args
         strands := m.strands ++ [{
           id := a.origin ++ [(m.counts a.origin).started]
-          frames := [{ point := entry, act := (a.origin ++ [(m.counts a.origin).started], 0),
-            origin := a.origin ++ [(m.counts a.origin).started] }]
+          frames := [startFrame entry (a.origin ++ [(m.counts a.origin).started])]
           resultTo := dest
           resultRelease := walk }] }
       { n with
@@ -169,8 +170,7 @@ theorem Reading.starts (h : Reading g (namedStrand g p tests k steps) m n) (R : 
           (args.map fun x => (x.1, x.2.renamed g))
         strands := n.strands ++ [{
           id := a.origin ++ [(m.counts a.origin).started]
-          frames := [{ point := entry', act := (a.origin ++ [(m.counts a.origin).started], 0),
-            origin := a.origin ++ [(m.counts a.origin).started] }]
+          frames := [startFrame entry' (a.origin ++ [(m.counts a.origin).started])]
           resultTo := dest.map (Place.renamed g)
           resultRelease := walk }] } := by
     refine { h.bind R fix args with strands := ?_ }
@@ -239,13 +239,17 @@ theorem Reading.joinOne (h : Reading g (namedStrand g p tests k steps) m n) (R :
     cases m.strand? i with
     | none => rfl
     | some x => exact same_destination R x.resultTo dest
-  rw [joinOne_control] at ok ⊢
-  rw [children, same]
-  split at ok <;> try contradiction
-  rename_i i child
-  cases ok
-  simp only [child]
-  exact ⟨_, rfl, h.joining empty (stack i)⟩
+  have run := joinOne_control env' n (namedStrand g p tests k steps st) b bs (dest.renamed g) (p next) xs' es
+  rw [children, same] at run
+  rw [joinOne_control] at ok
+  cases child : a.children.find? (goesTo m dest) with
+  | none =>
+    rw [child] at ok
+    cases ok
+  | some i =>
+    rw [child] at ok run
+    cases ok
+    exact ⟨_, run, h.joining empty (stack i)⟩
 
 theorem Reading.endsExecution (h : Reading g f m n) (member : (f st).member = st.member) {fn : HostFn}
     {args : List Owned} {status : Held} {dest dest' : Option Place} (origin : b.origin = a.origin)
@@ -378,7 +382,9 @@ theorem Reading.lastRet (h : Reading g (namedStrand g p tests k steps) m n) (R :
               frames := k [], resultRelease := none
               pending := [.release ((discardedResultPlace a.act).renamed g) walk, .drop a.act] } : Strand Q) = _
             rw [nil_, kept]
+          have to' : (namedStrand g p tests k steps st).resultTo = none := congrArg (Option.map (Place.renamed g)) to
           rw [read] at done
+          simp only [to, to'] at done
           exact done
     · rw [ite_eq_right first] at ok
       cases ok
