@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.MeasuredTrace
+public import Whitefoot.DescribeProof.Returns.History
 
 /-! # Coverage and measure typing along a path of symbolic edges
 
