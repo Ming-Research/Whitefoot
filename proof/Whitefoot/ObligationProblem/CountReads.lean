@@ -321,7 +321,7 @@ theorem Kept.uses {t : Term} (h : Kept L t) : TermKept L t := by
 theorem Kept.value {t : Term} (h : Kept L t) : Kept L (readValue t) := by
   cases t with
   | payload s v f =>
-    unfold readValue
+    show Kept L (if f == "" then s else .payload s v f)
     split
     · refine ⟨h.1, ?_⟩
       rcases h.2 with hd | hs

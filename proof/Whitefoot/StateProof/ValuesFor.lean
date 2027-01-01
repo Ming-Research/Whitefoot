@@ -556,13 +556,13 @@ theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
   · cases term : u.term with
     | payload t v f =>
       rw [term] at hk
-      obtain ⟨named, hk⟩ := Bool.and_eq_true_iff.1
+      obtain ⟨named, rest⟩ := Bool.and_eq_true_iff.1
         (show (f == "" && (!t.isDeref && State.observes σ d req (st.depKept d) b u b.term t)) = true from hk)
-      obtain ⟨below, hk⟩ := Bool.and_eq_true_iff.1 hk
+      obtain ⟨below, seen⟩ := Bool.and_eq_true_iff.1 rest
       cases beq_iff_eq.1 named
       exact Frozen.refine_to hl idx (Frozen.tag_last hl idx v)
-        (.append (outer_steps hl hw D hkept hbound b.term t hk)) (obs_plain _ (posR_plain _) _)
-        [] ty w w' projected (fun _ no => absurd no (outer_nonempty hk (by simpa using below) _)) h
+        (.append (outer_steps hl hw D hkept hbound b.term t seen)) (obs_plain _ (posR_plain _) _)
+        [] ty w w' projected (fun _ no => absurd no (outer_nonempty seen (by simpa using below) _)) h
     | _ =>
       rw [term] at hk
       exact nomatch (show false = true from hk)
