@@ -1,10 +1,11 @@
-fn row(cells: &Box<Array<u64>>, n: u64) -> result: unit writes(cells.inner[0_u64..n]) contract {
+fn row(cells: &Box<Array<u64>>, lo: u64, n: u64) -> result: unit writes(cells.inner[lo..n]) contract {
+  requires lo <= n;
   requires n <= cells^.inner.len;
 } {
   for (j in 0_u64..200000_u64) {
-    if 0_u64 < n {
+    if lo < n {
       let x = j *wrap 11400714819323198485_u64;
-      set cells^.inner[0_u64] = cells^.inner[0_u64] +wrap x;
+      set cells^.inner[lo] = cells^.inner[lo] +wrap x;
     }
   }
   return unit;
@@ -16,7 +17,7 @@ fn work(cells: &Box<Array<u64>>) -> result: unit writes(cells) {
       let fresh = box_array_filled::<u64>(count: 512_u64, value: 0_u64);
       set cells^ = move fresh;
     }
-    row(cells: cells, n: 0_u64);
+    row(cells: cells, lo: 0_u64, n: 0_u64);
   }
   return unit;
 }

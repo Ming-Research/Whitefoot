@@ -176,16 +176,19 @@ fn a_call_whose_split_reads_what_another_iteration_writes_runs_it_in_order() {
         assert!(calls(&program, name) > 0, "{name}");
         let line = line(
             &program,
-            &[&format!("  {name}  "), "`prefix_row(w: w, n: 0_u64)`"],
+            &[&format!("  {name}  "), "`prefix_row(w: w, lo: 0_u64, n: 0_u64)`"],
         );
-        for part in ["first reads the length", "`place_back(window: w, value: 0_u64)`"] {
+        for part in [
+            "first reads the length",
+            "`place_back(window: w, value: 0_u64)`",
+        ] {
             assert!(line.contains(part), "{part:?}: {line}");
         }
     }
     assert_eq!(calls(&program, "own_windows"), 0);
     let alone = changed(&[(
         "  let w = slots_new::<u64, 64>();\n  empty_prefix(w: &w);\n",
-        "  let w = slots_new::<u64, 64>();\n  prefix_row(w: &w, n: 0_u64);\n  empty_prefix(w: &w);\n",
+        "  let w = slots_new::<u64, 64>();\n  prefix_row(w: &w, lo: 0_u64, n: 0_u64);\n  empty_prefix(w: &w);\n",
     )]);
     assert_eq!(calls(&alone, "empty_prefix_wrong"), 0);
     assert!(calls(&alone, "empty_prefix") > 0);

@@ -338,13 +338,14 @@ fn ancestor_scalar_wrong() -> wrong: Bool pure {
   return bor(first, second);
 }
 
-fn prefix_row(w: &Slots<u64, 64>, n: u64) -> result: unit writes(w[0_u64..n]) contract {
+fn prefix_row(w: &Slots<u64, 64>, lo: u64, n: u64) -> result: unit writes(w[lo..n]) contract {
+  requires lo <= n;
   requires n <= w^.len;
 } {
   for (j in 0_u64..200000_u64) {
-    if 0_u64 < n {
+    if lo < n {
       let x = j *wrap 11400714819323198485_u64;
-      set w^[0_u64] = w^[0_u64] +wrap x;
+      set w^[lo] = w^[lo] +wrap x;
     }
   }
   return unit;
@@ -356,10 +357,10 @@ fn empty_prefix(w: &Slots<u64, 64>) -> result: unit writes(w) {
     if i == 8_u64 {
       if w^.len < w^.cap {
         place_back(window: w, value: 0_u64);
-        prefix_row(w: w, n: 1_u64);
+        prefix_row(w: w, lo: 0_u64, n: 1_u64);
       }
     }
-    prefix_row(w: w, n: 0_u64);
+    prefix_row(w: w, lo: 0_u64, n: 0_u64);
   }
   return unit;
 }
@@ -373,18 +374,18 @@ fn empty_prefix_certified(w: &Slots<u64, 64>) -> result: unit writes(w) {
     if i == 8_u64 {
       if w^.len < w^.cap {
         place_back(window: w, value: 0_u64);
-        prefix_row(w: w, n: 1_u64);
+        prefix_row(w: w, lo: 0_u64, n: 1_u64);
       }
     }
-    prefix_row(w: w, n: 0_u64);
+    prefix_row(w: w, lo: 0_u64, n: 0_u64);
   }
   return unit;
 }
 
-fn prefix_wrong(w: &Slots<u64, 64>, times: u64) -> wrong: Bool reads(w) {
+fn prefix_wrong(w: &Slots<u64, 64>, count: u64) -> wrong: Bool reads(w) {
   if 0_u64 < w^.len {
-    let first = w^.len != times;
-    let sum = times *wrap 11050005041069808864_u64;
+    let first = w^.len != count;
+    let sum = count *wrap 11050005041069808864_u64;
     let second = w^[0_u64] != sum;
     return bor(first, second);
   }
@@ -394,9 +395,9 @@ fn prefix_wrong(w: &Slots<u64, 64>, times: u64) -> wrong: Bool reads(w) {
 fn empty_prefix_wrong() -> wrong: Bool pure {
   let w = slots_new::<u64, 64>();
   empty_prefix(w: &w);
-  let first = prefix_wrong(w: &w, times: 1_u64);
+  let first = prefix_wrong(w: &w, count: 1_u64);
   empty_prefix_certified(w: &w);
-  let second = prefix_wrong(w: &w, times: 2_u64);
+  let second = prefix_wrong(w: &w, count: 2_u64);
   return bor(first, second);
 }
 

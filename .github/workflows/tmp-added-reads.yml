@@ -42,6 +42,7 @@ jobs:
         if: success() || failure()
         run: |
           git checkout -q HEAD -- compiler/src/backend/tests compiler/src/backend/tests.rs compiler/src/lowering/rewrite/tests compiler/src/lowering/rewrite/tests.rs compiler/src/driver/tests
+          [ ${{ matrix.side }} = after ] || sed -i 's/function.sequential_calls.len()/0/' compiler/src/lowering/rewrite/tests/added_reads.rs
           perl .github/run-check.pl probe/test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib -- added_reads lowering::rewrite permission receipts indexed
       - name: Program test
         if: success() || failure()

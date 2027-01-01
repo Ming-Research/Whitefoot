@@ -123,16 +123,6 @@ fn buffer_outer() -> sum: u64 pure {
   return b.inner[1_u64];
 }
 
-fn gated_fill(t: &Slots<Rec, 4>) -> result: unit writes(t) contract {
-  requires t^.len == 4_u64;
-} {
-  for (i in 0_u64..4096_u64) {
-    let k = i % 4_u64;
-    add_gated(t: t, k: k);
-  }
-  return unit;
-}
-
 fn gated_wrong() -> wrong: Bool pure {
   let t = slots_new::<Rec, 4>();
   for (
@@ -148,7 +138,10 @@ fn gated_wrong() -> wrong: Bool pure {
     let made = Rec(flags: 0_u64, gate: move gate);
     place_back(window: &t, value: move made);
   }
-  gated_fill(t: &t);
+  for (i in 0_u64..4096_u64) {
+    let k = i % 4_u64;
+    add_gated(t: &t, k: k);
+  }
   let first = t[1_u64].flags != 1024_u64;
   let second = t[2_u64].flags != 2048_u64;
   return bor(first, second);
@@ -182,7 +175,7 @@ fn a_leaf_s_copy_holds_every_length_its_body_reads() {
         &[
             "inline_outer",
             "buffer_outer",
-            "gated_fill",
+            "gated_wrong",
             "inline_row",
             "buffer_row",
         ],
