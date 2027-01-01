@@ -218,12 +218,11 @@ structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T Sou
   rows : RowsStayLocalIn c env (ms p)
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m
-  redirects : RedirectInputs c env J view
+  redirects : RedirectRows c env J view
   grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g
   spared : WritesSpareWords c env view
   joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes view (ms j) g) k.index
-  borrowed : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p
 
 omit [TypeSys T] [ContractReads K] in
 theorem MemberInputs.unchanged (I : MemberInputs c env r J view ms p)

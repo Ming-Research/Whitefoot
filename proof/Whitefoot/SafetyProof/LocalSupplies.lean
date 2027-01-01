@@ -387,7 +387,8 @@ theorem supplies (agree : HandleTypeAgreement R.tc table number valid decision)
       EntryKeeps R.code u st.id r := by
     intro u v st f r reach step k rows mem top near names x h arg is p at_ o root
     have state : Ordinary.State u u := Ordinary.stateAlong
-      (Ordinary.advancesLocal (c := R.code) (siteCode_startArgsAreValues R.code.code) rows (running_of_stepAt step)) ⟨reach, .refl _⟩
+      (Ordinary.advancesLocal (c := R.code) (siteCode_startArgsAreValues R.code.code) rows (running_of_stepAt step))
+      ⟨reach, .refl _⟩
     obtain ⟨sizes, run⟩ := k.run
     exact paths.entryKeeps reach run body k.resources.stored (same_of_near state mem top near is) names x h arg is p
       at_ o root

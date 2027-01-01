@@ -106,7 +106,7 @@ theorem MemberEndpoint.frozen_source {kept : Machine SourcePt → StrandId → O
     exact ⟨reach, _, step, run.reaches lt (Nat.le_refl _)⟩
   have from_ := here.src
   rw [kind] at from_ uses
-  have quiet := end_.no_guard run L jt le (show y <+: w by rw [show w = s from same]; exact ys) z
+  have quiet := end_.rows.no_guard run L jt le (show y <+: w by rw [show w = s from same]; exact ys) z
   cases from_ with
   | idle h => rw [h o] at uses; cases uses
   | made | release | emptied => cases read
@@ -126,6 +126,7 @@ theorem MemberEndpoint.frozen_source {kept : Machine SourcePt → StrandId → O
       exact HandleOrder.links_of sources q i (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h)
 
 theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
+    (routes : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p)) (reads : HolderReads prog c env r view ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
@@ -136,14 +137,14 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   by_cases mine : OwnRoot y a.place.root
   · exact .inl mine
-  have busy := (end_.actor_active R.run L jt lt ys made).2
-  obtain ⟨D, reading, borrowed⟩ := I.borrowed
+  have busy := (end_.rows.actor_active R.run L jt lt ys made).2
+  obtain ⟨D, reading, borrowed⟩ := routes
   obtain ⟨z, f, source, look, sel, prior, links, live⟩ := end_.frozen_source R.run borrowed L jt lt ys made root read
   refine .inr ⟨?_, by rw [root]; exact read⟩
   intro v l mem origin site own
   have ne : v ≠ y := by rintro rfl; exact mine own
   have V := L.group R.run mem origin site
-  have holders := I.sibling_holders R cut end_ reads lt history L V jt free busy
+  have holders := I.sibling_holders routes R cut end_ reads lt history L V jt free busy
   rw [root] at own
   have more := members_of_reaches (R.run.started L.begins.lt) (R.run.reaches jt (Nat.le_of_lt lt))
   have out : ¬ v <+: s := by
@@ -173,6 +174,7 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
 local facts as writes. Neither branch asks for an earlier read in the
 induction hypothesis. -/
 theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
+    (routes : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
@@ -201,9 +203,10 @@ theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
       cases mode
     · rw [root] at mode
       cases mode
-    · exact I.frozen_listed R cut end_ reads L jt lt ys made free history root read
+    · exact I.frozen_listed routes R cut end_ reads L jt lt ys made free history root read
 
 theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
+    (routes : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p)
     (facts : LaunchFactsHold c env J view) (own7 : SeparatesAsOwn7 c.code J view)
     (M : MixedInputs prog c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
@@ -213,7 +216,9 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) (returns : CallReturnsInside prog c env r ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps cut end_ (M.run.launchFacts I.redirects.cells facts) own7) copies other inputs returns) other
+  I.induct R cut copies
+    (I.callStep routes R cut end_ tails
+      (M.keeps cut end_.rows (M.run.launchFacts I.redirects.cells facts) own7) copies other inputs returns) other
 
 /-- Check an indexed write or consumption at its common launch with
 a sibling. The sibling listing may be prospective. The writer's
@@ -285,10 +290,9 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
   intro ms p run end_ facts before last cut
   have L := localFacts ms p run end_ before last cut
   have I : MemberInputs c env r J view ms p :=
-    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.joint,
-      .of_layered facts.2.2.2 run⟩
-  have joint := I.result launchFacts own7 L.mixed L.row cut end_ facts.2.2.1
-    (I.copy_step L.row end_ L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
+    ⟨values, facts.1, L.states, facts.2.1, D.rows, grounds, spared, L.joint⟩
+  have joint := I.result (.of_layered facts.2.2.2 run) launchFacts own7 L.mixed L.row cut end_ facts.2.2.1
+    (I.copy_step L.row end_.rows L.reserved L.callCopies L.otherCopies) L.other L.calls L.returns
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 

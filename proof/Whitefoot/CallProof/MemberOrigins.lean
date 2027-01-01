@@ -27,7 +27,7 @@ omit [TypeSys T] [ContractReads K] in
 /-- The prefix relation alone would allow a started context. Each strand
 below this launch is a member, so the chain reaches the initial activation
 even for a pending step that has already removed its frame. -/
-theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.actor_active (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
     BegunFrom c env ms p (y, 0) x ∧
@@ -37,7 +37,7 @@ theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
   have reach := run.started le
   have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches early le
   obtain ⟨sites, names, permitted⟩ := end_
-  have kept := LaunchAccesses.keptThrough sites permitted names occurs starts path
+  have kept := LaunchAccesses.keptThroughRows sites permitted names occurs starts path
     (run.reaches le (Nat.le_refl _))
   have present := (StrandTrace.growth (run.started L.begins.lt) (run.reaches early le)).present y L.child
   obtain ⟨actor, look, act⟩ := made.actor
@@ -57,7 +57,7 @@ theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
   exact h.mono le
 
 omit [TypeSys T] [ContractReads K] in
-theorem MemberEndpoint.actor (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberRows.actor (end_ : MemberRows c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
     BegunFrom c env ms p (y, 0) x :=

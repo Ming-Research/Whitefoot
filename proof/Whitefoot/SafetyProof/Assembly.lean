@@ -102,7 +102,7 @@ structure Static : Prop where
   places : RowsNameTheirPlaces (P := SourcePt) i.code i.env
   tellsWaits : ViewsTellWaits (R.code i.src) (R.views i.src)
   callsWait : CallsDeclareWaits (R.code i.src).base.params (R.code i.src).base.source = true
-  words : WordCallsAreTold i.code i.env (R.judges i.src) (R.views i.src)
+  creations : WordOrigins.WordInputs i.code i.env (R.judges i.src) (R.views i.src) (R.cells i.src)
   permitted : SitesPermitted (R.code i.src)
   sites : SitesFormed (R.code i.src)
   variables : CallProof.PermittedHandBack.ReferenceTypes (R.code i.src).base.params (R.code i.src).base.source
@@ -123,10 +123,12 @@ theorem Static.siteInputs (s : i.Static d)
     (texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source) :
     SiteInputs i.code i.env (R.judges i.src) (i.view d) := by
   obtain ⟨_, _, typed, _⟩ := i.base.entry.2.typed
-  have waits := WaitsAreInTheView.of_parts i.code i.env (R.judges i.src) (R.views i.src)
-    (siteCode_membersWaitAsTold (c := i.code) (ty := R.typing i.src)
-      ⟨i.accepts.contexts, s.sites, texts, s.permitted.membersStayInRegion, s.callsWait⟩ s.tellsWaits) s.words
-  exact ⟨permittedLaunches_started i.base.choice, s.sites, s.membersAt, s.launchCells, waits,
+  have rows := siteCode_membersWaitAsTold (c := i.code) (env := i.env) (ty := R.typing i.src)
+    ⟨i.accepts.contexts, s.sites, texts, s.permitted.membersStayInRegion, s.callsWait⟩ s.tellsWaits
+  exact ⟨permittedLaunches_started i.base.choice, s.sites, s.membersAt, s.launchCells,
+    fun u m src reach free step counted =>
+      ⟨rows u m src reach free step, s.creations.atEdge reach free step (s.places u m src reach free step)
+        (fun a b t on => counted a b t on.before on.step on.after) (rows u m src reach free step)⟩,
     s.places, s.names, typed.callerPlain⟩
 
 /-- The same premise at one turn of an execution, on the realization that
@@ -347,7 +349,9 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
       s.grounds.own facts s.grounds.apart s.grounds.words
     have fits := siteCode_launchesFit (c := i.code) s.sites s.membersAt
       (launchDenotes (i.view d)) s.launchCells positions
-    exact ⟨fits, sites.waits, siteCode_copiesUnnamed (c := i.code) s.names sites.plain s.places,
+    have waits : WaitsAreInTheView i.code i.env (R.judges i.src) (R.views i.src) :=
+      fun u m src reach free step => sites.waits u m src reach free step fun a _ _ before _ _ => (all a before).count
+    exact ⟨fits, waits, siteCode_copiesUnnamed (c := i.code) s.names sites.plain s.places,
       sites.choice, b.cells⟩
   have unmapped (never : LaunchesNone i.code i.env) (m : Event)
       (reach : Reaches i.code i.env (Machine.start i.code) m) :
@@ -481,7 +485,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         exact b.layered m n src reach free step none D read
       tellsWaits := s.tellsWaits
       callsWait := s.callsWait
-      words := s.words
+      creations := s.creations
       counted := fun _ _ _ _ _ _ u through => (all u through.1).count
       permitted := s.permitted
       sites := s.sites

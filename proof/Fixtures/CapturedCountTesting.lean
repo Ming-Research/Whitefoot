@@ -2,6 +2,7 @@ import Fixtures.ChapterSetting
 import Fixtures.Calls
 import Fixtures.StateJudgmentsTesting
 import Whitefoot.TypeProof.ActualCells
+import Whitefoot.ViewsAgree
 
 /-!
 # Contracts that read the length of a range, judged from the specification
@@ -9,7 +10,7 @@ import Whitefoot.TypeProof.ActualCells
 REF-4 fixes the length of a range where its reference is formed, MSR-3 has a
 postcondition read a parameter at its value at entry, and REL-4 owes each read
 of a later range's endpoint under the ranges before it. The programs vary what
-`CapturedReturn.lean` and `ScopedCountExit.lean` hold fixed: the endpoint the
+`CapturedReturn.lean` and `RangePrefixes.lean` hold fixed: the endpoint the
 length is in, the version it is read at, a second range, a route, a parameter
 the body binds again, a false claim and an earlier endpoint with no value.
 Nothing here names a definition that reads a captured length, so the file also
@@ -152,6 +153,15 @@ private def state : OverlapAt Ty :=
 private def compares (ty : Ty) (s : Stated) (owner : String := "x") : Bool :=
   (eff5Check state (callee ty s) { callee := "f", args := [.ref [loc "x"], .ref [loc owner]] }).isNone
 
+private def cutCompares (ty : Ty) (s : Stated) (owner : String := "x") : Bool :=
+  cutCallOk (callee ty s) state [] { callee := "f", args := [.ref [loc "x"], .ref [loc owner]] }
+
+/-- `forall c(i in 0..1, j in i..r^[at]): i <= j`. -/
+private def toElement (at_ : String) : Stated :=
+  .range { name := "c", guards := [], concl := [.cmp .le (.name "i") (.name "j")]
+           binders := [{ var := "i", lo := .lit 64 false 0, hi := .lit 64 false 1 },
+                       { var := "j", lo := .name "i", hi := .index (.deref (.name "r")) (.name at_) }] }
+
 private def inOrder : Rel := .cmp .le (.name "i") (.name "j")
 private def small (i : String) : Rel := .cmp .le (.index (.deref (.name "r")) (.name i)) (.lit 8 false 9)
 private def entries : Ty := .named (.prelude "Entries") [Ty.u8] [] []
@@ -162,6 +172,13 @@ private def entries : Ty := .named (.prelude "Entries") [Ty.u8] [] []
 #guard [false, true].all fun paged => !compares (.run paged Ty.u8) (clause [small "i"] inOrder)
 #guard [false, true].all fun paged => !compares (.run paged Ty.u8) (clause [] (small "j"))
 #guard [false, true].all fun paged => compares (.run paged Ty.u8) (clause [] (small "j")) "y"
+-- So is an element that ends the later range, in both views of the call: the
+-- write ends it before the contract reads it at the exit.
+#guard [false, true].all fun paged => !compares (.run paged Ty.u8) (toElement "i")
+#guard [false, true].all fun paged => compares (.run paged Ty.u8) (toElement "i") "y"
+#guard [false, true].all fun paged => cutCompares (.run paged Ty.u8) (clause [] inOrder)
+#guard [false, true].all fun paged => !cutCompares (.run paged Ty.u8) (toElement "i")
+#guard [false, true].all fun paged => cutCompares (.run paged Ty.u8) (toElement "i") "y"
 -- The length of entries a key set selects is read in either range.
 #guard !compares entries (clause [] inOrder)
 #guard compares entries (clause [] inOrder) "y"

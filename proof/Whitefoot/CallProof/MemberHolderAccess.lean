@@ -130,6 +130,7 @@ def HolderReads (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realiz
       LayerStepAt false prog c env r view ms p u m s x a
 
 theorem MemberInputs.sibling_holders (I : MemberInputs c env r J view ms p)
+    (routes : RoutesOnPath c env view.views (physical c view.views (launchDenotes view)) ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (reads : HolderReads prog c env r view ms p)
@@ -145,7 +146,7 @@ theorem MemberInputs.sibling_holders (I : MemberInputs c env r J view ms p)
   have past (m : Nat) : EarlierWrites prog c r env ms p u m (Layers c env view ms p) := by
     intro i h pre
     exact history i h (.inl (by unfold Precedes at pre; omega))
-  obtain ⟨D, reading, borrowed⟩ := I.borrowed
+  obtain ⟨D, reading, borrowed⟩ := routes
   rcases gain.source ju I.counted run up step I.rows borrowed (past 0) V free holders live own with
     inside | ⟨e, mem, w, kind, result | ⟨q, name, root, stored⟩⟩ |
     ⟨e, mem, a, kind, use, plain, q, over, stored⟩ | ⟨⟨i, route, below⟩, acts, x, here⟩
