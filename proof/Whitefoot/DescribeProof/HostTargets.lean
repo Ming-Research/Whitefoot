@@ -6,6 +6,8 @@ public import Whitefoot.DescribeProof.PassedStore
 public import Whitefoot.DescribeProof.PassedHost
 public import Whitefoot.DescribeProof.PassedCapture
 public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
+public import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+public import Whitefoot.DescribeProof.WaysKept.Returns
 public import Whitefoot.DescribeProof.HostParts
 public import Whitefoot.DescribeProof.HostOrder
 public import Whitefoot.DescribeProof.CallWriteApart
@@ -385,6 +387,110 @@ theorem typed_after_host_reads {R : Reader} {w : Witness R} {permits : HostPermi
     obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
     exact FollowsProof.physical_held physical
 
+/-- A call placed by the executed row and a call read at the head
+of its statement are the same expression, also after a part move
+or at a single stage of a result list. -/
+private theorem placed_first {R : Reader} {src : SourceProgram} (reads : R.Reads src)
+    {f : SourceFn} (hf : f ∈ (R.source src).fns) {pt : SourcePt} (named : pt.fn = f.name)
+    {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0)
+    {x : Tree} (placed : EntryCalls.Placed (R.params src) (R.source src) f pt s0 x)
+    {stmt e : Tree} {scope : List (String × String)} {fuel : Nat}
+    (read : statementRead (R.params src) (R.source src) f pt = some (stmt, scope, fuel))
+    (first : (rowExprs stmt).head? = some e) {ck : List Tree} (kids : e.kids = [.node "call" ck]) :
+    e = x := by
+  unfold statementRead at read
+  obtain ⟨pi, info, read⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨st, sc⟩ : pi.stmt = s0.stmt ∧ pi.scope = scopeAt f pt.pos := by
+    unfold posInfo at info
+    rw [stands] at info
+    obtain rfl := Option.some.inj info
+    exact ⟨rfl, rfl⟩
+  dsimp only at read
+  rw [st, named, sc] at read
+  rcases placed with ⟨s, rowed, call⟩ | ⟨es, i, second, stage, listed⟩
+  · have stage : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase = none := by
+      cases eq : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase with
+      | none => rfl
+      | some triple =>
+        obtain ⟨es, i, second⟩ := triple
+        exact (EntryCalls.stage_sole (CallEdges.rewritten_of_row rowed) call eq).elim
+    rw [stage] at read
+    obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain rfl : s0.stmt = stmt0 := Option.some.inj staged
+    have same : s = stmt := by
+      rcases rowed with ⟨_, moved, rfl⟩ | ⟨_, _, moved, rfl⟩ <;>
+        simp only [moved, Option.pure_def,
+          Option.some.injEq, Prod.mk.injEq] at read <;> exact read.1
+    subst stmt
+    exact HeldReferences.row_first (EntryCalls.rowed_side (RootTypes.stmt_derived reads hf stands) rowed)
+      call first kids
+  · rw [stage] at read
+    obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
+    have staged : (es[i]?.map fun e => Tree.node "return_stmt" [e]) = some stmt0 := staged
+    obtain ⟨e0, there, rfl⟩ := Option.map_eq_some_iff.1 staged
+    have expr0 : e0.prod = "expr" := by
+      obtain ⟨_, rfl, _⟩ := EntryCalls.stage_facts stage
+      exact eq_of_beq (List.mem_filter.1 (List.mem_of_getElem? there)).2
+    cases moved : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e0]) with
+    | none =>
+      rw [moved] at read
+      have read : some (Tree.node "return_stmt" [e0], scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
+      cases read
+      have same : e0 = e := (by simpa [rowExprs, Tree.prod, Tree.kids, expr0] using first : _ ∧ e0 = e).2
+      rw [← same]
+      simpa [listedExpr, there, moved] using listed
+    | some m =>
+      rw [moved] at read
+      have read : some (m.stmt, m.names pt.pos ++ scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
+      cases read
+      cases rows : rowExprs m.stmt with
+      | nil => rw [rows] at first; cases first
+      | cons y ys =>
+        rw [rows] at first
+        obtain rfl := Option.some.inj first
+        cases second <;> simp [listedExpr, there, moved, rows, List.headD] at listed
+        exact listed
+
+/-- The host control fixes the kind of return. An in-place operation
+would have to resolve the same call token to an operation. -/
+theorem host_outcome_of_ended {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {act : ActId} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st)
+    {ending : List (RootEntry (R.setting src).toRelSetting)} {atEnd : Machine SourcePt}
+    (ended : CallEnds R src (m :: prior) s made earlier g store events ending atEnd
+      (.host fn args waits dest writes next)) :
+    ∃ result values, HostGives R src made g strand store fn args writes ending result values ∧
+      HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
+        result values atEnd := by
+  cases ended with
+  | host _ _ _ _ _ _ other result values found gives wrote =>
+    obtain rfl := Option.some.inj (row.running.symm.trans found)
+    exact ⟨result, values, gives, wrote⟩
+  | inPlace _ _ _ _ _ _ _ _ here _ _ _ =>
+    obtain ⟨f, stmt, scope, fuel, e, ck, found, read, first, kids, resolved⟩ :=
+      WaysKept.inPlace_operation here
+    have reach := newest_reached (soFar_before so row.before).execution
+    have plain := Others.ready_plain (h.runsAt free reach) row.ready
+    have ran := EntryRows.source_begins (R := R) (src := src) (ph := 0) plain (by exact fun no => no) row.row
+    obtain ⟨f', hf, named, s0, stands, fired⟩ := EntryCalls.row_fired h.accepts h.reads plain state ran
+    obtain ⟨x, host, placed⟩ := fired
+    rw [named, Formed.found_fn h.reads hf] at found
+    obtain rfl := Option.some.inj found
+    obtain rfl := placed_first h.reads hf named stands placed read first kids
+    obtain ⟨cs, _, _, _, _, shape, _, external, _⟩ := host
+    have eq : ck = cs := by simpa using kids.symm.trans shape
+    subst cs
+    rw [resolved] at external
+    cases external
+
 /-- The host may justify its answer with a different parameter list.
 Both lists give the same ordered, typed targets at the executed row.
 Only the actual arguments supply the caller's reference paths. -/
@@ -412,14 +518,11 @@ theorem typed_after_host_outcome {R : Reader} {w : Witness R} {permits : HostPer
     (captures : EntryArguments.Captures sig a1.store params)
     (given : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
       (.host fn args waits dest writes next) a1 out)
-    {a2 : ArrivalAt (R.setting src)} {atEnd : Machine SourcePt} {values : List Held}
+    {a2 : ArrivalAt (R.setting src)} {atEnd : Machine SourcePt}
     (callee : info.callee = sig.fn)
-    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {result : Held}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
     (declared : R.declaration src fn = some (sig, ty, written))
     {ending : List (RootEntry (R.setting src).toRelSetting)}
-    (gives : HostGives R src made g strand store fn args writes ending result values)
-    (wrote : HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next
-      result values atEnd)
     (order : (callPlaces (R.setting src) (st.applyAll pre) info v a1.store).map Prod.snd = writes) :
     let S := st.applyAll pre
     let ws := callPlaces (R.setting src) S info v a1.store
@@ -433,6 +536,7 @@ theorem typed_after_host_outcome {R : Reader} {w : Witness R} {permits : HostPer
     obtain ⟨live, _, found, _, idle, mode, rest⟩ := row.ready
     obtain rfl := Option.some.inj (row.running.symm.trans found)
     exact ⟨reaches_started.mp reached, live, row.running, idle, mode, rest⟩
+  obtain ⟨_, _, gives, wrote⟩ := host_outcome_of_ended h free so row at_.state taken.ended
   obtain ⟨_, _, _, other, dec, witness, fit, _⟩ := gives
   cases declared.symm.trans dec
   have agreed := h.hostArguments made s strand g store events fn args waits dest writes next
