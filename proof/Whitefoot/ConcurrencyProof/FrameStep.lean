@@ -1583,6 +1583,45 @@ inductive After (s : StrandId) (a : Machine P) : Machine P → Prop where
       g.canRetire m s = true → g.frames.map Frame.origin = x.frames.tail.map Frame.origin →
       After s a ((g.retire m).setStrand st)
 
+/-- Retirement changes the counters but does not install storage.
+Every new activation was fresh at the beginning of this step. -/
+theorem After.numbered (h : After s a m) (act : ActId) (mem : act ∈ m.store.acts) :
+    act ∈ a.store.acts ∨ ¬ Allocated a act := by
+  cases h with
+  | ordinary rel => exact rel.numbered act mem
+  | retry rel _ _ _ _ _ _ _ _ _ => exact rel.numbered act mem
+
+theorem Rel.allocated (h : Rel s a m) {act : ActId} (old : Allocated a act) :
+    Allocated m act :=
+  ⟨Nat.lt_of_lt_of_le old.1 (h.grow _).1, reservedGrow old.2 fun y => (h.grow y).2⟩
+
+/-- If numbering is lost, identify the retry that released the number.
+This includes the bases of retired child origins. -/
+theorem After.allocation (h : After s a m) {act : ActId} (old : Allocated a act) :
+    Allocated m act ∨ ∃ x g u, a.strand? s = some x ∧ x.attempt = some g ∧
+      Rel s a u ∧ g.canRetire u s = true ∧ g.localAct act = true ∧ act ∉ m.store.acts := by
+  cases h with
+  | ordinary rel => exact .inl (rel.allocated old)
+  | @retry u x st g rel found attempt _ _ _ _ _ ready _ =>
+    cases hit : g.localAct act with
+    | false => exact .inl (allocated_retire (rel.allocated old) hit)
+    | true =>
+      refine .inr ⟨x, g, u, found, attempt, rel, ready, hit, ?_⟩
+      intro mem
+      have bad : u.store.acts.any g.localAct = true := List.any_eq_true.mpr ⟨act, mem, hit⟩
+      simp [GuardAttempt.canRetire, bad] at ready
+
+theorem After.ownBase (h : After s a m) (old : Allocated a (s, 0)) :
+    Allocated m (s, 0) := by
+  rcases h.allocation old with kept | ⟨_, g, _, _, _, _, ready, hit, _⟩
+  · exact kept
+  · simp only [GuardAttempt.canRetire, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ready
+    have pos : 0 < g.base.acts := ready.1.1.1.1.2
+    have outside : g.child s = false := ready.1.1.1.2
+    simp only [GuardAttempt.localAct, outside, Bool.false_or, Bool.and_eq_true,
+      decide_eq_true_eq] at hit
+    exact (Nat.not_le_of_lt pos hit.2).elim
+
 theorem After.committed (h : After s a m) (es : List Effect) : After s a (commit m es) := by
   cases h with
   | ordinary rel => exact .ordinary (rel.congr rfl rfl rfl rfl rfl rfl rfl rfl)
