@@ -2957,6 +2957,7 @@ public import Whitefoot.DescribeProof.WaysKept.Slots
 public import Whitefoot.DescribeProof.WaysKept.Walks
 public import Whitefoot.DescribeProof.Returns.AfterReads
 public import Whitefoot.DescribeProof.Returns.Lookup
+public import Whitefoot.DescribeProof.Returns.CallLookups
 public import Whitefoot.DescribeProof.Returns.ValueCalls
 public import Whitefoot.DescribeProof.Returns.Binding
 public import Whitefoot.DescribeProof.Returns.BindingCuts
