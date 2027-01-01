@@ -22,7 +22,7 @@ operands are read. Only a new activation starts from arguments. -/
 inductive OriginStep (own : Realized C P Ty) (m n : Machine P) (src : StepSource)
     (act : ActId) (old next : Valuation) (prior : Holder Ty → Loc Ty → Prop) :
     (Holder Ty → Loc Ty → Prop) → Prop where
-  | kept : OriginStep own m n src act old next prior prior
+  | kept (value : Resumes own n act old next) (idle : Idle m n src act) : OriginStep own m n src act old next prior prior
   | entry {s : StrandId} {st : Strand P} {f : Frame P} {fn : Nat} {body : Body Ty}
       (fresh : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act ≠ act)
       (found : n.strand? s = some st) (top : st.frames.head? = some f) (same : f.act = act)
@@ -32,7 +32,8 @@ inductive OriginStep (own : Realized C P Ty) (m n : Machine P) (src : StepSource
       (program : d.R.toRealized = { own with val := d.R.val })
       (source : d.m = m) (turn : src = .strand d.strand) (step : d.R.Goes d.m (.strand d.strand) n)
       (same : d.f.act = act) (read : d.R.val d.m d.f = old)
-      (goes : k ∈ d.node.succ ∨ d.node.back = some k) :
+      (goes : k ∈ d.node.succ ∨ d.node.back = some k)
+      {p : P} (point : d.R.nodeOf p = some (d.fn, k)) (leaves : GoesOn d.ctl p) (renews : Renews d.b k old next) :
       OriginStep own m n src act old next prior (Arrived d k G prior next)
 
 /-- The account and the incoming history use the very same assignment. -/
@@ -43,6 +44,7 @@ structure Landing (own : Realized C P Ty) (m n : Machine P) (src : StepSource)
   update : Advances own m n act old next
   waiting : act ∈ waitingActs m → act ∈ waitingActs n → next = old
   history : OriginStep own m n src act old next prior origin
+  draws : CaptureFresh.Draws rs old next
 
 /-- Extract the source of a row renewal from the same completed
 row used for the caller's account. -/
@@ -54,19 +56,19 @@ theorem Landing.continued (d : RowDone C P Ty) {n : Machine P} {rest : List (Fra
     (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
     (step : d.R.Goes d.m (.strand d.strand) n)
     (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some dest)
-    (move : Continued d n dest p rest) (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (move : Continued d n dest p rest) (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p) (leaves : GoesOn d.ctl p)
     (shape : CaptureFresh.sourceShape d.b = true)
     (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ i z, (i, z) ∈ rs → CaptureFresh.freshAt d.b k i = true)
     (same : ∀ i z w, (i, z) ∈ rs → (i, w) ∈ rs → z = w) :
     ∃ v origin, Landing d.R.toRealized d.m n (.strand d.strand) d.f.act (d.R.val d.m d.f)
       prior rs v origin := by
-  obtain ⟨k, G, next, point, landed, update, waiting⟩ :=
+  obtain ⟨k, G, next, point, landed, update, waiting, renews⟩ :=
     Account.continue_row d account free before after step stack found move goes shape fresh same
   obtain ⟨j, pos, edge⟩ := goes
   have equal := (Prod.mk.inj (Option.some.inj (point.symm.trans pos))).2
   subst j
   exact ⟨next, Arrived d k G prior next, landed, update, waiting,
-    .edge d k G rfl rfl rfl step rfl rfl (RowControl.edge_cases edge)⟩
+    .edge d k G rfl rfl rfl step rfl rfl (RowControl.edge_cases edge) pos leaves ⟨rs, renews⟩, renews.draws⟩
 
 section Frames
 
@@ -84,7 +86,7 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
     (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
     (step : d.R.Goes d.m (.strand d.strand) n)
     (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some dest)
-    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p) (leaves : GoesOn d.ctl p)
     (shape : CaptureFresh.sourceShape d.b = true)
     (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ i z, (i, z) ∈ future d.f.act →
       CaptureFresh.freshAt d.b k i = true)
@@ -102,7 +104,7 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
     exact accounts _
   have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
   have current := Landing.continued d (previous d.f top) free before after step stack found move
-    goes shape fresh (same d.f.act)
+    goes leaves shape fresh (same d.f.act)
   rw [values d.f top] at current
   have older (g) (mem : g ∈ rest) :=
     Account.suspended d (previous g (by rw [stack]; exact List.mem_cons_of_mem _ mem))
@@ -113,7 +115,8 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
     have both := older g mem
     rw [values g (by rw [stack]; exact List.mem_cons_of_mem _ mem)] at both
     rw [silent _ wait]
-    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨_, _, both.1, both.2, fun _ _ => rfl,
+      .kept (.inl rfl) (.below (R := d.R) before d.running.2.2.1 stack mem), .same _ _⟩
   intro g mem
   have id := plain g mem
   cases move with
@@ -129,11 +132,11 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
     rcases mem with head | rfl | tail
     · subst g
       obtain ⟨start, mode, starts⟩ := calls _ _ _ callee call (by rw [frames]; rfl)
-      obtain ⟨i, c, next, point, body, account, update, wait⟩ :=
+      obtain ⟨i, c, next, point, body, account, update, wait, draws⟩ :=
         callee_account d free before after call stack step found frames act start mode store starts
           (same callee.act) (old callee.act)
       rw [← start] at point
-      refine ⟨next, _, account, update, wait, .entry ?_ found ?_ rfl point body⟩
+      refine ⟨next, _, account, update, wait, .entry ?_ found ?_ rfl point body, draws⟩
       · intro y hy h hh
         rw [act]
         exact Hold.act_ne_called d.reached hy hh _
@@ -175,10 +178,11 @@ theorem return_landings {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := prior.share live s st run.2.2.1 h was
   have account := accounts h.act
   rw [← values h was] at account ⊢
-  obtain ⟨next, kept, update, wait⟩ := Account.after_return (R := R) account free before
+  obtain ⟨next, kept, update, wait, value, draws⟩ := Account.after_return (R := R) account free before
     reach prior run stack res step after found remaining tail point body state (shape fn b body)
     (fresh h mem fn j b point body) (same h.act) (silent h.act)
-  exact ⟨next, kept, update, wait, .kept⟩
+  exact ⟨next, kept, update, wait,
+    .kept value (.below (R := R) before run.2.2.1 stack tail), draws⟩
 
 end Frames
 
@@ -193,7 +197,7 @@ theorem Landing.terminate {m n : Machine P} {act : ActId} {v : Valuation}
     simp only [stepAt, terminateStep] at step
     repeat' split at step
     all_goals first | contradiction | (cases step; exact ⟨rfl, rfl⟩)
-  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept⟩
+  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept (.inl rfl) (fun _ _ _ _ turn => nomatch turn), .same _ _⟩
   · intro s st f found member same fn j c a point body state
     unfold Machine.strand? at found
     rw [kept.1] at found
@@ -208,11 +212,13 @@ theorem Landing.absent {m n : Machine P} {act : ActId} {v : Valuation}
     {prior : Holder Ty → Loc Ty → Prop} {src : StepSource}
     (absent : ∀ st ∈ n.strands, ∀ f ∈ speakers st.frames, f.readAct ≠ act) :
     Landing own m n src act v prior [] v prior := by
-  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept⟩
+  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept (.inl rfl) ?_, .same _ _⟩
   · intro _ st f found mem eq
     exact (absent st (List.mem_of_find?_eq_some found) f mem eq).elim
   · intro _ _ _ _ _ _ _ st f found mem eq
     exact (absent st (List.mem_of_find?_eq_some found) f mem eq).elim
+  · intro _ _ _ _ _ _ _ _ _ _ y found ⟨g, mem, eq⟩
+    exact (absent y (List.mem_of_find?_eq_some found) g mem eq).elim
 
 structure TrackedPrefix (own : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
     (b : Body Ty) (reads : Nat → ActId → List (Nat × Nat)) (k : Nat)
@@ -284,7 +290,7 @@ theorem tracked_prefix {R : SeqRun C P Ty} {n : Nat}
       · intro i hi act
         obtain rfl := Nat.eq_zero_of_le_zero hi
         rw [start]
-        exact (first act).choose_spec
+        exact (first act).choose_spec.1
       · intro i hi
         exact (Nat.not_lt_zero i hi).elim
       · intro i hi

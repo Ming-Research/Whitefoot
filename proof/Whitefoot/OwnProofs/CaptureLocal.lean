@@ -276,7 +276,7 @@ theorem LocalEdit.frames [PointReading P] {y : Strand P}
     (step : d.R.Goes d.m (.strand d.strand) n)
     (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some y)
     (frames : y.frames = { d.f with point := p } :: rest)
-    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p) (leaves : GoesOn d.ctl p)
     (edit : LocalEdit d n.store)
     (other : ∀ o hd k, d.ctl ≠ .atomicBegin o hd k)
     (shape : CaptureFresh.sourceShape d.b = true)
@@ -287,6 +287,6 @@ theorem LocalEdit.frames [PointReading P] {y : Strand P}
     ∀ g ∈ y.frames, ∃ v origin, Landing d.R.toRealized d.m n (.strand d.strand) g.act
       (old g.act) (origins g.act) (future g.act) v origin := by
   exact edited_frames (children := d.f.children) accounts values free before after step stack found
-    frames goes edit.top (edit.lower stack other) edit.ranges shape fresh same silent
+    frames goes leaves edit.top (edit.lower stack other) edit.ranges shape fresh same silent
 
 end Kernel.CaptureArrival

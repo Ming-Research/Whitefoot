@@ -99,12 +99,6 @@ theorem given (formed : info.argumentsFormed st = true) (args : ReturnArgs σ st
 theorem Given.holds {e : RootEntry σ.toRelSetting} {y : String} (h : Given st info v e y) :
     OperandHolds σ st v y e.held := ⟨h.content, e.ty, h.type, h.typed⟩
 
-/-- An arrival is covered with any history: a state's facts read no referent. -/
-theorem covers_history (hw : st.WellFormed = true) (hc : CoversUnder σ st a v) (history : σ.History) :
-    CoversUnder σ st { a with history } v :=
-  ⟨hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h)
-    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) hc.2.2.2.2⟩
-
 /-! ## The view's frame -/
 
 /-- A name a clause may read in a frame: its reads reach what the frame holds. -/
