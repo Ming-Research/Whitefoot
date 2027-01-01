@@ -224,7 +224,7 @@ theorem predecessor_ordinary
         ((stepBy_started (R.started src start received) env n s).trans step) jump
       obtain ⟨type, inside, name⟩ := ordinary_source here h.accepts h.reads h.laws stageAt item form original object
       have filled := (ordinary_row h free reach others here expressions writes jumps stageAt item form undeclared
-        object inside name).2 t evs control ran m1 st1 step found
+        object inside name).2.1 t evs control ran m1 st1 step found
       rw [type] at filled
       exact filled)
 

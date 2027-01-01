@@ -125,7 +125,7 @@ theorem list_sources {s : Tree} {es : List Tree} {i : Nat} {second : Bool}
       have inputs := held_sources reads hf (pt := pt) hs slot
       rw [RootTypes.save_index hs stage] at inputs
       split
-      · exact hValue inputs (leaves_sources (m.savedNames pt.pos (some i)) Prod.snd)
+      · exact hValue inputs .nil
       · split
         · next made => exact edge_sources (move_sources plain made)
         · exact .nil

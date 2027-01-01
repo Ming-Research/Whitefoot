@@ -119,7 +119,7 @@ theorem source (final : Bounded after) (r : Ends tc R) (sound : x.Sound tc prm s
               simp only [moves] at ok ⊢
               exact statement final r sound law ok
             | some m =>
-              simp only [moves] at ok ⊢
+              simp only [moves, caller] at ok ⊢
               by_cases zero : pt.phase = 0
               · simp only [zero,↓reduceIte] at ok ⊢
                 exact hold final r sound law ok
