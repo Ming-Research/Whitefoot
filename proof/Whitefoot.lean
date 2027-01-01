@@ -2282,6 +2282,7 @@ public import Whitefoot.DescribeProof.ClauseReads.EntryFree
 public import Whitefoot.DescribeProof.ClauseReads.AtState
 public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
 public import Whitefoot.DescribeProof.ClauseReads.AtHeader
+public import Whitefoot.DescribeProof.ClauseReads.Visits
 public import Whitefoot.DescribeProof.ClauseReads.Invariants
 public import Whitefoot.DescribeProof.ClauseReads.RootsSites
 public import Whitefoot.DescribeProof.ClauseReads.RootsExit
@@ -3243,6 +3244,7 @@ public import Whitefoot.SafetyProof.MemberProducts
 public import Whitefoot.SafetyProof.MemberStays
 public import Whitefoot.SafetyProof.MemberKept
 public import Whitefoot.SafetyProof.MemberTurns
+public import Whitefoot.SafetyProof.MemberReads
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs

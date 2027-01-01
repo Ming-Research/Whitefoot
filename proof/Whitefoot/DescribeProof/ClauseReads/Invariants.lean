@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Executed
-public import Whitefoot.DescribeProof.ClauseReads.AtHeader
+public import Whitefoot.DescribeProof.ClauseReads.Visits
 public import Whitefoot.DescribeProof.Runs
 public import Whitefoot.DescribeProof.Transfers
 
@@ -314,18 +314,6 @@ theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : Hos
       out taken v hv hc).2.1 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
         known).1
 
-/-- The counter's place holds an owned value where it holds what a live root of
-no reference's type does. -/
-theorem counter_held {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {r k : String} {ty : σ.Ty}
-    (live : RootLive σ st a r false) (hk : st.rootVer r = some k) (ht : st.tyOf k = some ty)
-    (noRef : σ.referent ty = none) {p q : Place} (hq : a.place r = some q)
-    (same : a.store.get? p = a.store.get? q) : ∃ o, a.store.get? p = some (.owned o) := by
-  obtain ⟨q', hd, hq', hg, owned, _⟩ := live
-  have e : q = q' := Option.some.inj (hq.symm.trans hq')
-  subst e
-  obtain ⟨o, ho⟩ := owned k ty hk ht noRef
-  exact ⟨o, by rw [same, hg, ho]⟩
-
 /-! ## The three places -/
 
 /-- What the invariants of a loop read is there on entering it. -/
@@ -352,60 +340,20 @@ theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : H
   have mem := into_mem into fun p acts e => by cases e
   obtain ⟨wf, stand, kept, selecting⟩ :=
     edge_arrival covered h so select (transfer_into mem (Or.inl ⟨hd, rfl⟩)) state way.1 taken
-  obtain ⟨nexts, _, _, formed, known, own, _⟩ :=
+  obtain ⟨nexts, _, _, formed, known, own, keptBy, stay⟩ :=
     header_formed (table_listed R src h.accepts h.reads) (acceptedCodeFormed R src h.accepts h.reads) into state'
   obtain ⟨uses, ends⟩ := live.enters s f ready arrives q p acts hd st a a' inputs out into state taken way
   obtain ⟨binder, _⟩ := joins.enters s f ready arrives q p acts hd st a a' inputs out into state taken way
-  have knownE := known _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have counts := h.reads.counts
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k hk => (h.reads.constants x ty k hk).1
   have site := fun s (hs : s ∈ hd.stated) => header_site mem state' hs
   have passed := judged_formed h.accepts
-  have S := headerReads h.laws (R.derives src) wf formed
-  have A := Arrived.self wf hd
   have usesH : UsesIn (headerValues (R.setting src) (R.derives src) (st.applyAll acts) hd) hd.stated :=
     fun s hs => uses_at h.laws plain passed (Or.inl rfl) (site s hs) s hs
-  have lower : ∀ b, hd.counted = some b → b.lower ∈ hd.endpoints := by
-    intro b hc
-    unfold HeaderInfo.endpoints
-    rw [hc]
-    show b.lower ∈ [b.lower, b.upper]
-    exact List.mem_cons_self
-  have root : ∀ b, hd.counted = some b → ∀ rl ru vl vu tl, CountedOk (st.applyAll acts) nexts hd b rl ru vl vu tl →
-      (hd.counted.bind fun b => (st.applyAll acts).names.lookup b.lower) = some rl := by
-    intro b hc rl ru vl vu tl cok
-    rw [hc]
-    exact cok.nameLower
-  have counter : CounterRoot (st.applyAll acts) a' hd
-      (hd.counted.bind fun b => (st.applyAll acts).names.lookup b.lower) := by
-    intro b hc
-    obtain ⟨tl, _, rl, ru, vl, vu, cok⟩ := S.counter b hc
-    exact ⟨rl, vl, tl, root b hc rl ru vl vu tl cok, cok.verLower, cok.tyLower, counter_plain wf own hc cok,
-      ends b.lower (lower b hc) rl cok.nameLower⟩
-  have usesB := batch_uses h.laws A formed S own usesH
-    (root := hd.counted.bind fun b => (st.applyAll acts).names.lookup b.lower)
-    fun b hc rl ru vl vu tl cok => ⟨rl, vl, root b hc rl ru vl vu tl cok, cok.verLower, cok.tyLower⟩
-  have formal : ∀ r, (hd.counted.bind fun b => (st.applyAll acts).names.lookup b.lower) = some r →
-      (st.applyAll acts).formal? r = none := by
-    intro r hr
-    obtain ⟨b, _, hx⟩ := Option.bind_eq_some_iff.1 hr
-    exact StateProof.formal?_of_name hx
-  have wB := withBinder_wf wf hd formal
-  refine ⟨⟨fun s hs => ⟨_, _, (formed_at passed (site s hs) s hs).1⟩, fun w hw hcw => ?_⟩,
-    fun v hc => names_held wf hc fun x hx r hr => ends x hx r hr,
-    fun v hc => reads_held h.laws counts wB hc stand usesB (batch_live uses usesB counter), fun v hv hc => ?_⟩
-  · obtain ⟨v, hv, hc, keeps, summary, _⟩ := hw
-    refine (sources_at h.laws counts S.wf hcw stand kept usesH (header_ready h.laws A formed S own
-      (selecting v hv hc) knownE uses usesH (fun b hb => ?_) hc hcw keeps summary.1)).1
-    obtain ⟨x, y, hx, hy, same⟩ := binder b hb
-    obtain ⟨tl, _, rl, ru, vl, vu, cok⟩ := S.counter b hb
-    have hy' : a'.place rl = some y := by simpa [cok.nameLower] using hy
-    obtain ⟨o, ho⟩ := counter_held (ends b.lower (lower b hb) rl cok.nameLower) cok.verLower cok.tyLower
-      (counter_plain wf own hb cok) hy' same
-    exact ⟨x, o, hx, ho⟩
-  · exact (sources_at h.laws counts wB (base_covers wf hd hc) stand kept usesB
-      (batch_ready wf formal (selecting v hv hc) knownE uses usesB counter)).1
+  exact visit_entering h.laws counts
+    ⟨wf, formed, known, own, keptBy, stay, fun s hs => ⟨_, _, (formed_at passed (site s hs) s hs).1⟩, usesH⟩
+    stand kept selecting uses ends binder
 
 /-- What the invariants of a loop read is there for a further iteration. -/
 theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
@@ -442,66 +390,16 @@ theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : Host
     live.goesOn s f ready arrives q p e acts eacts hd st est a a' inputs out into next entering state taken way
   obtain ⟨_, _, _, _, binder, _⟩ :=
     joins.goesOn s f ready arrives q p e acts eacts hd st est a a' inputs out into next entering state taken way
-  have knownI := known _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ here))
   have counts := h.reads.counts
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k hk => (h.reads.constants x ty k hk).1
   have site := fun s (hs : s ∈ hd.stated) => header_site mem entering' hs
   have passed := judged_formed h.accepts
-  have S := headerReads h.laws (R.derives src) wfE formed
-  have A := Arrived.next h.laws wfE wf formed here (keptBy _ here) stay
   have usesH : UsesIn (headerValues (R.setting src) (R.derives src) (est.applyAll eacts) hd) hd.stated :=
     fun s hs => uses_at h.laws plain passed (Or.inl rfl) (site s hs) s hs
-  have root : ∀ b, hd.counted = some b → hd.counted.map (·.next) = some b.next := by
-    intro b hc
-    rw [hc]
-    rfl
-  have counter : CounterRoot (st.applyAll acts) a' hd (hd.counted.map (·.next)) := by
-    intro b hc
-    obtain ⟨tl, _, rl, ru, vl, vu, cok⟩ := S.counter b hc
-    obtain ⟨_, k, hk, ht⟩ := cok.next (st.applyAll acts) here
-    exact ⟨b.next, k, tl, root b hc, hk, ht, counter_plain wfE own hc cok, counterLive b hc⟩
-  have usesB := batch_uses h.laws A formed S own usesH (root := hd.counted.map (·.next))
-    fun b hc rl ru vl vu tl cok => by
-      obtain ⟨_, k, hk, ht⟩ := cok.next (st.applyAll acts) here
-      exact ⟨b.next, k, root b hc, hk, ht⟩
-  have formal : ∀ r, hd.counted.map (·.next) = some r → (st.applyAll acts).formal? r = none := by
-    intro r hr
-    obtain ⟨b, hc, hx⟩ := Option.map_eq_some_iff.1 hr
-    obtain ⟨_, _, _, _, _, _, cok⟩ := S.counter b hc
-    rw [← hx]
-    exact (cok.next (st.applyAll acts) here).1
-  have wB := withBinder_wf wf hd formal
-  refine ⟨⟨fun s hs => ⟨_, _, (formed_at passed (site s hs) s hs).1⟩, fun w hw hcw => ?_⟩, fun v hc => ?_,
-    fun v hv hc => ?_⟩
-  · obtain ⟨v, hv, hc, keeps, summary, _⟩ := hw
-    refine (sources_at h.laws counts S.wf hcw stand kept usesH (header_ready h.laws A formed S own
-      (selecting v hv hc) knownI uses usesH (fun b hb => ?_) hc hcw keeps summary.1)).1
-    obtain ⟨x, y, hx, hy, same⟩ := binder b hb
-    obtain ⟨tl, _, rl, ru, vl, vu, cok⟩ := S.counter b hb
-    obtain ⟨_, k, hk, ht⟩ := cok.next (st.applyAll acts) here
-    have hy' : a'.place b.next = some y := by simpa using hy
-    obtain ⟨o, ho⟩ := counter_held (counterLive b hb) hk ht (counter_plain wfE own hb cok) hy' same
-    exact ⟨x, o, hx, ho⟩
-  · have first : frameReads (R.setting src) (pointFrame (R.setting src) (nextBatchState (st.applyAll acts) hd) v a')
-        ((nextBatchState (st.applyAll acts) hd).readsFor hd.stated) = true :=
-      reads_held h.laws counts wB hc stand usesB (batch_live uses usesB counter)
-    have second : frameReads (R.setting src) (pointFrame (R.setting src) (nextBatchState (st.applyAll acts) hd) v a')
-        ((nextBatchState (st.applyAll acts) hd).valueReads hd.endpoints) = true := by
-      refine names_held wB hc fun x hx r hr => ?_
-      rcases binder_cases hd x with hb | ⟨b, hb, e⟩
-      · have hr' := (withBinder_names (st.applyAll acts) (hd.counted.map (·.next)) hb).symm.trans hr
-        exact withBinder_live _ (ends x hx r hr')
-      · subst e
-        have hr' : ((st.applyAll acts).withBinder hd (hd.counted.map (·.next))).names.lookup b.name = some r := hr
-        rw [root b hb, withBinder_name (st.applyAll acts) hb] at hr'
-        rw [← Option.some.inj hr']
-        exact withBinder_live _ (counterLive b hb)
-    unfold frameReads at first second ⊢
-    rw [List.all_append, first, second]
-    rfl
-  · exact (sources_at h.laws counts wB (withBinder_covers wf hc hd formal) stand kept usesB
-      (batch_ready wf formal (selecting v hv hc) knownI uses usesB counter)).1
+  exact visit_again h.laws counts
+    ⟨wfE, formed, known, own, keptBy, stay, fun s hs => ⟨_, _, (formed_at passed (site s hs) s hs).1⟩, usesH⟩
+    here wf stand kept selecting uses ends counterLive binder
 
 /-- What an invariant statement reads is there. -/
 theorem reads_stated (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
