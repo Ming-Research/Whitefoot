@@ -1,6 +1,7 @@
 import Fixtures.EntryReturnInstances
 import Fixtures.SharedOffsets
 import Whitefoot.SiteLaunch
+import Whitefoot.SiteSeparation
 
 /-! # A run up to a launch, of a real program
 
@@ -826,7 +827,7 @@ open Kernel Kernel.SiteSteps
 /-- Get the declaration from the site table, without assuming a particular
 action suffix or a missing version at the header. -/
 example {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
-    (reads : StateReading src prm (siteStateParams src prm) bound) (member : fn ∈ src.fns)
+    (reads : SiteReads src prm bound) (member : fn ∈ src.fns)
     {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
     (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
     (counter : h.counted = some n) :
@@ -835,7 +836,7 @@ example {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : 
   MemberEntry.siteBinds reads member lookup counter
 
 example {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
-    (reads : StateReading src prm (siteStateParams src prm) bound) (member : fn ∈ src.fns)
+    (reads : SiteReads src prm bound) (member : fn ∈ src.fns)
     {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
     (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
     (counter : h.counted = some n) (rules : SiteRules src)
