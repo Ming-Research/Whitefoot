@@ -1127,8 +1127,12 @@ def calls : St := conditionalCalls 2 (ranged 0) true
 `lo <= hi` at the one the call may have written. After two, the derivation would have to try
 which of the two conditions held, and nothing it reads asks for their truth values [DER-1]. -/
 def callOnce : St := conditionalCalls 1 (ranged 0) true
+#guard callOnce.WellFormed && derived callOnce (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard !derived callOnce (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #guard derived callOnce (Elements.every lo 5)
 #guard !derived callOnce (Elements.every lo 4)
+#guard (let st := conditionalCalls 1 (ranged 0) false
+        st.WellFormed && derived st (Elements.every hi 5) && !derived st (Elements.every lo 5))
 #guard derived (ranged 2) (Elements.every hi 5)
 #guard !derived (ranged 2) (Elements.every hi 4)
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
