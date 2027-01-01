@@ -165,12 +165,12 @@ private def cleaned := (advance expiredOuter).get (by decide +kernel)
 the inner value before moving the outer handle to its release slot. -/
 theorem sameTurn :
     Checked (nested inside) inherited innerId ∧
-    start.trace.size = 3 ∧ moved.trace[3]? = some (event param) ∧
-    moved.trace[4]? = some (event { kind := .read, place := inside }) ∧
-    moved.trace[5]? = some (take "k") ∧
+    start.trace.size = 4 ∧ moved.trace[4]? = some (event param) ∧
+    moved.trace[5]? = some (event { kind := .read, place := inside }) ∧
+    moved.trace[6]? = some (take "k") ∧
     start.heldAt zero (.place (callerLink "k").place) = true ∧
     start.takes moved (.strand []) zero (.place (callerLink "k").place) = true ∧
-    HappensBefore moved.trace 4 5 := by
+    HappensBefore moved.trace 5 6 := by
   refine ⟨inheritedBoth, ?_⟩
   unfold HappensBefore
   decide +kernel
@@ -180,12 +180,12 @@ untaken. Only the pending release after the outer lifetime ends takes it. -/
 theorem nestedCleanup :
     start.takes expiredOuter (.strand []) innerId (.place innerLink.place) = false ∧
     expiredOuter.heldAt innerId (.place innerLink.place) = true ∧
-    expiredOuter.trace[9]? = some ⟨[], .endOfLife zero false, [], false⟩ ∧
-    expiredOuter.trace.size = 10 ∧
-    cleaned.trace[10]? = some (event { kind := .consume, place := innerLink.place }) ∧
+    expiredOuter.trace[10]? = some ⟨[], .endOfLife zero false, [], false⟩ ∧
+    expiredOuter.trace.size = 11 ∧
+    cleaned.trace[11]? = some (event { kind := .consume, place := innerLink.place }) ∧
     expiredOuter.takes cleaned (.strand []) innerId (.place innerLink.place) = true ∧
-    HappensBefore cleaned.trace 4 9 ∧ HappensBefore cleaned.trace 9 10 ∧
-    HappensBefore cleaned.trace 4 10 := by
+    HappensBefore cleaned.trace 5 10 ∧ HappensBefore cleaned.trace 10 11 ∧
+    HappensBefore cleaned.trace 5 11 := by
   unfold HappensBefore
   decide +kernel
 
