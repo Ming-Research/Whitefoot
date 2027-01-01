@@ -54,6 +54,19 @@ theorem scope_exit_owner {start : EntryStart} {received : start.Formed} {env : E
 
 #print axioms scope_exit_owner
 
+/-- The continuation and the execution can be checked once per member
+return, independently of the parameters whose validity is needed. -/
+structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
+    (s : StrandId) (f : Frame SourcePt) : Prop where
+  empty : ∀ q pre info post,
+    SymCode.into (R.symbolic src) (SPt.of f.point) = .continuation q pre info post → post = []
+  between : ∀ u prior, u :: prior <:+ m :: xs →
+    ∀ made earlier g strand store events ctl params atEnd,
+    CallRow R src prior s f.readAct made earlier g strand store events ctl →
+    CallEnds R src (u :: prior) s made earlier g store events params atEnd ctl →
+    made.trace.toList <+: (ctl.goesOnFrom made atEnd).trace.toList ∧
+      (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
+
 /-- Only bindings of fixed parameters need to be followed. A return
 with a plain point cannot end a walk at that point. -/
 structure BindingCuts (R : Reader) (src : SourceProgram) (m : Event) (xs : Path)
@@ -119,6 +132,26 @@ private theorem fixed_extension {env : Env} {start : EntryStart} {received : sta
     rcases List.mem_append.mp mem with old | recent
     · exact safe e old q ts b bind eq
     exact quiet e recent ts b (eq ▸ bind)
+
+private theorem valid_between {first mid last : History} {r : Root}
+    {new : List Kernel.Event} (grows : last = first ++ new.toArray)
+    (quiet : ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → q ≠ r)
+    (lo : first.toList <+: mid.toList) (hi : mid.toList <+: last.toList)
+    (now : Kernel.refValid last r = true) : Kernel.refValid mid r = true := by
+  obtain ⟨left, l⟩ := lo
+  obtain ⟨right, h⟩ := hi
+  have split : left ++ right = new := by
+    rw [← l, List.append_assoc, grows, FrameStep.trace_toList_append] at h
+    exact List.append_cancel_left h
+  have ext : last = mid ++ right.toArray := by
+    have eq : last.toList = (mid ++ right.toArray).toList := by
+      rw [FrameStep.trace_toList_append]
+      exact h.symm
+    simpa using congrArg List.toArray eq
+  rw [ext] at now
+  exact (valid_since right mid (fun e mem => quiet e (by
+    rw [← split]
+    exact List.mem_append.mpr (.inr mem))) now).1
 
 private theorem fixed_since {env : Env} {start : EntryStart} {received : start.Formed}
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
@@ -199,9 +232,31 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
-    {x : String} (cuts : BindingCuts R src m xs s f x)
+    (validity : ReadsTrace (R.setting src) (R.history src))
+    (returns : (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
+      MemberReturns R src m xs s f)
+    {x : String}
     (steps : FixedSteps R src m xs s f.readAct x) : BindingHistory R src m xs s f x := by
-  refine ⟨cuts, ?_, ?_⟩
+  refine ⟨⟨?_⟩, ?_, ?_⟩
+  · intro member ms within q b before walk a1 args a2 c out ret ended now
+    have same : c = a2 := by
+      cases ret with
+      | mk _ _ _ post _ _ _ _ _ _ _ _ _ _ _ into _ _ _ _ _ _ taken =>
+        have empty := (returns member).empty _ _ _ _ into
+        subst post
+        cases taken
+        rfl
+    obtain ⟨u, prior, made, earlier, g, strand, store, events, ctl, atEnd, params,
+      sub, row, _, _, ends, _, leaves, _⟩ := ended
+    have path := sub.trans within
+    have origin := row.before.trans ((List.suffix_cons u prior).trans path)
+    obtain ⟨_, _, _, trace⟩ := entry_before_ready ex origin row.ready row.own walk.traced within
+    obtain ⟨_, grows, quiet⟩ :=
+      fixed_extension know accepts formed texts once steps ex none_ origin trace
+    obtain ⟨lo, hi⟩ := (returns member).between u prior path made earlier g strand store
+      events ctl params atEnd row ends
+    rw [same, leaves.1, (validity _ _).1]
+    exact valid_between grows quiet lo hi now
   · rintro u ys sub g ready arrives same ⟨p, a, inputs, trace⟩ t ends moment st state now
     have old := fixed_since know accepts formed texts once steps ex none_ sub trace now
     rw [← same] at old

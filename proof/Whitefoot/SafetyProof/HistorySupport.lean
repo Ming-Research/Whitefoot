@@ -78,9 +78,12 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (calls : ∀ u ∈ m :: xs, u.CallsOrLaunch (R.code src))
+    (returns : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
+      (f.point.callAct?.isSome && f.point.phase == memberReturnPhase) = true →
+      MemberReturns R src n ys s f)
     (bindings : ∀ s f, Ready n s f ∨ Reader.WaitsAtGuard n s f →
       ∀ r d, (track f.readAct).used r → (track f.readAct).known.lookup r = some d →
-        BindingCuts R src n ys s f d.parameter ∧ FixedSteps R src n ys s f.readAct d.parameter) :
+        FixedSteps R src n ys s f.readAct d.parameter) :
     EdgeSupport R src track n ys := by
   have casesAt : ∀ s act p a inputs, R.Traced src s act (n :: ys) p a inputs →
       ∀ st, R.stateAt src p = some st →
@@ -129,9 +132,9 @@ theorem HistoryRows.support {env : Env} {start : EntryStart} {received : start.F
     subst act
     apply rows.settlement know accepts ex validity sub walk settles.2.1
     intro r d used found
-    obtain ⟨cuts, steps⟩ := bindings s f ready r d used found
     exact BindingHistory.of_steps know accepts formed texts once (execution_suffix _ n ys ex sub)
-      (noneTaken_suffix xs m n ys ex none_ sub) (fun u mem => calls u (sub.subset mem)) cuts steps
+      (noneTaken_suffix xs m n ys ex none_ sub) (fun u mem => calls u (sub.subset mem))
+      validity (returns s f ready) (bindings s f ready r d used found)
 
 #print axioms HistoryRows.support
 
