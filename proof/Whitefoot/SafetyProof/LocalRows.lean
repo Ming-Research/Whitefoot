@@ -215,7 +215,7 @@ theorem row_local (P : Program c ty sp bound) (run : RunTo c env ms t) (none_ : 
     | some w =>
       exact targets.fixed.held row.mem row.running top inside _ h found k
         (by rw [← root]; exact DescribeProof.MemberStacks.placeNamed hq)
-  have holds : Holds c.code (ms t) f (TakenAt f evs) := {
+  have holds : FittingRows.Holds c.code (ms t) f (TakenAt f evs) := {
     outer := fun w inside x d mem => CallProof.InputLinks.outer_slot P.inputs run clear active unplaced inside mem
     call := fun a role first g pi fn info x listed =>
       CallProof.InputLinks.call_slot P.inputs run clear active unplaced

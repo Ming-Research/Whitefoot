@@ -62,7 +62,7 @@ private theorem unplaced_displaced : Unplaced displacedName := by
 
 /-- The names of a row at any point of a source are no private reference's. -/
 theorem point_unplaced {f : SourceFn} (own : FnNames f) (pos : SPos) : PointNames Unplaced f pos where
-  scope pi info e he := unplaced_open ((SourceNames.posInfo_plain own info).scope e he)
+  scope _ info e he := unplaced_open ((SourceNames.posInfo_plain own info).scope e he)
   point phase x hx := unplaced_open (SourceNames.pointScope_plain own pos phase x hx)
   here _ h := unplaced_open (binder_open h pos)
   block _ k h := unplaced_open (binder_open h (pos ++ [k]))

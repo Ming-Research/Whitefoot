@@ -167,7 +167,7 @@ theorem execRow_admitted {Q : Type} {r : StrandReach} {row : Row Q} : ∀ {s t :
 /-- A read of a place in an object's state is made by a strand that holds the
 object. -/
 theorem state_held {a : Access} {holding : List ObjId} {t : ObjId} (root : a.place.root = .state t)
-    (read : a.kind = .read) (ok : a.admitted holding = true) : t ∈ holding := by
+    (ok : a.admitted holding = true) : t ∈ holding := by
   unfold Access.admitted at ok
   rw [root] at ok
   exact List.contains_iff_mem.mp ok
@@ -232,7 +232,7 @@ theorem row_sources {from_ : Place → Prop} (sub : ∀ p, RowReaches.Took evs p
     (fun p o at_ read get => ⟨p, at_, read, get, fun t root => by
       rcases admitted _ read with no | ok
       · exact absurd no (by simp [RowEvent.accesses])
-      · exact state_held root rfl (ok rfl)⟩)
+      · exact state_held root (ok rfl)⟩)
     .refl (fun _ _ _ get => get) ran
   have events : ∀ e ∈ evs, EventReach (Fit u f home from_) e := fun e he =>
     (events e he).resolve_left List.not_mem_nil

@@ -131,7 +131,8 @@ theorem waiting_header {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
   obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := c) c.code.givesHeaders reach mem mode
   rw [frames] at stack
   cases stack
-  exact congrArg Atomic.test same
+  have test := congrArg Atomic.test same
+  exact test
 
 #print axioms waiting_plain
 

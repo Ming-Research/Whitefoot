@@ -41,8 +41,8 @@ def Homed (T : Place → Prop) (inside : Option MemberAt) (act : ActId) (N : Str
 theorem readRefs_reach {home : String → ActId} {k : List (String × Held) → Row SourcePt}
     (rest : ∀ refs, RowReach T Got fresh (k refs)) : ∀ (names : List String) (read : List (String × Held)),
       (∀ n ∈ names, T (Place.binding (home n) n)) → RowReach T Got fresh (readRefs home names read k)
-  | [], read, _ => rest read
-  | n :: names, read, at_ => .read (at_ n List.mem_cons_self) fun _ _ _ =>
+  | [], _, _ => rest _
+  | n :: names, _, at_ => .read (at_ n List.mem_cons_self) fun _ _ _ =>
       readRefs_reach rest names _ fun x hx => at_ x (List.mem_cons_of_mem _ hx)
 
 /-- The references a site's members name are in scope where the site starts. -/

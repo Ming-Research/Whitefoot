@@ -80,7 +80,7 @@ private theorem home_reached {inside : Option MemberAt} {act own : ActId} {w : M
 /-- The region of a member, and that each name that is no binding outside it but
 those in scope where it starts is one it can reach. -/
 def Placed (c : SiteCode) (own : ActId) (w : MemberAt) : Prop :=
-  ∃ f p S, c.base.source.fn? w.fn = some f ∧ Region f p w.region S ∧
+  ∃ f p S, c.base.source.fn? w.fn = some f ∧ MemberScope.Region f p w.region S ∧
     ∀ n, Inner f w.region S n → w.home own n = own ∨ (n, w.home own n) ∈ w.outer
 
 theorem placed {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {t : Nat} {ty : SourceTyping}
