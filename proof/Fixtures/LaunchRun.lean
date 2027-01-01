@@ -1631,14 +1631,13 @@ example {σ τ : StateSetting} (f : SourceFn) (left right : SPos → Option Loca
 
 example {R : Reader} {src : SourceProgram} (read : R.Reads src)
     {bound : List (String × Owned)} {fn : SourceFn}
-    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns)
-    (positions : ∀ p, Passed.invariant p ∈ (entryWith fn).2 → ∃ t, (p, t) ∈ statementsOf fn) :
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
     let a := entryChain (σ := siteStateSetting (R.source src))
       ((siteStateParams (R.source src) (R.params src)).localInvariant fn) fn
     let b := entryChain (σ := R.setting src) ((R.stateParams src).localInvariant fn) fn
     a.1.map (fun x => (x.1, x.2.deps)) = b.1.map (fun x => (x.1, x.2.deps)) ∧
       a.2.1.1 = b.2.1.1 ∧ a.2.2 = b.2.2 :=
-  SiteSteps.entryDependencies read sites listed positions
+  SiteSteps.entryDependencies read sites listed (SiteSteps.entryPosition fn)
 
 /-- The actual function entry walk supplies all local statement positions. -/
 example (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (entryWith fn).2) :

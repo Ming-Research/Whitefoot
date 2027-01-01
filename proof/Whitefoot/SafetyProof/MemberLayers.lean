@@ -1,6 +1,7 @@
 module
 
 import all Init.Data.String.Defs
+public import Whitefoot.BodyPositions
 public import Whitefoot.DescribeProof.MeasureCells
 public import Whitefoot.ReadProgram.Aggregates
 public import Whitefoot.ReadProgram.Parallel
@@ -224,6 +225,44 @@ theorem entryDependencies {R : Reader} {src : SourceProgram} (read : R.Reads src
   · simp only [inv, ite_false] at a b
     rw [a, b]
 
+private theorem leadingBound (ss : List Tree) (start j : Nat)
+    (mem : j ∈ leadingInvariants ss start) : j < start + ss.length := by
+  induction ss generalizing start with
+  | nil => simp [leadingInvariants] at mem
+  | cons t ts ih =>
+    rw [leadingInvariants] at mem
+    split at mem
+    · rw [List.length_cons]
+      rcases List.mem_cons.mp mem with eq | later
+      · omega
+      · have lt := ih (start + 1) later
+        omega
+    · cases mem
+
+/-- A function entry cannot climb out of its outermost block. A join
+before the first runnable statement passes no local invariants. -/
+theorem entryPosition (fn : SourceFn) (p : SPos) (mem : Passed.invariant p ∈ (entryWith fn).2) :
+    ∃ t, (p, t) ∈ statementsOf fn := by
+  have leading : ∃ j ∈ leadingInvariants fn.body 0, [j] = p := by
+    unfold entryWith resumeAtWith at mem
+    rw [resumeCore] at mem
+    simp only [blockAt, List.getLast?_nil, List.drop_zero, ite_true] at mem
+    cases joined : joinsAt fn.body [] fn.body (firstRunnable fn.body 0) with
+    | cons _ _ =>
+      simp only [joined] at mem
+      split at mem <;> simp [isLoopBody] at mem
+    | nil =>
+      simp only [joined] at mem
+      split at mem
+      · simpa [isLoopBody] using mem
+      · cases mem
+  obtain ⟨j, seen, rfl⟩ := leading
+  have lt : j < fn.body.length := by simpa using leadingBound fn.body 0 j seen
+  have found : stmtAt fn.body [j] = some fn.body[j] := by
+    rw [stmtAt, List.getElem?_eq_getElem lt]
+  exact ⟨_, List.mem_filterMap.mpr ⟨[j], mem_bodyPositions found, by rw [found]; rfl⟩⟩
+
+#print axioms entryPosition
 #print axioms passDependencies
 #print axioms entryDependencies
 
