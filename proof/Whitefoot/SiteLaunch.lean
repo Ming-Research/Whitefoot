@@ -66,6 +66,29 @@ theorem states_agree {c₁ c₂ : SrcCode (siteStateSetting src)} {derive₁ der
 
 /-! ## The entries of the statements of a run -/
 
+theorem statement_point (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
+    (outer : List SoloMember) (first here : SPos) (w : Withheld)
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
+    (point : SitePoint row alive s a prior v) :
+    let code := withheldCode prm src f (outer ++ [.statement first here]) w
+    SymCode.Ordered code →
+    siteAt code (siteDerivationFor src code) { fn := f.name, pos := first } = some s →
+    (first ≠ here → ({ fn := f.name, pos := here } : SPt) ∈ (soloCode prm src f outer).order ∧
+      ∃ i, (soloCode prm src f outer).table.find? (·.1 == ({ fn := f.name, pos := here } : SPt)) =
+        some ({ fn := f.name, pos := here }, i)) →
+    ∃ start, siteAt code (siteDerivationFor src code) { fn := f.name, pos := here } = some start ∧
+      CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
+  intro code formed found edge
+  by_cases eq : first = here
+  · rw [← eq]
+    exact ⟨s, found, point.measured.covered, point.measured.stores, point⟩
+  · obtain ⟨present, made⟩ := edge eq
+    have next := SoloTable.later prm src f outer w first here eq formed present made
+    have closed := point.close rules
+    refine ⟨s.readMeasures, next.trans ?_, closed.measured.covered, closed.measured.stores, closed⟩
+    exact congrArg (Option.map State.readMeasures) found
+
 /-- One valuation covers the arrival at a launch in the entry state of every
 statement launched there, each in the code it is judged on. `base` is a code
 in which the run before the launch is known, such as that of the first. -/
@@ -90,14 +113,7 @@ theorem statement_entries (rules : SiteRules src) {base : SrcCode (siteStateSett
   intro here w code formed same edge
   have found : siteAt code (siteDerivationFor src code) { fn := f.name, pos := first } = some s :=
     same.symm.trans look
-  by_cases eq : first = here
-  · rw [← eq]
-    exact ⟨s, found, point.measured.covered, point.measured.stores, point⟩
-  · obtain ⟨present, made⟩ := edge eq
-    have next := SoloTable.later prm src f outer w first here eq formed present made
-    have closed := point.close rules
-    refine ⟨s.readMeasures, next.trans ?_, closed.measured.covered, closed.measured.stores, closed⟩
-    exact congrArg (Option.map State.readMeasures) found
+  exact statement_point rules prm f outer first here w point formed found edge
 
 /-! ## The entries of the iterations of a counted loop -/
 
@@ -479,5 +495,72 @@ theorem statementAgreement {src : Source} (c : SrcCode (siteStateSetting src)) (
   exact (same x List.mem_cons_self).symm.trans (same y (List.mem_cons_of_mem _ List.mem_cons_self))
 
 #print axioms statementAgreement
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open SiteSteps StateProof
+
+private theorem orderedRow {src : Source} {c : SrcCode (siteStateSetting src)}
+    (ordered : SymCode.Ordered c) {p : SPt} (mem : p ∈ c.order) :
+    ∃ i, c.table.find? (·.1 == p) = some (p, i) := by
+  cases found : c.table.find? (·.1 == p) with
+  | some pair =>
+    have same : pair.1 = p := eq_of_beq (List.find?_some found)
+    exact ⟨pair.2, by rw [← same]⟩
+  | none =>
+    have self : SymCode.into c p = .step p [] := by
+      change ((c.table.find? (·.1 == p)).map (·.2)).getD (.step p []) = _
+      rw [found]
+      rfl
+    obtain ⟨l, r, cut⟩ := List.append_of_mem mem
+    have before := ordered.2.1 l p r cut p (by rw [self]; exact List.mem_cons_self)
+    have once : c.order.Nodup := ordered.1
+    rw [cut] at once
+    exact ((List.nodup_append.mp once).2.2 _ before _ List.mem_cons_self rfl).elim
+
+theorem siblingPoint {src : Source} (rules : SiteRules src) (prm : RowParams) (f : SourceFn)
+    (outer : List SoloMember) (first here : SPos) {pre post : List SPt}
+    {row : List RowEntry} {alive : String → Prop} {s : SiteState src}
+    {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation} :
+    let c := soloCode prm src f outer
+    let p : SPt := { fn := f.name, pos := first }
+    let base := soloCode prm src f (outer ++ [.statement first first])
+    let d := soloCode prm src f (outer ++ [.statement first here])
+    SymCode.Ordered c → c.order = pre ++ p :: post →
+    SoloTable.Entrance f.name c.order (.statement first here) →
+    (∀ q ∈ pre ++ [p], ∀ e acts h, SymCode.into c q = .header e acts h →
+      ∀ z ∈ [first, here], (SoloMember.statement first z).holds f.name q = false) →
+    (∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into c q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) →
+    SiteSteps.siteAt base (siteDerivationFor src base) p = some s → SitePoint row alive s a prior v →
+    ∃ start, SiteSteps.siteAt d (siteDerivationFor src d) { fn := f.name, pos := here } = some start ∧
+      CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
+  intro c p base d ordered cut entrance outside plain look point
+  have entrances : ∀ z ∈ [first, here], SoloTable.Entrance f.name c.order (.statement first z) := by
+    intro z mem
+    rcases List.mem_cons.mp mem with eq | last
+    · subst z
+      exact fun ne => (ne rfl).elim
+    · rw [List.mem_singleton.mp last]
+      exact entrance
+  have same : SiteSteps.siteAt base (siteDerivationFor src base) p =
+      SiteSteps.siteAt d (siteDerivationFor src d) p := by
+    unfold base d
+    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact statementAgreement c f.name first first here ordered cut entrances outside plain
+  have formed : SymCode.Ordered d := by
+    unfold d
+    simp only [soloCode, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact (SoloTable.enter_ordered ordered entrance).2
+  have usePoint := SiteSteps.statement_point rules prm f outer first here {} point
+  have noDrop : withheldCode prm src f (outer ++ [.statement first here]) {} = d := by
+    simp [withheldCode, SrcCode.withholding, d]
+  rw [noDrop] at usePoint
+  apply usePoint formed (same.symm.trans look)
+  intro ne
+  exact ⟨(entrance ne).1, orderedRow ordered (entrance ne).1⟩
+
+#print axioms siblingPoint
 
 end Kernel.MemberEntry
