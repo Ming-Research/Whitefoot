@@ -29,6 +29,8 @@ structure WrittenAt (b : Built) (a : Prelude.Application) (i : Inst) (m : ModId)
   fns : instanceFns b.parts.inv i.fns = some ψ
   types : a.types = (XArg.types xs).map (·.subst σ ρ ψ)
   consts : a.consts = (XArg.consts xs).map (·.subst ρ)
+  key : ∃ fns, a.id = b.parts.name ⟨.prel a.name, a.types.map (Ty.toTyRef 0) ++ a.consts.map (CArg.toTyRef 0), fns⟩
+  chosen : ∃ z, Prelude.specializationOf a.name a.types a.consts b.parts.inv = some z
 
 private theorem written_unit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
     {a : Prelude.Application} {s : Prelude.Specialization} (unit : (u, tree) ∈ b.units)
@@ -54,14 +56,14 @@ private theorem written_unit {b : Built} {u : Piece} {tree : Option Tree} {call 
       obtain ⟨⟨xs, φ⟩, args, made⟩ := Option.bind_eq_some_iff.mp made
       obtain ⟨⟨σ, ρ⟩, actuals, made⟩ := Option.bind_eq_some_iff.mp made
       obtain ⟨ψ, fns, made⟩ := Option.bind_eq_some_iff.mp made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
+      obtain ⟨keys, _, made⟩ := Option.bind_eq_some_iff.mp made
+      obtain ⟨z, chosen, made⟩ := Option.bind_eq_some_iff.mp made
       cases made
       have scope : (typeDecl (NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d)
           b.parts.inv).2.sc.d = d := congrArg NameScope.d typeDecl_scope
       rw [scope] at actuals
       exact ⟨i, m, f, d, pt, c, _, xs, φ, σ, ρ, ψ, ⟨⟨_, unit, inst⟩, found, written, args, actuals, fns,
-        rfl, rfl⟩, inst, rfl⟩
+        rfl, rfl, ⟨keys, rfl⟩, z, chosen⟩, inst, rfl⟩
     · cases got
   · split at got
     · contradiction
