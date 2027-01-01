@@ -177,7 +177,7 @@ theorem HoldingStep.returned {tc : TypeCells Ty} {g : Frame P} {rest : List (Fra
   cases h with
   | ordinary => exact HoldingStep.same hst rfl rfl rfl
   | success a active => exact HoldingStep.same hst rfl rfl rfl
-  | retry a active _ _ privateOnly states turn =>
+  | retry a active _ _ privateOnly states turn _ _ =>
     rw [shape.keepContexts a privateOnly]
     obtain ⟨p, ps, eq, wait⟩ := ((shape.2.2 st mem).saved a active stack).wait
     exact ⟨_, StrandsAfter.of_setL hst rfl rfl,

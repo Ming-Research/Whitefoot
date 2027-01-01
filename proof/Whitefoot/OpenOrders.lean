@@ -59,7 +59,8 @@ private theorem resume_open (order : List StrandId) (eff : List Effect) (m : Mac
   | some g =>
     dsimp only
     split
-    · unfold finishGuard
+    · split <;> try exact .inl rfl
+      unfold finishGuard
       cases evalTest t.holding (g.header.test []) m.store [] with
       | error => exact .inl rfl
       | ok pair =>

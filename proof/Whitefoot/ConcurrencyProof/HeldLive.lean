@@ -9,7 +9,7 @@ public import Whitefoot.OwnProofs.Strands
 /-! # What a step does to strand records, and objects that statements hold
 
 A step sets the record of the strand it concerns, may add strands that strand
-starts, and keeps every other record (`Records`). The new record keeps what
+starts, and may retire private members on retry (`Records`). The new record keeps what
 its strand was started with and reaches through its starter (`Same`), and it
 holds or begins on an object only if the old record did, or the strand's row
 began a statement on it and the object had a handle (`Follows`). A strand the
@@ -497,7 +497,7 @@ theorem begin_counted {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Fra
     · cases h
 
 /-- A step of a strand waiting at an atomic statement on `o` reads a word of
-its guard or tries it again, waiting at the statement still, or takes effect,
+its guard, tries it again, starts a guard call or takes effect,
 holding what the statement names and running. -/
 theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
@@ -518,22 +518,60 @@ theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : S
   · split at h
     · cases h
     · split at h
-      · cases h
-      · cases h
-        refine Strands.pick (Machine.emit_strands _ _ _)
-          ⟨Same.goto (by constructor <;> rfl) _, ?_, ?_⟩
-        · intro o' m
-          rw [goto_holding] at m
-          exact Or.inr m
-        · intro o' hb
-          rw [goto_mode] at hb
-          simp [Mode.begun] at hb
       · split at h
         · cases h
-          exact Strands.pick rfl ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ m => Or.inl m, fun _ hb => begun_atomic hb⟩
+        · split at h
+          · cases h
+          · cases h
+            refine Strands.pick rfl ⟨Same.goto (by constructor <;> rfl) _, ?_, ?_⟩
+            · intro i mem
+              rw [goto_holding] at mem
+              exact .inr mem
+            · intro i begun
+              rw [goto_mode] at begun
+              cases begun
+      · split at h
         · cases h
+        · cases h
+          refine Strands.pick (Machine.emit_strands _ _ _)
+            ⟨Same.goto (by constructor <;> rfl) _, ?_, ?_⟩
+          · intro o' m
+            rw [goto_holding] at m
+            exact Or.inr m
+          · intro o' hb
+            rw [goto_mode] at hb
+            simp [Mode.begun] at hb
+        · split at h
+          · cases h
+            exact Strands.pick rfl ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ m => Or.inl m, fun _ hb => begun_atomic hb⟩
+          · cases h
 
 /-! ## The records after a step -/
+
+/-- A retry returns to waiting on exactly the objects that the guard
+held. The caller survives the filter even if other strands retire. -/
+private theorem returned [Code C P] {c : C} {u : Machine P} {s : StrandId}
+    {x : Strand P} {ys : List (Strand P)} {fs : List (Frame P)} {steps : Nat}
+    {ws : List (ActId × List WindowExtent)} (look : u.strand? s = some x)
+    (resume : Strands.Resumes u.strands { x with frames := fs, steps, windows := ws } ys) :
+    ∃ L X, ys = setL L X ∧ strandAt L s = some x ∧ Follows c u x X ∧
+      ∀ t ∈ L, t ∈ u.strands := by
+  cases resume with
+  | ordinary | success =>
+    exact ⟨_, _, rfl, look, Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl
+      (fun _ hb => hb), fun _ h => h⟩
+  | retry a _ _ _ _ _ _ held outside =>
+    refine ⟨_, _, rfl, ?_, Follows.of ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ?_ ?_,
+      fun _ ht => (List.mem_filter.mp ht).1⟩
+    · change a.child x.id = false at outside
+      rw [StepWalk.found_id look] at outside
+      change (a.retire u).strand? s = some x
+      rw [StepWalk.strand_retire, outside, ite_eq_right (by decide : ¬ false = true), look]
+    · intro _ mem
+      cases mem
+    · intro i begun
+      change x.holding = a.header.held a.target at held
+      exact .inl (.inl (by rw [held]; exact begun_atomic begun))
 
 /-- A strand's own step: one case split over every kind of step. -/
 theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
@@ -605,8 +643,9 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                 (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
             · exact Records.set look active hM1s hs
                 (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
-            · exact Records.set look active hM1s hs
-                (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
+            · rw [hM1s] at hs
+              obtain ⟨L, X, eq, kept, fol, old⟩ := returned (c := c) look hs
+              exact Records.grown look active eq kept fol (fun _ mem => .inl (old _ mem))
           | tail entry args rel =>
             exact Records.set look active hM1s (Strands.tail_strands raw)
               (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
