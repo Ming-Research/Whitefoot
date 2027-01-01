@@ -3,6 +3,7 @@ module
 public import Whitefoot.ReadProgram.Started
 public import Whitefoot.Prelude.LinkedLayout
 public import Whitefoot.TypeProof.ActualCells
+public import Whitefoot.TypeProof.RootCycles
 
 /-! # Building supplied rows before choosing the execution inputs -/
 
@@ -396,14 +397,113 @@ theorem windowOperands {inv : Inventory} {app : Application} {sel : Specializati
 
 #print axioms windowOperands
 
+section WindowResults
+
+local instance : LawfulBEq Ty where
+  eq_of_beq h := Capabilities.eq_ty _ _ h
+  rfl := L3.RootCycles.ty_beq_refl _
+
+private def resultTemplate : WinOp → Ty
+  | .takeBack | .removeAt | .takeFront => .param 1
+  | _ => .unit
+
+private def resultOfHeader (name : String) : Option Ty := do
+  let f ← function? name
+  let result ← f.header.results.head?
+  (elabTy f.scope none default result.ty).toOption
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 4000000 in
+private theorem resultHeader (op : WinOp) :
+    resultOfHeader op.spelling = some (resultTemplate op) := by
+  apply eq_of_beq
+  cases op <;> decide +kernel
+
+private theorem specializedResult {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    {op : WinOp} (name : op.spelling = app.name) :
+    sel.fn.boundary.results = [(resultTemplate op).subst app.types sel.consts []] := by
+  have header := resultHeader op
+  rw [name] at header
+  unfold specializationOf at chosen
+  obtain ⟨f, found, built⟩ := Option.bind_eq_some_iff.mp chosen
+  unfold Function.instantiate Function.instantiateIn at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built
+  · rename_i slot slots
+    obtain ⟨_, read, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨raw, parsed, substTy⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+    cases Option.some.inj built
+    simp only [resultOfHeader, found, Option.bind_eq_bind, Option.bind_some, slots,
+      List.head?_cons, parsed, Option.some.injEq] at header
+    rw [← header, ← Option.some.inj substTy]
+    rfl
+  · contradiction
+
+private theorem elementResult {w e : Ty} {types : List Ty} (cs : List CArg)
+    (elem : winElem w = some e)
+    (inferred : (winElem w).bind (fun x => some [w, x]) = some types) :
+    e = (Ty.param 1).subst types cs [] := by
+  rw [elem, Option.bind_some] at inferred
+  cases inferred
+  rfl
+
+set_option maxHeartbeats 1000000 in
+private theorem tableResult {row : WindowRow} {ts types : List Ty} {result : Ty}
+    (mem : row ∈ windowRows) (admitted : row.admits ts = some result)
+    (inferred : Prelude.operandTypes row.op.spelling ts = some types) (cs : List CArg) :
+    result = (resultTemplate row.op).subst types cs [] := by
+  simp only [windowRows, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+  all_goals
+    first
+    | dsimp only [winPlaceBack] at admitted
+    | dsimp only [winTakeBack] at admitted
+    | dsimp only [winInsertAt] at admitted
+    | dsimp only [winRemoveAt] at admitted
+    | dsimp only [winAppend] at admitted
+    | dsimp only [winSplitOff] at admitted
+    | dsimp only [winGrow] at admitted
+    | dsimp only [winGrowPaged] at admitted
+    | dsimp only [winPlaceFront] at admitted
+    | dsimp only [winTakeFront] at admitted
+    | dsimp only [winClear] at admitted
+    | dsimp only [winFreeEmpty] at admitted
+    repeat' split at admitted
+    all_goals first | contradiction | cases admitted
+  all_goals first | rfl | (apply elementResult cs <;> first | assumption | exact inferred)
+
+theorem windowResult {inv : Inventory} {app : Application} {sel : Specialization}
+    (chosen : specializationOf app.name app.types app.consts inv = some sel)
+    {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == app.name) = some row)
+    (closed : Ty.holdsNameList app.types = false) :
+    row.admits (sel.fn.boundary.params.map (·.type)) = sel.fn.boundary.results.head? := by
+  obtain ⟨admits, inferred⟩ := windowOperands chosen lookup closed
+  obtain ⟨result, hit⟩ := Option.isSome_iff_exists.mp admits
+  have found := List.find?_some lookup
+  have spelling : row.op.spelling = app.name := eq_of_beq found
+  rw [← spelling] at inferred
+  have eq := tableResult (List.mem_of_find?_eq_some lookup) hit (eq_of_beq inferred) sel.consts
+  rw [hit, eq, specializedResult chosen spelling]
+  rfl
+
+#print axioms windowResult
+
+end WindowResults
+
 /-- The remaining checks concern only the concrete substitution and the
 declared boundary. They do not depend on a schedule or map input. -/
 structure StaticArguments (inv : Inventory) (app : Application) (sel : Specialization) : Prop where
   fixed : app.name ∈ fixedStorage → ∀ a ∈ sel.consts, ∃ n, a = .lit n ∧ n < 2^64
   page : app.name = "paged_page_len" → ∀ t ∈ app.types, ∃ pair, layoutOf inv t = some pair
   window : ∀ row, windowRows.find? (·.op.spelling == app.name) = some row →
-    let ts := sel.fn.boundary.params.map (·.type)
-    (row.admits ts == sel.fn.boundary.results.head?) = true ∧ Ty.holdsNameList app.types = false
+    Ty.holdsNameList app.types = false
 
 set_option maxHeartbeats 4000000 in
 private theorem inventory :
@@ -452,11 +552,17 @@ private theorem windowBuild {inv : Inventory} {app : Application} {sel : Special
     {row : WindowRow} (lookup : windowRows.find? (·.op.spelling == app.name) = some row)
     (i : Nat) : ∃ d, supplyWindow (executionCells inv {}) sel.fn app.types row
       (suppliedPt i) (resumePt i) = some d := by
-  obtain ⟨admits, closed⟩ := args.window row lookup
+  have closed := args.window row lookup
+  have admits := windowResult chosen lookup closed
   have types := (windowOperands chosen lookup closed).2
   unfold supplyWindow
   dsimp only
-  rw [name, admits, types, ite_eq_left (by rfl)]
+  rw [name, admits, types]
+  have self : (sel.fn.boundary.results.head? == sel.fn.boundary.results.head?) = true := by
+    cases sel.fn.boundary.results.head? with
+    | none => rfl
+    | some t => exact L3.RootCycles.ty_beq_refl t
+  rw [self, ite_eq_left (by rfl)]
   by_cases consumes : row.consumes = true
   · have table : windowRows.all (fun r => !r.consumes || r.op == .freeEmpty) = true := by decide +kernel
     have free := List.all_eq_true.mp table row (List.mem_of_find?_eq_some lookup)
