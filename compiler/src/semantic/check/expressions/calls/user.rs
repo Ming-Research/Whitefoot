@@ -885,7 +885,15 @@ impl<'unit> Checker<'_, 'unit> {
             && self.types.effect_repairs.checks_row(function.declaration)
         {
             // [EFF-2, EFF-5] A call with an uncovered access fails EFF-2
-            // first. Only the call's accesses are known here.
+            // first. Effects rooted at atomic binders belong to the atomic
+            // statement's state, outside the enclosing row [SHARE-2].
+            let mut effects = effects.clone();
+            effects
+                .reads
+                .retain(|(root, _)| !self.is_atomic_binder(*root));
+            effects
+                .writes
+                .retain(|(root, _)| !self.is_atomic_binder(*root));
             let graph = &self.types.effect_graph;
             let declared = &function.declared_effects;
             if !graph.covers_exhibited(declared, &effects) {
@@ -1495,7 +1503,7 @@ impl<'unit> Checker<'_, 'unit> {
                 } else if matches!(left.stated, CheckedCallAccess::Offsets { .. })
                     || matches!(right.stated, CheckedCallAccess::Offsets { .. })
                 {
-                    "bind the conflicting subscript or range endpoint to a local before the call, and use that local in the argument"
+                    super::super::super::repairs::BIND_CALL_OFFSET
                 } else if left.key_set || right.key_set {
                     super::super::super::repairs::KEY_SET_OVERLAP
                 } else if left.argument == right.argument

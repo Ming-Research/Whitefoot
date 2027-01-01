@@ -58,6 +58,8 @@ pub(crate) struct OpenPair {
     pub(crate) form: SeparationForm,
     /// Whether one argument of the call reaches both.
     pub(crate) one_argument: bool,
+    /// Whether this pair includes an offset evaluated by a borrowed argument.
+    pub(crate) borrow_offset: bool,
     /// Whether the right one is a key set the reference follows [SHARE-2].
     pub(crate) key_sets: bool,
 }
@@ -76,6 +78,7 @@ struct Compared {
     left: Side,
     right: Side,
     one_argument: bool,
+    borrow_offset: bool,
 }
 
 /// A judgment as posed over the state: what it asks, and the two sides of
@@ -241,6 +244,7 @@ fn open_pair(
         right: place(right)?,
         form,
         one_argument: pair.one_argument,
+        borrow_offset: pair.borrow_offset,
         key_sets: matches!(pair.question, Question::Prefix { key_sets: true, .. }),
     })
 }
@@ -300,6 +304,8 @@ fn posed(
                         left: left.clone(),
                         right,
                         one_argument: through(first).is_some() && through(first) == through(access),
+                        borrow_offset: matches!(first, CheckedCallAccess::Offsets { .. })
+                            || matches!(access, CheckedCallAccess::Offsets { .. }),
                     }),
                 }
             }
@@ -335,6 +341,7 @@ fn posed(
                 left: written.clone(),
                 right,
                 one_argument: false,
+                borrow_offset: false,
             };
             pairs.extend(sets.map(|sets| asked(true, sets)));
             pairs.push(asked(false, named));
@@ -377,6 +384,7 @@ fn posed(
                 left: written,
                 right: named,
                 one_argument: false,
+                borrow_offset: false,
             });
             Ok(Some(Posed {
                 pairs,
