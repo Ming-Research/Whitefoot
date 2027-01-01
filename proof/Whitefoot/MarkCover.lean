@@ -223,7 +223,7 @@ theorem mark_written (i : CalleeRows.Inputs c ty) (names : ReaderNames c.code.ba
   refine ⟨ids, cells, next, z, part.index, _, v, u, i', e, b, now, mode, hz, at_, mark, high, turn, kind, writes, marked,
     below, pre, past, ?_, fun q runs ctx w told => ?_⟩
   · rw [marked, copied, reached, standsPart, whole]
-  · exact (held.next i reachU pre ne (based u low (Nat.le_of_lt early)) ⟨_, present⟩ below runs).told site' region ctx told
+  · exact (held.executes i reachU pre ne (based u low (Nat.le_of_lt early)) ⟨_, present⟩ below runs).told site' region ctx told
 
 /-- The write of a mark's join is told of member `y`'s launch statement where the
 writes that marked the copies are covered. -/

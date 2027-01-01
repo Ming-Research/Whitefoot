@@ -10,7 +10,7 @@ public import Whitefoot.CallProof.MemberLayer
 From the launch of a site inside member `y` to its join, each strand that runs
 below a member `z` of the site executes, of `y`'s own statements, the launch's or
 one in `z`'s region (`statements_within`). What the reading tells of such a
-statement it tells at the launch (`Inside.told`), and the reading of `y` is the
+statement it tells at the launch (`StandsWithin.told`), and the reading of `y` is the
 same at both (`ctx_kept`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery for
@@ -32,11 +32,11 @@ variable {c : Started SiteCode} {ty : SourceTyping} {env : Env} {ms : Nat → Ma
 /-! ## A statement in the region of an inner member -/
 
 /-- `q` is the launch's point, or a point in the region of the member `w₀`. -/
-def Inside (code : SiteCode) (pt : SourcePt) (w₀ : MemberAt) (q : SourcePt) : Prop :=
+def StandsWithin (code : SiteCode) (pt : SourcePt) (w₀ : MemberAt) (q : SourcePt) : Prop :=
   q = pt ∨ (code.Good q ∧ Under q ∧ ∃ w, q.inside = some w ∧ w₀.region <+: w.region)
 
-theorem Inside.told {code : SiteCode} {σ : SourceSite} (site : code.siteAt pt = some σ) (mem : w₀.region ∈ σ.regions)
-    (h : Inside code pt w₀ q) (ctx : MemberCtx) {a : FootAccess SitePlace} (told : a ∈ code.tells ctx q) :
+theorem StandsWithin.told {code : SiteCode} {σ : SourceSite} (site : code.siteAt pt = some σ) (mem : w₀.region ∈ σ.regions)
+    (h : StandsWithin code pt w₀ q) (ctx : MemberCtx) {a : FootAccess SitePlace} (told : a ∈ code.tells ctx q) :
     a ∈ code.tells ctx pt := by
   rcases h with rfl | ⟨good, at_, w, inside, pre⟩
   · exact told
@@ -55,6 +55,7 @@ theorem solo_region {σ : SourceSite} {sm : SoloMember} (mem : sm ∈ σ.solo) :
     rw [form] at mem
     have mem : sm ∈ [SoloMember.iteration σ.first] := mem
     rw [List.mem_singleton.mp mem]
+    show σ.first ∈ [σ.first]
     exact List.mem_cons_self
 
 /-- The frame of an inner member's first activation stands in one region of its
@@ -121,7 +122,7 @@ def BasedAt (m : Machine SourcePt) (z : StrandId) (w₀ : MemberAt) : Prop :=
   ∀ u v, m.strand? u = some v → ∀ h ∈ v.frames, h.act = (z, 0) → h.point.inside = some w₀
 
 theorem row_inside (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine.start c) m) (pre : y <+: z) (ne : y ≠ z)
-    (under : z <+: s) (based : BasedAt m z w₀) (h : m.ownRow? y s = some q) : Inside c.code pt w₀ q := by
+    (under : z <+: s) (based : BasedAt m z w₀) (h : m.ownRow? y s = some q) : StandsWithin c.code pt w₀ q := by
   obtain ⟨x, v, fs, look, frames, row, rfl⟩ := own_row_head h
   have mem : v ∈ x.frames := by
     rw [frames]
@@ -144,11 +145,11 @@ theorem row_inside (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine.
 region of `w₀`. -/
 def BelowWithin (code : SiteCode) (pt : SourcePt) (w₀ : MemberAt) (z : StrandId) (m : Machine SourcePt)
     (now : ExecutingStatements) : Prop :=
-  ∀ u, Lineage.Present m u → z <+: u → ∀ q, now u = some q → Inside code pt w₀ q
+  ∀ u, Lineage.Present m u → z <+: u → ∀ q, now u = some q → StandsWithin code pt w₀ q
 
-theorem BelowWithin.next (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine.start c) m) (pre : y <+: z)
+theorem BelowWithin.executes (i : CalleeRows.Inputs c ty) (reach : Reaches c env (Machine.start c) m) (pre : y <+: z)
     (ne : y ≠ z) (based : BasedAt m z w₀) (held : BelowWithin c.code pt w₀ z m now) (there : Lineage.Present m u)
-    (under : z <+: u) (here : now.next y m u = some q) : Inside c.code pt w₀ q := by
+    (under : z <+: u) (here : now.next y m u = some q) : StandsWithin c.code pt w₀ q := by
   unfold ExecutingStatements.next at here
   cases row : m.ownRow? y u with
   | some v =>
@@ -238,7 +239,7 @@ theorem statements_within (i : CalleeRows.Inputs c ty) (run : RunTo c env ms p)
                 rw [← whole.trans eq.symm, found] at absent
                 cases absent
               · exact (MemberBeside.ownerOf h.before get).longest z here short
-          exact held.next i h.before pre ne (based n less (Nat.le_of_lt top)) ⟨X, get⟩ below at_
+          exact held.executes i h.before pre ne (based n less (Nat.le_of_lt top)) ⟨X, get⟩ below at_
         · rename_i which
           cases found : (ms n).strand? v with
           | none => exact absurd (.inr (by rw [found]; rfl)) which

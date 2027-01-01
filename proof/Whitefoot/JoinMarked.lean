@@ -39,7 +39,9 @@ private theorem part_wrote {parts : List CellPart} {part : CellPart} (mem : part
   · exact (reduced_accesses h reads (fun _ place _ _ => ⟨part, mem, place, marked⟩) ok).1
   obtain ⟨v, family, none_⟩ : ∃ v, part.family = .mark v ∧
       ¬ ∃ act ∈ acts, (m.store.get? (part.copy act)).isSome = true := by
-    simpa only [Classical.not_forall, not_imp] using marked
+    obtain ⟨v, no⟩ := Classical.not_forall.mp marked
+    obtain ⟨family, none_⟩ := Classical.not_imp.mp no
+    exact ⟨v, family, none_⟩
   have empty : acts.any (fun act => (n.store.get? (part.copy act)).isSome) = false := by
     rw [List.any_eq_false]
     intro act mem some_
