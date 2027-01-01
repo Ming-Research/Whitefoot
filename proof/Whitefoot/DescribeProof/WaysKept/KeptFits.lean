@@ -142,7 +142,7 @@ theorem _root_.Kernel.CallWrites.Begun.frozen_kept {w : Ongoing R.run} {m₁ n :
     {v : Held} {ts : List Place} (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args)
     (ht : v.targets = some ts) (called : 0 < w.call.depth) {q : Place} (hq : q ∈ ts) (frozen : q.root.isFrozen = true) :
     store.root? q.root = before.root? q.root := by
-  rw [(h.frozen path reach run res passed ht (h.supported checked param passed (.inl (.inl called)))
+  rw [(h.frozen path reach run res passed ht (h.call_live checked called passed ht)
     (checked.selectors param passed)).1 q
     (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) frozen, h.stored]
   refine bindArgs_other _ _ _ _ fun y eq => ?_

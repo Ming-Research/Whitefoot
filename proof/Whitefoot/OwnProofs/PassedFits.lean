@@ -690,6 +690,78 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
     call_checked_with_destinations made after pending mode stack row point caller node last called body
   exact ⟨pos, begun, checked, rest⟩
 
+/-- A call has a live source for every reference it binds, even if
+the callee's row omits the parameter. Recover the formal from the
+argument list, without consulting saved copies in earlier frames. -/
+theorem Begun.call_live {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : Begun w m₁ before args) (checked : Checked w before args rt) (called : 0 < w.call.depth)
+    {name : String} {v : Held} {ts : List Place} (arg : (name, v) ∈ args) (ht : v.targets = some ts) :
+    selectorRootsLive R.lent m₁.store v = true := by
+  obtain ⟨x, t, param, direct⟩ := checked.bind.reference_arg checked.values
+    (checked.bind.lookup arg) (by rw [ht]; rfl)
+  rw [h.stored]
+  exact bindArgs_live args checked.bind.fresh (checked.live param direct (.inl called))
+
+/-- `Begun.kept` of the activation a call makes: `m₀` makes the call
+and `m₁` is the machine after it; `n` is the machine whose row is the callee's
+last, with no return of the call between. The entry binding of a reference the
+call passes is the one the call made, and valid, once that row has run. -/
+theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : Store} {evs₀ evs : List RowEvent}
+    {ctl : Control P} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
+    {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
+    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (stack : st₀.frames = g₀ :: callers)
+    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
+    (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
+    (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
+    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ ts,
+      machineRel.properPrefix c q = false)
+    (support : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ v.support.places,
+      c.covers q = false) :
+    (∃ i, lastBind (n.afterRow s store evs).trace
+        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
+      refValid (n.afterRow s store evs).trace
+        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  obtain ⟨_, begun, checked, _⟩ :=
+    call_checked made after pending mode stack row point caller node last called body
+  exact begun.kept path reach run res passed ht (begun.call_live checked (call_depth stack) passed ht)
+    targets support
+
+/-- **A reference the callee's contract reads through is valid at its return**
+(`passed_valid`), from the comparison the call made (`ReadApart`). -/
+theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : Store} {evs₀ evs : List RowEvent}
+    {ctl : Control P} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
+    {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
+    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (stack : st₀.frames = g₀ :: callers)
+    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
+    (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
+    (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
+    (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
+    {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
+    (param : b.params[j + callOffset e]? = some (x, t, .ref)) (passed : (entryName x, v) ∈ args)
+    (ht : v.targets = some ts)
+    (read : ∀ a, R.stateAt fn' j' = some a →
+      ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
+        (callActuals e) (callOffset e) j) :
+    (∃ i, lastBind (n.afterRow s store evs).trace
+        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
+      refValid (n.afterRow s store evs).trace
+        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  obtain ⟨_, begun, checked, clear⟩ :=
+    call_checked made after pending mode stack row point caller node last called body
+  have apart := (clear param passed ht read).2
+  exact begun.kept path reach run res passed ht (begun.call_live checked (call_depth stack) passed ht)
+    (fun c hc => (apart c hc).1) fun c hc => (apart c hc).2
+
 /-- `Begun.fits` of the activation a call makes: `m₀` makes the call and `n` is
 the machine whose row is the callee's last. The machine `m₁` in which the callee
 begins binds the reference. -/
@@ -716,8 +788,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
   obtain ⟨pos, begun, checked, clear⟩ := call_checked made after pending mode stack row point caller node last called body
   obtain ⟨taken, targets⟩ := clear param passed ht read
   have fits := begun.fits checked path reach run res ours (List.mem_of_getElem? param) passed ht
-    (begun.supported checked (List.mem_of_getElem? param) passed
-      (.inl (.inl (CallWrites.call_depth stack)))) fun c hc => (targets c hc).1
+    (begun.call_live checked (call_depth stack) passed ht) fun c hc => (targets c hc).1
   exact ⟨⟨_, begun.root passed⟩, taken, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
 
 end CallWrites

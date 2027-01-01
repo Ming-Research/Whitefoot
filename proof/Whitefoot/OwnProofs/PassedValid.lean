@@ -20,7 +20,7 @@ still valid in the machine in which the callee's last row has run, where
 * none lies at or above its range's base, or a key set or handle it depends on;
 * the callee makes no self-tail transfer, which binds the entry names again.
 
-`passed_valid` states it for one reference and for a range, an empty one
+`passed_valid` in PassedFits applies it for one reference and for a range, an empty one
 included. The first two are what the call's own checks give: they are read
 where the call is made, in the store its calling row leaves.
 -/
@@ -425,39 +425,6 @@ theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} 
   rw [traced]
   exact bindEvents_valid _ _ _ _ _
     ((Machine.afterRow_record _ _ _ _).trans (ExitHistory.recording made.1)) (.inr ⟨_, v, ts, passed, ht, rfl⟩)
-
-/-- `Begun.kept` of the activation a call makes: `m₀` makes the call
-and `m₁` is the machine after it; `n` is the machine whose row is the callee's
-last, with no return of the call between. The entry binding of a reference the
-call passes is the one the call made, and valid, once that row has run. -/
-theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : Store} {evs₀ evs : List RowEvent}
-    {ctl : Control P} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
-    {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
-    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
-    (stack : st₀.frames = g₀ :: callers)
-    (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
-    (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
-    (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
-    (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
-    (run : R.Running n s st f) (res : R.result n st f = .ok store evs ctl)
-    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
-    (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ ts,
-      machineRel.properPrefix c q = false)
-    (support : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ v.support.places,
-      c.covers q = false) :
-    (∃ i, lastBind (n.afterRow s store evs).trace
-        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
-      refValid (n.afterRow s store evs).trace
-        (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
-  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
-  obtain ⟨pos, begun⟩ := call_begun made after pending mode stack row point caller node last called body
-  refine begun.kept path reach run res passed ht ?_ targets support
-  obtain ⟨y, g, entered, act⟩ := begun.running
-  obtain ⟨_, stack'⟩ := entered.2.2.2.2.2
-  exact FrozenFrames.argument_live after (allAgree_of_agreeing returnAgrees R m₁ after) entered.2.1
-    (List.mem_of_find?_eq_some entered.2.2.1) (g := g) (by rw [stack']; exact List.mem_cons_self)
-    (by rw [act]; exact begun.root passed) ht
 
 end CallWrites
 end Kernel
