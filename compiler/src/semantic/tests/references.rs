@@ -864,6 +864,53 @@ fn a_borrow_offset_conflict_suggests_binding_the_offset_first() {
     assert_accepts(repaired.as_bytes());
 }
 
+#[test]
+fn an_atomic_state_offset_conflict_is_reported_at_the_call() {
+    let source = br#"nocopy struct Token {
+  number: u64;
+}
+
+fn exchange(cell: &Shared<Token>, v: Array<Token, 1>) -> result: unit reads(cell) waits {
+  atomic state = &cell^ {
+    if state^.number == 0_u64 {
+      swap(first: &v[state^.number], second: state);
+    }
+  }
+  return unit;
+}
+"#;
+    assert_rule_kind(source, SemanticRule::Eff5, |kind| {
+        matches!(kind, SemanticIssueKind::OverlappingCallEffects { .. })
+    });
+}
+
+#[test]
+fn an_unproved_borrow_offset_separation_suggests_binding_the_offset_first() {
+    let source = r#"nocopy struct Token {
+  number: u64;
+}
+
+fn exchange(offsets: &Array<Token, 2>, v: Array<Token, 1>, i: u64, j: u64)
+  -> result: unit writes(offsets) contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+  requires offsets^[i].number < 1_u64;
+} {
+  swap(first: &v[offsets^[i].number], second: &offsets^[j]);
+  return unit;
+}
+"#;
+    assert_rule_kind(source.as_bytes(), SemanticRule::Eff5, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedCallSeparation { mechanical_fix, .. }
+            if mechanical_fix.contains("before the call"))
+    });
+    let repaired = source.replace(
+        "  swap(first: &v[offsets^[i].number]",
+        "  let k = offsets^[i].number;\n  swap(first: &v[k]",
+    );
+    assert_accepts(repaired.as_bytes());
+}
+
 /// [EFF-5, DIAG-1] a substituted contract read meets another argument's
 /// write at the complete call, carrying both caller-spelled paths and the
 /// repair that separates the arguments.
