@@ -286,34 +286,16 @@ def bindingApplication (bsc : NameScope) (b : DeclView) : Option (List XArg) := 
   let xs ← L3.FullArguments.read bsc none (b.sitesAt 0 0 b.site).argument items
   return xs.filterMap L3.Argument.toXArg
 
-mutual
-/-- A binding's complete argument list [FN-3]: its application's arguments,
-read in the binding, then each entry's function in written order, which
-FN-3's condition 4 holds to its interface's member order, with its complete
-argument list, read in the binding as `Expands` reads `entryItem`, every
-function argument in it resolved (`resolveFns`). `depth` bounds the bindings
-followed, as `bindingShapes`' does: each step enters a binding on an acyclic
-FN-3 path, which FN-3 condition 7 checks. -/
-def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → StateM BindingMemo (Option (List XArg))
-  | 0, _, _, _ => pure none
-  | d + 1, sc, r, b => readBinding ⟨r, b⟩ fun _ =>
-    match scopeOf sc r b with
-    | none => pure none
-    | some bsc => do
-      let some _ := ((bindingShapes (L3.FullArguments.bound sc.p) sc r b).run []).toOption | return none
-      let some app := bindingApplication bsc b | return none
-      let items := b.entries.map entryItem
-      let (some xs, _) ← expandArgsAt d bsc none b.site items | return none
-      let some entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs | return none
-      return some (app ++ markEntries r entries)
-termination_by depth _ _ _ => (depth, 0, 0)
+/-- A binding reader at a fixed depth. The argument readers use it
+without changing the depth until they enter another binding. -/
+abbrev BindingReader := NameScope → DeclRef → DeclView → StateM BindingMemo (Option (List XArg))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
 /-- One written argument can supply zero or more positions. A failed
 lookup keeps its resolution report. A malformed group or a failed
 binding is diagnosed at its own use or declaration. -/
-def expandItemAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
+def expandItemWith (read : BindingReader) (sc : NameScope) (pt : Point) (site : Site) (t : TyW) :
     StateM BindingMemo (Except (Option Rejection) (List XArg)) :=
   match t with
   | [.const k] => pure ((elabConst sc pt site k).map fun a => [XArg.c a])
@@ -328,7 +310,7 @@ def expandItemAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (t : 
     match groupTarget sc pt site q with
     | some (.binding r b) => do
       if k != 0 then return .error none
-      let some xs ← bindingArgsAt depth sc r b | return .error none
+      let some xs ← read sc r b | return .error none
       return .ok xs
     | some (.iface r _) =>
       match takeItems (rest.length + 1) k rest with
@@ -339,47 +321,127 @@ def expandItemAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (t : 
       | _ => pure (.error none)
     | none => pure ((elabTy sc pt site t).map fun a => [XArg.ty a])
   | _ => pure ((elabTy sc pt site t).map fun a => [XArg.ty a])
-termination_by (depth, 1, 0)
 
 /-- Resolve every item independently. Only a complete expansion supplies
 positions for a parent's instantiation judgment [DIAG-4]. In particular,
 an empty group gives `some []` and a failed child gives `none`. -/
-def expandArgsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+def expandArgsWith (read : BindingReader) (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM BindingMemo (Option (List XArg) × List Rejection) := do
-  let results ← items.mapM fun t => expandItemAt depth sc pt site t
+  let results ← items.mapM fun t => expandItemWith read sc pt site t
   let groups : Option (List (List XArg)) := results.mapM Except.toOption
   return (groups.map List.flatten, results.filterMap fun | .error r => r | .ok _ => none)
-termination_by (depth, 2, 0)
+
+/-- Traverse siblings in written order. Only raw arguments need a
+recursive descent into a nested argument list. -/
+abbrev RawReader := Modules.Path → List TyW → (Unit → StateM BindingMemo (Option (List XArg))) →
+  StateM BindingMemo (Option (List XArg))
+
+def resolveList (raw : RawReader) : List XArg → StateM BindingMemo (Option (List XArg))
+  | [] => pure (some [])
+  | .raw q items :: rest => raw q items fun _ => resolveList raw rest
+  | x :: rest => do
+    let more ← resolveList raw rest
+    return more.map (x :: ·)
 
 /-- An expanded list with each raw function argument resolved where the list
 is written: its function by FN-3's lookup (`fnArgTarget`), and its written
 arguments expanded and resolved in turn, at every depth. A written list
 nests no deeper than its `fuel` tokens. -/
-def resolveFnsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) :
-    Nat → List XArg → StateM BindingMemo (Option (List XArg))
-  | _, [] => pure (some [])
-  | 0, .raw _ _ :: _ => pure none
-  | f + 1, .raw q items :: rest => do
+def resolveRaw (read : BindingReader) (sc : NameScope) (pt : Point) (site : Site) :
+    Nat → RawReader
+  | 0 => fun _ _ _ => pure none
+  | f + 1 => fun q items tail => do
     let .ok target := fnArgTarget sc q pt site | return none
     if !target.takesArguments sc && !items.isEmpty then return none
     let arg ← match target with
       | .member r b j => do
-        let some xs ← bindingArgsAt depth sc r b | return none
+        let some xs ← read sc r b | return none
         pure (bindingMemberArg b j xs)
       | .formal k => pure (some (.formal k))
       | ordinary => do
         let some r := ordinary.ordinaryRef | return none
-        let (some xs, _) ← expandArgsAt depth sc pt site items | return none
-        let some args ← resolveFnsAt depth sc pt site f xs | return none
+        let (some xs, _) ← expandArgsWith read sc pt site items | return none
+        let some args ← resolveList (resolveRaw read sc pt site f) xs | return none
         pure (some (.entry r args none))
     let some arg := arg | return none
-    let some more ← resolveFnsAt depth sc pt site (f + 1) rest | return none
+    let some more ← tail () | return none
     return some (arg :: more)
-  | fuel, x :: rest => do
-    let more ← resolveFnsAt depth sc pt site fuel rest
-    return more.map (x :: ·)
-termination_by fuel xs => (depth, 3 + fuel, xs.length)
-end
+
+/-- A binding's complete argument list [FN-3]: its application's arguments,
+read in the binding, then each entry's function in written order, which
+FN-3's condition 4 holds to its interface's member order, with its complete
+argument list, read in the binding as `Expands` reads `entryItem`, every
+function argument in it resolved (`resolveFns`). `depth` bounds the bindings
+followed, as `bindingShapes`' does: each step enters a binding on an acyclic
+FN-3 path, which FN-3 condition 7 checks. -/
+def bindingArgsAt : Nat → BindingReader
+  | 0 => fun _ _ _ => pure none
+  | d + 1 => fun sc r b => readBinding ⟨r, b⟩ fun _ =>
+    match scopeOf sc r b with
+    | none => pure none
+    | some bsc => do
+      let some _ := ((bindingShapes (L3.FullArguments.bound sc.p) sc r b).run []).toOption | return none
+      let some app := bindingApplication bsc b | return none
+      let items := b.entries.map entryItem
+      let (some xs, _) ← expandArgsWith (bindingArgsAt d) bsc none b.site items | return none
+      let some entries ← resolveList (resolveRaw (bindingArgsAt d) bsc none b.site (tokensOf items + 1)) xs | return none
+      return some (app ++ markEntries r entries)
+
+def expandItemAt (depth : Nat) := expandItemWith (bindingArgsAt depth)
+
+def expandArgsAt (depth : Nat) := expandArgsWith (bindingArgsAt depth)
+
+def resolveFnsAt (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (fuel : Nat) :=
+  resolveList (resolveRaw (bindingArgsAt depth) sc pt site fuel)
+
+/-- The equations at the original depth and token bounds follow by
+reduction, including the order in which the memo is threaded. -/
+theorem bindingArgsAt_succ (d : Nat) (sc : NameScope) (r : DeclRef) (b : DeclView) :
+    bindingArgsAt (d + 1) sc r b = (readBinding ⟨r, b⟩ fun _ =>
+    match scopeOf sc r b with
+    | none => pure none
+    | some bsc => do
+      let some _ := ((bindingShapes (L3.FullArguments.bound sc.p) sc r b).run []).toOption | return none
+      let some app := bindingApplication bsc b | return none
+      let items := b.entries.map entryItem
+      let (some xs, _) ← expandArgsAt d bsc none b.site items | return none
+      let some entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs | return none
+      return some (app ++ markEntries r entries)) := rfl
+
+theorem expandArgsAt_eq (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    expandArgsAt depth sc pt site items = (do
+      let results ← items.mapM fun t => expandItemAt depth sc pt site t
+      let groups : Option (List (List XArg)) := results.mapM Except.toOption
+      return (groups.map List.flatten, results.filterMap fun | .error r => r | .ok _ => none)) := rfl
+
+theorem resolveFnsAt_nil (d : Nat) (sc : NameScope) (pt : Point) (site : Site) (f : Nat) :
+    resolveFnsAt d sc pt site f [] = pure (some []) := rfl
+
+theorem resolveFnsAt_cons (depth : Nat) (sc : NameScope) (pt : Point) (site : Site) (fuel : Nat)
+    (x : XArg) (rest : List XArg) :
+    resolveFnsAt depth sc pt site fuel (x :: rest) =
+    (match x, fuel with
+    | .raw _ _, 0 => pure none
+    | .raw q items, f + 1 => do
+      let .ok target := fnArgTarget sc q pt site | return none
+      if !target.takesArguments sc && !items.isEmpty then return none
+      let arg ← match target with
+        | .member r b j => do
+          let some xs ← bindingArgsAt depth sc r b | return none
+          pure (bindingMemberArg b j xs)
+        | .formal k => pure (some (.formal k))
+        | ordinary => do
+          let some r := ordinary.ordinaryRef | return none
+          let (some xs, _) ← expandArgsAt depth sc pt site items | return none
+          let some args ← resolveFnsAt depth sc pt site f xs | return none
+          pure (some (.entry r args none))
+      let some arg := arg | return none
+      let some more ← resolveFnsAt depth sc pt site (f + 1) rest | return none
+      return some (arg :: more)
+    | _, _ => do
+      let more ← resolveFnsAt depth sc pt site fuel rest
+      return more.map (x :: ·)) := by
+  cases x <;> cases fuel <;> rfl
 
 /-- A written argument list after FN-3's expansion (`expandArgsAt`). -/
 def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :

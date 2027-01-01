@@ -53,7 +53,7 @@ private theorem tokGood_atStart (t : CTok) :
   rfl
 
 /-- A record repeats most of its tokens' texts, so each is checked once. -/
-private theorem tokensGood_of_texts {ts : List CTok}
+theorem tokensGood_of_texts {ts : List CTok}
     (h : ∀ u ∈ (ts.map atStart).eraseDups, tokGood termsLit wordsLit u = true) :
     ∀ t ∈ ts, tokGood termsLit wordsLit t = true := fun t ht =>
   tokGood_atStart t ▸ h _ (List.mem_eraseDups.mpr (List.mem_map.mpr ⟨t, ht, rfl⟩))

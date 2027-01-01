@@ -179,7 +179,7 @@ theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.sett
   have pt : AtPoint st (R.reading src m xs s f) u :=
     ⟨rules.laws, counts, measured.wf.wellFormed, measured.covered, constants,
       constantsInStore_stores measured.stores rfl rfl, selects⟩
-  exact ⟨st, _, u, aligned, measured.covered, lawsAt rfl pt sound questions rows header⟩
+  exact fun _ => ⟨st, _, u, aligned, measured.covered, lawsAt rfl pt sound questions rows header⟩
 
 #print axioms readerStands
 #print axioms readerPath

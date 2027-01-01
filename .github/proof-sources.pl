@@ -289,6 +289,16 @@ my %limits = (
 );
 
 my %sha;
+
+# The modules that a name in proof/fixture-inputs means, by the lakefile's rule:
+# with a slash it is a path under proof/, and without one it is the last part of
+# the name of a module under Fixtures.
+sub named_readers {
+    my ($name) = @_;
+    return grep { exists $sha{$_} } "$name.lean" if $name =~ m{/};
+    return grep { m{\AFixtures/(?:.*/)?\Q$name\E\.lean\z} } keys %sha;
+}
+
 sub read_sources {
     find({
         wanted => sub {
@@ -312,9 +322,7 @@ sub read_sources {
         open my $file, '<:raw', $path or die "read $path: $!\n";
         my $digest = Digest::SHA->new(1)->addfile($file)->hexdigest;
         for my $reader (@readers) {
-            my $source = "Fixtures/$reader.lean";
-            next unless exists $sha{$source};
-            $sha{$source} = Digest::SHA::sha1_hex("$sha{$source}\0$path\0$digest");
+            $sha{$_} = Digest::SHA::sha1_hex("$sha{$_}\0$path\0$digest") for named_readers($reader);
         }
     }
 }
@@ -1714,8 +1722,7 @@ sub input_readers {
         my $is = $read->($inputs->{$name}, \%now);
         $differs{$name} = 1 if grep { $read->($kept->{$name}, $_) ne $is } @then;
     }
-    # The lakefile goes by the last part of a module's name.
-    return with_importers(grep { m{\AFixtures/(?:.*/)?([^/]+)\.lean\z} && $differs{$1} } keys %sha);
+    return with_importers(map { named_readers($_) } keys %differs);
 }
 
 # Whether change-scope.sh, as the job `scope` of proof.yml asks it, has the change
