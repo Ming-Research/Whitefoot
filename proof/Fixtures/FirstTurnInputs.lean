@@ -1,5 +1,4 @@
-import Whitefoot.SafetyProof.EntryPaths
-import Whitefoot.SafetyProof.MemberAttempt
+import Whitefoot.SafetyProof.FirstTurnInputs
 
 namespace Kernel.MemberEntry
 open CallProof
