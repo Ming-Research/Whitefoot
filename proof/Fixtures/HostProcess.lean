@@ -47,6 +47,9 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   | "text.host_copy_utf8", [Owned.int 64 false lo, Owned.int 64 false hi] =>
     let value ← refId "value" "text::HostString"
     return s!"{fn} {value} {lo} {hi}"
+  | "time.sleep_until", [Owned.agg false 0 (.full (Owned.int 64 false ticks) .nil)] =>
+    let some (_, fired) := r.cancellation | throw (IO.userError "missing sleep watch")
+    return s!"{fn} {ticks} {if fired then 1 else 0}"
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn
@@ -157,6 +160,7 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
   | ["eof"] => return make (pack [pack []] errTag) []
   | ["number", n] => return make (.int 64 false (← readNat n)) []
   | ["instant", n] => return make (pack [.int 64 false (← readNat n)]) []
+  | ["cancelled"] => return make (pack [.unit] errTag) []
   | ["unit"] => return make (pack [.unit] okTag) []
   | ["required", n] => return make (pack [pack [.int 64 false (← readNat n)]] errTag) []
   | ["invalid-copy"] => return make (pack [pack [] 1] errTag) []

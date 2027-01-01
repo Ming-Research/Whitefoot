@@ -23,6 +23,7 @@ structure Request (P : Type) where
   waits : Bool
   ends : Bool
   targets : List Place
+  cancellation : Option (ObjId × Bool) := none
   deriving DecidableEq
 
 /-- Stop the observation at the control which still contains withPassed's
@@ -66,7 +67,18 @@ def request {C P : Type} [Code C P] (b : Built) (c probe : C) (targetName : P �
   let snapshot := args.map fun (name, value) =>
     let places := (value.targets.getD []).map st.reached
     Argument.mk name value (places.map fun p => (p, store.get? p))
+  -- A CancelWatch contains a shared read handle. Keep the object and
+  -- its current flag in the observation, including on frozen replay.
+  let cancellation : Option (ObjId × Bool) ← match snapshot.find? (·.name == "cancel") with
+    | none => pure none
+    | some arg => do
+      let [(_, some (.owned watch))] := arg.contents | throw "missing cancellation watch"
+      let some (.handle obj) := watch.at? [0] | throw "missing cancellation state handle"
+      let some (.owned state) := store.root? (.state obj) | throw "missing cancellation state"
+      let some flag := state.at? [0] | throw "missing cancellation flag"
+      unless flag == Owned.bool false || flag == Owned.bool true do throw "invalid cancellation flag"
+      pure (some (obj, flag == Owned.bool true))
   return some ⟨f.point, s, st.origin, (m.counts st.origin).hostCalls, fn, snapshot,
-    waits, ends, writes.map st.reached⟩
+    waits, ends, writes.map st.reached, cancellation⟩
 
 end Kernel.HostReplay

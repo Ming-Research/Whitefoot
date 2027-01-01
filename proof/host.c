@@ -180,6 +180,36 @@ static void opened(uint64_t id, enum kind kind, wf_open_result r) {
     }
 }
 
+/* A watched submission must use the running context's operation. A
+ * previously fired watch completes in start, before any timer can park. */
+struct wf_host_operation;
+int wf__body_sleep_until_start(wf_sleep_result *, const wf_instant *,
+                               const wf_cancel_handle *, struct wf_host_operation *);
+void wf__body_sleep_until_finish(wf_sleep_result *, const wf_instant *,
+                                 const wf_cancel_handle *, struct wf_host_operation *);
+
+static void sleep_until(void) {
+    wf_instant deadline = {number()};
+    uint64_t fired = number();
+    wf_cancel_handle watch;
+    wf_sleep_result result;
+    if (fired == 0) {
+        wf__body_cancel_never(&watch);
+        wf__body_sleep_until(&result, &deadline, &watch);
+    } else if (fired == 1) {
+        if (!wf__running_context()) wf__context_root_begin();
+        watch.state = wf__cancel_new();
+        if (!wf__shared_try_take(watch.state, 1)) fail("cancel state busy");
+        wf__cancel_fire_held(watch.state);
+        struct wf_host_operation *op = wf__context_operation();
+        if (wf__body_sleep_until_start(&result, &deadline, &watch, op) != 1)
+            fail("fired sleep did not complete");
+        wf__body_sleep_until_finish(&result, &deadline, &watch, op);
+    } else fail("bad cancellation flag");
+    wf__body_close_cancel_watch(&watch);
+    fputs(result.tag ? "cancelled" : "unit", answers);
+}
+
 static void dispatch_native(const char *fn) {
     if (!strcmp(fn, "net.socket_address_v4")) {
         uint64_t id = number();
@@ -345,6 +375,8 @@ static void dispatch(const char *fn) {
             wf__body_close_directory_write(&r, &inputs.handles, &inputs.cwd_write);
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
+    } else if (!strcmp(fn, "time.sleep_until")) {
+        sleep_until();
     } else if (!strcmp(fn, "time.now")) {
         wf_instant value;
         wf__body_now(&value, &inputs.clock);
