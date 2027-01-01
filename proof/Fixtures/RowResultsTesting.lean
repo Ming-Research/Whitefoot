@@ -321,7 +321,7 @@ def twins : Nat → State σ × String × String
 
 def comparedPairs (k : Nat) : ComparedOperands :=
   let (st, a, b) := twins k
-  let E : Env σ := { st }
+  let E : Env σ := { st, typed := [] }
   E.compareOperands st.nodes.length a b []
 
 #guard (comparedPairs 16).length == 17
