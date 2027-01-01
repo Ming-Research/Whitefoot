@@ -459,13 +459,15 @@ private def selectedQuery (guarded : Bool) (z : Option Int) : Option Bool := do
       let args := [Der.Affine.ofConst 5, Der.Affine.var r.atom]
       r.path == [.sub (.var b.atom)] && s.concls.any fun (l, needs) =>
         needs.contains (.dom m args true) &&
-        (if guarded then s.guards.contains (.dom k args true)
+        (if guarded then needs.contains (.dom k args true)
          else (l.clos true).contains (.dom k args false)) &&
         done.reads.any fun atZero =>
           let xs := [Der.Affine.ofConst 5, Der.Affine.var atZero.atom]
           atZero.ver == r.ver && atZero.path == [.sub (.ofConst 0)] &&
-          (Der.implLits done.insts).contains (.dom k xs guarded) &&
-          (Der.implLits done.insts).contains (.dom m xs true) &&
+          (done.insts.any fun inst =>
+            inst.prem.contains (.dom m xs true) &&
+            (if guarded then inst.prem.contains (.dom k xs true)
+             else (inst.concl.clos true).contains (.dom k xs false))) &&
           (match z with
            | some y => values.contains (.dom k xs (y != 0)) && values.contains (.dom m xs true)
            | none => !(Der.domainAtoms values).any fun d => d.2 == xs)
