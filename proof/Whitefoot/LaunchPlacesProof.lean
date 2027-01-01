@@ -112,6 +112,39 @@ theorem Loc.select_congr (l : Loc T) (h : ∀ i ∈ l.syms, v i = w i) :
   | cover a t suffix measured =>
     exact foldl_selStep_congr suffix _ fun i hi => h i (List.mem_append.mpr (.inr hi))
 
+omit [DecidableEq T] in
+theorem Loc.CutOf.rename {c l : Loc T} (cut : c.CutOf l) (g : Sym → Sym) :
+    (c.mapSyms g).CutOf (l.mapSyms g) := by
+  have mapped {ss ts : List (StepR T)} (h : ss <+: ts) :
+      ss.map (StepR.mapSyms g) <+: ts.map (StepR.mapSyms g) := by
+    obtain ⟨rest, rfl⟩ := h
+    exact ⟨rest.map (StepR.mapSyms g), by rw [List.map_append]⟩
+  cases c with
+  | path p =>
+    cases l <;> exact ⟨cut.1, mapped cut.2⟩
+  | cover =>
+    cases l with
+    | path => exact cut.elim
+    | cover => exact ⟨congrArg (RPlace.mapSyms g) cut.1, cut.2.1, mapped cut.2.2⟩
+
+/-- A successful prefix of either member is read with that member's
+symbols even when the comparison uses the joined valuation. -/
+theorem Loc.clear_cuts {l r : Loc T} {y : Sel} {pr : Query T → Bool} {g : Sym → Sym}
+    (facts : RowComparison.RowFacts tc pr w st st act) (rows : RowComparison.RowsClear tc pr w st act)
+    (judged : judgeLoc tc pr (l.mapSyms g) r = .disjoint ∨ judgeLoc tc pr r (l.mapSyms g) = .disjoint)
+    (same : ∀ i ∈ l.syms, w (g i) = v i)
+    (hl : (l.mapSyms g).heldAt tc w st act targets = true)
+    (tl : (l.mapSyms g).targetHeld tc w st act targets = true)
+    (hr : r.heldAt tc w st act targets = true) (tr : r.targetHeld tc w st act targets = true)
+    (hy : r.select tc w st act targets = some y) :
+    ∀ (c : Loc T) (z : Sel), c.CutOf l → c.select tc v st act targets = some z → y.clears z := by
+  intro c z cut sel
+  have mapped := cut.rename g
+  obtain ⟨hc, tc'⟩ := ViewsProof.cut_held mapped hl tl
+  refine ViewsProof.cutClears facts rows judged mapped (ViewsProof.held_known hl) tl hc tc' hr tr ?_ hy
+  rw [Loc.select_mapSyms, Loc.select_congr (v := w ∘ g) (w := v) c (fun i h => same i (ViewsProof.cut_syms cut i h))]
+  exact sel
+
 end Symbols
 
 /-! ## The theorem -/
@@ -155,6 +188,48 @@ theorem LaunchFactsHoldAt.grounds {r : LaunchReading P Q T} {m₀ : Machine P} {
 
 /-- What two places select at a launch is apart, each read under its own
 member's values, where the judges separate them. -/
+theorem LaunchGroundsAt.selected_cuts {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
+    (F : LaunchGroundsAt J r m₀ f)
+    {k k' : Nat} {p q : Q} {ask : Option (List Stated)} {l l' : Loc T} {v v' : Valuation}
+    (pair : r.Pair J f.point k k' p q ask l l') (hv : r.value m₀ f k p v) (hv' : r.value m₀ f k' q v')
+    (sl : r.Stands m₀ f v l.duringCall) (sl' : r.Stands m₀ f v' l'.duringCall) {x y : Sel}
+    (ex : l.duringCall.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some x)
+    (ey : l'.duringCall.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some y) :
+    x.Apart y ∧
+      (∀ (c : Loc T) (z : Sel), c.CutOf l.duringCall →
+        c.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some z → y.clears z) ∧
+      (∀ (c : Loc T) (z : Sel), c.CutOf l'.duringCall →
+        c.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some z → x.clears z) := by
+  have compared : r.Compared J m₀ f p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
+  obtain ⟨left, right, ⟨ans, yes, judged⟩, apart⟩ := F.pair _ _ _ _ _ _ _ compared sl sl'
+  rw [← Loc.duringCall_syms l] at left
+  rw [← Loc.duringCall_syms l'] at right
+  let w := r.joined p q v v'
+  have side {a : Loc T} {u : Valuation} {g : Sym → Sym} {z : Sel}
+      (same : ∀ i ∈ a.duringCall.syms, w (g i) = u i)
+      (stands : r.Stands m₀ f u a.duringCall)
+      (sel : a.duringCall.select (r.cells f.point) u (r.store m₀ f) f.act (r.targets m₀ f) = some z) :
+      r.Stands m₀ f w (a.mapSyms g).duringCall ∧
+        (a.mapSyms g).duringCall.select (r.cells f.point) w (r.store m₀ f) f.act (r.targets m₀ f) = some z := by
+    rw [Loc.duringCall_mapSyms]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · rw [Loc.heldAt_mapSyms, Loc.heldAt_congr (v := w ∘ g) (w := u) _ same]
+      exact stands.held
+    · rw [Loc.targetHeld_mapSyms, Loc.targetHeld_congr (v := w ∘ g) (w := u) _ same]
+      exact stands.target
+    · rw [Loc.select_mapSyms, Loc.select_congr (v := w ∘ g) (w := u) _ same]
+      exact sel
+  obtain ⟨a, ax⟩ := side (g := r.side p q false) left sl ex
+  obtain ⟨b, by'⟩ := side (g := r.side p q true) right sl' ey
+  obtain ⟨pr, facts, rows, sep⟩ := ViewsProof.launchComparison (pr := ans) F.cells
+    (fun q no h => (yes q h).2 no) F.references judged
+    (fun h => apart ⟨h.different, h.roots, (yes _ h.answer).1⟩) a.held b.held a.target b.target ax by'
+  refine ⟨ViewsProof.locationsApart facts sep a.held b.held a.target b.target ax by', ?_⟩
+  rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms] at sep
+  rw [Loc.duringCall_mapSyms] at a b ax by'
+  exact ⟨Loc.clear_cuts (g := r.side p q false) facts rows (.inl sep) left a.held a.target b.held b.target by',
+    Loc.clear_cuts (g := r.side p q true) facts rows (.inr sep) right b.held b.target a.held a.target ax⟩
+
 theorem LaunchGroundsAt.selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
     (F : LaunchGroundsAt J r m₀ f)
     {k k' : Nat} {p q : Q} {ask : Option (List Stated)} {l l' : Loc T} {v v' : Valuation}
@@ -163,31 +238,7 @@ theorem LaunchGroundsAt.selected_apart {r : LaunchReading P Q T} {m₀ : Machine
     (ex : l.duringCall.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some x)
     (ey : l'.duringCall.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some y) :
     x.Apart y := by
-  have compared : r.Compared J m₀ f p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
-  obtain ⟨left, right, ⟨ans, yes, judged⟩, apart⟩ := F.pair _ _ _ _ _ _ _ compared sl sl'
-  rw [← Loc.duringCall_syms l] at left
-  rw [← Loc.duringCall_syms l'] at right
-  refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v') (targets := r.targets m₀ f) F.cells
-    (fun q no h => (yes q h).2 no) F.references judged
-    (fun h => (apart ⟨h.different, h.roots, (yes _ h.answer).1⟩).1) ?_ ?_ ?_ ?_ (x := x) (y := y) ?_ ?_
-  · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms,
-      Loc.heldAt_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
-    exact sl.held
-  · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms,
-      Loc.heldAt_congr (v := r.joined p q v v' ∘ r.side p q true) (w := v') _ right]
-    exact sl'.held
-  · rw [Loc.duringCall_mapSyms, Loc.targetHeld_mapSyms,
-      Loc.targetHeld_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
-    exact sl.target
-  · rw [Loc.duringCall_mapSyms, Loc.targetHeld_mapSyms,
-      Loc.targetHeld_congr (v := r.joined p q v v' ∘ r.side p q true) (w := v') _ right]
-    exact sl'.target
-  · rw [Loc.duringCall_mapSyms, Loc.select_mapSyms,
-      Loc.select_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
-    exact ex
-  · rw [Loc.duringCall_mapSyms, Loc.select_mapSyms,
-      Loc.select_congr (v := r.joined p q v v' ∘ r.side p q true) (w := v') _ right]
-    exact ey
+  exact (F.selected_cuts pair hv hv' sl sl' ex ey).1
 
 private theorem launching_of {c : C} {m m₀ : Machine P} {f : Frame P} {o : StrandId} {n : Nat}
     (L : Launched c env m o n m₀ f) : LaunchingAt c env m₀ f := by

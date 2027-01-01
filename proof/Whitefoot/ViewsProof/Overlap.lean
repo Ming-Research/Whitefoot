@@ -62,6 +62,80 @@ theorem noDeref {p : RPlace T} (h : p.hasDeref = false) : ∀ s ∈ p.steps, s �
   rw [mem] at h
   cases h
 
+omit [DecidableEq T] in
+theorem cut_syms {c r : Loc T} (h : c.CutOf r) : ∀ i ∈ c.syms, i ∈ r.syms := by
+  have sub {as bs : List (StepR T)} (h : as <+: bs) : ∀ i ∈ as.flatMap StepR.syms, i ∈ bs.flatMap StepR.syms := by
+    intro i m
+    obtain ⟨b, hb, m⟩ := List.mem_flatMap.mp m
+    exact List.mem_flatMap.mpr ⟨b, h.subset hb, m⟩
+  cases c with
+  | path p' =>
+    cases r with
+    | path p => exact sub h.2
+    | cover a t s m => exact fun i m => List.mem_append_left _ (sub h.2 i m)
+  | cover a' t' s' m' =>
+    cases r with
+    | path p => exact h.elim
+    | cover a t s m =>
+      obtain ⟨rfl, _, steps⟩ := h
+      intro i m
+      rcases List.mem_append.mp m with m | m
+      · exact List.mem_append_left _ m
+      · exact List.mem_append_right _ (sub steps i m)
+
+private theorem held_prefix {ss ts : List (StepR T)} (pre : ss <+: ts) {x : Sel}
+    (h : stepsHeld tc val st x ts = true) : stepsHeld tc val st x ss = true := by
+  obtain ⟨rest, rfl⟩ := pre
+  induction ss generalizing x with
+  | nil => rfl
+  | cons s ss ih =>
+    simp only [List.cons_append, stepsHeld, Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    cases e : selStep tc val st x s with
+    | none => rfl
+    | some y =>
+      rw [e] at h
+      exact ih h.2
+
+theorem held_known {l : Loc T} (held : l.heldAt tc val st act targets = true) :
+    l.known.hasDeref = false := by
+  cases l <;> simp only [Loc.heldAt, RPlace.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at held
+  · exact held.1.1
+  · exact held.1.1.1.1
+
+/-- An earlier stop on a standing walk keeps its bounds and its target. -/
+theorem cut_held {l c : Loc T} (cut : c.CutOf l) (held : l.heldAt tc val st act targets = true)
+    (target : l.targetHeld tc val st act targets = true) :
+    c.heldAt tc val st act targets = true ∧ c.targetHeld tc val st act targets = true := by
+  have nd {as bs : List (StepR T)} (pre : as <+: bs) (h : bs.contains .deref = false) :
+      as.contains .deref = false := by
+    exact Bool.eq_false_iff.mpr fun m =>
+      Bool.eq_false_iff.mp h (List.contains_iff_mem.mpr (pre.subset (List.contains_iff_mem.mp m)))
+  have path {p q : RPlace T} (root : p.root = q.root) (pre : p.steps <+: q.steps)
+      (ok : q.heldAt tc val st act = true) : p.heldAt tc val st act = true := by
+    simp only [RPlace.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at ok ⊢
+    exact ⟨⟨nd pre ok.1.1, bounded_prefix root pre ok.1.2⟩, shaped_prefix root pre ok.2⟩
+  cases l with
+  | path q =>
+    cases c with
+    | path p => exact ⟨path cut.1 cut.2 held, rfl⟩
+    | cover => exact cut.elim
+  | cover a t ss mark =>
+    simp only [Loc.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at held
+    cases c with
+    | path p => exact ⟨path cut.1 cut.2 held.1.1, rfl⟩
+    | cover a' t' ts mark' =>
+      obtain ⟨ea, et, pre⟩ := cut
+      subst a' t'
+      refine ⟨?_, target⟩
+      simp only [Loc.heldAt, Bool.and_eq_true, Bool.not_eq_true']
+      refine ⟨⟨held.1.1, nd pre held.1.2⟩, ?_⟩
+      cases e : targets t with
+      | none => rfl
+      | some y =>
+        rw [e] at held
+        exact held_prefix pre held.2
+
 /-- What a location that meets its conditions selects lies under every cut of
 its known prefix. -/
 theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = true)

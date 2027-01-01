@@ -534,25 +534,8 @@ theorem cut_known {c r : Loc T} (h : c.CutOf r) :
     | cover a t s m => exact .inl h.1
 
 omit [DecidableEq T] in
-theorem cut_syms {c r : Loc T} (h : c.CutOf r) : ∀ i ∈ c.syms, i ∈ r.syms := by
-  have sub {as bs : List (StepR T)} (h : as <+: bs) : ∀ i ∈ as.flatMap StepR.syms, i ∈ bs.flatMap StepR.syms := by
-    intro i m
-    obtain ⟨b, hb, m⟩ := List.mem_flatMap.mp m
-    exact List.mem_flatMap.mpr ⟨b, h.subset hb, m⟩
-  cases c with
-  | path p' =>
-    cases r with
-    | path p => exact sub h.2
-    | cover a t s m => exact fun i m => List.mem_append_left _ (sub h.2 i m)
-  | cover a' t' s' m' =>
-    cases r with
-    | path p => exact h.elim
-    | cover a t s m =>
-      obtain ⟨rfl, _, steps⟩ := h
-      intro i m
-      rcases List.mem_append.mp m with m | m
-      · exact List.mem_append_left _ m
-      · exact List.mem_append_right _ (sub steps i m)
+theorem cut_syms {c r : Loc T} (h : c.CutOf r) : ∀ i ∈ c.syms, i ∈ r.syms :=
+  ViewsProof.cut_syms h
 
 /-- Descend from the two prefixes actually compared by the caller. -/
 theorem byRow_apart (R : RowSays tc pr val st act) {l r : Loc T} {x : Sel} (says : ByRow pr l r)
