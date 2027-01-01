@@ -9,6 +9,7 @@ import Whitefoot.LaunchObservations
 import Whitefoot.LaunchAccessKeys
 import Whitefoot.LaunchHistory
 import Whitefoot.LaunchQuotients
+import Whitefoot.ConcurrencyProof.PlainPoints
 
 /-! # Reading a saved target at a launch [REF-1]
 
@@ -545,6 +546,23 @@ theorem boundary :
     have same : f.readAct = f.act := by simpa using own
     exact ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
       site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, same, point, loopAt point⟩
+
+theorem beforePermission : NoneTaken (ms turn) ∧ ¬ PlainPoints.LaunchFreeAt code env (ms turn) := by
+  obtain ⟨none, ⟨st, f, members, cells, next, running, site, _⟩, _⟩ := boundary
+  obtain ⟨store, evs, row⟩ := site.2.2.2.2
+  exact ⟨none, fun quiet => quiet st.id st f store evs members cells next running row⟩
+
+theorem atMappedLoop {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    (prog : Prog T K) (r : Realization T SourcePt) (reading : RunReading SourcePt SitePlace T)
+    (same : reading.views = code.code.launchView) :
+    ∃ g, LaunchingAt code env (ms turn) g ∧
+      ∀ fn i f b, AtNode prog r g.point fn i f b → ¬ RunsViewedAt code env prog r reading (ms turn) := by
+  obtain ⟨_, ⟨_, g, _, _, _, runAt, site, launch, choice, _, _, it, actual⟩, _⟩ := boundary
+  refine ⟨g, launch, fun _ _ _ _ node => pendingLoop runAt site choice node (.inl ⟨it, ?_⟩)⟩
+  rw [same, actual]
+
+#print axioms beforePermission
+#print axioms atMappedLoop
 
 private def slots (indices : List Nat) : Sel :=
   let a := Place.binding ([], 0) (binderName "a" [0])
