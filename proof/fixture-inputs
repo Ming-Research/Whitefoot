@@ -73,6 +73,7 @@ tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
 tests/programs/payload_subruns.wf SubRunsTesting
 tests/conformance/manifest.jsonl HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
 proof/host.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
+compiler/src/backend/completion/bridge.c HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
 compiler/Makefile HostNativeTesting HostTextTesting HostDeadlineTesting HostSleepTesting HostExitTesting HostTcpTesting
 tests/conformance/cases/run-syshost-nontext-argv-bytes-roundtrip.wf HostTextTesting
 tests/conformance/cases/run-syshost-nontext-argv-utf8-invalid.wf HostTextTesting

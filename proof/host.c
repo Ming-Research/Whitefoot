@@ -1,8 +1,10 @@
 /* POSIX process for the Lean run comparison. Keep the control pipes apart
  * from all three invocation streams. Native values stay in this process. */
 #define _POSIX_C_SOURCE 200809L
+/* As in completion/cancel_test.c, drive the private ready queue with
+ * the schedule chosen by the test. No test hooks in the runtime. */
+#include "completion/bridge.c"
 #include "ordinary_values.h"
-#include "completion/bridge.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -188,26 +190,64 @@ int wf__body_sleep_until_start(wf_sleep_result *, const wf_instant *,
 void wf__body_sleep_until_finish(wf_sleep_result *, const wf_instant *,
                                  const wf_cancel_handle *, struct wf_host_operation *);
 
-static void sleep_until(void) {
-    wf_instant deadline = {number()};
-    uint64_t fired = number();
+struct sleeper {
+    wf_context context;
+    uint64_t id;
+    wf_instant deadline;
     wf_cancel_handle watch;
     wf_sleep_result result;
-    if (fired == 0) {
-        wf__body_cancel_never(&watch);
-        wf__body_sleep_until(&result, &deadline, &watch);
-    } else if (fired == 1) {
-        if (!wf__running_context()) wf__context_root_begin();
-        watch.state = wf__cancel_new();
-        if (!wf__shared_try_take(watch.state, 1)) fail("cancel state busy");
-        wf__cancel_fire_held(watch.state);
-        struct wf_host_operation *op = wf__context_operation();
-        if (wf__body_sleep_until_start(&result, &deadline, &watch, op) != 1)
-            fail("fired sleep did not complete");
-        wf__body_sleep_until_finish(&result, &deadline, &watch, op);
-    } else fail("bad cancellation flag");
-    wf__body_close_cancel_watch(&watch);
-    fputs(result.tag ? "cancelled" : "unit", answers);
+    struct sleeper *next;
+};
+static struct sleeper *sleepers;
+
+static void fire_sleep(struct sleeper *s) {
+    if (!wf__shared_try_take(s->watch.state, 1)) fail("cancel state busy");
+    wf__cancel_fire_held(s->watch.state);
+}
+
+static void sleep_until(void) {
+    if (!wf__running_context()) wf__context_root_begin();
+    struct sleeper *s = calloc(1, sizeof(*s));
+    if (!s) fail("sleep storage");
+    s->id = number();
+    s->deadline.ticks = number();
+    s->watch.state = wf__cancel_new();
+    if (number()) fire_sleep(s);
+    s->next = sleepers;
+    sleepers = s;
+    s->context.driver = &wf_driver_root;
+    wf_context_current = &s->context;
+    struct wf_host_operation *op = wf__context_operation();
+    int state = wf__body_sleep_until_start(&s->result, &s->deadline, &s->watch, op);
+    if (state == 2) wf__context_wait(op, s);
+    wf_context_current = &wf_context_root;
+    if (s->context.record) wf_context_adopt_wait(&wf_driver_root, &s->context);
+    else wf_context_ready(&s->context);
+    fputs("waiting", answers);
+}
+
+static void take_sleep(void) {
+    if (!sleepers) fail("no pending sleep");
+    wf_context_current = NULL;
+    wf_context *ready;
+    for (;;) {
+        uint64_t epoch = wf_completion_wake_epoch(wf_driver_root.runtime);
+        wf_driver_reap(&wf_driver_root, WF_REAP_WITH_FILE_WORK);
+        ready = wf_run_take(&wf_driver_root);
+        if (ready) break;
+        wf_bridge_park(epoch, wf_timer_wait_ms(&wf_driver_root));
+    }
+    struct sleeper **link = &sleepers;
+    while (*link && &(*link)->context != ready) link = &(*link)->next;
+    if (!*link) fail("unknown timer");
+    struct sleeper *s = *link;
+    *link = s->next;
+    wf_context_current = ready;
+    wf__body_sleep_until_finish(&s->result, &s->deadline, &s->watch, wf__context_operation());
+    wf_context_current = &wf_context_root;
+    wf__body_close_cancel_watch(&s->watch);
+    fprintf(answers, "%" PRIu64 " %s", s->id, s->result.tag ? "cancelled" : "unit");
+    free(s);
 }
 
 /* Match the leaf order of TcpConnection and AcceptedConnection. */
@@ -444,6 +484,15 @@ static void dispatch(const char *fn) {
         else fputs("unit", answers);
     } else if (!strcmp(fn, "time.sleep_until")) {
         sleep_until();
+    } else if (!strcmp(fn, "sleep.take")) {
+        take_sleep();
+    } else if (!strcmp(fn, "sleep.fire")) {
+        uint64_t id = number();
+        struct sleeper *s = sleepers;
+        while (s && s->id != id) s = s->next;
+        if (!s) fail("no such sleep");
+        fire_sleep(s);
+        fputs("fired", answers);
     } else if (!strcmp(fn, "time.now")) {
         wf_instant value;
         wf__body_now(&value, &inputs.clock);

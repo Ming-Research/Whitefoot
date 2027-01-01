@@ -49,7 +49,7 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
     return s!"{fn} {value} {lo} {hi}"
   | "time.sleep_until", [Owned.agg false 0 (.full (Owned.int 64 false ticks) .nil)] =>
     let some (_, fired) := r.cancellation | throw (IO.userError "missing sleep watch")
-    return s!"{fn} {ticks} {if fired then 1 else 0}"
+    return s!"{fn} {serial} {ticks} {if fired then 1 else 0}"
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn
@@ -269,13 +269,39 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
       let objects ← IO.mkRef ids
       let serial ← IO.mkRef ids.length
       let responses ← IO.mkRef ([] : List Answer)
+      let timers ← IO.mkRef ([] : List (Nat × Request SourcePt))
       let provider : Provider := {
         submit := fun r => do
-          let reply ← exchange (← command inv (← objects.get) (← serial.get) r)
-          let a ← answer (← objects.get) r (← serial.get) reply
-          objects.modify (a.result.identities ++ ·)
-          serial.modify (· + max 1 a.result.identities.length)
-          responses.modify (a :: ·)
+          let id ← serial.get
+          let reply ← exchange (← command inv (← objects.get) id r)
+          if reply == ["waiting"] then
+            timers.modify ((id, r) :: ·)
+            serial.modify (· + 1)
+          else
+            let a ← answer (← objects.get) r id reply
+            objects.modify (a.result.identities ++ ·)
+            serial.modify (· + max 1 a.result.identities.length)
+            responses.modify (a :: ·)
+        update := fun store => do
+          for (id, r) in (← timers.get) do
+            let some (obj, fired) := r.cancellation | throw (IO.userError "timer without a watch")
+            if !fired then
+              let some (.owned state) := store.root? (.state obj)
+                | throw (IO.userError "lost pending watch")
+              if state.at? [0] == some (Owned.bool true) then
+                unless (← exchange s!"sleep.fire {id}") == ["fired"] do
+                  throw (IO.userError "watch update failed")
+                timers.modify fun ts => ts.map fun t =>
+                  if t.1 == id then (id, { r with cancellation := some (obj, true) }) else t
+        waitReady := do
+          let ts ← timers.get
+          if (← responses.get).isEmpty && !ts.isEmpty then
+            let key :: result ← exchange "sleep.take" | throw (IO.userError "missing timer result")
+            let id ← readNat key
+            let some (_, r) := ts.find? (·.1 == id) | throw (IO.userError "unknown timer result")
+            let a ← answer (← objects.get) r id result
+            timers.set (ts.filter (·.1 != id))
+            responses.set [a]
         receive := fun r _ => do
           let matchesKey := fun (a : Answer) => a.origin == r.origin && a.call == r.call
           let found := (← responses.get).find? matchesKey

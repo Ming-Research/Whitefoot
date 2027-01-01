@@ -1170,4 +1170,4 @@ completion-windows-wine:
 lean-host: $(COMPLETION_TMP)/lean-host
 $(COMPLETION_TMP)/lean-host: ../proof/host.c $(filter %.c,$(call runtime_sources,posix)) $(COMPLETION_HEADERS) runtime-units.mk Makefile
 	@mkdir -p "$(@D)"
-	$(CC) -std=c11 -O2 -pthread -Wall -Wextra -Werror -Isrc/backend $(filter %.c,$^) -o "$@"
+	$(CC) -std=c11 -O2 -pthread -Wall -Wextra -Werror -Isrc/backend $(filter-out %/completion/bridge.c,$(filter %.c,$^)) -o "$@"

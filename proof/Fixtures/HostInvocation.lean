@@ -58,6 +58,8 @@ be polled while other contexts make progress. -/
 structure Provider where
   submit : Request SourcePt → IO Unit
   receive : Request SourcePt → Bool → IO (Option Answer)
+  update : Store → IO Unit := fun _ => pure ()
+  waitReady : IO Unit := pure ()
 
 private def unpackInput (tc : TypeCells Ty) (ids : Identities) (site : DeliverySite)
     (ty : Ty) (v : InputValue) :=
@@ -143,12 +145,14 @@ def executePrepared (inv : Invocation) (c : LinkedSites) (entry : List (String �
     match mode with
     | .replay f => ready := f.schedule[i]?
     | .generate provider =>
+      provider.update t.actual.store
       for st in t.actual.strands do
         let src := StepSource.strand st.id
         if (delivery c t.actual src).isSome || (stepAt c { inputs } t.actual src).isSome then
           ready := some src
           break
-      if ready.isNone then
+      if ready.isNone && !pending.isEmpty then
+        provider.waitReady
         for r in pending do
           if let some a ← provider.receive r false then
             response := some a
