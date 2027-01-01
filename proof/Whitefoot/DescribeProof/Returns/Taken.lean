@@ -126,11 +126,8 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
     (typed : StoreTyped (R.setting src) (st.applyAll before) a2)
     (constants : ConstantsKept (R.setting src).toRelSetting a1.entry a1.store)
-    (source : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      ReturnSelectionSource (R.setting src) (st.applyAll before) info v
-        (returnFrame (R.setting src) params result a1.store a2.store a2.history) u)
-    (available : ∀ cl tag, (cl, tag) ∈ info.returnClauses → ∀ u ∈ cl.readUses,
-      u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) :
+    (sources : CallReadSources (R.setting src) (st.applyAll before) info v
+      (returnFrame (R.setting src) params result a1.store a2.store a2.history)) :
     CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result := by
   obtain ⟨first, later⟩ := apart s f ready arrived made earlier g strand store events c row k before info after st
     inputs a1 args at_ v value covers
@@ -141,7 +138,7 @@ theorem returned {env : Env} {start : EntryStart} {m : Machine SourcePt} {f : Fr
     | none => simp [rowExecuted, rowAgrees, body]
     | some op => exact table op body
   refine ⟨taken.same, compared, ?_, ?_, shown, lookups,
-    fun cl tag hc u hu => ⟨available cl tag hc u hu, source cl tag hc u hu⟩, typed, constants, rows⟩
+    sources, typed, constants, rows⟩
   · intro p free
     apply taken.outside
     rintro ⟨r, q⟩ hq

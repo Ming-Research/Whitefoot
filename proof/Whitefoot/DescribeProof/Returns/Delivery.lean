@@ -106,6 +106,7 @@ theorem delivered_reads (d : Delivery R src prior)
     (∀ e ∈ params, (e.name, e.held) ∈ d.passed) ∧
     d.delivered.store.get? d.dest = some result.held ∧
     ∀ cl tag, (cl, tag) ∈ d.info.returnClauses → ∀ u ∈ cl.readUses,
+      d.info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result d.a1.store d.delivered.store
         (R.history src (ctl.goesOnFrom d.made d.atEnd).trace)) := by
   have saved := d.at_.started _ _ _ _ _ _ d.start d.reach

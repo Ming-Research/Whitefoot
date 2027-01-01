@@ -119,6 +119,7 @@ structure StoreKept (R : Reader) (src : SourceProgram) (ms : List (Machine Sourc
   given : ∀ v, args v → CoversUnder (R.setting src) st a1 v → ReturnArgs (R.setting src) st info v params
   call : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
     (∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,
+      info.capturedCount u = false →
       u.available (R.setting src) (returnFrame (R.setting src) params result a1.store a2.store a2.history)) →
     CallReturned (R.setting src) st info v a1 a2 params result
   ended : CallEnds R src ms s made earlier g store events params atEnd c
@@ -191,6 +192,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (ms : List (Machine Source
     (result : RootEntry (R.setting src).toRelSetting) (atEnd : Machine SourcePt) (h : Frame SourcePt)
     (rs : List Owned) : Prop
     extends StoreKept R src ms s made earlier g store events c st info a1 args a2 params result atEnd where
+  counts : ReturnCounts (R.setting src) info (returnFrame (R.setting src) params result a1.store a2.store a2.history)
   ends : CalleeEnds R src ms.tail s g.act earlier h rs atEnd
   returned : result.held = .owned (packResults rs)
   named : result.name = info.contract.result ∧ result.ty = info.resultTy
@@ -578,15 +580,14 @@ def Reader.OwedAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setti
     ∃ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after ∧
       info.callee = sig.fn ∧ info.contract = sig.contract ∧ o ∈ invariantsOwedAtExit info
 
-/-- The reference parameter whose referent a read of a root selects, and
-whether it selects it at the function's entry. -/
-def Term.throughParameter? : Term → Option (String × Bool)
-  | .deref (.name x) => some (x, false)
-  | .deref (.entry (.name x)) => some (x, true)
-  | _ => none
+/-- A continuation of this function needs the referent, as witnessed
+by a specific non-count read in its translated return clauses. -/
+def Reader.TargetAtEnd (R : Reader) (src : SourceProgram) (sig : EntrySig (R.setting src)) (x : String) : Prop :=
+  ∃ q pt before info after, SymCode.into (R.symbolic src) q = .continuation pt before info after ∧
+    info.callee = sig.fn ∧ info.contract = sig.contract ∧ info.readsThrough x
 
 /-- Where a function returned, each reference parameter that an obligation of
-its ends reads through is valid in the machine after its last row's events
+its ends reads through for storage is valid in the machine after its last row's events
 (`FrameReturns`), at the binding that keeps what the function was given
 (`entryName`), and a place it refers to holds a value in the store the read
 selects. A name that the postcondition's route binds is a field of the result
@@ -603,6 +604,7 @@ def ReturnedReferenceValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
     ∀ o, R.OwedAtEnd src sig o → ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
     x ∈ sig.params.map (·.1) →
     (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
+    R.TargetAtEnd src sig x →
     ∀ p held, (R.reading src n later s h).place x = some p → (R.reading src n later s h).entry.get? p = some held →
       (∀ w, held ≠ .owned w) →
       (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName x)) = true ∧

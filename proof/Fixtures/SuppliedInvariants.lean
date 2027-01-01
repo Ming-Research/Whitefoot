@@ -29,7 +29,7 @@ def result : RootEntry stSetting.toRelSetting := entryOf "w" T.pair (.owned (pai
 theorem meets (flag : Bool) :
     ResultMeets stSetting (signature flag) T.pair [] result.root {} {} ([] : List Root) result.held := by
   refine ⟨⟨pairV 5 3 0, rfl⟩, rfl, ?_⟩
-  intro e he
+  intro _ e he
   cases he
 
 def guaranteed (flag : Bool) : Bool :=

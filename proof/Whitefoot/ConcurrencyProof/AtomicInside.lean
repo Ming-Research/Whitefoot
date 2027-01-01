@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.ConcurrencyProof.OwedRows
-public import Whitefoot.DescribeProof.Formed.Targets
 public import Whitefoot.ConcurrencyProof.ControlEntries
+public import Whitefoot.ConcurrencyProof.RunChains
 
 /-!
 # The rows inside the block of an atomic statement
@@ -11,7 +11,8 @@ A point stands inside the block of the atomic statement at `c` where its stateme
 is in that block or it is a later phase of the statement itself (`Inside`). A walk
 comes to such a point only from inside the block (`walk_inside`), so each row of a
 source goes on inside the block only from inside it, or by beginning the statement
-at `c` (`sourceRow_follows`). No activation begins inside one.
+at `c` (`sourceRow_follows`). No activation begins inside one. The same step over
+the rows gives how they come to the statements of a run (`RunChains.Near`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the construct table's rows.
@@ -22,7 +23,7 @@ over the construct table's rows.
 
 namespace Kernel.AtomicInside
 
-open DescribeProof.Formed OwedJoins OwedRows
+open DescribeProof.Formed OwedJoins OwedRows RunChains
 
 variable {body : List Tree} {c pos : SPos} {t : Tree}
 
@@ -142,16 +143,20 @@ theorem walk_fit : ∀ (fuel : Nat) (here : Bool) (b : SPos) (i : Nat) (a : Arri
 /-! ## Where a row goes on -/
 
 /-- The point `q` is inside no atomic statement that `p` is not inside, but for one
-that is `begun` at `p`. -/
+that is `begun` at `p`, and in a statement of a run only as `Near` says. -/
 structure Goes (body : List Tree) (begun : Prop) (p q : SPos × Nat) : Prop where
   inside : ∀ c, prodAt body c = some "atomic_stmt" → Inside c q → Inside c p ∨ begun ∧ p.1 = c
   fit : Fit body q
+  near : Near body p q
+  /-- It stands at a statement that runs, or stays. -/
+  stands : Runnable body q.1 ∨ q.1 = p.1
 
 theorem goes_following {begun : Prop} {q : SPos} {ph : Nat} {a : Arrival} {s : Tree} (at' : stmtAt body q = some s)
     (under : q <+: pos) (h : followingWith body q = some a) : Goes body begun (pos, ph) a.1 :=
   ⟨fun _ atomic inside => .inl (.inl
       (((walk_inside atomic _ _ _ _ _ (statement_even at') h inside).trans (List.dropLast_prefix q)).trans under)),
-    walk_fit _ _ _ _ _ (statement_even at') h⟩
+    walk_fit _ _ _ _ _ (statement_even at') h, near_following at' under h,
+    .inl (walk_runs (statement_even at') h)⟩
 
 theorem enter_even {q : SPos} {k : Nat} {s : Tree} (at' : stmtAt body q = some s) : (q ++ [k]).length % 2 = 0 := by
   have := stmtAt_length _ _ _ at'
@@ -161,7 +166,8 @@ theorem enter_even {q : SPos} {k : Nat} {s : Tree} (at' : stmtAt body q = some s
 theorem goes_entering {begun : Prop} {q : SPos} {k ph : Nat} {a : Arrival} {s : Tree} (at' : stmtAt body q = some s)
     (under : q <+: pos) (other : begun ∧ pos = q ∨ prodAt body q ≠ some "atomic_stmt")
     (h : enterWith body q k = some a) : Goes body begun (pos, ph) a.1 := by
-  refine ⟨fun c atomic inside => ?_, walk_fit _ _ _ _ _ (enter_even at') h⟩
+  refine ⟨fun c atomic inside => ?_, walk_fit _ _ _ _ _ (enter_even at') h, near_entering at' under h,
+    .inl (walk_runs (enter_even at') h)⟩
   have reach : (c ++ [0]) <+: q ++ [k] := walk_inside atomic _ _ _ _ _ (enter_even at') h inside
   by_cases long : (c ++ [0]).length ≤ q.length
   · exact .inl (.inl ((List.prefix_of_prefix_length_le reach (List.prefix_append q [k]) long).trans under))
@@ -176,9 +182,9 @@ theorem goes_entering {begun : Prop} {q : SPos} {k ph : Nat} {a : Arrival} {s : 
     · exact absurd atomic other
 
 /-- At a phase of its own a statement that is no atomic one stays where it was. -/
-theorem goes_phase {begun : Prop} {ph ph' : Nat} (other : prodAt body pos ≠ some "atomic_stmt") :
-    Goes body begun (pos, ph) (pos, ph') := by
-  refine ⟨fun c atomic inside => ?_, fun atomic => absurd atomic other⟩
+theorem goes_phase {begun : Prop} {ph ph' : Nat} (other : prodAt body pos ≠ some "atomic_stmt")
+    (later : Later ph' ∨ prodAt body pos ≠ some "expr_stmt") : Goes body begun (pos, ph) (pos, ph') := by
+  refine ⟨fun c atomic inside => ?_, fun atomic => absurd atomic other, near_own fun _ => later, .inr rfl⟩
   rcases inside with under | ⟨same, _⟩
   · exact .inl (.inl under)
   · have same : pos = c := same
@@ -186,18 +192,46 @@ theorem goes_phase {begun : Prop} {ph ph' : Nat} (other : prodAt body pos ≠ so
     exact absurd atomic other
 
 theorem goes_loop {begun : Prop} {q : SPos} {ph ph' : Nat} (under : q <+: pos)
-    (other : prodAt body q ≠ some "atomic_stmt") : Goes body begun (pos, ph) (q, ph') := by
-  refine ⟨fun c atomic inside => ?_, fun atomic => absurd atomic other⟩
+    (other : prodAt body q ≠ some "atomic_stmt") (stand : Runnable body q) (later : Later ph') :
+    Goes body begun (pos, ph) (q, ph') := by
+  refine ⟨fun c atomic inside => ?_, fun atomic => absurd atomic other, near_loop under (.inl later),
+    .inl stand⟩
   rcases inside with inner | ⟨same, _⟩
   · exact .inl (.inl (List.IsPrefix.trans inner under))
   · have same : q = c := same
     rw [← same] at atomic
     exact absurd atomic other
 
-/-- An entry is inside no atomic statement. -/
+/-- The starting call of a statement is one of those joined at its site. -/
+theorem site_joins {s : Tree} {x y : String} {ck ck' : List Tree} {chain : List Nat} {key : Option Nat}
+    {ss : List Tree} (at' : stmtAt body pos = some t) (starts : spawnBinding? t = some (y, ck))
+    (same : spawnBinding? s = some (y, ck'))
+    (site : siteOf body pos s = some (x, chain, key)) (block : blockAt body pos.dropLast = some ss) :
+    pos.getLast?.getD 0 ∈ joinsAt body pos.dropLast ss key := by
+  unfold siteOf at site
+  rw [block] at site
+  split at site
+  · rename_i start eq
+    cases eq
+    rw [same] at start
+    cases start
+    cases site
+    obtain ⟨whole, even⟩ := snoc_of_statement at'
+    rw [whole, stmtAt_snoc _ body _ even, block, Option.bind_some] at at'
+    unfold joinsAt
+    refine List.mem_filter.mpr ⟨List.mem_range.mpr (List.getElem?_eq_some_iff.mp at').1, ?_⟩
+    simp only [List.head?_drop, at', starts, beq_self_eq_true]
+  · cases site
+
+/-- An activation starts at the first point its body leads to, or at the body's
+first position where it leads to none. -/
+def BodyStart (body : List Tree) (pos : SPos) : Prop :=
+  (pos = [0] ∧ resumeAtWith body 8 [] 0 = none) ∨ ∃ ph more, resumeAtWith body 8 [] 0 = some ((pos, ph), more)
+
+/-- An entry is inside no atomic statement, and starts its activation. -/
 def Aside (src : Source) (e : SourcePt) : Prop :=
   ∀ f, src.fn? e.fn = some f → (∀ c, prodAt f.body c = some "atomic_stmt" → ¬ Inside c (e.pos, e.phase)) ∧
-    Fit f.body (e.pos, e.phase)
+    Fit f.body (e.pos, e.phase) ∧ e.phase = 0 ∧ BodyStart f.body e.pos
 
 /-- The point `n` is one the row at `p` goes on at. -/
 def Next (f : SourceFn) (p n : SourcePt) : Prop :=
@@ -215,7 +249,7 @@ variable {prm : RowParams} {src : Source} {info : PosLookup} {act : ActId} {scop
   {fuel : Nat} {p n : SourcePt} {f g : SourceFn} {s : Tree} {pi : PosInfo}
 
 theorem Goes.weak {begun : Prop} {q r : SPos × Nat} (h : Goes body False q r) : Goes body begun q r :=
-  ⟨fun c atomic inside => (h.inside c atomic inside).imp id fun h => h.1.elim, h.fit⟩
+  ⟨fun c atomic inside => (h.inside c atomic inside).imp id fun h => h.1.elim, h.fit, h.near, h.stands⟩
 
 theorem follows_one {ctl : Control SourcePt} (on : ctl.continuations = [n]) (none_ : entries ctl = [])
     (h : Next f p n) : Follows src f p ctl := by
@@ -243,23 +277,23 @@ theorem follows_none {ctl : Control SourcePt} (on : ctl.continuations = []) (asi
 /-- A function's first point is inside no atomic statement. -/
 theorem entry_aside {e : SourcePt} {ps : List Passed} (found : src.fn? g.name = some g) (h : entryWith g = (e, ps)) :
     Aside src e := by
-  have shape : e.fn = g.name ∧ e.phase = 0 ∧ (e.pos = [0] ∨ ∃ ph more, resumeAtWith g.body 8 [] 0 =
-      some ((e.pos, ph), more)) := by
+  have shape : e.fn = g.name ∧ e.phase = 0 ∧ BodyStart g.body e.pos := by
     unfold entryWith at h
     split at h
     · rename_i arr
       cases h
       exact ⟨rfl, rfl, .inr ⟨_, _, arr⟩⟩
-    · cases h
-      exact ⟨rfl, rfl, .inl rfl⟩
+    · rename_i arr
+      cases h
+      exact ⟨rfl, rfl, .inl ⟨rfl, arr⟩⟩
   obtain ⟨name, phase, at_⟩ := shape
   intro f' fn'
   rw [name, found] at fn'
   cases fn'
-  refine ⟨fun c atomic inside => ?_, fun _ => .inl phase⟩
+  refine ⟨fun c atomic inside => ?_, fun _ => .inl phase, phase, at_⟩
   rcases inside with under | ⟨_, later⟩
   · have under : (c ++ [0]) <+: e.pos := under
-    rcases at_ with one | ⟨ph, more, arr⟩
+    rcases at_ with ⟨one, _⟩ | ⟨ph, more, arr⟩
     · have odd := atomic_odd atomic
       have le := under.length_le
       rw [one] at le
@@ -373,12 +407,21 @@ theorem of_edge {est own : List String} {target : Option Arrival} {first : List 
     · exact .finish _ (follows_one rfl rfl here)
     · exact .finish _ (follows_one rfl rfl here)
 
+/-- Close that a phase a row goes on at is a later one of its statement, or that
+the statement is no call statement. -/
+local macro "later_phase " call:term : tactic => `(tactic|
+  first
+    | exact .inl (by decide)
+    | exact .inr ($call _ (by assumption) (by decide))
+    | exact .inl (by split <;> decide))
+
 set_option maxHeartbeats 8000000 in
 /-- Each row of a statement goes on inside an atomic statement's block only from
 inside it, or by beginning the statement. -/
 theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f) (plain : p.caller = none)
     (at' : stmtAt f.body p.pos = some t) (same : t.stmt.prod = pi.stmt.prod) (fit : Fit f.body (p.pos, p.phase))
-    (next_ : pi.next = followingWith f.body p.pos) :
+    (next_ : pi.next = followingWith f.body p.pos)
+    (binds : ∀ x ck, spawnBinding? t = some (x, ck) → ∃ ck', spawnBinding? pi.stmt = some (x, ck')) :
     RowFinishes (Follows src f p) (stmtRow (fun q _ => q) prm src info p act f pi) := by
   have name : f.name = p.fn := by simpa using List.find?_some fn
   have here : prodAt f.body p.pos = some pi.stmt.prod := by simp [prodAt, at', same]
@@ -390,11 +433,17 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     intro k is ne eq
     have fit : p.phase = 0 ∨ p.phase = 7 ∨ p.phase = 8 ∨ p.phase = 11 := fit eq
     omega
-  have own : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {ph : Nat}, Next f p { p with phase := ph } :=
-    fun no _ => ⟨rfl, plain, goes_phase no⟩
+  have call : ∀ k, pi.stmt.prod = k → k ≠ "expr_stmt" → prodAt f.body p.pos ≠ some "expr_stmt" := by
+    intro k is ne eq
+    rw [here, is] at eq
+    exact ne (Option.some.inj eq)
+  have own : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {ph : Nat},
+      (Later ph ∨ prodAt f.body p.pos ≠ some "expr_stmt") → Next f p { p with phase := ph } :=
+    fun no _ later => ⟨rfl, plain, goes_phase no later⟩
   have eight : p.phase = 7 → Next f p { p with phase := 8 } := by
     intro seven
-    refine ⟨rfl, plain, fun c atomic inside => .inl ?_, fun _ => .inr (.inr (.inl rfl))⟩
+    refine ⟨rfl, plain, fun c atomic inside => .inl ?_, fun _ => .inr (.inr (.inl rfl)),
+      near_own (ph' := 8) fun _ => .inl (by decide), .inr rfl⟩
     rcases inside with under | ⟨same, _⟩
     · exact .inl under
     · exact .inr ⟨same, .inl seven⟩
@@ -410,7 +459,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     unfold stmtContinuation
     split
     · exact h
-    · exact goes_phase no
+    · exact goes_phase no (.inl (by decide))
   have resumed : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ a, pi.next = some a → Next f p
       { fn := p.fn, pos := (stmtContinuation info f p.pos a).1.1,
         phase := (stmtContinuation info f p.pos a).1.2 } := fun no a h => goes (continues no (after h))
@@ -431,7 +480,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     refine of_edge fun a eq => ⟨name, rfl, ?_⟩
     unfold throughCompletion
     split
-    · exact goes_phase no
+    · exact goes_phase (ph' := 12) no (.inl (by decide))
     · exact h a eq
   have jumpNext : ∀ {est own first},
       RowFinishes (Follows src f p) (edge (fun q _ => q) prm info f act p.pos p.phase est pi.next first own) := by
@@ -457,18 +506,19 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
   have jumpEnter : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {est own first k}, RowFinishes (Follows src f p)
       (edge (fun q _ => q) prm info f act p.pos p.phase est (enterWith f.body p.pos k) first own) :=
     fun no => edge_ no fun a h => goes_entering at' List.prefix_rfl (.inr no) h
-  have jumpOwn : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {est own first ph}, RowFinishes (Follows src f p)
-      (edge (fun q _ => q) prm info f act p.pos p.phase est (some ((p.pos, ph), [])) first own) :=
-    fun no => edge_ no fun a h => by cases h; exact goes_phase no
+  have jumpOwn : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {est own first ph},
+      (Later ph ∨ prodAt f.body p.pos ≠ some "expr_stmt") → RowFinishes (Follows src f p)
+        (edge (fun q _ => q) prm info f act p.pos p.phase est (some ((p.pos, ph), [])) first own) :=
+    fun no _ _ _ _ later => edge_ no fun a h => by cases h; exact goes_phase no later
   have jumpGive : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {q x}, enclosingInit f.body p.pos = some (q, x) →
       ∀ {est own first}, RowFinishes (Follows src f p)
         (edge (fun q _ => q) prm info f act p.pos p.phase est (followingWith f.body q) first own) :=
     fun no _ _ init => edge_ no fun a h => given init h
   have looped : ∀ {q label}, enclosingLoop f.body p.pos label = some q →
-      q <+: p.pos ∧ (∃ u, stmtAt f.body q = some u) ∧ prodAt f.body q ≠ some "atomic_stmt" := by
+      q <+: p.pos ∧ (∃ u, stmtAt f.body q = some u) ∧ prodAt f.body q ≠ some "atomic_stmt" ∧ Runnable f.body q := by
     intro q label loop
     obtain ⟨mem, u, atQ, kind⟩ := enclosingLoop_mem loop
-    refine ⟨around mem, ⟨u, atQ⟩, fun eq => ?_⟩
+    refine ⟨around mem, ⟨u, atQ⟩, fun eq => ?_, u, atQ, by rcases kind with kind | kind <;> rw [kind] <;> decide⟩
     have eq : u.stmt.prod = "atomic_stmt" := by simpa [prodAt, atQ] using eq
     rcases kind with kind | kind <;> rw [eq] at kind <;> exact absurd kind (by decide)
   have jumpBreak : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {q label},
@@ -481,20 +531,36 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
       enclosingLoop f.body p.pos label = some q → ∀ {est own first}, RowFinishes (Follows src f p)
         (edge (fun q _ => q) prm info f act p.pos p.phase est (enterWith f.body q 0) first own) := by
     intro no q label loop est own first
-    obtain ⟨under, ⟨u, atQ⟩, kind⟩ := looped loop
+    obtain ⟨under, ⟨u, atQ⟩, kind, _⟩ := looped loop
     exact edge_ no fun a h => goes_entering atQ under (.inr kind) h
   have jumpUpdate : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {q label},
       enclosingLoop f.body p.pos label = some q → ∀ {est own first}, RowFinishes (Follows src f p)
         (edge (fun q _ => q) prm info f act p.pos p.phase est (some ((q, 3), [])) first own) := by
     intro no q label loop est own first
-    obtain ⟨under, _, kind⟩ := looped loop
-    exact edge_ no fun a h => by cases h; exact goes_loop under kind
+    obtain ⟨under, _, kind, stand⟩ := looped loop
+    exact edge_ no fun a h => by cases h; exact goes_loop under kind stand (by decide)
   have even := statement_even at'
-  have jumpJoined : p.phase = 6 → ∀ {ss key est own first}, RowFinishes (Follows src f p)
-      (edge (fun q _ => q) prm info f act p.pos p.phase est (joinTarget f.body p.pos.dropLast ss key) first own) :=
-    fun six => edge_ (late 6 six (by decide)) fun a h =>
+  have jumpJoined : p.phase = 6 → ∀ {x chain ss key est own first}, siteOf f.body p.pos pi.stmt = some (x, chain, key) →
+      blockAt f.body p.pos.dropLast = some ss → RowFinishes (Follows src f p)
+        (edge (fun q _ => q) prm info f act p.pos p.phase est (joinTarget f.body p.pos.dropLast ss key) first own) := by
+    intro six x chain ss key est own first site block
+    refine edge_ (late 6 six (by decide)) fun a h =>
       ⟨fun _ atomic inside => .inl (.inl ((walk_inside atomic _ _ _ _ _ even h inside).trans (List.dropLast_prefix _))),
-        walk_fit _ _ _ _ _ even h⟩
+        walk_fit _ _ _ _ _ even h, fun sits => ?_, .inl (walk_runs even h)⟩
+    obtain ⟨u, ⟨y, ck⟩, there, starts⟩ := sits six
+    rw [at'] at there
+    cases there
+    obtain ⟨ck', same⟩ := binds y ck starts
+    exact near_joined at' block (site_joins at' starts same site block) h (fun _ => ⟨t, _, at', starts⟩)
+  have jumpJoinedAt : p.phase = 6 → ∀ {d : String × List Tree} {ss est own first}, spawnBinding? pi.stmt = some d →
+      blockAt f.body p.pos.dropLast = some ss → RowFinishes (Follows src f p)
+        (edge (fun q _ => q) prm info f act p.pos p.phase est (joinTarget f.body p.pos.dropLast ss
+          (siteKey ss (joinSiteOf f.body p.pos.dropLast ss (p.pos.getLast?.getD 0) d.1))) first own) := by
+    intro six d ss est own first start block
+    refine jumpJoined six (x := d.1) (chain := joinsAt f.body p.pos.dropLast ss
+      (siteKey ss (joinSiteOf f.body p.pos.dropLast ss (p.pos.getLast?.getD 0) d.1))) ?_ block
+    unfold siteOf
+    rw [start, block]
   have joined : ∀ {ss : List Tree} {d : String × List Tree}, spawnBinding? pi.stmt = some d →
       blockAt f.body p.pos.dropLast = some ss → ∀ {key a j more},
         (joinsAt f.body p.pos.dropLast ss key).dropWhile (· != p.pos.getLast?.getD 0) = a :: j :: more →
@@ -505,7 +571,13 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
       rw [chain]
       exact List.mem_cons_of_mem _ List.mem_cons_self
     refine ⟨rfl, plain, fun c atomic inside => .inl (.inl
-      ((inside_snoc (ph := 5) atomic even (by decide) inside).trans (List.dropLast_prefix _))), fun atomic => ?_⟩
+      ((inside_snoc (ph := 5) atomic even (by decide) inside).trans (List.dropLast_prefix _))), fun atomic => ?_, ?_,
+      .inl (joinsAt_runnable even block mem)⟩
+    rotate_left
+    · obtain ⟨u, y, ck, at'', start, _⟩ := mem_joinsAt mem
+      refine near_join (fun e => ?_) (by rw [stmtAt_snoc _ _ _ even, block, Option.bind_some, at'']) start
+      rw [e] at at'
+      cases at'
     exfalso
     obtain ⟨u, y, ck, at'', start, _⟩ := mem_joinsAt mem
     have atomic : prodAt f.body (p.pos.dropLast ++ [j]) = some "atomic_stmt" := atomic
@@ -533,10 +605,11 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
       refine goes ?_
       unfold throughCompletion
       split
-      · exact goes_phase no
+      · exact goes_phase no (.inl (by decide))
       · exact tests no found
     · rw [← eq]
-      exact goes (q := (p.pos, leavePhase k)) (goes_phase no)
+      exact goes (q := (p.pos, leavePhase k))
+        (goes_phase no (.inl (by unfold RunChains.Later leavePhase afterPartMove; omega)))
   have begins : ∀ {o hd entry}, enterWith f.body p.pos 0 = some entry → Follows src f p
       (.atomicBegin o hd { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) := by
     intro o hd entry h
@@ -566,20 +639,21 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     | (with_reducible show RowFinishes _ (edge _ _ _ _ _ _ _ _ _ _ _)
        first
          | exact jumpNext
-         | exact jumpJoined (by assumption)
+         | exact jumpJoined (by assumption) (by assumption) (by assumption)
+         | exact jumpJoinedAt (by assumption) (by assumption) (by assumption)
          | exact jumpResumed (other _ (by assumption) (by decide))
          | exact jumpEnter (other _ (by assumption) (by decide))
          | exact jumpGive (other _ (by assumption) (by decide)) (by assumption)
          | exact jumpBreak (other _ (by assumption) (by decide)) (by assumption)
          | exact jumpAgain (other _ (by assumption) (by decide)) (by assumption)
          | exact jumpUpdate (other _ (by assumption) (by decide)) (by assumption)
-         | exact jumpOwn (other _ (by assumption) (by decide)))
+         | exact jumpOwn (other _ (by assumption) (by decide)) (by later_phase call))
     | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
        refine of_callRow (callOf_fn (by assumption)) fun _ eq => ?_
        first
-         | exact some_next eq (own (other _ (by assumption) (by decide)))
+         | exact some_next eq (own (other _ (by assumption) (by decide)) (by later_phase call))
          | exact map_next eq (resumed (other _ (by assumption) (by decide)))
-         | exact map_next eq fun _ _ => own (other _ (by assumption) (by decide)) (ph := 3)
+         | exact map_next eq fun _ _ => own (other _ (by assumption) (by decide)) (ph := 3) (.inl (by decide))
          | exact map_next eq fun _ h =>
              goes (continues (other _ (by assumption) (by decide)) (given (by assumption) h)))
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
@@ -587,7 +661,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
          | exact instance_supplies texts (by assumption)
          | exact bound_supplies texts (by assumption)) fun _ eq => ?_
        first
-         | exact some_next eq (own (other _ (by assumption) (by decide)))
+         | exact some_next eq (own (other _ (by assumption) (by decide)) (by later_phase call))
          | exact map_next eq (resumed (other _ (by assumption) (by decide)))
          | exact map_next eq fun _ h =>
              goes (continues (other _ (by assumption) (by decide)) (given (by assumption) h)))
@@ -609,8 +683,8 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
          map_next eq (resumed (other _ (by assumption) (by decide))))
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
        first
-         | exact of_apply (own (other _ (by assumption) (by decide)))
-         | exact of_apply (some_next (by assumption) (own (other _ (by assumption) (by decide))))
+         | exact of_apply (own (other _ (by assumption) (by decide)) (by later_phase call))
+         | exact of_apply (some_next (by assumption) (own (other _ (by assumption) (by decide)) (by later_phase call)))
          | exact of_apply (map_next (by assumption) (resumed (other _ (by assumption) (by decide))))
          | exact of_apply (map_next (by assumption) fun _ h =>
              goes (continues (other _ (by assumption) (by decide)) (given (by assumption) h))))
@@ -621,8 +695,8 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
          | exact follows_one rfl rfl (eight (by assumption))
          | exact follows_one rfl rfl (joins (by assumption) (by assumption))
          | exact follows_one rfl rfl (joined (by assumption) (by assumption) (by assumption))
-         | exact follows_one rfl rfl (own (late _ (by assumption) (by decide)))
-         | exact follows_one rfl rfl (own (other _ (by assumption) (by decide)))
+         | exact follows_one rfl rfl (own (late _ (by assumption) (by decide)) (by later_phase call))
+         | exact follows_one rfl rfl (own (other _ (by assumption) (by decide)) (by later_phase call))
          | exact follows_one rfl rfl (chosen (other _ (by assumption) (by decide)) (by assumption))
          | exact follows_entering rfl rfl (map_next (by assumption) (resumed (other _ (by assumption) (by decide))))
              (entry_aside (spawnOf_fn (by assumption)) (by first | assumption | rfl))
@@ -635,7 +709,9 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
 
 theorem Goes.again {begun : Prop} {q : SPos × Nat} (h : Goes body begun (pos, 0) q) :
     Goes body begun (pos, afterPartMove) q := by
-  refine ⟨fun c atomic inside => ?_, h.fit⟩
+  refine ⟨fun c atomic inside => ?_, h.fit, fun _ b n count C k lt under =>
+    (h.near (fun no => nomatch no) b n count C k lt under).imp
+      (fun low => ⟨low.1, fun _ later => absurd rfl later.2⟩) id, h.stands⟩
   rcases h.inside c atomic inside with (under | ⟨_, phase⟩) | began
   · exact .inl (.inl under)
   · have phase : 0 = 7 ∨ 0 = 8 := phase
@@ -684,25 +760,32 @@ theorem sourceRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = som
         pi.next = followingWith f.body p.pos := by
       simp only [posInfo, at', Option.map_some]
       exact ⟨_, rfl, rfl, rfl⟩
+    have bound : ∀ {s : Tree}, SourceStarts.Carries pi.scope t.stmt s →
+        ∀ x ck, spawnBinding? t = some (x, ck) → ∃ ck', spawnBinding? s = some (x, ck') := by
+      intro s carried x ck start
+      obtain ⟨a, y, b, c, ck', rfl, rfl, form, _, marked⟩ := carried_binding carried start
+      exact ⟨ck', SourceStarts.letCall_binding form marked⟩
     cases stage : listStage? prm src p.fn pi.stmt p.phase with
     | some found =>
       obtain ⟨es, i, second⟩ := found
       simp only [sourceRowWith, plain, fn, hi, stage]
       obtain ⟨prod, _⟩ := listStage_return stage
-      refine of_listRow texts fun ph => ⟨rfl, plain, goes_phase fun atomic => ?_⟩
-      have atomic : t.stmt.prod = "atomic_stmt" := by simpa [prodAt, at'] using atomic
-      rw [stmt, atomic] at prod
-      exact absurd prod (by decide)
+      have none_ : ∀ k, k ≠ "return_stmt" → prodAt f.body p.pos ≠ some k := by
+        intro k ne is
+        have is : t.stmt.prod = k := by simpa [prodAt, at'] using is
+        rw [stmt, is] at prod
+        exact ne prod
+      exact of_listRow texts fun ph => ⟨rfl, plain, goes_phase (none_ _ (by decide)) (.inr (none_ _ (by decide)))⟩
     | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, fn, hi, stage, moves]
-        exact stmtRow_follows texts fn plain at' (by rw [stmt]) fit next_
+        exact stmtRow_follows texts fn plain at' (by rw [stmt]) fit next_ (bound (.inl stmt))
       | some m =>
         by_cases zero : p.phase = 0
         · simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_left zero]
           refine of_holdRow fun _ => follows_one rfl rfl ⟨rfl, plain, fun c atomic inside => ?_, fun _ =>
-            .inr (.inr (.inr rfl))⟩
+            .inr (.inr (.inr rfl)), near_own fun later => absurd zero later.1, .inr rfl⟩
           rcases inside with under | ⟨_, phase⟩
           · exact .inl (.inl under)
           · have phase : (11 : Nat) = 7 ∨ (11 : Nat) = 8 := phase
@@ -713,6 +796,7 @@ theorem sourceRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = som
                 { p with phase := if p.phase = afterPartMove then 0 else p.phase } act f
                 { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope }) :=
             stmtRow_follows texts fn plain at' (by rw [← stmt]; exact carried.prod.symm) (second_fit fit) next_
+              (bound (.inr ⟨m, by rw [← stmt]; exact moves, rfl⟩))
           simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_right zero]
           have row := row.mono (Q' := Follows src f p) fun ctl h => ⟨fun n mem => by
             obtain ⟨name, called, goes⟩ := h.1 n mem
