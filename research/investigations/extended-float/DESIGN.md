@@ -120,5 +120,24 @@ at most 17 of them as one integer.
 
 `tests/programs/extended_float/reference.py` computes each result from its
 definition with exact rationals. On x86-64 Ubuntu 24.04 C's `long double`
-gives the same replies to all seven families of requests it can answer
-(run 53056865723), and the library gives them to all eight (run 53058000326).
+gives the same replies to all ten families of requests it can answer, and the
+library gives them to all eleven (run 53064056076).
+
+One difference from glibc 2.39 is known, and there the library is right. Its
+`strtold` loses the 65th significant bit of some numbers that round to a
+subnormal one, so it rounds them down where they lie above half a spacing.
+Of 108 texts built around such values, hexadecimal and decimal, it answers
+three wrong (the same run, package 2.39-0ubuntu8.12):
+
+| Text | Exact result and the library's | glibc 2.39 |
+|---|---|---|
+| `0x10000000000000001p-16510`, which is 2^-16446 + 2^-16510 | 2^-16445 | 0, with a range error |
+| `0x10000000000000003p-16447`, which is 2^-16383 + 3 times 2^-16447 | 2^-16383 + 2^-16445 | 2^-16383 |
+| the same number written out in decimal | 2^-16383 + 2^-16445 | 2^-16383 |
+
+The comment in `tests/programs/extended_float/long_double.c` takes this for
+glibc bug 30220, "String to double returns incorrectly rounded value for
+hexadecimal subnormal", fixed in glibc 2.41. That it has the same cause is a
+guess: no run here used a fixed glibc. `extended_read` rounds correctly and
+does not reproduce it, as Firn does not for binary64. So a Redis 7.2.16 on
+that glibc can read such a number differently; its own tests send none.
