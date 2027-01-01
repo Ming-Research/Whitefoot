@@ -160,6 +160,64 @@ theorem step_beside {q : Place} {s : StepR T} {d : Nat} {last : Bool} (hd : d �
   | key _ => cases hd
   | keys _ => cases hd
 
+/-- After reading a descriptor, a walk either selects a proper child at
+some cut or ends with a range based at the descriptor. Slicing the
+range again, even down to zero elements, retains that base. -/
+theorem after_position {ss : List (StepR T)} {o : Option Sel} {k d : Nat}
+    {s : StepR T} {last : Bool} {q : Place} {u : Sel} {seen : Place → Prop}
+    (at_ : ss[k]? = some s) (hd : d ∈ s.positionWords tc last)
+    (start : (ss.take k).foldl (ovStep tc val st) o = some (.one q))
+    (finish : ss.foldl (ovStep tc val st) o = some u)
+    (record : ∀ pre, pre <+: ss → ∀ p, pre.foldl (ovStep tc val st) o = some (.one p) → seen p) :
+    (∃ i tail, seen (q.below (i :: tail))) ∨ ∃ b ∈ u.base?, b.toPlace = q := by
+  obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp at_
+  have split : ss.take k ++ (s :: ss.drop (k + 1)) = ss := by
+    rw [← eq, ← List.drop_eq_getElem_cons lt, List.take_append_drop]
+  have walk : (ss.drop (k + 1)).foldl (ovStep tc val st) (selStep tc val st (.one q) s) = some u := by
+    rw [← split, List.foldl_append, start] at finish
+    exact finish
+  have cuts : ∀ pre, pre <+: ss.drop (k + 1) → ∀ p,
+      pre.foldl (ovStep tc val st) (selStep tc val st (.one q) s) = some (.one p) → seen p := by
+    rintro pre ⟨rest, e⟩ p hit
+    refine record (ss.take k ++ (s :: pre)) ⟨rest, ?_⟩ p ?_
+    · rw [List.append_assoc, List.cons_append, e, split]
+    · rw [List.foldl_append, start]
+      exact hit
+  suffices go : ∀ (ts : List (StepR T)) (a : Option Sel),
+      ts.foldl (ovStep tc val st) a = some u →
+      (∀ pre, pre <+: ts → ∀ p, pre.foldl (ovStep tc val st) a = some (.one p) → seen p) →
+      (a = none ∨ (∃ i tail, a = some (.one (q.below (i :: tail)))) ∨
+        ∃ key es, a = some (.elems ⟨q, key⟩ es) ∧ SlotsOf q es) →
+      (∃ i tail, seen (q.below (i :: tail))) ∨ ∃ b ∈ u.base?, b.toPlace = q by
+    exact go _ _ walk cuts (ov_one_shape q s (by rintro rfl; cases hd) (by rintro rfl; cases hd))
+  intro ts
+  induction ts with
+  | nil =>
+    rintro a end_ keep (rfl | ⟨i, tail, rfl⟩ | ⟨key, es, rfl, _⟩)
+    · cases end_
+    · exact .inl ⟨i, tail, keep [] ⟨[], rfl⟩ _ rfl⟩
+    · cases end_
+      exact .inr ⟨_, rfl, rfl⟩
+  | cons t ts ih =>
+    rintro a end_ keep (rfl | ⟨i, tail, rfl⟩ | ⟨key, es, rfl, slots⟩)
+    · change ts.foldl (ovStep tc val st) none = some u at end_
+      rw [ov_none] at end_
+      cases end_
+    · exact .inl ⟨i, tail, keep [] ⟨_, rfl⟩ _ rfl⟩
+    · refine ih (selStep tc val st (.elems ⟨q, key⟩ es) t) end_ ?_ ?_
+      · rintro pre ⟨rest, e⟩ p hit
+        exact keep (t :: pre) ⟨rest, by rw [List.cons_append, e]⟩ p hit
+      · by_cases ref : t = .deref
+        · subst t
+          exact .inr (.inr ⟨key, es, rfl, slots⟩)
+        rcases ov_elems_shape (tc := tc) (val := val) (st := st) ⟨q, key⟩ es t ref with
+          e | ⟨p, mem, e⟩ | ⟨es', sub, e⟩ | ⟨_, _, e⟩
+        · exact .inl e
+        · obtain ⟨i, rfl⟩ := slots p mem
+          exact .inr (.inl ⟨Layout.slots, [i], e⟩)
+        · exact .inr (.inr ⟨key, es', e, fun p hp => slots p (sub.subset hp)⟩)
+        · exact .inr (.inl ⟨Layout.lengths, [es.length], e⟩)
+
 /-- A word read along a walk of steps, each cut of which stands over what the
 walk selects. -/
 theorem word_of_walk {ss : List (StepR T)} {o : Option Sel} {x sel : Sel} {k d : Nat} {s : StepR T} {last : Bool}
@@ -189,21 +247,43 @@ theorem word_of_walk {ss : List (StepR T)} {o : Option Sel} {x sel : Sel} {k d :
 
 variable [DecidableEq T]
 
+/-- A descriptor owner together with the next child or the range at
+the end of the walk. A cover has two walks, one ending at its anchor. -/
+def PositionOwner (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (l : Loc T) (x : Sel) (q : Place) : Prop :=
+  OwnerCut tc val st act targets l q ∧
+    ((∃ i tail, OwnerCut tc val st act targets l (q.below (i :: tail))) ∨
+      (∃ b ∈ x.base?, b.toPlace = q) ∨
+      ∃ u, concretize tc val st act l.known = some u ∧ ∃ b ∈ u.base?, b.toPlace = q)
+
 /-- Each word a location that meets its conditions reads lies beside what the
 location selects outside frozen storage. -/
-theorem wordOf {l wl : Loc T} {x sel : Sel} {w : Place} (h : l.heldAt tc val st act targets = true)
+theorem wordOf_followed {l wl : Loc T} {x sel : Sel} {w : Place} (h : l.heldAt tc val st act targets = true)
     (ht : l.targetHeld tc val st act targets = true) (hx : l.select tc val st act targets = some x)
     (reads : wl ∈ l.positionReads tc) (selects : wl.select tc val st act targets = some sel)
-    (hw : w ∈ sel.reach) : WordOf (OwnerCut tc val st act targets l) x w := by
+    (hw : w ∈ sel.reach) : WordOf (PositionOwner tc val st act targets l x) x w := by
   have known : ∀ s, s ∈ positionSteps tc l.known.steps →
-      (Loc.path { l.known with steps := s }).select tc val st act targets = some sel → WordOf (OwnerCut tc val st act targets l) x w := by
+      (Loc.path { l.known with steps := s }).select tc val st act targets = some sel → WordOf (PositionOwner tc val st act targets l x) x w := by
     intro s mem selects
     obtain ⟨k, a, d, at_, hd, rfl⟩ := mem_positionSteps.mp mem
     refine word_of_walk (o := rootSel st act l.known.root) ?_
       (fun n => (cut_of_held h ht hx n).facts.2.1.outside) at_ hd selects hw
     intro q hq
-    refine ⟨.path (l.known.take k), ?_, hq⟩
-    cases l <;> exact ⟨rfl, List.take_prefix _ _⟩
+    refine ⟨⟨.path (l.known.take k), ?_, hq⟩, ?_⟩
+    · cases l <;> exact ⟨rfl, List.take_prefix _ _⟩
+    have full := cut_of_held h ht hx l.known.steps.length
+    rw [take_whole] at full
+    obtain ⟨u, hu⟩ := selected_at_cut full
+    have record : ∀ pre, pre <+: l.known.steps → ∀ p,
+        pre.foldl (ovStep tc val st) (rootSel st act l.known.root) = some (.one p) →
+        OwnerCut tc val st act targets l p := by
+      intro pre sub p hit
+      refine ⟨.path { l.known with steps := pre }, ?_, hit⟩
+      cases l <;> exact ⟨rfl, sub⟩
+    rw [ov_conc_fold] at hu
+    rcases after_position at_ hd hq hu record with child | base
+    · exact .inl child
+    · exact .inr (.inr ⟨u, hu, base⟩)
   cases l with
   | path p =>
     obtain ⟨s, mem, rfl⟩ := List.mem_map.mp reads
@@ -221,13 +301,27 @@ theorem wordOf {l wl : Loc T} {x sel : Sel} {w : Place} (h : l.heldAt tc val st 
         rw [List.contains_iff_mem.mpr hs] at h
         exact absurd h.1.2 (by simp)
       have whole : suf.foldl (ovStep tc val st) (targets t) = some x := hx
-      refine word_of_walk (o := targets t) (fun q hq =>
-        ⟨.cover a t (suf.take k) crossed, ⟨rfl, rfl, List.take_prefix _ _⟩, hq⟩)
-        (fun n => ?_) at_ hd selects hw
+      refine word_of_walk (o := targets t) ?_ (fun n => ?_) at_ hd selects hw
+      · intro q hq
+        refine ⟨⟨.cover a t (suf.take k) crossed, ⟨rfl, rfl, List.take_prefix _ _⟩, hq⟩, ?_⟩
+        have record : ∀ pre, pre <+: suf → ∀ p,
+            pre.foldl (ovStep tc val st) (targets t) = some (.one p) →
+            OwnerCut tc val st act targets (.cover a t suf crossed) p :=
+          fun pre sub _ hit => ⟨.cover a t pre crossed, ⟨rfl, rfl, sub⟩, hit⟩
+        exact (after_position at_ hd hq whole record).imp_right Or.inl
       refine enclose_prefix (tc := tc) (v := val) (st := st) (suf.drop n) _
         (fun s hs => nd s (List.mem_of_mem_drop hs)) ?_
       rw [← List.foldl_append, List.take_append_drop, whole]
       exact (encloses_self (st := st) x).outside
+
+/-- Each word a location that meets its conditions reads lies beside what the
+location selects outside frozen storage. -/
+theorem wordOf {l wl : Loc T} {x sel : Sel} {w : Place} (h : l.heldAt tc val st act targets = true)
+    (ht : l.targetHeld tc val st act targets = true) (hx : l.select tc val st act targets = some x)
+    (reads : wl ∈ l.positionReads tc) (selects : wl.select tc val st act targets = some sel)
+    (hw : w ∈ sel.reach) : WordOf (OwnerCut tc val st act targets l) x w := by
+  obtain ⟨⟨q, d, eq, cut, _⟩, beside⟩ := wordOf_followed h ht hx reads selects hw
+  exact ⟨⟨q, d, eq, cut⟩, beside⟩
 
 /-- The storage of an owner cut lies over what the location selects, where that
 is outside every frozen value. -/
@@ -294,6 +388,33 @@ theorem cut_spares {y : Sel} {z q : Place} (hz : z ∈ y.reach) (nf : z.root.isF
     rcases ov_reach_elems.mp (show z ∈ ovReach (some (.elems b es)) from hz) with mem | ⟨map, rfl⟩
     · exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨z, mem, cov⟩))
     · simp [Sel.holds, map, cov, layout b es rfl map]
+
+/-- The exceptional reach of a keyed selection cannot be the descriptor
+owner. Its table holds every proper child. If the walk ends in a range,
+the comparison protects the base itself. -/
+theorem position_spares {x y : Sel} {z q : Place} {l : Loc T}
+    (hz : z ∈ y.reach) (nf : z.root.isFrozen = false) (apart : x.Apart y)
+    (cuts : ∀ p, OwnerCut tc val st act targets l p → y.clears (.one p))
+    (anchor : ∀ u, concretize tc val st act l.known = some u →
+      ∀ b ∈ u.base?, z.strikes b = false)
+    (owner : PositionOwner tc val st act targets l x q) : z.covers q = false := by
+  rcases owner with ⟨cut, ⟨i, tail, child⟩ | ⟨b, mem, rfl⟩ | ⟨u, hit, b, mem, rfl⟩⟩
+  · by_cases frozen : q.root.isFrozen = true
+    · exact Bool.eq_false_iff.mpr fun cov =>
+        Bool.false_ne_true (nf.symm.trans ((ov_frozen_covers cov).symm.trans frozen))
+    have nq := Bool.eq_false_iff.mpr frozen
+    refine cut_spares hz nf (cuts q cut) ?_
+    rintro b es rfl key eq
+    have no := cuts _ child nq
+    have ne : q.below (i :: tail) ≠ q := by
+      intro same
+      have len := congrArg (fun p : Place => p.path.length) same
+      simp [Place.below] at len
+    apply Bool.eq_false_iff.mp no
+    change (Sel.elems b es).holds (q.below (i :: tail)) = true
+    simp [Sel.holds, key, ← eq, ne, ov_covers_below]
+  · exact ov_unfrozen nf (apart.2.2 z hz b mem)
+  · exact ov_unfrozen nf (anchor u hit b mem)
 
 /-- A writer below the word is excluded separately. Every strict
 ancestor of the word covers the owner selected at the cut. -/

@@ -169,6 +169,27 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
   refine ⟨.cover l.known (0, "") [] {}, noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
   exact Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr enc, Bool.and_eq_true_iff.mpr ⟨held.1.2, held.2⟩⟩
 
+/-- Each side of a comparison with a standing selection has an actual
+selection at its known prefix, even for an empty range or a frozen target. -/
+theorem selected_at_cut {p : RPlace T} {x : Sel} (h : Cut tc val st act p x) :
+    ∃ u, concretize tc val st act p = some u := by
+  have enc := h.facts.2.1
+  cases hit : concretize tc val st act p with
+  | some u => exact ⟨u, rfl⟩
+  | none =>
+    rw [hit] at enc
+    have impossible : ∀ q, Covered st none q → False := by
+      rintro q (⟨_, mem, _⟩ | ⟨_, mem, _⟩)
+      · exact ov_cell_none mem
+      · exact ov_reach_none mem
+    exfalso
+    cases x with
+    | one q => exact impossible q (enc.1 q (List.mem_singleton.mpr rfl))
+    | elems b es =>
+      rcases enc.2 b rfl with h | ⟨_, eq⟩
+      · exact impossible b h
+      · cases eq
+
 omit [DecidableEq T] in
 theorem take_whole (p : RPlace T) : p.take p.steps.length = p := by
   simp [RPlace.take]
