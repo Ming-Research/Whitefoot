@@ -74,6 +74,20 @@ theorem expr_call_origin {w : Where} {e : Tree} {c : Modules.CallW}
           obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.mp more
           cases bad
 
+/-- The reports of a call in a return list reach the statement through
+the expression at its original index, including after non-call items. -/
+theorem return_call_clean {w : Where} {n e : Tree} {i : Nat} {ck : List Tree}
+    (prod : n.prod = "return_stmt") (index : (children n "expr")[i]? = some e)
+    (child : child? e "call" = some (.node "call" ck))
+    (clean : (readSimple w n).2.unread = []) :
+    (readCall w (.node "call" ck)).2.unread = [] := by
+  unfold readSimple at clean
+  simp only [prod, String.reduceBEq, Bool.false_eq_true, ↓reduceIte] at clean
+  have quiet := gather_clean clean (List.mem_of_getElem? index)
+  unfold readExpr at quiet
+  rw [child] at quiet
+  exact quiet
+
 theorem StmtOk.return_item {stmt : Modules.StmtW} {es : List Modules.ExprW}
     {i : Nat} {c : Modules.CallW} (ok : StmtOk stmt) (ret : stmt.kind = .ret es)
     (item : es[i]? = some (.call c)) :
@@ -178,7 +192,7 @@ theorem StatementReader.written_groups {s : StatementReader} {use : CallUse} {j 
   obtain ⟨v, _, atomRead, order⟩ := ReadRecords.call_offset_order good read clean arg
   have same : v = .borrow p := Option.some.inj (atomRead.symm.trans source)
   subst v
-  rw [writtenOffsets, if_pos mode]
+  rw [writtenOffsets, ite_eq_left mode]
   exact order
 
 /-- The declaration used by the final call supplies the names, while
@@ -193,6 +207,8 @@ def StatementReader.ReturnArguments (s : StatementReader) (use : CallUse) (j pri
         c.site = ReadRecords.nodeSpan w.file (.node "call" ck) ∧
         (callArgs ck).length = callee.params.length ∧
         (∀ (k : Nat) arg, (callArgs ck)[k]? = some arg → ReadRecords.recordOperand w arg = c.args[k]?) ∧
+        ((ReadRecords.readSimple w n).2.unread = [] →
+          (ReadRecords.readCall w (.node "call" ck)).2.unread = []) ∧
         s.WrittenGroups use j prior callee c site w ck ∧
         (functionNamesAt ck (some (callee.params.map (·.name))) = some [] ↔
           (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some)) ∨
@@ -220,7 +236,8 @@ theorem StatementReader.return_arguments {g : Given} {src : SourceProgram} {s : 
   rcases ReadRecords.expr_call_origin shaped read with ⟨ck, child, valid, call⟩ | truth
   · obtain ⟨⟨_, head⟩, span, len, args⟩ := ReadRecords.call_arguments_at valid call
     exact .inl ⟨ck, child, valid, call, span, len.symm.trans (Exists.choose_spec offsets).2.1,
-      args, StatementReader.written_groups offsets valid call, functionNamesAt_iff head _⟩
+      args, ReadRecords.return_call_clean prod index child,
+      StatementReader.written_groups offsets valid call, functionNamesAt_iff head _⟩
   · exact .inr truth
 
 /-- Both the boundary ordinal and the original expression ordinal come
