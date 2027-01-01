@@ -2037,6 +2037,7 @@ public import Whitefoot.OwnProofs.MemberStack
 public import Whitefoot.OwnProofs.MemberMachines
 public import Whitefoot.OwnProofs.KeptReferences
 public import Whitefoot.OwnProofs.KeptSteps
+public import Whitefoot.OwnProofs.NamedSteps
 public import Whitefoot.OwnProofs.WiderStore
 public import Whitefoot.OwnProofs.WiderRow
 public import Whitefoot.OwnProofs.WiderControl
