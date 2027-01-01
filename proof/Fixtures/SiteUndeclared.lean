@@ -13,7 +13,7 @@ example {g : Given} {program : SourceProgram} {r : Parallel} (read : readParalle
 /-- The prelude's host function is declared, so the condition is not true of each name. -/
 example (src : Source) : secondCaseDeclared src "std::process::exit_status" ≠ none := by
   unfold secondCaseDeclared
-  rw [ite_eq_left (by decide)]
+  rw [ite_eq_left (beq_self_eq_true _)]
   exact fun h => by cases h
 
 end Kernel.ReadProgram.Laws
