@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.SafetyProof.HeaderFrames
 
 /-! # The two reads at the projected counted header -/
@@ -105,21 +106,32 @@ theorem headerTurn (d : RowPart C P T) {K : Type} {x : SourceTypes T} {code : Si
     (events : d.node.evs = [.read (wholeOf (loopBinder pi.stmt f.point.pos)),
       .branch (wholeOf (hiddenName "upper" f.point.pos))])
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (held : ReferenceKinds.HeldSo d.b (x.runs d.fn) d.m.store d.f.act)
-    (counts : ∀ loc h, d.m.store.get? loc = some h → h.counted)
+    (formed : referencesFormed d.R.prog x.runs (Code.entryStart (P := P) d.R.code).args = true)
+    (prior : ∀ u, d.R.StrictlyBefore d.m u → ∀ loc h, u.store.get? loc = some h → h.counted)
+    (physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted)
+    (kept : ∀ entry ∈ k.roots, entry.2.counted)
     (view : b.store = m.asSource.store) (carry : k.Carries b d.m)
     (mapped : ∀ y, (holderRead st.reach (homeIn f.point.inside f.act) y).place.renamed
-      (viewNames m.running) = Place.binding d.f.act y)
-    (straight : d.st.reach.redirect = []) :
+      (viewNames m.running) = Place.binding d.f.act y) :
     RowAnswers d.R.tc st.reach (code.rowAt f.point f.act)
       (nodeTape (keyWidths physical).key d.context (x.runs d.fn) d.input d.node) m.store := by
   have checked := typed.rows _ f.act _ _ _ _ _ point d.nodeAtRow
   have header := headerPlan x d.R.tc f.act absent role body phase loop info
   have words := (headerKinds checked header).1
+  obtain ⟨_, alive, found, _, _, _, stack⟩ := d.running
+  have straight : d.st.reach.redirect = [] :=
+    ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st
+      (List.mem_of_find?_eq_some found)).redirect
+  have current := projectedCounts view carry physicalCounts kept
+  have counts : ∀ u, d.R.UpTo d.m u → ∀ loc h, u.store.get? loc = some h → h.counted := by
+    rintro u (earlier | ⟨_, rfl⟩)
+    · exact prior u earlier
+    · exact current
+  have held := ReferenceKinds.held_before (R := d.R) named formed counts d.reached alive
+    found stack d.fn d.j d.b d.point d.body
   have live : d.f.act ∈ d.m.store.acts := by
-    obtain ⟨_, _, found, _, _, _, stack⟩ := d.running
     exact d.reached.2.2.1.frameLive (f := d.f) found (by rw [stack]; exact List.mem_cons_self)
-  have answers := projectedHeaderRow d shape events named held counts typed.sound.word
+  have answers := projectedHeaderRow d shape events named held current typed.sound.word
   obtain ⟨_, _, row⟩ := headerLocations f.act absent role body phase loop info
   have widths := endpointTape (c := d.context) events (x.runs d.fn) d.input
   rw [shape, widths _ sourceWidths, words] at answers

@@ -3,6 +3,7 @@ module
 public import Whitefoot.SafetyProof.HeaderCopies
 public import Whitefoot.OwnProofs.KeptSteps
 public import Whitefoot.OwnProofs.NamedBindings
+public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.ReferenceTracking
 
 /-! # Reading a counted header through the stores at one projection boundary -/
@@ -36,6 +37,65 @@ theorem headerCounts (view : b.store = m.asSource.store) (carry : k.Carries b q)
   | owned _ | ref _ _ => trivial
   | range base es ks =>
     simpa only [Held.renamed, Held.counted, List.length_map] using bound
+
+/-- The last step of an iteration can retain only ranges that were
+already bounded in its input store. Ordinary steps only drop entries. -/
+theorem countedAfterIteration {old : InOrder.Kept} {was now : Store}
+    (base : ActId) (ended : List Root) (part : k.roots.Sublist old.roots)
+    (prior : ∀ x ∈ old.roots, x.2.counted)
+    (once : (was.roots.map Prod.fst).Nodup)
+    (counts : ∀ p v, was.get? p = some v → v.counted) :
+    ∀ x ∈ (k.finish base ended was now).roots, x.2.counted := by
+  rintro ⟨r, v⟩ mem
+  rcases List.mem_append.mp mem with new | kept
+  · exact counts ⟨r, []⟩ v (Store.root?_of_mem once (List.mem_filter.mp new).1)
+  · exact prior _ (part.subset kept)
+
+/-- Transfer range bounds to a projection boundary. A lookup in the
+renamed part must be the first lookup at its preimage, even if other
+entries in the list have the same name. -/
+theorem projectedCounts {P : Type} {b q : Machine P}
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (counts : ∀ p v, m.store.get? p = some v → v.counted)
+    (kept : ∀ x ∈ k.roots, x.2.counted) :
+    ∀ p v, q.store.get? p = some v → v.counted := by
+  rintro ⟨r, path⟩ v get
+  cases path with
+  | cons =>
+    obtain ⟨_, rfl⟩ := ov_get_deep (by simp) get
+    trivial
+  | nil =>
+    change q.store.root? r = some v at get
+    rw [← carry.store] at get
+    change (k.store b.store).root? r = some v at get
+    rw [InOrder.Kept.root?_store, view] at get
+    cases hit : m.asSource.store.root? r with
+    | none =>
+      rw [hit] at get
+      change k.root? r = some v at get
+      obtain ⟨x, found, rfl⟩ := Option.map_eq_some_iff.mp get
+      exact kept x (List.mem_of_find?_eq_some found)
+    | some h =>
+      rw [hit] at get
+      change some h = some v at get
+      have hv := Option.some.inj get
+      subst v
+      have mem := ov_root?_mem hit
+      change (r, h) ∈ (m.store.renamed (viewNames m.running)).roots at mem
+      unfold Store.renamed at mem
+      obtain ⟨⟨a, _⟩, _, eq⟩ := List.mem_map.mp mem
+      have key : viewNames m.running a = r := congrArg Prod.fst eq
+      change (m.store.renamed (viewNames m.running)).root? r = some h at hit
+      rw [← key, Store.root?_renamed (viewNames_injective _)] at hit
+      obtain ⟨raw, original, rfl⟩ := Option.map_eq_some_iff.mp hit
+      have bound := counts ⟨a, []⟩ raw original
+      cases raw with
+      | owned _ | ref _ _ => trivial
+      | range base es ks =>
+        simpa only [Held.renamed, Held.counted, List.length_map] using bound
+
+#print axioms countedAfterIteration
+#print axioms projectedCounts
 
 /-- Use the actual lookup to identify the prepared value before looking
 up its declaration in the projected activation. This covers a range
