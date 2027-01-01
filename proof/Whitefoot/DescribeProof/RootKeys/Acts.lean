@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.RootTypes.Writes
 public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.DescribeProof.VersionsKept
 public import Whitefoot.StateProof.Edges
