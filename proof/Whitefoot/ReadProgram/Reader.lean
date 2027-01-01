@@ -7,6 +7,7 @@ public import Whitefoot.TypeProof.Sources
 public import Whitefoot.TypeProof.Execution
 public import Whitefoot.ReadProgram.HostChecks
 public import Whitefoot.ReadProgram.ConstantChecks
+public import Whitefoot.ConcurrencyProof.WaitCalls
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.TypeProof.EntryRequests
 public import Whitefoot.TypeProof.EntryRows
@@ -62,6 +63,22 @@ def checks (g : Given) : Modules.InstanceChecks L3.NominalDemand :=
 the releases and the moves out of a box that REP-1 judges in such a body are
 not read, so a program with one gets no verdict. -/
 def Parallel.repeatableAbsent (r : Parallel) : Bool := r.code.base.source.fns.all (!·.repeatable)
+
+/-- The functions that do not declare `waits` and make a call that waits, and
+those that call a host function that ends the execution without declaring it
+[WAIT-1]. The calls are those the rows take. -/
+def Parallel.waitFailures (r : Parallel) : List Failure :=
+  r.code.base.source.fns.filterMap fun f =>
+    if WaitCalls.declaredIn r.code.base.params r.code.base.source f then none
+    else some (declarationFailure .requirement "WAIT-1" f.name)
+
+theorem Parallel.waitFailures_nil {r : Parallel} (none : r.waitFailures = []) :
+    CallsDeclareWaits r.code.base.params r.code.base.source = true := by
+  refine List.all_eq_true.mpr fun f own => ?_
+  have one := List.filterMap_eq_nil_iff.mp none f own
+  split at one
+  · assumption
+  · contradiction
 
 /-- Whether every part of the program was read. A generic function is judged
 at its concrete instances [FN-2]. Its body under symbolic bounds and the
@@ -218,7 +235,7 @@ def reader (g : Given) (std : Modules.DirId) : Reader where
   readable p := decide (p.stdRoot = std) && complete g p && hostRecords p && selectedComposition g p
   invariantFailures p :=
     let r := project g p
-    r.built.invariantFailures ++ (r.memberFailures.getD [] ++ r.constantFailures.getD []) ++ r.contractFailures
+    r.built.invariantFailures ++ (r.memberFailures.getD [] ++ (r.constantFailures.getD [] ++ r.waitFailures)) ++ r.contractFailures
   source p := (project g p).code.base.source
   params p := (project g p).code.base.params
   sites p := (project g p).code.sites

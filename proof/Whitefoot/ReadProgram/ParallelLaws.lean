@@ -254,7 +254,7 @@ theorem siteRecords {src : Source} (ok : windowsRead src = true) :
     cases h
     rfl
   by_cases built : (siteConstruction (SiteTypes.read src).cellsOf.cells d).isSome = true
-  · rw [if_pos built] at op
+  · rw [ite_eq_left built] at op
     cases op
     refine .inr (plain ?_)
     obtain ⟨c, made⟩ := Option.isSome_iff_exists.mp built
@@ -264,7 +264,7 @@ theorem siteRecords {src : Source} (ok : windowsRead src = true) :
     unfold applicationNamed at named
     rw [show (fn, d).2.actuals = _ from actuals] at named
     simpa using named
-  rw [if_neg built] at op
+  rw [ite_eq_right built] at op
   unfold windowRecord at check
   rw [op] at check
   cases row : windowRows.find? (·.op.spelling == name) with
@@ -374,9 +374,7 @@ theorem linked_windows (g : Given) (p : SourceProgram) : windowsRead (builtOf g 
     obtain ⟨d', link, eq⟩ := Option.map_eq_some_iff.mp row
     cases eq
     refine Bool.and_eq_true_iff.mpr ⟨hostLink_record link, ?_⟩
-    unfold applicationNamed
-    rw [show (m, d').2.actuals = none from hostLink_actuals link]
-    rfl
+    simp [applicationNamed, hostLink_actuals link]
 
 theorem sourceRecords (g : Given) (p : SourceProgram) :
     RecordRows (siteStateSetting (builtOf g p).source) :=

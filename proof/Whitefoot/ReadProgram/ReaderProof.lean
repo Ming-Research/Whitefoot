@@ -331,6 +331,14 @@ theorem members_checked (h : (reader g std).Accepts p) :
   | none => rw [eq] at available; contradiction
   | some xs => rw [eq] at clear; exact congrArg some (show xs = [] from clear)
 
+/-- The calls of an accepted program agree with the declared waits, on the
+code the reader gives. -/
+theorem calls_wait (h : (reader g std).Accepts p) :
+    CallsDeclareWaits ((reader g std).code p).base.params ((reader g std).code p).base.source = true := by
+  rw [actual_code]
+  exact Parallel.waitFailures_nil (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2).2).2
+
 /-- Each part of each constant's value meets what its type declares. -/
 theorem constants_checked (h : (reader g std).Accepts p) :
     (project g p).constantFailures = some [] := by
@@ -342,7 +350,8 @@ theorem constants_checked (h : (reader g std).Accepts p) :
   have available : (project g p).constantFailures.isSome = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2).2
   have clear : ((project g p).constantFailures.getD []) = [] :=
-    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2).2
+    (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp
+      (List.append_eq_nil_iff.mp h.invariants).1).2).2).1
   cases eq : (project g p).constantFailures with
   | none => rw [eq] at available; contradiction
   | some xs => rw [eq] at clear; exact congrArg some (show xs = [] from clear)

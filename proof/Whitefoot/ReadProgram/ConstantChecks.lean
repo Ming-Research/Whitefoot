@@ -64,22 +64,23 @@ def constantFaults (I : ChapterInput) (own : MT → List (String × Stated)) (de
   | 0, _, _ => none
   | n + 1, ty, v => do
     let declared := own ty
-    let here ← if declared.isEmpty then some [] else
-      let st := State.applyAll {} (constantActs I (n + 1) "the constant" ty v)
-      let (_, t) := st.bindOperand "the value" "the value's version" "the constant"
-      (declared.zipIdx.mapM fun ((binder, clause), i) =>
-        if (statedFailure I.chapterSetting.toRelSetting
-            { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).isSome then
-          some [declarationFailure .typeInvariant "REL-5" name]
-        else if derives st (.holds .typeInvariant i (clause.substMany [(binder, t)]) none) then some []
-        else if constantRead I (n + 1) ty v &&
-            clause.names.all fun x => x == binder || (I.consts x).all (·.2.isSome) then
-          some [declarationFailure .typeInvariant "REL-6" name]
-        else none).map List.flatten
-    let inner := ((constructedParts I ty v).map fun (_, ps) => ps.map fun ((_, t), w) => (t, w)).getD
+    let st : State I.chapterSetting := State.applyAll {} (constantActs I (n + 1) "the constant" ty v)
+    let (_, t) := st.bindOperand "the value" "the value's version" "the constant"
+    let judge := fun (x : (String × Stated) × Nat) =>
+      let ((binder, clause), i) := x
+      (if (statedFailure I.chapterSetting.toRelSetting
+          { consts := clause.names, binder := some (binder, ty) } .typeInvariant clause).isSome then
+        some [declarationFailure .typeInvariant "REL-5" name]
+      else if derives st (.holds .typeInvariant i (clause.substMany [(binder, t)]) none) then some []
+      else if constantRead I (n + 1) ty v &&
+          clause.names.all fun x => x == binder || (I.consts x).all (·.2.isSome) then
+        some [declarationFailure .typeInvariant "REL-6" name]
+      else none : Option (List Failure))
+    let here ← declared.zipIdx.mapM judge
+    let inner : List (MT × Owned) := ((constructedParts I ty v).map fun (_, ps) => ps.map fun ((_, t), w) => (t, w)).getD
       (arrayElements I ty v)
     let below ← inner.mapM fun (t, w) => constantFaults I own derives name n t w
-    return here ++ below.flatten
+    return here.flatten ++ below.flatten
 
 /-- The invariants a type declares itself, of those it carries. -/
 def Parallel.declaredInvariants (r : Parallel) (ty : MT) : List (String × Stated) :=

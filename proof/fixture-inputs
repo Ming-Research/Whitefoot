@@ -4,7 +4,7 @@ lib/std/fs/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
 lib/std/io/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
 lib/std/modules.wfg StandardInterfaces
 lib/std/net/module.wfm Whitefoot/ReadProgram/StandardInterfaces
-lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls
+lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls ReaderWaits
 lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs
 lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFilesDefs ProgramHostsDefs
 proof/Fixtures/DeclaredHeaderWrites/index.wf DeclaredHeaderWrites

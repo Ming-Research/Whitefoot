@@ -520,11 +520,11 @@ theorem chosen_touches (h : chosenBy? prm src scope a = some r) :
                       have field := fields.1
                       unfold fieldStep at field
                       have stops : hasNode s'.kids "range_tail" = false ∧
-                          ∀ n, Touches (OfBinding act r) (fun _ => False)
+                          ∀ n v, Touches (OfBinding act r) (fun _ => False)
                             (withElement prm src act scope n v (s' :: rest) fun q => k q.borrowed) := by
                         split at field
                         · rename_i fKids
-                          refine ⟨by rw [fKids]; rfl, fun n => ?_⟩
+                          refine ⟨by rw [fKids]; rfl, fun n v => ?_⟩
                           cases n with
                           | zero => rw [withElement]; exact .outside _
                           | succ n =>
@@ -532,7 +532,7 @@ theorem chosen_touches (h : chosenBy? prm src scope a = some r) :
                             simp only [fKids]
                             exact .outside _
                         · rename_i fKids
-                          refine ⟨by rw [fKids]; rfl, fun n => ?_⟩
+                          refine ⟨by rw [fKids]; rfl, fun n v => ?_⟩
                           cases n with
                           | zero => rw [withElement]; exact .outside _
                           | succ n =>
@@ -541,7 +541,7 @@ theorem chosen_touches (h : chosenBy? prm src scope a = some r) :
                             exact .outside _
                         · cases field
                       rw [stops.1]
-                      exact stops.2 _
+                      exact stops.2 _ _
                     · exact .outside _
                     · exact .outside _
                   · cases referent
