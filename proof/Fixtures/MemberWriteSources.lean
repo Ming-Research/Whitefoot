@@ -75,11 +75,13 @@ def revived (early : Bool) : Program :=
     watch := []
     sites := some [{ fn := "main", first := [4], count := 2 }] }
 
-/-- Its code, where the whole assignment finds the struct moved out. The
-parameters of these programs otherwise take every target to hold a value. -/
+/-- Its code, where the struct has its one field and the whole assignment
+finds it moved out. The parameters of these programs otherwise select no
+field and take every target to hold a value. -/
 def revivedCode (early : Bool) : SiteCode :=
   let code := (revived early).code
   { code with base := { code.base with params := { code.base.params with
+      step := fun _ _ => some 0
       displaced := fun src pt act =>
         if pt.pos == [5, 0, 1] then some .vacant else code.base.params.displaced src pt act } } }
 
