@@ -452,6 +452,65 @@ theorem checked_or_failed {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Val
                 exact walk
     · exact .inr (here (.inl tag))
 
+private theorem variants_last_range {T : Type} {tc : TypeCells T} {v : Valuation} {st : Store}
+    {x : Sel} {pre : List (StepR T)} (tags : VariantsHeld tc v st x pre) (t : T) (lo hi : Sym) :
+    VariantsHeld tc v st x (pre ++ [.range t lo hi]) := by
+  induction pre generalizing x with
+  | nil =>
+    refine ⟨?_, fun _ _ => trivial⟩
+    cases x <;> trivial
+  | cons a pre ih =>
+    rw [VariantsHeld] at tags
+    exact ⟨tags.1, fun y next => ih (tags.2 y next)⟩
+
+/-- The first failed check is at a place above the write, or at a
+nonfinal range of captured elements. An index into captured elements
+already had to be in bounds for the walk to produce a selection. -/
+def FailedCut {T : Type} [DecidableEq T] (tc : TypeCells T) (v : Valuation) (st : Store)
+    (x : Sel) (ss : List (StepR T)) (d : Place) : Prop :=
+  ∃ pre step post z, ss = pre ++ step :: post ∧ VariantsHeld tc v st x pre ∧
+    StandsFrom tc v st x pre z ∧ Over d z ∧
+    (¬ tagHeld st z step ∨ z.stepBound tc v st step = false ∨ z.stepShaped tc v st step = false) ∧
+    (∀ b es, z = .elems b es → ∃ t lo hi, step = .range t lo hi ∧ post ≠ [])
+
+theorem FailedStep.locate {T : Type} [DecidableEq T] {tc : TypeCells T} {v : Valuation} {st : Store}
+    {x y : Sel} {ss : List (StepR T)} {d : Place}
+    (bad : FailedStep tc v st x ss) (plain : .deref ∉ ss)
+    (walk : walkFrom tc v st (some x) ss = some y) (hit : ∃ p ∈ y.places, p.covers d = true)
+    (cut : VariantsHeld tc v st x ss → StateProof.PlacesSeen.SelectsNow tc v st x ss y → False) :
+    FailedCut tc v st x ss d := by
+  obtain ⟨pre, step, post, z, rfl, tags, stood, failed⟩ := bad
+  have tail : walkFrom tc v st (some z) (step :: post) = some y := by
+    have path := stood.2
+    unfold walkFrom at path walk ⊢
+    rw [List.foldl_append, path] at walk
+    exact walk
+  have nd : .deref ∉ step :: post := fun mem => plain (List.mem_append_right _ mem)
+  obtain ⟨p, mem, cov⟩ := hit
+  have above := over_start (tc := tc) (val := v) (S := st) (x := z) (y := y) nd tail
+    (d := d) ⟨p, Sel.places_reach mem, cov⟩
+  refine ⟨pre, step, post, z, rfl, tags, stood, above, failed, ?_⟩
+  rintro b es rfl
+  have next : ∃ u, selStep tc v st (.elems b es) step = some u := by
+    change post.foldl (ovStep tc v st) (selStep tc v st (.elems b es) step) = some y at tail
+    cases eq : selStep tc v st (.elems b es) step with
+    | some u => exact ⟨u, rfl⟩
+    | none => rw [eq, walk_sees.foldl_none] at tail; contradiction
+  obtain ⟨u, atStep⟩ := next
+  cases step with
+  | range t lo hi =>
+    refine ⟨t, lo, hi, rfl, ?_⟩
+    rintro rfl
+    exact cut (variants_last_range tags t lo hi) (.inr ⟨pre, t, lo, hi, _, rfl, stood, tail⟩)
+  | index t i =>
+    change es[v i]?.map Sel.one = some u at atStep
+    obtain ⟨a, found, _⟩ := Option.map_eq_some_iff.mp atStep
+    have lt := (List.getElem?_eq_some_iff.mp found).1
+    simp [tagHeld, Sel.stepBound, Sel.len?, Sel.stepShaped, Sel.lenShaped, lt] at failed
+  | deref | field | payload | key | keys | measure =>
+    simp [tagHeld, Sel.stepBound, Sel.stepShaped] at failed
+  | segment | segAll | page | part => simp [selStep] at atStep
+
 /-- Even cutting a final range at the current length does not give a
 standing cover for this entry. -/
 def FailedSelection {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -463,7 +522,7 @@ def FailedSelection {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       let v := r.val m g
       let ss := stepsDuringCall ts
       (∃ y, walkFrom tc v m.store (some x) ss = some y ∧ ∃ z ∈ y.places, z.covers d = true) ∧
-        FailedStep tc v m.store x ss ∧
+        FailedCut tc v m.store x ss d ∧
         (VariantsHeld tc v m.store x ss → ∀ y, StateProof.PlacesSeen.SelectsNow tc v m.store x ss y →
           ¬ ∃ z ∈ y.places, z.covers d = true)
 
@@ -608,10 +667,14 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
                 exact row
             obtain ⟨en, mem, wr, ts, k₀, E, base, startAt, y, walk, hit⟩ := entry
             refine ⟨en, mem, wr, ts, k₀, E, base, startAt, ⟨y, walk, hit⟩, ?_, ?_⟩
-            · apply Or.resolve_left (checked_or_failed _ _ _ _ _)
-              rintro ⟨tags, held⟩
+            · refine FailedStep.locate ?_ (deref_during E.plain) walk hit ?_
+              · apply Or.resolve_left (checked_or_failed _ _ _ _ _)
+                rintro ⟨tags, held⟩
+                exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
+                  base, startAt, tags, y, .inl ⟨held, walk⟩, hit⟩
+              intro tags clipped
               exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
-                base, startAt, tags, y, .inl ⟨held, walk⟩, hit⟩
+                base, startAt, tags, y, clipped, hit⟩
             · intro tags other cut covered
               exact stands ⟨_, _, g, _, _, _, _, firstRun, rfl, initial, en, mem, wr, ts, E.whole,
                 base, startAt, tags, other, cut, covered⟩
