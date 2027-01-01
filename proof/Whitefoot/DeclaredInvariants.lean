@@ -214,9 +214,9 @@ def PartStep.isPayload {Ty : Type} : PartStep Ty → Bool
 /-- A carried invariant as one clause over its declaring type's binder name,
 which here stands for the carrying value: the declared clause over the part,
 under a bound variable for each subscript of the path and a guard for each
-variant it selects. A clause with a guard is a range clause and has a bound
-variable, so where the path and the invariant give none, one that takes a
-single value is added. -/
+variant it selects. A payload guard alone contributes no variable.
+DER-1 instantiates this clause at the empty tuple. Adding a variable here
+would require a subscript that selects its value. -/
 def Lifted.clause {Ty : Type} (c : Lifted Ty) : String × Stated :=
   let b := c.inv.binder
   let t := Term.name b
@@ -231,11 +231,7 @@ def Lifted.clause {Ty : Type} (c : Lifted Ty) : String × Stated :=
         | .range d =>
           let own := d.binders.map fun x => liftedBinder (c.steps.any PartStep.isPayload) x.var x.lo x.hi
           (own.map (·.1), own.flatMap (·.2) ++ d.guards, d.concl)
-      let all := bs ++ own
-      (b, .range { name := c.inv.name,
-                   binders := if all.isEmpty then [{ var := "#", lo := .lit 64 false 0, hi := .lit 64 false 1 }]
-                     else all,
-                   guards := gs ++ guards, concl })
+      (b, .range { name := c.inv.name, binders := bs ++ own, guards := gs ++ guards, concl })
 
 /-- Part L8's setting with the carried set filled in, as `CarryInputs.setting`
 fills part L7's: the entry state's facts, what a call and an exit owe, the
