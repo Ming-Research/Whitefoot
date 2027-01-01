@@ -56,9 +56,11 @@ theorem advance (h : DescribePremises w permits src env start received)
   have reach := newest_reached prev
   obtain ⟨owned, _⟩ := (h.runsAt free reach).owned
   obtain ⟨mode, queue, f, rest, frames, act, marked⟩ := active
-  have own := FrameLevels.run_step reach found mode step live (by
+  have own := (FrameLevels.run_step reach found mode step live (by
     rw [later, found]
-    exact fun eq => changed (Option.some.inj eq))
+    exact fun eq => changed (Option.some.inj eq))).resolve_right fun gone => by
+    rw [gone.1] at later
+    cases later
   cases due : y.pending with
   | cons p ps =>
     obtain ⟨n, e, ran, rfl⟩ := ReplaySteps.pendingNext own found due

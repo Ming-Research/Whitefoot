@@ -318,8 +318,8 @@ theorem dropTrace_step [Code C P] [DecidableEq P] {c : C} {env : Env} {m n x : M
     (hf : x.forget = n.forget) (hend : x.ended = none) (vis : stepVisible m.dropTrace x s = true) :
     x.dropTrace = n.dropTrace := by
   have invK : Inv m.dropTrace := inv.congr rfl rfl rfl rfl
-  have kn : Kept s m n := (keptWalk c env s).step ⟨Rel.refl inv, nd, fun y hy => ⟨y, hy, .inl rfl⟩⟩ hn
-  have kx : Kept s m.dropTrace x :=
+  have kn : OwnStep.Finished s m n := (keptWalk c env s).step ⟨Rel.refl inv, nd, fun y hy => ⟨y, hy, .inl rfl⟩⟩ hn
+  have kx : OwnStep.Finished s m.dropTrace x :=
     (keptWalk c env s).step ⟨Rel.refl invK, nd, fun y hy => ⟨y, hy, .inl rfl⟩⟩ hx
   have fn : FreshSteps m n := (freshWalk c env s).step (FreshSteps.refl m) hn
   have fx : FreshSteps m.dropTrace x := (freshWalk c env s).step (FreshSteps.refl _) hx
@@ -357,11 +357,11 @@ theorem dropTrace_step [Code C P] [DecidableEq P] {c : C} {env : Env} {m n x : M
       have a2 : Advances z y' := hxy'.resolve_left fun e => hne (by rw [hu, e])
       rw [a1.1, a2.1]
     · have h1 : x.strand? y₁.id = m.strand? y₁.id := Classical.byContradiction fun hne => by
-        have hnone : m.strand? y₁.id = none := (kx.rel.strands y₁.id hs hne).1
+        have hnone : m.strand? y₁.id = none := (kx.rel.records.started hs hne hy₁).1
         rw [hnone] at hz
         cases hz
       have h2 : n.strand? y₁.id = m.strand? y₁.id := Classical.byContradiction fun hne => by
-        have hnone : m.strand? y₁.id = none := (kn.rel.strands y₁.id hs hne).1
+        have hnone : m.strand? y₁.id = none := (kn.rel.records.started hs hne hy₂).1
         rw [hnone] at hz
         cases hz
       rw [h1, hz] at hy₁

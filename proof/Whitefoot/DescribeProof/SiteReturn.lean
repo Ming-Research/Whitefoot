@@ -82,9 +82,8 @@ theorem return_step {b : Started SiteCode} {last : Machine SourcePt} (known : So
   have own : from_.concerns = s := by
     by_cases own : from_.concerns = s
     · exact own
-    · have := ((frameRecords (Started SiteCode) SourcePt b env a n from_ reach step).1 s (Ne.symm own) changed).1
-      rw [hs] at this
-      cases this
+    · exact absurd ((frameRecords (Started SiteCode) SourcePt b env a n from_ reach step).active
+        (Ne.symm own) hs active) changed
   cases from_ with
   | host t =>
     have ts : t = s := own

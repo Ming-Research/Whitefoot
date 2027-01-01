@@ -622,7 +622,7 @@ theorem settle_counts {m n : Machine P} {order : List StrandId} {eff es : List E
         (∀ x, x ∈ n.members ↔ x ∈ m.members ∧ g.child x.1 = false) ∧
         ∀ s, n.counts s =
           if g.child s then {} else if s = g.origin then g.base else m.counts s)) := by
-  unfold settleGuard at ok
+  simp only [settleGuard] at ok
   split at ok
   · rename_i turn
     cases ok
@@ -631,11 +631,15 @@ theorem settle_counts {m n : Machine P} {order : List StrandId} {eff es : List E
     change (m.emit st.id (g.header.effects g.target)).hostDone = m.hostDone
     unfold Machine.emit
     split <;> rfl
-  · split at ok <;> cases ok
-    refine ⟨rfl, rfl, .inr ⟨rfl, rfl, ?_, counts_retire g m⟩⟩
-    intro x
-    change x ∈ m.members.filter (fun y => !g.child y.1) ↔ _
-    simp only [List.mem_filter, Bool.not_eq_true']
+  · by_cases ready : g.canRetire m st.id = true
+    · rw [ite_eq_left ready] at ok
+      cases ok
+      refine ⟨rfl, rfl, .inr ⟨rfl, rfl, ?_, counts_retire g m⟩⟩
+      intro x
+      change x ∈ m.members.filter (fun y => !g.child y.1) ↔ _
+      simp only [List.mem_filter, Bool.not_eq_true']
+    · rw [ite_eq_right ready] at ok
+      cases ok
 
 theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by

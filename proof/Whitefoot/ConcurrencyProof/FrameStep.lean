@@ -1545,7 +1545,7 @@ theorem After.now (h : After s a m) : Inv m := by
         | false => rfl
         | true =>
           have bad : g.usesPrivate y = true := by
-            simp only [GuardAttempt.usesPrivate, keep, Bool.not_false, Bool.true_and]
+            simp only [GuardAttempt.usesPrivate, keep, Bool.false_eq_true, ↓reduceIte]
             exact List.any_eq_true.mpr ⟨f, hf, hit⟩
           exact absurd (show u.strands.any g.usesPrivate = true from List.any_eq_true.mpr ⟨y, mem, bad⟩) (by simp [strands])
     have present := List.mem_of_find?_eq_some found
@@ -1608,23 +1608,6 @@ theorem After.ordinary_of_absent (h : After s a m)
     rw [absent _ found] at someGuard
     contradiction
 
-/-- A change to another strand without a start pinpoints its retirement
-and identifies the reservation whose private number it used. -/
-theorem After.other (h : After s a m) (t : StrandId) (ne : t ≠ s)
-    (changed : m.strand? t ≠ a.strand? t) :
-    (a.strand? t = none ∧ ∃ e ∈ stepEvents a m, e.kind = .start t) ∨
-    (m.strand? t = none ∧ ∃ x g, a.strand? s = some x ∧ x.attempt = some g ∧ g.child t = true) := by
-  cases h with
-  | ordinary rel => exact .inl (rel.strands t ne changed)
-  | @retry u x st g rel found attempt hid _ _ _ _ _ _ =>
-    have other : t ≠ st.id := by rwa [hid]
-    have lookup := (strand?_setStrand_other (g.retire u) other).trans (StepWalk.strand_retire g u t)
-    cases child : g.child t with
-    | true => exact .inr ⟨by simpa [child] using lookup, x, g, found, attempt, child⟩
-    | false =>
-      rw [lookup, child, ite_eq_right (by decide : ¬ false = true)] at changed
-      exact .inl (rel.strands t ne changed)
-
 /-- A missing member still has its record at the cleanup cut. Its
 first private edge witnesses why it is no longer available for lookup. -/
 theorem After.removed (h : After s a m) {y : StrandId × MemberKey}
@@ -1680,11 +1663,14 @@ theorem Rel.guardReturn (h : Rel s a m) {g : GuardAttempt P} {f : Frame P}
     split at ok
     · cases ok
       exact .ordinary ((cleared.emit _ _).set hs rfl (.tail stack))
-    · split at ok
-      · rename_i ready
+    · let u := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
+        (g.resultEvents reads)
+      by_cases ready : g.canRetire u st.id = true
+      · rw [ite_eq_left ready] at ok
         cases ok
         exact .retry cleared hs attempt rfl rfl rfl rfl rfl ready (by rw [stack]; exact origins.symm)
-      · cases ok
+      · rw [ite_eq_right ready] at ok
+        cases ok
 
 /-! ## The walk -/
 
@@ -1828,6 +1814,58 @@ theorem inv_reaches {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
   | step m m' m'' src first _ ih => exact ih (stepAt_rel h first).now
 
 end FrameStep
+
+open FrameStep in
+/-- A changed record of another strand is either freshly installed or
+retired. Only a completed member with no pending work can disappear. -/
+theorem StepRecords.other {P : Type} {a m : Machine P} {s t : StrandId}
+    (h : StepRecords a m s) (ne : t ≠ s) (changed : m.strand? t ≠ a.strand? t) :
+    (a.strand? t = none ∧ ∃ e ∈ stepEvents a m, e.kind = .start t) ∨
+    (m.strand? t = none ∧ ∃ y, a.strand? t = some y ∧
+      y.member = true ∧ y.completed = true ∧ y.pending = []) := by
+  rcases h with rel | ⟨u, x, st, g, rel, _, _, ready, hid, _, _, _, _, rfl⟩
+  · exact .inl (rel.1 t ne changed)
+  have other : t ≠ st.id := by rwa [hid]
+  have lookup := (strand?_setStrand_other (g.retire u) other).trans (StepWalk.strand_retire g u t)
+  cases child : g.child t with
+  | false =>
+    rw [lookup, child, ite_eq_right (by decide : ¬ false = true)] at changed
+    exact .inl (rel.1 t ne changed)
+  | true =>
+    rw [child, ite_eq_left rfl] at lookup
+    rw [lookup] at changed
+    obtain ⟨y, old⟩ := Option.ne_none_iff_exists'.mp (Ne.symm changed)
+    have kept : u.strand? t = some y := by
+      by_cases same : u.strand? t = a.strand? t
+      · exact same.trans old
+      · exact absurd (rel.1 t ne same).1 (Ne.symm changed)
+    have free : g.usesPrivate y = false := by
+      cases hit : g.usesPrivate y with
+      | false => rfl
+      | true =>
+        have bad : u.strands.any g.usesPrivate = true :=
+          List.any_eq_true.mpr ⟨y, List.mem_of_find?_eq_some kept, hit⟩
+        simp [GuardAttempt.canRetire, bad] at ready
+    have finished : y.member = true ∧ y.completed = true ∧ y.pending = [] := by
+      simpa [GuardAttempt.usesPrivate, StepWalk.found_id old, child, and_assoc] using free
+    exact .inr ⟨lookup, y, old, finished⟩
+
+theorem StepRecords.started {P : Type} {a m : Machine P} {s t : StrandId} {y : Strand P}
+    (h : StepRecords a m s) (ne : t ≠ s) (changed : m.strand? t ≠ a.strand? t)
+    (present : m.strand? t = some y) :
+    a.strand? t = none ∧ ∃ e ∈ stepEvents a m, e.kind = .start t :=
+  (h.other ne changed).resolve_right fun gone => by rw [gone.1] at present; cases present
+
+theorem StepRecords.active {P : Type} {a m : Machine P} {s t : StrandId} {y : Strand P}
+    (h : StepRecords a m s) (ne : t ≠ s) (found : a.strand? t = some y)
+    (live : y.completed = false) : m.strand? t = a.strand? t := by
+  refine Classical.byContradiction fun changed => ?_
+  rcases h.other ne changed with ⟨missing, _⟩ | ⟨_, z, old, _, done_, _⟩
+  · rw [found] at missing
+    cases missing
+  · obtain rfl := Option.some.inj (old.symm.trans found)
+    rw [live] at done_
+    cases done_
 
 open FrameStep in
 /-- A step changes only its own records and those it starts or names. -/

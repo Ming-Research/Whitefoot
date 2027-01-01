@@ -506,9 +506,8 @@ theorem row_ran {m m' : Machine P} {s : StrandId} {f : Frame P} {st : Strand P} 
   have own : from_.concerns = s := by
     by_cases own : from_.concerns = s
     · exact own
-    · have := ((frameRecords C P c env m m' from_ reach step).1 s (Ne.symm own) changed).1
-      rw [running] at this
-      cases this
+    · exact absurd ((frameRecords C P c env m m' from_ reach step).active
+        (Ne.symm own) running hc) changed
   cases from_ with
   | host t =>
     have ts : t = s := own

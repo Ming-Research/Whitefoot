@@ -168,18 +168,22 @@ theorem level_kept {m₀ : Machine P} {before : List (Machine P)} (first : Frame
       exact ⟨level_step reach step at_ (stays n _ since (List.suffix_refl _)),
         fun i b lt h => FrameReach.stays_one reach step lt at_.deep (lower i b lt h)⟩
 
-/-- A strand in run mode can change only by its own step, including
-when it still owes pending releases. -/
+/-- A strand in run mode advances by its own step. Only a completed
+member with an empty queue can instead disappear on retirement. -/
 theorem run_step (reach : Reaches c env (Machine.start c) m) {st : Strand P}
     (running : m.strand? s = some st) (hm : st.mode = .run)
     (step : stepAt c env m from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = m.strand? s) :
-    stepBy c env m s = some n := by
-  have own : from_.concerns = s := by
-    by_cases own : from_.concerns = s
-    · exact own
-    · have := ((frameRecords C P c env m n from_ reach step).1 s (Ne.symm own) changed).1
-      rw [running] at this
-      cases this
+    stepBy c env m s = some n ∨
+      (n.strand? s = none ∧ st.member = true ∧ st.completed = true ∧ st.pending = []) := by
+  by_cases own : from_.concerns = s
+  case neg =>
+    rcases (frameRecords C P c env m n from_ reach step).other (Ne.symm own) changed with
+      ⟨missing, _⟩ | ⟨gone, z, before, done_⟩
+    · rw [running] at missing
+      cases missing
+    · obtain rfl := Option.some.inj (before.symm.trans running)
+      exact .inr ⟨gone, done_⟩
+  left
   cases from_ with
   | host t =>
     obtain rfl : t = s := own
@@ -200,8 +204,9 @@ execution, is the strand's own. -/
 theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (ready : Ready m s g)
     (step : stepAt c env m from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = m.strand? s) :
     stepBy c env m s = some n := by
-  obtain ⟨_, st, running, _, _, hm, _⟩ := ready
-  exact run_step reach running hm step live changed
+  obtain ⟨_, st, running, active, _, hm, _⟩ := ready
+  exact (run_step reach running hm step live changed).resolve_right fun gone =>
+    Bool.false_ne_true (active.symm.trans gone.2.2.1)
 
 /-- The frames that a call leaves its strand. -/
 theorem call_stack (step : stepBy c env m s = some n) {st : Strand P} {f : Frame P} {callers : List (Frame P)}

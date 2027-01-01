@@ -28,14 +28,12 @@ preparation and installation turns of a run. -/
 theorem ownTurn (reach : Reaches b env (Machine.start b) m)
     (step : stepAt b env m from_ = some u) (ready : Ready m s g)
     (changed : u.strand? s ≠ m.strand? s) : stepBy b env m s = some u := by
-  obtain ⟨_, x, hx, _, _, mode, _⟩ := ready
+  obtain ⟨_, x, hx, active, _, mode, _⟩ := ready
   have mine : from_.concerns = s := by
     by_cases other : from_.concerns = s
     · exact other
-    have missing := ((frameRecords (Started SiteCode) SourcePt b env m u from_ reach step).1
-      s (Ne.symm other) changed).1
-    rw [hx] at missing
-    cases missing
+    exact absurd ((frameRecords (Started SiteCode) SourcePt b env m u from_ reach step).active
+      (Ne.symm other) hx active) changed
   cases from_ with
   | strand t =>
     have same : t = s := mine

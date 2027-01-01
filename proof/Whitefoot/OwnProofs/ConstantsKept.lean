@@ -653,8 +653,14 @@ theorem Kept.guardReturn {a m n : Machine P} {g : GuardAttempt P} {st : Strand P
         obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
         trivial
       · simp [hp]
-    · split at ok <;> cases ok
-      exact (cleared.retire g).install (by simp [hp])
+    · let u := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
+        (g.resultEvents reads)
+      by_cases ready : g.canRetire u st.id = true
+      · rw [ite_eq_left ready] at ok
+        cases ok
+        exact (cleared.retire g).install (by simp [hp])
+      · rw [ite_eq_right ready] at ok
+        cases ok
 
 /-- Every kind of step keeps every constant and records no write of one, and
 the steps owed touch no constant. -/

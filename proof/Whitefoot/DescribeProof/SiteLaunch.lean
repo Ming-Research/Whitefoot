@@ -481,7 +481,7 @@ theorem launched_at {b : Started SiteCode} {last : Machine SourcePt} (known : So
       have kept : n.strand? arr.strand = a.strand? arr.strand := by
         by_cases same : n.strand? arr.strand = a.strand? arr.strand
         · exact same
-        · have := ((frameRecords (Started SiteCode) SourcePt b env a n src reach step).1 arr.strand (Ne.symm here) same).1
+        · have := ((frameRecords (Started SiteCode) SourcePt b env a n src reach step).started (Ne.symm here) same found).1
           rw [hx] at this
           cases this
       rw [found, hx] at kept

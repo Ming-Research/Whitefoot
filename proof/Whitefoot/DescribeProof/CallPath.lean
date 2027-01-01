@@ -258,7 +258,7 @@ the strand's own. -/
 theorem waiting_step (reach : Reaches c env (Machine.start c) made) {g : Frame P} (ready : Ready made s g)
     (step : stepAt c env made src = some n₁) (live : n₁.ended = none) (waits : Waits n₁ s g.act) :
     stepBy c env made s = some n₁ := by
-  obtain ⟨_, st, running, _, _, hm, callers, hf⟩ := ready
+  obtain ⟨_, st, running, active, _, hm, callers, hf⟩ := ready
   have changed : ¬ n₁.strand? s = made.strand? s := by
     intro same
     obtain ⟨x, k, A, look, shape, inside⟩ := waits
@@ -271,9 +271,8 @@ theorem waiting_step (reach : Reaches c env (Machine.start c) made) {g : Frame P
   have own : src.concerns = s := by
     by_cases own : src.concerns = s
     · exact own
-    · have := ((frameRecords C P c env made n₁ src reach step).1 s (Ne.symm own) changed).1
-      rw [running] at this
-      cases this
+    · exact absurd ((frameRecords C P c env made n₁ src reach step).active
+        (Ne.symm own) running active) changed
   cases src with
   | host t =>
     obtain rfl : t = s := own

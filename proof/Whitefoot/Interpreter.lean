@@ -660,7 +660,8 @@ def guardStates (m : Machine P) (objects : List ObjId) : List (Option Held) :=
 /-- A retry cannot reuse a number while storage or a surviving
 strand still uses it. This also applies to arbitrary script rows. -/
 def GuardAttempt.usesPrivate (g : GuardAttempt P) (st : Strand P) : Bool :=
-  !g.child st.id && st.frames.any (fun f => g.child f.origin)
+  if g.child st.id then !(st.member && st.completed && st.pending.isEmpty)
+  else st.frames.any (fun f => g.child f.origin)
 
 def GuardAttempt.canRetire (g : GuardAttempt P) (m : Machine P) (s : StrandId) : Bool :=
   decide (0 < g.base.acts) && !g.child s && !g.frames.any (fun f => g.child f.origin) &&

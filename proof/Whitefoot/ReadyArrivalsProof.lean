@@ -370,7 +370,7 @@ theorem stepArrives [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : Ste
         have e := terminate_ended step
         rw [hend] at e
         cases e
-    · have := ((frameRecords C P c env m m' src reach step).1 s (Ne.symm ts) changed).1
+    · have := ((frameRecords C P c env m m' src reach step).started (Ne.symm ts) changed hs').1
       rw [hx] at this
       cases this
 
