@@ -310,7 +310,8 @@ The induction above uses none of them. In `proof/Whitefoot/SafetyProof.lean`,
 `racesExcluded` proves the absence of races by induction on the execution from
 `ChapterTwelveRaceFree`, which takes `StepsFaithful` of the execution at hand,
 and `ChaptersGiveSafety` composes the three safety theorems from that
-statement, `CallStepsProgress` and `StepStaysCovered`; its proof is complete
+statement, `CallStepsProgress` and the edges that led to each arrival
+(`ArrivalPaths`, [2415.md](LEAN-L8/2415.md#what-replaced-the-statement)); its proof is complete
 from those three. Neither names a statement of the simulation or
 `ChoiceFaithful`: beside the files that state them, only those of blocks A, M1
 and M2 and of the first overlap case do. In section 7 block R1, block R2 and the
