@@ -110,9 +110,11 @@ def Next.goesTo (p : BodyPt) : Next → Bool
   | .part _ => false
 
 /-- Put the launch of a counted loop between its header and its body, or its
-update where the body runs no statement. After all iterations the starter
-copies the upper endpoint into its binder (`loopEndRow`) in place of the
-ordinary increment. Both updates return to the header. -/
+update where the body runs no statement. The update binds the loop's binder to
+a value computed from the upper endpoint, without reading the old one, and
+returns to the header. Its node leaves the value open: after all iterations the
+starter's row copies the endpoint itself (`loopEndRow`), and a run of the
+iterations in order passes the next iteration's value there. -/
 def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Drafts Ty) :=
   let header : BodyPt := (s.first, 2)
   let exit : BodyPt := (s.first, leavePhase 1)
@@ -126,7 +128,8 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
       let led := fun (d : Draft Ty) => { d with next := d.next.map fun e => if e.goesTo exit then e else start }
       let launch : BodyPt × List (Draft Ty) := ((s.first, loopLaunchPhase), [{ next := [e] }])
       let update := fun (d : Draft Ty) => { d with evs := d.evs.map fun
-        | .assign binder _ => .assign binder (.leaf (.use (wholeOf (hiddenName "upper" s.first)) .bare))
+        | .assign ⟨.binding binder, []⟩ (.op t _) =>
+          .init binder (.op t [.use (wholeOf (hiddenName "upper" s.first)) .bare])
         | ev => ev }
       .ok (ds.flatMap fun x =>
         if x.1 == header then [(header, x.2.map led), launch]

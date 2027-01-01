@@ -71,6 +71,11 @@ Chapter 7's event of an atomic begin names its target and handle, and a header h
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
 
+### decision lean-loop-update-node-leaves-its-value-open
+A launched counted loop's update node says only that the binder gets a value computed from the upper endpoint, so a run of its members in order can pass it between iterations.
+- replaced: naming the exact upper endpoint was on main; the architect changed it for the owner, because the next iteration's value did not meet the node and a run of members in order could not go on.
+- rejected: an agent proposed a step of its own from an iteration's end to the next, keeping the exact endpoint; the architect rejected it for the owner, because each proof by steps in the ownership chapter would take one more case.
+
 ### decision lean-model-states-starvation-freedom-apart-from-weak-fairness
 The Lean model keeps `Fair` as weak fairness and states `StarvationFree` apart, the conditional rest of WAIT-2's promise for begun statements; a theorem that needs the promise takes both.
 - rejected: an agent proposed correcting `Fair` to WAIT-2's whole promise; the owner rejected it, because conclusions that hold under wider schedules should stand on their own, and the rest should show that they depend on starvation freedom.

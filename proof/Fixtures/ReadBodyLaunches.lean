@@ -153,9 +153,9 @@ def starterEdge (c : SiteCode) (r : ReadBodies Ty) (s : SourceSite) : Option ((N
       let f ← c.base.source.fn? s.fn
       let pi ← posInfo f s.first
       let node ← (r.prog[update.1]?).bind (·.nodes[update.2]?)
-      let binder : RPlace Ty := wholeOf (loopBinder pi.stmt s.first)
+      let binder := loopBinder pi.stmt s.first
       let upper : RPlace Ty := wholeOf (hiddenName "upper" s.first)
-      guard (node.evs.head? == some (.assign binder (.leaf (.use upper .bare))))
+      guard (node.evs.head? == some (.init binder (.op (.int 64 false) [.use upper .bare])))
       pure update
   return (launch, past)
 
