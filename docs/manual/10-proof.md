@@ -404,15 +404,18 @@ fn probe(row: Row, n: u64) -> r: unit pure {
 
 循环体里的比较能证明元素本身的界或运算的定义域。对运算结果做同样的归纳时，仅能证明操作数相等还不够，运算要能直接认出同一个值。
 
-能过：
+能过：循环体检查两个界，循环头只要求元素不超过 5。
 
 ```whitefoot
 fn scan(v: &[u64], high: u64) -> r: unit reads(v) {
   for (
     i in 0_u64..v^.len,
-    invariant forall low(k in 0_u64..i): v^[k] <= 4_u64
+    invariant forall low(k in 0_u64..i): v^[k] <= 5_u64
   ) {
-    let x = v^[i];
+    if v^[i] > 5_u64 {
+      return unit;
+    }
+    let x = imin(v^[i], high);
     if x > 4_u64 {
       return unit;
     }
@@ -421,7 +424,7 @@ fn scan(v: &[u64], high: u64) -> r: unit reads(v) {
 }
 ```
 
-被拒：改成检查最小值，循环头不能续证。
+被拒：只把循环头的目标改为最小值不超过 4，不能续证。
 
 ```whitefoot reject REL-6
 fn scan(v: &[u64], high: u64) -> r: unit reads(v) {
@@ -429,6 +432,9 @@ fn scan(v: &[u64], high: u64) -> r: unit reads(v) {
     i in 0_u64..v^.len,
     invariant forall low(k in 0_u64..i): imin(v^[k], high) <= 4_u64
   ) {
+    if v^[i] > 5_u64 {
+      return unit;
+    }
     let x = imin(v^[i], high);
     if x > 4_u64 {
       return unit;

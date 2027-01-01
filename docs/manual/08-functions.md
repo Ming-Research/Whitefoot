@@ -559,7 +559,7 @@ fn walk(value: &u64, n: u64) -> r: u64 reads(value) {
 
 ## 写窗口的部分，也要列出长度
 
-页同理，读页数也要列出窗口长度。度量中只有窗口长度可列为写。
+页同理。效果行里 `reads(w.pages.len)` 与 `reads(w.len)` 是同一路径，写一项就够，两项都写会被拒。度量中只有窗口长度可列为写。
 
 能过：
 
@@ -596,12 +596,17 @@ fn stay(slot: &u64) -> stayed: unit pure {
   return unit;
 }
 
+fn zero(slot: &u64) -> stayed: unit writes(slot) {
+  set slot^ = 0_u64;
+  return unit;
+}
+
 binding NoPromise : Keep {
   keep = stay;
 }
 ```
 
-被拒：实现会写却没保证值不减。
+被拒：改绑到会写却没保证值不减的 `zero`。
 
 ```whitefoot reject REL-6
 interface Keep {
@@ -610,13 +615,17 @@ interface Keep {
   };
 }
 
-fn stay(slot: &u64) -> stayed: unit writes(slot) {
+fn stay(slot: &u64) -> stayed: unit pure {
+  return unit;
+}
+
+fn zero(slot: &u64) -> stayed: unit writes(slot) {
   set slot^ = 0_u64;
   return unit;
 }
 
 binding NoPromise : Keep {
-  keep = stay;
+  keep = zero;
 }
 ```
 

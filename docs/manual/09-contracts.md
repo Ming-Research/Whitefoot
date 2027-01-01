@@ -82,7 +82,7 @@ fn update(cell: &Array<u64, 1>) -> result: unit writes(cell) contract {
 
 ## 构造的常量要满足类型不变式
 
-结构体声明的不变式约束交到别处的值，常量也要在构造时证明它。
+构造常量也要证明结构体的不变式。
 
 能过：
 
@@ -287,8 +287,9 @@ fn check(v: f64, flag: Bool) -> r: unit pure contract {
 能过：
 
 ```whitefoot
-fn same(x: u64, y: u64, flag: Bool) -> r: unit pure contract {
+fn same(x: u64, y: u64, flag: Bool, other: Bool) -> r: unit pure contract {
   define below = x < y;
+  requires flag == other;
   requires bnot(bxor(below, flag is True));
 } {
   return unit;
@@ -298,8 +299,9 @@ fn same(x: u64, y: u64, flag: Bool) -> r: unit pure contract {
 被拒：把关系当成了值。
 
 ```whitefoot reject REL-5
-fn same(x: u64, y: u64, flag: Bool) -> r: unit pure contract {
+fn same(x: u64, y: u64, flag: Bool, other: Bool) -> r: unit pure contract {
   define below = x < y;
+  requires flag == other;
   requires below == flag;
 } {
   return unit;
@@ -334,7 +336,7 @@ fn triple(count: u64) -> r: unit pure contract {
 
 ## 嵌套下标从内到外逐个证明
 
-前置条件按书写顺序生效。先保证能读出下标，再保证它落在外层范围内。
+按顺序先保证能读出下标，再保证下标不越界。
 
 能过：
 
@@ -555,7 +557,7 @@ fn whole(w: &Slots<Sealed, 4>) -> result: unit writes(w) contract {
 
 ## 递归调用也给出后置条件
 
-把每次递归返回的上界相加。每个出口都得证明自己承诺的上界。
+递归结果的上界相加后仍须满足保证。
 
 能过：
 
@@ -791,4 +793,4 @@ fn keep(x: Span) -> r: Span pure contract {
 
 ## 怎样选
 
-只约束一个结构体的字段关系时写类型不变式。牵涉调用者另给的值时，写进函数契约。
+字段间的关系写类型不变式，涉及其他实参时写函数契约。
