@@ -42,6 +42,7 @@ beginning of a longer one, and covers the storage of no beginning of them. -/
 def Away (tc : TypeCells T) (val : Valuation) (st : Store) (q : Place) (x : Sel) (ts : List (StepR T)) : Prop :=
   (∀ m y, WalkNow tc val st m x ts y → ∀ e ∈ y.places, q.overlaps e = false) ∧ OffPath tc val st q x ts
 
+omit [DecidableEq T] in
 theorem walks_of {st : Store} {act : ActId} {r : SRoot} {more : Bool} {x y : Sel} {ts : List (StepR T)}
     (root : rootSel st act r = some x) (nd : .deref ∉ ts) (h : WalkNow tc val st more x ts y) :
     (⟨r, ts⟩ : RPlace T).WalksTo tc val st act more y := ⟨nd, x, root, h⟩

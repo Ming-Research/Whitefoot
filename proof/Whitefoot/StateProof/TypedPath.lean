@@ -419,7 +419,7 @@ theorem along_ranges {more : List (StepR T)} : ∀ {rs : List (StepR T)}, Ranges
   | r :: rs, ranges, es, h => by
     obtain ⟨t, lo, hi, rfl⟩ := ranges r List.mem_cons_self
     show AlongTo tc val st stop P (.elems b es) (.range t lo hi :: (rs ++ more))
-    refine Or.inr ⟨fun c e => by cases e, fun _ y hy => ?_⟩
+    refine Or.inr ⟨fun _ e => (by cases e), fun _ y hy => ?_⟩
     have hy : (if b.keyed = true then none else
         some (Sel.elems b ((es.drop (val lo)).take (val hi - val lo)))) = some y := hy
     split at hy
@@ -438,13 +438,13 @@ theorem along_end {rs : List (StepR T)} (ranges : RangesOnly rs) (es : List Plac
 theorem along_index {t : T} {k : Sym} {ts : List (StepR T)} {es : List Place}
     (each : ∀ e ∈ es, AlongTo tc val st stop P (.one e) ts) :
     AlongTo tc val st stop P (.elems b es) (.index t k :: ts) := by
-  refine Or.inr ⟨fun _ e => by cases e, fun _ y hy => ?_⟩
+  refine Or.inr ⟨fun _ e => (by cases e), fun _ y hy => ?_⟩
   obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 (show es[val k]?.map Sel.one = some y from
     formed_sel (show formationStep tc val st (.elems b es) (.index t k) = some y from hy))
   exact each e (List.mem_of_getElem? he)
 
 theorem along_length (es : List Place) (m : Nat) : AlongTo tc val st stop P (.elems b es) [.measure m] :=
-  Or.inr ⟨fun _ e => by cases e, fun _ _ _ => trivial⟩
+  Or.inr ⟨fun _ e => (by cases e), fun _ _ _ => trivial⟩
 
 end Runs
 
