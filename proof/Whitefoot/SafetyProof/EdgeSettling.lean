@@ -302,6 +302,9 @@ when a call member on another strand prevents a plain stack reading. -/
 theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event → Store}
     (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs))
     (plain : i.Plain m xs) (none_ : NoneTaken m)
+    (checks : letI := R.bodyTypes i.src; (i.real d).run.Static)
+    (constants : letI := R.bodyTypes i.src;
+      constantsHeld (R.cells i.src) (R.bodies i.src) (Machine.start i.code : Machine SourcePt).store = true)
     (members : ∀ u ys, u :: ys <:+ xs →
       (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
       RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u)
@@ -334,12 +337,13 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
     under k rs ret t evs ran _ v w ys _ _ _
   subst prior
-  obtain ⟨tail, checks⟩ :=
+  obtain ⟨tail, localChecks⟩ :=
     earlier sizes timed boundaries u n later prev same under k rs atEnd ret
   have before := (List.suffix_cons u (n :: later)).trans prev
   have sub := before.trans (List.suffix_cons m xs)
   have reach := InOrder.history_reached A sizes n later (execution_suffix _ n later ex sub)
-    (timed.suffix sub) (fun y zs part => boundaries y zs (part.trans before)) checks
+    (timed.suffix sub) (fun y zs part => boundaries y zs (part.trans before))
+    checks constants localChecks
   have boundary := boundaries n later before
   have startAt := InOrder.originalPath A sizes boundary.path
   have rows := atRow n later before

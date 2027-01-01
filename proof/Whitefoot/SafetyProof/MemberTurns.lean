@@ -97,7 +97,7 @@ private theorem history_start (ex : Execution A.code A.env (last :: xs)) :
     rw [eq]
     exact List.suffix_refl _
   | cons u ys ih =>
-    exact (ih (execution_tail ex).2).trans (List.suffix_cons last _)
+    exact (ih u (execution_tail ex).2).trans (List.suffix_cons last _)
 
 omit [DecidableEq Ty] in
 /-- The base of a projected position occurs on the given history.
@@ -141,11 +141,17 @@ theorem history_sound (ex : Execution A.code A.env (last :: xs))
 #print axioms history_position
 #print axioms history_sound
 
+/-- Reuse the source checks for every numbering and endpoint.
+Only the entry arguments need transport to the projected points. -/
+theorem history_static (h : A.run.Static) : (Q).Static :=
+  ⟨⟨⟨h.accepted, h.formed, h.names⟩, h.point, entry_read (R := A) h.arguments, h.first⟩,
+    h.apart, h.calls, h.tails, h.cover, h.writes, h.refs, h.cells⟩
+
+#print axioms history_static
+
 /-- Checks still needed on the projected path. There is no choice
 of an unrelated transition relation in these obligations. -/
 structure HistoryChecks : Prop where
-  checks : (Q).Static
-  constants : constantsHeld (Q).tc (Q).prog (Machine.start (Q).code).store = true
   rows : ∀ y, (Q).StrictlyBefore (view last) y → (Q).RealizesAt y
   links : ∀ a src b, (Q).Crossed (view last) a src b → (Q).Carries a src b
   current : (Q).RealizesAt (view last)
@@ -153,11 +159,14 @@ structure HistoryChecks : Prop where
 theorem history_reached (ex : Execution A.code A.env (last :: xs))
     (timed : TimedHistory A.code A.env sizes (last :: xs))
     (checked : ∀ y zs, y :: zs <:+ last :: xs → MemberBoundary A sizes y)
+    (checks : A.run.Static)
+    (constants : constantsHeld A.tc A.prog (Machine.start A.code).store = true)
     (h : HistoryChecks A sizes last xs) :
     (Q).ReachedWith (fun _ => True) (view last) := by
   have path := history_passes A sizes last xs ex timed checked (List.suffix_refl _)
   have sound := history_sound A sizes last xs ex timed checked
-  have arrived := SeqRun.Arrived.of_past h.checks ⟨sound, path⟩ h.constants h.rows h.links
+  have static := history_static A sizes last xs checks
+  have arrived := SeqRun.Arrived.of_past static ⟨sound, path⟩ constants h.rows h.links
   exact arrived.source h.current trivial (fun _ _ _ _ _ _ => trivial)
 
 #print axioms history_reached
