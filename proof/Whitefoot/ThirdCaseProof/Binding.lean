@@ -19,7 +19,7 @@ open Modules
 
 set_option maxHeartbeats 4000000
 
-def formedUnit : Formed BoundUnit → Option BoundUnit
+def formedUnit : Modules.Formed BoundUnit → Option BoundUnit
   | .ok u => some u
   | _ => none
 
@@ -27,11 +27,16 @@ theorem unitPresent : (formedUnit (boundUnit typedProgram)).isSome := by decide 
 
 def heapUnit : BoundUnit := (formedUnit (boundUnit typedProgram)).get unitPresent
 
-private theorem recoverUnit (result : Formed BoundUnit) (h : (formedUnit result).isSome) :
+private theorem recoverUnit (result : Modules.Formed BoundUnit) (h : (formedUnit result).isSome) :
     result = .ok ((formedUnit result).get h) := by
   cases result <;> simp [formedUnit] at *
 
 theorem boundUnit_eq : boundUnit typedProgram = .ok heapUnit :=
   recoverUnit (boundUnit typedProgram) unitPresent
+
+/-- The two process aliases bring the supplied interface into the unit. -/
+theorem boundModules :
+    heapUnit.own = [⟨[], []⟩] ∧ heapUnit.modules = [⟨[], []⟩, ⟨std, ["process"]⟩] := by
+  decide +kernel
 
 end Kernel.HeapCase
