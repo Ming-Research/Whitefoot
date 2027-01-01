@@ -32,7 +32,7 @@ theorem thirdCaseHeaders : ThirdCaseHeaders :=
   ⟨heap, linked_heap, headers, headers_of_checks code headers⟩
 
 theorem thirdCaseLocal : ThirdCaseLocal :=
-  ⟨heap, linked_heap, local_result, (read_checks heap code states_ok).1⟩
+  ⟨heap, linked_heap, local_result, invariant_ok⟩
 
 theorem thirdCaseRoom : ThirdCaseRoom :=
   ⟨heap, linked_heap, room⟩
@@ -41,8 +41,7 @@ theorem thirdCaseLength : ThirdCaseLength :=
   ⟨heap, linked_heap, length_result⟩
 
 theorem thirdCaseBounds : ThirdCaseBounds :=
-  ⟨heap, linked_heap, bound0, bound1, bound2, bound3,
-    (read_checks heap code states_ok).2⟩
+  ⟨heap, linked_heap, bound0, bound1, bound2, bound3, subscript_ok⟩
 
 theorem thirdCaseStates : ThirdCaseStates :=
   ⟨heap, linked_heap, calls_ok, states_ok⟩

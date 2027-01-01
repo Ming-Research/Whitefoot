@@ -29,10 +29,4 @@ theorem headers_of_checks (c : SrcCode setting) (hs : headerChecks c 1 = [true])
     Option.isNone_iff_eq_none] at good
   exact good.2
 
-theorem read_checks (l : Linked) (c : SrcCode setting)
-    (ok : stateRejections (stateParams l) l.src c derives = []) :
-    invariantRejections c derives = [] ∧ subscriptRejections c derives = [] := by
-  simp only [stateRejections, List.append_eq_nil_iff] at ok
-  exact ⟨ok.1.1.1.2, ok.1.1.1.1.1.1.1.2⟩
-
 end Kernel.HeapCase.StateProof
