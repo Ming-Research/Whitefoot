@@ -1,6 +1,9 @@
 module
 
+public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.JoinFrozen
 public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.StrandTrace
 public import Whitefoot.DescribeProof.FirstReads
 public import Whitefoot.JoinCover
 public import Whitefoot.MemberSteps
@@ -454,6 +457,57 @@ theorem localDirect {code : Started SiteCode} {env : Env} {ms : Nat → Machine 
 
 #print axioms localDirect
 
+/-- A chain starting in the saving turn must take a first direct edge
+out of that turn before it can order an intervening write. -/
+private theorem guardChain {m n u : Machine SourcePt}
+    (pre : n.trace.toList <+: u.trace.toList)
+    (apart : ∀ a ∈ stepEvents m n, ∀ b ∈ stepEvents n u, directE a b = false)
+    {i j : Nat} (lo : m.trace.size ≤ i) (mid : i < n.trace.size)
+    (chain : Relation.TransGen (fun p q => direct u.trace p q = true) i j) :
+    j < n.trace.size := by
+  have one : ∀ {k l : Nat}, m.trace.size ≤ k → k < n.trace.size →
+      direct u.trace k l = true → l < n.trace.size := by
+    intro k l start bound edge
+    have ⟨lt, last⟩ := direct_lt edge
+    apply Nat.lt_of_not_ge
+    intro later
+    have x : n.trace[k]? = some n.trace[k] := by simp [bound]
+    have y : u.trace[l]? = some u.trace[l] := by simp [last]
+    rw [direct_eq_directE ((getElem?_of_prefix pre bound).trans x) y lt,
+      apart _ (StrandTrace.mem_events start x) _ (StrandTrace.mem_events later y)] at edge
+    cases edge
+  induction chain with
+  | single edge => exact one lo mid edge
+  | tail earlier edge ih =>
+    exact one (Nat.le_trans lo (Nat.le_of_lt (transGen_lt earlier).1)) ih edge
+
+private theorem guardSpared {m n u : Machine SourcePt} {a b : Event} {d : Place}
+    (pre : n.trace.toList <+: u.trace.toList) (free : ¬ Race u.trace)
+    (apart : ∀ a ∈ stepEvents m n, ∀ b ∈ stepEvents n u, directE a b = false)
+    (hit : a ∈ stepEvents m n) (read : a.kind = .access {kind := .read, place := d})
+    (other : b ∈ stepEvents n u) : b.writesOver d = false := by
+  obtain ⟨i, lo, ai⟩ := HandleOrder.step_index hit
+  obtain ⟨j, hi, bj⟩ := HandleOrder.step_index other
+  have mid := (Array.getElem?_eq_some_iff.mp ai).1
+  have au : u.trace[i]? = some a := (getElem?_of_prefix pre mid).trans ai
+  have diff : (a.strand != b.strand) = true := by
+    have bad := apart a hit b other
+    simp only [directE, Bool.or_eq_false_iff] at bad
+    simp [bne, bad.1.1.1.1]
+  apply Bool.eq_false_iff.mpr
+  intro write
+  obtain ⟨w, kind, wr, ov⟩ := Event.writesOver_iff.mp write
+  apply free
+  apply races_intro (Nat.lt_of_lt_of_le mid hi) (Array.getElem?_eq_some_iff.mp bj).1
+  · rw [conflict_eq_conflictE au bj]
+    have flip : d.overlaps w.place = true := by
+      unfold Place.overlaps at ov ⊢
+      rw [Bool.or_comm]
+      exact ov
+    simp [conflictE, read, kind, diff, Access.overlaps, flip, wr]
+  · intro chain
+    exact (Nat.not_lt_of_le hi) (guardChain pre apart lo mid chain)
+
 private theorem counterInside {fn : SourceFn} {pos : SPos} {h : HeaderInfo} {n : Counted}
     (counts : DescribeProof.RootTypes.Counts fn pos h) (counter : h.counted = some n)
     (m : SoloMember) (pre : m.region <+: pos) : n.root ∈ declaredInside m fn := by
@@ -693,6 +747,31 @@ theorem guardLogged {bound : List (String × Owned)}
   rw [direct] at recorded
   exact recorded
 
+/-- Use only the trace ending before launch. Writes in the saving
+turn itself are handled by the store equality in guardStoreAt. -/
+theorem guardTraceEndpoints {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (free : ¬ Race (ms j).trace)
+    (apart : ∀ a ∈ stepEvents (ms i.val) (ms (i.val+1)),
+      ∀ b ∈ stepEvents (ms (i.val+1)) (ms j), directE a b = false) :
+    ∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let d := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d := by
+  have pre : ∀ {r t : Nat}, r ≤ t → t ≤ j → (ms r).trace.toList <+: (ms t).trace.toList := by
+    intro r t le upto
+    have endLe := Nat.le_trans upto (Nat.le_of_lt L.begins.lt)
+    exact JoinFrozen.tracePrefixInv
+      (FrameStep.inv_reaches (run.started (Nat.le_trans le endLe)) (FrameStep.inv_start code))
+      (run.reaches le endLe)
+  apply guardEndpoints inputs run L atSite loop found lookup counter caller here changed stable reads
+  intro x mem l after lt ev listed
+  obtain ⟨a, hit, _, read⟩ :=
+    guardLogged inputs run L atSite loop found lookup counter caller here changed stable reads x mem
+  apply guardSpared (pre (r := i.val+1) i.isLt le_rfl) free apart hit read
+  rw [JoinFrozen.eventsSplit (pre (r := i.val+1) after (Nat.le_of_lt lt)) (pre (Nat.le_of_lt lt) le_rfl),
+    JoinFrozen.eventsSplit (pre (Nat.le_succ l) lt) (pre (r := l+1) lt le_rfl)]
+  exact List.mem_append_right _ (List.mem_append_left _ listed)
+
 /-- Other binding roots may be witnessed by an earlier word in the same activation. -/
 theorem guardPast :
     ∀ d : Place, (∀ act name, d.root = .binding act name →
@@ -793,5 +872,6 @@ theorem siteRootLive {code : Started SiteCode} {env : Env} {ms : Nat → Machine
 #print axioms guardLower
 #print axioms guardEndpoints
 #print axioms guardLogged
+#print axioms guardTraceEndpoints
 
 end Kernel.MemberEntry
