@@ -148,12 +148,12 @@ it depends on, where the callee's contract reads through the reference
 theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry bindings dests resume) {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
-    {act : ActId} (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots)
+    {direct : Prop} {act : ActId} (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots)
     (outside : StackOrder.ArgumentsOutside act bindings) {j : Nat} {x : String} {t : Ty} {v : Held}
     {ts : List Place} (param : cb.params[j + callOffset e]? = some (x, t, .ref))
     (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts)
     (read : ReadApart d.context (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) j) :
-    ∀ c, CallScope.CallWritten d.R.tc (d.R.val d.m d.f) d.store d.f.act bindings ws cb c →
+    ∀ c, CallScope.CallWritten d.R.tc (d.R.val d.m d.f) d.store d.f.act bindings ws direct cb c →
       (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts

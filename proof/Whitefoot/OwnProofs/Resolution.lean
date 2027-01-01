@@ -293,19 +293,23 @@ theorem write_ready {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
         obtain ⟨entry, _, _, _, rfl⟩ := h
         exact (ha q (List.mem_filterMap.mpr ⟨.ref q, List.mem_of_getElem? hj, rfl⟩)).subst entry.path
 
-def Writes (prog : OwnProgram Ty) (e : Ev Ty) : Prop :=
+/-- Each recorded write is one of the row of the call's declaration, which at a
+direct call is the row of the function entered. -/
+def Writes (prog : OwnProgram Ty) (formal : Option Nat) (e : Ev Ty) : Prop :=
   ∀ sub ws, e.calledRow prog = some (sub, ws) →
-    ∃ formal row, e.declaredEffects prog formal = some row ∧
+    ∃ row, e.declaredEffects prog formal = some row ∧ (formal = none → row = sub) ∧
       ∀ p ∈ ws, ∃ i, (i, .writes, p) ∈ row
 
 theorem writes_at {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
     (hw : writesFromRows prog = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
-    Writes prog e := by
+    Writes prog node.formalRow e := by
   intro sub ws h
   have hh := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp hw b hb) node hn) e he
   rw [h] at hh
   obtain ⟨row, found, both⟩ := (Option.any_eq_true _ _).mp hh
-  refine ⟨node.formalRow, row, found, fun p hp => ?_⟩
+  refine ⟨row, found, fun direct => ?_, fun p hp => ?_⟩
+  · rw [direct] at found
+    exact Option.some.inj (found.symm.trans (Ev.declared_direct h))
   have hc := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp both).1).1 p hp
   obtain ⟨⟨i, k, q⟩, hi, hq⟩ := List.mem_filterMap.mp (List.contains_iff_mem.mp hc)
   by_cases hk : k = .writes
@@ -368,7 +372,7 @@ theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
       (by simp [targetJudgment, hx, hd, hn])
 
 theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
-    (ht : evTyped c.tc prog fn c.body e = true) (hw : Writes prog e)
+    (ht : evTyped c.tc prog fn c.body e = true) {formal : Option Nat} (hw : Writes prog formal e)
     (h : (evStep c a e).2 = []) (hp : p ∈ e.places) : placeReady c a p := by
   cases e with
   | init x s | share x s t => exact source (src := s) h hp
@@ -386,7 +390,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     cases hb : prog[f]? with
     | none => simp [evTyped, hb] at ht
     | some cb =>
-      obtain ⟨_, _, declared, hw'⟩ := hw (substRow cb args 1) ws (by simp [Ev.calledRow, hb])
+      obtain ⟨_, declared, _, hw'⟩ := hw (substRow cb args 1) ws (by simp [Ev.calledRow, hb])
       unfold Ev.declaredEffects at declared
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp declared
       simp only [evStep] at h
@@ -455,7 +459,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     cases hb : prog[f]? with
     | none => simp [evTyped, hb] at ht
     | some cb =>
-      obtain ⟨_, _, declared, hw'⟩ := hw (substRow cb args 0) ws (by simp [Ev.calledRow, hb])
+      obtain ⟨_, declared, _, hw'⟩ := hw (substRow cb args 0) ws (by simp [Ev.calledRow, hb])
       unfold Ev.declaredEffects at declared
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp declared
       exact call_ready (d := d) h hw' hp

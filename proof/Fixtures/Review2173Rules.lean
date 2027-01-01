@@ -3,7 +3,7 @@ import Fixtures.Review2173RulesDefs
 namespace Review2173
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 
--- No instance of the generic function is reached, so nothing judges its move here (#2267).
+-- No instance of the generic function is reached, so nothing judges its move here (#2449).
 #guard [false,true].map (fun g => let p := wrongMove g true; checksPass (R p) p) == [false,true]
 #guard ["u64","f64"].map concreteCarries == [some 1,some 0]
 #guard [false,true].map (fun b => let p := concrete (if b then "f64" else "u64"); checksPass (R p) p) == [true,true]

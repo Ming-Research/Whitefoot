@@ -3211,12 +3211,12 @@ theorem RowActual.pick {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
   exact List.mem_map_of_mem hl
 
 /-- The static facts shared by every substituted write at the call.
-The event records that path for invalidation and the caller's row
+The event records that path, or at a call through a formal one above it, for invalidation and the caller's row
 accounts for every resolution of it. -/
 def AttributedWrites (c : Ctx Ty) (sa : AState Ty) (b : Body Ty)
     (written : List (Arg Ty)) (off : Nat) (ws : List (RPlace Ty)) : Prop :=
   ∀ i p, (i, RowCat.writes, p) ∈ substRow b written off →
-    (∃ q ∈ ws, q.root = p.root ∧ q.steps <+: p.steps) ∧ ∀ l ∈ resolve sa p, underRow c.tc c.proves c.body.row true l = true
+    (∃ q ∈ ws, q.root = p.root ∧ q.steps <+: p.steps ∧ (c.throughFormal = false → q = p)) ∧ ∀ l ∈ resolve sa p, underRow c.tc c.proves c.body.row true l = true
 
 /-- A write visible to the waiting caller starts at a target of the
 corresponding reference argument. An entry copy supplies it even when
@@ -3230,7 +3230,8 @@ theorem CheckedCall.writeActualIn (h : CheckedCall c val st store act sa b args 
     ∃ e i p v l, e ∈ part.row ∧ e.cat = .writes ∧
       CallRowSelection c val st store act sa b written off e i p v l ∧
       q ∈ heldRowPlaces e.path (some v) ∧
-      (∃ w ∈ ws, w.root = p.root ∧ w.steps <+: (e.path.subst p).steps) ∧
+      (∃ w ∈ ws, w.root = p.root ∧ w.steps <+: (e.path.subst p).steps ∧
+        (c.throughFormal = false → w = e.path.subst p)) ∧
       underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
       args[i + off]? = some (e.path.param, v) := by
   obtain ⟨e, mem, hm⟩ := List.mem_flatMap.mp hq
@@ -3254,7 +3255,8 @@ theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b args wr
     ∃ e i p v l, e ∈ b.row ∧ e.cat = .writes ∧
       CallRowSelection c val st store act sa b written off e i p v l ∧
       q ∈ heldRowPlaces e.path (some v) ∧
-      (∃ w ∈ ws, w.root = p.root ∧ w.steps <+: (e.path.subst p).steps) ∧
+      (∃ w ∈ ws, w.root = p.root ∧ w.steps <+: (e.path.subst p).steps ∧
+        (c.throughFormal = false → w = e.path.subst p)) ∧
       underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
       args[i + off]? = some (e.path.param, v) :=
   h.writeActualIn (fun _ he => he) hb href hw hq

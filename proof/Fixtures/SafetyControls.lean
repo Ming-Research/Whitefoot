@@ -556,7 +556,7 @@ theorem misreading_not_neverStuck : ¬ misreader.NeverStuck := by
   unfold zeroDivisionStuckAfter at stuck
   split at stuck
   · rename_i m reached
-    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
+    exact safe program zeroDivision_accepted ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (fun _ => True) firstCaseEnv {}
       (trusted zeroDivision_checked empty_startFormed) m
       (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
       ((stepStrand_nil m []).trans (stuckFor_stop stuck))

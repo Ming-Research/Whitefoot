@@ -640,8 +640,8 @@ theorem call_checked_with_destinations {callers : List (Frame P)} {fn' j' : Nat}
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b) :
     ∃ pos : Rising R (g₀.origin, (m₀.counts g₀.origin).acts),
-      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args ∧
-      Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) store₀ args
+      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos) m₁ store₀ args ∧
+      Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos) store₀ args
         (R.rootTy st₀.frames store₀) ∧
       (∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v ts, (entryName x, v) ∈ args →
         v.targets = some ts → ∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
@@ -651,7 +651,7 @@ theorem call_checked_with_destinations {callers : List (Frame P)} {fn' j' : Nat}
           ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
             (callActuals e) (callOffset e) j) →
         (∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
-          ∀ c, (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).chosen c →
+          ∀ c, (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos).chosen c →
             (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
   have run₀ := SharesKept.running_of made pending mode stack
   -- The calling row as chapter 7 reads it.
@@ -708,8 +708,8 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b) :
     ∃ pos : Rising R (g₀.origin, (m₀.counts g₀.origin).acts),
-      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args ∧
-      Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) store₀ args
+      Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos) m₁ store₀ args ∧
+      Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos) store₀ args
         (R.rootTy st₀.frames store₀) ∧
       ∀ {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}, b.params[j + callOffset e]? = some (x, t, .ref) →
         (entryName x, v) ∈ args → v.targets = some ts →
@@ -717,7 +717,7 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
           ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
             (callActuals e) (callOffset e) j) →
         (∀ dest ∈ dests, store₀.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false) ∧
-          ∀ c, (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos).chosen c →
+          ∀ c, (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b pos).chosen c →
             (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
   obtain ⟨pos, begun, checked, _, rest⟩ :=
     call_checked_with_destinations made after pending mode stack row point caller node last called body

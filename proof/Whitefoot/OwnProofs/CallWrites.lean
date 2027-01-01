@@ -1841,11 +1841,11 @@ theorem Ongoing.At.steps_same (at' : w.At m) (start : R.At m)
 ones it writes at (`CallScope.CallWritten`). -/
 def calling (R : SeqRun C P Ty) (m₀ : Machine P) (s : StrandId) (st₀ : Strand P) (g₀ : Frame P)
     (callers : List (Frame P)) (store₀ : Store) (resume : P) (args : List (String × Held)) (writes : List (RPlace Ty))
-    (callee : Nat) (b : Body Ty) (rising : Rising R (g₀.origin, (m₀.counts g₀.origin).acts)) : Ongoing R where
+    (direct : Prop) (callee : Nat) (b : Body Ty) (rising : Rising R (g₀.origin, (m₀.counts g₀.origin).acts)) : Ongoing R where
   call := ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee⟩
   rising := rising
   body := b
-  chosen := CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b
+  chosen := CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes direct b
   held := st₀.holding
   below := { g₀ with point := resume } :: callers
 
@@ -1859,7 +1859,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
     (called : e.callee = some (callee, writes)) (step : R.Goes m₀ (.strand s) m₁)
     (after : R.Reached m₁) (stack : st₀.frames = g₀ :: callers) :
     ∃ (b : Body Ty) (rising : Rising R (g₀.origin, (m₀.counts g₀.origin).acts)), R.prog[callee]? = some b ∧
-      (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b rising).At m₁ := by
+      (calling R m₀ s st₀ g₀ callers store₀ resume args writes (node'.formalRow = none) callee b rising).At m₁ := by
   obtain ⟨st₁, f₁, b, pos, there, head, body, act, live⟩ :=
     CallScope.begun run₀ point₀ row hb' hn' last called step after
   rw [act] at live

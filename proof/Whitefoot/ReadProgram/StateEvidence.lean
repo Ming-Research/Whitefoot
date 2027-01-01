@@ -15,6 +15,8 @@ namespace Kernel.ReadProgram.Laws
 /-- The projections outside the expression, place and operation reading. -/
 structure OtherState {σ : StateSetting} (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
+  /-- `Reader.CallsDirect`, a condition of the whole-run statements, gives it.
+  The proof of the other runs removes it (S5-PREMISES/2267.md). -/
   direct : ∀ caller e, sp.formalOf caller e = none
   instanceResults : InstanceResultsRead src prm sp
   parts : PartsMovedDirectly src
@@ -120,7 +122,7 @@ theorem formalRows (read : readParallel g program = .ok r) (complete : r.unread 
   rw [releasedFormal] at found
   exact Declarations.formalRows (g := g) (p := program) linked caller e name d found
 
-theorem stateReading (read : readParallel g program = .ok r) (complete : r.unread = [])
+theorem stateReading (read : readParallel g program = .ok r)
     (derives : State r.input.chapterSetting → Obligation → Bool)
     (ok : letI := r.built.typeSys; Accepted r.calls.functions r.calls.nodeStates)
     (states : stateRejections sp src r.symbolic derives = [])
@@ -131,7 +133,9 @@ theorem stateReading (read : readParallel g program = .ok r) (complete : r.unrea
   refine {
     other with
     operationsDirect := operationsDirect read
-    formalRows := formalRows read complete
+    formalRows := fun caller e _ _ found => by
+      rw [other.direct caller e] at found
+      cases found
     table := ?_
     operation := ?_
     instanceArguments := StateReading.instanceArguments _ _ _ r.calls ok s.boundary
@@ -210,7 +214,7 @@ def callView (p : SourceProgram) : CallView :=
 
 /-- Supply the reading premise of SitePremises. The calls and transfers are
 judged by acceptance, once on the tables of the same program. -/
-theorem readsOfAccepted (read : readParallel g program = .ok r) (complete : r.unread = [])
+theorem readsOfAccepted (read : readParallel g program = .ok r)
     (accepts : R.Accepts program)
     (derives : State r.input.chapterSetting → Obligation → Bool)
     (code : stateView R program =
@@ -227,6 +231,6 @@ theorem readsOfAccepted (read : readParallel g program = .ok r) (complete : r.un
   change StateView.reads (Code.consts (P := SourcePt) (R.code program)) (stateView R program)
   rw [calls] at ok
   rw [code] at judged ⊢
-  exact stateReading read complete derives ok judged t p s types places other
+  exact stateReading read derives ok judged t p s types places other
 
 end Kernel.ReadProgram.Laws

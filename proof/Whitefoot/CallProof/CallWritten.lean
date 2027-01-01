@@ -318,7 +318,7 @@ theorem CallTurns.run (F : CallTurns w prog r ms p j a₀ e) : RunTo R.code R.en
 used for the effect proof. The call itself allocates the next number of
 its origin, and a written place is selected by an actual entry binding. -/
 theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers : List (Frame P)}
-    {store : Store} {resume : P} {args : List (String × Held)} {writes : List (RPlace Ty)} {callee : Nat}
+    {store : Store} {resume : P} {args : List (String × Held)} {writes : List (RPlace Ty)} {direct : Prop} {callee : Nat}
     {body : Body Ty} {pos : Rising R.run (g.origin, ((ms j).counts g.origin).acts)}
     (premises : RowPremises prog R.code r R.env ms p)
     (untouched : ∀ i s st g A, BeginsAt R.code R.env (ms i) s st g (ms (i + 1)) A → i < p → ¬ SuppliedRun r ms p A →
@@ -327,7 +327,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (rows : RowsStayLocalIn R.code R.env (ms p)) (counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i))
     (running : RunningFrame R.code R.env (ms j) s st g)
     (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
-    (begun : CallWrites.Begun (calling R.run (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
+    (begun : CallWrites.Begun (calling R.run (ms j) s st g callers store resume args writes direct callee body pos) (ms (j + 1)) store args)
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
     {vm : ViewMap} (agree : RunsAgree vm R.nodeOf r R.val)
@@ -335,7 +335,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (entryFrame : RunningFrame R.code R.env (ms (j + 1)) s under fr)
     (act : fr.act = (g.origin, ((ms j).counts g.origin).acts)) (node : AtNode prog r fr.point fn i f b) :
-    CallTurns (calling R.run (ms j) s st g callers store resume args writes callee body pos) prog r ms p j (j + 1) e := by
+    CallTurns (calling R.run (ms j) s st g callers store resume args writes direct callee body pos) prog r ms p j (j + 1) e := by
   let A : ActId := (g.origin, ((ms j).counts g.origin).acts)
   obtain ⟨y, h, ready, is⟩ := begun.running
   have starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) A := by

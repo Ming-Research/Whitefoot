@@ -141,6 +141,10 @@ def keepsFirst : String := "(w: &Slots<u64, 4>, v: u64) -> r: unit writes(w) con
   (usesSmall keepsFirst "rewrite" "fn rewrite(w: &Slots<u64, 4>, v: u64) -> r: unit writes(w) contract {\n  requires w^.len > 0_u64;\n} {\n  set w^[0_u64] = v;\n  return unit;\n}\n\n") 1
   [("a read of Kernel.PlaceKind.postcondition 0", "fn rewrite>();")]
 
+#eval binds "a window operation under the row of its parts"
+  (usesSmall "(w: &Slots<u64, 4>) -> r: u64 writes(w.last), writes(w.len) contract {\n  requires w^.len > 0_u64;\n}"
+    "take_back::<Slots<u64, 4>, u64>" "") 1 []
+
 /-! ## The conformance cases
 
 Each case is refused exactly where the manifest gives a rejection under REL-6.

@@ -98,10 +98,11 @@ private theorem initial {m₀ : Machine P} {g₀ : Frame P}
 `store` its calling row leaves, and a `writes` entry of the callee `b` writes it
 below the reference the call passes. A path that takes the length of selected
 entries of a map selects a word that no row writes [TYPE-2], and the second
-part leaves it out. -/
+part leaves it out. The path selects the place itself where the call is
+`direct`. -/
 abbrev CallWritten (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId) (args : List (String × Held))
-    (writes : List (RPlace Ty)) (b : Body Ty) (p : Place) : Prop :=
-  ∃ path ∈ writes, (∃ y ∈ selPlaces tc val store act path, y.covers p = true) ∧ ∃ r ∈ b.row, r.cat = .writes ∧
+    (writes : List (RPlace Ty)) (direct : Prop) (b : Body Ty) (p : Place) : Prop :=
+  ∃ path ∈ writes, (∃ y ∈ selPlaces tc val store act path, y.covers p = true ∧ (direct → y = p)) ∧ ∃ r ∈ b.row, r.cat = .writes ∧
     ∃ h, (entryName r.path.param, h) ∈ args ∧ p ∈ heldRowPlaces r.path (some h)
 
 /-- A call that begins is live at the machine its step leaves, with the places
@@ -118,7 +119,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
       Fixed ⟨s, st₀.frames.length, f₁.act, callee⟩ R
-        (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
+        (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes (node'.formalRow = none) b) b m₁ := by
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1.1 step
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, _, bound, fresh, stacks, selected⟩ :=
     entry_places_selected before.1 run₀ point₀ row hb' hn' last called (SeqRun.At.ran run₀ step)
@@ -136,7 +137,14 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     exact Nat.lt_irrefl _ lt
   · intro r he wr q hq
     obtain ⟨p, hp, eq⟩ := selected r he wr
-    have mem := eq q hq
+    have mem : ∃ y ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act p, y.covers q = true ∧
+        (node'.formalRow = none → y = q) := by
+      by_cases direct : node'.formalRow = none
+      · have here : q ∈ selPlaces R.tc (R.val m₀ g₀) m₁.store f₁.act r.path.place := selPlaces_entry hq
+        rw [eq.2 direct] at here
+        exact ⟨q, here, ov_covers_refl q, fun _ => rfl⟩
+      · obtain ⟨y, hy, covers⟩ := eq.1 q hq
+        exact ⟨y, hy, covers, fun none_ => (direct none_).elim⟩
     obtain ⟨cb, hcb, _, _, distinct, passes⟩ := call_selects before.1 run₀ point₀ row hb' hn' last called
     obtain rfl := Option.some.inj (hb.symm.trans hcb)
     obtain ⟨h, _, given, _⟩ := passes r he wr
@@ -185,7 +193,7 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
   refine writes_under_call hr body ?_ res ha hw ho
   intro r he wr q hq
   obtain ⟨p, ⟨written, mem, hp, _⟩, covers⟩ := within.entry he wr hq
-  obtain ⟨y, hy, yp⟩ := hp
+  obtain ⟨y, hy, yp, _⟩ := hp
   exact ⟨written, mem, y, hy, ov_covers_trans yp covers⟩
 
 end Kernel

@@ -90,6 +90,8 @@ structure Input (R : Reader) where
   start : EntryStart
   base : R.TrustedBase permits src env start
   accepts : R.Accepts src
+  /-- No call goes through a function parameter. -/
+  direct : R.CallsDirect src
 
 namespace Input
 variable (i : Input R) (d : Reading R)

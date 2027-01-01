@@ -15,6 +15,8 @@ permission, which #2118 owes. `ChaptersGiveSafety` takes both.
 
 Each speaks of a whole execution, so the steps before its first launch, or
 before its first taken one, are under the same statement as the later ones.
+Both are of programs in which no call goes through a function parameter
+(`Reader.CallsDirect`), as the theorem that takes them is.
 
 Nothing here formalizes a sentence of the specification.
 -/
@@ -43,11 +45,11 @@ end
 
 /-- Owed by #2253: the facts of an execution that launches a parallel group and
 runs the members of every group in order, under what the safety theorem has of
-it [PAR-1]. -/
+it [PAR-1], where no call goes through a function parameter. -/
 def InOrderGroupsGiveFacts : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env) (start : EntryStart)
     (base : R.TrustedBase permits src env start) (w : Witness R),
-    R.Accepts src → ChapterPremises w src env start base.entry.2.formed →
+    R.Accepts src → R.CallsDirect src → ChapterPremises w src env start base.entry.2.formed →
     RaceFreeRuns (R.started src start base.entry.2.formed) env →
     ¬ LaunchesNone (R.started src start base.entry.2.formed) env →
     (∀ m : Machine SourcePt, Reaches (R.started src start base.entry.2.formed) env
@@ -55,11 +57,12 @@ def InOrderGroupsGiveFacts : Prop :=
     LaunchedRunFacts w src env start base.entry.2.formed
 
 /-- Owed by #2118: the facts of an execution in which some launch takes a site's
-permission, under what the safety theorem has of it [PAR-1]. -/
+permission, under what the safety theorem has of it [PAR-1], where no call goes
+through a function parameter. -/
 def OverlappedGroupsGiveFacts : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env) (start : EntryStart)
     (base : R.TrustedBase permits src env start) (w : Witness R),
-    R.Accepts src → ChapterPremises w src env start base.entry.2.formed →
+    R.Accepts src → R.CallsDirect src → ChapterPremises w src env start base.entry.2.formed →
     RaceFreeRuns (R.started src start base.entry.2.formed) env →
     ¬ LaunchesNone (R.started src start base.entry.2.formed) env →
     (∃ m : Machine SourcePt, Reaches (R.started src start base.entry.2.formed) env

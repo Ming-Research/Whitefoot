@@ -425,7 +425,9 @@ named constants hold at the start of an execution.
   prelude function or one a host module supplies. #2169 proves it of each
   accepted program.
 - `direct`: no call goes through a function formal. The statements that relate
-  what runs to the name a call is judged by take the two to be one name.
+  what runs to the name a call is judged by take the two to be one name. The
+  whole-run statements assume it (`Reader.CallsDirect`). The proof
+  of the other runs removes it (S5-PREMISES/2267.md).
 - `integers`: an integer's value is of its own type alone, so that a clause
   given a literal for a name reads what the literal's node holds [TYPE-1].
 - `unmeasured`: an integer's type has no measure [TYPE-12].

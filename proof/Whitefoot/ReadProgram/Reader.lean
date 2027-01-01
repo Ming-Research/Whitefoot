@@ -63,9 +63,9 @@ not read, so a program with one gets no verdict. -/
 def Parallel.repeatableAbsent (r : Parallel) : Bool := r.code.base.source.fns.all (!·.repeatable)
 
 /-- Whether every part of the program was read. A generic function is judged
-at its concrete instances [FN-2]. Its body under symbolic bounds and the
-calls through its function parameters [FN-5] are left to #2267, so a generic
-function with no instance does not keep a program from a verdict. -/
+at its concrete instances [FN-2], the calls through its function parameters
+there among them [FN-5]. Its body under symbolic bounds is left to #2449, so a
+generic function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
   (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
     certificatesRead r.built r.outer r.code.base.params && (r.declarationsFit && (r.referencesFit && r.repeatableAbsent))
@@ -269,19 +269,48 @@ end Kernel.ReadProgram
 
 namespace Kernel
 
+/-- SAFE-1 of each program, read from its records, in which no call goes through a
+function parameter. -/
 def ProgramNeverStuck : Prop :=
   ∀ p entry fuel,
     let r := ReadProgram.programReader p entry fuel
-    r.Accepts p → ∀ permits env start, r.TrustedBase permits p env start → r.NeverStuckAt p env start
+    r.Accepts p → r.CallsDirect p → ∀ permits env start, r.TrustedBase permits p env start → r.NeverStuckAt p env start
 
+/-- SAFE-2 of each program, read from its records, in which no call goes through a
+function parameter. -/
 def ProgramFactsHold : Prop :=
   ∀ p entry fuel,
     let r := ReadProgram.programReader p entry fuel
-    r.Accepts p → ∀ permits env start, r.TrustedBase permits p env start → r.FactsHoldAt p env start
+    r.Accepts p → r.CallsDirect p → ∀ permits env start, r.TrustedBase permits p env start → r.FactsHoldAt p env start
 
+/-- SAFE-3 of each program, read from its records, in which no call goes through a
+function parameter. -/
 def ProgramRaceFree : Prop :=
   ∀ p entry fuel,
     let r := ReadProgram.programReader p entry fuel
-    r.Accepts p → ∀ permits env start, r.TrustedBase permits p env start → r.RaceFreeAt p env start
+    r.Accepts p → r.CallsDirect p → ∀ permits env start, r.TrustedBase permits p env start → r.RaceFreeAt p env start
+
+/-- SAFE-1 to SAFE-3 of each program, read from its records, in which some call
+goes through a function parameter. Such a call enters the function bound to the
+parameter and is judged by the parameter's declaration [FN-5]. -/
+def ProgramFormalCallsSafe : Prop :=
+  ∀ p entry fuel,
+    let r := ReadProgram.programReader p entry fuel
+    r.Accepts p → ¬ r.CallsDirect p → ∀ permits env start, r.TrustedBase permits p env start →
+      r.NeverStuckAt p env start ∧ r.FactsHoldAt p env start ∧ r.RaceFreeAt p env start
+
+/-- The four statements together give the three guarantees of chapter 1 for
+every accepted program. -/
+theorem programSafe (stuck : ProgramNeverStuck) (facts : ProgramFactsHold) (races : ProgramRaceFree)
+    (through : ProgramFormalCallsSafe) (p : SourceProgram) (entry : Option Modules.DeclRef) (fuel : Nat) :
+    let r := ReadProgram.programReader p entry fuel
+    r.Accepts p → ∀ permits env start, r.TrustedBase permits p env start →
+      r.NeverStuckAt p env start ∧ r.FactsHoldAt p env start ∧ r.RaceFreeAt p env start := by
+  intro r accepts permits env start base
+  by_cases direct : r.CallsDirect p
+  · exact ⟨stuck p entry fuel accepts direct permits env start base,
+      facts p entry fuel accepts direct permits env start base,
+      races p entry fuel accepts direct permits env start base⟩
+  · exact through p entry fuel accepts direct permits env start base
 
 end Kernel

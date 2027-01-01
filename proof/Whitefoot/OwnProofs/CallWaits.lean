@@ -346,15 +346,18 @@ theorem SeqRun.ReachedOver.attributedWrites {now : Prop} {K : Machine P → Prop
   have cover := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hall).1).2
   simp only [hrow] at cover
   intro c i p hp
-  obtain ⟨_, q, _, _, mem, root, pre⟩ := writes_of_rows hw (List.mem_of_getElem? hb)
+  obtain ⟨_, q, _, _, mem, root, pre, same⟩ := writes_of_rows hw (List.mem_of_getElem? hb)
     (List.mem_of_getElem? hn) (Ev.mem_of_getLast? he) hrow hp
-  refine ⟨⟨q, mem, root, pre⟩, fun l hl => ?_⟩
+  refine ⟨⟨q, mem, root, pre, fun direct => same ?_⟩, fun l hl => ?_⟩
+  · change (b.nodes[j]?.bind fun n => n.formalRow).isSome = false at direct
+    rw [hn, Option.bind_some] at direct
+    exact Option.not_isSome_iff_eq_none.mp (by rw [direct]; exact Bool.false_ne_true)
   · have hu := List.all_eq_true.mp cover (i, .writes, p) hp
     have entry := List.all_eq_true.mp hu l hl
     exact underRow_of_entry entry
 
 /-- The caller's structural entries cover each structural substituted write
-(`structuralWritesCovered`). -/
+(`structuralWritesCovered`), and the recorded path above it is structural. -/
 theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m)
     {fn j : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
     {e : Ev Ty} {ws : List (RPlace Ty)} {written : List (Arg Ty)} {off : Nat}
@@ -365,7 +368,8 @@ theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → 
     ∀ i p, (i, RowCat.writes, p) ∈ substRow cb written off → b.structural R.tc p = true →
       (∀ l ∈ resolve (stateBeforeLast c a node.evs) p,
         underRow R.tc c.proves (b.structuralRow R.tc).row true l = true) ∧
-      ∀ q ∈ ws, q.root = p.root → q.steps <+: p.steps → b.structural R.tc q = true := by
+      ∀ q ∈ ws, q.root = p.root → q.steps <+: p.steps → (node.formalRow = none → q = p) →
+        b.structural R.tc q = true := by
   obtain ⟨_, _, _, _, _, hc, _⟩ := h.1
   unfold rowsCover at hc
   have parts := (Bool.and_eq_true_iff.mp hc).1
@@ -376,9 +380,19 @@ theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → 
   intro c i p hp structural
   have hu := List.all_eq_true.mp cover (i, .writes, p) hp
   have write : (RowCat.writes != .writes) = false := by decide
-  simp only [Body.structuralPrefixes, write, structural, Bool.not_true, Bool.false_or] at hu
+  simp only [write, structural, Bool.not_true, Bool.false_or] at hu
   obtain ⟨under, ancestors⟩ := Bool.and_eq_true_iff.mp hu
-  refine ⟨List.all_eq_true.mp under, fun q mem root pre => ?_⟩
+  refine ⟨List.all_eq_true.mp under, fun q mem root pre same => ?_⟩
+  by_cases direct : node.formalRow = none
+  · rw [same direct]
+    exact structural
+  obtain ⟨k, formal⟩ := Option.ne_none_iff_exists'.mp direct
+  have through : (ctxAt R.tc (R.pr fn) b j).throughFormal = true := by
+    change (b.nodes[j]?.bind fun n => n.formalRow).isSome = true
+    rw [hn, Option.bind_some, formal]
+    rfl
+  rw [through, Bool.not_true, Bool.false_or] at ancestors
+  simp only [Body.structuralPrefixes, structural, Bool.not_true, Bool.false_or] at ancestors
   simpa [root, List.isPrefixOf_iff_prefix.mpr pre] using List.all_eq_true.mp ancestors q mem
 
 /-- What allows a write of the callee: a write of the waiting activation that
@@ -3721,14 +3735,14 @@ theorem RowDone.calledWrites (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb :
     obtain ⟨before, tests⟩ := survivesEvent callee
       (accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last) hz valid
     obtain ⟨_, _, _, _, _, _, recorded, _⟩ := d.reached.1
-    obtain ⟨decl, path, foundRow, mem, kept, root, pre⟩ :=
+    obtain ⟨decl, path, foundRow, mem, kept, root, pre, same⟩ :=
       writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
         (Ev.mem_of_getLast? last) called entry
     have declared : ∃ b, substRow b (callActuals e) (callOffset e) = decl := by
       rcases Ev.callee_some callee with ⟨args, dest, rfl⟩ | ⟨a, args, rfl⟩ <;>
         obtain ⟨b, _, eq⟩ := Option.map_eq_some_iff.mp foundRow <;> exact ⟨b, eq⟩
     obtain ⟨b, rfl⟩ := declared
-    have shape := ancestors _ kept root pre
+    have shape := ancestors _ kept root pre same
     obtain ⟨t, rfl, shorter⟩ := shared_operand (r := r.path) row.actual mem pre
     let parent : RowEntry := ⟨.writes, ⟨r.path.param, t.steps⟩⟩
     have parentRow : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act

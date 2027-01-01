@@ -575,14 +575,14 @@ def writtenPlaces (bodies : OwnProgram T) (c : Ctx T) (st : AState T) (e : Ev T)
     | _ => []
 
 /-- A written place with parts has parts at each known prefix of its
-resolved locations and at each recorded prefix of the substituted write
-in the caller [TYPE-12, REF-1]. -/
+resolved locations and, at a call through a function formal, at each recorded
+prefix of the substituted write in the caller [TYPE-12, REF-1]. -/
 def writtenStructural (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
   programEvsAll tc pr bodies fun _ b c st e =>
     ((writtenPlaces bodies c st e).all fun (p, ls) => !b.structural tc p || ls.all fun l =>
       (List.range (l.known.steps.length + 1)).all fun k => b.structural tc (l.known.take k)) &&
     match e.calledRow bodies with
-    | some (sub, ws) => sub.all fun (_, k, p) => k != .writes || b.structuralPrefixes tc ws p
+    | some (sub, ws) => sub.all fun (_, k, p) => k != .writes || (!c.throughFormal || b.structuralPrefixes tc ws p)
     | none => true
 
 /-- Whether a location is outside every named constant. -/

@@ -27,7 +27,9 @@ are: the entry of a supplied definition is the first point of no function of
 the source, and no member's; and no start runs a host function [WAIT-3]. One
 that waits takes a reference, as each one PRE-2 declares does, which leaves a
 start through a formal that waits, bound to a host function that does not wait
-and takes no reference [FN-4]: a context has no row for that function. -/
+and takes no reference [FN-4]: a context has no row for that function. The
+whole-run statements leave such a program out (`Reader.CallsDirect`), and the
+proof of its runs restates `host` (S5-PREMISES/2267.md). -/
 structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
   operation : ∀ row targs vs why, prm.operation row targs vs = .error why →
     stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts

@@ -31,6 +31,11 @@ fact recorded at a point holds at every arrival there of an execution that
 overlaps no members [SAFE-2] (`Reader.FactsHold`), and no execution has a race [SAFE-3]
 (`Reader.RaceFree`).
 
+Each of the three is stated of the accepted programs in which no call goes
+through a function parameter (`Reader.CallsDirect`). SAFE-1 to SAFE-3 speak of
+the other accepted programs too. What they say of those is open:
+`ProgramFormalCallsSafe` in `ReadProgram/Reader.lean`.
+
 The judgments of the chapters read views of a program: chapter 7 a body of
 ownership events, chapter 8 and 11 a symbolic code, chapter 9 a program of
 boundaries and nodes, chapter 12 the sites of overlap. A `Reader` gives those
@@ -624,6 +629,15 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
 
 /-! ## The three statements -/
 
+/-- No call of the program goes through a function parameter or a bound member
+[FN-5]: neither the rows' parameters nor those of the states name one that a
+call goes through. The proofs about whole runs take the function that a call
+enters to be the one it is judged by, so the three statements below are of
+these programs. -/
+def CallsDirect (src : SourceProgram) : Prop :=
+  (∀ caller offset, (R.params src).formal caller offset = none) ∧
+    ∀ caller offset, (R.stateParams src).formal caller offset = none
+
 /-- No machine the program's execution reaches from `start` under `env` has a
 stuck strand. -/
 def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
@@ -658,19 +672,21 @@ def RaceFreeAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
 /-- The first theorem of the safety statement [SAFE-1]: no execution of an
 accepted program reaches a stuck state, for every input of the execution,
 every host whose histories meet appendix B, every exhaustion of resources and
-every start of the entry the trusted base may make. A strand that has not
+every start of the entry the trusted base may make. It is stated where no call
+goes through a function parameter (`CallsDirect`). A strand that has not
 completed and takes no further step is then in one of the three other stops
 (`stops_legally`). -/
 def NeverStuck : Prop :=
-  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start
+  ∀ src, R.Accepts src → R.CallsDirect src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start
 
 -- spec SAFE-2 1aefcc7900f2c705
 -- spec SAFE-2 f2993489237d8bce
 /-- The second theorem of the safety statement [SAFE-2]: every fact the
 checker records at a point of an accepted program holds at every arrival there
-of an execution that overlaps no members. -/
+of an execution that overlaps no members. It is stated where no call goes
+through a function parameter (`CallsDirect`). -/
 def FactsHold : Prop :=
-  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start
+  ∀ src, R.Accepts src → R.CallsDirect src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start
 
 -- spec SAFE-3 b931d9b92afe92b0
 -- spec SAFE-3 83b5500d3a3125ac
@@ -678,9 +694,10 @@ def FactsHold : Prop :=
 /-- The third theorem of the safety statement [SAFE-3]: no execution of an
 accepted program has a race. The order in which atomic statements take effect
 is an input of the execution (`Inputs.sharedOrder`), over which the statement
-quantifies, so it excludes no order of theirs. -/
+quantifies, so it excludes no order of theirs. It is stated where no call goes
+through a function parameter (`CallsDirect`). -/
 def RaceFree : Prop :=
-  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.RaceFreeAt src env start
+  ∀ src, R.Accepts src → R.CallsDirect src → ∀ permits env start, R.TrustedBase permits src env start → R.RaceFreeAt src env start
 
 /-- Where no strand is stuck, a strand that has not completed and takes no
 further step waits legally, has met resource exhaustion, or belongs to an
