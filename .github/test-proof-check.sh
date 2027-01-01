@@ -1230,7 +1230,45 @@ for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof
 done
 }
 
+# What the cases of the kept builds share: a stand-in for `gh` over a list of
+# cache entries, the entries by the names of their commits, and a case that fails
+# alone.
+kept_builds() {
+cat > "$work/bin/gh" <<'STANDIN'
+#!/usr/bin/env bash
+[ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
+if [ "$2" = --method ]; then
+    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
+    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
+    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
+    exit 0
+fi
+query=${!#}
+prefix=${query##*&key=}
+jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
+STANDIN
+chmod +x "$work/bin/gh"
+tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
+# entries [REF:]SPACE:NAME[:SECONDS] ...: what the cache holds; SPACE is formal
+# or fast, SECONDS makes a failed build's entry, and the ref is main's unless given.
+entries() {
+    local word ref space name seconds
+    for word in "$@"; do
+        case $word in
+        formal:* | fast:*) ref=refs/heads/main ;;
+        *) ref=refs/heads/${word%%:*} word=${word#*:} ;;
+        esac
+        IFS=: read -r space name seconds <<< "$word"
+        case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
+        printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
+}
+start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
+start_failures=0
+}
+
 history_cases() {
+kept_builds
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
 # small history. The numbers are the seconds of each module, and Left and Right
 # import Base:
@@ -1247,20 +1285,6 @@ history_cases() {
 # work1 in Right and Solo, 35 s; from merge in Solo, 5 s, and from other in
 # Solo, 5 s, which no check may start from.
 starts=$work/starts
-cat > "$work/bin/gh" <<'STANDIN'
-#!/usr/bin/env bash
-[ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
-if [ "$2" = --method ]; then
-    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
-    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
-    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
-    exit 0
-fi
-query=${!#}
-prefix=${query##*&key=}
-jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
-STANDIN
-chmod +x "$work/bin/gh"
 mkdir -p "$starts/proof"
 cd "$starts"
 export GIT_ALLOW_PROTOCOL=file
@@ -1300,22 +1324,7 @@ git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
     | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
 printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
 cat "$work/tree-names" >> "$work/names"
-tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
 start_times() { printf '10000 Base.lean\n%s Left.lean\n30000 Right.lean\n5000 Solo.lean\n40000 Far.lean\n' "$1" > proof/whitefoot-times; }
-# entries [REF:]SPACE:NAME[:SECONDS] ...: what the cache holds; SPACE is formal
-# or fast, SECONDS makes a failed build's entry, and the ref is main's unless given.
-entries() {
-    local word ref space name seconds
-    for word in "$@"; do
-        case $word in
-        formal:* | fast:*) ref=refs/heads/main ;;
-        *) ref=refs/heads/${word%%:*} word=${word#*:} ;;
-        esac
-        IFS=: read -r space name seconds <<< "$word"
-        case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
-        printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
-    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
-}
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
 expect_start() {
     local got wanted
@@ -1391,8 +1400,6 @@ expect_answer() {
     jq -e "$2" "$work/answer.json" > /dev/null || fail "$1: not $2: $(cat "$work/answer.json" "$work/answer.txt")"
 }
 
-start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
-start_failures=0
 # A formal entry on the main ref may still belong to an unmerged commit.
 expect_main_keys() {
     local got
@@ -1872,8 +1879,12 @@ echo "$roots" > logs/unfinished-roots
 GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > keep.txt || fail "keeping many roots: $(cat keep.txt)"
 many_key=$(sed -n '/^key<</{n;p;}' output)
 [[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
+}
 
-# What a kept fast build supersedes (.github/proof-sources.pl supersede).
+sweep_cases() {
+kept_builds
+# What a kept fast build supersedes (.github/proof-sources.pl sweep).
 #
 #   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
 #             \                  /
@@ -1882,7 +1893,7 @@ many_key=$(sed -n '/^key<</{n;p;}' output)
 #                \-- e1 (no change to proof/) -- e2
 #
 # Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
-over=$work/supersede
+over=$work/sweep
 mkdir -p "$over/proof"
 cd "$over"
 git -c init.defaultBranch=main init -q
@@ -1929,37 +1940,75 @@ git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
     | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
 printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
 cat "$work/tree-names" >> "$work/names"
-# expect_supersede CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted
-# when the fast build of NAME is kept by a check of COMMIT.
-expect_supersede() {
-    local name seconds key got
-    IFS=: read -r name seconds <<< "$2"
-    key=fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}
+# expect_sweep CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted when
+# the fast build of NAME was just kept by a check of COMMIT, or where both are
+# empty by a sweep that knows of no check.
+expect_sweep() {
+    local name seconds got
+    local -a kept=()
+    if [ -n "$2" ]; then
+        IFS=: read -r name seconds <<< "$2"
+        kept=("fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}" "$(git rev-parse "tree/$3")")
+    fi
     : > "$work/deleted"
-    GITHUB_REPOSITORY=o/r GITHUB_REF=${SUPERSEDE_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
-        perl "$sources" supersede "$key" "$(git rev-parse "tree/$3")" > "$work/supersede.txt" 2>&1 \
-        || fail "$1: it failed: $(cat "$work/supersede.txt")"
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+        perl "$sources" sweep ${kept[@]+"${kept[@]}"} > "$work/sweep.txt" 2>&1 \
+        || fail "$1: it failed: $(cat "$work/sweep.txt")"
     got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
-    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/supersede.txt")"
+    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/sweep.txt")"
 }
 entries fast:root fast:a1 fast:a2 fast:b1 fast:c1 fast:a3 fast:a3:9 formal:a2 other:fast:a1
-start_case expect_supersede "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
-start_case expect_supersede 'an older check finishing late' a2 a2 'fast:a1'
-start_case expect_supersede 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
-start_case expect_supersede 'a trial merge of a work' trial trial ''
-start_case expect_supersede 'a trial merge from a work' trial2 trial2 ''
+# No remote branch holds a work's commit here, so the build just kept is the only
+# one whose commit is known.
+start_case expect_sweep "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+start_case expect_sweep 'an older check finishing late' a2 a2 'fast:a1'
+start_case expect_sweep 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
+start_case expect_sweep 'a trial merge of a work' trial trial ''
+start_case expect_sweep 'a trial merge from a work' trial2 trial2 ''
 entries fast:a1 fast:a3:5 fast:a3:9 fast:a3:12
-start_case expect_supersede 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
+start_case expect_sweep 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
 entries fast:b1 fast:d2
-start_case expect_supersede "sources another work's commit has too" d2 d2 ''
+start_case expect_sweep "sources another work's commit has too" d2 d2 ''
 entries fast:root fast:e2
-start_case expect_supersede "sources main has too" e2 e2 ''
+start_case expect_sweep "sources main has too" e2 e2 ''
 entries fast:a1 other:fast:a2
-SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
+SWEEP_REF=refs/heads/other start_case expect_sweep "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
 entries fast:a1 fast:a3
-FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
-grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
-[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
+FAKE_GH_DELETE_STATUS=1 start_case expect_sweep 'a deletion that fails' a3 a3 ''
+grep -q 'could not be deleted' "$work/sweep.txt" || start_case fail "a failed deletion was not said: $(cat "$work/sweep.txt")"
+# held NAME=COMMIT...: the remote branches beside main.
+held() {
+    git for-each-ref --format='delete %(refname)' refs/remotes/origin/held | git update-ref --stdin
+    for word in "$@"; do git update-ref "refs/remotes/origin/held/${word%%=*}" "${word#*=}"; done
+}
+entries fast:root fast:a1 fast:a2 fast:a3 fast:b1 fast:c1 fast:trial formal:a2 other:fast:a1
+start_case expect_sweep 'a sweep where no branch holds a commit' '' '' ''
+held w1=tree/a2 w3=tree/c1
+start_case expect_sweep 'an entry whose commit no branch holds supersedes nothing' '' '' 'fast:a1'
+start_case expect_sweep 'beside the older builds of others, those of the build just kept' a3 a3 'fast:a1 fast:a2'
+start_case expect_sweep "another work's check deletes them too" c1 c1 'fast:a1'
+held w1=tree/a3 w3=tree/c1 trial=tree/trial
+start_case expect_sweep 'every entry whose commit a branch holds' '' '' 'fast:a1 fast:a2'
+# A newer trial has the sources of a work's own commit and names no work.
+held w1=tree/a3 trial="$(git commit-tree 'tree/a3^{tree}' -p tree/a3 -m trial)"
+entries fast:a1 fast:a3
+start_case expect_sweep "a trial with the sources of a work's own commit" '' '' 'fast:a1'
+entries fast:a3:12 fast:a3:5 fast:a3:9
+start_case expect_sweep 'the most complete of the stopped builds of the same sources stays' '' '' 'fast:a3-partial-12 fast:a3-partial-9'
+entries fast:a3:12 fast:a3 fast:a3:5
+start_case expect_sweep 'the passed build of the same sources stays' '' '' 'fast:a3-partial-12 fast:a3-partial-5'
+# The newest commit goes back to the sources of a2.
+held w1="$(git commit-tree 'tree/a2^{tree}' -p tree/a3 -m back -m 'Work: W1')"
+entries fast:a2 fast:a3
+start_case expect_sweep 'two builds of which each is in the history of the other' '' '' 'fast:a3'
+start_case expect_sweep 'the older of them just kept' a3 a3 'fast:a2'
+entries fast:a1 fast:a2
+jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
+mv "$work/other-config" "$work/entries"
+start_case expect_sweep 'a build of another configuration' '' '' ''
+FAKE_GH_STATUS=1 start_case expect_sweep 'a list that cannot be read' '' '' ''
+grep -q 'No kept build is deleted: they could not be listed' "$work/sweep.txt" || start_case fail "a failed listing was not said: $(cat "$work/sweep.txt")"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the deletion of kept builds failed"
 }
 
 # Split and join each start from a copy of this same miniature history.
@@ -3491,7 +3540,7 @@ run_cases() {
 }
 
 pending=
-for cases in join_cases timing_cases stage_cases history_cases restored_cases unfinished_cases \
+for cases in join_cases timing_cases stage_cases history_cases sweep_cases restored_cases unfinished_cases \
              split_cases room_cases cold_cases failure_cases part_cases past_cases memory_cases; do
     run_cases "$cases" &
     pending="$pending $!:$cases"
