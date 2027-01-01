@@ -1101,9 +1101,10 @@ private def incomingAccesses : Except String Unit := do
   let keys : Prelude.KeySet := {}
   let args := boundArgs ["m", "keys", "entries"]
     [("m", .ref table), ("keys", .ref set), ("entries", (Sel.entries table keys).capture [set])]
-  let start : Store := { acts := [act, caller], roots :=
-    [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)] ++
-      args.map fun (x, h) => (Root.binding act x, h) }
+  let bindings := args.map (fun (x, h) => (Root.binding act x, h))
+  let owners : List (Root × Held) :=
+    [(table.root, .owned (.emptyMap 0)), (set.root, .owned keys.owned)]
+  let start : Store := { acts := [act, caller], roots := owners ++ bindings }
   let row := Code.rowAt ps.code pt act
   let .ok _ events (.tail _ passed _) := execRow {} row start [] |
     throw "expected tail transfer"
@@ -1117,8 +1118,8 @@ private def incomingAccesses : Except String Unit := do
   unless accessesMatch data.cells val start before act [] got want do
     let matchesAt := (List.range got.length).map fun i =>
       want.zipIdx.filterMap fun (s, n) =>
-        if (before i).any fun now =>
-            (got[i]?).any fun a => accessMatches data.cells val start now act [] a s
+        if (before i).any (fun now =>
+            (got[i]?).any fun a => accessMatches data.cells val start now act [] a s)
         then some n else none
     throw s!"row {reprStr got}, node {reprStr (want.map (·.kind))}, matching node indices {reprStr matchesAt}"
 
