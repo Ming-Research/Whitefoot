@@ -1143,6 +1143,53 @@ structure SiteEdges.CountedSide {src : Source} (prm : RowParams) (f : SourceFn)
     { fn := f.name, pos := site.first, tag := "header" } = some head
   access : (SoloKey.of prm src p.key f).states.get.lookup p.point = some here
 
+/-- Identify the entire measured header, including the new counter
+node and the nodes added by the endpoint and measure reads. -/
+theorem SiteEdges.CountedSide.measuredHeader {src : Source} {prm : RowParams} {f : SourceFn}
+    {site : SourceSite} {p : SitePlace} {k : Nat} {id : ActId} {B : SPt → Prop}
+    {row : List RowEntry} {alive : String → Prop} {bound : List (String × Owned)}
+    {e : SPt} {s head here : SiteState src} {acts : List (Act (siteStateSetting src))}
+    {info : HeaderInfo} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop}
+    {view : SiteView SitePlace}
+    (side : CountedSide prm f site p k id B row alive bound e s acts info a prior head here view) :
+    head = (header _ (siteJudge prm src f p.path) (siteActs s acts) (alone info)).readMeasures := by
+  refine made_at side.ground.formed.listed.once side.stated side.into
+    (raw := header _ (siteJudge prm src f p.path) (siteActs s acts) (alone info)) ?_
+  change ((codeAt prm src f p.path (siteJudge prm src f p.path) e).map (fun st => siteActs st acts)).map _ = _
+  rw [side.look]
+  rfl
+
+/-- Each side keeps its own installed value even if the binding
+subsequently receives a new version. -/
+structure SiteEdges.InstalledHeader {src : Source} (head here : SiteState src)
+    (common final : SValuation) (b : ArrivalAt (siteStateSetting src)) (y : StrandId)
+    (n : Counted) (z : Int) : Prop where
+  formed : head.WellFormed = true
+  access : here.WellFormed = true
+  nonnegative : 0 ≤ z
+  bounded : z < 2^64
+  nodes : ∀ node ∈ head.nodes, node ∈ here.nodes
+  kept : KeepsInputs head (launchedValue common b y n z) final
+
+theorem SiteEdges.ActiveAccess.installed {src : Source} {prm : RowParams} {f : SourceFn}
+    {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
+    {k : Nat} {p : SitePlace} {history : Ledger} {visit : SoloOffset.Visit c env m g k p history}
+    {root : Entered src} {B : SPt → Prop} {row : List RowEntry} {alive : String → Prop}
+    {bound : List (String × Owned)} {head here : SiteState src} {common final : SValuation}
+    {b : ArrivalAt (siteStateSetting src)} {n : Counted} {z : Int}
+    (h : ActiveAccess prm f visit root B row alive bound here final)
+    (state : root.state = head) (value : root.value = launchedValue common b visit.strand n z)
+    (low : 0 ≤ z) (high : z < 2^64) :
+    InstalledHeader head here common final b visit.strand n z := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, point, begun, _⟩ := h
+  obtain ⟨formed, nodes, kept⟩ := begun root rfl
+  rw [state] at formed nodes kept
+  rw [value] at kept
+  exact ⟨formed, point.measured.wf.wellFormed, low, high, nodes, kept⟩
+
+#print axioms SiteEdges.CountedSide.measuredHeader
+#print axioms SiteEdges.ActiveAccess.installed
+
 /-- Two indexed visits from a single recorded launch. The interpretation
 before renaming and the incoming edge are shared. The bounds on each
 private binder come from that member's own birth. -/
@@ -1198,6 +1245,8 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
         ActiveAccess (R.params program) f right y C row alive bound u₂ vr ∧
         x.value = launchedValue common b left.strand n (lo + k.index) ∧
         y.value = launchedValue common b right.strand n (lo + l.index) ∧
+        InstalledHeader h₁ u₁ common vl b left.strand n (lo + k.index) ∧
+        InstalledHeader h₂ u₂ common vr b right.strand n (lo + l.index) ∧
         KeepsInputs (siteActs s acts) v vl ∧ KeepsInputs (siteActs s acts) v vr ∧
         OffsetsSeen c env left.strand p.fn p.offsets (ms (j+1)) (history (ms (j+1))) left.last left.seen left.ledger ∧
         OffsetsSeen c env right.strand t.fn t.offsets (ms (j+1)) (history (ms (j+1))) right.last right.seen right.ledger ∧
@@ -1210,14 +1259,24 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
   have second := (left.same_first reach right).symm.trans first
   obtain ⟨_, beforeL⟩ := one.before
   obtain ⟨_, beforeR⟩ := two.before
-  obtain ⟨lo, hi, refs, inside, caller, x, vl, al, _, xl, subL, fromL, keepL⟩ :=
+  obtain ⟨lo, hi, refs, inside, caller, x, vl, al, headL, xl, subL, fromL, keepL⟩ :=
     steps.placed_access w accepted base recorded run left L chosen first inputsL startL found one.listed
       one.full one.fn loop one.member one.ground beforeL one.look one.into one.stated original
       place changed away free roots edge admitted function binder (range p.path (by simp)) (fresh left.strand (by simp)) one.access
-  obtain ⟨lo', hi', refs', inside', caller', y, vr, ar, _, yr, subR, fromR, keepR⟩ :=
+  obtain ⟨lo', hi', refs', inside', caller', y, vr, ar, headR, yr, subR, fromR, keepR⟩ :=
     steps.placed_access w accepted base recorded run right M chosen second inputsR startR found two.listed
       two.full two.fn loop two.member two.ground beforeR two.look two.into two.stated original
       place changed away free roots edge admitted function binder (range t.path (by simp)) (fresh right.strand (by simp)) two.access
+  obtain ⟨_, _, _, _, _, _, _, _, callL, _, _, _, lowL, highL⟩ :=
+    (MemberEntry.launchValues w accepted base run L inputsL).iteration site found loop
+  obtain ⟨_, _, _, _, _, _, _, _, callR, _, _, _, lowR, highR⟩ :=
+    (MemberEntry.launchValues w accepted base run M inputsR).iteration site found loop
+  have eqL := caller.symm.trans callL
+  cases eqL
+  have eqR := caller'.symm.trans callR
+  cases eqR
+  have installedL := al.installed headL xl lowL highL
+  have installedR := ar.installed headR yr lowR highR
   have eq := caller.symm.trans caller'
   cases eq
   obtain ⟨_, pathL, pathR, same⟩ := al.paired ar reach original.measured.wf.wellFormed subL subR fromL fromR
@@ -1226,7 +1285,7 @@ theorem SoloMemberSteps.placed_pair (steps : SoloMemberSteps)
     rw [L.handoff_eq, recorded.recorded (j+1) (Nat.le_refl _), recorded.recorded j (Nat.le_succ _),
       Ledger.along, chosen]
   rw [first, ← post] at pathL pathR
-  refine ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, keepL, keepR, pathL, pathR, same, ?_⟩
+  refine ⟨_, _, _, _, caller, x, y, vl, vr, al, ar, xl, yr, installedL, installedR, keepL, keepR, pathL, pathR, same, ?_⟩
   intro node mem key used
   have leftChoice := al.choices key ⟨node, subL node mem, used⟩
   have rightChoice := ar.choices key ⟨node, subR node mem, used⟩
