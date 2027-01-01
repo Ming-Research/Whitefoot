@@ -599,6 +599,48 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
   rw [List.getElem?_eq_getElem inside] at h
   exact ⟨_, List.getElem?_eq_getElem inside, argument_groups h⟩
 
+/-- The boundary filter can omit operations and exchanges, but each surviving
+call is still the call at its own index in the original statement. -/
+theorem RecordBody.boundary_origin {r : RecordBody} {i : Nat} {stmt : Modules.StmtW}
+    {calls : List Modules.CallW} {c : Modules.CallW}
+    (selected : r.boundaryCalls i stmt = some calls) (mem : c ∈ calls) :
+    ∃ k : Nat, stmt.calls[k]? = some c ∧ r.callKind i c = some .boundary := by
+  unfold RecordBody.boundaryCalls at selected
+  obtain ⟨kinds, mapped, selected⟩ := Option.bind_eq_some_iff.mp selected
+  cases selected
+  obtain ⟨⟨call, kind⟩, both, kept⟩ := List.mem_filterMap.mp mem
+  obtain ⟨k, atIndex⟩ := List.mem_iff_getElem?.mp both
+  obtain ⟨original, classified⟩ := List.getElem?_zip_eq_some.mp atIndex
+  have found := (ordered_mapM mapped).2 k call original
+  cases kind <;> try contradiction
+  cases kept
+  exact ⟨k, original, found.trans classified⟩
+
+/-- Every reading retained by the source reader comes from a successful
+function reading with the points, inputs and signatures of that same program. -/
+theorem reading_origin {b : Built} {o : Outer} {sites : List SourceSite} {calls : CallReading}
+    {name : String} {body : FunctionReading}
+    (read : readCallsChecked b o sites = .ok calls) (mem : (name, body) ∈ calls.readings) :
+    readPointsChecked b o sites = .ok calls.points ∧
+      ∃ f ∈ b.source.fns, f.name = name ∧
+        let I := chapterInput b o calls.points.code.base.params
+        readFunction calls.points b o I (calls.points.inputs b o I) (functionsOf b o (fun _ => none)) f =
+          some body := by
+  unfold readCallsChecked at read
+  cases ps : readPointsChecked b o sites with
+  | error e => rw [ps] at read; cases read
+  | ok pts =>
+    rw [ps] at read
+    simp only [bind, Except.bind] at read
+    split at read <;> cases read
+    refine ⟨rfl, ?_⟩
+    obtain ⟨⟨key, result⟩, atFunction, kept⟩ := List.mem_filterMap.mp mem
+    obtain ⟨f, source, eq⟩ := List.mem_map.mp atFunction
+    obtain ⟨same, made⟩ := Prod.mk.inj eq
+    obtain ⟨value, someValue, pair⟩ := Option.map_eq_some_iff.mp kept
+    obtain ⟨keyEq, valueEq⟩ := Prod.mk.inj pair
+    exact ⟨f, source, same.trans keyEq, made.trans (someValue.trans (congrArg some valueEq))⟩
+
 /-- Starts and tail transfers retain the same argument groups as ordinary calls.
 Use the boundary and the occurrence's place reader that produced the node. -/
 theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
