@@ -80,25 +80,26 @@ theorem nested {c : Ctx Ty} (offsets : PlainOffsets c.body) (st : AState Ty) (i 
     induction n using Nat.strongRecOn with
     | ind n ih =>
       rw [Body.foldOffset]
-      split
-      · exact plain_nil
-      · rename_i p sp get
-        refine (plain_append _ _).mpr ⟨resolution _ kw c st p (offsets _ p sp get) ?_, values ..⟩
+      cases get : c.body.offset? (.at n) with
+      | none => exact plain_nil
+      | some pair =>
+        obtain ⟨p, sp⟩ := pair
+        dsimp only
+        refine (plain_append _ _).mpr ⟨resolution _ kw c st p (offsets _ p sp get) ?_, values kw c st p⟩
         intro j
-        refine (plain_append _ _).mpr ⟨symbols .., ?_⟩
+        refine (plain_append _ _).mpr ⟨symbols c.body j, ?_⟩
         cases j with
         | header => exact plain_nil
         | «at» m =>
-          dsimp only
-          split
-          · exact ih m (by assumption)
-          · exact plain_nil
+          by_cases lt : m < n
+          · simpa only [dif_pos lt] using ih m lt
+          · simp only [dif_neg lt, plain_nil]
 
 theorem resolved {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
     (st : AState Ty) (p : RPlace Ty) (h : StepR.content ∉ p.steps) :
     Plain (resolveAccesses kw c st p) :=
   resolution _ kw c st p h fun i =>
-    (plain_append _ _).mpr ⟨symbols .., nested offsets st i kw⟩
+    (plain_append _ _).mpr ⟨symbols c.body i, nested offsets st i kw⟩
 
 private theorem flatten {α : Type} {xs : List α} {f : α → List (SAccess Ty)}
     (h : ∀ x ∈ xs, Plain (f x)) : Plain (xs.flatMap f) := by
@@ -225,7 +226,7 @@ theorem guard {c : Ctx Ty} (offsets : PlainOffsets c.body) (kw : ReadWidths)
     cases e <;> try exact plain_nil
     apply flatten
     intro p hp
-    exact (plain_append _ _).mpr ⟨resolved offsets kw _ p (ok p hp), values ..⟩
+    exact (plain_append _ _).mpr ⟨resolved offsets kw _ p (ok p hp), values kw c _ p⟩
   · exact plain_nil
 
 theorem completed (c : Ctx Ty) (val : Valuation) (entry : Store)
@@ -276,7 +277,8 @@ theorem attemptRealizes_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeO
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
     (row : Row P) (now : Store) (acc : List RowEvent)
-    (plain : Plain (nodeAccesses (keyWidths val) c st0 node.evs)) :
+    (offsets : PlainOffsets c.body)
+    (paths : ∀ e ∈ node.evs, ∀ p ∈ e.places, StepR.content ∉ p.steps) :
     attemptRealizes c prog nodeOf r frames val entry act before st0 node row now acc = (
       let accs := RowEvent.accesses acc
       let rt := stackRootTy prog nodeOf frames
@@ -293,6 +295,7 @@ theorem attemptRealizes_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeO
                 (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) &&
               (row.claimed r now).all fun v =>
                 (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) := by
+  have plain := FrozenPremises.node offsets (keyWidths val) st0 node.evs paths
   simp only [attemptRealizes, completed _ _ _ _ _ _ plain, Bool.and_true]
   cases h : row.attempt r <;> rfl
 
@@ -327,7 +330,8 @@ def originalTests (holding : List ObjId) (check : Test → List Access → Bool)
 theorem tests_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
     (node : Node Ty) (holding : List ObjId) (t : Test) (acc : List Access)
-    (plain : Plain (guardReads (keyWidths val) c st0 node)) :
+    (offsets : PlainOffsets c.body)
+    (paths : ∀ e ∈ node.evs, ∀ p ∈ e.guardPlaces, StepR.content ∉ p.steps) :
     t.attemptsAll holding (guardRealizes c prog nodeOf frames val now act st0 node) now acc =
       originalTests holding (fun t acc =>
         match t with
@@ -338,6 +342,7 @@ theorem tests_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMa
               accessHeld c val now now (stackRootTy prog nodeOf frames now) act [] a sa
         | .outside why => stuckOwner why != some .ownership
         | .result _ => true) t now acc := by
+  have plain := guard offsets (keyWidths val) st0 node paths
   induction t generalizing acc with
   | result | outside =>
     simp only [Test.attemptsAll, originalTests, guardRealizes_eq _ _ _ _ _ _ _ _ _ _ _ plain]
@@ -346,6 +351,111 @@ theorem tests_eq {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMa
     cases root : p.root <;> cases defn : (Access.defined { kind := .read, place := p } now holding) <;>
       cases get : now.get? p <;> rfl
 
+/-- The body and all three sources of written paths at a node use
+only the steps available before frozen content was introduced. -/
+def OldNodes (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) : Prop :=
+  ∀ fn j c a n, nodeAt? tc prog pr fn j = some (c, a, n) →
+    PlainOffsets c.body ∧ (∀ e ∈ n.evs, ∀ p ∈ e.places, StepR.content ∉ p.steps) ∧
+      (∀ e ∈ n.evs, ∀ p ∈ e.guardPlaces, StepR.content ∉ p.steps)
+
+def oldAttempt {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
+    (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
+    (row : Row P) (now : Store) (acc : List RowEvent) : Bool :=
+  let accs := RowEvent.accesses acc
+  let rt := stackRootTy prog nodeOf frames
+  recordsFollow c.tc val entry act (nodeCaptures c val act before st0 node.evs) acc &&
+    rowSourcesTo c prog val entry rt act before accs.length ⟨st0, 0, 0, []⟩ node.evs &&
+    variantsHeldTo (keyWidths val) c before accs 0 0 st0 node.evs &&
+    match row.attempt r with
+    | .finish => true
+    | .outside why => stuckOwner why != some .ownership
+    | .access a value =>
+      ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
+        (!a.claim || sa.isWord) && accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
+          (value.all fun v =>
+            (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) &&
+          (row.claimed r now).all fun v =>
+            (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
+
+def oldGuard {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (frames : List (Frame P)) (val : Valuation) (now : Store) (act : ActId) (st0 : AState Ty)
+    (node : Node Ty) (t : Test) (acc : List Access) : Bool :=
+  match t with
+  | .read p _ =>
+    let a : Access := { kind := .read, place := p }
+    ((guardReads (keyWidths val) c st0 node)[acc.length]?).any fun sa =>
+      accessMatches c.tc val now now act [p] a sa &&
+        accessHeld c val now now (stackRootTy prog nodeOf frames now) act [] a sa
+  | .outside why => stuckOwner why != some .ownership
+  | .result _ => true
+
+variable {C P : Type} [Code C P]
+
+def OldRows [PointReading P] (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty),
+    OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    (Code.rowAt R.code f.point f.act).attemptsAll st.reach
+      (oldAttempt c R.prog R.nodeOf st.reach (readFrames R.nodeOf st.frames) (R.val m f) m.store f.readAct
+        (rowStoreBefore R.code m st f) a node) m.store [] = true ∧
+      (Code.rowAt R.code f.point f.act).attemptsAll st.reach
+        (fun row now _ => savesPrepared f.readAct node row now) m.store [] = true
+
+def OldHeaders [PointReading P] (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId)
+    (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty),
+    OrderedAt R.code R.env m → m.ended = none → m.strand? s = some st →
+    st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers →
+    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    h.readOnly = readOnlyStatement c node ∧ originalTests (h.held o)
+      (oldGuard c R.prog R.nodeOf (readFrames R.nodeOf st.frames) (R.val m f) m.store f.readAct a node)
+      (h.test (seen.map (·.1))) m.store [] = true
+
+theorem OldRows.current [PointReading P] {R : Realized C P Ty}
+    (rows : OldRows R) (old : OldNodes R.tc R.prog R.pr) : RowsAttemptTheirNode R := by
+  intro m s st f fn j c a n run point found
+  obtain ⟨offsets, paths, _⟩ := old fn j c a n found
+  have same : attemptRealizes c R.prog R.nodeOf st.reach (readFrames R.nodeOf st.frames)
+      (R.val m f) m.store f.readAct (rowStoreBefore R.code m st f) a n =
+      oldAttempt c R.prog R.nodeOf st.reach (readFrames R.nodeOf st.frames)
+        (R.val m f) m.store f.readAct (rowStoreBefore R.code m st f) a n := by
+    funext row now acc
+    rw [attemptRealizes_eq _ _ _ _ _ _ _ _ _ _ _ _ _ _ offsets paths]
+    unfold oldAttempt
+    cases h : row.attempt st.reach <;> rfl
+  rw [same]
+  exact rows m s st f fn j c a n run point found
+
+theorem OldHeaders.current [PointReading P] {R : Realized C P Ty}
+    (headers : OldHeaders R) (old : OldNodes R.tc R.prog R.pr) : HeadersMatchTheirStatements R := by
+  intro m s st f callers o h seen next fn j c a n path live found due mode words free frames point atNode
+  obtain ⟨offsets, _, places⟩ := old fn j c a n atNode
+  obtain ⟨readonly, reads⟩ :=
+    headers m s st f callers o h seen next fn j c a n path live found due mode words free frames point atNode
+  refine ⟨readonly, ?_⟩
+  rw [tests_eq _ _ _ _ _ _ _ _ _ _ _ _ offsets places]
+  have same : oldGuard c R.prog R.nodeOf (readFrames R.nodeOf st.frames) (R.val m f) m.store f.readAct a n =
+      (fun t acc => match t with
+        | .read p _ =>
+          let x : Access := { kind := .read, place := p }
+          ((guardReads (keyWidths (R.val m f)) c a n)[acc.length]?).any fun sa =>
+            accessMatches c.tc (R.val m f) m.store m.store f.readAct [p] x sa &&
+              accessHeld c (R.val m f) m.store m.store (stackRootTy R.prog R.nodeOf
+                (readFrames R.nodeOf st.frames) m.store) f.readAct [] x sa
+        | .outside why => stuckOwner why != some .ownership
+        | .result _ => true) := by
+    funext t acc
+    cases t <;> rfl
+  rw [same] at reads
+  exact reads
+
+#print axioms OldRows.current
+#print axioms OldHeaders.current
 #print axioms tests_eq
 #print axioms attemptRealizes_eq
 
