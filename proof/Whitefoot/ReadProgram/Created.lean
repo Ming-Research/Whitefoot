@@ -136,9 +136,9 @@ private theorem decisionArity :
     (function? "decision_cell_new").map (fun f => f.header.params.length) = some 0 := by
   decide +kernel
 
-private theorem decisionParams
+theorem originalName
     (chosen : specializationOf app.name app.types app.consts r.built.parts.inv = some sel)
-    (name : sel.fn.name = "decision_cell_new") : sel.fn.boundary.params = [] := by
+    : sel.fn.name = app.name ∧ (sel.fn.name = "decision_cell_new" → sel.fn.boundary.params = []) := by
   unfold specializationOf at chosen
   obtain ⟨fn, source, built⟩ := Option.bind_eq_some_iff.mp chosen
   unfold Function.instantiate Function.instantiateIn at built
@@ -150,11 +150,13 @@ private theorem decisionParams
   iterate 4
     obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
   cases Option.some.inj built
-  change fn.name = "decision_cell_new" at name
   have equal := source
   unfold function? at equal
   have hit := List.find?_some equal
   have original : fn.name = app.name := eq_of_beq hit
+  refine ⟨original, ?_⟩
+  intro name
+  change fn.name = "decision_cell_new" at name
   rw [← original, name] at source
   have arity := decisionArity
   rw [source] at arity
@@ -218,7 +220,7 @@ theorem created (nodes : S.nodeOf = r.linkedNodes S.code.code base)
   unfold ObjectOrigin at origin
   rcases origin with name | ⟨p, params, walkEq, op⟩
   · obtain ⟨word, initial, typed, released, slot, point, resume, flow⟩ :=
-      decisionCreated nodes statement idx chosen name (decisionParams chosen name) ran
+      decisionCreated nodes statement idx chosen name ((originalName chosen).2 name) ran
     subst kind
     exact ⟨first, slot, point, resume, flow, a, spec, _, idx, decl, chosen, name,
       typed, released, Or.inl ⟨rfl, rfl, initial⟩⟩

@@ -3630,6 +3630,7 @@ public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.ReadProgram.Library
 public import Whitefoot.ReadProgram.Started
 public import Whitefoot.ReadProgram.Created
+public import Whitefoot.ReadProgram.SharedEntry
 public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.Parallel.Entry
 public import Whitefoot.ReadProgram.IndexNames

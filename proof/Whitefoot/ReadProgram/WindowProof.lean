@@ -131,9 +131,15 @@ def FromPrelude (b : Parts) (a : Prelude.Application) (s : Prelude.Specializatio
   ∃ z, Prelude.specializationOf a.name a.types a.consts b.inv = some z ∧
     s.fn.boundary = z.fn.boundary
 
+/-- Keep the contract and constant substitutions as well as the boundary. -/
+def ExactApplication (b : Parts) (a : Prelude.Application) (s : Prelude.Specialization) : Prop :=
+  (∃ i : Modules.Inst, i.fn = .prel a.name ∧ a.id = b.name i) ∧
+  ∃ z, Prelude.specializationOf a.name a.types a.consts b.inv = some z ∧
+    s = { z with fn := { z.fn with name := a.id } }
+
 private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : Modules.CallW}
     {n : String} {a : Prelude.Application} {s : Prelude.Specialization}
-    (h : applicationOf b cx i pt c n = some (a, s)) : FromPrelude b a s ∧ s.fn.name = a.id := by
+    (h : applicationOf b cx i pt c n = some (a, s)) : ExactApplication b a s := by
   unfold applicationOf at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
@@ -142,12 +148,12 @@ private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : 
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨z, hz, h⟩ := Option.bind_eq_some_iff.mp h
   cases h
-  exact ⟨⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩, rfl⟩
+  exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
 
 private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
     {a : Prelude.Application} {s : Prelude.Specialization}
     (h : .inl call ∈ unitCalls b u tree) (named : call.called = .inl (a, s)) :
-    FromPrelude b.parts a s ∧ s.fn.name = a.id := by
+    ExactApplication b.parts a s := by
   unfold unitCalls at h
   split at h
   · contradiction
@@ -181,8 +187,8 @@ private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
       exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
 
 /-- Deduplication keeps the application and its declaration together. -/
-theorem application_named {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
-    (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s ∧ s.fn.name = a.id := by
+theorem application_exact {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) : ExactApplication b.parts a s := by
   simp only [outerOf] at mem
   obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
   obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
@@ -194,6 +200,11 @@ theorem application_named {b : Built} {a : Prelude.Application} {s : Prelude.Spe
     rw [e] at named
     cases named
     exact inUnit hu e
+
+theorem application_named {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
+    (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s ∧ s.fn.name = a.id := by
+  obtain ⟨key, z, hz, rfl⟩ := application_exact mem
+  exact ⟨⟨key, z, hz, rfl⟩, rfl⟩
 
 theorem application_member {b : Built} {a : Prelude.Application} {s : Prelude.Specialization}
     (mem : (a, s) ∈ (outerOf b).apps) : FromPrelude b.parts a s :=
