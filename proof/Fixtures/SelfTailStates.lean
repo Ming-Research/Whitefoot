@@ -273,17 +273,17 @@ private def published (whole : Bool) : Bool := Id.run do
   let states := statesOf c srcDerives
   let [(site, _, info)] := c.starts.filter (fun x => x.1.fn == "outer") | return false
   let [("n", arg)] := info.values | return false
-  let some launched := states.get? { fn := "outer", pos := [2] } | return false
+  let some launched := states.lookup { fn := "outer", pos := [2] } | return false
   let saved := launched.canon arg
-  let calls := c.continuations.filter fun x => x.1.fn == "outer" && x.2.2.callee == "down"
+  let calls := c.continuations.filter (fun x => x.1.fn == "outer" && x.2.2.callee == "down")
   if site.pos != [1] || info.contract.ensures.isEmpty then return false
   if whole then
-    let some joined := states.get? { fn := "outer", pos := [3], phase := 9 } | return false
+    let some joined := states.lookup { fn := "outer", pos := [3], phase := 9 } | return false
     return calls.isEmpty && !joined.facts.any (fun f =>
       f.stated.names.contains saved || f.stated.names.contains info.result)
   let [(p, _, result)] := calls | return false
-  let some waiting := states.get? p | return false
-  let some joined := states.get? { p with phase := 6 } | return false
+  let some waiting := states.lookup p | return false
+  let some joined := states.lookup { p with phase := 6 } | return false
   let post := fun (st : State (sourceStateSettingOf d)) => st.facts.any fun f =>
     f.stated.names.contains saved && f.stated.names.contains result.result
   return p.phase == 5 && p.pos == site.pos && result.values == info.values &&
