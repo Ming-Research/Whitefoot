@@ -176,6 +176,40 @@ local notation "startTo" => StepPath (Timed R.code R.env sizes) (Machine.start R
 local notation "scheduled" => schedule R sizes last pieces
 local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
 
+omit [DecidableEq Ty] in
+/-- The row case at one pair of boundaries. Waiting uses just
+the strand found in the source machine. -/
+theorem mode_turn {u v : Machine P} {s : StrandId}
+    (start : startTo u) (timed : Timed R.code R.env sizes u (.strand s) v)
+    (live : u.ended = none) {t : Strand P} (found : u.strand? s = some t)
+    (active : t.completed = false) (ready : u.exhausted R.env = false) (empty : t.pending = [])
+    (waiting : WaitsInFrame t)
+    (single : stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (boundaryOf u)
+      (.strand s) = some (boundaryOf v) → Turns R sizes pieces u (.strand s) v)
+    (row : ∀ f rest, RunningFrame R.code R.env u s t f → t.frames = f :: rest →
+      ∀ store events ctl, R.result u t f = .ok store events ctl →
+      Turns R sizes pieces u (.strand s) v) :
+    Turns R sizes pieces u (.strand s) v := by
+  have reach := originalPath R sizes start
+  by_cases md : t.mode = .run
+  · have step : stepBy R.code R.env u s = some v := timed.1
+    cases frames : t.frames with
+    | nil => simp [stepBy, stepStrand, live, found, active, ready, empty, md, rowStep, frames] at step
+    | cons f rest =>
+      have runs : RunningFrame R.code R.env u s t f := ⟨reach, live, found, empty, md, rest, frames⟩
+      cases ran : R.result u t f with
+      | stuck why =>
+        have stopped : rowStep R.code R.env u { t with steps := t.steps + 1 } = .stop (.stuck why) :=
+          stuck_at (t := { t with steps := t.steps + 1 }) (f := f) (rest := rest) frames ran
+        rw [stepBy, running_at live found active ready empty md, stopped] at step
+        cases step
+      | ok store events ctl =>
+        exact row f rest runs frames
+          store events ctl ran
+  · have ok := waiting_scheduled R.nodeOf timed live found active ready empty md
+      waiting
+    exact single ok
+
 /-- Reduce simulation to successful rows. The original prefix supplies
 the running frame and the check at its point, even when a later launch
 takes a site. -/
@@ -196,24 +230,11 @@ theorem simulateRows (limit : NoneTaken last)
   have reach := originalPath R sizes start
   have after := limit.before (reach.tail timed.1) finish
   have before := limit.before reach (.step _ _ _ _ timed.1 finish)
-  by_cases md : t.mode = .run
-  · have step : stepBy R.code R.env u s = some v := timed.1
-    cases frames : t.frames with
-    | nil => simp [stepBy, stepStrand, live, found, active, ready, empty, md, rowStep, frames] at step
-    | cons f rest =>
-      have runs : RunningFrame R.code R.env u s t f := ⟨reach, live, found, empty, md, rest, frames⟩
-      cases ran : R.result u t f with
-      | stuck why =>
-        have stopped : rowStep R.code R.env u { t with steps := t.steps + 1 } = .stop (.stuck why) :=
-          stuck_at (t := { t with steps := t.steps + 1 }) (f := f) (rest := rest) frames ran
-        rw [stepBy, running_at live found active ready empty md, stopped] at step
-        cases step
-      | ok store events ctl =>
-        exact row u s v start timed finish after (rows u reach (.step _ _ _ _ timed.1 finish) before) t f rest runs frames active ready
-          store events ctl ran
-  · have ok := waiting_scheduled R.nodeOf timed live found active ready empty md
-      (waiting u reach (.step _ _ _ _ timed.1 finish) before live t (List.mem_of_find?_eq_some found) active)
-    exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
+  exact mode_turn R sizes (scheduled) start timed live found active ready empty
+    (waiting u reach (.step _ _ _ _ timed.1 finish) before live t (List.mem_of_find?_eq_some found) active)
+    (fun ok => .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩))
+    (fun f rest runs frames => row u s v start timed finish after
+      (rows u reach (.step _ _ _ _ timed.1 finish) before) t f rest runs frames active ready)
 
 end Rows
 

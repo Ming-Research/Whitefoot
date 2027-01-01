@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.SiteRows
 public import Whitefoot.SafetyProof.MemberResults
-public import Whitefoot.SafetyProof.MemberReturnRows
+public import Whitefoot.SafetyProof.MemberTurns
 public import Whitefoot.DescribeProof.Forms.Routes
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.ConcurrencyProof.ObjectEvents
@@ -313,8 +313,7 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
       ∀ u n later, u :: n :: later <:+ xs → u.strand? s = n.strand? s →
         ∀ under k rs atEnd, FrameReturns R i.src (n :: later) s under n later k rs atEnd →
         DecisionEndsAt A.run n k ∧
-        ∃ goes, (InOrder.run A (InOrder.Numbering.ofExtra sizes) (InOrder.order n) goes).ReachedWith
-          (fun _ => True) (InOrder.project (InOrder.Numbering.ofExtra sizes) A.nodeOf n)) :
+        InOrder.HistoryChecks A sizes n later) :
     MemberReturns R i.src m xs s f := by
   letI := R.bodyTypes i.src
   let A := i.real d
@@ -335,9 +334,12 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
     under k rs ret t evs ran _ v w ys _ _ _
   subst prior
-  obtain ⟨tail, goes, reach⟩ :=
+  obtain ⟨tail, checks⟩ :=
     earlier sizes timed boundaries u n later prev same under k rs atEnd ret
   have before := (List.suffix_cons u (n :: later)).trans prev
+  have sub := before.trans (List.suffix_cons m xs)
+  have reach := InOrder.history_reached A sizes n later (execution_suffix _ n later ex sub)
+    (timed.suffix sub) (fun y zs part => boundaries y zs (part.trans before)) checks
   have boundary := boundaries n later before
   have startAt := InOrder.originalPath A sizes boundary.path
   have rows := atRow n later before

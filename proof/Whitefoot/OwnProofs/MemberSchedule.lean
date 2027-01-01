@@ -83,21 +83,16 @@ def schedule (a : Machine (Point P)) (src : StepSource) (b : Machine (Point P)) 
 local notation "scheduled" => schedule R sizes last pieces
 local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
 
-/-- Only a scheduled strand with no pending work needs a simulation of
-its current mode. -/
-theorem simulate
-    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b ∧ Follows R sizes a b)
-    (modeStep : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
-      Reaches R.code R.env v last → u.ended = none → ∀ t, u.strand? s = some t →
+/-- Project one actual step. Only the running strand case needs
+a separate argument about the mode at this source. -/
+theorem project_turn {u v : Machine P} {src : StepSource}
+    (timed : Timed R.code R.env sizes u src v)
+    (single : stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) src =
+      some (view v) → Turns R sizes pieces u src v)
+    (modeStep : ∀ s, src = .strand s → u.ended = none → ∀ t, u.strand? s = some t →
       t.completed = false → u.exhausted R.env = false → t.pending = [] →
-      Turns R sizes (scheduled) u (.strand s) v) :
-    Simulation R sizes last (scheduled) := by
-  constructor
-  · intro u src v start timed finish
-    have single : stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) src =
-        some (view v) → Turns R sizes (scheduled) u src v := by
-      intro ok
-      exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
+      Turns R sizes pieces u (.strand s) v) :
+    Turns R sizes pieces u src v := by
     cases src with
     | host s => apply single; rw [project_host, timed.1]; rfl
     | terminate => apply single; rw [project_terminate, timed.1]; rfl
@@ -116,8 +111,28 @@ theorem simulate
             | true => simp [stepAt, stepBy, stepStrand, live, found, active, ready] at step
             | false =>
               cases work : t.pending with
-              | nil => exact modeStep u s v start timed finish live t found active ready work
+              | nil => exact modeStep s rfl live t found active ready work
               | cons => exact single (pending_scheduled R.nodeOf timed live found active ready work)
+
+/-- Only a scheduled strand with no pending work needs a simulation of
+its current mode. -/
+theorem simulate
+    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b ∧ Follows R sizes a b)
+    (modeStep : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
+      Reaches R.code R.env v last → u.ended = none → ∀ t, u.strand? s = some t →
+      t.completed = false → u.exhausted R.env = false → t.pending = [] →
+      Turns R sizes (scheduled) u (.strand s) v) :
+    Simulation R sizes last (scheduled) := by
+  constructor
+  · intro u src v start timed finish
+    have single : stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) src =
+        some (view v) → Turns R sizes (scheduled) u src v := by
+      intro ok
+      exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
+    refine project_turn R sizes (scheduled) timed single ?_
+    intro s eq
+    subst src
+    exact modeStep u s v start timed finish
   · intro a src b h
     rcases h with ⟨u, v, start, timed, finish, _, target, ok⟩ | other
     · exact ⟨.honest ok, ⟨v, start.tail timed, finish, .inl target⟩, .inl ⟨v, target⟩⟩
