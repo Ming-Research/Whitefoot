@@ -57,8 +57,10 @@ structure Machine (P : Type) where
   /-- What each origin has used so far; an origin with no entry has used
   nothing but its first activation. -/
   origins : List (StrandId × Counts) := []
-  /-- Each member of an overlap site reached so far, by its origin. -/
+  /-- Members available for lookup by origin. -/
   members : List (StrandId × MemberKey) := []
+  /-- Overlap in a retired attempt still counts for STATE-1. -/
+  retiredOverlap : Bool := false
   /-- Bindings whose current lifetime has ended in an activation still in
   the store. A whole-root write begins a new lifetime at a reused root. -/
   endedBindings : List Root := []
@@ -72,9 +74,9 @@ structure Machine (P : Type) where
 
 /-- No parallel group's permission was taken in the execution up to the
 machine: each member ran in order on the strand that reached its group, or no
-group was reached [PAR-1]. A machine keeps every member its execution began,
-so this says it of the whole execution so far. -/
-def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
+group was reached [PAR-1]. This includes failed guard attempts. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop :=
+  m.retiredOverlap = false ∧ ∀ x ∈ m.members, x.2.taken = false
 
 namespace Machine
 

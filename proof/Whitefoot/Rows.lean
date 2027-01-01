@@ -2345,22 +2345,32 @@ def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Exce
           .ok (target, readOnly[target]? == some true)
         else .error "an atomic statement that may write a settled state beside its target"
 
+/-- A guard call runs before entry to the block, in the scope of its bindings. -/
+def guardCallPhase : Nat := 17
+
+def guardScope (pi : PosInfo) (pt : SourcePt) : List (String × String) :=
+  boundIn pi.stmt 0 (pt.pos ++ [0]) ++ pi.scope
+
 /-- The header depends on the statement and activation. Reading the handles
 determines the target and the objects beside it independently of this test.
 The guard is read in the scope of the statement's block, so it may name each
 of the statement's bindings [SHARE-2]. -/
 def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (pi : PosInfo) (readOnly : Bool) : Atomic :=
-  let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
+  let resultBinding := (atomicGuard? pi.stmt).bind fun g =>
+    if callsFunction prm src pt.fn g then some (hiddenName "guard" pt.pos) else none
   let test : Test := match atomicGuard? pi.stmt with
     | some g =>
-      rowTest (withExpr prm src act (bound ++ pi.scope) pi.fuel g fun h =>
+      let answer : Held → Row Bool := fun h =>
         match h with
         | .owned (.agg false 1 .nil) => .finish (.goto true)
         | .owned (.agg false 0 .nil) => .finish (.goto false)
-        | _ => .outside "a guard that is no Bool")
+        | _ => .outside "a guard that is no Bool"
+      rowTest (match resultBinding with
+        | some name => .read (Place.binding act name) answer
+        | none => withExpr prm src act (guardScope pi pt) pi.fuel g answer)
     | none => .result true
-  { readOnly, test := fun _ => test }
+  { readOnly, resultBinding, test := fun _ => test }
 
 /-- Recover the header at a point, but for the objects beside its target,
 which the row reads from the handles. A point without a header cannot begin
@@ -2957,13 +2967,26 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | .error why, _ => .outside why
     | .ok _, none => .outside "an atomic statement whose block goes nowhere"
     | .ok (k, readOnly), some entry =>
+      let header := atomicHeader prm src pt act pi readOnly
+      if pt.phase == guardCallPhase then
+        match atomicGuard? s, header.resultBinding with
+        | some g, some name =>
+          let dest := Place.binding act name
+          let resume := some (point entry)
+          let bound := guardScope pi pt
+          match callOf prm src g, instanceOf? prm src pt.fn none g with
+          | some (fn, args), _ => callRow mk prm src act bound fuel fn args [dest] resume
+          | _, some (t, args) => targetRow mk prm src act bound fuel t args dest resume
+          | _, _ => .outside "a guard call without a target"
+        | _, _ => .outside "a guard call without a result binding"
+      else
+      let first := if header.resultBinding.isSome then mk { pt with phase := guardCallPhase } [] else point entry
       withHandles prm src act scope fuel (targets.map (·.2)) fun os =>
         match os[k]? with
         | some o =>
           writeAll ((targets.zip os).map fun t =>
               (Place.binding act (binderName t.1.1 (pt.pos ++ [0])), .ref ⟨.state t.2, []⟩))
-            (.finish (.atomicBegin o { atomicHeader prm src pt act pi readOnly with beside := os.eraseIdx k }
-              (point entry)))
+            (.finish (.atomicBegin o { header with beside := os.eraseIdx k } first))
         | none => .outside "an atomic statement that names no handle"
   | _, _ => .outside "no row at this point"
 

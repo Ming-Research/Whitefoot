@@ -1147,6 +1147,52 @@ every strand that has not completed does. -/
 def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
   m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
 
+/-- Every child first numbered during the attempt, including descendants
+of members that ran in order. Older children may still be executing. -/
+def GuardAttempt.child (a : GuardAttempt P) (s : StrandId) : Bool :=
+  a.origin.isPrefixOf s && (s[a.origin.length]?).any fun i => decide (a.base.started ≤ i)
+
+def GuardAttempt.localAct (a : GuardAttempt P) (act : ActId) : Bool :=
+  a.child act.1 || (act.1 == a.origin && decide (a.base.acts ≤ act.2))
+
+/-- Retire only this attempt's numbering and member records. Joined
+activations and ordinary returns have already dropped their storage. -/
+def GuardAttempt.retire (a : GuardAttempt P) (m : Machine P) : Machine P :=
+  let m := m.setCounts a.origin a.base
+  { m with
+    origins := m.origins.filter fun x => !a.child x.1
+    members := m.members.filter fun x => !a.child x.1
+    retiredOverlap := m.retiredOverlap || m.members.any fun x => a.child x.1 && x.2.taken
+    strands := m.strands.filter fun x => !a.child x.id
+    launches := m.launches.filter fun ((o, i), _) =>
+      !(a.child o || (o == a.origin && decide (a.base.sites ≤ i)))
+    memberWindows := m.memberWindows.filter fun (act, p) =>
+      !a.localAct act && match p.root with
+        | .binding owner _ => !a.localAct owner
+        | _ => true }
+
+def guardStates (m : Machine P) (objects : List ObjId) : List (Option Held) :=
+  objects.map fun o => m.store.root? (.state o)
+
+/-- The caller has received the guard result. A true answer out of turn
+must release the reservation so the ordered winner can take effect. -/
+def finishGuard (env : Env) (m : Machine P) (st : Strand P) (a : GuardAttempt P) : StrandStep P :=
+  match evalTest st.holding (a.header.test []) m.store [] with
+  | .error e => .stop (.stuck e)
+  | .ok (answer, reads) =>
+    let m := m.emit st.id (reads.map EvKind.access ++ [.scopeEnd [a.result]])
+    let m := { m with store := m.store.setRoot a.result none }
+    let st := { st with attempt := none, windows := a.windows }
+    if answer && (env.inputs.sharedOrder[m.shared]?).all (· == a.origin) then
+      .next ((m.emit st.id (a.header.effects a.target)).setStrand
+        { st with readOnly := a.header.readOnly }) [.shared]
+    else
+      let retry := { st with frames := a.frames, mode := .atomic a.target a.header [] a.entry,
+                            holding := [], readOnly := false,
+                            waitStates := if answer then none else some (guardStates m st.holding),
+                            waitTurn := if answer then some m.shared else none }
+      .next ((a.retire m).setStrand retry) []
+
 -- spec SHARE-3 60b70ff63f40e83f
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 8a040f393bd3b2a1
@@ -1181,6 +1227,20 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     | _, _, _ => .stop (.stuck "a guard's word read of a place that is no live one-word cell's word")
   | none =>
     if (h.held o).any (fun i => m.strands.any fun x => x.id != s && x.holding.contains i) then .stop (.waits (.atomic o))
+    else if let some name := h.resultBinding then
+      if st.waitStates == some (guardStates m (h.held o)) || st.waitTurn == some m.shared then
+        .stop (.waits (.atomic o))
+      else
+        match st.frames with
+        | [] => .stop (.stuck "a guard call without a caller")
+        | f :: _ =>
+          let a : GuardAttempt P :=
+            { target := o, header := h, entry := next, frames := st.frames,
+              result := .binding f.act name, origin := f.origin, base := m.counts f.origin,
+              windows := st.windows }
+          let running := { st with mode := .run, holding := h.held o, readOnly := true,
+                                   attempt := some a, waitStates := none, waitTurn := none }
+          .next (m.setStrand (running.goto next)) []
     else
       match evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] with
       | .error e => .stop (.stuck e)
@@ -1233,7 +1293,12 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
         | p :: rest => pendingStep m { st with pending := rest } p
         | [] =>
           match st.mode with
-          | .run => rowStep c env m st
+          | .run =>
+            match st.attempt with
+            | some a =>
+              if (m.store.root? a.result).isSome then finishGuard env m st a
+              else rowStep c env m st
+            | none => rowStep c env m st
           | .joining ids cells next =>
             match waitingAtJoin m ids with
             | some i => .stop (.waits (.join i))
