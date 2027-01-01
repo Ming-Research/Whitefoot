@@ -457,7 +457,7 @@ private theorem scalar_input (f : RelFrame σ.toRelSetting) :
     simp only [evalVal, RelFrame.lookup, constRead, none]
   | .add a b, h | .sub a b, h | .mul a b, h => by
     simp only [State.scalarInput, Bool.and_eq_true] at h
-    rw [evalVal, evalVal σ.toRelSetting f, scalar_input f a h.1, scalar_input f b h.2]
+    simp only [evalVal, scalar_input f a h.1, scalar_input f b h.2]
   | .flt .., h | .field .., h | .payload .., h | .index .., h | .entry .., h
   | .measure .., h | .row .., h | .deref .., h => by cases h
 
@@ -494,6 +494,7 @@ private theorem fixedFactor_value (hl : StateLaws σ) {st : State σ} {a : Arriv
   unfold State.fixedFactor at fixed
   split at fixed
   · cases fixed
+  dsimp only at fixed
   split at fixed
   · rename_i hi neg upper lower
     split at fixed
@@ -505,9 +506,12 @@ private theorem fixedFactor_value (hl : StateLaws σ) {st : State σ} {a : Arriv
         evalVal_node hw hn hk content {} {} a.history
       have he := eq_of_beq same
       cases h : Val.ofOwned w with
-      | other obj => simp [evalRel, val, h] at up
+      | other obj => rw [evalRel, val, h] at up; cases up
       | int k =>
-        simp [evalRel, val, h, evalVal, Cmp.eval, Val.asInt] at up lo
+        rw [evalRel, val, h] at up
+        rw [evalRel, evalVal, val, h] at lo
+        simp [evalVal, Cmp.eval] at up
+        simp [evalVal, Cmp.eval, Val.asInt] at lo
         congr 1
         omega
     · cases fixed
