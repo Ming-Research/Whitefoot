@@ -194,7 +194,9 @@ theorem readsOfAccepted (read : readParallel g program = .ok r)
     exact same.trans ((congrArg Built.source (parallelSource read).1).trans (parallelSource read).2.2.1.symm)
   have params : R.params program = r.code.base.params := congrArg StateView.params code
   have bound : Code.consts (R.code program) = Code.consts r.code := by
-    exact congrArg₂ RowParams.installed params source
+    change (R.params program).installed (R.source program) =
+      r.code.base.params.installed r.code.base.source
+    rw [params, source]
   rw [bound]
   exact stateReading read derives ok judged t p s types places names typed other
 
