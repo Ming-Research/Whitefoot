@@ -134,9 +134,11 @@ def iterates (old : List Trail) (x : StrandId × F) : Bool :=
   (trailFor old x.2).any fun t => t.stand.visit.any fun v =>
     (route t.stand.point 8 (SPt.of x.2.point)).any fun q => decide (q = v.1)
 
-/-- Whether the frame's activation goes on after a call it made. -/
+/-- Whether the frame's activation goes on after another, which it called,
+returned. -/
 def resumes (prev : M) (old : List Trail) (x : StrandId × F) : Bool :=
-  (trailFor old x.2).isSome && (returned prev x.1).isSome
+  (trailFor old x.2).isSome && ((returned prev x.1).isSome &&
+    ((prev.strand? x.1).bind (·.frames.head?)).any fun f => decide (f.readAct ≠ x.2.readAct))
 
 /-- The frame's trail stands at the arrival the records give it. -/
 def standsAt (m : M) (records : ArrivalState SourcePt) (trails : List Trail) (x : StrandId × F) : Bool :=
@@ -443,7 +445,7 @@ def actsInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (st
   s!" apart={rowsApartHeld z.arrival.entry body act} split={(splitWrite acts).map fun x => (x.1.map actName, x.2.2.map actName)}" ++
   pinSteps (LoweredWalk.historyAt m) later st acts z.arrival z.value
 
-open PathInstances StatementInstances in
+open PathInstances StatementInstances EntryReturnInstances in
 def edgeInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (z : Stand LoweredWalk.T) (q : SPt) : String :=
   let at_ := fun p => stateAt secondCaseSym secondCaseDerives p
   let h := LoweredWalk.historyAt m
@@ -464,7 +466,31 @@ def edgeInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (z 
         let inp := st.applyAll input.2
         s!" no={hd.invariants.isEmpty} plain={hd.summaries.isEmpty} binder={binderB hd enter x.1 true} unwritten={unwrittenB enter hd prev x.1} next={nextB enter hd prev x.1} own={hd.counted.all fun k => (inp.formal? k.next).isNone} ends={endpointsB (nextBatchState inp hd) hd x.1} cuts={headerCutsB body.row enter inp hd x.1 x.2} pinned={headerPinned t enter hd x.1 x.2}"
     | _, _, _, _, _ => "missing"
-  | .continuation .. => "continuation"
+  | .continuation p before info after => s!"call from {sh p} result={(returned m ([])).isSome} before={before.map actName} after={after.map actName} ens={info.contract.ensures.length} carried={info.carriedPosts.length} own={(later.own info.result).isSome}" ++
+    match at_ p, at_ q with
+    | some st, some t =>
+      actsInfo m later body act st before z ++
+      match actsFrom h later body act st before z.arrival z.value with
+      | none => " no acts"
+      | some x =>
+        let mid := st.applyAll before
+        let w : Owned := match later.own info.result with | some (.owned o) => o | _ => .unit
+        match takenFrom m.store (writtenPlaces mid info x.2 x.1.store) x.1.store with
+        | none => " no left"
+        | some left =>
+          let back : ArrivalAt LoweredWalk.T := { x.1 with store := left }
+          let result : RootEntry LoweredWalk.T.toRelSetting :=
+            { name := info.contract.result, root := .binding ([], 0) info.contract.result, held := .owned w, ty := info.resultTy }
+          let params := paramsOf mid info x.2
+          let v := StatementInstances.placed ((renewed mid x.2 later).supply
+            (writtenInputs mid info back ++ [(info.result, some result.held)])) back
+          let cont := callContinuation LoweredWalk.T mid info
+          s!" known={mid.known.length} typed={LoweredWalk.T.typed w info.resultTy} returned={returnedB mid info x.2 x.1 back params result} args={argsB mid info x.2 params} inputs={inputsB mid info back v} keeps={keepsB mid x.2 v} held={sameHeld (contentIn (evalAll _ v cont) info.result) (some result.held)} settled={State.settled cont mid back v (CallInfo.regionNew info mid) [info.result]} after={after.all rooted && (splitWrite after).isNone} params={params.length}" ++
+          pinSteps h later cont after back v ++
+          match pinActs h later cont after back v with
+          | some y => s!" end={State.settled t (cont.applyAll after) y.1 y.2 (fun _ => false) []}"
+          | none => " none"
+    | _, _ => "no state"
   | .entry .. => "entry"
   | _ => "other"
 
@@ -475,7 +501,7 @@ def edgesInfo (m : M) (later : SValuation) (body : Body String) (act : ActId) (r
     | none => " NO READS"
   | q :: qs, z => match LoweredWalk.edgeTo later body act m r z q with
     | some y => s!" ok {sh q};" ++ edgesInfo m later body act r qs y
-    | none => s!" FAIL {sh q}: " ++ edgeInfo m later body act z q
+    | none => s!" FAIL {sh q}: result={r.isSome} " ++ edgeInfo m later body act z q
 
 def info (k : Moment) (m : M) : String :=
   let next := nextMoment k m
