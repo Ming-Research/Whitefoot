@@ -101,6 +101,53 @@ theorem retained (first : Bool) :
     cases first <;> decide +kernel
 
 
+/-! A demand is a number required at a machine, frame and symbol by
+some history. Close demands under both directions of every required
+equality first. In particular a caller that stays suspended has an
+equality for every symbol. -/
+namespace Histories
+
+variable {P : Type}
+
+/-- The exact obstruction once demands include transported values.
+The empty case uses the same default at both ends of any equality. -/
+theorem assignment (need : Machine P → Frame P → Sym → Nat → Prop) :
+    (∃ v : Machine P → Frame P → Valuation,
+      (∀ m f i n, need m f i n → v m f i = n) ∧
+      (∀ m f i m' f' i', (∀ n, need m f i n ↔ need m' f' i' n) → v m f i = v m' f' i')) ↔
+    ∀ m f i n k, need m f i n → need m f i k → n = k := by
+  classical
+  constructor
+  · rintro ⟨v, applies, _⟩ m f i n k hn hk
+    exact (applies m f i n hn).symm.trans (applies m f i k hk)
+  · intro unique
+    let pick (d : Nat → Prop) := if h : ∃ n, d n then Classical.choose h else 0
+    refine ⟨fun m f i => pick (need m f i), ?_, ?_⟩
+    · intro m f i n hn
+      have ex : ∃ k, need m f i k := ⟨n, hn⟩
+      unfold pick
+      rw [dif_pos ex]
+      exact unique m f i _ n (Classical.choose_spec ex) hn
+    · intro m f i m' f' i' same
+      exact congrArg pick (funext fun n => propext (same n))
+
+/-- The two schedules have the very same endpoint. The earlier trace
+sizes are deliberately artificial requirements, not captured operands. -/
+theorem conflicting (f : Frame Pt) (i : Sym) :
+    ¬ ∃ v : Machine Pt → Frame Pt → Valuation,
+      ∀ first, v (turn first 3) f i = (turn first 2).trace.size := by
+  rintro ⟨v, h⟩
+  have endpoint : turn true 3 = turn false 3 := by rfl
+  have left := h true
+  rw [endpoint] at left
+  exact (show (turn true 2).trace.size ≠ (turn false 2).trace.size by decide +kernel)
+    (left.symm.trans (h false))
+
+#print axioms assignment
+#print axioms conflicting
+
+end Histories
+
 def a : ActId := ([], 0)
 def xs := Place.binding a "xs"
 def elem (i : Nat) := xs.below [Layout.slots, i]
