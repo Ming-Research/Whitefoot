@@ -199,7 +199,8 @@ theorem signatureNames {b : Built} {o : Outer} {J : ChapterInput} {c : Callable}
       (fun y : String × MT × Bool => y.1) = xs.map Prod.fst := fun xs => by
     rw [List.map_map]
     rfl
-  exact (congrArg (List.map fun y => y.1) (signatureParams h).2).trans (plain c.params)
+  have same := congrArg (fun l : List (String × J.chapterSetting.Ty × Bool) => l.map (·.1)) (signatureParams h).2
+  exact same.trans (plain c.params)
 
 /-! ## The invariants at a reference parameter -/
 
