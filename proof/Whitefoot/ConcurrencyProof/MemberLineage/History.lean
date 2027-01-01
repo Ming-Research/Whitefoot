@@ -23,19 +23,19 @@ including the interval before a deciding return. -/
 structure Tracked (c : C) (env : Env) (last m : Machine P) : Prop where
   state : State c env last m
   ids : (m.strands.map (·.id)).Nodup
-  saved : ∀ t ∈ m.strands, ∀ a, t.attempt = some a → Saved m a
+  saved : Reservations m
 
 theorem Tracked.initial (c : C) (env : Env) (last : Machine P) :
     Tracked c env last (Machine.start c) := by
   refine ⟨Lineage.initial c env last, by simp [Machine.start, Machine.startAt], ?_⟩
   intro t mem a active
-  obtain rfl := List.mem_singleton.mp mem
+  obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some mem)
   cases active
 
 theorem Tracked.adjacent (h : Tracked c env last m)
     (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) :
     (n.strands.map (·.id)).Nodup ∧
-    ∀ t ∈ n.strands, ∀ a, t.attempt = some a → Saved m a := by
+    ∀ t ∈ n.strands, ∀ a, t.attempt = some a → SavedBy m t.id a := by
   have kept : (n.strands.map (·.id)).Nodup ∧ OwnStep.AttemptsFrom m n := by
     cases src with
     | strand s =>
@@ -47,10 +47,11 @@ theorem Tracked.adjacent (h : Tracked c env last m)
       exact ⟨by rw [ids]; exact h.ids, prior⟩
   refine ⟨kept.1, ?_⟩
   intro t mem a active
-  obtain ⟨p, old, _, prior⟩ := kept.2 t mem a active
+  obtain ⟨p, old, id, prior⟩ := kept.2 t mem a active
+  rw [id]
   rcases Saved.fromStep h.state (st := p) (OwnStep.find?_of_nodup h.ids old) prior active with
     inherited | fresh
-  · exact h.saved p old a inherited
+  · exact h.saved p (OwnStep.find?_of_nodup h.ids old) a inherited
   · exact fresh
 
 theorem Tracked.advance (h : Tracked c env last m)
@@ -59,10 +60,7 @@ theorem Tracked.advance (h : Tracked c env last m)
   obtain ⟨ids, prior⟩ := h.adjacent before step
   refine ⟨advance.state, ids, ?_⟩
   intro t mem a active
-  apply (prior t mem a active).retain
-  rintro x ⟨p, get⟩ _
-  obtain ⟨q, found, _⟩ := advance.strand x p get
-  exact ⟨q, found⟩
+  exact (prior t (List.mem_of_find?_eq_some mem) a active).move advance.growth
 
 theorem Tracked.interval (h : Tracked c env last m) (steps : Preserves c env last)
     (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
@@ -73,11 +71,54 @@ theorem Tracked.interval (h : Tracked c env last m) (steps : Preserves c env las
     have next := steps a b src before step (append rest after) h.state
     exact ih (h.advance before step next) (append before (.step a b b src step (.refl b))) after
 
-theorem Tracked.decide (h : Tracked c env last m) (decision : Decides c env last m n st) :
-    State c env last n := by
+theorem Tracked.decide (h : Tracked c env last m)
+    (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (decision : Decides c env last m n st) : Tracked c env last n := by
   obtain ⟨u, f, g, gs, results, eff, b, w, a, r, ret, q⟩ := decision
-  have saved := h.saved st (List.mem_of_find?_eq_some r.turn.get) a ret.active
-  exact r.guardState ret q (r.windowOwners b) saved
+  have saved := h.saved st r.turn.get a ret.active
+  obtain ⟨state, prior⟩ := r.guardState h.saved ret q (r.windowOwners b) saved.saved
+  exact ⟨state, (h.adjacent before step).1, prior⟩
+
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+
+theorem Tracked.step (h : Tracked c env last m)
+    (rows : RowsStayLocalIn c env last) (sites : SitesFaithfulIn c J V den env last)
+    (choice : PermittedChoice J V env) (live : last.ended = none)
+    (before : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
+    (after : Reaches c env n last) : Tracked c env last n := by
+  cases src with
+  | strand s =>
+    obtain ⟨t, id, turn⟩ := turnOfStep (s := s) h.state before step after
+    subst s
+    rcases turn.scheduledCases rows sites choice live step with ordinary | ⟨_, _, ret⟩
+    · exact h.advance before step ordinary
+    · exact h.decide before step ret
+  | host s => exact h.advance before step (production (s := s) rows h.state before step after)
+  | terminate =>
+    have openEnd := openOfReaches after live
+    simp only [stepAt] at step
+    split at step <;> try contradiction
+    unfold terminateStep at step
+    split at step <;> try contradiction
+    split at step <;> try contradiction
+    cases step
+    cases openEnd
+
+/-- Each prefix retains the actual launch witnesses of its live members.
+A deciding return may erase completed members before the next prefix. -/
+theorem trackedPrefix (rows : RowsStayLocalIn c env last)
+    (sites : SitesFaithfulIn c J V den env last) (choice : PermittedChoice J V env)
+    (live : last.ended = none) (path : PassesThrough c env last n) :
+    Tracked c env last n := by
+  have along : ∀ m, Tracked c env last m → Reaches c env (Machine.start c) m →
+      Reaches c env m n → Reaches c env n last → Tracked c env last n := by
+    intro m h before steps after
+    induction steps with
+    | refl => exact h
+    | step a b d src step rest ih =>
+      have next := h.step rows sites choice live before step (append rest after)
+      exact ih next (append before (.step a b b src step (.refl b))) after
+  exact along _ (Tracked.initial c env last) (.refl _) path.1 path.2
 
 end Reservations
 
@@ -323,7 +364,6 @@ theorem member_continues (facts : MemberFacts c env J V den T last)
 the member's record travels through the interval. -/
 theorem SameInstallation.continues (same : SameInstallation m n y)
     (facts : MemberFacts c env J V den T last) (running : last.ended = none)
-    (states : ∀ v, PassesThrough c env last v → State c env last v)
     (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
     (after : Reaches c env n last) (get : m.strand? y = some st)
     (member : st.member = true) (live : Active n y) :
@@ -337,7 +377,8 @@ theorem SameInstallation.continues (same : SameInstallation m n y)
     have span := append here rest
     obtain ⟨x, hx, ready⟩ := same.active inv span live
     cases Option.some.inj (hx.symm.trans get)
-    have state := states a ⟨before, append span after⟩
+    have state := (trackedPrefix (n := a) facts.faithful.stayLocal facts.faithful.sites
+      facts.permitted running ⟨before, append span after⟩).state
     obtain ⟨v, hv, kept⟩ := member_continues facts running state before step (append rest after)
       get member ready
     obtain ⟨w, hw, lastStep⟩ := ih later (append before here) after hv (kept.member.trans member) live
@@ -346,14 +387,13 @@ theorem SameInstallation.continues (same : SameInstallation m n y)
 theorem Waiting.current {b : MemberSite P} {parent : Strand P} {ids : List StrandId}
     (wait : Waiting b m st parent ids) (same : SameInstallation m n st.id)
     (facts : MemberFacts c env J V den T last) (running : last.ended = none)
-    (states : ∀ v, PassesThrough c env last v → State c env last v)
     (before : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
     (after : Reaches c env n last) (get : m.strand? st.id = some st)
     (member : st.member = true) (now : n.strand? st.id = some t)
     (live : t.completed = false) :
     Waiting b n t parent ids ∧ t.reach = st.reach := by
   have active : Active n st.id := ⟨t, now, live⟩
-  obtain ⟨v, hv, kept⟩ := same.continues facts running states before path after get member active
+  obtain ⟨v, hv, kept⟩ := same.continues facts running before path after get member active
   cases Option.some.inj (hv.symm.trans now)
   exact ⟨wait.alongInstallation same (FrameStep.inv_reaches before (FrameStep.inv_start c))
     path active member kept, kept.inheritReach member⟩

@@ -653,13 +653,71 @@ structure Saved (m : Machine P) (a : GuardAttempt P) : Prop where
   dest : ∀ f ∈ a.frames, ∀ p ∈ f.dests, Local f.origin p
   children : ∀ f ∈ a.frames, ∀ y ∈ f.children, Child m f.origin y ∧ a.child y = false
 
+theorem Saved.retain (saved : Saved m a)
+    (kept : ∀ y, Present m y → a.child y = false → Present n y) : Saved n a := by
+  refine ⟨saved.head, saved.outside, saved.origin, saved.dest, ?_⟩
+  intro f hf y hy
+  obtain ⟨kid, outside⟩ := saved.children f hf y hy
+  exact ⟨⟨kept y kid.1 outside, kid.2⟩, outside⟩
+
+/-- A suspended caller still owns its saved origins, even when a
+different context returns and retires its private descendants. -/
+structure SavedBy (m : Machine P) (s : StrandId) (a : GuardAttempt P) : Prop where
+  saved : Saved m a
+  owns : ∀ f ∈ a.frames, Owner m s f.origin
+
+def Reservations (m : Machine P) : Prop :=
+  ∀ t : Strand P, m.strand? t.id = some t → ∀ a, t.attempt = some a → SavedBy m t.id a
+
+theorem SavedBy.move (h : SavedBy m s a) (g : Growth m n) : SavedBy n s a :=
+  ⟨h.saved.retain (fun y hy _ => g.present y hy), fun f hf => g.owner (h.owns f hf)⟩
+
+theorem Reservations.update (h : Reservations m) (upd : Update m n t [])
+    (clear : t.attempt = none) (g : Growth m n) : Reservations n := by
+  intro y get b active
+  rcases upd.classify get with rfl | ⟨old, _⟩ | bad
+  · cases clear.symm.trans active
+  · exact (h y old b active).move g
+  · cases bad
+
+theorem Reservations.retry (h : Reservations m) (issuer : Owner m s a.origin)
+    (hs : Present m s) (g : Growth m v) (upd : Update (a.retire v) n t [])
+    (id : t.id = s) (clear : t.attempt = none) (install : Growth (a.retire v) n)
+    (same : v.strands = m.strands) : Reservations n := by
+  intro y found b active
+  have previous : (a.retire v).strand? y.id = some y ∧ y.id ≠ t.id := by
+    rcases upd.classify found with rfl | old | bad
+    · cases clear.symm.trans active
+    · exact old
+    · cases bad
+  obtain ⟨get, ne⟩ := previous
+  have kept := (present_retire.mp (show Present (a.retire v) y.id from ⟨_, get⟩)).2
+  rw [StepWalk.strand_retire, kept] at get
+  have prior : m.strand? y.id = some y := by
+    unfold Machine.strand?
+    rw [← same]
+    exact get
+  have diff : y.id ≠ s := by rw [← id]; exact ne
+  refine SavedBy.move (m := a.retire v) ?_ install
+  have old := (h y prior b active).move g
+  have outside := fun (f : Frame P) (hf : f ∈ b.frames) {z : StrandId} => (old.owns f hf).outsideAttempt (x := z) (g.owner issuer)
+    (g.present s hs) (show Present v y.id from ⟨_, get⟩) diff kept
+  refine ⟨?_, fun f hf => (old.owns f hf).retire (outside f hf (self _) (by omega))⟩
+  refine ⟨old.saved.head, old.saved.outside, old.saved.origin, old.saved.dest, ?_⟩
+  intro f hf x hx
+  obtain ⟨kid, before⟩ := old.saved.children f hf x hx
+  obtain ⟨present, i, rfl⟩ := kid
+  exact ⟨⟨present_retire.mpr ⟨present, outside f hf (List.prefix_append _ [i]) (by simp)⟩,
+    i, rfl⟩, before⟩
+
 theorem Saved.fromStep (state : State c env last m) (get : m.strand? st.id = some st)
     (step : AttemptFrom m st t) (active : t.attempt = some a) :
-    st.attempt = some a ∨ Saved m a := by
+    st.attempt = some a ∨ SavedBy m st.id a := by
   rcases step a active with old | ⟨frames, _, base, _, g, gs, head, _, origin⟩
   · exact .inl old
   right
   have stack : Stack m st.id a.frames := frames ▸ (state.sound st get).stack
+  refine ⟨?_, fun f hf => (stack.frame f hf).owner⟩
   have outside : ∀ y, Reserved m y → a.child y = false := by
     intro y used
     cases hit : a.child y with
@@ -674,13 +732,6 @@ theorem Saved.fromStep (state : State c env last m) (get : m.strand? st.id = som
   intro f hf y hy
   have kid := (stack.frame f hf).children y hy
   exact ⟨kid, outside y (state.used kid.1)⟩
-
-theorem Saved.retain (saved : Saved m a)
-    (kept : ∀ y, Present m y → a.child y = false → Present n y) : Saved n a := by
-  refine ⟨saved.head, saved.outside, saved.origin, saved.dest, ?_⟩
-  intro f hf y hy
-  obtain ⟨kid, outside⟩ := saved.children f hf y hy
-  exact ⟨⟨kept y kid.1 outside, kid.2⟩, outside⟩
 
 theorem Saved.restore (saved : Saved m a) (growth : Growth m v)
     (stack : Stack v s fs) (acts : fs.map Frame.act = a.frames.map Frame.act)
@@ -747,7 +798,7 @@ theorem Sound.retryCaller {ws : List (ActId × List WindowExtent)}
 theorem Executing.installRetry {ws : List (ActId × List WindowExtent)}
     {states : Option (List (Option Held))} {turn : Option Nat}
     (r : Executing c env last m n u st f fs ctl)
-    (ctx : st.member = false) (issuer : Owner m st.id a.origin)
+    (prior : Reservations m) (ctx : st.member = false) (issuer : Owner m st.id a.origin)
     (saved : Saved m a) (matched : fs.map Frame.act = a.frames.map Frame.act)
     (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
     (strands : v.strands = m.strands) (keys : v.members = m.members)
@@ -755,7 +806,7 @@ theorem Executing.installRetry {ws : List (ActId × List WindowExtent)}
     (acts : v.store.acts = (m.store.dropActivation f.act).acts)
     (ready : a.canRetire v st.id = true)
     (eq : n = commit ((a.retire v).setStrand (retryCaller st a ws states turn)) eff) :
-    State c env last n := by
+    State c env last n ∧ Reservations n := by
   let t := retryCaller st a ws states turn
   have id : t.id = st.id := rfl
   have all := Retained.all strands keys counts
@@ -780,6 +831,7 @@ theorem Executing.installRetry {ws : List (ActId × List WindowExtent)}
   have resume : Sound (a.retire v) t :=
     r.turn.ok.retryCaller r.turn.live ctx saved growth ready restored owners
   have here := resume.move install fun _ _ _ live => by rw [eq]; exact live
+  refine ⟨?_, prior.retry issuer r.turn.present growth upd id rfl install strands⟩
   refine r.turn.afterReturn ctx cut upd id ctx (by subst n; rfl) (fun _ => by subst n; rfl)
     (by rw [eq]; exact roots) here ?_
   intro y get diff
@@ -815,7 +867,7 @@ structure GuardReturn (env : Env) (n u : Machine P) (st : Strand P) (f : Frame P
 caller's window entries or changing any other strand's stack. -/
 theorem Executing.publish {g : Frame P} {v : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
-    (ctx : st.member = false) (ws : List (ActId × List WindowExtent))
+    (prior : Reservations m) (ctx : st.member = false) (ws : List (ActId × List WindowExtent))
     (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
     (strands : v.strands = m.strands) (keys : v.members = m.members)
     (counts : ∀ x, v.counts x = m.counts x) (roots : Roots v.store)
@@ -824,7 +876,7 @@ theorem Executing.publish {g : Frame P} {v : Machine P}
     (eq : n = commit (v.setStrand { resumeWith st (g :: fs) with
       windows := ws
       attempt := none
-      readOnly := ro }) eff) : State c env last n := by
+      readOnly := ro }) eff) : State c env last n ∧ Reservations n := by
   let t := { resumeWith st (g :: fs) with windows := ws, attempt := none, readOnly := ro }
   have upd : Update m n t [] := by
     refine ⟨?_, r.turn.present, by simp⟩
@@ -846,6 +898,7 @@ theorem Executing.publish {g : Frame P} {v : Machine P}
   have here : Sound n t :=
     ⟨h.used, h.windowOwners, h.result, h.redirects, h.within, h.empty, h.stack,
       h.draining, h.finished, h.pending, h.host, h.atomic, h.joining⟩
+  refine ⟨?_, prior.update upd rfl growth⟩
   refine r.turn.afterReturn ctx (Retained.all (v := m) rfl rfl (fun _ => rfl)) upd rfl ctx
     (by rw [eq]; exact keys) same (by rw [eq]; exact roots) here ?_
   intro y get diff
@@ -858,11 +911,11 @@ to account for keys, counts, or waiting parents. -/
 theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (ActId × List WindowExtent)}
     {w : Machine P} {a : GuardAttempt P}
     (r : Executing c env last m n u st f (g :: fs) (.ret results))
-    (returned : GuardReturn env n u st f (g :: fs) results eff ws w a)
+    (prior : Reservations m) (returned : GuardReturn env n u st f (g :: fs) results eff ws w a)
     (q : Quiet Any st.origin [] (popped u st.id f.act) w)
     (owners : ∀ e ∈ ws, Owner m st.id e.1.1)
     (saved : Saved m a) :
-    State c env last n := by
+    State c env last n ∧ Reservations n := by
   have issuer : Owner m st.id a.origin := by
     obtain ⟨h, hs, frames, origin⟩ := saved.head
     have same := returned.origins
@@ -896,7 +949,7 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
   simp only [settleGuard] at run
   split at run
   · simp only [Yields] at run
-    refine r.publish returned.context ws owners ?_ ?_ ?_ ?_ ?_ a.header.readOnly run
+    refine r.publish prior returned.context ws owners ?_ ?_ ?_ ?_ ?_ a.header.readOnly run
     · rw [Machine.emit_strands]
       exact strands
     · change (v.emit st.id (a.header.effects a.target)).members = _
@@ -913,7 +966,7 @@ theorem Executing.guardState {g : Frame P} {results : List Owned} {ws : List (Ac
   · split at run
     · rename_i ready
       simp only [Yields] at run
-      exact r.installRetry returned.context issuer saved returned.acts owners
+      exact r.installRetry prior returned.context issuer saved returned.acts owners
         strands keys counts valid acts ready run
     · cases run
 

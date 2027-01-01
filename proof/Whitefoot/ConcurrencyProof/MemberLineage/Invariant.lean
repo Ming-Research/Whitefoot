@@ -218,6 +218,7 @@ theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
 /-- The conclusions needed from inversion of a single actual step. -/
 structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
     : Prop extends Progress m n where
+  growth : Growth m n
   state : State c env last n
   born : ∀ x k, Taken n x k → (x, k) ∉ m.members →
     ∃ b : MemberSite P, b.Occurs c env last ∧ b.start = n ∧ b.Starts x k
