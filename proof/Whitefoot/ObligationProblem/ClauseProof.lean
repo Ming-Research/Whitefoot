@@ -448,13 +448,25 @@ theorem conclTr_cases {C : Ctx} {guards : List Lit} (r : Rel) :
     (∃ q tys args neg vn, r = .isV (.row q tys args) neg vn ∧ conclTr E C false guards r =
       (rowIsV E { C with needs := true } q tys args neg vn).map fun x =>
         (Der.bandAll [x.lit, x.present], guards ++ x.seen)) ∨
+    (∃ q tys args, r = .bare (.row q tys args) ∧ conclTr E C false guards r =
+      (floatQueryFact E { C with needs := true } q tys args).map fun x =>
+        (Der.bandAll [x.lit, x.present], guards ++ x.seen)) ∨
     conclTr E C false guards r = readConcl E C false guards r := by
   cases r with
+  | bare t =>
+    cases t with
+    | row q tys args =>
+      right
+      unfold conclTr
+      split
+      · exact .inl ⟨q, tys, args, rfl, rfl⟩
+      · exact .inr rfl
+    | _ => exact .inr (.inr rfl)
   | isV t neg vn =>
     cases t with
     | row q tys args => exact .inl ⟨q, tys, args, neg, vn, rfl, rfl⟩
-    | _ => exact .inr rfl
-  | _ => exact .inr rfl
+    | _ => exact .inr (.inr rfl)
+  | _ => exact .inr (.inr rfl)
 
 /-- A range fact's schema holds where the fact does. -/
 theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I) {fact : Fact}
@@ -524,6 +536,18 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
           have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hcs l (List.mem_append_left _ hl)
           exact rowConcl_hold B.laws R hx (fun l hl => hcs l (List.mem_append_right _ hl)) fun hrd =>
             hconc _ hr (fun t ht => (List.mem_append.1 ht).elim (guards_valued hgv t) (hrd t)) hgv
+        rcases hc with ⟨q, tys, args, rfl, hc⟩ | hc
+        · rw [hc] at hc1
+          obtain ⟨x, hx, rfl⟩ := map_ok hc1
+          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hcs l (List.mem_append_left _ hl)
+          obtain ⟨⟨vs, hvs⟩, give⟩ := floatQueryFact_den B.laws R hx fun l hl => hcs l (List.mem_append_right _ hl)
+          have valid := give (hconc _ hr (fun t ht => (List.mem_append.1 ht).elim (guards_valued hgv t)
+            (RelSubst.readsDef_vals _ args vs hvs t)) hgv)
+          refine holds_and.2 fun l hl => ?_
+          rcases List.mem_cons.1 hl with rfl | hl
+          · exact valid.1
+          · rw [List.mem_singleton.1 hl]
+            exact valid.2
         rw [hc] at hc1
         unfold readConcl at hc1
         obtain ⟨x, hx, hc1⟩ := bind_ok hc1

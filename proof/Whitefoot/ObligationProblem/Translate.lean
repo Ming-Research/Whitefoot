@@ -183,8 +183,6 @@ structure Env (σ : StateSetting) where
   doms : List (DomKey σ) := []
   /-- Measures read by the premises of this obligation. -/
   premiseMeasures : List (Term × String) := []
-  /-- How deep the rows of the relations of this problem lie in one another. -/
-  rowDepth : Nat := 0
 
 /-- The first number of a range clause's own atoms, above every atom a list
 numbers. -/
@@ -992,6 +990,19 @@ structure RowTruth where
   seen : List Lit
   present : Lit
 
+/-- A known query supplies both its truth and its production condition
+when its operands are available, including after binder substitution. -/
+def floatQueryFact (E : Env σ) (C : Ctx) (q : String) (tys : List String) (args : Terms) : Tr σ RowTruth :=
+  match tys.mapM σ.named, typesOf σ.toRelSetting (E.typeName C) args with
+  | some ts, some ats => do
+    let y ← rowOperands E C args
+    if σ.rowQuery q = true ∧ ats.any (fun t => (σ.floatOf t).isSome) = true ∧ y.2.1 = ats.map σ.floatOf then do
+      let k ← domLit E ⟨q, ts, ats, false⟩ y.1
+      let m ← domLit E ⟨q, ts, ats, true⟩ y.1
+      return ⟨k, y.2.2, m⟩
+    else .error .none
+  | _, _ => .error .none
+
 def rowIsV (E : Env σ) (C : Ctx) (q : String) (tys : List String) (args : Terms) (neg : Bool) (vn : String) :
     Tr σ RowTruth := do
   let x ← rowOperands E C args
@@ -1339,6 +1350,8 @@ def wholeTr (E : Env σ) (C : Ctx) (r : Rel) : Tr σ (List Lit) := do
     match r with
     | .cmp .eq a b | .paired a b => equalTr E C a b
     | .isV (.row q tys args) neg vn => rowTrue E C q tys args neg vn
+    | .bare (.row q tys args) =>
+      (floatQueryFact E C q tys args).map fun x => [under x.seen x.lit, under x.seen x.present]
     | _ => .error .none
 
 /-- What holds where a relation is true: of a conjunction what each part that
@@ -1400,6 +1413,10 @@ def conclTr (E : Env σ) (C : Ctx) (goal : Bool) (guards : List Lit) (r : Rel) :
   match goal, r with
   | false, .isV (.row q tys args) neg vn =>
     (rowIsV E { C with needs := true } q tys args neg vn).map fun x => (Der.bandAll [x.lit, x.present], guards ++ x.seen)
+  | false, .bare (.row q tys args) =>
+    if (typesOf σ.toRelSetting (E.typeName C) args).any (fun ats => ats.any (fun t => (σ.floatOf t).isSome)) then
+      (floatQueryFact E { C with needs := true } q tys args).map fun x => (Der.bandAll [x.lit, x.present], guards ++ x.seen)
+    else readConcl E C false guards r
   | _, _ => readConcl E C goal guards r
 
 def needOf (r : RelRes) : Tr σ (List Lit) :=
@@ -2912,20 +2929,15 @@ def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
     let r ← relTr E { cond := c } (E.states n)
     return (ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))
 
-/-- A value the state computed by a row as a term over that row's operands, each
-of those that a row computed in turn the same way, and a literal as itself. -/
-def Env.operandTerm (E : Env σ) : Nat → String → Term
-  | 0, x => E.st.termOf x
-  | n + 1, x =>
-    let t := match E.st.node? (E.st.canon x) with
-      | some ⟨_, .val (.lit (.float w b)), _⟩ => .flt w b
-      | some ⟨_, .val (.row r args), _⟩ =>
-        match σ.rowKey r with
-        | some (q, tys) => .row q tys (args.foldr (fun a acc => .cons (E.operandTerm n a) acc) .nil)
-        | none => E.st.termOf x
-      | _ => E.st.termOf x
-    if (typeOf σ.toRelSetting (E.typeName { needs := true }) t).any fun ty => (E.st.tyOf (E.st.canon x)).any (σ.sameTy ty)
-    then t else E.st.termOf x
+/-- Each reached row links its result to its immediate operands. Refer to
+an earlier result by its state name so a shared computation stays shared.
+A literal carries its value even when it has no source binding. -/
+def Env.operandTerm (E : Env σ) (x : String) : Term :=
+  let t := match E.st.node? (E.st.canon x) with
+    | some ⟨_, .val (.lit (.float w b)), _⟩ => Term.flt w b
+    | _ => E.st.termOf x
+  if (typeOf σ.toRelSetting (E.typeName { needs := true }) t).any fun ty => (E.st.tyOf (E.st.canon x)).any (σ.sameTy ty)
+  then t else E.st.termOf x
 
 /-- Whether the problem reads a result of a row. -/
 def Env.readsRow (E : Env σ) (q : String) : Bool :=
@@ -2996,7 +3008,7 @@ def rowTr (E : Env σ) (n : SNode σ) : Tr σ (List Lit) :=
     | some (q, tys) =>
       if E.readsRow q || E.repeats n.name r args then do
         let C : Ctx := { needs := true }
-        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (E.operandTerm E.rowDepth a) acc) .nil
+        let ts := (E.rowArgs n.name r args).foldr (fun a acc => Terms.cons (E.operandTerm a) acc) .nil
         let x ← rowOperands E C ts
         let a ← rowResult E C q tys ts x
         let typed := E.typed.contains n.name
@@ -3606,34 +3618,10 @@ once. -/
 def Env.sound (E : Env σ) : Bool :=
   noRepeat E.labels && keysOrdered E.keys && decide (E.keys.length ≤ localBase)
 
-mutual
-/-- How deep a term's rows lie in one another. -/
-def rowsDeep : Term → Nat
-  | .row _ _ args => rowsDeepEach args + 1
-  | .field t _ | .payload t _ _ | .measure t _ | .entry t | .deref t => rowsDeep t
-  | .index t i | .add t i | .sub t i | .mul t i => max (rowsDeep t) (rowsDeep i)
-  | .lit .. | .flt .. | .name _ => 0
-
-def rowsDeepEach : Terms → Nat
-  | .nil => 0
-  | .cons t r => max (rowsDeep t) (rowsDeepEach r)
-end
-
-def relRowsDeep : Rel → Nat
-  | .truth1 _ a => relRowsDeep a
-  | .truth2 _ a b => max (relRowsDeep a) (relRowsDeep b)
-  | .cmp _ a b | .paired a b | .defined _ a b => max (rowsDeep a) (rowsDeep b)
-  | .isV t _ _ | .bare t | .unchanged t => rowsDeep t
-
-def statedRowsDeep : Stated → Nat
-  | .rel r => relRowsDeep r
-  | .range c => (c.guards ++ c.concl).foldl (fun n r => max n (relRowsDeep r)) 0
-
 def envOf (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Env σ :=
   let ps := (facts.drop st.facts.length).map (·.stated) ++ held
-  let rowDepth := ((goal :: facts.map (·.stated)) ++ held).foldl (fun n s => max n (statedRowsDeep s)) 0
-  let E : Env σ := { st, typed, made, premiseMeasures := neededMeasures (ps.flatMap premiseReads), rowDepth }
+  let E : Env σ := { st, typed, made, premiseMeasures := neededMeasures (ps.flatMap premiseReads) }
   ((E.fill facts held shown goal).fill facts held shown goal).fill facts held shown goal
 
 def _root_.Kernel.Stated.isRel : Stated → Bool

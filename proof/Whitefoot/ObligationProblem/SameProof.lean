@@ -399,6 +399,12 @@ theorem wholeTr_hold (laws : StateLaws σ) (R : RelReading E C f I) (hneeds : C.
       · exact holds_under.2 fun hh => (((rowIsV_den laws R hx hh).1 true ht).1).2 rfl
       · rw [List.mem_singleton.1 hl]
         exact holds_under.2 fun hh => ((rowIsV_den laws R hx hh).1 true ht).2
+    · obtain ⟨x, hx, rfl⟩ := map_ok h
+      intro l hl
+      rcases List.mem_cons.1 hl with rfl | hl
+      · exact holds_under.2 fun hh => ((floatQueryFact_den laws R hx hh).2 ht).1
+      · rw [List.mem_singleton.1 hl]
+        exact holds_under.2 fun hh => ((floatQueryFact_den laws R hx hh).2 ht).2
     · cases h
 
 /-- What a relation's translation says of it where it is true holds. -/

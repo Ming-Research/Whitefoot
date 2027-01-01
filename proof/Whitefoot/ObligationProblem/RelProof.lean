@@ -783,6 +783,38 @@ theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {
     · cases h
   · next noFloat => exact integerDomain_den laws R noFloat h ht he hs
 
+theorem floatQueryFact_den (laws : StateLaws σ) (R : RelReading E C f I)
+    {q : String} {tys : List String} {args : Terms} {x : RowTruth}
+    (h : floatQueryFact E C q tys args = .ok x) (seen : ∀ l ∈ x.seen, l.holds I) :
+    (∃ vs, evalVals σ.toRelSetting f args = some vs) ∧
+      (evalRel σ.toRelSetting f (.bare (.row q tys args)) = some true → x.lit.holds I ∧ x.present.holds I) := by
+  unfold floatQueryFact at h
+  split at h
+  · next ts ats hts ht =>
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    split at h
+    · next ok =>
+      obtain ⟨k, hk, h⟩ := bind_ok h
+      obtain ⟨m, hm, h⟩ := bind_ok h
+      cases pure_ok h
+      have hv := rowOperands_den laws R args y hy seen
+      refine ⟨⟨_, hv⟩, fun yes => ?_⟩
+      have h4 := vals_ty R.agree args ats _ ht hv
+      rw [ok.2.2] at hv
+      have truth : DomKey.at ⟨q, ts, ats, false⟩ (y.1.map (Affine.eval I.val)) = some true := by
+        simp only [evalRel, hts, ok.1, ↓reduceIte, evalQuery, h4, hv] at yes
+        simp only [DomKey.at, ok.2.1, ↓reduceIte]
+        exact yes
+      refine ⟨(domLit_den R hk).2 ?_, (domLit_den R hm).2 ?_⟩
+      · change (DomKey.at ⟨q, ts, ats, false⟩ _ == some true) = true
+        rw [truth]
+        rfl
+      · change (DomKey.at ⟨q, ts, ats, false⟩ _).isSome = true
+        rw [truth]
+        rfl
+    · cases h
+  · cases h
+
 /-- Where its operands have values, a variant atom over a row's result has the
 truth value of its literal, and it has one exactly where the row gives a value of
 its type. -/

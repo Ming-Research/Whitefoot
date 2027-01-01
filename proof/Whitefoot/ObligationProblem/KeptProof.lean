@@ -246,7 +246,7 @@ theorem effect_lead {idx : String → Option Int} (hi : ∀ x z, idx x = some z 
             | none => cases ok
             | some a =>
               simp only [Option.bind_some] at ok
-              simp [stepPart, ObservationStep.part, hv, hf, ok]
+              simp only [stepPart, Option.bind_some, ObservationStep.part, hv, hf, ok, ↓reduceIte]
           · cases hp
     | index x =>
       rw [effectStep] at hp

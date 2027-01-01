@@ -3033,7 +3033,7 @@ theorem Base.effect_leaf (B : Base E v entry now hist) {n : SNode σ} (hn : n �
     Bool.noConfusion (hq.symm.trans (touches_exact B.labels S p q ty hp touches))⟩
   rcases Bool.or_eq_true_iff.1 stable with st | inList
   · exact steady_hit B.laws S _ o w ty el _ [] st lead
-  apply aligned_hit B.laws S (some u) o w ty el _ [] _ lead
+  refine aligned_hit B.laws S (some u) o w ty el _ [] ?_ lead
   by_cases hall : S.all isField = true
   · exact aligned_fields hall _ _ _
   · exact (B.leads_sound hc (named_ty B.laws ht) hu hall old (by simpa [S] using inList)).2 o ho
