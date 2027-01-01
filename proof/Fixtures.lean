@@ -820,5 +820,4 @@ import Fixtures.Review2400Trace
 import Fixtures.CarriedReads
 import Fixtures.LaunchedWrites
 import Fixtures.PagedWrites
-import Fixtures.TmpPaged
 import Fixtures.DeclarationFormsTesting

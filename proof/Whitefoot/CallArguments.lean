@@ -172,7 +172,7 @@ theorem argumentsRead {value : String → Tree → Option (List (Act σ) × Stri
     obtain ⟨a, ty, as, v, ha, hty, hv, here⟩ := part i p at_
     have isRef : (σ.referent ty).isSome = true := (modes p mem ty hty).trans mode
     have arg := operands i _ a as v ha hv p at_
-    rw [if_neg (bne_iff_ne.mp mode)] at arg
+    rw [ite_eq_right (bne_iff_ne.mp mode)] at arg
     refine ⟨i, v, first_named distinct at_, ?_, arg⟩
     refine lookup_to (key := (·.1)) ?_ distinct' _ (List.mem_of_getElem? here) ?_
     · rintro ⟨n, as', v', ref⟩ q h
@@ -187,7 +187,7 @@ theorem argumentsRead {value : String → Tree → Option (List (Act σ) × Stri
     have owned : p.mode = .owned := beq_iff_eq.mp mode
     have isRef : (σ.referent ty).isSome = false := (modes p mem ty hty).trans (by rw [owned]; rfl)
     have arg := operands i _ a as v ha hv p at_
-    rw [if_pos owned] at arg
+    rw [ite_eq_left owned] at arg
     obtain ⟨move, src, offsets, w, arg, same⟩ := arg
     refine ⟨i, move, src, offsets, w, v, first_named distinct at_, arg, ?_, same⟩
     refine lookup_to (key := (·.1)) ?_ distinct' _ (List.mem_of_getElem? here) ?_
