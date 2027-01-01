@@ -91,12 +91,12 @@ theorem tick_other {steps : StrandId → Nat → Nat} {s t : StrandId} {i j : Na
   unfold tick
   exact ite_eq_right other
 
-variable {p : P → Q} {hd : StrandId → Atomic → Atomic} {steps : StrandId → Nat → Nat} {st : Strand P}
+variable {p : P → Q} {tests : StrandId → List Held → Test} {steps : StrandId → Nat → Nat} {st : Strand P}
 
 /-- No strand of the machine is read otherwise once the count is ticked. -/
-theorem Reading.ticked (h : Reading g (namedStrand g p hd k steps) m n) (once : (m.strands.map (·.id)).Nodup)
+theorem Reading.ticked (h : Reading g (namedStrand g p tests k steps) m n) (once : (m.strands.map (·.id)).Nodup)
     {s : StrandId} (found : m.strand? s = some st) :
-    Reading g (namedStrand g p hd k (tick steps s st.steps)) m n := by
+    Reading g (namedStrand g p tests k (tick steps s st.steps)) m n := by
   refine h.reread fun x mem => ?_
   have same : tick steps s st.steps x.id x.steps = steps x.id x.steps := by
     refine tick_other fun both => ?_
@@ -105,13 +105,13 @@ theorem Reading.ticked (h : Reading g (namedStrand g p hd k steps) m n) (once : 
     have eq : st = x := Option.some.inj (found.symm.trans hit)
     rw [eq] at both
     exact absurd both.2 (Nat.ne_of_lt (Nat.lt_succ_self x.steps))
-  exact congrArg (fun c => ({ namedStrand g p hd k steps x with steps := c } : Strand Q)) same.symm
+  exact congrArg (fun c => ({ namedStrand g p tests k steps x with steps := c } : Strand Q)) same.symm
 
 theorem namedStrand_tick (s : StrandId) (at_ : st.id = s) :
-    namedStrand g p hd k (tick steps s st.steps) { st with steps := st.steps + 1 } =
-      { namedStrand g p hd k steps st with steps := (namedStrand g p hd k steps st).steps + 1 } := by
+    namedStrand g p tests k (tick steps s st.steps) { st with steps := st.steps + 1 } =
+      { namedStrand g p tests k steps st with steps := (namedStrand g p tests k steps st).steps + 1 } := by
   subst at_
-  exact congrArg (fun c => ({ namedStrand g p hd k steps st with steps := c } : Strand Q))
+  exact congrArg (fun c => ({ namedStrand g p tests k steps st with steps := c } : Strand Q))
     (tick_next steps st.id st.steps)
 
 /-! ## The controls of a row -/
@@ -119,24 +119,25 @@ theorem namedStrand_tick (s : StrandId) (at_ : st.id = s) :
 /-- What the control of the second row and the stack after it must be, for the
 control of the first: the same statement, its places in the other names, and
 frames that the reading `k` of the stack gives. -/
-inductive Onward (g : Root → Root) (p : P → Q) (k : List (Frame P) → List (Frame Q)) (hd : Atomic → Atomic)
-    (env env' : Env) (counts : StrandId → Counts) (a : Frame P) (as : List (Frame P)) (b : Frame Q) (bs : List (Frame Q)) :
+inductive Onward (g : Root → Root) (p : P → Q) (k : List (Frame P) → List (Frame Q)) (test : List Held → Test)
+    (env env' : Env) (counts : StrandId → Counts) (a : Frame P) (as : List (Frame P)) (b : Frame Q)
+    (bs : List (Frame Q)) :
     Control P → Control Q → Prop
   | goto {next : P} {next' : Q} (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.goto next) (.goto next')
+      Onward g p k test env env' counts a as b bs (.goto next) (.goto next')
   | call {entry resume : P} {entry' resume' : Q} {args : List (String × Held)} {dests : List Place}
       (fix : Fixed g (a.origin, (counts a.origin).acts))
       (stack : k ({ point := entry, act := (a.origin, (counts a.origin).acts), dests, origin := a.origin } ::
           { a with point := resume } :: as) =
         { point := entry', act := (a.origin, (counts a.origin).acts), dests := dests.map (Place.renamed g),
           origin := a.origin } :: { b with point := resume' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.call entry args dests resume)
+      Onward g p k test env env' counts a as b bs (.call entry args dests resume)
         (.call entry' (args.map fun x => (x.1, x.2.renamed g)) (dests.map (Place.renamed g)) resume')
   | ret {results : List Owned} {c : Frame P} {cs : List (Frame P)} {d : Frame Q} {ds : List (Frame Q)}
       (above : as = c :: cs) (above' : bs = d :: ds) (act : b.act = a.act) (fix : Fixed g a.act)
       (children : b.children.isEmpty = a.children.isEmpty) (dests : b.dests = a.dests.map (Place.renamed g))
       (stack : k (c :: cs) = d :: ds) :
-      Onward g p k hd env env' counts a as b bs (.ret results) (.ret results)
+      Onward g p k test env env' counts a as b bs (.ret results) (.ret results)
   | tail {entry : P} {entry' : Q} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
       (act : b.act = a.act) (children : b.children.isEmpty = a.children.isEmpty)
       (fix : Fixed g (a.origin, (counts a.origin).acts))
@@ -145,50 +146,51 @@ inductive Onward (g : Root → Root) (p : P → Q) (k : List (Frame P) → List 
             as) =
         { point := entry', act := (a.origin, (counts a.origin).acts), dests := b.dests, origin := a.origin } ::
           bs) :
-      Onward g p k hd env env' counts a as b bs (.tail entry args rel)
+      Onward g p k test env env' counts a as b bs (.tail entry args rel)
         (.tail entry' (args.map fun x => (x.1, x.2.renamed g)) (rel.map fun x => (x.1.renamed g, x.2)))
   | scopeExit {ends : List String} {rel : List (Place × (Owned → List ObjId))} {next : P} {next' : Q}
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.scopeExit ends rel next)
+      Onward g p k test env env' counts a as b bs (.scopeExit ends rel next)
         (.scopeExit ends (rel.map fun x => (x.1.renamed g, x.2)) next')
   | create {kind : ObjKind} {walk : Owned → List ObjId} {v : Owned} {dest : Place} {next : P} {next' : Q}
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.create kind walk v dest next) (.create kind walk v (dest.renamed g) next')
+      Onward g p k test env env' counts a as b bs (.create kind walk v dest next)
+        (.create kind walk v (dest.renamed g) next')
   | share {o : ObjId} {dest : Place} {next : P} {next' : Q}
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.share o dest next) (.share o (dest.renamed g) next')
+      Onward g p k test env env' counts a as b bs (.share o dest next) (.share o (dest.renamed g) next')
   | close {handle dest : Place} {next : P} {next' : Q}
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.close handle dest next)
+      Onward g p k test env env' counts a as b bs (.close handle dest next)
         (.close (handle.renamed g) (dest.renamed g) next')
-  | atomicBegin {o : ObjId} {header header' : Atomic} {next : P} {next' : Q} (held : header'.held o = header.held o)
-      (kept : hd header = header') (point : p next = next') :
-      Onward g p k hd env env' counts a as b bs (.atomicBegin o header next) (.atomicBegin o header' next')
+  | atomicBegin {o : ObjId} {header : Atomic} {next : P} :
+      Onward g p k test env env' counts a as b bs (.atomicBegin o header next)
+        (.atomicBegin o (namedHeader g test header) (p next))
   | atomicEnd {next : P} {next' : Q}
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.atomicEnd next) (.atomicEnd next')
+      Onward g p k test env env' counts a as b bs (.atomicEnd next) (.atomicEnd next')
   | host {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : P} {next' : Q}
-      (outcome : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
+      (produced : ∀ o c, env'.inputs.hostOutcome o c = (env.inputs.hostOutcome o c).renamed g)
       (written : ∀ o c, env'.inputs.hostWrites o c = (env.inputs.hostWrites o c).map (Held.renamed g))
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.host fn args false dest writes next)
+      Onward g p k test env env' counts a as b bs (.host fn args false dest writes next)
         (.host fn args false (dest.renamed g) (writes.map (Place.renamed g)) next')
   | input {dest : Place} {next : P} {next' : Q}
-      (given : ∀ o c, env'.inputs.inputValue o c = (env.inputs.inputValue o c).renamed g)
+      (gives : ∀ o c, env'.inputs.inputValue o c = (env.inputs.inputValue o c).renamed g)
       (stack : k ({ a with point := next } :: as) = { b with point := next' } :: bs) :
-      Onward g p k hd env env' counts a as b bs (.input dest next) (.input (dest.renamed g) next')
+      Onward g p k test env env' counts a as b bs (.input dest next) (.input (dest.renamed g) next')
 
 /-- The control and its counterpart lead to machines that read alike. -/
 theorem Onward.takes {env env' : Env} {a : Frame P} {as : List (Frame P)} {b : Frame Q} {bs : List (Frame Q)}
     {ctl : Control P} {ctl' : Control Q} {xs xs' : List Access} {es es' : List Effect}
-    (h : Reading g (namedStrand g p hd k steps) m n) (R : Names g) (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
+    (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g) (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
     (straight : st.redirect = []) (origin : b.origin = a.origin)
-    (on : Onward g p k (hd st.id) env env' m.counts a as b bs ctl ctl')
+    (on : Onward g p k (tests st.id) env env' m.counts a as b bs ctl ctl')
     (ok : applyControl env m st a as ctl xs es = .next m' es') :
-    ∃ n', applyControl env' n (namedStrand g p hd k steps st) b bs ctl' xs' es = .next n' es' ∧
-      Reading g (namedStrand g p hd k steps) m' n' := by
-  have F := namedStrand_map (g := g) p hd steps empty
-  have M := namedStrand_modes (g := g) (k := k) p hd steps
+    ∃ n', applyControl env' n (namedStrand g p tests k steps st) b bs ctl' xs' es = .next n' es' ∧
+      Reading g (namedStrand g p tests k steps) m' n' := by
+  have F := namedStrand_map (g := g) p tests steps empty
+  have M := namedStrand_modes (g := g) (k := k) p tests steps
   cases on with
   | goto stack => exact h.goto F stack ok
   | call fix stack => exact h.call R F origin fix stack ok
@@ -200,12 +202,10 @@ theorem Onward.takes {env env' : Env} {a : Frame P} {as : List (Frame P)} {b : F
   | create stack => exact h.creates R F straight origin stack ok
   | share stack => exact h.shares R F straight stack ok
   | close stack => exact h.closes R F straight stack ok
-  | atomicBegin held kept point =>
-    subst kept point
-    exact h.atomicBegin F M held rfl ok
+  | atomicBegin => exact h.atomicBegin F M rfl rfl ok
   | atomicEnd stack => exact h.atomicEnd F M stack ok
   | host outcome written stack => exact h.hosts R F straight origin outcome written stack ok
-  | input given stack => exact h.inputs R F straight origin given stack ok
+  | input gives stack => exact h.inputs R F straight origin gives stack ok
 
 /-! ## A step -/
 
@@ -214,7 +214,7 @@ section Steps
 variable {C D : Type} [Code C P] [Code D Q] {c : C} {d : D} {env env' : Env} {s : StrandId}
 
 /-- Two strand steps that read alike are the same step under the inputs. -/
-private theorem Reading.allowed (h : Reading g f m n) (ids : ∀ st, (f st).id = st.id)
+theorem Reading.allowed (h : Reading g f m n) (ids : ∀ st, (f st).id = st.id)
     (origins : ∀ st, (f st).origin = st.origin) (orders : SameOrders env env')
     (taken : stepBy c env m s = some m') {m₁ : Machine P} {es : List Effect}
     (ran : stepStrand c env m s = .next m₁ es)
@@ -232,14 +232,14 @@ private theorem Reading.allowed (h : Reading g f m n) (ids : ∀ st, (f st).id =
   exact ⟨_, ite_eq_left turn, next.commits es⟩
 
 /-- A step a strand owes is the same step under the other names. -/
-theorem Reading.stepOwed (h : Reading g (namedStrand g p hd k steps) m n) (R : Names g)
+theorem Reading.stepOwed (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g)
     (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
-    (origins : ∀ st, (namedStrand g p hd k steps st).origin = st.origin) (orders : SameOrders env env')
+    (origins : ∀ st, (namedStrand g p tests k steps st).origin = st.origin) (orders : SameOrders env env')
     (once : (m.strands.map (·.id)).Nodup) (taken : stepBy c env m s = some m') (ready : n.exhausted env' = false)
     (found : m.strand? s = some st) {q : Pending} {rest : List Pending} (owed : st.pending = q :: rest)
     (fixed : ∀ act, q = .drop act → Fixed g act) :
     ∃ n', stepBy d env' n s = some n' ∧
-      Reading g (namedStrand g p hd k (tick steps s st.steps)) m' n' := by
+      Reading g (namedStrand g p tests k (tick steps s st.steps)) m' n' := by
   have id_ : st.id = s := by simpa using List.find?_some found
   cases ran : stepStrand c env m s with
   | next m₁ es =>
@@ -247,10 +247,10 @@ theorem Reading.stepOwed (h : Reading g (namedStrand g p hd k steps) m n) (R : N
     obtain rfl : st = st' := Option.some.inj (found.symm.trans hit)
     refine h.allowed (fun _ => rfl) origins orders taken ran ?_
     rw [stepStrand_pending live found active going owed] at ran
-    have found' := (h.strand (fun _ => rfl) s).trans (congrArg (Option.map (namedStrand g p hd k steps)) found)
+    have found' := (h.strand (fun _ => rfl) s).trans (congrArg (Option.map (namedStrand g p tests k steps)) found)
     rw [stepStrand_pending (p := q.renamed g) (rest := rest.map (Pending.renamed g)) (h.ended.trans live) found'
       active ready (congrArg (List.map (Pending.renamed g)) owed)]
-    obtain ⟨n₁, same, next⟩ := (h.ticked once found).owed R (namedStrand_map p hd (tick steps s st.steps) empty)
+    obtain ⟨n₁, same, next⟩ := (h.ticked once found).owed R (namedStrand_map p tests (tick steps s st.steps) empty)
       fixed ran
     refine ⟨n₁, ?_, next⟩
     rw [← same]
@@ -263,9 +263,9 @@ theorem Reading.stepOwed (h : Reading g (namedStrand g p hd k steps) m n) (R : N
 
 /-- A row's step is the same step under the other names, where the row at the
 frame above the other stack gives the results the names make of the first. -/
-theorem Reading.stepRow (h : Reading g (namedStrand g p hd k steps) m n) (R : Names g)
+theorem Reading.stepRow (h : Reading g (namedStrand g p tests k steps) m n) (R : Names g)
     (empty : ∀ fs, (k fs).isEmpty = fs.isEmpty)
-    (origins : ∀ st, (namedStrand g p hd k steps st).origin = st.origin) (orders : SameOrders env env')
+    (origins : ∀ st, (namedStrand g p tests k steps st).origin = st.origin) (orders : SameOrders env env')
     (once : (m.strands.map (·.id)).Nodup) (taken : stepBy c env m s = some m') (ready : n.exhausted env' = false)
     (found : m.strand? s = some st) (owes : st.pending = []) (runs : st.mode = .run) (straight : st.redirect = [])
     {a : Frame P} {as : List (Frame P)} {b : Frame Q} {bs : List (Frame Q)} (frames : st.frames = a :: as)
@@ -275,28 +275,29 @@ theorem Reading.stepRow (h : Reading g (namedStrand g p hd k steps) m n) (R : Na
     (row' : execRow st.reach (Code.rowAt d b.point b.act) n.store [] =
       .ok (t.renamed g) (evs.map (RowEvent.renamed g)) ctl')
     (plain : ctl.endsWindow = false ∨ RowUnapplied c m st a as)
-    (plain' : ctl'.endsWindow = false ∨ RowUnapplied d n (namedStrand g p hd k steps st) b bs)
-    (on : Onward g p k (hd s) env env' m.counts a as b bs ctl ctl') :
+    (plain' : ctl'.endsWindow = false ∨ RowUnapplied d n (namedStrand g p tests k steps st) b bs)
+    (on : Onward g p k (tests s) env env' m.counts a as b bs ctl ctl') :
     ∃ n', stepBy d env' n s = some n' ∧
-      Reading g (namedStrand g p hd k (tick steps s st.steps)) m' n' := by
+      Reading g (namedStrand g p tests k (tick steps s st.steps)) m' n' := by
   have id_ : st.id = s := by simpa using List.find?_some found
   cases ran : stepStrand c env m s with
   | next m₁ es =>
     obtain ⟨live, ⟨st', hit, active⟩, going⟩ := stepStrand_next_shape ran
     obtain rfl : st = st' := Option.some.inj (found.symm.trans hit)
     refine h.allowed (fun _ => rfl) origins orders taken ran ?_
-    have found' := (h.strand (fun _ => rfl) s).trans (congrArg (Option.map (namedStrand g p hd k steps)) found)
+    have found' := (h.strand (fun _ => rfl) s).trans (congrArg (Option.map (namedStrand g p tests k steps)) found)
     rw [stepStrand_row live found active going owes runs,
       InOrder.row_control (st := { st with steps := st.steps + 1 }) frames plain row] at ran
     rw [stepStrand_row (h.ended.trans live) found' active ready (congrArg (List.map (Pending.renamed g)) owes)
-        (congrArg (namedMode g p (hd st.id)) runs),
-      InOrder.row_control (st := { namedStrand g p hd k steps st with
-        steps := (namedStrand g p hd k steps st).steps + 1 }) ((congrArg k frames).trans stack) plain' row',
+        (congrArg (namedMode g p (tests st.id)) runs),
+      InOrder.row_control (st := { namedStrand g p tests k steps st with
+        steps := (namedStrand g p tests k steps st).steps + 1 }) ((congrArg k frames).trans stack) plain' row',
       accesses_renamed, effects_renamed R]
     have after := (h.ticked once found).afterRow R (RowFormedStep.row_acts row) st.id st.id evs
     have counts : (m.afterRow st.id t evs).counts = m.counts := funext (Machine.afterRow_counts m st.id t evs)
     rw [← counts, ← id_] at on
-    obtain ⟨n₁, same, next⟩ := Onward.takes (st := { st with steps := st.steps + 1 }) after R empty straight origin on ran
+    obtain ⟨n₁, same, next⟩ := Onward.takes (st := { st with steps := st.steps + 1 }) after R empty straight
+      origin on ran
     refine ⟨n₁, ?_, next⟩
     rw [← same]
     exact congrArg (fun y : Strand Q => applyControl env' (n.afterRow st.id (t.renamed g)

@@ -6,6 +6,7 @@ public import Whitefoot.OwnProofs.MemberConclusions
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.OwnProofs.MemberRows
+public import Whitefoot.OwnProofs.NamedTurns
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.SafetyProof.Assembly
 public import Whitefoot.SafetyProof.HeaderFrames
@@ -17,6 +18,8 @@ public import Whitefoot.SafetyProof.SequentialArrivals
 @[expose] public section
 
 namespace Kernel.MemberEntry
+
+open NamedSteps (namedStrand namedMode)
 
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
@@ -443,14 +446,14 @@ theorem headerStoresOnEdge (d : RowPart C P T) {out : Store} {es : List RowEvent
 /-- A comparison machine can have its own trace and step numbers.
 Only its stack's children affect which results remain to be joined. -/
 theorem boundaryReads {Q : Type} {m : Machine SourcePt} {b : Machine Q}
-    (point : SourcePt → Q) (frames : List (Frame SourcePt) → List (Frame Q))
-    (steps : StrandId → Nat → Nat)
+    (point : SourcePt → Q) (tests : StrandId → List Held → Test)
+    (frames : List (Frame SourcePt) → List (Frame Q)) (steps : StrandId → Nat → Nat)
     (children : ∀ i fs, ((frames fs).any fun g => g.children.contains i) =
       fs.any fun f => f.children.contains i)
     (view : b.store = m.asSource.store) (objects : b.objects = m.objects)
     (ended : b.ended = m.ended) (host : b.endedByHost = m.endedByHost)
-    (stacks : b.strands = m.strands.map (InOrder.strand point frames steps)) :
-    SequentialArrivals.Reads (InOrder.strand point frames steps) m b := by
+    (stacks : b.strands = m.strands.map (namedStrand (viewNames m.running) point tests frames steps)) :
+    SequentialArrivals.Reads (namedStrand (viewNames m.running) point tests frames steps) m b := by
   refine ⟨?_, objects, ended, host, stacks, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
   · intro o
     rw [view]
@@ -463,14 +466,16 @@ theorem boundaryReads {Q : Type} {m : Machine SourcePt} {b : Machine Q}
       cases v <;> rfl
     exact congrArg (List.count o) same
   · intro x o
-    change (InOrder.mode point x.mode).begun o = x.mode.begun o
+    change (namedMode (viewNames m.running) point (tests x.id) x.mode).begun o = x.mode.begun o
     cases x.mode <;> rfl
   · intro i
     unfold Machine.joinsLater
     rw [stacks, List.any_map]
     refine congrArg (List.any m.strands) (funext fun x => ?_)
-    have waits : (InOrder.mode point x.mode).joins i = x.mode.joins i := by cases x.mode <;> rfl
-    change ((InOrder.mode point x.mode).joins i || (frames x.frames).any fun g => g.children.contains i) = _
+    have waits : (namedMode (viewNames m.running) point (tests x.id) x.mode).joins i = x.mode.joins i := by
+      cases x.mode <;> rfl
+    change ((namedMode (viewNames m.running) point (tests x.id) x.mode).joins i ||
+      (frames x.frames).any fun g => g.children.contains i) = _
     rw [waits, children] <;> rfl
 
 theorem boundaryDistinct {Q : Type} {m : Machine SourcePt} {b : Machine Q}
@@ -604,15 +609,6 @@ theorem boundaryChildren {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine 
   change ((stack nodes (fs.map (boundaryFrame m))).any fun g => g.children.contains i) = _
   rw [InOrder.stack_children, List.any_map] <;> rfl
 
-theorem stackedReads {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine SourcePt)
-    (steps : StrandId → Nat → Nat) :
-    let frames := boundaryStack nodes m
-    SequentialArrivals.Reads (strand InOrder.Point.own frames steps) m
-      (machine InOrder.Point.own frames steps m.asSource) :=
-  boundaryReads InOrder.Point.own (boundaryStack nodes m) steps
-    (boundaryChildren nodes m) rfl rfl rfl rfl rfl
-
-#print axioms stackedReads
 #print axioms boundaryChildren
 #print axioms boundaryReads
 #print axioms boundaryDistinct
@@ -621,7 +617,7 @@ theorem stackedReads {Ty : Type} (nodes : NodeMap SourcePt Ty) (m : Machine Sour
 variable {D Ty : Type} {R : Realized (Started SiteCode) SourcePt Ty}
   {S : SeqRun D (InOrder.Point SourcePt) Ty} [Code D (InOrder.Point SourcePt)]
   {m : Machine SourcePt} {b q : Machine (InOrder.Point SourcePt)}
-  {k : InOrder.Kept} {steps : StrandId → Nat → Nat}
+  {k : InOrder.Kept} {tests : StrandId → List Held → Test} {steps : StrandId → Nat → Nat}
 
 private theorem stackCalm (R : Realized (Started SiteCode) SourcePt Ty)
     (m : Machine SourcePt) (fs : List (Frame SourcePt))
@@ -649,7 +645,8 @@ private theorem stackCalm (R : Realized (Started SiteCode) SourcePt Ty)
 /-- All strands at the boundary have left the inserted points, even if
 the execution did not choose them. -/
 theorem boundaryCalm (atQ : S.At q) (moves : S.moving = moving R)
-    (stacks : b.strands = m.strands.map (strand InOrder.Point.own (boundaryStack R.nodeOf m) steps))
+    (stacks : b.strands = m.strands.map
+      (namedStrand (viewNames m.running) InOrder.Point.own tests (boundaryStack R.nodeOf m) steps))
     (carry : k.Carries b q) : S.Calm q := by
   intro st mem g rest top
   have found : q.strand? st.id = some st := OwnStep.find?_of_nodup atQ.strandIds_nodup mem
@@ -669,7 +666,8 @@ theorem boundaryRunning {s : StrandId} {st : Strand SourcePt} {f : Frame SourceP
     {fs : List (Frame SourcePt)} (run : RunningFrame R.code R.env m s st f)
     (frames : st.frames = f :: fs) (atQ : S.At q)
     (moves : S.moving = moving R) (idles : S.idle = idle R)
-    (stacks : b.strands = m.strands.map (strand InOrder.Point.own (boundaryStack R.nodeOf m) steps))
+    (stacks : b.strands = m.strands.map
+      (namedStrand (viewNames m.running) InOrder.Point.own tests (boundaryStack R.nodeOf m) steps))
     (ended : b.ended = m.ended) (carry : k.Carries b q)
     (role : f.point.caller = none ∨ ∃ w, f.point.caller = some (.member w))
     (active : R.nodeOf.memberEnd (m.statementFrame f).point = none)
@@ -680,7 +678,7 @@ theorem boundaryRunning {s : StrandId} {st : Strand SourcePt} {f : Frame SourceP
       g.act = (m.statementFrame f).act ∧ g.origin = f.origin := by
   obtain ⟨_, live, found, pending, modeRun, _⟩ := run
   obtain ⟨g, rest, top, point, act, origin⟩ := boundaryTop R.nodeOf m f fs role active pair
-  let read := strand InOrder.Point.own (boundaryStack R.nodeOf m) steps
+  let read := namedStrand (viewNames m.running) InOrder.Point.own tests (boundaryStack R.nodeOf m) steps
   have hit : b.strand? s = some (read st) := by
     unfold Machine.strand?
     rw [stacks, List.find?_map]
@@ -694,8 +692,10 @@ theorem boundaryRunning {s : StrandId} {st : Strand SourcePt} {f : Frame SourceP
   refine ⟨⟨atQ, ?_, boundaryCalm atQ moves stacks carry⟩, carry.ended.symm.trans (ended.trans live),
     lookup, ?_, ?_, rest, ?_⟩
   · rw [point, idles] <;> rfl
-  · exact (congrArg Strand.pending eq).trans pending
-  · exact (congrArg Strand.mode eq).trans (congrArg (mode InOrder.Point.own) modeRun)
+  · exact (congrArg Strand.pending eq).trans
+      (congrArg (List.map (Pending.renamed (viewNames m.running))) pending)
+  · exact (congrArg Strand.mode eq).trans
+      (congrArg (namedMode (viewNames m.running) InOrder.Point.own (tests st.id)) modeRun)
   · exact (congrArg Strand.frames eq).trans ((congrArg (boundaryStack R.nodeOf m) frames).trans top)
 
 #print axioms boundaryCalm
@@ -712,7 +712,8 @@ theorem boundaryHeader {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt
     (run : RunningFrame R.code R.env m s st f)
     (frames : st.frames = f :: fs) (atQ : U.At q)
     (moves : U.moving = moving R) (idles : U.idle = idle R)
-    (stacks : b.strands = m.strands.map (strand InOrder.Point.own (boundaryStack R.nodeOf m) steps))
+    (stacks : b.strands = m.strands.map
+      (namedStrand (viewNames m.running) InOrder.Point.own tests (boundaryStack R.nodeOf m) steps))
     (ended : b.ended = m.ended) (carry : k.Carries b q)
     (role : f.point.caller = none ∨
       ∃ w, f.point.caller = some (.member w) ∧ R.code.code.hasMember w = true)
@@ -824,8 +825,8 @@ retained references and changes in strand order. -/
 theorem physicalCountAtCut {m : Machine SourcePt} {b : Machine P} {k : InOrder.Kept}
     {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {turn : Nat}
     (run : RunTo code env ms turn) (here : ms turn = m)
-    (point : SourcePt → P) (frames : List (Frame SourcePt) → List (Frame P))
-    (steps : StrandId → Nat → Nat)
+    (point : SourcePt → P) (tests : StrandId → List Held → Test)
+    (frames : List (Frame SourcePt) → List (Frame P)) (steps : StrandId → Nat → Nat)
     (children : ∀ i fs, ((frames fs).any fun g => g.children.contains i) =
       fs.any fun f => f.children.contains i)
     (start : S.At (qs 0)) (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
@@ -835,7 +836,7 @@ theorem physicalCountAtCut {m : Machine SourcePt} {b : Machine P} {k : InOrder.K
     (turns : ∀ i < cut, ProjectedTurn S (qs i))
     (captures : ∀ i < cut, S.Carries (qs i) (sources i) (qs (i + 1)))
     (objects : b.objects = m.objects) (ended : b.ended = m.ended) (host : b.endedByHost = m.endedByHost)
-    (stacks : b.strands = m.strands.map (InOrder.strand point frames steps))
+    (stacks : b.strands = m.strands.map (namedStrand (viewNames m.running) point tests frames steps))
     (kept : k.Stands b.store)
     (carry : k.Carries b (qs cut)) (view : b.store = m.asSource.store)
     (live : m.ended = none) : HandlesCountedIn m := by
@@ -849,7 +850,7 @@ theorem physicalCountAtCut {m : Machine SourcePt} {b : Machine P} {k : InOrder.K
     ⟨start.1, start.2.trans (CapturePrefix.tracePath edges (Nat.zero_le _) upto)⟩
   have unique : (qs cut).Distinct :=
     ⟨atCut.safe.1.1, atCut.activationIds_nodup, atCut.safe.objectKeys, atCut.strandIds_nodup⟩
-  have same := boundaryReads point frames steps children view objects ended host stacks
+  have same := boundaryReads point tests frames steps children view objects ended host stacks
   have once := boundaryDistinct same view original
   have active := same.ended.trans live
   have running : (qs cut).ended = none := carry.ended.symm.trans active
@@ -1015,12 +1016,12 @@ theorem savedHeaderAtCut {K : Type} {x : SourceTypes T}
     (localRows : RowsStayLocalIn R.code R.env (ms turn))
     (initial : DescribeProof.StoreCounts (Machine.start R.code).store)
     (sourcesAt : OrdinaryRanges R.code R.env ms turn)
-    {k : InOrder.Kept} {b : Machine (InOrder.Point SourcePt)} {steps : StrandId → Nat → Nat}
-    (retained : RetainedAt ms turn k)
+    {k : InOrder.Kept} {b : Machine (InOrder.Point SourcePt)}
+    {tests : StrandId → List Held → Test} {steps : StrandId → Nat → Nat} (retained : RetainedAt ms turn k)
     (view : b.store = (ms turn).asSource.store) (carry : k.Carries b (qs cut))
     (ended : b.ended = (ms turn).ended)
     (stacks : b.strands = (ms turn).strands.map
-      (InOrder.strand InOrder.Point.own (boundaryStack R.nodeOf (ms turn)) steps))
+      (namedStrand (viewNames (ms turn).running) InOrder.Point.own tests (boundaryStack R.nodeOf (ms turn)) steps))
     (pair : ∀ w, f.point.caller = some (.member w) →
       f.act ≠ w.base ∧ f.dests = [] ∧ f.children = [] ∧
       ∃ g rest, InOrder.stack R.nodeOf (fs.map (boundaryFrame (ms turn))) = g :: rest ∧ g.act = w.base)
