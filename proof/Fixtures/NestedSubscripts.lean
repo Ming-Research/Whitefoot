@@ -12,18 +12,13 @@ private def retained (label : String) (st : State StateProbe.stSetting) (g : Sta
   let some p := ObligationProblem.problemOf c.state c.typed c.prems false c.goal c.held c.made
     | throw (IO.userError "translation")
   unless decide p.WellFormed do throw (IO.userError "formation")
-  let showRead := fun (r : Der.Read) =>
-    (r.atom, r.ver, r.path.map fun step => match step with
-      | .sel i => s!".{i}"
-      | .sub a => s!"[{a.atoms}]")
-  let showClause := fun (s : Der.Schema) =>
-    (s.reads.map showRead, s.concls.map fun (l, ds) => (l.atoms, ds.map Der.Lit.atoms))
-  let goal := match p.goal with
-    | .clause s => [showClause s]
-    | _ => []
-  IO.println s!"{label} clauses {reprStr (p.schemas.map showClause)} goal {reprStr goal} global {reprStr (p.reads.map showRead)}"
   unless derived st g do
-    throw (IO.userError s!"{label}: schemas (reads, conditions) {p.schemas.map fun s => (s.reads.length, s.cond.length)}, joins {p.joins.length}")
+    let names := (c.state.facts.flatMap fun f => match f.stated with
+      | .range _ => f.stated.names
+      | _ => []).eraseDups.filter (!c.typed.contains ·)
+    let changed := names.map fun x =>
+      (x, ObligationProblem.derivesValues c.state (x :: c.typed) c.prems c.goal c.held c.made)
+    throw (IO.userError s!"{label} typed {c.typed}, adding one fact root {reprStr changed}")
 
 private def initial := base [inside, inverse]
 #eval retained "entry" initial inverse
