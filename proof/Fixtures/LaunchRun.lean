@@ -1844,6 +1844,17 @@ example {R : Reader} {src : SourceProgram} (read : R.Reads src)
           ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps :=
   SiteSteps.continuationFromRows read sites listed
 
+/-- Both guard alternatives and the counted update keep their actual destinations and passes. -/
+example {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn) {bound : List (String × Owned)}
+    (reads : StateReading src prm right bound) (pt : SourcePt) {s : Tree}
+    (atRow : stmtAt fn.body pt.pos = some s) (kind : s.stmt.prod = "for_stmt")
+    (phase : pt.phase = 2 ∨ pt.phase = 3)
+    {a : SymEdge σ} (mem : a ∈ symEdgesOf prm left src fn pt) :
+    ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+      b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome ∧ b.passed = a.passed :=
+  SiteSteps.counterRows prm left right src fn reads pt atRow kind phase mem
+
 /-- Recover the guard turn and the whole batch from the strict predecessors. -/
 example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
