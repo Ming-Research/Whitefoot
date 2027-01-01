@@ -166,7 +166,7 @@ fn width() -> result: u8 pure {
 
 ```whitefoot part=modules.wfg
 pkg::data: [];
-pkg::app: [pkg::data];
+pkg::app: [pkg::data, std::process];
 
 entry run = pkg::app::report;
 ```
@@ -182,20 +182,20 @@ fn answer() -> result: u8 pure {
 ```
 
 ```whitefoot part=app/module.wfm
-public fn report() -> result: u8 pure doc "Reports the answer.";
+public fn report() -> result: std::process::ExitStatus pure doc "Reports the answer.";
 ```
 
 ```whitefoot part=app/report.wf
-fn report() -> result: u8 pure {
+fn report() -> result: std::process::ExitStatus pure {
   let value = pkg::data::answer();
-  return value;
+  return std::process::exit_status(code: value);
 }
 ```
 
 被拒：`pkg::app` 排在它依赖的 `pkg::data` 前面，只换图这一个文件。
 
 ```whitefoot part=modules.wfg over=previous reject MOD-1
-pkg::app: [pkg::data];
+pkg::app: [pkg::data, std::process];
 pkg::data: [];
 
 entry run = pkg::app::report;
@@ -211,7 +211,7 @@ entry run = pkg::app::report;
 
 ```whitefoot part=modules.wfg over=previous reject MOD-5
 pkg::data: [];
-pkg::app: [];
+pkg::app: [std::process];
 
 entry run = pkg::app::report;
 ```
@@ -273,14 +273,27 @@ public fn later() -> result: u8 pure doc "Not written yet.";
 
 ## 入口只能点名公开的函数
 
-图里的 `entry` 一行点名一个模块里公开的、不带泛型的函数。
+图里的 `entry` 一行点名一个模块里公开的、不带泛型的函数。程序自己的图里每个具名入口都要符合第 1 章的入口签名，即使这次运行选的是另一个入口。构建另选的无名入口也要符合这个签名，可以是私有函数。模块里没选作入口的 `main` 仍按普通函数检查。
 
 能过：上面那个程序。
 
 被拒：`report` 在接口里没有 `public`。
 
 ```whitefoot part=app/module.wfm over=previous reject MOD-9
-fn report() -> result: u8 pure doc "Reports the answer.";
+fn report() -> result: std::process::ExitStatus pure doc "Reports the answer.";
+```
+
+被拒：把入口改成直接返回 `u8`，即使接口和实现一致也不行。
+
+```whitefoot part=app/module.wfm over=previous reject PROG-3
+public fn report() -> result: u8 pure doc "Reports the answer.";
+```
+
+```whitefoot part=app/report.wf
+fn report() -> result: u8 pure {
+  let value = pkg::data::answer();
+  return value;
+}
 ```
 
 ## 用别的包，要在图里用相对路径绑定
@@ -341,13 +354,13 @@ entry main = pkg::main;
 ```
 
 ```whitefoot part=main.wf
-fn main() -> result: u64 pure {
-  return 0_u64;
+fn main() -> result: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
 }
 ```
 
 ```whitefoot part=module.wfm
-public fn main() -> result: u64 pure doc "Returns zero.";
+public fn main() -> result: std::process::ExitStatus pure doc "Returns zero.";
 ```
 
 被拒：写了一个不存在的标准库模块。
