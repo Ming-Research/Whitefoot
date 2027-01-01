@@ -84,11 +84,13 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         exact parts.of_formal given (measures_of_reading given) P.settles P.held P.through P.versions is borrowed mem origin
           edge placed base of_ says rowBase ends row stand input single none_ goes root formal
     by_cases bare : BareSlice ((st.applyAll bs).applyAll (ls ++ us)) c out name lo hi ty made at1 form z u
-    · obtain ⟨parent, len, from_, empty, shape, ordinary⟩ := bare
+    · obtain ⟨parent, len, from_, empty, shape, roots⟩ := bare
       refine parts.of_bare given P.held P.through P.versions is borrowed mem origin edge placed base says ends row
         from_ empty shape single stand input ?_
-      intro T result order step lt v holds covers t one d formal
-      cases (ordinary lt v holds covers t one).symm.trans formal
+      intro T result order step lt v holds covers t one d formal other
+      rcases roots lt v holds covers t one with ordinary | whole
+      · cases ordinary.symm.trans formal
+      · exact (other whole).elim
     exact P.runs parts borrowed mem origin is edge placed base of_ says rowBase ends row stand input single direct known bare
   elements := fun is walked found goes makes edge placed taken content _ =>
     elements_known given P.held is walked found goes makes edge placed taken content
