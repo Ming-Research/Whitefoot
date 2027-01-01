@@ -23,35 +23,6 @@ private def initial : Store :=
   let empty := Owned.emptyMap 0
   { roots := [(base.root, .owned empty)], acts := [act] }
 
--- Sparse defaults make arbitrarily many distinct slots readable. These
--- local checks alone give no bound on the size of a caller's selection.
-private theorem sparseSlots (n : Nat) :
-    ∃ es : List Place, es.length = n ∧
-      rangeHeldOk (base.root, .range base.keyedBase es []) = true ∧
-      ∀ p ∈ es, initial.placeExists p = true ∧ initial.get? p = some (.owned missing) := by
-  refine ⟨(List.range n).map (fun i => base.below [Layout.slots, i]), by simp, ?_, ?_⟩
-  · apply Bool.and_eq_true_iff.mpr
-    constructor
-    · apply List.all_eq_true.mpr
-      intro p mem
-      obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
-      apply beq_iff_eq.mpr
-      rfl
-    · apply RowPrefixReferencesProof.distinct_of_nodup
-      refine ov_nodup_map_on _ _ ?_ List.nodup_range
-      intro i _ j _ eq
-      exact congrArg (fun p : Place => p.path.getLastD 0) eq
-  · intro p mem
-    obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
-    exact ⟨rfl, rfl⟩
-
-example : ∃ es : List Place,
-    rangeHeldOk (base.root, .range base.keyedBase es []) = true ∧
-    (∀ p ∈ es, initial.placeExists p = true ∧ initial.get? p = some (.owned missing)) ∧
-    ¬ (Held.range base.keyedBase es []).counted := by
-  obtain ⟨es, size, ok, reads⟩ := sparseSlots (2 ^ 64)
-  exact ⟨es, ok, reads, Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
-
 private def readMissing : Bool :=
   let r : Row Unit := .read entry fun v =>
     if v == .owned missing then .finish (.goto ()) else .outside "expected None"
@@ -438,6 +409,56 @@ private def heldSelection : Store :=
 
 private def selected : Held := .range base.keyedBase [atKey [], atKey [0, 255]] [first]
 private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
+private def callerStore : Store :=
+  { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0))] }
+private def callerRoots := stackRootTy [viewBody]
+  { node := fun (_ : Unit) => none, caller := fun x => if x == "table" then some (mapOf Ty.u8) else none }
+  [] callerStore
+
+-- Sparse defaults make arbitrarily many distinct slots readable. These
+-- local checks alone give no bound on the size of a caller's selection.
+private theorem sparseSlots (n : Nat) :
+    ∃ es : List Place, es.length = n ∧
+      rangeHeldOk (localMap.root, .range localMap.keyedBase es []) = true ∧
+      ∀ p ∈ es, callerStore.placeExists p = true ∧ callerStore.get? p = some (.owned missing) := by
+  refine ⟨(List.range n).map (fun i => localMap.below [Layout.slots, i]), by simp, ?_, ?_⟩
+  · apply Bool.and_eq_true_iff.mpr
+    constructor
+    · apply List.all_eq_true.mpr
+      intro p mem
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+      apply beq_iff_eq.mpr
+      rfl
+    · apply RowPrefixReferencesProof.distinct_of_nodup
+      refine ov_nodup_map_on _ _ ?_ List.nodup_range
+      intro i _ j _ eq
+      exact congrArg (fun p : Place => p.path.getLastD 0) eq
+  · intro p mem
+    obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+    exact ⟨rfl, rfl⟩
+
+-- The caller's declared map and the element type check too. No
+-- captured key set witnesses this selection.
+example : ∃ es : List Place,
+    argPlaced tc callerStore callerRoots viewBody "view" viewTy (.elems localMap.keyedBase es) = true ∧
+    ReferenceAt tc callerStore callerRoots viewTy (.range localMap.keyedBase es []) ∧
+    ¬ (Held.range localMap.keyedBase es []).counted := by
+  obtain ⟨es, size, ok, reads⟩ := sparseSlots (2 ^ 64)
+  refine ⟨es, ?_, ?_, Nat.not_lt.mpr (Nat.le_of_eq size.symm)⟩
+  · apply Bool.or_eq_true_iff.mpr
+    left
+    exact Bool.and_eq_true_iff.mpr ⟨by decide, ok⟩
+  · refine ⟨ok, item, by decide, ?_⟩
+    intro p mem
+    obtain ⟨presentAt, value⟩ := reads p mem
+    refine ⟨presentAt, ?_, ?_⟩
+    · unfold holdsFitExcept
+      rw [value]
+      change fitsTyExcept tc item missing [] = true
+      decide
+    · obtain ⟨j, rfl⟩ := (ov_range_ok ok).1 p mem
+      rfl
+
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
 private def viewStore : Store :=
   (incoming.setRoot (.binding act "view") (some selected)).setRoot
