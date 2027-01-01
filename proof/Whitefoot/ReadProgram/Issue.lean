@@ -31,6 +31,46 @@ private theorem issuedIndex {b : Built} {o : Outer} {sel : Selected}
     cases kind
   · cases lookup
 
+private theorem suppliedParams (tc : TypeCells Ty) (app : Application) (i : Nat)
+    (fn : Fn Ty RelClause) :
+    (suppliedTarget tc app i fn).params = fn.boundary.params.map (fun p => (p.name, p.mode)) := rfl
+
+/-- Reading the static index picks the same specialization before any
+execution cells are chosen. -/
+private theorem indexedParams {b : Built} {o : Outer} {app : Application}
+    {spec : Specialization} {i : Nat} {old : CallTarget} {tc : TypeCells Ty}
+    (outer : o = outerOf b)
+    (idx : (o.apps.map Prod.fst)[i]? = some app)
+    (chosen : specializationOf app.name app.types app.consts b.parts.inv = some spec)
+    (target : targetAtIndex tc (o.apps.map Prod.fst) (o.apps.map (·.2.fn)) i = some old) :
+    old.params = spec.fn.boundary.params.map (fun p => (p.name, p.mode)) := by
+  obtain ⟨a, fn, found, atFn, _, oldEq⟩ := targetAtIndex_origin target
+  have id : app = a := Option.some.inj (idx.symm.trans found)
+  subst a
+  rw [List.getElem?_map] at idx atFn
+  obtain ⟨⟨app', s⟩, pair, eq⟩ := Option.map_eq_some_iff.mp idx
+  change app' = app at eq
+  subst app'
+  rw [pair, Option.map_some] at atFn
+  have mem := List.mem_of_getElem? pair
+  rw [outer] at mem
+  obtain ⟨_, z, selection, same⟩ := application_exact mem
+  have selected : z = spec := Option.some.inj (selection.symm.trans chosen)
+  subst z
+  have fnEq : s.fn = fn := Option.some.inj atFn
+  rw [oldEq, suppliedParams, ← fnEq, same]
+
+private theorem readIndex {r : Parallel} {g : Given} {src : SourceProgram}
+    {caller : String} {offset : Nat} {old : CallTarget} {i : Nat}
+    (read : readParallel g src = .ok r)
+    (lookup : r.code.base.params.target caller offset = some old)
+    (supplied : old.kind = .supplied (suppliedPt i)) :
+    targetAtIndex r.built.relationInput.cells (r.outer.apps.map Prod.fst)
+      (r.outer.apps.map (·.2.fn)) i = some old := by
+  obtain ⟨tc, releases⟩ := Laws.releases read
+  rw [releases] at lookup
+  exact issuedIndex (b := r.built) (o := r.outer) (sel := selectedOf r.built) lookup supplied
+
 /-- The refreshed target has the source target's ordered binding modes.
 No equality of release walks across map inputs is required. -/
 theorem issueBindings {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
@@ -53,27 +93,11 @@ theorem issueBindings {R : Reader} {src : SourceProgram} {env : Env} {c : Linked
     exact prepared
   obtain ⟨i, app, spec, _, point, idx, _, _, _, chosen, _, targetEq, _⟩ :=
     Reader.execution_entry run lookup supplied actual
-  obtain ⟨tc, releases⟩ := Laws.releases read
-  rw [params, releases] at lookup
-  change (rowInputs r.built r.outer (selectedOf r.built)).target caller offset = some old at lookup
+  rw [params] at lookup
   rw [point] at supplied
-  obtain ⟨a, fn, found, atFn, _, oldEq⟩ := targetAtIndex_origin (issuedIndex lookup supplied)
-  have id : app = a := Option.some.inj (idx.symm.trans found)
-  subst a
-  rw [List.getElem?_map] at idx atFn
-  obtain ⟨⟨b, s⟩, pair, eq⟩ := Option.map_eq_some_iff.mp idx
-  change b = app at eq
-  subst b
-  rw [pair, Option.map_some] at atFn
-  have mem := List.mem_of_getElem? pair
-  rw [(numbered read).2] at mem
-  obtain ⟨_, z, selection, same⟩ := application_exact mem
-  have selected : z = spec := Option.some.inj (selection.symm.trans chosen)
-  subst z
-  have fnEq : s.fn = fn := Option.some.inj atFn
+  have staticParams := indexedParams (numbered read).2 idx chosen (readIndex read lookup supplied)
   have modes : target.params = old.params := by
-    rw [targetEq, oldEq, ← fnEq, same]
-    rfl
+    rw [targetEq, suppliedParams, staticParams]
   exact ⟨modes, fun args => by unfold CallTarget.Binds; rw [modes]⟩
 
 #print axioms issueBindings
