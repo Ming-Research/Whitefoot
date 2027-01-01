@@ -1686,7 +1686,8 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
       | (cases move; done)
       | (cases move; exact (Quiet.endRun _ _).action ok)
       | (rename_i _ write
-         exact resumed ok (q.trans (Quiet.writes target away write)) ⟨rest, owed, held⟩ move)
+         exact resumed (t := {t with frames := g :: gs}) ok
+           (q.trans (Quiet.writes target away write)) ⟨rest, owed, held⟩ move)
 
 private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     {accs : List Access} {eff e : List Effect} {entries : List (P × List (String × Held))}
@@ -2599,6 +2600,24 @@ theorem along (law : StepLaw c) (ok : Valid o r u) (path : Reaches c env u v) :
     obtain ⟨t, found, active⟩ := live m (.refl _) (.step _ _ _ s step rest)
     exact members rel.now z (rel.records.activeKey hz found active)
       fun a pre post => live a (.step _ _ _ s step pre) post
+
+/-- An object that already exists keeps the member keys above it
+through all later steps, including after its last handle ends. -/
+theorem keyOfObject (reach : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u v) (key : (y, k) ∈ u.members)
+    (under : y <+: o.1) (present : u.obj? o ≠ none) : (y, k) ∈ v.members := by
+  induction path with
+  | refl => exact key
+  | step a b d src step _ ih =>
+    have law : StepLaw (P := P) c := stepLaw c
+    have ok := (along law (initial c (o := o) (r := .frozen o) (.inl rfl)) reach).1
+    have stays := (along law ok (.step _ _ _ src step (.refl _))).2.2.1
+    have now : b.obj? o ≠ none := by
+      intro gone
+      apply stays (fun absent => present (Option.map_eq_none_iff.mp absent))
+      exact Option.map_eq_none_iff.mpr gone
+    have records := (FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step).records
+    exact ih (reach.tail step) (records.objectKey key under now) now
 
 /-- The frame invariant also holds when a prefix of the actual execution
 is followed by steps in a different environment, as in a solo replay.

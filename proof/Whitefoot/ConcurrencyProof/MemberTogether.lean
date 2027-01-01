@@ -212,7 +212,7 @@ theorem words (he : e ∈ stepEvents m m₁) (he' : e' ∈ stepEvents m m₂) (k
   obtain ⟨_, _, facts₁⟩ := T.law.facts m₁ T.reach₁
   obtain ⟨_, _, facts₂⟩ := T.law.facts m₂ T.reach₂
   exact T.beside.wordOutside facts₂ (.refl _) T.reach (.refl m) T.second T.live' rfl T.beside.outside T.own' he'
-    kind' root' (T.beside.wordInside facts₁ (.refl _) T.reach T.first rfl T.beside.inside T.own he kind root)
+    kind' root' (T.beside.wordInside facts₁ (.refl _) T.reach T.first T.beside.mem T.beside.busy rfl T.beside.inside T.own he kind root)
 
 /-- No two accesses of the two steps overlap with a write or a consumption. -/
 theorem accesses (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefined) (he : e ∈ stepEvents m m₁)

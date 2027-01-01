@@ -232,7 +232,7 @@ theorem wordsFirst : WordsApart m m₁ n m₂ := by
   obtain ⟨_, _, facts₁⟩ := L.facts m₁ T.reach₁
   obtain ⟨_, _, facts₂⟩ := L.facts m₂ T.reach₂
   exact B.wordOutside facts₂ T.between T.reachN (keepsN T) T.second T.live' rfl (outerSecond L T B K).out T.own'
-    he' ka' ra' (B.wordInside facts₁ (.refl _) T.start T.first rfl B.inside T.own he ka ra)
+    he' ka' ra' (B.wordInside facts₁ (.refl _) T.start T.first B.mem B.busy rfl B.inside T.own he ka ra)
 
 /-- The step of the member and the step outside it that follows are apart. -/
 theorem apartFirst : (drainedLabelOf m m₁ src).Apart (drainedLabelOf n m₂ src') := by
@@ -280,7 +280,8 @@ theorem wordsSecond : WordsApart m m₁ n m₂ := by
   obtain ⟨_, _, facts₁⟩ := L.facts m₁ T.reach₁
   obtain ⟨_, _, facts₂⟩ := L.facts m₂ T.reach₂
   exact B.wordOutside facts₁ (.refl _) T.start (.refl m) T.first T.live rfl B.outside T.own he ka ra
-    (B.wordInside facts₂ T.between T.reachN T.second rfl (innerSecond L T B).origin T.own' he' ka' ra')
+    (B.wordInside facts₂ T.between T.reachN T.second (innerSecond L T B).mem
+      (innerSecond L T B).busy rfl (innerSecond L T B).origin T.own' he' ka' ra')
 
 /-- The step outside the member and the member's step that follows are
 apart. -/

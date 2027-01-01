@@ -2009,6 +2009,30 @@ theorem StepRecords.retiredKey {P : Type} {a m : Machine P} {s t : StrandId} {k 
   refine ⟨ne, ?_⟩
   simp only [strand?_setStrand_other _ other, StepWalk.strand_retire, child, ite_true]
 
+/-- An object record, even for an ended object, prevents retirement of
+any member above its origin. This also covers ordered members. -/
+theorem StepRecords.objectKey {P : Type} {a m : Machine P} {s t : StrandId} {k : MemberKey}
+    {o : ObjId} (h : StepRecords a m s) (old : (t, k) ∈ a.members)
+    (below : t <+: o.1) (present : m.obj? o ≠ none) : (t, k) ∈ m.members := by
+  rcases h with rel | ⟨u, _, st, g, rel, _, _, ready, _, _, _, _, _, rfl⟩
+  · exact rel.2.2.2 _ old
+  change (t, k) ∈ u.members.filter (fun e => !g.child e.1)
+  refine List.mem_filter.mpr ⟨rel.2.2.2 _ old, ?_⟩
+  change (!g.child t) = true
+  cases hit : g.child t with
+  | false => rfl
+  | true =>
+    change u.obj? o ≠ none at present
+    unfold Machine.obj? at present
+    cases found : u.objects.find? (·.1 == o) with
+    | none => simp [found] at present
+    | some pair =>
+      have eq : pair.1 = o := by simpa using List.find?_some found
+      have bad : u.objects.any (fun e => g.privateObject e.1) = true := by
+        refine List.any_eq_true.mpr ⟨pair, List.mem_of_find?_eq_some found, ?_⟩
+        simp [eq, GuardAttempt.privateObject, StepWalk.child_below hit below]
+      simp [GuardAttempt.canRetire, bad] at ready
+
 /-- An ordered member can be represented by a frame on its starter
 rather than by a separate strand. A surviving frame excludes retirement
 of its origin and every ancestor of that origin. -/
