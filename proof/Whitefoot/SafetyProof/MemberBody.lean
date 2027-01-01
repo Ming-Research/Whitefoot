@@ -495,26 +495,26 @@ theorem live_input_names {σ : StateSetting} {j x : String} {fork s first J : St
         have no := records (c, key, arms) (List.mem_append_left _ (List.mem_cons_of_mem _
           (List.mem_filter.2 ⟨atFirst, common⟩)))
         rcases used with h | h
-        · exact Bool.false_ne_true (no.1.symm.trans h)
-        · exact Bool.false_ne_true (no.2.symm.trans h)
+        · exact no.1.symm.trans h
+        · exact no.2.symm.trans h
       | false =>
         have no := records ({ join := j, input := i } :: c, key, arms) (List.mem_append_right _
           (List.mem_flatMap.2 ⟨(i, s), take.taken, List.mem_map.2
             ⟨(c, key, arms), List.mem_filter.2 ⟨mem, congrArg Bool.not common⟩, rfl⟩⟩))
         rcases used with h | h
-        · exact Bool.false_ne_true (no.1.symm.trans h)
-        · exact Bool.false_ne_true ((tail ⟨j, i⟩ c no.2).symm.trans h)
+        · exact no.1.symm.trans h
+        · exact (tail ⟨j, i⟩ c no.2).symm.trans h
     · cases common : (liveInputs σ inputs).all (fun p => p.2.facts.any (Fact.same f)) with
       | true =>
         have atFirst := JoinStages.mem_same_fact (List.all_eq_true.1 common (k, first) take.live)
         have no := baseFacts f (List.mem_append_left _ (List.mem_filter.2 ⟨atFirst, common⟩))
-        exact Bool.false_ne_true (no.symm.trans used)
+        exact no.symm.trans used
       | false =>
         have no := baseFacts { f with cond := { join := j, input := i } :: f.cond } (List.mem_append_right _
           (List.mem_flatMap.2 ⟨(i, s), take.taken, List.mem_map.2
             ⟨f, List.mem_filter.2 ⟨mem, congrArg Bool.not common⟩, rfl⟩⟩))
-        exact Bool.false_ne_true ((tail ⟨j, i⟩ f.cond no).symm.trans used)
-    · exact Bool.false_ne_true ((nodes n (take.sub n mem)).symm.trans used)
+        exact (tail ⟨j, i⟩ f.cond no).symm.trans used
+    · exact (nodes n (take.sub n mem)).symm.trans used
 
 /-- A name used by the actual input is still present after the join and
 the final measure reads, even when another input supplied the common facts. -/
