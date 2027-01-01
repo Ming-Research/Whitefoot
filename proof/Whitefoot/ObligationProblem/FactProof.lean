@@ -117,7 +117,7 @@ theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
   unfold relTr at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   have hl : C.bound.lookup x = none := by rw [hb]; rfl
-  simp only [termTr, hl] at hy
+  simp only [termTr, nameTr, hl] at hy
   cases hn : E.nameAt C x with
   | none =>
     rw [hn] at hy
