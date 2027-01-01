@@ -46,6 +46,8 @@ theorem library_result {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (own : f.readAct = f.act) (plain : ∀ p ∈ sig.params, referentBinding p.1 = none)
     (atEntry : ParametersAtEntry h.act params)
     {a1 a2 : ArrivalAt (R.setting src)}
+    (counts : ReturnCounts (R.setting src) info
+      (returnFrame (R.setting src) params result a1.store a2.store a2.history))
     (initial : ConstantsKept (R.setting src).toRelSetting first.store a1.store)
     (final : ConstantsKept (R.setting src).toRelSetting atEnd.store a2.store)
     (ending : ConstantsKept (R.setting src).toRelSetting n.store a1.store)
@@ -62,7 +64,7 @@ theorem library_result {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have held : result.held = .owned w := by rw [value, single]; rfl
   rw [← stored, ← held] at promised
   have shape := returnShape_of formed
-  refine supplied_result laws reads decl contract ctx resultTy shape named promised args ?_ initial final ?_
+  refine supplied_result laws reads decl contract ctx resultTy shape named promised args counts ?_ initial final ?_
   · refine supplied_arguments valid ret into run.point run.declared entered formed args arrived ?_
       atEntry old history now
     intro e he

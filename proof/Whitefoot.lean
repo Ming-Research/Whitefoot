@@ -210,6 +210,7 @@ public import Whitefoot.StateProof.ReadMap.Through
 public import Whitefoot.StateProof.ReadMap.Read
 public import Whitefoot.StateProof.ReadMap.Clause
 public import Whitefoot.StateProof.ReadMap.Measured
+public import Whitefoot.StateProof.ReadMap.Counts
 public import Whitefoot.StateProof.ReadMap
 public import Whitefoot.StateProof.Frozen
 public import Whitefoot.StateProof.FrozenValue
@@ -317,6 +318,7 @@ public import Whitefoot.StateProof.TypedPath
 public import Whitefoot.StateProof.UnderRow
 public import Whitefoot.StateProof.AwayMidRow
 public import Whitefoot.StateProof.RowPlaces
+public import Whitefoot.StateProof.OwedDefined
 public import Whitefoot.StateProof.OwnEntry
 public import Whitefoot.StateProof.Reached
 public import Whitefoot.StateProof.RowTrail
@@ -1441,6 +1443,7 @@ public import Whitefoot.ObligationProblem.ClauseProof
 public import Whitefoot.ObligationProblem.SlotProof
 public import Whitefoot.ObligationProblem.ValuesProof
 public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.ObligationProblem.CountReads
 public import Whitefoot.ObligationProblem.HeldProof
 public import Whitefoot.ObligationProblem.DerivesProof
 public import Whitefoot.HeaderIdentities
