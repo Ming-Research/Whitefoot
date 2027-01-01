@@ -199,6 +199,116 @@ theorem Past.entering_row {read : Event → Store} {m u : Event} {xs ys : Path}
 
 #print axioms Past.entering_row
 
+/-- A row of a strict predecessor identifies the entry it takes.
+A self-tail would replace an installation without a fresh call. -/
+def EntryOrigin (i : Input R) (p : SourcePt) : Control SourcePt → Prop
+  | .call entry .. | .start entry .. =>
+    ∃ name, EntryOf (R.params i.src) (R.source i.src) p.fn entry name
+  | .tail .. => False
+  | _ => True
+
+private theorem member_origins (i : Input R) (pt : SourcePt) (act : ActId) :
+    RowFinishes (i.EntryOrigin pt) (memberCallRow (R.params i.src) (R.source i.src) pt act) := by
+  unfold memberCallRow
+  split
+  · exact .outside _
+  split
+  · split
+    · exact .outside _
+    split
+    · rename_i g args call
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp call
+      have fn := OwedRows.callOf_fn found
+      apply OwedRows.callRow_ends_at
+      intro e ps vs resume entered _
+      exact ⟨g.name, .inl ⟨g, List.mem_of_find?_eq_some fn, (congrArg Prod.fst entered).symm, rfl⟩⟩
+    · exact .outside _
+  · exact .outside _
+
+private theorem member_origin {u : Event} {k st h rest store events ctl act}
+    (settle : RowsSettle i.code (R.code i.src).Good)
+    (reach : Reaches i.code i.env (Machine.start i.code) u)
+    (row : RanRow i.code u k st h rest store events ctl)
+    (caller : h.point.caller = some (.call act)) : i.EntryOrigin h.point ctl := by
+  have good := (SourceStops.settled settle reach st (List.mem_of_find?_eq_some row.found)).1 h
+    (by rw [row.frames]; exact List.mem_cons_self)
+  simp only [SiteCode.Good, caller, SiteCode.callHeld, Bool.and_eq_true] at good
+  have ran : execRow st.reach ((R.code i.src).rowAt h.point h.act) u.store [] =
+      .ok store events ctl := row.ran
+  cases site : (R.code i.src).siteAt h.point with
+  | some z =>
+    simp only [SiteCode.rowAt, site] at ran
+    have stop := own_execRow_finishes st.reach (EntryRows.site_begins (ph := 0)) ran
+    cases ctl <;> first | exact True.intro | exact False.elim stop
+  | none =>
+    simp only [SiteCode.rowAt, site, caller, good.2.1, if_true] at ran
+    by_cases ret : h.point.returnsMember = true
+    · rw [if_pos ret, execRow] at ran
+      cases ran
+      exact True.intro
+    · have zero := good.1.resolve_right ret
+      rw [if_neg ret, if_pos (beq_iff_eq.mpr zero)] at ran
+      exact own_execRow_finishes st.reach (member_origins i h.point act) ran
+
+section Origins
+
+variable {read : Event → Store} {m : Event} {xs : Path}
+    (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs)) (plain : i.Plain m xs)
+    (know : FormalsApart.RunsKnown R i.src) (formed : SitesFormed (R.code i.src))
+    (settle : RowsSettle i.code (R.code i.src).Good)
+
+include past ex plain know formed settle
+
+theorem Past.entry_origin {u : Event} {ys : Path} (sub : u :: ys <:+ xs)
+    {k st h rest store events ctl} (row : RanRow i.code u k st h rest store events ctl) :
+    i.EntryOrigin h.point ctl := by
+  have calls := plain u (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self))
+  have mem : h ∈ st.frames := by rw [row.frames]; exact List.mem_cons_self
+  rcases (calls st (List.mem_of_find?_eq_some row.found) h mem).1 with caller | ⟨_, caller⟩
+  · have done := earlier_history (X := fun n zs => i.Done d read n zs) ex
+      (fun n v src reach step path zs run => (past n v src reach step path zs run).1) u ys sub
+    have described := (done.plain (fun n hn => plain n (List.mem_cons_of_mem _ (sub.subset hn)))).1
+    have source : R.InSource i.src h.point := SiteCode.has_of_ran formed caller row.ran
+    obtain ⟨inputs, walk, _⟩ := described.1 k h row.ready source
+    obtain ⟨_, _, state, _⟩ := know.covered _ _ inputs (traced_run walk.traced)
+    cases ctl with
+    | call | start =>
+      obtain ⟨name, origin, _⟩ := EntryCalls.row_begins i.accepts know.reads caller state
+        (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
+      exact ⟨name, origin⟩
+    | tail =>
+      exact EntryCalls.row_begins i.accepts know.reads caller state
+        (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
+    | _ => exact True.intro
+  · exact member_origin settle (newest_reached (execution_suffix _ u ys ex
+      (sub.trans (List.suffix_cons _ _)))) row caller
+
+theorem Past.no_transfer : EntryRecords.NoTransfer R i.src i.start i.base.entry.2.formed xs := by
+  intro u ys sub k st h rest store events entry args rel row
+  exact Past.entry_origin past ex plain know formed settle sub row
+
+theorem Past.entered_function (decls : DeclarationsAgree R i.src)
+    {u : Event} {ys : Path} (sub : u :: ys <:+ xs)
+    {k st h rest store events ctl entry args}
+    (row : RanRow i.code u k st h rest store events ctl) (enters : EntryRows.Entering ctl entry args)
+    {fn : SourceFn} (mem : fn ∈ (R.source i.src).fns) (name : entry.fn = fn.name) :
+    entry = entryOf fn := by
+  have origin := Past.entry_origin past ex plain know formed settle sub row
+  have named : ∃ n, EntryOf (R.params i.src) (R.source i.src) h.point.fn entry n := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact origin
+  rcases named with ⟨_, ⟨g, hg, rfl, _⟩ | ⟨_, _, there, kind, _⟩⟩
+  · obtain rfl := Formed.function_same know.reads hg mem ((Formed.entry_point g).1.symm.trans name)
+    rfl
+  · obtain ⟨_, _, _, _, _, _, agrees⟩ := decls _ _ _ there
+    have absent := (agrees.entered entry kind).2.2
+    rw [name, Formed.found_fn know.reads mem] at absent
+    cases absent
+
+end Origins
+
+#print axioms Past.no_transfer
+#print axioms Past.entered_function
+
 /-- An empty predecessor list identifies the actual program entry,
 including its node, argument copies and effect row. -/
 theorem Initial.installed (initial : i.Initial d)
