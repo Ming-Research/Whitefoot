@@ -2417,6 +2417,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Acts
 public import Whitefoot.DescribeProof.HeldReferences.Settle
 public import Whitefoot.DescribeProof.HeldReferences.Edges
 public import Whitefoot.DescribeProof.SavedPlaces.Acts
+public import Whitefoot.DescribeProof.SavedPlaces.Argument
 public import Whitefoot.DescribeProof.SavedPlaces.Captures
 public import Whitefoot.DescribeProof.SavedPlaces.Part
 public import Whitefoot.DescribeProof.SavedPlaces.Paths
@@ -3309,6 +3310,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
 public import Whitefoot.DescribeProof.Expressions.ExchangeLocalKeys
 public import Whitefoot.DescribeProof.Expressions.ExchangeComposition
 public import Whitefoot.DescribeProof.Expressions.ExchangePoints
+public import Whitefoot.DescribeProof.Expressions.ExchangeWithin
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnbound
 public import Whitefoot.DescribeProof.Expressions.ExchangeStarts

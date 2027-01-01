@@ -33,11 +33,12 @@ theorem above_put {s t : Store} {p z : Place} {y : Option Held} (put : s.put p y
   subst eq
   exact covers_antisymm over high
 
-theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty} {tr : σ.Ty} {p0 p : Place}
+/-- One name across a write that leaves a value at each place held. Their types do not matter. -/
+theorem NamedReference.wrote_present {t : RefTarget} {x r root old : String} {ty : σ.Ty} {p0 p : Place}
     {q : Path} {y : Option Held} {g : Held} (wf : S.WellFormed = true)
     (W : Writes.Wrote S T a w root old ty p0 p q y) (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
     (caps : Captured S w a) (capsT : Captured T w b) (put : a.store.put p y = some b.store) (hx : S.has x = true)
-    (spared : Spares p y (some g)) (there : ReferentThere σ b.store tr g)
+    (spared : Spares p y (some g)) (present : ∀ u ∈ heldPlaces g, (ownedAt b.store u).isSome = true)
     (n : NamedReference S w a x r g (S.locationsOf t x)) : NamedReference T w b x r g (T.locationsOf t x) := by
   obtain ⟨ev, ver, names⟩ := n
   have wt : T.WellFormed = true := W.wf.wellFormed
@@ -57,7 +58,7 @@ theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty
   have post := root_storeView after capsT now
   rw [proj, parent] at post
   rw [Writes.contentValue_eq, root_storeView cover caps ver] at names
-  have stored := names.kept (List.mem_cons_of_mem _ List.mem_cons_self) (present_of_there there)
+  have stored := names.kept (List.mem_cons_of_mem _ List.mem_cons_self) present
     fun u hu => above_put put (spared.held g rfl u hu)
   have hev : S.has ev = true := has_of_isVer (wf_rootVer wf (r, ev) (mem_of_lookup _ ver))
   have both : T.tyOf z = S.tyOf ev ∧ NamesHeld σ (S.locationsOf t x) r (S.projectionOf r) (w.place r)
@@ -76,7 +77,7 @@ theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty
       intro u hu over
       have same := spared.held g rfl u hu over
       refine ⟨same, ?_⟩
-      have value := present_of_there there u hu
+      have value := present u hu
       rw [← same, Writes.ownedAt_eq, get?_put_self put] at value
       exact value
     · obtain ⟨o, was, content, type⟩ := W.current r z eq now
@@ -98,15 +99,33 @@ theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty
   · rw [List.mem_singleton.1 mem]
     exact List.mem_cons_of_mem _ List.mem_cons_self
 
+theorem NamedReference.wrote {t : RefTarget} {x r root old : String} {ty : σ.Ty} {tr : σ.Ty} {p0 p : Place}
+    {q : Path} {y : Option Held} {g : Held} (wf : S.WellFormed = true)
+    (W : Writes.Wrote S T a w root old ty p0 p q y) (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
+    (caps : Captured S w a) (capsT : Captured T w b) (put : a.store.put p y = some b.store) (hx : S.has x = true)
+    (spared : Spares p y (some g)) (there : ReferentThere σ b.store tr g)
+    (n : NamedReference S w a x r g (S.locationsOf t x)) : NamedReference T w b x r g (T.locationsOf t x) :=
+  n.wrote_present wf W cover after caps capsT put hx spared (present_of_there there)
+
+/-- The name and its source, where the write ends no reference to what the name holds and
+leaves a value at each place of it. -/
+theorem NamedTarget.wrote_present {t : RefTarget} {x root old : String} {ty : σ.Ty} {p0 p : Place}
+    {q : Path} {y : Option Held} {g : Held} (wf : S.WellFormed = true)
+    (W : Writes.Wrote S T a w root old ty p0 p q y) (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
+    (caps : Captured S w a) (capsT : Captured T w b) (put : a.store.put p y = some b.store) (hx : S.has x = true)
+    (spared : Spares p y (some g)) (present : ∀ u ∈ heldPlaces g, (ownedAt b.store u).isSome = true)
+    (n : NamedTarget S w a x t g) : NamedTarget T w b x t g := by
+  have own := n.1.wrote_present wf W cover after caps capsT put hx spared present
+  exact ⟨own, n.2.wrote wf W cover after caps capsT put spared own⟩
+
 /-- The name and its source, where the write ends no reference to what the name holds. -/
 theorem NamedTarget.wrote {t : RefTarget} {x root old : String} {ty : σ.Ty} {tr : σ.Ty} {p0 p : Place}
     {q : Path} {y : Option Held} {g : Held} (wf : S.WellFormed = true)
     (W : Writes.Wrote S T a w root old ty p0 p q y) (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
     (caps : Captured S w a) (capsT : Captured T w b) (put : a.store.put p y = some b.store) (hx : S.has x = true)
     (spared : Spares p y (some g)) (there : ReferentThere σ b.store tr g)
-    (n : NamedTarget S w a x t g) : NamedTarget T w b x t g := by
-  have own := n.1.wrote wf W cover after caps capsT put hx spared there
-  exact ⟨own, n.2.wrote wf W cover after caps capsT put spared own⟩
+    (n : NamedTarget S w a x t g) : NamedTarget T w b x t g :=
+  n.wrote_present wf W cover after caps capsT put hx spared (present_of_there there)
 
 /-- One name across a transfer that keeps the places it holds. `Q` is what
 the history says of them, and the target is the one the store resolves. -/

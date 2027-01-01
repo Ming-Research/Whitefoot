@@ -303,44 +303,4 @@ theorem exchange_holder {a b : ArrivalAt σ} {r ver ref : String} {y : Held}
   refine List.any_eq_true.2 ⟨(r, ver), holder, ?_⟩
   simp [same, loc, now, stored, content, sameHeld_self]
 
-open SavedPlaces
-
-/-- Carry the saved name itself. No lookup in the list of names made
-since the last write is available at the second write. -/
-theorem exchange_named (laws : StateLaws σ) {a b : ArrivalAt σ} {ref root old : String}
-    {base : σ.Ty} {start : Place} {steps : Path} {y : Held}
-    (wf : S.WellFormed = true) (write : Writes.Wrote S T a w root old base start p steps (some y))
-    (keeps : KeepsInputs S v w) (same : w.place = v.place)
-    (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
-    (caps : Captured S v a) (capsT : Captured T w b)
-    (put : a.store.put p (some y) = some b.store) (has_ : S.has (S.canon ref) = true)
-    (spared : Spares p (some y) (some g)) (there : ReferentThere σ b.store ty g)
-    (named : NamedReference S v a (S.canon ref) tg.root g (S.locationsOf tg (S.canon ref)))
-    (content : contentIn (evalAll σ w T) (T.canon ref) = some g) (ordinary : tg.entriesLength = false) :
-    heldWithin σ T w tg ref = true := by
-  have saved := (named.quiet wf wf (.refl S) keeps same has_).wrote wf write cover after
-    (caps.quiet wf wf (.refl S) keeps) capsT put has_ spared there
-  have next : NamedReference T w b (T.canon ref) tg.root g (T.locationsOf tg (T.canon ref)) := by
-    rw [write.rooted.canon]
-    exact saved
-  exact next.heldWithin laws content ordinary
-
-/-- Recover the value clause of a temporary from the post-write
-referent, for every typed place including all the slots of a run. -/
-theorem exchange_temporary {b : ArrivalAt σ} {ref : String} {tr : σ.Ty}
-    (content : contentIn (evalAll σ w T) (T.canon ref) = some g)
-    (typed : T.tyOf (T.canon ref) = some tr) (refer : σ.referent tr = some ty)
-    (one : (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [tg])
-    (settled : HeldReferences.Settled σ T w b.store A tg g ty) (kept : InputsKept T tg.cond)
-    (there : ReferentThere σ b.store ty g)
-    (paths : ∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootSpots σ T w b tg.root, LedFrom σ b.store u.1 u.2 x.1 x.2) :
-    TemporaryResolves σ T w b ref := by
-  intro _ h t el value type refers
-  cases Option.some.inj (value.symm.trans content)
-  cases Option.some.inj (type.symm.trans typed)
-  cases Option.some.inj (refers.symm.trans refer)
-  refine ⟨tg, one, settled.at_, kept, fun x mem => ⟨?_, paths x mem⟩⟩
-  obtain ⟨value, got, _⟩ := there_value there x mem
-  exact Option.isSome_iff_exists.2 ⟨value, got⟩
-
 end Kernel.DescribeProof

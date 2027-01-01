@@ -194,11 +194,23 @@ variable {w : Witness R} {A : Place → (R.setting src).Ty → Prop}
 
 variable {env : Env} {start : EntryStart} {received : start.Formed} {permits : HostPermits}
 
+/-- A name that a live binding holds is tracked with the binding, and any
+other by the acts that read it. -/
+theorem ExchangePrefix.tracks (c : ExchangePrefix u)
+    (h : DescribePremises w permits src env start received) (live : AliveNumbers c.T c.v u.endWalk A)
+    (unheld : c.T.holdersOf c.ref = [] → TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref)) :
+    TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
+  obtain ⟨wf,_⟩ := c.edge.formed h.accepts h.reads h.laws
+  obtain ⟨_,valid,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
+  by_cases empty : c.T.holdersOf c.ref = []
+  · exact unheld empty
+  · exact numbers_ref h.laws wf c.cv live (HeldReferences.referenceValid_held valid empty) empty
+
 /-- The target of the second operand before the first write, and the
-places it is known to go through. A name that a live binding holds is
-tracked with the binding, and any other by the acts that read it. -/
+places it is known to go through. -/
 theorem ExchangePrefix.settled (c : ExchangePrefix u)
-    (h : DescribePremises w permits src env start received) (srcs : ExchangeSources w c A) {t : RefTarget}
+    (h : DescribePremises w permits src env start received)
+    (tracked : TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref)) {t : RefTarget}
     (one : (c.T.targetsOf c.T.nodes.length c.ref).filter
       (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) = [t])
     (place : throughPlace (R.setting src) c.T c.v u.endWalk.store c.ref t u.r.path = some u.q) :
@@ -210,7 +222,6 @@ theorem ExchangePrefix.settled (c : ExchangePrefix u)
       HeldReferences.Settled (R.setting src) c.T c.v u.endWalk.store A t g ty := by
   obtain ⟨wf,acts⟩ := c.edge.formed h.accepts h.reads h.laws
   obtain ⟨form,tail⟩ := RootTypes.formed_cons acts
-  obtain ⟨_,valid,_⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   obtain ⟨g,tr,ty,content,typed,refer,sel⟩ := HeldReferences.through_parts place
   have wd := u.wd
   simp only [PlaceAt.writing,c.via,Option.some.injEq] at wd
@@ -219,10 +230,6 @@ theorem ExchangePrefix.settled (c : ExchangePrefix u)
     (placesKnown_act (path := u.r.path) (ref := c.ref) rfl (RootTypes.formed_cons tail).1)
   have canon := canon_of_has wf (has_of_tyOf typed)
   have unmarked := exchange_unmarked h.laws wf form c.via (RootTypes.formed_cons tail).1 typed one
-  have tracked : TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
-    by_cases empty : c.T.holdersOf c.ref = []
-    · exact srcs.tracked empty
-    · exact numbers_ref h.laws wf c.cv srcs.live (HeldReferences.referenceValid_held valid empty) empty
   obtain ⟨_,only,settled⟩ := tracked_name canon (tracked.ordinary (fun t' eq => by
     rw [targetsOf_canon _ canon,one] at eq
     cases eq
@@ -264,7 +271,7 @@ theorem ExchangePrefix.address (c : ExchangePrefix u)
   have priorMem := (List.mem_filter.1 (show t ∈ (c.T.targetsOf c.T.nodes.length c.ref).filter
     (RefTarget.selected c.v (evalAll (R.setting src) c.v c.T)) by rw [only]; simp)).1
   by_cases same : t.root = c.root
-  · obtain ⟨_,_,_,_,_,content',typed',refer',sel',settled⟩ := c.settled h srcs only place
+  · obtain ⟨_,_,_,_,_,content',typed',refer',sel',settled⟩ := c.settled h (c.tracks h srcs.live srcs.tracked) only place
     obtain ⟨_,led⟩ := exchange_first_reached h.laws wf srcs.live u.wc form c.taken c.before c.cv dest
     have got := ownedAt_some u.qy
     have ok := targetsOf_ok (wellFormed_iff.1 wf) _ _ _ priorMem
@@ -347,7 +354,8 @@ theorem ExchangePrefix.temporary (c : ExchangePrefix u) (know : FormalsApart.Run
   obtain ⟨form,_⟩ := RootTypes.formed_cons acts
   obtain ⟨dest,second⟩ := c.named c.v c.before c.cv
   obtain ⟨⟨t,one,place⟩,valid,resolves⟩ := second.2 c.ref c.via
-  obtain ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩ := c.settled h srcs one place
+  obtain ⟨unmarked,known,g,tr,ty,content,typed,refer,sel,settled⟩ :=
+    c.settled h (c.tracks h srcs.live srcs.tracked) one place
   have temp : c.T.temporaryReference (c.T.canon c.ref) = true := by
     have reads := c.reads
     rw [c.state] at reads

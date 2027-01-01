@@ -112,6 +112,49 @@ theorem ExchangePrefix.live_points {u : ExchangeSite R src m prior} (c : Exchang
     (∃ A, AliveNumbers c.T c.v u.endWalk A) ∧ HeldReferences.TypedAt c.T c.v u.endWalk :=
   edge_points covered formed ways h free so waits plain c.edge c.before c.cv
 
+/-- One act of the walk makes the reference the second operand is reached
+through. What follows it until both values are read is an evaluation, and
+takes only the bindings that the walk takes. -/
+theorem ExchangePrefix.formation {u : ExchangeSite R src m prior} (c : ExchangePrefix u) :
+    ∃ before act since, act.makesReference? = some c.ref ∧ ArgumentActs since ∧
+      c.T = (u.st.applyAll u.as).applyAll (before ++ act :: since) ∧
+      ActsTaken (R.setting src) (u.st.applyAll u.as) (before ++ act :: since) u.b u.endWalk u.mid c.out ∧
+      OnEdge R src m prior u.s u.f ((before ++ act :: since) ++ [u.c, u.d, .lit u.name .unit u.ty])
+        (u.st.applyAll u.as) u.b u.mid ∧
+      ∀ g, PassedLive.Spared g u.endWalk u.bs → PassedLive.Spared g u.endWalk since := by
+  obtain ⟨before, act, since, split, makes⟩ := place_makes u.secondActs c.via
+  have args : ArgumentActs u.bs := (argument_walks u.rd u.fuel).place _ _ _ u.secondActs
+  have pair : u.bs ++ [u.i, u.j] = before ++ act :: (since ++ [u.i, u.j]) := by rw [split]; simp
+  have readI : argumentAct u.i = true := reading_argument _ _ _ u.ri
+  have readJ : argumentAct u.j = true := reading_argument _ _ _ u.rj
+  refine ⟨before, act, since ++ [u.i, u.j], makes, ?_, ?_, ?_, ?_, ?_⟩
+  · exact argument_append
+      (fun x mem => args x (by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
+      (argument_cons readI (argument_one readJ))
+  · rw [c.read, c.state, ← pair, State.applyAll_append]
+    rfl
+  · rw [← pair]
+    exact u.located.second.append (by rw [← c.state]; exact c.reads)
+  · rw [← pair, List.append_assoc]
+    exact u.located.edge.on
+  intro g spare root ver p mem at_
+  rcases List.mem_append.1 mem with mem | mem
+  · exact spare root ver p (by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem)) at_
+  · have reads : ∀ x ∈ [u.i, u.j], ∀ r k, x ≠ Act.write r [] .consumed k := by
+      intro x hx r k eq
+      subst eq
+      have shape : ∀ (q : PlaceAt) n, q.reading n ≠ some (Act.write (σ := R.setting src) r [] .consumed k) := by
+        intro q n made
+        unfold PlaceAt.reading at made
+        split at made
+        · cases made
+        · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 made
+          cases bad
+      rcases List.mem_cons.1 hx with eq | hx
+      · exact shape _ _ (u.ri.trans (congrArg some eq.symm))
+      · exact shape _ _ (u.rj.trans (congrArg some (List.mem_singleton.1 hx).symm))
+    exact (reads _ mem root ver rfl).elim
+
 /-- The reference the second operand is reached through keeps its target
 until both values are read. The bindings its subscripts take must not be
 ones the reference depends on. -/
@@ -126,46 +169,9 @@ theorem ExchangePrefix.tracked_points {u : ExchangeSite R src m prior} (c : Exch
     ∃ A, AliveNumbers c.T c.v u.endWalk A ∧ TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) := by
   obtain ⟨⟨_, _, place⟩, _⟩ := (c.named c.v c.before c.cv).2.2 c.ref c.via
   obtain ⟨g, _, _, content, _⟩ := HeldReferences.through_parts place
-  obtain ⟨before, act, since, split, makes⟩ := place_makes u.secondActs c.via
-  have args : ArgumentActs u.bs := (argument_walks u.rd u.fuel).place _ _ _ u.secondActs
-  have pair : u.bs ++ [u.i, u.j] = before ++ act :: (since ++ [u.i, u.j]) := by rw [split]; simp
-  have readI : argumentAct u.i = true := reading_argument _ _ _ u.ri
-  have readJ : argumentAct u.j = true := reading_argument _ _ _ u.rj
-  have rest : ArgumentActs (since ++ [u.i, u.j]) :=
-    argument_append (fun x mem => args x (by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
-      (argument_cons readI (argument_one readJ))
-  have state : c.T = (u.st.applyAll u.as).applyAll (before ++ act :: (since ++ [u.i, u.j])) := by
-    rw [c.read, c.state, ← pair, State.applyAll_append]
-    rfl
-  have taken : ActsTaken (R.setting src) (u.st.applyAll u.as) (before ++ act :: (since ++ [u.i, u.j]))
-      u.b u.endWalk u.mid c.out := by
-    rw [← pair]
-    exact u.located.second.append (by rw [← c.state]; exact c.reads)
-  have edge : OnEdge R src m prior u.s u.f
-      ((before ++ act :: (since ++ [u.i, u.j])) ++ [u.c, u.d, .lit u.name .unit u.ty])
-      (u.st.applyAll u.as) u.b u.mid := by
-    rw [← pair, List.append_assoc]
-    exact u.located.edge.on
-  have moves : PassedLive.Spared g u.endWalk (since ++ [u.i, u.j]) := by
-    intro root ver p mem at_
-    rcases List.mem_append.1 mem with mem | mem
-    · exact spare g content root ver p (by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem)) at_
-    · have reads : ∀ x ∈ [u.i, u.j], ∀ r k, x ≠ Act.write r [] .consumed k := by
-        intro x hx r k eq
-        subst eq
-        have shape : ∀ (q : PlaceAt) n, q.reading n ≠ some (Act.write (σ := R.setting src) r [] .consumed k) := by
-          intro q n made
-          unfold PlaceAt.reading at made
-          split at made
-          · cases made
-          · obtain ⟨_, _, bad⟩ := Option.map_eq_some_iff.1 made
-            cases bad
-        rcases List.mem_cons.1 hx with eq | hx
-        · exact shape _ _ (u.ri.trans (congrArg some eq.symm))
-        · exact shape _ _ (u.rj.trans (congrArg some (List.mem_singleton.1 hx).symm))
-      exact (reads _ mem root ver rfl).elim
+  obtain ⟨before, act, since, makes, rest, state, taken, edge, moves⟩ := c.formation
   have result := edge_tracked covered formed ways h free so waits plain edge makes rest taken c.before
-    (by rw [← state]; exact c.cv) (g := g) (by rw [← state]; exact content) moves
+    (by rw [← state]; exact c.cv) (g := g) (by rw [← state]; exact content) (moves g (spare g content))
   rw [← state] at result
   exact result
 
