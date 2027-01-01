@@ -110,7 +110,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   let inv ← HostArguments.invocationOf "accept-receive-wait" exchange {}
   let f ← HostReplay.verify inv (← Native.run exe inv 2000)
   unless f.exit == 85 do throw (IO.userError s!"exchange exit {f.exit}")
-  let position := fun (name : String) => f.observed.calls.findIdx? (·.fn.contains name)
+  let position := fun (name : String) => f.observed.calls.findIdx? (HostArguments.callName inv · == some name)
   let some accept := position "tcp_accept" | throw (IO.userError "no accept")
   let some connect := position "tcp_connect" | throw (IO.userError "no connect")
   unless accept < connect do throw (IO.userError "the accept did not wait for its client")

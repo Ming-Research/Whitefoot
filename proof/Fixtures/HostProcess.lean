@@ -475,6 +475,7 @@ def run (executable : String) (inv : Invocation) (limit : Nat) : IO Frozen := do
             let id ← readNat key
             let some (_, r) := ts.find? (·.1 == id) | throw (IO.userError "unknown wait result")
             let a ← answer (← objects.get) r id result
+            objects.modify (a.result.identities ++ ·)
             watched.set (ts.filter (·.1 != id))
             responses.set [a]
         receive := fun r _ => do

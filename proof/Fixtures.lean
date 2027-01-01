@@ -916,3 +916,4 @@ import Fixtures.HostIdentityTesting
 import Fixtures.HostTcpTesting
 import Fixtures.HostConnectionTesting
 import Fixtures.HostStorageTesting
+import Fixtures.HostScanTesting
