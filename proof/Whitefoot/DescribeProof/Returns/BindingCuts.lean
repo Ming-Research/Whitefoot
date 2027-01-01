@@ -39,7 +39,7 @@ theorem continuation_acts (accepts : R.Accepts src) (reads : R.Reads src)
     obtain ⟨e, he, _, _, c, called, _, sub⟩ := CallEdges.table_call_after entry (table ▸ listed) rfl
     have flat := AtomicPoints.not_nested accepts.contexts hf
     have shut := (AtomicPoints.symEdges_inside _ _ _ flat e (edge_from he).1).2 c called
-    exact fun act here => shut act (sub here)
+    exact fun act here => shut act (sub.subset here)
   · have here := (acceptedCodeFormed R src accepts reads).2 q (RootsLive.listed_order accepts reads mem)
     unfold SymCode.formedAt at here
     dsimp only at here

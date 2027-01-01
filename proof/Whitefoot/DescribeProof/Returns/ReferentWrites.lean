@@ -26,18 +26,6 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {g : Frame SourcePt} {i j : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {view : BodyView R.BodyTy}
   {n : Nat} {o : OverlapAt R.BodyTy} {rt : Root → Option R.BodyTy}
 
-/-- A path the node writes of a parameter stands in a store and selects a place around `p`. -/
-def WritePath (R : Reader) (w : Witness R) (src : SourceProgram) (made : Machine SourcePt) (g : Frame SourcePt)
-    (view : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy) (now : Store) (parameter : String) (p : Place) : Prop :=
-  ∃ y ∈ nodeContributes (R.functions src) view n, y.write = true ∧ y.path.root = .refParam parameter ∧
-    o.stepwise y.path = true ∧
-    ∃ l x X, o.resolve y.path = some l ∧ rootSel made.store g.act (.refParam parameter) = some x ∧
-      (∀ k, StepR.measure k ∉ l.known.steps) ∧
-      StandsFrom (R.cells src) (w.callVal made g) now x l.known.steps X ∧
-      VariantsHeld (R.cells src) (w.callVal made g) now x l.known.steps ∧
-      FitsAlong (R.cells src) (w.callVal made g) now (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
-      ∃ z ∈ X.places, z.covers p = true
-
 /-- The values around a place are there, each of a kind that has parts. -/
 def AroundHeld (s : Store) (p : Place) : Prop := ∀ z : Place, z.covers p = true → z ≠ p → SameParent s s z
 
@@ -57,7 +45,7 @@ variable {S : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SVa
   {root ver : String} {d : FormalReads} {p : Place}
 
 /-- The row counted for the entry such a path begins with, and its places. -/
-theorem WritePath.row {placeTy : (R.setting src).Ty → Option R.BodyTy}
+theorem _root_.Kernel.WritePath.row {placeTy : (R.setting src).Ty → Option R.BodyTy}
     (within : StepsWithin (R.setting src) (R.cells src) placeTy)
     (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
     (on : OnEdge R src made earlier s g [] S a held) (cover : CoversUnder (R.setting src) S a v)
@@ -87,7 +75,7 @@ theorem WritePath.row {placeTy : (R.setting src).Ty → Option R.BodyTy}
     ⟨t, inParams, stepped_of_goes within goes whole⟩, ps, places, covered⟩
 
 /-- The comparisons at the arguments take such a place as they take one the call writes. -/
-theorem WritePath.row_write {placeTy : (R.setting src).Ty → Option R.BodyTy}
+theorem _root_.Kernel.WritePath.row_write {placeTy : (R.setting src).Ty → Option R.BodyTy}
     (within : StepsWithin (R.setting src) (R.cells src) placeTy)
     (K : RowFacts R w permits src env start received made earlier s g i j body fn view n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src made earlier s g).entry g.readAct)
@@ -163,7 +151,8 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
   have places := closed_places taken shut (same.2.1.trans c.at_.place) ⟨u, hu, cov⟩
   have here0 : c.a1.place root = some base := by rw [c.at_.place, ← places]; exact here
   have good := path.row_write within K outside on hw0 cov0 rooted0 version0 kf.formal here0 below typed around
-  have apart := c.written_back h free so K outside on hw0 cov0 good kf.formal around R0
+  have apart := c.written_back h free so K outside on hw0 cov0 good
+    (fun none_ => nomatch kf.formal.symm.trans none_) around R0
   have names : ∃ x, referentBinding root = some x := by
     cases kind : referentBinding root with
     | some x => exact ⟨x, rfl⟩
@@ -182,5 +171,50 @@ theorem formal_at_return (c : ArgumentsMade R src) (h : DescribePremises w permi
     listed unmeasured front steps (by
       rw [store]
       exact kept old ty' c' t inParams version0 hty cap row listed unmeasured) written covered
+
+/-- A result that goes to the state an atomic statement opened is apart from what the
+caller's other roots read, where one name alone stands for that state. The function's row
+says nothing of such a write [EFF-2]. -/
+theorem opened_at_return (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received c.made c.earlier)
+    (K : RowFacts R w permits src env start received c.made c.earlier c.s c.g i j body fn view n o rt)
+    (outside : EntryRecords.OutsideRefs (R.reading src c.made c.earlier c.s c.g).entry c.g.readAct)
+    (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args)
+    {a2 b : ArrivalAt (R.setting src)} {finish : Store} {result : Held}
+    (replay : ∀ v, c.args v → CoversUnder (R.setting src) c.state c.a1 v →
+      ReplayedWrites (callPlaces (R.setting src) c.state c.info v c.a1.store) c.a1 a2 finish)
+    {first rest : List (Act (R.setting src))} (cut : c.after = first ++ rest) {out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) c.state c.info) first a2 b
+      (FromCall c.state c.info c.a1 a2 result c.args) out) (store : b.store = a2.store)
+    {u : SValuation} (hu : out u)
+    (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) c.state c.info).applyAll first) b u)
+    (rooted : ((callContinuation (R.setting src) c.state c.info).applyAll first).formalsRooted = true)
+    {name : String} (ref : referentBinding root = some name)
+    (has : HasRoot ((callContinuation (R.setting src) c.state c.info).applyAll first) root)
+    (formal : ((callContinuation (R.setting src) c.state c.info).applyAll first).formal? root = none)
+    {base : Place} (here : b.place root = some base) (below : p.root = base.root)
+    (single : OpenedOnce c.state c.a1 p.root) (around : AroundHeld c.a1.store p) :
+    attributedWrite ((callContinuation (R.setting src) c.state c.info).applyAll first) b root p true = true ∧
+      PlaceApart ((callContinuation (R.setting src) c.state c.info).applyAll first) b root p := by
+  have laws := h.laws
+  obtain ⟨w0, hw0, cov0, _⟩ := continuation_operand h.accepts h.reads laws c.at_ cut taken hu
+  have R0 := replay w0 hw0 cov0
+  have same : c.a1.sameBut a2 := R0.same
+  obtain ⟨⟨old, mem⟩, alike⟩ := referent_at_arguments h.accepts h.reads laws c.at_ cut ref has
+  have formal0 : c.state.formal? root = none := alike.symm.trans formal
+  have wf := Formed.accepted_wellFormed R src h.accepts h.reads laws _ _ c.at_.state
+  have once : OneEach c.state := acts_once laws (Extend.wellFormed_iff.1 wf)
+    (transfers_formed R src h.accepts h.reads _ _ _ (call_formed h.accepts h.reads c.at_.into c.at_.state).2)
+    (states_once h.accepts h.reads laws _ _ c.at_.state)
+  have acts := continuation_acts h.accepts h.reads c.at_
+  have shut : Opening.Closed first := fun act mem => acts.1 act (by rw [cut]; exact List.mem_append_left _ mem)
+  have places := closed_places taken shut (same.2.1.trans c.at_.place) ⟨u, hu, cov⟩
+  have here0 : c.a1.place root = some base := by rw [c.at_.place, ← places]; exact here
+  have good : RowWrite R w src c.made c.g fn.boundary o rt c.state c.a1 (root, p) :=
+    ⟨⟨old, base, mem, once.listed_ver mem, here0, below⟩, fun _ some_ => nomatch formal0.symm.trans some_⟩
+  have apart := c.written_back h free so K outside on hw0 cov0 good (fun _ => single) around R0
+  exact ⟨by simp only [attributedWrite, formal],
+    reads_apart_at_cut h.accepts h.reads laws K.reach outside c.at_ same cut taken hu cov rooted store ref here below apart⟩
 
 end Kernel.DescribeProof.Returns

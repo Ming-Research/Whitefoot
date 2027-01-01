@@ -1,0 +1,48 @@
+name: tmp-target-after-call
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the compiler
+        run: perl .github/run-check.pl build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+      - name: Check an assignment whose target exists only after its call
+        run: |
+          write() {
+            printf '%s\n' \
+              "fn grow(window: &Slots<u64, 4>) -> result: u64 writes(window.next), writes(window.len) contract {" \
+              "  requires window^.len < window^.cap;" \
+              "  ensures window^.len == entry(window)^.len + 1_u64;" \
+              "} {" \
+              "  place_back(window: window, value: 5_u64);" \
+              "  return 9_u64;" \
+              "}" \
+              "" \
+              "fn target(w: &Slots<u64, 4>) -> result: u64 $1 contract {" \
+              "  requires w^.len < w^.cap;" \
+              "} {" \
+              "  let n = w^.len;" \
+              "  $2" \
+              "  return n;" \
+              "}" \
+              "" \
+              "fn main() -> status: std::process::ExitStatus pure {" \
+              "  return std::process::exit_status(code: 0_u8);" \
+              "}"
+          }
+          call='set w^[n] = grow(window: w);'
+          apart='let x = grow(window: w); set w^[n] = x;'
+          write 'writes(w)' "$call" > "$RUNNER_TEMP/whole-row.wf"
+          write 'writes(w.next), writes(w.len)' "$call" > "$RUNNER_TEMP/next-row.wf"
+          write 'writes(w)' "$apart" > "$RUNNER_TEMP/apart.wf"
+          write 'writes(w)' 'set w^[n] = 9_u64;' > "$RUNNER_TEMP/without-the-call.wf"
+          for name in whole-row next-row apart without-the-call; do
+            echo "== $name"
+            code=0
+            compiler/target/gate/whitefootc --check "$RUNNER_TEMP/$name.wf" || code=$?
+            echo "exit $code"
+          done

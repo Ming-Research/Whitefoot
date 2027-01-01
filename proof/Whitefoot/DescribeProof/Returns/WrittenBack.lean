@@ -59,8 +59,9 @@ structure ReadsApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (roo
     ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a.store c), ∀ z,
       placeOf c part.path = some z → PartApart q z part
 
-/-- A place of a parameter's storage that the caller's row covers stays apart from what
-every other root reads in any store that a replay of the call's writes leaves. -/
+/-- A place that the caller's row can write, of a parameter's storage or of an opened
+state with one name, stays apart from what every other root reads in any store that a
+replay of the call's writes leaves. -/
 theorem ArgumentsMade.written_back {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     (c : ArgumentsMade R src) (h : DescribePremises w permits src env start received)
@@ -73,7 +74,7 @@ theorem ArgumentsMade.written_back {R : Reader} {w : Witness R} {permits : HostP
     (on : OnEdge R src c.made c.earlier c.s c.g [] c.state c.a1 c.args)
     {v : SValuation} (given : c.args v) (cov : CoversUnder (R.setting src) c.state c.a1 v)
     {x : String × Place} (good : RowWrite R w src c.made c.g fn.boundary o rt c.state c.a1 x)
-    {d : FormalReads} (formal : c.state.formal? x.1 = some d)
+    (single : c.state.formal? x.1 = none → OpenedOnce c.state c.a1 x.2.root)
     (around : ∀ z : Place, z.covers x.2 = true → z ≠ x.2 → SameParent c.a1.store c.a1.store z)
     {a2 : ArrivalAt (R.setting src)} {finish : Store}
     (replay : ReplayedWrites (callPlaces (R.setting src) c.state c.info v c.a1.store) c.a1 a2 finish) :
@@ -90,8 +91,7 @@ theorem ArgumentsMade.written_back {R : Reader} {w : Witness R} {permits : HostP
       c.state.formal? z.1 = none → OpenedOnce c.state c.a1 z.2.root := by
     intro z hz none_
     rcases List.mem_cons.mp hz with rfl | hz
-    · rw [formal] at none_
-      cases none_
+    · exact single none_
     · exact K.reach.calledOnce c.q c.before c.info c.after c.st c.a1 c.args c.at_.into c.at_.state on v given cov z hz
   have changed := changed_more (changed_at_return replay.outside replay.around) around
   have separate := covering_writes K outside on placed given writes fun z hz _ _ none_ _ _ => once z hz none_

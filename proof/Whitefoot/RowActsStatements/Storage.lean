@@ -34,6 +34,42 @@ def OpenedOnce {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root)
     referentBinding x.1 ≠ none → referentBinding y.1 ≠ none → ∀ p q, a.place x.1 = some p → a.place y.1 = some q →
       p.root = r → q.root = r → x.1 = y.1
 
+/-- A path the node `n` contributes to write at a parameter stands in the store `now` and
+selects a place around `p`, as `ParametersReach.reached` has it of an act's write. -/
+def WritePath (R : Reader) (w : Witness R) (src : SourceProgram) (made : Machine SourcePt) (g : Frame SourcePt)
+    (view : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy) (now : Store) (parameter : String) (p : Place) : Prop :=
+  ∃ y ∈ nodeContributes (R.functions src) view n, y.write = true ∧ y.path.root = .refParam parameter ∧
+    o.stepwise y.path = true ∧
+    ∃ l x X, o.resolve y.path = some l ∧ rootSel made.store g.act (.refParam parameter) = some x ∧
+      (∀ k, StepR.measure k ∉ l.known.steps) ∧
+      StandsFrom (R.cells src) (w.callVal made g) now x l.known.steps X ∧
+      VariantsHeld (R.cells src) (w.callVal made g) now x l.known.steps ∧
+      FitsAlong (R.cells src) (w.callVal made g) now (RegionReads.Shaped (R.cells src)) x l.known.steps ∧
+      ∃ z ∈ X.places, z.covers p = true
+
+/-- The row of frame `f` ends with a call whose result the caller writes back through a
+reference, and `p` is the place that write selects where the call's arguments are
+evaluated, at the arrival `a` in the state `st`; `t` is the target of the reference.
+
+Only an in-place update is such a row [OP-12], and it has read the place before it
+evaluates its other arguments. The target of any other assignment is evaluated after the
+call [SET-1]. The result of a call that ends its row waits in a slot of its own, and the
+row that assigns it is the next one, whose write `ParametersReach.reached` speaks of. So is
+that of a call made in place, after which the same row goes on (`EdgeFrom.called`). -/
+def ResultThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (st : State (R.setting src)) (a : ArrivalAt (R.setting src))
+    (v : SValuation) (t : RefTarget) (p : Place) : Prop :=
+  ∃ strand store events ctl start before info after st0 held ref path what ver,
+    m.strand? s = some strand ∧
+    execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl ∧
+    ctl.pendingDest ≠ [] ∧
+    SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after ∧
+    R.stateAt src (SPt.of f.point) = some st0 ∧ st = st0.applyAll before ∧
+    OnEdge R src m prior s f [] st a held ∧ held v ∧ CoversUnder (R.setting src) st a v ∧
+    .through ref path what ver ∈ after ∧
+    t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll (R.setting src) v st) = true ∧
+    throughPlace (R.setting src) st v a.store ref t path = some p
+
 /-- What chapters 7 and 9 say of the storage the reference parameters of a running
 frame lead to, at the machine that runs its row and at each arrival part of the way
 along an edge from there. `fn` is chapter 9's function, `n` its node with the
@@ -73,6 +109,13 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   other: two names of one object are of a state that settles once, which changes by a
   function of the host module alone [SHARE-2, TYPE-12].
 - `calledOnce`: so has one that a call of the row writes in.
+- `writtenBack`: a place of the parameter `d` that the result of the row's call goes to
+  (`ResultThrough`) has a type and lies under a path the node contributes to write at that
+  parameter, which stands in the store the arguments are evaluated in, as `placed` and
+  `reached` say of an act's write. The arms of each enum along the path are the ones the
+  store holds there. Chapter 9 compares a path as far as its steps are known, so a path
+  listed for the write need not say this by itself.
+- `writtenBackOnce`: an object's state that such a result goes to has one name alone.
 
 `placed` and `reached` speak of acts, where chapter 9's `RowCovers` speaks of the
 accesses of a row: that lists the write, but not the parameter it is made through.
@@ -134,6 +177,9 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     held v → CoversUnder (R.setting src) (st0.applyAll before) a v →
       ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store,
         OpenedOnce (st0.applyAll before) a z.2.root
+  writtenBack : ∀ st a v t p, ResultThrough R src m prior s f st a v t p → ∀ d, st.formal? t.root = some d →
+    (RowEdit.addressTy (R.cells src) a.store rt p).isSome = true ∧ WritePath R w src m f b n o a.store d.parameter p
+  writtenBackOnce : ∀ st a v t p, ResultThrough R src m prior s f st a v t p → OpenedOnce st a p.root
 
 /-- `ParametersReach` holds at each running frame of an execution whose machines so
 far are described, under one typing of the store's roots. The frames agree with
