@@ -26,14 +26,25 @@ def outside := bundle "fn main(a: &Array<u64, 4>, w: &u64, k: u64) -> result: un
 }
 "
 
-/-- The last node of each iteration takes an element out of a window. -/
-def taking := bundle "fn main() -> result: unit pure {
+/-- The last node of each iteration takes an element out of a window to which
+the iteration holds a reference. -/
+def taking := bundle "fn last(window: &Slots<u64, 2>) -> taken: u64 writes(window.last), writes(window.len) contract {
+  requires window^.len == 2_u64;
+  ensures window^.len == 1_u64;
+} {
+  let x = take_back(window: window);
+  return x;
+}
+
+fn main() -> result: unit pure {
   for (
     i in 1_u64..3_u64
   ) {
     let s = slots_new::<u64, 2>();
     place_back(window: &s, value: i);
-    let x = take_back(window: &s);
+    place_back(window: &s, value: i);
+    let e = &s[0_u64];
+    let x = last(window: &s);
   }
   return unit;
 }
@@ -140,30 +151,18 @@ def events (r : Parallel) := r.calls.points.bodies.prog.map fun b => b.nodes.map
     | .read _ => "read"
     | _ => "other"), e.places.map placeText), n.succ, n.back)
 
-/-- Why the loop of `main` at `q` is a site or none. -/
-def permission (r : Parallel) (q : SPos) :=
-  let prm := r.code.base.params
-  let src := r.code.base.source
-  let s : SourceSite := { fn := "main", first := q, form := .loop }
-  (sitePermitted prm src s, s.certificatesHold prm src, (s.members prm src).map fun ms =>
-    (ms.map (fun x => (x.1.mayWait, x.1.leaves)), (s.view src (ms.map (·.1))).map fun v =>
-      v.permits (judgesOf prm src ms (s.loops src))))
+/-- A program read with the given sites. -/
+def readAt (p : SourceProgram) (sites : List SourceSite) : Option Parallel := do
+  let b := builtOf given p
+  let o := outerOf b
+  let calls ← (readCallsChecked b o sites).toOption
+  return ⟨b, o, calls, certificates given p calls.points.code.base.params, []⟩
 
-def loops (body : String) := bundle ("fn main() -> result: unit pure {
-  for (
-    i in 1_u64..3_u64
-  ) {
-" ++ body ++ "  }
-  return unit;
-}
-")
+def site (q : SPos) : SourceSite := { fn := "main", first := q, count := 1, form := .loop }
 
 #eval report outside
-#eval (readParallel given outside).toOption.map events
-#eval report taking
-#eval [taking, loops "    let s = slots_new::<u64, 2>();\n",
-  loops "    let s = slots_new::<u64, 2>();\n    place_back(window: &s, value: i);\n",
-  loops "    let s = array_filled::<u64, 2>(value: i);\n    let x = s[1_u64];\n"].map fun p =>
-    (readParallel given p).toOption.map fun r => (r.unread.length, permission r [0])
+#eval (readParallel given taking).toOption.map fun r => (r.unread.length, r.code.sites.length)
+#eval (readAt taking []).map fun r => (events r, rows r)
+#eval (readAt taking [site [0]]).map fun r => (events r, rows r)
 
 end LoopNodeAnswers
