@@ -100,6 +100,7 @@ variable {R : Realized (Started SiteCode) SourcePt T} {m b q : Machine SourcePt}
   {st : Strand SourcePt} {f : Frame SourcePt} {k : InOrder.Kept}
   {base : ActId} {home : String → ActId} {runs : String → Option Bool}
 
+omit [DecidableEq T] in
 /-- Move the statement cut only after the corresponding physical read
 has succeeded. The statement keeps the renamed value in its argument list. -/
 private theorem headerAdvance {x : String} {v : Held} {next : Held → Row SourcePt}
@@ -164,6 +165,43 @@ theorem headerSuffix {past names : List String} {seen : List (String × Held)}
     · simp only [RowEvent.accesses, List.filterMap_append, List.length_append] at offset ⊢
       simp [offset, Nat.add_assoc]
 
+omit [DecidableEq T] in
+/-- Determine the preparation list at this occurrence. Both physical
+reads are transported to the same statement store before testing the
+range. In particular equality of the endpoints leaves the list empty. -/
+theorem headerList {fn : SourceFn} {i top : String} {lo hi : Int}
+    (sites : R.code.code.sites.isEmpty = false)
+    (phase : (m.statementFrame f).point.phase = 2)
+    (loop : R.code.code.isLoop (m.statementFrame f).point.fn (m.statementFrame f).point.pos = true)
+    (body : R.code.code.base.source.fn? (m.statementFrame f).point.fn = some fn)
+    (pair : R.code.code.loopEnds (m.statementFrame f).point.fn (m.statementFrame f).point.pos =
+      some (i, top))
+    (mapped : ∀ x, (holderRead st.reach home x).place.renamed (viewNames m.running) =
+      Place.binding (m.statementFrame f).act x)
+    (low : m.store.get? (holderRead st.reach home i).place = some (.owned (.int 64 false lo)))
+    (high : m.store.get? (holderRead st.reach home top).place = some (.owned (.int 64 false hi))) :
+    R.headerNames m f = if lo < hi then usedRefs fn [(m.statementFrame f).point.pos] else [] := by
+  have copy (x : String) (n : Int)
+      (get : m.store.get? (holderRead st.reach home x).place = some (.owned (.int 64 false n))) :
+      (R.statementStore m).root? (.binding (m.statementFrame f).act x) = some (.owned (.int 64 false n)) := by
+    change (R.statementStore m).get? (Place.binding (m.statementFrame f).act x) = _
+    rw [← mapped x, Realized.statementStore, Machine.asStatements, sites]
+    exact (Store.get?_renamed (viewNames_injective _) m.store _).trans (by rw [get]; rfl)
+  by_cases lt : lo < hi <;>
+    simp [Realized.headerNames, SiteCode.headerNames, SiteCode.headerRange, phase, loop,
+      pair, copy i lo low, copy top hi high, lt, body]
+
+/-- The generated test reads the binder and branches on the hidden
+upper bound. Neither whole binding introduces resolution accesses. -/
+theorem headerAccessCount (ctx : Ctx T) (state : AState T) (val : Valuation)
+    {i top : String} (evs : node.evs = [.read (wholeOf i), .branch (wholeOf top)]) :
+    (nodeAccesses (keyWidths val) ctx state node.evs).length = 2 := by
+  rw [evs]
+  rfl
+
+#print axioms headerList
+#print axioms headerAccessCount
+
 /-- The ordinary node accounts for the two endpoints. The statement
 attempts cover exactly the extra reads on the nonempty branch. -/
 theorem headerAlong {names : List String} {i top : String}
@@ -218,6 +256,62 @@ theorem headerAlong {names : List String} {i top : String}
     · simp [RowAnswers]
   · simp [RowAnswers]
 
+/-- Apply the checked node at a statement header. Both answers use
+the physical store. Only the two word reads use the projected row.
+The remaining reads use the statement attempts at their own cuts. -/
+theorem headerOnStatement {fn : SourceFn} {i top : String}
+    {next done : Int → Int → List (String × Held) → SourcePt} {leave exit : SourcePt}
+    {plan : RowWalk T} {kw : KeyWidths} {widths : List Nat}
+    {u : StrandReach} {rest : Held → Held → Row SourcePt}
+    (checks : StatementAttempts R m st f c a node)
+    (sites : R.code.code.sites.isEmpty = false)
+    (phase : (m.statementFrame f).point.phase = 2)
+    (loop : R.code.code.isLoop (m.statementFrame f).point.fn (m.statementFrame f).point.pos = true)
+    (body : R.code.code.base.source.fn? (m.statementFrame f).point.fn = some fn)
+    (pair : R.code.code.loopEnds (m.statementFrame f).point.fn (m.statementFrame f).point.pos =
+      some (i, top))
+    (plain : st.reach.redirect = [])
+    (mapped : ∀ x, (holderRead st.reach home x).place.renamed (viewNames m.running) =
+      Place.binding (m.statementFrame f).act x)
+    (view : b.store = m.asSource.store) (carry : k.Carries b q)
+    (counts : ∀ loc h, q.store.get? loc = some h → h.counted)
+    (held : ReferenceKinds.HeldSo c.body runs q.store (m.statementFrame f).readAct)
+    (word : ∀ h, fitsTy c.tc c.tc.word h = true ↔ h.isInt 64 false = true)
+    (checked : plan.sound c.tc c.body runs (nodeTape sourceWidths c runs a node) = true)
+    (header : plan.header = some (fn, { (m.statementFrame f).point with caller := none }))
+    (expanded : expandBlocks (nodeTape sourceWidths c runs a node) widths =
+      some (nodeTape kw c runs a node))
+    (evs : node.evs = [.read (wholeOf i), .branch (wholeOf top)])
+    (source : R.statementRow m f = headerReads (Place.binding (m.statementFrame f).act i)
+      (Place.binding (m.statementFrame f).act top) (fun _ => (m.statementFrame f).act)
+      (usedRefs fn [(m.statementFrame f).point.pos]) done exit)
+    (physical : Code.rowAt R.code f.point f.act = headerReads (Place.binding (home i) i)
+      (Place.binding (home top) top) home (usedRefs fn [(m.statementFrame f).point.pos]) next leave)
+    (straight : u.redirect = []) (live : (m.statementFrame f).act ∈ q.store.acts)
+    (answers : RowAnswers c.tc u
+      (.read (Place.binding (m.statementFrame f).act i) fun v =>
+        .read (Place.binding (m.statementFrame f).act top) (rest v))
+      (nodeTape kw c runs a node) q.store) :
+    RowAnswers c.tc st.reach (Code.rowAt R.code f.point f.act) (nodeTape kw c runs a node) m.store ∧
+    RowAnswers c.tc st.reach (Code.rowAt R.code f.point f.act)
+      (nodeTape kw c runs a (node.preparing (usedRefs fn [(m.statementFrame f).point.pos]))) m.store := by
+  have standing : (m.statementFrame f).act ∈ (R.statementStore m).acts := by
+    have prior : (m.statementFrame f).act ∈ b.store.acts := (carry.acts _).mpr live
+    rw [view] at prior
+    rw [Realized.statementStore, Machine.asStatements, sites]
+    exact prior
+  have words := (headerWords checked header expanded).2
+  rw [words] at answers
+  rw [physical, preparedTape, words]
+  constructor
+  · exact headerEndpoints view carry mapped straight live answers
+  · refine headerAlong checks sites plain standing mapped view carry counts held word
+      (headerKinds checked header).2 (headerAccessCount c a _ evs) source ?_
+      (headerEndpoints view carry mapped straight live answers)
+    intro lo hi low high lt
+    exact (headerList sites phase loop body pair mapped low high).trans (ite_eq_left lt)
+
+#print axioms headerOnStatement
 #print axioms headerAlong
 
 end
