@@ -36,8 +36,8 @@ use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
     accumulator_decline_detail, chunk_symbol, early_load_decline_detail, early_read_decline_detail,
     entered_map_decline_detail, frame_decline_detail, frame_estimate, identity, keep_captures,
-    operation, payload_family_decline_detail, split_detail, split_line,
-    splitter, undescribed_split_decline_detail, used_captures,
+    operation, payload_family_decline_detail, split_detail, split_line, splitter,
+    undescribed_split_decline_detail, used_captures,
 };
 pub(super) use wake::{Condition, Operand, WakeScope, callback_captures, guard_condition};
 
