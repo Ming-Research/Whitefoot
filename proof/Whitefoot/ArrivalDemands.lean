@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.TargetIdentities
+public import Whitefoot.OwnProofs.CaptureOther
 
 /-! # One valuation for the capture equalities of all execution prefixes -/
 
@@ -403,5 +404,34 @@ theorem rangeCompatible {link : Links P} (tc : TypeCells T) (name : String) (n :
 #print axioms rangeCompatible
 
 end Range
+
+/-- Both waiting and retained-symbol equalities use the same activation
+at the two ends, including a member speaking for an enclosing frame. -/
+theorem links_activation {m f u g i} (h : links R m f u g i) : g.readAct = f.readAct := by
+  rcases h with ⟨_, _, edge, _⟩ | ⟨_, _, _, landing, _⟩
+  · exact edge.activation
+  · obtain ⟨_, edge, _⟩ := landing.arrives
+    exact edge.activation
+
+/-- Capture equalities on steps of other strands where the activation
+being read is on the source stack. Only the source needs arrival facts. -/
+def otherLinks (run : SeqRun C P T) : Links P := fun m f u g i =>
+  links run.toRealized m f u g i ∧ run.Reached m ∧ run.Arrival m ∧ m.ended = none ∧
+    ∃ src s y k, stepAt run.code run.env m src = some u ∧ run.Goes m src u ∧
+      m.strand? s = some y ∧ k ∈ y.frames ∧ k.act = f.readAct ∧ src.concerns ≠ s
+
+/-- Transport over arbitrarily interleaved other-strand steps, including
+backwards through a common successor. Binding preservation follows from
+the source stack and the actual turn. -/
+theorem otherRanges (run : SeqRun C P T) (name : String) (n : Nat) (lo hi : Sym) :
+    Compatible (otherLinks run) (rangeDemand run.tc name n lo hi) := by
+  apply rangeCompatible
+  rintro m f u g i ⟨link, reach, arrival, live, src, s, y, k, step, goes, look, mem, act, away⟩
+  have kept := CaptureArrival.other_binding reach arrival live step goes look mem away name
+  rw [act] at kept
+  rw [links_activation link]
+  exact kept.symm
+
+#print axioms otherRanges
 
 end Kernel.ArrivalValues.Histories
