@@ -561,7 +561,8 @@ theorem mark_kinds (m : Machine P) (i : Nat) :
     List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero]
   rw [List.take_of_length_le (l := m.trace.toList.drop i) (by rw [List.length_drop]; exact Nat.le_refl _),
     List.map_append, List.map_map]
-  change List.map (·.kind) _ ++ List.map (·.kind) _ = _
+  change List.map (fun e : Event => e.kind) (m.trace.toList.take i) ++
+    List.map (fun e : Event => e.kind) (m.trace.toList.drop i) = _
   rw [← List.map_append, List.take_append_drop]
 
 theorem rebinds_flat {α : Type} {f : α → List EvKind} {l : List α} {r : Root}
@@ -1661,7 +1662,9 @@ theorem terminated {env : Env} (h : Beside N k₀ k m n) (made : terminateStep e
   | true =>
     unfold bound at yes
     simp only [commit, record, ↓reduceIte, Array.toList_push, List.map_append, List.map_cons, List.map_nil] at yes
-    simpa [rebinds, binds] using bound_add yes
+    rcases Bool.or_eq_true_iff.mp (bound_add yes) with old | new
+    · exact old
+    · simp [rebinds, binds] at new
 
 /-- A step of any source is taken with the kept references beside, and leaves
 those whose names it does not bind again and whose activations it does not end. -/

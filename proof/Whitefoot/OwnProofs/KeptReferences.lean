@@ -109,7 +109,7 @@ theorem empty_stands (s : Store) : Stands {} s where
   uncopied _ h := nomatch h
 
 theorem empty_unreached (s : Store) (scope : Root → Prop) : Unreached {} s scope :=
-  ⟨fun _ h => nomatch h, fun _ h => nomatch h⟩
+  ⟨fun _ h => (nomatch h), fun _ h => (nomatch h)⟩
 
 theorem add_empty (m : Machine P) : ({} : Kept).add m = m := by
   simp only [add, store, List.append_nil]
