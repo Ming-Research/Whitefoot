@@ -4,6 +4,7 @@ public import Whitefoot.Arrivals
 public import Whitefoot.CopyNames
 public import Whitefoot.ReferenceSelection
 public import Whitefoot.SiteInstances
+public import Whitefoot.StateProof.Untouched
 public import Whitefoot.SafetyProof.MemberCuts
 public import Whitefoot.SafetyProof.MemberPoints
 public import Whitefoot.SafetyProof.StarterPremise
@@ -481,10 +482,54 @@ theorem launch_eval {src : Source} (s : SiteState src) (v : SValuation)
     exact (evalAll_place_fresh { v with place := rest } place (root := x)
       (fun r ne => by simp [rest, ne]) s (fun n hn => free n hn x (by simp))).trans prev
 
+/-- Each selected place is read at its physical owner. Renaming
+reference selectors cannot change the owned projection. -/
+theorem launch_owned {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger) (q : Place)
+    (plain : openingKey g.act q.root = false) :
+    ownedAt (siteLaunchStore c env m g history) q =
+      ownedAt m.store (q.renamed (ReferenceSelection.names g)) := by
+  let p := q.renamed (ReferenceSelection.names g)
+  have back : p.renamed (ReferenceSelection.names g) = q := by
+    simp only [p, Place.renamed, ReferenceSelection.names, swapOwner_twice]
+  have ok : openingKey g.act (ReferenceSelection.names g p.root) = false := by
+    change openingKey g.act (p.renamed (ReferenceSelection.names g)).root = false
+    rwa [back]
+  have read := launch_place (c := c) (env := env) (m := m) (g := g) history p ok
+  rw [back] at read
+  change ownedAt _ q = ownedAt m.store p
+  unfold ownedAt
+  rw [read]
+  cases m.store.get? p with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+/-- The empty range makes no element demand. In a nonempty range
+the order and multiplicity are those of the original capture. -/
+theorem launch_capture {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    {g : Frame SourcePt} (history : Machine SourcePt → Ledger) {before : Store} (h : Held)
+    (physical : ∀ q ∈ heldPlaces h, openingKey g.act q.root = false ∧
+      ownedAt m.store (q.renamed (ReferenceSelection.names g)) = ownedAt before q) :
+    captureContents (siteLaunchStore c env m g history) h = captureContents before h := by
+  have same : ∀ q ∈ heldPlaces h, ownedAt (siteLaunchStore c env m g history) q = ownedAt before q := by
+    intro q mem
+    obtain ⟨plain, eq⟩ := physical q mem
+    exact (launch_owned (c := c) (env := env) (m := m) (g := g) history q plain).trans eq
+  cases h with
+  | owned _ => rfl
+  | ref p _ => exact same p (List.mem_singleton.mpr rfl)
+  | range b es ks =>
+    have slots : es.map (ownedAt (siteLaunchStore c env m g history)) = es.map (ownedAt before) :=
+      List.map_congr_left same
+    simp only [captureContents, projectRange, projectSlots, slots]
+
+#print axioms launch_owned
+#print axioms launch_capture
+
 /-- Ordinary roots move with the launch namespace. Formal roots
-remain at their captured places and compare only the region there. -/
+keep their locations and compare only the selected owned values. -/
 structure LaunchReads {src : Source} (s : SiteState src) (a : ArrivalAt (siteStateSetting src))
-    (m : Machine SourcePt) (g : Frame SourcePt) (place : String → Option Place) (now : Store) : Prop where
+    (v : SValuation) (m : Machine SourcePt) (g : Frame SourcePt) (place : String → Option Place) : Prop where
   ordinary : ∀ rv ∈ s.roots, ∀ old, a.place rv.1 = some old →
       s.formal? rv.1 = none → ∃ p : Place,
         place rv.1 = some (p.renamed (ReferenceSelection.names g)) ∧
@@ -494,7 +539,9 @@ structure LaunchReads {src : Source} (s : SiteState src) (a : ArrivalAt (siteSta
         (s.has (entryVerName rv.1) = true →
           a.entry.get? (p.renamed (ReferenceSelection.names g)) = a.entry.get? old)
   formal : ∀ rv ∈ s.roots, ∀ d, s.formal? rv.1 = some d → ∀ old, a.place rv.1 = some old →
-    place rv.1 = some old ∧ ∀ z, old.covers z = true → now.get? z = a.store.get? z
+    place rv.1 = some old ∧ ∀ h, contentIn (evalAll _ v s) d.capture = some h →
+      ∀ q ∈ heldPlaces h, openingKey g.act q.root = false ∧
+        ownedAt m.store (q.renamed (ReferenceSelection.names g)) = ownedAt a.store q
 
 /-- Reinterpret an arrival with ordinary and formal roots at launch. Each
 physical place is compared separately with the earlier read. Entry
@@ -506,7 +553,7 @@ theorem launch_coverage_of_reads {c : Started SiteCode} {env : Env} {m : Machine
     (place : String → Option Place) (changed : List String)
     (away : ∀ r ∉ changed, place r = a.place r)
     (free : ∀ n ∈ s.nodes, ∀ r ∈ changed, r ∉ n.placeRoots)
-    (roots : LaunchReads s a m g place (siteLaunchStore c env m g history)) :
+    (roots : LaunchReads s a v m g place) :
     let w := { v with place := place }
     CoversUnder _ s { a with
       place := place
@@ -528,10 +575,10 @@ theorem launch_coverage_of_reads {c : Started SiteCode} {env : Env} {m : Machine
       obtain ⟨atLaunch, unchanged⟩ := roots.formal rv mem d formal old loc
       refine ⟨old, atLaunch, ?_⟩
       simp only [RootAgreement, formal] at agree ⊢
-      refine formalAgreement_store ?_ agree
-      intro h ty cap type
-      rw [captureContents_same unchanged (formalAgreement_capture agree cap type).1]
-      exact ⟨rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩⟩
+      rw [formalAgreement_agree s d (evalAll _ v s) a.entry (siteLaunchStore c env m g history)
+        a.store rv.1 rv.2 old (fun h cap =>
+        launch_capture (c := c) (env := env) (m := m) (g := g) history h (unchanged h cap))]
+      exact agree
   · exact factsHold_of_agreement wf kept (fun _ _ h => h) (fun _ _ _ _ => rfl)
       (fun x _ _ is => absurd (is.symm.trans (no_constants (src := src) x)) (Option.some_ne_none _)) facts
 
@@ -558,7 +605,7 @@ theorem launch_coverage {c : Started SiteCode} {env : Env} {m : Machine SourcePt
       place := place
       store := siteLaunchStore c env m g history
       history := ValidityDigest.ofTrace m.trace } w ∧ KeepsInputs s v w := by
-  apply launch_coverage_of_reads history wf covered place changed away free
+  apply launch_coverage_of_reads (c := c) (env := env) (m := m) (g := g) history wf covered place changed away free
   constructor
   · exact fun rv mem old loc _ => (roots rv mem old loc).2
   · intro rv mem d formal old loc
@@ -574,7 +621,7 @@ theorem launch_point {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (place : String → Option Place) (changed : List String)
     (away : ∀ r ∉ changed, place r = a.place r)
     (free : ∀ n ∈ s.nodes, ∀ r ∈ changed, r ∉ n.placeRoots)
-    (roots : LaunchReads s a m g place (siteLaunchStore c env m g history)) :
+    (roots : LaunchReads s a v m g place) :
     let w := { v with place := place }
     SitePoint row alive s { a with
       place := place
@@ -583,7 +630,7 @@ theorem launch_point {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
   have wf := point.measured.wf
   have hw := wf.wellFormed
   have cov := point.measured.covered
-  obtain ⟨cover, keep⟩ := launch_coverage_of_reads history hw cov place changed away free roots
+  obtain ⟨cover, keep⟩ := launch_coverage_of_reads (c := c) (env := env) history hw cov place changed away free roots
   have sub : ∀ n ∈ s.nodes, n ∈ s.nodes := fun _ h => h
   refine ⟨⟨?_, point.typed.took rfl, ?_⟩, keep⟩
   · refine point.measured.advance wf sub rfl keep rfl ?_
@@ -595,12 +642,10 @@ theorem launch_point {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
         (ReferentVersions.ValueAt _ row alive (siteLaunchStore c env m g history)) := by
       intro r d formal
       obtain ⟨ver, ty, h, root, type, cap, was⟩ := point.values r d formal
-      obtain ⟨old, loc, agree⟩ := cov.2.2.2.1 (r, ver) (mem_of_lookup _ root)
+      obtain ⟨old, loc, _⟩ := cov.2.2.2.1 (r, ver) (mem_of_lookup _ root)
       have unchanged := (roots.formal (r, ver) (mem_of_lookup _ root) d formal old loc).2
-      dsimp only at agree
-      simp only [RootAgreement, formal] at agree
       exact ⟨ver, ty, h, root, type, cap,
-        was.kept (captureContents_same unchanged (formalAgreement_capture agree cap type).1)⟩
+        was.kept (launch_capture (m := m) (g := g) history h (unchanged h cap))⟩
     exact values.surviving hw hw sub (fun _ _ h => ⟨h, rfl⟩) keep
 
 #print axioms launch_eval
