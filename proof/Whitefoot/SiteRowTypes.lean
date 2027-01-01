@@ -237,7 +237,9 @@ theorem siteAct_typed (laws : StateLaws (siteStateSetting src)) {st : SiteState 
 /-! ## A run of steps -/
 
 /-- The acts of a site from a state, with what their caller knows of each
-operation. The recorded facts are no premise. -/
+operation. The recorded facts are no premise. A run may know the content of a
+value its act makes (`known`), as one that makes an object knows its handle
+(`ActsTaken.known`). -/
 inductive Performs : SiteState src → List (Act (siteStateSetting src)) →
     ArrivalAt (siteStateSetting src) → ArrivalAt (siteStateSetting src) →
     (SValuation → Prop) → (SValuation → Prop) → Prop
@@ -250,6 +252,17 @@ inductive Performs : SiteState src → List (Act (siteStateSetting src)) →
       (∀ v w, CoversUnder _ s a v → KeepsInputs s v w → FromAct s (taken s act) a b prior w →
         CoversUnder _ (s.perform (taken s act)) b w → Runs s act v w) →
       Performs (siteAct s act) acts b c (FromAct s (taken s act) a b prior) out →
+      Performs s (act :: acts) a c prior out
+  | known (s act acts a b c) (prior : SValuation → Prop) (x : String) (h : Held) (out : SValuation → Prop) :
+      (taken s act).formedIn s = true →
+      s.has "%quotient bound" = false →
+      (s.perform (taken s act)).isVal x = true →
+      (∀ v, prior v → CoversUnder _ s a v → ∃ batch : List (String × Option Held),
+        (∀ n ∈ s.nodes, batch.lookup n.name = none) ∧ ActTaken _ s (v.supply batch) a b (taken s act) ∧
+          contentIn (evalAll _ (v.supply batch) (s.perform (taken s act))) x = some h) →
+      (∀ v w, CoversUnder _ s a v → KeepsInputs s v w → FromKnown s (taken s act) a b prior x h w →
+        CoversUnder _ (s.perform (taken s act)) b w → Runs s act v w) →
+      Performs (siteAct s act) acts b c (FromKnown s (taken s act) a b prior x h) out →
       Performs s (act :: acts) a c prior out
 
 /-- What the check of an edge gives of its acts: each is formed in the state
@@ -346,6 +359,32 @@ theorem performs_covered (laws : StateLaws (siteStateSetting src)) {st : SiteSta
       rw [siteAct_nodes]
       exact sub
     exact fun n hn => (keeps n hn).trans (Identities.keeps_down wf next inside kept n hn)
+  | known s act acts a b c prior x h out formed free value one runs rest ih =>
+    obtain ⟨batch, fresh, act_, content⟩ := one v input cover
+    have supplied := coversUnder_supply batch fresh cover
+    obtain ⟨u, raw, output⟩ := FormsProof.act_covered laws wf formed supplied act_
+    obtain ⟨sub, ordinary⟩ := Identities.perform_ok laws wf formed
+    have from_ : FromKnown s (taken s act) a b prior x h u :=
+      ⟨⟨v, batch, input, cover, fresh, act_, output⟩, (output.2 x value).symm.trans content⟩
+    have keeps : KeepsInputs s v u := by
+      intro n hn
+      have eq := output.1 n hn
+      rw [evalAll_supply v s batch fresh] at eq
+      exact eq
+    have given := runs v u cover keeps from_ raw
+    have typed := typed.took (FromAct.took from_.1 cover raw)
+    have next := siteAct_wf ordinary (records_formed laws wf formed)
+    have covered := siteAct_covered raw
+      (records_true laws wf formed free typed cover folds keeps raw given)
+    have still := siteAct_typed laws wf formed typed keeps raw given
+    obtain ⟨entry, constants⟩ := act_keepsConstants act_
+    obtain ⟨w, done, kept, last, types, after, folded, steps⟩ :=
+      ih next still from_ covered (storesFold_kept folds entry constants)
+    refine ⟨w, done, ?_, last, types, after, folded, .cons fresh act_ output next covered steps⟩
+    have inside : ∀ n ∈ s.nodes, n ∈ (siteAct s act).nodes := by
+      rw [siteAct_nodes]
+      exact sub
+    exact fun n hn => (keeps n hn).trans (Identities.keeps_down wf next inside kept n hn)
 
 /-- A run of steps keeps the nodes of its first state. -/
 theorem performs_nodes (laws : StateLaws (siteStateSetting src)) {st : SiteState src}
@@ -355,6 +394,12 @@ theorem performs_nodes (laws : StateLaws (siteStateSetting src)) {st : SiteState
   induction run with
   | nil => exact fun _ hn => hn
   | cons s act acts a b c prior out formed _ _ _ _ ih =>
+    obtain ⟨sub, ordinary⟩ := Identities.perform_ok laws wf formed
+    intro n hn
+    refine ih (siteAct_wf ordinary (records_formed laws wf formed)) n ?_
+    rw [siteAct_nodes]
+    exact sub n hn
+  | known s act acts a b c prior x h out formed _ _ _ _ _ ih =>
     obtain ⟨sub, ordinary⟩ := Identities.perform_ok laws wf formed
     intro n hn
     refine ih (siteAct_wf ordinary (records_formed laws wf formed)) n ?_

@@ -422,7 +422,8 @@ theorem step_index (given : EdgePremises W K fn rd q written)
     · exact (place_made found).1 y (among y is_offset)
   have lastName := List.mem_append_right (baseNames base) last
   have edge' := edge
-  obtain ⟨st00, a0, before, after, inputs, transfer, start_, _, _⟩ := edge'
+  obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first0, ran0⟩ := edge'
+  subst start_
   obtain ⟨done, rest, cutActs, cutIs, quiet⟩ := evaluating_within
     (names := baseNames base ++ SPath.subscripts (front ++ [.index i]))
     (pre := before) (acts := acts) (post := l1) (by
@@ -430,10 +431,10 @@ theorem step_index (given : EdgePremises W K fn rd q written)
       exact ⟨i, lastName, one, inActs, main_gives main⟩)
     (fun x hx n' hn => not_given h.laws wf1 formed.2.1 (ActsMake.known h.laws wf0 formed.1 (made n' hn)) x hx)
   subst cutActs
-  obtain ⟨len, long, asked⟩ := h.subscripts (pre := before ++ ((done ++ rest) ++ l1))
+  obtain ⟨S', derives, beside, sound, len, long, asked⟩ := h.subscripts (pre := before ++ ((done ++ rest) ++ l1))
     (post := l2 ++ after) (st := st00) (act := act)
     (by simpa only [List.append_assoc, List.cons_append] using transfer) place
-  rw [namesIs, cutIs, State.applyAll_append, ← start_] at long
+  rw [namesIs, cutIs] at beside
   have formedDone := formed.1
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formedDone
   have inDone : ∀ y ∈ baseNames base ++ SPath.subscripts (front ++ [.index i]),
@@ -446,13 +447,14 @@ theorem step_index (given : EdgePremises W K fn rd q written)
       cases no
   have rootless1 : Formed.Rootless done := fun x mem => rootless x (List.mem_append_left _ mem)
   have typedAt : ∀ y ∈ SPath.subscripts (front ++ [.index i]),
-      ∃ ty, (st0.applyAll done).tyOf ((st0.applyAll done).canon y) = some ty := fun y hy =>
+      ∃ ty, ((st00.applyAll before).applyAll done).tyOf (((st00.applyAll before).applyAll done).canon y) = some ty := fun y hy =>
     made_typed h.laws wf0 formedDone.1 rootless1 (inDone y (List.mem_append_right _ hy))
   obtain ⟨c1, mid, first, second⟩ := taken_split done taken
-  have cut : JudgedAt rd W (done ++ rest) (l1 ++ act :: l2) st0 b held T c out base front
-      (st0.applyAll done) rest c1 mid := {
+  have free : RowFree done := fun x mem => place_rowFree found x (List.mem_append_left _ mem)
+  have cut : JudgedAt rd W (done ++ rest) (l1 ++ act :: l2) (st00.applyAll before) b held T c out base front
+      ((st00.applyAll before).applyAll done) rest c1 mid := {
     is := is.trans (State.applyAll_append _ _ _)
-    edge := EdgeSource.At.after (by rw [← List.append_assoc]; exact edge) first
+    edge := EdgeSource.At.after h.toEdgeTyping (by rw [← List.append_assoc]; exact edge) free first
     taken := second
     empties := fun x mem => (operands_empty rd fuel).place _ _ _ found x (List.mem_append_right _ mem)
     known := fun y hy => typedAt y (by
@@ -462,16 +464,28 @@ theorem step_index (given : EdgePremises W K fn rd q written)
       subst goes
       exact List.mem_append_left _ (List.mem_singleton_self _)), rfl, first⟩
     use := ⟨l1, act, l2, .index i :: (tail ++ more), rfl, place⟩ }
-  obtain ⟨v1, _, _, folds, later, _, lengths⟩ := judges cut
-  obtain ⟨wholeAt, based⟩ := lengths (by rw [long]; rfl)
-  have offset : OperandHolds (R.setting src) (st0.applyAll done) v1 i (.owned (.int 64 false z')) := by
+  obtain ⟨v1, holds1, covers1, folds, later, _, lengths⟩ := judges cut
+  have ran1 : W.Ran st00 (before ++ done) c1 mid := EdgeSource.Ran.append h.toEdgeTyping
+    (post := rest ++ (l1 ++ act :: l2) ++ after) (by simpa only [List.append_assoc, List.cons_append] using transfer)
+    origin ran0 first (.free free)
+  have covers' := beside.covers origin (first0.append first) ran1 v1 holds1 (by rw [State.applyAll_append]; exact covers1)
+  have alike := beside.alike
+  have well' := beside.wellFormed (by rw [State.applyAll_append]; exact acts_wellFormed h.laws wf0 formedDone.1)
+  rw [State.applyAll_append] at alike
+  obtain ⟨wholeAt, based⟩ := lengths (by rw [← lengthAt_alike alike, long]; rfl)
+  have offset : OperandHolds (R.setting src) ((st00.applyAll before).applyAll done) v1 i (.owned (.int 64 false z')) := by
     obtain ⟨t1, type1⟩ := typedAt i last
     have has_ := has_of_tyOf type1
     have canon := later.carried.names i (RootTypes.known_of_ty type1)
     rw [canon] at content typeI
     exact ⟨(later.carried.content has_).symm.trans content, ti, (later.carried.type has_).symm.trans typeI, typedI⟩
-  have below := (based n typedU measure).bound h.laws h.sound folds
-    (fun b' s' z'' typed => h.laws.count_words.unmeasured b' s' z'' t "len" typed) wholeAt offset
+  have offset' : OperandHolds (R.setting src) S' v1 i (.owned (.int 64 false z')) := by
+    unfold OperandHolds at offset ⊢
+    rw [alike.canon, alike.evalAll_eq, alike.tyOf]
+    exact offset
+  have below := ((based n typedU measure).moved h.laws alike well' covers' cut.known).bound h.laws sound folds
+    (fun b' s' z'' typed => h.laws.count_words.unmeasured b' s' z'' t "len" typed)
+    (by rw [alike.startsInRun]; exact wholeAt) offset'
     (madeName_of (by decide)) (madeName_of (by decide)) long asked
   exact of_decide_eq_true below
 
@@ -517,14 +531,14 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
       Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.payload u g) := by
   have h := given.facts
-  obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first⟩ := edge
+  obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first, ran⟩ := edge
   subst start_
   obtain ⟨l1, act, l2, more, done, rest, rfl, place, cut, cutIs, empties⟩ := settles found transfer reach split_ use
   have pathIs : at_.path ++ more = front ++ .payload u g :: (tail ++ more) := by
     rw [split_, List.append_assoc] <;> rfl
   rw [pathIs] at place cutIs
   have edge0 : W.At (acts ++ (l1 ++ act :: l2)) (st00.applyAll before) b held :=
-    ⟨st00, a0, before, after, inputs, transfer, rfl, origin, first⟩
+    ⟨st00, a0, before, after, inputs, transfer, rfl, origin, first, ran⟩
   obtain ⟨wf0, formed⟩ := edge0.formed h.toEdgeTyping
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have rootless : Formed.Rootless acts := (Formed.walks_rootless rd fuel).place _ _ _ found
@@ -567,20 +581,33 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
       exact List.mem_append_left _ mem)) makes
   have split2 : ∃ c1 mid, ActsTaken (R.setting src) st00 done a0 c1 inputs mid ∧
       ActsTaken (R.setting src) (st00.applyAll done) rest c1 c mid out ∧
-        ∀ own, done = before ++ own → acts = own ++ rest → ActsTaken (R.setting src) (st00.applyAll before) own b c1 held mid := by
+        (∀ own, done = before ++ own → acts = own ++ rest →
+          ActsTaken (R.setting src) (st00.applyAll before) own b c1 held mid) ∧ W.Ran st00 done c1 mid := by
     rcases List.append_eq_append_iff.1 cut with ⟨own, doneIs, actsIs⟩ | ⟨more', beforeIs, restIs'⟩
     · have taken := taken
       rw [actsIs] at taken
       obtain ⟨c1, mid, one, two⟩ := taken_split own taken
       refine ⟨c1, mid, by rw [doneIs]; exact first.append one, by rw [doneIs, State.applyAll_append]; exact two,
-        fun own' doneIs' _ => ?_⟩
-      rw [doneIs] at doneIs'
-      rw [← List.append_cancel_left doneIs']
-      exact one
+        fun own' doneIs' _ => ?_, ?_⟩
+      · rw [doneIs] at doneIs'
+        rw [← List.append_cancel_left doneIs']
+        exact one
+      · have free : RowFree own := fun x mem => place_rowFree found x (by
+          rw [actsIs]
+          exact List.mem_append_left _ mem)
+        rw [doneIs]
+        refine EdgeSource.Ran.append h.toEdgeTyping (post := rest ++ (l1 ++ act :: l2) ++ after) ?_ origin ran one (.free free)
+        rw [actsIs] at transfer
+        simpa only [List.append_assoc, List.cons_append] using transfer
     · have first := first
       rw [beforeIs] at first
       obtain ⟨c1, mid, one, two⟩ := taken_split done first
-      refine ⟨c1, mid, one, ?_, fun own doneIs' _ => ?_⟩
+      have known := ran
+      rw [beforeIs] at known
+      refine ⟨c1, mid, one, ?_, fun own doneIs' _ => ?_, EdgeSource.Ran.first h.toEdgeTyping
+        (post := acts ++ (l1 ++ act :: l2) ++ after) (by
+          rw [← beforeIs]
+          simpa only [List.append_assoc, List.cons_append] using transfer) origin two known⟩
       · rw [restIs']
         refine two.append ?_
         rw [← State.applyAll_append, ← beforeIs]
@@ -597,17 +624,17 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
         rw [List.append_nil] at doneIs'
         cases two
         exact .nil _ _ _
-  obtain ⟨c1, mid, first1, second, owns⟩ := split2
+  obtain ⟨c1, mid, first1, second, owns, ran1⟩ := split2
   have edge1 : W.At (rest ++ (l1 ++ act :: l2)) (st00.applyAll done) c1 mid :=
     ⟨st00, a0, done, after, inputs, by
       have same : before ++ (acts ++ (l1 ++ act :: l2)) = done ++ (rest ++ (l1 ++ act :: l2)) := by
         rw [← List.append_assoc, cut, List.append_assoc]
       rw [← same]
-      exact transfer, rfl, origin, first1⟩
-  obtain ⟨view, enum, ty, bound, asked⟩ := h.payloads (pre := before ++ (acts ++ l1))
+      exact transfer, rfl, origin, first1, ran1⟩
+  obtain ⟨S', derives, beside, sound, view, enum, ty, bound, asked⟩ := h.payloads (pre := before ++ (acts ++ l1))
     (post := l2 ++ after) (st := st00) (act := act)
     (by simpa only [List.append_assoc, List.cons_append] using transfer) place
-  rw [cutIs] at bound
+  rw [cutIs] at beside
   have cut1 : JudgedAt rd W acts (l1 ++ act :: l2) (st00.applyAll before) b held T c out base front
       (st00.applyAll done) rest c1 mid := {
     is := by rw [is, ← State.applyAll_append, cut, State.applyAll_append]
@@ -621,8 +648,11 @@ theorem step_payload (given : EdgePremises W K fn rd q written)
         ((place_made found).2 _ ((paths_path reach).2.2 _ rfl))
       exact ⟨own, actsIs, makes, by rw [doneIs, State.applyAll_append], owns own doneIs actsIs⟩
     use := ⟨l1, act, l2, .payload u g :: (tail ++ more), rfl, place⟩ }
-  obtain ⟨v1, _, _, folds, _, based, _⟩ := judges cut1
-  exact (based (by rw [bound]; rfl)).variant h.laws h.sound folds typedU bound asked
+  obtain ⟨v1, holds1, covers1, folds, _, based, _⟩ := judges cut1
+  have covers' := beside.covers origin first1 ran1 v1 holds1 covers1
+  have based' := (based (by rw [← bindPlace_alike beside.alike, bound]; rfl)).moved h.laws beside.alike
+    (beside.wellFormed (edge1.formed h.toEdgeTyping).1) covers' known
+  exact based'.variant h.laws sound folds typedU bound asked
 
 /-- What acceptance settled of the steps of a place below a root that holds a value of its
 own holds where a later act goes to the place by the root. -/

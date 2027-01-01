@@ -137,9 +137,9 @@ theorem edge_state {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
   obtain ⟨_, fn, caller, _⟩ := Formed.edge_at _ _ _ _ mem
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
-  have ok := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry
-    (RootTypes.entry_formed P entry) counts
+  have ok := walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) reads laws hf
+    map entry (RootTypes.entry_formed P entry) counts
   rw [SPt.of_plain caller] at state
-  exact (base_all laws P entry ok _ s state fn).1 (.inl Formed.tagClass_empty) s state
+  exact RootTypes.arrived_at ((base_all laws (P.states laws entry) entry ok _ s state fn).1 (.inl Formed.tagClass_empty) s state)
 
 end Kernel.DescribeProof.CalleeEnds

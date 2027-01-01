@@ -81,7 +81,48 @@ theorem expression_form {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   · cases gives
 
 /-- The common evaluation, along whatever edge the walker goes, of a row's expression and a guard. The only case
-left to the caller is the one that exchanges two places. -/
+left to the caller is the one that exchanges two places. The run knows the values of each operation it
+makes (`RowsRan`). -/
+theorem expression_ran (given : EdgePremises W K fn rd q written)
+    (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} (typed : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
+    {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
+      some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} {acc : List RowEvent} {k : Held → Row Q} (edge : K.Edge (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st b)
+    (present : BorrowPresent K e (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) b.store)
+    (exchange : ∀ ck, e.kids = [.node "call" ck] →
+      resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange →
+      EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
+        (fun st _ v h => StandsFor rd st e x v h) acc st b held) :
+    EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
+      (fun st' _ v h => StandsFor rd st' e x v h ∧ RowsRan st acts v) acc st b held := by
+  have h := given.facts.toEdgeTyping
+  obtain ⟨_, _, listed⟩ := given.reads
+  obtain ⟨_, held_, back, _, _⟩ := reading_written h.reads (List.mem_of_find?_eq_some given.facts.fn_) listed
+  have is : e.prod = "expr" := by
+    rw [back] at typed
+    exact (written_prod held_ e).symm.trans (typed_prod _ typed)
+  rcases expression_form is gives with
+    ⟨ak, rfl⟩ | ⟨r, args, applied⟩ | ⟨ck, tag, fields, kids, target⟩ | ⟨ck, kids, target⟩
+  · rw [exprActs_atom] at gives
+    have taken : EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel (atomExpr (.node "atom" ak))) acts
+        (fun st _ v h => StandsFor rd st (atomExpr (.node "atom" ak)) x v h) acc st b held :=
+      (atom_evaluated atoms (a := .node "atom" ak) (fuel := fuel) (k := k) rfl typed
+        (origin.kid List.mem_cons_self) gives edge placed row present).taken
+    exact EndsTaken.adds taken fun _ _ _ v _ _ _ says =>
+      ⟨says, (rowFree_argument ((Formed.argument_walks rd fuel').atom _ _ _ gives)).ran st v⟩
+  · exact operation_ran given atoms applied typed origin gives edge placed row
+  · refine (construction_taken given atoms kids target typed origin gives edge placed row).adds
+      fun _ _ _ v _ _ _ says => ⟨says, RowFree.ran ?_ st v⟩
+    obtain ⟨_, _, _, ⟨_, rfl⟩ | ⟨ps, _, made, _, rfl⟩⟩ := exprActs_construction kids target gives
+    · exact rowFree_one rfl
+    · exact rowFree_append made.rowFree (rowFree_one rfl)
+  · exact (exchange ck kids target).adds fun _ _ _ v _ _ _ says => ⟨says, (exchange_rowFree kids target gives).ran st v⟩
+
+/-- The same, of the value alone. -/
 theorem expression_taken_of (given : EdgePremises W K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} (typed : (q, written e) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written e)
@@ -97,21 +138,8 @@ theorem expression_taken_of (given : EdgePremises W K fn rd q written)
       EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
         (fun st _ v h => StandsFor rd st e x v h) acc st b held) :
     EndsTaken K (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) acts
-      (fun st _ v h => StandsFor rd st e x v h) acc st b held := by
-  have h := given.facts.toEdgeTyping
-  obtain ⟨_, _, listed⟩ := given.reads
-  obtain ⟨_, held_, back, _, _⟩ := reading_written h.reads (List.mem_of_find?_eq_some given.facts.fn_) listed
-  have is : e.prod = "expr" := by
-    rw [back] at typed
-    exact (written_prod held_ e).symm.trans (typed_prod _ typed)
-  rcases expression_form is gives with
-    ⟨ak, rfl⟩ | ⟨r, args, applied⟩ | ⟨ck, tag, fields, kids, target⟩ | ⟨ck, kids, target⟩
-  · rw [exprActs_atom] at gives
-    exact (atom_evaluated atoms (a := .node "atom" ak) (fuel := fuel) (k := k) rfl typed (origin.kid List.mem_cons_self) gives edge placed row
-      present).taken
-  · exact operation_taken given atoms applied typed origin gives edge placed row
-  · exact construction_taken given atoms kids target typed origin gives edge placed row
-  · exact exchange ck kids target
+      (fun st _ v h => StandsFor rd st e x v h) acc st b held :=
+  (expression_ran given atoms typed origin gives edge placed row present exchange).adds fun _ _ _ _ _ _ _ says => says.1
 
 /-- The common evaluation of a row's expression and a guard in a described execution. The only case
 left to the caller is the one that exchanges two places. -/

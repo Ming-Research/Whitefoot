@@ -238,7 +238,7 @@ theorem of_binding (given : EdgePremises W K fn rd q written)
     have says : (contentIn (evalAll _ v (st.applyAll (.read ref r [] :: rest)))
         ((st.applyAll (.read ref r [] :: rest)).canon ref)).map Held.selectors = some keys := has
     rw [read, Option.map_some] at says
-    obtain ⟨st0, a0, pre, post, inputs, transfer, rfl, origin, ran⟩ := edge
+    obtain ⟨st0, a0, pre, post, inputs, transfer, rfl, origin, ran, _⟩ := edge
     rw [List.append_assoc] at transfer
     have same := given.keys origin transfer ran admit first r root _ value refers here live stored_
       (by rw [version]; rfl) before

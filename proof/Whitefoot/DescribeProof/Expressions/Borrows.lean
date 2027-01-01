@@ -927,7 +927,7 @@ theorem OperandPremises.formationCuts
     ∃ pre post, InRow R src m prior s f pre (steps ++ .form name r path ty extent :: later) st b held ∧
       ValidWith m s f.readAct post (st.applyAll steps) c := by
   obtain ⟨_, initial⟩ := given.inRow edge before
-  obtain ⟨_, final⟩ := given.inRow (K.edge_after (Formed.place_rootless place) edge taken) after
+  obtain ⟨_, final⟩ := given.inRow (K.edge_after (Formed.place_rootless place) (place_rowFree place) edge taken) after
   exact ⟨_, _, initial, final.2.1⟩
 
 /-- A borrow of the length of selected entries. The holder is read, and the act reads
@@ -1023,7 +1023,7 @@ theorem length_taken (entries : EntriesFormAt K rd) (given : EdgePremises W K fn
   cases present : b.store.placeExists (map.below [Layout.lengths, es.length]) with
   | false => exact .inl ⟨b.store, evs, _, _, ends, present⟩
   | true =>
-    obtain ⟨wf', formed'⟩ := (given.edge (K.edge_after (DescribeProof.Formed.rootless_one rfl) edge_ taken)).formed
+    obtain ⟨wf', formed'⟩ := (given.edge (K.edge_after (DescribeProof.Formed.rootless_one rfl) (rowFree_one rfl) edge_ taken)).formed
       h
     have formed' : (Act.refPart name (name ++ " reference") [step] ty : Act (R.setting src)).formedIn
         (st.perform (.read (name ++ " reference") r [])) = true := by
@@ -1167,7 +1167,7 @@ theorem formation_taken (forms : ReferencesFormAt K fn rd q written)
     cases there : c.store.borrowedThere y.place with
     | false => exact .inl ⟨c, events, y, ends, there, row⟩
     | true =>
-      obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).formed h
+      obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless (place_rowFree found) edge taken)).formed h
       have formed : form.formedIn (st.applyAll as) = true := by
         simp only [State.actsFormed, Bool.and_eq_true] at formed
         exact formed.1
@@ -1283,6 +1283,13 @@ theorem selection_taken (forms : ReferencesFormAt K fn rd q written) (selections
   have rootless₂ : Formed.Rootless (bs ++ [toSet]) := fun act mem => whole act (by
     rw [is]
     exact List.mem_append_right _ (List.mem_append_left _ mem))
+  have free := atom_rowFree gives
+  have free₁ : RowFree (as ++ [toMap]) := fun act mem => free act (by
+    rw [is]
+    exact List.mem_append_left _ mem)
+  have free₂ : RowFree (bs ++ [toSet]) := fun act mem => free act (by
+    rw [is]
+    exact List.mem_append_right _ (List.mem_append_left _ mem))
   have edge₁ : K.Edge ((as ++ [toMap]) ++
       ((bs ++ [toSet]) ++ (selectionActs name (name ++ " map") (name ++ " set") ty ++ later))) st b held := by
     rw [is] at edge
@@ -1307,7 +1314,7 @@ theorem selection_taken (forms : ReferencesFormAt K fn rd q written) (selections
     withPlace (R.params src) (R.source src) f.readAct rd.names fuel set fun z =>
       Row.mapEntries y.borrowed z.borrowed k) first fun evs y y' c out taken _ says same row => ?_
   subst same
-  have edge₂ := K.edge_after rootless₁ edge₁ taken
+  have edge₂ := K.edge_after rootless₁ free₁ edge₁ taken
   have placed₂ := placed.after taken rootless₁
   obtain ⟨wf₁, formed₁⟩ := (given.edge edge₂).formed h
   rw [actsFormed_append, Bool.and_eq_true] at formed₁
@@ -1334,7 +1341,7 @@ theorem selection_taken (forms : ReferencesFormAt K fn rd q written) (selections
   rcases set_read given row' with ⟨why, owner, stop⟩ | ⟨ev, u, keys, got, _, read, walk', next, left⟩
   · exact .stops why (K.bind_stops (V := fun keys (k : Held → Row Q) => k (sel z keys)) stop)
       fun operation => absurd operation owner
-  have edge₃ := K.edge_after rootless₂ edge₂ taken'
+  have edge₃ := K.edge_after rootless₂ free₂ edge₂ taken'
   obtain ⟨wf₂, formed₂⟩ := (given.edge edge₃).formed h
   rw [actsFormed_append, Bool.and_eq_true] at formed₂
   have kept := rootless_kept h.laws taken' wf₁ formed₁.1 rootless₂ (x := name ++ " map") (h := y.borrowed)

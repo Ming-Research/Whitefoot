@@ -84,7 +84,7 @@ theorem past_named (laws : StateLaws σ) {base : Ty} {w : Owned} {idx n : Nat} {
         rfl) got
       ⟨(fun r eq => by cases eq; unfold placeUnder placeAtPath; rw [here]; rfl), fun h => by cases h⟩
       ⟨(fun r eq => by cases eq; intro _ h; cases h), fun h => by cases h⟩ (ty := .owned base) rfl
-    obtain ⟨S,z,y,well',cov',content,type,keep,read⟩ := based
+    obtain ⟨S,z,y,well',cov',content,type,keep,read⟩ := based.view
     have measured : ∀ m, st.bindMeasured ⟨.root "owner",[]⟩ m =
         some ((S.bindOperand "the base" "the base's version" y).1,
           (S.bindOperand "the base" "the base's version" y).2, .owned base) := fun _ => read

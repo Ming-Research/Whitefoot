@@ -576,7 +576,7 @@ theorem base_taken (given : EdgePremises W K fn rd q written) {n : Nat}
       rw [walk] at stands ⊢
       refine (binding_read given scope edge_ placed stands).bind (V := more) ?_
       intro evs y y' c out taken left value alike stands1
-      have edge1 := K.edge_after rootless edge_ taken
+      have edge1 := K.edge_after rootless (rowFree_one rfl) edge_ taken
       have placed1 := placed.after taken rootless
       obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem
       cases y with

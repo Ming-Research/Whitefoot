@@ -57,9 +57,9 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         rw [root] at none_
         cases none_) reached content
     exact formal_base P.through prem.laws cut goes use holds covers reached content base root formal to
-  runs := P.runs
+  runs := fun parts borrowed mem origin is edge => P.runs parts borrowed mem origin is edge.onEdge
   elements := fun is walked found goes makes edge placed taken content _ =>
-    elements_known given P.held is walked found goes makes edge placed taken content
+    elements_known given P.held is walked found goes makes edge.onEdge placed taken content
 
 /-- A cut where a place was found is the row's own. -/
 theorem EdgeFound.stand {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}

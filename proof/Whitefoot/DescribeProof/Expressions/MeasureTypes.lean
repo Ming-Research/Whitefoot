@@ -96,7 +96,7 @@ theorem measure_selects (given : EdgePremises W K fn rd q written) {ps : List Tr
     rw [no]
     rfl
   obtain ⟨name', fuel, acts, st0, b0, held, found, edge, placed, taken, is⟩ := cut.acts
-  have edge1 := edge.after taken
+  have edge1 := edge.after prem (place_rowFree found) taken
   rw [← is] at edge1
   have as_ := reached_as found
   obtain ⟨wf, formed⟩ := edge1.formed prem

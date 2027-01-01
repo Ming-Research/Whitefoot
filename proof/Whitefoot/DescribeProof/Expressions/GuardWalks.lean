@@ -191,7 +191,7 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
   stands_kept := fun row roots => ⟨row.checked, row.same, validWith_kept row.valid roots⟩
   left_kept := fun _ _ => rfl
   left_after := fun first second => second.trans first
-  edge_after := EdgeOf.after
+  edge_after := fun rootless _ => EdgeOf.after rootless
   edge_first := EdgeOf.first
   stays := fun _ => rfl
   read := by

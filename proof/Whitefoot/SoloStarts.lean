@@ -568,12 +568,6 @@ theorem start_rows (prm : RowParams) (src : Source) (f : SourceFn) (path : List 
   rw [starts_eq, solo_starts] at start
   exact arguments_rows st (site_arguments prm src f start)
 
-private theorem transfer_publication {σ : StateSetting} {st t : State σ}
-    (rows : QuotientProof.RowsFrom st t) (published : QuotientProof.Published st.facts) :
-    QuotientProof.Published t.facts := by
-  intro g mem c x q found
-  exact published g (rows g mem (QuotientProof.recognized found).1) c x q found
-
 /-- Statement and list edges separate position and phase with a dot.
 This remains true for any caller-supplied tag. -/
 theorem phase_marked (pt : SourcePt) (tag : String) :
@@ -647,7 +641,7 @@ theorem published_infix (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
       (walks.atom _ (marked.more " rhs") _ _ two)
   have stillFree := SoloArgumentNames.preserve st free names
   have old : QuotientProof.Published here.facts :=
-    transfer_publication (arguments_rows st args) prior
+    prior.rows (arguments_rows st args)
   unfold siteActs
   rw [List.foldl_append]
   intro f hit c var q found
@@ -727,7 +721,7 @@ theorem published_shift (prm : RowParams) (src : Source) (pt : SourcePt) (tag : 
   obtain ⟨well, row⟩ := formed_after_arguments st laws wf before
     (.row name (rowKeyOf "ishr" (callTargs ck)) operands ty) args formed
   have stillFree := SoloArgumentNames.preserve st free names
-  have old := transfer_publication (arguments_rows st args) prior
+  have old := prior.rows (arguments_rows st args)
   have last := QuotientProof.published_shift_row (siteActs st before) name (callTargs ck)
     operands ty well stillFree named row old
   unfold siteActs at last ⊢
@@ -779,7 +773,7 @@ theorem published_arguments {src : Source} {prm : RowParams} {st : SiteState src
     (given : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
     (published : QuotientProof.Published st.facts) :
     QuotientProof.Published (siteActs st before).facts :=
-  transfer_publication (arguments_rows st given.evaluated.1) published
+  published.rows (arguments_rows st given.evaluated.1)
 
 #print axioms published_arguments
 

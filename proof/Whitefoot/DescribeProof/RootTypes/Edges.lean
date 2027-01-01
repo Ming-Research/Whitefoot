@@ -33,8 +33,8 @@ def Passes (q : Option Arrival) : Prop := ∃ a, q = some a ∧ a.2 ≠ []
 structure EdgeGood (C : String → σ.Ty → Prop) (s : State σ) (e : SymEdge σ) : Prop where
   acts : e.call = none → Good (e.passed ≠ []) C s e.acts
   before : ∀ c, e.call = some c → AllWanted C s e.acts
-  after : ∀ c, e.call = some c → s.actsFormed e.acts = true → c.info.formedIn (s.applyAll e.acts) = true →
-    Good (e.passed ≠ []) C (callContinuation σ (s.applyAll e.acts) c.info) c.after
+  after : ∀ c, e.call = some c → ∀ t, WF t → valueTy t c.info.result = some c.info.resultTy →
+    Good (e.passed ≠ []) C t c.after
   exit : e.exit.isSome = true → ∀ c, e.call = some c → ∀ t, AllWanted C t c.after
   start : ∀ x, e.start = some x → AllWanted C s x.1
 
@@ -81,19 +81,18 @@ theorem made_good (h : Good (Passes q) C s acts) : AllGood C s (mkEdge f pt esta
     cases e
 
 theorem call_good {info : CallInfo σ} {after : List (Act σ)} {applies : Option String} (quiet : Rootless acts)
-    (h : s.actsFormed acts = true → info.formedIn (s.applyAll acts) = true →
-      Good (Passes q) C (callContinuation σ (s.applyAll acts) info) after) :
+    (h : ∀ t, WF t → valueTy t info.result = some info.resultTy → Good (Passes q) C t after) :
     AllGood C s (mkEdge f pt established k q acts (some { info, after, applies }) owns) := by
   intro e he
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
   obtain ⟨a, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
-  refine ⟨fun e => ?_, fun c _ => silent_wanted (rootless_silent quiet), fun c e hf hi => ?_, fun e => ?_, fun x e => ?_⟩
+  refine ⟨fun e => ?_, fun c _ => silent_wanted (rootless_silent quiet), fun c e t w val => ?_, fun e => ?_, fun x e => ?_⟩
   · have e : some _ = (none : Option (SymCall σ)) := e
     cases e
   · have e : some _ = some c := e
     cases e
-    exact ((h hf hi).mono fun ne => ⟨a, found, through_passes goes ne⟩).leaves _
+    exact ((h t w val).mono fun ne => ⟨a, found, through_passes goes ne⟩).leaves _
   · have e : (none : Option SymExit).isSome = true := e
     cases e
   · have e : (none : Option (List (Act σ) × CallInfo σ)) = some x := e
@@ -128,7 +127,7 @@ theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act
       ({ src := pt, k, dst := pt, passed := [], acts, call := some { info, after, applies }, exit := some x } : SymEdge σ)) := by
   intro e he
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
-  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_, fun _ c e => ?_,
+  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ _ => ?_, fun _ c e => ?_,
     fun _ e => (nomatch e)⟩
   · cases e
     exact (good_still fun _ => all _).mono fun ne => ne rfl
@@ -137,24 +136,16 @@ theorem ending_call {v : Option SymExit} {info : CallInfo σ} {after : List (Act
 
 /-! ## The state after a call -/
 
-theorem called_value (laws : StateLaws σ) (w : WF s) {info : CallInfo σ} (quiet : Rootless acts)
-    (hf : s.actsFormed acts = true) (hi : info.formedIn (s.applyAll acts) = true) :
-    WF (callContinuation σ (s.applyAll acts) info) ∧
-      valueTy (callContinuation σ (s.applyAll acts) info) info.result = some info.resultTy :=
-  ⟨(call_typed (W := fun _ _ => True) laws w (fun _ _ _ => trivial) hf (silent_wanted (rootless_silent quiet)) hi).1,
-    callContinuation_value laws (applyAll_wf laws w hf) hi⟩
-
-theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
+theorem named_good {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
     {nm : String → String} {result site : String} {info : CallInfo σ} {after : List (Act σ)} {applies : Option String}
     (h : callInfoOf rd fuel dc nm result site = some (acts, info))
     (good : ∀ t, WF t → valueTy t result = some dc.decl.resultTy → Good (Passes q) C t after) :
     AllGood C s (mkEdge f pt established k q acts (some { info, after, applies }) owns) := by
   obtain ⟨r, ty⟩ := info_result h
   have quiet : Rootless acts := info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) h
-  refine call_good quiet fun hf hi => ?_
-  obtain ⟨w', val⟩ := called_value laws w quiet hf hi
+  refine call_good quiet fun t w val => ?_
   rw [r, ty] at val
-  exact good _ w' val
+  exact good t w val
 
 theorem update_arguments {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
     {nm : String → String}

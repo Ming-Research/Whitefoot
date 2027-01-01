@@ -93,7 +93,8 @@ theorem formed_run (given : EdgePremises W K fn rd q written) {fuel : Nat}
     {run : RunBorrow} (lower : AtomTaken K rd fuel run.lo ∧ borrowedOutright (atomExpr run.lo) = none)
     (upper : AtomTaken K rd fuel run.hi ∧ borrowedOutright (atomExpr run.hi) = none) {nlo nhi lo hi name : String}
     {fl fu : Nat} {ls us form ys later : List (Act (R.setting src))} (one : atomActs rd nlo fl run.lo = some (ls, lo))
-    (two : atomActs rd nhi fu run.hi = some (us, hi)) (rootless : Formed.Rootless form) {β : Type}
+    (two : atomActs rd nhi fu run.hi = some (us, hi)) (rootless : Formed.Rootless form)
+    (free : RowFree form) {β : Type}
     {V : Held → (β → Row Q) → Row Q} {k : β → Row Q} {says : Says (R.setting src) β} {like : β → β → Prop}
     {target : List ActPath} {st b held acc} {base : Held}
     (edge : K.Edge ((ls ++ us) ++ ((form ++ ys) ++ later)) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -142,7 +143,7 @@ theorem formed_run (given : EdgePremises W K fn rd q written) {fuel : Nat}
     rw [ex] at value2 ⊢
     have all : acc ++ (evs ++ evs1 ++ evs2) = acc ++ evs ++ evs1 ++ evs2 := by simp only [List.append_assoc]
     have rest := next (evs ++ evs1 ++ evs2) r c' out' (taken.append taken3) made.range value2
-      (K.edge_after rootless edge2 taken3) (by rw [all]; exact stands3)
+      (K.edge_after rootless free edge2 taken3) (by rw [all]; exact stands3)
     rw [all] at rest
     exact rest
 
@@ -249,7 +250,7 @@ theorem referent_taken (given : EdgePremises W K fn rd q written) {n : Nat}
   show Evaluated K _ k ([.read (name ++ " reference") r []] ++ as) _ _ _ _ _ _ _
   refine (binding_read given scope edge_ placed stands).bind (V := more) ?_
   intro evs y y' c out taken left value alike stands1
-  have edge1 := K.edge_after rootless edge_ taken
+  have edge1 := K.edge_after rootless (rowFree_one rfl) edge_ taken
   have placed1 := placed.after taken rootless
   obtain ⟨wf, formed⟩ := (given.edge edge1).next.formed prem
   cases y with
@@ -421,12 +422,12 @@ theorem place_taken (given : EdgePremises W K fn rd q written) {n : Nat}
               (fun run' => withElement (R.params src) (R.source src) f.readAct rd.names left run' rest k) h :=
           funext fun k => withRangeStep_ends ends left h rest k
         rw [walk3] at stands0 ⊢
-        have edge1 := K.edge_after rootlessBs edge0 taken0
+        have edge1 := K.edge_after rootlessBs (place_rowFree parts.base) edge0 taken0
         have placed1 := placed.after taken0 rootlessBs
         obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms (by omega)
           (e := borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [run.step]))) rfl borrows mem
           (origin_range walked.2 is kids)
-        refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
+        refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless parts.forms.rowFree
           (V := fun run' k => withElement (R.params src) (R.source src) f.readAct rd.names left run' rest k) edge1 placed1
           stands0 (fun z u c out row evs taken edge2 stands2 stand =>
             cut h c0 out0 z u c out row evs taken0 value0 taken edge2 stands2 stand) ?_
@@ -520,10 +521,10 @@ theorem run_taken (given : EdgePremises W K fn rd q written) {n : Nat}
             exact withRun_owned _ _ _ _ _ _
           rw [same]
           exact stands0
-    have edge1 := K.edge_after rootlessBs edge0 taken0
+    have edge1 := K.edge_after rootlessBs (place_rowFree parts.base) edge0 taken0
     have placed1 := placed.after taken0 rootlessBs
     obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms small is borrowed mem origin
-    refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
+    refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless parts.forms.rowFree
       (V := fun r k => k r) edge1 placed1 stands0 (fun z u c out row evs taken edge2 stands2 stand =>
         needs.cut above of_ h c0 out0 z u c out row evs taken0 value0 taken edge2 stands2 stand) ?_
     intro evs1 r c out taken1 range named edge2 stands2

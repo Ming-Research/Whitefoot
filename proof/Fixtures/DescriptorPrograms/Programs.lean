@@ -341,7 +341,7 @@ def replayWalking (σ : StateSetting) (act : ActId) : Walking σ Held act True w
   left_kept := fun _ _ => rfl
   left_after := fun first second => second.trans first
   edge_after := by
-    intro xs ys st a b held out _ formed _
+    intro xs ys st a b held out _ _ formed _
     rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
     exact formed.2
   edge_first := by

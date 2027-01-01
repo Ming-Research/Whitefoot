@@ -113,6 +113,86 @@ theorem code_induction {c : SrcCode σ} {derives : State σ → Obligation → B
   obtain ⟨mem, from_⟩ := all p st h
   exact ⟨mem, from_, each p mem st h from_⟩
 
+/-! ## A table of states
+
+A walk over a function's code reads of the states only where each comes from.
+The states of an accepted program are one such table. The states of a site's
+code are another: beside the acts of an edge that walk adds facts about the
+operations, and its code asks less of some headers. -/
+
+/-- `t` is `s` with other facts, and is well formed where `s` is. -/
+structure FactsApart (s t : State σ) : Prop where
+  shape : ∃ F, t = { s with facts := F }
+  wf : WF s → WF t
+
+theorem FactsApart.refl (s : State σ) : FactsApart s s := ⟨⟨s.facts, rfl⟩, fun w => w⟩
+
+theorem FactsApart.rootTyOf {s t : State σ} (h : FactsApart s t) (r : String) : t.rootTyOf r = s.rootTyOf r := by
+  obtain ⟨⟨F, rfl⟩, _⟩ := h
+  rfl
+
+theorem FactsApart.typed {s t : State σ} (h : FactsApart s t) {want : String → σ.Ty → Prop} (typed : Typed want s) :
+    Typed want t := fun r ty hr => typed r ty ((h.rootTyOf r).symm.trans hr)
+
+/-- A header that asks of a loop no more than another: it counts the same, and
+writes no root and summarizes no reference the other does not. -/
+structure Lighter (h' h : HeaderInfo) : Prop where
+  counted : h'.counted = h.counted
+  writes : ∀ w ∈ h'.writes, w ∈ h.writes
+  summaries : ∀ x ∈ h'.summaries, x ∈ h.summaries
+
+theorem Lighter.refl (h : HeaderInfo) : Lighter h h := ⟨rfl, fun _ mem => mem, fun _ mem => mem⟩
+
+theorem Lighter.trans {a b c : HeaderInfo} (h : Lighter a b) (h' : Lighter b c) : Lighter a c :=
+  ⟨h.counted.trans h'.counted, fun w mem => h'.writes w (h.writes w mem), fun x mem => h'.summaries x (h.summaries x mem)⟩
+
+/-- How a point's state arises from the states a table has at the points its
+entry takes, of each of which `P` holds: as in `From`, but for the facts
+beside the acts of an edge and for what a header asks. -/
+def TableFrom (S : SPt → Option (State σ)) (derives : State σ → Obligation → Bool) (P : SPt → State σ → Prop)
+    (st : State σ) : Into σ SPt → Prop
+  | .entry sig => sig.formed = true ∧ Measured (stateAtEntry σ sig) st
+  | .step q acts => ∃ s u, S q = some s ∧ P q s ∧ s.actsFormed acts = true ∧ FactsApart (s.applyAll acts) u ∧
+      Measured u st
+  | .join j _ ins => ∃ fs sts, joinFormed j fs sts = true ∧
+      (∀ s ∈ sts, ∃ x ∈ ins, ∃ t, S x.1 = some t ∧ P x.1 t ∧ t.actsFormed x.2 = true ∧
+        FactsApart (t.applyAll x.2) s) ∧ Measured (Kernel.join σ j fs sts) st
+  | .header q acts h => ∃ nexts s u h', S q = some s ∧ P q s ∧ s.actsFormed acts = true ∧
+      FactsApart (s.applyAll acts) u ∧ Lighter h' h ∧ h'.formedIn u nexts = true ∧
+      Measured (Kernel.header σ derives u h') st
+  | .continuation q before info after => ∃ s u t, S q = some s ∧ P q s ∧ s.actsFormed before = true ∧
+      FactsApart (s.applyAll before) u ∧ info.formedIn u = true ∧
+      (callContinuation σ u info).actsFormed after = true ∧
+      FactsApart ((callContinuation σ u info).applyAll after) t ∧ Measured t st
+  | .invariant q acts inv site => ∃ s u, S q = some s ∧ P q s ∧ s.actsFormed acts = true ∧
+      FactsApart (s.applyAll acts) u ∧ Measured (u.localInvariant derives inv site) st
+
+/-- The states of a formed code are such a table. -/
+theorem From.comes {c : SrcCode σ} {derives : State σ → Obligation → Bool} {P : SPt → State σ → Prop} {st : State σ}
+    {into : Into σ SPt} (h : From c derives P st into) : TableFrom (stateAt c derives) derives P st into := by
+  cases into with
+  | entry sig => exact h
+  | step q acts =>
+    obtain ⟨s, h1, h2, h3, h4⟩ := h
+    exact ⟨s, _, h1, h2, h3, .refl _, h4⟩
+  | join j f ins =>
+    obtain ⟨fs, sts, h1, h2, h3⟩ := h
+    refine ⟨fs, sts, h1, fun s hs => ?_, h3⟩
+    obtain ⟨x, hx, t, a, b, d, eq⟩ := h2 s hs
+    exact ⟨x, hx, t, a, b, d, by rw [eq]; exact .refl _⟩
+  | header q acts hd =>
+    obtain ⟨n, s, h1, h2, h3, h4, h5⟩ := h
+    exact ⟨n, s, _, hd, h1, h2, h3, .refl _, .refl _, h4, h5⟩
+  | continuation q before info after =>
+    obtain ⟨s, h1, h2, h3, h4, h5, h6⟩ := h
+    exact ⟨s, _, _, h1, h2, h3, .refl _, h4, h5, .refl _, h6⟩
+  | invariant q acts inv site =>
+    obtain ⟨s, h1, h2, h3, h4⟩ := h
+    exact ⟨s, _, h1, h2, h3, .refl _, h4⟩
+
+theorem Measured.wf (hl : StateLaws σ) {a b : State σ} (m : Measured a b) (w : WF a) : WF b :=
+  m WF (fun _ h => (readMeasures_more hl h).wf) w
+
 /-- A shared read can have several intermediate predecessors. Retain
 the induction hypothesis for all of them, including indirect ones. -/
 theorem order_induction {c : SrcCode σ} {derives : State σ → Obligation → Bool}
@@ -226,6 +306,35 @@ theorem invariant_quiet (hl : StateLaws σ) (derives : State σ → Obligation �
 theorem keeps_invariant (hl : StateLaws σ) (derives : State σ → Obligation → Bool) {st : State σ} (w : WF st)
     (inv : LocalInvariant) (site : String) : Keeps st (st.localInvariant derives inv site) :=
   ⟨(invariant_quiet hl derives w inv site).1.adds.kept, FormsProof.keepsNames_invariant derives st inv site⟩
+
+theorem FactsApart.keeps {s t : State σ} (h : FactsApart s t) : Keeps s t := by
+  obtain ⟨⟨F, rfl⟩, _⟩ := h
+  exact ⟨fun _ _ hx => hx, fun _ hx => hx, fun _ _ => rfl⟩
+
+/-- A state that comes from well-formed states is well formed. -/
+theorem TableFrom.wf (hl : StateLaws σ) {S : SPt → Option (State σ)} {derives : State σ → Obligation → Bool} {st : State σ}
+    {into : Into σ SPt} (h : TableFrom S derives (fun _ s => WF s) st into) : WF st := by
+  cases into with
+  | entry sig => exact h.2.wf hl (wellFormed_iff.1 ((transfersExtend σ derives hl).1 sig h.1))
+  | step q acts =>
+    obtain ⟨s, u, _, w, hf, apart, m⟩ := h
+    exact m.wf hl (apart.wf (applyAll_wf hl w hf))
+  | join j f ins =>
+    obtain ⟨fs, sts, hj, inputs, m⟩ := h
+    refine m.wf hl (wellFormed_iff.1 ((transfersExtend σ derives hl).2.2.2.2.2.2 j fs sts hj fun s hs => ?_).1)
+    obtain ⟨_, _, t, _, w, hf, apart⟩ := inputs s hs
+    exact (apart.wf (applyAll_wf hl w hf)).wellFormed
+  | header q acts hd =>
+    obtain ⟨n, s, u, hd', _, w, hf, apart, _, hh, m⟩ := h
+    have w' := apart.wf (applyAll_wf hl w hf)
+    exact m.wf hl (wellFormed_iff.1 ((transfersExtend σ derives hl).2.2.2.1 u hd' n w'.wellFormed hh).2.2.2.2.2)
+  | continuation q before info after =>
+    obtain ⟨s, u, t, _, w, hf, apart, hi, ha, apart', m⟩ := h
+    have w' := (callContinuation_quiet hl (apart.wf (applyAll_wf hl w hf)) hi).2
+    exact m.wf hl (apart'.wf (applyAll_wf hl w' ha))
+  | invariant q acts inv site =>
+    obtain ⟨s, u, _, w, hf, apart, m⟩ := h
+    exact m.wf hl (invariant_quiet hl derives (apart.wf (applyAll_wf hl w hf)) inv site).2
 
 /-- What holds of a state holds of every state that has what it has. -/
 def Stable (Q : State σ → Prop) : Prop := ∀ s T, Keeps s T → Q s → Q T
@@ -353,9 +462,9 @@ theorem Pending.mono {passes passes' : Prop} {want : String → σ.Ty → Prop} 
   exact ⟨h.wf, h.typed, core, rest, e, fun p => plain (to p), cond⟩
 
 /-- The acts still to make at a point, in whatever state it has. -/
-def Ready (c : SrcCode σ) (derives : State σ → Obligation → Bool) (passes : Prop) (want : String → σ.Ty → Prop)
+def Ready (S : SPt → Option (State σ)) (passes : Prop) (want : String → σ.Ty → Prop)
     (gone : List String) (Q : State σ → Prop) (x : SPt × List (Act σ)) : Prop :=
-  ∀ s, stateAt c derives x.1 = some s → Pending passes want gone Q s x.2
+  ∀ s, S x.1 = some s → Pending passes want gone Q s x.2
 
 /-- Pending acts at a raw point, with its state looked up at the
 representative of the read shared by the incoming edges. -/
@@ -372,23 +481,24 @@ def ReadTransfer (lookup : SPt → Option (State σ)) (Q : State σ → Prop)
       (WF (s.applyAll acts) → WF st ∧ Typed (fun r ty => (s.applyAll acts).rootTyOf r = some ty) st ∧
         (Q (s.applyAll acts) → Q st))
 
-theorem direct_transfer (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+/-- A read whose state the table makes of its one input's transfers what that input has. -/
+theorem direct_transfer (hl : StateLaws σ) {S : SPt → Option (State σ)} {derives : State σ → Obligation → Bool}
     {Q : State σ → Prop} (stable : Stable Q) {x : SPt × Into σ SPt}
-    (from_ : ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) :
-    ReadTransfer (stateAt c derives) Q x := by
+    (from_ : ∀ q acts inv site, x.2 = .invariant q acts inv site → ∀ st, S x.1 = some st →
+      TableFrom S derives (fun _ _ => True) st (.invariant q acts inv site)) :
+    ReadTransfer S Q x := by
   intro q acts inv site eq st hst
-  have h := from_ st hst
-  rw [eq] at h
-  obtain ⟨s, hs, _, hf, m⟩ := h
+  obtain ⟨s, u, hs, _, hf, apart, m⟩ := from_ q acts inv site eq st hst
   refine ⟨s, hs, hf, fun w => ?_⟩
+  have wu := apart.wf w
   refine m (fun t => WF t ∧ Typed (fun r ty => (s.applyAll acts).rootTyOf r = some ty) t ∧
     (Q (s.applyAll acts) → Q t)) ?_ ?_
   · exact fun _ ⟨wt, types, kept⟩ =>
       ⟨(readMeasures_more hl wt).wf, fun r ty hr => types r ty ((rootTyOf_measures hl wt r).symm.trans hr),
         fun hq => stable _ _ (keeps_measures hl wt) (kept hq)⟩
-  · exact ⟨(invariant_quiet hl derives w inv site).2,
-      fun r _ hr => (rootTyOf_invariant hl derives w inv site r).symm.trans hr,
-      stable _ _ (keeps_invariant hl derives w inv site)⟩
+  · exact ⟨(invariant_quiet hl derives wu inv site).2,
+      fun r _ hr => (apart.rootTyOf r).symm.trans ((rootTyOf_invariant hl derives wu inv site r).symm.trans hr),
+      fun hq => stable _ _ (keeps_invariant hl derives wu inv site) (stable _ _ apart.keeps hq)⟩
 
 /-- Each invariant statement of a walk takes an earlier point of it by acts
 that keep the types `want` has, and so does its end, where the roots `gone`
@@ -500,19 +610,19 @@ theorem chain_walked_at (hl : StateLaws σ) {lookup : SPt → Option (State σ)}
 /-- Each invariant statement of a walk takes an earlier point of it by acts
 that keep the types `want` has, and so does its end, where the roots `gone`
 have left once the last acts are made. -/
-theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+theorem chain_walked (hl : StateLaws σ) {S : SPt → Option (State σ)} {derives : State σ → Obligation → Bool}
     {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop} (stable : Stable Q)
     (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
-      (∀ x ∈ (passChain f inv base label start passed j pts).1,
-        ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) →
-      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready c derives False want [] (fun _ => True) (q, now)) →
-      Ready c derives (passed ≠ []) want gone Q start →
       (∀ x ∈ (passChain f inv base label start passed j pts).1, ∀ q now i site, x.2 = .invariant q now i site →
-        Ready c derives False want [] (fun _ => True) (q, now)) ∧
-      Ready c derives False want gone Q (passChain f inv base label start passed j pts).2.1 := by
+        ∀ st, S x.1 = some st → TableFrom S derives (fun _ _ => True) st (.invariant q now i site)) →
+      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready S False want [] (fun _ => True) (q, now)) →
+      Ready S (passed ≠ []) want gone Q start →
+      (∀ x ∈ (passChain f inv base label start passed j pts).1, ∀ q now i site, x.2 = .invariant q now i site →
+        Ready S False want [] (fun _ => True) (q, now)) ∧
+      Ready S False want gone Q (passChain f inv base label start passed j pts).2.1 := by
   intro passed start j pts came
-  exact chain_walked_at hl (lookup := stateAt c derives) stable f inv base label passed start j pts
+  exact chain_walked_at hl (lookup := S) stable f inv base label passed start j pts
     (fun x hx => direct_transfer hl stable (x := x) (came x hx))
 
 end Kernel.DescribeProof.RootTypes

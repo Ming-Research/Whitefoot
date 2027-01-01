@@ -296,17 +296,17 @@ theorem body_formed {f : ResultFact} (h : OperationFacts.Body ns f) (operands : 
     cases List.mem_singleton.1 mem
     exact ⟨rfl, formed_family (operand_over left names) (operand_over right names) (operand_over result names)⟩
 
-/-- What a site writes for the names of the table reads its operands and result. -/
-theorem binding_over (value : P v) (operands : ∀ t ∈ args, Over P t) (ok : Bool) :
-    ∀ x ∈ OperationFacts.names args.length, Over P ((Term.name x).substMany (binding v args ok)) := by
-  have at_r : Over P ((Term.name "r").substMany (binding v args ok)) := by
+/-- What holds of the operands and of the terms of the result holds of each term a site writes
+for the names of the table. -/
+theorem binding_terms {Q : Term → Prop} (ok : Bool)
+    (value : Q (if ok then Term.payload (.name v) "Ok" "value" else .name v)) (operands : ∀ t ∈ args, Q t) :
+    ∀ x ∈ OperationFacts.names args.length, Q ((Term.name x).substMany (binding v args ok)) := by
+  have at_r : Q ((Term.name "r").substMany (binding v args ok)) := by
     have eq : (Term.name "r").substMany (binding v args ok) =
         if ok then Term.payload (.name v) "Ok" "value" else .name v := by
       simp [Term.substMany, binding]
     rw [eq]
-    cases ok
-    · exact over_name value
-    · exact over_payload value
+    exact value
   intro x mem
   rcases args with _ | ⟨a, _ | ⟨b, rest⟩⟩
   · obtain rfl := List.mem_singleton.1 mem
@@ -331,6 +331,14 @@ theorem binding_over (value : P v) (operands : ∀ t ∈ args, Over P t) (ok : B
       exact operands a List.mem_cons_self
     · rw [right]
       exact operands b (List.mem_cons_of_mem _ List.mem_cons_self)
+
+/-- What a site writes for the names of the table reads its operands and result. -/
+theorem binding_over (value : P v) (operands : ∀ t ∈ args, Over P t) (ok : Bool) :
+    ∀ x ∈ OperationFacts.names args.length, Over P ((Term.name x).substMany (binding v args ok)) := by
+  refine binding_terms (Q := Over P) ok ?_ operands
+  cases ok
+  · exact over_name value
+  · exact over_payload value
 
 /-- Every clause of a row at its occurrence is formed over the operands and
 the result, and its route is none or the variant of that result. -/

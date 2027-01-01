@@ -182,6 +182,23 @@ theorem settle_counts {f : SourceFn} {c : FnCode σ} (headers : ∀ x ∈ c.head
 
 /-! ## The code of a function -/
 
+/-- The rounds that settle a function's code leave what `buildFn` makes under
+headers that count what the source does. -/
+theorem settledFn_counts (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat) (f : SourceFn) :
+    ∃ settled, AllCount f settled ∧
+      (settledFn prm sp src steps f).table = (buildFn prm sp src f settled).table ∧
+      (settledFn prm sp src steps f).nexts = (buildFn prm sp src f settled).nexts ∧
+      (settledFn prm sp src steps f).starts = (buildFn prm sp src f settled).starts := by
+  have none' : AllCount f [] := fun _ h => by cases h
+  unfold settledFn
+  dsimp only
+  split
+  · exact ⟨[], none', rfl, rfl, rfl⟩
+  · split
+    · rename_i hs found
+      exact ⟨hs, settle_counts (headers_count _ _ _ f []) found, rfl, rfl, rfl⟩
+    · exact ⟨[], none', rfl, rfl, rfl⟩
+
 /-- The code of a function of an accepted program, as `buildFn` makes it under
 its settled headers. -/
 theorem part_placed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
@@ -191,19 +208,8 @@ theorem part_placed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src)
       (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).nexts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts ∧
       (partOf R src f).starts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).starts := by
-  obtain ⟨settled, counts, table, nexts, starts⟩ : ∃ settled, AllCount f settled ∧
-      (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
-      (partOf R src f).nexts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts ∧
-      (partOf R src f).starts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).starts := by
-    have none' : AllCount f [] := fun _ h => by cases h
-    unfold partOf settledFn
-    dsimp only
-    split
-    · exact ⟨[], none', rfl, rfl, rfl⟩
-    · split
-      · rename_i hs found
-        exact ⟨hs, settle_counts (headers_count _ _ _ f []) found, rfl, rfl, rfl⟩
-      · exact ⟨[], none', rfl, rfl, rfl⟩
+  obtain ⟨settled, counts, table, nexts, starts⟩ := settledFn_counts (R.params src) (R.stateParams src) (R.source src)
+    (stepBound f) f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   have nodup := table_nodup R src reads
   have inTable : ∀ x ∈ (partOf R src f).table, x ∈ (R.symbolic src).table := fun x hx => by

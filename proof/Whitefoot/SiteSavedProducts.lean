@@ -429,6 +429,53 @@ private theorem covers_less {P : Fact → Prop} {s t : SiteState src} (h : AddsF
   obtain ⟨took, place, chooses, roots, facts⟩ := cover
   exact ⟨took, place, chooses, roots, fun f mem => facts f (keeps f mem)⟩
 
+/-- One act keeps each product that held a value before it, and makes one that
+does where it is a product's multiplication. -/
+private theorem step_saved (laws : StateLaws (siteStateSetting src)) {s : SiteState src}
+    {act : Act (siteStateSetting src)} {acts : List (Act (siteStateSetting src))}
+    {a b : ArrivalAt (siteStateSetting src)} {prior after_ : SValuation → Prop} (wf : s.WellFormed = true)
+    (formed : (taken s act).formedIn s = true) (less : ∀ u, after_ u → FromAct s (taken s act) a b prior u)
+    (runs : ∀ v w, CoversUnder _ s a v → KeepsInputs s v w → after_ w →
+      CoversUnder _ (s.perform (taken s act)) b w → Runs s act v w)
+    (from_ : (∀ v, prior v → CoversUnder _ s a v → SavedHere s v q) ∨ MadeBy s (act :: acts) q) :
+    (siteAct s act).WellFormed = true ∧
+      ((∀ u, after_ u → CoversUnder _ (siteAct s act) b u → SavedHere (siteAct s act) u q) ∨
+        MadeBy (siteAct s act) acts q) := by
+  obtain ⟨sub, ordinary⟩ := Identities.perform_ok laws wf formed
+  have next := siteAct_wf ordinary (records_formed laws wf formed)
+  have inside : ∀ n ∈ (s.perform (taken s act)).nodes, n ∈ (siteAct s act).nodes := by
+    rw [siteAct_nodes]
+    exact fun _ hn => hn
+  refine ⟨next, ?_⟩
+  rcases from_ with old | ⟨before, name, r, x, y, ty, after, eq, key, clean, is⟩
+  · refine .inl fun u from_ cover => ?_
+    obtain ⟨v, batch, input, before, fresh, _, output⟩ := less u from_
+    refine (old v input before).kept wf next (fun n hn => inside n (sub n hn)) fun n hn => ?_
+    have eq := output.1 n hn
+    rw [evalAll_supply v s batch fresh] at eq
+    exact eq
+  · cases before with
+    | nil =>
+      injection eq with first _
+      refine .inl fun u from_ cover => ?_
+      rw [is]
+      have raw := covers_less (siteAct_adds s act) cover
+      have same := taken_clean first clean
+      obtain ⟨v, batch, _, before, fresh, _, output⟩ := less u from_
+      have keeps : KeepsInputs s v u := by
+        intro n hn
+        have eq := output.1 n hn
+        rw [evalAll_supply v s batch fresh] at eq
+        exact eq
+      have given := runs v u before keeps from_ raw
+      subst first
+      rw [same] at formed ordinary inside
+      exact (row_saved laws wf key clean formed given).kept ordinary next inside fun _ _ => rfl
+    | cons first before =>
+      injection eq with first' rest'
+      subst first'
+      exact .inr ⟨before, name, r, x, y, ty, after, rest', key, clean, is⟩
+
 /-- Every product known before the acts or made by one of them holds a value at
 each valuation the acts leave. -/
 theorem performs_saved (laws : StateLaws (siteStateSetting src)) {acts : List (Act (siteStateSetting src))}
@@ -443,46 +490,11 @@ theorem performs_saved (laws : StateLaws (siteStateSetting src)) {acts : List (A
     · exact old w output cover
     · cases before <;> cases eq
   | cons s act acts a b c prior out formed _ one runs rest ih =>
-    obtain ⟨sub, ordinary⟩ := Identities.perform_ok laws wf formed
-    have next := siteAct_wf ordinary (records_formed laws wf formed)
-    have inside : ∀ n ∈ (s.perform (taken s act)).nodes, n ∈ (siteAct s act).nodes := by
-      rw [siteAct_nodes]
-      exact fun _ hn => hn
-    refine ih next ?_
-    have head : ∀ name r x y ty, act = .row name r [x, y] ty → (rowKeyParts r).1 = "*" →
-        (siteRowFaults (siteStateParams src) rowDerives s r [x, y]).isEmpty = true →
-        ∀ u, FromAct s (taken s act) a b prior u → CoversUnder _ (siteAct s act) b u →
-          SavedHere (siteAct s act) u (s.canon x, s.canon y, (s.perform (.row name r [x, y] ty)).canon name) := by
-      intro name r x y ty is key clean u from_ cover
-      have raw := covers_less (siteAct_adds s act) cover
-      have same := taken_clean is clean
-      obtain ⟨v, batch, input, before, fresh, act_, output⟩ := from_
-      have keeps : KeepsInputs s v u := by
-        intro n hn
-        have eq := output.1 n hn
-        rw [evalAll_supply v s batch fresh] at eq
-        exact eq
-      have given := runs v u before keeps ⟨v, batch, input, before, fresh, act_, output⟩ raw
-      subst is
-      rw [same] at formed ordinary inside
-      exact (row_saved laws wf key clean formed given).kept ordinary next inside fun _ _ => rfl
-    rcases from_ with old | ⟨before, name, r, x, y, ty, after, eq, key, clean, is⟩
-    · refine .inl fun u from_ cover => ?_
-      obtain ⟨v, batch, input, before, fresh, _, output⟩ := from_
-      refine (old v input before).kept wf next (fun n hn => inside n (sub n hn)) fun n hn => ?_
-      have eq := output.1 n hn
-      rw [evalAll_supply v s batch fresh] at eq
-      exact eq
-    · cases before with
-      | nil =>
-        injection eq with first _
-        refine .inl ?_
-        rw [is]
-        exact head name r x y ty first key clean
-      | cons first before =>
-        injection eq with first' rest'
-        subst first'
-        exact .inr ⟨before, name, r, x, y, ty, after, rest', key, clean, is⟩
+    obtain ⟨next, more⟩ := step_saved laws wf formed (fun _ h => h) runs from_
+    exact ih next more
+  | known s act acts a b c prior x value out formed _ _ one runs rest ih =>
+    obtain ⟨next, more⟩ := step_saved laws wf formed (fun _ h => h.1) runs from_
+    exact ih next more
 
 /-! ## The nodes of a join -/
 

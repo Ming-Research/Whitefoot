@@ -818,6 +818,7 @@ public import Whitefoot.SitePoints
 public import Whitefoot.SiteRuns
 public import Whitefoot.SiteLaunch
 public import Whitefoot.QuotientRows
+public import Whitefoot.QuotientForms
 public import Whitefoot.QuotientValues
 public import Whitefoot.SiteTypes
 public import Whitefoot.SiteTypesProof
@@ -1273,6 +1274,7 @@ public import Whitefoot.OpProof.Windows
 public import Whitefoot.OpProof.Singles
 public import Whitefoot.OpProof.Compose
 public import Whitefoot.OpProof.JudgedDomain
+public import Whitefoot.OpProof.Selected
 public import Whitefoot.OperandViews
 public import Whitefoot.StateProof.OperandViews
 public import Whitefoot.StateProof.DomainAtom
@@ -2453,6 +2455,7 @@ public import Whitefoot.DescribeProof.Forms.Taken
 public import Whitefoot.DescribeProof.Forms.Stores
 public import Whitefoot.DescribeProof.Forms.Unreferred
 public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.AddedTaken
 public import Whitefoot.DescribeProof.Forms.Held
 public import Whitefoot.DescribeProof.Forms.HeldSlots
 public import Whitefoot.DescribeProof.Forms.Owned
@@ -3108,6 +3111,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.Ended
 public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.RowsRan
 public import Whitefoot.DescribeProof.Expressions.OwnNames
 public import Whitefoot.DescribeProof.Expressions.AtomForms
 public import Whitefoot.DescribeProof.Expressions.OperationShape
@@ -3218,13 +3222,22 @@ public import Whitefoot.StateProof.NamedClauses
 public import Whitefoot.StateProof.PointedNames
 public import Whitefoot.StateProof.NewNames
 public import Whitefoot.StateProof.AddedFacts
+public import Whitefoot.StateProof.AlikeViews
 public import Whitefoot.StateProof.TabledNames
 public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
+public import Whitefoot.SafetyProof.SiteReferents
+public import Whitefoot.SafetyProof.QuotientViews
+public import Whitefoot.SafetyProof.QuotientStates
+public import Whitefoot.SafetyProof.SiteSource
+public import Whitefoot.SafetyProof.SiteTaken
+public import Whitefoot.SafetyProof.SiteTyping
 public import Whitefoot.SafetyProof.OrdinaryFacts
 public import Whitefoot.SafetyProof.SiteJoins
 public import Whitefoot.SafetyProof.SiteHeaders
+public import Whitefoot.SafetyProof.AddedCalls
+public import Whitefoot.SafetyProof.MemberPoints
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs
@@ -3278,6 +3291,7 @@ public import Whitefoot.DescribeProof.RootTypes.Assigned
 public import Whitefoot.DescribeProof.RootTypes.Taken
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.RootTypes.Entered
 public import Whitefoot.DescribeProof.KnownReferents.Targets
 public import Whitefoot.DescribeProof.KnownReferents.Holds
 public import Whitefoot.DescribeProof.KnownReferents.FixedSources

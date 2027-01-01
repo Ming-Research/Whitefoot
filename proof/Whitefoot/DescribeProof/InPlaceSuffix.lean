@@ -788,7 +788,7 @@ theorem second_assignment_typed {p expr original : Tree} {dc : DeclaredCall (R.s
     g.point here.named initial here.state here.caller
   obtain ⟨_, pre, call⟩ := call_transfer h.accepts h.reads at_.into at_.state
   have quiet : Formed.Rootless before := RootTypes.info_rootless (fun _ _ ⟨_, _⟩ arg => Formed.atom_rootless arg) built
-  obtain ⟨well, kept⟩ := RootTypes.call_typed h.laws wf typed pre (silent_wanted (rootless_silent quiet)) call
+  obtain ⟨well, kept⟩ := RootTypes.call_typed h.laws wf typed pre (silent_wanted (rootless_silent quiet)) (.refl _) call
   refine ⟨read.walked there, place, typed_slots_apart h.reads here.mem well kept, ?_⟩
   have mem : move ∈ heldMoves (R.params src) (R.source src) fn g.point.pos g.point.phase := by
     unfold heldMoves

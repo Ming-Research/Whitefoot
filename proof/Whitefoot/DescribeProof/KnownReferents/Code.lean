@@ -644,6 +644,85 @@ theorem headers_avoid (W : FnWalks F prm sp src f) :
         exact headerOf_avoids W o
     · cases h
 
+/-- A function's settled code is made under headers that avoid these bindings, which
+give its table the entries `table_walks` speaks of. -/
+theorem settled_walks (W : FnWalks F prm sp src f) (entry : sp.entry f = some sig) (steps : Nat) :
+    ∃ settled, AllAvoid F settled ∧
+      (settledFn prm sp src steps f).table = (buildFn prm sp src f settled).table ∧
+      (settledFn prm sp src steps f).nexts = (buildFn prm sp src f settled).nexts ∧
+      (settledFn prm sp src steps f).starts = (buildFn prm sp src f settled).starts := by
+  have none' : AllAvoid F [] := fun _ h => by cases h
+  have first := table_walks (settled := []) W entry none'
+  unfold settledFn
+  dsimp only
+  split
+  · exact ⟨[], none', rfl, rfl, rfl⟩
+  · split
+    · rename_i hs found
+      have code : CodeWalks F f.name (buildFn prm sp src f) := ⟨first.1, first.2.1, headers_avoid W⟩
+      exact ⟨hs, settle_avoids code found, rfl, rfl, rfl⟩
+    · exact ⟨[], none', rfl, rfl, rfl⟩
+
+/-! ## A table of states over the code of a function -/
+
+theorem Avoids.lighter {h h' : HeaderInfo} (A : Avoids F h) (less : RootTypes.Lighter h' h) : Avoids F h' :=
+  ⟨fun w mem => A.writes w (less.writes w mem), fun x mem => A.holders x (less.summaries x mem),
+    fun x mem => A.targets x (less.summaries x mem), fun b counted => A.binder b (less.counted.symm.trans counted)⟩
+
+/-- What `Good` says reads no fact. -/
+theorem good_apart {st T : State σ} (apart : RootTypes.FactsApart st T) (w : WF st) (g : Good F st) :
+    WF T ∧ Good F T := by
+  have w' := apart.wf w
+  obtain ⟨⟨facts, rfl⟩, _⟩ := apart
+  exact ⟨w', g.known, g.clear, g.held, g.passed⟩
+
+/-- What `Good` says holds of every state such a table has at the function's points. -/
+theorem table_good (laws : StateLaws σ) (S : F.Sound) {T : SPt → Option (State σ)} {jump : SPos → SPos → Prop}
+    (P : RootTypes.StateTable prm sp src f settled derives T jump)
+    (inTable : ∀ t ∈ (buildFn prm sp src f settled).table, IntoWalks F f.name t.2) :
+    ∀ p st, T p = some st → p.fn = f.name → WF st ∧ Good F st := by
+  refine P.induct (fun p st => p.fn = f.name → WF st ∧ Good F st) ?_
+  intro p st _ _ _ _ came fn
+  have done := fun {s : State σ} (g : WF s ∧ Good F s) (m : RootTypes.Measured s st) =>
+    good_measured laws S m g.1 g.2
+  rcases came fn with ⟨i, mem, came⟩ | ⟨a, b, _, here, _, _, s, _, g, m⟩
+  · have I := inTable _ mem
+    cases i with
+    | entry sig => exact done (good_entry laws came.1 I) came.2
+    | step q acts =>
+      obtain ⟨s, u, _, hP, formed, apart, m⟩ := came
+      have g := hP I.1
+      have g := I.2.done laws S g.1 g.2 formed
+      exact done (good_apart apart g.1 g.2) m
+    | join j fk ins =>
+      obtain ⟨fs, sts, hj, each, m⟩ := came
+      refine done (good_join laws S hj fun s hs => ?_) m
+      obtain ⟨x, hx, t, _, hP, formed, apart⟩ := each s hs
+      have g := hP (I x hx).1
+      have g := (I x hx).2.done laws S g.1 g.2 formed
+      exact good_apart apart g.1 g.2
+    | header q acts hd =>
+      obtain ⟨n, s, u, h', _, hP, formed, apart, less, hh, m⟩ := came
+      have g := hP I.1.1
+      have g := I.1.2.done laws S g.1 g.2 formed
+      have g := good_apart apart g.1 g.2
+      exact done (good_header laws S _ g.1 g.2 (I.2.lighter less) hh) m
+    | continuation q before info after =>
+      obtain ⟨s, u, t, _, hP, h1, apart, h2, h3, apart', m⟩ := came
+      have g := hP I.1
+      have g := I.2.1.done laws S g.1 g.2 h1
+      have g := good_apart apart g.1 g.2
+      have g := good_call laws S g.1 g.2 h2
+      have g := I.2.2.done laws S g.1 g.2 h3
+      exact done (good_apart apart' g.1 g.2) m
+    | invariant q acts inv site =>
+      obtain ⟨s, u, _, hP, formed, apart, m⟩ := came
+      have g := hP I.1
+      have g := I.2.done laws S g.1 g.2 formed
+      have g := good_apart apart g.1 g.2
+      exact done (good_invariant laws S _ g.1 g.2 inv site) m
+  · exact done (g (of_fn here.1 here.2.1)) m
+
 /-! ## The code of a program -/
 
 /-- The part of a program's code a function has is as `table_walks` says. -/
@@ -653,17 +732,10 @@ theorem part_walks (R : Reader) (src : SourceProgram) {f : SourceFn}
     (∀ t ∈ (partOf R src f).table, IntoWalks F f.name t.2) ∧
     (∀ n ∈ (partOf R src f).nexts, ∀ x ∈ n.2, x.1.fn = f.name ∧ Walks F x.2) ∧
     ∀ s ∈ (partOf R src f).starts, s.1.fn = f.name ∧ Walks F s.2.1 := by
-  have first := table_walks (settled := []) W entry fun _ h => by cases h
-  unfold partOf settledFn
-  dsimp only
-  split
-  · exact first
-  · split
-    · rename_i hs found
-      have code : CodeWalks F f.name (buildFn (R.params src) (R.stateParams src) (R.source src) f) :=
-        ⟨first.1, first.2.1, headers_avoid W⟩
-      exact table_walks W entry (settle_avoids code found)
-    · exact first
+  obtain ⟨settled, all, table, nexts, starts⟩ := settled_walks W entry (stepBound f)
+  have h := table_walks W entry all
+  rw [← table, ← nexts, ← starts] at h
+  exact h
 
 variable {R : Reader} {prog : SourceProgram} {G : SourceFn → Fixes}
 

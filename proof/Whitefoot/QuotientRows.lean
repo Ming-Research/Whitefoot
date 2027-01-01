@@ -20,7 +20,8 @@ def familyFlag : ResultFact → Bool
   | .family _ => true
   | .whenC _ f | .whenG _ f | .onOk f => familyFlag f
 
-private theorem flagged {fact : ResultFact} {ok out : Bool} {make : Nat → ResultFact}
+/-- A fact a family stands in is one. -/
+theorem flagged {fact : ResultFact} {ok out : Bool} {make : Nat → ResultFact}
     (path : FamilyAt fact ok make out) : familyFlag fact = true := by
   induction path with
   | leaf => rfl

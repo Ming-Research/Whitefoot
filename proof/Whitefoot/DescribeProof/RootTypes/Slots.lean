@@ -171,14 +171,14 @@ theorem Leaving.wanted (h : Leaving p C gone st acts) (hf : st.actsFormed acts =
 structure RowGood (C : String → σ.Ty → Prop) (gone : List String) (s : State σ) (e : SymEdge σ) : Prop where
   acts : e.call = none → Leaving (e.passed ≠ []) C gone s e.acts
   before : ∀ c, e.call = some c → AllWanted C s e.acts
-  after : ∀ c, e.call = some c → s.actsFormed e.acts = true → c.info.formedIn (s.applyAll e.acts) = true →
-    Leaving (e.passed ≠ []) C gone (callContinuation σ (s.applyAll e.acts) c.info) c.after
+  after : ∀ c, e.call = some c → ∀ t, WF t → valueTy t c.info.result = some c.info.resultTy →
+    Leaving (e.passed ≠ []) C gone t c.after
   exit : e.exit.isSome = true → ∀ c, e.call = some c → ∀ t, AllWanted C t c.after
   start : ∀ x, e.start = some x → AllWanted C s x.1
 
 theorem EdgeGood.row {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r ty → W r ty) : RowGood W [] st e :=
   ⟨fun e => (h.acts e).leavingNone sub, fun c e => (h.before c e).mono sub,
-    fun c e h1 h2 => (h.after c e h1 h2).leavingNone sub, fun e c e' t => (h.exit e c e' t).mono sub,
+    fun c e t h1 h2 => (h.after c e t h1 h2).leavingNone sub, fun e c e' t => (h.exit e c e' t).mono sub,
     fun x e => (h.start x e).mono sub⟩
 
 theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r ty → W r ty) {gone : List String}
@@ -192,10 +192,10 @@ theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, 
     exact ⟨fun _ => (h.acts called).leaving sub gone, fun _ e' => (nomatch e'), fun _ e' => (nomatch e'),
       fun _ _ e' => (nomatch e'), fun x e' => (h.start x e').mono sub⟩
   | some c =>
-    refine ⟨fun e' => (nomatch e'), fun _ _ => (h.before c called).mono sub, fun c' e' h1 h2 => ?_, fun e' c' e2 t => ?_,
+    refine ⟨fun e' => (nomatch e'), fun _ _ => (h.before c called).mono sub, fun c' e' t h1 h2 => ?_, fun e' c' e2 t => ?_,
       fun x e' => (h.start x e').mono sub⟩
     · cases e'
-      exact (h.after c called h1 h2).leaving sub gone
+      exact (h.after c called t h1 h2).leaving sub gone
     · cases e2
       exact AllWanted.append.2 ⟨(h.exit e' c called t).mono sub, leaving_wanted gone _⟩
 
@@ -219,11 +219,11 @@ theorem called_row {established : List String} {k : Nat} {q : Option Arrival} {o
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
   obtain ⟨a, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
-  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e _ _ => ?_,
+  refine ⟨fun e => (nomatch e), fun _ _ => silent_wanted (rootless_silent quiet), fun c e t _ _ => ?_,
     fun e => (nomatch e), fun _ e => (nomatch e)⟩
   have e : some _ = some c := e
   cases e
-  obtain ⟨core, rest, e, _, all, off⟩ := (h (callContinuation σ (st.applyAll acts) info)).more
+  obtain ⟨core, rest, e, _, all, off⟩ := (h t).more
     (leavingRootsBy posInfo f pt.pos pt.phase pos phase established)
   exact ⟨core, rest, e, fun ne => absurd ⟨a, found, through_passes goes ne⟩ no, all, off⟩
 

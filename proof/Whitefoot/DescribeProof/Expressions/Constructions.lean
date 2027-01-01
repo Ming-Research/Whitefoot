@@ -443,7 +443,7 @@ theorem construction_taken (given : EdgePremises W K fn rd q written)
     refine first.then_ends (V := fun hs => constructed ((callArgs ck).map (·.1)) tag fields hs)
       fun events hs _ c out taken _ value _ stand => ?_
     have rootless : Rootless (ps.flatMap (·.1)) := fun act mem => rootless act (List.mem_append_left _ mem)
-    obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h
+    obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless made.rowFree edge taken)).next.formed h
     have formed : (Act.construct x tag values ty).formedIn (st.applyAll (ps.flatMap (·.1))) = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formed
       exact formed.1

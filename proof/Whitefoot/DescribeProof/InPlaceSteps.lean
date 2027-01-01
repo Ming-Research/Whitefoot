@@ -231,7 +231,7 @@ theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tr
   obtain ⟨_, pre, call⟩ := call_transfer accepts reads at_.into at_.state
   have quiet : Formed.Rootless before := RootTypes.info_rootless (fun _ _ ⟨_, _⟩ h => Formed.atom_rootless h) built
   obtain ⟨well, kept⟩ := RootTypes.call_typed laws wf typed pre
-    (RootTypes.silent_wanted (RootTypes.rootless_silent quiet)) call
+    (RootTypes.silent_wanted (RootTypes.rootless_silent quiet)) (.refl _) call
   have rooted := RootTypes.scope_rooted reads h.mem map here well kept
   have whole := unguarded (grown_at reads h.mem h.stands) (.inl (by rw [kind]; decide))
   have live : Listed.erased true s0.stmt.prod = false := by rw [kind]; decide

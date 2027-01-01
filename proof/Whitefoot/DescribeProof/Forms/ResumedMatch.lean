@@ -199,11 +199,11 @@ theorem Here.scrutinee_returned (h : Here R src m prior s f strand fn s0 st0 inp
       valueTy st0 (takenName f.point.pos) = some ty := by
   obtain ⟨_, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws h.mem
   obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
-  have walk := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws h.mem map entry
-    (entry_formed P entry) counts
+  have walk := walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) reads laws h.mem
+    map entry (entry_formed P entry) counts
   have state := h.state
   rw [SPt.of_plain h.caller] at state
-  have at_ := (base_all laws P entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0 state
+  have at_ := (base_all laws (P.states laws entry) entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0 state
   have dispatch : (testKind? (RootTypes.rowStmt fn f.point.pos s0)).getD (RootTypes.rowStmt fn f.point.pos s0).prod =
       "match_stmt" := by rw [test]; rfl
   obtain ⟨c, dc, found, called, type⟩ := (at_.res.result one s0 h.stands (.inr dispatch)).scrutinee dispatch

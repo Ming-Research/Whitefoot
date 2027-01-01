@@ -232,7 +232,7 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
       (valid r [] (K.own _) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (place v before first))
   have wf' := (perform_wf transfersExtend laws wf reads).2
   have edge' : K.Edge [.write r [] .consumed (x ++ " consumed")] (st.perform (.read x r [])) a _ :=
-    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) (DescribeProof.Formed.rootless_one rfl) edge taken)
+    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) (DescribeProof.Formed.rootless_one rfl) (rowFree_one rfl) edge taken)
   -- the consumption
   have written : ∀ v, FromAct st (.read x r []) a a held v →
       CoversUnder σ (st.perform (.read x r [])) a v →

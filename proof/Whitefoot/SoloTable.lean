@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Formed.Order
 public import Whitefoot.SiteStates
 
 /-! # Lookups in a member's rewritten transfer table [PAR-1, PAR-2]
@@ -150,6 +151,100 @@ theorem at_point (ordered : SymCode.Ordered c) {p : SPt} (mem : p ∈ c.order) :
   unfold add
   cases siteTransfer derives (fun d => acc.lookup d) (SymCode.into c p) <;>
     simp [List.lookup, fresh]
+
+/-- Each point of the order is listed once and has an entry in the table. -/
+structure Listed {σ : StateSetting} (c : SrcCode σ) : Prop where
+  once : c.order.Nodup
+  known : ∀ p ∈ c.order, p ∈ c.table.map (·.1)
+
+/-- A transfer gives a state only where each point it takes one from has one. -/
+theorem transfer_deps {look : SPt → Option (SiteState src)} {into : Into (siteStateSetting src) SPt}
+    {st : SiteState src} (made : siteTransfer derives look into = some st) :
+    ∀ d ∈ into.deps, ∃ s, look d = some s := by
+  unfold siteTransfer at made
+  obtain ⟨t, ruled, _⟩ := Option.map_eq_some_iff.1 made
+  unfold siteTransferRule at ruled
+  dsimp only at ruled
+  intro d dep
+  cases into with
+  | entry sig => cases dep
+  | step q _ =>
+    obtain ⟨s, at_, _⟩ := Option.map_eq_some_iff.1 ruled
+    rw [List.mem_singleton.1 dep]
+    exact ⟨s, at_⟩
+  | header q _ _ | continuation q _ _ _ | invariant q _ _ _ =>
+    obtain ⟨_, ruled, _⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, _⟩ := Option.map_eq_some_iff.1 ruled
+    rw [List.mem_singleton.1 dep]
+    exact ⟨s, at_⟩
+  | join j fork inputs =>
+    obtain ⟨fs, atFork, ruled⟩ := Option.bind_eq_some_iff.1 ruled
+    obtain ⟨sts, arms, _⟩ := Option.bind_eq_some_iff.1 ruled
+    rcases List.mem_cons.1 dep with same | dep
+    · rw [same]
+      exact ⟨fs, atFork⟩
+    · obtain ⟨⟨q, acts⟩, mem, same⟩ := List.mem_map.1 dep
+      obtain ⟨s, arm⟩ := DescribeProof.Formed.mapM_some _ inputs sts arms (q, acts) mem
+      obtain ⟨t, at_, _⟩ := Option.map_eq_some_iff.1 arm
+      rw [← same]
+      exact ⟨t, at_⟩
+
+/-- **A state is what the transfer into its point makes of the final table**, and each point that
+transfer takes a state from has one and comes before. Of the order it asks only that no point is
+listed twice: a point whose inputs come later, or never, has no state. -/
+theorem stated_at (once : c.order.Nodup) {p : SPt} {st : SiteState src}
+    (look : (siteStatesOf c derives).lookup p = some st) :
+    p ∈ c.order ∧
+      siteTransfer derives (fun d => (siteStatesOf c derives).lookup d) (SymCode.into c p) = some st ∧
+      ∀ pre post, c.order = pre ++ p :: post → ∀ d ∈ (SymCode.into c p).deps,
+        d ∈ pre ∧ ∃ s, (siteStatesOf c derives).lookup d = some s := by
+  have mem : p ∈ c.order := by
+    refine Classical.byContradiction fun out => ?_
+    have none_ : (siteStatesOf c derives).lookup p = none := untouched c derives c.order [] p out
+    rw [none_] at look
+    cases look
+  have key : ∀ pre post, c.order = pre ++ p :: post →
+      siteTransfer derives (fun d => (siteStatesOf c derives).lookup d) (SymCode.into c p) = some st ∧
+        ∀ d ∈ (SymCode.into c p).deps, d ∈ pre ∧ ∃ s, (siteStatesOf c derives).lookup d = some s := by
+    intro pre post eq
+    have unique := once
+    rw [eq, List.nodup_append] at unique
+    let acc := pre.foldl (add c derives) []
+    have whole : siteStatesOf c derives = (p :: post).foldl (add c derives) acc := by
+      change c.order.foldl (add c derives) [] = _
+      rw [eq, List.foldl_append]
+    have fresh : acc.lookup p = none :=
+      untouched c derives pre [] p fun h => unique.2.2 p h p List.mem_cons_self rfl
+    have made : siteTransfer derives (fun d => acc.lookup d) (SymCode.into c p) = some st := by
+      have here := look
+      rw [whole, List.foldl_cons, untouched c derives post _ p (List.nodup_cons.mp unique.2.1).1] at here
+      unfold add at here
+      cases made : siteTransfer derives (fun d => acc.lookup d) (SymCode.into c p) with
+      | none =>
+        rw [made] at here
+        exact absurd (fresh.symm.trans here) (by simp)
+      | some s =>
+        rw [made] at here
+        have here : List.lookup p ((p, s) :: acc) = some st := here
+        simpa [List.lookup] using here
+    have before : ∀ d ∈ (SymCode.into c p).deps, d ∈ pre ∧ ∃ s, acc.lookup d = some s := by
+      intro d dep
+      obtain ⟨s, at_⟩ := transfer_deps derives made d dep
+      refine ⟨Classical.byContradiction fun out => ?_, s, at_⟩
+      have none_ : acc.lookup d = none := untouched c derives pre [] d out
+      exact absurd (none_.symm.trans at_) (by simp)
+    have same : ∀ d ∈ (SymCode.into c p).deps, (siteStatesOf c derives).lookup d = acc.lookup d := by
+      intro d dep
+      rw [whole]
+      exact untouched c derives _ _ d fun h => unique.2.2 d (before d dep).1 d h rfl
+    refine ⟨(transfer_eq derives (left := fun d => (siteStatesOf c derives).lookup d)
+      (right := fun d => acc.lookup d) same).trans made, fun d dep => ⟨(before d dep).1, ?_⟩⟩
+    obtain ⟨_, s, at_⟩ := before d dep
+    exact ⟨s, (same d dep).trans at_⟩
+  obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
+  exact ⟨mem, (key pre post eq).1, fun pre post eq => (key pre post eq).2⟩
+
+#print axioms stated_at
 
 /-- The table just before the next point, including earlier insertions
 at repeated points and skipping precisely the failed transfers. -/

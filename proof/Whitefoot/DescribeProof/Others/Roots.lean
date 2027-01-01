@@ -26,8 +26,8 @@ open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
 open _root_.Kernel.DescribeProof.Formed (liveEdges Good symEdges_fine same_of_nodup_map tagClass_empty entryLoop
   prodAt stmtAt_length)
-open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want Clean Reached goneAt leaving rootTyOf_leaving base_all
-  part_placed walk_ok entry_formed)
+open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want WantArrived Clean Reached goneAt leaving
+  rootTyOf_leaving base_all part_placed walk_ok entry_formed)
 open Opening (opening Closed)
 
 variable {σ : StateSetting} {f : SourceFn}
@@ -187,7 +187,8 @@ theorem header_open {body : List Tree} {pos q : SPos} {phase : Nat} (h : entryLo
 section Walk
 
 variable {prm : RowParams} {src : Source} {sp : SourceStateParams σ} {bound : List (String × Owned)}
-  {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+  {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {S : SPt → Option (State σ)}
+  {jump : SPos → SPos → Prop}
 
 /-- A root of a function's entry state that stands for a referent is a parameter's. -/
 theorem entry_nowhere (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
@@ -211,11 +212,11 @@ theorem entry_nowhere (reads : StateReading src prm sp bound) (laws : StateLaws 
 root is in the state. -/
 theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (flat : Flat f.body)
     (entry : sp.entry f = some sig) (formed : sig.formed = true)
-    (O : WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Want prm sp src f) (fun _ => Clean prm sp src f)
-      (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
-    (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, stateAt c derives (SPt.of e.src) = some st →
-      At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
-    WalkOk prm sp src f settled sig c derives (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)
+    (O : WalkOk prm sp src f settled sig S jump (WantArrived prm sp src f) (Want prm sp src f)
+      (fun _ => Clean prm sp src f) (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
+    (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, S (SPt.of e.src) = some st →
+      At (WantArrived prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
+    WalkOk prm sp src f settled sig S (fun _ _ => False) (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)
       (fun pos phase r _ => OnlyWhere f (fun a => Open f.body a pos phase ∨ a = pos ∧ phase = 0) r)
       (fun q r _ => OnlyWhere f (Around f.body · q) r) (fun _ _ _ => True) goneBy := by
   have opens : ∀ e ∈ liveEdges prm sp src f, ∀ act ∈ e.acts, ∀ t r ty, Gives t act r ty →
@@ -257,7 +258,8 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
            wantWay := fun _ _ _ _ h => h.mono fun _ _ => .inl
            stable := fun _ _ => RootTypes.stable_true
            entry := fun r ty h => entry_nowhere reads laws hf entry formed h
-           resFirst := fun _ => trivial
+           moved := fun _ _ no => no.elim
+           resPlain := fun _ _ => trivial
            resHeader := fun _ _ _ _ => trivial
            resJoin := fun _ _ _ _ _ _ _ => trivial
            edge := fun e he st hst _ => ?_
@@ -268,8 +270,8 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   · have old := O.edge e he st hst (known e he st hst)
     have closed := (symEdges_inside prm sp src flat e (Formed.live_at _ _ _ _ he).1).2
     refine ⟨fun called => does_other (old.acts called) (opens e he) fun r hr => (gone_acts hr).2,
-      fun _ _ _ => wanted_of (opens e he) _, fun call called hf hi => does_other (old.after call called hf hi)
-        (fun act mem t r ty g => own_nowhere (gives_own (closed call called act mem) g)) fun r hr => ?_⟩
+      fun _ _ _ => wanted_of (opens e he) _, fun call called t w val => does_other (old.after call called t w val)
+        (fun act mem _ r ty g => own_nowhere (gives_own (closed call called act mem) g)) fun r hr => ?_⟩
     have none_ := (gone_acts hr).1
     rw [called] at none_
     cases none_
@@ -291,18 +293,19 @@ theorem root_open (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
     (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, RootAt f b r ∧ Open f.body b pt.pos pt.phase := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
-  have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry) counts
+  have O := walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) reads laws hf
+    map entry (entry_formed P entry) counts
   have known : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, ∀ st,
       stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some st →
-      At (Want (R.params src) (R.stateParams src) (R.source src) f)
+      At (WantArrived (R.params src) (R.stateParams src) (R.source src) f)
         (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase st := by
     intro e he st hst
     obtain ⟨_, efn, ecaller⟩ := Formed.live_at _ _ _ _ he
     rw [SPt.of_plain ecaller] at hst
-    exact (base_all laws P entry O _ st hst efn).1 (.inl tagClass_empty) st hst
+    exact (base_all laws (P.states laws entry) entry O _ st hst efn).1 (.inl tagClass_empty) st hst
   have W := open_walk reads laws hf (not_nested accepts.contexts hf) entry (entry_formed P entry) O known
   rw [SPt.of_plain caller] at state
-  have at_ := (base_all laws P entry W _ st state fn).1 (.inl tagClass_empty) st state
+  have at_ := (base_all laws (P.states laws entry) entry W _ st state fn).1 (.inl tagClass_empty) st state
   obtain ⟨ty, ht⟩ := Writes.version_typed at_.wf has
   exact at_.typed r ty (RootTypes.rootTyOf_some has ht) ref
 
