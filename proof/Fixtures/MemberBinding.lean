@@ -479,5 +479,8 @@ def nestedReads : Option (List SPos × List (Bool × List (List (Option Nat)))) 
   return (sites.map (·.first), (ps.filter (·.ranged)).map fun p =>
     (p.path == [.iteration [2], .iteration [2, 0, 0]], readsAt c y p 60 first))
 
-#eval nestedReads
+#eval show IO Unit from do
+  let result := nestedReads
+  unless result == some ([[2], [2,0,0]], [(true, [[some 0], [some 1], [some 2]])]) do
+    throw (IO.userError s!"inner offset observations: {repr result}")
 end MemberBinding

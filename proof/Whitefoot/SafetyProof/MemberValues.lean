@@ -476,3 +476,47 @@ theorem paired_access (reach : Reaches c env (Machine.start c) m)
 
 #print axioms paired_access
 end Kernel.SiteEdges
+
+namespace Kernel.SiteEdges
+open StateProof SiteSteps
+
+/-- An ordered group can install several activations on one strand.
+Derive all inner entries from one saved preheader run. The activation
+selects the private binder. The parent's loop visits survive separately
+from the fresh list of loops inside the child. -/
+theorem MemberRun.nested {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember}
+    {derive : SiteState src → Obligation → Bool} {D : SPt → Prop} {row : List RowEntry}
+    {alive : String → Prop} {id : ActId} {base : Option (Entered src)} {bound : List (String × Owned)}
+    {p q : SPt} {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {st start : SiteState src}
+    {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop} {loops : List (OpenLoop src)}
+    (G : RunGround prm src f ms derive D row alive base bound)
+    (parent : MemberRun prm src f ms derive D row alive id base p a prior loops)
+    (look : codeAt prm src f ms derive p = some st)
+    (into : SymCode.into (soloCode prm src f ms) q = .header p acts (alone info))
+    (stated : codeAt prm src f ms derive q = some start)
+    (taken : SiteSteps.SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
+    (range : CountedRange derive (siteActs st acts) b info n lower upper) (region : SPt → Prop) :
+    ∃ v, CoversUnder _ (siteActs st acts) b v ∧
+      ∀ (y : StrandId) (z : Int), FreshPlacement (siteActs st acts) b (.binding (y,0) n.root) →
+        lower ≤ z → z < upper → 0 ≤ z → z < 2^64 →
+        ∃ w, let child : Entered src :=
+              ⟨q, start, launchedAt b y n.root z, FromLaunch (siteActs st acts) b out, w, region⟩
+          KeepsInputs (siteActs st acts) v w ∧
+          Visited (soloCode prm src f ms) derive row alive base loops start w ∧
+          RunGround prm src f ms derive D row alive (some child) bound ∧
+          MemberRun prm src f ms derive D row alive (y,0) (some child) q child.at_ child.prior [] := by
+  obtain ⟨v, wf, covered, visits, entries⟩ :=
+    iteration_entries_from G.rules G.formed.listed.once G.sound stated into look parent.run G.begun taken range
+  refine ⟨v, covered, fun y z fresh low high zero limit => ?_⟩
+  obtain ⟨w, _, _, kept, point, sub⟩ := entries y z fresh low high zero limit
+  let child : Entered src :=
+    ⟨q, start, launchedAt b y n.root z, FromLaunch (siteActs st acts) b out, w, region⟩
+  have ground : RunGround prm src f ms derive D row alive (some child) bound := by
+    refine ⟨G.reads, G.rules, G.listed, G.flat, G.starts, G.runs, G.formed, G.sound, ?_⟩
+    intro m eq
+    cases Option.some.inj eq
+    exact ⟨stated, point⟩
+  exact ⟨w, kept, visits.onward wf sub kept, ground, MemberRun.begin_ (m := child) rfl⟩
+
+#print axioms MemberRun.nested
+end Kernel.SiteEdges

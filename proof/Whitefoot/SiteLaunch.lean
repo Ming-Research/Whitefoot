@@ -251,6 +251,40 @@ theorem SitePoint.launched (rules : SiteRules src) {row : List RowEntry} {alive 
 /-- One valuation covers the arrival at a counted loop, and each index of its
 range enters its iteration under a valuation that keeps every value of it. The
 code is the member's own, whose header has no edge from an earlier iteration. -/
+theorem iteration_entries_from (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
+    {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
+    (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
+    {p e : SPt} {acts : List (Act (siteStateSetting src))} {info : HeaderInfo} {st : SiteState src}
+    {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop} {loops : List (OpenLoop src)}
+    {start : SiteState src} (stated : siteAt code derive p = some start)
+    (into : SymCode.into code p = .header e acts (alone info))
+    (look : siteAt code derive e = some st) {base : Option (Entered src)}
+    (run : RunFrom code derive row alive id base e a prior loops)
+    (begun : ∀ m, base = some m → siteAt code derive m.point = some m.state ∧
+      SitePoint row alive m.state m.at_ m.prior m.value)
+    (taken : SiteEdge row id st acts a b prior out) {n : Counted} {lower upper : Int}
+    (range : CountedRange derive (siteActs st acts) b info n lower upper) :
+    ∃ v, (siteActs st acts).WellFormed = true ∧
+      CoversUnder _ (siteActs st acts) b v ∧
+      Visited code derive row alive base loops (siteActs st acts) v ∧
+      ∀ (y : StrandId) (z : Int), FreshPlacement (siteActs st acts) b (.binding (y,0) n.root) →
+        lower ≤ z → z < upper → 0 ≤ z → z < 2^64 →
+        ∃ w, CoversUnder (siteStateSetting src) start (launchedAt b y n.root z) w ∧
+          StoresFold (launchedAt b y n.root z) ∧ KeepsInputs (siteActs st acts) v w ∧
+          SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w ∧
+          ∀ n ∈ (siteActs st acts).nodes, n ∈ start.nodes := by
+  obtain ⟨u, point, visits⟩ := run_covered rules once sound run begun st look
+  obtain ⟨v, entering, kept, sub⟩ := point.acts rules taken
+  obtain rfl := made_at once stated into (raw := header _ derive (siteActs st acts) (alone info)) (by
+    change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
+    rw [look]
+    rfl)
+  refine ⟨v, entering.measured.wf.wellFormed, entering.measured.covered,
+    visits.onward point.measured.wf.wellFormed sub kept, fun y z fresh low high zero bound => ?_⟩
+  obtain ⟨w, done, keeps, sub⟩ := entering.launched rules range fresh low high zero bound
+  exact ⟨w, done.measured.covered, done.measured.stores, keeps, done, sub⟩
+
+/-- Launch from a run that began at the function entry. -/
 theorem iteration_entries (rules : SiteRules src) {code : SrcCode (siteStateSetting src)}
     {derive : SiteState src → Obligation → Bool} (once : code.order.Nodup)
     (sound : DerivesSound (siteStateSetting src) derive) {row : List RowEntry} {alive : String → Prop} {id : ActId}
@@ -269,15 +303,11 @@ theorem iteration_entries (rules : SiteRules src) {code : SrcCode (siteStateSett
           StoresFold (launchedAt b y n.root z) ∧ KeepsInputs (siteActs st acts) v w ∧
           SitePoint row alive start (launchedAt b y n.root z) (FromLaunch (siteActs st acts) b out) w ∧
           ∀ n ∈ (siteActs st acts).nodes, n ∈ start.nodes := by
-  obtain ⟨u, point, _⟩ := run_covered rules once sound run nofun st look
-  obtain ⟨v, entering, _, _⟩ := point.acts rules taken
-  obtain rfl := made_at once stated into (raw := header _ derive (siteActs st acts) (alone info)) (by
-    change ((siteAt code derive e).map (fun st => siteActs st acts)).map _ = _
-    rw [look]
-    rfl)
-  refine ⟨v, entering.measured.wf.wellFormed, entering.measured.covered, fun y z fresh low high zero bound => ?_⟩
-  obtain ⟨w, done, keeps, sub⟩ := entering.launched rules range fresh low high zero bound
-  exact ⟨w, done.measured.covered, done.measured.stores, keeps, done, sub⟩
+  obtain ⟨v, wf, cover, _, each⟩ :=
+    iteration_entries_from rules once sound stated into look run nofun taken range
+  exact ⟨v, wf, cover, each⟩
+
+#print axioms iteration_entries_from
 
 /-! ## Two members from one launch -/
 
