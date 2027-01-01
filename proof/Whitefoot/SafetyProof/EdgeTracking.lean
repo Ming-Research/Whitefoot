@@ -1,0 +1,158 @@
+module
+
+public import Whitefoot.ConcurrencyProof.StrandTrace
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.MemberFrames
+public import Whitefoot.DescribeProof.ObjectsMade
+public import Whitefoot.SafetyProof.EdgeTransfers
+public import Whitefoot.SafetyProof.Ordered
+public import Whitefoot.SafetyProof.RunCovered
+
+/-! # One choice of formal parameters along an execution
+
+Compare the first readings recorded by the traces themselves. A member
+can read for a frame below it. Transport ownership of that frame's
+origin to the newest machine before comparing the strands. -/
+
+@[expose] public section
+
+
+namespace Kernel.StateProof
+
+open DescribeProof DescribeProof.FormalsApart ReferentVersions
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+  {s : StrandId} {act : ActId}
+
+private theorem reading_owner (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m) (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    {n : Machine SourcePt} {ys : List (Machine SourcePt)} (sub : n :: ys <:+ m :: xs)
+    {f : Frame SourcePt} (ready : Ready n s f) (same : f.readAct = act) :
+    Lineage.Present m s ∧ Lineage.Owner m s act.1 := by
+  have reach := newest_reached (execution_suffix _ n ys ex sub)
+  have growth := StrandTrace.growth reach (ObjectsMade.reaches_between xs m ex sub)
+  have members := memberFrames_reached (b := R.started src start received) accepts.contexts formed texts once reach
+    (noneTaken_suffix xs m n ys ex none_ sub)
+  obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
+  have mem := List.mem_of_find?_eq_some found
+  have base : ∃ h ∈ st.frames, h.act = act := by
+    rw [frames]
+    cases member : f.point.memberOf with
+    | none => exact ⟨f, List.mem_cons_self, (MemberStacks.readAct_of_none member).symm.trans same⟩
+    | some point =>
+      obtain ⟨fn, p, root⟩ := point
+      obtain ⟨h, below, eq⟩ := members.waits st mem [] f rest frames fn p root member
+      exact ⟨h, List.mem_cons_of_mem _ below, eq.trans ((MemberStacks.readAct_of_some member).symm.trans same)⟩
+  obtain ⟨h, here, eq⟩ := base
+  refine ⟨growth.present s ⟨st, found⟩, growth.owner ?_⟩
+  rw [← eq, (FrameReach.struct_reaches reach).org st mem h here]
+  exact StrandOrigins.frameOwner reach found here
+
+private theorem first_suffix {n k : Machine SourcePt} {ys zs : List (Machine SourcePt)}
+    {f g : Frame SourcePt} (ex : Execution (R.started src start received) env (m :: xs))
+    (left : n :: ys <:+ m :: xs) (right : k :: zs <:+ m :: xs)
+    (ready : Ready n s f) (same : f.readAct = g.readAct) (first : R.lastPoint src zs s g = none)
+    (le : (n :: ys).length ≤ (k :: zs).length) : n :: ys = k :: zs := by
+  rcases List.suffix_cons_iff.mp (List.suffix_of_suffix_length_le left right le) with eq | sub
+  · exact eq
+  · exact False.elim (arrived_before (execution_suffix _ k zs ex right) sub ready same first)
+
+/-- Equality of the first reading includes its position in history.
+A repeated machine or activation number alone would not identify it. -/
+theorem same_first_reading (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m) (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
+    {t : StrandId} {n k : Machine SourcePt} {ys zs : List (Machine SourcePt)}
+    {f g : Frame SourcePt} {p q e d : SPt} {a b : ArrivalAt (R.setting src)}
+    (left : BeganWith R src s act (m :: xs) p a n ys f e)
+    (right : BeganWith R src t act (m :: xs) q b k zs g d) :
+    s = t ∧ n = k ∧ ys = zs ∧ f = g ∧ p.fn = q.fn ∧ a.entry = b.entry := by
+  obtain ⟨hs, own⟩ := reading_owner ex none_ accepts formed texts once left.sub left.ready left.act_
+  obtain ⟨ht, other⟩ := reading_owner ex none_ accepts formed texts once right.sub right.ready right.act_
+  obtain rfl := own.unique other hs ht
+  have same := left.act_.trans right.act_.symm
+  have eq : n :: ys = k :: zs := by
+    rcases Nat.le_total (n :: ys).length (k :: zs).length with le | le
+    · exact first_suffix ex left.sub right.sub left.ready same right.first le
+    · exact (first_suffix ex right.sub left.sub right.ready same.symm left.first le).symm
+  obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+  obtain rfl := ready_frame left.ready right.ready
+  exact ⟨rfl, rfl, rfl, rfl, left.fn.trans right.fn.symm, left.entry.trans right.entry.symm⟩
+
+/-- All the traces of a history, including the source of a pending
+call, can use the same function of activation identifiers. -/
+def TracksHistory (R : Reader) (w : Witness R) (src : SourceProgram)
+    (history : List (Machine SourcePt)) (track : ActId → FormalTracking) : Prop :=
+  ∀ s act ms p a inputs, ms <:+ history → R.Traced src s act ms p a inputs →
+    ∀ fn ∈ (R.source src).fns, p.fn = fn.name → ∀ body, FnRow R w src fn body →
+      track act = ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩
+
+theorem tracks_history (w : Witness R) (know : RunsKnown R src)
+    (ex : Execution (R.started src start received) env (m :: xs))
+    (none_ : NoneTaken m) (accepts : R.Accepts src) (formed : SitesFormed (R.code src))
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source) :
+    ∃ track, TracksHistory R w src (m :: xs) track := by
+  classical
+  let names := fun (id : ActId) (fn : SourceFn) (body : Body R.BodyTy) =>
+    fn ∈ (R.source src).fns ∧ FnRow R w src fn body ∧
+    ∃ s ms p a inputs, ms <:+ m :: xs ∧ R.Traced src s id ms p a inputs ∧ p.fn = fn.name
+  have pick : ∀ id, ∃ t : FormalTracking, ∀ fn body, names id fn body →
+      t = ⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩ := by
+    intro id
+    by_cases exists_ : ∃ fn body, names id fn body
+    · obtain ⟨fn, body, mem, row, s, ms, p, a, inputs, sub, trace, name⟩ := exists_
+      refine ⟨⟨body.row, knownOf R src fn, UsedIn R src fn.name⟩, ?_⟩
+      rintro other code ⟨inside, listed, t, ns, q, b, out, part, traced, eq⟩
+      obtain ⟨_, _, _, _, left⟩ := (traced_places know accepts ex trace sub).1
+      obtain ⟨_, _, _, _, right⟩ := (traced_places know accepts ex traced part).1
+      have same := (same_first_reading ex none_ accepts formed texts once left right).2.2.2.2.1
+      obtain rfl := Formed.function_same know.reads mem inside (name.symm.trans (same.trans eq))
+      obtain rfl := row.unique listed
+      rfl
+    · exact ⟨⟨[], [], fun _ => False⟩, fun fn body h => False.elim (exists_ ⟨fn, body, h⟩)⟩
+  exact ⟨fun id => Classical.choose (pick id), fun s id ms p a inputs sub trace fn mem name body row =>
+    Classical.choose_spec (pick id) fn body ⟨mem, row, s, ms, p, a, inputs, sub, trace, name⟩⟩
+
+/-- Specialize the local trace proof to the common choice, retaining
+the original function and body at the caller. -/
+theorem TracksHistory.casesAt {w : Witness R} {history ms : List (Machine SourcePt)}
+    {track : ActId → FormalTracking} (tracks : TracksHistory R w src history track)
+    {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (sub : ms <:+ history) (trace : R.Traced src s act ms p a inputs)
+    {fn : SourceFn} (mem : fn ∈ (R.source src).fns) (name : p.fn = fn.name)
+    {body : Body R.BodyTy} (row : FnRow R w src fn body)
+    (steps : TraceCases R src s act fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) history) :
+    TraceCases R src s act p.fn (track act).row (track act).known (track act).used history := by
+  rw [tracks s act ms p a inputs sub trace fn mem name body row, name]
+  exact steps
+
+#print axioms TracksHistory.casesAt
+
+end Kernel.StateProof
+
+namespace Kernel.SafetyAssembly.Input
+
+open StateProof DescribeProof.FormalsApart
+
+/-- The site formation projection of Static and the independent
+reading rules suffice even before the newest machine has Seen. -/
+theorem tracking {R : Reader} (i : Input R) (d : Reading R)
+    (formed : SitesFormed (R.code i.src))
+    (texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source)
+    (once : (R.typing i.src).SettlesAsRows (R.code i.src).base.params (R.code i.src).base.source)
+    (reads : R.Reads i.src) (laws : StateLaws (R.setting i.src))
+    (sound : DerivesSound (R.setting i.src) (R.derives i.src))
+    {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (ex : Execution i.code i.env (m :: xs)) (none_ : NoneTaken m) :
+    ∃ track, TracksHistory R d.witness i.src (m :: xs) track :=
+  tracks_history d.witness (runsKnown_of_rules runsCovered acceptedCodeFormed i.accepts reads laws sound)
+    ex none_ i.accepts formed texts once
+
+#print axioms tracking
+
+end Kernel.SafetyAssembly.Input
