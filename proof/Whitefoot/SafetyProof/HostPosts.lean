@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SuppliedConditions
+public import Whitefoot.SafetyProof.HostOperands
 public import Whitefoot.StateProof.Call
 
 /-! # Transport the bounds in a host postcondition [REL-3] -/
@@ -36,8 +36,7 @@ theorem ownedOperandAt {τ : RelSetting} {params : List (RootEntry τ)} {hs : Li
         cases i with
         | zero =>
           cases slot
-          cases actual
-          exact congrArg Held.owned values.1
+          cases actual <;> exact congrArg Held.owned values.1
         | succ j =>
           first | exact ih modes.2 values slot actual | exact ih modes.2 values.2 slot actual
 
@@ -52,6 +51,33 @@ inductive HostBound (σ : StateSetting) (read passed : List (RootEntry σ.toRelS
       (left : read.find? (·.name == x) = some a)
       (right : passed.find? (·.name == x) = some b)
       (same : a.held = b.held) : HostBound σ read passed result (.name x)
+
+/-- Recover a named bound from the control's owned subsequence and a
+successful reading at the original position in the argument list. -/
+theorem hostParameterBound {sig : EntrySig σ} {t : CallTarget}
+    {prm src pt act scope fuel store writes targets} {hs : List Held}
+    {atoms : List (Option String × Tree)} {k : Nat} {x ty p label atom w}
+    (formed : sig.formed = true)
+    (actual : HostPassed σ sig (hs.filterMap fun h => match h with
+      | .owned v => some v | _ => none) writes passed targets)
+    (modes : sig.params.map (·.2.2) = hs.map (fun h => h.targets.isSome))
+    (decl : sig.params[k]? = some (x, ty, false))
+    (param : t.params[k]? = some p)
+    (arg : atoms[k]? = some (label, atom))
+    (slot : hs[k]? = some (.owned w))
+    (ok : readHostAtom prm src pt act scope fuel store p atom = some (.owned w)) :
+    HostBound σ (readHostEntries sig t prm src pt act scope fuel store atoms)
+      passed sig.contract.result (.name x) := by
+  have unique := distinctParams formed
+  rw [← actual.1, List.map_map] at unique modes
+  have listed := decl
+  rw [← actual.1, List.getElem?_map] at listed
+  obtain ⟨e, hit, eq⟩ := Option.map_eq_some_iff.mp listed
+  have name : e.name = x := congrArg Prod.fst eq
+  have found := FormsProof.lookup_named (e := e) unique (List.mem_of_getElem? hit)
+  rw [name] at found
+  exact .parameter x _ e (readHostAt (t := t) formed decl param arg ok)
+    found (ownedOperandAt modes actual.2.2.1 hit slot).symm
 
 private theorem boundValue (res : RootEntry σ.toRelSetting) (before after : Store)
     (history : σ.History) (cs ds : ArgumentCounts) {t : Term}
@@ -114,3 +140,4 @@ end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.hostBoundPosts
 #print axioms Kernel.MemberEntry.ownedOperandAt
+#print axioms Kernel.MemberEntry.hostParameterBound

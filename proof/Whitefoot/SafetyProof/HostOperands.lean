@@ -51,7 +51,7 @@ private theorem zipSame {α β γ : Type} {f : α → γ} {g : β → γ}
       · exact first
       · exact ih rest z tail
 
-private theorem distinctParams {sig : EntrySig σ} (formed : sig.formed = true) :
+theorem distinctParams {sig : EntrySig σ} (formed : sig.formed = true) :
     (sig.params.map Prod.fst).Nodup := by
   unfold EntrySig.formed at formed
   simp only [Bool.and_eq_true] at formed
