@@ -462,6 +462,169 @@ fn main() -> result: unit pure {
 }
 "
 
+/-- Ways to a length that end at the place the requirement's row reads: a join,
+another name of a subscript, a subscript set after the reference is formed, a part
+of a part, a write beside it and a loop. -/
+private def routes := "struct Stack {
+  slots: Slots<u64, 4>;
+  count: u64;
+}
+
+struct Shelf {
+  stacks: Slots<Stack, 2>;
+  spare: u64;
+}
+
+fn least(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) < 2_u64;
+} {
+  return w^.len;
+}
+
+fn full(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) == 2_u64;
+} {
+  return w^.len;
+}
+
+fn either_one(c: u64, p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> n: u64 reads(p.len), reads(q.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+  requires imin(q^.len, 3_u64) < 2_u64;
+} {
+  let r = &p^;
+  if c == 0_u64 {
+    set r = &q^;
+  }
+  let n = least(w: r);
+  return n;
+}
+
+fn other_name(v: &Slots<Slots<u64, 4>, 2>, j: u64) -> n: u64 reads(v[j].len) contract {
+  requires j < v^.len;
+  requires imin(v^[j].len, 3_u64) < 2_u64;
+} {
+  let k = j;
+  let n = least(w: &v^[k]);
+  return n;
+}
+
+fn held_index(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 reads(v) contract {
+  requires i < v^.len;
+  requires j < v^.len;
+  requires imin(v^[i].len, 3_u64) < 2_u64;
+} {
+  let k = i;
+  let r = &v^[k];
+  set k = j;
+  let n = least(w: r);
+  return n;
+}
+
+fn deep(b: &Shelf, j: u64) -> n: u64 reads(b.stacks[j].slots.len) contract {
+  requires j < b^.stacks.len;
+  requires imin(b^.stacks[j].slots.len, 3_u64) < 2_u64;
+} {
+  let n = least(w: &b^.stacks[j].slots);
+  return n;
+}
+
+fn beside(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 writes(v[i].last), writes(v[i].len), reads(v[j].len) contract {
+  requires i < v^.len;
+  requires j < v^.len;
+  requires i != j;
+  requires v^[i].len > 0_u64;
+  requires imin(v^[j].len, 3_u64) < 2_u64;
+} {
+  let x = take_back(window: &v^[i]);
+  let n = least(w: &v^[j]);
+  return n;
+}
+
+fn repeated(s: &Stack) -> n: u64 reads(s.slots.len) contract {
+  requires imin(s^.slots.len, 3_u64) < 2_u64;
+} {
+  let n = 0_u64;
+  for (k in 0_u64..2_u64) {
+    set n = least(w: &s^.slots);
+  }
+  return n;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
+/-- The like, where the row is of another place or another version. -/
+private def astray := "struct Stack {
+  slots: Slots<u64, 4>;
+  count: u64;
+}
+
+struct Shelf {
+  stacks: Slots<Stack, 2>;
+  spare: u64;
+}
+
+fn least(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) < 2_u64;
+} {
+  return w^.len;
+}
+
+fn full(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) == 2_u64;
+} {
+  return w^.len;
+}
+
+fn joined(c: u64, p: &Slots<u64, 4>, q: &Slots<u64, 4>) -> n: u64 reads(p.len), reads(q.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+} {
+  let r = &p^;
+  if c == 0_u64 {
+    set r = &q^;
+  }
+  let n = least(w: r);
+  return n;
+}
+
+fn moved(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 reads(v) contract {
+  requires i < v^.len;
+  requires j < v^.len;
+  requires imin(v^[i].len, 3_u64) < 2_u64;
+} {
+  let k = i;
+  set k = j;
+  let m = least(w: &v^[k]);
+  return m;
+}
+
+fn maybe_same(i: u64, j: u64, v: &Slots<Slots<u64, 4>, 2>) -> n: u64 writes(v) contract {
+  requires i < v^.len;
+  requires j < v^.len;
+  requires v^[i].len > 0_u64;
+  requires imin(v^[j].len, 3_u64) == 2_u64;
+} {
+  let x = take_back(window: &v^[i]);
+  let m = full(w: &v^[j]);
+  return m;
+}
+
+fn other_shelf(b: &Shelf, i: u64, j: u64) -> n: u64 reads(b.stacks[j].slots.len) contract {
+  requires i < b^.stacks.len;
+  requires j < b^.stacks.len;
+  requires imin(b^.stacks[i].slots.len, 3_u64) < 2_u64;
+} {
+  let n = least(w: &b^.stacks[j].slots);
+  return n;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
 /-- What is not as expected of a text with one line changed. -/
 private def verdict (text old new : String) (expected : List (String × String)) : List String :=
   if !old.isEmpty && (text.splitOn old).length != 2 then [s!"{old}: not one line"] else
@@ -532,6 +695,13 @@ private def nothing := "requires p^.len >= 0_u64;"
   let got := refused (bundle others)
   if got.length == expected.length && expected.all got.contains then [] else [s!"others: {got}, not {expected}"]
 
+#eval demand (verdict routes "" "" [])
+#eval demand <|
+  let expected := ["let n = least(w: r);", "let m = least(w: &v^[k]);", "let m = full(w: &v^[j]);",
+    "let n = least(w: &b^.stacks[j].slots);"].map (("requirement", ·))
+  let got := refused (bundle astray)
+  if got.length == expected.length && expected.all got.contains then [] else [s!"astray: {got}, not {expected}"]
+
 /-! ## A step that the basis makes redundant [PRF-1, DER-3] -/
 
 private def stepOf (text : String) : Option (Bool × Bool × String) := stepVerdict (bundle text) true
@@ -559,6 +729,10 @@ private def questions (a b : Term) : List (String × Stated) :=
    ("domain of both", .rel (.defined "-defined" a b)), ("domain query", .rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons a .nil)))),
    ("row", .rel (.cmp .le (row "imin" a (n 3)) b)), ("same row", .rel (.cmp .eq (row "imin" a (n 3)) (row "imin" b (n 3)))),
    ("row of both", .rel (.cmp .eq (row "imin" a b) (row "imin" b b))),
+   ("row in a row", .rel (.cmp .eq (row "imin" (row "iand" a (n 1)) (n 3)) (row "imin" (row "iand" b (n 1)) (n 3)))),
+   ("row of a sum", .rel (.cmp .eq (row "imin" (.add a (n 1)) (n 3)) (row "imin" (.add b (n 1)) (n 3)))),
+   ("row of a product", .rel (.cmp .eq (row "imin" (.mul a b) (n 3)) (row "imin" (.mul b a) (n 3)))),
+   ("row of another sum", .rel (.cmp .eq (row "imin" (.add a (n 1)) (n 3)) (row "imin" (.add b (n 2)) (n 3)))),
    ("either", .rel (.truth2 .bor (.cmp .eq a (n 0)) (.cmp .lt (n 0) b))),
    ("negation", .rel (.truth1 .bnot (.cmp .eq a (n 0)))), ("defined", .rel (.paired a b)),
    ("range", .range ⟨"", [⟨"i", n 0, a⟩], [], [.cmp .lt i b]⟩),
@@ -594,6 +768,8 @@ private def answers (text : String) : Nat × List String := Id.run do
         for ((name, direct), others) in (questions own own).zip
             ((questions passed passed).zip ((questions own passed).zip (questions passed own))) do
           let expected := ask direct
+          let known := [("row in a row", true), ("row of a sum", true), ("row of a product", true), ("row of another sum", false)]
+          if (known.lookup name).any (· != expected) then bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} of {name} is {expected}"]
           let got := [others.1.2, others.2.1.2, others.2.2.2].map ask
           unless got.all (· == expected) do
             bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} of {name} is {expected}, forwarded {got}"]
