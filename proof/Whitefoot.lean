@@ -3744,6 +3744,7 @@ public import Whitefoot.ReadProgram.Selected
 public import Whitefoot.ReadProgram.HostParameters
 public import Whitefoot.ReadProgram.HostEntries
 public import Whitefoot.ReadProgram.HostDeclared
+public import Whitefoot.ReadProgram.HostOccurrence
 public import Whitefoot.ReadProgram.DeclarationChecks
 public import Whitefoot.ReadProgram.ReferenceChecks
 public import Whitefoot.ReadProgram.ReferenceReading
