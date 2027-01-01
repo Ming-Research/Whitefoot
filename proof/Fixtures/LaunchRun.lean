@@ -1537,4 +1537,33 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
         KeepsInputs (siteActs s acts) u w ∧ ∀ node ∈ s.nodes, node ∈ initial.nodes :=
   MemberEntry.siteBatch (witness := witness) (run := run) L inputs atSite loop found lookup caller counter
 
+section
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site) (loop : site.form ≠ .run)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {e : SPt} {acts : List (Act (siteStateSetting code.code.base.source))} {h : HeaderInfo}
+    (lookup : (siteSym code.code.base.params code.code.base.source fn).table.lookup
+      {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts h))
+    {n : Counted} (counter : h.counted = some n) {lo hi : Int} {refs inside}
+    (caller : g.point.caller = some (.launch (some (lo,hi)) refs inside))
+    {i : Fin j} {parent : Strand SourcePt} (here : (ms i.val).strand? st.id = some parent)
+    (changed : parent ≠ st) (stable : ∀ l, i.val < l → l < j → (ms l).strand? st.id = some st)
+
+include inputs run L atSite loop found lookup counter caller here changed stable
+
+example : (ms (i.val + 1)).store = (ms i.val).store :=
+  MemberEntry.guardStoreAt inputs run L atSite loop found lookup counter caller here changed stable
+
+example (x : String) :
+    let d := Place.binding (homeIn inside g.act x) x
+    parent.reached d = d →
+    (∀ l, i.val < l → l < j → ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver d = false) →
+    (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d :=
+  MemberEntry.guardUnchanged inputs run L atSite loop found lookup counter caller here changed stable x
+
+end
 end LaunchRun
