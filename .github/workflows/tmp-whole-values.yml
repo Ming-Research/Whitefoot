@@ -1,0 +1,118 @@
+name: Whole values and joined ranges
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
+          make -C compiler build
+      - run: |
+          cat > "$RUNNER_TEMP/verdicts.py" <<'PY'
+          import os, subprocess
+          root = os.environ['GITHUB_WORKSPACE']
+          out = os.environ['RUNNER_TEMP'] + '/programs'
+          os.makedirs(out, exist_ok=True)
+          MAIN = ('fn main() -> status: std::process::ExitStatus pure {\n'
+                  '  return std::process::exit_status(code: 0_u8);\n}\n')
+          wrong = []
+          def run(name, text, refused=0):
+              path = f'{out}/{name}.wf'
+              open(path, 'w').write(text)
+              r = subprocess.run([root + '/compiler/target/gate/whitefootc', '--check', path], capture_output=True, text=True)
+              said = r.stdout + r.stderr
+              print(f'== {name} exit {r.returncode}, expected {"refused" if refused else "accepted"}')
+              if r.returncode:
+                  print(said[:900])
+              if bool(r.returncode) != bool(refused) or 'FORM-' in said or 'GRAM-' in said:
+                  wrong.append(name)
+          def fn(sig, clauses, body, decls=''):
+              head = [f'fn {sig} {{'] if not clauses else [f'fn {sig} contract {{'] + [f'  {c};' for c in clauses] + ['} {']
+              return decls + '\n'.join(head + ['  ' + b for b in body] + ['}', '']) + '\n' + MAIN
+          PAIR = 'struct Pair {\n  left: u64;\n  right: u64;\n}\n\n'
+          def two(decls, ty, reqs, body):
+              return fn(f'same(p: {ty}, r: {ty}) -> made: u64 pure', ['requires ' + r for r in reqs], body + ['return 0_u64;'], decls)
+          whole = ['invariant whole: p == r;']
+          apart = ['invariant differs: p != r;']
+          run('copy', two(PAIR, 'Pair', [], ['let q = p;', 'invariant whole: q == p;']))
+          run('copy-other', two(PAIR, 'Pair', [], ['let q = p;', 'invariant whole: q == r;']), 1)
+          NEST = 'enum Inner {\n  Low();\n  High(size: u64);\n}\n\nenum Outer {\n  Bare();\n  Held(inner: Inner, more: u64);\n}\n\n'
+          held = ['p is Held', 'r is Held', 'p.Held.more == r.Held.more']
+          high = ['p.Held.inner is High', 'r.Held.inner is High']
+          size = 'p.Held.inner.High.size == r.Held.inner.High.size'
+          run('nested', two(NEST, 'Outer', held + high + [size], whole))
+          run('nested-unknown', two(NEST, 'Outer', held + high, whole), 1)
+          run('nested-empty', two(NEST, 'Outer', held + ['p.Held.inner is Low', 'r.Held.inner is Low'], whole))
+          run('nested-variant-unknown', two(NEST, 'Outer', held + ['p.Held.inner is Low'], whole), 1)
+          run('nested-differ', two(NEST, 'Outer', held + ['p.Held.inner is Low', 'r.Held.inner is High'], apart))
+          ONE = 'enum Kind {\n  Only();\n}\n\nstruct Marked {\n  kind: Kind;\n  x: u64;\n}\n\n'
+          BYTES = 'struct Bytes {\n  a: u8;\n  b: u8;\n}\n\n'
+          run('one-variant', two(ONE, 'Marked', ['p.x == r.x'], whole))
+          run('one-variant-unknown', two(ONE, 'Marked', [], whole), 1)
+          run('full-bytes', two(BYTES, 'Bytes', ['p.a >= 255_u8', 'r.a >= 255_u8', 'p.b == r.b'], whole))
+          run('full-bytes-one-not', two(BYTES, 'Bytes', ['r.a >= 255_u8', 'p.b == r.b'], whole), 1)
+          WIDE = 'struct Wide {\n' + ''.join(f'  g{i}: u64;\n' for i in range(40)) + '}\n\n'
+          def over(pres, posts, body):
+              return fn('same(a: Array<Wide, 2>, b: Array<Wide, 2>) -> made: u64 pure',
+                        ['requires a.len == b.len'] + pres + posts, body + ['return 0_u64;'], WIDE)
+          fields = [f'requires forall same{i}(k in 0_u64..a.len): a[k].g{i} == b[k].g{i}' for i in range(40)]
+          rows = ['ensures forall whole(k in 0_u64..a.len): a[k] == b[k]']
+          both = ['requires forall both(k in 0_u64..a.len): a[k] == b[k], a[k].g0 <= 3_u64']
+          run('wide', over(fields, rows, []))
+          run('wide-unknown', over(fields[:39], rows, []), 1)
+          run('wide-beside', over(both, [], ['invariant low: a[0_u64].g0 <= 3_u64;']))
+          run('wide-beside-low', over(both, [], ['invariant low: a[0_u64].g0 <= 2_u64;']), 1)
+          run('length-literal', fn('low(a: Array<u64, 2>) -> made: u64 pure',
+              ['requires forall low(k in 0_u64..2_u64): a[k] <= 3_u64', 'ensures forall still(k in 0_u64..2_u64): a[k] <= 3_u64'],
+              ['return 0_u64;']))
+          def branch(yes, no, after):
+              return two(ONE, 'Marked', [], ['if p == r {'] + ['  ' + b for b in yes] + ['} else {'] + ['  ' + b for b in no] + ['}'] + after)
+          run('arms', branch(whole, apart, []))
+          run('arms-exchanged', branch(apart, whole, []), 1)
+          run('after-equal', branch(whole, apart, whole), 1)
+          run('after-different', branch(whole, apart, apart), 1)
+          def arms(first, yes, no, after, clauses=[]):
+              return fn('pick(a: u64, m: u64) -> r: u64 pure', ['requires ' + c for c in clauses],
+                        ['let v = array_filled::<u64, 4>(value: 1_u64);'] + first + ['if a == 1_u64 {'] + ['  ' + b for b in yes]
+                        + (['} else {'] + ['  ' + b for b in no] if no else []) + ['}'] + after + ['return a;'])
+          def put(i):
+              return [f'set x^[{i}_u64] = 5_u64;']
+          inner = ['let w = &v[1_u64..4_u64];', 'let x = &w^[0_u64..1_u64];']
+          run('inner', arms(inner, ['set x = &w^[1_u64..3_u64];'], [], put(0)))
+          run('inner-past', arms(inner, ['set x = &w^[1_u64..3_u64];'], [], put(1)), 1)
+          three = ['let x = &v[0_u64..4_u64];']
+          ends = (['set x = &v[0_u64..2_u64];'], ['set x = &v[1_u64..4_u64];'])
+          run('both-arms', arms(three, *ends, put(1)))
+          run('both-arms-past', arms(three, *ends, put(2)), 1)
+          named = ['let i = 1_u64;', 'let j = 3_u64;', 'let x = &v[0_u64..1_u64];']
+          run('named', arms(named, ['set x = &v[i..j];'], [], put(0)))
+          run('named-past', arms(named, ['set x = &v[i..j];'], [], put(1)), 1)
+          def upto(least):
+              return arms(['let x = &v[0_u64..2_u64];'], ['set x = &v[0_u64..m];'], [], put(1), [f'{least}_u64 <= m', 'm <= 4_u64'])
+          run('parameter', upto(2))
+          run('parameter-less', upto(1), 1)
+          NARROW = 'struct Wide {\n  g0: u64;\n  g1: u64;\n}\n\n'
+          def rows_of(decls, ref, at, count):
+              return fn(f'same(a: {ref}Array<Wide, 2>, b: {ref}Array<Wide, 2>) -> made: u64 pure',
+                        [f'requires forall same{i}(k in 0_u64..2_u64): a{at}[k].g{i} == b{at}[k].g{i}' for i in range(count)]
+                        + [f'ensures forall whole(k in 0_u64..2_u64): a{at}[k] == b{at}[k]'], ['return 0_u64;'], decls)
+          def refs(clauses, body, row='pure'):
+              return fn('same(p: &Marked, r: &Marked) -> made: u64 ' + row, clauses, body + ['return 0_u64;'], ONE)
+          run('p-owned-2', rows_of(NARROW, '', '', 2))
+          run('p-owned-40', rows_of(WIDE, '', '', 40))
+          run('p-ref-2', rows_of(NARROW, '&', '^', 2))
+          run('p-ref-1-of-2', rows_of(NARROW, '&', '^', 1), 1)
+          run('p-ref-invariant', refs(['requires p^.x == r^.x'], ['invariant whole: p^ == r^;']))
+          run('p-ref-ensures', refs(['requires p^.x == r^.x', 'ensures p^ == r^'], []))
+          run('p-ref-copies', refs(['requires p^.x == r^.x'], ['let a = p^;', 'let b = r^;', 'invariant whole: a == b;'], 'reads(p), reads(r)'))
+          run('p-ref-copy', refs([], ['let a = p^;', 'invariant whole: a == p^;'], 'reads(p)'))
+          print('differs from the expected verdict:', wrong)
+          PY
+          python3 "$RUNNER_TEMP/verdicts.py"
