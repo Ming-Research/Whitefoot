@@ -41,7 +41,7 @@ def Built.types (b : Built) (fn : String) : Option (BodyTypes Ty) :=
     (Modules.definitionOf b.parts.raw i.fn).bind fun (_, f, d) =>
       (declarationNode b.parts.trees f d).bind fun n =>
         let body := (readFn n).body
-        (BodyTypes.ofRecords b.parts.given.modules b.parts.given.types b.parts.raw b.relationInput i body).map
+        (BodyTypes.ofRecords b.parts.given.modules b.parts.given.types b.parts.raw b.relationInput i body b.parts.trees).map
           (·.through f body b.origin)
 
 /-! ## Steps and arms -/
