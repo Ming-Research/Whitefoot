@@ -1579,6 +1579,15 @@ example (own : st.id <+: (homeIn inside g.act n.root).1) :
     (ms j).store.get? d = some (.owned (.int 64 false lo)) :=
   MemberEntry.guardLower inputs run L atSite loop found lookup counter caller here changed stable own
 
+example {bound : List (String × Owned)}
+    (reads : SiteReads code.code.base.source code.code.base.params bound)
+    (quiet : ∀ x ∈ [n.root, hiddenName "upper" site.first], ∀ l, i.val < l → l < j →
+      ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver (Place.binding (homeIn inside g.act x) x) = false) :
+    ∀ x ∈ [n.root, hiddenName "upper" site.first],
+      let d := Place.binding (homeIn inside g.act x) x
+      (ms i.val).store.get? (parent.reached d) = (ms j).store.get? d :=
+  MemberEntry.guardEndpoints inputs run L atSite loop found lookup counter caller here changed stable reads quiet
+
 end
 
 example
