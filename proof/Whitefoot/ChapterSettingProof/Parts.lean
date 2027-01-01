@@ -413,13 +413,25 @@ theorem int_no_range (tc : TypeCells MT) (b : Nat) (s : Bool) (cells : I.chapter
   rw [plain _ rfl]
 
 theorem range_element (tc : TypeCells MT) (base cell target : MT) (cells : I.chapterSetting.rangeCells = some tc)
-    (plain : tc.keyed base = false) (stored : tc.elem base = some cell)
+    (baseKind : tc.keyed base = false ∨ tc.rangeKind base ≠ none) (stored : tc.elem base = some cell)
     (of_ : I.chapterSetting.element target = some cell) : I.chapterSetting.element base = some cell := by
   cases (show some I.cells.overModes = some tc from cells)
   cases base with
   | ref _ | unread _ => cases stored
   | owned t =>
-    have plain : I.cells.keyed t = false := plain
+    have plain : I.cells.keyed t = false := by
+      rcases baseKind with plain | kind
+      · exact plain
+      have origin : (rowOf I.inv t).origin ≠ .noOrigin := by
+        intro eq
+        refine kind ?_
+        show L3.rowRange I.inv t = none
+        unfold L3.rowRange
+        rw [eq]
+      have all := rowOf_all (P := fun r => decide (r.origin = .noOrigin) || !(r.parts == .entriesOwned))
+        (by decide +kernel) I.inv t
+      show ((rowOf I.inv t).parts == .entriesOwned) = false
+      simpa only [decide_eq_false origin, Bool.false_or, Bool.not_eq_true'] using all
     obtain ⟨e, elem, rfl⟩ := Option.map_eq_some_iff.1 (show (I.cells.elem t).map MT.owned = some cell from stored)
     cases target with
     | ref _ | unread _ => cases of_

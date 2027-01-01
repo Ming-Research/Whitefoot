@@ -104,7 +104,7 @@ theorem RunActsOf.through_ends (given : OperandPremises env start received m pri
     ⟨onEdge_after (onEdge_after edge base) ends, fun _ inside => (List.not_mem_nil inside).elim, c, out, recorded, .nil _ _ _, row⟩⟩
 
 /-- Where a reference in use is of one type, it selects one target at each of its cuts, as it
-does where it is given. -/
+does where it is given. A single place still has a non-run target. -/
 theorem ThroughCut.target (given : OperandPremises env start received m prior s f K fn rd q written)
     (live : ReferencesLive R src m prior s f fn rd q written) {p : Tree} {at_ : PlaceAt} {ref : String}
     {after later : List (Act (R.setting src))} {T : State (R.setting src)} {c : ArrivalAt (R.setting src)}
@@ -113,7 +113,8 @@ theorem ThroughCut.target (given : OperandPremises env start received m prior s 
     {refTy ty : (R.setting src).Ty}
     (content : contentIn (evalAll (R.setting src) v T) (T.canon ref) = some h)
     (type : T.tyOf (T.canon ref) = some refTy) (refers : (R.setting src).referent refTy = some ty) :
-    ∃ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v T)) = [t] := by
+    ∃ t, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v T)) = [t] ∧
+      ∀ p ks, h = .ref p ks → t.capture.isRun = false := by
   obtain ⟨_, _, prem⟩ := given.premises
   have final := cut.placed
   obtain ⟨between, st1, c1, mid, start_, rfl, taken⟩ := cut.given
@@ -129,8 +130,13 @@ theorem ThroughCut.target (given : OperandPremises env start received m prior s 
   have has_ := has_of_tyOf typed
   have known : Known st1 ref := RootTypes.known_of_ty (st := st1) (x := ref) typed
   rw [kept.carried.names ref known, kept.carried.content has_] at content
-  obtain ⟨⟨t, one, _⟩, _⟩ := live.selected start_ u hu cu h refTy ty content typed refers
-  exact ⟨t, (filter_carried kept.carried known has_).trans one⟩
+  obtain ⟨⟨t, one, resolves⟩, _⟩ := live.selected start_ u hu cu h refTy ty content typed refers
+  refine ⟨t, (filter_carried kept.carried known has_).trans one, ?_⟩
+  rintro p0 ks rfl
+  obtain ⟨_, _, _, _, _, _, _, source⟩ := sourceAt_of_targetAt (v' := u)
+    (memo := evalAll (R.setting src) u st1) (tyOf := st1.tyOf) resolves (fun _ _ => rfl)
+    (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+  exact source.ref_kind
 
 /-- The acts that divide a run a reference holds name that reference, whatever the endpoints
 have moved. -/

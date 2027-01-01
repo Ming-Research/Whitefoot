@@ -77,7 +77,7 @@ theorem formed_elements (laws : StateLaws σ) {name len : String} {ty target el 
     cases stored
   | false =>
     rw [keyed] at stored
-    exact ⟨base, type, laws.range_element tc base _ target cells keyed stored elements⟩
+    exact ⟨base, type, laws.range_element tc base _ target cells (.inl keyed) stored elements⟩
 
 /-! ## Where the run starts when its reference is given -/
 

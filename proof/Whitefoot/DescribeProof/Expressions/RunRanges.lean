@@ -118,7 +118,9 @@ theorem RunActsOf.of_run (given : OperandPremises env start received m prior s f
     (fun _ _ place => parts.starts given targets live captures parameters cut bare of_ steps from_ parent refers elements
       ⟨v0, holds0, covers0⟩ place)
     (fun _ v holds covers => ⟨live.valid cut v holds covers,
-      cut.target given live holds covers (parent.content v holds covers) type refers⟩)
+      by
+        obtain ⟨t, one, _⟩ := cut.target given live holds covers (parent.content v holds covers) type refers
+        exact ⟨t, one⟩⟩)
   exact formedRun.2
 
 end Kernel.DescribeProof

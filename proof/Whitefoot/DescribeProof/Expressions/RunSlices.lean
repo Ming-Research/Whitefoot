@@ -148,7 +148,7 @@ theorem slice_elements {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
     (formed : (Act.slice name len ref mode lo hi tr (.sub (.name hi) (.name lo))).formedIn S = true)
     (member : t ∈ S.targetsOf S.nodes.length ref) (single : t.capture.isRun = false)
     (type : (S.tyOf (S.canon ref)).bind σ.referent = some b)
-    (cells : σ.rangeCells = some tc) (plain : tc.keyed b = false)
+    (cells : σ.rangeCells = some tc)
     (refers : σ.referent tr = some target) (element : σ.element target = some cell) :
     tc.rangeKind b = some mode ∧ σ.element b = some cell := by
   simp only [Act.formedIn, Bool.and_eq_true] at formed
@@ -164,7 +164,43 @@ theorem slice_elements {σ : StateSetting} (laws : StateLaws σ) {S : State σ}
   obtain ⟨el', stored, same⟩ := (Option.any_eq_true _ _).1 elementAt
   rw [refers, Option.bind_some, element] at same
   obtain rfl : el' = cell := laws.same_ty _ _ same
-  exact ⟨eq_of_beq kind, laws.range_element tc b _ target cells plain stored element⟩
+  have ranged : tc.rangeKind b = some mode := eq_of_beq kind
+  exact ⟨ranged, laws.range_element tc b _ target cells (.inr (by rw [ranged]; simp)) stored element⟩
+
+/-- Read the storage type from the reference at the endpoint cut. One
+covered valuation suffices to recover the element check, which applies
+to all the other valuations of the same symbolic state. -/
+theorem bare_slice_facts (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written) (P : ThroughPremises R src m prior s f fn rd q written)
+    {tree : Tree} {at_ : PlaceAt}
+    (cut : ThroughCut R src m prior s f fn rd q written tree at_ ref []
+      (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) :: later) st a out)
+    (empty : at_.path = []) (input : ∃ v, out v ∧ CoversUnder (R.setting src) st a v)
+    (content : ∀ v, out v → CoversUnder (R.setting src) st a v →
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.ref p ks))
+    (cells : (R.setting src).rangeCells = some tc)
+    {target : (R.setting src).Ty} (refers : (R.setting src).referent ty = some target)
+    (element : (R.setting src).element target = some el) :
+    ∃ b, (st.tyOf (st.canon ref)).bind (R.setting src).referent = some b ∧
+      tc.rangeKind b = some mode ∧ (R.setting src).element b = some el ∧
+      ∀ v, out v → CoversUnder (R.setting src) st a v → SliceAt st a v ref p ks b := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨v, holds, covers⟩ := input
+  obtain ⟨tr, type⟩ := cut.typed given
+  obtain ⟨b, baseType⟩ := P.live.refers cut empty v holds covers _ tr (content v holds covers) type
+  have bound : (st.tyOf (st.canon ref)).bind (R.setting src).referent = some b := by
+    rw [type, Option.bind_some, baseType]
+  obtain ⟨t, one, single⟩ := cut.target given P.live holds covers (content v holds covers) type baseType
+  have among : t ∈ (st.targetsOf st.nodes.length ref).filter
+      (RefTarget.selected v (evalAll (R.setting src) v st)) := by
+    rw [one]
+    exact List.mem_singleton_self _
+  have formed := (cut.stands.edge.formed prem.accepts prem.reads prem.laws).2
+  rw [List.nil_append] at formed
+  obtain ⟨kind, elems⟩ := slice_elements prem.laws (RootTypes.formed_cons formed).1
+    (List.mem_filter.1 among).1 (single p ks rfl) bound cells refers element
+  exact ⟨b, bound, kind, elems, fun w hw cw =>
+    SliceAt.bare given targets P cut empty hw cw (content w hw cw) type baseType elems⟩
 
 theorem SliceAt.storage (given : OperandPremises env start received m prior s f K fn rd q written)
     (versions : VersionsHeld R src m prior s f)
