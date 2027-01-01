@@ -48,7 +48,7 @@ theorem firstWindowAccess {R : Reader} {src : SourceProgram} {env : Env} {c : Li
       (Machine.start (R.startedFor src env start formed prepared)) last)
     (step : stepBy (R.startedFor src env start formed prepared) env last s = some after)
     (same : f.origin = g.origin)
-    {k : Nat} {a : Access} (here : (RowEvent.accesses events)[k]? = some a) :
+    {k : Nat} {a : _root_.Kernel.Access} (here : (RowEvent.accesses events)[k]? = some a) :
     let code := R.startedFor src env start formed prepared
     Code.windowEntry code (resumePt i) g.point = none ∧
     (stepAccesses last after)[k]? = some (s, (rowStamp code last out st f (g :: below) ctl).access a) ∧
