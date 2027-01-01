@@ -1067,8 +1067,8 @@ example (rt : Root → Option T) (support : String → Held → Prop) :
 end LentWindow
 
 #guard !heldFits (fun _ => false) frozenCells loanStore [] loanBody "r" (.ref frozenValue)
-#guard heldFits (fun _ => false) frozenCells loanStore [] loanBody "r" (.ref frozenValue)
-  (fun v => v.selectors.all fun q => selectorBacked (loanStore.get? q))
+#guard !heldFits (· == ([], 1)) frozenCells loanStore [] loanBody "r" (.ref frozenValue)
+#guard heldFits (· == ([], 0)) frozenCells loanStore [] loanBody "r" (.ref frozenValue)
 
 -- The caller's handle is `k`'s, whichever store the entry has reached. Where
 -- the entry's row writes `k`, or the caller has none, nothing supports `r`.
@@ -1132,7 +1132,10 @@ private def aliasStore : Store :=
 example : heldFits (lentObjects (some (bodyOf readsAfterRelease)) keepsFrozen) frozenCells aliasStore []
     (bodyOf readsAfterRelease) "r" (.ref frozenValue) = true := by
   have shape : selFitsExcept frozenCells aliasStore [] "u64" (Held.ref frozenValue).sel? = true := by decide +kernel
-  exact Bool.and_eq_true_iff.mpr ⟨shape, lent_live keeps_k _⟩
+  have live := lent_live keeps_k aliasStore
+  exact (show (selFitsExcept frozenCells aliasStore [] "u64" (Held.ref frozenValue).sel? &&
+    selectorRootsLive (lentObjects (some (bodyOf readsAfterRelease)) keepsFrozen) aliasStore
+      (.ref frozenValue)) = true from Bool.and_eq_true_iff.mpr ⟨shape, live⟩)
 
 example : EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act "alias" "u64" ∧
     EntriesTyped.FrozenBinding frozenCells aliasStore keptTypes keepsFrozen.act (entryName "r") "u64" := by

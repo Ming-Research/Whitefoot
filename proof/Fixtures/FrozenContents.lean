@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CreationTrail
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.RowTyped
@@ -406,6 +407,36 @@ example : FrozenFits sameLayout rt sharedChild ∧
   have left := all "Bytes" (.nested (v := pair) (l := [0]) (e := "Frozen<Bytes>") top rfl rfl rfl rfl)
   have right := all "Buffer" (.nested (v := pair) (l := [1]) (e := "Frozen<Buffer>") top rfl rfl rfl rfl)
   exact absurd (Option.some.inj (left.symm.trans right)) (by decide +kernel)
+
+-- Two arguments naming the whole child cannot use the descriptor
+-- alternative. Even when both layouts fit, the declaration fixes one type.
+private def callTypes := HandleTypes.withFrozen rt [(child, .frozen, "Bytes"), (link, .frozen, "Pair")]
+
+#guard RowEdit.selectionPlaced sameLayout sharedChild callTypes "Bytes" (.one (byte child))
+#guard !RowEdit.selectionPlaced sameLayout sharedChild callTypes "Buffer" (.one (byte child))
+#guard !RowEdit.selectionPlaced sameLayout sharedChild rt "Bytes" (.one (byte child))
+#guard RowEdit.selectionTyped sameLayout sharedChild callTypes "Pair" (.one (byte link))
+#guard RowEdit.selectionTyped sameLayout sharedChild callTypes "Frozen<Pair>" (.one (Place.binding act "f"))
+#guard HandleTypes.withFrozen rt [(child, .shared, "Bytes")] (.frozen child) == none
+
+example (types : Root → Option String) :
+    ¬ (RowEdit.selectionPlaced sameLayout sharedChild types "Bytes" (.one (byte child)) = true ∧
+       RowEdit.selectionPlaced sameLayout sharedChild types "Buffer" (.one (byte child)) = true) := by
+  have whole (t : String) : RowEdit.selectionPlaced sameLayout sharedChild types t (.one (byte child)) = true →
+      types (.frozen child) = some t := by
+    intro placed
+    rcases Bool.or_eq_true_iff.mp placed with data | word
+    · have address := eq_of_beq (show (RowEdit.addressTy sameLayout sharedChild types (byte child) == some t) = true from data)
+      have same : RowEdit.addressTy sameLayout sharedChild types (byte child) = types (byte child).root := by
+        unfold RowEdit.addressTy
+        cases types (byte child).root <;> rfl
+      exact same.symm.trans address
+    · have pos : RowEdit.wordPos sameLayout sharedChild types (byte child) = true :=
+        (Bool.and_eq_true_iff.mp word).2
+      change false = true at pos
+      cases pos
+  rintro ⟨left, right⟩
+  exact absurd (Option.some.inj ((whole _ left).symm.trans (whole _ right))) (by decide +kernel)
 
 -- Use the second occurrence even though the first also finds the child.
 example : ∃ v, sharedChild.root? (.frozen child) = some (.owned v) ∧ fitsTy twoArrays "Bytes" v = true :=
