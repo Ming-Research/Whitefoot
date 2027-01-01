@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.Forms
+public import Whitefoot.ReadRecords.ExprsProof
+public import Whitefoot.DescribeProof.RootTypes.Restored
 public import Whitefoot.StateReading
 public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ViewsProof.Pairs
@@ -692,7 +694,7 @@ theorem return_call_position {stmt : Modules.StmtW} {es : List Modules.ExprW}
   rw [ret] at hit
   change (es.flatMap itemCalls)[k]? = some c at hit
   rw [List.flatMap_def] at hit
-  obtain ⟨i, j, group, atGroup, inside, pos⟩ := flatten_position hit
+  obtain ⟨i, j, group, atGroup, inside, pos⟩ := flatten_position (es.map itemCalls) hit
   rw [List.getElem?_map] at atGroup
   obtain ⟨e, atItem, rfl⟩ := Option.map_eq_some_iff.mp atGroup
   cases e <;> cases j <;> try contradiction
@@ -751,3 +753,124 @@ theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
     exact callAt_groups (site := raw) read
 
 end Kernel.ReadProgram
+
+namespace Kernel.ReadRecords
+
+open Modules (AtomW CallW)
+open DescribeProof.RootTypes (args_found fieldinit_parts)
+
+/-- Encode the written label as the record format does, without consulting
+a formal parameter. Keep the actual syntax node for the atom reader. -/
+def recordOperand (w : Where) (arg : Option String × Tree) : Option (String × AtomW) :=
+  (readAtom w arg.2).1.map (arg.1.getD "", ·)
+
+private theorem unnamed_records (w : Where) (xs : List Tree)
+    (all : ∀ a ∈ xs, Good a ∧ a.prod = "atom") :
+    (xs.map fun a => (none, a)).mapM (recordOperand w) =
+      some (gather (fun a => let r := readAtom w a; (r.1.map ("", ·), r.2)) xs).1 := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    obtain ⟨good, isAtom⟩ := all a List.mem_cons_self
+    obtain ⟨v, found, _⟩ := readAtom_ok (w := w) good isAtom
+    have tail := ih fun x h => all x (List.mem_cons_of_mem _ h)
+    rw [List.map_cons, List.mapM_cons, tail]
+    simp [recordOperand, gather, found]
+
+private def fieldOperand (f : Tree) : Option (Option String × Tree) :=
+  match f.kids with
+  | [.leaf n, _, a] => some (some n.text, a)
+  | _ => none
+
+private theorem named_records (w : Where) (xs : List Tree)
+    (all : ∀ f ∈ xs, Good f ∧ f.prod = "fieldinit") :
+    (xs.filterMap fieldOperand).mapM (recordOperand w) = some (gather (readInit w) xs).1 := by
+  induction xs with
+  | nil => rfl
+  | cons f xs ih =>
+    have tail := ih fun x h => all x (List.mem_cons_of_mem _ h)
+    obtain ⟨good, isField⟩ := all f List.mem_cons_self
+    cases f with
+    | leaf t => contradiction
+    | node q ks =>
+      change q = "fieldinit" at isField
+      subst q
+      obtain ⟨n, c, a, rfl, ident⟩ := fieldinit_parts (ks := ks) good.derived
+      let field := Tree.node "fieldinit" [.leaf n, .leaf c, .node "atom" a]
+      have atom : child? field "atom" = some (.node "atom" a) := rfl
+      have label : leaf? field .ident = some n := by
+        simp [field, leaf?, leaves, Tree.kids, ident]
+      obtain ⟨v, found, _⟩ := readAtom_ok (w := w) (good.child atom).good rfl
+      have init : (readInit w field).1 = some (n.text, v) := by
+        simp [readInit, atom, label, found]
+      change (List.filterMap fieldOperand (field :: xs)).mapM _ = some (gather _ (field :: xs)).1
+      have one : fieldOperand field = some (some n.text, .node "atom" a) := rfl
+      rw [List.filterMap_cons, one]
+      change ((some n.text, Tree.node "atom" a) :: xs.filterMap fieldOperand).mapM _ = _
+      rw [List.mapM_cons, tail]
+      simp [recordOperand, gather, found, init]
+
+/-- On a derivation the row reader and the record reader take the same
+arguments. In particular neither filterMap in the two readers drops one. -/
+theorem arguments_ordered (w : Where) {ck : List Tree} (good : Good (.node "call" ck)) :
+    (callArgs ck).mapM (recordOperand w) = some (readArguments w (.node "call" ck)).1 := by
+  unfold readArguments
+  cases atoms : child? (.node "call" ck) "atom_list" with
+  | some l =>
+    have fl := good.child atoms
+    have isList := fl.prod
+    have found := args_found (ck := ck) good.derived (k := l) fl.mem
+      (by rw [isList]; decide)
+    have all : ∀ a ∈ children l "atom", Good a ∧ a.prod = "atom" := fun _ h =>
+      ⟨(fl.good.childIn h).good, (fl.good.childIn h).prod⟩
+    cases l with
+    | leaf => contradiction
+    | node q ks =>
+      change q = "atom_list" at isList
+      subst q
+      unfold callArgs
+      rw [found]
+      exact unnamed_records w _ all
+  | none =>
+    cases fields : child? (.node "call" ck) "fieldinit_list" with
+    | some l =>
+      have fl := good.child fields
+      have isList := fl.prod
+      have found := args_found (ck := ck) good.derived (k := l) fl.mem
+        (by rw [isList]; decide)
+      have all : ∀ a ∈ children l "fieldinit", Good a ∧ a.prod = "fieldinit" := fun _ h =>
+        ⟨(fl.good.childIn h).good, (fl.good.childIn h).prod⟩
+      cases l with
+      | leaf => contradiction
+      | node q ks =>
+        change q = "fieldinit_list" at isList
+        subst q
+        unfold callArgs
+        rw [found]
+        exact named_records w _ all
+    | none =>
+      have empty : ck.find? (fun k => k.prod == "atom_list" || k.prod == "fieldinit_list") = none := by
+        apply List.find?_eq_none.mpr
+        intro t ht
+        unfold child? at atoms fields
+        have a := List.find?_eq_none.mp atoms t ht
+        have b := List.find?_eq_none.mp fields t ht
+        simp [a, b]
+      unfold callArgs
+      rw [empty]
+      rfl
+
+/-- The full original argument list, with both directions of the
+positional correspondence fixed before any call judgment. -/
+theorem call_arguments_at {w : Where} {ck : List Tree} {c : CallW}
+    (good : Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c) :
+    c.site = nodeSpan w.file (.node "call" ck) ∧ c.args.length = (callArgs ck).length ∧
+      ∀ (i : Nat) arg, (callArgs ck)[i]? = some arg → recordOperand w arg = c.args[i]? := by
+  unfold readCall at read
+  dsimp only at read
+  split at read
+  · cases read
+    exact ⟨rfl, ordered_mapM (arguments_ordered w good)⟩
+  · cases read
+
+end Kernel.ReadRecords

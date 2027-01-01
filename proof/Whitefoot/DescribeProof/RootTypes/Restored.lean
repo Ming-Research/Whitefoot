@@ -326,18 +326,22 @@ theorem args_found {ck : List Tree} (d : Derived (.node "call" ck)) {k : Tree} (
     rw [same] at hx
     rw [one_kid (S := argLists) (by decide) call_lists d (List.mem_of_find?_eq_some h) hk hx is]
 
-theorem fieldinit_shape {ks : List Tree} (h : Derived (.node "fieldinit" ks)) : ∃ n c a, ks = [.leaf n, c, a] := by
+theorem fieldinit_parts {ks : List Tree} (h : Derived (.node "fieldinit" ks)) : ∃ n c a, ks = [.leaf n, .leaf c, .node "atom" a] ∧ satisfies n .ident = true := by
   obtain ⟨pr, hp, shape⟩ := h
   have rhs : pr.rhs = .seq [.term .ident, .k ":", .r "atom"] :=
     DeliveryProof.rhs_of (n := "fieldinit") (by decide +kernel) hp
   rw [rhs] at shape
   obtain ⟨l, _, rfl, h1, t1⟩ := DeliveryProof.inv_seqCons shape
-  obtain ⟨n, rfl, _⟩ := DeliveryProof.inv_term h1
+  obtain ⟨n, rfl, ident⟩ := DeliveryProof.inv_term h1
   obtain ⟨l, _, rfl, h2, t2⟩ := DeliveryProof.inv_seqCons t1
   obtain ⟨c, rfl, _⟩ := DeliveryProof.inv_term h2
   obtain ⟨_, _, rfl, h3, t3⟩ := DeliveryProof.inv_seqCons t2
   obtain ⟨a, rfl⟩ := ref_one h3
   cases DeliveryProof.inv_seqNil t3
+  exact ⟨n, c, a, rfl, ident⟩
+
+theorem fieldinit_shape {ks : List Tree} (h : Derived (.node "fieldinit" ks)) : ∃ n c a, ks = [.leaf n, c, a] := by
+  obtain ⟨n, c, a, rfl, _⟩ := fieldinit_parts h
   exact ⟨n, .leaf c, .node "atom" a, rfl⟩
 
 /-- The initializers a construction writes, with other atoms. -/
