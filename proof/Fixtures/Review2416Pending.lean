@@ -82,6 +82,21 @@ theorem ordinary_boundary {st : State σ} {v : SValuation}
   rintro ⟨_, _, _, _, _, _, valid, _⟩
   exact valid
 
+theorem stripped_at (last : Cut σ) {v : SValuation} (input : out v)
+    (cover : CoversUnder σ p.cut.st mid v)
+    (ended : ∀ batch : List (String × Option Held), (∀ n ∈ p.cut.st.nodes, batch.lookup n.name = none) →
+      referenceValid p.cut.st mid (v.supply batch) s.ref = false) :
+    ¬ ActsTaken.At (.plain p.cut.st mid out) [s.last] last := by
+  intro run
+  obtain ⟨batch, fresh, step, _⟩ := (Runs.ordinary run.plain_one).prepare_one v input cover
+  have ordinary : ActTaken σ p.cut.st (v.supply batch) mid last.arrival s.last := step
+  obtain ⟨_, _, _, _, _, _, valid, _⟩ := ordinary
+  exact Bool.noConfusion ((ended batch fresh).symm.trans valid)
+
+#print axioms stripped_at
+#print axioms ActsTaken.At.split
+#print axioms ActsTaken.At.append
+#print axioms ActsTaken.At.pending
 #print axioms ordinary_boundary
 #print axioms SecondWrite.of_written
 #print axioms Pending.take

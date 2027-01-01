@@ -60,19 +60,6 @@ reference it is reached by. -/
 def PlaceAt.paths (q : PlaceAt) : List ActPath :=
   (q.root.map fun r => ⟨.root r, q.path⟩).toList ++ (q.through.map fun ref => ⟨.through ref, q.path⟩).toList
 
-/-- A place as the acts reach it is the storage `p`: the root's path selects
-it, and so does the one target the reference has, whichever the code knows. A
-place reached through no reference is of a binding of the function's own, and
-the reference another is reached through is valid at the arrival and resolves
-in its store [REF-2]. The walk that found the place says so of the reference:
-it read the binding, or an act of the walk made the value. -/
-def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : Place) : Prop :=
-  (∀ r, q.root = some r → placeUnder σ st v r q.path = some p ∧ (q.through = none → referentBinding r = none)) ∧
-    ∀ ref, q.through = some ref → (∃ t,
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-        throughPlace σ st v a.store ref t q.path = some p) ∧
-      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref
-
 /-- The key sets a place is reached with: those of the reference it is reached
 through, and none where no reference leads to it [REF-2]. -/
 def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Place) : Prop :=
@@ -405,59 +392,6 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
   OnEdge R src m prior s f acts st a held ∧ ValidWith m s f.readAct acc st a ∧
     ∀ v, held v → CoversUnder (R.setting src) st a v → RootsPlaced R src m prior s f a
-
-/-! ## The complete values of two stores -/
-
-mutual
-/-- Whether a value has every part, no part of it consumed. A map's entry that
-was consumed has a cell with no payload (`Sparse`), and a mark's copy has
-entries that hold no value from the start. -/
-def Owned.complete : Owned → Bool
-  | .agg _ _ ps => Parts.complete ps
-  | .keyed s => Sparse.complete s
-  | _ => true
-
-def Parts.complete : Parts → Bool
-  | .nil => true
-  | .vacant _ => false
-  | .full v r => Owned.complete v && Parts.complete r
-
-def Sparse.complete : Sparse → Bool
-  | .nil numbers => decide (numbers ≠ .filled .hole)
-  | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
-end
-
-/-- The same of what a place holds. A reference has no parts. -/
-def Held.complete : Held → Bool
-  | .owned v => v.complete
-  | _ => true
-
-/-- Whether what a place holds has no parts: a scalar, a handle or a
-reference. A consumption below a place leaves none there. -/
-def Held.isLeaf : Held → Bool
-  | .owned (.agg ..) | .owned (.keyed _) => false
-  | _ => true
-
-/-- What the store `t` of an arrival has of the store `s` a row reads. The
-other direction is not said: `s` may lack what a row has consumed and an act
-has not (`DescribeProof/Complete.lean`).
-
-- `kept`: each complete value `s` holds at a place, `t` holds there.
-- `references`: each reference `t` holds at a root, `s` holds there. A row takes
-  owned values alone, so it leaves the binding of a reference as it was.
-- `leaves`: where both hold something at a place and `t` holds a value of no
-  parts or a reference, they hold the same. A walk from the arrival goes on by
-  the index or the reference it finds in `t`, and the row by what it finds in
-  `s`: without this, `s` could hold a value with a part missing where `t` holds
-  an index, and the two would go on to different places.
-- `tags`: where both hold an owned value at a place, the two have one tag. A row
-  takes parts of a value and leaves its tag, so a payload's place has one type in
-  both stores, even below a value with a part missing. -/
-structure KeepsComplete (s t : Store) : Prop where
-  kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
-  references : ∀ r h, t.root? r = some h → h.targets.isNone = false → s.root? r = some h
-  leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
-  tags : ∀ p x y, s.get? p = some (.owned x) → t.get? p = some (.owned y) → x.tag? = y.tag?
 
 end Kernel
 

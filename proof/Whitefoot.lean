@@ -176,6 +176,9 @@ public import Whitefoot.ContractMeasures
 public import Whitefoot.StateJoin
 public import Whitefoot.StateCall
 public import Whitefoot.StateListed
+public import Whitefoot.StateActions
+public import Whitefoot.StateTranslation
+public import Whitefoot.ActionPlaces
 public import Whitefoot.StateCode
 public import Whitefoot.StateSource
 public import Whitefoot.ExchangeOrigin

@@ -9,20 +9,6 @@ namespace Kernel
 
 /-! ## Writes (#2010) -/
 
-/-- The place and the content of one write of the function's own, or of the
-binding a declaration makes, as the act gives them. The binding's root is its own
-and stands for no referent, and what it is given is a value. -/
-def WrittenAt {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) (p : Place) (h : Option Held) :
-    Act σ → Prop
-  | .write root path w _ => placeUnder σ st v root path = some p ∧ WriteGives st (evalAll σ v st) h w
-  | .through ref path w _ =>
-    (∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-      throughPlace σ st v a.store ref t path = some p) ∧ WriteGives st (evalAll σ v st) h w
-  | .declare _ root x _ =>
-    referentBinding root = none ∧ a.place root = some p ∧ h = contentIn (evalAll σ v st) (st.canon x) ∧
-      h.isSome = true
-  | _ => False
-
 /-- What a write of the function's own has beside its place and its content. A
 write at a root is of a binding of the function's own, and the parameters'
 referents are written through references alone. A consumption takes a whole
@@ -53,21 +39,6 @@ def Act.changesStore {σ : StateSetting} : Act σ → Bool
   | .write _ _ w _ | .through _ _ w _ => decide (w ≠ .effect)
   | .declare .. => true
   | _ => false
-
-/-- Whether what an act writes has the type of the place it is written at, in
-the state before the act: that of the path in the root's version, or in the
-referent of the reference it goes through. A consumption leaves nothing there,
-and a declaration makes a root of its value's own type. Forming the act asks
-this of a whole root alone (`Act.formedIn`), so the rest is the source's typing
-of the statement. An effect stands for whatever a call leaves [EFF-1], which
-has no type here; no act of the function's own is one. -/
-def Act.WritesTyped {σ : StateSetting} (st : State σ) : Act σ → Prop
-  | .write root path (.value x) _ => ∀ ty, st.versionType root path = some ty → st.tyOf (st.canon x) = some ty
-  | .through ref path (.value x) _ =>
-    ∀ ty, ((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · path) = some ty →
-      st.tyOf (st.canon x) = some ty
-  | .write _ _ .effect _ | .through _ _ .effect _ => False
-  | _ => True
 
 /-- Where the versions of the reference parameters' referents follow the store
 before an act on an edge of the frame's point, they follow it after the act,

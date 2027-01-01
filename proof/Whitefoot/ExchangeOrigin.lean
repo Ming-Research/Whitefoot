@@ -1,8 +1,7 @@
 module
 
-public import Whitefoot.StateSource
+public import Whitefoot.ActionPlaces
 public import Whitefoot.RowPrefix
-public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # The two reads and the first write at an exchange cut [OP-11]
@@ -516,3 +515,97 @@ theorem Pending.take {s : Site σ} {mid out} (p : Pending s mid out) {last : Arr
     ⟨[], fun _ _ => rfl, write v hv cover, trivial⟩
 
 end Kernel.ExchangeOrigin
+
+namespace Kernel.ActsTaken
+
+open ExchangeOrigin
+
+variable {σ : StateSetting} {a b c : Cut σ} {xs ys : List (Act σ)}
+
+/-- The acts at two cuts of the same row. The symbolic code records
+the raw state edits. The execution retains the occurrence at a finish.
+An ordinary through instruction can only use its ordinary rule. -/
+def At (a : Cut σ) (acts : List (Act σ)) (b : Cut σ) : Prop :=
+  ∃ ops, ops.map Instruction.raw = acts ∧ Runs a ops b
+
+theorem At.nil (a : Cut σ) : At a [] a := ⟨[], rfl, .nil a⟩
+
+theorem At.empty (h : At a [] b) : a = b := by
+  obtain ⟨ops, eq, run⟩ := h
+  cases ops with
+  | nil => cases run; rfl
+  | cons => cases eq
+
+theorem At.ordinary {st : State σ} {u v : ArrivalAt σ} {prior out : SValuation → Prop}
+    (run : ActsTaken σ st xs u v prior out) :
+    At (.plain st u prior) xs (.plain (st.applyAll xs) v out) := by
+  refine ⟨_, ?_, Runs.ordinary run⟩
+  simp [List.map_map, Function.comp_def, Instruction.raw]
+
+theorem At.append (one : At a xs b) (two : At b ys c) : At a (xs ++ ys) c := by
+  obtain ⟨left, rfl, first⟩ := one
+  obtain ⟨right, rfl, last⟩ := two
+  exact ⟨left ++ right, by rw [List.map_append], first.append last⟩
+
+theorem At.split (xs : List (Act σ)) (run : At a (xs ++ ys) c) :
+    ∃ mid, At a xs mid ∧ At mid ys c := by
+  obtain ⟨ops, eq, taken⟩ := run
+  have left : (ops.take xs.length).map Instruction.raw = xs := by
+    rw [List.map_take, eq, List.take_left]
+  have right : (ops.drop xs.length).map Instruction.raw = ys := by
+    rw [List.map_drop, eq, List.drop_left]
+  have parts : Runs a (ops.take xs.length ++ ops.drop xs.length) c := by
+    rw [List.take_append_drop]
+    exact taken
+  obtain ⟨mid, first, last⟩ := parts.split (ops.take xs.length)
+  exact ⟨mid, ⟨_, left, first⟩, ⟨_, right, last⟩⟩
+
+theorem At.state (h : At a xs b) : b.st = a.st.applyAll xs := by
+  obtain ⟨ops, rfl, run⟩ := h
+  induction run with
+  | nil => rfl
+  | cons origin _ _ _ ih | known _ _ origin _ _ _ _ ih =>
+    rw [ih, origin.state]
+    rfl
+
+/-- A suffix starting at a pending cut cannot reinterpret the raw act
+as an ordinary through, even when the holder is still valid. -/
+theorem At.pending {s : Site σ} {mid out} {p : Pending s mid out} {action : Act σ}
+    (h : At p.cut (action :: xs) c) :
+    action = s.last ∧ ∃ next, Runs p.cut [.finish s] next ∧ next.origin = .ordinary ∧ At next xs c := by
+  obtain ⟨ops, eq, run⟩ := h
+  cases ops with
+  | nil => cases eq
+  | cons op rest =>
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    obtain ⟨next, first, last⟩ := run.split [op] (ys := rest)
+    obtain ⟨after, advance, empty⟩ := first.head
+    cases empty
+    cases op with
+    | act x =>
+      have impossible : some s = none := advance.expected
+      cases impossible
+    | finish other =>
+      have same := Option.some.inj (show some s = some other from advance.expected)
+      subst other
+      exact ⟨rfl, _, first, advance.matches.2, ⟨_, rfl, last⟩⟩
+
+/-- Removing the origin leaves only the ordinary rule. This holds even
+when the new valuation predicate still admits all the original inputs. -/
+theorem At.plain_one {st : State σ} {u : ArrivalAt σ} {prior : SValuation → Prop}
+    {action : Act σ} (run : At (.plain st u prior) [action] b) :
+    ActsTaken σ st [action] u b.arrival prior b.admits := by
+  obtain ⟨ops, eq, taken⟩ := run
+  cases ops with
+  | nil => cases eq
+  | cons op rest =>
+    obtain ⟨rfl, tail⟩ := List.cons.inj eq
+    have nil := List.map_eq_nil_iff.mp tail
+    subst rest
+    cases op with
+    | act x => exact Runs.forget (acts := [x]) taken
+    | finish s =>
+      obtain ⟨_, advance, _⟩ := taken.head
+      exact (ordinary_rejected s st u prior s.last advance.matches.1).elim
+
+end Kernel.ActsTaken
