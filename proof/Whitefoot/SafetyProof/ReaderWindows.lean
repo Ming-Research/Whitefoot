@@ -255,17 +255,13 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
     (ends : RegionReads.AllSelectionsEnd (R.setting i.src) ((R.symbolic i.src).transfers (R.derives i.src)))
     (entries : EntryRowsListed d.witness i.src)
     (filled : ∀ n later, n :: later <:+ m :: xs → ThroughWritesFilled R i.src i.env i.start n later)
+    (plain : i.Plain m xs) (members : i.MemberEntryRows d xs)
     (entered : ∀ s g, Ready m s g → ∀ n u ys f e,
       BeganWith R i.src s g.readAct (m :: xs) (SPt.of g.point) (R.reading i.src m xs s g) n (u :: ys) f e →
       f.point.memberOf = none → f.act = g.readAct →
       ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
         f.point = entryOf fn ∧
-        (∃ k st h rest store events ctl args caller j,
-          RanRow i.code u k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
-          n.store = bindArgs store f.act args ∧ d.nodes h.point = some (caller, j) ∧
-          frameRealizes (R.cells i.src) (d.ownVal u h) (R.bodies i.src) d.nodes (R.answers i.src)
-            caller j u.store (rowStoreBefore i.code u st h) h rest (u.counts h.origin).started
-            (.ok store events ctl) = true) ∧
+        Began i.code u n s f ∧
         ∀ k, d.nodes f.point = some (k, 0) →
           ∃ b, (R.bodies i.src)[k]? = some b ∧ 0 < b.nodes.length ∧ rowsApartHeld n.store b f.act = true)
     (cuts : ∀ s g, Ready m s g → ∀ fn ∈ (R.source i.src).fns, (SPt.of g.point).fn = fn.name →
@@ -281,8 +277,20 @@ theorem Initial.argumentInputs {R : Reader} {i : Input R} {d : Reading R}
   | cons u ys =>
     obtain ⟨role, own, _⟩ := first_outside (start := i.start) (received := i.base.entry.2.formed)
       ex none_ i.accepts formed texts once places earlier began
-    obtain ⟨point, ⟨_, _, _, _, _, _, _, _, _, _, _, enters, stored, _, real⟩, atEntry⟩ :=
-      entered s g ready n u ys f e began role own fn member name
+    obtain ⟨point, step, atEntry⟩ := entered s g ready n u ys f e began role own fn member name
+    have sub : u :: ys <:+ xs := by
+      rcases List.suffix_cons_iff.mp began.sub with eq | shorter
+      · rw [(List.cons.inj eq).2]
+        exact List.suffix_refl _
+      exact (List.suffix_cons _ _).trans shorter
+    have bound : ∃ k st h rest store events ctl args,
+        RanRow i.code u k st h rest store events ctl ∧ EntryRows.Entering ctl f.point args ∧
+        n.store = bindArgs store f.act args := by
+      cases step with
+      | call row stored _ => exact ⟨_, _, _, _, _, _, _, _, row, .inl ⟨_, _, rfl⟩, stored⟩
+      | start row stored _ => exact ⟨_, _, _, _, _, _, _, _, row, .inr ⟨_, _, _, rfl⟩, stored⟩
+    obtain ⟨_, _, _, _, _, _, _, _, row, enters, stored⟩ := bound
+    obtain ⟨_, _, _, real⟩ := Past.entering_row past ex plain members sub row enters
     rw [point] at enters atEntry
     refine ⟨point, ?_⟩
     rw [← own]

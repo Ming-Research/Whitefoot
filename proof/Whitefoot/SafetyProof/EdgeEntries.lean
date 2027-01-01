@@ -145,6 +145,60 @@ open DescribeProof ReferentVersions
 
 variable {R : Reader} {i : Input R} {d : Reading R}
 
+/-- The caller's row at a strict predecessor. The exceptional input
+is needed only on machines with a running call member. That member
+can be on a different strand from the caller. -/
+def MemberEntryRows (i : Input R) (d : Reading R) (xs : Path) : Prop :=
+  ∀ u ys, u :: ys <:+ xs →
+    (∃ s st h act, RunningFrame i.code i.env u s st h ∧ h.point.caller = some (.call act)) →
+    ∀ {k st h rest store events ctl entry args},
+      RanRow i.code u k st h rest store events ctl → EntryRows.Entering ctl entry args →
+      ∃ caller j, d.nodes h.point = some (caller, j) ∧
+        frameRealizes (R.cells i.src) (d.ownVal u h) (R.bodies i.src) d.nodes (R.answers i.src)
+          caller j u.store (rowStoreBefore i.code u st h) h rest (u.counts h.origin).started
+          (.ok store events ctl) = true
+
+theorem Past.entering_row {read : Event → Store} {m u : Event} {xs ys : Path}
+    (past : i.Past d read m) (ex : Execution i.code i.env (m :: xs)) (plain : i.Plain m xs)
+    (members : i.MemberEntryRows d xs) (sub : u :: ys <:+ xs)
+    {k st h rest store events ctl entry args}
+    (row : RanRow i.code u k st h rest store events ctl) (enters : EntryRows.Entering ctl entry args) :
+    ∃ caller j, d.nodes h.point = some (caller, j) ∧
+      frameRealizes (R.cells i.src) (d.ownVal u h) (R.bodies i.src) d.nodes (R.answers i.src)
+        caller j u.store (rowStoreBefore i.code u st h) h rest (u.counts h.origin).started
+        (.ok store events ctl) = true := by
+  by_cases active : ∃ s x f act, RunningFrame i.code i.env u s x f ∧ f.point.caller = some (.call act)
+  · exact members u ys sub active row enters
+  have earlier := earlier_history (X := fun n zs => i.Done d read n zs) ex
+    (fun n v src reach step path zs run => (past n v src reach step path zs run).1) u ys sub
+  have calls := plain u (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self))
+  have evidence := earlier.rows (by
+    intro x hx f hf
+    rcases (calls x hx f hf).1 with eq | ⟨_, eq⟩ <;> simp [SourcePt.inside, eq]) (by
+    intro s x f run
+    obtain ⟨fs, frames⟩ := run.2.2.2.2.2
+    have mem : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+    rcases (calls x (List.mem_of_find?_eq_some run.2.2.1) f mem).1 with eq | ⟨act, eq⟩
+    · exact eq
+    exact (active ⟨s, x, f, act, run, eq⟩).elim)
+  have running : RunningFrame i.code i.env u k st h := by
+    obtain ⟨live, x, found, _, empty, mode, frames⟩ := row.ready
+    obtain rfl := Option.some.inj (found.symm.trans row.found)
+    exact ⟨newest_reached (execution_suffix _ u ys ex (sub.trans (List.suffix_cons _ _))),
+      live, found, empty, mode, frames⟩
+  rcases evidence.control k st h rest running row.frames with ⟨caller, j, node, real, _⟩ | ⟨_, _, _, ends⟩
+  · rw [row.ran] at real
+    exact ⟨caller, j, node, real⟩
+  · have ran := row.ran
+    unfold MemberControl.ends at ends
+    split at ends
+    · rename_i eq
+      rw [eq, execRow] at ran
+      rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> cases ran
+    · cases ends
+
+#print axioms Past.entering_row
+
 /-- An empty predecessor list identifies the actual program entry,
 including its node, argument copies and effect row. -/
 theorem Initial.installed (initial : i.Initial d)
