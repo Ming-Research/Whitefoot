@@ -56,10 +56,6 @@ def timed (what : String) (st : (w : Nat) → List Stated) (g : Stated) : IO Uni
       IO.println s!"translate {t1 - t0} ms, derive {t2 - t1} ms"
       last := t2 - t0
 
-#eval timed "one element" each (.rel (eq (at_ "xs" "i") (at_ "ys" "i")))
-#eval timed "one element less one" (fun w => each (w - 1)) (.rel (eq (at_ "xs" "i") (at_ "ys" "i")))
-#eval timed "beside one element" (fun _ => [beside]) (.rel (le (.field (at_ "xs" "i") (name 0)) (lit 3)))
-#eval timed "beside one element, too low" (fun _ => [beside]) (.rel (le (.field (at_ "xs" "i") (name 0)) (lit 2)))
 #eval show IO Unit from throw (IO.userError "probe ends")
 
 end WidthProbe
