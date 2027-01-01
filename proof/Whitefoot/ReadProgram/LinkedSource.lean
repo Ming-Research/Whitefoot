@@ -96,16 +96,31 @@ theorem builtOf_fns (g : Given) (src : SourceProgram) : (builtOf g src).source.f
 theorem builtOf_decls (g : Given) (src : SourceProgram) :
     (builtOf g src).source.decls = (sourceOf g src).decls := rfl
 
+/-- Resolving calls uses the records and the names of the assembled program.
+Adding the declarations found by that resolution leaves its inputs unchanged. -/
+private theorem outerOf_source (b : Built) (s : Source) :
+    outerOf { b with source := s } = outerOf b := by
+  cases b
+  rfl
+
 /-- The linked declarations are those of the calls the reader resolves. -/
-theorem builtOf_outer (g : Given) (src : SourceProgram) : outerOf (builtOf g src) = outerOf (assembledOf g src) := rfl
+theorem builtOf_outer (g : Given) (src : SourceProgram) : outerOf (builtOf g src) = outerOf (assembledOf g src) := by
+  exact outerOf_source (assembledOf g src)
+    { (assembledOf g src).source with linked := linkedCalls (assembledOf g src) (outerOf (assembledOf g src)) }
 
 open Modules (Inst)
 
 theorem builtOf_passed (g : Given) (src : SourceProgram) :
-    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := rfl
+    (builtOf g src).passed = passedBy (calledOf g src) src (bindingsWritten (calledOf g src)) := by
+  dsimp only [builtOf]
+  unfold assembledOf
+  exact Built.binding_passed ..
 
 theorem builtOf_supplied (g : Given) (src : SourceProgram) :
-    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := rfl
+    (builtOf g src).supplied = suppliedBy (partsOf g src) (bindingsWritten (calledOf g src)) := by
+  dsimp only [builtOf]
+  unfold assembledOf
+  exact Built.binding_supplied ..
 
 /-- A name of one of the program's own functions finds that function. -/
 theorem builtOf_own {g : Given} {src : SourceProgram} {fn : String} {c : Callable}

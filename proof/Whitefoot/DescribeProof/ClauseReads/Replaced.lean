@@ -202,8 +202,8 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st b args 0 i := by
   obtain ⟨f, v, n, o, site, boundary, ca⟩ := call_at arg (g := fn) (args := args) (off := 0) rfl
   have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.1.view
-  have same := same_node (clauses va.program).nodes hb hn he view
-  have named : site.callee = vm.name fn := by
+  have same := (same_node (clauses va.program).nodes hb hn he view).1
+  have named : site.targetName = vm.name fn := by
     have makes := ca.1.makes
     cases at' : v.node n with
     | tail s facts =>

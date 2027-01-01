@@ -248,7 +248,9 @@ theorem texts (src : Source) : ReaderTexts (codeOf src).params src where
     have given : (none : Option CallTarget) = some t := given
     cases given
   host := by
-    intro caller at_ t fn writes ends given
+    intro caller at_ t fn writes ends _ given
+    unfold instanceAt at given
+    obtain ⟨_, _, given⟩ := Option.bind_eq_some_iff.mp given
     have given : (none : Option CallTarget) = some t := given
     cases given
 
