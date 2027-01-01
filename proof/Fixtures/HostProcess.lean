@@ -39,6 +39,14 @@ private def encode (ids : Identities) (serial : Nat) (r : Request SourcePt)
   | "text.arg_get", [Owned.int 64 false i] =>
     let _ ← refId "args" "text::Args"
     return s!"{fn} {serial} {i}"
+  | "text.host_bytes_len", [] | "text.host_utf8_len", [] =>
+    let value ← refId "value" "text::HostString"
+    return s!"{fn} {value}"
+  | "text.host_copy_bytes", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "text.host_copy_name_bytes", [Owned.int 64 false lo, Owned.int 64 false hi]
+  | "text.host_copy_utf8", [Owned.int 64 false lo, Owned.int 64 false hi] =>
+    let value ← refId "value" "text::HostString"
+    return s!"{fn} {value} {lo} {hi}"
   | "time.now", [] =>
     let _ ← refId "clock" "time::Clock"
     return fn
@@ -150,6 +158,8 @@ private def answer (ids : Identities) (r : Request SourcePt) (serial : Nat) (wor
   | ["number", n] => return make (.int 64 false (← readNat n)) []
   | ["instant", n] => return make (pack [.int 64 false (← readNat n)]) []
   | ["unit"] => return make (pack [.unit] okTag) []
+  | ["required", n] => return make (pack [pack [.int 64 false (← readNat n)]] errTag) []
+  | ["invalid-copy"] => return make (pack [pack [] 1] errTag) []
   | ["invalid"] => return make (pack [pack []] errTag) []
   | ["string", encoded] =>
     let 'x' :: chars := encoded.toList | throw (IO.userError "missing string bytes")

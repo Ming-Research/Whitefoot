@@ -210,6 +210,37 @@ static void dispatch_native(const char *fn) {
         listener->kind = CLOSED;
         if (r.tag) io_error(r.err.error);
         else fputs("unit", answers);
+    } else if (!strcmp(fn, "text.host_bytes_len")) {
+        fprintf(answers, "number %" PRIu64, wf__body_host_bytes_len(&lookup(STRING)->value));
+    } else if (!strcmp(fn, "text.host_utf8_len")) {
+        wf_utf8_result r;
+        wf__body_host_utf8_len(&r, &lookup(STRING)->value);
+        if (r.tag) fputs("invalid", answers);
+        else fprintf(answers, "progress %" PRIu64, r.value);
+    } else if (!strcmp(fn, "text.host_copy_bytes") ||
+               !strcmp(fn, "text.host_copy_name_bytes") ||
+               !strcmp(fn, "text.host_copy_utf8")) {
+        wf_value *value = &lookup(STRING)->value;
+        uint64_t start = number();
+        uint64_t end = number();
+        if (start > end || end == SIZE_MAX) fail("copy window");
+        unsigned char *data = calloc(end + 1, 1);
+        if (!data) fail("copy allocation");
+        wf_view destination = {data, end};
+        wf_copy_result r;
+        if (!strcmp(fn, "text.host_copy_bytes"))
+            wf__body_host_copy_bytes(&r, value, &destination, start, end);
+        else if (!strcmp(fn, "text.host_copy_name_bytes"))
+            wf__body_host_copy_name_bytes(&r, value, &destination, start, end);
+        else
+            wf__body_host_copy_utf8(&r, value, &destination, start, end);
+        if (!r.tag) {
+            if (r.ok.value < start || r.ok.value > end) fail("copy endpoint");
+            fprintf(answers, "read %" PRIu64 " ", r.ok.value);
+            send_bytes(data + start, r.ok.value - start);
+        } else if (r.err.error.tag) fputs("invalid-copy", answers);
+        else fprintf(answers, "required %" PRIu64, r.err.error.required);
+        free(data);
     } else if (!strcmp(fn, "fs.relative_path")) {
         uint64_t id = number();
         wf_value_result r;
