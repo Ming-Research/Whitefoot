@@ -57,6 +57,37 @@ example : selectedWithin ((Sel.entries table ordered).capture []) Ty.u64 = false
 example : selectedWithin (.range table.keyedBase [table.entry [], table] []) = false := by rfl
 example : selectedWithin ((Sel.entries (.binding ([], 0) "other") ordered).capture []) = false := by rfl
 
+/-- Isolate the second address check from the formation of a reference.
+The same capture is used for the machine selector and the version. -/
+private def addressChecks (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKey) : List Bool :=
+  let σ := ChapterSettingCases.input.chapterSetting
+  let view := Ty.prelude "Entries" [Ty.u8]
+  let map := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+  let st : State σ := { roots := [("table", "m")], nodes := [
+    ⟨"i", .val (.lit (.int 64 false i)), .owned Ty.u64⟩,
+    ⟨"picked", .val .own, .ref (.one view)⟩, ⟨"m", .ver .base, .owned map⟩] }
+  let cap := (Sel.entries table keys).capture []
+  let v : SValuation := { base := fun _ => some (.emptyMap 0), own := fun _ => some cap,
+    place := fun _ => some table, took := fun _ => none }
+  let src := st.rangeSource "table" "picked"
+  let memo := evalAll σ v st
+  let path := [SStep.index "i"]
+  let expected := table.entry key
+  let target : RefTarget := { root := "table", ver := "m", path := [], cond := [],
+    capture := .entries "m" "keys" }
+  let store : Store := { roots := [(table.root, .owned (.emptyMap 0))] }
+  [selectedPlace σ store (contentIndex memo) (.owned view) cap path == some expected,
+   selectedAddress keys i == some (expected, expected.path),
+   selectedWithin cap,
+   rangeAddress σ st v src path == some (expected, expected.path),
+   throughPlace σ st v store "picked" target path == some expected]
+
+example : addressChecks ordered 0 [97] = [true, true, true, true, true] := by rfl
+example : addressChecks ordered 1 [] = [true, true, true, true, true] := by rfl
+example : addressChecks ordered 0 [] = [false, false, true, false, false] := by rfl
+example : addressChecks ordered 2 [] = [false, false, true, false, false] := by rfl
+example : addressChecks {} 0 [] = [false, false, true, false, false] := by rfl
+
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)
 
