@@ -113,9 +113,14 @@ theorem instance_start {ks : List Tree} (good : ReadRecords.Good (.node "callee"
 
 private theorem marker_kept (e : Setting) (t : Tok)
     (word : t.text = "musttail" ∨ t.text = "spawn") : (leafOut e t).toks = [t] := by
-  obtain ⟨shape, text, start, stop⟩ := t
-  change text = "musttail" ∨ text = "spawn" at word
-  rcases word with rfl | rfl <;> cases shape <;> unfold leafOut <;> cases e.inst <;> rfl
+  have noSuffix : splitSuffix t.text.toList = none := by
+    rcases word with h | h <;> rw [h] <;> decide +kernel
+  have parts : ReadRecords.literalParts t = (t.text, []) := by
+    unfold ReadRecords.literalParts
+    cases t.shape <;> simp only [noSuffix]
+  unfold leafOut
+  rw [parts]
+  cases e.inst <;> rfl
 
 private def StartsAt (ks : List Tree) (t : Tok) (out : Out) : Prop :=
   ∃ u : Tok, ∃ tail, out.toks =
