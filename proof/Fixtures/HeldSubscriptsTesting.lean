@@ -181,6 +181,32 @@ def elsewhere : List String :=
     unless judged source == some (true, true, true, 0, 0, 0) do
       throw (IO.userError s!"{source}\nfound {repr (judged source)}")
 
+/-- Copy each position that this call uses before the statement that consumes the
+record. A repeated endpoint uses the same local at both occurrences. -/
+def savePositions (source : String) : String := Id.run do
+  let [before, call] := source.splitOn "  let x = " | return ""
+  let mut bindings := ""
+  let mut saved := call
+  for (field, localName) in [("lo", "lo"), ("hi", "hi"), ("k", "k"), ("top", "top"), ("token.number", "number")] do
+    let place := "s." ++ field
+    if saved.contains place then
+      bindings := bindings ++ s!"  let {localName} = {place};\n"
+      saved := saved.replace place localName
+  return before ++ bindings ++ "  let x = " ++ saved
+
+def positionPrograms : List (String × Nat) :=
+  cases.map (fun (call, _, _, _, starts, _, _) => (text call, starts)) ++
+    ([beside "s.k", beside "s.token.number"] ++ elsewhere).map (·, 0)
+
+#eval show IO Unit from do
+  for (source, starts) in positionPrograms do
+    let saved := savePositions source
+    unless saved != source && judged saved == some (true, true, true, starts, 0, 0) do
+      throw (IO.userError s!"saved positions: {saved}\nfound {repr (judged saved)}")
+  for source in [beside "s.k", beside "s.token.number"] do
+    unless judged source == some (true, true, true, 0, 0, 0) do
+      throw (IO.userError s!"equal offsets: {source}\nfound {repr (judged source)}")
+
 /-! ## The binding moved between a run and its part [REF-2] -/
 
 /-- What an edge that moves a binding before it divides a run says: whether each use there is

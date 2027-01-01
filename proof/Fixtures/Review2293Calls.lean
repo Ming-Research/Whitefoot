@@ -92,6 +92,22 @@ private def cases : List (String × SourceProgram × List String) := [
   if errors.isEmpty && got == some want then []
   else [s!"{what}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr (unreadIn src)}"]
 
+/-- The same texts as the formation checks. Only bindings evaluated before the call
+remove the accesses to the consumed owner from the argument comparison. -/
+private def positionVerdict (source : String) (saved : Bool) : List String :=
+  let src := processBundle source
+  let errors := typingRefusals src
+  let got := callVerdicts src
+  let [_, rest] := source.splitOn "  let x = " | [s!"missing call: {source}"]
+  let line := (rest.splitOn "\n").headD ""
+  let call := (line.dropPrefix "spawn ").toString
+  let want := if saved then [] else ["EFF-5 " ++ call]
+  if errors.isEmpty && got == some want then []
+  else [s!"{line}, saved {saved}: typing {errors}, calls {reprStr got}, expected {want}, unread {reprStr (unreadIn src)}"]
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| HeldSubscriptsTesting.positionPrograms.flatMap fun (source, _) =>
+  positionVerdict source false ++ positionVerdict (HeldSubscriptsTesting.savePositions source) true
+
 end Kernel.ReadProgram.Fixtures.Review2293
 
 namespace Review2293.Owners

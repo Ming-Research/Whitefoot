@@ -1,3 +1,4 @@
+import Whitefoot.ArgumentOffsets
 import Whitefoot.ViewsAgree
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
@@ -985,6 +986,45 @@ def joinedCall := bundle
   return paths.length == 2 && paths.contains ⟨.refParam "a", []⟩ && paths.contains ⟨.refParam "b", []⟩ &&
     node.sameArg st holder (.ref paths) && !node.sameArg st holder (.ref (paths.take 1))) == some true
 
+/-- The offset, rather than the borrowed array, is reached through a joined reference. -/
+def joinedOffset (twice : Bool) (write : Option String) : SourceProgram :=
+  let arg := if twice then "run: &[u64]" else "at: &u64"
+  let row := if twice then "reads(run)" else "reads(at)"
+  let result := if twice then "run^.len" else "at^"
+  let borrow := if twice then "run: &v[0_u64..3_u64][r^..r^]" else "at: &v[0_u64..3_u64][r^]"
+  let extra := if write.isSome then "out: &u64" else "token: Token"
+  let effect := if write.isSome then ", writes(out)" else ""
+  let body := if write.isSome then "  set out^ = 2_u64;\n" else ""
+  let actual := write.elim "token: move token" ("out: &" ++ ·)
+  bundle ("nocopy struct Token { number: u64; }\n" ++
+    "fn see(" ++ arg ++ ", " ++ extra ++ ") -> result: u64 " ++ row ++ effect ++ " {\n" ++
+    body ++ "  return " ++ result ++ ";\n}\n" ++
+    "fn choose(pick: Bool, token: Token) -> result: u64 pure {\n" ++
+    "  let v = array_filled::<u64, 3>(value: 1_u64);\n  let i = 0_u64;\n  let j = 1_u64;\n" ++
+    "  let k = 2_u64;\n  let r = &i;\n  if pick { set r = &j; }\n" ++
+    "  return see(" ++ borrow ++ ", " ++ actual ++ ");\n}\n" ++
+    "fn main() -> result: unit pure { return unit; }\n")
+
+private def joinedExpansion (twice : Bool) : Option Bool :=
+  atRecordedCall (joinedOffset twice none) ["pick", "token"] [6] fun b _ _ node site st _ => Id.run do
+    let some f := b.source.fns.find? (·.params == ["pick", "token"]) | return false
+    let some s := stmtAt f.body [6] | return false
+    let [e] := rowExprs s.stmt | return false
+    let args := operandsOf e
+    let i : CodePath := ⟨.binding (binderName "i" [1]), []⟩
+    let j : CodePath := ⟨.binding (binderName "j" [2]), []⟩
+    let holder : Arg Ty := .ref ⟨.binding (binderName "r" [4]), [.deref]⟩
+    letI : DecidableEq Ty := Ty.decEq
+    let paths := (site.borrowOffsets.take 2).map Prod.snd
+    unless node.sameArg st holder (.ref paths) && paths.contains i && paths.contains j do return false
+    let expected := paths.map (0, ·)
+    unless site.borrowOffsets == (if twice then expected ++ expected else expected) do return false
+    return resolvedReads (fun _ _ => some i) args == some site.borrowOffsets
+
+#eval Kernel.Modules.Fixtures.Forms.demand <| [false, true].flatMap fun twice =>
+  let got := joinedExpansion twice
+  if got == some true then [] else [s!"joined offset, repeated {twice}: {repr got}"]
+
 /-- The joined selector case from eff5-neg-key-set-of-one-joined-entries-reference-written.
 Only the callee boundary is needed here, so omit the unrelated global array slice. -/
 def joinedEntries := bundle
@@ -1199,5 +1239,11 @@ private def offsetCases : List (String × String × Nat × List (Nat × CodePath
   ["EFF-5 look(at: &v[s.token.number], token: move s.token);"]
 #eval expectComparison (besideMove "&v[s.lo..s.hi][s.token.number]" "s.token")
   ["EFF-5 look(at: &v[s.lo..s.hi][s.token.number], token: move s.token);"]
+
+#eval expectComparison (joinedOffset false none) []
+#eval expectComparison (joinedOffset true none) []
+#eval expectComparison (joinedOffset false (some "k")) []
+#eval expectComparison (joinedOffset false (some "i")) ["EFF-5 see(at: &v[0_u64..3_u64][r^], out: &i);"]
+#eval expectComparison (joinedOffset false (some "j")) ["EFF-5 see(at: &v[0_u64..3_u64][r^], out: &j);"]
 
 end Kernel.ReadProgram.Fixtures

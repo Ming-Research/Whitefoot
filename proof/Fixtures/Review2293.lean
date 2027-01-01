@@ -112,6 +112,24 @@ private def inFields : Claimed where
     tys := owned ["a", "b"] (slots u8 1) ++ owned ["h"] (ownTy "Pair") ++ owned ["x", "y"] u8 }
   values := [("x", [7]), ("y", [9])]
 
+/-- Both claims are in the same program. Each negative changes exactly one result. -/
+def fieldClaims : Prog :=
+  let p := inFields.prog
+  { p with text := p.text.replace (exits "y")
+      ("  invariant first: x == 7_u8;\n  invariant second: y == 9_u8;\n" ++ exits "y") }
+
+def fieldErrors : List (String × String × Nat) :=
+  [("x == 7_u8", "x == 9_u8", 0), ("y == 9_u8", "y == 7_u8", 1)]
+
+#eval report "both field claims" [fieldClaims]
+
+#eval FirstCaseCorners.expectNone "wrong field claims" <| fieldErrors.flatMap fun (good, bad, index) =>
+  let changed := fieldClaims.text.replace good bad
+  if (fieldClaims.text.splitOn good).length != 2 || fieldClaims.text.contains bad ||
+      changed.replace bad good != fieldClaims.text then [s!"ambiguous change of {good}"]
+  else refusedFor { fieldClaims with text := changed, what := bad }
+    s!"main at [6], phase 0, edge 0 invariant {index}: refused"
+
 /-- The reference to one field was formed before the other field's window was filled. -/
 private def heldField : Claimed where
   prog := { inFields.prog with
