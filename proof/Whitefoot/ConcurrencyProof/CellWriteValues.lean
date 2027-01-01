@@ -108,7 +108,7 @@ theorem At.logged {trace : List Event} (log : Logged events trace)
 theorem typedEdits (run : execRow r start initial [] = .ok final events ctl)
     (q : Place) (T : Owned → Prop) (trace : List Event) (log : Logged events trace)
     (typed : ∀ i w, At r start initial final events ctl i q w → ∃ v, w = some (.owned v) ∧ T v) :
-    Edits (fun p w => WrittenAt trace p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
+    Edits (fun p w => FrameStep.WrittenAt trace p w ∧ (p = q → ∃ v, w = some (.owned v) ∧ T v))
       q.root initial final := by
   apply (edits run q.root).mono
   rintro p w ⟨i, at_⟩

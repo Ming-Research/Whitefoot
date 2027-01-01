@@ -28,7 +28,7 @@ structure Writes (m n : Machine P) (q : Place) : Prop where
     a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume
   root : q.path = [] → FrameStep.Written (stepEvents m n) q →
     (∀ act name, q.root = .binding act name → act ∈ n.store.acts) →
-    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store
 
 /-- A key no step has written still has its initial value. An operation

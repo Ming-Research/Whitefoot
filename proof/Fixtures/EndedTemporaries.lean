@@ -194,6 +194,29 @@ def besideStale (again : Bool) (zs : List Int) : Option (Bool × Bool × Bool) :
 -- which reads no store.
 #guard besideStale true [] == some (true, false, true)
 
+/-- Change only the physical binding bearing the projection's name.
+The projected element must still resolve in the array, not at that binding. -/
+def projectedCopy (again : Bool) : Option (List Bool) := do
+  let acts := literals [] ++ [whole, part] ++ if again then [replaced] else []
+  let (a, v) ← takeActs (values []) start acts stale (values [])
+  let st := start.applyAll acts
+  let name := "p"
+  let some place := a.place name | none
+  guard (place == pl name)
+  let inserted := Held.owned (u 9)
+  let copy := { a with store := a.store.setRoot place.root (some inserted) }
+  let check := fun b : ArrivalAt σ =>
+    !heldReferenceValid st b v name && referenceValid st b v name
+  return [((a.place name).bind a.store.get?).isNone,
+    sameHeld ((copy.place name).bind copy.store.get?) (some inserted),
+    (st.holdersOf name).isEmpty, st.temporaryReference (st.canon name),
+    (contentIn (evalAll σ v st) (st.canon name)).isSome, check a, check copy,
+    selectsB st v a.store name, selectsB st v copy.store name,
+    resolvesB st v a name, resolvesB st v copy name]
+
+#guard projectedCopy false == some [true, true, true, true, true, true, true, true, true, true, true]
+#guard projectedCopy true == some [true, true, true, true, true, true, true, false, false, false, false]
+
 /-- After a binding `r` has it: whether it counts as valid where the bindings of
 `history` have not ended, and whether it is a temporary still. -/
 def onceHeld (history : List Root) : Option (Bool × Bool) :=

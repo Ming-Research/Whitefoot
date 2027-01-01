@@ -784,6 +784,32 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
   { fn := "main", pos := [7], count := 2 }]))
 #eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
   (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
+/-- The binding lookup detects a change that temporary validity must
+ignore. Use the actual projection and the same valuation in both stores. -/
+private def projectedLookup : Except String (List Bool) := do
+  let ⟨_, cuts, stops⟩ ← cutsAtVisits below
+    (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }])
+  unless stops.isEmpty do throw s!"untaken projections: {stops}"
+  let [c] := cuts.filter (fun c => match c.act with | .slice .. => true | _ => false)
+    | throw "expected one projected slice"
+  let .slice _ _ ref .. := c.act | throw "missing slice"
+  let some (act, _, _, _) := c.occurrence | throw "missing activation"
+  let p := Place.binding act ref
+  unless c.a.place ref == some p do throw "wrong projected binding"
+  let inserted := Held.owned .unit
+  let copy := { c.a with store := c.a.store.setRoot p.root (some inserted) }
+  return [((c.a.place ref).bind c.a.store.get?).isNone,
+    sameHeld ((copy.place ref).bind copy.store.get?) (some inserted),
+    (c.st.holdersOf ref).isEmpty, c.st.temporaryReference (c.st.canon ref),
+    (contentIn c.memo (c.st.canon ref)).isSome,
+    !heldReferenceValid c.st c.a c.v ref, !heldReferenceValid c.st copy c.v ref,
+    referenceValid c.st c.a c.v ref, referenceValid c.st copy c.v ref,
+    resolvesB c.st c.v c.a ref, resolvesB c.st c.v copy ref,
+    c.st.temporariesKept [c.st.canon ref] [c.act], !c.st.temporariesKept [] [c.act]]
+
+#eval expectRun "projected slice with an occupied temporary name"
+  (· == List.replicate 13 true) projectedLookup
+
 -- The last held value is the part the call takes, after the place is complete.
 #eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2", "#held3"]) (trial beside
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))

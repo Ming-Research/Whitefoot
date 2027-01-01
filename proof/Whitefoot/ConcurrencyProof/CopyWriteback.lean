@@ -20,7 +20,7 @@ variable {P : Type} {a m n : Machine P} {actor s : StrandId} {q p : Place}
 
 structure CopyChanges (actor : StrandId) (a m : Machine P) (q : Place) : Prop where
   rel : FrameStep.Rel actor a m
-  edits : Edits (fun p w => WrittenAt (stepEvents a m) p w ∧
+  edits : Edits (fun p w => FrameStep.WrittenAt (stepEvents a m) p w ∧
     (p = q → ∃ v, w = some (.owned v))) q.root a.store m.store
 
 namespace CopyChanges
@@ -35,7 +35,7 @@ theorem emit (h : CopyChanges actor a m q) (y : StrandId) (ks : List EvKind) :
     rw [emit_eq m y ks h.rel.now.record]
     exact trace_toList_append _ _
   rw [emit_store, stepEvents_extend h.rel.trace trace]
-  exact h.edits.mono fun p w hw => ⟨WrittenAt.left p w hw.1, hw.2⟩
+  exact h.edits.mono fun p w hw => ⟨FrameStep.WrittenAt.left p w hw.1, hw.2⟩
 
 theorem write (h : CopyChanges actor a m q) (ok : lifecycleWrite m s hs p v = .ok n)
     (owned : p = q → ∃ u, v = .owned u) : CopyChanges actor a n q := by
@@ -51,10 +51,10 @@ theorem write (h : CopyChanges actor a m q) (ok : lifecycleWrite m s hs p v = .o
   have trace : (u.emit s ks).trace.toList = m.trace.toList ++ emitted u s ks := by
     rw [emit_eq u s ks h.rel.now.record]
     exact trace_toList_append _ _
-  change Edits (fun p w => WrittenAt (stepEvents a (u.emit s ks)) p w ∧
+  change Edits (fun p w => FrameStep.WrittenAt (stepEvents a (u.emit s ks)) p w ∧
     (p = q → ∃ v, w = some (.owned v))) q.root a.store t
   rw [stepEvents_extend h.rel.trace trace]
-  refine Edits.trans (h.edits.mono fun p w hw => ⟨WrittenAt.left p w hw.1, hw.2⟩)
+  refine Edits.trans (h.edits.mono fun p w hw => ⟨FrameStep.WrittenAt.left p w hw.1, hw.2⟩)
     (Edits.of_put put ?_ _)
   obtain ⟨e, mem, kind⟩ := emitted_kind (m := u) (y := s) (access_mem_ofWrite acc p v)
   refine ⟨⟨e, List.mem_append_right _ mem, acc, kind, rfl, rfl, nofun⟩, fun eq => ?_⟩
@@ -140,7 +140,7 @@ theorem joinedEdits {C : Type} [Code C P] {c : C} {env : Env} {last : Machine P}
     (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
     (look : m.strand? s = some st) (pending : st.pending = [])
     (mode : st.mode = .joining ids cells next) (under : z <+: s) (x : CellPart) :
-    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = x.copy (z, 0) → ∃ v, w = some (.owned v))) (x.copy (z, 0)).root m.store n.store := by
   obtain ⟨u, es, raw⟩ := stepBy_next step
   have done := ReplaySteps.commitOf step raw

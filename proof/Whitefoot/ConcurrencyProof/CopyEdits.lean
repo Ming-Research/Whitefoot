@@ -54,7 +54,7 @@ variable {P : Type} {m n : Machine P} {actor y : StrandId} {x : CellPart}
 
 theorem copyEdits (rel : FrameStep.Rel actor m n) (first : (y, 0) ∈ m.store.acts)
     (last : (y, 0) ∈ n.store.acts) :
-    Edits (WrittenAt (stepEvents m n)) (x.copy (y, 0)).root m.store n.store := by
+    Edits (FrameStep.WrittenAt (stepEvents m n)) (x.copy (y, 0)).root m.store n.store := by
   apply rel.edits
   intro a name eq
   change Root.binding (y, 0) (copyName x.index) = .binding a name at eq

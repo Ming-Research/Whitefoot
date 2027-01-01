@@ -43,7 +43,7 @@ theorem returnEdits (inv : Inv m) (step : stepBy c env m y = some n)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.ret results))
     (quiet : ∀ a ∈ RowEvent.accesses evs, a.writes = true → a.place.root ≠ q.root)
     (live : ∀ act name, q.root = .binding act name → act ∈ n.store.acts) :
-    Edits (fun p w => WrittenAt (stepEvents m n) p w ∧
+    Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ v, w = some (.owned v))) q.root m.store n.store := by
   obtain ⟨stamp, windows, next, es, raw, done⟩ := ReplaySteps.rowNextOfWith step look idle mode frames row
   have apart : ∀ name, q.root ≠ .binding f.act name := by
