@@ -214,7 +214,7 @@ def parts (env : Env) : Parts Pt secondCaseStateSetting where
 private theorem read_eq {records : ArrivalState Pt} {r : ArrivalRecord Pt} {act : ActId} {first : Store}
     {before : ValidityDigest} {b : A} (found : records.get (recordKey s f) = some r) (last : r.last = f.point)
     (entry : r.entry = first) (took : r.took = []) (opened : r.opened = []) (same : f.act = act)
-    (base : SameBase (entryArrival act first before) b) (store : b.store = m.store)
+    (base : SameBase (entryArrival act first before) b) (unmarked : b.saved = none) (store : b.store = m.store)
     (history : @Eq ValidityDigest b.history (ValidityDigest.ofTrace m.trace)) :
     reading.readAt records s f m = some b := by
   have read : reading.readAt records s f m =
@@ -224,8 +224,8 @@ private theorem read_eq {records : ArrivalState Pt} {r : ArrivalRecord Pt} {act 
   rw [read]
   obtain ⟨base, place, joins⟩ := base
   cases b
-  dsimp only [entryArrival] at base place joins store history
-  subst base place joins store history entry same
+  dsimp only [entryArrival] at base place joins store history unmarked
+  subst base place joins store history entry same unmarked
   simp only [arrivalRead, Option.bind_some, found, Option.map_some, Option.getD_some, took, opened] <;> rfl
 
 theorem frame_stands (walked : Enumerated) (ex : Execution secondCaseLowered env (m :: xs))
@@ -249,7 +249,7 @@ theorem frame_stands (walked : Enumerated) (ex : Execution secondCaseLowered env
     have arrival : arrivalOf m xs strand.id f = some t.stand.arrival := by
       unfold arrivalOf
       rw [records, Option.bind_some]
-      exact read_eq record last (sameStore_eq entry) took opened same.symm reached.shares (sameStore_eq store) history
+      exact read_eq record last (sameStore_eq entry) took opened same.symm reached.shares reached.unmarked (sameStore_eq store) history
     have row : t.body.row = rowOf f.point.1 := by simp [rowOf, ← fn, body]
     have path := reached.path
     rw [row, same, act, at_] at path

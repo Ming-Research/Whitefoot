@@ -308,7 +308,7 @@ instance : SymCode (Code b d) Point (setting b) where
 
 def code (b d : Bool) : Code b d := .only
 def derive (b : Bool) : State (setting b) → Obligation → Bool := fun _ _ => false
-def initial (b : Bool) : ArrivalAt (setting b) := ⟨{}, {}, false, fun _ => none, fun _ => none⟩
+def initial (b : Bool) : ArrivalAt (setting b) := ⟨{}, {}, false, fun _ => none, fun _ => none, none⟩
 def arrived (b : Bool) : ArrivalAt (setting b) :=
   { initial b with took := fun x => if x == "j" then some 0 else none }
 def empty (b : Bool) := stateAtEntry (setting b) (sig b)
@@ -386,7 +386,7 @@ theorem run (b d : Bool) :
     SymRun (setting b) (code b d) (derive b) (fun _ _ _ => True) .test (arrived b) (out b d) :=
   .step Point.merge Point.test [test b d] (merged b) (arrived b) (arrived b) (prior b) (out b d)
     rfl (merge_lookup b d) (merged_run b d)
-    (.cons _ _ [] _ (arrived b) _ _ _ (fun v _ _ => ⟨[], fun _ _ => rfl, taken b d (v.supply [])⟩)
+    (.cons _ _ [] _ (arrived b) _ _ _ (permit := .ordinary trivial) (fun v _ _ => ⟨[], fun _ _ => rfl, taken b d (v.supply [])⟩)
       (.nil _ _ _))
 
 theorem joined (b : Bool) : prior b (chosen b) ∧

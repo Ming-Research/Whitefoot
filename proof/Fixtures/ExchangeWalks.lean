@@ -68,8 +68,8 @@ def agrees (i j : Nat) (events : List Access) (values : List Int) : Bool :=
 #guard agrees 1 1 (expected 1 1) [7, 8, 9]
 -- Reading the first slot after writing it would put 9 in both slots.
 #guard !agrees 0 2 (expected 0 2) [9, 8, 9]
-#guard !agrees 0 2 ((expected 0 2).take 5 ++ [⟨.write, slot 0, false, false⟩,
-  ⟨.read, slot 2, false, false⟩, ⟨.write, slot 2, false, false⟩]) [9, 8, 7]
+#guard !agrees 0 2 ((expected 0 2).take 5 ++ [⟨.write, slot 0, false, false, []⟩,
+  ⟨.read, slot 2, false, false, []⟩, ⟨.write, slot 2, false, false, []⟩]) [9, 8, 7]
 
 def stopped (i j : Int) : Bool :=
   match execRow {} row ((exchanging i j).2.1.store.beginActivation act0) [] with

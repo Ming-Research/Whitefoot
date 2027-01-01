@@ -285,12 +285,12 @@ theorem moment_at {ms : List M} (ex : Execution secondCaseCode env ms) :
 private theorem read_eq {s : StrandId} {f : F} {rec_ : ArrivalRecord SourcePt} {act : ActId} {first : Store}
     {before : ValidityDigest} {b : ArrivalAt secondCaseStateSetting} (found : records.get (recordKey s f) = some rec_)
     (entry : rec_.entry = first) (took : rec_.took = []) (opened : rec_.opened = []) (same : f.readAct = act)
-    (base : SameBase (PathInstances.entryArrival act first before) b) (store : b.store = m.store)
+    (base : SameBase (PathInstances.entryArrival act first before) b) (unmarked : b.saved = none) (store : b.store = m.store)
     (history : @Eq ValidityDigest b.history (ValidityDigest.ofTrace m.trace)) : arrivalAt m records s f = b := by
   obtain ⟨base, place, joins⟩ := base
   cases b
-  dsimp only [PathInstances.entryArrival] at base place joins store history
-  subst base place joins store history entry same
+  dsimp only [PathInstances.entryArrival] at base place joins store history unmarked
+  subst base place joins store history entry same unmarked
   simp only [arrivalAt, arrivalRead, Option.bind_some, found, Option.map_some, Option.getD_some, took, opened] <;> rfl
 
 /-- A ready frame of any execution of the program's rows has a path of edges to
@@ -326,7 +326,7 @@ theorem frame_stands {xs : List M} (ex : Execution secondCaseCode env (m :: xs))
     obtain ⟨point, entry, took, opened, store, history⟩ := h
     have same : t.act = f.readAct := by simpa using List.find?_some trail
     obtain ⟨_, inside, prior, _, reached⟩ := good t (List.mem_of_find?_eq_some trail)
-    rw [read, read_eq record (sameStore_eq entry) took opened same.symm reached.shares (sameStore_eq store) history]
+    rw [read, read_eq record (sameStore_eq entry) took opened same.symm reached.shares reached.unmarked (sameStore_eq store) history]
     have path := reached.path
     have run := reached.run
     rw [same, point] at path

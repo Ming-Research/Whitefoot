@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.CalleeEnds.TransferResult
+public import Whitefoot.DescribeProof.Forms.Unmarked
 
 /-!
 # The end a call's first activation has in the symbolic code (part L8) [CALL-6]
@@ -111,8 +112,9 @@ private theorem logical_chain_aux (pr : DescribePremises w permits src env start
         (rowsTake covered codeFormed rootsTyped others R w permits src env start received pr free m earlier soM).calls.calls
           (so.before _ subM) W.call.strand old st P.row.ready P.row.found q before' info [] σ inputs into state walked
           store events _ P.row.ran rfl
+      obtain ⟨a1, values, unmarked, given⟩ := FormsProof.arguments_unmarked given rfl
       have at_ : ArgumentsAt R src m earlier W.call.strand old q before' info [] σ inputs a1 values :=
-        ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩
+        ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started, unmarked⟩
       obtain ⟨fn', mem', point', _, handed, _, a2, kept⟩ := transfer_kept pr rowsPass covered codeFormed rootsTyped
         others rowsTake ways references frames reach led argsApart entered writes resolve lengths apartAfter free so ret
         within step level P post rest atM S.ready.first at_ given

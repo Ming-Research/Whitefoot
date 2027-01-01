@@ -119,7 +119,7 @@ theorem invariantTo_sound {α : Type} {history : HistoryOf σ} {later : SValuati
         have formed := rules.intoFormed atQ
         rw [into] at formed
         simp only [Into.formedIn, atP, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-        obtain ⟨_, support, out, taken, pinned⟩ :=
+        obtain ⟨_, _, support, out, taken, pinned⟩ :=
           actsFrom_sound constants rules.laws wf formed.1.1 r.pinned r.separate run
         have wf' := (Identities.acts_ok rules.laws acts st wf formed.1.1).2
         obtain ⟨available, held, tracked⟩ :=
