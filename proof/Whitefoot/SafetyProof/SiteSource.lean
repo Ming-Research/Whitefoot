@@ -22,8 +22,7 @@ covered there too (`judged_beside`), since it takes the site's steps as well
 taken the site's steps with its own operands and results (`site_performs`).
 
 What these take as given is named where it is used: that each operation has the
-type its row gives (`ResultsTyped`), and that the variant a payload step selects
-is derived.
+type its row gives (`ResultsTyped`).
 -/
 
 @[expose] public section
@@ -304,8 +303,9 @@ theorem site_typing
   listed := fun {_ _ _ _} (h : SiteEdge _ _ _ _ _ _ _ _) split_ =>
     h.runs reads laws (List.mem_of_find?_eq_some found) starts F split_
 
-/-- **They have what an evaluation reads of edges.** The bound of a subscript is what the site
-derives at its own state (`SoloMember.indexFaultsAt`), by a derivation that is sound there. -/
+/-- **They have what an evaluation reads of edges.** The bound of a subscript and the variant of
+a payload step are what the site derives at its own state (`SoloMember.indexFaultsAt`,
+`SoloMember.payloadFaultsAt`), by a derivation that is sound there. -/
 theorem site_facts
     (reads : SiteReads (R.source program) (R.params program) (Code.consts (P := SourcePt) (R.code program)))
     (laws : StateLaws (siteStateSetting (R.source program))) (found : (R.source program).fn? fr.point.fn = some fn)
@@ -313,16 +313,7 @@ theorem site_facts
     (F : PointsFormed (soloCode (R.params program) (R.source program) fn ms)
       (siteJudge (R.params program) (R.source program) fn ms) D)
     (results : ∀ {st acts}, SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st acts →
-      ResultsTyped st acts)
-    (payloads : ∀ {st : SiteState (R.source program)} {pre post : List (Act (siteStateSetting (R.source program)))}
-      {act : Act (siteStateSetting (R.source program))} {base : PathBase} {variant g : String} {front tail : SPath},
-      SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st (pre ++ act :: post) →
-        act.place? = some ⟨base, front ++ .payload variant g :: tail⟩ →
-      ∃ S derives, JudgedBeside (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row) st
-          ((⟨base, front ++ .payload variant g :: tail⟩ : ActPath).settled front.length pre) S ∧
-        DerivesSound (siteStateSetting (R.source program)) derives ∧
-        ∃ view enum ty, S.bindPlace ⟨base, front⟩ = some (view, enum, ty) ∧
-          askRel derives view (.isV enum false variant) = []) :
+      ResultsTyped st acts) :
     EdgeFacts (siteReader R parts) program fr fn
       (siteSource (R.params program) (R.source program) fn ms D (SPt.of fr.point) B row) where
   toEdgeTyping := site_typing reads laws found starts F
@@ -347,7 +338,22 @@ theorem site_facts
     obtain ⟨d, sound, asked⟩ := asked_soundly laws views asked
     have well : WF (st.applyAll []) := (h.typed reads laws hf starts F (pre := []) (List.nil_append _).symm).1
     exact ⟨_, d, judged_beside laws first_ well.wellFormed (results first_), sound, r, length, asked⟩
-  payloads := fun h place => payloads h place
+  payloads := by
+    intro st pre post act base variant g front tl h place
+    have h : SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st (pre ++ act :: post) := h
+    obtain ⟨rest, split_, _⟩ := FormsProof.settled_split
+      (⟨base, front ++ .payload variant g :: tl⟩ : ActPath) front.length pre
+    have first_ : SiteEdge (R.params program) (R.source program) fn ms D (SPt.of fr.point) st
+        ((⟨base, front ++ .payload variant g :: tl⟩ : ActPath).settled front.length pre ++
+          (rest ++ act :: post)) := by
+      rw [← List.append_assoc, ← split_]
+      exact h
+    obtain ⟨view, enum, ty, bound, asked⟩ := SoloMember.payloadFaultsAt h.faultless place
+    have hf := List.mem_of_find?_eq_some found
+    have views := (first_.published reads laws hf starts F).rows (RowsFrom.bindPlace bound)
+    obtain ⟨d, sound, asked⟩ := asked_soundly laws views asked
+    have well : WF (st.applyAll []) := (h.typed reads laws hf starts F (pre := []) (List.nil_append _).symm).1
+    exact ⟨_, d, judged_beside laws first_ well.wellFormed (results first_), sound, view, enum, ty, bound, asked⟩
 
 /-- **Wherever an evaluation is on an edge of the site, the run has taken the site's steps so
 far**, with its own operands and results at each operation, and the site's state there covers it. -/

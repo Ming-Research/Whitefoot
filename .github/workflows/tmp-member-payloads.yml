@@ -1,0 +1,141 @@
+# Compares which sites and members the Lean model grants before and after the
+# payload steps of a member are judged in its own states. Removed before the merge.
+name: tmp-member-payloads
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the sources of this side
+        run: |
+          cp .github/run-check.pl "$RUNNER_TEMP/"
+          if [ "${{ matrix.side }}" = before ]; then git rm -rqf proof; git checkout --quiet f04c4b7f317b6cb5eb0af46518e38c6258ddfa76 -- proof; fi
+          echo "tree=$(git write-tree | xargs -I{} git rev-parse {}:proof)" >> "$GITHUB_ENV"
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: fast-proof-v3-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ env.tree }}
+          restore-keys: |
+            fast-proof-v3-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+            proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Write the comparison program
+        working-directory: proof
+        run: |
+          printf '\nlean_exe sitecompare where\n  root := `SiteCompare\n' >> lakefile.lean
+          cat > SiteCompare.lean <<'LEAN'
+          import Whitefoot.ReadProgram.Parallel.Defs
+          import Fixtures.ProgramSource
+          open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
+
+          /-- The payload steps of a function's code, its granted sites and its members' obligations. -/
+          def main (args : List String) : IO Unit := do
+            for path in args do
+              let some text := String.fromUTF8? (← IO.FS.readBinFile path)
+                | IO.println s!"{path} UNREAD no text"
+                  continue
+              let b := builtOf given (bundle text)
+              let prm := rowInputs b (outerOf b) (selectedOf b)
+              let src := b.source
+              if src.fns.isEmpty then
+                IO.println s!"{path} UNREAD no functions"
+                continue
+              let mut steps := 0
+              for f in src.fns do
+                steps := steps + ((siteEdges (siteSym prm src f) []).flatMap fun (_, _, acts) =>
+                  acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload).length
+              if steps == 0 then
+                IO.println s!"{path} NONE"
+                continue
+              IO.println s!"{path} STEPS {steps}"
+              for s in sitesOf prm src do
+                IO.println s!"{path} SITE {s.fn} {s.first} {s.count} {(reprStr s.form).replace "\n" " "} {(reprStr s.outer).replace "\n" " "}"
+              for f in src.fns do
+                let own := (siteEdges (siteSym prm src f) []).flatMap fun (_, _, acts) =>
+                  acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload
+                if own.isEmpty then continue
+                for p in fnPositions f do
+                  let here := stmtAt f.body p
+                  let last := p.getLastD 0
+                  let mut ms : List SoloMember := [.statement p p]
+                  if last > 0 then ms := .statement (p.dropLast ++ [last - 1]) p :: ms
+                  if last > 1 then ms := .statement (p.dropLast ++ [0]) p :: ms
+                  if here.any (·.stmt.prod == "for_stmt") then ms := .iteration p :: ms
+                  for m in ms do
+                    IO.println s!"{path} MEMBER {f.name} {(reprStr m).replace "\n" " "} {m.unproved prm src f (soloCode prm src f [m])}"
+          LEAN
+      - name: Build it
+        working-directory: proof
+        run: perl "$RUNNER_TEMP/run-check.pl" build lake build sitecompare
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 6000
+      - name: Judge the accepted conformance cases and the programs
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          python3 - > "$RUNNER_TEMP/files" <<'PY'
+          import glob, json, os
+          for line in open('../tests/conformance/manifest.jsonl'):
+              if line.strip() and not line.startswith('#'):
+                  case = json.loads(line); path = '../tests/conformance/cases/' + case['id'] + '.wf'
+                  if case['expect']['kind'] in ('run', 'accept') and os.path.isfile(path): print(path)
+          for path in sorted(glob.glob('../tests/programs/**/*.wf', recursive=True)): print(path)
+          PY
+          wc -l "$RUNNER_TEMP/files"
+          mkdir -p "$RUNNER_TEMP/out"
+          cat > "$RUNNER_TEMP/one.sh" <<'SH'
+          out="$OUT/$(echo "$1" | tr / _)"
+          timeout 60 .lake/build/bin/sitecompare "$1" > "$out" 2>&1 || echo "$1 STOPPED $?" >> "$out"
+          SH
+          export OUT="$RUNNER_TEMP/out"
+          perl "$RUNNER_TEMP/run-check.pl" judge xargs -P 4 -n 1 -a "$RUNNER_TEMP/files" bash "$RUNNER_TEMP/one.sh"
+      - name: Count what was judged
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP"/out/* | sort > "$RUNNER_TEMP/${{ matrix.side }}.txt"
+          for word in NONE STEPS SITE MEMBER UNREAD STOPPED; do echo "$word $(grep -c " $word" "$RUNNER_TEMP/${{ matrix.side }}.txt")"; done
+          echo "proved members $(grep ' MEMBER ' "$RUNNER_TEMP/${{ matrix.side }}.txt" | grep -c ' \[\]$')"
+          grep ' STOPPED\| UNREAD' "$RUNNER_TEMP/${{ matrix.side }}.txt" | head -60 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: judged-${{ matrix.side }}
+          path: ${{ runner.temp }}/${{ matrix.side }}.txt
+  compare:
+    needs: judge
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          wc -l before.txt after.txt
+          cat before.txt after.txt | sed -n 's/ STOPPED .*//p' | sort -u | sed 's/$/ /' > stopped
+          echo "stopped at the limit on either side, and not compared: $(wc -l < stopped)"
+          for side in before after; do if [ -s stopped ]; then grep -vFf stopped $side.txt > $side; else cp $side.txt $side; fi; done
+          diff before after > differences || true
+          echo "differing lines: $(wc -l < differences)"
+          head -400 differences
+          echo "--- the files with a payload step"
+          grep ' STEPS ' after.txt | head -300

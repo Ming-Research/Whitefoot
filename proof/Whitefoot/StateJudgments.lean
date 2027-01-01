@@ -290,15 +290,20 @@ edge, `st` being the state before them: the state holds that the enum, the place
 before the step, holds the variant. It is judged where that place has been evaluated.
 A place through a reference an arm bound has no such step: the payload the reference
 names was selected before, and the reference is judged by its validity [REF-2]. -/
-def judgePayloads (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+def judgePayloadsWith (derives : State σ → Obligation → Bool) (advance : State σ → List (Act σ) → State σ)
+    (st : State σ) (done : List (Act σ)) (p : ActPath) :
     List SiteFault :=
   p.path.zipIdx.flatMap fun (s, k) =>
     match s with
     | .payload v _ =>
-      match (st.applyAll (p.settled k done)).bindPlace { p with path := p.path.take k } with
+      match (advance st (p.settled k done)).bindPlace { p with path := p.path.take k } with
       | some (view, enum, _) => askRel derives view (.isV enum false v)
       | none => [.unread s!"the enum a payload of {v} is selected in"]
     | _ => []
+
+def judgePayloads (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+    List SiteFault :=
+  judgePayloadsWith derives State.applyAll st done p
 
 /-- The payload steps of a symbolic code's places whose variant is not derived. -/
 def payloadRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=

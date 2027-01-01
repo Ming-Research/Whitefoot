@@ -118,8 +118,7 @@ def rowCheck (n : String) := do
   for (p, st, acts) in siteEdges code (siteStatesOf code derive) do
     if !m.holds f.name p then continue
     let some entry := st | continue
-    for (here, a) in siteInputsFor entry acts (fun a =>
-        (a matches .row .. | .formRange .. | .slice ..) || a.place?.any (fun (x : ActPath) => !x.path.subscripts.isEmpty)) do
+    for (here, a) in siteInputsFor entry acts siteOwes do
       if let .row _ op args _ := a then
         let occ := readOccurrence (σ := siteStateSetting ctx.src) MT.ownedTy? here op args
         rows := (p.pos,(rowKeyParts op).1,args.length,occ.isSome,here.WellFormed,

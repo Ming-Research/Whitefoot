@@ -87,6 +87,22 @@ theorem lengthAt {p : ActPath} {r : State σ × Term} (length : s.lengthAt p = s
        rw [← here, ← first_]
        exact (same (lengthNode_facts s _)).trans (bindOperand _ _ _ _))
 
+theorem bindPlace {p : ActPath} {view : State σ} {t : Term} {ty : σ.Ty}
+    (bound : s.bindPlace p = some (view, t, ty)) : RowsFrom s view := by
+  obtain ⟨base, path⟩ := p
+  unfold State.bindPlace at bound
+  cases base with
+  | root r =>
+    dsimp only at bound
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 bound
+    cases eq
+    exact (perform s (.read _ r path) fun _ _ _ _ eq => by cases eq).trans (bindOperand _ _ _ _)
+  | through ref =>
+    dsimp only at bound
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 bound
+    cases eq
+    exact (perform s (.readThrough _ ref path) fun _ _ _ _ eq => by cases eq).trans (bindOperand _ _ _ _)
+
 end RowsFrom
 
 /-- A state whose families are as their rows publish them has each instance the derivation

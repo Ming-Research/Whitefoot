@@ -29,8 +29,8 @@ theorem cleanEdge {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMembe
   apply (List.not_mem_nil (a := p))
   rw [← parts]
   exact List.mem_filter.mpr ⟨List.mem_map.mpr
-    ⟨({point := p, fault} : SiteRejection), List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨(p,st,acts), edge, by simp only [mine, ↓reduceIte]; exact bad⟩), rfl⟩, mine⟩
+    ⟨({point := p, fault} : SiteRejection),
+      List.mem_flatMap.mpr ⟨(p,st,acts), edge, by simp only [mine, ↓reduceIte]; exact bad⟩, rfl⟩, mine⟩
 
 
 private theorem acceptedWithFact {inv : Inventory} {bounds : List Bound}
@@ -93,8 +93,7 @@ open StateProof
 def rowInput {src : Source} (s : SiteState src) (acts : List (Act (siteStateSetting src)))
     (here : SiteState src) (r : String) (args : List String) : Prop :=
   ∃ name ty i, ((here, Act.row name r args ty), i) ∈
-    (siteInputsFor s acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx
+    (siteInputsFor s acts siteOwes).zipIdx
 
 theorem cleanRow {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
     {c : SrcCode (siteStateSetting src)} (ok : m.owesNothing prm src f c = true)

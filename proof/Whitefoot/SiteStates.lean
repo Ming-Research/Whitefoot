@@ -507,16 +507,24 @@ def siteInputsFor {src : Source} (st : SiteState src) (acts : List (Act (siteSta
     (wanted : Act (siteStateSetting src) → Bool) :=
   siteActInputs st (acts.reverse.dropWhile (fun a => !wanted a)).reverse
 
+/-- Whether an act owes an obligation here: an operation, a run it forms, or a subscript or a
+payload step of the place it uses. -/
+def siteOwes {src : Source} (a : Act (siteStateSetting src)) : Bool :=
+  (a matches .row .. | .formRange .. | .slice ..) ||
+    a.place?.any fun p => !p.path.subscripts.isEmpty || p.path.any SStep.ofPayload
+
+/-- What an edge owes that is not derived. A subscript and a payload step of one place are both
+judged in the member's own states, each where the place before it has been evaluated. -/
 def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
     (derives : SiteState src → Obligation → Bool) (st : Option (SiteState src))
     (acts : List (Act (siteStateSetting src))) : List SiteFault :=
   match st with
-  | none => acts.filterMap fun a => if (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty) then some .noState else none
-  | some start => (siteInputsFor start acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
-      a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx.flatMap fun ((here, a), i) =>
-    let subs := a.place?.toList.flatMap (judgeSubscriptsWith derives siteActs start (acts.take i))
-    subs ++ match a with
+  | none => acts.filterMap fun a => if siteOwes a then some .noState else none
+  | some start => (siteInputsFor start acts siteOwes).zipIdx.flatMap fun ((here, a), i) =>
+    let steps := a.place?.toList.flatMap fun p =>
+      judgeSubscriptsWith derives siteActs start (acts.take i) p ++
+        judgePayloadsWith derives siteActs start (acts.take i) p
+    steps ++ match a with
       | .row _ r args _ => siteRowFaults sp derives here r args
       | .formRange _ _ root path _ selector _ => judgeRange derives here root path selector
       | .slice _ _ ref mode lo hi _ _ => judgeRange derives here "" [] (.interval mode lo hi (some ref))
@@ -761,8 +769,8 @@ def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
   let states := siteStatesOf c derives
   let mine := m.holds f.name
   let at_ := fun (what : String) (p : SPt) => s!"{what} at {p.pos}, phase {p.phase}"
-  let judged := ((siteEdges c states).flatMap fun (p, st, acts) =>
-    if mine p then refusedAt p (siteFaults sp derives st acts) else []) ++ payloadRejections c derives
+  let judged := (siteEdges c states).flatMap fun (p, st, acts) =>
+    if mine p then refusedAt p (siteFaults sp derives st acts) else []
   (if m.unreadConstruction prm src f then ["an invariant or a certificate"] else []) ++
     (m.refusedHeaders prm src f c).map (at_ "an invariant of a header") ++
     m.gaps prm src f c states ++

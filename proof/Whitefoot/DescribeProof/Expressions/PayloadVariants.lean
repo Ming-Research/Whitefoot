@@ -61,20 +61,7 @@ theorem payload_at {c : SrcCode σ} {derives : State σ → Obligation → Bool}
   rw [place, List.take_left] at here
   have judged : judgePayloads derives st pre ⟨base, front ++ .payload variant f :: tail⟩ = [] := by
     simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using here
-  unfold judgePayloads at judged
-  have atStep : (SStep.payload variant f, front.length) ∈ (front ++ .payload variant f :: tail).zipIdx := by
-    rw [List.mem_zipIdx_iff_getElem?]
-    simp
-  have step := List.flatMap_eq_nil_iff.1 judged _ atStep
-  dsimp only at step
-  rw [List.take_left] at step
-  cases bound : (st.applyAll ((⟨base, front ++ .payload variant f :: tail⟩ : ActPath).settled front.length pre)).bindPlace
-      ⟨base, front⟩ with
-  | none => rw [bound] at step; cases step
-  | some r =>
-    obtain ⟨view, enum, ty⟩ := r
-    rw [bound] at step
-    exact ⟨view, enum, ty, rfl, step⟩
+  exact DescribeProof.payload_judged judged
 
 /-! ## What the answer says of the value -/
 

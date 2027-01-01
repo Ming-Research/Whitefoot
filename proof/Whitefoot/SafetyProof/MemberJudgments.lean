@@ -162,6 +162,19 @@ theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src
   unfold judgeRowAct at h ⊢
   exact h
 
+/-- Nor at a subscript or a payload step of a place its acts use. -/
+private theorem stepsAt {act : Act (siteStateSetting src)} {sp : SourceStateParams (siteStateSetting src)}
+    {derives : SiteState src → Obligation → Bool} {p : ActPath}
+    (clean : siteFaults sp derives (some st) (before ++ act :: after) = []) (place : act.place? = some p)
+    (owes : siteOwes act = true) :
+    judgeSubscriptsWith derives siteActs st before p = [] ∧ judgePayloadsWith derives siteActs st before p = [] := by
+  unfold siteFaults at clean
+  have h := List.flatMap_eq_nil_iff.mp clean _ (inputAt (before := before) (a := act) owes)
+  have left := (List.append_eq_nil_iff.mp h).1
+  rw [place, List.take_left] at left
+  exact List.append_eq_nil_iff.mp (by
+    simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using left)
+
 /-- Nor at any subscript of a place its acts use: the offset is below the length, asked where
 the base and the offset have been evaluated. -/
 theorem indexFaultsAt {act : Act (siteStateSetting src)} {sp : SourceStateParams (siteStateSetting src)}
@@ -171,18 +184,27 @@ theorem indexFaultsAt {act : Act (siteStateSetting src)} {sp : SourceStateParams
         ⟨base, front⟩ = some r ∧
       askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" i).1
         (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
-  unfold siteFaults at clean
-  have sub : (⟨base, front ++ .index i :: tl⟩ : ActPath).path.subscripts ≠ [] := by
-    simp [SPath.subscripts, List.filterMap_append]
-  have h := List.flatMap_eq_nil_iff.mp clean _ (inputAt (before := before) (a := act) (by
-    simp [place, sub]))
-  have left := (List.append_eq_nil_iff.mp h).1
-  rw [place, List.take_left] at left
-  have j : judgeSubscriptsWith (siteDerivationFor src c) siteActs st before
-      ⟨base, front ++ .index i :: tl⟩ = [] := by
-    simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using left
+  have sub : (SPath.subscripts (front ++ .index i :: tl)).isEmpty = false :=
+    List.isEmpty_eq_false_iff.2 (by simp [SPath.subscripts, List.filterMap_append])
+  have j := (stepsAt clean place (by
+    simp only [siteOwes, place, Option.any_some, sub, Bool.not_false, Bool.true_or, Bool.or_true])).1
   obtain ⟨r, len, ask⟩ := DescribeProof.index_judged (front := front) (tl := tl) j
   exact ⟨r, len, ask⟩
+
+/-- Nor at any payload step: the enum before it holds the variant, asked where the enum has
+been evaluated. -/
+theorem payloadFaultsAt {act : Act (siteStateSetting src)} {sp : SourceStateParams (siteStateSetting src)}
+    (clean : siteFaults sp (siteDerivationFor src c) (some st) (before ++ act :: after) = [])
+    {base : PathBase} {variant g : String} {front tl : SPath}
+    (place : act.place? = some ⟨base, front ++ .payload variant g :: tl⟩) :
+    ∃ view enum ty, (siteActs st
+        ((⟨base, front ++ .payload variant g :: tl⟩ : ActPath).settled front.length before)).bindPlace
+        ⟨base, front⟩ = some (view, enum, ty) ∧ askRel rowDerives view (.isV enum false variant) = [] := by
+  have sub : (front ++ .payload variant g :: tl).any SStep.ofPayload = true := by
+    simp [SStep.ofPayload]
+  have j := (stepsAt clean place (by simp only [siteOwes, place, Option.any_some, sub, Bool.or_true])).2
+  obtain ⟨view, enum, ty, bound, asked⟩ := DescribeProof.payload_judged j
+  exact ⟨view, enum, ty, bound, asked⟩
 
 theorem indexAt {act : Act (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)

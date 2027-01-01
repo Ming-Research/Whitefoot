@@ -95,6 +95,27 @@ theorem index_judged {advance : State σ → List (Act σ) → State σ} {derive
     rw [hr] at h4
     exact ⟨r, rfl, h4⟩
 
+/-- Each payload step of a place is judged in the enum before it. -/
+theorem payload_judged {advance : State σ → List (Act σ) → State σ} {derives : State σ → Obligation → Bool}
+    {st : State σ} {pre : List (Act σ)} {base : PathBase} {variant f : String} {front tail : SPath}
+    (judged : judgePayloadsWith derives advance st pre ⟨base, front ++ .payload variant f :: tail⟩ = []) :
+    ∃ view enum ty, (advance st ((⟨base, front ++ .payload variant f :: tail⟩ : ActPath).settled front.length pre)).bindPlace
+        ⟨base, front⟩ = some (view, enum, ty) ∧ askRel derives view (.isV enum false variant) = [] := by
+  unfold judgePayloadsWith at judged
+  have atStep : (SStep.payload variant f, front.length) ∈ (front ++ .payload variant f :: tail).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have step := List.flatMap_eq_nil_iff.1 judged _ atStep
+  dsimp only at step
+  rw [List.take_left] at step
+  cases bound : (advance st ((⟨base, front ++ .payload variant f :: tail⟩ : ActPath).settled front.length pre)).bindPlace
+      ⟨base, front⟩ with
+  | none => rw [bound] at step; cases step
+  | some r =>
+    obtain ⟨view, enum, ty⟩ := r
+    rw [bound] at step
+    exact ⟨view, enum, ty, rfl, step⟩
+
 /-- Each subscript of an act's place is judged at its own offset, including
 one below other subscripts. -/
 theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Bool}
