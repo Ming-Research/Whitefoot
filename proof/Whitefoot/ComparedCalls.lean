@@ -89,6 +89,7 @@ theorem Loc.mem_walks [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st :
   cases l with
   | path p =>
     unfold Loc.walks
+    dsimp only
     by_cases d : p.steps.contains .deref = true
     · rw [ite_eq_left d]
       exact ⟨fun h => absurd h List.not_mem_nil, fun h => absurd (List.contains_iff_mem.mp d) h.1⟩
@@ -108,6 +109,7 @@ theorem Loc.mem_walks [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st :
         exact ⟨⟨⟨held, fun s hs => (Bool.not_eq_true' _).mpr (plain s hs)⟩, target⟩,
           Bool.eq_false_iff.mpr fun c => nd (List.contains_iff_mem.mp c)⟩
     unfold Loc.walks
+    dsimp only
     by_cases c : (a.heldAt tc val st act && a.steps.all (fun s => !s.isNamed) &&
         (Loc.cover a t suffix measured).targetHeld tc val st act targets && !suffix.contains .deref) = true
     · rw [ite_eq_left c]
