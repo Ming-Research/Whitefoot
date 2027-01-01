@@ -83,6 +83,15 @@ theorem Cut.faithful (cut : Cut env m) (h : StepsFaithful c env J V den m) :
     fun u st f fs store es ctl y k path => h.sites.2.1 u st f fs store es ctl y k (cut.passed path).1,
     fun u path => h.sites.2.2 u (cut.passed path).1⟩
   stayLocal := cut.rows h.stayLocal
+  layered := by
+    apply RowsKeptBy.mono (kept := FrozenBorrow.Order.Supported c env V den m)
+    · rintro u actor o ⟨ls, held, layers⟩
+      exact ⟨ls, held, fun l mem base b y z k key site =>
+        layers l mem base b y z k key (cut.site site).1⟩
+    exact ⟨fun u st f fs store es ctl step =>
+      h.layered.1 u st f fs store es ctl (cut.taken step),
+      fun u st f fs o hd seen next test reads step =>
+        h.layered.2 u st f fs o hd seen next test reads (cut.taken step)⟩
   counted u path := h.counted u (cut.passed path).1
   firstFrame u st f fs store es ctl y k path := h.firstFrame u st f fs store es ctl y k (cut.passed path).1
   names u y step := h.names u y (cut.taken step)
@@ -106,11 +115,24 @@ theorem Cut.facts (cut : Cut env m) (reach : Reaches c env (Machine.start c) m)
   faithful := cut.faithful faithful
   obligations := by
     intro y k start birth proved n path
-    obtain ⟨safe, rows, rest⟩ := obligations y k start (cut.birth birth) proved n path
-    refine ⟨safe, ?_, rest⟩
+    obtain ⟨safe, rows, apart, cover, layers⟩ := obligations y k start (cut.birth birth) proved n path
+    refine ⟨safe, ?_, apart, cover, ?_⟩
+    · intro st f fs store es ctl look mode pending top row
+      obtain ⟨waits, source, others⟩ := rows st f fs store es ctl look mode pending top row
+      exact ⟨waits, sources source, others⟩
     intro st f fs store es ctl look mode pending top row
-    obtain ⟨waits, source, others⟩ := rows st f fs store es ctl look mode pending top row
-    exact ⟨waits, sources source, others⟩
+    refine (layers st f fs store es ctl look mode pending top row).mono ?_
+    rintro o ⟨ls, held, routes⟩
+    refine ⟨ls, held, fun l mem base => ?_⟩
+    have old := routes l mem base
+    refine ⟨old.localRoot, old.ordinary, old.held, ?_⟩
+    intro b z w left right site prior
+    obtain ⟨_, s, reach, step, rest, _⟩ := birth
+    have here := (cut.passed (a := start) ⟨reach.tail (s := .strand s) step, rest⟩).2
+    have original := (cut.site site).1
+    obtain ⟨pre, _, _, _, _, _, _, edge, _⟩ := site
+    exact old.layer b z w left right original
+      (restrict (pre.tail (s := .strand b.starter.id) edge) prior here.running here.bound).2
   lawful := by
     intro u st f fs store es entries cells next x path mem mode pending top row part
     obtain ⟨law, holds, joins⟩ := lawful u st f fs store es entries cells next x
