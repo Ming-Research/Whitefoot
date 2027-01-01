@@ -3,7 +3,8 @@
 use super::{CompilerLimits, module_inputs};
 use crate::SourceInput;
 
-const INTERFACE: &[u8] = b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n";
+const INTERFACE: &[u8] =
+    b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n";
 const BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 #[test]
@@ -21,7 +22,10 @@ fn moving_entry_from_a_function_header_to_the_graph_accepts_the_program() {
         "{failure}"
     );
     let graph = crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry app = pkg::main;\n"),
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg: [std::process];\n\nentry app = pkg::main;\n",
+        ),
         CompilerLimits::default(),
     )
     .expect("the repair's entry declaration forms");

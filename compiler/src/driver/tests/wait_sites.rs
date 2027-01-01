@@ -107,7 +107,10 @@ fn relocating_a_recorded_caller_rejection_rebuilds_its_nested_source_paths() {
     let directory = CacheDirectory::new("caller-rejection-paths");
     let cache = directory.open();
     let graph = crate::form_module_graph(
-        SourceInput::new("modules.wfg", b"pkg: [std::process];\n\nentry app = pkg::main;\n"),
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg: [std::process];\n\nentry app = pkg::main;\n",
+        ),
         CompilerLimits::default(),
     )
     .expect("the graph forms");
