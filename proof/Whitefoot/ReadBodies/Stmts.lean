@@ -921,7 +921,7 @@ def pointNodes [DecidableEq Ty] (inp : Inputs Ty) (f : SourceFn) (types : BodyTy
       if second then
         declareHeld at_ (item.saving m)
         listNode { at_ with scope := item.names pos m ++ pi.scope, written := rewritten s m } es i (item.evaluated m)
-      else holdNode at_ (item.saving m) item.produces
+      else holdNode at_ (item.saving m) item.resume
   | none =>
     match statementMove? inp.prm inp.src f.name pi.scope pi.stmt with
     | none => stmtNodes at_

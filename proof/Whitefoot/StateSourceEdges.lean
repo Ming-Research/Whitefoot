@@ -864,7 +864,7 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
           (item.evaluated m) (held.map fun (_, r) => .leave r)
       else
         match prm.remaining pt ([], 0) m.ended, partMoveActs rd fuel pt.pos (item.saving m) nm with
-        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, item.produces), [])) acts none []
+        | some _, some acts => mkEdge f pt [] 0 (some ((pt.pos, item.resume), [])) acts none []
         | _, _ => []
 
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. A

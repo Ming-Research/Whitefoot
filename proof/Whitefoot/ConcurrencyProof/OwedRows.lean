@@ -1038,7 +1038,7 @@ theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {sec
        exact of_callRow (callOf_fn (by assumption)) fun _ eq => some_next eq after)
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        exact of_targetRow (instance_supplies texts (by assumption)) fun _ eq => some_next eq after)
-    | exact of_holdRow (h _ (.inr (by omega)))
+    | exact of_holdRow (h _ (.inr (by simp only [ListedItem.resume, listedItem]; omega)))
     | exact of_apply after
     | exact .write _ _ _ (.finish _ after)
     | (apply RowFinishes.of_withAtom; intro)
@@ -1049,7 +1049,7 @@ theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {sec
 theorem listStage_return {caller : String} {ph : Nat} {r : List Tree × Nat × Bool}
     (h : listStage? prm src caller s ph = some r) :
     s.prod = "return_stmt" ∧ (ph = 0 ∨ 20 ≤ ph) := by
-  unfold listStage? at h
+  rw [listStage_eq] at h
   dsimp only at h
   repeat' split at h
   all_goals first
@@ -1096,12 +1096,17 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
         · exact h.elim (fun h => .inr (.inr (.inr (.inr (.inr (.inl h))))))
             fun h => .inr (.inr (.inr (.inr (.inr (.inr h)))))
       | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
         cases start : spawnBinding? t with
         | none => exact stmtRow_onward accepts texts here next_ start
-        | some r => exact binding_onward accepts texts here next_ (fun _ => by rw [← scopes, ← stmt]; exact moves) start
+        | some r =>
+          refine binding_onward accepts texts here next_ (fun _ => ?_) start
+          rw [← scopes, ← stmt]
+          have prod : pi.stmt.prod = "let_stmt" := by rw [stmt, spawnBinding_prod start]
+          rw [statementMove?, stagedList?, prod] at moves
+          exact moves
       | some m =>
         by_cases zero : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left zero]
@@ -1109,7 +1114,7 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
           · exact owed_plain (phase := afterPartMove) (by decide) (by decide)
           · show afterPartMove ≠ 4 ∧ afterPartMove ≠ 9 ∧ afterPartMove ≠ 10 ∧ afterPartMove ≠ 16
             decide
-        · have moved : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, by rw [← stmt]; exact moves, rfl⟩
+        · have moved : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, by rw [← stmt]; exact statementMove_some moves, rfl⟩
           have there : Stands src pi.scope pt { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase } f t
               m.stmt := by
             refine ⟨hf, plain, rfl, rfl, plain, ?_, ?_, at', moved, ?_⟩

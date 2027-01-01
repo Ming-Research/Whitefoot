@@ -2999,10 +2999,32 @@ def listStage? (prm : RowParams) (src : Source) (caller : String) (s : Tree) (ph
     else if 20 ≤ ph then some (es, (ph - 20) / 2, (ph - 20) % 2 == 1)
     else none
 
+/-- Inverting a stage identifies both its source expressions and its phase. -/
+theorem listStage_eq (prm : RowParams) (src : Source) (caller : String) (s : Tree) (ph : Nat) :
+    listStage? prm src caller s ph =
+    if s.prod == "return_stmt" then
+      let es := s.kids.filter (·.prod == "expr")
+      if 2 ≤ es.length && es.any (fun e => callsFunction prm src caller e || (objectOf prm src e).isSome) then
+        if ph = 0 then some (es, 0, false)
+        else if 20 ≤ ph then some (es, (ph - 20) / 2, (ph - 20) % 2 == 1)
+        else none
+      else none
+    else none := by
+  unfold listStage? stagedList?
+  split
+  · dsimp only
+    split <;> rfl
+  · rfl
+
 /-- A staged list has no whole-statement rewrite, even at collection. -/
 def statementMove? (prm : RowParams) (src : Source) (caller : String) (scope : List (String × String))
     (s : Tree) : Option PartMove :=
   if (stagedList? prm src caller s).isSome then none else partMove? scope s
+
+theorem statementMove_none {scope : List (String × String)} {s : Tree}
+    (h : partMove? scope s = none) (prm : RowParams) (src : Source) (caller : String) :
+    statementMove? prm src caller scope s = none := by
+  simp [statementMove?, h]
 
 theorem statementMove_some {prm : RowParams} {src : Source} {caller : String}
     {scope : List (String × String)} {s : Tree} {m : PartMove}
@@ -3024,8 +3046,10 @@ structure ListedItem where
 def listedItem (scope : List (String × String)) (i : Nat) (e : Tree) : ListedItem :=
   ⟨i, e, partMove? scope (.node "return_stmt" [e])⟩
 
+def ListedItem.resume (item : ListedItem) : Nat := 20 + 2 * item.index + 1
+
 def ListedItem.produces (item : ListedItem) : Nat :=
-  if item.move?.isSome then 20 + 2 * item.index + 1 else if item.index = 0 then 0 else 20 + 2 * item.index
+  if item.move?.isSome then item.resume else if item.index = 0 then 0 else 20 + 2 * item.index
 
 def ListedItem.evaluated (item : ListedItem) (m : PartMove) : Tree :=
   (rowExprs m.stmt).headD item.expr
@@ -3070,7 +3094,7 @@ def listRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | none => value pi.scope e
     | some m =>
       if second then value (item.names pt.pos m ++ pi.scope) (item.evaluated m)
-      else holdRow mk prm src pt act pi (item.saving m) item.produces
+      else holdRow mk prm src pt act pi (item.saving m) item.resume
 
 /-- The function name of the points that stand for supplied entries. No
 source declares it, since a function's name is an IDENT. -/

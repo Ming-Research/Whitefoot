@@ -802,7 +802,8 @@ theorem listEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · exact one_nil
   split
   · exact one_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _
     · split
       · exact hValue _ _ _
@@ -851,6 +852,7 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
         rw [shape] at form ⊢
         exact SourceStarts.letCall_binding form marked
       · rename_i m moved
+        have moved := statementMove_some moved
         have same : m.stmt.prod = s0.stmt.prod := partMove_prod moved
         have binds := partMove_binds (f := f) at' moved
         split
