@@ -1423,7 +1423,8 @@ sub keep {
     my $class = $read->('build-class') // (($label // '') eq 'proof-build-cached' ? 'narrow' : 'wide');
     chomp $class;
     # Even if every requested target passed, only a whole build can pass.
-    $passed = 0 if $class eq 'files';
+    $passed = 0 if $class =~ /\Afiles/;
+    $class = 'narrow' if $class eq 'files-narrow';
     # A driver older than the partial record leaves no such file.
     my $unfinished = $read->('unfinished') // '';
     chomp $unfinished;

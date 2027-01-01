@@ -1829,6 +1829,10 @@ start_case expect_keep "beside one of these sources, finished more" fast partial
 start_case expect_keep "beside one of these sources, finished as much" fast partial-9 formal:main1 124 wide 9 - 2
 start_case expect_keep "beside one of these sources, finished less" fast partial-9 fast:main1-partial-30 124 wide 12 - 2
 start_case expect_keep 'a restored one of these sources that was not listed' fast none fast:head-partial-9 124 wide 12 - 2
+start_case expect_keep 'a large build of named files' fast none formal:main1 0 files 9 fast:head-partial-9 2
+start_case expect_keep 'a small build of named files' fast none formal:main1 0 files-narrow 9 - 2
+start_case expect_keep 'a small failed build of named files' fast none fast:main1-partial-9 1 files-narrow 9 - 2
+start_case expect_keep 'a stopped small build of named files' fast none formal:main1 124 files-narrow 9 fast:head-partial-9 2
 start_case expect_keep 'a stopped narrow fast build' fast none formal:main1 124 narrow 9 fast:head-partial-9 1
 start_case expect_keep 'a failed cold fast build' fast none - 1 cold 9 fast:head-partial-9 1
 start_case expect_keep 'a stopped build that finished nothing' fast none formal:main1 124 narrow 9 - 0
@@ -2077,6 +2081,8 @@ divided_times
         bash "$script" "$work/named-logs" > "$work/named.log" 2>&1 || fail "named build: $(cat "$work/named.log")"
     [ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail +Sub.Left' ] || fail "named stages: $(cat "$FAKE_LAKE_LOG")"
     [ "$(cut -d' ' -f2 proof/.lake/whitefoot-sources | paste -sd' ' -)" = 'Base.lean Mid.lean Sub/Left.lean' ] || fail 'wrong named record'
+    grep -qx files-narrow "$work/named-logs/build-class" || fail 'a small named build was not classed small'
+    echo files > "$work/named-logs/build-class"
     GITHUB_OUTPUT="$work/named-key" perl "$sources" keep "$work/named-logs" Linux-cfg fast none '' > /dev/null
     key=$(sed -n '/^key<</{n;p;}' "$work/named-key")
     [[ "$key" == fast-proof-v3-Linux-cfg-*-partial-* ]] && grep -qx false "$work/named-key" || fail "passed as whole: $key"
