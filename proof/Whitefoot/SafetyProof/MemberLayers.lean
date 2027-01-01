@@ -157,6 +157,41 @@ theorem scaledHistory {src : Source} {code : SrcCode (siteStateSetting src)}
   · intro made listed
     exact List.all_eq_true.mp all (productHistory st,made) (List.mem_filter.mpr ⟨listed,beq_self_eq_true _⟩)
 
+private theorem selectionDerivation {src : Source} (code : SrcCode (siteStateSetting src))
+    (st : SiteState src) (place : PlaceKind) (n : Nat) :
+    siteDerivationFor src code st ∘ ScopedRead.obligation place n =
+      siteDerives src st ∘ ScopedRead.obligation place n := by
+  funext r
+  simp only [Function.comp_apply, ScopedRead.obligation]
+  cases r.binders <;> rfl
+
+/-- The selections and the clause are both judged at this cut. A certificate
+without a scaled step uses the site's step scope with no named products. -/
+theorem unscaledTransfer {src : Source} (code : SrcCode (siteStateSetting src)) (st : SiteState src)
+    (inv : LocalInvariant) (site : String) {steps : List ProofUse} (cert : inv.certificate = some steps)
+    (plain : steps.any (fun | .scaled .. => true | _ => false) = false) :
+    State.localInvariant (siteDerivationFor src code) st inv site =
+      State.localInvariant (siteDerives src) st inv site := by
+  have goal : siteDerivationFor src code st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
+      siteDerives src st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) := by
+    simp only [siteDerivationFor, plain, Bool.false_eq_true, ↓reduceIte]
+  simp only [State.localInvariant, owedAtInvariant, List.all_append, List.all_map, List.all_cons,
+    selectionDerivation, cert, goal]
+
+/-- When a transfer admits its invariant, every matching history must
+discharge its scaled certificate, including the one of the actual run. -/
+theorem scaledTransfer {src : Source} {code : SrcCode (siteStateSetting src)} {st : SiteState src}
+    {inv : LocalInvariant} {steps : List ProofUse} (cert : inv.certificate = some steps)
+    (scaled : steps.any (fun | .scaled .. => true | _ => false) = true)
+    (accepted : (owedAtInvariant inv).all (siteDerivationFor src code st) = true) :
+    (∃ made, (productHistory st, made) ∈ (siteProducts src code).get) ∧
+    ∀ made, (productHistory st, made) ∈ (siteProducts src code).get →
+      derivesWith src made st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) = true := by
+  apply scaledHistory scaled
+  exact List.all_eq_true.mp accepted _ (by simp [owedAtInvariant, cert])
+
+#print axioms unscaledTransfer
+#print axioms scaledTransfer
 #print axioms scaledHistory
 
 end Kernel.MemberEntry
