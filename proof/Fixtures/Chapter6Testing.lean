@@ -2867,7 +2867,7 @@ private def sharedFileScope (entries : Bool) : NameScope :=
 -- non-source strings in the domain of DeclId.toRef.
 #guard
   ["", "std", "::", "std::process::ExitStatus", "::a::", "std::a::::b",
-   "std:::x:y::z", "std::λ:::::名"].all fun path =>
+   "std:::x:y::z", "std::λ:::::\u540d"].all fun path =>
     let parts := (path.splitOn "::").drop 1
     (DeclId.host path).toRef ["lib"] == .decl ⟨["lib"], parts.dropLast⟩ (parts.getLast?.getD "")
 
