@@ -42,24 +42,45 @@ private theorem update {i : Nat} {o : SiteOffset} (hit : os[i]? = some o) :
     (seenAt y fn os u seen)[i]?.join = (offsetAt y fn u o).or (seen[i]?.join) := by
   simp [seenAt, List.getElem?_zipIdx, hit]
 
-theorem lastRead (path : OffsetsSeen c env y fn os start initial u seen L)
-    {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (value : seen[i]?.join = some v) :
-    ∃ a prior l, OffsetsSeen c env y fn os start initial a prior l ∧
-      offsetAt y fn a o = some v ∧ Unchanged c env y fn o a l u L := by
+/-- Keep the evidence at the current cut and at the most recent successful
+read of each slot. The evidence can depend on the ledger at that cut. A
+failed read extends the suffix without replacing its earlier witness. -/
+theorem carry (path : OffsetsSeen c env y fn os start initial u seen L)
+    (P : Machine SourcePt → Ledger → Prop) (birth : P start initial)
+    (advance : ∀ a b l, P a l → stepBy c env.solo a y = some b →
+      P b (l.step c.code a (.strand y) b)) :
+    P u L ∧ ∀ i o v, os[i]? = some o → seen[i]?.join = some v →
+      ∃ a prior l, OffsetsSeen c env y fn os start initial a prior l ∧ P a l ∧
+        offsetAt y fn a o = some v ∧ Unchanged c env y fn o a l u L := by
   induction path with
   | start =>
+    refine ⟨birth, ?_⟩
+    intro i o v hit value
     rw [update hit] at value
-    exact ⟨_, _, _, .start, by simpa using value, .refl⟩
+    exact ⟨_, _, _, .start, birth, by simpa using value, .refl⟩
   | @step a b xs l path step ih =>
+    have now := advance a b l ih.1 step
+    refine ⟨now, ?_⟩
+    intro i o v hit value
     rw [update hit] at value
     cases read : offsetAt y fn b o with
     | some x =>
       rw [read] at value
-      exact ⟨_, _, _, .step path step, read.trans value, .refl⟩
+      exact ⟨_, _, _, .step path step, now, read.trans value, .refl⟩
     | none =>
       rw [read] at value
-      obtain ⟨atRead, prior, before, prefixPath, readAt, rest⟩ := ih value
-      exact ⟨atRead, prior, before, prefixPath, readAt, .step rest step read⟩
+      obtain ⟨atRead, prior, before, reached, old, found, rest⟩ := ih.2 i o v hit value
+      exact ⟨atRead, prior, before, reached, old, found, .step rest step read⟩
+
+theorem lastRead (path : OffsetsSeen c env y fn os start initial u seen L)
+    {i v : Nat} {o : SiteOffset} (hit : os[i]? = some o) (value : seen[i]?.join = some v) :
+    ∃ a prior l, OffsetsSeen c env y fn os start initial a prior l ∧
+      offsetAt y fn a o = some v ∧ Unchanged c env y fn o a l u L := by
+  obtain ⟨a, prior, l, reached, _, found, rest⟩ :=
+    (path.carry (fun _ _ => True) trivial (fun _ _ _ _ _ => trivial)).2 i o v hit value
+  exact ⟨a, prior, l, reached, found, rest⟩
+
+#print axioms carry
 
 end OffsetsSeen
 
@@ -99,6 +120,30 @@ theorem actual {v : Valuation} {record : Machine SourcePt → Ledger} (h : SiteV
     exact localRead i o hit own
   · rename_i other
     exact fixed i o hit (by simpa using other)
+
+/-- Use one birth key for the endpoint and all the direct reads of a visit.
+Only the endpoint needs to be ready to execute a row. -/
+theorem Visit.carry (a : Visit c env m f k p history) (reach : Reaches c env (Machine.start c) m)
+    (P : MemberKey → Machine SourcePt → Ledger → Prop)
+    (birth : ∀ key : MemberKey, key.index = k → MemberEntry.Entry a.first a.strand key →
+      P key a.first (history.handoff c.code m f a.first))
+    (advance : ∀ key u w l, P key u l → stepBy c env.solo u a.strand = some w →
+      P key w (l.step c.code u (.strand a.strand) w)) :
+    ∃ key : MemberKey, key.index = k ∧ MemberEntry.Entry a.first a.strand key ∧
+      P key a.last a.ledger ∧ standsAt a.strand p.fn p.here a.last = true ∧
+      ∀ launch i r pos v, p.offsets[i]? = some (.value r pos) →
+        a.observed launch i (.value r pos) = some v →
+        ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
+          (history.handoff c.code m f a.first) u prior l ∧ P key u l ∧
+          offsetAt a.strand p.fn u (.value r pos) = some v ∧
+          OffsetsSeen.Unchanged c env a.strand p.fn (.value r pos) u l a.last a.ledger := by
+  obtain ⟨key, index, entry, _⟩ := a.begins.entryAt reach
+  obtain ⟨last, reads⟩ := a.path.carry (P key) (birth key index entry) (advance key)
+  refine ⟨key, index, entry, last, a.here, ?_⟩
+  intro launch i r pos v hit value
+  exact reads i _ v hit value
+
+#print axioms Visit.carry
 
 theorem Visit.origin (a : Visit c env m f k p history) {launch : Ledger} {i v : Nat} {o : SiteOffset}
     (hit : p.offsets[i]? = some o) (read : o.isRead = true) (value : a.observed launch i o = some v) :
