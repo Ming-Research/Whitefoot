@@ -55,7 +55,8 @@ structure Entry where
 /-- An effect row, its entries in written order; `[]` is `pure`. -/
 abbrev EffRow := List Entry
 
--- spec FN-1 e89c136220737f33
+-- spec FN-1 aa598c95d2bc7a53
+-- spec REP-1 582fa47dc5a3e78b
 -- spec FN-1 37835b0ad242e5de
 -- spec FN-1 c6e5b408b50bb047
 -- spec FN-1 a4437c40e310b102
@@ -66,7 +67,8 @@ its type, since a function returns owned values only and a position found by
 a search is returned as an index with its bounds as a postcondition; its
 effect row, which states the state it observes or changes through reference
 parameters and is checked both ways against its body [EFF-2]; whether it
-waits, which is part of the boundary and no effect entry; and its ordered
+waits and whether it declares that it is repeatable [REP-1], which are parts of
+the boundary and no effect entries; and its ordered
 requirements and postconditions, interface propositions that a Whitefoot
 definition proves [REL-6] and a definition the build supplies satisfies
 [SCOPE-3] (`supplied`). For a written program it is read from part L13's
@@ -80,6 +82,8 @@ structure Boundary (T K : Type) where
   requires : List K
   ensures : List K
   supplied : Bool
+  /-- Whether it declares that it is repeatable [REP-1]. -/
+  repeatable : Bool := false
 
 /-- The reference parameters of a boundary, by name. -/
 def Boundary.refParams {T K : Type} (b : Boundary T K) : List String :=

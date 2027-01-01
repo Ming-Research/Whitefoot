@@ -2829,6 +2829,9 @@ pub(crate) struct CheckedFunction {
     /// [WAIT-1, WAIT-3] whether this function waits, which of its calls
     /// wait, and which of its statements spawn.
     pub(crate) waiting: CheckedWaiting,
+    /// [REP-1] whether the declaration writes `repeatable`: the body writes
+    /// no whole entry of a map, so a reference to one it forms makes none.
+    pub(crate) repeatable: bool,
     /// Every mandatory obligation of the completed function, which the
     /// analysis answers one by one and acceptance requires discharged.
     /// Formed once the call requirements are installed; empty before.
@@ -2876,6 +2879,7 @@ impl CheckedFunction {
             call_separations: Vec::new(),
             separations: Vec::new(),
             waiting: CheckedWaiting::default(),
+            repeatable: false,
             obligations: Vec::new(),
         }
     }

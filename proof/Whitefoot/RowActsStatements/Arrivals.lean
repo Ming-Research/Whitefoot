@@ -27,7 +27,7 @@ that the loop writes in part follows the store by `HeaderPartsFollow`. There too
 arguments of a call started before the loop stand for what they did, since the
 start precedes the loop's entry (`StartedCallsPrecede`). -/
 def EdgesReachArrivals : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic → GuardedStatesTyped →
       StartedCallsPrecede → HeaderPartsFollow → FormsReachEdges → EveryDescribed ArrivalsReached

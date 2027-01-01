@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::super::model::{CheckedNominalKind, CheckedType, FunctionId, NominalId};
+use super::super::model::{FunctionId, NominalId};
 use super::{CheckStop, TypeContext};
 
 impl TypeContext<'_> {
@@ -19,36 +19,6 @@ impl TypeContext<'_> {
             && self
                 .declarations
                 .is_prelude_opaque_declaration(template.node)?)
-    }
-
-    /// Reads only the callable boundary, including concrete function-kind
-    /// arguments. A nominal/function cycle is visited once; no callee body
-    /// supplies authority to wait, overlap, or stabilize a cell observation.
-    pub(super) fn decision_cell_boundary(&self, root: FunctionId) -> Result<bool, CheckStop> {
-        let mut functions = vec![root];
-        let mut seen_functions = HashSet::new();
-        let mut seen_types = HashSet::new();
-        while let Some(function) = functions.pop() {
-            if !seen_functions.insert(function) {
-                continue;
-            }
-            let signature = &self.signatures[function.0 as usize];
-            let mut boundary = signature
-                .parameters
-                .iter()
-                .map(|parameter| parameter.ty)
-                .collect::<Vec<_>>();
-            boundary.extend(signature.results.iter().map(|result| result.ty));
-            for argument in signature.substitution.function_arguments() {
-                functions.push(self.function_argument_instance(argument)?);
-            }
-            for ty in boundary {
-                if self.reaches_decision_cell(ty, &mut seen_types)? {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     /// [PAR-1] whether the declared boundary of `root`, its function-kind arguments' boundaries
@@ -83,49 +53,6 @@ impl TypeContext<'_> {
                 if seen_types.insert(ty) && resolver.reaches_one_word_cell(ty) != Some(false) {
                     return Ok(true);
                 }
-            }
-        }
-        Ok(false)
-    }
-
-    /// Whether `ty` reaches a decision cell through fields, payloads, cell
-    /// content, object states and elements, each type visited once across
-    /// the calls that share `seen`.
-    fn reaches_decision_cell(
-        &self,
-        ty: CheckedType,
-        seen: &mut HashSet<CheckedType>,
-    ) -> Result<bool, CheckStop> {
-        let mut pending = vec![ty];
-        while let Some(ty) = pending.pop() {
-            if !seen.insert(ty) {
-                continue;
-            }
-            match ty {
-                CheckedType::Nominal(id) => {
-                    if self.is_decision_cell(id)? {
-                        return Ok(true);
-                    }
-                    match &self.nominal(id)?.kind {
-                        CheckedNominalKind::Struct { fields } => {
-                            pending.extend(fields.iter().map(|f| f.ty));
-                        }
-                        CheckedNominalKind::Enum { variants } => {
-                            pending.extend(variants.iter().flat_map(|v| &v.fields).map(|f| f.ty));
-                        }
-                        CheckedNominalKind::Box { content, .. } => pending.push(content.read()),
-                        CheckedNominalKind::Shared { state, .. } => pending.push(*state),
-                        CheckedNominalKind::Opaque => {}
-                    }
-                }
-                CheckedType::Array { element, .. }
-                | CheckedType::Window { element, .. }
-                | CheckedType::Buffer { element }
-                | CheckedType::Segments { element }
-                | CheckedType::Entries { element } => pending.push(self.element_type(element)?),
-                // Symbolic source validation is repeated with concrete types
-                // before it publishes an executable call or permission.
-                _ => {}
             }
         }
         Ok(false)

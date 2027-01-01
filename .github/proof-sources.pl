@@ -9,14 +9,17 @@
 #                       proof/.lake/whitefoot-sources (`SHA1 PATH`) and the time
 #                       of each module to proof/whitefoot-times
 #                       (`MILLISECONDS PATH`).
-#   classify PLAN       For a restored directory, prints `K C N CLASS ESTIMATE`:
+#   classify PLAN [FILE...]
+#                       For a restored directory, prints `K C N CLASS ESTIMATE`:
 #                       K of N modules to build, C of them changed, the class
 #                       and the estimated seconds (`-` where there is none),
 #                       then the diagnostic; or `unknown` where the directory has
 #                       no valid record. Writes the modules the build may have to
 #                       make to PLAN, as `MILLISECONDS PATH` of their last times.
-#   cold PLAN           The same for a build from nothing, or `unknown` where
-#                       no module timings are kept.
+#   cold PLAN [FILE...] The same for a build from nothing, or `unknown` where
+#                       no module timings are kept. With files both commands
+#                       still write the full plan for the partial record but
+#                       print only the named estimate and Lake targets.
 #   partial CHECK BUILD PLAN LOG
 #                       After a build that failed or was stopped, of a check that
 #                       began at CHECK and a build stage that began at BUILD
@@ -68,7 +71,12 @@
 #                       only, of which the most complete left S seconds
 #                       unfinished) or none. `cost` is the seconds of work left
 #                       after the first entry, empty where that is not known.
-#   share KEY MACHINES SECONDS BASE
+#   files               Read fast test names from TESTS. Write the requested
+#                       Lake sources relative to proof/ to the output files.
+#   report FILE...      Give junit.py each file's imports and recorded progress.
+#   share KEY MACHINES SECONDS BASE [FILE...]
+#                       With files, divide only what they need, including roots
+#                       since no other machine will finish the build.
 #                       Decides whether several machines build, as `split` does,
 #                       where each module is given to one machine, which takes what
 #                       it imports from the others while they build
@@ -115,15 +123,20 @@
 #                       these sources finished as much. A directory to be kept
 #                       loses `build/bin`: Lake links the executables again in
 #                       seconds, and they were a sixth of an entry.
-#   supersede KEY COMMIT
-#                       After fast.yml saved KEY from a check of COMMIT, deletes
-#                       the fast entries of this ref that it supersedes: those of
-#                       sources that only commits of COMMIT's work have, among its
-#                       commits off main. The work is the commit's `Work:` trailer,
-#                       and a commit without one supersedes nothing. Of COMMIT's
-#                       own sources, a passed build stays, and so does a failed one
-#                       that finished more than KEY. A failure to read or delete
-#                       is said and is no failure of the check.
+#   sweep [KEY COMMIT]
+#                       Deletes the fast entries of this ref that another one
+#                       supersedes: those of sources that only commits of its
+#                       commit's work have, among that commit's history off main.
+#                       The work is the commit's `Work:` trailer, and a commit
+#                       without one supersedes nothing. Of an entry's own sources,
+#                       a passed build stays, and so does a failed one that
+#                       finished more. KEY is the build fast.yml just saved from
+#                       a check of COMMIT. The commit of any other entry is the
+#                       newest of a work off main on a remote branch that has its
+#                       sources; without one it supersedes nothing yet, since the branch
+#                       of a request is deleted once its run is read and the
+#                       work's next request brings the commit back. A failure to
+#                       read or delete is said and is no failure of the check.
 #   estimate REQUEST    Before a check is sent, says from which kept build it would
 #                       start and how much it would build again. See "The
 #                       estimate before a check" below.
@@ -257,13 +270,14 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, supersede => 2, share => 4, assign => 3, 'main-keys' => 1, estimate => 1);
+my %arguments = (record => 0, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
+    keep => 5, files => 0, assign => 3, 'main-keys' => 1, estimate => 1);
 my $mode = shift @ARGV // '';
-defined $arguments{$mode} && @ARGV == $arguments{$mode}
-    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
+$mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @ARGV >= 1 ||
+    defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
+    or die "usage: proof-sources.pl record | classify PLAN [FILE...] | cold PLAN [FILE...] | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS BASE | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT | estimate REQUEST\n";
+        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
 # over at most so many machines, the first number that finds room. The workflows
@@ -529,7 +543,7 @@ sub changed_since {
 }
 
 sub classify {
-    my ($plan) = @_;
+    my ($plan, @files) = @_;
     read_sources();
     # A build from nothing builds every module, so nothing is kept. A restored
     # directory lacks the time of a module its build did not finish.
@@ -538,15 +552,22 @@ sub classify {
     %interval = (%interval, stamp_intervals()) if $mode eq 'classify';
     $kept = read_record() if $mode eq 'classify';
     my %weight = weights(%interval);
-    unless ($mode eq 'cold' ? %interval : defined $kept) {
+    unless (@files || ($mode eq 'cold' ? %interval : defined $kept)) {
         write_times($plan, %weight);
         print "unknown\n";
         return;
     }
     read_imports();
-    my @changed = changed_since($kept);
+    my @changed = changed_since($kept // {});
     my %rebuilt = with_importers(@changed);
     write_times($plan, map { $_ => $weight{$_} } keys %rebuilt);
+    if (@files) {
+        restrict_build(\%rebuilt, @files);
+        my ($why, $score) = estimate(\%rebuilt, 4, %interval);
+        print defined $why ? '-' : sprintf('%.3f', $score / 4000);
+        print " ", join(' ', map { lake_target($_) } @files), "\n";
+        return;
+    }
 
     my $module_count = keys %sha;
     my $rebuild_count = keys %rebuilt;
@@ -749,6 +770,25 @@ sub parse_key {
     return \%entry;
 }
 
+# The cache's entries whose key begins with the prefix, as GitHub lists them.
+sub list_caches {
+    my ($prefix) = @_;
+    require JSON::PP;
+    my @listed;
+    open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
+        "repos/$ENV{GITHUB_REPOSITORY}/actions/caches?per_page=100&key=$prefix"
+        or return (undef, "gh did not start: $!");
+    my $text = do { local $/; <$list> };
+    close $list or return (undef, 'gh ended with status ' . ($? >> 8));
+    my $pages = eval { JSON::PP::decode_json($text // '') };
+    return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
+    for my $page (@$pages) {
+        return (undef, 'the list has no actions_caches') unless ref $page eq 'HASH' && ref $page->{actions_caches} eq 'ARRAY';
+        push @listed, @{ $page->{actions_caches} };
+    }
+    return (\@listed, undef);
+}
+
 # Adds the entries of a list's pages that a run of $ref may read. Returns why the
 # pages are not such a list, or undef.
 sub read_pages {
@@ -769,17 +809,10 @@ sub read_pages {
 
 sub list_entries {
     my ($config, $use, $only_ref) = @_;
-    require JSON::PP;
     my %entries;
     for my $space ('proof-lake-v2', $use eq 'fast' ? 'fast-proof-v3' : ()) {
-        open my $list, '-|', 'gh', 'api', '--paginate', '--slurp',
-            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches?per_page=100&key=$space-$config-"
-            or return (undef, "gh did not start: $!");
-        my $text = do { local $/; <$list> };
-        close $list or return (undef, 'gh ended with status ' . ($? >> 8));
-        my $pages = eval { JSON::PP::decode_json($text // '') };
-        return (undef, 'the list is not JSON') unless ref $pages eq 'ARRAY';
-        my $failure = read_pages($pages, $config, $use, $ENV{GITHUB_REF}, \%entries, $only_ref);
+        my ($caches, $failure) = list_caches("$space-$config-");
+        $failure //= read_pages([{ actions_caches => $caches }], $config, $use, $ENV{GITHUB_REF}, \%entries, $only_ref);
         return (undef, $failure) if defined $failure;
     }
     return ([values %entries], undef);
@@ -799,13 +832,14 @@ sub changed_files {
     return git_lines('diff-tree', '-r', '-z', '--no-renames', '--name-only', @_);
 }
 
-# The distinct `proof/` trees of a commit and its history, newest first, each
+# The distinct `proof/` trees of a commit and its history, or of what the
+# arguments of `git rev-list` name, newest first, each
 # with the newest commit that has it and its place in that order.
 sub history {
-    my ($revision) = @_;
+    my (@revisions) = @_;
     my (@trees, %commit, %place);
     open my $out, '-|', 'sh', '-c',
-        'git rev-list "$1" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', $revision
+        'git rev-list "$@" -- | sed "s/.*/&:proof &/" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh', @revisions
         or die "start git: $!\n";
     while (my $line = <$out>) {
         $line =~ /\A([0-9a-f]{40,64}) ([0-9a-f]{40,64})\n\z/ or next;
@@ -813,7 +847,7 @@ sub history {
         push @trees, $1;
         ($commit{$1}, $place{$1}) = ($2, scalar @trees);
     }
-    close $out or die "the history of $revision could not be read\n";
+    close $out or die "the history of @revisions could not be read\n";
     return (\@trees, \%commit, \%place);
 }
 
@@ -962,12 +996,66 @@ sub library_roots { return grep { exists $sha{$_} } qw(Whitefoot.lean Fixtures.l
 # The modules of the shared library: its roots and what they import, directly or
 # not.
 sub library {
-    my @queue = library_roots();
+    return dependencies(library_roots());
+}
+
+sub dependencies {
+    my @queue = @_;
     my %library = map { $_ => 1 } @queue;
     while (defined(my $name = shift @queue)) {
         push @queue, grep { !$library{$_}++ } keys %{ $imports{$name} // {} };
     }
     return %library;
+}
+
+# The default roots and the Fixtures glob in proof/lakefile.lean. A source
+# under Whitefoot/ can exist without any target importing it.
+sub files {
+    read_model();
+    my %built = dependencies(grep { exists $sha{$_} }
+        qw(Whitefoot.lean StandardAxioms.lean Coverage.lean Theorems.lean Runs.lean Syntax.lean),
+        grep { m{\AFixtures(?:/|\.lean\z)} } keys %sha);
+    my $tests = $ENV{TESTS} // '';
+    my %seen;
+    my @files;
+    my $only = 'true';
+    for my $name ($tests =~ /\n/ ? split(/\n/, $tests) : split(/\s+/, $tests)) {
+        $name =~ s/^\s+|\s+$//g;
+        next unless length $name;
+        unless ($name =~ m{\Aproof/}) {
+            $only = 'false';
+            next;
+        }
+        if ($name =~ m{\Aproof/([\w'!?-]+(?:/[\w'!?-]+)*\.lean)\z} && $built{$1} && !-l $name) {
+            push @files, $1 unless $seen{$1}++;
+        } else {
+            print "No test is named $name\n";
+        }
+    }
+    write_outputs(files => join(' ', @files), only_files => $only);
+}
+
+sub lake_target {
+    my ($path) = @_;
+    return '+' . ($path =~ s/\.lean\z//r =~ tr{/}{.}r);
+}
+
+sub restrict_build {
+    my ($rebuilt, @files) = @_;
+    my %needed = dependencies(@files);
+    delete $rebuilt->{$_} for grep { !$needed{$_} } keys %$rebuilt;
+}
+
+sub report {
+    require JSON::PP;
+    read_model();
+    my $done = read_record() // {};
+    my %files;
+    for my $path (@_) {
+        my %needed = dependencies($path);
+        $files{$path} = { needs => [sort keys %needed], built => ($done->{$path} // '') eq $sha{$path} ? 1 : 0 };
+    }
+    print JSON::PP->new->encode(\%files);
 }
 
 # A machine builds the modules assigned to it and every module to rebuild that
@@ -1063,7 +1151,7 @@ sub joined {
 # The modules to rebuild from the entry KEY, the known times, and why one machine
 # builds them all, where one does.
 sub to_divide {
-    my ($key, $machines, $seconds) = @_;
+    my ($key, $machines, $seconds, @files) = @_;
     $machines =~ /\A[1-9][0-9]*\z/ && $seconds =~ /\A[0-9]+\z/
         or die "split takes whole numbers, not '$machines' and '$seconds'\n";
     my $processors = 4;
@@ -1081,6 +1169,7 @@ sub to_divide {
         }
     }
     my %rebuilt = with_importers(@changed);
+    restrict_build(\%rebuilt, @files) if @files;
     my %interval = kept_intervals();
     my ($why, $score) = estimate(\%rebuilt, $processors, %interval);
     $why //= under_limit($score, $processors, $seconds);
@@ -1206,7 +1295,7 @@ sub division {
             number => $number,
             modules => scalar @own,
             estimate => sprintf('%.3f', max(@$end{@own}) / 1000),
-            targets => join(' ', map { s/\.lean\z//r =~ tr{/}{.}r =~ s/\A/+/r }
+            targets => join(' ', map { lake_target($_) }
                 sort grep { !grep { $machine->{$_} == $number } @{ $needed{$_} // [] } } @own),
         };
     }
@@ -1234,8 +1323,8 @@ sub sample {
 # The division over at most $machines machines, all as fast: the milliseconds of the
 # modules they make and what each gets, or else why one machine builds them all.
 sub equal_division {
-    my ($rebuilt, $interval, $machines) = @_;
-    my %last = left_to_last();
+    my ($rebuilt, $interval, $machines, $named) = @_;
+    my %last = $named ? () : left_to_last();
     my %all = weights(%$interval);
     my %weight = map { $_ => $all{$_} } grep { !$last{$_} } keys %$rebuilt;
     return ({}, [], 'only files that the last machine builds changed') unless %weight;
@@ -1248,17 +1337,20 @@ sub equal_division {
 
 # Decides whether several machines build, and gives them what they divide by.
 sub share {
-    my ($key, $machines, $seconds, $base) = @_;
-    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
+    my ($key, $machines, $seconds, $base, @files) = @_;
+    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds, @files);
     my ($weight, $equal) = ({}, []);
-    ($weight, $equal, $why) = equal_division($rebuilt, $interval, $machines) if !defined $why;
+    ($weight, $equal, $why) = equal_division($rebuilt, $interval, $machines, scalar @files) if !defined $why;
     my %weight = %$weight;
     my @equal = @$equal;
-    my @sample = @equal ? sample($interval) : ();
+    my %sample_times = @files ? (map { $_ => $interval->{$_} } grep { exists $weight{$_} } keys %$interval) : %$interval;
+    my @sample = @equal ? sample(\%sample_times) : ();
     open my $out, '>', $base or die "write $base: $!\n";
     if (@equal) {
         printf {$out} "machines %d\n", scalar @equal;
         print {$out} "sample $_\n" for @sample;
+        # Ask Lake to verify even a named target estimated to be current.
+        print {$out} "check $_\n" for grep { !exists $weight{$_} } @files;
         print {$out} "$weight{$_} $_\n" for sort keys %weight;
     }
     close $out or die "write $base: $!\n";
@@ -1277,11 +1369,12 @@ sub share {
 # The division by the speeds that the machines measured.
 sub assign {
     my ($base, $speeds, $file) = @_;
-    my ($machines, %weight, %seconds);
+    my ($machines, %weight, %seconds, @check);
     open my $in, '<', $base or die "read $base: $!\n";
     while (my $line = <$in>) {
         if ($line =~ /\Amachines ([1-9][0-9]*)\n\z/) { $machines = $1 }
         elsif ($line =~ /\A([1-9][0-9]*) (.+)\n\z/) { $weight{$2} = $1 }
+        elsif ($line =~ /\Acheck (.+)\n\z/) { push @check, lake_target($1) }
         elsif ($line !~ /\Asample .+\n\z/) { die "$base has the line $line" }
     }
     defined $machines && %weight or die "$base divides nothing\n";
@@ -1299,6 +1392,7 @@ sub assign {
     read_sources();
     read_imports();
     my ($plan, $division) = division(\%weight, \@speeds);
+    $division->[0]{targets} .= " $_" for @check;
     @$division == $machines or die "the plan has no module for a machine\n";
     require JSON::PP;
     open my $out, '>', $file or die "write $file: $!\n";
@@ -1328,6 +1422,8 @@ sub keep {
     # A driver older than build-class says a small rebuild by its label.
     my $class = $read->('build-class') // (($label // '') eq 'proof-build-cached' ? 'narrow' : 'wide');
     chomp $class;
+    # Even if every requested target passed, only a whole build can pass.
+    $passed = 0 if $class eq 'files';
     # A driver older than the partial record leaves no such file.
     my $unfinished = $read->('unfinished') // '';
     chomp $unfinished;
@@ -1380,15 +1476,13 @@ sub keep {
     write_outputs(key => $key, passed => $passed ? 'true' : 'false');
 }
 
-# The `proof/` trees that only commits of the work of COMMIT have, among its
+# The `proof/` trees that only commits of the work of a commit have, among its
 # commits off main, and that no commit of main has.
 sub superseded_trees {
-    my ($revision) = @_;
-    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
-    die "the history is shallow\n" if $shallow ne 'false';
+    my ($revision, $in_main) = @_;
     my $main = 'refs/remotes/origin/main';
     my ($work) = git_lines('log', '-1', '--format=%(trailers:key=Work,valueonly,separator=%x2C)', $revision, '--');
-    return (undef, "$revision has no Work trailer") if !$work;
+    return {} if !$work;
     # The work of each commit off main, empty where its message names none.
     my %work = map { (split /\t/, $_, 2) }
         git_lines('log', '--format=%H%x09%(trailers:key=Work,valueonly,separator=%x2C)', "$main..$revision", '--');
@@ -1404,36 +1498,66 @@ sub superseded_trees {
         }
         close $out or die "the history of $revision could not be read\n";
     }
-    my (undef, $in_main) = history($main);
-    return ({ map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners });
+    return { map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners };
 }
 
-sub supersede {
-    my ($kept_key, $revision) = @_;
-    my ($config) = $kept_key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/
-        or die "not the key of a fast build: $kept_key\n";
-    my $kept = parse_key($kept_key, $config, 'fast') or die "not the key of a fast build: $kept_key\n";
-    my ($trees, $why) = superseded_trees($revision);
-    if (!$trees) {
-        print "No kept build is deleted: $why.\n";
-        return;
-    }
-    my ($entries, $failure) = list_entries($config, 'fast');
+# A fast entry's key, read as `parse_key` does, with the configuration it names.
+sub parse_fast_key {
+    my ($key) = @_;
+    my ($config) = $key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/ or return;
+    my $entry = parse_key($key, $config, 'fast') or return;
+    $entry->{config} = $config;
+    return $entry;
+}
+
+sub sweep {
+    my ($saved, $revision) = @_;
+    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
+    die "the history is shallow\n" if $shallow ne 'false';
+    my ($listed, $failure) = list_caches('fast-proof-v3-');
     if (defined $failure) {
         print "No kept build is deleted: they could not be listed: $failure.\n";
         return;
     }
-    my ($head) = git_lines('rev-parse', "$revision:proof");
-    for my $entry (sort { $a->{key} cmp $b->{key} } @$entries) {
-        next if $entry->{space} ne 'fast-proof-v3' || $entry->{ref} ne $ENV{GITHUB_REF};
-        next if $entry->{key} eq $kept_key || !$trees->{ $entry->{tree} };
-        # Two checks of the same sources may finish in either order: of them, a
-        # build supersedes only one that finished no more than it did.
-        next if $entry->{tree} eq $head && (!defined $entry->{unfinished}
-            || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
-        my $status = system('gh', 'api', '--method', 'DELETE',
-            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
-        print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+    my @entries;
+    for my $cache (sort { $a->{key} cmp $b->{key} } @$listed) {
+        next if $cache->{ref} ne $ENV{GITHUB_REF};
+        my $entry = parse_fast_key($cache->{key}) or next;
+        $entry->{id} = $cache->{id};
+        push @entries, $entry;
+    }
+    my (undef, $in_main) = history('refs/remotes/origin/main');
+    # The works' commits off main that remote branches hold, by their sources. A
+    # trial merge names no work, and may have the sources of a work's own commit.
+    my (undef, $commit, $place) = history('--date-order', '--grep=^Work: ', '--remotes', '--not', 'refs/remotes/origin/main');
+    my @kept = map { { %$_, commit => $commit->{ $_->{tree} } } }
+        sort { $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $a->{key} cmp $b->{key} }
+        grep { !$in_main->{ $_->{tree} } && $commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries;
+    if (defined $saved) {
+        my $entry = parse_fast_key($saved) or die "not the key of a fast build: $saved\n";
+        unshift @kept, { %$entry, commit => $revision };
+    }
+    printf "%d kept builds, %d of sources main has, %d of no work's commit on a branch now.\n", scalar @entries,
+        scalar(grep { $in_main->{ $_->{tree} } } @entries),
+        scalar(grep { !$in_main->{ $_->{tree} } && !$commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries);
+    # Newest first, and an entry that is deleted supersedes nothing after that,
+    # so that two entries never delete each other.
+    my %gone;
+    for my $kept (@kept) {
+        next if $gone{ $kept->{key} };
+        my $trees = superseded_trees($kept->{commit}, $in_main);
+        for my $entry (@entries) {
+            next if $gone{ $entry->{key} } || $entry->{config} ne $kept->{config};
+            next if $entry->{key} eq $kept->{key} || !$trees->{ $entry->{tree} };
+            # Two checks of the same sources may finish in either order: of them,
+            # a build supersedes only one that finished no more than it did.
+            next if $entry->{tree} eq $kept->{tree} && (!defined $entry->{unfinished}
+                || defined $kept->{unfinished} && $entry->{unfinished} < $kept->{unfinished});
+            $gone{ $entry->{key} } = 1;
+            my $status = system('gh', 'api', '--method', 'DELETE',
+                "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
+            print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+        }
     }
 }
 
@@ -1836,13 +1960,17 @@ if ($mode eq 'record') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {
     split_build(@ARGV);
+} elsif ($mode eq 'files') {
+    files();
+} elsif ($mode eq 'report') {
+    report(@ARGV);
 } elsif ($mode eq 'share') {
     share(@ARGV);
 } elsif ($mode eq 'assign') {
     assign(@ARGV);
-} elsif ($mode eq 'supersede') {
+} elsif ($mode eq 'sweep') {
     # Nothing here is a failure of the check whose build was kept.
-    eval { supersede(@ARGV); 1 } or print "No more kept builds are deleted: $@";
+    eval { sweep(@ARGV); 1 } or print "No more kept builds are deleted: $@";
 } else {
     keep(@ARGV);
 }

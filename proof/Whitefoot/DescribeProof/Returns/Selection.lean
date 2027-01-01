@@ -31,7 +31,7 @@ theorem continuation_arguments {R : Reader} {w : Witness R} {permits : HostPermi
     {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
     {k : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (passes : RowPassesArguments R src env start made earlier)
@@ -70,7 +70,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
     {k : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (passes : RowPassesArguments R src env start made earlier)

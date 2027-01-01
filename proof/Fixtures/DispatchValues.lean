@@ -115,7 +115,7 @@ def body : BodyView Cell :=
       | _ => [],
     contributes := fun _ => [] }
 
-def mainFn : Fn Cell Unit := { name := "main", boundary := ⟨[], [], [], false, [], [], false⟩, body := some body }
+def mainFn : Fn Cell Unit := { name := "main", boundary := ⟨[], [], [], false, [], [], false, false⟩, body := some body }
 
 def prog : Prog Cell Unit := [mainFn]
 

@@ -386,7 +386,7 @@ theorem guardPositions_of_reads (R : Reader) (src : SourceProgram) (reads : R.Re
 
 /-- The guard walk needs only the common expression hypotheses. -/
 theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :

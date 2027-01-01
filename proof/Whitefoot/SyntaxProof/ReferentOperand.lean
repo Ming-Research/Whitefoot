@@ -663,7 +663,7 @@ private theorem reportRow (c : SourceCodeK) (env : Env) (m : Machine SourcePt)
     exact stop
   | ok u evs ctl =>
     simp only [hr] at stop
-    exact ⟨env, _, st, f, callers, _, _, stop⟩
+    exact ⟨env, _, _, f, callers, _, _, stop⟩
 
 private theorem reportStep (c : SourceCodeK) (env : Env) (m : Machine SourcePt) (s : StrandId)
     (st : Strand SourcePt) (f : Frame SourcePt) (sp : String)

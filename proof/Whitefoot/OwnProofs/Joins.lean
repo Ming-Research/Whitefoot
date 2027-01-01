@@ -160,7 +160,8 @@ theorem settle_pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bo
 
 def Under (o : Option Sel) (q : Place) : Prop := ∃ p, ovCell o p ∧ p.covers q = true
 
-def UnderBase (o : Option Sel) (q : RunBase) : Prop := Under o q ∨ ∃ es, o = some (.elems q es)
+def UnderBase (o : Option Sel) (q : RunBase) : Prop :=
+  Under o q ∨ ∃ b es, o = some (.elems b es) ∧ b.toPlace = q.toPlace ∧ b.keyed = q.keyed
 
 def Encloses (o : Option Sel) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, Under o q) ∧ ∀ q, base = some q → UnderBase o q
@@ -226,7 +227,7 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
         intro q hq
         rw [hb] at hq
         cases hq
-        exact .inr ⟨_, rfl⟩
+        exact .inr ⟨_, _, rfl, rfl, rfl⟩
 
 theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place}
     (h : Under (ovStep tc v st o s) q) : Under o q := by
@@ -238,7 +239,7 @@ theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Plac
 even if it selects no elements. -/
 theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBase}
     (h : UnderBase (ovStep tc v st o s) q) : UnderBase o q := by
-  rcases h with h | ⟨xs, e⟩
+  rcases h with h | ⟨b, xs, e, place, key⟩
   · exact .inl (under_step hs h)
   cases o with
   | none => cases e
@@ -248,11 +249,13 @@ theorem base_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : RunBa
     | one p =>
       rcases ov_one_shape (tc := tc) (val := v) (st := st) p s hs with
         h | ⟨_, _, h⟩ | ⟨_, _, h, _⟩ <;> rw [h] at e <;> cases e
-      exact .inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
+      apply Or.inl
+      rw [← place]
+      exact (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _))
     | elems p ps =>
       rcases ov_elems_shape (tc := tc) (val := v) (st := st) p ps s hs with
         h | ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] at e <;> cases e
-      exact .inr ⟨_, rfl⟩
+      exact .inr ⟨_, _, rfl, place, by simpa using key⟩
 
 theorem enclose_prefix (ss : List (StepR Ty)) (o : Option Sel)
     (hd : ∀ s ∈ ss, s ≠ .deref)

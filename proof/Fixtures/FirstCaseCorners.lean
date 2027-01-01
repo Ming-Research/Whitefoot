@@ -1100,7 +1100,7 @@ def shareNegWaitingCallInBlock : String := textOf [
 
 /-- The text of `tests/conformance/cases/share-neg-guard-writes.wf`. -/
 def shareNegGuardWrites : String := textOf [
-  "fn claim(value: &u8) -> result: Bool writes(value) {",
+  "fn claim(value: &u8) -> result: Bool writes(value) repeatable {",
   "  set value^ = 1_u8;",
   "  return True();",
   "}",
@@ -1200,11 +1200,10 @@ for part L3 as `firstCaseTyping` does, with `u8` and `u16` beside `u64` as
 type arguments a state may have. -/
 
 /-- The first case's typing, with `u8`, `u16` and `u64` as the primitive
-type 0 and no guard reaching a type that changes by itself. -/
+type 0. -/
 def viewTyping : SourceTyping :=
   { firstCaseTyping with
-    typeOf := fun t => if t == "u8" || t == "u16" || t == "u64" then 0 else 2
-    guardReaches := fun _ _ => [] }
+    typeOf := fun t => if t == "u8" || t == "u16" || t == "u64" then 0 else 2 }
 
 /-- The rules of the rejections the views give a program's text. -/
 def rulesOf (text : String) (ty : SourceTyping := viewTyping) : Option (List String) :=
@@ -1247,7 +1246,7 @@ def atomicWithoutWaits : String := (atomicNaming "value^").replace " waits " " "
 /-- A program whose atomic statement's guard calls `is_set` on the state's
 value. -/
 def guardCalling : String := textOf [
-  "fn is_set(x: u8) -> result: Bool pure {",
+  "fn is_set(x: u8) -> result: Bool pure repeatable {",
   "  return x != 0_u8;",
   "}",
   "fn main() -> status: std::process::ExitStatus pure waits {",
@@ -1256,6 +1255,23 @@ def guardCalling : String := textOf [
   "    set value^ = 2_u8;",
   "  }",
   "  return std::process::exit_status(code: 0_u8);",
+  "}"]
+
+/-- A program whose repeatable function `count` calls `callee`, itself or
+`plain`, which does not declare that it is repeatable [REP-1]. -/
+def repeatableCalling (callee : String) : String := textOf [
+  "fn plain(x: u8) -> result: u8 pure {",
+  "  return x;",
+  "}",
+  "fn count(x: u8) -> result: u8 pure repeatable {",
+  "  if x == 0_u8 {",
+  "    return x;",
+  "  }",
+  s!"  return {callee}(x: 0_u8);",
+  "}",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let r = count(x: 1_u8);",
+  "  return std::process::exit_status(code: r);",
   "}"]
 
 /-- A starting call assigned by `set`, which is neither a whole statement nor
@@ -1313,9 +1329,19 @@ def viewCases : List (String × String × SourceTyping × List String) := [
   ("decision-cell-pos-cell-free-generic-guard",
     (include_str "../../tests/conformance/cases/decision-cell-pos-cell-free-generic-guard.wf"), viewTyping, []),
   ("share-neg-guard-writes", shareNegGuardWrites, viewTyping, ["SHARE-2"]),
-  ("a guard that calls a function", guardCalling, viewTyping, []),
-  ("a guard that calls a function whose declared boundary reaches a one-word cell", guardCalling,
-    { viewTyping with reachesCell := (· == ["is_set"]) }, ["SHARE-2"]),
+  ("a guard that calls a repeatable function", guardCalling, viewTyping, []),
+  ("a guard that calls a function that does not declare it is repeatable", guardCalling.replace " repeatable" "",
+    viewTyping, ["SHARE-2"]),
+  ("a repeatable function that writes a map's entry", guardCalling,
+    { viewTyping with entryWrites := fun f => if f == "is_set" then ["map^[key]"] else [] }, ["REP-1"]),
+  ("a repeatable function that releases a box", guardCalling,
+    { viewTyping with releases := fun f => if f == "is_set" then ["Box<u8>"] else [] }, ["REP-1"]),
+  ("a repeatable function that moves out of a box", guardCalling,
+    { viewTyping with boxMoves := fun f => if f == "is_set" then ["boxed"] else [] }, ["REP-1"]),
+  ("a function that is not repeatable and releases a box", guardCalling.replace " repeatable" "",
+    { viewTyping with releases := fun _ => ["Box<u8>"] }, ["SHARE-2"]),
+  ("a repeatable function that calls itself", repeatableCalling "count", viewTyping, []),
+  ("a repeatable function that calls one that is not", repeatableCalling "plain", viewTyping, ["REP-1"]),
   ("an atomic block that names its binding", atomicNaming "value^", viewTyping, []),
   ("an atomic block that names no binding of its statement", atomicNaming "1_u8", viewTyping, ["SHARE-2"]),
   ("an atomic statement naming an object beside two settled states", atomicNamingSeveral 3 3, besideSettled, []),

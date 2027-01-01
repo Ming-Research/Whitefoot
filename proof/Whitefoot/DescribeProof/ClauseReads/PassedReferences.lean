@@ -51,7 +51,7 @@ theorem ready_of_running {C P : Type} [Code C P] {c : C} {env : Env} {m : Machin
 discard leaves no frame. A replacement would put a fresh activation on the
 stack, whereas each frame kept by this step already had its activation. -/
 private theorem live_drops {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     ∀ k l, (k :: l) <:+ prior → ∀ y ∈ k.strands, ∀ f ∈ y.frames, FrameReach.drops y.pending = [] := by
@@ -111,7 +111,7 @@ private theorem live_drops {m : Machine SourcePt} (h : LandsAt w permits src env
 This restricts the execution used by the return proofs, leaving chapter 7's
 ownership relation free to realize self-tail calls. -/
 theorem direct_before {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered)
+    (covered : RunsCovered)
     {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k := by

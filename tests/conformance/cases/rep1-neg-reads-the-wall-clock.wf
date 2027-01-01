@@ -1,0 +1,8 @@
+fn asked(clock: &std::time::WallClock) -> result: Bool reads(clock) repeatable {
+  let reading = std::time::unix_nanoseconds(clock: clock);
+  return reading >= 0_i64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

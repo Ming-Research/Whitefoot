@@ -1,12 +1,12 @@
-fn equal<T: Eq>(value: &T, expected: T) -> result: Bool reads(value) {
+fn equal<T: Eq>(value: &T, expected: T) -> result: Bool reads(value) repeatable {
   return value^ == expected;
 }
 
-fn predicate<T: drop, fn inspect(value: &T) -> result: Bool reads(value)>(value: &T) -> result: Bool reads(value) {
+fn predicate<T: drop, fn inspect(value: &T) -> result: Bool reads(value) repeatable>(value: &T) -> result: Bool reads(value) repeatable {
   return inspect(value: value);
 }
 
-fn nonzero(value: &u8) -> result: Bool reads(value) {
+fn nonzero(value: &u8) -> result: Bool reads(value) repeatable {
   return value^ != 0_u8;
 }
 

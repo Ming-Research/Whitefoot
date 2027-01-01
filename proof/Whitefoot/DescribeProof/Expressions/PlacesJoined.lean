@@ -290,9 +290,13 @@ theorem runCut_of (given : OperandPremises env start received m prior s f K fn r
     {above : List Tree} (of_ : above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) :
     RunCut K rd name run above at1 bs ls lo us hi form later st b held := by
   intro h c0 out0 z u c out row evs taken0 says taken edge2 stands stand
-  obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ says taken
-    (given.inRow edge2 stands) stand
-  exact asks_of_named given is borrowed mem parts.lower parts.upper edge stand named formed
+  -- A continuation can start with an independent constraint. Without
+  -- a covered input the walk needs no identification of a parent.
+  by_cases input : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll bs).applyAll (ls ++ us)) c v
+  · obtain ⟨named, formed⟩ := facts.runs parts borrowed mem origin is (given.edge edge) placed taken0 of_ says taken
+      (given.inRow edge2 stands) stand
+    exact asks_of_named given is borrowed mem parts.lower parts.upper edge stand named formed
+  · exact parts.forms.uncovered input _ h z u
 
 /-- A place below the reference its binding holds, where the elements of a run are passed. -/
 theorem basePast_of (given : OperandPremises env start received m prior s f K fn rd q written)

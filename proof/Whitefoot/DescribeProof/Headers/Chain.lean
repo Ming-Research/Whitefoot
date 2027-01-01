@@ -98,15 +98,18 @@ theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : H
     exact F.formal r hr hs d hf p ty c hp ht hc
 
 /-- Under every valuation the run admits, an arrival at a loop's header keeps
-what an arrival the entering state covers had. -/
+what an arrival the entering state covers had, where the states cover the
+run's arrivals. -/
 theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c : C}
-    {derives : State σ → Obligation → Bool} (covered : StepStaysCovered) (laws : StateLaws σ)
-    (sound : DerivesSound σ derives) (headers : HeadersAccepted σ c derives) (code : CodeFormed σ c derives) {q e : P}
+    {derives : State σ → Obligation → Bool} {good : P → ArrivalAt σ → (SValuation → Prop) → Prop}
+    (covered : ∀ p a inputs, SymRun σ c derives good p a inputs → ∃ st v, stateAt c derives p = some st ∧ inputs v ∧
+      CoversUnder σ st a v ∧ CarriedHold σ st v a.entry a.store a.history)
+    (laws : StateLaws σ) {q e : P}
     {eacts : List (Act σ)} {h : HeaderInfo} {est : State σ} {nexts : List (State σ)}
     (into : SymCode.into c q = .header e eacts h) (stateE : stateAt c derives e = some est)
     (stateT : stateAt c derives q = some (header σ derives (est.applyAll eacts) h).readMeasures)
     (wf : (est.applyAll eacts).WellFormed = true) (formed : h.formedIn (est.applyAll eacts) nexts = true)
-    {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop} (run : SymRun σ c derives p a inputs) :
+    {p : P} {a : ArrivalAt σ} {inputs : SValuation → Prop} (run : SymRun σ c derives good p a inputs) :
     p = q → ∀ u, inputs u → ∃ a0 v0, FromFirst (est.applyAll eacts) h a0 v0 a u ∧
       SummaryInputs σ (est.applyAll eacts) (est.applyAll eacts) h v0 a0 ∧
       ReadsHeld σ (est.applyAll eacts) a0 ((est.applyAll eacts).valueReads h.endpoints) := by
@@ -115,11 +118,11 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
   have keeps := (RootsLive.header_keeps laws derives wf formed).1
   have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
       ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
-  have there : ∀ {b : ArrivalAt σ} {ins : SValuation → Prop}, SymRun σ c derives q b ins →
+  have there : ∀ {b : ArrivalAt σ} {ins : SValuation → Prop}, SymRun σ c derives good q b ins →
       ∃ u, ins u ∧ CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures b u ∧
         CarriedHold σ (header σ derives (est.applyAll eacts) h).readMeasures u b.entry b.store b.history := by
     intro b ins ran
-    obtain ⟨st, u, state, admits, covers, carried⟩ := covered σ c derives q b ins laws sound headers code ran
+    obtain ⟨st, u, state, admits, covers, carried⟩ := covered q b ins ran
     obtain rfl := Option.some.inj (stateT.symm.trans state)
     exact ⟨u, admits, covers, carried⟩
   induction run with
@@ -140,18 +143,18 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     intro same
     rw [same, into] at at_
     cases at_
-  | invariant q' p acts inv site st a a' prior out at_ state run taken apart avail held ih =>
+  | invariant q' p acts inv site st a a' prior out at_ state run taken apart avail held _ ih =>
     intro same
     rw [same, into] at at_
     cases at_
-  | headerEnter q' p acts h' st a a' prior out at_ state run taken binder sums apart avail ends reads sources ih =>
+  | headerEnter q' p acts h' st a a' prior out at_ state run taken binder sums apart avail ends reads sources _ ih =>
     rintro rfl u ⟨v, outs, first, inputs', _⟩
     rw [into] at at_
     cases at_
     obtain rfl := Option.some.inj (stateE.symm.trans state)
     exact ⟨a', v, (FromFirst.first _ first).under inputs', sums v outs first, ends⟩
   | headerNext q' p e' acts eacts' h' st est' prev a a' last prior out at_ next stateE' state before run taken
-      unwritten binder counts took avail sums held sources ihPrev ih =>
+      unwritten binder counts took avail sums held sources _ ihPrev ih =>
     rintro rfl u ⟨v, outs, here, inputs', _⟩
     rw [into] at at_
     cases at_
@@ -170,7 +173,7 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- What `runs_from_first` gives of an accepted program's run. -/
-theorem run_from_first (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem run_from_first (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (h : StaticPremises w permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {est : State (R.setting src)} {nexts : List (State (R.setting src))}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
@@ -179,13 +182,11 @@ theorem run_from_first (covered : StepStaysCovered) {w : Witness R} {permits : H
     (admits : inputs u) : ∃ a0 v0, FromFirst (est.applyAll eacts) i a0 v0 a u ∧
       SummaryInputs (R.setting src) (est.applyAll eacts) (est.applyAll eacts) i v0 a0 ∧
       ReadsHeld (R.setting src) (est.applyAll eacts) a0 ((est.applyAll eacts).valueReads i.endpoints) := by
-  have code := acceptedCodeFormed R src h.accepts h.reads
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q a inputs h.laws h.sound
-    h.accepts.headers code run
+  obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound q a inputs run
   obtain ⟨est', stateE', made⟩ := RootsLive.header_made h.static into (S := st) state
   obtain rfl := Option.some.inj ((show R.stateAt src e = some est' from stateE').symm.trans stateE)
   subst made
-  exact runs_from_first covered h.laws h.sound h.accepts.headers code into stateE state wf formed run rfl u admits
+  exact runs_from_first (covered R src h.accepts h.reads h.laws h.sound) h.laws into stateE state wf formed run rfl u admits
 
 end DescribeProof.Headers
 end Kernel

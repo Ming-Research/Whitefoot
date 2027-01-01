@@ -20,8 +20,8 @@ theorem borrow_known (laws : StateLaws σ) (wf : st.WellFormed = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true) {m : Place} {es ks : List Place} {u : σ.Ty}
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
-    (hit : targetAt σ st v a.store tg (.range ⟨m, true⟩ es ks) u = true)
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
+    (hit : targetAt σ st v a.store tg (.range ⟨m, none⟩ es ks) u = true)
     (root : KeyedRoot st v tg m) (safe : MapSafe σ a.store A m) :
     let T := st.perform (.refPart name ref [.field "len"] ty)
     TracksNumber T v b.store A (T.canon name) := by
@@ -32,7 +32,7 @@ theorem borrow_known (laws : StateLaws σ) (wf : st.WellFormed = true)
     cases cap : tg.capture <;> try exact ⟨rfl, rfl⟩
     rw [cap] at run
     cases run
-  have plain : targetAt σ st v a.store { tg with entriesLength := false } (.range ⟨m, true⟩ es ks) u = true := hit
+  have plain : targetAt σ st v a.store { tg with entriesLength := false } (.range ⟨m, none⟩ es ks) u = true := hit
   obtain ⟨_, ver, base, _, _, hr, _, ht, _⟩ := targetAt_open plain rfl
   obtain rfl : ver = k := Option.some.inj (hr.symm.trans found.version)
   dsimp only [State.rangeSource] at number

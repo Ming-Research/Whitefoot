@@ -276,7 +276,7 @@ theorem deferred_at_ready {R : Reader} {w : Witness R} {permits : HostPermits} {
   obtain ⟨point, same⟩ := operation_slots_since h free ex ready arrives row leads sub step found
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recording := ExitHistory.recording (h.runsAt free reach).source
-  have after := leads.store (R := R) (src := source) recording row.ready row.running here.reach_plain
+  have after := leads.store (R := R) (src := source) recording (reached_bare reach) row.ready row.running here.reach_plain
     row.row ((stepBy_started (R.started source start received) env made s).trans step) found
   have later : ∀ rs, ctl ≠ .ret rs := by
     rcases leads with ⟨rfl | rfl, _⟩ | ⟨_, rfl⟩ <;> intro rs <;> nofun
@@ -389,7 +389,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
   obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recording := ExitHistory.recording (h.runsAt free reach).source
-  obtain ⟨_, _, found, _⟩ := end_step recording row.ready row.running here.reach_plain row.row step going.toGoingFrom
+  obtain ⟨_, _, found, _⟩ := end_step recording (reached_bare reach) row.ready row.running here.reach_plain row.row step going.toGoingFrom
   obtain ⟨point, written⟩ := deferred_at_ready (roots := own ++ roots) h free ex ready arrives row here
     going.leads sub step found ran
   have one : fn.results.length = 1 := by
@@ -715,7 +715,7 @@ theorem single_return {R : Reader} {source : SourceProgram} {w : Witness R} {per
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
     (pr : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior s f strand fn s0 st inputs)
@@ -854,7 +854,7 @@ theorem ordinary_return_ends {R : Reader} {source : SourceProgram} {w : Witness 
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
     (pr : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior s f strand fn s0 st inputs)

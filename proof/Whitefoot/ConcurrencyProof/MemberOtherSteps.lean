@@ -619,7 +619,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
         · simp [record.completed, nonempty]
         · exact writes
   row := by
-    intro a r code t evs ctl y h _ _
+    intro a r code t evs ctl y stamp h _ _
     exact ((h.store t).emit _ _).calm (calm_claims _ _)
   set := by
     intro a m x st h _ _ owes _ admitted _ _ _

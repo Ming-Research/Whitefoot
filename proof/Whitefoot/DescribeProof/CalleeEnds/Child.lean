@@ -59,24 +59,13 @@ theorem started_child {st : Strand P} {g : Frame P} {rest : List (Frame P)} {sto
       first.store = bindArgs store f.act passed ∧
       (launch.record = true → ∀ x v ts, (x, v) ∈ passed → v.targets = some ts →
         refValid first.trace (.binding f.act x) = true) := by
-  obtain ⟨m₂, e, raw⟩ := stepBy_next step
-  have eq := ReplaySteps.commitOf step raw
-  subst first
-  obtain ⟨hend, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
+  obtain ⟨_, x, look, _, owes, mode, _⟩ := row.ready
   obtain rfl := Option.some.inj (row.found.symm.trans look)
-  obtain ⟨_, y, found, _, owes, mode, _⟩ := row.ready
-  obtain rfl := Option.some.inj (row.found.symm.trans found)
-  rw [stepStrand_row hend look active room owes mode] at raw
-  unfold rowStep at raw
-  have same : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-  rw [same] at raw
-  simp only [row.frames, row.ran] at raw
-  obtain ⟨accs, eff, raw⟩ : ∃ (accs : List Access) (eff : List Effect),
-      applyControl env (launch.afterRow st.id store events) { st with steps := st.steps + 1, frames := g :: rest } g rest
-        (.start entry passed (some dest) next rel) accs eff = .next m₂ e := ⟨_, _, raw⟩
+  obtain ⟨m₂, e, raw, eq⟩ := ReplaySteps.rowNextOfPlain step look owes mode row.frames row.ran rfl
+  subst first
   obtain ⟨stored, strands⟩ := start_grown raw
-  rw [Machine.afterRow_strands, Machine.afterRow_counts] at strands
-  rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
+  rw [ReplaySteps.rowMachine_strands, ReplaySteps.rowMachine_counts] at strands
+  rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_counts] at stored
   obtain ⟨child, held⟩ := Option.isSome_iff_exists.1 present
   rw [ExitOthers.commit_strand?] at held
   have parent := ExitOthers.strand_id look
@@ -90,7 +79,7 @@ theorem started_child {st : Strand P} {g : Frame P} {rest : List (Frame P)} {sto
       refValid m₂.trace (.binding (g.origin ++ [(launch.counts g.origin).started], 0) x) = true := by
     intro record x v ts mem targets
     have now := start_valid raw (afterRow_record record _ _ _) mem targets
-    rwa [Machine.afterRow_counts] at now
+    rwa [ReplaySteps.rowMachine_counts] at now
   let id := g.origin ++ [(launch.counts g.origin).started]
   let f : Frame P := { point := entry, act := (id, 0), origin := id }
   refine ⟨?_, f, ?_, rfl, rfl, .start row stored valid, stored, valid⟩
@@ -105,7 +94,7 @@ theorem child_activation {R : Reader} {src : SourceProgram} {w : Witness R} {per
     {m n atEnd : Machine SourcePt} {prior later : List (Machine SourcePt)}
     {t : StrandId} {under : Strand SourcePt} {h : Frame SourcePt} {rs : List Owned}
     (pr : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ret : FrameReturns R src prior t under n later h rs atEnd)
     (alone : under.frames = [h]) (child : t ≠ []) : h.act = (t, 0) := by
   have last := soFar_before so ret.before

@@ -273,7 +273,7 @@ A guard "writes no path", the starting strand's own places included, and a
 call writes what its declared row says, whatever its parameters' kinds. -/
 
 def guardOver (row : String) : String := FirstCaseCorners.textOf [
-  s!"fn check(state: &u8, mark: &u8) -> result: Bool {row} \{",
+  s!"fn check(state: &u8, mark: &u8) -> result: Bool {row} repeatable \{",
   "  return True();",
   "}",
   "fn main() -> status: std::process::ExitStatus pure waits {",

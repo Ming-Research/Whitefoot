@@ -232,7 +232,7 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   let v := env.inputs.hostOutcome t.origin k
   have edit : Edit m t { t with mode := .host k dest writes pt (some v) } := by
     have ok := d.ok
-    refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.result, ok.redirects, ok.within,
+    refine ⟨⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩, ok.used, ok.windowOwners, ok.result, ok.redirects, ok.within,
       ok.empty, ok.stack, ok.draining, ok.finished, ok.pending, ?_, by simp, by simp⟩
     intro _ _ _ _ _ eq
     cases eq

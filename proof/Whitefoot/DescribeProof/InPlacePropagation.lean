@@ -471,7 +471,7 @@ theorem returned_failure {R : Reader} {source : SourceProgram} {w : Witness R} {
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {sid : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
-    (pr : DescribePremises w permits source env start received) (covered : StepStaysCovered)
+    (pr : DescribePremises w permits source env start received) (covered : RunsCovered)
     (formed : AcceptedCodeFormed) (ex : Execution (R.started source start received) env (m :: prior))
     (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
     (h : Here R source m prior sid f strand fn s0 st inputs)
@@ -725,7 +725,7 @@ theorem exit_failure_taken {T : State (R.setting source)} {pos : SPos} {phase : 
 /-- A propagated error returned by this row. The operation produces the
 inner outcome. Its measured continuation constructs the outer result. -/
 theorem failure_ends (h : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (free : RaceFreeRuns (R.started source start received) env)
     (so : DescribedSoFar (R := R) source env start received m prior) (plain : m.Plain)
     (described : R.Described source env start (m :: prior))
@@ -846,7 +846,7 @@ theorem failure_ends (h : DescribePremises w permits source env start received)
 /-- Select the failure edge before introducing its argument valuations.
 The second walk must agree with the first on the store, events and value. -/
 theorem propagated_ends (h : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (free : RaceFreeRuns (R.started source start received) env)
     (so : DescribedSoFar (R := R) source env start received m prior) (plain : m.Plain)
     (described : R.Described source env start (m :: prior))
@@ -888,7 +888,7 @@ theorem propagated_ends (h : DescribePremises w permits source env start receive
 /-- Dispatch the unrewritten propagation directly from the statement
 reading and the actual return control. -/
 theorem propagation_return_ends (h : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
     (free : RaceFreeRuns (R.started source start received) env)
     (so : DescribedSoFar (R := R) source env start received m prior) (plain : m.Plain)
     (described : R.Described source env start (m :: prior))
@@ -1158,7 +1158,7 @@ theorem success_receives (h : DescribePremises w permits source env start receiv
 /-- The successful branch of a phase-zero propagation continues along
 the actual following edge, for every valuation of the argument walk. -/
 theorem success_returns (h : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started source start received) env)
     (known : CodeKnown R source) (parts : ∀ p q, PartsFollow (R.symbolic source) (R.derives source) p q)
     {later : Machine SourcePt} {past : List (Machine SourcePt)} {g : Frame SourcePt}

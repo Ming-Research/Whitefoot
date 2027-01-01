@@ -1,4 +1,5 @@
 import Whitefoot.Determinism
+import Whitefoot.FrameHistory
 import Whitefoot.PremiseForms
 import Fixtures.Orders
 
@@ -22,7 +23,9 @@ Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
 of list orders, or one that leaves an object's walk out, would get wrong, and
 section 8 shows that the first two premises on what a strand may touch
 (`StrandsKeepApart`) are needed. Section 9 shows that safety has to be asked
-of the executions the host does not terminate. A change of the machine that
+of the executions the host does not terminate. Section 10 checks the
+activation number an ordinary callee actually sees and when a frame counts as
+installed anew. A change of the machine that
 breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
@@ -354,7 +357,7 @@ def strandSame (s t : Strand P) : Bool :=
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
     s.starter == t.starter && listSame redirectSame s.redirect t.redirect && s.within == t.within &&
     s.withinReadOnly == t.withinReadOnly && s.resultTo == t.resultTo &&
-    optHeldSame s.result t.result && s.steps == t.steps
+    optHeldSame s.result t.result && s.steps == t.steps && s.windows == t.windows
 
 /-- The counts of one origin, field by field. -/
 def countsSame (a b : Counts) : Bool :=
@@ -400,6 +403,7 @@ def same (m n : Machine P) : Bool :=
   within m.store n.store && within n.store m.store &&
     m.store.acts.all (fun a => n.store.acts.contains a) &&
     n.store.acts.all (fun a => m.store.acts.contains a) &&
+    m.memberWindows == n.memberWindows &&
     m.endedBindings.all (fun r => n.endedBindings.contains r) &&
     n.endedBindings.all (fun r => m.endedBindings.contains r) &&
     m.objects.all (fun (o, ob) => n.obj? o == some ob && walkSame m n o ob) &&
@@ -957,5 +961,67 @@ def terminatesFirst : Env :=
 -- Where the host does not terminate the execution, the race shows.
 #guard !safe membersCross { terminatesFirst with
   inputs := { terminatesFirst.inputs with termination := none } }.unordered 12
+
+/-! ## 10. A row can observe the activation counter
+
+The extra helper calls here are ordinary, deliberately charged calls.
+They model the cost of incorrectly charging failed attempts. The
+observable difference already exists before comparing event histories.
+-/
+
+private def parityAfter (helpers : Nat) : Script := ⟨[
+  ((List.range helpers).map fun i => fun _ => Row.finish (.call (1, 0) [] [] (0, i + 1))) ++
+    [ fun a => .finish (.call (2, 0) [] [v a "byte"] (0, helpers + 1)),
+      fun a => .read (v a "byte") fun h => match h with
+        | .owned (.int 8 false n) => .finish (.ret [statusOwned n])
+        | _ => .outside "missing parity byte" ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.ret [u8 (Int.ofNat (a.2 % 2))]) ]
+]⟩
+
+private def dispatchedParity (helpers : Nat) (record : Bool) : Option (Nat × Int) := do
+  let c := parityAfter helpers
+  let env : Env := { inputs := { hostOrder := [[]], firstEnd := [[]] } }
+  let start := Machine.start c record
+  let called ← (List.range (2 * helpers + 1)).foldlM (fun m _ => stepBy c env m []) start
+  let frame ← (called.strand? []).bind (·.frames.head?)
+  guard (frame.point == (2, 0) && frame.act.1 == [])
+  let returned ← stepBy c env called []
+  let some (.owned (.int 8 false byte)) := returned.store.get? (v ([], 0) "byte") | none
+  let ended ← stepBy c env returned []
+  guard (ended.ended == some [status byte] && ended.record == record)
+  return (frame.act.2, byte)
+
+#guard [false, true].all fun record =>
+  dispatchedParity 1 record == some (2, 0) &&
+  dispatchedParity 2 record == some (3, 1) &&
+  dispatchedParity 3 record == some (4, 0)
+
+/-- Tail transfer to the same point changes the installation before
+the pending drop runs. There is no intermediate empty stack. -/
+private def tailBirth (record : Bool) : Option Bool := do
+  let c : Script := ⟨[[fun _ => .finish (.tail (0, 0) [] [])]]⟩
+  let env : Env := { inputs := {} }
+  let m := Machine.start c record
+  let n ← stepBy c env m []
+  let done ← stepBy c env n []
+  let old : FrameSlot := ⟨[], 0, ([], 0)⟩
+  let fresh : FrameSlot := ⟨[], 0, ([], 1)⟩
+  let st ← n.strand? []
+  let top ← fresh.frame? n
+  return top.point == (0, 0) && !st.pending.isEmpty &&
+    old.born? [m] == some 0 && (old.born? [n, m]).isNone &&
+    fresh.born? [n, m] == some 1 && fresh.born? [done, n, m] == some 1 &&
+    (old.born? [done, n, m]).isNone
+
+#guard [false, true].all fun record => tailBirth record == some true
+
+-- Even if two cuts have equal machine contents, they must agree on
+-- the entire prior history to identify the same installation.
+example {P : Type} {slot : FrameSlot} {m n : Machine P}
+    {before later final : List (Machine P)}
+    (first : slot.InstalledAt m before final) (second : slot.InstalledAt n later final) :
+    m = n ∧ before = later :=
+  List.cons.inj (first.unique second)
 
 end Probe.Determinism

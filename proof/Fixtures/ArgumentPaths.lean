@@ -2,6 +2,7 @@ import Whitefoot.ArgumentStatements
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Walks
 import Fixtures.ComparedCalls
+import Fixtures.StepwisePaths
 
 /-!
 # An element of a window passed beside the window
@@ -233,174 +234,31 @@ theorem no_deref {ss : List RStep} (no : ss.any RStep.isBelow = false) :
     cases some_
   | _ => simp [placed, stepOf] at eq
 
+/-- The step resolution of this fixture is one of `StepwisePaths.Steps`. -/
+theorem placedSteps : StepwisePaths.Steps placed where
+  below s h := by cases s <;> first | rfl | (simp [placed, stepOf] at h)
+  index _ _ := rfl
+  page _ _ := rfl
+  range _ _ _ _ := rfl
+
 theorem subst_shapes (callee : Boundary FTy Clause) (args : List CallArg) (ss : List RStep) :
-    SameShapes (ss.map placed) ((ss.map (substStep callee args)).map placed) := by
-  unfold SameShapes
-  induction ss with
-  | nil => rfl
-  | cons s ss ih =>
-    simp only [List.map_cons, ih, List.cons.injEq, and_true]
-    cases s <;> rfl
-
-theorem kept_shapes (σ τ : Term → Term) (ss : List FootStep) :
-    SameShapes ((keepOrWiden (ss.map (FootStep.rename σ))).map placed)
-      ((keepOrWiden (ss.map (FootStep.rename τ))).map placed) := by
-  unfold SameShapes
-  induction ss with
-  | nil => rfl
-  | cons s ss ih =>
-    cases s with
-    | plain s => exact congrArg (List.cons (placed s).shape) ih
-    | position s f =>
-      have kept : ∀ vs, ({ f with values := vs } : PosFacts).kept = f.kept := fun _ => rfl
-      simp only [List.map_cons, FootStep.rename, keepOrWiden, kept]
-      cases f.kept with
-      | false => rfl
-      | true => cases s <;> exact congrArg (List.cons _) ih
-
-theorem joined {a : CodePath} {ss : List RStep} {l : Loc FTy} {ts : List (StepR FTy)}
-    (h : exact { a with steps := a.steps ++ ss } = some l) (same : SameShapes ts (ss.map placed)) :
-    ∃ l' us, exact a = some l' ∧ l = l'.extend us ∧ SameFrom l'.endsMany ts us := by
-  have no : (a.steps ++ ss).any RStep.isBelow = false := (exact_some h).1
-  rw [List.any_append, Bool.or_eq_false_iff] at no
-  refine ⟨_, ss.map placed, exact_of no.1, ?_, CallProof.from_shapes same _⟩
-  rw [(exact_some h).2]
-  simp [Loc.extend, RPlace.extend]
+    SameShapes (ss.map placed) ((ss.map (substStep callee args)).map placed) :=
+  StepwisePaths.subst_shapes placedSteps callee args ss
 
 theorem steps_of {root : SRoot} {ss : List RStep} {p : RPlace FTy} (h : exact ⟨root, ss⟩ = some (.path p)) :
     p.steps = ss.map placed :=
   congrArg RPlace.steps (Loc.path.inj (exact_some h).2)
 
-def noAliases (prog : Prog FTy Clause) : Bool :=
-  prog.all fun f => f.body.all fun b => b.aliases.isEmpty
-
-theorem trivialProjection {prog : Prog FTy Clause} (h : noAliases prog = true) (r : Realization FTy Pt) :
-    ProjectionAgrees prog r := by
-  intro fn f b i hf hb m fr site a ha x root n hn
-  have all := List.all_eq_true.mp h f (List.mem_of_find?_eq_some hf)
-  rw [hb] at all
-  have empty : b.aliases = [] := List.isEmpty_iff.mp (show b.aliases.isEmpty = true from all)
-  have same : b.rowSteps i a = a.path.steps := by
-    unfold BodyView.rowSteps
-    rw [empty]
-    induction a.path.steps with
-    | nil => rfl
-    | cons s ss ih => rw [List.map_cons, ih]; cases s <;> rfl
-  left
-  simp only [CodePath.upTo, BodyView.rowAccess, same]
-
-/-- Every node marked as a direct self transfer names its own function. -/
-def tailsSelf (prog : Prog FTy Clause) : Bool :=
-  prog.all fun f => f.body.all fun b => b.nodes.all fun
-    | .tail site facts => !facts.directSelf || site.callee == f.name
-    | _ => true
-
-theorem tail_self {prog : Prog FTy Clause} (h : tailsSelf prog = true) {gn : String} {g : Fn FTy Clause}
-    {b : BodyView FTy} {k : Nat} {site : CallSite} {facts : TailFacts} (hg : prog.fn? gn = some g)
-    (hb : g.body = some b) (hk : b.node k = .tail site facts) (direct : facts.directSelf = true) :
-    site.callee = gn := by
-  have all := List.all_eq_true.mp h g (List.mem_of_find?_eq_some hg)
-  rw [hb] at all
-  have all : ∀ x ∈ b.nodes, _ := List.all_eq_true.mp all
-  unfold BodyView.node at hk
-  rw [List.getD_eq_getElem?_getD] at hk
-  cases at_ : b.nodes[k]? with
-  | none =>
-    rw [at_] at hk
-    cases hk
-  | some x =>
-    rw [at_] at hk
-    cases (show x = .tail site facts from hk)
-    have own : (!facts.directSelf || site.callee == g.name) = true := all _ (List.mem_of_getElem? at_)
-    rw [direct] at own
-    have name : (g.name == gn) = true := List.find?_some (p := fun f : Fn FTy Clause => f.name == gn) hg
-    exact (eq_of_beq (show (site.callee == g.name) = true from own)).trans (eq_of_beq name)
-
-/-- Whether no path of a reference argument takes a part or a measure, or
-starts at a state. -/
-def plainArgs (prog : Prog FTy Clause) : Bool :=
-  prog.all fun f => f.body.all fun b => b.nodes.all fun n => n.callSite?.all fun site => site.args.all fun
-    | .ref paths => paths.all fun a => ((a.steps.map placed).all fun t => !t.isNamed) &&
-        match a.root with
-          | .state _ => false
-          | _ => true
-    | _ => true
-
-theorem plain_arg {prog : Prog FTy Clause} (h : plainArgs prog = true) {gn : String} {g : Fn FTy Clause}
-    {b : BodyView FTy} {k : Nat} {site : CallSite} {paths : List CodePath} {a : CodePath}
-    (hg : prog.fn? gn = some g) (hb : g.body = some b) (hk : (b.node k).callSite? = some site)
-    (arg : .ref paths ∈ site.args) (ha : a ∈ paths) :
-    PlainSteps (a.steps.map placed) ∧ ∀ s, a.root ≠ .state s := by
-  have all := List.all_eq_true.mp h g (List.mem_of_find?_eq_some hg)
-  rw [hb] at all
-  have all : ∀ x ∈ b.nodes, _ := List.all_eq_true.mp all
-  have node := all _ (CallProof.call_node_mem hk)
-  rw [hk] at node
-  have args := List.all_eq_true.mp (show site.args.all _ = true from node) _ arg
-  obtain ⟨steps, start⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp (show paths.all _ = true from args) a ha)
-  refine ⟨fun t mem => ?_, fun s root => ?_⟩
-  · have one := List.all_eq_true.mp steps t mem
-    simpa using one
-  · rw [root] at start
-    cases start
+theorem trivialProjection {prog : Prog FTy Clause} (h : StepwisePaths.noAliases prog = true)
+    (r : Realization FTy Pt) : ProjectionAgrees prog r :=
+  StepwisePaths.trivialProjection h r
 
 /-- Resolution step by step has the laws, in every program whose self-tail
 transfers name their own functions and which passes no part and no measure. -/
-theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain : plainArgs prog = true)
-    (names : noAliases prog = true) (at_ : Frame Pt → Nat) :
-    PathsResolveByStep prog (reading exact at_) where
-  cells _ _ _ _ := rfl
-  rooted fn i a l h := by
-    rw [(exact_some h).2]
-    rfl
-  resolved fn i a l h := by
-    rw [(exact_some h).2]
-    exact no_deref (exact_some h).1
-  appended fn i a ss l _ h := by
-    have no : (a.steps ++ ss).any RStep.isBelow = false := (exact_some h).1
-    rw [List.any_append, Bool.or_eq_false_iff] at no
-    refine ⟨_, ss.map placed, exact_of no.1, ?_, List.length_map _⟩
-    rw [(exact_some h).2]
-    simp [Loc.extend, RPlace.extend]
-  cut fn i a n l h := by
-    have no : (a.steps.take n ++ a.steps.drop n).any RStep.isBelow = false := by
-      rw [List.take_append_drop]
-      exact (exact_some h).1
-    rw [List.any_append, Bool.or_eq_false_iff] at no
-    refine ⟨_, exact_of (p := { a with steps := a.steps.take n }) no.1, ?_⟩
-    rw [(exact_some h).2]
-    exact ⟨rfl, (List.take_prefix n a.steps).map placed⟩
-  covers fn f b i w c _ _ _ _ no := ⟨_, exact_of no⟩
-  own fn f b i w c x l _ _ _ _ root h := by
-    refine ⟨c.steps.map placed, ?_, fun j _ => ⟨c.steps.map placed, ?_, rfl⟩⟩
-    · rw [(exact_some h).2, root]
-    · exact (exact_of (exact_some h).1).trans (by rw [root])
-  call gn g gb k site f b i ch w c q x ts l _ _ _ _ _ _ _ compared root _ h h' := by
-    cases compared with
-    | row e mem =>
-      cases root
-      refine joined h' ?_
-      rw [show ts = e.steps.map placed from steps_of h]
-      exact subst_shapes _ _ _
-    | read rd own _ _ _ =>
-      cases root
-      refine joined h' ?_
-      rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
-        ((rd.read.param, ⟨.refParam rd.read.param, []⟩) :: own)).map placed from steps_of h]
-      exact kept_shapes _ _ _
-  called gn g gb k site f b i paths a e l l' _ _ _ _ _ _ _ _ _ _ h h' := by
-    refine ⟨_, exact_of (p := { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) }) ?_⟩
-    rw [List.any_append, (exact_some h').1, Bool.false_or, List.any_map]
-    have no : e.steps.any RStep.isBelow = false := (exact_some h).1
-    rw [← no]
-    refine congrArg (e.steps.any ·) (funext fun s => ?_)
-    cases s <;> rfl
-  passed gn g gb k site paths a l hg hb _ hk arg ha h := by
-    rw [(exact_some h).2]
-    exact (plain_arg plain hg hb hk arg ha).1
-  opened gn g gb k site paths a s hg hb _ hk arg ha root := ((plain_arg plain hg hb hk arg ha).2 s root).elim
-  selfTail gn g gb k site facts hg hb hk direct := tail_self tails hg hb hk direct
-  projection := trivialProjection names _
+theorem resolves {prog : Prog FTy Clause} (tails : StepwisePaths.tailsSelf prog = true)
+    (plain : StepwisePaths.plainArgs placed prog = true) (names : StepwisePaths.noAliases prog = true)
+    (at_ : Frame Pt → Nat) : PathsResolveByStep prog (reading exact at_) :=
+  StepwisePaths.resolves placedSteps (tc := callCells) (fun _ _ => rfl) (fun _ _ _ => rfl) tails plain names
 
 theorem direct_resolves : PathsResolveByStep (program callsDirect) usual :=
   resolves (by decide +kernel) (by decide +kernel) (by decide +kernel) _

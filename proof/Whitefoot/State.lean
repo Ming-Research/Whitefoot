@@ -225,6 +225,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.projection ver src) => ver :: src.ref :: src.projection.toList
   | .val (.extent ref) => [ref]
   | .val (.measure x _) => [x]
+  | .val (.checkedMeasure x y _) => [x, y]
   | .val (.guarded ts src) => (ts.flatMap fun t => choiceReads t.choice) ++ src.toList
   | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)
   | .val (.handed call) => call.reads
@@ -335,7 +336,7 @@ def EntriesWord.held (w : EntriesWord) := Held.ref w.place w.keys
 def EntriesWord.ofView (σ : StateSetting) (ty : σ.Ty) (h : Held) (path : SPath) :
     Option EntriesWord := do
   guard (σ.entriesLength ty path)
-  let .range ⟨m, true⟩ es ks := h | none
+  let .range ⟨m, none⟩ es ks := h | none
   guard (es.length < 2 ^ 64)
   return ⟨m, es.length, ks⟩
 
@@ -345,11 +346,6 @@ def EntriesWord.inMap (w : EntriesWord) (v : Owned) : Bool :=
   match v.at? [Layout.lengths] with
   | some (.keyed (.nil (.map true))) => v.at? [Layout.lengths, w.count] == some w.value
   | _ => false
-
-/-- The number of parts of a value. -/
-def Owned.partCount : Owned → Nat
-  | .agg _ _ ps => ps.length
-  | _ => 0
 
 /-- Whether the path avoids descending through keyed storage. Ordinary integer
 subscripts in `walkPath` select sequence elements [TYPE-12]. A map entry has a
@@ -1017,10 +1013,10 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
   | .interval _ lo hi (some ref), .range b es _ =>
     match contentIn memo ref, idx lo, idx hi with
     | some (.range b' es' _), some l, some u =>
-      decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
+      decide (b = b'.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
         es = (es'.drop l.toNat).take (u.toNat - l.toNat))
     | some (.ref p _), some l, some u =>
-      decide (b.toPlace = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
+      decide (b = p.run.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
   | .interval _ lo hi none, .range _ es _ =>
     match idx lo, idx hi with
@@ -1527,6 +1523,17 @@ def operandValue (σ : StateSetting) (memo : List (String × Option Held)) (tyOf
     (x : String) : Option Owned :=
   (contentValue memo x).filter fun w => (tyOf x).any (σ.typed w)
 
+/-- Keep the actual value, including any parts the version does not
+describe. Two absent measures never count as agreement. -/
+def checkedObservation (σ : StateSetting) (ty : σ.Ty) (label : String)
+    (actual selected : Option Owned) (selectedTy : Option σ.Ty) : Option Held := do
+  let w ← actual
+  let u ← selected
+  let t ← selectedTy
+  let a ← σ.measure ty label w
+  let b ← σ.measure t label u
+  if a = b then some (.owned w) else none
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands, none where
@@ -1577,6 +1584,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val (.projection ver src) =>
     (src.contents (v.place src.root) (src.projection.bind (contentIn memo))
       (contentIn memo src.ref) (contentValue memo ver)).map Held.owned
+  | .val (.checkedMeasure x y m) =>
+    checkedObservation σ n.ty m (contentValue memo x) (contentValue memo y) (tyOf y)
   | .val (.measure x m) =>
     match contentValue memo x, tyOf x with
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)

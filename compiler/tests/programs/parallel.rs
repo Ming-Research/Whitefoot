@@ -1306,9 +1306,19 @@ fn range_fold_preserves_bytes_and_ordinary_runtime_reports() {
             assert_eq!(output.stdout, expected);
             if report == "2" {
                 let text = String::from_utf8_lossy(&output.stderr);
-                assert_eq!(text.lines().count(), 1, "{text}");
+                // On Linux a program that runs contexts also reports its
+                // threads' wait for a processor, on a line of its own.
+                let (waited, rest): (Vec<_>, Vec<_>) = text
+                    .lines()
+                    .partition(|line| line.starts_with("waited: us="));
+                assert_eq!(
+                    waited.len(),
+                    usize::from(cfg!(target_os = "linux")),
+                    "{text}"
+                );
+                assert_eq!(rest.len(), 1, "{text}");
                 assert!(
-                    text.starts_with(&format!("compute: threads={workers} ")),
+                    rest[0].starts_with(&format!("compute: threads={workers} ")),
                     "{text}"
                 );
                 let started = if workers == "1" { "0" } else { "3" };

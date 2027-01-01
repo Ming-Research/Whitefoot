@@ -393,8 +393,8 @@ open Classical in
 noncomputable def keyVal (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation) (M : List (String × Option Held))
     (val : Der.Atom → Int) : Key → Int
   | .read k p => E.versMem v M k (p.map (Der.Step.val val))
-  | .term t => (evalInt σ.toRelSetting f t).getD 0
-  | .made t => if (evalInt σ.toRelSetting f t).isSome then 1 else 0
+  | .term s => (evalInt σ.toRelSetting f (s.fill val)).getD 0
+  | .made s => if (evalInt σ.toRelSetting f (s.fill val)).isSome then 1 else 0
   | .join j => E.joinVal v j
   | .select x => E.selectVal v M x
   | .ex x => if (contentValue M x).isSome then 1 else 0
@@ -423,6 +423,29 @@ theorem valList_prefix (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuati
     rw [valList_prefix E f v M ks _ a (by simp; omega)]
     simp [List.getD_eq_getElem?_getD, List.getElem?_append_left h]
 
+mutual
+theorem Spelled.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < i, val a = val' a) :
+    ∀ s : Spelled, s.atomsBelow i = true → s.fill val = s.fill val'
+  | .term _, _ => rfl
+  | .int b s e, hs => by
+    simp only [Spelled.atomsBelow] at hs
+    simp only [Spelled.fill]
+    rw [Der.Elaborate.eval_congr fun a ha => h a (of_decide_eq_true (List.all_eq_true.1 hs a ha))]
+  | .row q tys args, hs => by
+    simp only [Spelled.atomsBelow] at hs
+    simp only [Spelled.fill, SpelledArgs.fill_congr h args hs]
+  | .add a b, hs | .sub a b, hs | .mul a b, hs => by
+    simp only [Spelled.atomsBelow, Bool.and_eq_true] at hs
+    simp only [Spelled.fill, Spelled.fill_congr h a hs.1, Spelled.fill_congr h b hs.2]
+
+theorem SpelledArgs.fill_congr {val val' : Der.Atom → Int} {i : Nat} (h : ∀ a < i, val a = val' a) :
+    ∀ s : SpelledArgs, s.atomsBelow i = true → s.fill val = s.fill val'
+  | .nil, _ => rfl
+  | .cons s r, hs => by
+    simp only [SpelledArgs.atomsBelow, Bool.and_eq_true] at hs
+    simp only [SpelledArgs.fill, Spelled.fill_congr h s hs.1, SpelledArgs.fill_congr h r hs.2]
+end
+
 theorem keyVal_congr {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation} {M : List (String × Option Held)}
     {val val' : Der.Atom → Int} {k : Key} {i : Nat}
     (hk : k.below i = true) (h : ∀ a < i, val a = val' a) : keyVal E f v M val k = keyVal E f v M val' k := by
@@ -430,6 +453,12 @@ theorem keyVal_congr {E : Env σ} {f : RelFrame σ.toRelSetting} {v : SValuation
   | read n p =>
     simp only [keyVal]
     rw [Der.Elaborate.path_congr fun a ha => h a (by simpa using List.all_eq_true.1 hk a ha)]
+  | term s =>
+    simp only [keyVal]
+    rw [Spelled.fill_congr h s hk]
+  | made s =>
+    simp only [keyVal]
+    rw [Spelled.fill_congr h s hk]
   | holds l =>
     simp only [keyVal]
     rw [propext (Der.Elaborate.holds_congr (J := ⟨val', E.domHolds, E.versMem v M⟩)
@@ -468,11 +497,65 @@ theorem valList_key (E : Env σ) (f : RelFrame σ.toRelSetting) (v : SValuation)
       rw [hl, show acc.length + 1 + i = acc.length + (i + 1) by omega] at ih
       simpa only [valList] using ih
 
+mutual
+theorem Spelled.same_eq : ∀ s t : Spelled, s.same t = true → s = t
+  | .term a, t, h => by
+    cases t with
+    | term b =>
+      simp only [Spelled.same] at h
+      rw [rel_term_beq_eq _ _ h]
+    | _ => simp [Spelled.same] at h
+  | .int b s e, t, h => by
+    cases t with
+    | int b' s' e' =>
+      simp only [Spelled.same, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+      rfl
+    | _ => simp [Spelled.same] at h
+  | .row q tys args, t, h => by
+    cases t with
+    | row q' tys' args' =>
+      simp only [Spelled.same, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      rw [SpelledArgs.same_eq args args' h]
+    | _ => simp [Spelled.same] at h
+  | .add a b, t, h => by
+    cases t with
+    | add a' b' =>
+      simp only [Spelled.same, Bool.and_eq_true] at h
+      rw [Spelled.same_eq a a' h.1, Spelled.same_eq b b' h.2]
+    | _ => simp [Spelled.same] at h
+  | .sub a b, t, h => by
+    cases t with
+    | sub a' b' =>
+      simp only [Spelled.same, Bool.and_eq_true] at h
+      rw [Spelled.same_eq a a' h.1, Spelled.same_eq b b' h.2]
+    | _ => simp [Spelled.same] at h
+  | .mul a b, t, h => by
+    cases t with
+    | mul a' b' =>
+      simp only [Spelled.same, Bool.and_eq_true] at h
+      rw [Spelled.same_eq a a' h.1, Spelled.same_eq b b' h.2]
+    | _ => simp [Spelled.same] at h
+
+theorem SpelledArgs.same_eq : ∀ s t : SpelledArgs, s.same t = true → s = t
+  | .nil, t, h => by
+    cases t with
+    | nil => rfl
+    | cons _ _ => simp [SpelledArgs.same] at h
+  | .cons s r, t, h => by
+    cases t with
+    | nil => simp [SpelledArgs.same] at h
+    | cons s' r' =>
+      simp only [SpelledArgs.same, Bool.and_eq_true] at h
+      rw [Spelled.same_eq s s' h.1, SpelledArgs.same_eq r r' h.2]
+end
+
 theorem Key.same_eq {a b : Key} (h : a.same b = true) : a = b := by
   cases a <;> cases b <;> simp only [Key.same, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   · obtain ⟨rfl, rfl⟩ := h; rfl
-  · rw [rel_term_beq_eq _ _ h]
-  · rw [rel_term_beq_eq _ _ h]
+  · rw [Spelled.same_eq _ _ h]
+  · rw [Spelled.same_eq _ _ h]
   all_goals rw [h]
 
 theorem key_ok {E : Env σ} {k : Key} {a : Der.Atom} (h : E.key k = .ok a) : E.keys[a]? = some k := by

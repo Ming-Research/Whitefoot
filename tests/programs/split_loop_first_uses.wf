@@ -19,7 +19,7 @@ struct Board {
   cells: Array<u64, 64>;
 }
 
-fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) repeatable {
   match slot^ {
     Some(value: seen) => {
       return seen^;
@@ -133,7 +133,7 @@ fn guarded_gate(gated: &Shared<Gated>) -> sum: u64 reads(gated) waits {
   return sum;
 }
 
-fn below_the_mark(slot: &Option<u64>) -> result: Bool reads(slot) {
+fn below_the_mark(slot: &Option<u64>) -> result: Bool reads(slot) repeatable {
   let value = worth(slot: slot);
   return value != 5000_u64;
 }

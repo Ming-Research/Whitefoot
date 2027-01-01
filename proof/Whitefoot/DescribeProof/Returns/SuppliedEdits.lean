@@ -99,19 +99,13 @@ theorem running_edits {w : Witness R} {permits : HostPermits} {received : start.
   have top : input.first ∈ input.strand.frames := by rw [frames]; exact List.mem_cons_self
   have mem : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
   have same := act.trans input.same.symm
-  rcases EntryRows.supplied_or_endpoint h free ex since born top input.run.first found mem same with
-    outside | ⟨fn, last⟩
-  · obtain ⟨_, marked, _, kept⟩ := EntryRows.library_frame h free ex
-      (List.mem_of_find?_eq_some found) mem outside
-    obtain ⟨_, points⟩ := kept _ _ since
-    have entry := points _ (List.mem_of_find?_eq_some born) _ top same.symm ⟨_, input.run.entry⟩
-    rw [Option.some.inj (entry.symm.trans input.run.first)] at marked
-    exact input.row_edits so since before (EntryRows.supplied_from_entry input.run ex since running same marked) row
-  · have finish : Code.rowAt (R.code src) f.point f.act = .finish (.ret []) :=
-      ((points_laid h free).members.1 _ fn last).2.2.2 f.act
-    rw [finish] at row
-    cases row
-    exact fun _ _ => .refl
+  have outside := EntryRows.supplied_outside h free ex since born top input.run.first found mem same
+  obtain ⟨_, marked, _, kept⟩ := EntryRows.library_frame h free ex
+    (List.mem_of_find?_eq_some found) mem outside
+  obtain ⟨_, points⟩ := kept _ _ since
+  have entry := points _ (List.mem_of_find?_eq_some born) _ top same.symm ⟨_, input.run.entry⟩
+  rw [Option.some.inj (entry.symm.trans input.run.first)] at marked
+  exact input.row_edits so since before (EntryRows.supplied_from_entry input.run ex since running same marked) row
 
 /-- Stop before the machine installs the results in the caller. -/
 theorem through_return {w : Witness R} {permits : HostPermits} {received : start.Formed}

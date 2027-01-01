@@ -30,7 +30,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- Each arrival past the first item of a returned list has its predecessor
 in that list. -/
-theorem arrivals_of_items (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+theorem arrivals_of_items (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (parts : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
       OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier)

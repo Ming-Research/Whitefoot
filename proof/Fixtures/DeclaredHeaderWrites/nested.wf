@@ -1,0 +1,17 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn f(w: &Pair) -> result: unit writes(w.left) {
+  for (i in 0_u64..2_u64) {
+    for (j in 0_u64..2_u64) {
+      set w^.left = j;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

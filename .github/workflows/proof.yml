@@ -240,7 +240,7 @@ jobs:
         if: ${{ steps.scope.outputs.run == 'true' }}
         run: |
           echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
 
       # How long each module took in main's last passing build, a few tens of
@@ -335,7 +335,7 @@ jobs:
       # The scripts of the exchange are this workflow's, as those that divide.
       - name: Take the scripts of the exchange
         run: |
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           mkdir "$RUNNER_TEMP/share"
           git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/share/proof-sources.pl"
@@ -460,7 +460,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/verdict.py"
           job="Lean part ($PART)"
           python3 -B "$RUNNER_TEMP/verdict.py" lean-part --job "$job" --proof proof \
@@ -524,7 +524,7 @@ jobs:
         id: scripts
         run: |
           echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
           git show "$GITHUB_SHA:.github/proof-join.sh" > "$RUNNER_TEMP/proof-join.sh"
 

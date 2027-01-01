@@ -3,7 +3,7 @@ struct Pair {
   high: u8;
 }
 
-fn ready(state: &Pair) -> result: Bool reads(state) {
+fn ready(state: &Pair) -> result: Bool reads(state) repeatable {
   if state^.low == 0_u8 {
     return False();
   }

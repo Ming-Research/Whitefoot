@@ -1403,21 +1403,21 @@ theorem execRow_frame {r : StrandReach} : ∀ (row : Row P) (t : Store) (acc : L
     obtain ⟨rfl, rfl, rfl⟩ := ok
     exact ⟨b, rfl, fun _ => .refl⟩
 
-theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
+theorem Rel.row {stamp : WindowStamp} (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} (ok : execRow r code a.store [] = .ok t evs ctl) :
-    Rel s a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+    Rel s a ((({ a with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
       (RowEvent.accesses evs)) := by
   obtain ⟨bound, acts, changed⟩ := execRow_frame code a.store [] t evs ctl ok h.now.bound
-  have base := h.stores t y (evs.map RowEvent.toEvKind) acts bound fun root =>
-    (changed root).mono fun _ _ ⟨x, _, hx, hw, place⟩ => ⟨x, List.mem_map.mpr ⟨_, hx, rfl⟩, hw, place⟩
+  have base := h.stores t y (stamp.kinds evs) acts bound fun root =>
+    (changed root).mono fun _ _ ⟨x, _, hx, hw, place⟩ => ⟨stamp.access x, List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩), hw, place⟩
   refine Rel.claims _ base ?_
   intro x hx w hw
   have hr : ({ a with store := t } : Machine P).record = true := h.now.record
-  have ev : stepEvents a (({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) =
-      emitted { a with store := t } y (evs.map RowEvent.toEvKind) := by
+  have ev : stepEvents a (({ a with store := t } : Machine P).emit y (stamp.kinds evs)) =
+      emitted { a with store := t } y (stamp.kinds evs) := by
     have := stepEvents_extend (a := a) (m := a) (List.prefix_refl _)
-      (n := ({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
-      (new := emitted { a with store := t } y (evs.map RowEvent.toEvKind))
+      (n := ({ a with store := t } : Machine P).emit y (stamp.kinds evs))
+      (new := emitted { a with store := t } y (stamp.kinds evs))
       (by rw [emit_eq _ y _ hr]; exact trace_toList_append _ _)
     rw [this]
     simp [stepEvents]
@@ -1430,7 +1430,7 @@ theorem Rel.row (h : Rel s a a) {r : StrandReach} {code : Row P} {t : Store} {ev
       exact ⟨v, hk ▸ he⟩
     | refBind _ _ _ => cases hk
   obtain ⟨e, he, hk⟩ := emitted_kind (m := ({ a with store := t } : Machine P)) (y := y)
-    (List.mem_map.mpr ⟨_, hv, rfl⟩ : EvKind.access x ∈ evs.map RowEvent.toEvKind)
+    (List.mem_append_left _ (List.mem_map.mpr ⟨_, hv, rfl⟩) : EvKind.access (stamp.access x) ∈ stamp.kinds evs)
   exact ⟨e, he, objects_access_word hk hw⟩
 
 /-! ## The walk -/

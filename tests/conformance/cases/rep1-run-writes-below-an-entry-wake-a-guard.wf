@@ -1,0 +1,104 @@
+const names: Array<u8, 1> =[97_u8];
+
+fn holds(slot: &Option<u64>, value: u64) -> result: Bool reads(slot) repeatable {
+  match slot^ {
+    Some(value: found) => {
+      return found^ == value;
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn table_holds(table: &ConcurrentHashMap<u64>, key: &[u8], value: u64) -> result: Bool reads(table), reads(key) repeatable {
+  return holds(slot: &table^[key], value: value);
+}
+
+fn bump(slot: &Option<u64>) -> result: unit reads(slot), writes(slot.Some.value) repeatable {
+  match slot^ {
+    Some(value: count) => {
+      set count^ = count^ +wrap 1_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn by_a_call(table: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(table) repeatable {
+  bump(slot: &table^[key]);
+  return unit;
+}
+
+fn by_a_name(table: &ConcurrentHashMap<u64>, key: &[u8]) -> result: unit reads(key), writes(table) repeatable {
+  let slot = &table^[key];
+  match slot^ {
+    Some(value: count) => {
+      set count^ = count^ +wrap 1_u64;
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn by_a_key_set(table: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: unit reads(keys), writes(table) repeatable {
+  let slots = &table^[keys^];
+  for (i in 0_u64..slots^.len) {
+    match &slots^[i] {
+      Some(value: count) => {
+        set count^ = count^ +wrap 1_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn turns(state: Shared<ConcurrentHashMap<u64>>, first: u64) -> result: unit pure waits {
+  let key = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: key);
+  let turn = first;
+  for (round in 0_u64..20_u64) {
+    atomic table = &state when table_holds(table: table, key: key, value: turn) {
+      by_a_call(table: table, key: key);
+    }
+    set turn = turn +wrap 2_u64;
+    atomic table = &state when table_holds(table: table, key: key, value: turn) {
+      by_a_name(table: table, key: key);
+    }
+    set turn = turn +wrap 2_u64;
+    atomic table = &state when table_holds(table: table, key: key, value: turn) {
+      by_a_key_set(table: table, keys: &keys);
+    }
+    set turn = turn +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn both(state: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(state) waits {
+  let even = shared_share::<ConcurrentHashMap<u64>>(shared: state);
+  let odd = shared_share::<ConcurrentHashMap<u64>>(shared: state);
+  spawn turns(state: move even, first: 0_u64);
+  spawn turns(state: move odd, first: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let key = &names[0_u64..1_u64];
+  let made = map_new::<u64>(capacity: 1_u64);
+  set made[key] = Some<u64>(value: 0_u64);
+  let state = shared_new::<ConcurrentHashMap<u64>>(value: move made);
+  both(state: &state);
+  let done = False();
+  atomic table = &state {
+    set done = table_holds(table: table, key: key, value: 120_u64);
+  }
+  if done {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

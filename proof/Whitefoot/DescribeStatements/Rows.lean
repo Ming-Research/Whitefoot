@@ -186,6 +186,6 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
 reads and give an atomic statement's state a place of its own. The state at
 each point covers the arrivals there, so what acceptance derived in it holds. -/
 def RowTakesActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
 
 end Kernel

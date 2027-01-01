@@ -1,0 +1,7 @@
+fn pass(cell: Box<u64>) -> result: Box<u64> pure repeatable {
+  return move cell;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

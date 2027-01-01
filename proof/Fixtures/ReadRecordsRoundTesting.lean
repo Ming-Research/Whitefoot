@@ -96,7 +96,7 @@ def signature (s : FnSigW) : String :=
   (match s.results with
     | [r] => param r
     | rs => "(" ++ joined (rs.map param) ++ ")") ++
-  effects s.row ++ (if s.waits then "waits" else "") ++
+  effects s.row ++ (if s.waits then "waits" else "") ++ (if s.repeatable then "repeatable" else "") ++
   if s.clauses.isEmpty then "" else "contract{" ++ String.join (s.clauses.map clause) ++ "}"
 
 /-- A group introduction's arguments in their written order: those apart at
@@ -247,7 +247,7 @@ def decl (d : DeclView) : String :=
   match d.kind with
   | .func => "fn" ++ d.name ++ generics d.header.generics ++
       signature { params := d.header.params, results := d.header.results, row := d.header.row, waits := d.header.waits,
-                  clauses := d.header.clauses } ++
+                  repeatable := d.header.repeatable, clauses := d.header.clauses } ++
       if d.body then "{" ++ block d.stmts [] ++ "}" else if d.doc then "doc" else ";"
   | .struct => "struct" ++ d.name ++ generics d.header.generics ++ "{" ++ String.join (d.fields.map field) ++ "}"
   | .enum => "enum" ++ d.name ++ generics d.header.generics ++ "{" ++ String.join (d.variants.map fun v =>

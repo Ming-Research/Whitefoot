@@ -51,33 +51,6 @@ theorem reads_chosen {st : State σ} {ref : String} {path : SPath} {m : Option S
       exact List.mem_cons_self
     exact ⟨r, (List.mem_filter.1 inside).1, here, by rw [List.map_eq_nil_iff.1 there]⟩
 
-/-- The value that reads through one selection give holds what the one selected read
-does. -/
-theorem refReadValue_content {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
-    {n : SNode σ} {reads : List RefRead} {selection : RefSelection}
-    (kind : n.kind = .val (State.refReadValue selection reads)) {r : RefRead}
-    (chosen : reads.filter (RefRead.selected (selection.origin v.took) v memo) = [r]) :
-    nodeContent σ v memo tyOf n = r.content σ v memo tyOf := by
-  have many : n.kind = .val (.refRead reads selection) → nodeContent σ v memo tyOf n = r.content σ v memo tyOf :=
-    fun kind => refRead_content kind (by rw [chosen, List.map_cons, List.map_nil])
-  unfold State.refReadValue at kind
-  split at kind
-  · next one =>
-    split at kind
-    · next plain =>
-      simp only [Bool.and_eq_true] at plain
-      have same : one = r := by
-        rw [List.filter_cons] at chosen
-        split at chosen
-        · exact (List.cons.inj chosen).1
-        · cases chosen
-      subst same
-      have source : one.source = none := Option.isNone_iff_eq_none.1 plain.2
-      unfold nodeContent RefRead.content
-      rw [kind, source]
-    · exact many kind
-  · exact many kind
-
 /-- What the value reads through one selection give reads, the state has. -/
 theorem refReadValue_reads {st : State σ} {ty : σ.Ty} {reads : List RefRead} {selection : RefSelection}
     (ok : ∀ r ∈ reads, RefReadOk st ty r) {n : SNode σ} (kind : n.kind = .val (State.refReadValue selection reads)) :

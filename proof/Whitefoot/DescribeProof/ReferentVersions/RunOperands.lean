@@ -37,17 +37,17 @@ theorem OperandsAt.measured {σ : StateSetting} {st : State σ} {a : ArrivalAt �
     exact choice
   exact (was v hv took place before).quiet wf more.wf more.quiet (fun _ _ => rfl) rfl rfl
 
-theorem transfer_operands (h : StaticPremises w permits src env start received)
+theorem prefix_operands {tail : List (Act (R.setting src))} (h : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
-    (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (mem : (p, some S, acts ++ tail) ∈ (R.symbolic src).transfers (R.derives src))
     (taken : ActsTaken (R.setting src) S acts a b prior out) (was : OperandsAt S a prior)
     (v : SValuation) (hv : out v) (took : v.took = b.took) (place : v.place = b.place)
     (choice : v.choosesIn (S.applyAll acts)) :
-    ReadyOperands (S.applyAll acts) v [] ∧
+    (∃ names, ReadyOperands (S.applyAll acts) v names ∧ (S.applyAll acts).temporariesKept names tail = true) ∧
     ∀ pre one post x, acts = pre ++ one :: post → one.makesReference? = some x →
       OperandName (S.applyAll acts) v (((S.applyAll pre).perform one).canon x) := by
-  obtain ⟨formed, begins⟩ := transfers_start R src h.accepts h.reads p S acts mem
-  obtain ⟨made, kept, init⟩ : ∃ made, S.temporariesKept made acts = true ∧
+  obtain ⟨formed, begins⟩ := transfers_start R src h.accepts h.reads p S (acts ++ tail) mem
+  obtain ⟨made, kept, init⟩ : ∃ made, S.temporariesKept made (acts ++ tail) = true ∧
       ∀ u, ReadyOperands S u [] → ReadyOperands S u made := by
     rcases begins with ⟨_, ok⟩ | ⟨T, before, info, state, ok, call, rfl, kept⟩
     · exact ⟨[], ok, fun _ ready => ready⟩
@@ -59,17 +59,33 @@ theorem transfer_operands (h : StaticPremises w permits src env start received)
     refine ⟨has, fun _ _ _ _ known => ?_⟩
     rw [unknown] at known
     cases known
-  have first := known_along_static (pre := []) (post := acts) h hg mem name
+  have first := known_along_static (pre := []) (post := acts ++ tail) h hg mem name
   have along : ∀ pre post, acts = pre ++ post → (S.applyAll pre).known = S.known := by
     intro pre post eq
     subst acts
-    exact (known_along_static (pre := pre) (post := post) h hg mem name).2.trans first.2.symm
-  obtain ⟨u, hu, before, _, advance⟩ := edge_operands h.laws taken first.1 formed kept along hv took place
+    rw [List.append_assoc] at mem
+    exact (known_along_static (pre := pre) (post := post ++ tail) h hg mem name).2.trans first.2.symm
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨prefixKept, suffixKept⟩ := kept_prefix kept
+  obtain ⟨u, hu, before, _, advance⟩ := edge_operands h.laws taken first.1 formed.1 prefixKept along hv took place
   have ready : ReadyOperands S u [] := by
     rcases before with cover | ⟨rfl, rfl, rfl⟩
     · exact was u hu cover.1 cover.2.1 cover.2.2.1
     · exact was _ hu took place choice
   obtain ⟨last, names⟩ := advance (init u ready)
+  exact ⟨⟨_, last, suffixKept⟩, names⟩
+
+theorem transfer_operands (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (taken : ActsTaken (R.setting src) S acts a b prior out) (was : OperandsAt S a prior)
+    (v : SValuation) (hv : out v) (took : v.took = b.took) (place : v.place = b.place)
+    (choice : v.choosesIn (S.applyAll acts)) :
+    ReadyOperands (S.applyAll acts) v [] ∧
+    ∀ pre one post x, acts = pre ++ one :: post → one.makesReference? = some x →
+      OperandName (S.applyAll acts) v (((S.applyAll pre).perform one).canon x) := by
+  obtain ⟨⟨_, last, _⟩, names⟩ := prefix_operands (tail := []) h hg name
+    (by rw [List.append_nil]; exact mem) taken was v hv took place choice
   exact ⟨last.restart, names⟩
 
 theorem incoming_operands (h : StaticPremises w permits src env start received)
@@ -151,7 +167,7 @@ theorem run_operands (h : StaticPremises w permits src env start received)
       intro w from_ _ _ choice
       obtain ⟨u, hu, prev, rfl⟩ := from_
       exact (acted u hu prev.1 prev.2.1 prev.2.2.1).atJoin laws joined wfs place choice
-  | headerEnter q p acts info st a b prior out into at_ _ taken _ _ _ _ _ _ _ ih =>
+  | headerEnter q p acts info st a b prior out into at_ _ taken _ _ _ _ _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
     obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state
@@ -169,7 +185,7 @@ theorem run_operands (h : StaticPremises w permits src env start received)
     obtain ⟨u, hu, prev, keeps, summary, _⟩ := from_
     exact (acted u hu prev.1 prev.2.1 prev.2.2.1).atHeader laws (R.derives src)
       (ClauseReads.Arrived.self grown info) formedH own stay (.inl rfl) prev keeps summary.1 took place
-  | headerNext q p e acts eacts info st est prev a b last prior out into next entering at_ _ _ taken _ _ _ _ _ _ _ _ _ ih =>
+  | headerNext q p e acts eacts info st est prev a b last prior out into next entering at_ _ _ taken _ _ _ _ _ _ _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
     obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state
@@ -192,7 +208,7 @@ theorem run_operands (h : StaticPremises w permits src env start received)
     obtain ⟨u, hu, cov, keeps, summary, _⟩ := from_
     exact (acted u hu cov.1 cov.2.1 cov.2.2.1).atHeader laws (R.derives src)
       arrived formedH own stay (.inr retained) cov keeps summary.1 took place
-  | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ ih =>
+  | invariant q p acts inv site st a b prior out into at_ _ taken _ _ _ _ ih =>
     intro fn T state
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made formed.1 state)
     obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts formed state

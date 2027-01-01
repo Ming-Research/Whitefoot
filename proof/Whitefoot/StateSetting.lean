@@ -580,6 +580,10 @@ inductive SVal where
   | extent (ref : String)
   /-- A measure of a value [MSR-1]. -/
   | measure (of : String) (m : String)
+  /-- A private base for one contract measure. The first input holds the
+  actual observation. The second reads the selected version at the same
+  moment. Only the named measure is compared [STATE-6]. -/
+  | checkedMeasure (actual selected label : String)
   /-- A reference's value: a finite set of paths, each with its condition
   [REF-1]. -/
   | ref (targets : List RefTarget)
@@ -683,9 +687,23 @@ def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
     [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
       .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
 
+/-- The number of parts of a value. -/
+def Owned.partCount : Owned → Nat
+  | .agg _ _ ps => ps.length
+  | _ => 0
+
+/-- A position in this type's version selects the part at that offset.
+Only the element sequence is present, even in a partial version. -/
+def RelSetting.ListedLayout (σ : RelSetting) (ty : σ.Ty) : Prop :=
+  (σ.element ty).isSome = true → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+    (σ.slot ty V z).map (σ.slotPath ty) = some [z.toNat]
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
+  /-- Optional evidence for reading a captured sequence by an ordinary slot.
+  A setting without it keeps the independent observation. -/
+  listedLayout : (ty : Ty) → Option (PLift (toRelSetting.ListedLayout ty)) := fun _ => none
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/

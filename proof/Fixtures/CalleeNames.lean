@@ -259,7 +259,7 @@ theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permit
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     (running : RunningFrame (R.started src start received) env m s st f) {fn : String}
     (marked : (R.layout src).supplied f.point = some fn) : False := by
-  obtain ⟨_, _, _, _, steps, _⟩ := h.ownership.realizes free
+  obtain ⟨_, _, _, _, steps, _⟩ := h.ownership.realizes free h.unlaunched
   obtain ⟨rest, frames⟩ := running.2.2.2.2.2
   have untaken : NoneTaken m := h.memberFree.noneTaken running.1
   rcases (steps m untaken s st f rest running frames).2 with ⟨_, _, node, _⟩ | ⟨_, _, _, ends⟩

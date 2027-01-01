@@ -393,6 +393,41 @@ theorem Base.pathTr_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       cases pure_ok hs
       simp only [concrete, Label.ofStep, Option.bind_some, label_ok hn, ih, List.map_cons, Der.Step.val]
 
+theorem Base.originPath_val (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) {g : String → Tr σ (Nat × List Der.Step)}
+    (hg : ∀ x o, g x = .ok o → ∀ q,
+      E.mem v (evalAll σ v E.st) x q = J.mem o.1 (o.2.map (Der.Step.val J.val) ++ q)) :
+    ∀ {p : SPath} {p' : List Der.Step}, originPath E g p = .ok p' →
+      concrete E.labels (fun y => E.mem v (evalAll σ v E.st) y []) p = some (p'.map (Der.Step.val J.val))
+  | [], p', h => by
+    have h' : (pure [] : Tr σ (List Der.Step)) = .ok p' := h
+    cases pure_ok h'
+    rfl
+  | s :: rest, p', h => by
+    unfold originPath at h
+    rw [List.mapM_cons] at h
+    obtain ⟨s', hs, h⟩ := bind_ok h
+    obtain ⟨ps, hps, h⟩ := bind_ok h
+    cases pure_ok h
+    have ih := B.originPath_val hJ hg (p := rest) (p' := ps) hps
+    cases s with
+    | index x =>
+      obtain ⟨o, ho, hs⟩ := bind_ok hs
+      obtain ⟨a, ha, hs⟩ := bind_ok hs
+      cases pure_ok hs
+      have h2 : J.val a = E.mem v (evalAll σ v E.st) x [] := by
+        rw [B.key_val hJ ha, hg x o ho [], List.append_nil, hJ.mem]
+        rfl
+      simp only [concrete, ih, Option.map_some, List.map_cons, Der.Step.val, Der.Affine.eval_var, h2]
+    | field f' =>
+      obtain ⟨n, hn, hs⟩ := bind_ok hs
+      cases pure_ok hs
+      simp only [concrete, Label.ofStep, Option.bind_some, label_ok hn, ih, List.map_cons, Der.Step.val]
+    | payload u f' =>
+      obtain ⟨n, hn, hs⟩ := bind_ok hs
+      cases pure_ok hs
+      simp only [concrete, Label.ofStep, Option.bind_some, label_ok hn, ih, List.map_cons, Der.Step.val]
+
 /-- The version a node's parts are read at has the node's integers below the
 path there. -/
 theorem Base.origin_mem (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
@@ -416,7 +451,7 @@ theorem Base.origin_mem (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
       cases pure_ok h
       obtain ⟨m, hm, hcm⟩ := rel_bind_some hc
       obtain ⟨hmem, rfl⟩ := node?_mem hm
-      rw [B.copy hmem hcm (B.pathTr_val hJ hp) q, ih c.1 o' ho]
+      rw [B.copy hmem hcm (B.originPath_val hJ ih hp) q, ih c.1 o' ho]
       simp only [List.map_append, List.append_assoc]
     · obtain ⟨k, hk, rfl⟩ := map_ok h
       rw [ver_mem hJ hk]
@@ -657,6 +692,43 @@ theorem Under.unbound_int {f g : RelFrame σ.toRelSetting} {M : List (String × 
   unfold evalInt
   rw [h2, h5]
 
+/-- The one name of a read is its own or that of a node of the same read. -/
+theorem alike_cases (x : String) : E.alike x = x ∨ ∃ sv ty ty',
+    (⟨x, .val sv, ty⟩ : SNode σ) ∈ E.st.nodes ∧ (⟨E.alike x, .val sv, ty'⟩ : SNode σ) ∈ E.st.nodes ∧
+      σ.sameTy ty' ty = true ∧ readsPlace sv = true := by
+  unfold Env.alike
+  split
+  · next nm sv ty hnode =>
+    obtain ⟨mem, eq⟩ := node?_mem hnode
+    change nm = x at eq
+    subst eq
+    split
+    · next reads =>
+      split
+      · next n found =>
+        have h := List.find?_some found
+        rw [Bool.and_eq_true, decide_eq_true_eq] at h
+        have mem' := List.mem_of_find?_eq_some found
+        obtain ⟨name, kind, ty'⟩ := n
+        obtain ⟨hk, like⟩ := h
+        cases hk
+        exact .inr ⟨sv, ty, ty', mem, mem', like, reads⟩
+      · exact .inl rfl
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- Nodes of one read and one type are bound to one content. -/
+theorem Base.read_alike (B : Base E v entry now hist) {x y : String} {sv : SVal} {ty : σ.Ty}
+    (hx : (⟨x, .val sv, ty⟩ : SNode σ) ∈ E.st.nodes) (hy : (⟨y, .val sv, ty⟩ : SNode σ) ∈ E.st.nodes)
+    (reads : readsPlace sv = true) :
+    frameHeld σ (evalAll σ v E.st) ⟨y, .val sv, ty⟩ = frameHeld σ (evalAll σ v E.st) ⟨x, .val sv, ty⟩ := by
+  have same : contentIn (evalAll σ v E.st) y = contentIn (evalAll σ v E.st) x := by
+    refine (Growing.node_content B.wf v hy).trans (Eq.trans ?_ (Growing.node_content B.wf v hx).symm)
+    cases sv <;> first | rfl | cases reads
+  unfold frameHeld
+  dsimp only
+  rw [same]
+
 /-- The interpretation reads terms and relations at their values. -/
 theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp}
     (U : Under E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) C g J) :
@@ -674,6 +746,82 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       · cases h
     · rw [B.key_val U.toBelow h, U.mem]
       rfl
+  selected := by
+    intro x m c ty e w ne hr hw
+    obtain ⟨actual, t, mem, hd, _⟩ := (Growing.scalarBase_cases E.st x m).resolve_left ne
+    have hframe := B.frame_node mem rfl
+    have hconst := B.no_const mem
+    dsimp only at hframe hconst
+    rw [readAt, lookup_bound U.frame, hframe] at hr
+    cases hb : List.lookup x g.bound
+    case some => rw [hb] at hr; cases hr
+    rw [hb] at hr
+    dsimp only [frameHeld] at hr
+    cases hc : contentIn (evalAll σ v E.st) x with
+    | none => simp [hc, hd, constRead, hconst] at hr
+    | some held =>
+      simp only [hc, Option.map_some] at hr
+      cases hr
+      obtain ⟨a, u, t', b, rfl, _, hv, ht, ha, hu⟩ :=
+        Growing.checkedMeasure_agrees B.wf (v := v) mem hc
+      cases hw
+      refine ⟨fun a he => ?_, b, ha, fun o ho => ⟨u, t', fun q => ?_, hu⟩⟩
+      · rw [B.ex_val U.toBelow he, Growing.contentValue_of hc]
+        rfl
+      rw [← B.origin_mem U.toBelow _ _ o ho q]
+      exact B.mem_named hv ht q
+  alike := by
+    intro x _ _
+    rcases alike_cases (E := E) x with eq | ⟨sv, ty, ty', mem, mem', like, reads⟩
+    · exact .inl eq
+    have eq : ty' = ty := B.laws.same_ty _ _ like
+    subst eq
+    have lx := (lookup_bound U.frame x).trans (B.frame_node mem rfl)
+    have ly := (lookup_bound U.frame (E.alike x)).trans (B.frame_node mem' rfl)
+    dsimp only at lx ly
+    rw [B.read_alike mem mem' reads] at ly
+    refine .inr ⟨B.no_const mem', B.no_const mem, ?_⟩
+    rw [lx, ly]
+    cases frameHeld σ (evalAll σ v E.st) ⟨x, .val sv, ty'⟩ <;> rfl
+  shared := by
+    intro v' p y o n found ho hn
+    obtain ⟨c, hc, found⟩ := List.exists_of_findSome?_eq_some found
+    split at found
+    · next nm x sel m ty hnode =>
+      split at found
+      · next checks =>
+        obtain ⟨rfl, ne, like⟩ := checks
+        split at found
+        · next o' hx =>
+          split at found
+          · next here =>
+            cases found
+            rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at here
+            obtain ⟨rfl, rfl⟩ := here
+            obtain ⟨W, hW⟩ := B.made c hc
+            obtain ⟨x', ty', mem, _, _⟩ := (Growing.scalarBase_cases E.st c "len").resolve_left ne
+            have one := (node?_of_mem B.names mem).symm.trans hnode
+            simp only [Option.some.injEq, SNode.mk.injEq, NodeKind.val.injEq, SVal.checkedMeasure.injEq] at one
+            obtain ⟨_, ⟨ex, _, _⟩, et⟩ := one
+            rw [← ex] at like hx
+            rw [← et] at like
+            obtain ⟨w, u, t, z, _, hxv, hyv, hty, ez, eu⟩ :=
+              Growing.checkedMeasure_agrees B.wf (v := v) mem (Growing.contentValue_some hW)
+            cases ht : E.st.tyOf x' with
+            | none => rw [ht] at like; cases like
+            | some s =>
+              rw [ht] at like
+              have eq : s = ty' := (B.laws.same_ty _ _ like).symm
+              rw [eq] at ht
+              rw [← B.origin_mem U.toBelow _ _ o ho, ← B.origin_mem U.toBelow _ _ o' hx,
+                B.mem_named hyv hty, B.mem_named hxv ht]
+              have hl := labelAt_spec hn
+              rw [leaf_end n (by simp only [partStep, hl]), leaf_end n (by simp only [partStep, hl])]
+              simp only [endLeaf, hl, ez, eu]
+          · cases found
+        · cases found
+      · cases found
+    · cases found
   bound := U.bound
   term := by
     intro t a h hb z hz
@@ -684,9 +832,13 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
     intro t a h hb
     rw [B.key_val U.toBelow h, U.unbound_int rfl hb]
     simp only [keyVal]
-    cases (evalInt σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) t).isSome <;> simp
+    cases (evalInt σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) (t.fill J.val)).isSome <;> simp
   name := by
-    intro x k ty typed hx h
+    intro c x k ty typed hc hx h
+    have holds : v.holds c = true := by
+      rcases hc with rfl | rfl
+      · exact U.cond
+      · rfl
     obtain ⟨n, sv, hn, rfl, hk, rfl, ht, hver⟩ := nameAt_ok h
     refine ⟨B.no_const hn, fun e he => ?_⟩
     rw [lookup_bound U.frame, B.frame_node hn hk] at he
@@ -714,7 +866,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
             exfalso
             rw [Bool.or_eq_true] at hv
             rcases hv with hv | hv
-            · have := B.valued_content U.cond hn hk hv
+            · have := B.valued_content holds hn hk hv
               rw [hc] at this
               cases this
             · rw [hh] at hv
@@ -745,7 +897,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       intro w hw
       unfold frameHeld
       rw [Growing.contentValue_some hw]
-    rcases hor with h1 | h1 | h1 | ⟨a, h1, h2⟩
+    rcases hor with h1 | h1 | h1 | h1 | ⟨a, h1, h2⟩
     · rw [ht] at h1
       obtain ⟨w, hw, _⟩ := B.typed n.name (by simpa using h1) n (node?_of_mem B.names hn) ⟨sv, hk⟩
       exact give w (content w hw)
@@ -758,6 +910,8 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       obtain ⟨w, rfl⟩ := owned_of_default h1 (B.held_inRange hn hk h3)
       exact give w h3
     · exact U.read _ h1 (B.no_const hn)
+    · obtain ⟨w, hw⟩ := B.made n.name h1
+      exact give w (content w hw)
     · rw [B.ex_val U.toBelow h1] at h2
       cases hw : contentValue (evalAll σ v E.st) n.name with
       | none => rw [hw] at h2; exact absurd h2 (by decide)
@@ -5904,7 +6058,7 @@ theorem Base.window_mem (B : Base E v entry now hist) {name old : String} {call 
 /-- A version of a call whose windows fields lead to holds what the one before
 the call holds along each path that touches no part the call writes. -/
 theorem Base.fields_mem (B : Base E v entry now hist) {name old : String} {call : TableCall} {i : Nat} {t : TableTarget}
-    {T : σ.Ty} (hn : (⟨name, .ver (.stored old call i t), T⟩ : SNode σ) ∈ E.st.nodes) {k : String × List Zone}
+    {T : σ.Ty} {k : String × List Zone}
     (hk : E.fieldZones ⟨name, .ver (.stored old call i t), T⟩ t = some k) {q : List PathVal}
     (hq : ∀ z ∈ k.2, z.hits σ E.labels (ZBound.val E.labels (E.mem v (evalAll σ v E.st))) T q = false) :
     E.mem v (evalAll σ v E.st) name q = E.mem v (evalAll σ v E.st) k.1 q := by
@@ -5977,7 +6131,7 @@ theorem Base.part_mem (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E
     split at hk
     · next k' hk' =>
       cases hk
-      exact B.fields_mem hn hk' hq
+      exact B.fields_mem hk' hq
     · exact B.window_mem hn (by assumption) hk hq
   · cases hk
 

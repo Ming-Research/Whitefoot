@@ -1729,6 +1729,20 @@ static void time_probe(wf_inputs *inputs) {
     wf__body_instant_after(&latest, &latest, 1u);
     assert(latest.ticks == UINT64_MAX);
     assert(!wf__body_instant_reached(&latest, &later));
+    /* PRE-2 gives the two comparisons bodies: `instant.ticks >= deadline.ticks`
+     * and `later.ticks -sat earlier.ticks`. */
+    {
+        static const uint64_t ends[] = {0, 1, UINT64_MAX - 1u, UINT64_MAX};
+        for (size_t i = 0; i < sizeof ends / sizeof *ends; i++) {
+            for (size_t j = 0; j < sizeof ends / sizeof *ends; j++) {
+                first.ticks = ends[i];
+                second.ticks = ends[j];
+                assert(wf__body_instant_reached(&first, &second) == (ends[j] >= ends[i]));
+                assert(wf__body_nanoseconds_from(&first, &second) ==
+                       (ends[j] > ends[i] ? ends[j] - ends[i] : 0));
+            }
+        }
+    }
     /* 2020-01-01T00:00:00Z. */
     assert(wf__body_unix_nanoseconds(&inputs->wall_clock) > INT64_C(1577836800000000000));
     /* [PRE-2] the invocation's process identifier is the host's. */

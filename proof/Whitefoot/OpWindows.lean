@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.WindowEvents
 public import Whitefoot.OpLayout
 public import Whitefoot.OpFacts
 public import Whitefoot.Ops
@@ -559,47 +560,6 @@ def winFreeEmpty : WindowRow where
 /-- The machine's layout of each window type, part L4's (`WindowLayout.machine`),
 with a ring's head. -/
 def Layouts.machine : Layouts := fun t => (shapeOf t).map fun s => WindowLayout.machine s.isRing
-
-/-! ## Window-selection invalidations (OP-10, REF-2) -/
-
-/-- Whether place `t` lies in the slots of the window whose content is at
-place `q`, as every element, range and page reference into the window does
-[WIN-1]: under the content's slot part (`Layout.slots`). The window itself, or
-a place above it, names the window and is not into it. -/
-def intoWindowAt (q t : Place) : Bool :=
-  t.root == q.root && (q.path ++ [Layout.slots]).isPrefixOf t.path
-
--- spec OP-10 4e95274eb5f1b262
--- spec OP-10 727a37d388482cd7
--- spec OP-10 a7dbd24cf201b6ba
--- spec OP-10 8f9f266313f1bfd6
-/-- Whether applying a row ends every reference into the window it leaves at
-position `k` of its windows (`WinResult.windows`), whatever bound the
-reference was formed under: a row at the front, which shifts every logical
-index; clearing, after which no placement makes such a reference valid again;
-an end take and a removal at an index; and `append`'s source, which gives up
-its whole run. An end placement, `append`'s and `split_off`'s destinations and
-an insertion keep every reference whose bound held, since none lowers the
-length: an element reference whose index is below the length stays below it,
-and a range whose end is at most the length stays within it. A split's source
-keeps the references whose bound the state after it proves, its result fact
-`len = i` included, which is judged where the row is applied (`callKeeps`). Growth ends references by its whole-cell write [REF-2], and
-`free_empty` consumes its window, which REF-2's consumption reads. This is the
-row applied itself: what the call of a function whose row may remove elements
-ends is `callStep`'s. -/
-def WinOp.endsRefs : WinOp → Nat → Bool
-  | .takeBack, 0 | .removeAt, 0 | .clear, 0 | .placeFront, 0 | .takeFront, 0 => true
-  | .append, 1 => true
-  | _, _ => false
-
-/-- The window-selection invalidation of applying row `o` to the windows at
-places `qs`, in the order of its windows: the places of the references it
-ends, which REF-2 reads as an event of its own (`InvEv.other`), with a write,
-a consumption and roots leaving scope [REF-2]. The construct that applies the
-row records its application [GRAM-13, part L2], and L4's `refValidWith` reads
-this predicate from that event through its parameter `opInv`. -/
-def WinOp.invalidation (o : WinOp) (qs : List Place) (t : Place) : Bool :=
-  (List.range qs.length).any fun k => o.endsRefs k && ((qs[k]?).any fun q => intoWindowAt q t)
 
 /-! ## Paged growth (OP-10, OP-13) -/
 

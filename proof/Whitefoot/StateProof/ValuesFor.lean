@@ -421,7 +421,7 @@ theorem position_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : Frame
     {d : FormalReads} {req : Bool} {u : ReadUse} {l : List (String × Int)}
     (hb : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none) {i : Term}
     (hk : u.keepPosition σ d req i = true) (hd : ∀ dep ∈ i.readUses u.scope, st.depKept d dep = true) :
-    Good (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) u.scope i.norm i.norm := by
+    Frozen.Good (envAt a rs l) (argFrame st a.entry (evalAll σ v st) d.params) u.scope i.norm i.norm := by
   refine ⟨RelSubst.normal_normAt false i, fun x hx => ?_, fun dep hdep hsel => ref_good hl hw D (hd dep hdep) hsel l⟩
   have hocc : x ∈ Frames.occ i := by
     have h := hx
@@ -528,7 +528,7 @@ theorem use_same (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
     {l : List (String × Int)} (hbound : ∀ x, (u.scope.any fun b => b.var == x) = false → List.lookup x l = none)
     {idx : String → Option Int} {ty : σ.Ty} {w w' : Option Owned} {projected : Bool}
     (hobs : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
-      Listed σ idx o [] ty w w' projected) :
+      Frozen.Listed σ idx o [] ty w w' projected) :
     Same σ (u.term.observation (posE (envAt a rs l))) [] ty w w' projected := by
   have h := hobs _ (region_mem hb hsel)
   rw [region_eq] at h
@@ -920,7 +920,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
   have hfrozen : frozenIndex s a.entry (evalAll σ v s) d = frozenIndex st a.entry (evalAll σ v st) d :=
     frozenIndex_eq a.entry fun y _ => entry_same C C.grow (Grow.refl s) y
   have hregions : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
-      Listed σ (fun x => frozenIndex s a.entry (evalAll σ v s) d (.name x)) o [] baseTy
+      Frozen.Listed σ (fun x => frozenIndex s a.entry (evalAll σ v s) d (.name x)) o [] baseTy
         (captureContents a.store h) (contentValue (evalAll σ v s) tv) d.mode.isSome := by
     intro o ho
     rw [← hfrozen] at ho
@@ -1174,7 +1174,10 @@ variable {st t : State σ} {a : ArrivalAt σ} {v : SValuation} {xs : List String
 /-- What the map gives a name: a value of the content and the type the point's
 frame holds. -/
 structure NameValue (st t : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (rs : List (RootEntry σ.toRelSetting)) (x y : String) : Prop where
+    (rs : List (RootEntry σ.toRelSetting)) (m : ReadMap) (x y : String) : Prop where
+  route : ∃ r ver, st.names.lookup x = some r ∧ st.rootVer r = some ver ∧ t.has y = true ∧
+    t.targetsOf t.nodes.length y = st.targetsOf st.nodes.length ver ∧
+    (st.readsTarget ver = false → m.deref x = none ∧ m.entryDeref x = none)
   value : ∃ (r ver : String) (e e' : RootEntry σ.toRelSetting), st.names.lookup x = some r ∧
     st.rootVer r = some ver ∧ (overRoots a rs).lookup x = some e ∧ typedHeld σ e.held e.ty = true ∧
     st.tyOf ver = some e.ty ∧ contentIn (evalAll σ v t) y = contentIn (evalAll σ v st) ver ∧
@@ -1266,7 +1269,7 @@ theorem values_of_versions (hl : StateLaws σ) {parts : Bool} (hw : st.WellForme
     (hr : st.valuesFor xs ev (some us) parts = (t, m))
     (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
     (Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
-    (∀ x y, m.name x = some y → NameValue st t v a rs x y) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a rs m x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
@@ -1318,16 +1321,17 @@ theorem values_of_versions (hl : StateLaws σ) {parts : Bool} (hw : st.WellForme
   rw [hfold] at J
   obtain ⟨j1, j2, j3⟩ := J
   -- The names.
-  have hname : ∀ x y, m.name x = some y → NameValue st t v a rs x y := by
+  have hname : ∀ x y, m.name x = some y → NameValue st t v a rs m x y := by
     intro x y hy
     by_cases hx : x ∈ xs.eraseDups
     · by_cases hres : ∃ r ver, st.names.lookup x = some r ∧ st.rootVer r = some ver
       · obtain ⟨r, ver, hx', hv⟩ := hres
-        obtain ⟨h, ty, N, ⟨n, hn, hnm, hnt, ⟨sv, hk⟩, hcn⟩, _⟩ := j3 x hx r ver hx' hv
+        obtain ⟨h, ty, N, ⟨n, hn, hnm, hnt, ⟨sv, hk⟩, hcn, targets, absent⟩, _⟩ := j3 x hx r ver hx' hv
         obtain ⟨e, he, heh, het⟩ := N.entry
         have hyn : y = n.name := Option.some.inj (hy.symm.trans hnm)
         subst hyn
         obtain ⟨e', h1, h2, h3, h4⟩ := mapped_value hwt hn hk hcn a.entry a.store a.history
+        refine ⟨⟨r, ver, hx', hv, has_of_mem hn, targets, absent⟩, ?_⟩
         exact ⟨r, ver, e, e', hx', hv, he, by rw [heh, het]; exact N.typed, by rw [het]; exact N.type,
           hcn.trans N.content.symm, h1, h2.trans heh.symm, h3.trans (hnt.trans het.symm), h4⟩
       · have h1 := j2 x hx fun r ver hx' hv => hres ⟨r, ver, hx', hv⟩
@@ -1506,7 +1510,7 @@ theorem values_of (hl : StateLaws σ) {parts : Bool} (hw : st.WellFormed = true)
     (hr : st.valuesFor xs ev (some us) parts = (t, m))
     (hown : ∀ x h, (m.batch σ (overRoots a rs)).lookup x = some h → v.own x = h) :
     (Grow st t ∧ t.WellFormed = true ∧ ∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
-    (∀ x y, m.name x = some y → NameValue st t v a rs x y) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a rs m x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (overRoots a rs) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
@@ -1527,7 +1531,7 @@ theorem covered_with_facts (hl : StateLaws σ) (hw : st.WellFormed = true) (hev 
     (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
     (∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
     CoversUnder σ t a v ∧
-    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots m x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
@@ -1563,7 +1567,7 @@ theorem covered_with_selections (hl : StateLaws σ) (hw : st.WellFormed = true) 
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
     CoversUnder σ t a v ∧
-    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots m x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
@@ -1578,7 +1582,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
     CoversUnder σ t a v ∧
-    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
+    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots m x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
       MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
         u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧

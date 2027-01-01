@@ -103,6 +103,26 @@ private theorem kept_head (kept : S.temporariesKept made (act :: acts) = true) :
     · exact .inl fun nil => by rw [nil] at one; cases one
     · exact .inr (List.contains_iff_mem.mp one)
 
+/-- Keep exactly the temporary names available at the split. -/
+theorem kept_prefix {tail : List (Act σ)} (kept : S.temporariesKept made (acts ++ tail) = true) :
+    S.temporariesKept made acts = true ∧
+      (S.applyAll acts).temporariesKept (madeAfter S made acts) tail = true := by
+  induction acts generalizing S made with
+  | nil => exact ⟨rfl, kept⟩
+  | cons act acts ih =>
+    obtain ⟨first, last⟩ := ih (kept_head kept).2.2
+    refine ⟨?_, last⟩
+    rw [List.cons_append, State.temporariesKept, Bool.and_eq_true] at kept
+    rw [State.temporariesKept, Bool.and_eq_true]
+    exact ⟨kept.1, first⟩
+
+theorem ReadyOperands.divided (ready : ReadyOperands S u made) (laws : StateLaws σ) (wf : WF S)
+    (kept : S.temporariesKept made (act :: acts) = true) {ref : String}
+    (divides : ref ∈ act.divides) (reads : S.readsVal ref = true) (known : S.placesKnown ref = true)
+    (isRef : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true) :
+    OperandAt S u (S.canon ref) :=
+  ready.bindings.divided laws wf ready.plain ready.temps (kept_head kept).1 divides reads known isRef
+
 theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b prior out)
     (wf : WF S) (formed : S.actsFormed acts = true) (kept : S.temporariesKept made acts = true)
     (known : ∀ pre post, acts = pre ++ post → (S.applyAll pre).known = S.known)

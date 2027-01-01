@@ -99,7 +99,7 @@ def CallTables (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
 
 /-- Both the selection and the referent survive an actual return. -/
 theorem returns_keep_numbers (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
@@ -135,7 +135,7 @@ theorem returns_keep_numbers (h : DescribePremises w permits src env start recei
 
 /-- What `return_keeps` says of one return, of every call that ended. -/
 theorem returns_keep (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
@@ -161,7 +161,7 @@ theorem returns_keep (h : DescribePremises w permits src env start received)
 keeps the ways to what the caller's references select.** The references a call writes
 through are among those its arguments' evaluation leaves (`ArgumentsHeld`). -/
 theorem keeps_ways (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (tables : CallTables R src (m :: prior))
@@ -214,7 +214,7 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact hit))
 
 /-- **Each write of an execution keeps the ways to what the valid references select.** -/
-theorem _root_.Kernel.waysKept_of : StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped →
+theorem _root_.Kernel.waysKept_of : RunsCovered → AcceptedCodeFormed → SourceRootsTyped →
     EveryDescribed fun R src env start m prior => CallTables R src (m :: prior) →
       HeldReferences.ActiveCallTables R src (m :: prior) → R.NoEntrySelections src → KeepsWays R src env start m prior := by
   intro covered formed _ R w permits src env start received h free m prior so tables waits plain

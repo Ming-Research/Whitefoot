@@ -199,6 +199,7 @@ def stacked (o : LevelSite P) (st : Strand P) : List (Strand P) → Strand P
       frames := z.frames ++ later.flatMap (·.frames) ++ (Strand.goto { st with mode := .run } o.site.next).frames
       mode := z.mode
       pending := z.pending.map (Pending.onStack o.site z.id)
+      windows := o.lowerWindows.getD st.windows
       holding := if z.holding.isEmpty then st.holding else z.holding
       readOnly := if z.holding.isEmpty then st.readOnly else z.readOnly }
 

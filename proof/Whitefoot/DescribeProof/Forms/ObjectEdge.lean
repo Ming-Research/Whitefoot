@@ -677,7 +677,7 @@ open Began AtomicInside in
 edge of their point. -/
 theorem completion_goes {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
     (validity : ReadsTrace (R.setting src) (R.history src))
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (_described : R.Described src env entryStart (m :: prior)) (others : OthersKeep R src env m prior)

@@ -488,7 +488,7 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
-fn absent(slot: &Option<u64>) -> answer: Bool reads(slot) {
+fn absent(slot: &Option<u64>) -> answer: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: seen) => {
       return False();

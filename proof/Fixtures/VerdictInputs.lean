@@ -879,6 +879,12 @@ private def signaturePair (q : Path) : Program :=
   | [r] => r.rule == "MOD-15" && r.site == ⟨impl, 0, 40⟩ && r.payload == ["parameter 1"]
   | _ => false
 
+-- FN-1 puts repeatable there too [REP-1].
+#guard [false, true].all fun declares =>
+  let sig (b : Bool) := normalize (fun q => q.text) { ({} : Sig) with row := [.lit "pure"], repeatable := b }
+  firstDifference (sig declares) (sig declares) == none &&
+    firstDifference (sig declares) (sig (!declares)) == some "repeatable"
+
 -- WAIT-1 and FN-1 put waits in the callable boundary independently of
 -- the effect row. MOD-15 requires the definition to repeat it.
 private def waitingProgram (declares defines : Bool) : Program :=

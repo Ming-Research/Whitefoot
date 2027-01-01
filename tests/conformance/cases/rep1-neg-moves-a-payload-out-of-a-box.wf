@@ -1,0 +1,21 @@
+nocopy struct Ticket {
+  number: u64;
+}
+
+fn number_of(cell: Box<Option<Ticket>>) -> result: Ticket pure repeatable {
+  match &cell.inner {
+    Some(..) => {
+      let ticket = move cell.inner.Some.value;
+      return move ticket;
+    }
+    None() => {
+      loop {
+        continue;
+      }
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

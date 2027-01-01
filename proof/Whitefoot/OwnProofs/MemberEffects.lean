@@ -102,7 +102,7 @@ theorem project_write (m : Machine P) (s : StrandId) (holding : List ObjId) (p :
     lifecycleWrite (projected m) s holding p v =
       (lifecycleWrite m s holding p v).map (projected) := by
   simp only [lifecycleWrite, show (projected m).store = m.store from rfl]
-  cases (Access.mk .write p false false).defined m.store holding <;> cases m.store.put p (some v) <;> try rfl
+  cases (Access.mk .write p false false []).defined m.store holding <;> cases m.store.put p (some v) <;> try rfl
   rename_i store
   exact congrArg (Except.ok (ε := String)) (project_emit clock n { m with store } s
     (EvKind.ofWrite { kind := .write, place := p } p v))

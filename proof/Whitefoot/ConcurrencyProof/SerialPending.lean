@@ -431,7 +431,8 @@ theorem member_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
     exact owed_beside faithful run owes below raw listed goes
   · rw [eqU]
     exact FrameStep.strand?_setStrand_self u idY ((StrandOrigins.strand?_same strandsU _).trans run.starter)
-  · show _ = ({ y with
+  · refine ⟨?_, fun _ prior => prior⟩
+    show _ = ({ y with
         steps := 0
         frames := x.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
         pending := (pend ++ rest).map (Pending.onStack o.site x.id) } : Strand P)

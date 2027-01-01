@@ -420,7 +420,7 @@ stood for a parameter's referent still cannot hold a reference. Its
 binding, if any, is a value binding of an older frame. -/
 theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     {m made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (before : DescribedSoFar (R := R) src env start received made earlier)
@@ -541,7 +541,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env) {m made atEnd : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
-    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : RunsCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
     (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))

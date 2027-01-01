@@ -36,6 +36,34 @@ namespace ChapterInput
 
 variable {I : ChapterInput}
 
+/-- A borrow of a fixed array's length reads exactly the measure given by
+the type. The storage check rules out a different word [TYPE-12, MSR-1]. -/
+theorem array_length_word {t : Ty} {w : Owned} {n : Nat}
+    (cell : I.measureCell (.owned t) "len" = some .lenConstant)
+    (size : constCapacityOf t = some n) (fits : I.describes t w = true) :
+    w.at? [Layout.len] = some (u64V n) ∧ I.measureNat (.owned t) "len" w = some n := by
+  have mem : MeasureCell.lenConstant ∈ measuresOf I.inv t := by
+    unfold measureCell at cell
+    exact List.mem_of_find?_eq_some cell
+  simp only [describes, Bool.and_eq_true] at fits
+  have ok := List.all_eq_true.mp fits.1.2 _ mem
+  have word : w.wordAt Layout.len = some n := by
+    cases h : w.wordAt Layout.len with
+    | none => simp [MeasureCell.admits, MeasureCell.part, h] at ok
+    | some k =>
+      simp [MeasureCell.admits, MeasureCell.part, MeasureCell.bounded, size, h] at ok
+      rw [ok]
+  constructor
+  · unfold Owned.wordAt at word
+    split at word
+    · next z hz =>
+      split at word
+      · next inside =>
+        rw [hz, ← Option.some.inj word, u64V, Int.toNat_of_nonneg inside.1]
+      · cases word
+    · cases word
+  · simp [measureNat, cell, MeasureCell.read, size]
+
 theorem slot_element {t : Ty} {a : Owned} {z : Int} {k : Nat} (h : I.slot (.owned t) a z = some k) :
     ∃ el, I.element (.owned t) = some el := by
   cases he : I.element (.owned t) with

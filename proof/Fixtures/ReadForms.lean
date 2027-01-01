@@ -135,6 +135,9 @@ def groups : List Case := [
     [.decl { kind := .interface, name := "I", site := z, members := [{ name := "a", site := z, sig := {
       results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }, { name := "t", ty := tyP "unit" }],
       row := pureRow } }] }]),
+  ("interface I { fn a() -> r: unit pure repeatable; }",
+    [.decl { kind := .interface, name := "I", site := z,
+             members := [{ name := "a", site := z, sig := { results := unitR, row := pureRow, repeatable := true } }] }]),
   ("binding B: I { }", [bindingOf (here "I") []]),
   ("binding B: I { m = g; }", [bindingOf (here "I") [] [{ member := "m", fn := here "g", site := z }]]),
   ("binding B: p::q::I { doc \"d\"; }", [bindingOf (pathOf (.ident "p") ["q", "I"]) []]),
@@ -209,6 +212,7 @@ def functions : List Case := [
     [.decl (fnD { params := [{ name := "a", kind := "&", ty := tyN "T" }],
                   results := [{ name := "r", ty := tyN "T" }, { name := "s", ty := tyP "u8" }],
                   row := [.lit "reads", .binder "a"] })]),
+  ("fn f() -> r: unit pure repeatable { }", [.decl (fnD { results := unitR, row := pureRow, repeatable := true })]),
   ("fn f() -> r: unit pure { doc \"d\"; }", [.decl (fnD { results := unitR, row := pureRow })]),
   ("fn f<T>(a: T, b: &T, c: &[T]) -> (r: T, s: p::T, t: unit) reads(a), writes(b.x), reads(b.V.y), writes(c[i]), " ++
     "reads(c[i..j].x) waits contract { } { }",

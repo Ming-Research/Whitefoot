@@ -206,30 +206,29 @@ theorem lookup_named {τ : RelSetting} {l : List (RootEntry τ)} (nodup : (l.map
     rw [eq_of_name (·.name) nodup (List.mem_of_find?_eq_some found) mem same]
 
 private theorem rootHeld_of_read {c : Contract} {g : RelFrame σ.toRelSetting}
-    {o : ExitOccurrence} {t : Term} (h : readHolds σ.toRelSetting g t = true) :
+    {o : Obligation} {t : Term} (h : readHolds σ.toRelSetting g t = true) :
     o.rootHeld σ c g t = true := by
-  unfold ExitOccurrence.rootHeld
+  unfold Obligation.rootHeld
   split <;> simp [h]
 
 /-- What an exit's obligation reads reaches a value in the frame of the return,
 or in that of its route's fields. A count can use the retained argument
-only when every selection of that version in this occurrence is a count. -/
+only when every selection of that version in this obligation is a count. -/
 theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {r : String} {a : ArrivalAt σ}
     {v : SValuation} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {act : ActId}
-    {o : Obligation} (purpose : Option (String × Bool)) (names : sig.contract.params = sig.params.map (·.1))
+    {o : Obligation} (names : sig.contract.params = sig.params.map (·.1))
     (nodup : (sig.contract.result :: sig.contract.params).Nodup)
     (frame : ExitReturnFrame σ sig st r a v params result) (kept : ParametersAtEntry act params)
     (named : ExitNamed σ sig.contract params a.entry a.store o)
     (route : ∀ i rt, exitRoute sig.contract o = some (i, rt) → RouteFits σ sig.contract result.ty rt)
     (valid : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
-      ((ExitOccurrence.mk o purpose).onlyLengths x atEntry = true ∧
+      (o.onlyLengths x atEntry = true ∧
         (contractCount σ sig.contract (returnFrame σ params result a.entry a.store a.history) x).isSome = true) ∨
       ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
         σ.refValid a.history (.binding act (entryName x)) = true ∧
           ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else a.store).get? q).isSome = true) :
-    (ExitOccurrence.mk o purpose).readsHeld σ sig.contract
-      (returnFrame σ params result a.entry a.store a.history) = true := by
+    exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true := by
   obtain ⟨sorts, contents, _, resultName, _, _, resultTyped⟩ := frame
   have paramNames : params.map (·.name) = sig.contract.params := by
     have fsts := congrArg (List.map Prod.fst) sorts
@@ -260,7 +259,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
   -- A selection from a parameter reaches a place, in the frame of the return and in that of a route.
   have selects : ∀ (g : RelFrame σ.toRelSetting), g.entry = f.entry → g.now = f.now → g.history = f.history →
       ∀ t ∈ o.rootReads, ∀ x e, f.lookup x = some e → ∀ atEntry, t.throughParameter? = some (x, atEntry) →
-        ((ExitOccurrence.mk o purpose).onlyLengths x atEntry = true ∧
+        (o.onlyLengths x atEntry = true ∧
           (contractCount σ sig.contract f x).isSome = true) ∨ Selects g atEntry e := by
     intro g entry now history t mem x e look atEntry through
     obtain ⟨param, reference⟩ := named.through t mem x atEntry through
@@ -283,9 +282,9 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
   have root : ∀ (g : RelFrame σ.toRelSetting), g.entry = f.entry → g.now = f.now →
       g.history = f.history → g.bound = [] → ∀ t ∈ o.rootReads, ∀ x e, t.rootName? = some x →
         f.lookup x = some e → g.lookup x = some e →
-        (ExitOccurrence.mk o purpose).rootHeld σ sig.contract g t = true := by
+        o.rootHeld σ sig.contract g t = true := by
     intro g entry now history empty t mem x e name left right
-    by_cases done : (ExitOccurrence.mk o purpose).rootHeld σ sig.contract g t = true
+    by_cases done : o.rootHeld σ sig.contract g t = true
     · exact done
     apply rootHeld_of_read
     apply readHolds_root empty name right
@@ -295,11 +294,11 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
         have held : g.retainedLength x = f.retainedLength x := by
           simp only [RelFrame.retainedLength, empty, bound, left, right]
         simp only [contractCount, left, right, held]
-      exact False.elim (done (by simp [ExitOccurrence.rootHeld, through, onlyCounts, same, count]))
+      exact False.elim (done (by simp [Obligation.rootHeld, through, onlyCounts, same, count]))
     · exact live
   cases routed : exitRoute sig.contract o with
   | none =>
-    simp only [ExitOccurrence.readsHeld, exitCheck, routed]
+    simp only [exitReads, exitCheck, routed]
     refine List.all_eq_true.2 fun t mem => ?_
     obtain ⟨x, name, sort⟩ := named.roots t mem
     cases look : f.lookup x with
@@ -350,7 +349,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
           rw [← name, ← paramNames]
           exact List.mem_map_of_mem (f := (·.name)) here
     have holds := evalRel_isV (f := f) (x := sig.contract.result) (by rw [bound]; rfl) resultHere variants content index
-    simp only [ExitOccurrence.readsHeld, exitCheck, routed, holds]
+    simp only [exitReads, exitCheck, routed, holds]
     by_cases same : tag = n
     · subst same
       obtain ⟨g, made, _⟩ := payloadFrame_made laws resultHere content typed fits variants index rfl free

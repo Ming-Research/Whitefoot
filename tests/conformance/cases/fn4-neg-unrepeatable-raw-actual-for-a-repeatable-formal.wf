@@ -1,0 +1,9 @@
+fn probe<fn port(address: &std::net::SocketAddress) -> result: u16 reads(address) repeatable>(address: &std::net::SocketAddress) -> result: u16 reads(address) repeatable {
+  return port(address: address);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let address = std::net::socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: 80_u16);
+  let port = probe::<fn std::net::socket_address_port>(address: &address);
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.HandBack
 public import Whitefoot.Rows
 public import Whitefoot.Concurrency
 
@@ -62,7 +63,7 @@ def place (p : Place) : Place :=
 def held : Held → Held
   | .owned v => .owned v
   | .ref p ks => .ref (w.place own p) (ks.map (w.place own))
-  | .range b es ks => .range ⟨w.place own b.toPlace, b.keyed⟩ (es.map (w.place own)) (ks.map (w.place own))
+  | .range b es ks => .range ⟨w.place own b.toPlace, b.start⟩ (es.map (w.place own)) (ks.map (w.place own))
 
 def args (as : List (String × Held)) : List (String × Held) := as.map fun a => (a.1, w.held own a.2)
 
@@ -149,22 +150,10 @@ def row : Row SourcePt → Row SourcePt
 which its strand may reach them. -/
 def inputs : List (String × Held) := w.outer.map fun x => ("%arg." ++ x.1, Held.ref (Place.binding x.2 x.1))
 
-/-- Write the member's own copy of each of `names` to the variable it is of, and
-end the member. A reference that names a place of the member's own activation is
-left out: that activation ends here, and the place with it [REF-2]. -/
-def handBackEach : List String → Row SourcePt
-  | [] => .finish (.ret [])
-  | n :: names =>
-    .read (Place.binding own n) fun h =>
-      if h.places.any (fun p => match p.root with
-        | .binding a _ => a == own
-        | _ => false)
-      then handBackEach names
-      else .write (Place.binding (w.owner own n) n) h (handBackEach names)
-
 /-- The member returns after handing back the references that pass
-`handBackEach`'s lifetime check. No source name is a copy's (`copyPrefix`). -/
-def handBack : Row SourcePt := w.handBackEach own (w.bound.filter fun n => (Place.binding own n).outsideCopies)
+`Row.handBackEach`'s lifetime check. No source name is a copy's (`copyPrefix`). -/
+def handBack : Row SourcePt :=
+  Row.handBackEach own (w.owner own) (w.bound.filter fun n => (Place.binding own n).outsideCopies)
 
 end MemberAt
 

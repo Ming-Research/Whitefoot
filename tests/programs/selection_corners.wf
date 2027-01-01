@@ -18,7 +18,7 @@ fn size(map: &ConcurrentHashMap<u64>) -> sum: u64 reads(map) {
   return sum;
 }
 
-fn small(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
+fn small(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) repeatable {
   let count = map_count::<u64>(map: map);
   return count < 1000_u64;
 }

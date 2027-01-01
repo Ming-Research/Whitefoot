@@ -58,7 +58,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
       s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
       params v into (.inl inside) state traced given hv cov ret k rs atEnd ends atEntry history same c tag hs u hu early sel physical e he name refers
   obtain ⟨under, n, later, below, callers, returns, lt, frames, waits⟩ := ends.returns
-  obtain ⟨next, f, sub, ready, rfl, eq, fresh, bound, stays⟩ := returned_entry h free covered so row returns lt frames waits
+  obtain ⟨next, f, sub, ready, rfl, eq, fresh, bound, _⟩ := returned_entry h free covered so row returns lt frames waits
   have madeSo := soFar_before so row.before
   have nextSo := soFar_before so (sub.trans returns.before)
   have lastSo := soFar_before so returns.before
@@ -119,11 +119,15 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   obtain ⟨_, live, _, _, _, rest, stack⟩ := run.began
   have own := (ExitHistory.frame_ids owned live (List.mem_of_find?_eq_some found) f
     (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
+  have running : RunningFrom (R.code src) env (R.startOf src start) n s under k := by
+    refine ⟨reaches_started.1 (newest_reached lastSo.execution), returns.ready.1, returns.running, ?_⟩
+    obtain ⟨_, _, at_, _, pending, mode, stack⟩ := returns.ready
+    cases at_.symm.trans returns.running
+    exact ⟨pending, mode, stack⟩
+  have installation := FrameSlot.ordinary_installation lastSo.execution sub found run.began.2.2.2.1
+    run.began.2.2.2.2.2 returns.running running.2.2.2.1 running.2.2.2.2.2 eq.symm fresh
   obtain ⟨_, valid, final⟩ := SuppliedReferences.kept_at_return h free lastSo.execution returns
-    ⟨reaches_started.1 (newest_reached lastSo.execution), returns.ready.1, returns.running, by
-      obtain ⟨_, _, at_, _, pending, mode, stack⟩ := returns.ready
-      cases at_.symm.trans returns.running
-      exact ⟨pending, mode, stack⟩⟩ eq.symm own sub stays bound arg copy targets keeps
+    running installation.same own bound arg copy targets keeps
   obtain ⟨_, each⟩ := EntryFrame.given (owed_formed h.accepts owed state) ret
   obtain ⟨y, one⟩ := each e he
   rcases one.kind with ⟨no, _⟩ | ⟨_, refs, _⟩

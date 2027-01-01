@@ -15,7 +15,7 @@ atomic statement hands it back. The composition passes `RowTakesActs` here.
 `objectStatesKept_of_parts` needs the expression part separately to identify
 the value the creating row installed (#2011). -/
 def ObjectStatesKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src env start m prior => R.ObjectStatesHold src env start (m :: prior)
 
 end Kernel

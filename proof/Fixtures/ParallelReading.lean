@@ -22,6 +22,7 @@ private def absent : Member SitePlace := { accesses := [], mayWait := true }
 private def oldSetting (src : Source) : StateSetting :=
   let d := SiteTypes.read src
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     toRelSetting := d.base
     partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps }
 
@@ -67,7 +68,7 @@ private def directLoop := bundle (withLoop "main" "")
 open CallPlaces
 private def boundary : Boundary Ty Unit :=
   ⟨[⟨"r", .ref, Ty.u64⟩, ⟨"v", .owned, Ty.u64⟩], [], [{ cat := .writes, root := "r", steps := [] }],
-    false, [], [], false⟩
+    false, [], [], false, false⟩
 private def place (x : String) : CodePath := ⟨.binding x, []⟩
 private def applied : CallSite :=
   { callee := "put", args := [.ref [place "a"], .byValue false (some (place "b")) [place "i", place "i"] "saved"]

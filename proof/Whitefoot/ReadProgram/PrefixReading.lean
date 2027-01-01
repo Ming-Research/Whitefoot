@@ -134,7 +134,22 @@ theorem measureAnswer {t : Ty} {m : String} {how : MeasureRead}
       (c.read (measuresOf (I).inv t) (constCapacityOf t) ((I).measurePage t) w).map Int.ofNat := by
     change ((I).measureNat (.owned t) m w).map Int.ofNat = _
     simp [ChapterInput.measureNat,cell]
-  cases c <;> simp only [MeasureCell.part,Option.map_some] at h <;> try contradiction
+  -- An array's length is the constant of its type and a word of its value.
+  by_cases fixed : c = .lenConstant
+  · subst c
+    obtain ⟨n,cap,eq⟩ := Option.map_eq_some_iff.mp h
+    subst eq
+    refine ⟨by simp,present,fun w typed => ?_⟩
+    have ok := (words _ rfl).admitted r cell w typed
+    simp only [MeasureCell.admits,MeasureCell.part,Option.all_some] at ok
+    obtain ⟨k,word,bound⟩ := (Option.any_eq_true _ _).mp ok
+    have size : n = k := by simpa [MeasureCell.bounded,cap] using bound
+    refine ⟨k,Owned.at_of_wordAt word,?_⟩
+    rw [measured]
+    simp [MeasureCell.read,cap,size]
+  cases c <;> (first
+    | exact absurd rfl fixed
+    | simp only [MeasureCell.part,Option.map_some] at h) <;> try contradiction
   all_goals first
     | (obtain ⟨n,cap,rfl⟩ := Option.map_eq_some_iff.mp h
        exact ⟨present,fun w _ => by rw [measured]; simp [MeasureCell.read,cap]⟩)

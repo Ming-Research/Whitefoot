@@ -25,9 +25,8 @@ table in chapter 6 and in appendix B against `Kernel.table` and
 values; and the modifier, the type parameters' bounds and the number of const
 parameters of each opaque struct and prelude enum the appendices declare
 against `Kernel.Prelude.decls` and `Kernel.Host.decls`; and each host opaque
-struct's cells in its module's table of the columns Changes by itself and
-Settles once in appendix B against its `changes` and `settles` in
-`Kernel.Host.decls`. It reports every
+struct's cell in its module's table of the column Settles once in appendix B
+against its `settles` in `Kernel.Host.decls`. It reports every
 problem it finds.
 -/
 
@@ -204,21 +203,19 @@ def declProblems (appendix : String) : Array String := Id.run do
   return problems
 
 /-- The problems of the model's host declarations against appendix B's
-module tables of the columns Changes by itself and Settles once: each row names
-one host opaque struct whose `changes` and `settles` are its cells, `yes` or
-`no`, and each host opaque struct has exactly one row. -/
+module tables of the column Settles once: each row names one host opaque
+struct whose `settles` is its cell, `yes` or `no`, and each host opaque struct has exactly one row. -/
 def hostCellProblems (appendix : String) : Array String := Id.run do
   let mut problems : Array String := #[]
   let mut named : Array String := #[]
-  for (_, rows) in tablesHeaded appendix "| Opaque struct | Changes by itself | Settles once |" do
+  for (_, rows) in tablesHeaded appendix "| Opaque struct | Settles once |" do
     for cells in rows do
       let name := unticked (cells.headD "")
       named := named.push name
       match libraryDecl name with
       | none => problems := problems.push s!"../spec/kernel-appendix.md: a host module's table names {name}, which the model does not declare"
       | some d =>
-        for (column, cell, value) in [("Changes by itself", cells.getD 1 "", d.changes),
-            ("Settles once", cells.getD 2 "", d.settles)] do
+        for (column, cell, value) in [("Settles once", cells.getD 1 "", d.settles)] do
           if cell != "yes" && cell != "no" then
             problems := problems.push s!"../spec/kernel-appendix.md: {name}'s cell of {column} is `{cell}`, neither yes nor no"
           else if value != (cell == "yes") then

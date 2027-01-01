@@ -25,13 +25,16 @@ variable {Q : Type} {s o : StrandId} {site : Nat}
 private theorem emit_on (m : Machine Q) (on : m.record = true) (ks : List EvKind) :
     m.emit s ks = { m with
       trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)).toArray
-      endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings } := by
+      endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings,
+      memberWindows := ks.foldl Machine.noteMemberWindow m.memberWindows } := by
   unfold Machine.emit
   rw [ite_eq_left on]
   rfl
 
 private theorem emit_off (m : Machine Q) (off : m.record = false) (ks : List EvKind) :
-    m.emit s ks = { m with endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings } := by
+    m.emit s ks = { m with
+      endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings
+      memberWindows := ks.foldl Machine.noteMemberWindow m.memberWindows } := by
   unfold Machine.emit
   rw [ite_eq_right (by rw [off]; exact Bool.false_ne_true)]
   rfl
@@ -42,8 +45,6 @@ theorem emit_append (m : Machine Q) (xs ys : List EvKind) :
       m.trace ++ (xs.map g).toArray ++ (ys.map g).toArray = m.trace ++ ((xs ++ ys).map g).toArray := by
     apply Array.ext'
     simp
-  have ends : ys.foldl Machine.noteBindingEvent (xs.foldl Machine.noteBindingEvent m.endedBindings) =
-      (xs ++ ys).foldl Machine.noteBindingEvent m.endedBindings := List.foldl_append.symm
   have org : (m.emit s xs).originOf s = m.originOf s := by
     unfold Machine.originOf Machine.strand?
     rw [Machine.emit_strands]
@@ -54,17 +55,14 @@ theorem emit_append (m : Machine Q) (xs ys : List EvKind) :
       exact recorded
     refine (emit_on _ on ys).trans ?_
     rw [org, emit_on m recorded xs, emit_on m recorded (xs ++ ys)]
-    have both := congr (congrArg (fun (tr : Array Event) (e : List Root) =>
-      ({ m with trace := tr, endedBindings := e } : Machine Q))
-        (joined fun k => { strand := s, kind := k, origin := m.originOf s })) ends
-    exact both
+    simp only [List.foldl_append, joined]
   | false =>
     have off : (m.emit s xs).record = false := by
       rw [emit_off m recorded]
       exact recorded
     refine (emit_off _ off ys).trans ?_
     rw [emit_off m recorded xs, emit_off m recorded (xs ++ ys)]
-    exact congrArg (fun e : List Root => ({ m with endedBindings := e } : Machine Q)) ends
+    simp only [List.foldl_append]
 
 theorem next_emit (m : Machine Q) (i : Nat) (args : List (String × Held)) (ks : List EvKind) :
     inOrderNext (m.emit s ks) o site i args = (inOrderNext m o site i args).emit s ks := by
@@ -187,7 +185,7 @@ theorem launch_after (running : Launch.Running c env m t f fs m.store [] (.overl
     rw [List.map_nil, Machine.emit_nil]
     rfl
   rw [stepBy, running_at running.live running.lookup running.active running.room
-    running.empty running.mode, row_control frames ran, unchanged] at step
+    running.empty running.mode, row_control frames (.inl rfl) ran, unchanged] at step
   simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte] at step
   let counted := m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
   let out := inOrderMembers counted f.origin (m.counts f.origin).sites 0 ms

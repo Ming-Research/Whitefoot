@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.StateProof.CheckedSources
 public import Whitefoot.ObligationProblem.HeldProof
 public import Whitefoot.ObligationProblem.ValuesProof
 public import Whitefoot.ObligationProblem.Derives
@@ -351,6 +352,60 @@ private theorem typedOperands_sound {t : State σ} {v : SValuation} (hw : t.Well
       · exact h
     · exact ih h
 
+theorem checked_owed {f : RelFrame σ.toRelSetting} {bs : List ContractMeasures.Binding}
+    (ok : ContractMeasures.Agrees f bs) (body : Stated) :
+    StatedOwed σ.toRelSetting f (ContractMeasures.stated bs body) ↔ StatedOwed σ.toRelSetting f body := by
+  cases body with
+  | rel r => exact ContractMeasures.stated_holds ok (.rel r)
+  | range c => exact ContractMeasures.clause_owed ok c
+
+/-- The same occurrence evidence serves both directions. It transports
+the assumptions into the derived problem and its conclusion back out. -/
+theorem checkedValues_sound (laws : StateLaws σ) {st : State σ} {typed made : List String}
+    {ps held : List Stated} {goal : Stated} {bs : List ContractMeasures.Binding}
+    (h : derivesValues st typed (ps.map (ContractMeasures.stated bs)) (ContractMeasures.stated bs goal)
+      (held.map (ContractMeasures.stated bs)) (made ++ ContractMeasures.suppliedNames st bs) = true) {v : SValuation}
+    {entry now : Store} {hist : σ.History} (hw : st.WellFormed = true) (hch : v.choosesIn st)
+    (hf : FactsHold σ st v entry now hist)
+    (hc : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist))
+    (ht : ∀ x ∈ typed, ∀ n, st.node? x = some n → (∃ sv, n.kind = .val sv) →
+      ∃ w, contentValue (evalAll σ v st) x = some w ∧ σ.typed w n.ty = true)
+    (hmade : ∀ x ∈ made, ∃ w, contentValue (evalAll σ v st) x = some w)
+    (ok : ∀ b ∈ bs, ContractMeasures.Realized st v (frameOf σ st (evalAll σ v st) entry now hist) b)
+    (hps : ∀ p ∈ ps, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) p)
+    (hheld : ∀ s ∈ held, StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) s) :
+    StatedOwed σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now hist) goal := by
+  obtain ⟨same, supplied⟩ := ContractMeasures.realized_list hw ok
+  refine (checked_owed same goal).1 (derivesValues_sound laws h hw hch hf hc ht ?_ ?_ ?_)
+  · intro x hx
+    exact (List.mem_append.1 hx).elim (hmade x) (supplied x)
+  · intro p hp
+    obtain ⟨body, mem, rfl⟩ := List.mem_map.1 hp
+    exact (ContractMeasures.stated_holds same body).2 (hps body mem)
+  · intro s hs
+    obtain ⟨body, mem, rfl⟩ := List.mem_map.1 hs
+    exact (checked_owed same body).2 (hheld body mem)
+
+/-- The original map names an existing node for every typed input.
+In particular a fresh private node cannot acquire an old typing claim. -/
+private theorem mappedTyped_read {st t : State σ} {m : ReadMap} {us : List ReadUse}
+    {x : String} (mem : x ∈ mappedTyped st t m us) :
+    ∃ u ∈ us, u.mapped m = some x := by
+  obtain ⟨u, used, found⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 mem)
+  refine ⟨u, used, ?_⟩
+  cases time : u.selection with
+  | none =>
+    rw [time] at found
+    unfold ReadUse.mapped
+    rw [time]
+    exact (Option.filter_eq_some_iff.1 found).1
+  | some b =>
+    rw [time] at found
+    dsimp only at found
+    split at found
+    · exact found
+    · cases found
+
 /-- A clause derived in a state, from premises and clauses that hold with their
 reads defined, holds in each frame the state describes in which those do and
 each read is available or a count. -/
@@ -358,16 +413,22 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     (h : derivesStated st hs ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
     (hsrc : CountedSources σ st v f ((hs ++ ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
     (hhs : AllOwed f hs) (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : StatedOwed σ.toRelSetting f g := by
-  unfold derivesStated at h
-  dsimp only at h
-  generalize hus : (hs ++ ps ++ [g]).flatMap Stated.readUses = us at h hsrc
-  generalize hr : st.valuesFor (us.map (·.root)) (entryVersion st) (some us) (parts := true) = q at h
-  obtain ⟨t, m⟩ := q
-  dsimp only at h
+  unfold derivesStated readable at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨hw, hconst⟩, hshape⟩, hder⟩ := h
-  split at hder
-  case h_2 => cases hder
+  obtain ⟨⟨⟨hw, hconst⟩, hshape⟩, h⟩ := h
+  obtain ⟨c, hc, hder⟩ : ∃ c, prepareClauses st hs ps g = some c ∧
+      derivesValues c.state c.typed c.prems c.goal c.held c.made = true := by
+    cases found : prepareClauses st hs ps g with
+    | none => rw [found] at h; cases h
+    | some c => rw [found] at h; exact ⟨c, rfl, h⟩
+  unfold prepareClauses at hc
+  dsimp only at hc
+  generalize hus : (hs ++ ps ++ [g]).flatMap Stated.readUses = us at hc hconst hsrc
+  generalize hr : st.valuesFor (us.map (·.root)) (entryVersion st) (some us) (parts := true) = q at hc
+  obtain ⟨t, m⟩ := q
+  dsimp only at hc
+  split at hc
+  case h_2 => cases hc
   next hs' ps' g' hhs' hps' hg' =>
   have hev := entryVersion_ok laws st
   -- the stores, the places and the choices as an arrival's
@@ -390,15 +451,17 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
   have hplace : w.place = a.place := by
     rw [← hvw]
     rfl
-  obtain ⟨⟨G, hwt, hnew⟩, hnames, huses, hagree, htyped⟩ := PointValues.values_of (a := a) (rs := roots) laws hw hev
-    (frameOf_of_models hm' hplace hsrc'.1)
-    (fun x hx r ver hxr _ => by
-      obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hx
-      refine root_present rfl (hsrc'.2 u hu).1 ?_
-      have h1 := List.all_eq_true.1 hconst u hu
-      rw [hxr] at h1
-      simpa using h1)
-    hsrc' (fun _ => constantsKept_of_fold hfold) hr hown
+  have frame := frameOf_of_models (a := a) (rs := roots) hm' hplace hsrc'.1
+  have present : ∀ x ∈ us.map (·.root), ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
+      ∃ e, (overRoots a roots).lookup x = some e := by
+    intro x hx r ver hxr _
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hx
+    refine root_present rfl (hsrc'.2 u hu).1 ?_
+    have h1 := List.all_eq_true.1 hconst u hu
+    rw [hxr] at h1
+    simpa using h1
+  obtain ⟨⟨G, hwt, hnew⟩, hnames, huses, hagree, htyped⟩ :=
+    PointValues.values_of laws hw hev frame present hsrc' (fun _ => constantsKept_of_fold hfold) hr hown
   have hch : w.choosesIn t := by
     intro e he
     rw [G.kept.joins] at he
@@ -484,48 +547,108 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     exact List.mem_flatMap.2 ⟨s, hs, hu⟩
   have hform : ∀ s ∈ hs ++ ps ++ [g], StatedShaped s := fun s hs => statedShaped_of (List.all_eq_true.1 hshape s hs)
   have hgm : g ∈ hs ++ ps ++ [g] := List.mem_append_right _ (List.mem_singleton.2 rfl)
-  refine (means_stated laws (hform g hgm) hg' (hagree g g' [] (hsub g hgm) hg')).2
-    (derivesValues_sound laws hder hwt hch hfacts (constantsInStore_stores hfold rfl rfl)
-      (typedOperands_sound hwt t.nodes (fun _ h => h) htyped') hmade (fun p' hp' => ?_)
-      fun s' hs1 => ?_)
+  generalize preparedEq : pointMeasures st t m us = result at hc
+  obtain ⟨out, bs⟩ := result
+  dsimp only at hc
+  split at hc
+  case isFalse => cases hc
+  next later =>
+  cases hc
+  dsimp only at hder
+  have prepared : ContractMeasures.Prepared t m (entryVersion st) us (out, bs) := by
+    rw [← preparedEq]
+    exact ContractMeasures.prepare_spec laws t m (entryVersion st) us
+  have grow : Grow t out := prepared.1
+  obtain ⟨choices, facts, kept⟩ := prepared.keeps (a := a) hwt later hch hfacts
+  have bindings := ContractMeasures.point_bindings laws hw hev frame present hsrc'
+    (fun _ => constantsKept_of_fold hfold) hr hown hm'.1 prepared later
+  have typedOut : ∀ x ∈ mappedTyped st t m us, ∀ n, out.node? x = some n → (∃ sv, n.kind = .val sv) →
+      ∃ W, contentValue (evalAll σ w out) x = some W ∧ σ.typed W n.ty = true := by
+    intro x hx n hn kind
+    obtain ⟨u, used, mapped⟩ := mappedTyped_read hx
+    obtain ⟨_, _, _, content⟩ := (huses u used x mapped).1
+    obtain ⟨node, mem, same⟩ := node_of_content content
+    have has : t.has x = true := same ▸ has_of_mem mem
+    rw [grow.node? later has] at hn
+    obtain ⟨W, got, fits⟩ := htyped' x hx n hn kind
+    exact ⟨W, kept x W got, fits⟩
+  have madeOut : ∀ x ∈ mappedMade m us, ∃ W, contentValue (evalAll σ w out) x = some W := by
+    intro x hx
+    obtain ⟨W, got⟩ := hmade x hx
+    exact ⟨W, kept x W got⟩
+  have finalMap : ∀ s body : Stated, s ∈ hs ++ ps ++ [g] → s.checkedValues σ m [] = some body →
+      ReadMapAgrees σ m s (overRoots a roots) (frameOf σ out (evalAll σ w out) entry now history) := by
+    intro s body mem checked
+    have agree := hagree s body [] (hsub s mem) checked
+    refine ⟨rfl, rfl, fun u hu => ContractMeasures.agreement_after hwt later grow (agree.2.2 u hu) ?_⟩
+    exact fun y hy => (huses u (hsub s mem hu) y hy).1
+  refine (means_stated laws (hform g hgm) hg' (finalMap g g' hgm hg')).2
+    (checkedValues_sound laws hder later choices facts (constantsInStore_stores hfold rfl rfl)
+      (typedOperands_sound later out.nodes (fun _ h => h) typedOut) madeOut bindings (fun p' hp' => ?_) fun s' hs1 => ?_)
   · obtain ⟨p, hp, hpp⟩ := mapM_mem hps' p' hp'
     have hpm : p ∈ hs ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_right _ hp)
-    exact (means_shaped laws (hform p hpm) hpp (hagree p p' [] (hsub p hpm) hpp)).1 (hps p hp)
+    exact (means_shaped laws (hform p hpm) hpp (finalMap p p' hpm hpp)).1 (hps p hp)
   · obtain ⟨s, hs, hss⟩ := mapM_mem hhs' s' hs1
     have hsm : s ∈ _ ++ ps ++ [g] := List.mem_append_left _ (List.mem_append_left _ hs)
-    exact (means_stated laws (hform s hsm) hss (hagree s s' [] (hsub s hsm) hss)).1 (hhs s hs)
+    exact (means_stated laws (hform s hsm) hss (finalMap s s' hsm hss)).1 (hhs s hs)
 
-/-- A selection a frame has available is defined there. -/
-theorem definedIn_selected {f : RelFrame σ.toRelSetting} (hb : f.bound = []) {x : String} {a : Bool} {w : Term}
-    (h : (⟨[], x, w, some a⟩ : ReadUse).available σ f) :
-    (Term.deref (if a then .entry (.name x) else .name x)).definedIn σ.toRelSetting f = true := by
+/-- An available read through a reference has that reference, valid, in the frame. -/
+theorem available_selected {f : RelFrame σ.toRelSetting} {bs : List Binder} {x : String} {a : Bool} {w : Term}
+    (h : (⟨bs, x, w, some a⟩ : ReadUse).available σ f) :
+    ∃ (e : RootEntry σ.toRelSetting) (ty : σ.Ty), f.lookup x = some e ∧ σ.refValid f.history e.root = true ∧
+      σ.referent e.ty = some ty ∧ ∀ w, e.held ≠ .owned w := by
   unfold ReadUse.available at h
   obtain ⟨e, ty, _, h1, h2, h3, _, h5, _⟩ := h
-  have h1' : f.lookup x = some e := h1
-  have hn : ∀ b, readAt σ.toRelSetting f b (.name x) = some (.held e.root e.held, e.ty, false) := by
+  refine ⟨e, ty, h1, h2, h3, fun w hw => ?_⟩
+  rw [hw] at h5
+  exact h5
+
+/-- A referent selection through a valid reference is defined where no binder
+has the reference's name. -/
+theorem definedIn_selected {τ : RelSetting} {f : RelFrame τ} {x : String} {a : Bool} {e : RootEntry τ} {ty : τ.Ty}
+    (free : List.lookup x f.bound = none) (h1 : f.lookup x = some e) (h2 : τ.refValid f.history e.root = true)
+    (h3 : τ.referent e.ty = some ty) (h5 : ∀ w, e.held ≠ .owned w) :
+    (Term.deref (if a then .entry (.name x) else .name x)).definedIn τ f = true := by
+  have hn : ∀ b, readAt τ f b (.name x) = some (.held e.root e.held, e.ty, false) := by
     intro b
-    simp only [readAt, hb, List.lookup_nil, h1']
+    simp only [readAt, free, h1]
   have place : ∀ s, ∃ c, relDerefAt s e.held = some c := by
     intro s
     cases hh : e.held with
-    | owned _ =>
-      rw [hh] at h5
-      exact h5.elim
+    | owned w => exact absurd hh (h5 w)
     | ref p ks => exact ⟨_, rfl⟩
     | range b es ks => exact ⟨_, rfl⟩
   cases a with
   | false =>
-    show (readAt σ.toRelSetting f false (.deref (.name x))).isSome = true
+    show (readAt τ f false (.deref (.name x))).isSome = true
     obtain ⟨c, hc⟩ := place (if false || false then f.entry else f.now)
     rw [rel_readAt_deref, hn, Option.bind_some, rel_stepDeref_valid h3 h2, hc]
     rfl
   | true =>
-    show (readAt σ.toRelSetting f false (.deref (.entry (.name x)))).isSome = true
+    show (readAt τ f false (.deref (.entry (.name x)))).isSome = true
     obtain ⟨c, hc⟩ := place (if false || true then f.entry else f.now)
     rw [rel_readAt_deref, rel_readAt_entry, hn, Option.map_some, Option.bind_some]
-    show (stepDeref σ.toRelSetting f false (.held e.root e.held, e.ty, true)).isSome = true
+    show (stepDeref τ f false (.held e.root e.held, e.ty, true)).isSome = true
     rw [rel_stepDeref_valid h3 h2, hc]
     rfl
+
+/-- The same under binders whose ends have values: binding them changes neither
+the reference nor the history it is valid in. -/
+theorem definedFrom_selected {τ : RelSetting} {c : RangeClause} {x : String} {a : Bool} {e : RootEntry τ} {ty : τ.Ty}
+    (h3 : τ.referent e.ty = some ty) (h5 : ∀ w, e.held ≠ .owned w) :
+    ∀ (bs : List Binder) (f : RelFrame τ), holdsFrom τ c f bs → (∀ b ∈ bs, b.var ≠ x) →
+      List.lookup x f.bound = none → f.lookup x = some e → τ.refValid f.history e.root = true →
+      definedFrom τ (.deref (if a then .entry (.name x) else .name x)) f bs
+  | [], _, _, _, free, h1, h2 => definedIn_selected free h1 h2 h3 h5
+  | b :: bs, f, ⟨lo, hi, hlo, hhi, each⟩, apart, free, h1, h2 =>
+    ⟨lo, hi, hlo, hhi, fun z above below =>
+      definedFrom_selected h3 h5 bs (f.bind b.var z) (each z above below)
+        (fun b' h => apart b' (List.mem_cons_of_mem _ h))
+        (by
+          have ne : (x == b.var) = false := by simpa using (apart b List.mem_cons_self).symm
+          show List.lookup x ((b.var, z) :: f.bound) = none
+          rw [List.lookup_cons, ne]
+          exact free) h1 h2⟩
 
 theorem rangeReferent_shape {st : State σ} {t : Term} (h : rangeReferent st t = true) :
     ∃ (x : String) (a : Bool), t = .deref (if a then .entry (.name x) else .name x) := by
@@ -825,7 +948,8 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
           Obligation.readUses (.defined p i (.deref (if a then .entry (.name x) else .name x))) := by
         cases a <;> exact List.mem_singleton.2 rfl
       rcases (hsrc.2 _ use).1 with av | ⟨⟨_, _, _, _, _, _, _, direct, _⟩, _⟩
-      · exact definedIn_selected hm.2.1 av
+      · obtain ⟨e, ty, h1, h2, h3, h5⟩ := available_selected av
+        exact definedIn_selected (by rw [hm.2.1]; rfl) h1 h2 h3 h5
       · have none_ : (none : Option (String × Bool)) = some _ := direct
         cases none_
     · refine defined_of_paired
@@ -850,13 +974,34 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
         rw [List.mem_singleton.1 hr] at hu
         exact List.mem_append_right _
           ((List.mem_append.1 (show u ∈ t.readUses bs ++ t.readUses bs from hu)).elim id id)
-    rcases Bool.or_eq_true_iff.1 (show (derivesHeld st [] _ || _) = true from h) with h | h
-    · have h1 := derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
-      · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)
-        exact defined_of_paired (hg _ (List.mem_singleton.2 rfl) fun _ h => by cases h)
-      · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
-        rw [List.mem_singleton.1 hs] at hu
-        exact uses u hu
+    rcases Bool.or_eq_true_iff.1 (show (derivesHeld st [] (definedQuestion st bs t) || _) = true from h) with h0 | h
+    · unfold definedQuestion at h0
+      split at h0
+      next chosen =>
+        obtain ⟨apart, ref⟩ := Bool.and_eq_true_iff.1 chosen
+        have held := (derivesHeld_sound laws h0 hm (sources fun u hu => by
+          obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+          rw [List.mem_singleton.1 hs] at hu
+          refine List.mem_append_left _ ?_
+          simpa [Stated.readUses] using hu) hfold fun _ h => by cases h).holds
+        obtain ⟨x, a, rfl⟩ := rangeReferent_shape ref
+        have use : (⟨bs, x, .deref (if a then .entry (.name x) else .name x), some a⟩ : ReadUse) ∈
+            Obligation.readUses (.scopedDefined p i bs (.deref (if a then .entry (.name x) else .name x))) := by
+          cases a <;> exact List.mem_append_right _ (List.mem_singleton.2 rfl)
+        have names : ∀ b ∈ bs, b.var ≠ x := by
+          cases a <;> simpa [Term.throughParameter?] using apart
+        rcases (hsrc.2 _ use).1 with av | ⟨⟨_, _, _, _, _, _, _, direct, _⟩, _⟩
+        · obtain ⟨e, ty, h1, h2, h3, h5⟩ := available_selected av
+          exact definedFrom_selected h3 h5 bs f held names (by rw [hm.2.1]; rfl) h1 h2
+        · have none_ : (none : Option (String × Bool)) = some _ := direct
+          cases none_
+      next =>
+        have h1 := derivesHeld_sound laws h0 hm (sources fun u hu => ?_) hfold fun _ h => by cases h
+        · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)
+          exact defined_of_paired (hg _ (List.mem_singleton.2 rfl) fun _ h => by cases h)
+        · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+          rw [List.mem_singleton.1 hs] at hu
+          exact uses u hu
     · have hs := sources uses
       have hask := asks_sound laws hm hs hfold (ps := []) (fun u hu => by cases hu) fun p hp => by cases hp
       obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h

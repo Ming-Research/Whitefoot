@@ -72,7 +72,7 @@ theorem joined_gives (joins : JoinsReachTheirStarts) (returned : ReturnedReferen
       (references covered formed ways R w permits src env start received pr free launch previous atLaunch)
       (entryArgumentsApart rowsPassArguments covered formed typed others rows ways references R w permits src env start
         received pr free first (launch :: previous) atFirst) bound handed gives ready fresh inside
-  have run := library_end pr free covered so ret sub ready same inside began
+  have run := library_end pr free covered so ret sub ready same fresh inside began
   rw [callee] at run name
   obtain ⟨sig', ty', written', d, decl, declared, agrees⟩ := pr.declarations _ _ _ found
   rw [name] at decl declared

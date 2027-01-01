@@ -37,41 +37,6 @@ theorem start_sources {caller : String} {prm : RowParams} {sp : SourceStateParam
   cases h
   exact call_sources s made
 
-theorem local_target (s : EvaluationSources f rd) {p : Tree} {q : PlaceAt} {root : String}
-    (got : placeActs rd name fuel p = some (as, q)) (direct : q.root = some root)
-    (own : q.through = none) : ∀ y, root ≠ referentName y := by
-  cases fuel with
-  | zero => unfold placeActs at got; cases got
-  | succ fuel =>
-    unfold placeActs at got
-    split at got
-    · next x steps _ =>
-      obtain ⟨r, named, got⟩ := Option.bind_eq_some_iff.1 got
-      dsimp only at got
-      split at got
-      · obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
-        obtain ⟨_, _, got⟩ := Option.bind_eq_some_iff.1 got
-        obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
-        obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
-        cases got
-        cases direct
-      · cases steps with
-        | nil =>
-          cases got
-          cases direct
-          exact s.names _ _ named
-        | cons step rest =>
-          dsimp only at got
-          split at got
-          · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.1 got
-            cases eq
-            cases own
-          · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.1 got
-            cases eq
-            cases direct
-            exact s.names _ _ named
-    · cases got
-
 theorem update_sources (s : EvaluationSources f rd) {param : String} {place : Tree} {put : Act σ}
     (h : updateActs rd fuel dc param place nm result site ver = some (as, info, put)) :
     PathSources f as ∧ PathSources f [put] := by
@@ -108,11 +73,11 @@ theorem sources_flatten {xs : List (List (Act σ))} (each : ∀ x ∈ xs, PathSo
   | nil => exact .nil
   | cons a xs ih => exact (each a List.mem_cons_self).append (ih fun x h => each x (List.mem_cons_of_mem _ h))
 
-theorem PathSources.all_short (short : ∀ x ∈ as, ∀ r path, x.place? = some ⟨.root r, path⟩ → path = []) :
+theorem PathSources.all_short (short : ∀ x ∈ as, ∀ r path, x.place? = some ⟨.root r, path⟩ → path = [] ∧ x.writes = true) :
     PathSources f as := by
   intro x mem root path place _ _ _
-  obtain rfl := short x mem root path place
-  exact ⟨fun ne => absurd rfl ne, by simp [SPath.subscripts]⟩
+  obtain ⟨rfl, write⟩ := short x mem root path place
+  simp [write, SPath.subscripts]
 
 theorem move_sources (s : EvaluationSources f rd) {m : PartMove} {pos : SPos}
     (got : partMoveActs rd fuel pos m nm = some as) : PathSources f as := by
@@ -130,6 +95,6 @@ theorem move_sources (s : EvaluationSources f rd) {m : PartMove} {pos : SPos}
   intro x mem r path hit
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
   cases hit
-  rfl
+  exact ⟨rfl, rfl⟩
 
 end Kernel.LedAlike

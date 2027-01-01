@@ -20,7 +20,8 @@ Acquisition and close take the handle factory as a reference their effect row na
 - rejected: an agent proposed a raise that silently stops at the hard limit; the owner rejected it, because a request above the hard limit goes to the host, whose refusal is the result.
 
 ### decision handle-factory-is-self-changing
-`HandleFactory` is a self-changing host handle, so an atomic statement's guard reaches no factory.
+`HandleFactory` changes with no write by the program, so no call that reads one is `repeatable` and no guard reads the limit.
+- replaced: refusing every guard that reaches a factory by a table of self-changing handles was on main; the owner changed it, because a guard that never reads the factory waits on written state alone, and `repeatable` already refuses the call that reads the limit.
 - rejected: an agent proposed keeping factories readable in guards and waking guards on a raise; the owner rejected it, because a change from outside the process has no wake source, so a guard could wait forever on a true condition.
 
 ### decision descriptor-credits-cap-the-host-limit

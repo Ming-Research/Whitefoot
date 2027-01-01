@@ -755,7 +755,7 @@ theorem match_returns {R : Reader} {source : SourceProgram}
     {f g : Frame SourcePt} {strand : Strand SourcePt} {initial : State (R.setting source)}
     {inputs : SValuation → Prop}
     (h : DescribePremises w permits source env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started source start received) env)
     (known : CodeKnown R source) (parts : ∀ p q, PartsFollow (R.symbolic source) (R.derives source) p q)
     (so : DescribedSoFar (R := R) source env start received later past)
@@ -825,7 +825,7 @@ theorem match_returns {R : Reader} {source : SourceProgram}
   intro state domain a args at_ versions slots given
   have stateIs := Option.some.inj (here.state.symm.trans at_.state)
   subst state
-  have current := here_at_arguments h covered formed here at_ versions slots
+  have current := here_at_arguments h covered here at_ versions slots
   refine operation_goes_on h covered formed free known parts so reads ready arrives row
     (fun _ _ _ _ eq => by cases eq) (fun _ _ eq => by cases eq) (fun _ _ _ _ _ _ eq => by cases eq)
     closed hf live from_ same call at_ versions given ?_

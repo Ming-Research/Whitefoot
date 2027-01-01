@@ -157,7 +157,7 @@ private theorem reference {st : State σ} {v : SValuation} {ref : String} {h : H
 
 /-- A known root reached through a reference can only have come from the
 initial binding read. A reference formed at a range has no known root. -/
-private theorem shape {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)}
+theorem shape {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)}
     {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {root : String} (known : at_.root = some root) :
     ∃ x r, List.lookup x rd.names = some r ∧

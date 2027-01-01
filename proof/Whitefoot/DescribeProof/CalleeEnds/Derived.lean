@@ -54,8 +54,8 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     {ex : ExitInfo} {number : Route → Option Nat}
     (numbers : ∀ rt, number rt = (σ.variants info.resultTy).bind (indexIn rt.variant))
     (tags : ∀ ns, ex.mayHold = some ns → ∃ w n, result.held = .owned w ∧ w.tag? = some n ∧ n ∈ ns)
-    (proved : ExitDerived sig derives (exitState sig st r)
-      (owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info))
+    (proved : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
+      derives (exitState sig st r o) o = true)
     (valid : ∀ o ∈ owedAtExit sig.contract ex false number ++ invariantsOwedAtExit info,
       ∀ t ∈ o.rootReads, ∀ x early, t.throughParameter? = some (x, early) → x ∈ sig.params.map (·.1) →
       (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
@@ -111,7 +111,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
       have yes : flag = true := ((params_apart formed).2.2 _ hp).2.symm.trans ref
       exact ⟨_, yes ▸ hp⟩
   -- A clause an exit owes reads what the return holds: a count from its argument.
-  have goals : ∀ o ∈ owedAtExit sig.contract ex false number, ExitOccurrence.domain o = none →
+  have goals : ∀ o ∈ owedAtExit sig.contract ex false number, o.definedRead? = none →
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true ∧
       ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o := by
     intro o ho goal
@@ -121,7 +121,7 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     have counted := owed_counts laws plain shape post goal (route_fresh shape.clauses apart keys)
     have named := owed.exit_named laws keys (contract.symm ▸ (List.nodup_cons.1 unique).2) types frame.2.2.1 stand
     rw [contract] at named
-    refine ⟨exitReads_of laws none names unique frame atEntry named (fits o) fun t ht x early sel other => ?_,
+    refine ⟨exitReads_of laws names unique frame atEntry named (fits o) fun t ht x early sel other => ?_,
       sources o owed counted⟩
     by_cases physical : info.readsThrough x
     · exact .inr (valid o (List.mem_append_left _ ho) t ht x early sel (names ▸ (named.through t ht x early sel).1)
@@ -138,10 +138,10 @@ theorem derived (laws : StateLaws σ) {derives : State σ → Obligation → Boo
     fold cover kept frame ?_ ?_ tags).1,
     (exitDerivedGivesInvariants σ derives sig info st r a v params result sound laws record.wf read contract
       shape.clauses names unique
-      (fun o h => proved.ordinary (List.mem_append_right _ h) (by
+      (fun o h => by
+        have derived := proved o (List.mem_append_right _ h)
         obtain ⟨_, _, _, rfl⟩ := owed_invariant h
-        intro _purpose
-        rfl))
+        exact derived)
       (fun o h => by
         obtain ⟨i, s, clause, rfl⟩ := owed_invariant h
         exact sources _ (clause_reads laws plain shape clause i) (clause_counts laws plain shape clause i))

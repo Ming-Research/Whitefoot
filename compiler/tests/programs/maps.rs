@@ -3,9 +3,10 @@
 //! every permitted overlap handed out, since a map must gain no permission by
 //! being a value.
 
-use whitefoot::OverlapLowering;
+use whitefoot::{CompilerLimits, OverlapLowering, SourceInput, compile};
 
-use super::support::{build_program, compile_program_lowered};
+use super::support::{build_program, build_program_with_guard_counters, compile_program_lowered};
+use crate::support::sanitized;
 
 const LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::On];
 
@@ -174,6 +175,42 @@ fn whole_map_value_reads_release_before_the_next_statement() {
 #[test]
 fn guards_on_map_entries_wake_on_every_write() {
     runs("map_watch.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-2, REP-1] a guard that counts a map whose entries hold a clock is
+/// false on the empty map, waits, and is woken by the insertion. On one
+/// driver the first-in first-out launch queue runs the waiter before the
+/// inserter, so the waiter registers its false guard and parks before the
+/// write; the monitor's clock stands still, so no context yields first. The
+/// one counted wake shows that wait: a guard first judged after the write
+/// would register nothing and count none, and a write that woke no guard
+/// would leave the program waiting until the harness's deadline.
+#[test]
+fn a_guard_that_counts_a_map_of_clocks_waits_for_the_insertion() {
+    let source: &[u8] = include_bytes!(
+        "../../../tests/conformance/cases/share2-run-guard-counts-entries-that-hold-a-clock.wf"
+    );
+    let llvm = sanitized(
+        compile(
+            &[SourceInput::new("clock_map_guard.wf", source)],
+            CompilerLimits::default(),
+        )
+        .expect("the guard only counts the map's entries"),
+    );
+    let clock = "#include <stdint.h>\nuint64_t wf__monitor_clock_ns(void) { return 1; }\n";
+    let program = build_program_with_guard_counters(&llvm, clock);
+    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let woken = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("guard_counters,"))
+        .and_then(|counters| counters.split(',').next());
+    assert_eq!(
+        woken,
+        Some("1"),
+        "the insertion wakes the parked guard once: {stderr}"
+    );
 }
 
 /// [SHARE-3, WAIT-2] a statement that holds a map whole and writes only below

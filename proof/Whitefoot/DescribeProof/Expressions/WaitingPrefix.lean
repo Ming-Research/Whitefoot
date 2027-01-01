@@ -22,7 +22,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {fn : SourceFn} {stmt : Tree}
 
-theorem cut_reads (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+theorem cut_reads (h : LandsAt w permits src env start received m) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (plain : ∀ g, Ready m s g → g.point.caller = none)
     (caller : f.point.caller = none) (found : (R.source src).fn? f.point.fn = some fn)

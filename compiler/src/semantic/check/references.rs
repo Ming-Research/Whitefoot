@@ -2753,28 +2753,8 @@ impl<'unit> TypeContext<'unit> {
         let EntryReading::Above(selected) = above else {
             return Ok(above);
         };
-        let entry = match step {
-            PlaceStep::Descendant(_) | PlaceStep::Entries(_) => true,
-            PlaceStep::Index(_) => match selected {
-                None
-                | Some(SelectedType {
-                    ty: CheckedType::Entries { .. },
-                    ..
-                }) => true,
-                Some(SelectedType {
-                    ty: CheckedType::Nominal(base),
-                    range: false,
-                }) => matches!(
-                    self.nominal(base)?.kind,
-                    CheckedNominalKind::Shared {
-                        shape: CheckedShared::Map { .. },
-                        ..
-                    }
-                ),
-                Some(_) => false,
-            },
-            _ => false,
-        };
+        let entry = matches!(step, PlaceStep::Descendant(_) | PlaceStep::Entries(_))
+            || self.selects_entry(selected, step)?;
         if entry {
             return Ok(EntryReading::Entry);
         }
@@ -2782,6 +2762,36 @@ impl<'unit> TypeContext<'unit> {
             Some(selected) => self.selected_below(selected, step)?,
             None => None,
         }))
+    }
+
+    /// Whether an index step below `above`, what the steps before it select
+    /// where that is known, selects an entry of a map, or may.
+    pub(super) fn selects_entry(
+        &self,
+        above: Option<SelectedType>,
+        step: PlaceStep,
+    ) -> Result<bool, CheckStop> {
+        if !matches!(step, PlaceStep::Index(_)) {
+            return Ok(false);
+        }
+        Ok(match above {
+            None
+            | Some(SelectedType {
+                ty: CheckedType::Entries { .. },
+                ..
+            }) => true,
+            Some(SelectedType {
+                ty: CheckedType::Nominal(base),
+                range: false,
+            }) => matches!(
+                self.nominal(base)?.kind,
+                CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { .. },
+                    ..
+                }
+            ),
+            Some(_) => false,
+        })
     }
 
     /// Whether forming `path` crosses a readonly member, and whether it
