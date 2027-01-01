@@ -1006,7 +1006,7 @@ theorem given :
         subst eqc
         rw [counts] at eqy
         have bound : m.store = bindArgs store (f.origin, (m0.counts f.origin).acts) args := by
-          rw [stores, Strands.tail_store control, counts, ReplaySteps.rowMachine_store]
+          rw [stores, Strands.tail_store control, counts, Machine.afterStampedRow_store]
         let fresh : Frame SourcePt :=
           { point := entry, act := (f.origin, (m0.counts f.origin).acts), dests := f.dests, origin := f.origin }
         have top : y.frames = fresh :: fs := by rw [eqy]
