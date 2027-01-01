@@ -36,7 +36,7 @@ def EntryPaths (b : Body Ty) (start : EntryStart) : Prop :=
     ∀ p : Place, p ∈ h.targets.getD [] ∨ p ∈ h.support.places → ∀ o, p.root = .frozen o →
       ∃ ls, EntryChain start (if b.row.any (·.path.param == x) then startWrites b start else []) ls o
 
-theorem EntryChain.of_kept (kept : HandleKept s ws o) : ∃ ls, EntryChain s ws ls o := by
+private theorem route_of_kept (kept : HandleKept s ws o) : ∃ ls, EntryChain s ws ls o := by
   induction kept with
   | caller mem get away => exact ⟨_, .caller mem get away⟩
   | frozen _ get kind has ih =>
@@ -45,7 +45,7 @@ theorem EntryChain.of_kept (kept : HandleKept s ws o) : ∃ ls, EntryChain s ws 
     exact ⟨_, .inner path get kind there has⟩
 
 theorem entryPaths_of_kept (kept : FrozenKept b s) : EntryPaths b s :=
-  fun x t h param arg p at_ o root => EntryChain.of_kept (kept x t h param arg p at_ o root)
+  fun x t h param arg p at_ o root => route_of_kept (kept x t h param arg p at_ o root)
 
 /-- An entry's route starts in a binding of the caller, so the caller lends
 storage. -/
