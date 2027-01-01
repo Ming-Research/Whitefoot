@@ -49,9 +49,11 @@ def Built.arrayBounds (b : Built) (base : Term) : Option Stated := do
   let z :: rest := zs | none
   let x := "constant offset"
   let elem := Term.index base (.name x)
-  return .range { name := "constant bounds",
-    binders := [{ var := x, lo := .lit 64 false 0, hi := .lit 64 false length }],
-    guards := [], concl := [.cmp .le (.lit 128 true (rest.foldl min z)) elem,
+  return .range {
+    name := "constant bounds"
+    binders := [{ var := x, lo := .lit 64 false 0, hi := .lit 64 false length }]
+    guards := []
+    concl := [.cmp .le (.lit 128 true (rest.foldl min z)) elem,
       .cmp .le elem (.lit 128 true (rest.foldl max z))] }
 
 def Built.selectionFact (b : Built) (t : Term) : Option Stated :=
