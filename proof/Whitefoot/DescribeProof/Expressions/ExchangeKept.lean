@@ -116,9 +116,9 @@ theorem exchange_reference_after {act : ActId} {S T : State σ} {s u : Store} {v
     Option.bind_eq_some_iff.2 ⟨ty', ht, Option.bind_eq_some_iff.2 ⟨p,
       selected_emptied after.store selected there, ?_⟩⟩⟩⟩
   by_cases plain : (tg.capture == .plain) = true
-  · rw [if_pos plain] at rest ⊢
+  · rw [ite_eq_left plain] at rest ⊢
     exact rest
-  · rw [if_neg plain] at rest ⊢
+  · rw [ite_eq_right plain] at rest ⊢
     obtain ⟨q, found, tail⟩ := Option.bind_eq_some_iff.1 rest
     obtain ⟨⟨a1, k⟩, address, slot⟩ := Option.bind_eq_some_iff.1 found
     dsimp only at slot
@@ -134,7 +134,7 @@ theorem exchange_reference_after {act : ActId} {S T : State σ} {s u : Store} {v
       subst eq
       refine Option.bind_eq_some_iff.2 ⟨p, Option.bind_eq_some_iff.2 ⟨(p, k), address, ?_⟩, tail⟩
       dsimp only
-      rw [if_pos (by rw [backed]; exact held)]
+      rw [ite_eq_left (by rw [backed]; exact held)]
     · cases slot
 
 /-- The read after the intervening acts witnesses use of the place
