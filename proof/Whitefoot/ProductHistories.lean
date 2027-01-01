@@ -222,7 +222,7 @@ theorem products_agree (stable : underived src fn m c final = final) (mine : ∀
   have order' : (c.without final).order = before ++ p :: after := (without_order c final).trans order
   rw [one] at look
   unfold walkMade
-  rw [scaled, if_pos rfl, one, two]
+  rw [scaled, ite_eq_left rfl, one, two]
   unfold siteDerivationFor
   dsimp only
   split
