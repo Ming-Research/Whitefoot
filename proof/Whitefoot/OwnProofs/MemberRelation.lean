@@ -315,6 +315,7 @@ omit [PointReading P] in
 /-- What the entry's caller gives does not depend on the points. -/
 theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     EntryRealized (Program.mk R.code) R.tc R.prog (nodes R.nodeOf) where
+  stack := e.stack
   typed := e.typed
   caller := e.caller
   named := e.named

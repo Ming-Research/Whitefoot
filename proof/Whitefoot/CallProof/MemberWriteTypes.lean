@@ -57,7 +57,7 @@ theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : Redi
   have I : MemberInputs c env r J view ms p :=
     ⟨compare.values, rows, data.states, counts, D, grounds, spared, data.joint⟩
   have all := I.writeLayers data.row cut end_ tail
-    (I.copy_step data.row end_ data.reserved data.callCopies data.otherCopies) data.other data.calls sources.words
+    (I.copy_step data.row end_ data.reserved data.callCopies data.otherCopies) data.other data.calls data.returns sources.words
   obtain ⟨n, x, _, made, _⟩ := event.made run lt kind
   have program := end_.program run counts L lt event kind under made flag
   obtain ⟨jt, below⟩ := L.before_access run lt event kind under

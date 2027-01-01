@@ -2452,6 +2452,15 @@ private theorem foldLookup (t : Store) (a : ActId) (args : Args) (name : String)
         later (one x (List.mem_cons_of_mem _ hx) (Root.binding.inj eq).2.symm ▸ hx)]
       exact Store.root?_setRoot_self _ _ _
 
+/-- The last list of arguments may repeat an input if all occurrences
+agree. Earlier arguments, such as the iteration counter, are immaterial. -/
+theorem bindSuffix (t : Store) (a : ActId) (prior args : Args) (name : String) (h : Held)
+    (mem : (name, h) ∈ args) (one : ∀ arg ∈ args, arg.1 = name → arg = (name, h)) :
+    (bindArgs t a (prior ++ args)).root? (.binding a name) = some h := by
+  unfold bindArgs
+  rw [List.foldl_append]
+  exact foldLookup _ a args name h mem one
+
 private theorem copyName_inj {i j : Nat} (h : copyName i = copyName j) : i = j :=
   Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp h)
 
