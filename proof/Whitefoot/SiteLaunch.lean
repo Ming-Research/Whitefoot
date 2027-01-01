@@ -672,11 +672,11 @@ private theorem firstRow {σ : StateSetting} {p : SPt} {i : Into σ SPt} :
     rw [List.find?_cons]
     by_cases same : p = q
     · subst q
-      simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h
+      simp only [beq_self_eq_true, Option.some.injEq] at h
       subst x
       simp
-    · simp only [beq_eq_false_iff_ne.mpr same, Bool.false_eq_true, ↓reduceIte] at h
-      simp only [beq_eq_false_iff_ne.mpr same.symm, Bool.false_eq_true, ↓reduceIte]
+    · simp only [beq_eq_false_iff_ne.mpr same] at h
+      simp only [beq_eq_false_iff_ne.mpr (Ne.symm same)]
       exact firstRow h
 
 /-- The input of the selected private header supplies the valuation for
