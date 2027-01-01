@@ -228,11 +228,15 @@ def ReadBody.leaving (b : ReadBody Ty) (j : Nat) : Option (AState Ty × List (Li
     | _ => none).getD []
   return ({ scope := s.scope, live := s.live }, scopes)
 
+/-- Return candidates with no release owed at the first numbering. -/
+def ReadBody.directReturns (b : ReadBody Ty) : List (Nat × List (Ev Ty)) :=
+  b.direct.filter fun (j, _) => (b.leaving j).any fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty
+
 /-- The points of a body in which each return that keeps its values and owes
 no release returns at once, as its row does [STOR-3]. The point that would
 take the values back is left out. -/
 def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft Ty))) : List (BodyPt × List (Draft Ty)) :=
-  let done := b.direct.filter fun (j, _) => (b.leaving j).any fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty
+  let done := b.directReturns
   let out : List (BodyPt × List (Draft Ty × Bool)) := pts.map fun (p, ds) =>
     let n := (b.points.lookup p).getD 0
     (p, ds.zipIdx.map fun ((d, i) : Draft Ty × Nat) => match done.lookup (n + i) with

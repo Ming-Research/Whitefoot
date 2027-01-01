@@ -85,6 +85,56 @@ theorem Life.events_keep (b : Body Ty) (s : Life) (x : String) (evs : List (Ev T
     exact ih _ (s.step_keeps b x e bound fun ss eq => keep ss (List.mem_cons.mpr (.inl eq.symm)))
       fun ss mem => keep ss (.tail _ mem)
 
+/-- The release query stops before the first exit. All the bindings at
+entry, including operands spent by the row, are still in its scope. -/
+theorem ReadBody.leaving_scope {b : ReadBody Ty} {j : Nat} {s : Life}
+    {st : AState Ty} {ss : List (List String)}
+    (enter : (b.life.ins[j]?).bind id = some s)
+    (leave : b.leaving j = some (st, ss)) : s.scope ⊆ st.scope := by
+  unfold ReadBody.leaving at leave
+  cases node : b.body.nodes[j]? with
+  | none => rw [node] at leave; cases leave
+  | some n =>
+    rw [node, enter] at leave
+    cases leave
+    intro x bound
+    apply Life.events_keep b.body s x (n.evs.takeWhile (!·.isScopeExit)) bound
+    intro scopes mem
+    have h := List.all_eq_true.mp
+      (List.all_takeWhile (p := fun ev : Ev Ty => !ev.isScopeExit) (l := n.evs)) _ mem
+    cases h
+
+omit [DecidableEq Ty] in
+/-- Ending a binding after its value has moved cannot request a second
+release, even when several nested scopes leave on the same edge. -/
+theorem spent_not_released (b : Body Ty) (st : AState Ty) (ss : List (List String))
+    {x : String} (dead : x ∉ st.live) (t : Ty) : (x, t) ∉ edgeReleases b st ss := by
+  intro member
+  obtain ⟨_, _, atScope⟩ := List.mem_flatMap.mp member
+  obtain ⟨y, _, released⟩ := List.mem_filterMap.mp atScope
+  split at released
+  · split at released
+    · rename_i live
+      have eq := congrArg Prod.fst (Option.some.inj released)
+      change y = x at eq
+      subst y
+      exact dead (List.contains_iff_mem.mp live)
+    · cases released
+  · cases released
+
+/-- Before removing the phase-four continuation, the reader has checked
+the releases of the entire edge, including the surrounding scopes. -/
+theorem ReadBody.direct_iff (b : ReadBody Ty) (j : Nat) (evs : List (Ev Ty)) :
+    (j, evs) ∈ b.directReturns ↔ (j, evs) ∈ b.direct ∧
+      ∃ st ss, b.leaving j = some (st, ss) ∧ edgeReleases b.body st ss = [] := by
+  rw [ReadBody.directReturns, List.mem_filter]
+  change (_ ∧ (b.leaving j).any (fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty) = true) ↔ _
+  cases h : b.leaving j with
+  | none => simp
+  | some pair =>
+    obtain ⟨st, ss⟩ := pair
+    simp [List.isEmpty_iff]
+
 def eventScopes (tc : TypeCells Ty) (b : Body Ty) : Bool :=
   let life := lifeOf b
   (List.range b.nodes.length).all fun j =>
@@ -160,13 +210,15 @@ theorem scopes_of_events {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → 
       | some enter =>
         apply List.all_eq_true.mpr
         intro i hi
+        change ((outAt i).map enter.sameScope).getD true = true
         cases ho : outAt i with
         | none => rfl
         | some t =>
           have eq := incoming i (List.mem_append_right _ hi) t ho
           rw [he, Option.map_some] at eq
           exact same (Option.some.inj eq.symm)
-    · rw [projected outs] at tail
+    · dsimp only
+      rw [projected outs] at tail
       generalize b.nodes[j]? = node at tail ⊢
       generalize (analyzeBody tc (pr fn) b).pass.outs[j]?.bind id = state at tail ⊢
       cases node <;> cases state <;> exact tail
