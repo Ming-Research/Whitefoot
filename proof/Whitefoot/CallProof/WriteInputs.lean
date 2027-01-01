@@ -27,7 +27,7 @@ variable {T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
 /-- What the operand of the statement at `pos` selects at the launch, the
 way from there to the written place, and the type of that place where the
 walk starts. The type in an inherited copy is not asked for. -/
-def SelectedAtLaunch (c : Started SiteCode) (view : LaunchReading SourcePt SitePlace T)
+def SelectedAtLaunch (view : LaunchReading SourcePt SitePlace T)
     (typeOf : SitePlace → Option T) (rootTy : Machine SourcePt → Root → Option T)
     (listed : Machine SourcePt → SitePlace → Place → Prop) (ms : Nat → Machine SourcePt) (j d : Nat)
     (st : Strand SourcePt) (cells : List Cell) (g : Frame SourcePt) (k : MemberKey) (b : Access)
@@ -62,7 +62,7 @@ def OrdinaryRun (c : Started SiteCode) (view : LaunchReading SourcePt SitePlace 
     ctx.member.positions ctx.f = before ++ pos :: after ∧ ctx.stmt? pos = some stmt ∧
     WriteSyntax ctx pos stmt how q ∧ WroteAt c ms g ctx pos u m z b how q ∧
     (∀ r name, q = some r → r.place.root = .binding name → ctx.inner.contains name = false) ∧
-    SelectedAtLaunch c view typeOf rootTy listed ms j d st cells g k b ctx pos q
+    SelectedAtLaunch view typeOf rootTy listed ms j d st cells g k b ctx pos q
 
 theorem OrdinaryRun.source {J : Judges SitePlace}
     (h : OrdinaryRun c view typeOf rootTy listed ms j d u m z st cells g k b)
@@ -228,7 +228,7 @@ structure StatementReadings (c : Started SiteCode) (env : Env) (view : LaunchRea
     (∀ i h x' e b', CoveringWrite ms d t n y a i h x' e b' → b.place.path.length ≤ b'.place.path.length) →
     ∀ pos stmt how q, Sited ctx pos stmt → WriteSyntax ctx pos stmt how q → WroteAt c ms g ctx pos u m z b how q →
       (∀ r name, q = some r → r.place.root = .binding name → ctx.inner.contains name = false) ∧
-      SelectedAtLaunch c view typeOf rootTy listed ms j d st cells g k b ctx pos q
+      SelectedAtLaunch view typeOf rootTy listed ms j d st cells g k b ctx pos q
 
 /-- The source of a shortest covering write, from the cause of its access. -/
 theorem StatementReadings.source {J : Judges SitePlace} {t n : Nat} {s : StrandId} {x v : ActId} {a : Access}

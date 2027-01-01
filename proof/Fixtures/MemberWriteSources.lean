@@ -75,12 +75,20 @@ def revived (early : Bool) : Program :=
     watch := []
     sites := some [{ fn := "main", first := [4], count := 2 }] }
 
+/-- Its code, where the whole assignment finds the struct moved out. The
+parameters of these programs otherwise take every target to hold a value. -/
+def revivedCode (early : Bool) : SiteCode :=
+  let code := (revived early).code
+  { code with base := { code.base with params := { code.base.params with
+      displaced := fun src pt act =>
+        if pt.pos == [5, 0, 1] then some .vacant else code.base.params.displaced src pt act } } }
+
 -- The field write has the whole assignment above it. That one is the
 -- shortest and stands at the launch, also where the field has no parent
 -- there, so a premise for every covering write could not hold.
 #eval show IO Unit from do
   for early in [false, true] do
-    let L ← IO.ofExcept (launched (revived early) [4] 1)
+    let L ← IO.ofExcept (launchedOf (revivedCode early) [4] 1)
     let start := L.ms L.j
     let found := L.writes (binderName "a" [0])
     let what := s!"early {early}"
