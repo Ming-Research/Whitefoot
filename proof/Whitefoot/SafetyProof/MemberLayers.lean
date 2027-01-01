@@ -204,7 +204,39 @@ theorem headerDerivation {src : Source} (code : SrcCode (siteStateSetting src))
   have values : headerValues _ (siteDerivationFor src code) st h =
       headerValues _ (siteDerives src) st h := by
     simp only [headerValues, withoutCertificate]
+    rfl
   simp only [header, values, HeaderInfo.batch, batchDerivation]
+  rfl
+
+/-- Before the members diverge, an edge without scaled steps computes
+the same state independently of which member's products are available. -/
+theorem plainTransfer {src : Source} (code : SrcCode (siteStateSetting src))
+    (lookup : SPt → Option (SiteState src)) (edge : Into (siteStateSetting src) SPt)
+    (plain : ∀ p acts inv site, edge = .invariant p acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) :
+    siteTransfer (siteDerivationFor src code) lookup edge =
+      siteTransfer (siteDerives src) lookup edge := by
+  cases edge with
+  | header p acts h =>
+    have same : (fun st => header _ (siteDerivationFor src code) st h) =
+        (fun st => header _ (siteDerives src) st h) := funext fun st => headerDerivation code st h
+    exact congrArg (fun f : SiteState src → SiteState src =>
+      (((lookup p).map fun st => siteActs st acts).map f).map State.readMeasures) same
+  | invariant p acts inv site =>
+    have noScale := plain p acts inv site rfl
+    have same : (fun st => State.localInvariant (siteDerivationFor src code) st inv site) =
+        (fun st => State.localInvariant (siteDerives src) st inv site) := by
+      funext st
+      cases cert : inv.certificate with
+      | none =>
+        simp only [State.localInvariant, owedAtInvariant, List.all_append, List.all_map,
+          List.all_cons, List.all_nil, selectionDerivation, cert, withoutCertificate]
+      | some steps =>
+        rw [cert] at noScale
+        exact unscaledTransfer code st inv site cert noScale
+    exact congrArg (fun f : SiteState src → SiteState src =>
+      (((lookup p).map fun st => siteActs st acts).map f).map State.readMeasures) same
+  | _ => rfl
 
 /-- When a transfer admits its invariant, every matching history must
 discharge its scaled certificate, including the one of the actual run. -/
@@ -220,6 +252,7 @@ theorem scaledTransfer {src : Source} {code : SrcCode (siteStateSetting src)} {s
 
 #print axioms unscaledTransfer
 #print axioms headerDerivation
+#print axioms plainTransfer
 #print axioms scaledTransfer
 #print axioms scaledHistory
 
