@@ -191,6 +191,14 @@ def limitArgument : Option (List CodePath × List PathAccess) := do
     let result := execute borrowLimit
     unless result == "2" do throw (IO.userError s!"borrowed limit returned {result}, expected 2")
 
+#guard testRead scalar fun r =>
+  let st := (Machine.start r.code).store
+  let allowed (kind : AccessKind) (x : String) :=
+    Access.defined { kind, place := ⟨.constant x, []⟩ } st []
+  r.built.constants.any fun c =>
+    let x := constantName c.id
+    allowed .read x && !allowed .write x && !allowed .consume x && !allowed .read "unknown"
+
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
   let x := constantName c.id
