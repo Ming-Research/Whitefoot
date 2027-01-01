@@ -84,7 +84,7 @@ inductive NamesOffset (N : Naming Ty) : Tree → Sym → Prop where
   | literal {name : String} {t : Tok} {v : Int} {i : Sym} (value : literalValue t = .ok (.int 64 false v))
       (num : v.toNat = N.val i) (slot : N.c.body.offset? i = none)
       (sym : N.c.body.syms.find? (·.1 == i) = none) : NamesOffset N (.node name [.leaf t]) i
-  | variable {name b : String} {ks : List Tree} {i : Sym}
+  | named {name b : String} {ks : List Tree} {i : Sym}
       (plain : measured? N.prm N.src (.node "place" ks) = none)
       (place : NamesPlace N (.node "place" ks) ⟨.binding b, []⟩) (slot : N.c.body.offset? i = none)
       (sym : N.c.body.syms.find? (·.1 == i) = some (i, b)) (word : N.Word ⟨.binding b, []⟩ i) :
@@ -146,7 +146,7 @@ theorem ends_snoc (on : goesOn e = true ∨ e = .deref) : Ends (p.extend [e]) :=
       cases on
     · rintro t rfl
       cases on
-  · exact ⟨fun _ _ eq => by cases eq, fun _ eq => by cases eq⟩
+  · exact ⟨fun _ _ eq => StepR.noConfusion eq, fun _ eq => StepR.noConfusion eq⟩
 
 theorem ends_root {r : SRoot} : Ends (⟨r, []⟩ : RPlace Ty) := fun _ last => by cases last
 
@@ -185,7 +185,7 @@ theorem NamesSteps.list {off : Sym → List (SAccess Ty)} (h : NamesSteps N p st
       rw [extend_cons, ih tail (ends_snoc (.inl rfl)), resolveWith_snoc rfl ends, List.append_assoc]
       rfl
     | @deref b _ _ _ es _ ref _ tail =>
-      have whole := ih tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
+      have whole := ih (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
       rw [resolveWith_deref ref] at whole
       exact whole
 
@@ -199,7 +199,8 @@ theorem NamesSteps.ends (h : NamesSteps N p steps es) (ends : Ends p) : Ends (p.
     | field _ _ _ tail => exact extend_cons ▸ ih tail (ends_snoc (.inl rfl))
     | payload _ _ tail => exact extend_cons ▸ ih tail (ends_snoc (.inl rfl))
     | index _ _ _ _ _ _ _ _ _ tail => exact extend_cons ▸ ih tail (ends_snoc (.inl rfl))
-    | deref _ _ _ tail => exact ih tail (ends_snoc (p := ⟨.binding _, []⟩) (.inr rfl))
+    | @deref b _ _ _ es _ _ _ tail =>
+      exact ih (p := ⟨.binding b, [.deref]⟩) (es := es) tail (ends_snoc (p := ⟨.binding b, []⟩) (.inr rfl))
 
 theorem NamesPlace.ends {m : Tree} (h : NamesPlace N m p) : Ends p := by
   cases h with
@@ -340,7 +341,7 @@ theorem names_follow (formed : N.c.body.offsetsFormed = true) (straight : r.redi
         rw [withAtom, offset_literal slot sym]
         simp only [Tree.kids, value]
         exact .done ⟨rfl, v, num, rfl⟩
-      | variable plain place slot sym word =>
+      | named plain place slot sym word =>
         rw [withAtom_place plain, offset_variable slot sym]
         have all := (places _ _ (fun q => .read q.place k) place).append (L' := [⟨.read, [bindingLoc _], false, none, none⟩])
           (K' := fun row now => now = s ∧ ∃ n : Int, n.toNat = N.val i ∧ row = k (.owned (.int 64 false n)))

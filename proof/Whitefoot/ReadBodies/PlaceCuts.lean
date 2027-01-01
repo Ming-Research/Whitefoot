@@ -56,6 +56,7 @@ private theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.an
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- A bounded path stays so over a step whose bound and shape hold at the
 place it has reached. -/
 theorem bounded_snoc {t : Store} (h : Loc.boundedAt tc val t act (.path p) = true)
