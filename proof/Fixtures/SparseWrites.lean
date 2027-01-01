@@ -153,8 +153,28 @@ example : ¬ TakesAt payloads (cellsAt97 7) (cellsAt97 41) := by
   change some (Owned.int 8 false 7) = some (Owned.int 8 false 41) at eq
   cases eq
 
-example : takeFrom (cellsAt97 41) (cellsAt97 7) [Sparse.index [97], 0] = cellsAt97 7 := by
+example : takeFrom (cellsAt97 41) (cellsAt97 7) [Sparse.index [97], 0] = cellsAt97 41 := by
   rfl
+
+/- Take only the payload at the existing key. The other key is None
+on entry and Some in the store, so copying the slots would change it. -/
+#eval show IO Unit from do
+  let σ := ChapterSettingCases.input.chapterSetting
+  let ty := MT.owned (Ty.prelude "ConcurrentHashMap" [Ty.u8])
+  let change : ChangedPlace := { path := [.index "*", .payload "Some" "value"] }
+  let key := [Layout.slots, Sparse.index [97]]
+  let other := [Layout.slots, Sparse.index []]
+  let val := fun (n : Int) => Owned.agg false 1 (.full (.int 8 false n) .nil)
+  let some before := (Owned.emptyMap 0).setAt key (some (val 7))
+    | throw (IO.userError "cannot initialize selected entry")
+  let some after := (before.setAt key (some (val 41))).bind (·.setAt other (some (val 9)))
+    | throw (IO.userError "cannot initialize store")
+  let result := headerOverlay σ false before after ty [change]
+  let checks := [change.partsIn σ false before ty == [key ++ [0]],
+    result.at? key == some (val 41), result.at? other == before.at? other,
+    result.at? other != after.at? other]
+  unless checks == [true, true, true, true] do
+    throw (IO.userError s!"header payload, selected and unrelated entries: {checks}")
 
 end
 
