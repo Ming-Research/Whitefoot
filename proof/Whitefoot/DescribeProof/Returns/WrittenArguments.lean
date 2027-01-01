@@ -173,7 +173,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨value, ranged⟩ := checked.values.reference x a.type inBody v one
   refine ⟨counted, a.type, ts, own, targets, ⟨clear _ _ inBody v ts two targets,
     ⟨.binding g.act x, checked.whole _ two _⟩, value.fits ranged, fits⟩, value, ?_, ?_⟩
-  swap
+  rotate_left
   · have res : (w.realized src env start received).run.result made strand g =
         .ok store events (.call entry passed dests resume) := row.row
     obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of_outside owned₀ (Realized.run_running.mpr running) res
