@@ -139,9 +139,9 @@ theorem SiteEdge.referents (h : SiteEdge prm src f ms D p st acts) : Referents s
   | plain q inside edge judged look formed _ =>
     exact referents_of reads hf starts (edge_good reads laws hf starts F inside edge judged look
       (edge_differ formed named (.refl _)).1 (pre := []) (post := acts) rfl).2
-  | @after q s before after info inside into judged look _ _ =>
+  | after q inside into judged look _ _ =>
     exact referents_of reads hf starts
-      (after_good reads laws hf starts F inside into judged look (pre := []) (post := after) rfl).2
+      (after_good reads laws hf starts F inside into judged look (pre := []) (List.nil_append _).symm).2
 
 /-- An ordinary range parameter's referent lists its elements along it. -/
 theorem SiteEdge.runs (h : SiteEdge prm src f ms D p st acts) (split_ : acts = pre ++ post) :
@@ -206,27 +206,37 @@ theorem judged_beside (laws : StateLaws (siteStateSetting src)) (edge : SiteEdge
 
 /-! ## The reader -/
 
-/-- What a reader has beside the states, in the terms of a site's. An evaluation reads none of it. -/
-structure SiteParts (R : Reader) where
-  history : (p : SourceProgram) → Array Event → (siteStateSetting (R.source p)).History
-  ownType : (p : SourceProgram) → (siteStateSetting (R.source p)).Ty → Option R.BodyTy
-  declaration : (p : SourceProgram) → String → Option (EntrySig (siteStateSetting (R.source p)) ×
-    (siteStateSetting (R.source p)).Ty × List (siteStateSetting (R.source p)).Ty)
-  hostArguments : (p : SourceProgram) → SourcePt → ActId → Store →
-    List (RootEntry (siteStateSetting (R.source p)).toRelSetting)
-  inputTy : (p : SourceProgram) → SourcePt → Option (siteStateSetting (R.source p)).Ty
+/-- What a reader says in the terms of a setting of its states, beside the states and the
+judgments of them. An evaluation reads none of it. -/
+structure StateParts (R : Reader) (setting : SourceProgram → StateSetting) where
+  history : (p : SourceProgram) → Array Event → (setting p).History
+  ownType : (p : SourceProgram) → (setting p).Ty → Option R.BodyTy
+  declaration : (p : SourceProgram) → String →
+    Option (EntrySig (setting p) × (setting p).Ty × List (setting p).Ty)
+  hostArguments : (p : SourceProgram) → SourcePt → ActId → Store → List (RootEntry (setting p).toRelSetting)
+  inputTy : (p : SourceProgram) → SourcePt → Option (setting p).Ty
 
-/-- The reader of the same sources whose states are a site's. -/
-abbrev siteReader (R : Reader) (parts : SiteParts R) : Reader :=
+/-- The reader of the same sources with other states. -/
+abbrev withStates (R : Reader) (setting : SourceProgram → StateSetting)
+    (stateParams : (p : SourceProgram) → SourceStateParams (setting p))
+    (derives : (p : SourceProgram) → State (setting p) → Obligation → Bool) (parts : StateParts R setting) : Reader :=
   { R with
-    setting := fun p => siteStateSetting (R.source p)
-    stateParams := fun p => siteSourceParams (R.source p) (R.params p)
-    derives := fun _ => rowDerives
+    setting := setting
+    stateParams := stateParams
+    derives := derives
     history := parts.history
     ownType := parts.ownType
     declaration := parts.declaration
     hostArguments := parts.hostArguments
     inputTy := parts.inputTy }
+
+/-- What a reader of a site's states says beside them. -/
+abbrev SiteParts (R : Reader) : Type := StateParts R fun p => siteStateSetting (R.source p)
+
+/-- The reader of the same sources whose states are a site's. -/
+abbrev siteReader (R : Reader) (parts : SiteParts R) : Reader :=
+  withStates R (fun p => siteStateSetting (R.source p)) (fun p => siteSourceParams (R.source p) (R.params p))
+    (fun _ => rowDerives) parts
 
 section Reader
 

@@ -48,23 +48,13 @@ theorem bindMeasured {p : ActPath} {m : String} {view : State σ} {t : Term} {ty
   | root r =>
     dsimp only at bound
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 bound
-    try dsimp only at eq
-    split at eq
-    next a b made =>
-      have same : (State.bindOperand _ _ _ _).1 = a := congrArg Prod.fst made
-      cases eq
-      rw [← same]
-      exact (measured _ _ _ _ _).trans (bindOperand _ _ _ _)
+    cases eq
+    exact (measured _ _ _ _ _).trans (bindOperand _ _ _ _)
   | through ref =>
     dsimp only at bound
     obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 bound
-    try dsimp only at eq
-    split at eq
-    next a b made =>
-      have same : (State.bindOperand _ _ _ _).1 = a := congrArg Prod.fst made
-      cases eq
-      rw [← same]
-      exact (measuredThrough _ _ _ _ _).trans (bindOperand _ _ _ _)
+    cases eq
+    exact (measuredThrough _ _ _ _ _).trans (bindOperand _ _ _ _)
 
 theorem lengthAt {p : ActPath} {r : State σ × Term} (length : s.lengthAt p = some r) : RowsFrom s r.1 := by
   have whole : ((s.bindMeasured p "len").bind fun (view, t, ty) =>

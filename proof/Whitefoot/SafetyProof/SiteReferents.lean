@@ -37,13 +37,13 @@ theorem site_good (reads : SiteReads src prm bound) (laws : StateLaws (siteState
     (F : PointsFormed (soloCode prm src f ms) derive D) :
     (siteFixes src prm f).Sound ∧
       (∀ p st, siteTable (soloCode prm src f ms) derive D p = some st → p.fn = f.name →
-        WF st ∧ Good (siteFixes src prm f) st) ∧
+        WF st ∧ KnownReferents.Good (siteFixes src prm f) st) ∧
       ∃ T N A, EnteredCode T N A f.name (soloCode prm src f ms) ∧
-        (∀ t ∈ T, IntoWalks (siteFixes src prm f) f.name t.2) ∧
-        ∀ n ∈ N, ∀ x ∈ n.2, x.1.fn = f.name ∧ Walks (siteFixes src prm f) x.2 := by
+        (∀ t ∈ T, KnownReferents.IntoWalks (siteFixes src prm f) f.name t.2) ∧
+        ∀ n ∈ N, ∀ x ∈ n.2, x.1.fn = f.name ∧ KnownReferents.Walks (siteFixes src prm f) x.2 := by
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   have formed : sig.formed = true := starts sig entry
-  have W := fn_walks reads hf (known_param reads hf entry formed) (statement_walks reads hf entry formed)
+  have W := fn_walks reads hf (KnownReferents.known_param reads hf entry formed) (statement_walks reads hf entry formed)
   have S := fixes_sound reads hf entry formed
   obtain ⟨settled, all, table, nexts, begins⟩ := settled_walks W entry (stepBound f)
   obtain ⟨sameTable, sameNexts, sameStarts⟩ := siteSym_source prm src f
@@ -57,11 +57,11 @@ theorem edge_walks {T : List (SPt × Into (siteStateSetting src) SPt)}
     {N : List (SPt × List (SPt × List (Act (siteStateSetting src))))}
     {A : List (SPt × List (Act (siteStateSetting src)) × CallInfo (siteStateSetting src))}
     (E : EnteredCode T N A f.name (soloCode prm src f ms)) (ordered : SymCode.Ordered (soloCode prm src f ms))
-    {G : KnownReferents.Fixes} (inTable : ∀ t ∈ T, IntoWalks G f.name t.2)
-    (inNexts : ∀ n ∈ N, ∀ x ∈ n.2, x.1.fn = f.name ∧ Walks G x.2) {p q : SPt}
+    {G : KnownReferents.Fixes} (inTable : ∀ t ∈ T, KnownReferents.IntoWalks G f.name t.2)
+    (inNexts : ∀ n ∈ N, ∀ x ∈ n.2, x.1.fn = f.name ∧ KnownReferents.Walks G x.2) {p q : SPt}
     {acts : List (Act (siteStateSetting src))} (inside : q ∈ (soloCode prm src f ms).order)
     (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++
-      SymCode.nextInputs (soloCode prm src f ms) q) : p.fn = f.name ∧ Walks G acts := by
+      SymCode.nextInputs (soloCode prm src f ms) q) : p.fn = f.name ∧ KnownReferents.Walks G acts := by
   rcases List.mem_append.1 edge with edge | edge
   · have kind := E.into ordered inside
     generalize SymCode.into (soloCode prm src f ms) q = i at edge kind
@@ -101,9 +101,9 @@ theorem edge_walks {T : List (SPt × Into (siteStateSetting src) SPt)}
 /-- A state that knows what the source fixes of the parameters has formals of referents alone. -/
 theorem referents_of (reads : SiteReads src prm bound) (hf : f ∈ src.fns)
     (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true) {st : SiteState src}
-    (good : Good (siteFixes src prm f) st) : Referents st := by
+    (good : KnownReferents.Good (siteFixes src prm f) st) : Referents st := by
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
-  have names := known_param reads hf entry (starts sig entry)
+  have names := KnownReferents.known_param reads hf entry (starts sig entry)
   intro e mem
   rw [good.known] at mem
   exact ⟨_, (names e mem).2⟩
@@ -117,7 +117,7 @@ theorem edge_good (reads : SiteReads src prm bound) (laws : StateLaws (siteState
       SymCode.nextInputs (soloCode prm src f ms) q)
     (judged : D p) {st : SiteState src} (look : (siteStatesOf (soloCode prm src f ms) derive).lookup p = some st)
     (formed : st.actsFormed acts = true) {pre post : List (Act (siteStateSetting src))} (split_ : acts = pre ++ post) :
-    WF (st.applyAll pre) ∧ Good (siteFixes src prm f) (st.applyAll pre) := by
+    WF (st.applyAll pre) ∧ KnownReferents.Good (siteFixes src prm f) (st.applyAll pre) := by
   obtain ⟨S, states, _, _, _, E, inTable, inNexts⟩ := site_good reads laws hf starts F
   obtain ⟨fn, walks⟩ := edge_walks E F.ordered inTable inNexts inside edge
   obtain ⟨wf, good⟩ := states p st (siteTable_some.2 ⟨judged, look⟩) fn
@@ -132,7 +132,7 @@ theorem after_good (reads : SiteReads src prm bound) (laws : StateLaws (siteStat
     (judged : D q) {st : SiteState src} (look : (siteStatesOf (soloCode prm src f ms) derive).lookup p = some st)
     {pre post : List (Act (siteStateSetting src))} (split_ : after = pre ++ post) :
     WF ((callContinuation _ (siteActs st before) info).applyAll pre) ∧
-      Good (siteFixes src prm f) ((callContinuation _ (siteActs st before) info).applyAll pre) := by
+      KnownReferents.Good (siteFixes src prm f) ((callContinuation _ (siteActs st before) info).applyAll pre) := by
   obtain ⟨S, states, _, _, _, E, inTable, _⟩ := site_good reads laws hf starts F
   have formed := F.each q inside judged
   have shaped := ((solo_named prm src f ms).into q).1
