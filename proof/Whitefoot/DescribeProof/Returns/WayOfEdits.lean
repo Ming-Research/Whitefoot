@@ -81,8 +81,8 @@ theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty 
     have here : ownedAt before p = some a := old
     obtain ⟨b, there, heads⟩ := saved_ancestors kept root free here rfl empty
     obtain ⟨slots, groups⟩ := one p ks b rfl there
-    exact ⟨b, there, heads, fun _ => ⟨saved_slots laws kept root here there heads slots,
-      saved_groups laws kept root here there heads groups⟩, fun range => by cases range⟩
+    exact ⟨b, there, heads, fun _ => ⟨saved_slots (p := p) laws kept root here there heads slots,
+      saved_groups (p := p) laws kept root here there heads groups⟩, fun range => by cases range⟩
   | range base es ks =>
     cases r with
     | nil => cases at_
@@ -103,7 +103,7 @@ theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty 
       · intro u pre ne
         cases u with
         | nil =>
-          unfold headIn
+          unfold _root_.Kernel.WaysKept.headIn
           rw [at_nil, at_nil, Option.map_some, Option.map_some, projectRange_count, projectRange_count]
           rfl
         | cons j u =>
@@ -119,15 +119,15 @@ theorem way_kept {h : Held} {dest : Place} {r : Path} {o : ObservationPath} {ty 
           have over : (e.below u).covers (e.below t) = true :=
             ov_covers_iff.2 ⟨rfl, (List.prefix_append_right_inj e.path).2 below⟩
           have same := head_eq (kept.head (q := e.below u) root fun d hd => free d hd _ over strict)
-          unfold headIn
+          unfold _root_.Kernel.WaysKept.headIn
           rw [part, part]
           exact same
       · intro _ i' t' el c d split element left right
         obtain ⟨rfl, rfl⟩ := List.cons.inj split
         rw [part0] at left right
         obtain ⟨slots, groups⟩ := elements base es ks i t e el c d rfl rfl slot element left right
-        have heads := heads_of_edits kept root free left right
-        exact ⟨saved_slots laws kept root left right heads slots,
-          fun s rest eq => saved_groups laws kept root left right heads (groups s rest eq)⟩
+        have heads := heads_of_edits (p := e) (r := t) kept root free left right
+        exact ⟨saved_slots (p := e) laws kept root left right heads slots,
+          fun s rest eq => saved_groups (p := e) laws kept root left right heads (groups s rest eq)⟩
 
 end Kernel.DescribeProof.Returns
