@@ -155,6 +155,10 @@ def verdict (name : String) (src : SourceProgram) (refusedThere : Bool) : IO Uni
   demand (if n != 0 && !unread && got.isEmpty != refusedThere then [] else
     [s!"{name}: {n} bindings, {got}, which should be {if refusedThere then "refused" else "accepted"}\n"])
 
+-- Both producing and consuming the option transfer the invariant of its payload.
+#eval binds "type11-pos-enum-payload-interface-member"
+  (processBundle (include_str "../../tests/conformance/cases/type11-pos-enum-payload-interface-member.wf")) 2 []
+
 #eval verdict "fn4-neg-weaker-ensures-does-not-refine"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-weaker-ensures-does-not-refine.wf")) true
 #eval verdict "fn4-neg-enum-different-variant-route"

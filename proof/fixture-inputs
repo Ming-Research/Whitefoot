@@ -57,6 +57,7 @@ tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-o
 tests/conformance/cases/shared-read-neg-helper-write.wf ReadBodyUnread
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
 tests/conformance/cases/type11-neg-shared-close-function-actual.wf FormalCalls
+tests/conformance/cases/type11-pos-enum-payload-interface-member.wf ProgramBindings
 tests/conformance/cases/type11-pos-generic-function-formal.wf FormalCalls
 tests/conformance/cases/wait3-neg-callee-does-not-wait.wf FirstCaseCorners
 tests/conformance/cases/wait3-pos-spawn-let.wf FirstCaseCorners
