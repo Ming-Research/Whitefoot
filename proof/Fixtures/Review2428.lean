@@ -158,10 +158,12 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
     !post (writtenCtx d s) && post s.ctx && (r.params.declared f.name).any (post ·.ctx)
 
 #guard [scalar, constants, carrying "4_u64", pathName].all fun p => testRead p fun r =>
-  (Code.consts r.code).isEmpty && r.built.constants.any fun c =>
+  !r.built.constants.isEmpty &&
+  Code.consts r.code == r.built.constants.map (fun c => (constantName c.id, c.value)) &&
+  r.built.constants.all fun c =>
     let x := constantName c.id
     (r.input.chapterSetting.constant x).any (fun t => r.input.chapterSetting.typed c.value t.1) &&
-      ((Machine.start r.code).store.get? ⟨.constant x, []⟩).isNone
+      (Machine.start r.code).store.get? ⟨.constant x, []⟩ == some (.owned c.value)
 #guard execute scalar == "3" && execute (carrying "4_u64") == "4"
 #guard testRead pathName fun r => r.built.constants.any fun c =>
   let x := constantName c.id
