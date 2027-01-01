@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StampedRow
+public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberHandles
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.Handles
@@ -53,9 +54,14 @@ def Owed (r : Root) (l : Option Bool) : Pending → Prop
 /-- While the state root's object has no record, no strand holds the object,
 reaches it through the statement of a starter, or has begun a statement on it:
 a strand holds only an object whose statement it has begun, and begins a
-statement only on an object that has a record. -/
+statement only on an object that has a record. The saved attempt must
+also satisfy this property when restored. Its creation counter predates
+every object index still absent at the current step. -/
 def HeldAway (r : Root) (l : Option Bool) (t : Strand P) : Prop :=
-  ∀ x, r = .state x → l = none → x ∉ t.holding ∧ x ∉ t.within ∧ Mode.begun x t.mode = false
+  (∀ x, r = .state x → l = none → x ∉ t.holding ∧ x ∉ t.within ∧ Mode.begun x t.mode = false) ∧
+  ∀ g, t.attempt = some g → l = none →
+    (∀ x, r = .state x → x ∉ g.header.held g.target) ∧
+    ∀ i, RootTarget i r → i.1 = g.origin → g.base.creations ≤ i.2
 
 def Thread (r : Root) (l : Option Bool) (t : Strand P) :=
   Frames t.id t.frames ∧ (∀ p ∈ t.pending, Owed r l p) ∧ HeldAway r l t
@@ -126,7 +132,6 @@ def RowUse [Code C P] (c : C) (m n : Machine P) (s : StrandId) (r : Root) : Prop
 apart from the machine it leaves being valid. -/
 structure ChangeBody [Code C P] (c : C) (o : ObjId) (r : Root)
     (m n : Machine P) (s : StrandId) : Prop where
-  members : ∀ z ∈ m.members, z ∈ n.members
   stays : life m o ≠ none → life n o ≠ none
   dead : life m o = some false → life n o = some false
   born : life m o = none → life n o ≠ none → o.1 = m.originOf s
@@ -707,7 +712,7 @@ private theorem starts (target : RootTarget o r) (s x : StrandId) (site : Nat) (
       intro t ht
       have same := List.mem_singleton.mp ht
       subst same
-      exact ⟨by simp [Frames], by simp, fun z hz _ => ⟨by simp, away z hz, rfl⟩⟩
+      exact ⟨by simp [Frames], by simp, ⟨fun z hz _ => ⟨by simp, away z hz, rfl⟩, by simp⟩⟩
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | bind
       · simp [NoWrite]
@@ -1092,7 +1097,6 @@ def nextId (m : Machine P) (x : StrandId) : ObjId := (x, (m.counts x).creations)
 
 structure Action (o : ObjId) (r : Root) (x : StrandId) (m n : Machine P) : Prop where
   valid : ValidAny o r n
-  members : ∀ z ∈ m.members, z ∈ n.members
   stays : life m o ≠ none → life n o ≠ none
   dead : life m o = some false → life n o = some false
   born : life m o = none → life n o ≠ none → o.1 = x
@@ -1108,7 +1112,7 @@ structure Action (o : ObjId) (r : Root) (x : StrandId) (m n : Machine P) : Prop 
 variable {x : StrandId}
 
 theorem Quiet.action (q : Quiet o r m n) (ok : ValidAny o r m) : Action o r x m n := by
-  refine ⟨q.validAny ok, q.members, by rw [q.live]; exact id, by rw [q.live]; exact id,
+  refine ⟨q.validAny ok, by rw [q.live]; exact id, by rw [q.live]; exact id,
     fun absent present => (present (q.live.trans absent)).elim,
     fun diff => (diff q.root.symm).elim, ?_, fun _ h2 _ => q.root.trans h2,
     fun absent present => (present (q.live.trans absent)).elim⟩
@@ -1116,7 +1120,7 @@ theorem Quiet.action (q : Quiet o r m n) (ok : ValidAny o r m) : Action o r x m 
   exact ⟨es, eq, .inr fun e he => (safe e he).mono (lifeDead q.live)⟩
 
 theorem Action.post (a : Action o r x m n) (q : Quiet o r n v) : Action o r x m v := by
-  refine ⟨q.validAny a.valid, fun z hz => q.members z (a.members z hz), ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨q.validAny a.valid, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [q.live]; exact a.stays
   · rw [q.live]; exact a.dead
   · rw [q.live]; exact a.born
@@ -1149,7 +1153,7 @@ theorem Action.store (a : Action o r x m n) (store : Store)
     Action o r x m {n with store} := by
   refine ⟨⟨a.valid.root, a.valid.records, a.valid.bound, a.valid.creation, a.valid.threads,
       a.valid.unborn⟩,
-    a.members, a.stays, a.dead, a.born, ?_, a.tail, ?_, a.made⟩
+    a.stays, a.dead, a.born, ?_, a.tail, ?_, a.made⟩
   · change m.store.root? r ≠ store.root? r → _
     rcases allowed with eq | dead
     · rw [eq]; exact a.changed
@@ -1171,15 +1175,16 @@ theorem Queue.later {l l' : Option Bool} {ps : List Pending} (q : Queue r l ps)
 
 theorem HeldAway.later {l l' : Option Bool} {t : Strand P} (h : HeldAway r l t)
     (back : l' = none → l = none) : HeldAway r l' t :=
-  fun x hx hl => h x hx (back hl)
+  ⟨fun x hx hl => h.1 x hx (back hl), fun g hg hl => h.2 g hg (back hl)⟩
 
 /-- A strand that keeps what it holds and reaches, and whose mode begins no
 statement, is away from the state as the strand was. -/
 theorem HeldAway.mode {l : Option Bool} {t t' : Strand P} (h : HeldAway r l t)
-    (hold : t'.holding = t.holding) (inside : t'.within = t.within)
+    (same : t'.attempt = t.attempt) (hold : t'.holding = t.holding) (inside : t'.within = t.within)
     (nb : ∀ x, Mode.begun x t'.mode = false) : HeldAway r l t' := by
+  refine ⟨?_, fun g hg => h.2 g (same.symm.trans hg)⟩
   intro x hx hl
-  obtain ⟨a, b, _⟩ := h x hx hl
+  obtain ⟨a, b, _⟩ := h.1 x hx hl
   exact ⟨by rw [hold]; exact a, by rw [inside]; exact b, nb x⟩
 
 /-- A strand whose mode is an atomic statement keeps its relation to the state
@@ -1187,10 +1192,11 @@ as the statement goes on. -/
 theorem HeldAway.atomic {l : Option Bool} {t t' : Strand P} {i : ObjId} {hd : Atomic}
     {seen seen' : List (Held × Nat)} {next next' : P} (h : HeldAway r l t)
     (mode : t.mode = .atomic i hd seen next) (hold : t'.holding = t.holding)
-    (inside : t'.within = t.within) (mode' : t'.mode = .atomic i hd seen' next') :
+    (same : t'.attempt = t.attempt) (inside : t'.within = t.within) (mode' : t'.mode = .atomic i hd seen' next') :
     HeldAway r l t' := by
+  refine ⟨?_, fun g hg => h.2 g (same.symm.trans hg)⟩
   intro x hx hl
-  obtain ⟨a, b, c⟩ := h x hx hl
+  obtain ⟨a, b, c⟩ := h.1 x hx hl
   refine ⟨by rw [hold]; exact a, by rw [inside]; exact b, ?_⟩
   rw [mode] at c
   rw [mode']
@@ -1214,7 +1220,7 @@ theorem Target.abs {l : Option Bool} (h : Target o r) : Abs r l := by
 theorem Thread.reachAway {l : Option Bool} {t : Strand P} (good : Thread r l t)
     (abs : Abs r l) : Away r t.reach.holding := by
   intro x hx mem
-  have h := good.2.2 x hx (abs x hx)
+  have h := good.2.2.1 x hx (abs x hx)
   unfold Strand.reach at mem
   split at mem
   · exact h.2.1 mem
@@ -1255,7 +1261,7 @@ private theorem retire (ok : ValidAny o r m) {i : ObjId} {ob : Obj} (found : m.o
       rw [eq, ite_eq_left rfl]
     refine ⟨⟨ok.root, ok.records, fun _ => ok.bound old, fun _ => ok.creation old, ?_,
         fun h => absurd (h.symm.trans dead) (by simp)⟩,
-      fun _ h => h, fun _ => by rw [dead]; simp, fun _ => dead,
+      fun _ => by rw [dead]; simp, fun _ => dead,
       fun h => (old h).elim, fun h => (h rfl).elim, ⟨[], by simp [Machine.setObj], .inr (by simp)⟩,
       fun h => (old h).elim, fun h => (old h).elim⟩
     intro t ht
@@ -1437,7 +1443,7 @@ private theorem created (ok : ValidAny o r m) (origin : m.originOf s = x)
     · rw [lookup, ite_eq_right same] at absent
       exact absent
   have count : a.counts o.1 = if o.1 = x then c else m.counts o.1 := countsSet _ _ _ _
-  refine ⟨⟨ok.root, ok.records, ?_, ?_, ?_, ?_⟩, fun _ h => h, ?_, dead, ?_, ?_, ⟨es, trace, ?_⟩,
+  refine ⟨⟨ok.root, ok.records, ?_, ?_, ?_, ?_⟩, ?_, dead, ?_, ?_, ⟨es, trace, ?_⟩,
     ?_, ?_⟩
   · intro existsNow
     rw [count]
@@ -1539,14 +1545,118 @@ theorem Quiet.endRun (status : List Held) (s : StrandId) :
   refine Quiet.trans ?_ (Quiet.emit s (by simp [NoWrite]))
   exact ⟨rfl, rfl, rfl, rfl, ⟨[], by simp, by simp⟩, fun _ h => h, fun _ h => .inl h⟩
 
+/-- A retry discards only origins without objects. The saved counter
+bounds every absent index because it was captured on entry. -/
+private theorem rollback {g : GuardAttempt P} (q : Quiet o r m u) (ok : ValidAny o r m)
+    (ready : g.canRetire u s = true)
+    (saved : life m o = none → o.1 = g.origin → g.base.creations ≤ o.2) :
+    Action o r x m (g.retire u) := by
+  have valid := q.validAny ok
+  have after : ValidAny o r (g.retire u) := by
+    refine ⟨ok.root, valid.records, ?_, valid.creation, ?_, ?_⟩
+    · intro present
+      have outside : g.privateObject o = false := by
+        change life u o ≠ none at present
+        unfold life Machine.obj? at present
+        cases found : u.objects.find? (·.1 == o) with
+        | none => simp [found] at present
+        | some pair =>
+          have eq : pair.1 = o := by simpa using List.find?_some found
+          apply Bool.eq_false_iff.mpr
+          intro hit
+          have bad : u.objects.any (fun e => g.privateObject e.1) = true :=
+            List.any_eq_true.mpr ⟨pair, List.mem_of_find?_eq_some found, by rw [eq, hit]⟩
+          simp [GuardAttempt.canRetire, bad] at ready
+      simp only [GuardAttempt.privateObject, Bool.or_eq_false_iff] at outside
+      rw [StepWalk.counts_retire, outside.1]
+      by_cases eq : o.1 = g.origin
+      · simpa [eq] using outside.2
+      · simpa [eq] using valid.bound present
+    · intro t ht
+      exact valid.threads t (List.mem_filter.mp ht).1
+    · intro absent
+      rw [StepWalk.counts_retire]
+      split
+      · exact Nat.zero_le _
+      split
+      · exact saved (q.live.symm.trans absent) (by assumption)
+      · exact valid.unborn absent
+  have a : Action o r x m u := q.action ok
+  exact ⟨after, a.stays, a.dead, a.born, a.changed, a.tail, a.empty, a.made⟩
+
+private theorem resumed {order : List StrandId} {eff e : List Effect} {ds : List Place}
+    {t : Strand P} (ok : ValidAny o r m) (q : Quiet o r m u) (good : Thread r (life m o) t)
+    (move : resumeCaller order eff u t ds = .next n e) : Action o r x m n := by
+  unfold resumeCaller at move
+  split at move
+  · rename_i g active
+    split at move
+    · rename_i test
+      simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at test
+      have origins : t.frames.map Frame.origin = g.frames.map Frame.origin := test.1.2.2
+      unfold finishGuard at move
+      split at move
+      · cases move
+      · rename_i answer reads evaluated
+        let v := ({u with store := u.store.setRoot g.result none} : Machine P).emit t.id
+          (g.resultEvents reads)
+        have cut : Quiet o r m v := by
+          refine (q.trans (Quiet.store (u.store.setRoot g.result none)
+            (Store.root?_setRoot_other _ _ (ok.root.binding g.receiver g.name)))).trans (Quiet.emit t.id ?_)
+          intro k hk
+          rcases List.mem_append.mp hk with access | cleanup
+          · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp access
+            have read := StepWalk.evalTest_reads evaluated (by simp) a ha
+            simp [NoWrite, read]
+          · simp only [List.mem_cons, List.not_mem_nil, or_false] at cleanup
+            rcases cleanup with rfl | rfl
+            · intro b hb eq
+              cases hb
+              exact (ok.root.binding g.receiver g.name eq.symm).elim
+            · simp [NoWrite]
+        simp only [settleGuard] at move
+        split at move
+        · cases move
+          refine Quiet.action (Quiet.set (cut.trans (Quiet.emit t.id ?_)) _
+            ⟨good.1, good.2.1, good.2.2.1, by simp⟩) ok
+          intro k hk
+          obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+          simp [NoWrite]
+        · split at move
+          · rename_i ready
+            cases move
+            have saved := good.2.2.2 g active
+            have a : Action o r x m (g.retire v) :=
+              rollback cut ok ready (fun absent => (saved absent).2 o ok.root)
+            refine a.post (Quiet.strand _ ?_)
+            change Thread r (life v o) _
+            rw [cut.live]
+            refine ⟨?_, good.2.1, ?_, by simp⟩
+            · intro f hf
+              have mem : f.origin ∈ g.frames.map Frame.origin := List.mem_map.mpr ⟨f, hf, rfl⟩
+              rw [← origins] at mem
+              obtain ⟨d, hd, eq⟩ := List.mem_map.mp mem
+              rw [← eq]
+              exact good.1 d hd
+            · intro z hz absent
+              exact ⟨by simp, (good.2.2.1 z hz absent).2.1,
+                Bool.eq_false_iff.mpr fun hit => (saved absent).1 z hz (List.contains_iff_mem.mp hit)⟩
+          · cases move
+    · cases move
+      exact (q.set _ good).action ok
+  · cases move
+    exact (q.set _ good).action ok
+
 private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     {accs : List Access} {eff e : List Effect} {result : List Owned}
-    (target : RootTarget o r) (away : Away r t.writes) (rest : Frames t.id fs)
+    (ok : ValidAny o r m) (away : Away r t.writes) (rest : Frames t.id fs)
     (owed : Queue r (life m o) t.pending) (held : HeldAway r (life m o) t)
     (move : applyControl env m t f fs (.ret result) accs eff = .next n e) :
-    Quiet o r m n := by
+    Action o r x m n := by
+  have target := ok.root
   cases fs with
   | nil =>
+    refine Quiet.action ?_ ok
     simp only [applyControl] at move
     repeat' split at move
     all_goals first
@@ -1574,9 +1684,9 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
     repeat' split at move
     all_goals first
       | (cases move; done)
-      | (cases move; exact Quiet.endRun _ _)
-      | (rename_i _ write; cases move
-         exact (q.trans (Quiet.writes target away write)).set _ ⟨rest, owed, held⟩)
+      | (cases move; exact (Quiet.endRun _ _).action ok)
+      | (rename_i _ write
+         exact resumed ok (q.trans (Quiet.writes target away write)) ⟨rest, owed, held⟩ move)
 
 private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
     {accs : List Access} {eff e : List Effect} {entries : List (P × List (String × Held))}
@@ -1591,7 +1701,7 @@ private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
   split at move <;> cases move
   · exact ((count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).trans
       (.noteLaunch _ _ _)).set _
-      ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩
+      ⟨good.1, good.2.1, good.2.2.mode rfl rfl rfl (fun _ => rfl)⟩
   · obtain ⟨q, frames⟩ := inOrder (m := u) target f.origin c.sites 0 entries head
     refine Quiet.set (((count.trans q).trans (Quiet.emit t.id ?_)).trans (.noteLaunch _ _ _)) _ ⟨?_, good.2.1, good.2.2⟩
     · intro k hk
@@ -1631,7 +1741,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     cases move
     have a := created ok origin away create
     exact a.post (.strand _ ⟨here next, owed.later a.dead, good.2.2.later a.back⟩)
-  | ret result => exact (returned ok.root away rest owed good.2.2 move).action ok
+  | ret result => exact returned ok away rest owed good.2.2 move
   | overlap => exact (launches ok.root reachAway good head rest move).action ok
   | goto next =>
     simp only [applyControl] at move
@@ -1667,7 +1777,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     refine Quiet.trans ?_ (Quiet.emit t.id ?_)
     · refine Quiet.counts ?_ _ _ rfl
       refine Quiet.child ok.root _ _ _ ?_
-      exact ⟨by simp [Frames], by simp, fun z hz _ => ⟨by simp, by simp, rfl⟩⟩
+      exact ⟨by simp [Frames], by simp, ⟨fun _ _ _ => ⟨by simp, by simp, rfl⟩, by simp⟩⟩
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | bind
       · simp [NoWrite]
@@ -1677,7 +1787,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     try split at move <;> try contradiction
     cases move
     refine Quiet.action ?_ ok
-    exact Quiet.strand _ ⟨Frames.cons head rest, owed, good.2.2.mode rfl rfl (fun _ => rfl)⟩
+    exact Quiet.strand _ ⟨Frames.cons head rest, owed, good.2.2.mode rfl rfl rfl (fun _ => rfl)⟩
   | share obj dest next =>
     simp only [applyControl] at move
     split at move <;> try contradiction
@@ -1712,8 +1822,9 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     cases move
     refine Quiet.action ?_ ok
     refine (Quiet.beginAll h).set _ ⟨good.1, good.2.1, ?_⟩
+    refine ⟨?_, good.2.2.2⟩
     intro z hz hl
-    obtain ⟨a, b, _⟩ := good.2.2 z hz hl
+    obtain ⟨a, b, _⟩ := good.2.2.1 z hz hl
     refine ⟨a, b, ?_⟩
     have same : z = o := ok.root.stateEq hz
     exact Bool.eq_false_iff.mpr fun named =>
@@ -1726,8 +1837,9 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     obtain ⟨q, queue⟩ := endAtomic (o := o) (r := r) h
     refine Quiet.action ?_ ok
     refine q.set _ ⟨here next, (queue _).append owed, ?_⟩
+    refine ⟨?_, good.2.2.2⟩
     intro z hz hl
-    obtain ⟨_, b, c⟩ := good.2.2 z hz hl
+    obtain ⟨_, b, c⟩ := good.2.2.1 z hz hl
     exact ⟨by simp, b, c⟩
   | host fn args waits dest writes next =>
     simp only [applyControl] at move
@@ -1735,7 +1847,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
     · split at move <;> try contradiction
       cases move
       refine Quiet.action (Quiet.set ?_ _
-        ⟨here next, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩) ok
+        ⟨here next, good.2.1, good.2.2.mode rfl rfl rfl (fun _ => rfl)⟩) ok
       refine Quiet.trans ?_ (Quiet.emit t.id (by simp [NoWrite]))
       exact (Quiet.refl m).counts _ _ rfl
     · split at move <;> try contradiction
@@ -1767,7 +1879,7 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
 /-! ## Steps outside a row -/
 
 private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
-    {next : P} {e : List Effect} (good : Thread r (life m o) t)
+    {next : P} {e : List Effect} (ok : ValidAny o r m) (good : Thread r (life m o) t)
     (mode : t.mode = .atomic i header seen next)
     (move : atomicStep m t i header seen next = .next n e) : Quiet o r m n := by
   simp only [atomicStep] at move
@@ -1775,7 +1887,7 @@ private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List
   · split at move <;> try contradiction
     cases move
     exact (Quiet.emit t.id (by simp [NoWrite])).set _
-      ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl⟩
+      ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl rfl⟩
   · split at move <;> try contradiction
     split at move <;> try contradiction
     · split at move <;> try contradiction
@@ -1784,18 +1896,37 @@ private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List
       apply Quiet.strand
       apply Thread.goto
       refine ⟨good.1, good.2.1, ?_⟩
-      intro z hz hl
-      obtain ⟨_, b, c⟩ := good.2.2 z hz hl
-      rw [mode] at c
-      exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
+      refine ⟨?_, ?_⟩
+      · intro z hz hl
+        obtain ⟨_, b, c⟩ := good.2.2.1 z hz hl
+        rw [mode] at c
+        exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
+      intro g hg hl
+      cases hg
+      constructor
+      · intro z hz
+        obtain ⟨_, _, c⟩ := good.2.2.1 z hz hl
+        rw [mode] at c
+        exact fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem))
+      · intro j target eq
+        have same : j = o := by
+          rcases target with (h | h) | h
+          · exact (ok.root.identity (k := .frozen) h).symm
+          · exact (ok.root.identity (k := .word) h).symm
+          · exact ok.root.stateEq h
+        subst j
+        have le := ok.unborn hl
+        rw [eq] at le
+        exact le
     · split at move <;> try contradiction
       · rename_i reads test
         cases move
         have good' : Thread r (life m o)
             {t with mode := .run, holding := header.held i, readOnly := header.readOnly} := by
           refine ⟨good.1, good.2.1, ?_⟩
+          refine ⟨?_, good.2.2.2⟩
           intro z hz hl
-          obtain ⟨_, b, c⟩ := good.2.2 z hz hl
+          obtain ⟨_, b, c⟩ := good.2.2.1 z hz hl
           rw [mode] at c
           exact ⟨fun mem => Bool.false_ne_true (c.symm.trans (List.contains_iff_mem.mpr mem)), b, rfl⟩
         refine Quiet.set (Quiet.emit t.id ?_) _ (Thread.goto good' next)
@@ -1808,7 +1939,7 @@ private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List
         simp [NoWrite, read]
       · split at move <;> try contradiction
         cases move
-        exact Quiet.strand _ ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl⟩
+        exact Quiet.strand _ ⟨good.1, good.2.1, good.2.2.atomic mode rfl rfl rfl rfl⟩
 
 private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     {u v : Machine P} (next : P) (target : RootTarget o r) (away : Away r t.reach.writeHolding)
@@ -1834,7 +1965,7 @@ private theorem joined {t : Strand P} {ids : List StrandId} {cells : List Cell}
     (Quiet.reduce target away reduce)).trans (Quiet.results target away results)
   exact ((q.trans ends).trans (Quiet.dropActivations target acts)).set _
     (Thread.goto (t := {t with mode := .run})
-      ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩ next)
+      ⟨good.1, good.2.1, good.2.2.mode rfl rfl rfl (fun _ => rfl)⟩ next)
 
 theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ es) :
     stepEvents m n = es := by
@@ -1843,7 +1974,7 @@ theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ 
 
 theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) m n) :
     ChangeAny c o r m n s := by
-  refine ⟨⟨a.members, a.stays, a.dead, a.born, fun diff => ?_, ?_, a.empty, ?_, ?_, ?_, ?_, ?_⟩,
+  refine ⟨⟨a.stays, a.dead, a.born, fun diff => ?_, ?_, a.empty, ?_, ?_, ?_, ?_, ?_⟩,
     a.valid⟩
   · exact (a.changed diff).imp_right Or.inl
   · rintro t lookup mode b ⟨ev, mem, kind⟩ root write
@@ -1963,7 +2094,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
   let stamp := rowStamp c m store t f fs ctl
   let running := windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl)
   let u := m.afterStampedRow t.id store evs stamp
-  obtain ⟨valid, live, root, count, orig, members, trace⟩ := rowState ok t.id store evs stamp
+  obtain ⟨valid, live, root, count, orig, _, trace⟩ := rowState ok t.id store evs stamp
   have origin : m.originOf t.id = f.origin := by
     simp [Machine.originOf, lookup, Strand.origin, frames]
   have good := ok.threads t (List.mem_of_find?_eq_some lookup)
@@ -1985,7 +2116,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
     intro d hd
     obtain ⟨event, he, kind⟩ := accessEvent (s := t.id) (x := m.originOf t.id) stamp hd
     exact ⟨event, by rw [added]; exact List.mem_append_left _ he, kind⟩
-  refine ⟨⟨fun z hz => a.members z (members z hz), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ⟨_, extension⟩, ?_, ?_⟩, a.valid⟩
   · rw [← live]; exact a.stays
   · rw [← live]; exact a.dead
@@ -2186,8 +2317,8 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
     | atomic i header seen next =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
       have good' : Thread r (life m o) {t' with mode := .atomic i header seen next} :=
-        ⟨thread.1, thread.2.1, thread.2.2.atomic mode rfl rfl rfl⟩
-      have q := atomic (t := {t' with mode := .atomic i header seen next}) good' rfl move
+        ⟨thread.1, thread.2.1, thread.2.2.atomic mode rfl rfl rfl rfl⟩
+      have q := atomic (t := {t' with mode := .atomic i header seen next}) ok good' rfl move
       exact Action.change (q.action ok)
     | host k dest writes next produced =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
@@ -2199,7 +2330,7 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
       · exact (Quiet.emit s (ks := [.hostResume k]) (by simp [NoWrite])).trans
           (Quiet.write ok.root away write)
       · exact Thread.goto (t := {t' with mode := .run})
-          ⟨thread.1, thread.2.1, thread.2.2.mode rfl rfl (fun _ => rfl)⟩ next
+          ⟨thread.1, thread.2.1, thread.2.2.mode rfl rfl rfl (fun _ => rfl)⟩ next
     | joining ids cells next =>
       simp [stepStrand, running, lookup, active, room, queue, mode] at move
       split at move <;> try contradiction
@@ -2214,7 +2345,7 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
 which changes no record, root or strand. -/
 theorem ChangeAny.committed [Code C P] {c : C} {v : Machine P} (e : List Effect)
     (h : ChangeAny c o r m v s) : ChangeAny c o r m (commit v e) s :=
-  ⟨⟨h.members, h.stays, h.dead, h.born, h.changed, h.write, h.empty, h.made, h.wrote,
+  ⟨⟨h.stays, h.dead, h.born, h.changed, h.write, h.empty, h.made, h.wrote,
     h.extension, h.frozen, h.word⟩,
     ⟨h.valid.root, h.valid.records, h.valid.bound, h.valid.creation, h.valid.threads,
       h.valid.unborn⟩⟩
@@ -2385,7 +2516,7 @@ private theorem production (ok : ValidAny o r m) (abs : Abs r (life m o))
   refine Quiet.committed ?_ _
   have good := ok.threads t (List.mem_of_find?_eq_some lookup)
   have away : Away r t.writes := (good.reachAway abs).write
-  refine Quiet.set ?_ _ ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩
+  refine Quiet.set ?_ _ ⟨good.1, good.2.1, good.2.2.mode rfl rfl rfl (fun _ => rfl)⟩
   unfold produce at made
   generalize hw : writePairs _ _ _ _ = result at made
   cases result with
@@ -2447,17 +2578,27 @@ theorem stepSplit {src : StepSource} (step : stepAt c env m src = some n) :
     split at step <;> try contradiction
     exact .inr (fun ok => termination ok.toValidAny step)
 
+/-- Object validity and death persist throughout a run. The key of a
+member persists while it is active at each cut, including across a retry
+that removes completed siblings. -/
 theorem along (law : StepLaw c) (ok : Valid o r u) (path : Reaches c env u v) :
-    Valid o r v ∧ (∀ z ∈ u.members, z ∈ v.members) ∧
+    Valid o r v ∧ (FrameStep.Inv u → ∀ z ∈ u.members,
+      (∀ a, Reaches c env u a → Reaches c env a v →
+        ∃ t, a.strand? z.1 = some t ∧ t.completed = false) → z ∈ v.members) ∧
     (life u o ≠ none → life v o ≠ none) ∧
     (life u o = some false → life v o = some false) := by
   induction path with
-  | refl => exact ⟨ok, fun _ h => h, id, id⟩
-  | step m n v s step _ ih =>
+  | refl => exact ⟨ok, fun _ _ h _ => h, id, id⟩
+  | step m n v s step rest ih =>
     have ch : Change c o r m n s.concerns :=
       (stepCases ok step).elim (fun h => law ok h) (fun q => Quiet.change c q ok s.concerns)
     obtain ⟨valid, members, stays, dead⟩ := ih ch.valid
-    exact ⟨valid, fun z hz => members z (ch.members z hz), stays ∘ ch.stays, dead ∘ ch.dead⟩
+    refine ⟨valid, ?_, stays ∘ ch.stays, dead ∘ ch.dead⟩
+    intro inv z hz live
+    have rel := FrameStep.stepAt_rel inv step
+    obtain ⟨t, found, active⟩ := live m (.refl _) (.step _ _ _ s step rest)
+    exact members rel.now z (rel.records.activeKey hz found active)
+      fun a pre post => live a (.step _ _ _ s step pre) post
 
 /-- The frame invariant also holds when a prefix of the actual execution
 is followed by steps in a different environment, as in a solo replay.
@@ -2547,9 +2688,13 @@ private theorem protect (law : StepLaw c) (facts : MemberFacts c env J V den T m
     · exact stays prior absent
     · exact outside (origin ▸ own)
   · exact endLife ((along law ch.valid rest).2.2.2 death)
-  · obtain ⟨_, _, _, _, _, _, member, _⟩ := hist.birth
+  · obtain ⟨_, starter, before, launch, _, _, member, _⟩ := hist.birth
     have good : Valid o (.word o) u := root ▸ ok
-    exact noClaim facts hist good path strand rest outside (members _ member) (word root) (root ▸ row)
+    have inv := FrameStep.inv_reaches (before.tail (s := .strand starter) launch) (FrameStep.inv_start c)
+    refine noClaim facts hist good path strand rest outside (members inv _ member ?_) (word root) (root ▸ row)
+    intro a pre post
+    obtain ⟨t, get, active, _⟩ := hist.live a pre (appendPath post (.step _ _ _ s step rest))
+    exact ⟨t, get, active⟩
 
 theorem Valid.absent (ok : Valid o r m) (index : o.2 = (m.counts o.1).creations) :
     m.obj? o = none := by
