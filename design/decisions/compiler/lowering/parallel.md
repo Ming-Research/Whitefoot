@@ -107,5 +107,4 @@ A one-call `if` with a call-free condition and total-read arguments is a PAR-1 m
 
 ### decision split-reads-are-checked-against-concurrent-writes
 The scheduler checks necessary split reads against writes with the permission's proofs, using declared rows for calls and retaining a conflict only where a split can make the read.
-- rejected: an agent proposed ordering every call that writes elements against a change of length by signature alone; the owner rejected it, because calls without splits lose parallelism and copies of sibling windows and Box pointers still race.
 - rejected: an agent proposed deferring all pointer loads in every loop; the owner rejected it, because workers repeat loads even for stable pointers and allocating a copy still needs the length up front.
