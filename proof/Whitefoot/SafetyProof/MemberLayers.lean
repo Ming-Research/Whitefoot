@@ -8,6 +8,7 @@ public import Whitefoot.ReadProgram.Parallel
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.DescribeProof.Formed
 public import Whitefoot.DescribeProof.Headers.Body
+public import Whitefoot.DescribeProof.SiteResume
 public import Whitefoot.SiteRuns
 public import Whitefoot.SiteSeparation
 public import Whitefoot.SoloTable
@@ -888,6 +889,69 @@ theorem continuationTable {R : Reader} {src : SourceProgram} (read : R.Reads src
     (List.mem_append_right _ row)))
 
 #print axioms continuationTable
+
+/-- Transfer reachability using only non-exit edges at the listed source points. -/
+theorem liveTransfer {σ τ : StateSetting} (prm : RowParams) (left : SourceStateParams σ) (right : SourceStateParams τ)
+    (src : Source) (fn : SourceFn)
+    (rows : ∀ pt ∈ fnPoints fn, ∀ a ∈ symEdgesOf prm left src fn pt, a.exit.isSome = false →
+      ∃ b ∈ symEdgesOf prm right src fn pt, b.exit.isSome = false ∧
+        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm left src fn) :
+    ∃ b ∈ liveEdges prm right src fn,
+      b.src = e.src ∧ b.dst = e.dst ∧ b.k = e.k ∧ b.call.isSome = e.call.isSome := by
+  let seen := fun pt => (reachable (entryOf fn) (fnEdges prm right src fn).2).contains pt = true
+  have transfer : ∀ a ∈ (fnEdges prm left src fn).2, seen a.src →
+      ∃ b ∈ liveEdges prm right src fn,
+        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome := by
+    intro a mem reached
+    rw [fnEdges_eq] at mem
+    obtain ⟨listed, stays⟩ := List.mem_filter.mp mem
+    obtain ⟨pt, point, atRow⟩ := List.mem_flatMap.mp listed
+    obtain ⟨b, present, keep, same, rest⟩ := rows pt point a atRow (by simpa using stays)
+    refine ⟨b, List.mem_filter.mpr ⟨?_, ?_⟩, same, rest⟩
+    · rw [fnEdges_eq]
+      exact List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨pt, point, present⟩, by simp [keep]⟩
+    · change seen b.src
+      rw [same]
+      exact reached
+  have preserved : ∀ pt ∈ reachable (entryOf fn) (fnEdges prm left src fn).2, seen pt := by
+    refine reachable_keeps _ seen ?_ _ _ ?_
+    · intro pair mem reached
+      obtain ⟨a, listed, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨b, used, _, dest, _⟩ := transfer a listed reached
+      exact DescribeProof.SiteResume.reached_point prm right src fn (.inr ⟨b, used, dest⟩)
+    · intro pt mem
+      exact DescribeProof.SiteResume.reached_point prm right src fn (.inl (List.mem_singleton.mp mem))
+  obtain ⟨mem, reached⟩ := List.mem_filter.mp live
+  exact transfer e mem (preserved e.src (List.contains_iff_mem.mp reached))
+
+#print axioms liveTransfer
+
+/-- Compare continuation dependencies from source rows before reachability filtering. -/
+theorem continuationFromRows {R : Reader} {src : SourceProgram} (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    (∀ pt ∈ fnPoints fn, ∀ a ∈ symEdgesOf prm sp source fn pt, a.exit.isSome = false →
+      ∃ b ∈ symEdgesOf prm (R.stateParams src) source fn pt, b.exit.isSome = false ∧
+        b.src = a.src ∧ b.dst = a.dst ∧ b.k = a.k ∧ b.call.isSome = a.call.isSome) →
+    ∀ (settled : List (SPt × HeaderInfo)) (core : List (SPt × Into (siteStateSetting source) SPt)),
+      (buildFn prm sp source fn settled).table =
+        core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn, ∀ p before info after,
+        x.2 = .continuation p before info after →
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps := by
+  intro prm source sp rows settled core table x mem p before info after call
+  apply continuationTable read sites listed settled core table x mem p before info after call
+  intro e live called _
+  obtain ⟨b, used, same, _, ordinal, yes⟩ :=
+    liveTransfer prm sp (R.stateParams src) source fn rows live
+  exact ⟨b, used, same, ordinal, yes.trans called⟩
+
+#print axioms continuationFromRows
 
 /-- Only loop records and internal dependencies are supplied. -/
 theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
