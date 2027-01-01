@@ -244,7 +244,7 @@ theorem listed_binding_lookup (item : ListedItem) (pos : SPos) (m : PartMove)
     (item.saving m).held[k]? = some (listedKey item.index x.1, x.2) ∧
     (item.names pos m).lookup x.1 = some (binderName (listedKey item.index x.1) pos) := by
   constructor
-  · simp only [ListedItem.saving, List.getElem?_map, atK, Option.map_some]
+  · simp only [ListedItem.saving, PartMove.saved, List.getElem?_map, atK, Option.map_some]
   · apply lookup_first (i := k) (x := (x.1, binderName (listedKey item.index x.1) pos))
     · simp only [ListedItem.names, List.getElem?_map, atK, Option.map_some]
     · intro j y lt hy eq

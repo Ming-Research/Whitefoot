@@ -3034,6 +3034,13 @@ theorem statementMove_some {prm : RowParams} {src : Source} {caller : String}
   · cases h
   · exact h
 
+theorem statementMove_at_zero {prm : RowParams} {src : Source} {caller : String}
+    {s : Tree} {ph : Nat} (first : ph = 0) (inactive : listStage? prm src caller s ph = none)
+    (scope : List (String × String)) : statementMove? prm src caller scope s = partMove? scope s := by
+  cases staged : stagedList? prm src caller s with
+  | none => simp [statementMove?, staged]
+  | some es => simp [listStage?, first, staged] at inactive
+
 /-- The original operand names remain local to the rewrite. Only their
 bindings in the activation include the result ordinal. -/
 def listedKey (i : Nat) (x : String) : String := binderName x [i]
@@ -3056,8 +3063,31 @@ def ListedItem.evaluated (item : ListedItem) (m : PartMove) : Tree :=
 
 /-- The saving row uses the qualified names. The consuming row and
 `PartMove.written` still read the original, locally numbered rewrite. -/
-def ListedItem.saving (item : ListedItem) (m : PartMove) : PartMove :=
-  { m with held := m.held.map fun (x, a) => (listedKey item.index x, a) }
+def PartMove.saved (m : PartMove) (index : Option Nat) : PartMove :=
+  let held := match index with
+    | none => m.held
+    | some i => m.held.map fun (x, a) => (listedKey i x, a)
+  { m with held }
+
+def ListedItem.saving (item : ListedItem) (m : PartMove) : PartMove := m.saved (some item.index)
+
+theorem PartMove.saved_atoms (m : PartMove) (index : Option Nat) :
+    (m.saved index).held.map Prod.snd = m.held.map Prod.snd := by
+  cases index with
+  | none => rfl
+  | some i => simp only [saved, List.map_map] <;> rfl
+
+theorem PartMove.saved_mem {m : PartMove} (index : Option Nat) {x : String × Tree} (hx : x ∈ m.held) :
+    ∃ y ∈ (m.saved index).held, y.2 = x.2 := by
+  suffices h : x.2 ∈ (m.saved index).held.map Prod.snd from List.mem_map.mp h
+  rw [saved_atoms]
+  exact List.mem_map.mpr ⟨x, hx, rfl⟩
+
+theorem PartMove.original_mem {m : PartMove} {index : Option Nat} {y : String × Tree}
+    (hy : y ∈ (m.saved index).held) : ∃ x ∈ m.held, x.2 = y.2 := by
+  suffices h : y.2 ∈ m.held.map Prod.snd from List.mem_map.mp h
+  rw [← saved_atoms m index]
+  exact List.mem_map.mpr ⟨y, hy, rfl⟩
 
 def ListedItem.names (item : ListedItem) (pos : SPos) (m : PartMove) : List (String × String) :=
   m.held.map fun (x, _) => (x, binderName (listedKey item.index x) pos)

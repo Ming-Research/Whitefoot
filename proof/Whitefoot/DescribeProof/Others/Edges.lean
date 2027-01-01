@@ -483,7 +483,8 @@ theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       · exact inner_nil
   split
   · exact inner_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _ closed_nil
     · split
       · exact hValue _ _ _ (closed_map fun _ => rfl)
@@ -608,8 +609,8 @@ theorem symEdges_seven {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     (stands : stmtAt f.body pt.pos = some s0) (seven : pt.phase = 7) (kind : s0.stmt.prod = "atomic_stmt") :
     ∀ e ∈ symEdgesOf prm sp src f pt, ∀ x target, (x, target) ∈ atomicTargets s0.stmt → Lets (rootOf pt.pos x) e := by
   intro e he
-  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (Opening.whole_atomic kind)] at he
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at seven he ⊢
   subst seven
@@ -709,8 +710,8 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     unfold AtomicAt prodAt
     rw [stands, Option.map_some, kind]
   intro e he
-  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (Opening.whole_atomic kind)] at he
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at phase stands atomic he ⊢
   subst phase
