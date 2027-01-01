@@ -177,7 +177,7 @@ private theorem intactRead (c : FrozenBorrow.Context P) (prior : List RowEvent) 
   have eq : FrozenBorrow.history c (prior ++ [.access (access c.strand.reach p) none]) =
       FrozenBorrow.history c prior ++ #[event] := by
     apply Array.ext'
-    simp [FrozenBorrow.history, List.append_assoc, RowEvent.toEvKind, event]
+    simp [FrozenBorrow.history, RowEvent.toEvKind, event]
   rw [eq, Array.toList_append, List.drop_left' (by simp)]
   intro l _ e he
   obtain rfl := List.mem_singleton.mp he
