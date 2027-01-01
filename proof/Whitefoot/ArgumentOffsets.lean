@@ -404,10 +404,51 @@ namespace Kernel.ReadProgram
 
 open Modules (PStep AtomW PlaceW)
 
+/-- Resolving the binding itself does not replay earlier subscript reads. -/
+def PlaceScope.FreshOffsets (sc : PlaceScope) : Prop :=
+  ∀ x t m b, sc.binding x = some (t, m, b) → b.offsets = []
+
+theorem RecordBody.fresh_offsets {r : RecordBody} {I : ChapterInput} {flow : ReferenceFacts}
+    {pos : SPos} {i j prior : Nat} {positions : List (String × Sym)}
+    {captures : List (Modules.Site × Sym)} {raw : Query Ty → Bool} {use : CallUse}
+    (made : r.atUse I flow pos i j prior positions captures raw = some use) :
+    use.places.FreshOffsets := by
+  unfold RecordBody.atUse at made
+  split at made
+  · contradiction
+  · cases made
+    intro x t m b binding
+    dsimp only [RecordBody.places] at binding
+    split at binding
+    · obtain ⟨_, _, binding⟩ := Option.bind_eq_some_iff.mp binding
+      cases binding
+      rfl
+    · obtain ⟨⟨_, _⟩, _, binding⟩ := Option.bind_eq_some_iff.mp binding
+      try dsimp only at binding
+      split at binding
+      · cases binding
+        rfl
+      · obtain ⟨_, target, binding⟩ := Option.bind_eq_some_iff.mp binding
+        obtain ⟨_, _, binding⟩ := Option.bind_eq_some_iff.mp binding
+        cases binding
+        unfold TargetReading.targets at target
+        obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.mp target
+        obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.mp target
+        obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.mp target
+        obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.mp target
+        cases target
+        rfl
+
+theorem StatementReader.fresh_offsets {s : StatementReader} {j prior : Nat} {use : CallUse}
+    (used : s.useAt j prior = some use) : use.places.FreshOffsets := by
+  unfold useAt at used
+  dsimp only at used
+  exact RecordBody.fresh_offsets used
+
 /-- A successful resolution extends every base alternative by the same suffix.
 Only the steps written here supply offsets, even for a previously formed reference. -/
 theorem PlaceScope.read_parts {sc : PlaceScope} {p : PlaceW} {actual : ActualPlaces}
-    (found : sc.read p = some actual) :
+    (fresh : sc.FreshOffsets) (found : sc.read p = some actual) :
     sc.offsets p.steps = some actual.offsets ∧
     ∃ ty mode, ∃ (base : ActualPlaces) (below : List RStep), sc.binding p.base = some (ty, mode, base) ∧
       actual.paths = base.paths.map fun q => { q with steps := q.steps ++ below } := by
@@ -425,7 +466,7 @@ theorem PlaceScope.read_parts {sc : PlaceScope} {p : PlaceW} {actual : ActualPla
       repeat' first
         | (obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp found
            cases result
-           exact ⟨named, ty, _, base, below, binding, rfl⟩)
+           exact ⟨by simpa only [fresh _ _ _ _ binding, List.nil_append] using named, ty, _, base, below, binding, rfl⟩)
         | split at found
 
 /-- Every target of a held reference is translated in the order supplied by the
@@ -481,7 +522,7 @@ theorem RecordBody.offset_origin {r : RecordBody} {I : ChapterInput} {flow : Ref
          (actual.paths = [⟨.binding key, suffix⟩] ∨
           ∃ base, use.env.targets use.state key = some base ∧ base.paths ≠ [] ∧
             actual.paths = base.paths.map fun q => { q with steps := q.steps ++ suffix })) := by
-  obtain ⟨ty, mode, base, below, binding, paths⟩ := (PlaceScope.read_parts read).2
+  obtain ⟨ty, mode, base, below, binding, paths⟩ := (PlaceScope.read_parts (RecordBody.fresh_offsets made) read).2
   unfold RecordBody.atUse at made
   split at made
   · contradiction
@@ -554,7 +595,7 @@ theorem PlaceScope.groups_append {sc : PlaceScope} {ps qs : List PlaceW} {xs ys 
   simp [groups, List.mapM_append, left, right]
 
 mutual
-theorem PlaceScope.offsets_groups (sc : PlaceScope) : ∀ (ss : List PStep) {xs : List CodePath},
+theorem PlaceScope.offsets_groups (sc : PlaceScope) (fresh : sc.FreshOffsets) : ∀ (ss : List PStep) {xs : List CodePath},
     sc.offsets ss = some xs → sc.groups (offsetPlaces ss) = some xs
   | [], _, h => by rw [PlaceScope.offsets] at h; cases h; simp [groups, offsetPlaces]
   | s :: ss, _, h => by
@@ -563,24 +604,24 @@ theorem PlaceScope.offsets_groups (sc : PlaceScope) : ∀ (ss : List PStep) {xs 
     obtain ⟨_, rest, h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rw [offsetPlaces]
-    exact groups_append (sc.step_groups s first) (sc.offsets_groups ss rest)
+    exact groups_append (sc.step_groups fresh s first) (sc.offsets_groups fresh ss rest)
 
-theorem PlaceScope.step_groups (sc : PlaceScope) : ∀ (s : PStep) {xs : List CodePath},
+theorem PlaceScope.step_groups (sc : PlaceScope) (fresh : sc.FreshOffsets) : ∀ (s : PStep) {xs : List CodePath},
     sc.offsetStep s = some xs → sc.groups (stepPlaces s) = some xs
-  | .index a, _, h => by rw [PlaceScope.offsetStep] at h; rw [stepPlaces]; exact sc.atom_groups a h
+  | .index a, _, h => by rw [PlaceScope.offsetStep] at h; rw [stepPlaces]; exact sc.atom_groups fresh a h
   | .range lo hi, _, h => by
     rw [PlaceScope.offsetStep] at h
     obtain ⟨_, lower, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨_, upper, h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rw [stepPlaces]
-    exact groups_append (sc.atom_groups lo lower) (sc.atom_groups hi upper)
+    exact groups_append (sc.atom_groups fresh lo lower) (sc.atom_groups fresh hi upper)
   | .referent, _, h | .field _, _, h | .payload .., _, h => by
     simp [PlaceScope.offsetStep] at h
     subst h
     simp [groups, stepPlaces]
 
-theorem PlaceScope.atom_groups (sc : PlaceScope) : ∀ (a : AtomW) {xs : List CodePath},
+theorem PlaceScope.atom_groups (sc : PlaceScope) (fresh : sc.FreshOffsets) : ∀ (a : AtomW) {xs : List CodePath},
     sc.offsetReads a = some xs → sc.groups (atomPlaces a) = some xs
   | .lit .., _, h => by rw [PlaceScope.offsetReads] at h; cases h; simp [groups, atomPlaces]
   | .read p, _, h | .move p, _, h | .borrow p, _, h => by
@@ -588,13 +629,13 @@ theorem PlaceScope.atom_groups (sc : PlaceScope) : ∀ (a : AtomW) {xs : List Co
     obtain ⟨actual, read, h⟩ := Option.bind_eq_some_iff.mp h
     cases h
     rw [atomPlaces]
-    exact sc.place_groups p read
+    exact sc.place_groups fresh p read
 
-theorem PlaceScope.place_groups (sc : PlaceScope) : ∀ (p : PlaceW) {actual : ActualPlaces},
+theorem PlaceScope.place_groups (sc : PlaceScope) (fresh : sc.FreshOffsets) : ∀ (p : PlaceW) {actual : ActualPlaces},
     sc.read p = some actual → sc.groups (offsetPlaceReads p) = some (actual.offsets ++ actual.paths)
   | ⟨x, ss, site⟩, _, read => by
     rw [offsetPlaceReads]
-    exact groups_append (sc.offsets_groups ss (read_parts read).1) (by simp [groups, read])
+    exact groups_append (sc.offsets_groups fresh ss (read_parts fresh read).1) (by simp [groups, read])
 end
 
 /-- The positions evaluated by a reference argument in the call record. A bare
@@ -602,40 +643,35 @@ reference contributes no offsets captured by its earlier formation. -/
 def writtenOffsets (formal : BoundaryParam Ty) (a : AtomW) : List PlaceW :=
   if formal.mode != .owned then
     match a with
-    | .read p | .borrow p => offsetPlaces p.steps
+    | .borrow p => offsetPlaces p.steps
     | _ => []
   else []
 
+def PlaceScope.borrowPaths (sc : PlaceScope) (arg : String × AtomW) : List CodePath :=
+  match arg.2 with
+  | .borrow p => (sc.read p).toList.flatMap (·.offsets)
+  | _ => []
+
 theorem argument_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
-    {formal : BoundaryParam Ty} {a : AtomW} {actual : ActualArg}
+    {formal : BoundaryParam Ty} {a : AtomW} {actual : CallArg × List CodePath}
+    (fresh : sc.FreshOffsets) (label : String)
     (made : argumentAt tc concrete sc.read sc.value formal a = some actual) :
-    sc.groups (writtenOffsets formal a) = some actual.borrowOffsets := by
-  unfold argumentAt at made
-  unfold writtenOffsets
-  split at made
-  · next ref =>
-    rw [ite_eq_left ref]
-    cases a <;> try contradiction
-    all_goals
-      obtain ⟨p, read, made⟩ := Option.bind_eq_some_iff.mp made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
-      cases made
-      apply sc.offsets_groups
-      exact (PlaceScope.read_parts read).1
-  · next own =>
-    rw [ite_eq_right own]
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
-    cases a with
-    | lit _ _ _ => cases made; rfl
-    | borrow _ => contradiction
-    | read _ | move _ =>
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.mp made
-      cases made
-      rfl
+    sc.groups (writtenOffsets formal a) = some (sc.borrowPaths (label, a)) := by
+  cases a with
+  | borrow p =>
+    unfold argumentAt at made
+    split at made
+    · next ref =>
+      obtain ⟨base, read, _⟩ := Option.bind_eq_some_iff.mp made
+      change sc.read p = some base at read
+      rw [writtenOffsets, ite_eq_left ref]
+      simpa [borrowPaths, read] using sc.offsets_groups fresh p.steps (PlaceScope.read_parts fresh read).1
+    · obtain ⟨_, _, impossible⟩ := Option.bind_eq_some_iff.mp made
+      contradiction
+  | _ => simp [writtenOffsets, borrowPaths, groups]
 
 private theorem borrow_mode {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
-    {formal : BoundaryParam Ty} {a : AtomW} {actual : ActualArg}
+    {formal : BoundaryParam Ty} {a : AtomW} {actual : CallArg × List CodePath}
     (made : argumentAt tc concrete sc.read sc.value formal a = some actual)
     (p : PlaceW) (borrowed : a = .borrow p) : (formal.mode != .owned) = true := by
   subst a
@@ -649,17 +685,17 @@ private theorem borrow_mode {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceSco
 contributes the ordered groups of its own positions, under its own number. -/
 def CallGroups (sc : PlaceScope) (callee : Boundary Ty RelClause) (c : Modules.CallW)
     (site : CallSite) : Prop :=
-    ∃ inputs : List ActualArg,
+    ∃ inputs : List (String × AtomW),
       inputs.length = c.args.length ∧ c.args.length = callee.params.length ∧
-      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i, a) => a.borrowOffsets.map (i, ·)) ∧
+      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i, a) => (sc.borrowPaths a).map (i, ·)) ∧
       ∀ (i : Nat) formal label a, callee.params[i]? = some formal → c.args[i]? = some (label, a) →
         ∃ actual, inputs[i]? = some actual ∧
           (∀ p, a = .borrow p → (formal.mode != .owned) = true) ∧
-          sc.groups (writtenOffsets formal a) = some actual.borrowOffsets
+          sc.groups (writtenOffsets formal a) = some (sc.borrowPaths actual)
 
 theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     {target : String} {callee : Boundary Ty RelClause} {c : Modules.CallW} {site : CallSite}
-    (made : callAt tc concrete target callee c sc.read sc.value = some site) :
+    (fresh : sc.FreshOffsets) (made : callAt tc concrete target callee c sc.read sc.value = some site) :
     site.callee = target ∧ CallGroups sc callee c site := by
   unfold callAt at made
   obtain ⟨_, check, made⟩ := Option.bind_eq_some_iff.mp made
@@ -671,7 +707,11 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     · next eq => exact beq_iff_eq.mp eq
     · contradiction
   obtain ⟨len, atIndex⟩ := ordered_mapM mapped
-  refine ⟨rfl, inputs, by simp [len, count], count, rfl, ?_⟩
+  refine ⟨rfl, c.args, rfl, count, ?_, ?_⟩
+  · apply congrArg (fun f : Nat × String × AtomW → List (Nat × CodePath) =>
+      (Modules.indexed c.args).flatMap f)
+    funext ⟨i, label, a⟩
+    cases a <;> rfl
   intro i formal label a hp ha
   obtain ⟨bp, ep⟩ := List.getElem?_eq_some_iff.mp hp
   obtain ⟨bound, ea⟩ := List.getElem?_eq_some_iff.mp ha
@@ -679,7 +719,7 @@ theorem callAt_groups {tc : TypeCells Ty} {concrete : Bool} {sc : PlaceScope}
     rw [List.getElem?_eq_getElem (by rw [List.length_zip]; omega), List.getElem_zip, ep, ea])
   have inside : i < inputs.length := by simpa [len, count] using bound
   rw [List.getElem?_eq_getElem inside] at h
-  exact ⟨_, List.getElem?_eq_getElem inside, borrow_mode (sc := sc) h, argument_groups h⟩
+  exact ⟨_, ha, borrow_mode (sc := sc) h, argument_groups fresh label h⟩
 
 private theorem filtered_position {α β : Type} {f : α → Option β} {xs : List α}
     {n : Nat} {y : β} (hit : (xs.filterMap f)[n]? = some y) :
@@ -749,7 +789,7 @@ theorem reading_origin {b : Built} {o : Outer} {sites : List SourceSite} {calls 
     readPointsChecked b o sites = .ok calls.points ∧
       ∃ f ∈ b.source.fns, f.name = name ∧
         let I := chapterInput b o calls.points.code.base.params
-        readFunction calls.points b o I (calls.points.inputs b o I) (functionsOf b o (fun _ => none)) f =
+        (readFunction calls.points b o I (calls.points.inputs b o I) (functionsOf b o (fun _ => none)) f).map Subtype.val =
           some body := by
   unfold readCallsChecked at read
   cases ps : readPointsChecked b o sites with
@@ -759,12 +799,12 @@ theorem reading_origin {b : Built} {o : Outer} {sites : List SourceSite} {calls 
     simp only [bind, Except.bind] at read
     split at read <;> cases read
     refine ⟨rfl, ?_⟩
-    obtain ⟨⟨key, result⟩, atFunction, kept⟩ := List.mem_filterMap.mp mem
-    obtain ⟨f, source, eq⟩ := List.mem_map.mp atFunction
-    obtain ⟨same, made⟩ := Prod.mk.inj eq
+    obtain ⟨result, atFunction, kept⟩ := List.mem_filterMap.mp mem
+    obtain ⟨f, source, rfl⟩ := List.mem_map.mp atFunction
+    dsimp only at kept
     obtain ⟨value, someValue, pair⟩ := Option.map_eq_some_iff.mp kept
     obtain ⟨keyEq, valueEq⟩ := Prod.mk.inj pair
-    exact ⟨f, source, same.trans keyEq, made.trans (someValue.trans (congrArg some valueEq))⟩
+    exact ⟨f, source, keyEq, by rw [someValue]; exact congrArg some valueEq⟩
 
 /-- Starts and tail transfers retain the same argument groups as ordinary calls.
 Use the boundary and the occurrence's place reader that produced the node. -/
@@ -772,6 +812,7 @@ theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
     {prog : Prog Ty RelClause} {I : ChapterInput} {flow : ReferenceFacts}
     {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
     {use : CallUse} {node : NodeView Ty} {site : CallSite}
+    (fresh : use.places.FreshOffsets)
     (made : r.callNode ps o prog I flow pt i stmt tree c use = some node)
     (atSite : node.callSite? = some site) :
     ∃ callee, callTarget r.built o r.caller.inst c = some site.callee ∧
@@ -781,7 +822,7 @@ theorem RecordBody.callNode_groups {r : RecordBody} {ps : Points} {o : Outer}
   obtain ⟨callee, boundary, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨raw, read, made⟩ := Option.bind_eq_some_iff.mp made
   obtain ⟨⟨tail, sole, direct⟩, _, made⟩ := Option.bind_eq_some_iff.mp made
-  obtain ⟨same, groups⟩ := callAt_groups (sc := use.places) read
+  obtain ⟨same, groups⟩ := callAt_groups fresh read
   rw [← same] at resolved boundary
   try dsimp only at made
   split at made
@@ -959,6 +1000,7 @@ theorem RecordBody.callNode_arguments {r : RecordBody} {ps : Points} {o : Outer}
     {pt : SourcePt} {i : Nat} {stmt : Modules.StmtW} {tree : Tree} {c : Modules.CallW}
     {use : CallUse} {node : NodeView Ty} {site : CallSite} {w : Where} {ck : List Tree}
     (good : ReadRecords.Good (.node "call" ck)) (read : (readCall w (.node "call" ck)).1 = some c)
+    (fresh : use.places.FreshOffsets)
     (made : r.callNode ps o prog I flow pt i stmt tree c use = some node)
     (atSite : node.callSite? = some site) :
     ∃ callee, callTarget r.built o r.caller.inst c = some site.callee ∧
@@ -967,7 +1009,7 @@ theorem RecordBody.callNode_arguments {r : RecordBody} {ps : Points} {o : Outer}
       (∀ (k : Nat) arg, (callArgs ck)[k]? = some arg → recordOperand w arg = c.args[k]?) ∧
       (functionNamesAt ck (some (callee.params.map (·.name))) = some [] ↔
         (callArgs ck).map Prod.fst = (callee.params.map (·.name)).map some) := by
-  obtain ⟨callee, resolved, boundary, groups⟩ := r.callNode_groups made atSite
+  obtain ⟨callee, resolved, boundary, groups⟩ := r.callNode_groups fresh made atSite
   obtain ⟨⟨_, child⟩, span, len, args⟩ := call_arguments_at good read
   have count := (Exists.choose_spec groups).2.1
   exact ⟨callee, resolved, boundary, groups, span, len.symm.trans count, args,

@@ -219,13 +219,13 @@ Only the final implication depends on the label comparison. -/
 def StatementReader.WrittenGroups (s : StatementReader) (use : CallUse) (j prior : Nat)
     (callee : Boundary Ty RelClause) (c : Modules.CallW) (site : CallSite)
     (w : ReadRecords.Where) (ck : List Tree) : Prop :=
-  ∃ inputs : List ActualArg, inputs.length = (callArgs ck).length ∧
-    site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => a.borrowOffsets.map (i, ·)) ∧
+  ∃ inputs : List (String × Modules.AtomW), inputs.length = (callArgs ck).length ∧
+    site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => (use.places.borrowPaths a).map (i, ·)) ∧
     ∀ (i : Nat) label atom, (callArgs ck)[i]? = some (label, atom) →
       ∃ formal a actual, ∃ groups : List ActualPlaces,
         callee.params[i]? = some formal ∧ (ReadRecords.readAtom w atom).1 = some a ∧
         c.args[i]? = some (label.getD "", a) ∧ inputs[i]? = some actual ∧
-        groups.length = (writtenOffsets formal a).length ∧ actual.borrowOffsets = groups.flatMap (·.paths) ∧
+        groups.length = (writtenOffsets formal a).length ∧ (use.places.borrowPaths actual) = groups.flatMap (·.paths) ∧
         (∀ (k : Nat) p, (writtenOffsets formal a)[k]? = some p →
           ∃ g, groups[k]? = some g ∧ use.places.read p = some g ∧
             s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use p g.paths) ∧
@@ -292,15 +292,15 @@ theorem StatementReader.WrittenGroups.positions {s : StatementReader} {use : Cal
     {w : ReadRecords.Where} {ck : List Tree}
     (groups : s.WrittenGroups use j prior callee c site w ck)
     (clean : (ReadRecords.readCall w (.node "call" ck)).2.unread = []) :
-    ∃ inputs : List ActualArg, inputs.length = (callArgs ck).length ∧
-      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => a.borrowOffsets.map (i, ·)) ∧
+    ∃ inputs : List (String × Modules.AtomW), inputs.length = (callArgs ck).length ∧
+      site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => (use.places.borrowPaths a).map (i, ·)) ∧
       ∀ (i : Nat) label atom, (callArgs ck)[i]? = some (label, atom) →
         ∃ a actual, (ReadRecords.readAtom w atom).1 = some a ∧
           c.args[i]? = some (label.getD "", a) ∧ inputs[i]? = some actual ∧
           ∀ p, a = .borrow p →
           ∃ gs : List ActualPlaces,
             gs.length = ((offsetsOf atom).flatMap fun t => atomReads t.size t).length ∧
-            actual.borrowOffsets = gs.flatMap (·.paths) ∧
+            (use.places.borrowPaths actual) = gs.flatMap (·.paths) ∧
             ∀ (k : Nat) t, ((offsetsOf atom).flatMap fun u => atomReads u.size u)[k]? = some t →
               ∃ place tree fuel g, offsetPlace t = some tree ∧ tree.size ≤ fuel ∧
                 (ReadRecords.placeAt fuel w tree).1 = place ∧
@@ -309,7 +309,7 @@ theorem StatementReader.WrittenGroups.positions {s : StatementReader} {use : Cal
                 s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use place g.paths ∧
                 ∀ (l : Nat) path, g.paths[l]? = some path →
                   site.borrowOffsets[(((Modules.indexed inputs).take i).flatMap
-                    (fun (n,v) => v.borrowOffsets.map (n, ·))).length +
+                    (fun (n,v) => (use.places.borrowPaths v).map (n, ·))).length +
                     (((gs.take k).flatMap (·.paths)).length + l)]? = some (i,path) := by
   obtain ⟨inputs, count, flat, each⟩ := groups
   refine ⟨inputs, count, flat, ?_⟩
@@ -330,9 +330,9 @@ theorem StatementReader.WrittenGroups.positions {s : StatementReader} {use : Cal
   intro l path target
   have inside := flat_position (f := ActualPlaces.paths) atGroup target
   rw [flat]
-  refine flat_position (xs := Modules.indexed inputs) (f := fun (n,v) => v.borrowOffsets.map (n, ·))
+  refine flat_position (xs := Modules.indexed inputs) (f := fun (n,v) => (use.places.borrowPaths v).map (n, ·))
     (indexed_position pos) ?_
-  change (actual.borrowOffsets.map (i, ·))[_]? = _
+  change ((use.places.borrowPaths actual).map (i, ·))[_]? = _
   rw [paths, List.getElem?_map, inside]
   rfl
 

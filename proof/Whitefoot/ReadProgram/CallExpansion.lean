@@ -36,13 +36,13 @@ theorem StatementReader.expand {s : StatementReader} {j prior : Nat} {use : Call
 positions of repeated reads within each argument. -/
 def StatementReader.Offsets (s : StatementReader) (use : CallUse) (j prior : Nat)
     (callee : Boundary Ty RelClause) (c : Modules.CallW) (site : CallSite) : Prop :=
-  ∃ inputs : List ActualArg,
+  ∃ inputs : List (String × Modules.AtomW),
     inputs.length = c.args.length ∧ c.args.length = callee.params.length ∧
-    site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => a.borrowOffsets.map (i, ·)) ∧
+    site.borrowOffsets = (Modules.indexed inputs).flatMap (fun (i,a) => (use.places.borrowPaths a).map (i, ·)) ∧
     ∀ (i : Nat) formal label a, callee.params[i]? = some formal → c.args[i]? = some (label,a) →
-      ∃ actual : ActualArg, ∃ groups : List ActualPlaces, inputs[i]? = some actual ∧
+      ∃ actual : (String × Modules.AtomW), ∃ groups : List ActualPlaces, inputs[i]? = some actual ∧
         (∀ p, a = .borrow p → (formal.mode != .owned) = true) ∧
-        groups.length = (writtenOffsets formal a).length ∧ actual.borrowOffsets = groups.flatMap (·.paths) ∧
+        groups.length = (writtenOffsets formal a).length ∧ (use.places.borrowPaths actual) = groups.flatMap (·.paths) ∧
         ∀ (k : Nat) p, (writtenOffsets formal a)[k]? = some p →
           ∃ g, groups[k]? = some g ∧ use.places.read p = some g ∧
             s.reader.points.flow.atOccurrence j prior = some use.state ∧ s.Expansion use p g.paths
@@ -85,7 +85,7 @@ theorem production_offsets {b : Built} {o : Outer} {sites : List SourceSite} {ca
     origin, installed⟩ := production_origin read mem hit atSite
   obtain ⟨s, cs, pre, ph, post, c, reader, position, stmt, tree, selected, nodes, atCall,
     prior, use, event, used, inserted⟩ := origin
-  obtain ⟨callee, resolved, boundary, groups⟩ := RecordBody.callNode_groups inserted atSite
+  obtain ⟨callee, resolved, boundary, groups⟩ := RecordBody.callNode_groups (StatementReader.fresh_offsets used) inserted atSite
   refine ⟨s, pre, ph, post, cs, c, prior, use, callee, ?_, ?_, ?_, ?_, ?_, ?_, ?_, atCall,
     event, used, ?_, ?_, StatementReader.offsets used groups, ?_⟩
   · rw [reader]; exact named

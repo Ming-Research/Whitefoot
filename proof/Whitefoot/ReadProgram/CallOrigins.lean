@@ -249,7 +249,7 @@ theorem FunctionReader.Origin.call {d : FunctionReader} {pos : SPos} {j : Nat}
         boundaryOf d.prog site.callee = some callee ∧ CallGroups use.places callee c site := by
   obtain ⟨s, calls, pre, ph, post, c, rfl, rfl, stmt, tree, selected, nodes, atCall,
     prior, use, event, used, inserted⟩ := origin
-  obtain ⟨callee, target, boundary, groups⟩ := RecordBody.callNode_groups inserted atSite
+  obtain ⟨callee, target, boundary, groups⟩ := RecordBody.callNode_groups (StatementReader.fresh_offsets used) inserted atSite
   exact ⟨s.i, s.stmt, s.tree, calls, pre, ph, post, c, prior, use, callee, stmt, tree, selected,
     nodes, s, rfl, rfl, rfl, rfl, rfl, atCall, event, used, target, boundary, groups⟩
 
