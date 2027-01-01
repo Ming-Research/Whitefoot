@@ -410,7 +410,7 @@ Each machine of a divided Lean build times the same small modules, and machine 0
 - rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check estimated at 600 s or more that waited under 300 s tries eight machines, six, then three, up to 300 fast jobs, else one, and `proof` judges it.
+A fast Lean build estimated at 600 s or more that waited under 300 s tries eight machines, six, then three, up to 300 fast jobs, else one.
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.
 - rejected: an agent proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.
 - replaced: A limit of 96 fast jobs was on main; the overseer changed it for the owner, because it left five checks of 11,000 to 20,300 s of work on one machine when fifteen works began at once, while GitHub gave 136 machines at once within 17 s.
@@ -424,6 +424,10 @@ A fast Lean check estimated at 600 s or more that waited under 300 s tries eight
 - rejected: an agent proposed four machines with fourteen checks divided at once; the architect rejected it for the owner, because a check saves less, closer to the 20% it must save to merge (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
+
+### decision fast-checks-build-named-lean-files
+A named Lean test builds its module and missing imports, reports errors per file and keeps a partial build even on success.
+- replaced: Offering Lean only as the whole check was on main; the owner changed it, because an agent checking a few files waited for their importers and for the stages that judge the whole model.
 
 ### decision a-lone-fast-proof-check-publishes-its-own-results
 A fast check of `proof` alone chooses its start in one job and publishes its results from the job `proof`; the job `results` runs only where that one published none.

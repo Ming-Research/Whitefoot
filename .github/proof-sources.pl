@@ -9,14 +9,17 @@
 #                       proof/.lake/whitefoot-sources (`SHA1 PATH`) and the time
 #                       of each module to proof/whitefoot-times
 #                       (`MILLISECONDS PATH`).
-#   classify PLAN       For a restored directory, prints `K C N CLASS ESTIMATE`:
+#   classify PLAN [FILE...]
+#                       For a restored directory, prints `K C N CLASS ESTIMATE`:
 #                       K of N modules to build, C of them changed, the class
 #                       and the estimated seconds (`-` where there is none),
 #                       then the diagnostic; or `unknown` where the directory has
 #                       no valid record. Writes the modules the build may have to
 #                       make to PLAN, as `MILLISECONDS PATH` of their last times.
-#   cold PLAN           The same for a build from nothing, or `unknown` where
-#                       no module timings are kept.
+#   cold PLAN [FILE...] The same for a build from nothing, or `unknown` where
+#                       no module timings are kept. With files both commands
+#                       still write the full plan for the partial record but
+#                       print only the named estimate and Lake targets.
 #   partial CHECK BUILD PLAN LOG
 #                       After a build that failed or was stopped, of a check that
 #                       began at CHECK and a build stage that began at BUILD
@@ -68,7 +71,12 @@
 #                       only, of which the most complete left S seconds
 #                       unfinished) or none. `cost` is the seconds of work left
 #                       after the first entry, empty where that is not known.
-#   share KEY MACHINES SECONDS BASE
+#   files               Read fast test names from TESTS. Write the requested
+#                       Lake sources relative to proof/ to the output files.
+#   report FILE...      Give junit.py each file's imports and recorded progress.
+#   share KEY MACHINES SECONDS BASE [FILE...]
+#                       With files, divide only what they need, including roots
+#                       since no other machine will finish the build.
 #                       Decides whether several machines build, as `split` does,
 #                       where each module is given to one machine, which takes what
 #                       it imports from the others while they build
@@ -262,13 +270,14 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
-    keep => 5, share => 4, assign => 3, 'main-keys' => 1, estimate => 1);
+my %arguments = (record => 0, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
+    keep => 5, files => 0, assign => 3, 'main-keys' => 1, estimate => 1);
 my $mode = shift @ARGV // '';
-defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
-    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
+$mode eq 'share' && @ARGV >= 4 || $mode =~ /\A(?:classify|cold|report)\z/ && @ARGV >= 1 ||
+    defined $arguments{$mode} && @ARGV == $arguments{$mode} || $mode eq 'sweep' && (@ARGV == 0 || @ARGV == 2)
+    or die "usage: proof-sources.pl record | classify PLAN [FILE...] | cold PLAN [FILE...] | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | share KEY MACHINES SECONDS BASE | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
+        . " | main-keys CONFIG | select CONFIG USE | split KEY MACHINES SECONDS | files | report FILE... | share KEY MACHINES SECONDS BASE [FILE...] | assign BASE SPEEDS OUT | keep LOGS CONFIG USE KEPT MATCHED | sweep [KEY COMMIT] | estimate REQUEST\n";
 
 # When a check's build is divided, by its use: at least so many estimated seconds,
 # over at most so many machines, the first number that finds room. The workflows
@@ -534,7 +543,7 @@ sub changed_since {
 }
 
 sub classify {
-    my ($plan) = @_;
+    my ($plan, @files) = @_;
     read_sources();
     # A build from nothing builds every module, so nothing is kept. A restored
     # directory lacks the time of a module its build did not finish.
@@ -543,15 +552,22 @@ sub classify {
     %interval = (%interval, stamp_intervals()) if $mode eq 'classify';
     $kept = read_record() if $mode eq 'classify';
     my %weight = weights(%interval);
-    unless ($mode eq 'cold' ? %interval : defined $kept) {
+    unless (@files || ($mode eq 'cold' ? %interval : defined $kept)) {
         write_times($plan, %weight);
         print "unknown\n";
         return;
     }
     read_imports();
-    my @changed = changed_since($kept);
+    my @changed = changed_since($kept // {});
     my %rebuilt = with_importers(@changed);
     write_times($plan, map { $_ => $weight{$_} } keys %rebuilt);
+    if (@files) {
+        restrict_build(\%rebuilt, @files);
+        my ($why, $score) = estimate(\%rebuilt, 4, %interval);
+        print defined $why ? '-' : sprintf('%.3f', $score / 4000);
+        print " ", join(' ', map { lake_target($_) } @files), "\n";
+        return;
+    }
 
     my $module_count = keys %sha;
     my $rebuild_count = keys %rebuilt;
@@ -980,12 +996,66 @@ sub library_roots { return grep { exists $sha{$_} } qw(Whitefoot.lean Fixtures.l
 # The modules of the shared library: its roots and what they import, directly or
 # not.
 sub library {
-    my @queue = library_roots();
+    return dependencies(library_roots());
+}
+
+sub dependencies {
+    my @queue = @_;
     my %library = map { $_ => 1 } @queue;
     while (defined(my $name = shift @queue)) {
         push @queue, grep { !$library{$_}++ } keys %{ $imports{$name} // {} };
     }
     return %library;
+}
+
+# The default roots and the Fixtures glob in proof/lakefile.lean. A source
+# under Whitefoot/ can exist without any target importing it.
+sub files {
+    read_model();
+    my %built = dependencies(grep { exists $sha{$_} }
+        qw(Whitefoot.lean StandardAxioms.lean Coverage.lean Theorems.lean Runs.lean Syntax.lean),
+        grep { m{\AFixtures(?:/|\.lean\z)} } keys %sha);
+    my $tests = $ENV{TESTS} // '';
+    my %seen;
+    my @files;
+    my $only = 'true';
+    for my $name ($tests =~ /\n/ ? split(/\n/, $tests) : split(/\s+/, $tests)) {
+        $name =~ s/^\s+|\s+$//g;
+        next unless length $name;
+        unless ($name =~ m{\Aproof/}) {
+            $only = 'false';
+            next;
+        }
+        if ($name =~ m{\Aproof/([\w'!?-]+(?:/[\w'!?-]+)*\.lean)\z} && $built{$1} && !-l $name) {
+            push @files, $1 unless $seen{$1}++;
+        } else {
+            print "No test is named $name\n";
+        }
+    }
+    write_outputs(files => join(' ', @files), only_files => $only);
+}
+
+sub lake_target {
+    my ($path) = @_;
+    return '+' . ($path =~ s/\.lean\z//r =~ tr{/}{.}r);
+}
+
+sub restrict_build {
+    my ($rebuilt, @files) = @_;
+    my %needed = dependencies(@files);
+    delete $rebuilt->{$_} for grep { !$needed{$_} } keys %$rebuilt;
+}
+
+sub report {
+    require JSON::PP;
+    read_model();
+    my $done = read_record() // {};
+    my %files;
+    for my $path (@_) {
+        my %needed = dependencies($path);
+        $files{$path} = { needs => [sort keys %needed], built => ($done->{$path} // '') eq $sha{$path} ? 1 : 0 };
+    }
+    print JSON::PP->new->encode(\%files);
 }
 
 # A machine builds the modules assigned to it and every module to rebuild that
@@ -1081,7 +1151,7 @@ sub joined {
 # The modules to rebuild from the entry KEY, the known times, and why one machine
 # builds them all, where one does.
 sub to_divide {
-    my ($key, $machines, $seconds) = @_;
+    my ($key, $machines, $seconds, @files) = @_;
     $machines =~ /\A[1-9][0-9]*\z/ && $seconds =~ /\A[0-9]+\z/
         or die "split takes whole numbers, not '$machines' and '$seconds'\n";
     my $processors = 4;
@@ -1099,6 +1169,7 @@ sub to_divide {
         }
     }
     my %rebuilt = with_importers(@changed);
+    restrict_build(\%rebuilt, @files) if @files;
     my %interval = kept_intervals();
     my ($why, $score) = estimate(\%rebuilt, $processors, %interval);
     $why //= under_limit($score, $processors, $seconds);
@@ -1224,7 +1295,7 @@ sub division {
             number => $number,
             modules => scalar @own,
             estimate => sprintf('%.3f', max(@$end{@own}) / 1000),
-            targets => join(' ', map { s/\.lean\z//r =~ tr{/}{.}r =~ s/\A/+/r }
+            targets => join(' ', map { lake_target($_) }
                 sort grep { !grep { $machine->{$_} == $number } @{ $needed{$_} // [] } } @own),
         };
     }
@@ -1252,8 +1323,8 @@ sub sample {
 # The division over at most $machines machines, all as fast: the milliseconds of the
 # modules they make and what each gets, or else why one machine builds them all.
 sub equal_division {
-    my ($rebuilt, $interval, $machines) = @_;
-    my %last = left_to_last();
+    my ($rebuilt, $interval, $machines, $named) = @_;
+    my %last = $named ? () : left_to_last();
     my %all = weights(%$interval);
     my %weight = map { $_ => $all{$_} } grep { !$last{$_} } keys %$rebuilt;
     return ({}, [], 'only files that the last machine builds changed') unless %weight;
@@ -1266,17 +1337,20 @@ sub equal_division {
 
 # Decides whether several machines build, and gives them what they divide by.
 sub share {
-    my ($key, $machines, $seconds, $base) = @_;
-    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds);
+    my ($key, $machines, $seconds, $base, @files) = @_;
+    my ($rebuilt, $interval, $why) = to_divide($key, $machines, $seconds, @files);
     my ($weight, $equal) = ({}, []);
-    ($weight, $equal, $why) = equal_division($rebuilt, $interval, $machines) if !defined $why;
+    ($weight, $equal, $why) = equal_division($rebuilt, $interval, $machines, scalar @files) if !defined $why;
     my %weight = %$weight;
     my @equal = @$equal;
-    my @sample = @equal ? sample($interval) : ();
+    my %sample_times = @files ? (map { $_ => $interval->{$_} } grep { exists $weight{$_} } keys %$interval) : %$interval;
+    my @sample = @equal ? sample(\%sample_times) : ();
     open my $out, '>', $base or die "write $base: $!\n";
     if (@equal) {
         printf {$out} "machines %d\n", scalar @equal;
         print {$out} "sample $_\n" for @sample;
+        # Ask Lake to verify even a named target estimated to be current.
+        print {$out} "check $_\n" for grep { !exists $weight{$_} } @files;
         print {$out} "$weight{$_} $_\n" for sort keys %weight;
     }
     close $out or die "write $base: $!\n";
@@ -1295,11 +1369,12 @@ sub share {
 # The division by the speeds that the machines measured.
 sub assign {
     my ($base, $speeds, $file) = @_;
-    my ($machines, %weight, %seconds);
+    my ($machines, %weight, %seconds, @check);
     open my $in, '<', $base or die "read $base: $!\n";
     while (my $line = <$in>) {
         if ($line =~ /\Amachines ([1-9][0-9]*)\n\z/) { $machines = $1 }
         elsif ($line =~ /\A([1-9][0-9]*) (.+)\n\z/) { $weight{$2} = $1 }
+        elsif ($line =~ /\Acheck (.+)\n\z/) { push @check, lake_target($1) }
         elsif ($line !~ /\Asample .+\n\z/) { die "$base has the line $line" }
     }
     defined $machines && %weight or die "$base divides nothing\n";
@@ -1317,6 +1392,7 @@ sub assign {
     read_sources();
     read_imports();
     my ($plan, $division) = division(\%weight, \@speeds);
+    $division->[0]{targets} .= " $_" for @check;
     @$division == $machines or die "the plan has no module for a machine\n";
     require JSON::PP;
     open my $out, '>', $file or die "write $file: $!\n";
@@ -1346,6 +1422,8 @@ sub keep {
     # A driver older than build-class says a small rebuild by its label.
     my $class = $read->('build-class') // (($label // '') eq 'proof-build-cached' ? 'narrow' : 'wide');
     chomp $class;
+    # Even if every requested target passed, only a whole build can pass.
+    $passed = 0 if $class eq 'files';
     # A driver older than the partial record leaves no such file.
     my $unfinished = $read->('unfinished') // '';
     chomp $unfinished;
@@ -1882,6 +1960,10 @@ if ($mode eq 'record') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {
     split_build(@ARGV);
+} elsif ($mode eq 'files') {
+    files();
+} elsif ($mode eq 'report') {
+    report(@ARGV);
 } elsif ($mode eq 'share') {
     share(@ARGV);
 } elsif ($mode eq 'assign') {
