@@ -32,18 +32,21 @@ private def check (inspect : HostReplay.Invocation → Frozen → IO Unit) (exe 
     let other ← HostReplay.verify split (← Native.run exe split 10000)
     unless other.exit == 12 do throw (IO.userError s!"split stream exit {other.exit}")
 
-def samples (ids : List String)
-    (inspect : HostReplay.Invocation → Frozen → IO Unit := fun _ _ => pure ()) : IO Unit := IO.FS.withTempDir fun dir => do
+def withHost (useHost : String → IO Unit) : IO Unit := IO.FS.withTempDir fun dir => do
   let out ← IO.FS.realPath dir
   let build ← IO.Process.output {
     cmd := "make", args := #["-C", "../compiler", "CC=clang", s!"COMPLETION_TMP={out}", "lean-host"] }
   unless build.exitCode == 0 do throw (IO.userError build.stderr)
   let exe := out / "lean-host"
+  useHost exe.toString
+
+def samples (ids : List String)
+    (inspect : HostReplay.Invocation → Frozen → IO Unit := fun _ _ => pure ()) : IO Unit := withHost fun exe => do
   let cases ← IO.ofExcept (← Conformance.load)
   let mut errors := #[]
   for id in ids do
     let some c := cases.find? (·.id == id) | throw (IO.userError s!"missing {id}")
-    try check inspect exe.toString c
+    try check inspect exe c
     catch e => errors := errors.push s!"{id}: {e}"
   unless errors.isEmpty do throw (IO.userError (String.intercalate "\n" errors.toList))
 

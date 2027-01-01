@@ -110,3 +110,15 @@ jobs:
                NR >= 10 && NR <= 13 {if ($1 != "port" || $2 <= 0) exit 1; port[NR]=$2}
                NR > 13 && $0 != "unit" {exit 1}
                END {if (NR != 18 || port[10]!=port[11] || port[12]!=port[13] || port[10]==port[12]) exit 1}' endpoints
+          timeout 60 "$host" <<'IN' > timers
+          begin x x x 1 x61
+          time.sleep_until 1 18446744073709551614 0
+          time.sleep_until 2 1 0
+          sleep.fire 2
+          sleep.take
+          sleep.fire 1
+          sleep.take
+          end
+          IN
+          cat timers
+          tail -n +2 timers | diff -u - <(printf '%s\n' waiting waiting fired '2 unit' fired '1 cancelled')
