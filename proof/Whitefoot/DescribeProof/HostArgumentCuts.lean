@@ -3,6 +3,9 @@ module
 public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 public import Whitefoot.DescribeProof.Forms.ExchangedRows
 public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.DescribeProof.HostComparison
+public import Whitefoot.DescribeProof.HostPassed
+public import Whitefoot.ViewsProof.ReadApart
 
 /-! # The two cuts of a host reference argument
 
@@ -29,7 +32,7 @@ private theorem operandCut {rest : List Tree} {fin : List Held → Row P} {s : S
     ∃ a tail k t prior after more, rest.drop j = a :: tail ∧
       ArgumentCut r prm src act names fuel args cont initial acc (a :: tail) k t prior ∧
       Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives after more u) := by
-  induction rest generalizing fin s es values j with
+  induction rest generalizing fin s es values last records j with
   | nil =>
     have empty : Walks (Q := P) r s (withAtoms prm src act names fuel [])
         (.gives s [] []) := fun _ _ => by rw [List.append_nil]; rfl
@@ -138,6 +141,79 @@ theorem referenceCut {C T : Type} [Code C P] [DecidableEq T] {d : RowDone C P T}
       refine ⟨i, p, index.symm, arg, ?_⟩
       exact d.toRowWhole.referenceSource hc.last hc.callee hc.body arg (by rw [index]; exact param)
 
+section Host
+
+open CallProof
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {prog : SourceProgram}
+  {env : Env} {start : EntryStart} {received : start.Formed}
+  (h : DescribePremises w permits prog env start received)
+  (free : RaceFreeRuns (R.started prog start received) env)
+  (d : RowDone (Started SiteCode) SourcePt R.BodyTy)
+  (run : d.R = (w.realized prog env start received).run)
+  {dest : Place} {writes : List Place} (hc : HostPlaces.HostCall d dest writes)
+  {host : HostFn} {owned : List Owned} {waits : Bool} {next : SourcePt}
+  (ctl : d.ctl = .host host owned waits dest writes next)
+
+include h free run ctl
+
+/-- The host is determined at execution, even without a continuation.
+No prior comparison of the references is needed to identify it. -/
+theorem executedHostName : w.views.name hc.f = host := by
+  letI := R.bodyTypes prog
+  have agree : ViewsAgree d.R.tc d.R.pr d.R.prog (R.functions prog) (R.nodeStates prog) w.views := by
+    rw [run]
+    exact h.ownership.views.agree
+  have all := (ViewsProof.clauses agree.program).arguments
+  unfold argumentsAgree at all
+  have last := atLastEvent (R := d.R) all d.body d.atNode d.state hc.last
+  obtain ⟨f, b, i, o, site, _, view, makes, _, named, _⟩ :=
+    ViewsProof.call_view agree d.body d.atNode (List.mem_of_getLast? hc.last) last hc.callee hc.body
+  obtain ⟨lookup, body, num, _⟩ := ViewsProof.viewAt_some view
+  have point := d.point
+  rw [run] at point
+  have node : AtNode (R.functions prog) (w.realization prog) d.f.point (w.views.name d.fn) i f b :=
+    ⟨by rw [num]; exact h.runs.site _ _ _ point, lookup, body⟩
+  have ran := d.result
+  rw [d.starts, ctl, run] at ran
+  exact named.symm.trans (host_boundary (h.calls.realizes free).1 node makes (act := d.f.act) ran).1
+
+/-- The single return-argument valuation suffices to locate the reference
+slot in the body named by the last event. Apply `referenceCut` at this slot. -/
+theorem executedReferenceSlot {caller : String} {offset : Nat} {target : CallTarget} {listed : List String}
+    (lookup : (R.params prog).target caller offset = some target)
+    (kind : target.kind = .host host listed false)
+    {sig : EntrySig (R.setting prog)} {ty : (R.setting prog).Ty} {written : List (R.setting prog).Ty}
+    (decl : R.declaration prog target.name = some (sig, ty, written))
+    {st : State (R.setting prog)} {info : CallInfo (R.setting prog)} {v : SValuation}
+    {params : List (RootEntry (R.setting prog).toRelSetting)}
+    (types : info.ctx.params = sig.params.map fun p => (p.1, p.2.1))
+    (good : info.argumentsFormed st = true) (ret : ReturnArgs (R.setting prog) st info v params)
+    {k : Nat} {u : Held} (hit : (params.map (·.held))[k]? = some u)
+    (ref : u.targets.isSome = true) :
+    ∃ x t, hc.cb.params[k]? = some (x, t, BindMode.ref) := by
+  obtain ⟨sig', ty', written', fn, same, defined, agree⟩ := h.declarations caller offset target lookup
+  rw [decl] at same
+  cases same
+  have named := (executedHostName h free d run hc ctl).trans (agree.host host listed false kind).1
+  have body := hc.body
+  rw [run] at body
+  have slots := (h.hostRead.declared caller offset target lookup host listed kind sig ty written decl fn defined).2
+    hc.f hc.cb named body
+  have modes := parameter_modes agree.formed types good ret
+  rw [List.getElem?_map] at hit
+  obtain ⟨entry, at_, rfl⟩ := Option.map_eq_some_iff.mp hit
+  have param : sig.params[k]? = some (entry.name, entry.ty, true) := by
+    rw [← modes, List.getElem?_map, at_, Option.map_some, ref]
+  obtain ⟨rty, refer⟩ := Option.isSome_iff_exists.mp
+    (EntrySig.formed_refs agree.formed _ (List.mem_of_getElem? param))
+  obtain ⟨t, slot, _⟩ := slots k entry.name entry.ty rty param refer
+  exact ⟨_, _, slot⟩
+
+end Host
+
+#print axioms executedHostName
+#print axioms executedReferenceSlot
 #print axioms evaluatedCut
 #print axioms referenceCut
 
