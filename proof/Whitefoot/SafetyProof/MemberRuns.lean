@@ -425,3 +425,76 @@ theorem Segment.advance (G : RunGround prm src f ms derive D row alive base boun
 #print axioms MemberRun.next
 
 end Kernel.SiteEdges
+
+namespace Kernel.SiteEdges
+
+open StateProof SiteSteps
+
+variable {src : Source} {c : SrcCode (siteStateSetting src)}
+
+private theorem plain_questions {inv : LocalInvariant} (plain : inv.certificate = none)
+    (s : SiteState src) (o : Obligation) (mem : o ∈ owedAtInvariant inv) :
+    siteDerivationFor src c s o = rowDerives s o := by
+  unfold owedAtInvariant at mem
+  rw [plain] at mem
+  rcases List.mem_append.mp mem with read | last
+  · obtain ⟨r, _, rfl⟩ := List.mem_map.mp read
+    unfold ScopedRead.obligation
+    cases r.binders <;> rfl
+  · obtain rfl := List.mem_singleton.mp last
+    rfl
+
+/-- On the actual input of an invariant without written steps, every
+question uses the row judgment. Restrict it to published families in
+the proof alone. The original transfer asks exactly the same questions. -/
+theorem plain_invariant (rules : SiteRules src) (named : NamedCode c) {D : SPt → Prop}
+    (F : PointsFormed c (siteDerivationFor src c) D)
+    {p q : SPt} {acts : List (Act (siteStateSetting src))} {st : SiteState src}
+    {site : String} {inv : LocalInvariant} (plain : inv.certificate = none)
+    (listed : q ∈ c.order) (judged : D q) (edge : SymCode.into c q = .invariant p acts inv site)
+    (look : siteAt c (siteDerivationFor src c) p = some st)
+    {row : List RowEntry} {alive : String → Prop} {b : ArrivalAt (siteStateSetting src)}
+    {out : SValuation → Prop} {v : SValuation}
+    (point : SitePoint row alive (siteActs st acts) b out v)
+    (apart : (siteActs st acts).bindingsApart (Stated.rel inv.rel).names = true)
+    (available : ReadsAvailable _ (siteActs st acts) b [.rel inv.rel] out)
+    (held : ReadsHeld _ (siteActs st acts) b ((siteActs st acts).readsFor [.rel inv.rel]))
+    (tracked : ClauseSelections (siteActs st acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+      (TracksSelection row alive (siteActs st acts))) :
+    let s := siteActs st acts
+    let t := State.localInvariant (siteDerivationFor src c) s inv site
+    ∃ w, SitePoint row alive t b (FromInput s b out) w ∧ KeepsInputs s v w ∧
+      ∀ n ∈ s.nodes, n ∈ t.nodes := by
+  classical
+  have formed := F.each q listed judged
+  have shaped := (named.into q).1
+  rw [edge] at formed shaped
+  have prior : siteTable c (siteDerivationFor src c) D p = some st :=
+    siteTable_some.mpr ⟨formed.1, look⟩
+  have published := edge_published rules.laws (formed.2 st look) shaped
+    (siteTable_wf rules.laws named F prior) (states_free named look) (states_published rules.laws named F prior)
+  let check := fun (s : SiteState src) (o : Obligation) =>
+    if QuotientProof.Published s.facts then rowDerives s o else false
+  have sound : DerivesSound (siteStateSetting src) check := by
+    intro s o fr w proved
+    by_cases valid : QuotientProof.Published s.facts
+    · exact QuotientProof.row_sound rules.laws valid (by simpa only [check, if_pos valid] using proved)
+    · simp only [check, if_neg valid, Bool.false_eq_true] at proved
+  have same : (owedAtInvariant inv).all (siteDerivationFor src c (siteActs st acts)) =
+      (owedAtInvariant inv).all (check (siteActs st acts)) := by
+    apply Bool.eq_iff_iff.mpr
+    rw [List.all_eq_true, List.all_eq_true]
+    refine forall_congr' fun o => forall_congr' fun mem => ?_
+    rw [plain_questions (c := c) plain _ o mem]
+    simp only [check, if_pos published]
+  have eq : State.localInvariant (siteDerivationFor src c) (siteActs st acts) inv site =
+      State.localInvariant check (siteActs st acts) inv site := by
+    unfold State.localInvariant
+    rw [same]
+  dsimp only
+  rw [eq]
+  exact point.invariant rules sound site apart available held tracked
+
+#print axioms plain_invariant
+
+end Kernel.SiteEdges
