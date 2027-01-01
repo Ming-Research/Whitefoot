@@ -96,7 +96,7 @@ Each indexed family carries its operation and identity or mark constant, its roo
 - rejected: an agent proposed copying whole records into private storage; the owner rejected it, because packed private scalars and masks must address layouts other than the original elements', and nested joins write into their enclosing private storage.
 
 ### decision call-updated-roots-get-root-shaped-blocks
-When any family of a root has a call update, all its families share one root-shaped private block per leaf, which keeps the lengths and pointers the callee's row names; other roots keep dense slabs.
+When a family of a root has a call update, its families share one root-shaped private block per leaf, keeping only lengths and pointers its own cells or the callee need; other roots keep dense slabs.
 - rejected: an agent proposed passing dense family slabs to the callee; the owner rejected it, because a callee indexes the whole root by logical index and may read its measures, so a dense slab cannot stand for the root (data: `research/investigations/indexed-reductions/DESIGN.md`).
 
 ### decision guarded-calls-lower-to-guard-functions
