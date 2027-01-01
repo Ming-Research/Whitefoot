@@ -93,7 +93,6 @@ private theorem closeFacts {m u : Machine SourcePt} {s : StrandId} {hs : List Ob
     · cases closed
     rename_i nonzero
     refine ⟨o, ob, get, by rw [stored]; exact put, hit, by simpa using nonzero, ?_⟩
-    dsimp only at closed
     split at closed
     · rename_i last
       cases closed
@@ -163,5 +162,48 @@ theorem ToRow.receiver {c : Prelude.LinkedSites} {env : Env} {s : StrandId}
 
 #print axioms RowTurn.closeQueue
 #print axioms ToRow.receiver
+
+end Kernel.FrameSlot
+
+namespace Kernel.FrameSlot
+
+/-- Use the caller's history to choose the machine witnessing handback.
+The isolation obligation concerns the result after the receiver step,
+not the value at entry or the whole store. -/
+theorem ToRow.handback {c : Started Prelude.LinkedSites} {env : Env} {s : StrandId}
+    {b m : Machine SourcePt} {first past later : List (Machine SourcePt)}
+    {z st : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {o : ObjId} {dest : Place} {ps : List Pending}
+    {σ : RelSetting} {args : List (RootEntry σ)} {ty state : σ.Ty}
+    {vs : List String} {out : Store} {events : List RowEvent} {rs : List Owned}
+    (scan : ToRow c.code env s f fs m later b past z)
+    (history : Execution c env (m :: later)) (since : first <:+ (b :: past))
+    (due : z.pending = .endOfLife o (some dest) :: ps)
+    (now : m.strand? s = some st) (empty : st.pending = [])
+    (handle : ∃ e ∈ args, e.held = .owned (.handle o))
+    (counted : ∀ x : Machine SourcePt, Reaches c env (Machine.start c) x → HandlesCountedIn x)
+    (shared : ∀ x : Machine SourcePt, Reaches c env (Machine.start c) x →
+      ∀ ob, x.obj? o = some ob → ob.kind = .shared)
+    (kept : ∀ x y earlier, (b :: past) <:+ (x :: earlier) →
+      (y :: x :: earlier) <:+ (m :: later) → BeforeDispatch c.code env s z b past x earlier →
+      x.strand? s = some z → stepBy c.code env x s = some y →
+      m.store.get? ((Prelude.resultPlace f.act).redirectBy st.reach.redirect) = y.store.get? dest)
+    (ran : execRow st.reach (Prelude.takeResult f.act) m.store [] =
+      .ok out events (Control.ret (P := SourcePt) rs))
+    (variants : σ.variants ty = some vs) (index : indexIn "Some" vs = some 1)
+    (field : σ.payloadField ty "Some" "value" = some (0, state)) :
+    ∃ x prior, HandedBack σ args first (m :: later) (packResults rs) ty o x prior := by
+  obtain ⟨x, y, earlier, left, right, before, found, step, _⟩ :=
+    scan.receiver due now empty
+  have sub := (List.suffix_cons y (x :: earlier)).trans right
+  have reach := DescribeProof.newest_reached (DescribeProof.execution_suffix _ _ _ history sub)
+  have actual : stepAt c env x (.strand s) = some y := by
+    rw [stepAt_started]
+    exact step
+  exact ⟨x, earlier, DescribeProof.SuppliedClose.handback history (since.trans left) right
+    handle found due actual (counted x reach) (shared x reach)
+    (kept x y earlier left right before found step) ran variants index field⟩
+
+#print axioms ToRow.handback
 
 end Kernel.FrameSlot
