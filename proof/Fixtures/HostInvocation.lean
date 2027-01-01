@@ -200,18 +200,7 @@ def compareExit (id : String) (expected : Int) (result : Frozen) : Except String
     throw s!"{id}: expected exit {expected}, got {result.exit}"
 
 /-- Both lists must be unique, including the manifest side. -/
-def coverage (cases : List Conformance.Case) (results : List String) : Except String Unit := do
-  let mut ids : Std.HashSet String := {}
-  for c in cases do
-    if c.kind == "run" then
-      if ids.contains c.id then throw s!"duplicate run case {c.id}"
-      ids := ids.insert c.id
-  let mut seen : Std.HashSet String := {}
-  for id in results do
-    if seen.contains id then throw s!"duplicate result {id}"
-    unless ids.contains id do throw s!"unexpected result {id}"
-    seen := seen.insert id
-  for c in cases do
-    if c.kind == "run" && !seen.contains c.id then throw s!"missing result {c.id}"
+def coverage (cases : List Conformance.Case) (results : List String) : Except String Unit :=
+  Conformance.checkIds ((cases.filter (·.kind == "run")).map (·.id)) results "result" "run case"
 
 end Kernel.HostReplay

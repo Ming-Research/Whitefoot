@@ -3,7 +3,7 @@ import Cases
 namespace Conformance.ArrangementTests
 
 private def read (arrange : String) : IO (Except String Case) :=
-  parseLine ("{\"id\":\"sample\",\"rules\":[],\"expect\":{\"kind\":\"run\",\"exit\":0},\"arrange\":" ++
+  parseLine ("{\"id\":\"sample\",\"status\":\"runnable\",\"rules\":[],\"expect\":{\"kind\":\"run\",\"exit\":0},\"arrange\":" ++
     arrange ++ "}")
 
 #eval show IO Unit from do

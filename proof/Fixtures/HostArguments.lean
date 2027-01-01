@@ -87,7 +87,7 @@ private def check (make : Conformance.Arrangement → Except String HostReplay.I
     "wrong reply key"
 
 private def sample (name : String) : Conformance.Case :=
-  { id := name, source := name, rules := [], multiple := false, kind := "run", rejections := [] }
+  { id := name, source := name, rules := [], kind := "run" }
 
 private def audit (ids results : List String) : String :=
   match HostReplay.coverage (ids.map sample) results with

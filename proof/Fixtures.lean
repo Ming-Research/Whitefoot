@@ -720,6 +720,7 @@ import Fixtures.ProgramSource
 import Fixtures.HostRunSource
 import Fixtures.HostArguments
 import Fixtures.HostTransport
+import Fixtures.Manifest
 import Fixtures.RunArrangement
 import Fixtures.ReadBodyUnread
 import Fixtures.ReadBodyWrites
