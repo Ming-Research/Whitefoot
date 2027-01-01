@@ -604,6 +604,7 @@ import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.SettingLaws
 import Fixtures.ValidityDigest
+import Fixtures.ChapterInput
 import Fixtures.ChapterSetting
 import Fixtures.ChapterOwnTypes
 import Fixtures.EntrySelectors

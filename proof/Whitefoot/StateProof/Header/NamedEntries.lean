@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.StateProof.Header.HeldPlaces
+public import Whitefoot.StateProof.Header.NamedPlaces
 public import Whitefoot.StateProof.Header.Written
 public import Whitefoot.StateTypes
 
@@ -103,6 +103,28 @@ theorem NamedMap.placed (laws : StateLaws σ) {t : RefTarget} {base : Option Pla
     some (q ++ [Layout.slots, Sparse.index key]) from versionPath_append apart path _]
   exact n.namesEntry laws _
 
+/-- Computing the address of a whole entry follows the captured ordinal.
+The last guard only checks that the physical slot can be written. It does
+not ask whether the key occurred in the old sparse representation. -/
+theorem captured_address {src : RangeSource} {base : Option Place} {parent : Option Held}
+    {p : Place} {keys : Prelude.KeySet} {key : Prelude.MapKey} {selectors : List Place}
+    {refTy : Option σ.Ty} {idx : String → Option Int} {x : String} {i : Nat}
+    (apart : ApartIn parent) (path : src.versionPath base parent p = some q)
+    (index : idx x = some (Int.ofNat i)) (hit : keys.keys[i]? = some key)
+    (elem : (refTy.bind σ.referent).bind σ.element = some el)
+    (slot : (w.setAt (q ++ [Layout.slots, Sparse.index key]) none).isSome = true) :
+    src.address σ idx base parent (some ((Sel.entries p keys).capture selectors))
+      refTy (some w) [.index x] = some (p.entry key, q ++ [Layout.slots, Sparse.index key]) := by
+  have found : derefStep ((Sel.entries p keys).capture selectors) (.index i) = some (.inl (p.entry key)) := by
+    change (keys.keys.map p.entry)[i]?.map Sum.inl = _
+    rw [List.getElem?_map, hit]
+    rfl
+  have atKey : src.versionPath base parent (p.entry key) = some (q ++ [Layout.slots, Sparse.index key]) :=
+    versionPath_append apart path _
+  change src.elementAddress σ idx base parent (some ((Sel.entries p keys).capture selectors))
+    refTy (some w) [.index x] = _
+  simp [RangeSource.elementAddress, index, guard, found, atKey, elem, slot]
+
 /-- A row below the i-th captured entry uses the i-th key in insertion
 order. Only the map itself needs to be present before the write. -/
 theorem NamedMap.captured_write (laws : StateLaws σ) {src : RangeSource}
@@ -126,56 +148,41 @@ theorem NamedMap.captured_write (laws : StateLaws σ) {src : RangeSource}
   exact ⟨key, c, atKey, rfl, versionPath_append apart path [Layout.slots, Sparse.index key], hc,
     selected_loc_named laws (n.namesEntry laws _) viewed elem proj changed own⟩
 
+/-- An address through the selection names the change at the captured
+slot followed by the actual suffix, including a payload field. -/
+theorem NamedMap.address_named (laws : StateLaws σ) {src : RangeSource}
+    {base : Option Place} {parent : Option Held} {p dest : Place} {view : σ.Ty}
+    {keys : Prelude.KeySet} {selectors : List Place} {refTy : Option σ.Ty}
+    {idx : String → Option Int} {way : SPath} {target : Path} {cs : List ChangedPlace}
+    (n : NamedMap σ l src.projection.isSome w ty T el q)
+    (apart : ApartIn parent) (path : src.versionPath base parent p = some q)
+    (href : refTy.bind σ.referent = some view)
+    (viewed : σ.entryElement view = some el) (elem : σ.element view = some el)
+    (proj : src.projection.isSome = true → (σ.element ty).isSome = true)
+    (loc : l ∈ src.locs) (changes : src.changes { path := way } = some cs)
+    (address : src.address σ idx base parent (some ((Sel.entries p keys).capture selectors))
+      refTy (some w) way = some (dest, target)) :
+    namedAt σ cs src.projection.isSome ty (tagsTo (some w) target) := by
+  rcases address_steps address with ⟨_, _, _, _, _, _, bad, _⟩ |
+    ⟨b, es, ks, e, arr, u, i, x, rest, q0, tail, t, cap, hit, rfl, harr, hu, hq, rfl, steps⟩
+  · cases bad
+  · change some (Held.range p.keyedBase (keys.keys.map p.entry) selectors) = _ at cap
+    cases cap
+    have arrEq := Option.some.inj (harr.symm.trans href)
+    subst arr
+    have elEq := Option.some.inj (hu.symm.trans elem)
+    subst u
+    have own : OwnNames σ l { path := .index x :: rest } el (tagsTo (w.at? q0) tail) := by
+      intro c0 h0
+      rw [changed_path] at h0
+      cases h0
+      exact .inr ⟨by rw [n.run]; rfl, view, (none, 0), elem,
+        TagSteps.named (c := { path := .index x :: rest }) rfl
+          (.index (b := []) (StateSetting.wild_of_element elem) rfl steps)⟩
+    obtain ⟨key, c, _, _, hslot, hc, under⟩ := n.captured_write laws apart path
+      (keys := keys) (selectors := selectors) (i := i) (e := e) hit viewed elem proj loc changes own
+    rw [← Option.some.inj (hq.symm.trans hslot)] at under
+    rw [tagsTo_append]
+    exact ⟨c, hc, under⟩
+
 end Kernel.StateProof.NamedPlaces
-
-namespace Kernel.StateProof.SavedInput
-
-open HeaderPlaces NamedPlaces HeaderSummary
-
-/-- Selecting entries follows the map operand through its own chosen
-arm. The set contributes the keys, never a second storage root. -/
-theorem NamesHeld.selected {σ : StateSetting} {S : State σ} {x y set : String} {t : RefTarget}
-    {base : Option Place} {parent : Option Held} {p : Place} {ks : List Place}
-    {ty refTy : Option σ.Ty} {cs : List (Option Owned)} {map el : σ.Ty}
-    (wf : S.WellFormed = true) (hx : S.has x = true) (ht : t ∈ S.targetsOf S.nodes.length x)
-    (cap : t.capture = .entries y set)
-    (n : NamesHeld σ (S.locationsOf t y) t.root t.projection base parent ty refTy (.ref p ks) cs)
-    (referent : refTy.bind σ.referent = some map) (typed : entryTy σ map = some el)
-    (slots : ∀ q, LandsFrom t.projection base parent p q →
-      ∀ w, some w ∈ cs → ∃ s, w.at? (q ++ [Layout.slots]) = some (.keyed s)) :
-    ∃ d ∈ S.locationsOf t x, d.root = t.root ∧ ∃ q T bt,
-      RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q ∧
-      ty = some bt ∧ TagsAgree cs q ∧
-      ∀ c ∈ cs, ∃ w, c = some w ∧ NamedMap σ d t.projection.isSome w bt T el q := by
-  obtain ⟨d, hd, root, kind, q, T, bt, u, path, hty, type, tags, all⟩ := n p List.mem_cons_self
-  have single : d.mode = none := Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind)
-  obtain rfl : u = map := Option.some.inj (type.symm.trans referent)
-  refine ⟨runLoc d [.entries] (some .run), ?_, ?_, q, T, bt, path, hty, tags, ?_⟩
-  · refine Locations.target_mem wf hx ht ?_
-    simp only [Locations.one, cap, Capture.parent?]
-    exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, beq_iff_eq.2 root⟩, rfl⟩
-  · unfold runLoc
-    split <;> exact root
-  · intro c mem
-    obtain ⟨w, rfl, named⟩ := all c mem
-    exact ⟨w, rfl, named.selectEntries single typed (slots q (versionPath_lands path) w mem)⟩
-
-/-- Apply the header's own choice of location to the entire selection.
-The same argument works for the first input and each back edge. -/
-theorem placed_entries {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)}
-    {r ver : String} {ls : List HeaderLoc} {l d : HeaderLoc} {t : RefTarget}
-    {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
-    {w : Owned} {ty el : σ.Ty} {T : SPath}
-    (laws : StateLaws σ) (ok : HeaderFormed h E nexts) (describes : h.describesInput I = true)
-    (hr : (r, ls) ∈ h.summaries) (hl : l ∈ ls) (hv : I.rootVer r = some ver)
-    (hd : d ∈ I.allLocations ver) (root : d.root = l.root) (empty : l.suffix = [])
-    (apart : ApartIn parent)
-    (path : RangeSource.versionPath ⟨t.root, "", t.projection, []⟩ base parent p = some q)
-    (ordinary : t.entriesLength = false) (n : NamedMap σ d t.projection.isSome w ty T el q)
-    (keys : Prelude.KeySet) (selectors : List Place) :
-    ∀ e ∈ heldPlaces (.range p.keyedBase (keys.keys.map p.entry) selectors),
-      t.placed σ l base parent (some ty) (some w) (some el) e = true := by
-  obtain ⟨_, wide⟩ := n.widen (takes_location ok describes hr hl hv hd root) empty
-  exact wide.placed laws apart path ordinary keys selectors
-
-end Kernel.StateProof.SavedInput

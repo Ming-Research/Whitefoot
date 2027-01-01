@@ -1,8 +1,7 @@
-import Fixtures.ChapterSetting
+import Fixtures.ChapterInput
 import Fixtures.DeclaredPlaces
 import Fixtures.MapMeasures
-import Fixtures.NumberChecks
-import Fixtures.RowActsInstances
+import Whitefoot.StateTypes
 import Whitefoot.Realizes
 
 namespace Review2416Spare
@@ -89,6 +88,84 @@ private def swapRows : RowParams :=
     subscript := fun src s => if (keyOf s).isSome then none else Fixture.params.subscript src s
     measure := fun _ s => if String.join (s.tokens.map (·.text)) == ".len" then some .entries else none }
 
+/-- Calculate the actual holder lists at the two writes. Only the
+payload binding and declarations are supplied here. The borrow and
+exchange acts are derived from the two expressions in the parsed arm. -/
+private def swapHolders : Option (State σ × String × List Bool) := do
+  let src ← swapSource
+  let f ← src.fn? "main"
+  let spelled := fun (e : Tree) => String.join (e.tokens.map (·.text))
+  let (atPick, e) ← (typedExprs f).find? fun pair => spelled pair.2 == "&m[keys^]"
+  let [atom] := e.kids | none
+  let (atSwap, swap) ← (typedExprs f).find? fun pair => (spelled pair.2).startsWith "swap("
+  let [.node "call" ck] := swap.kids | none
+  let (p, q) ← exchangedPlaces ck
+  let mty := Ty.prelude "ConcurrentHashMap" [keysT]
+  let ety := Ty.prelude "Entries" [keysT]
+  let rd := fun pos => ({
+    names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos
+    key := keyOf
+    litTy := fun w => match w with
+      | .int bits sign _ => some (.owned (.int bits sign))
+      | .unit => some (.owned .unit)
+      | _ => none
+    exprTy := fun x => [("&m", one mty), ("&keys^", one keysT), ("&m[keys^]", one ety)].lookup (spelled x)
+  } : ActReads σ)
+  let keys ← (rd atPick).names.lookup "keys"
+  let entries ← (rd atSwap).names.lookup "entries"
+  let (pickActs, _) ← atomActs (rd atPick) "selection" 60 atom
+  let (swapActs, _) ← exchangeActs (rd atSwap) 60 "swap" p q
+  let sig : EntrySig σ := {
+    fn := "main", params := [("m", .owned mty, false), ("spare", .owned (Ty.option keysT), false)]
+    contract := { params := ["m", "spare"], result := "result", requires := [], ensures := [] }, ctx := {} }
+  let bound := (stateAtEntry σ sig).applyAll
+    [.form "payload" "spare" [.payload "Some" "value"] (one keysT) none,
+     .declare "keys" keys "payload" "keys version"]
+  let selected := (bound.applyAll pickActs).perform (.declare "entries" entries "selection" "entries version")
+  let priorActs := swapActs.take (swapActs.length - 3)
+  let [first, .through ref path (.value "swap operand 0") ver, .lit "swap" .unit _] :=
+    swapActs.drop priorActs.length | none
+  let .write "spare" [] (.value "swap operand 1") _ := first | none
+  let [.read "swap operand 0" "spare" [], second] := priorActs.drop (priorActs.length - 2) | none
+  match second with
+  | .readThrough "swap operand 1" source steps => guard (source == ref && steps == path)
+  | .read "swap operand 1" _ _ => pure ()
+  | _ => none
+  let beforeWrite := selected.applyAll priorActs
+  let afterWrite := beforeWrite.perform first
+  let expected := [(entries, "entries version")]
+  let [target] := afterWrite.targetsOf afterWrite.nodes.length ref | none
+  let .entries _ _ := target.capture | none
+  let secondWrite : Act σ := .through ref path (.value "swap operand 0") ver
+  let prefixActs := priorActs.take (priorActs.length - 1)
+  return (afterWrite, ref, [beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
+    afterWrite.rootVer "spare" != beforeWrite.rootVer "spare",
+    !afterWrite.temporaryReference (afterWrite.canon ref),
+    target.capture.isRun, afterWrite.fromMap target, State.startsAtOffset path,
+     selected.actsFormed prefixActs, second.formedIn (selected.applyAll prefixActs),
+     first.formedIn beforeWrite, secondWrite.formedIn afterWrite, selected.actsFormed swapActs])
+
+-- Both reads and writes must form. The sole holder still names the
+-- reference at the second write, so it cannot be used as a temporary.
+#guard swapHolders.map (fun x => x.2.2) == some (List.replicate 12 true)
+
+/-- At the intermediate cut no choice of valuation or final store
+can make an ordinary indirect write through this ended holder. -/
+theorem ended_write {st : State σ} {ref name ver : String} {a : ArrivalAt σ}
+    (only : st.holdersOf ref = [(name, ver)])
+    (bound : st.temporaryReference (st.canon ref) = false)
+    (placed : a.place name = some (at_ name))
+    (ended : σ.refValid a.history (at_ name).root = false)
+    (v : SValuation) (b : ArrivalAt σ) (path : SPath) (version : String) :
+    ¬ ActTaken σ st v a b (.through ref path (.value "swap operand 0") version) := by
+  rintro ⟨_, _, _, _, _, _, valid, _⟩
+  simp only [referenceValid, bound, Bool.false_and, Bool.or_false] at valid
+  obtain ⟨r, mem, p, found, live, _⟩ := heldReferenceValid_source valid (by simp [only])
+  rw [only, List.mem_singleton] at mem
+  subst r
+  cases Option.some.inj (placed.symm.trans found)
+  exact Bool.noConfusion (ended.symm.trans live)
+
 private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × Bool) := do
   let src ← swapSource
   let code : SourceCode := { source := src, params := swapRows }
@@ -137,7 +214,10 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
     let some mid := m.store.put left (some (.owned y)) | return false
     let some final := mid.put destination (some (.owned x)) | return false
     let some updated := tableValue.setAt destination.path (some x) | return false
-    -- Isolate the ordinary reread test from the unformed map offset.
+    let some (afterWrite, ref, checks) := swapHolders | return false
+    unless checks.all id && afterWrite.holdersOf ref == [(entries, "entries version")] do return false
+    unless !σ.refValid middle bindingRoot do return false
+    -- Check an ordinary reread separately from the saved destination.
     -- Use the machine's binding, store and history at each cut.
     let ty := one (Ty.prelude "Entries" [keysT])
     let st := (({} : State σ).addNode "saved" (.val .own) ty).applyAll
@@ -169,65 +249,5 @@ private def swapTrace (input : Option Prelude.KeySet) : Option (Bool × Bool × 
 #guard swapTrace none == some (true, false, false)
 #guard swapTrace (some {}) == some (true, true, false)
 #guard swapTrace (some MapMeasures.oneKey) == some (true, true, true)
-
-/-- Calculate the actual holder lists at the two writes. Only the
-payload binding and declarations are supplied here. The borrow and
-exchange acts are derived from the two expressions in the parsed arm. -/
-private def swapHolders : Option (Bool × Bool × Bool × List Bool) := do
-  let src ← swapSource
-  let f ← src.fn? "main"
-  let spelled := fun (e : Tree) => String.join (e.tokens.map (·.text))
-  let (atPick, e) ← (typedExprs f).find? fun pair => spelled pair.2 == "&m[keys^]"
-  let [atom] := e.kids | none
-  let (atSwap, swap) ← (typedExprs f).find? fun pair => (spelled pair.2).startsWith "swap("
-  let [.node "call" ck] := swap.kids | none
-  let (p, q) ← exchangedPlaces ck
-  let mty := Ty.prelude "ConcurrentHashMap" [keysT]
-  let ety := Ty.prelude "Entries" [keysT]
-  let rd := fun pos => ({
-    names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos
-    key := keyOf
-    litTy := fun w => match w with
-      | .int bits sign _ => some (.owned (.int bits sign))
-      | .unit => some (.owned .unit)
-      | _ => none
-    exprTy := fun x => [("&m", one mty), ("&keys^", one keysT), ("&m[keys^]", one ety)].lookup (spelled x)
-  } : ActReads σ)
-  let keys ← (rd atPick).names.lookup "keys"
-  let entries ← (rd atSwap).names.lookup "entries"
-  let (pickActs, _) ← atomActs (rd atPick) "selection" 60 atom
-  let (swapActs, _) ← exchangeActs (rd atSwap) 60 "swap" p q
-  let sig : EntrySig σ := {
-    fn := "main", params := [("m", .owned mty, false), ("spare", .owned (Ty.option keysT), false)]
-    contract := { params := ["m", "spare"], result := "result", requires := [], ensures := [] }, ctx := {} }
-  let bound := (stateAtEntry σ sig).applyAll
-    [.form "payload" "spare" [.payload "Some" "value"] (one keysT) none,
-     .declare "keys" keys "payload" "keys version"]
-  let selected := (bound.applyAll pickActs).perform (.declare "entries" entries "selection" "entries version")
-  let priorActs := swapActs.take (swapActs.length - 3)
-  let [first, .through ref path (.value "swap operand 0") ver, .lit "swap" .unit _] :=
-    swapActs.drop priorActs.length | none
-  let .write "spare" [] (.value "swap operand 1") _ := first | none
-  let [.read "swap operand 0" "spare" [], second] := priorActs.drop (priorActs.length - 2) | none
-  match second with
-  | .readThrough "swap operand 1" source steps => guard (source == ref && steps == path)
-  | .read "swap operand 1" _ _ => pure ()
-  | _ => none
-  let beforeWrite := selected.applyAll priorActs
-  let afterWrite := beforeWrite.perform first
-  let expected := [(entries, "entries version")]
-  let [target] := afterWrite.targetsOf afterWrite.nodes.length ref | none
-  let .entries _ _ := target.capture | none
-  let secondWrite : Act σ := .through ref path (.value "swap operand 0") ver
-  let prefixActs := priorActs.take (priorActs.length - 1)
-  return (beforeWrite.holdersOf ref == expected, afterWrite.holdersOf ref == expected,
-    afterWrite.rootVer "spare" != beforeWrite.rootVer "spare",
-    [target.capture.isRun, afterWrite.fromMap target, State.startsAtOffset path,
-     selected.actsFormed prefixActs, second.formedIn (selected.applyAll prefixActs),
-     first.formedIn beforeWrite, secondWrite.formedIn afterWrite, selected.actsFormed swapActs])
-
--- Formation now accepts the captured offset. This checks each read and
--- write as well as the whole list. It does not assert ActTaken.
-#guard swapHolders == some (true, true, true, [true, true, true, true, true, true, true, true])
 
 end Review2416Spare

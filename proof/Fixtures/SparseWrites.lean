@@ -1,3 +1,5 @@
+import Fixtures.ChapterInput
+import Whitefoot.StateProof.Header.NamedEntries
 import Whitefoot.StateProof.Header.KeyReach
 import Whitefoot.StateProof.Header.SparseOverlay
 
@@ -14,6 +16,33 @@ the slot sequence itself or the tag of the entry. -/
 
 section
 open StateProof
+
+/-- Both keys are absent. Their order in the capture differs from
+their order by slot number. The map itself has no integer index. -/
+private def table : Place := .binding ([], 0) "table"
+
+private def selectedAddress (keys : Prelude.KeySet) (i : Int) : Option (Place × Path) :=
+  let src : RangeSource := ⟨"table", "picked", none, []⟩
+  let view : MT := .ref (.one (Ty.prelude "Entries" [Ty.u8]))
+  src.address ChapterSettingCases.input.chapterSetting (fun _ => some i) (some table) none
+    (some ((Sel.entries table keys).capture [])) (some view) (some (.emptyMap 0)) [.index "i"]
+
+/-- A successful lookup in the captured keys suffices even when the
+table has never had a stored entry. -/
+example (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKey) (hit : keys.keys[i]? = some key) :
+    selectedAddress keys (Int.ofNat i) = some (table.entry key, [Layout.slots, Sparse.index key]) := by
+  unfold selectedAddress
+  exact NamedPlaces.captured_address (σ := ChapterSettingCases.input.chapterSetting) (q := [])
+    (p := table) (el := MT.owned (Ty.option Ty.u8))
+    (fun _ _ _ h => by cases h) rfl rfl hit rfl rfl
+
+private def ordered : Prelude.KeySet := ⟨2, 17, [[97], []]⟩
+
+example : selectedAddress ordered 0 = some (table.entry [97], [Layout.slots, Sparse.index [97]]) := by rfl
+example : selectedAddress ordered 1 = some (table.entry [], [Layout.slots, Sparse.index []]) := by rfl
+example : selectedAddress ordered 2 = none := by rfl
+example : selectedAddress ordered (-1) = none := by rfl
+example : selectedAddress {} 0 = none := by rfl
 
 private def at97 (v : Int) : Sparse :=
   .cell (Sparse.index [97]) (.full (.int 8 false v) .nil) (.nil false)
