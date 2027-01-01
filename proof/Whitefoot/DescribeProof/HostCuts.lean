@@ -294,7 +294,7 @@ theorem caller_body_at_host (h : DescribePremises w permits src env start receiv
   have read := Others.read_ready runs.toLandsAt ready
   rw [read] at saved
   obtain ⟨W, first, before, begins, _, sid, act, ⟨_, _, begun⟩, path⟩ :=
-    begun_at_ready runs past.execution (ClauseReads.direct_before runs.toLandsAt covered past) ready ref saved
+    begun_at_ready runs past.execution ready ref saved
   have here : Ready made W.call.strand g := by rw [sid]; exact ready
   obtain ⟨_, _, entered, _⟩ := begun.running
   obtain ⟨_, ⟨k, point⟩, _⟩ := ready_of_path (R := w.realized src env start received)

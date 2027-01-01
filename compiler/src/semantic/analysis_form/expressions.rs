@@ -231,11 +231,10 @@ impl Builder<'_> {
                 obligation,
                 ..
             } => {
+                let parts = self.range_source_parts(source, node)?;
                 let start = self.expression(start, node)?;
                 let end = self.expression(end, node)?;
-                let parts = self
-                    .range_source_parts(source, node)?
-                    .with(IrStep::Range { start, end });
+                let parts = parts.with(IrStep::Range { start, end });
                 self.offer(obligation)?;
                 self.owe_at_carrier(expression)?;
                 let in_place = range_source_in_place(source);
@@ -813,12 +812,15 @@ impl Builder<'_> {
             // [REF-4, OP-4] a range step forms its reference first, and the
             // run is reached through the variable that holds it.
             Some(formation) => {
-                self.name_binding_type(root.binding, root.element_type);
+                let binding = root
+                    .binding()
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                self.name_binding_type(binding, root.element_type);
                 let value = self.expression(formation, at)?;
-                self.rebind(root.binding, value, at, true)?;
-                self.binding_parts(root.binding, None)
+                self.rebind(binding, value, at, true)?;
+                self.binding_parts(binding, None)
             }
-            None => self.binding_parts(root.binding, root.proof_base.as_ref()),
+            None => self.place_root_parts(root.root, root.proof_base.as_ref()),
         }
     }
 
@@ -970,17 +972,10 @@ impl Builder<'_> {
     }
 
     fn range_reach(&mut self, root: &CheckedRangeRoot) -> Built<Vec<crate::IrRootId>> {
-        match root.formation.as_deref() {
-            Some(CheckedExpression::BorrowSegment { root: source, .. }) => match source {
-                CheckedSegmentSource::Storage(root) => {
-                    self.place_reach(root.root, root.proof_base.as_ref())
-                }
-                CheckedSegmentSource::Element(place) => self.range_reach(&place.root),
-            },
-            _ => self.place_reach(
-                CheckedPlaceRoot::Binding(root.binding),
-                root.proof_base.as_ref(),
-            ),
+        if let Some(formation) = root.formation.as_deref() {
+            self.reference_roots(formation, false)
+        } else {
+            self.place_reach(root.root, root.proof_base.as_ref())
         }
     }
 

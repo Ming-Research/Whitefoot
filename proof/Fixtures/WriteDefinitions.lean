@@ -118,11 +118,12 @@ end WriteDefinitions
 open Kernel Kernel.CallProof in
 example
     {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List InnerSite}
+    {loop : SPos} {cells : List String} {within : List InnerSite}
     {outside : List String} {own : ActId} {name : String} {i : Nat}
-    (atCursor : ((boundRefs f m.region outside).filter
+    (atCursor : ((boundRefs f (SoloMember.iteration loop).region outside).filter
       fun n => (Place.binding own n).outsideCopies)[i]? = some name)
-    (external : (MemberCtx.of prm src f outer m cells within).inner.contains name = false)
-    (reference : ∀ t, (MemberCtx.of prm src f outer m cells within).tys.lookup name ≠ some (.owned t)) :
-    memberOf prm src f outer m cells within = none :=
+    (external : (MemberCtx.of prm src f outer (.iteration loop) cells within).inner.contains name = false)
+    (reference : ∀ t, (MemberCtx.of prm src f outer (.iteration loop) cells within).tys.lookup name ≠
+      some (.owned t)) :
+    memberOf prm src f outer (.iteration loop) cells within = none :=
   rejected_handback atCursor external reference

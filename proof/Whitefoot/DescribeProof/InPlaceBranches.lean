@@ -35,8 +35,8 @@ def OperationReturns (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
       ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events ctl a1 args →
       ∃ a2 params result atEnd,
         StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll before) info a1 args a2 params result
-          atEnd ∧
-        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+          atEnd a2.history ∧
+        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result a2.history
 
 open RootTypes in
 /-- The type equation for a condition and the expression map refer to

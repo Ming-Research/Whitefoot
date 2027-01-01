@@ -25,6 +25,9 @@ use super::super::references::RequiredReferent;
 /// [WIN-3] the restructuring a move out of a window slot or an array element
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
+/// [OP-4] what may follow or use a selected run, named where another use is
+/// refused.
+pub(in crate::semantic::check) const RUN_SELECTOR_USES: &str = "an element subscript `[i]` (a field may follow it), `len`, or a borrow of the whole run, which is never assigned or read by value";
 use super::super::write_admission::WriteAdmission;
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
@@ -68,6 +71,7 @@ pub(in crate::semantic::check) struct CheckedRangePlace {
     /// The source declaration the run is rooted in; one rooted in a named
     /// const [CONST-2] has none.
     pub(in crate::semantic::check) declaration: Option<DeclarationId>,
+    pub(in crate::semantic::check) mode: CheckedMode,
     pub(in crate::semantic::check) element_type: CheckedType,
     /// The place the reference names [REF-1], for effects and [OWN-7].
     pub(in crate::semantic::check) resolved: ResolvedPlaceSet,
@@ -470,6 +474,7 @@ impl<'unit> Checker<'_, 'unit> {
                 == ".pages";
         let mut measure = measure;
         let base = &suffixes[..suffixes.len() - if page_count { 2 } else { 1 }];
+        self.check_range_suffix_uses(base, !page_count && measure == CheckedMeasure::Length)?;
         if !page_count
             && let Some(range) = self.selected_run_place(
                 context,
@@ -507,13 +512,7 @@ impl<'unit> Checker<'_, 'unit> {
             let mut accesses = range.offsets.accesses;
             let places = range.resolved.members;
             self.check_commit_read(&places, use_node)?;
-            for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
-                effects.add_read(path);
-            }
-            accesses.push(PlaceAccess {
-                place: places,
-                role: AccessRole::Selected,
-            });
+            accesses.push(self.descriptor_read(&places, bindings, measure, &mut effects));
             return Ok(TypedExpression {
                 expression: CheckedExpression::RangeMeasure {
                     measure,
@@ -603,19 +602,18 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 self.check_commit_read(&resolved.members, use_node)?;
                 let mut effects = range.offsets.effects.union(carried.effects);
-                for path in self.effect_paths_for_descriptor(&resolved.members, bindings, measure) {
-                    effects.add_read(path);
-                }
                 let mut accesses = carried
                     .accesses
                     .into_iter()
                     .chain(range.offsets.accesses)
                     .map(PlaceAccess::operand)
                     .collect::<Vec<_>>();
-                accesses.push(PlaceAccess {
-                    place: resolved.members,
-                    role: AccessRole::Selected,
-                });
+                accesses.push(self.descriptor_read(
+                    &resolved.members,
+                    bindings,
+                    measure,
+                    &mut effects,
+                ));
                 return Ok(TypedExpression {
                     expression: CheckedExpression::RangeElementMeasure {
                         carrier: self.types.declarations.tree.path(use_node)?.clone(),
@@ -716,19 +714,13 @@ impl<'unit> Checker<'_, 'unit> {
         let places = container.resolved.members;
         self.check_commit_read(&places, use_node)?;
         let mut effects = container.offsets.effects;
-        for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
-            effects.add_read(path);
-        }
         let mut accesses = container
             .offsets
             .accesses
             .into_iter()
             .map(PlaceAccess::operand)
             .collect::<Vec<_>>();
-        accesses.push(PlaceAccess {
-            place: places,
-            role: AccessRole::Selected,
-        });
+        accesses.push(self.descriptor_read(&places, bindings, measure, &mut effects));
         let expression = CheckedExpression::ContainerMeasure {
             measure,
             root: container.root,
@@ -980,6 +972,7 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         options: PlaceUseOptions,
     ) -> Result<TypedExpression, CheckStop> {
+        self.check_range_suffix_uses(suffixes, false)?;
         let subscript =
             self.run_element_subscript(context, place, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
@@ -1239,6 +1232,7 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
     ) -> Result<MutationTarget, CheckStop> {
+        self.check_range_suffix_uses(suffixes, false)?;
         let subscript = self.run_element_subscript(context, node, suffixes, bindings, subscript)?;
         let FunctionContext { check_context, .. } = context;
         let suffix = suffixes[subscript];
@@ -1869,12 +1863,13 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(CheckedIndexedPlace::Range(CheckedRangePlace {
                 root: CheckedRangeRoot {
                     formation: None,
-                    binding,
+                    root: PlaceRoot::Binding(binding),
                     element,
                     element_type: place.ty,
                     proof_base,
                 },
                 declaration: Some(place.declaration),
+                mode: bindings[&place.declaration].mode,
                 element_type: place.ty,
                 resolved: place.resolved,
                 offsets: CarriedOperands::default(),
@@ -1956,6 +1951,12 @@ impl<'unit> Checker<'_, 'unit> {
             .is_none()
         {
             return Ok(false);
+        }
+        if matches!(
+            self.types.declarations.tree.place_suffix(*last)?,
+            crate::syntax::views::PlaceSuffix::Range { .. }
+        ) {
+            return Ok(true);
         }
         Ok(self
             .selected_place_shape(context, node, suffixes, bindings, root_role)?
@@ -2090,6 +2091,40 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(Some(SelectedPlaceShape { ty, run: range }))
     }
 
+    /// [OP-4] A range may be followed by an element selector.
+    /// An enclosing borrow or length read admits the complete range.
+    pub(in crate::semantic::check) fn check_range_suffix_uses(
+        &self,
+        suffixes: &[NodeId],
+        allow_terminal: bool,
+    ) -> Result<(), CheckStop> {
+        use crate::syntax::views::PlaceSuffix;
+
+        // A field projects from one element, never directly from a run.
+        // Check every range before the element walk can take its lower
+        // endpoint for an index.
+        let tree = &self.types.declarations.tree;
+        for (index, &suffix) in suffixes.iter().enumerate() {
+            if !matches!(tree.place_suffix(suffix)?, PlaceSuffix::Range { .. }) {
+                continue;
+            }
+            let next = suffixes
+                .get(index + 1)
+                .map(|&node| tree.place_suffix(node))
+                .transpose()?;
+            if matches!(next, Some(PlaceSuffix::Index { .. })) || next.is_none() && allow_terminal {
+                continue;
+            }
+
+            return self.types.declarations.issue_node(
+                SemanticRule::Op4,
+                suffix,
+                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "a run of elements"),
+            );
+        }
+        Ok(())
+    }
+
     /// [OP-4] the offset of an element subscript, `None` for a suffix that is
     /// no subscript. A range step selects a run, which is admitted only as a
     /// borrow's complete place and as the base of `len` or of a subscript, so
@@ -2122,20 +2157,16 @@ impl<'unit> Checker<'_, 'unit> {
         ordinary: usize,
     ) -> Result<usize, CheckStop> {
         for (position, suffix) in suffixes.iter().enumerate().rev() {
-            if self
-                .types
-                .declarations
-                .tree
-                .subscript_offset(*suffix)?
-                .is_some()
-                && self.is_run_selection(
-                    context,
-                    node,
-                    &suffixes[..position],
-                    bindings,
-                    LexicalUseRole::PlaceBase,
-                )?
-            {
+            if matches!(
+                self.types.declarations.tree.place_suffix(*suffix)?,
+                crate::syntax::views::PlaceSuffix::Index { .. }
+            ) && self.is_run_selection(
+                context,
+                node,
+                &suffixes[..position],
+                bindings,
+                LexicalUseRole::PlaceBase,
+            )? {
                 return Ok(position);
             }
         }
@@ -2268,13 +2299,14 @@ impl<'unit> Checker<'_, 'unit> {
         };
         Ok(Some(CheckedRangePlace {
             root: CheckedRangeRoot {
-                binding,
+                root: PlaceRoot::Binding(binding),
                 formation: Some(Box::new(formed.expression)),
                 element,
                 element_type,
                 proof_base: None,
             },
             declaration,
+            mode: formed.mode,
             element_type,
             resolved,
             offsets: CarriedOperands {

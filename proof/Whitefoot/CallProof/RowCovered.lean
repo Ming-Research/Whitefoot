@@ -178,7 +178,7 @@ theorem CausePremises.base_cause (R : CausePremises prog c r env ms p)
         ⟨_, held.dests f (by rw [ran.frames]; exact List.mem_cons_self) q mem j s₀ st₀ g after begins, ov_covers_refl _⟩
       cases ret
       have mine := by_strand step con live look (by rw [ran.mode]; exact fun h => h)
-      exact .inr (.inl ⟨res, t, s, y, f, _, _, _, row.1, rfl, mine, ran.row, .inl ⟨_, rfl⟩, .inr ⟨rfl, since⟩⟩)
+      exact .inr (.inl ⟨res, .returned row.1 mine ran.row (.inr ⟨rfl, since⟩)⟩)
     | discarded vs ret => exact (passed.not_own rfl .self).elim
     | created kind walk v dest next is => cases is
   | late made =>
@@ -380,8 +380,9 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
   refine .inl ⟨function, ?_⟩
   have before : j < q := begun_later R.run begins₀ lt₀ .self qp (running_allocated begins.running)
   have result : InResult (ms (q + 1)) next a.place →
+      (Claim prog c r env ms t n j g.act a.writes a.place ∨ Leaves c env ms t n next ∨ SuppliedRun r ms p next) →
       Claim prog c r env ms t n j g.act a.writes a.place ∧ NodeClaim prog c r env ms p t s x j g.act a.writes a.place := by
-    rintro ⟨z, res, cov⟩
+    rintro ⟨z, res, cov⟩ delivery
     rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨over, d, mem, rfl⟩
     · exact F.at_node begins₀ lt₀ from_ passed (Nat.le_refl q) (Nat.le_of_lt less) row.1 at_
         (.inr ⟨less, .inl ⟨next, begins, below⟩⟩) (.inl rfl) (running_has row.1)
@@ -390,11 +391,35 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
       have res : InResult (ms (j + 1)) g.act a.place :=
         ⟨_, (kept R.run q qp st₁ hy).dests g hh d mem j s₀ st₀ g₀ before begins₀, cov⟩
       obtain ⟨entry, args, rel, run, store, evs, ran⟩ := over
-      exact ⟨.inl ⟨res, q, s₁, st₁, g, store, evs, _, run, rfl, begins.step, ran,
-        .inr ⟨entry, args, rel, rfl⟩, .inl less⟩, .inl res⟩
-  rcases h q s₁ st₁ g begins lt with ⟨_, ⟨res, _⟩ | ⟨e, le', first, row⟩, node⟩ |
-    ⟨_, res⟩ | ⟨_, path⟩ | ⟨_, path⟩
-  · exact result res
+      rcases delivery with claim | left | supplied
+      · exact ⟨claim, .inl res⟩
+      · exact ⟨.inl ⟨res, .transfer begins ran less left⟩, .inl res⟩
+      -- A self transfer has the same body. It cannot start supplied code.
+      obtain ⟨site, node⟩ := supplied_call R.run R.laid R.paths begins lt supplied at_
+      have tail : ∃ site facts, gb.node k = .tail site facts := by
+        apply Classical.byContradiction
+        intro ne
+        have row : RowAt c env (ms q) s₁ st₁ g (.tail entry args rel) := ⟨run, store, evs, ran⟩
+        exact (call_control R.laid row at_ reached node (fun u v eq => ne ⟨u, v, eq⟩)).1 _ _ _ rfl
+      obtain ⟨site', facts, eq⟩ := tail
+      rw [eq] at node
+      have same : site' = site := Option.some.inj node
+      subst site
+      have direct : facts.directSelf = true := by
+        have ok := (R.laid.node at_.fn at_.body reached).2
+        rw [eq] at ok
+        cases d : facts.directSelf with
+        | true => rfl
+        | false => simp [nodeCheck, fn10Check, d] at ok
+      obtain ⟨u, leu, fn, f, began, found, none_⟩ := supplied_of R.run R.laid R.paths supplied
+      have name := Began.callee R.run begins lt at_ (site := site') (by rw [eq]; rfl) leu began
+      rw [name, R.paths.selfTail gn gf gb k site' facts at_.fn at_.body eq direct] at found
+      obtain rfl := Option.some.inj (at_.fn.symm.trans found)
+      rw [at_.body] at none_
+      cases none_
+  rcases h q s₁ st₁ g begins lt with ⟨_, ⟨res, left⟩ | ⟨e, le', first, row⟩, node⟩ |
+    ⟨supplied, res⟩ | ⟨_, path⟩ | ⟨_, path⟩
+  · exact result res (.inr (.inl left))
   · -- The entry read as the step left the store, and the claim of the row from it.
     have after := first.after
     have over : (RowCovers c env prog r ms t next (ms (q + 1)).store a.writes a.place →
@@ -411,7 +436,7 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
         Claim prog c r env ms t n j g.act a.writes a.place ∧ NodeClaim prog c r env ms p t s x j g.act a.writes a.place := by
       intro kind claim
       rcases node.up (j' := j) (.member .self begins lt at_ kind) with res | up
-      · exact result res
+      · exact result res (.inl claim)
       · exact ⟨claim, up⟩
     cases node_ : (gb.node k).callSite? with
     | none => exact same_fn (.inl node_) (over fun row => F.rise_member begins₀ lt₀ from_ passed begins less at_ node_ row)
@@ -432,7 +457,7 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
           · omega
         obtain ⟨X, mem, write, ⟨y, root⟩, cov⟩ := R.call_over lt less le begins at_ node_ passed row
         exact F.at_call begins₀ lt₀ function begins lt below passed less at_ (call_bound node_) mem write root cov
-  · exact result res
+  · exact result res (.inr (.inr supplied))
   · obtain ⟨_, _, _, _, X, at', bound, mem, write, ⟨y, root⟩, cov⟩ := path function passed
     exact F.at_call begins₀ lt₀ function begins lt below passed less at' bound mem write root cov
   · rcases path function passed with ⟨_, _, _, _, X, at', bound, mem, write, ⟨y, root⟩, cov⟩ |

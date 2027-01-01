@@ -785,7 +785,7 @@ theorem preludeConflicts_nil {name : String} {cs : List DeclClass} (h : preludeC
     have mem : (q, s!"prelude::{name}") ∈ (cs.flatMap fun c =>
         ((prelClasses pr l3 name).filter fun q => competes c q false).map fun q => (q, s!"prelude::{name}")) :=
       List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨q, List.mem_filter.mpr ⟨hq, comp⟩, rfl⟩⟩
-    have sorted := (List.mem_mergeSort (le := fun a b => decide (a.1.domain.rank ≤ b.1.domain.rank))).mpr mem
+    have sorted := (mem_byRank (rank := fun a : DeclClass × String => a.1.domain.rank)).mpr mem
     dsimp only at h
     rw [h] at sorted
     cases sorted

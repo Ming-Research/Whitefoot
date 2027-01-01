@@ -32,6 +32,83 @@ use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 use super::judged::{Owed, accepted_judgment};
 use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
+#[test]
+fn a_range_does_not_have_its_elements_fields() {
+    let assignment = include_str!(
+        "../../../../tests/conformance/cases/op4-neg-run-field-before-element-assignment.wf"
+    );
+    let target = "r^[0_u64..1_u64].values[0_u64]";
+    let written = format!("set {target} = 7_u8;");
+    assert!(assignment.contains(&written));
+    for prefix in ["", "&"] {
+        let source = assignment
+            .replace("writes(r)", "reads(r)")
+            .replace(&written, &format!("let item = {prefix}{target};"));
+        assert_rule_at(source.as_bytes(), SemanticRule::Op4, "[0_u64..1_u64]");
+    }
+}
+
+#[test]
+fn a_measure_argument_reads_only_its_measure() {
+    let named = include_str!(
+        "../../../../tests/conformance/cases/own7-pos-ring-measures-survive-an-element-write.wf"
+    );
+    assert_accepts(named.as_bytes());
+
+    let direct = named.replace(
+        "  let head = r^.head;\n  let cap = r^.cap;\n  let first = below_two(x: head);\n  let second = below_two(x: cap);",
+        "  let first = below_two(x: r^.head);\n  let second = below_two(x: r^.cap);",
+    );
+    assert_ne!(named, direct);
+    assert_accepts(direct.as_bytes());
+}
+
+#[test]
+fn a_direct_range_element_can_be_borrowed_at_a_call() {
+    let named = br#"fn look(at: &u8) -> result: u8 reads(at) {
+  return at^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u8, 8>(value: 0_u8);
+  let run = &v[2_u64..4_u64];
+  let n = look(at: &run^[1_u64]);
+  return std::process::exit_status(code: n);
+}
+"#;
+    assert_accepts(named);
+
+    let direct = std::str::from_utf8(named).unwrap().replace(
+        "  let run = &v[2_u64..4_u64];\n  let n = look(at: &run^[1_u64]);",
+        "  let n = look(at: &v[2_u64..4_u64][1_u64]);",
+    );
+    assert_ne!(named.as_slice(), direct.as_bytes());
+    assert_accepts(direct.as_bytes());
+}
+
+#[test]
+fn a_direct_range_element_can_be_copied_at_a_call() {
+    let named = br#"fn take(x: u8) -> result: u8 pure {
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u8, 8>(value: 0_u8);
+  let run = &v[2_u64..4_u64];
+  let n = take(x: run^[1_u64]);
+  return std::process::exit_status(code: n);
+}
+"#;
+    assert_accepts(named);
+
+    let direct = std::str::from_utf8(named).unwrap().replace(
+        "  let run = &v[2_u64..4_u64];\n  let n = take(x: run^[1_u64]);",
+        "  let n = take(x: v[2_u64..4_u64][1_u64]);",
+    );
+    assert_ne!(named.as_slice(), direct.as_bytes());
+    assert_accepts(direct.as_bytes());
+}
+
 /// Stored formal roots describe the incoming storage, even after the formal
 /// reference holder is rebound. The all-source inventory may widen an alias,
 /// but must not turn two exchanged formals into an unresolved recursive graph.
@@ -767,6 +844,72 @@ fn two_overlapping_substituted_writes_are_refused() {
     assert_rule_kind(source, SemanticRule::Eff5, |kind| {
         matches!(kind, SemanticIssueKind::OverlappingCallEffects { .. })
     });
+}
+
+#[test]
+fn a_borrow_offset_conflict_suggests_binding_the_offset_first() {
+    let source = include_str!(
+        "../../../../tests/conformance/cases/eff5-neg-borrow-offset-beside-a-field-move.wf"
+    );
+    assert_rule_kind(source.as_bytes(), SemanticRule::Eff5, |kind| {
+        matches!(kind, SemanticIssueKind::OverlappingCallEffects { mechanical_fix, .. }
+            if mechanical_fix.starts_with("bind ")
+                && mechanical_fix.contains("subscript")
+                && mechanical_fix.contains("range endpoint"))
+    });
+    let repaired = source.replace(
+        "  let x = look(at: &v[s.k]",
+        "  let k = s.k;\n  let x = look(at: &v[k]",
+    );
+    assert_accepts(repaired.as_bytes());
+}
+
+#[test]
+fn an_atomic_state_offset_conflict_is_reported_at_the_call() {
+    let source = br#"nocopy struct Token {
+  number: u64;
+}
+
+fn exchange(cell: &Shared<Token>, v: Array<Token, 1>) -> result: unit reads(cell) waits {
+  atomic state = &cell^ {
+    if state^.number == 0_u64 {
+      swap(first: &v[state^.number], second: state);
+    }
+  }
+  return unit;
+}
+"#;
+    assert_rule_kind(source, SemanticRule::Eff5, |kind| {
+        matches!(kind, SemanticIssueKind::OverlappingCallEffects { .. })
+    });
+}
+
+#[test]
+fn an_unproved_borrow_offset_separation_suggests_binding_the_offset_first() {
+    let source = r#"nocopy struct Token {
+  number: u64;
+}
+
+fn exchange(offsets: &Array<Token, 2>, v: Array<Token, 1>, i: u64, j: u64) -> result: unit writes(offsets) contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+  requires offsets^[i].number < 1_u64;
+} {
+  swap(first: &v[offsets^[i].number], second: &offsets^[j]);
+  return unit;
+}
+"#;
+    assert_rule_kind(source.as_bytes(), SemanticRule::Eff5, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedCallSeparation { mechanical_fix, .. }
+            if mechanical_fix.starts_with("bind ")
+                && mechanical_fix.contains("subscript")
+                && mechanical_fix.contains("range endpoint"))
+    });
+    let repaired = source.replace(
+        "  swap(first: &v[offsets^[i].number]",
+        "  let k = offsets^[i].number;\n  swap(first: &v[k]",
+    );
+    assert_accepts(repaired.as_bytes());
 }
 
 /// [EFF-5, DIAG-1] a substituted contract read meets another argument's

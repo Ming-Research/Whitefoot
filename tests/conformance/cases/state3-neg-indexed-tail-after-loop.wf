@@ -1,0 +1,26 @@
+struct Row {
+  left: u64;
+  right: u64;
+  mark: u32;
+}
+
+fn edit(rows: &Array<Row, 2>, a: u64, i: u64, j: u64) -> r: unit writes(rows) contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+  requires rows^[j].left == 2_u64;
+  requires rows^[j].mark == 7_u32;
+} {
+  let x = &rows^[i].left;
+  for (k in 0_u64..2_u64) {
+    if k == a {
+      set x = &rows^[i].right;
+    }
+  }
+  set x^ = 5_u64;
+  invariant kept: rows^[j].left == 2_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -386,7 +386,7 @@ theorem positions_kept (n : Machine SourcePt) : CoverPositionsKeptAt termCode en
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us _ _ _ _ hc res res'
     rw [cover_steps mem hc res, cover_steps mem hc res']
     rfl
-  · intro _ w cv x ts us hc res res'
+  · intro _ j _ w cv x ts us hc res res'
     rw [cover_steps mem hc res, cover_steps mem hc res']
     rfl
 
@@ -424,10 +424,11 @@ def entryCall : EntryCall String where
   passed := fun _ => named arrayA
 
 theorem made : EntryCallMade termCode prog real entryCall := by
-  intro fn f b at₁
+  intro fn f b j at₁
   have site : real.site (Code.entry termCode : SourcePt) = some ("main", 0) := by kernel_rfl
-  obtain ⟨name, _⟩ := Prod.mk.inj (Option.some.inj (at₁.site.symm.trans site))
+  obtain ⟨name, node⟩ := Prod.mk.inj (Option.some.inj (at₁.site.symm.trans site))
   subst name
+  subst node
   have fn_ : prog.fn? "main" = some mainF := by kernel_rfl
   obtain rfl := Option.some.inj (at₁.fn.symm.trans fn_)
   obtain rfl := Option.some.inj (show some mainBody = some b from at₁.body)

@@ -277,8 +277,10 @@ theorem counter_runs {w : Witness R} {permits : HostPermits} (h : StaticPremises
     exact fun behind => absurd behind (other is (fun _ _ _ eq => by cases eq) fun _ _ _ _ eq => by cases eq)
   | join q j fork inputs n p acts st a a' prior out is =>
     exact fun behind => absurd behind (other is (fun _ _ _ eq => by cases eq) fun _ _ _ _ eq => by cases eq)
-  | continuation q p before after info st a a1 a2 a' prior args out params result is =>
-    exact fun behind => absurd behind (other is (fun _ _ _ eq => by cases eq) fun _ _ _ _ eq => by cases eq)
+  | continuation q p a a1 a2 a' prior args out _ back =>
+    cases back with
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ is =>
+      exact fun behind => absurd behind (other is (fun _ _ _ eq => by cases eq) fun _ _ _ _ eq => by cases eq)
   | headerEnter q p acts i' st a a' prior out is state run taken binds _ _ _ reads _ _ _ =>
     intro behind
     rcases behind.into with rfl | ⟨_, _, _, at', _⟩

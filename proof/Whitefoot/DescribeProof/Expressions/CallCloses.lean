@@ -216,6 +216,18 @@ theorem call_shut {e : Tree} (one : s.prod = "let_stmt" → (among letParts s.ki
   · obtain rfl := rowCall_same one (call_tested is (.inr rfl) expr) at_
     exact some_
 
+/-- No edge from the row of a return opens a state. -/
+theorem return_shut (is : s.prod = "return_stmt") (zero : pt.phase = 0) :
+    Shut (stmtEdges prm sp src f pt s rd fuel) := by
+  have own : (testKind? s).getD s.prod = "return_stmt" := by simp [testKind?, valueForm?, is]
+  refine stmtEdges_shut zero ?_ (fun h => ?_) fun _ h => ?_
+  · rw [own]
+    decide
+  · rw [own] at h
+    exact absurd h (by decide)
+  · rw [own] at h
+    exact absurd h (by decide)
+
 /-- No edge from the row of a start opens a state. -/
 theorem start_shut {e : Tree} (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (at_ : RowStart s e)
     (zero : pt.phase = 0) : Shut (stmtEdges prm sp src f pt s rd fuel) := by

@@ -382,7 +382,8 @@ theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.n
       stmtEdges_made (rd := heldReads m p.pos (scopeReads prm sp src f p.pos)) (pt := { p with phase := 0 }) rfl one at_
         object x hx
     simp only [called]
-    refine ⟨⟨acts, v, name, ty, rest ++ (m.names p.pos).map fun (_, r) => .leave r, nm, made, ?_, value⟩, rfl, exit⟩
+    refine ⟨⟨acts, v, name, ty, rest ++ ((if x.dst.phase == 16 then [] else m.names p.pos).map fun (_, r) => .leave r),
+      nm, made, ?_, value⟩, rfl, exit⟩
     rw [eq]
     exact List.append_assoc acts (Act.own name ty :: rest) _
 
@@ -459,9 +460,13 @@ of the atom each edge evaluates. -/
 theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f) (named : p.fn = f.name)
     (stands : stmtAt f.body p.pos = some s0) (here : p.pos ∈ fnPositions f) (derived : Each RootTypes.Derived s0.stmt)
     (held : ∀ m ∈ heldMoves prm src f p.pos p.phase, HeldAtoms m.held)
-    (phase : listStage? prm src f.name s0.stmt p.phase = none → p.phase = 0 ∨ laterAt s0.stmt.prod p.phase = true ∨
-      p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true) :
+    (phase : listStage? prm src f.name s0.stmt p.phase = none → (p.phase = 0 ∨ TransferAt prm src f p s0) ∨
+      laterAt s0.stmt.prod p.phase = true ∨ p.phase = afterPartMove ∧ (partMove? (scopeAt f p.pos) s0.stmt).isSome = true) :
     Argues prm sp src f p act (sourceRowOf prm src posInfo p act) := by
+  by_cases joined : TransferAt prm src f p s0
+  · obtain ⟨_, _, _, _, _, _, _, _, row⟩ := joined.row caller fn_ stands act
+    rw [row]
+    exact Or.inl (RowFinishes.of_tailRow fun _ _ => True.intro)
   obtain ⟨pi, info, st, sc, fu, _⟩ := FormsProof.position_info stands
   unfold sourceRowOf sourceRowWith
   simp only [caller, fn_, info]
@@ -501,7 +506,7 @@ theorem sourceRow_argued (caller : p.caller = none) (fn_ : src.fn? p.fn = some f
   | none =>
     dsimp only
     rw [st, named] at stage
-    have phase := phase stage
+    have phase := (phase stage).imp_left fun first => first.resolve_right joined
     cases moved : partMove? pi.scope pi.stmt with
     | none =>
       dsimp only

@@ -354,19 +354,19 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
       Twin S (ItemOut p sc) (expandItemAt dQ (onto (read p m).program sc) pt site t)
         (expandItemAt d sc pt site t)
   | [], cov => by
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     exact ty_twin look fmt sp h pt site cov
   | .prim kw :: rest, cov => by
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     exact ty_twin look fmt sp h pt site cov
   | .run :: rest, cov => by
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     exact ty_twin look fmt sp h pt site cov
   | .const k :: x :: rest, cov => by
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     exact ty_twin look fmt sp h pt site cov
   | [.const k], _ => by
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     try dsimp only
     rw [const_onto look h pt site k]
     refine Twin.ret _ fun xs e => ?_
@@ -379,7 +379,7 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
       simp at mem
   | .fnArg q n a :: rest, cov => by
     have fcov := fnArg_tok (cov _ List.mem_cons_self)
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     try dsimp only
     simp only [fnArgTarget_onto look fmt sp h fcov pt site]
     cases hf : fnArgumentItems n a rest with
@@ -423,7 +423,7 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
           | member => exact raw
   | .name q k :: rest, cov => by
     have gcov := group_tok (cov _ List.mem_cons_self) pt site
-    unfold expandItemAt
+    unfold expandItemAt expandItemWith
     try dsimp only
     simp only [groupTarget_onto look h gcov]
     cases hg : groupTarget sc pt site q with
@@ -467,7 +467,7 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
 theorem args_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {dQ d : Nat}
     (A : BindRuns pr l3 p m dQ d) : ArgRuns pr l3 p m dQ d := by
   intro S sc h hQ hP pt site items cov
-  unfold expandArgsAt
+  simp only [expandArgsAt_eq]
   refine Twin.next (Twin.each items fun t ht =>
     item_twin look fmt sp A h hQ hP pt site t (cov t ht)) fun rs hrs => ?_
   refine Twin.ret _ fun xs e => ?_
@@ -486,23 +486,23 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
     induction xs with
     | nil =>
       intro _
-      simp only [resolveFnsAt]
+      simp only [resolveFnsAt_nil]
       exact Twin.ret _ fun _ e => by cases e; exact plain_nil
     | cons x rest ih =>
       intro cov
       cases x with
       | raw q items =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         exact Twin.ret _ fun _ e => by cases e
       | _ =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         exact keep_twin (fun _ _ e => by cases e) (ih (rawCov_tail cov))
   | succ f ihf =>
     intro xs
     induction xs with
     | nil =>
       intro _
-      simp only [resolveFnsAt]
+      simp only [resolveFnsAt_nil]
       exact Twin.ret _ fun _ e => by cases e; exact plain_nil
     | cons x rest ih =>
       intro cov
@@ -510,7 +510,7 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
       | raw q items =>
         obtain ⟨qcov, icov⟩ := cov q items List.mem_cons_self
         have rcov : RawsCovered p sc rest := rawCov_tail cov
-        simp only [resolveFnsAt, fnArgTarget_onto look fmt sp h qcov pt site, takes_onto]
+        simp only [resolveFnsAt_cons, fnArgTarget_onto look fmt sp h qcov pt site, takes_onto]
         cases ht : fnArgTarget sc q pt site with
         | error => exact Twin.ret _ fun _ e => by cases e
         | ok target =>
@@ -598,7 +598,7 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
                         cases e
                         exact plain_cons (ha y rfl) (hmo more rfl)
       | _ =>
-        simp only [resolveFnsAt]
+        simp only [resolveFnsAt_cons]
         exact keep_twin (fun _ _ e => by cases e) (ih (rawCov_tail cov))
 
 /-- A binding's complete list agrees one bound up from its entries'. -/
@@ -606,7 +606,7 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     (C : ArgRuns pr l3 p m dQ d) (D : FnRuns pr l3 p m dQ d) :
     BindRuns pr l3 p m (dQ + 1) (d + 1) := by
   intro S sc h hQ hP r b reach
-  simp only [bindingArgsAt]
+  simp only [bindingArgsAt_succ]
   apply Twin.read
   intro fresh
   rw [items_bound look fmt h reach]

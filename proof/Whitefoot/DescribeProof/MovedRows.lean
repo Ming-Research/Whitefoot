@@ -27,7 +27,7 @@ open _root_.Kernel.DescribeProof.Formed
 
 /-- A row's end is no call. -/
 def NoCall : Control SourcePt → Prop
-  | .call .. => False
+  | .call .. | .tail .. => False
   | _ => True
 
 /-- Each way through the row to a call consumes the place `pl`. -/
@@ -52,13 +52,12 @@ theorem Taken.of_quiet {pl : Place} {row : Row SourcePt} (h : RowFinishes NoCall
 
 /-- A row that ends in a call has a record of the consumption. -/
 theorem taken_event (r : StrandReach) {pl : Place} {row : Row SourcePt} (h : Taken pl row) :
-    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {entry resume : SourcePt}
-      {args : List (String × Held)} {dests : List Place},
-      execRow r row s acc = .ok s' evs (.call entry args dests resume) →
+    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {ctl : Control SourcePt},
+      ¬ NoCall ctl → execRow r row s acc = .ok s' evs ctl →
         ∃ a ∈ RowEvent.accesses evs, a.kind = .consume ∧ a.place = pl.redirectBy r.redirect := by
   induction h with
   | here k mark =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow] at h
     split at h
     · obtain ⟨more, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ h
@@ -67,37 +66,37 @@ theorem taken_event (r : StrandReach) {pl : Place} {row : Row SourcePt} (h : Tak
       exact List.mem_filterMap.2 ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _)), rfl⟩
     · cases h
   | read p k _ ih =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow] at h
     split at h <;> first
-      | exact ih _ h
+      | exact ih _ calls h
       | cases h
   | consume p k _ ih =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow] at h
     split at h <;> first
-      | exact ih _ h
+      | exact ih _ calls h
       | cases h
   | write p v next _ ih =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow] at h
     split at h <;> first
-      | exact ih h
+      | exact ih calls h
       | cases h
   | claim p u k _ ih =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow] at h
     split at h <;> (try split at h) <;> (try split at h) <;> first
-      | exact ih _ h
+      | exact ih _ calls h
       | cases h
   | outside why =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp [execRow] at h
   | finish c hq =>
-    intro s acc s' evs entry resume args dests h
+    intro s acc s' evs ctl calls h
     simp only [execRow, RowResult.ok.injEq] at h
     rw [h.2.2] at hq
-    exact hq.elim
+    exact (calls hq).elim
 
 namespace Taken
 
@@ -714,8 +713,6 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
       subst same
       have there := h.reaches
       split
-      · rename_i b n measure
-        exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b path measure
         exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b measure
@@ -1290,14 +1287,18 @@ theorem startTarget_quiet {t : CallTarget} {as : List Tree} {dest : Option Place
     RowFinishes NoCall (startTargetRow (fun q _ => q) prm src act names fuel t as dest resume) :=
   RowFinishes.of_startTargetRow fun _ _ _ _ _ => True.intro
 
-theorem tail_quiet {as : List Tree} :
-    RowFinishes NoCall (tailRow (fun q _ => q) prm src info pt act names fuel f as) :=
-  RowFinishes.of_tailRow fun _ _ => True.intro
+theorem taken_tailRow {as : List Tree}
+    (moves : ∃ a ∈ as, ArgMoves prm src names root a) :
+    Taken (Place.binding act root) (tailRow (fun q _ => q) prm src info pt act names fuel f as) := by
+  unfold tailRow
+  exact taken_atoms moves _
 
 set_option maxHeartbeats 8000000 in
 /-- The row of a statement that ends in a call has consumed what the call's
 arguments move. -/
-theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.scope root pt.fn e) :
+theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.scope root pt.fn e)
+    (tail : ∀ e as, pi.stmt.prod = "return_stmt" → RowCall pi.stmt e → tailArgs prm src f e = some as →
+      ∃ a ∈ as, ArgMoves prm src pi.scope root a) :
     Taken (Place.binding act root) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
       {target : Option Arrival}, Taken (Place.binding act root)
@@ -1360,7 +1361,7 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
     | (with_reducible show Taken _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
        exact .of_quiet startTarget_quiet)
     | (with_reducible show Taken _ (tailRow _ _ _ _ _ _ _ _ _ _)
-       exact .of_quiet tail_quiet)
+       exact taken_tailRow (tail _ _ (by assumption) (.returned (by assumption) (by assumption)) (by assumption)))
     | (with_reducible show Taken _ (ObjectOp.apply _ _ _ _)
        exact .of_quiet (finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro))
     | (with_reducible refine .finish _ ?_

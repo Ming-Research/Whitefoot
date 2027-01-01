@@ -72,6 +72,9 @@ impl CheckedRangeRoot {
     fn selects_by_head(&self) -> bool {
         match self.formation.as_deref() {
             Some(CheckedExpression::BorrowSegment { root, .. }) => root.selects_by_head(),
+            Some(formation @ CheckedExpression::RangeOf { .. }) => {
+                formation.formation_reads_place()
+            }
             _ => false,
         }
     }

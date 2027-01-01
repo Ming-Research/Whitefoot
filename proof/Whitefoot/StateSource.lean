@@ -477,7 +477,7 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
 
 /-- The acts that read the measure a place `p` ends in, named `name`, its base
 being `b`: the length of a run or of selected entries, of the reference to it, which a range step forms
-first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
+first [REF-4]; a stored measure, of the place [OP-15], or of
 what the reference value it is reached through gives. -/
 def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Tree → MeasureRead → Option (List (Act σ))
   | 0, _, _, _ => none
@@ -746,6 +746,19 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
         | .operation row => (sp.declared row).map (inPlace row)
         | _ => none
     | _ => none
+
+/-- Only the sole expression of a return outside an atomic statement
+can use this projection. Resolve it by the machine's self-call rule,
+retaining explicit labels and filling positional names as in callOf.
+Check both lengths so a zip cannot discard an operand. -/
+def declaredTail? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
+    (src : Source) (f : SourceFn) (e : Tree) : Option (DeclaredCall σ) :=
+  (tailArgs prm src f e).bind fun operands =>
+  (sp.declared f.name).bind fun d =>
+  let names := ((callArgs (e.kids.flatMap Tree.kids)).zip f.params).map fun ((n, _), p) => n.getD p
+  if names = f.modes.map (·.1) ∧ names.length = operands.length then
+    some { callee := f.name, decl := d, args := names.zip operands, way := .body }
+  else none
 
 /-- The names of the results of a call that a result list is bound from [FN-1]: as
 the source declares them, or as the declaration of a library or host function

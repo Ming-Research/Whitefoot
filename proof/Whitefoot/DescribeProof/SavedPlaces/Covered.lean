@@ -285,13 +285,14 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     have prior := named r y member input.1.1.1 (by rw [yt, Option.bind_some, ref]; rfl)
       p pos valid _ only g value
     obtain ⟨⟨k, hk, names⟩, level, _⟩ := prior.ordinary (by exact settled.fixed.noLength)
-    rw [← root] at hk names level
+    rw [← root.1] at hk names level
     obtain ⟨ev, first⟩ := ok.located r ls hr l hl
     have hy' := has_of_isVer (wf_rootVer A.wI (r, y) member)
     obtain ⟨z, ver, moved⟩ := covered_reference laws derives A.wE A.wI formed cover inputs visit after
       first (x := y) (locs := I.allLocations y) (eq.trans (typed.trans yt.symm))
       (g := g) ⟨k, hk, names.weaken (Locations.target_all A.wI hy' _) (fun _ h => h)⟩
-    refine ⟨⟨z, ver, moved.summary ok described hr hl hy (empty r ls hr l hl) made.wf
+    refine ⟨⟨z, ver, moved.summary described hr hl hy (empty r ls hr l hl)
+      (SavedPaths.numbered_none (HeldReferences.describes_noLength fits settled.fixed.noLength)) made.wf
       (has_of_isVer (wf_rootVer made.wf (r, x) mem)) hit.1⟩,
       sourced_level ?_ (covered_under laws derives A.wE A.wI formed cover inputs visit level)⟩
     intro _ _ eq

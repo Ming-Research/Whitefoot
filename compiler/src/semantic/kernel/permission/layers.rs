@@ -35,6 +35,7 @@
 //! stay (`answers`).
 
 mod answers;
+mod early;
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;

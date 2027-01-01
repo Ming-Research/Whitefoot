@@ -71,6 +71,7 @@ theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal 
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
+  refine Same.trans ?_ (settleEach_same _ _ _)
   exact (settle_same _ _ E).trans (settle_same _ _ _)
 
 theorem envOf_same (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
@@ -302,6 +303,9 @@ theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}
     ∀ l ∈ E.partLits s, l.holds J := by
   intro l hl
   unfold Env.partLits at hl
+  rcases List.mem_append.1 hl with hl | hl
+  · obtain ⟨r, _, hl⟩ := List.mem_flatMap.1 hl
+    exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading r l hl
   obtain ⟨t, _, hl⟩ := List.mem_flatMap.1 hl
   split at hl
   · next r ho => exact (termTr_den B.laws (B.reading hJ (c := []) rfl true).toReading t r ho).2 l hl
@@ -317,13 +321,16 @@ theorem Base.type_lits (B : Base E v entry now hist) {J : Interp}
   rcases List.mem_append.1 hl with hl | hl
   · rcases List.mem_append.1 hl with hl | hl
     · rcases List.mem_append.1 hl with hl | hl
-      · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
-        obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
-        exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
-      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-        exact B.typed_facts hJ ho l hl
-    · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
-      exact B.part_lits hJ l hl
+      · rcases List.mem_append.1 hl with hl | hl
+        · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
+          obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
+          exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
+        · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+          exact B.typed_facts hJ ho l hl
+      · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
+        exact B.part_lits hJ l hl
+    · obtain ⟨n, _, hl⟩ := List.mem_flatMap.1 hl
+      exact comparedLits_hold B.laws (B.reading hJ (c := []) rfl true).toReading _ l hl
   · split at hl
     · exact hmore l (List.mem_filter.1 hl).1
     · cases hl

@@ -114,7 +114,7 @@ theorem return_took (known : RunsKnown R src) {p q : SPt} {a a1 a2 b : ArrivalAt
   obtain ⟨_, nexts, formedIn⟩ := formed_into known.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken returned _ _ _ rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result _ into at_ taken returned _ _ _ rest =>
     have same : st0 = st := Option.some.inj (at0.symm.trans at_)
     subst same
     rw [into] at made formedIn

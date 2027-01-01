@@ -190,7 +190,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
       cases eq
     · obtain ⟨_, _, eq⟩ := root
       rw [← at_.own] at eq
-      exact (at_.given y p points).1.away _ eq
+      exact (at_.given y p points).away _ eq
   refine ⟨fun r => Readable id s [] r ∧ ¬ BoundAt f s0 r, kept, placed,
     new, trace, fun state state_ x mem e he q ts b bind eq => ?_⟩
   obtain rfl := Option.some.inj (H.state.symm.trans state_)

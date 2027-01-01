@@ -76,17 +76,13 @@ theorem created {e : Event} (on : StepOn c env last m n src) (mem : e ∈ stepEv
 def ReadLeaf (m n : Machine P) (p : Place) : Prop :=
   ∃ e ∈ stepEvents m n, ∃ a, e.kind = .access a ∧ a.kind = .read ∧ a.place.covers p = true
 
-theorem selected {s : Strand P} {f : Frame P} {R : Place → Prop}
-    (sel : SelectsHandle m.store s f R o) (reads : MemberWords.Reads m n R) :
+theorem selected {kept : ObjId → Prop} {s : Strand P} {f : Frame P} {R : Place → Prop}
+    (sel : SelectsHandle kept m.store s f R o) (reads : MemberWords.Reads m n R) :
     ∃ q, m.heldAt o (.place q) = true ∧ ReadLeaf m n q := by
-  have one {r h} (a : R r) (get : m.store.get? r = some h) (has : o ∈ h.handleList) :
-      ∃ q, m.heldAt o (.place q) = true ∧ ReadLeaf m n q := by
-    obtain ⟨q, cover, held⟩ := HandlePlaces.handle_place get has
-    obtain ⟨e, mem, kind⟩ := reads r a
-    exact ⟨q, held, e, mem, _, kind, rfl, cover⟩
-  cases sel with
-  | selected a _ get has _ => exact one a get has
-  | frozen _ a _ get has => exact one a get has
+  obtain ⟨r, v, a, get, has⟩ := sel.read
+  obtain ⟨q, cover, held⟩ := HandlePlaces.handle_place get has
+  obtain ⟨e, mem, kind⟩ := reads r a
+  exact ⟨q, held, e, mem, _, kind, rfl, cover⟩
 
 theorem readsOf {xs : List Access} {ks : List EvKind}
     (all : StepUses.ReadsIn ks xs)

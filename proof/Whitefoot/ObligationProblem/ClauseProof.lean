@@ -485,7 +485,7 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       split at h
       · next hord =>
         cases pure_ok h
-        obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) hcl
+        obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) hcl
         unfold clauseWith at hcl
         obtain ⟨q, hb, hcl⟩ := bind_ok hcl
         obtain ⟨vars, C'⟩ := q
@@ -498,11 +498,11 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         cases pure_ok hcl
         have hvars := binders_atoms hb
         intro hgiven xs _ hrange hguards cl hcl hcs
-        have hJ := below_tuple (s := { vars, guards := route.toList ++ (gs.map (·.lit) ++ []), concls := concls ++ more, reads := ls, cond })
+        have hJ := below_tuple (s := { vars, guards := route.toList, concls := factConcls gs concls ++ more, reads := ls, cond })
           (xs := xs) hI hvars hbase
         have hv : v.holds fact.cond = true := (B.cond_iff hI hcond).1 hgiven
         have ht := hf hv (B.selected hJ hv hroute fun p hp =>
-          hguards p (List.mem_append_left _ hp))
+          hguards p hp)
         rw [hs] at ht
         obtain ⟨g', U', hconc⟩ := B.fact_binders c.binders 0 _ C' vars (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb
           { hJ with
@@ -527,24 +527,32 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         have R := reading_of B (U'.asks true)
         have hgs' : c.guards.mapM (relTr E { C' with needs := true }) = .ok gs := hgs
         have hds' : gs.mapM needOf = .ok ds := hds
-        rcases List.mem_append.1 (show cl ∈ concls ++ more from hcl) with hcl | hcl
+        rcases List.mem_append.1 (show cl ∈ factConcls gs concls ++ more from hcl) with hcl | hcl
         case inr =>
           exact partConcls_hold B.laws R.toReading hmore cl hcl
+        have hcombined : cl ∈ factConcls gs concls := hcl
+        rcases List.mem_append.1 hcombined with h | h
+        · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
+          obtain ⟨y, hy, hl⟩ := List.mem_flatMap.1 hl
+          obtain ⟨g0, _, hy'⟩ := tr_mapM_mem hgs' hy
+          exact (relTr_den B.laws R g0 y hy').facts l hl
+        obtain ⟨cl', hcl', rfl⟩ := List.mem_map.1 h
         obtain ⟨r, hr, hc1⟩ := skipAll_mem (show skipAll (conclTr E C' false ds.flatten) c.concl = .ok concls
-          from hconcl) cl hcl
-        have hlits : ∀ y ∈ gs, y.lit.holds _ := fun y hy => hguards y.lit
-          (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hy)))
+          from hconcl) cl' hcl'
+        have hlits : ∀ y ∈ gs, y.lit.holds _ := fun y hy => hcs y.lit
+          (List.mem_append_left _ (List.mem_map_of_mem hy))
+        have hrest : ∀ l ∈ cl'.2, l.holds _ := fun l hl => hcs l (List.mem_append_right _ hl)
         rcases conclTr_cases (E := E) (C := C') (guards := ds.flatten) r with ⟨q, tys, args, neg, vn, rfl, hc⟩ | hc
         · rw [hc] at hc1
           obtain ⟨x, hx, rfl⟩ := map_ok hc1
-          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hcs l (List.mem_append_left _ hl)
-          exact rowConcl_hold B.laws R hx (fun l hl => hcs l (List.mem_append_right _ hl)) fun hrd =>
+          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hrest l (List.mem_append_left _ hl)
+          exact rowConcl_hold B.laws R hx (fun l hl => hrest l (List.mem_append_right _ hl)) fun hrd =>
             hconc _ hr (fun t ht => (List.mem_append.1 ht).elim (guards_valued hgv t) (hrd t)) hgv
         rcases hc with ⟨q, tys, args, rfl, hc⟩ | hc
         · rw [hc] at hc1
           obtain ⟨x, hx, rfl⟩ := map_ok hc1
-          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hcs l (List.mem_append_left _ hl)
-          obtain ⟨⟨vs, hvs⟩, give⟩ := floatQueryFact_den B.laws R hx fun l hl => hcs l (List.mem_append_right _ hl)
+          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hrest l (List.mem_append_left _ hl)
+          obtain ⟨⟨vs, hvs⟩, give⟩ := floatQueryFact_den B.laws R hx fun l hl => hrest l (List.mem_append_right _ hl)
           have valid := give (hconc _ hr (fun t ht => (List.mem_append.1 ht).elim (guards_valued hgv t)
             (RelSubst.readsDef_vals _ args vs hvs t)) hgv)
           refine holds_and.2 fun l hl => ?_
@@ -557,14 +565,18 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         obtain ⟨x, hx, hc1⟩ := bind_ok hc1
         split at hc1
         · next ds1 hn =>
-          have hcl' : cl = (x.lit, ds.flatten ++ ds1) := (pure_ok hc1).symm
+          have hcl' : cl' = (Der.bandAll (x.lit :: x.facts), ds.flatten ++ ds1) := (pure_ok hc1).symm
           subst hcl'
           have D := relTr_den B.laws R r x hx
-          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ hl)
+          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ (List.mem_append_right _ hl))
           obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet
-          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hcs l (List.mem_append_left _ hl)
+          have hgv := guards_true B.laws R hgs' hds' hlits fun l hl => hrest l (List.mem_append_left _ hl)
           have ht := hconc r hr (fun t ht => (List.mem_append.1 ht).elim (guards_valued hgv t) (rel_valued r b hb t)) hgv
-          exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
+          apply holds_and.2
+          intro l hl
+          rcases List.mem_cons.1 hl with rfl | hl
+          · exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
+          · exact D.facts l hl
         · cases hc1
       · cases h
   · cases h
@@ -823,7 +835,7 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
   split at h
   · next hord =>
     cases pure_ok h
-    obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) hcl
+    obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) hcl
     unfold heldWith at hcl
     obtain ⟨q, hb, hcl⟩ := bind_ok hcl
     obtain ⟨vars, C'⟩ := q
@@ -944,7 +956,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       (frameOf σ E.st (evalAll σ v E.st) entry now hist) c.binders) (hord : readsOrdered s = true)
     (hnd : (s.vars.map (·.atom) ++ s.reads.map (·.atom)).Nodup) (hs : s.holds I) :
     ReadMapProof.Owed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) c := by
-  obtain ⟨ls, hbase, hcl⟩ := ownReads_ok 64 [] (fun r hr => by cases hr) h
+  obtain ⟨ls, hbase, hcl⟩ := ownReads_ok _ [] (fun r hr => by cases hr) h
   unfold clauseWith at hcl
   obtain ⟨q, hb, hcl⟩ := bind_ok hcl
   obtain ⟨vars, C'⟩ := q

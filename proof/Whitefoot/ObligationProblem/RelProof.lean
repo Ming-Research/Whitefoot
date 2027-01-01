@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ObligationProblem.TermProof
+public import Whitefoot.ObligationProblem.CompareProof
 
 /-!
 # A relation's translation has its truth value
@@ -20,24 +20,6 @@ open Der (Affine Lit Interp PathVal)
 open StateProof
 
 variable {σ : StateSetting}
-
-mutual
-theorem same_refl : ∀ a : Owned, a.same a = true
-  | .int _ _ _ | .float _ _ | .unit | .handle _ => by simp [Owned.same]
-  | .agg h t ps => by simp [Owned.same, sameParts_refl ps]
-  | .keyed s => by simp [Owned.same, sameSparse_refl s]
-
-theorem sameParts_refl : ∀ a : Parts, Parts.same a a = true
-  | .nil => rfl
-  | .full v r => by simp [Parts.same, same_refl v, sameParts_refl r]
-  | .vacant r => by simp [Parts.same, sameParts_refl r]
-
-theorem sameSparse_refl : ∀ a : Sparse, Sparse.same a a = true
-  | .nil _ => by simp [Sparse.same]
-  | .cell g p r => by
-    have entry : r.numbers.sameEntry p p = true := by cases r.numbers <;> simp [EntryDefault.sameEntry]
-    simp [Sparse.same, sameParts_refl p, sameSparse_refl r, entry]
-end
 
 /-! ## Results of rows -/
 
@@ -360,13 +342,72 @@ theorem madeOf_hold (laws : StateLaws σ) (R : Reading E C f I) (hb : C.bound = 
     simp only [madeOf] at hl
     cases hl
 
+/-- A term whose translation's needs hold has a value. -/
+theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
+    {ds : List Lit} (hd : r.need = some ds) (hh : ∀ d ∈ ds, d.holds I) :
+    ∃ v, evalVal σ.toRelSetting f t = some v := by
+  cases hs : r.shape with
+  | num e =>
+    have h1 := D.1
+    rw [hs] at h1
+    have hi : r.ints = true := by
+      unfold Res.ints
+      rw [hs]
+      exact Bool.or_true _
+    obtain ⟨z, hz⟩ := h1.need hn hi ds hd hh
+    exact ⟨_, hz⟩
+  | «at» v p ty =>
+    have A := D.part hs
+    obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hd hh
+    exact ⟨Val.ofOwned w, by rw [A.val, h1, valueOf_of h2]⟩
+
 theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Term} {x : RelRes}
     (h : plainCmp E C op a b = .ok x) : RelDen C f I x (.cmp op a b) := by
   unfold plainCmp at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   obtain ⟨z, hz, h⟩ := bind_ok h
   split at h
-  · cases h
+  · next hs =>
+    obtain ⟨c, hc, h⟩ := bind_ok h
+    cases pure_ok h
+    have Dy := termTr_den laws R a y hy
+    have Dz := termTr_den laws R b z hz
+    obtain ⟨equal, ranges⟩ := compareTr_den laws R Dy Dz hc
+    have unordered : ordered op = false := by
+      cases ho : ordered op with
+      | false => rfl
+      | true => simp [ho] at hs
+    have relates : ∀ u w, evalVal σ.toRelSetting f a = some u → evalVal σ.toRelSetting f b = some w →
+        ∃ t, evalRel σ.toRelSetting f (.cmp op a b) = some t ∧
+          ((if op = .ne then (Der.valueEq c.1).neg else Der.valueEq c.1).holds I ↔ t = true) := by
+      intro u w hu hw
+      obtain ⟨t, he, hn, hold⟩ := equal u w hu hw
+      cases op with
+      | eq => exact ⟨t, he, hold⟩
+      | ne =>
+        refine ⟨!t, hn, ?_⟩
+        simp only [↓reduceIte, Der.Lit.holds_neg, hold]
+        cases t <;> simp
+      | _ => cases unordered
+    refine ⟨fun _ t ht => ⟨?_, fun l hl => by cases hl⟩, fun hn ds hds hh => ?_, fun l hl => ?_⟩
+    · cases h1 : evalVal σ.toRelSetting f a with
+      | none => simp [evalRel, h1] at ht
+      | some u =>
+        cases h2 : evalVal σ.toRelSetting f b with
+        | none => cases u <;> simp [evalRel, h1, h2] at ht
+        | some w =>
+          obtain ⟨t', h3, hold⟩ := relates u w h1 h2
+          rw [ht] at h3
+          cases h3
+          exact hold
+    · obtain ⟨d1, d2, h1, h2, rfl⟩ := both_some hds
+      obtain ⟨u, hu⟩ := Dy.valued hn h1 fun d hd => hh d (List.mem_append_left _ hd)
+      obtain ⟨w, hw⟩ := Dz.valued hn h2 fun d hd => hh d (List.mem_append_right _ hd)
+      obtain ⟨t, h3, _⟩ := relates u w hu hw
+      exact ⟨t, h3⟩
+    · rcases List.mem_append.1 hl with hl | hl
+      · exact (List.mem_append.1 hl).elim (Dy.2 l) (Dz.2 l)
+      · exact ranges l hl
   · next hs =>
     obtain ⟨e, he, h⟩ := bind_ok h
     obtain ⟨e', he', h⟩ := bind_ok h
@@ -435,25 +476,6 @@ theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Te
       obtain ⟨m, hm⟩ := Ny.need hn s1 d1 h1 fun d hd => hh d (List.mem_append_left _ hd)
       obtain ⟨n, hn'⟩ := Nz.need hn s2 d2 h2 fun d hd => hh d (List.mem_append_right _ hd)
       exact ⟨op.eval m n, by simp only [evalRel, hm, hn']⟩
-
-/-- A term whose translation's needs hold has a value. -/
-theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs = true)
-    {ds : List Lit} (hd : r.need = some ds) (hh : ∀ d ∈ ds, d.holds I) :
-    ∃ v, evalVal σ.toRelSetting f t = some v := by
-  cases hs : r.shape with
-  | num e =>
-    have h1 := D.1
-    rw [hs] at h1
-    have hi : r.ints = true := by
-      unfold Res.ints
-      rw [hs]
-      exact Bool.or_true _
-    obtain ⟨z, hz⟩ := h1.need hn hi ds hd hh
-    exact ⟨_, hz⟩
-  | «at» v p ty =>
-    have A := D.part hs
-    obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hd hh
-    exact ⟨Val.ofOwned w, by rw [A.val, h1, valueOf_of h2]⟩
 
 theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x : RelRes}
     (h : relTr E C (.paired a b) = .ok x) : RelDen C f I x (.paired a b) := by

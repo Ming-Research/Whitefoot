@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.OperationTaken
 public import Whitefoot.DescribeProof.Expressions.StageTaken
+public import Whitefoot.DescribeProof.Expressions.TransferGiven
 public import Whitefoot.DescribeProof.Expressions.UpdateGiven
 public import Whitefoot.DescribeProof.InPlaceReturns
 
@@ -49,7 +50,7 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefer
     have stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
       ⟨_, traced, .inl rfl⟩
     rcases CallPoints.call_at H.base.reads caller into with five |
-        ⟨fn, mem, ed, stage, acts, called, is, given⟩ |
+        ⟨fn, mem, ed, stage, acts, called, is, given⟩ | ⟨fn, tree, rd, fuel, written, e, dc, call⟩ |
         ⟨fn, tree, rd, fuel, written, at_, e, dc, call, declared, read⟩
     · rw [InPlaceCalls.source_at_join (c := R.code src) caller five] at ran
       have no := own_execRow_finishes strand.reach (sourceRow_join five) ran
@@ -58,6 +59,10 @@ theorem calls_take (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefer
       obtain ⟨rd, fuel, written, e, dc, call⟩ := CallPoints.stage_call H.base.reads caller mem stage is
       exact ⟨by rw [statement_plain H ready]; exact call.opens,
         stage_taken borrows matchHost H described ready found mem call state stands listed ran evaluates⟩
+    · obtain ⟨nm, result, site, read⟩ := call.args
+      exact ⟨by rw [statement_plain H ready]; exact call.opens,
+        transfer_taken H ready found call.found call.phase call.kind call.sole call.made call.outside call.mem
+          call.listed state stands listed (fun _ => call.stands) call.origin read ran evaluates⟩
     · refine ⟨call_opens H ready at_ call declared, ?_⟩
       rcases read with ⟨plain, nm, result, site, read⟩ | ⟨u, nm, result, site, ver, put, kind, update, read, names⟩
       · rcases declared_cases declared with ⟨g, as, _, is, _⟩ | ⟨t, ts, _, _, inst, _⟩ |

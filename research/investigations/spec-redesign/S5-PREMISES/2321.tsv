@@ -267,9 +267,9 @@ MeasureRules.cells	ordered	open	1880	MeasureRules.cells	B/DescribeProof/Measured
 MeasureRules.sources	ordered	open	1880	MeasureRules.sources	B/DescribeProof/MeasuredPoint.lean:35	EdgeFacts.path
 MeasureRules.theory	ordered	open	1880	MeasureRules.theory	B/DescribeProof/MeasuredPoint.lean:36	EdgeFacts.path
 ChapterInput.Lawful.program	ordered	open	762	ChapterInput.Lawful.program	B/ChapterSettingProof/Parts.lean:117	ChapterInput.stateLaws
-ChapterInput.Lawful.variantNames	ordered	open	762	ChapterInput.Lawful.variantNames	B/ChapterSettingProof/Parts.lean:118	ChapterInput.stateLaws
-ChapterInput.Lawful.fieldNames	ordered	open	762	ChapterInput.Lawful.fieldNames	B/ChapterSettingProof/Parts.lean:119	ChapterInput.stateLaws
-ChapterInput.Lawful.constNames	ordered	open	762	ChapterInput.Lawful.constNames	B/ChapterSettingProof/Parts.lean:121	ChapterInput.stateLaws
+ChapterInput.Lawful.variantNames	ordered	open	2448	ChapterInput.Lawful.variantNames	B/ChapterSettingProof/Parts.lean:118	ChapterInput.stateLaws
+ChapterInput.Lawful.fieldNames	ordered	open	2448	ChapterInput.Lawful.fieldNames	B/ChapterSettingProof/Parts.lean:119	ChapterInput.stateLaws
+ChapterInput.Lawful.constNames	ordered	open	2448	ChapterInput.Lawful.constNames	B/ChapterSettingProof/Parts.lean:121	ChapterInput.stateLaws
 ChapterInput.Lawful.rowKeeps	ordered	open	2085	ChapterInput.Lawful.rowKeeps	B/ChapterSettingProof/Parts.lean:122	ChapterInput.stateLaws
 ChapterInput.Lawful.rowChanges	ordered	open	2085	ChapterInput.Lawful.rowChanges	B/ChapterSettingProof/Parts.lean:123	ChapterInput.stateLaws
 StateReading.table	ordered	open	762	StateReading.table	B/StateReading.lean:337	Reader.Reads

@@ -1,0 +1,13 @@
+fn same(x: u64) -> result: u64 pure {
+  return x;
+}
+
+fn read_head<fn apply(x: u64) -> result: u64 pure>(r: &Ring<u64, 8>) -> result: u64 reads(r.head) {
+  return apply(x: r^.head);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let ring = ring_new::<u64, 8>();
+  let n = read_head::<fn same>(r: &ring);
+  return std::process::exit_status(code: 0_u8);
+}
