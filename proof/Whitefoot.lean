@@ -1035,6 +1035,8 @@ public import Whitefoot.OwnProofs.CaptureWaitTurns
 public import Whitefoot.OwnProofs.CaptureBound
 public import Whitefoot.OwnProofs.CaptureDelayed
 public import Whitefoot.OwnProofs.CaptureCut
+public import Whitefoot.OwnProofs.CaptureRebuild
+public import Whitefoot.OwnProofs.CaptureInduction
 public import Whitefoot.OwnProofs.CaptureHostEdits
 public import Whitefoot.OwnProofs.CaptureHostNow
 public import Whitefoot.OwnProofs.CaptureHostTurns
@@ -2134,6 +2136,8 @@ public import Whitefoot.SafetyProof.ReaderDescription
 public import Whitefoot.SafetyProof.ReaderFrames
 public import Whitefoot.SafetyProof.ReaderRace
 public import Whitefoot.SafetyProof.ReaderSteps
+public import Whitefoot.SafetyProof.CaptureTurns
+public import Whitefoot.SafetyProof.ChosenAnswers
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.ReaderReturns
 public import Whitefoot.SafetyProof.States
@@ -3007,6 +3011,16 @@ public import Whitefoot.QueryMeasures
 public import Whitefoot.QuerySites
 public import Whitefoot.StateProof.Header.CaptureAnswers
 public import Whitefoot.StateProof.Header.CapturePositions
+public import Whitefoot.StateProof.Header.VisitReads
+public import Whitefoot.StateProof.Header.FreeIndices
+public import Whitefoot.StateProof.Header.VisitValues
+public import Whitefoot.StateProof.Header.SavedLengths
+public import Whitefoot.StateProof.Header.CarriedReads
+public import Whitefoot.StateProof.Header.RowPaths
+public import Whitefoot.StateProof.Header.ChosenVisits
+public import Whitefoot.StateProof.Header.CutVisits
+public import Whitefoot.StateProof.Header.FreeAnswers
+public import Whitefoot.StateProof.Header.EveryValuation
 public import Whitefoot.QueryOperations
 public import Whitefoot.QueryOrigins
 public import Whitefoot.QueryAnswers
