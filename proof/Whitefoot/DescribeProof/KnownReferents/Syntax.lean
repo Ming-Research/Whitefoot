@@ -165,4 +165,12 @@ theorem guard_names (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_
       exact no_referent reads hf _
     · exact w.place r rp h
 
+theorem call_names {prm : RowParams} {source : Source} (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
+    (w : RowNames sp f q m rd) (empty : m.held = []) :
+    RowNames sp f (q ++ [0, 0]) m (guardCallReads (prm.storage source) sp f q s.stmt rd) :=
+  have inner := guard_names reads hf hs is w empty
+  ⟨inner.names, inner.atoms, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
+    obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
+    rw [← same]; exact place_clear reads hf hit, inner.measure, inner.fixed⟩
+
 end Kernel.DescribeProof.KnownReferents

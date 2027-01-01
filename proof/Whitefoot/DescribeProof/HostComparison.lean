@@ -592,7 +592,7 @@ theorem host_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       ⟨⟨u, hu, cover, otherRet⟩, owned, places⟩ otherRet
   obtain ⟨fn, i, f, b, site, node, call, paths⟩ := host_node h r rfl hc (host := host) (args := args)
     (waits := waits) (next := next) rfl declared order
-  obtain ⟨_, _, _, _, dc, own, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
+  obtain ⟨_, _, _, _, _, dc, own, _, byCall⟩ := InPlaceCalls.continuation_scoped h.reads at_.into five
   have given : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, dc, byCall⟩
   have formed := (call_transfer h.accepts h.reads at_.into at_.state).2.1
   obtain ⟨caps, moves⟩ := captures_before given.evaluated.1 formed at_.taken hv

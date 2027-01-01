@@ -128,9 +128,9 @@ refers to. -/
 theorem listed_wild {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {fn : SourceFn}
     {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) : WildPlaces rd := by
-  have own : ∀ r rp, selectedReferent (prm.storage source) fn pt.pos r = some rp → ∀ n ∈ SPath.subscripts rp.path, n = "*" :=
-    by
-      intro r rp h
+  have own : ∀ {q r rp}, selectedReferent (prm.storage source) fn q r = some rp →
+      ∀ n ∈ SPath.subscripts rp.path, n = "*" := by
+      intro q r rp h
       obtain ⟨old, hit, _, sub⟩ := selectedReferent_source h
       exact Wild.names (path := rp.path) (fun i mem => within_wild _ _ _ _ hit i (sub mem))
   unfold rowReads at listed
@@ -139,20 +139,24 @@ theorem listed_wild {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
   · dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      exact own
+      exact fun _ _ => own
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
         cases is
-        exact own
+        exact fun _ _ => own
       · split at listed
         · cases List.mem_singleton.1 listed
           intro r rp h
-          unfold guardReadsAt at h
+          unfold guardedReads at h
           dsimp only at h
           split at h
-          · cases h
-            exact Wild.nil.names
-          · exact own r rp h
+          · unfold guardReadsAt at h
+            dsimp only at h
+            split at h
+            · cases h
+              exact Wild.nil.names
+            · exact own h
+          · exact own h
         · cases listed
 
 end DescribeProof

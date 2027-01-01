@@ -21,7 +21,7 @@ open KnownReferents
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt} {r root : String}
 
 def GuardBinding (f : SourceFn) (pt : SourcePt) (r : String) : Prop :=
-  pt.phase = 0 ∧ ∃ s, stmtAt f.body pt.pos = some s ∧ s.stmt.prod = "atomic_stmt" ∧
+  pt.sourcePhase = 0 ∧ ∃ s, stmtAt f.body pt.pos = some s ∧ s.stmt.prod = "atomic_stmt" ∧
     ∃ x t, (x, t) ∈ atomicTargets s.stmt ∧ r = binderName x (pt.pos ++ [0])
 
 theorem reading {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {tree : Tree}
@@ -41,17 +41,18 @@ theorem reading {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {tr
       cases is
       exact .inl ⟨pt.pos, refers⟩
     split at listed
-    · next enabled =>
+    · next t enabled =>
       cases List.mem_singleton.1 listed
-      obtain ⟨⟨phase, kind⟩, _⟩ := (by simpa only [Bool.and_eq_true] using enabled :
-        ((pt.phase == 0) = true ∧ (s.stmt.prod == "atomic_stmt") = true) ∧
-          (!(atomicTargets s.stmt).isEmpty) = true)
-      have atomic := eq_of_beq kind
+      obtain ⟨atomic, ⟨phase, _⟩ | ⟨phase, _⟩⟩ := guardRead_cases enabled
+      rotate_left
+      · rw [guardedReads_call phase] at refers
+        exact .inl ⟨pt.pos ++ [0, 0], refers⟩
+      rw [guardedReads_entry phase] at refers
       change (if (boundIn s.stmt 0 (pt.pos ++ [0])).any (·.2 == r) then some (referentName r)
         else referentAt f pt.pos r) = some root at refers
       split at refers
       · next member =>
-        refine .inr ⟨⟨eq_of_beq phase, s, hs, atomic, ?_⟩, (Option.some.inj refers).symm⟩
+        refine .inr ⟨⟨phase, s, hs, atomic, ?_⟩, (Option.some.inj refers).symm⟩
         rw [RootTypes.bound_atomic atomic] at member
         obtain ⟨pair, mem, same⟩ := List.any_eq_true.1 member
         obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem

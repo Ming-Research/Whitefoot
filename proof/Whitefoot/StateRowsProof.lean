@@ -137,11 +137,8 @@ theorem guard_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
   rw [statementRead_guard info phase kind call] at read
   cases read
   obtain rfl : g = e := by
-    cases at_ : ([g] : List Tree).find? (·.prod == "expr") with
-    | none => simp [guardTest, rowExprs, Tree.prod, Tree.kids, at_] at first
-    | some e' =>
-      have same : e' = g := List.mem_singleton.mp (List.mem_of_find?_eq_some at_)
-      simpa [guardTest, rowExprs, Tree.prod, Tree.kids, at_, same] using first
+    simp [guardTest, rowExprs, Tree.prod, Tree.kids] at first
+    exact first.2
   exact declared_ends (guardCall_facts call).2.2 declared
 
 private theorem read_operand {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt}
@@ -361,11 +358,8 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
     obtain ⟨pi, found, ⟨g, guard, rfl⟩ | ⟨raw, mem, eq⟩⟩ := read_operand read
     · -- A guard whose call stands where it is evaluated is a test of its header.
       obtain rfl : g = e := by
-        cases at_ : ([g] : List Tree).find? (·.prod == "expr") with
-        | none => simp [guardTest, rowExprs, Tree.prod, Tree.kids, at_] at first
-        | some e' =>
-          have same : e' = g := List.mem_singleton.mp (List.mem_of_find?_eq_some at_)
-          simpa [guardTest, rowExprs, Tree.prod, Tree.kids, at_, same] using first
+        simp [guardTest, rowExprs, Tree.prod, Tree.kids] at first
+        exact first.2
       rw [declared_ends (guardCall_facts guard).2.2 declared] at runs
       cases runs
     have ok := List.all_eq_true.mp (List.all_eq_true.mp facts.operands f hf) pt.pos (mem_bodyPositions_of_info found)

@@ -289,23 +289,6 @@ theorem let_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
 
 /-! ## The references on the way -/
 
-/-- The referent the code introduces with a reference binding is named by it. -/
-theorem static_name {r root : String} (h : (staticRefs f pos).lookup r = some root) : root = referentName r := by
-  have mem := StateProof.mem_of_lookup _ h
-  unfold staticRefs at mem
-  rcases List.mem_append.1 mem with mem | mem
-  · obtain ⟨x, _, e⟩ := List.mem_map.1 mem
-    cases e
-    rfl
-  · obtain ⟨at_, _, mem⟩ := List.mem_flatMap.1 mem
-    split at mem
-    · split at mem
-      · obtain ⟨⟨x, t⟩, _, e⟩ := List.mem_map.1 mem
-        cases e
-        rfl
-      · cases mem
-    · cases mem
-
 theorem mapM_nil {α β : Type} {g : α → Option β} : ∀ {l : List α}, l.mapM g = some [] → l = []
   | [], _ => rfl
   | a :: l, h => by

@@ -140,6 +140,12 @@ theorem atomic_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   have test : testKind? s.stmt = none := by simp [testKind?, valueForm?, is]
   simp only [symEdgesOf, hs, phase, listed, moved, stmtEdges, early0, test, is, Option.getD_none, ↓reduceIte] at mem
   split at mem
+  · split at mem
+    · next b bs handles binds entry _ read made _ =>
+      have handlesOk : During handles := fun a ha => later_operand ((RootTypes.reads_operands _ read).kept a ha)
+      exact made_binds ((target_binds target made).before handlesOk) mem
+    · cases mem
+  split at mem
   · next b bs handles binds gs entry _ read made guard_ _ =>
     have handlesOk : During handles := fun a ha => later_operand ((RootTypes.reads_operands _ read).kept a ha)
     refine made_binds (((target_binds target made).before handlesOk).after ?_) mem
@@ -156,19 +162,5 @@ theorem atomic_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
     · cases guard_
       exact fun _ h => by cases h
   · cases mem
-
-/-- An atomic statement has no edge at the phase of a loop's header, which is
-where a point that launches a loop's iterations is read (`sourcePhase`). -/
-theorem atomic_header {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
-    {pt : SourcePt} {s : Tree} (phase : pt.phase = 2) (hs : stmtAt f.body pt.pos = some s)
-    (is : s.stmt.prod = "atomic_stmt") : symEdgesOf prm sp src f pt = [] := by
-  refine Classical.byContradiction fun some_ => ?_
-  have listed : listStage? prm src f.name s.stmt pt.phase = none := by simp [listStage?, is]
-  rcases CallEdges.symEdges_later hs some_ listed with (zero | joined) | later | ⟨moved, _⟩
-  · exact absurd (phase.symm.trans zero) (by decide)
-  · exact absurd (phase.symm.trans joined.1) (by decide)
-  · rw [phase, is] at later
-    simp [laterAt] at later
-  · exact absurd (phase.symm.trans moved) (by decide)
 
 end Kernel.DescribeProof.RootKeys

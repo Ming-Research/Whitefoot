@@ -64,12 +64,13 @@ theorem guard_sources {prm : RowParams} {src : Source} {consts} {pt : SourcePt}
     refine Bool.eq_false_iff.2 fun empty => ?_
     rw [atomicBindings, List.isEmpty_iff.1 empty] at bound
     cases bound
-  apply evaluation_row reads hf (pt := pt) (tree := s.stmt) (n := s.stmt.tokens.length * 4 + 8)
+  apply evaluation_row reads hf (pt := { pt with caller := none }) (tree := s.stmt) (n := s.stmt.tokens.length * 4 + 8)
     (pos := pt.pos ++ [0, 0]) (w := id)
   rw [rowReads, hs]
   apply List.mem_cons_of_mem
   apply List.mem_append_right
-  simp only [guardRead_entry entry is nonempty]
+  have entry : ({ pt with caller := none } : SourcePt).sourcePhase = 0 := entry
+  simp only [guardRead_entry entry is nonempty, guardedReads_entry entry]
   exact List.mem_cons_self
 
 end Kernel.LedAlike

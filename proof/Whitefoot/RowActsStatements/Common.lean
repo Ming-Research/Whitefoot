@@ -171,11 +171,21 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 of the statement's block: the statement at its entry, where its guard is a test of
 the header, and the test of the guard at the point of the guard's call. -/
 def guardRead? (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s : Tree) : Option Tree :=
-  if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then some s
+  if pt.sourcePhase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then some s
   else if pt.phase == guardCallPhase && s.prod == "atomic_stmt" then (guardCall? prm src f.name s).map guardTest
   else none
 
-theorem guardRead_entry {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s : Tree} (first : pt.phase = 0)
+theorem sourcePhase_plain {pt : SourcePt} (caller : pt.caller = none) : pt.sourcePhase = pt.phase := by
+  unfold SourcePt.sourcePhase
+  rw [caller]
+
+theorem sourcePhase_entry {pt : SourcePt} (entry : pt.sourcePhase = 0) : pt.phase = 0 := by
+  unfold SourcePt.sourcePhase at entry
+  split at entry
+  · cases entry
+  · exact entry
+
+theorem guardRead_entry {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s : Tree} (first : pt.sourcePhase = 0)
     (kind : s.prod = "atomic_stmt") (targets : (atomicTargets s).isEmpty = false) :
     guardRead? prm src f pt s = some s := by
   simp [guardRead?, first, kind, targets]
@@ -183,12 +193,38 @@ theorem guardRead_entry {prm : RowParams} {src : Source} {f : SourceFn} {pt : So
 theorem guardRead_call {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s g : Tree}
     (phase : pt.phase = guardCallPhase) (kind : s.prod = "atomic_stmt") (call : guardCall? prm src f.name s = some g) :
     guardRead? prm src f pt s = some (guardTest g) := by
-  simp [guardRead?, phase, kind, call, guardCallPhase]
+  have later : (pt.sourcePhase == 0) = false := beq_eq_false_iff_ne.2 fun entry => by
+    rw [sourcePhase_entry entry] at phase
+    exact absurd phase (by decide)
+  simp [guardRead?, later, phase, kind, call]
+
+/-- What the trees of `guardRead?` are read by: the guard at the entry finds the
+states just bound, and its call reads as a statement of the block does. -/
+def guardedReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) (s : Tree)
+    (rd : ActReads σ) : ActReads σ :=
+  { guardReadsAt sp f pt.pos s rd with
+    referent := if pt.sourcePhase = 0 then (guardReadsAt sp f pt.pos s rd).referent else referentAt f (pt.pos ++ [0, 0]),
+    place := if pt.sourcePhase = 0 then (guardReadsAt sp f pt.pos s rd).place
+      else selectedReferent (prm.storage src) f (pt.pos ++ [0, 0]) }
+
+theorem guardedReads_entry {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn} {pt : SourcePt}
+    {s : Tree} {rd : ActReads σ} (entry : pt.sourcePhase = 0) :
+    guardedReads prm sp src f pt s rd = guardReadsAt sp f pt.pos s rd := by
+  simp only [guardedReads, entry, ↓reduceIte]
+
+theorem guardedReads_call {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn} {pt : SourcePt}
+    {s : Tree} {rd : ActReads σ} (phase : pt.phase = guardCallPhase) :
+    guardedReads prm sp src f pt s rd = guardCallReads (prm.storage src) sp f pt.pos s rd := by
+  have later : ¬ pt.sourcePhase = 0 := fun entry => by
+    rw [sourcePhase_entry entry] at phase
+    exact absurd phase (by decide)
+  simp only [guardedReads, later, ↓reduceIte]
+  rfl
 
 /-- The point and the tree of a reading in the scope of a statement's block. -/
 theorem guardRead_cases {prm : RowParams} {src : Source} {f : SourceFn} {pt : SourcePt} {s t : Tree}
     (h : guardRead? prm src f pt s = some t) : s.prod = "atomic_stmt" ∧
-      (pt.phase = 0 ∧ t = s ∨ pt.phase = guardCallPhase ∧ ∃ g, guardCall? prm src f.name s = some g ∧ t = guardTest g) := by
+      (pt.sourcePhase = 0 ∧ t = s ∨ pt.phase = guardCallPhase ∧ ∃ g, guardCall? prm src f.name s = some g ∧ t = guardTest g) := by
   unfold guardRead? at h
   split at h
   · rename_i entry
@@ -243,7 +279,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
       match guardRead? prm src f pt s with
-      | some t => [(t, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
+      | some t => [(t, guardedReads prm sp src f pt s rd, fuel, pt.pos ++ [0, 0], id)]
       | none => []
 
 /-- A place that is a binding, or the referent of one, with no step below it.

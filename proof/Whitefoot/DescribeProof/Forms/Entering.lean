@@ -189,8 +189,8 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
     (found : m.strand? s = some strand) (idle : strand.pending = [])
     (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers)
     (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false)
-    {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn) (mem : fn ∈ (R.source src).fns)
-    {s0 : Tree} (here : f.point.pos ∈ fnPositions fn) (stands : stmtAt fn.body f.point.pos = some s0)
+    {fn : SourceFn} (caller : f.point.caller = none) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (mem : fn ∈ (R.source src).fns) {s0 : Tree} (here : f.point.pos ∈ fnPositions fn) (stands : stmtAt fn.body f.point.pos = some s0)
     (first : f.point.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") (targets : (atomicTargets s0.stmt).isEmpty = false)
     {pi : PosInfo} (stmt : pi.stmt = s0.stmt) (scope : pi.scope = scopeAt fn f.point.pos)
     (fuel : pi.fuel = s0.stmt.tokens.length * 4 + 8) {readOnly : Bool}
@@ -232,7 +232,8 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       unfold rowReads
       rw [stands, fuel]
       refine List.mem_append_right _ ?_
-      simp only [guardRead_entry first kind targets]
+      have entry : f.point.sourcePhase = 0 := (sourcePhase_plain caller).trans first
+      simp only [guardRead_entry entry kind targets, guardedReads_entry entry]
       exact List.mem_singleton.2 rfl
     have inside := Listed.guard_typed here stands (original.trans guard_)
       (KnownReferents.guard_seen reads mem stands kind guard_).2

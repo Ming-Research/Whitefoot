@@ -158,8 +158,8 @@ caller's own names, but at the join of a started call. -/
 theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller = none) {q : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of pt) before info after) (five : pt.phase ≠ 5) :
-    ∃ g ∈ (R.source src).fns, pt.fn = g.name ∧ ∃ names dc, FormsProof.ScopeOwn names ∧
-      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) g pt.pos) (R.stateParams src) dc before
+    ∃ g ∈ (R.source src).fns, pt.fn = g.name ∧ ∃ names place dc, FormsProof.ScopeOwn names ∧
+      PassedLive.PlacesKnown g place ∧ CallEdges.GivenBy (R.params src) (R.source src) names place (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, same, acts, c, called, given⟩ := InPlaceCalls.continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
@@ -175,7 +175,7 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
     have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
     rw [place, names.names] at one
     rw [acts, given]
-    exact ⟨_, dc, EntryCalls.rowNames_own own _ _, one⟩
+    exact ⟨_, _, dc, EntryCalls.rowNames_own own _ _, PassedLive.selected_known, one⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -185,10 +185,10 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
       have one := read.given measure making
       rw [place, names.names] at one
       rw [acts, given]
-      exact ⟨_, dc, EntryCalls.rowNames_own own _ _, one⟩
+      exact ⟨_, _, dc, EntryCalls.callNames_own own _ _, PassedLive.selected_known, one⟩
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
-    exact ⟨_, dc, EntryCalls.stageNames_own own _ _ _, one⟩
+    exact ⟨_, _, dc, EntryCalls.stageNames_own own _ _ _, PassedLive.selected_known, one⟩
 
 /-- Each binding that the arguments of a call move is empty in the store its row
 leaves, and the row consumed it whole. -/
@@ -244,11 +244,11 @@ theorem row_argument (h : DescribePremises w permits src env start received)
     intro joins
     rw [ClauseReads.five_passes_none h.reads (by simp [SourcePt.sourcePhase, plain]) into joins] at ref
     cases ref
-  obtain ⟨f, hf, named, names, dc, own, givenBy⟩ := argument_scope h.reads plain into five
+  obtain ⟨f, hf, named, names, _, dc, own, places, givenBy⟩ := argument_scope h.reads plain into five
   have empty := fun y (moved : MovedRows.MovedAmong y before) =>
     moved_empty h free reach ready running row calls into moved
   obtain ⟨live, evals, spare⟩ := passed_spared h.accepts h.reads h.laws plain state
-    (EntryCalls.continuation_member h.accepts h.reads into) (call_transfer h.accepts h.reads into state).1 hf named own
+    (EntryCalls.continuation_member h.accepts h.reads into) (call_transfer h.accepts h.reads into state).1 hf named own places
     givenBy taken (act := g.act)
     (fun y p none_ at_ => by
       rw [← read]

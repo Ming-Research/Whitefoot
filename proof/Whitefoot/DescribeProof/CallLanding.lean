@@ -935,8 +935,8 @@ the point that tests it, and ends no binding. -/
 theorem stmtEdges_guarded {t : Tree} (stands : stmtAt f.body pt.pos = some t) (at_ : AtGuard pt t.stmt) {ed : SymEdge σ}
     (mem : ed ∈ stmtEdges prm sp src f pt t.stmt rd fuel) {c : SymCall σ} (called : ed.call = some c) :
     ∃ g dc, guardCall? prm src f.name t.stmt = some g ∧ declaredCall? prm sp src f.name g = some dc ∧
-      ReadBy prm src f.name (guardReadsAt sp f pt.pos t.stmt rd) fuel (guardTest g) dc ed.acts c.info ∧
-      EdgeLands (guardReadsAt sp f pt.pos t.stmt rd) fuel f { pt with phase := 0 } (guardTest g) (guardLanding pt.pos) ed c := by
+      ReadBy prm src f.name (guardCallReads (prm.storage src) sp f pt.pos t.stmt rd) fuel (guardTest g) dc ed.acts c.info ∧
+      EdgeLands (guardCallReads (prm.storage src) sp f pt.pos t.stmt rd) fuel f { pt with phase := 0 } (guardTest g) (guardLanding pt.pos) ed c := by
   obtain ⟨phase, is⟩ := at_
   have phase : pt.phase = 2 := phase
   have test : testKind? t.stmt = none := by simp [testKind?, valueForm?, is]

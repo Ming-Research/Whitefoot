@@ -797,7 +797,7 @@ arguments read in the scope of the statement's block. -/
 theorem stmtEdges_guard {s : Tree} (at_ : AtGuard pt s) {ed : SymEdge σ}
     (mem : ed ∈ stmtEdges prm sp src f pt s rd fuel) :
     ∃ g dc nm result site info, guardCall? prm src f.name s = some g ∧ declaredCall? prm sp src f.name g = some dc ∧
-      callInfoOf (guardReadsAt sp f pt.pos s rd) fuel dc nm result site = some (ed.acts, info) ∧
+      callInfoOf (guardCallReads (prm.storage src) sp f pt.pos s rd) fuel dc nm result site = some (ed.acts, info) ∧
       ed.call.map (·.info) = some info ∧ ed.start = none ∧ ed.exit = none := by
   obtain ⟨phase, is⟩ := at_
   have phase : pt.phase = 2 := phase
@@ -992,8 +992,7 @@ def callNames (f : SourceFn) (pt : SourcePt) (s0 : Tree) : List (String × Strin
 /-- The places the references that row names stand for. -/
 def callPlaces (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (s0 : Tree) (r : String) :
     Option ReferentPlace :=
-  if AtGuard pt s0.stmt ∧ (boundIn s0.stmt 0 (pt.pos ++ [0])).any (·.2 == r) = true then some { root := referentName r }
-  else selectedReferent (prm.storage src) f pt.pos r
+  selectedReferent (prm.storage src) f (if AtGuard pt s0.stmt then pt.pos ++ [0, 0] else pt.pos) r
 
 /-- `NamedAt` at the row of a call, the guard's among them. -/
 def CallNamed (f : SourceFn) (pt : SourcePt) (s0 : Tree) (rd : ActReads σ) (written : Tree → Tree) : Prop :=
@@ -1018,7 +1017,8 @@ theorem CallNamed.names {s0 : Tree} {rd : ActReads σ} {written : Tree → Tree}
 theorem callPlaces_plain {prm : RowParams} {src : Source} {s0 : Tree} (off : ¬ AtGuard pt s0.stmt) :
     callPlaces prm src f pt s0 = selectedReferent (prm.storage src) f pt.pos := by
   funext r
-  exact ite_eq_right fun h => off h.1
+  unfold callPlaces
+  rw [ite_eq_right off]
 
 theorem rowed_plain {s0 s : Tree} (h : Rowed f pt s0 s) (off : ¬ AtGuard pt s0.stmt) : pt.phase ≠ guardCallPhase := by
   intro guard
@@ -1111,12 +1111,12 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       ⟨?_, rfl⟩, ⟨id, .inr ⟨guard, rfl, rfl⟩, fun _ => ?_⟩, ed, ⟨?_, ?_⟩, rfl, rfl, fun _ => rfl⟩))
     · funext r
       unfold callPlaces
-      simp only [guard, true_and]
+      rw [ite_eq_left guard]
       rfl
     · unfold rowReads
       rw [stands, evalPos_guard phase]
       refine List.mem_append_right _ ?_
-      simp only [guardRead_call phase kind call]
+      simp only [guardRead_call phase kind call, guardedReads_call phase]
       exact List.mem_singleton.2 rfl
     · intro c is
       rw [is] at called

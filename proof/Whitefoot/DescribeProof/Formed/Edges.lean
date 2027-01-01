@@ -476,6 +476,18 @@ theorem not_loop {s : Tree} {d : String} (prod : prodAt f.body pt.pos = some s.p
   rw [none', Option.getD_none, e] at h
   exact ne h.symm
 
+/-- The point the guard's call is made at: no walk of a counted loop is there. -/
+theorem goes_guard {s : Tree} (prod : prodAt f.body pt.pos = some s.prod)
+    (h : (testKind? s).getD s.prod = "atomic_stmt") : Goes f pt (some ((pt.pos, 2), [])) :=
+  goes_lit (fun run => ⟨run, enters_own (by decide) (by decide)⟩) (by decide)
+    (fun e => by simp [emptyBodyPhase] at e)
+    (fun _ e => by
+      rw [prod] at e
+      simp only [Option.some.injEq] at e
+      have none' : testKind? s = none := by simp [testKind?, valueForm?, e]
+      rw [none', Option.getD_none, e] at h
+      exact absurd h (by decide)) (by decide)
+
 theorem is_for {s : Tree} (prod : prodAt f.body pt.pos = some s.prod)
     (h : (testKind? s).getD s.prod = "for_stmt") : prodAt f.body pt.pos = some "for_stmt" := by
   cases kind : testKind? s with
@@ -760,6 +772,7 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact resumeGoes (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
       | exact againGoes (not_loop prod (by first | assumption | (subst_vars; assumption)) (by decide))
       | exact goes_own (by decide) (by decide) (by decide) (by decide) (by decide)
+      | exact goes_guard prod (by first | assumption | (subst_vars; assumption))
       | exact goes_six (by first | assumption | (subst_vars; assumption))
       | exact goes_header (is_for prod (by first | assumption | (subst_vars; assumption)))
       | exact goes_entered (by assumption)

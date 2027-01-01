@@ -572,8 +572,9 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
 makes, but at the join of a started call. -/
 theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
-    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
-      FormsProof.ScopeOwn names ∧ CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names place dc,
+      FormsProof.ScopeOwn names ∧ PassedLive.PlacesKnown f place ∧
+        CallEdges.GivenBy (R.params src) (R.source src) names place (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
@@ -590,7 +591,7 @@ theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : Li
     have one := CallEdges.given_of measure (CallEdges.declared_tail made).1 read.1
     rw [place] at one
     rw [acts, given]
-    refine ⟨_, _, ?_, one⟩
+    refine ⟨_, _, _, ?_, PassedLive.selected_known, one⟩
     rw [scope.names]
     exact EntryCalls.rowNames_own own _ s0
   · exact absurd joins five
@@ -602,20 +603,20 @@ theorem continuation_scoped (reads : R.Reads src) {q p : SPt} {before after : Li
       have one := read.given measure making
       rw [place] at one
       rw [acts, given]
-      refine ⟨_, dc, ?_, one⟩
+      refine ⟨_, _, dc, ?_, PassedLive.selected_known, one⟩
       rw [scope.names]
-      exact EntryCalls.rowNames_own own _ s0
+      exact EntryCalls.callNames_own own _ s0
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
-    exact ⟨_, dc, EntryCalls.stageNames_own own _ _ _, one⟩
+    exact ⟨_, _, dc, EntryCalls.stageNames_own own _ _ _, PassedLive.selected_known, one⟩
 
 theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
-    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
-      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
+    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names place dc,
+      CallEdges.GivenBy (R.params src) (R.source src) names place (R.stateParams src) dc before
         info := by
-  obtain ⟨f, hf, name, names, dc, _, given⟩ := continuation_scoped reads into five
-  exact ⟨f, hf, name, names, dc, given⟩
+  obtain ⟨f, hf, name, names, place, dc, _, _, given⟩ := continuation_scoped reads into five
+  exact ⟨f, hf, name, names, place, dc, given⟩
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
@@ -624,7 +625,7 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
     (five : p.phase ≠ 5) :
     CallEdges.Given (R.stateParams src) before info ∧ (p, before, info) ∈ (R.symbolic src).owedCalls := by
   constructor
-  · obtain ⟨_, _, _, _, dc, one⟩ := continuation_by reads into five
+  · obtain ⟨_, _, _, _, _, dc, one⟩ := continuation_by reads into five
     exact ⟨_, _, _, _, dc, one⟩
   · have mem := into_mem into fun _ _ is => nomatch is
     have reached : q ∈ topo (R.symbolic src).table :=

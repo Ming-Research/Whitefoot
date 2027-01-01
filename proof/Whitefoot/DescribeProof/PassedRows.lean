@@ -53,6 +53,13 @@ theorem rowNames_own {f : SourceFn} (own : NamesOwn f.params) (pos : SPos) (s0 :
   · exact scopeAt_own own pos
   · exact scope_append (held_own _ pos) (scopeAt_own own pos)
 
+theorem callNames_own {f : SourceFn} (own : NamesOwn f.params) (pt : SourcePt) (s0 : Tree) :
+    ScopeOwn (callNames f pt s0) := by
+  unfold callNames
+  split
+  · exact scope_append (bound_own _ _ _) (scopeAt_own own pt.pos)
+  · exact rowNames_own own _ _
+
 theorem stageNames_own {f : SourceFn} (own : NamesOwn f.params) (pos : SPos) (es : List Tree) (i : Nat) :
     ScopeOwn (stageNames (scopeAt f pos) pos es i) := by
   unfold stageNames
@@ -70,7 +77,8 @@ theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
+      ∃ names place dc, ScopeOwn names ∧ PassedLive.PlacesKnown f place ∧
+        GivenBy (R.params src) (R.source src) names place
         (R.stateParams src) dc before info := by
   have own : NamesOwn f.params := params_own reads hf
   obtain ⟨name, names, _⟩ := enters.names
@@ -78,7 +86,7 @@ theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
   · obtain ⟨_, _, _, ⟨dc, q, after, into, _, given⟩ | ⟨_, _, _, _, spawned⟩⟩ :=
       placed_listed reads caller hf named stands placed (fun _ _ _ => enters.plain) listed (by rw [SPt.of_plain caller]; exact named)
         (by rw [SPt.of_plain caller])
-    · exact ⟨⟨q, after, into⟩, _, dc, rowNames_own own _ _, given⟩
+    · exact ⟨⟨q, after, into⟩, _, _, dc, callNames_own own _ _, PassedLive.selected_known, given⟩
     · cases (names_started names spawned).1
   · obtain ⟨g, hg, ed, mem, lies, kind⟩ := owed_edge reads listed
     obtain ⟨here, edgeFn, edgeCaller⟩ := edge_from mem
@@ -91,7 +99,7 @@ theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     rcases kind with ⟨into, _, acts, c, called, eq⟩ | ⟨_, started⟩
     · obtain ⟨_, dc, _, _, given⟩ := call c called
       rw [← acts, ← eq] at given
-      exact ⟨into, _, dc, stageNames_own own _ _ _, given⟩
+      exact ⟨into, _, _, dc, stageNames_own own _ _ _, PassedLive.selected_known, given⟩
     · rw [none_] at started
       cases started
 
@@ -117,11 +125,13 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (SPt.of p, before, info) ∈ (R.symbolic src).continuations ∧ ∃ f ∈ (R.source src).fns, p.fn = f.name ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
+      ∃ names place dc, ScopeOwn names ∧ PassedLive.PlacesKnown f place ∧
+        GivenBy (R.params src) (R.source src) names place
         (R.stateParams src) dc before info := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
   have placed : (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
+      ∃ names place dc, ScopeOwn names ∧ PassedLive.PlacesKnown f place ∧
+        GivenBy (R.params src) (R.source src) names place
         (R.stateParams src) dc before info := by
     cases ctl with
     | call =>
@@ -130,7 +140,7 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     | tail =>
       obtain ⟨_, s, e, rowed, _, kind, at_, transfers⟩ := fired
       obtain ⟨_, into, dc, _, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ transfers listed
-      exact ⟨into, _, dc, rowNames_own (params_own reads hf) _ _, given⟩
+      exact ⟨into, _, _, dc, rowNames_own (params_own reads hf) _ _, PassedLive.selected_known, given⟩
     | _ => exact (calls True.intro).elim
   obtain ⟨⟨q, after, into⟩, given⟩ := placed
   exact ⟨continuation_member accepts reads into, f, hf, named, given⟩
@@ -172,8 +182,9 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     {info : CallInfo (R.setting src)} (member : (SPt.of pt, before, info) ∈ (R.symbolic src).continuations)
     (transfer : (SPt.of pt, some st, before) ∈ (R.symbolic src).transfers (R.derives src))
     {g : SourceFn} (hg : g ∈ (R.source src).fns) (named : pt.fn = g.name) {names : List (String × String)}
-    {dc : DeclaredCall (R.setting src)} (own : FormsProof.ScopeOwn names)
-    (givenBy : CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) g pt.pos) (R.stateParams src) dc
+    {place : String → Option ReferentPlace} {dc : DeclaredCall (R.setting src)} (own : FormsProof.ScopeOwn names)
+    (places : PassedLive.PlacesKnown g place)
+    (givenBy : CallEdges.GivenBy (R.params src) (R.source src) names place (R.stateParams src) dc
       before info)
     {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
     (taken : ActsTaken (R.setting src) st before a a1 inputs values)
@@ -200,8 +211,8 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       transfer fn_ eq
   have ranges : PassedLive.RangeParents st before :=
     PassedLive.ranges_from laws wf formed taken ⟨v, holds⟩ givenBy.2.2.2 fun first rest _ _ _ eq known root =>
-      PassedLive.known_refers accepts reads hg map.toMapGiven (rooted first _ eq) (by
-        simpa only [selectedReferent, Option.isSome_map] using known) root
+      have ⟨_, known⟩ := places _ known
+      PassedLive.known_refers accepts reads hg map.toMapGiven (rooted first _ eq) known root
   -- a reference is read of a binding of the function's own
   have readOwn : ∀ y, Act.read r y [] ∈ before → referentBinding y = none := by
     intro y mem
@@ -265,12 +276,12 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have begins : ¬ BeginsNone 0 c := by
     rcases control with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact fun no => no
   have ran' := EntryRows.source_begins caller begins ran
-  obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=
+  obtain ⟨member, g, hg, named, names, _, dc, own, places, givenBy⟩ :=
     EntryCalls.call_given h.accepts h.reads caller state calls ran' listed
   have redirect : strand.reach.redirect = [] := Hold.reach_redirect_nil strand
     ((reached_strands h.source.1 h.source.2.2.1).2.2 strand (List.mem_of_find?_eq_some found)).redirect
   refine (passed_spared h.accepts h.reads h.laws caller state member
-    (EntryRows.owed_transfer h.reads listed state) hg named own givenBy given.1 (act := f.act) ?_ holds covers
+    (EntryRows.owed_transfer h.reads listed state) hg named own places givenBy given.1 (act := f.act) ?_ holds covers
     (StateProof.mem_of_lookup _ ref) content isRef type referent ?_ ?_).1
   · intro y p none_ at_
     rw [← act]

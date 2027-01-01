@@ -3,6 +3,7 @@ module
 public import Whitefoot.BodyPositions
 public import Whitefoot.DescribeProof.RootTypes.Typed
 public import Whitefoot.SourceRootTypes
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # The walks of a statement, in a state whose roots have the source's types (#2031)
@@ -273,6 +274,89 @@ theorem guarded {p : Prop} [Decidable p] {α : Type} {k : Unit → Option α} {v
     rw [e] at h
     have h : (none : Option α) = some v := h
     cases h
+
+/-- The referent the code introduces with a reference binding is named by it. -/
+theorem static_name {f : SourceFn} {pos : SPos} {r root : String} (h : (staticRefs f pos).lookup r = some root) : root = referentName r := by
+  have mem := StateProof.mem_of_lookup _ h
+  unfold staticRefs at mem
+  rcases List.mem_append.1 mem with mem | mem
+  · obtain ⟨x, _, e⟩ := List.mem_map.1 mem
+    cases e
+    rfl
+  · obtain ⟨at_, _, mem⟩ := List.mem_flatMap.1 mem
+    split at mem
+    · split at mem
+      · obtain ⟨⟨x, t⟩, _, e⟩ := List.mem_map.1 mem
+        cases e
+        rfl
+      · cases mem
+    · cases mem
+
+/-- The references the code introduces around a statement are introduced in its blocks. -/
+theorem static_inner {f : SourceFn} {q : SPos} {e : String × String} (h : e ∈ staticRefs f q) :
+    e ∈ staticRefs f (q ++ [0, 0]) := by
+  unfold staticRefs at h ⊢
+  rcases List.mem_append.1 h with h | h
+  · exact List.mem_append_left _ h
+  · obtain ⟨at_, around, h⟩ := List.mem_flatMap.1 h
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨at_, ?_, ?_⟩)
+    · simp only [enclosing, List.mem_map, List.mem_reverse, List.mem_filter, List.mem_range] at around ⊢
+      obtain ⟨n, ⟨lt, odd⟩, rfl⟩ := around
+      exact ⟨n, ⟨by rw [List.length_append]; omega, odd⟩, List.take_append_of_le_length (by omega)⟩
+    · cases stands : stmtAt f.body at_ with
+      | none =>
+        rw [stands] at h
+        cases h
+      | some s =>
+        rw [stands] at h
+        dsimp only at h ⊢
+        split at h
+        · next yes =>
+          obtain ⟨kind, inside⟩ := Bool.and_eq_true_iff.1 yes
+          have inside : inBlock (at_ ++ [0]) (q ++ [0, 0]) = true := by
+            unfold inBlock at inside ⊢
+            obtain ⟨lt, same⟩ := Bool.and_eq_true_iff.1 inside
+            have lt := of_decide_eq_true lt
+            rw [List.take_append_of_le_length (by omega)]
+            exact Bool.and_eq_true_iff.2 ⟨decide_eq_true (by rw [List.length_append]; omega), same⟩
+          rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨kind, inside⟩)]
+          exact h
+        · cases h
+
+/-- At the first position of a block a reference stands for its own referent, as an
+atomic statement's binding does, or for what it stands for at the statement. -/
+theorem inner_place {f : SourceFn} {q : SPos} {r : String} {p : ReferentPlace}
+    (h : referentPlaceAt f (q ++ [0, 0]) r = some p) :
+    p = { root := referentName r } ∨ referentPlaceAt f q r = some p := by
+  unfold referentPlaceAt at h ⊢
+  cases inner : (staticRefs f (q ++ [0, 0])).lookup r with
+  | some root =>
+    rw [referentWithin] at h
+    obtain ⟨_, h⟩ := guarded h
+    rw [inner] at h
+    have h : (some { root } : Option ReferentPlace) = some p := h
+    rw [← static_name inner]
+    exact .inl (Option.some.inj h).symm
+  | none =>
+    have outer : (staticRefs f q).lookup r = none := by
+      cases found : (staticRefs f q).lookup r with
+      | none => rfl
+      | some y =>
+        have there := ExitProof.lookup_isSome_of_mem (static_inner (StateProof.mem_of_lookup _ found))
+        rw [inner] at there
+        cases there
+    rw [referentWithin, inner] at h
+    rw [referentWithin, outer]
+    exact .inr h
+
+theorem inner_referent {f : SourceFn} {q : SPos} {r u : String} (h : referentAt f (q ++ [0, 0]) r = some u) :
+    u = referentName r ∨ referentAt f q r = some u := by
+  unfold referentAt at h ⊢
+  obtain ⟨p, found, h⟩ := Option.bind_eq_some_iff.1 h
+  rcases inner_place found with rfl | outer
+  · exact .inl (Option.some.inj h).symm
+  · rw [outer]
+    exact .inr h
 
 /-- The `let` that makes the binding `r` a reference to the place `p`. -/
 def FromLet (s : Tree) (pos : SPos) (r : String) (p : Tree) : Prop :=
@@ -549,27 +633,38 @@ theorem guard_root (here : pos ∈ fnPositions f) {s : Tree} (hs : stmtAt f.body
     rw [e] at hy
     exact scope_root here hy
 
+/-- A walk in the scope of an atomic statement's block knows a binding's referent as
+the statement does, or as its own. -/
+theorem guarded_referent {pt : SourcePt} {s : Tree} {rd : ActReads σ} {r u : String}
+    (outer : rd.referent = referentAt f pt.pos := by rfl) (known : (guardedReads prm sp src f pt s rd).referent r = some u) :
+    u = referentName r ∨ referentAt f pt.pos r = some u := by
+  unfold guardedReads at known
+  dsimp only at known
+  split at known
+  · unfold guardReadsAt at known
+    dsimp only at known
+    split at known
+    · exact .inl (Option.some.inj known).symm
+    · rw [outer] at known
+      exact .inr known
+  · exact inner_referent known
+
 theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : RootsTyped prm sp src f rootTy pos phase st)
     {s : Tree} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "atomic_stmt") (none_ : m.held = [])
     (names : rd.names = boundIn s.stmt 0 (pos ++ [0]) ++ scopeAt f pos)
-    (refers : rd.referent = fun r => if (boundIn s.stmt 0 (pos ++ [0])).any (·.2 == r) then
-      some (referentName r) else referentAt f pos r) :
+    (refers : ∀ r u, rd.referent r = some u → u = referentName r ∨ referentAt f pos r = some u) :
     Rooted rd (nameTy sp f (pos ++ [0, 0]) m rootTy) st := by
   intro y r hy
   rw [names] at hy
   have bound : r ∈ bindingRoots f := guard_root here hs is hy
-  rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is, hy, Option.bind_some, refers]
+  rw [nameTy_scope (by rw [none_]; rfl), guard_scope hs is, hy, Option.bind_some]
   refine ⟨fun ty ht => ?_, fun u hu ty ht => ?_⟩
   · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
     rw [← roots.bindings r bound ver hv]
     exact ht
   · obtain ⟨ver, hv, ht⟩ := rootTyOf_ver ht
-    dsimp only at hu
-    split at hu
-    · rw [← roots.referents r bound u (.inl (Option.some.inj hu).symm) ver hv]
-      exact ht
-    · rw [← roots.referents r bound u (.inr hu) ver hv]
-      exact ht
+    rw [← roots.referents r bound u (refers r u hu) ver hv]
+    exact ht
 
 /-- What each walk of a statement at a point of the symbolic code reads names and
 types by, and the types the roots of its names have, where the roots have the
@@ -622,7 +717,7 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
           cases List.mem_singleton.1 mem
           refine ⟨⟨[], [], s0⟩, _, funext fun e => (own e).symm, WalkReads.types
             ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms,
-              fun _ _ h => (by simp at h)⟩, rooted_guard here roots hs is rfl rfl rfl⟩
+              fun _ _ h => (by simp at h)⟩, rooted_guard here roots hs is rfl rfl fun r u known => guarded_referent known⟩
           rw [guard_scope hs is] <;> rfl
         · cases mem
 

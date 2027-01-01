@@ -138,6 +138,14 @@ theorem known_refers (accepts : R.Accepts src) (reads : R.Reads src) (hf : f ∈
   rw [← same, ty, Option.bind_some] at back
   exact back
 
+/-- The places a row reads its references at are those the source knows at some position. -/
+def PlacesKnown (f : SourceFn) (place : String → Option ReferentPlace) : Prop :=
+  ∀ r, (place r).isSome = true → ∃ pos, (referentPlaceAt f pos r).isSome = true
+
+theorem selected_known {storage : Tree → Option SelectorCells} {at_ : SPos} :
+    PlacesKnown f (selectedReferent storage f at_) :=
+  fun r some_ => ⟨at_, by simpa only [selectedReferent, Option.isSome_map] using some_⟩
+
 /-- A root of a type of references is no reference's referent. -/
 theorem reading_own (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (hf : f ∈ (R.source src).fns)

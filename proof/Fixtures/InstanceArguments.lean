@@ -83,11 +83,11 @@ def simple (pi : PosInfo) : Bool :=
   (pi.stmt.prod != "return_stmt" || decide ((pi.stmt.kids.filter (·.prod == "expr")).length < 2)) &&
     (partMove? pi.scope pi.stmt).isNone
 
-/-- Whether each statement of the source is simple, and each instance it can
+/-- Whether each statement of the source is simple and not atomic, and each instance it can
 call or start is given as many arguments as it has parameters. -/
 def allEven (src : Source) : Bool :=
   src.fns.all fun f => (bodyPositions f.body).all fun pos => (posInfo f pos).all fun pi =>
-    simple pi && (candidates pi.stmt).all fun e => [none, some "spawn"].all fun marked =>
+    pi.stmt.prod != "atomic_stmt" && simple pi && (candidates pi.stmt).all fun e => [none, some "spawn"].all fun marked =>
       (instanceOf? params src f.name marked e).all fun x => x.2.length == x.1.params.length
 
 theorem no_stage {src : Source} {caller : String} {pi : PosInfo} (h : simple pi = true) (ph : Nat) :
@@ -127,12 +127,15 @@ theorem written_of_even {src : Source} (all : allEven src = true) : InstanceArgu
     (mem_bodyPositions_of_info pos)
   simp only [pos, Option.all_some, name] at fit
   obtain ⟨plain, counts⟩ := Bool.and_eq_true_iff.mp fit
+  obtain ⟨apart, plain⟩ := Bool.and_eq_true_iff.mp plain
   have still : partMove? pi.scope pi.stmt = none := Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp plain).2
   unfold InstanceExpression at at_
   rw [no_stage plain] at at_
   obtain ⟨s, from_, row⟩ := at_
   have same : s = pi.stmt := by
-    rcases from_ with ⟨_, _, eq⟩ | ⟨_, m, moved, _⟩
+    rcases from_ with ⟨_, _, eq⟩ | ⟨_, m, moved, _⟩ | ⟨_, kind, _⟩
+    rotate_right
+    · exact absurd kind (bne_iff_ne.mp apart)
     · exact eq
     · rw [still] at moved
       cases moved

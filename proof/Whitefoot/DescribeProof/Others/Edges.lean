@@ -624,24 +624,45 @@ theorem symEdges_seven {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     exact List.mem_map.2 ⟨(x, target), mem, rfl⟩
   · cases he
 
-/-- No edge leaves the call of an atomic statement's guard or the test of what it
-returned: the source's edges do not yet follow such a call. -/
-theorem symEdges_guard {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
+/-- The states an atomic statement names stay roots over the call of its guard, the
+test of what it returned, and the way into the block. -/
+theorem symEdges_held {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (held : pt.phase = 2 ∨ pt.phase = 3) (kind : s0.stmt.prod = "atomic_stmt") :
-    ∀ e, e ∉ symEdgesOf prm sp src f pt := by
+    ∀ e ∈ symEdgesOf prm sp src f pt, Open f.body pt.pos e.dst.pos e.dst.phase := by
+  have atomic : AtomicAt f.body pt.pos := by
+    unfold AtomicAt prodAt
+    rw [stands, Option.map_some, kind]
   intro e he
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
   obtain ⟨name, pos, ph, caller⟩ := pt
-  dsimp only at held he
+  dsimp only at held stands atomic he ⊢
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
   rcases held with rfl | rfl
   · have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
     simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
-    cases he
+    split at he
+    · split at he
+      · obtain ⟨r, found, at1, at2, _⟩ := mkEdge_is he
+        cases found
+        rw [Formed.stays_here stands] at at1 at2
+        rw [at1, at2]
+        exact ⟨rfl, .inr ⟨rfl, .inr (.inl rfl), atomic⟩⟩
+      · cases he
+    · cases he
   · have early : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
     simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
-    cases he
+    split at he
+    · obtain ⟨entry, enters, at1, at2, _⟩ := mkEdge_is he
+      have stays : throughCompletion f.body pos 3 entry = entry := by
+        unfold throughCompletion
+        rw [OwedJoins.enter_stays stands enters]
+        rfl
+      dsimp only at at1 at2
+      rw [stays] at at1 at2
+      rw [at1, at2]
+      exact enter_inside stands (.inr ⟨rfl, atomic⟩) enters
+    · cases he
 
 /-! ## The edge of an atomic statement's first row -/
 
@@ -736,6 +757,33 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
   have early : (leavePhase 0 ≤ 0) = False := eq_false (by decide)
   simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
+  split at he
+  · split at he
+    · rename_i b bs handles binds entry _ read made enters
+      obtain ⟨r, found, at1, at2, _, left, none_, _⟩ := mkEdge_is he
+      cases found
+      rw [Formed.stays_here stands] at at1 at2
+      have quiet := RootTypes.reads_rootless _ read
+      refine ⟨(none_ rfl).1, fun a around => ?_, fun act mem => ?_, fun x target targets => ?_⟩
+      · rw [at1, at2]
+        refine ⟨rfl, around.imp id fun e => ⟨e, .inl rfl, e ▸ atomic⟩⟩
+      · rw [(none_ rfl).2] at mem
+        simp only [List.mem_append] at mem
+        rcases mem with (mem | mem) | mem
+        · exact .inl (closed_rootless quiet act mem)
+        · refine binds_targets _ made (fun y hy => ?_) act mem
+          exact RootTypes.bound_target (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hy))
+        · exact .inl (closed_leaving left act mem)
+      · obtain ⟨pre, v, ver, tail, eq, before⟩ := binding_part (x := x) (target := target)
+          (binder := binderName x (pos ++ [0])) _ made (by
+            rw [List.zipIdx_map_fst, atomicBindings, List.zip_map']
+            exact List.mem_map.mpr ⟨(x, target), targets, rfl⟩)
+        refine ⟨handles ++ pre, v, ver, tail ++ RootTypes.leaving left,
+          (none_ rfl).2.trans ?_, fun act mem => ?_⟩
+        · rw [eq]
+          simp
+        · exact (List.mem_append.mp mem).elim (fun h => .inl (quiet act h)) (before act)
+    · cases he
   split at he
   · rename_i b bs handles binds gs entry _ read made guard_ enters
     obtain ⟨r, found, at1, at2, _, left, none_, _⟩ := mkEdge_is he

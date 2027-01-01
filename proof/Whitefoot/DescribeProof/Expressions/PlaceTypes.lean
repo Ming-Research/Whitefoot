@@ -305,11 +305,7 @@ theorem reading_referent {σ : StateSetting} {source : Source} {prm : RowParams}
         exact .inr known
       · split at listed
         · cases List.mem_singleton.1 listed
-          unfold guardReadsAt at known
-          dsimp only at known
-          split at known
-          · exact .inl (Option.some.inj known).symm
-          · exact .inr known
+          exact guarded_referent known
         · cases listed
 
 /-- A step that selects a referent selects no part. -/

@@ -276,6 +276,14 @@ def guardReadsAt {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) 
     place := fun r => if bound.any (·.2 == r) then some { root := referentName r } else rd.place r,
     exprTy := sp.exprTy f (pos ++ [0, 0]) }
 
+/-- The reads of the call of an atomic statement's guard. The states are bound by
+then, so it reads what a statement at the first position of the block does. -/
+def guardCallReads {σ : StateSetting} (storage : Tree → Option SelectorCells) (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos)
+    (s : Tree) (rd : ActReads σ) : ActReads σ :=
+  { guardReadsAt sp f pos s rd with
+    referent := referentAt f (pos ++ [0, 0]),
+    place := selectedReferent storage f (pos ++ [0, 0]) }
+
 /-- A bare dereference can also be walked under the guard reading. Its
 base must still denote the same binding there [TYPE-6]. -/
 def handleScope (outer inner : List (String × String)) (target : Tree) : Bool :=
@@ -838,7 +846,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     -- bindings [SHARE-3].
     match (guardCall? prm src f.name s).bind (declaredCall? prm sp src f.name) with
     | some dc =>
-      match callInfoOf (guardReadsAt sp f pt.pos s rd) fuel dc nm (nm0 "result") (nm0 "call") with
+      match callInfoOf (guardCallReads (prm.storage src) sp f pt.pos s rd) fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) => edge 0 (some ((pt.pos, 3), [])) acts (some { info, after := [], applies := dc.applies }) []
       | none => []
     | none => []

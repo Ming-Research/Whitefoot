@@ -169,7 +169,8 @@ theorem guardTest_only {g e : Tree} (h : RowCall (guardTest g) e) : e = g ∧ g.
   cases h with
   | tested _ expr =>
     have same : e = g := List.mem_singleton.1 (List.mem_of_find?_eq_some expr)
-    exact ⟨same, same ▸ eq_of_beq (List.find?_some expr)⟩
+    have kind : e.prod = "expr" := eq_of_beq (List.find?_some (p := fun k : Tree => k.prod == "expr") expr)
+    exact ⟨same, same ▸ kind⟩
   | tuple kind | value kind | bound kind | passed kind | assigned kind | given kind | alone kind | returned kind =>
     exact absurd (show ("if_stmt" : String) = _ from kind) (by decide)
 

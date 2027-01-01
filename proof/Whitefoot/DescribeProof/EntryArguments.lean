@@ -413,7 +413,7 @@ theorem reference_operands (accepts : R.Accepts src) (reads : R.Reads src)
     exact (keeps rel ctl).elim
   subst c
   obtain rfl : pt = entry := Entering.unique (.inl ⟨dests, resume, rfl⟩) row.enters
-  obtain ⟨_, _, _, _, _, _, own, byCall⟩ := EntryCalls.call_given accepts reads caller row.state
+  obtain ⟨_, _, _, _, _, _, _, own, _, byCall⟩ := EntryCalls.call_given accepts reads caller row.state
     (show ¬ MovedRows.NoCall (.call pt args dests resume) from fun no => no)
     (source_begins (ph := 0) caller (by exact fun no => no) row.ran) row.owed
   exact ⟨⟨dests, resume, rfl⟩, whole_operands own byCall⟩

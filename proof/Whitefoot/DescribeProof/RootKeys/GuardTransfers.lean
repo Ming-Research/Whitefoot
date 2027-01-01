@@ -227,7 +227,8 @@ theorem guard_transfer (accepts : R.Accepts prog) (reads : R.Reads prog)
     (mem : (SPt.of pt, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog)) : Binds r acts := by
   obtain ⟨phase, s, hs, is, x, t, target, rfl⟩ := guard
   have hf : f ∈ (R.source prog).fns := List.mem_of_find?_eq_some found
-  have zero : tagClass (SPt.of pt).tag = 0 := by simp [SPt.of, phase, memberReturnPhase, tagClass_empty]
+  have first := sourcePhase_entry phase
+  have zero : tagClass (SPt.of pt).tag = 0 := by simp [SPt.of, first, memberReturnPhase, tagClass_empty]
   obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R prog mem
   have edges : GuardEdges (R.params prog) (R.stateParams prog) (R.source prog) g (SPt.of pt)
       (binderName x (pt.pos ++ [0])) := by
@@ -240,18 +241,10 @@ theorem guard_transfer (accepts : R.Accepts prog) (reads : R.Reads prog)
     have pos : pt.pos = e.src.pos := congrArg SPt.pos eq
     have stage : e.src.phase = pt.sourcePhase := by
       have ep : (SPt.of pt).phase = e.src.phase := congrArg SPt.phase eq
-      simpa [SPt.of, phase, memberReturnPhase] using ep.symm
-    have stages : e.src.phase = 0 ∨ e.src.phase = 2 := by
-      unfold SourcePt.sourcePhase at stage
-      split at stage
-      · exact .inr stage
-      · exact .inl (stage.trans phase)
+      simpa [SPt.of, first, memberReturnPhase] using ep.symm
     rw [pos] at hs ⊢
-    rcases stages with zero | two
-    · exact atomic_edge zero hs is target
-        (SourceGuards.guard_of_accepted accepts.contexts hf hs is) at_
-    · rw [atomic_header two hs is] at at_
-      cases at_
+    exact atomic_edge (stage.trans phase) hs is target
+      (SourceGuards.guard_of_accepted accepts.contexts hf hs is) at_
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
   have code : GuardCode (SPt.of pt) (binderName x (pt.pos ++ [0])) (partOf R prog g) := by
     unfold partOf settledFn

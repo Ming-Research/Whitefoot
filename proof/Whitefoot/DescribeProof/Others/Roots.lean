@@ -252,7 +252,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
         · exact .inr ⟨a, is, (symEdges_inside prm sp src flat e at_).1 live a ⟨around, o.1, twelve⟩⟩
       · by_cases seven : e.src.phase = 7
         · exact absurd (gone_lets (symEdges_seven stands seven kind e at_ _ _ targets)) off
-        · exact absurd at_ (symEdges_guard stands (by omega) kind e)
+        · exact .inr ⟨_, is, symEdges_held stands (by omega) kind e at_⟩
     · exact .inr ⟨_, is, (symEdges_first stands zero kind e at_).2.1 _ (.inr rfl)⟩
   have loops : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q →
       entryLoop f.body e.dst.pos e.dst.phase = some q := fun e he q headed =>

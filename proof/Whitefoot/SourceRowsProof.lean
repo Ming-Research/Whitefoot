@@ -218,6 +218,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
        refine ⟨?_, True.intro⟩
        first
          | exact ⟨ownedAll_some (by assumption), Or.inl ⟨_, rfl, rfl⟩⟩
+         | exact fun _ he => absurd he List.not_mem_nil
          | exact fun _ he => Or.inl ⟨_, _, he⟩
          | exact fun _ he => by
              obtain rfl := List.mem_singleton.mp he
