@@ -491,7 +491,7 @@ theorem listed_leaves {R : Reader} {w : Witness R} {permits : HostPermits} {src 
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (history : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
-      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
+      name ∈ move.savedNames g.point.pos (some i) → Act.leave name.2 ∈ c.after →
       historyLeft (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) a2 a2 name.2 = true)
     {value : Held}
     (follow : ∀ v, FromCall (st.applyAll ed.acts) c.info a1 a2 value args v →
@@ -518,7 +518,7 @@ theorem listed_leaves {R : Reader} {w : Witness R} {permits : HostPermits} {src 
       obtain ⟨x, move, name, found, moved, held, rfl⟩ := leaves a mem
       have valid := history x move name found moved held mem
       obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
-      exact ⟨y, g.point.pos, rfl, valid⟩) follow
+      exact ⟨listedKey i y, g.point.pos, rfl, valid⟩) follow
   have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
   let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
   let T := (S.applyAll (walkLeaves ed c.after).2).readMeasures
@@ -570,7 +570,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (reads : ReadsThere R src m prior)
     (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
-      name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
+      name ∈ move.savedNames g.point.pos (some i) → Act.leave name.2 ∈ c.after →
       ∀ r j ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (j, ts, base) →
       refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
       ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding g.act name.2)
@@ -632,7 +632,8 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (fun x move name found moved held mem => by
       have off := spent x move name found moved held mem
       obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
-      have place : a2.place (binderName y g.point.pos) = some (Place.binding g.act (binderName y g.point.pos)) := by
+      have place : a2.place (binderName (listedKey i y) g.point.pos) =
+          some (Place.binding g.act (binderName (listedKey i y) g.point.pos)) := by
         rw [kept.same.2.1, at_.place, ← here.own]
         exact reading_place (binder_own _ _)
       exact held_history_after_call (made := made) (s := s) (events := events)

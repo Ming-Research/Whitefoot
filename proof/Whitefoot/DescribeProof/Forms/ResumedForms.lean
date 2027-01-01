@@ -123,6 +123,7 @@ theorem part_no_value {s c : Tree} (derived : RootTypes.Derived s) (is : s.prod 
 /-- The source's statement is the one the row evaluates, with the held values'
 moves written back, unless it destructures a place. -/
 theorem row_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (hs : stmtAt fn.body pos = some s0)
+    (other : s0.stmt.prod ≠ "return_stmt")
     (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place") :
     ∃ pm, Back s0 pm (RootTypes.rowStmt fn pos s0) := by
   cases move : partMove? (scopeAt fn pos) s0.stmt with
@@ -133,7 +134,7 @@ theorem row_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (
   | some pm =>
     rw [rowStmt_some move]
     have root := root_of (stmt_derived reads hf hs)
-    have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, move]
+    have mem : pm ∈ heldMoves prm src fn pos 1 := by simp [heldMoves, hs, unstaged_one, statementMove?, stagedList?, other, move]
     have held := held_reads (body_derived reads hf) hs mem
     exact ⟨pm, second_back root (fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩) move apart⟩
 
@@ -274,14 +275,16 @@ theorem apart_never {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (l
   · simp [prodAt, hs, kind] at bad
   rw [same] at hs test form target
   have stmt := (rowStmt_prod fn pt.pos s0).trans kind
-  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
   unfold evalPhase at first
   rw [hs, Option.bind_some] at first
   unfold symEdgesOf at he
   rw [hs] at he
   dsimp only at he
-  rw [stage] at he
-  dsimp only at he
+  simp only [stage] at he
+  have ordinary : statementMove? prm src fn.name (scopeAt fn pt.pos) s0.stmt = partMove? (scopeAt fn pt.pos) s0.stmt := by
+    simp [statementMove?, stagedList?, kind]
+  rw [ordinary] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first
@@ -351,7 +354,7 @@ theorem Here.resumed_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
   have other : s0.stmt.prod ≠ "return_stmt" := by
-    obtain ⟨pi, _, _, _, read⟩ := later_row (sp := R.stateParams src) h.caller h.fn_ h.stands
+    obtain ⟨pi, _, _, _, read⟩ := later_row (prm := R.params src) (sp := R.stateParams src) h.caller h.fn_ h.stands
       (by rw [one]; exact unstaged_one) (by omega) (by rw [one]; decide)
     have taken := read.group.trans group
     rw [one] at taken
@@ -370,7 +373,7 @@ theorem Here.resumed_takes (h : Here R src m prior s f strand fn s0 st0 inputs)
     by_cases places : s0.stmt.prod = "let_stmt" ∧ ∃ p ∈ s0.stmt.kids, p.prod = "place"
     · obtain ⟨lets, p, mem, place⟩ := places
       exact (h.apart_elsewhere premises.accepts reads premises.laws one lets mem place).elim
-    obtain ⟨pm, back⟩ := row_back reads h.mem h.stands fun lets k mem place => places ⟨lets, k, mem, place⟩
+    obtain ⟨pm, back⟩ := row_back reads h.mem h.stands other fun lets k mem place => places ⟨lets, k, mem, place⟩
     rw [← is] at back
     by_cases lets : pi.stmt.prod = "let_stmt"
     · have lets0 := read.kind.symm.trans lets

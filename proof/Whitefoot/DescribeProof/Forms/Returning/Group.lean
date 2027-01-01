@@ -128,7 +128,7 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
   have len : 2 ≤ es.length := by
     apply Classical.byContradiction
     intro short
-    simp [listStage?, kind, exprs, short] at stage
+    simp [listStage_eq, kind, exprs, short] at stage
   obtain ⟨e, at_⟩ : ∃ e, es[0]? = some e := ⟨_, List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨whole, object⟩ := simple e (by
     change es.head? = some e
@@ -145,7 +145,7 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       unfold symEdgesOf at mem
       simp only [h.stands, atFn] at mem
       unfold listEdges at mem
-      simp only [at_, whole, ordinary] at mem
+      simp only [at_, listedItem, whole, ordinary] at mem
       split at mem
       · unfold mkEdge at mem
         obtain ⟨⟨⟨q, ph⟩, passed⟩, _, rfl⟩ := List.mem_map.1 mem

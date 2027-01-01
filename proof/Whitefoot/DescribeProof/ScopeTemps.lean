@@ -675,15 +675,21 @@ theorem stmtEdges_tidy {P : Prop} {rd : ActReads σ} {B : String → Option σ.T
 
 omit reads hf in
 /-- The first row of a part move gives roots only to the values it holds. -/
-theorem part_free {rd : ActReads σ} {fuel : Nat} {m : PartMove} {nm : String → String}
-    {acts : List (Act σ)} (h : partMoveActs rd fuel pos m nm = some acts) (n : RootTypes.Numbered m.held) :
+theorem part_free (index : Option Nat) {rd : ActReads σ} {fuel : Nat} {m : PartMove} {nm : String → String}
+    {acts : List (Act σ)} (h : partMoveActs rd fuel pos (m.saved index) nm = some acts) (n : RootTypes.Numbered m.held) :
     Free acts := by
   obtain ⟨holds, held, rfl⟩ := FormsProof.partMoveActs_some h
   refine free_append (fun a mem => ?_) (free_map fun _ _ _ no => False.elim no)
   obtain ⟨x, there, mem⟩ := List.mem_flatten.mp mem
   refine gives_mapM (P := Free) _ (fun ⟨z, a⟩ hz => ?_) holds held x there a mem
-  obtain ⟨i, at_⟩ := List.getElem?_of_mem hz
-  have slot : RootTypes.Slot (binderName z pos) := ⟨(i, none), pos, congrArg (binderName · pos) (n i (z, a) at_)⟩
+  have slot : RootTypes.Slot (binderName z pos) := by
+    cases index with
+    | none => exact RootTypes.saved_slot n (x := (z, a)) hz none pos
+    | some i =>
+      obtain ⟨⟨x, t⟩, mem, eq⟩ := List.mem_map.mp hz
+      have same : listedKey i x = z := congrArg Prod.fst eq
+      rw [← same]
+      exact RootTypes.saved_slot n mem (some i) pos
   unfold FormsProof.heldActs
   dsimp only
   refine gives_bind (gives_any _) fun _ _ => ?_
@@ -725,6 +731,7 @@ theorem listEdges_tidy {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
   split
   · exact edges_nil
   · next e at_ =>
+    dsimp only [listedItem]
     split
     · exact hValue _ _ _ tidy_nil
     · next m moves =>
@@ -732,7 +739,7 @@ theorem listEdges_tidy {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
       · exact hValue _ _ _ (Free.tidy free_leaves)
       · split
         · next made =>
-          exact edges_made (Free.tidy (part_free made (numbered e m at_ moves))) fun _ e => by cases e
+          exact edges_made (Free.tidy (part_free (some i) (m := m) made (numbered e m at_ moves))) fun _ e => by cases e
         · exact edges_nil
 
 /-- Each edge of the symbolic code lets the machine's own roots leave. -/
@@ -753,7 +760,7 @@ theorem symEdges_tidy (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {
     dsimp only
     rw [stage]
     dsimp only
-    rw [he, Option.bind_some, moves]
+    simp only [he, Option.bind_some, listedItem, moves]
     exact List.mem_singleton_self _
   next staged =>
   have stage : listStage? prm src f.name s0.stmt pt.phase = none :=
@@ -772,6 +779,7 @@ theorem symEdges_tidy (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {
   have mem : m ∈ heldMoves prm src f pt.pos pt.phase := by
     rw [RootTypes.unstaged_held stands stage, moves]
     exact List.mem_cons_self
+  have moves := statementMove_some moves
   have all := RootTypes.held_reads (RootTypes.body_derived reads hf) stands mem
   have row := KnownReferents.row_second reads hf stands moves mem
   have second : ∀ pt' : SourcePt, pt'.pos = pt.pos → ∀ fuel, AllTidy pt.pos
@@ -791,7 +799,7 @@ theorem symEdges_tidy (laws : StateLaws σ) {rootTy : String → Option σ.Ty} {
     · next acts _ made =>
       intro e he _
       obtain rfl := List.mem_singleton.mp he
-      exact ⟨Free.tidy (part_free made (RootTypes.held_numbered reads hf mem)), fun _ no => by cases no⟩
+      exact ⟨Free.tidy (part_free none (m := m) made (RootTypes.held_numbered reads hf mem)), fun _ no => by cases no⟩
     · exact edges_nil
   split
   · intro e he none_

@@ -277,7 +277,7 @@ theorem PointFits.mono {pi : PosInfo} {q : SourcePt} (h : PointFits prm src N q 
     let one := h.listed ph es i second stage e mem
     { whole := args_mono one.whole fun _ ok => ok.mono sub
       held := fun m moves a mem => (one.held m moves a mem).mono sub
-      second := fun m moves => ⟨(one.second m moves).1, args_mono (one.second m moves).2 fun _ ok => ok.mono sub⟩ }
+      second := fun j m moves => ⟨(one.second j m moves).1, args_mono (one.second j m moves).2 fun _ ok => ok.mono sub⟩ }
 
 end Wider
 
