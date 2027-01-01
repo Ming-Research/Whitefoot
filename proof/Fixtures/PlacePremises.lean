@@ -757,6 +757,8 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
       let matchesSize := fun (n : Nat) => sameHeld extent (some (.owned (.int 64 false (Int.ofNat n))))
       unless matchesSize slots.length && !matchesSize (slots.length + 1) do throw s!"wrong extent at {ref}"
       let agrees := fun result => ({ c with seen := c.seen.map fun o => { o with result } } : Cut d).namesRun
+      if !base.keyed && agrees (.range (base.advance 1) slots keys) then
+        throw s!"wrong start offset matched at {ref}"
       unless c.namesRun && !agrees (Cut.rebase h) && !agrees (.range base slots (base.toPlace :: keys)) &&
           points.length == slots.length && ((st.rootVer t.root).bind st.tyOf).isSome &&
           points.all (fun x => starts.any fun u => ledB σ c.a.store u.1 u.2 x.1 x.2) do

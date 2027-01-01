@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.KnownReferents.ExactRuns
 # Where a run of a fixed place starts (#2272)
 
 An empty run has no element to say where it starts, and dividing a run at its end or by
-equal endpoints makes one. Its base is kept by every division, and each run formed of
+equal endpoints makes one. Each division advances the offset in the same storage. A run formed of
 storage starts at the place of its target's path (`RefTarget.startsAt`), so the base of a
 run whose divisions lead back to a fixed place is that place (`ExactRun.base`).
 -/
@@ -30,10 +30,20 @@ def StartsBelow (types : String → σ.Ty → Prop) (proj : String → Option St
     t.startsAt σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
       (some ty) b = true
 
-/-- The base `b` is that of the run the parameter `root` was passed. -/
+/-- The offset advances from the run passed to the parameter, even for an empty slice. -/
 def StartsPassed (proj : String → Option String) (st : State σ) (v : SValuation) (root : String) (path : SPath)
     (b : RunBase) : Prop :=
-  path = [] ∧ ∃ y es ks, proj root = some y ∧ contentIn (evalAll σ v st) y = some (.range b es ks)
+  path = [] ∧ ∃ y es ks (original : RunBase) (k : Nat), proj root = some y ∧
+    contentIn (evalAll σ v st) y = some (.range original es ks) ∧ b = original.advance k
+
+private theorem advance_twice (b : RunBase) (k l : Nat) :
+    (b.advance k).advance l = b.advance (k + l) := by
+  obtain ⟨p, start⟩ := b
+  cases start <;> simp [RunBase.advance, Nat.add_assoc]
+
+private theorem advance_zero (b : RunBase) : b = b.advance 0 := by
+  obtain ⟨p, start⟩ := b
+  cases start <;> rfl
 
 /-- What such a reference holds is a run, whose base is that of the run it leads back to. -/
 theorem KnownReferents.ExactRun.starts (well : st.WellFormed = true)
@@ -62,12 +72,18 @@ theorem KnownReferents.ExactRun.starts (well : st.WellFormed = true)
               obtain ⟨_, _, _, eq, starts⟩ := ih t mem mode lo hi y capture held
               cases eq
               rw [(of_decide_eq_true fits).1]
-              exact starts
+              rcases starts with ⟨whole, name, ps, keys, orig, k, src, val, eq⟩ | ⟨tg, ty, rt, steps, projEq, typed, start⟩
+              · refine .inl ⟨whole, name, ps, keys, orig, k + l.toNat, src, val, ?_⟩
+                rw [eq, advance_twice]
+              · refine .inr ⟨tg, ty, rt, steps, projEq, typed, ?_⟩
+                unfold RefTarget.startsAt at start ⊢
+                rw [RunBase.advance_keyed]
+                exact start
             · next p ks' l u held _ _ =>
               obtain ⟨_, _, _, eq, _⟩ := ih t mem mode lo hi y capture held
               cases eq
             · cases fits
-          · exact .inl ⟨whole, x, es, ks, from_, content⟩
+          · exact .inl ⟨whole, x, es, ks, b, 0, from_, content, advance_zero b⟩
           · refine .inr ⟨t, base, target.atRoot, target.steps, same, is, ?_⟩
             rw [← ofType]
             cases kind : t.capture with
@@ -103,7 +119,7 @@ theorem KnownReferents.ExactRun.base (laws : StateLaws σ) {a : ArrivalAt σ} (w
   cases eq
   rcases starts with passed | ⟨t, ty, at_, steps', from_, is, starts⟩
   · refine ⟨?_, fun _ => passed⟩
-    obtain ⟨whole, y, es', ks', from_, held⟩ := passed
+    obtain ⟨whole, y, es', ks', orig, k, from_, held, advanced⟩ := passed
     obtain ⟨d, formal, _, rfl⟩ := projection_formal (same.symm.trans from_)
     obtain ⟨ver, version, _⟩ := Option.bind_eq_some_iff.1 stand.typed
     obtain ⟨p', h, _, place, held', _, captured⟩ := formal_captured cover (mem_of_lookup _ version) formal
@@ -116,6 +132,7 @@ theorem KnownReferents.ExactRun.base (laws : StateLaws σ) {a : ArrivalAt σ} (w
     unfold pathPlace at known
     rw [ite_eq_left (List.isEmpty_iff.2 (steps.trans whole))] at known
     cases known
+    rw [advanced]
     exact captured.1.1.1.2.symm
   · obtain rfl := one _ _ is typed
     subst at_
