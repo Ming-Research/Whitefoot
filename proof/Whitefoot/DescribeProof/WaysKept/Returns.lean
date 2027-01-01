@@ -109,12 +109,13 @@ operation. In particular this case cannot stand for a call resolved to
 `.external`, which could have written through references [HOST-3]. -/
 theorem inPlace_operation {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
     {g : Frame SourcePt} {callee : String} {targs : List String} {store : Store} {events : List RowEvent}
-    {r : Owned} (reads : R.Reads src) (here : CalledInPlace R src m s g callee targs store events r) :
+    {r : Owned} (operations : OperationsDirect (R.params src) (R.stateParams src) (R.source src))
+    (here : CalledInPlace R src m s g callee targs store events r) :
     ∃ fn stmt scope fuel e ck, (R.source src).fn? g.point.fn = some fn ∧
       statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
       e.kids = [.node "call" ck] ∧ resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation callee := by
   obtain ⟨_, fn, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, declared, runs, rfl, _⟩, _⟩ := here
-  obtain ⟨ck, kids, resolves, _⟩ := declaredCall_operation (reads.direct _ _) declared runs
+  obtain ⟨ck, kids, resolves, _⟩ := declaredOperation operations declared runs
   exact ⟨fn, stmt, scope, fuel, e, ck, found, read, first, kids, resolves⟩
 
 /-- With the parameter list from the end of an operation, the caller has

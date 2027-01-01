@@ -128,6 +128,20 @@ theorem supplied : ∀ (info : CallInfo Σ₀) (d : DeclaredFn Σ₀), (S).decla
   change tableOperation info.callee ts ws = .ok r at run
   simp [tableOperation, declaredNotOp declared] at run
 
+private theorem operationUndeclared {ck : List Tree} {row : String} {d : DeclaredFn Σ₀}
+    (op : resolveCall P (B).source (.node "call" ck) = .operation row)
+    (found : (S).declared row = some d) : False := by
+  unfold resolveCall at op
+  split at op
+  · rename_i node _
+    exact absurd (declaredNotOp found) (operationName (calleeHosts B O) (B).source
+      (calleePath (node.tokens.length * 4 + 8) node) row op)
+  · contradiction
+
+theorem operationsDirect : DescribeProof.OperationsDirect P S (B).source := by
+  intro _ _ _ _ _ op found
+  exact (operationUndeclared (g := g) (p := p) op found).elim
+
 theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
       (dc : DeclaredCall Σ₀) (ck : List Tree),
     statementRead P (B).source f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
@@ -136,17 +150,7 @@ theorem inPlace : ∀ f ∈ (B).source.fns, ∀ (pt : SourcePt) (stmt : Tree) (s
       ∀ (ws : List Owned) (r : Owned), TypedAs Σ₀ (dc.decl.ctx.params.map (·.2)) ws →
         (P).operation dc.callee (callTargs ck) ws = .ok r → (Σ₀).typed r dc.decl.resultTy = true := by
   intro f _ pt stmt scope fuel e dc ck _ _ h ends _
-  have named : ∃ ks row d, resolveCall P (B).source (.node "call" ks) = .operation row ∧ (S).declared row = some d := by
-    rcases DescribeProof.declared_cases h with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
-        ⟨ks, row, d, _, _, _, _, _, op, found, _⟩
-    · cases ends
-    · cases ends
-    · exact ⟨ks, row, d, op, found⟩
-  obtain ⟨_, row, _, op, found⟩ := named
-  unfold resolveCall at op
-  split at op
-  · rename_i node _
-    exact absurd (declaredNotOp found) (operationName (calleeHosts B O) (B).source (calleePath (node.tokens.length * 4 + 8) node) row op)
-  · contradiction
+  obtain ⟨_, _, op, found⟩ := DescribeProof.declaredOperation (operationsDirect (g := g) (p := p)) h ends
+  exact (operationUndeclared (g := g) (p := p) op found).elim
 
 end Kernel.ReadProgram.Declarations

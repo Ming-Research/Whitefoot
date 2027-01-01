@@ -469,7 +469,8 @@ theorem rows_read : RowsRead src prm reading where
       exact absurd hd' (by simp)
   inPlace := by
     intro _ _ _ _ _ _ _ dc _ _ _ declared runs _
-    obtain ⟨_, _, resolved, _⟩ := declaredCall_operation (DescribeProof.formalOf_empty (fun _ _ => rfl) _ _) declared runs
+    obtain ⟨_, _, resolved, _⟩ := DescribeProof.declaredOperation
+      (fun e _ _ _ _ _ _ caller => DescribeProof.formalOf_empty (fun _ _ => rfl) caller e) declared runs
     unfold resolveCall at resolved
     split at resolved <;> cases resolved
 

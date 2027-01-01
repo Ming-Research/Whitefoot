@@ -231,6 +231,28 @@ theorem declared_cases {dc : DeclaredCall σ} (h : declaredCall? prm sp src call
           · cases h
       · cases h
 
+/-- Only a declared operation evaluated in place needs its own name here.
+Targets entered through a formal resolve as functions or external calls. -/
+def OperationsDirect (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : Prop :=
+  ∀ (e : Tree) ck row d, e.kids = [Tree.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .operation row → sp.declared row = some d →
+    ∀ caller, sp.formalOf caller e = none
+
+theorem declaredOperation {dc : DeclaredCall σ} (operations : OperationsDirect prm sp src)
+    (h : declaredCall? prm sp src caller e = some dc) (runs : dc.endsRow = false) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee ∧
+      sp.declared dc.callee = some dc.decl := by
+  rcases declared_cases h with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+      ⟨ck, row, d, _, _, _, kids, _, resolved, found, rfl⟩
+  · cases runs
+  · cases runs
+  · have direct := operations e ck row d kids resolved found caller
+    refine ⟨ck, kids, ?_, ?_⟩
+    · change resolveCall prm src (.node "call" ck) = .operation (sp.judgedName caller e row)
+      rw [judgedName_direct direct, resolved]
+    · change sp.declared (sp.judgedName caller e row) = some (sp.judgedDecl caller e d)
+      rw [judgedName_direct direct, judgedDecl_direct direct, found]
+
 /-- A call through no function formal is judged by the function it calls. -/
 theorem declared_direct (direct : sp.formalOf caller e = none) {dc : DeclaredCall σ}
     (h : declaredCall? prm sp src caller e = some dc) :
