@@ -1573,6 +1573,12 @@ example {bound : List (String × Owned)}
     (ms j).store.get? d = some (.owned (.int 64 false hi)) :=
   MemberEntry.guardUpper inputs run L atSite loop found lookup counter caller here changed stable reads
 
+example (own : st.id <+: (homeIn inside g.act n.root).1) :
+    let d := Place.binding (homeIn inside g.act n.root) n.root
+    (∀ l, i.val < l → l < j → ∀ ev ∈ stepEvents (ms l) (ms (l+1)), ev.writesOver d = false) →
+    (ms j).store.get? d = some (.owned (.int 64 false lo)) :=
+  MemberEntry.guardLower inputs run L atSite loop found lookup counter caller here changed stable own
+
 end
 
 example
@@ -1602,5 +1608,13 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     (act : ActId) (label : String) (pos : SPos) :
     z.reached (Place.binding act (hiddenName label pos)) = Place.binding act (hiddenName label pos) :=
   MemberEntry.hiddenDirect reads run le look act label pos
+
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p i : Nat} {s : StrandId} {z : Strand SourcePt} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (le : i ≤ p) (look : (ms i).strand? s = some z)
+    (act : ActId) (x : String) (own : s <+: act.1) :
+    z.reached (Place.binding act x) = Place.binding act x :=
+  MemberEntry.localDirect inputs run le look act x own
 
 end LaunchRun
