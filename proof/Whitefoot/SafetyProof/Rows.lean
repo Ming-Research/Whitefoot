@@ -23,9 +23,9 @@ theorem readsOfRuns (accepts : R.Accepts src) (h : ChapterPremises w src env sta
     memberFree accepts h.contexts.sites h.rows.texts h.rows.once never
   have reached : ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
       (w.realized src env start received).run.Reached m := fun m reach => (reached_of_realizes (R := w.realized src env start received)
-    plain (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
+    plain (codeRealizes accepts h.ownership free never) (h.ownership.holds free never) h.ownership.constants
     (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free) (h.ownership.starts free)
-    h.ownership.waits (h.ownership.contents accepts free) (h.ownership.types free) h.ownership.literals m reach).1
+    h.ownership.waits (h.ownership.contents accepts free never) (h.ownership.types free) h.ownership.literals m reach).1
   readsTyped_of (R := w.realized src env start received) partBoundariesHold plain reached (h.ownership.attempts free)
     (h.ownership.headers free) (h.ownership.keys free) h.ownership.named
     (referencesKinded plain reached (h.ownership.attempts free) h.ownership.named (h.ownership.counted free) h.rows.references)

@@ -6,6 +6,8 @@ or row to replace, then give the replacement in the correcting work's own
 note. The later correction takes precedence. Search the numbered notes for
 the premise or passage when reading its current account.
 
+See [the #2321 reconciliation and current recount](S5-PREMISES/2321.md#current-recount) for the composition across chapters.
+
 For the premise and ownership tables, use the original columns under
 `New rows` or `Changed rows`. Start each row with the premise or item as
 this record spells it. To find an owner, read the `Owner` column, then the
