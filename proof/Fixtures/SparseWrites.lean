@@ -1,4 +1,5 @@
-import Fixtures.ChapterSetting
+import Fixtures.ChapterInput
+import Whitefoot.StateProof.Header.NamedEntries
 import Whitefoot.StateProof.Header.KeyReach
 import Whitefoot.StateProof.Header.SparseOverlay
 
@@ -25,6 +26,15 @@ private def selectedAddress (keys : Prelude.KeySet) (i : Int) : Option (Place ×
   let view : MT := .ref (.one (Ty.prelude "Entries" [Ty.u8]))
   src.address ChapterSettingCases.input.chapterSetting (fun _ => some i) (some table) none
     (some ((Sel.entries table keys).capture [])) (some view) (some (.emptyMap 0)) [.index "i"]
+
+/-- A successful lookup in the captured keys suffices even when the
+table has never had a stored entry. -/
+example (keys : Prelude.KeySet) (i : Nat) (key : Prelude.MapKey) (hit : keys.keys[i]? = some key) :
+    selectedAddress keys (Int.ofNat i) = some (table.entry key, [Layout.slots, Sparse.index key]) := by
+  unfold selectedAddress
+  exact NamedPlaces.captured_address (σ := ChapterSettingCases.input.chapterSetting) (q := [])
+    (p := table) (el := MT.owned (Ty.option Ty.u8))
+    (fun _ _ _ h => by cases h) rfl rfl hit rfl rfl
 
 private def ordered : Prelude.KeySet := ⟨2, 17, [[97], []]⟩
 

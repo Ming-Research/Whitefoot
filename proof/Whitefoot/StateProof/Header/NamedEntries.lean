@@ -103,6 +103,28 @@ theorem NamedMap.placed (laws : StateLaws σ) {t : RefTarget} {base : Option Pla
     some (q ++ [Layout.slots, Sparse.index key]) from versionPath_append apart path _]
   exact n.namesEntry laws _
 
+/-- Computing the address of a whole entry follows the captured ordinal.
+The last guard only checks that the physical slot can be written. It does
+not ask whether the key occurred in the old sparse representation. -/
+theorem captured_address {src : RangeSource} {base : Option Place} {parent : Option Held}
+    {p : Place} {keys : Prelude.KeySet} {key : Prelude.MapKey} {selectors : List Place}
+    {refTy : Option σ.Ty} {idx : String → Option Int} {x : String} {i : Nat}
+    (apart : ApartIn parent) (path : src.versionPath base parent p = some q)
+    (index : idx x = some (Int.ofNat i)) (hit : keys.keys[i]? = some key)
+    (elem : (refTy.bind σ.referent).bind σ.element = some el)
+    (slot : (w.setAt (q ++ [Layout.slots, Sparse.index key]) none).isSome = true) :
+    src.address σ idx base parent (some ((Sel.entries p keys).capture selectors))
+      refTy (some w) [.index x] = some (p.entry key, q ++ [Layout.slots, Sparse.index key]) := by
+  have found : derefStep ((Sel.entries p keys).capture selectors) (.index i) = some (.inl (p.entry key)) := by
+    change (keys.keys.map p.entry)[i]?.map Sum.inl = _
+    rw [List.getElem?_map, hit]
+    rfl
+  have atKey : src.versionPath base parent (p.entry key) = some (q ++ [Layout.slots, Sparse.index key]) :=
+    versionPath_append apart path _
+  change src.elementAddress σ idx base parent (some ((Sel.entries p keys).capture selectors))
+    refTy (some w) [.index x] = _
+  simp [RangeSource.elementAddress, index, guard, found, atKey, elem, slot]
+
 /-- A row below the i-th captured entry uses the i-th key in insertion
 order. Only the map itself needs to be present before the write. -/
 theorem NamedMap.captured_write (laws : StateLaws σ) {src : RangeSource}
