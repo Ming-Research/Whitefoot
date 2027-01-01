@@ -72,15 +72,17 @@ def never : List String := ["ensures forall low(k in 0_u64..a.len) when p != r: 
 #eval check "a guard that never holds" (beside ["requires p.x == r.x"] never [])
 #eval check "a guard that may hold" (beside [] never []) { exit := 1 }
 
-/-! A limit (`LEAN-L9/1205.md`): an obligation that reads neither value does not
-know that they hold their type, so the guard has no translation and the clause
-is not used. This is so of a struct of integers too. -/
+/-! The unconditional field comparisons supply typed roots for the guard
+even when the invariant reads only the array. Each field still matters. -/
 
 def alone : List String := ["invariant first: a[0_u64] <= 3_u64;"]
 
-#eval check "a guard of values not read" (beside ["requires p.x == r.x", guarded] [] alone) { invariant := 1 }
+#eval check "a guard of values not read" (beside ["requires p.x == r.x", guarded] [] alone)
+#eval check "a guard missing x" (beside [guarded] [] alone) { invariant := 1 }
 #eval check "a guard of integers not read"
-  (beside ["requires p.left == r.left", "requires p.right == r.right", guarded] [] alone pairOnly "Pair") { invariant := 1 }
+  (beside ["requires p.left == r.left", "requires p.right == r.right", guarded] [] alone pairOnly "Pair")
+#eval check "a guard missing right"
+  (beside ["requires p.left == r.left", guarded] [] alone pairOnly "Pair") { invariant := 1 }
 
 /-! A clause over the elements of two arrays, of a struct with 40 fields. Its
 conclusion reads 80 integers of its own. -/

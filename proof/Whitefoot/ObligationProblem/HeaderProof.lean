@@ -39,6 +39,8 @@ theorem topOf_int (a : Owned) : intLeaf (topOf a) = intLeaf a := by cases a <;> 
 
 theorem topOf_tag (a : Owned) : (topOf a).tag? = a.tag? := by cases a <;> rfl
 
+theorem topOf_floatAt (a : Owned) (k : Nat) : floatAt k (topOf a) = floatAt k a := by cases a <;> rfl
+
 theorem topOf_range (a : Owned) (ty : σ.Ty) :
     inTypeRange σ (.owned (topOf a)) ty = inTypeRange σ (.owned a) ty := by
   unfold inTypeRange
@@ -538,6 +540,7 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
             · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
             · rw [htag]
             · rw [← topOf_range z, ← topOf_range o, htop]
+            · rw [← topOf_floatAt z, ← topOf_floatAt o, htop]
             · next m h => rw [hm m fun m' => by simp only [readsWord, h]]
             · rfl
         simp only [leaf, hst, hend]
@@ -1003,24 +1006,31 @@ theorem changedShapes_ranges {ty : σ.Ty} {p : ChangedPlace} : ∀ c ∈ changed
   obtain ⟨e, _, rfl⟩ := List.mem_map.1 hc
   rfl
 
-/-- A header's overlay holds the entering content's integers along each path
-that no changed place covers. -/
-theorem overlay_leaf (laws : StateLaws σ) (hL : L.Nodup) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned}
-    {q : List PathVal} : ∀ (pats : List ChangedPlace) (o : Owned),
-    (pats.flatMap (changedShapes σ L ty)).any (·.covers (q.map PathVal.shape)) = false →
+/-- An overlay holds the older content's integers along each path that touches
+no changed place. -/
+theorem overlay_apart (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned} {q : List PathVal} :
+    ∀ (pats : List ChangedPlace) (o : Owned),
+    (∀ c ∈ pats, ∀ T, ¬ Touches σ L ty ((placePath c T).map SStep.wide) (c.word.map wideWord) q) →
     leaf σ L q (headerOverlay σ false o h ty pats) ty = leaf σ L q o ty
   | [], _, _ => rfl
   | c :: pats, o, hq => by
-    rw [List.flatMap_cons, List.any_append, Bool.or_eq_false_iff] at hq
-    have hn : ∀ T, ¬ Touches σ L ty ((placePath c T).map SStep.wide) (c.word.map wideWord) q := fun T ht => by
-      rw [place_covered hL ht] at hq
-      cases hq.1
+    have hn := hq c List.mem_cons_self
     show leaf σ L q (headerOverlay σ false (overlayPlace σ false o h ty c) h ty pats) ty = _
-    rw [overlay_leaf laws hL hs pats _ hq.2]
+    rw [overlay_apart laws hs pats _ fun d hd => hq d (List.mem_cons_of_mem _ hd)]
     refine leaf_beside laws q o _ ty _ _ (beside_overlay h o ty c) hs (fun p hp => ?_) fun r hr => ?_
     · obtain ⟨T, hT⟩ := each_hit laws (fun _ z _ _ h1 h2 => parts_hit laws z h1 h2) hs hp _
       exact ⟨_, _, hT, hn T⟩
     · obtain ⟨T, hT⟩ := each_hit laws (fun _ z _ _ h1 h2 => rooms_hit laws z h1 h2) hs hr _
       exact ⟨_, _, hT, hn T⟩
+
+/-- A header's overlay holds the entering content's integers along each path
+that no changed place covers. -/
+theorem overlay_leaf (laws : StateLaws σ) (hL : L.Nodup) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned}
+    {q : List PathVal} (pats : List ChangedPlace) (o : Owned)
+    (hq : (pats.flatMap (changedShapes σ L ty)).any (·.covers (q.map PathVal.shape)) = false) :
+    leaf σ L q (headerOverlay σ false o h ty pats) ty = leaf σ L q o ty := by
+  refine overlay_apart laws hs pats o fun c hc T ht => ?_
+  obtain ⟨s, h1, h2⟩ := List.any_eq_true.1 (place_covered hL ht)
+  exact Bool.noConfusion (hq.symm.trans (List.any_eq_true.2 ⟨s, List.mem_flatMap.2 ⟨c, hc, h1⟩, h2⟩))
 
 end Kernel.ObligationProblem

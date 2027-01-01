@@ -243,6 +243,19 @@ def OwnOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (x
         ((s.projectionOf tg.root).bind (contentIn (evalAll σ v s))) (some h)
         (contentValue (evalAll σ v s) tv) = some W')
 
+/-- What the version of a formal that one of several targets of a reference selects
+whole gives, where it has each part the clauses ask: a content of the referent's
+type that `P` holds of. -/
+def PartOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (parts : Bool) (x ver : String) (h : Held)
+    (target : σ.Ty) (P : Owned → Prop) : Prop :=
+  ∀ (t : State σ) (m : ReadMap) (tv : String) (tg : RefTarget) (p : Place) (baseTy : σ.Ty),
+    Grow st t → Grow t s → m.requests = some R → m.parts = parts → ∀ W, captureContents now h = some W →
+    tg ∈ st.targetsOf st.nodes.length ver → v.place tg.root = some p → st.rootVer tg.root = some tv →
+    st.tyOf tv = some baseTy →
+    SourceAt (evalAll σ v s) s.tyOf now (s.projectionOf tg.root) p baseTy target tg h → tg.capture = .plain →
+    t.partsKnown m x false tg = true → ∃ W', P W' ∧
+      readContent σ (evalAll σ v s) s.tyOf tv tg.path = some (.owned W') ∧ inTypeRange σ (.owned W') target = true
+
 /-! ## The entry version -/
 
 /-- What a root's entry version holds: all of the store at entry. -/
@@ -472,15 +485,17 @@ theorem tail_idle {ev : String → Option String} {t : State σ} {m : ReadMap} {
 /-- **The referent of one name.** The step adds facts of the types of values
 with contents, and maps each leg the clauses ask for to what the reference
 selects in that leg's store. -/
-theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
+theorem tail_value (hl : StateLaws σ) {parts : Bool} (C : AroundPoint st s v a)
     (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     {ev : String → Option String} (hev : EntryVers st ev)
-    (F : SelFacts st v f (legStore a) R x ver h target) (O : OwnOk st s v a.store R x ver h target P)
+    (F : SelFacts st v f (legStore a) R x ver h target)
+    (O : OwnOk st s v a.store R x ver h target P ∧ PartOk st s v a.store R parts x ver h target P)
     {t : State σ} (hst : Grow st t) {ref : String} (href : t.has ref = true)
     (htargets : t.targetsOf t.nodes.length ref = st.targetsOf st.nodes.length ver)
     (hrt : (t.tyOf ref).bind σ.referent = some target) (hcn : contentIn (evalAll σ v s) ref = some h) {m : ReadMap}
-    (hreq : m.requests = some R) (hnone : m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none)
+    (hreq : m.requests = some R) (hparts : m.parts = parts)
+    (hnone : m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none)
     (hg : Grow (tailStep ev t m x ref).1 s)
     (hown : ∀ i ∈ (tailStep ev t m x ref).2.inputs, v.own i.name = i.content σ f) :
     (∀ fact ∈ (tailStep ev t m x ref).1.facts, fact ∈ t.facts ∨ TypeFactHolds s v fact) ∧
@@ -534,11 +549,11 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
       (entry := (ev tg'.root).map fun e => (e, versionReadName e tg'.path)) (name := versionReadName tv tg'.path)
       (activation := true) hr1 ht
       (fun t' _ => readKey_free t' tv tg'.path) (fun t' _ e _ => readKey_free t' e.1 tg'.path) hg hown
-      (point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]) hkind)
+      (point_leg C hroots F O.1 hst href hcn hrs hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]) hkind)
       (fun e he => by
         obtain ⟨lv, hlv, rfl⟩ := Option.map_eq_some_iff.1 he
         obtain ⟨q1, q2, q3⟩ := hev _ _ hlv
-        exact point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := true) (lv := lv)
+        exact point_leg C hroots F O.1 hst href hcn hrs hreq hs1 hr0 (b := true) (lv := lv)
           (by rw [ite_eq_left rfl]; exact ⟨q1, q2, q3 _ hr0⟩) hkind)
       ((C.selected hmem).trans hselv) hcap (Or.inl href) hkind (fun b es ks he => (F.range b es ks he).2)
     exact ⟨h1, tg'.capture.isRun, hkind, legHolds_requests hmg.requests h2,
@@ -565,7 +580,8 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
             rw [hW]
             rfl
           rw [hWW]
-          refine Or.inr ⟨hin, fun hnr => ?_, fun hal u hu hs lv hlv hplain hproj hvr => ?_⟩
+          refine Or.inr ⟨hin, fun hnr => ?_, fun hal =>
+            ⟨fun u hu hs lv hlv hplain hproj hvr => ?_, fun hb u hu hs lv hlv hplain hproj _ hk => ?_⟩⟩
           · rcases F.shape with ⟨q, ks, hq⟩ | ⟨b', es, ks, hq⟩
             · exact inTypeRange_of_typedHeld (htyped q ks hq)
             · exact absurd hq (hnr b' es ks)
@@ -583,7 +599,20 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
                 exact ⟨q1, q2, q3 _ hr0⟩
               | false => exact Option.some.inj ((show t.rootVer u.root = some lv from hlv).symm.trans
                   ((hrootVer _).trans hr0)))
-            exact C.target_read hst hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr)
+            exact C.target_read hst hts hu hversion.1 hversion.2 hSA hW hplain hproj hvr
+          · subst hb
+            obtain ⟨tg, hf, hta⟩ := hsel (hread hal)
+            rw [htargets] at hu
+            have hu' : u ∈ (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) :=
+              List.mem_filter.2 ⟨hu, (C.selected hu).symm.trans hs⟩
+            rw [hf] at hu'
+            cases List.mem_singleton.1 hu'
+            obtain ⟨pl, tv, baseTy, hp, hr0, hb0, hSA⟩ := C.source hu hta
+            have hlv' : tv = lv := Option.some.inj (((hrootVer _).trans hr0).symm.trans
+              (show t.rootVer u.root = some lv from hlv))
+            subst hlv'
+            obtain ⟨W', q1, q2⟩ := O.2 t m tv u pl baseTy hst hts hreq hparts W hW hu hp hr0 hb0 hSA hplain hk
+            exact ⟨W', ⟨rfl, q1⟩, q2⟩)
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
         rw [htargets, activeChoice_congr (v' := v) (memo' := evalAll σ v st) _ fun x hx => C.selected hx]
@@ -662,6 +691,7 @@ structure StepGrow (t : State σ) (m : ReadMap) (r : State σ × ReadMap) (x : S
   entryDeref : ∀ y, y ≠ x → r.2.entryDeref y = m.entryDeref y
   length : ∀ y, y ≠ x → r.2.length y = m.length y
   own : ∀ t0, Grow t0 t → InputsOf t0 t m.inputs → InputsOf t0 r.1 r.2.inputs
+  parts : r.2.parts = m.parts
 
 theorem name_grow (ev : String → Option String) {t : State σ} (hw : t.WellFormed = true) (m : ReadMap) (x : String) :
     StepGrow t m (Extend.nameStep ev (t, m) x) x := by
@@ -671,14 +701,14 @@ theorem name_grow (ev : String → Option String) {t : State σ} (hw : t.WellFor
     have g0 := head_grow hx hr
     obtain ⟨g1, g2, g3⟩ := tail_grow ev (headState t r ver) (headMap m x (headName t r ver)) x (headName t r ver)
     refine ⟨g0.trans g1, g2.requests, g2.shadowed, g2.inputs, fun y hy => ?_, g2.deref, g2.entryDeref, g2.length,
-      fun t0 h0 hi => g3 t0 (h0.trans g0) (hi.grow g0)⟩
+      fun t0 h0 hi => g3 t0 (h0.trans g0) (hi.grow g0), g2.parts⟩
     rw [g2.name]
     show (if (y == x) = true then _ else _) = _
     rw [beq_eq_false_iff_ne.2 hy]
     exact ite_eq_right Bool.false_ne_true
   · rw [nameStep_unresolved fun r ver hx hr => h ⟨r, ver, hx, hr⟩]
     exact ⟨Grow.refl t, rfl, rfl, ⟨[], rfl⟩, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
-      fun _ _ h => h⟩
+      fun _ _ h => h, rfl⟩
 
 /-- Reading other names or allocating private observations preserves
 the target list of a value node already present. -/
@@ -721,25 +751,25 @@ def NameMapped (st s : State σ) (v : SValuation) (a : ArrivalAt σ)
 
 /-- What a name needs before its step. -/
 def NameNeeds (st s : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (rs : List (RootEntry σ.toRelSetting)) (R : List ReadUse)
+    (rs : List (RootEntry σ.toRelSetting)) (R : List ReadUse) (parts : Bool)
     (P : String → Held → σ.Ty → Owned → Prop) (x r ver : String) (h : Held) (ty : σ.Ty) : Prop :=
   NameFacts st v (overRoots a rs) x r ver h ty ∧
   ((∀ b, reqs R x b = []) ∨ ∃ target, σ.referent ty = some target ∧
     SelFacts st v (overRoots a rs) (legStore a) R x ver h target ∧
-    OwnOk st s v a.store R x ver h target (P x h target))
+    OwnOk st s v a.store R x ver h target (P x h target) ∧ PartOk st s v a.store R parts x ver h target (P x h target))
 
 section Names
 
 variable {st s : State σ} {v : SValuation} {a : ArrivalAt σ} {rs : List (RootEntry σ.toRelSetting)}
-  {R : List ReadUse}
+  {R : List ReadUse} {parts : Bool}
   {P : String → Held → σ.Ty → Owned → Prop}
 
 theorem name_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     (hroots : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     {ev : String → Option String} (hev : EntryVers st ev) {t : State σ} {m : ReadMap}
-    (hst : Grow st t) (hinv : Extend.MapInv st (t, m)) (hreq : m.requests = some R) {x r ver : String}
-    {h : Held} {ty : σ.Ty} (H : NameNeeds st s v a rs R P x r ver h ty)
+    (hst : Grow st t) (hinv : Extend.MapInv st (t, m)) (hreq : m.requests = some R) (hparts : m.parts = parts) {x r ver : String}
+    {h : Held} {ty : σ.Ty} (H : NameNeeds st s v a rs R parts P x r ver h ty)
     (hnone : m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none)
     (hg : Grow (Extend.nameStep ev (t, m) x).1 s)
     (hown : ∀ i ∈ (Extend.nameStep ev (t, m) x).2.inputs, v.own i.name = i.content σ (overRoots a rs)) :
@@ -812,7 +842,7 @@ theorem name_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     rw [tail_idle (m := headMap m x n.name) hreq hidle] at hf
     exact hfacts fact hf
   · obtain ⟨q1, q2⟩ := tail_value hl C hroots hev F O (hst.trans g0) (has_of_mem hn) htargets
-      (by rw [tyOf_of_mem (wf_parts hw1).1 hn, hnt]; exact htarget) hcn (m := headMap m x n.name) hreq hnone hg hown
+      (by rw [tyOf_of_mem (wf_parts hw1).1 hn, hnt]; exact htarget) hcn (m := headMap m x n.name) hreq hparts hnone hg hown
     refine ⟨fun fact hf => ?_, hvalue, Or.inr ⟨target, htarget, F, q2⟩⟩
     rcases q1 fact hf with h' | h'
     · exact hfacts fact h'
@@ -829,11 +859,12 @@ structure NamesGrow (t : State σ) (m : ReadMap) (r : State σ × ReadMap) (l : 
   other : ∀ y, y ∉ l → r.2.name y = m.name y ∧ r.2.deref y = m.deref y ∧ r.2.entryDeref y = m.entryDeref y ∧
     r.2.length y = m.length y
   own : ∀ t0, Grow t0 t → InputsOf t0 t m.inputs → InputsOf t0 r.1 r.2.inputs
+  parts : r.2.parts = m.parts
 
 theorem names_grow (hl : StateLaws σ) {st0 : State σ} (ev : String → Option String) :
     ∀ (l : List String) (t : State σ) (m : ReadMap), Extend.MapInv st0 (t, m) ∧ Extend.NamesInv (t, m) →
       NamesGrow t m (l.foldl (Extend.nameStep ev) (t, m)) l
-  | [], t, m, _ => ⟨Grow.refl t, rfl, rfl, ⟨[], rfl⟩, fun _ _ => ⟨rfl, rfl, rfl, rfl⟩, fun _ _ h => h⟩
+  | [], t, m, _ => ⟨Grow.refl t, rfl, rfl, ⟨[], rfl⟩, fun _ _ => ⟨rfl, rfl, rfl, rfl⟩, fun _ _ h => h, rfl⟩
   | x :: l, t, m, hinv => by
     have g := name_grow ev hinv.1.wf.wellFormed m x
     have hi := Extend.nameStep_inv hl ev hinv x
@@ -845,7 +876,7 @@ theorem names_grow (hl : StateLaws σ) {st0 : State σ} (ev : String → Option 
     obtain ⟨n2, e2⟩ := k.inputs
     refine ⟨g.grow.trans k.grow, k.requests.trans g.requests, k.shadowed.trans g.shadowed,
       ⟨n2 ++ n1, by rw [e2, List.append_assoc]; exact congrArg (n2 ++ ·) e1⟩, fun y hy => ?_,
-      fun t0 h0 h => k.own t0 (h0.trans g.grow) (g.own t0 h0 h)⟩
+      fun t0 h0 h => k.own t0 (h0.trans g.grow) (g.own t0 h0 h), k.parts.trans g.parts⟩
     rw [List.mem_cons, not_or] at hy
     obtain ⟨j1, j2, j3, j4⟩ := k.other y hy.2
     exact ⟨j1.trans (g.name y hy.1), j2.trans (g.deref y hy.1), j3.trans (g.entryDeref y hy.1),
@@ -869,8 +900,8 @@ theorem names_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     {ev : String → Option String} (hev : EntryVers st ev) :
     ∀ (l : List String) (t : State σ) (m : ReadMap), l.Nodup →
       (∀ x ∈ l, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
-        ∃ h ty, NameNeeds st s v a rs R P x r ver h ty) →
-      Grow st t → Extend.MapInv st (t, m) ∧ Extend.NamesInv (t, m) → m.requests = some R →
+        ∃ h ty, NameNeeds st s v a rs R parts P x r ver h ty) →
+      Grow st t → Extend.MapInv st (t, m) ∧ Extend.NamesInv (t, m) → m.requests = some R → m.parts = parts →
       (∀ x ∈ l, m.deref x = none ∧ m.entryDeref x = none ∧ m.length x = none) →
       Grow (l.foldl (Extend.nameStep ev) (t, m)).1 s →
       (∀ i ∈ (l.foldl (Extend.nameStep ev) (t, m)).2.inputs, v.own i.name = i.content σ (overRoots a rs)) →
@@ -880,14 +911,14 @@ theorem names_value (hl : StateLaws σ) (C : AroundPoint st s v a)
         ∀ x ∈ l, ∀ r ver, st.names.lookup x = some r → st.rootVer r = some ver →
           ∃ h ty, NameFacts st v (overRoots a rs) x r ver h ty ∧
             NameMapped st s v a rs R P (l.foldl (Extend.nameStep ev) (t, m)).2 x ver h ty
-  | [], _, _, _, _, _, _, _, _, _, _ =>
+  | [], _, _, _, _, _, _, _, _, _, _, _ =>
     ⟨fun _ h => Or.inl h, fun _ h _ => (nomatch h), fun _ h => nomatch h⟩
-  | x :: l, t, m, hd, hneeds, hst, hinv, hreq, hnone, hg, hown => by
+  | x :: l, t, m, hd, hneeds, hst, hinv, hreq, hparts, hnone, hg, hown => by
     rw [List.nodup_cons] at hd
     have g := name_grow ev hinv.1.wf.wellFormed m x
     have hi := Extend.nameStep_inv hl ev hinv x
-    have hval := fun (r ver : String) (h : Held) (ty : σ.Ty) (H : NameNeeds st s v a rs R P x r ver h ty) =>
-      name_value hl C hroots hev hst hinv.1 hreq H (hnone x List.mem_cons_self)
+    have hval := fun (r ver : String) (h : Held) (ty : σ.Ty) (H : NameNeeds st s v a rs R parts P x r ver h ty) =>
+      name_value hl C hroots hev hst hinv.1 hreq hparts H (hnone x List.mem_cons_self)
     have hidle : (∀ r ver, st.names.lookup x = some r → st.rootVer r ≠ some ver) →
         Extend.nameStep ev (t, m) x = (t, m) := fun h => nameStep_unresolved fun r ver hx hr => by
       rw [hst.kept.names] at hx
@@ -904,7 +935,7 @@ theorem names_value (hl : StateLaws σ) (C : AroundPoint st s v a)
       rw [e2]
       exact List.mem_append_right _ hi)
     obtain ⟨j1, j2, j3⟩ := names_value hl C hroots hev l t' m' hd.2
-      (fun y hy => hneeds y (List.mem_cons_of_mem _ hy)) (hst.trans g.grow) hi (g.requests.trans hreq)
+      (fun y hy => hneeds y (List.mem_cons_of_mem _ hy)) (hst.trans g.grow) hi (g.requests.trans hreq) (g.parts.trans hparts)
       (fun y hy => by
         have hne : y ≠ x := fun he => hd.1 (he ▸ hy)
         obtain ⟨q1, q2, q3⟩ := hnone y (List.mem_cons_of_mem _ hy)

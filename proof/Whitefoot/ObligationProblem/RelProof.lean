@@ -21,13 +21,74 @@ open StateProof
 
 variable {σ : StateSetting}
 
+/-! ## Results of rows -/
+
+/-- The integer a row's value is, the bits of a float, or 0. -/
+def valLeaf : Val → Int
+  | .int z => z
+  | .other w => intLeaf w
+
+def valTag : Val → Nat
+  | .int _ => 0
+  | .other w => w.tag?.getD 0
+
+/-- Whether a row's value is one of its result's type, as far as a relation
+reads it: an integer, a float of the type's width, or a value that holds a
+variant. -/
+def valFits (σ : StateSetting) (ty : σ.Ty) (x : Val) : Bool :=
+  match σ.range ty, σ.floatOf ty, x with
+  | some _, _, .int _ => true
+  | some _, _, .other _ => false
+  | none, some n, .other (.float m _) => m == n
+  | none, some _, _ => false
+  | none, none, .other w => w.tag?.isSome
+  | none, none, .int _ => false
+
+/-- What a row gives of operands with the given integers. -/
+def DomKey.result (d : DomKey σ) (zs : List Int) : Option Val :=
+  σ.rowValue d.row d.tys d.ats (List.zipWith operandVal (d.ats.map σ.floatOf) zs)
+
+def subVal : PathVal → Int
+  | .sub z => z
+  | .sel _ => 0
+
+/-- What a row's value holds below it: its integer, its tag, and whether it is
+one of the row's type. -/
+def rowEnd (L : Labels) (ty : Option σ.Ty) (x : Option Val) : List PathVal → Int
+  | [] =>
+    match x with
+    | some u => valLeaf u
+    | none => 0
+  | [.sel n] =>
+    match L[n]?, x with
+    | some .tag, some u => ((valTag u : Nat) : Int)
+    | some .present, some u => if ty.any (valFits σ · u) then 1 else 0
+    | _, _ => 0
+  | _ => 0
+
+/-- What the version of a row's results holds: along its operands' integers what
+the row gives of them. -/
+def rowMem (L : Labels) (d : DomKey σ) (q : List PathVal) : Int :=
+  rowEnd L (σ.rowType d.row d.tys d.ats) (d.result ((q.take d.ats.length).map subVal)) (q.drop d.ats.length)
+
+theorem rowMem_at (L : Labels) (d : DomKey σ) (zs : List Int) (rest : List PathVal) (h : zs.length = d.ats.length) :
+    rowMem L d (zs.map .sub ++ rest) = rowEnd L (σ.rowType d.row d.tys d.ats) (d.result zs) rest := by
+  have hl : (zs.map PathVal.sub).length = d.ats.length := by rw [List.length_map, h]
+  have hs : (zs.map PathVal.sub).map subVal = zs := by
+    rw [List.map_map]
+    exact (List.map_congr_left fun _ _ => rfl).trans (List.map_id zs)
+  unfold rowMem
+  rw [List.take_left' hl, List.drop_left' hl, hs]
+
 /-! ## Relations -/
 
-/-- A reading that also gives each domain predicate its row's value. -/
+/-- A reading that also gives each domain predicate its row's value, and the
+version of a row's results what the row gives. -/
 structure RelReading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) : Prop
     extends Reading E C f I where
   doms : ∀ {d k}, E.dom d = .ok k → ∀ zs,
     I.dom k zs = d.holds zs
+  app : ∀ {d i v}, E.dom d = .ok i → E.ver (.app i) = .ok v → I.mem v = rowMem E.labels d
 
 /-- That what a relation's translation needs holds, where it was asked for it. -/
 def Met (C : Ctx) (I : Interp) (x : RelRes) : Prop :=
@@ -109,13 +170,13 @@ theorem domLit_den (R : RelReading E C f I) {d : DomKey σ} {es : List Affine} {
     rw [R.doms hk]
 
 /-- A domain atom's translation, for whichever relation its row's value is. -/
-theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {tys ats : List σ.Ty}
-    {args : Terms} {x : RelRes} {r : Rel} (h : domainTr E C q tys args.toList ats = .ok x)
+theorem integerDomain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {tys ats : List σ.Ty}
+    {args : Terms} {x : RelRes} {r : Rel} (noFloat : ¬ ats.any (fun t => (σ.floatOf t).isSome) = true) (h : integerDomainTr E C q tys args.toList ats = .ok x)
     (ht : typesOf σ.toRelSetting (E.typeName C) args = some ats)
     (he : typesOf σ.toRelSetting f.tyOf args = some ats → evalRel σ.toRelSetting f r = evalQuery σ.toRelSetting f q tys args)
     (hs : ∀ b, evalRel σ.toRelSetting f r = some b → ∃ vs, evalVals σ.toRelSetting f args = some vs) :
     RelDen C f I x r := by
-  unfold domainTr at h
+  unfold integerDomainTr at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   obtain ⟨k, hk, h⟩ := bind_ok h
   obtain ⟨m, hm, h⟩ := bind_ok h
@@ -130,7 +191,7 @@ theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {
     intro vs hv
     have h4 := vals_ty R.agree args ats vs ht hv
     rw [he h4]
-    simp only [evalQuery, h4, hv, DomKey.at]
+    simp only [evalQuery, h4, hv, DomKey.at, noFloat, Bool.false_eq_true, ↓reduceIte]
     rw [← h1 vs hv]
     cases σ.rowValue q tys ats vs with
     | none => rfl
@@ -301,8 +362,8 @@ theorem Den.valued {t : Term} {r : Res σ} (D : Den E C f I r t) (hn : C.needs =
     exact ⟨Val.ofOwned w, by rw [A.val, h1, valueOf_of h2]⟩
 
 theorem cmp_den (laws : StateLaws σ) (R : Reading E C f I) {op : Cmp} {a b : Term} {x : RelRes}
-    (h : relTr E C (.cmp op a b) = .ok x) : RelDen C f I x (.cmp op a b) := by
-  unfold relTr at h
+    (h : plainCmp E C op a b = .ok x) : RelDen C f I x (.cmp op a b) := by
+  unfold plainCmp at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   obtain ⟨z, hz, h⟩ := bind_ok h
   split at h
@@ -477,23 +538,453 @@ theorem paired_den (laws : StateLaws σ) (R : Reading E C f I) {a b : Term} {x :
         obtain ⟨n, hn'⟩ := Nz.need hn (Res.ints_of_sure hs'.2) d2 h2 fun d hd => hh d (List.mem_append_right _ hd)
         exact ⟨m == n, by simp only [evalRel, hm, hn']⟩
 
-theorem isV_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {neg : Bool} {vn : String} {x : RelRes}
+/-- What a row's result, read along its operands' values, says of the row's term. -/
+structure RowDen (E : Env σ) (f : RelFrame σ.toRelSetting) (I : Interp) (r : RowRes σ) (t : Term) : Prop where
+  type : typeOf σ.toRelSetting f.tyOf t = some r.ty
+  mem : ∀ rest, I.mem r.ver (r.path.map (Der.Step.val I.val) ++ rest) =
+    rowEnd E.labels (some r.ty) (evalVal σ.toRelSetting f t) rest
+
+theorem RowDen.read (R : Reading E C f I) {r : RowRes σ} {t : Term} (D : RowDen E f I r t) {a : Der.Atom}
+    (h : E.readAt C r.ver r.path = .ok a) {u : Val} (hu : evalVal σ.toRelSetting f t = some u) :
+    I.val a = valLeaf u := by
+  have h1 := D.mem []
+  rw [List.append_nil, hu] at h1
+  rw [R.read h, h1]
+  rfl
+
+theorem RowDen.tag (R : Reading E C f I) {r : RowRes σ} {t : Term} (D : RowDen E f I r t) {a : Der.Atom}
+    (h : E.endAt C r.ver r.path .tag = .ok a) {u : Val} (hu : evalVal σ.toRelSetting f t = some u) :
+    I.val a = ((valTag u : Nat) : Int) := by
+  obtain ⟨n, hn, hr⟩ := endAt_ok h
+  have hl := labelAt_spec hn
+  rw [R.read hr, List.map_append]
+  exact (D.mem [.sel n]).trans (by simp only [rowEnd, hl, hu])
+
+theorem RowDen.present (R : Reading E C f I) {r : RowRes σ} {t : Term} (D : RowDen E f I r t) {a : Der.Atom}
+    (h : E.endAt C r.ver r.path .present = .ok a) :
+    (isOne a).holds I ↔ ∃ u, evalVal σ.toRelSetting f t = some u ∧ valFits σ r.ty u = true := by
+  obtain ⟨n, hn, hr⟩ := endAt_ok h
+  have hl := labelAt_spec hn
+  have h1 : I.val a = rowEnd E.labels (some r.ty) (evalVal σ.toRelSetting f t) [.sel n] := by
+    rw [R.read hr, List.map_append]
+    exact D.mem [.sel n]
+  rw [holds_isOne, h1]
+  cases hu : evalVal σ.toRelSetting f t with
+  | none => simp [rowEnd, hl]
+  | some u => cases hf : valFits σ r.ty u <;> simp [rowEnd, hl, hf]
+
+/-- An operand that is no row's result has the value its translation says, where
+what it needs holds. -/
+theorem operandRead_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {x : RowOperand}
+    (h : operandRead E C t = .ok x) (hh : ∀ l ∈ x.2.2, l.holds I) :
+    evalVal σ.toRelSetting f t = some (operandVal x.2.1 (x.1.eval I.val)) := by
+  unfold operandRead at h
+  obtain ⟨r, hr, h⟩ := bind_ok h
+  have D := termTr_den laws R.needed t r hr
+  split at h
+  · cases h
+  · next ds hd =>
+    obtain ⟨e, he, h⟩ := bind_ok h
+    have N := D.num R.needed he
+    split at h
+    · next hsu =>
+      cases pure_ok h
+      obtain ⟨z, hz⟩ := N.need rfl (Res.ints_of_sure hsu) ds hd hh
+      rw [hz]
+      exact congrArg (fun z => some (Val.int z)) ((N.val _ hz).2 z rfl).symm
+    · split at h
+      · next v p ty hs =>
+        split at h
+        · next n hn =>
+          have finish : (∀ l ∈ ds, l.holds I) →
+              (∀ w, Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty →
+                (r.typed = true → σ.typed w ty = true) → ∃ b, w = .float n b) →
+              evalVal σ.toRelSetting f t = some (operandVal (some n) (e.eval I.val)) := by
+            intro given represents
+            have A := D.part hs
+            obtain ⟨c, e', w, h1, h2, _⟩ := A.need rfl ds hd given
+            obtain ⟨_, _, h3⟩ := A.read _ _ _ h1
+            obtain ⟨h4, _, h5⟩ := h3 w h2
+            obtain ⟨b, rfl⟩ := represents w h4 h5
+            unfold Res.num at he
+            rw [hs] at he
+            obtain ⟨a, ha, rfl⟩ := map_ok he
+            have h6 := h4 []
+            rw [List.append_nil] at h6
+            have h7 : I.val a = (b : Int) := by
+              rw [R.needed.read ha, h6]
+              rfl
+            rw [A.val, h1, valueOf_of h2]
+            show some (Val.other (.float n b)) = some (Val.other (.float n ((Affine.var a).eval I.val).toNat))
+            rw [Der.Affine.eval_var, h7, Int.toNat_natCast]
+          split at h
+          · next hty =>
+            cases pure_ok h
+            exact finish hh fun w _ fits => laws.float_values w ty n (fits hty) hn
+          · obtain ⟨a, ha, h⟩ := bind_ok h
+            cases pure_ok h
+            apply finish (fun l hl => hh l (List.mem_cons_of_mem _ hl))
+            intro w sub _
+            have yes := holds_isOne.1 (hh _ List.mem_cons_self)
+            rw [R.needed.floatAt_val ha sub] at yes
+            cases w <;> simp [floatAt] at yes
+            subst_vars
+            exact ⟨_, rfl⟩
+        · cases h
+      · cases h
+
+/-- A row's version holds what the row gives, where its operands have values. -/
+theorem rowResult_den (R : RelReading E C f I) {q : String} {tys : List String} {args : Terms}
+    {x : List Affine × List (Option Nat) × List Lit} {r : RowRes σ} (h : rowResult E C q tys args x = .ok r)
+    (hv : evalVals σ.toRelSetting f args = some (List.zipWith operandVal x.2.1 (x.1.map (Affine.eval I.val)))) :
+    RowDen E f I r (.row q tys args) := by
+  unfold rowResult at h
+  split at h
+  · next ts ats h1 h2 =>
+    split at h
+    · next ty hty =>
+      split at h
+      · next hl =>
+        obtain ⟨hlen, hk⟩ := hl
+        obtain ⟨i, hi, h⟩ := bind_ok h
+        obtain ⟨v, hver, h⟩ := bind_ok h
+        cases pure_ok h
+        have h4 := vals_ty R.agree args ats _ h2 hv
+        refine ⟨by simp only [typeOf, h1, h4]; exact hty, fun rest => ?_⟩
+        have hp : (x.1.map Der.Step.sub).map (Der.Step.val I.val) = (x.1.map (Affine.eval I.val)).map PathVal.sub := by
+          rw [List.map_map, List.map_map]
+          exact List.map_congr_left fun _ _ => rfl
+        show I.mem v ((x.1.map Der.Step.sub).map (Der.Step.val I.val) ++ rest) = _
+        rw [R.app hi hver, hp, rowMem_at E.labels ⟨q, ts, ats, false⟩ (x.1.map (Affine.eval I.val)) rest
+          (by rw [List.length_map]; exact hlen)]
+        have he : evalVal σ.toRelSetting f (.row q tys args) =
+            DomKey.result ⟨q, ts, ats, false⟩ (x.1.map (Affine.eval I.val)) := by
+          simp only [evalVal, h1, h4, hv, DomKey.result]
+          rw [hk]
+        rw [he]
+        exact congrArg (fun ty => rowEnd E.labels ty _ rest) hty
+      · cases h
+    · cases h
+  · cases h
+
+theorem rowOperand_den (R : Reading E C f I) {r : RowRes σ} {t : Term} {ds : List Lit} {x : RowOperand}
+    (h : rowOperand E C r ds = .ok x) (D : (∀ l ∈ ds, l.holds I) → RowDen E f I r t) (hh : ∀ l ∈ x.2.2, l.holds I) :
+    evalVal σ.toRelSetting f t = some (operandVal x.2.1 (x.1.eval I.val)) := by
+  unfold rowOperand at h
+  obtain ⟨p, hp, h⟩ := bind_ok h
+  obtain ⟨a, ha, h⟩ := bind_ok h
+  split at h
+  · next hr =>
+    cases pure_ok h
+    have D := D fun l hl => hh l (List.mem_append_left _ hl)
+    obtain ⟨u, hu, hf⟩ := (D.present R hp).1 (hh _ (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+    have h3 := D.read R ha hu
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 hr
+    cases u with
+    | int z =>
+      rw [hu]
+      show _ = some (Val.int ((Affine.var a).eval I.val))
+      rw [Der.Affine.eval_var, h3]
+      rfl
+    | other w => simp [valFits, he] at hf
+  · next hr =>
+    have hr : σ.range r.ty = none := by simpa using hr
+    split at h
+    · next n hn =>
+      cases pure_ok h
+      have D := D fun l hl => hh l (List.mem_append_left _ hl)
+      obtain ⟨u, hu, hf⟩ := (D.present R hp).1 (hh _ (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+      have h3 := D.read R ha hu
+      cases u with
+      | int z => simp [valFits, hr, hn] at hf
+      | other w =>
+        cases w with
+        | float m b =>
+          have hm : m = n := by simpa [valFits, hr, hn] using hf
+          subst hm
+          rw [hu]
+          show _ = some (Val.other (.float m ((Affine.var a).eval I.val).toNat))
+          rw [Der.Affine.eval_var, h3]
+          show _ = some (Val.other (.float m ((b : Int)).toNat))
+          rw [Int.toNat_natCast]
+        | _ => simp [valFits, hr, hn] at hf
+    · cases h
+
+theorem arithOperand_den {t a b : Term} {x : RowOperand} {op : Affine → Affine → Tr σ Affine}
+    (left : ∀ y, operandTr E C a = .ok y → (∀ l ∈ y.2.2, l.holds I) →
+      evalVal σ.toRelSetting f a = some (operandVal y.2.1 (y.1.eval I.val)))
+    (right : ∀ y, operandTr E C b = .ok y → (∀ l ∈ y.2.2, l.holds I) →
+      evalVal σ.toRelSetting f b = some (operandVal y.2.1 (y.1.eval I.val)))
+    (h : arithOperand op (operandTr E C a) (operandTr E C b) = .ok x)
+    (hh : ∀ l ∈ x.2.2, l.holds I)
+    (value : ∀ m n e, op m n = .ok e →
+      evalVal σ.toRelSetting f a = some (.int (m.eval I.val)) →
+      evalVal σ.toRelSetting f b = some (.int (n.eval I.val)) →
+      evalVal σ.toRelSetting f t = some (.int (e.eval I.val))) :
+    evalVal σ.toRelSetting f t = some (operandVal x.2.1 (x.1.eval I.val)) := by
+  unfold arithOperand at h
+  obtain ⟨y, hy, h⟩ := bind_ok h
+  obtain ⟨z, hz, h⟩ := bind_ok h
+  split at h
+  · next ints =>
+    obtain ⟨e, he, h⟩ := bind_ok h
+    cases pure_ok h
+    have ha := left y hy fun l hl => hh l (List.mem_append_left _ hl)
+    have hb := right z hz fun l hl => hh l (List.mem_append_right _ hl)
+    rw [ints.1] at ha
+    rw [ints.2] at hb
+    exact value _ _ e he ha hb
+  · cases h
+
+mutual
+/-- An operand has the value its translation says, where what it needs holds. -/
+theorem operandTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
+    ∀ (t : Term) (x : RowOperand), operandTr E C t = .ok x → (∀ l ∈ x.2.2, l.holds I) →
+      evalVal σ.toRelSetting f t = some (operandVal x.2.1 (x.1.eval I.val))
+  | .flt w b, x, h, _ => by
+    unfold operandTr at h
+    cases h
+    simp only [evalVal, operandVal, Der.Affine.eval_ofConst, Int.toNat_natCast]
+  | .row q tys args, x, h, hh => by
+    unfold operandTr at h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨r, hr, h⟩ := bind_ok h
+    exact rowOperand_den R.toReading h (fun hd => rowResult_den R hr (rowOperands_den laws R args y hy hd)) hh
+  | .lit .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .name _, _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .entry _, _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .field .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .payload .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .deref _, _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .index .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .measure .., _, h, hh => by unfold operandTr at h; exact operandRead_den laws R.toReading h hh
+  | .add a b, _, h, hh => by
+    unfold operandTr at h
+    refine arithOperand_den (operandTr_den laws R a) (operandTr_den laws R b) h hh ?_
+    intro m n e he ha hb
+    cases he
+    simp only [evalVal, ha, hb, Option.bind_some, Val.asInt, Der.Affine.add_def, Der.Affine.eval_add]
+  | .sub a b, _, h, hh => by
+    unfold operandTr at h
+    refine arithOperand_den (operandTr_den laws R a) (operandTr_den laws R b) h hh ?_
+    intro m n e he ha hb
+    cases he
+    simp only [evalVal, ha, hb, Option.bind_some, Val.asInt, Der.Affine.sub_def, Der.Affine.eval_sub]
+  | .mul a b, _, h, hh => by
+    unfold operandTr at h
+    refine arithOperand_den (operandTr_den laws R a) (operandTr_den laws R b) h hh ?_
+    intro m n e he ha hb
+    have product : e.eval I.val = m.eval I.val * n.eval I.val := by
+      unfold mulTr at he
+      split at he
+      · next hc =>
+        cases he
+        rw [Der.Affine.eval_scale, Der.TheoryProof.eval_of_isConst hc]
+      · split at he
+        · next hc =>
+          cases he
+          rw [Der.Affine.eval_scale, Der.TheoryProof.eval_of_isConst hc, Int.mul_comm]
+        · refine opaque_den R.toReading he ?_
+          simp only [Spelled.fill, evalInt, evalVal, Option.bind_some, Val.asInt]
+    simp only [evalVal, ha, hb, Option.bind_some, Val.asInt, product]
+
+theorem rowOperands_den (laws : StateLaws σ) (R : RelReading E C f I) :
+    ∀ (ts : Terms) (x : List Affine × List (Option Nat) × List Lit), rowOperands E C ts = .ok x →
+      (∀ l ∈ x.2.2, l.holds I) →
+      evalVals σ.toRelSetting f ts = some (List.zipWith operandVal x.2.1 (x.1.map (Affine.eval I.val)))
+  | .nil, x, h, _ => by
+    unfold rowOperands at h
+    cases h
+    simp only [evalVals, List.zipWith_nil_left]
+  | .cons t ts, x, h, hh => by
+    unfold rowOperands at h
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    obtain ⟨z, hz, h⟩ := bind_ok h
+    cases pure_ok h
+    have h1 := operandTr_den laws R t y hy fun l hl => hh l (List.mem_append_left _ hl)
+    have h2 := rowOperands_den laws R ts z hz fun l hl => hh l (List.mem_append_right _ hl)
+    simp only [evalVals, h1, h2, List.map_cons, List.zipWith_cons_cons]
+end
+
+/-- A domain atom's translation, for whichever relation its row's value is. -/
+theorem domain_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {tys ats : List σ.Ty}
+    {args : Terms} {x : RelRes} {r : Rel} (h : domainTr E C q tys args ats = .ok x)
+    (ht : typesOf σ.toRelSetting (E.typeName C) args = some ats)
+    (he : typesOf σ.toRelSetting f.tyOf args = some ats → evalRel σ.toRelSetting f r = evalQuery σ.toRelSetting f q tys args)
+    (hs : ∀ b, evalRel σ.toRelSetting f r = some b → ∃ vs, evalVals σ.toRelSetting f args = some vs) :
+    RelDen C f I x r := by
+  unfold domainTr at h
+  split at h
+  · next floats =>
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    split at h
+    · next ok =>
+      obtain ⟨k, hk, h⟩ := bind_ok h
+      obtain ⟨m, hm, h⟩ := bind_ok h
+      cases pure_ok h
+      have query (seen : ∀ l ∈ y.2.2, l.holds I) :
+          evalRel σ.toRelSetting f r = DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val)) := by
+        have hv := rowOperands_den laws R args y hy seen
+        have h4 := vals_ty R.agree args ats _ ht hv
+        rw [he h4]
+        rw [ok.1] at hv
+        simp only [evalQuery, h4, hv, DomKey.at, floats, ↓reduceIte]
+        cases σ.rowValue q tys ats (List.zipWith operandVal (ats.map σ.floatOf) (y.1.map (Affine.eval I.val))) with
+        | none => rfl
+        | some v => cases v <;> rfl
+      have hkd : k.holds I ↔ (DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val)) == some true) = true :=
+        domLit_den R hk
+      have hmd : m.holds I ↔ (DomKey.at ⟨q, tys, ats, false⟩ (y.1.map (Affine.eval I.val))).isSome = true :=
+        domLit_den R hm
+      refine ⟨fun met b hb => ?_, fun _ ds hd hh => ?_, fun _ hl => by cases hl⟩
+      · have seen : ∀ l ∈ y.2.2, l.holds I := by
+          rcases met with hn | ⟨ds, hd, hh⟩
+          · have empty := ok.2.resolve_left (by simp [hn])
+            simp [empty]
+          · cases Option.some.inj hd
+            exact fun l hl => hh l (List.mem_append_left _ hl)
+        have h5 := query seen
+        rw [hb] at h5
+        refine ⟨?_, fun l hl => ?_⟩
+        · rw [hkd, ← h5]
+          cases b <;> simp
+        · rw [List.mem_singleton.1 hl, hmd, ← h5]
+          rfl
+      · cases Option.some.inj hd
+        have hv := query fun l hl => hh l (List.mem_append_left _ hl)
+        rw [hv]
+        exact Option.isSome_iff_exists.1 (hmd.1 (hh _ (List.mem_append_right y.2.2 (List.mem_singleton.2 rfl))))
+    · cases h
+  · next noFloat => exact integerDomain_den laws R noFloat h ht he hs
+
+theorem floatQueryFact_den (laws : StateLaws σ) (R : RelReading E C f I)
+    {q : String} {tys : List String} {args : Terms} {x : RowTruth}
+    (h : floatQueryFact E C q tys args = .ok x) (seen : ∀ l ∈ x.seen, l.holds I) :
+    (∃ vs, evalVals σ.toRelSetting f args = some vs) ∧
+      (evalRel σ.toRelSetting f (.bare (.row q tys args)) = some true → x.lit.holds I ∧ x.present.holds I) := by
+  unfold floatQueryFact at h
+  split at h
+  · next ts ats hts ht =>
+    obtain ⟨y, hy, h⟩ := bind_ok h
+    split at h
+    · next ok =>
+      obtain ⟨k, hk, h⟩ := bind_ok h
+      obtain ⟨m, hm, h⟩ := bind_ok h
+      cases pure_ok h
+      have hv := rowOperands_den laws R args y hy seen
+      refine ⟨⟨_, hv⟩, fun yes => ?_⟩
+      have h4 := vals_ty R.agree args ats _ ht hv
+      rw [ok.2.2] at hv
+      have truth : DomKey.at ⟨q, ts, ats, false⟩ (y.1.map (Affine.eval I.val)) = some true := by
+        simp only [evalRel, hts, ok.1, ↓reduceIte, evalQuery, h4, hv] at yes
+        simp only [DomKey.at, ok.2.1, ↓reduceIte]
+        exact yes
+      refine ⟨(domLit_den R hk).2 ?_, (domLit_den R hm).2 ?_⟩
+      · change (DomKey.at ⟨q, ts, ats, false⟩ _ == some true) = true
+        rw [truth]
+        rfl
+      · change (DomKey.at ⟨q, ts, ats, false⟩ _).isSome = true
+        rw [truth]
+        rfl
+    · cases h
+  · cases h
+
+/-- Where its operands have values, a variant atom over a row's result has the
+truth value of its literal, and it has one exactly where the row gives a value of
+its type. -/
+theorem rowIsV_den (laws : StateLaws σ) (R : RelReading E C f I) {q : String} {tys : List String} {args : Terms}
+    {neg : Bool} {vn : String} {x : RowTruth} (h : rowIsV E C q tys args neg vn = .ok x)
+    (hh : ∀ l ∈ x.seen, l.holds I) :
+    (∀ b, evalRel σ.toRelSetting f (.isV (.row q tys args) neg vn) = some b →
+      (x.lit.holds I ↔ b = true) ∧ x.present.holds I) ∧
+    (x.present.holds I → ∃ b, evalRel σ.toRelSetting f (.isV (.row q tys args) neg vn) = some b) := by
+  unfold rowIsV at h
+  obtain ⟨y, hy, h⟩ := bind_ok h
+  obtain ⟨r, hr, h⟩ := bind_ok h
+  split at h
+  · next n hi hrg hfl =>
+    obtain ⟨a, ha, h⟩ := bind_ok h
+    obtain ⟨p, hp, h⟩ := bind_ok h
+    cases pure_ok h
+    have D := rowResult_den R hr (rowOperands_den laws R args y hy hh)
+    obtain ⟨vs, hvs, hn⟩ := rel_bind_some hi
+    have he : evalRel σ.toRelSetting f (.isV (.row q tys args) neg vn) =
+        match evalVal σ.toRelSetting f (.row q tys args) with
+        | some (.other w) => holdsVariant σ.toRelSetting neg vn (r.ty, w)
+        | _ => none := by
+      simp only [evalRel, variantOperand, Term.isRow, ↓reduceIte, D.type]
+      cases evalVal σ.toRelSetting f (.row q tys args) with
+      | none => rfl
+      | some u => cases u <;> rfl
+    rw [he]
+    have hpr := D.present R.toReading hp
+    refine ⟨fun b hb => ?_, fun hpp => ?_⟩
+    · cases hu : evalVal σ.toRelSetting f (.row q tys args) with
+      | none => rw [hu] at hb; cases hb
+      | some u =>
+        cases u with
+        | int z => rw [hu] at hb; cases hb
+        | other w =>
+          rw [hu] at hb
+          simp only [holdsVariant, hvs, hn] at hb
+          cases ht : w.tag? with
+          | none => simp [ht] at hb
+          | some tag =>
+            simp only [ht] at hb
+            have h5 : I.val a = (tag : Int) := by
+              have h6 := D.tag R.toReading ha hu
+              rw [h6]
+              simp only [valTag, ht, Option.getD_some]
+            refine ⟨?_, hpr.2 ⟨_, hu, by simp [valFits, hrg, hfl, ht]⟩⟩
+            cases hb
+            cases neg <;>
+              simp only [Der.variantLit, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Lit.holds,
+                Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var, Der.Affine.eval_ofConst, h5,
+                beq_iff_eq, bne_iff_ne, ne_eq] <;> omega
+    · obtain ⟨u, hu, hf⟩ := hpr.1 hpp
+      rw [hu]
+      cases u with
+      | int z => simp [valFits, hrg, hfl] at hf
+      | other w =>
+        have ht : w.tag?.isSome = true := by simpa [valFits, hrg, hfl] using hf
+        obtain ⟨tag, ht⟩ := Option.isSome_iff_exists.1 ht
+        exact ⟨if neg then tag != n else tag == n, by simp only [holdsVariant, hvs, hn, ht]⟩
+  · cases h
+
+theorem relTr_isV {t : Term} {neg : Bool} {vn : String} (hk : t.isRow = false) :
+    relTr E C (.isV t neg vn) = readIsV E C t neg vn := by
+  cases t <;> first | rfl | cases hk
+
+theorem isV_den (laws : StateLaws σ) (R : RelReading E C f I) {t : Term} {neg : Bool} {vn : String} {x : RelRes}
     (h : relTr E C (.isV t neg vn) = .ok x) : RelDen C f I x (.isV t neg vn) := by
-  unfold relTr at h
+  cases hk : t.isRow with
+  | true =>
+    cases t with
+    | row q tys args =>
+      unfold relTr at h
+      split at h
+      · next hn =>
+        obtain ⟨y, hy, rfl⟩ := map_ok h
+        have D := rowIsV_den laws R hy
+        refine ⟨fun hmet b hb => ?_, fun _ ds hds hh => ?_, fun l hl => by cases hl⟩
+        · rcases hmet with hmet | ⟨ds, hds, hh⟩
+          · rw [hn] at hmet
+            cases hmet
+          · cases hds
+            exact ⟨((D fun l hl => hh l (List.mem_append_left _ hl)).1 b hb).1, fun l hl => by cases hl⟩
+        · cases hds
+          exact (D fun l hl => hh l (List.mem_append_left _ hl)).2
+            (hh _ (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+      · cases h
+    | _ => cases hk
+  | false =>
+  rw [relTr_isV hk] at h
+  have R := R.toReading
+  unfold readIsV at h
   obtain ⟨y, hy, h⟩ := bind_ok h
   have D := termTr_den laws R t y hy
   split at h
   · next v p ty hs =>
-    have hk : t.isRow = false := by
-      cases t with
-      | row q tys args =>
-        unfold termTr at hy
-        obtain ⟨_, _, hy⟩ := bind_ok hy
-        obtain ⟨_, _, hy⟩ := bind_ok hy
-        obtain ⟨_, _, hy⟩ := bind_ok hy
-        cases pure_ok hy
-        cases hs
-      | _ => rfl
     have A := D.part hs
     split at h
     · next n hi hr =>
@@ -604,6 +1095,32 @@ theorem truth2_den {k : TruthRow} {a b : Rel} {x y : RelRes} {l : Lit} (h : rowL
     obtain ⟨q, hq⟩ := Y.need hn d2 h2 fun d hd => hh d (List.mem_append_right _ hd)
     exact ⟨_, hv p q hp hq⟩
 
+theorem applicationCmp_den (laws : StateLaws σ) (R : RelReading E C f I) {op : Cmp} {a b : Term} {x : RelRes}
+    (hn : C.needs = true) (h : applicationCmp E C op a b = .ok x) : RelDen C f I x (.cmp op a b) := by
+  unfold applicationCmp at h
+  obtain ⟨y, hy, h⟩ := bind_ok h
+  obtain ⟨z, hz, h⟩ := bind_ok h
+  split at h
+  · next ints =>
+    cases pure_ok h
+    have ev (hh : ∀ l ∈ y.2.2 ++ z.2.2, l.holds I) :
+        evalRel σ.toRelSetting f (.cmp op a b) = some (op.eval (y.1.eval I.val) (z.1.eval I.val)) := by
+      have ha := operandTr_den laws R a y hy fun l hl => hh l (List.mem_append_left _ hl)
+      have hb := operandTr_den laws R b z hz fun l hl => hh l (List.mem_append_right _ hl)
+      rw [ints.1] at ha
+      rw [ints.2] at hb
+      simp only [operandVal] at ha hb
+      simp only [evalRel, ha, hb]
+    refine ⟨fun met b' hb => ?_, fun _ ds hd hh => ?_, fun _ hl => by cases hl⟩
+    · obtain ⟨ds, hd, hh⟩ := met.resolve_left (by simp [hn])
+      cases Option.some.inj hd
+      rw [ev hh] at hb
+      cases hb
+      exact ⟨cmpLit_iff, fun _ hl => by cases hl⟩
+    · cases Option.some.inj hd
+      exact ⟨_, ev hh⟩
+  · cases h
+
 /-- A translated relation's literal has the relation's truth value. -/
 theorem relTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
     ∀ (r : Rel) (x : RelRes), relTr E C r = .ok x → RelDen C f I x r
@@ -631,14 +1148,18 @@ theorem relTr_den (laws : StateLaws σ) (R : RelReading E C f I) :
     obtain ⟨l, hl, h⟩ := bind_ok h
     cases pure_ok h
     exact truth2_den hl (relTr_den laws R a y hy) (relTr_den laws R b z hz)
-  | .cmp op a b, x, h => cmp_den laws R.toReading h
+  | .cmp op a b, x, h => by
+    unfold relTr at h
+    split at h
+    · next yes => exact applicationCmp_den laws R (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 yes).1).1 h
+    · exact cmp_den laws R.toReading h
   | .paired a b, x, h => paired_den laws R.toReading h
-  | .isV t neg vn, x, h => isV_den laws R.toReading h
+  | .isV t neg vn, x, h => isV_den laws R h
   | .defined q a b, x, h => by
     unfold relTr at h
     split at h
     · next ta tb ht =>
-      have h' : domainTr E C q [ta] (Terms.cons a (.cons b .nil)).toList [ta, tb] = .ok x := h
+      have h' : domainTr E C q [ta] (Terms.cons a (.cons b .nil)) [ta, tb] = .ok x := h
       refine domain_den laws R h' ht (fun hf => ?_) fun t hb => ?_
       · have h1 : typeOf σ.toRelSetting f.tyOf a = some ta := by
           simp only [typesOf] at hf

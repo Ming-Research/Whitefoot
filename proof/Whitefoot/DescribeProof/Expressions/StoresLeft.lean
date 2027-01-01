@@ -120,7 +120,8 @@ theorem direct_root {rd : ActReads σ} {fuel : Nat} {name root : String} {p : Tr
       obtain ⟨r, scope, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives
       split at gives
-      · obtain ⟨run, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+      · obtain ⟨⟨_, _⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+        obtain ⟨run, _, gives⟩ := Option.bind_eq_some_iff.1 gives
         obtain ⟨⟨as, src⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
         obtain ⟨⟨bs, path⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
         cases Option.some.inj gives
@@ -269,7 +270,8 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
       · refine gives_bind (gives_any _) fun _ _ => ?_
         dsimp only
         split
-        · refine gives_bind (gives_any _) fun _ _ => ?_
+        · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ h => ?_
           exact gives_bind (ih.steps _ _ _) fun ⟨_, _⟩ h' => gives_some (h.append h')
         · split

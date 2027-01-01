@@ -131,18 +131,13 @@ theorem PathInput.of_run (h : PathInput F rd A bare p) (found : runBorrow? p = s
     · cases found
   · cases found
 
-theorem PathInput.cut {x : Tok} {rest : List Tree} (h : PathInput F rd A bare p)
-    (hk : p.kids = .node "pbase" [.leaf x] :: steps)
-    (hd : steps.drop (steps.takeWhile fun s => !hasNode s.kids "range_tail").length = s :: rest) :
-    PathInput F rd A bare (.node p.prod (p.kids.take ((steps.takeWhile fun s => !hasNode s.kids "range_tail").length + 1)
-      ++ [s])) ∧ Offsets A rest := by
-  let above := steps.takeWhile fun s => !hasNode s.kids "range_tail"
-  have cut : steps = above ++ s :: rest := (RootTypes.cut_first _ _ hd).1
-  have take : steps.take above.length = above := (congrArg (List.take above.length) cut).trans (RootTypes.take_own _ _)
+theorem PathInput.cut {x : Tok} {above rest : List Tree} (h : PathInput F rd A bare p)
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (cut : steps = above ++ s :: rest) :
+    PathInput F rd A bare (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) ∧ Offsets A rest := by
   obtain ⟨start, offsets⟩ := h x steps hk
   rw [cut] at start offsets
   refine ⟨fun y ss kids => ?_, fun t ht => offsets t (List.mem_append_right _ (List.mem_cons_of_mem _ ht))⟩
-  rw [Tree.kids, hk, List.take_succ_cons, take, List.cons_append] at kids
+  rw [Tree.kids, List.cons_append] at kids
   cases kids
   refine ⟨fun r hr known => .inr ?_, fun t ht => offsets t ?_⟩
   · rcases start r hr known with ⟨_, none_⟩ | first

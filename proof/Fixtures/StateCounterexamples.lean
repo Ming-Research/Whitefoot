@@ -10079,12 +10079,12 @@ def layout (next : Nat) : StateSetting :=
       if sel == .window "next" then some [next] else everySlot IndexSupport.layout.toRelSetting ty w sel idx }
 def target : RefTarget :=
   { cond := [], root := "p^", ver := entryVerName "p^", path := [], capture := .all }
-def st (next : Nat) (declared : SRowSelection) : State (layout next) :=
+def st (next : Nat) (declared : SRowSelection) (run : RefTarget := target) : State (layout next) :=
   let st := (entryRoots (layout next)
     { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
       contract := { params := ["p"], result := "out", ensures := [], requires := [] } }).applyAll
     [.lit "zero" (u 0) u64, .lit "two" (u 2) u64]
-  let st := st.addValue "r" (.ref [target]) (T.ref (T.arr u64))
+  let st := (st.applyAll [.lit "one" (u 1) u64]).addValue "r" (.ref [run]) (T.ref (T.arr u64))
   { st with known := st.known.map fun (r, d) =>
       (r, { d with reads := [{ path := [], selection := .all }], writes := [{ path := [], selection := declared }] }) }
 def captured : Held := .range (pl "xs").run [(pl "xs").below [0]]
@@ -10227,11 +10227,13 @@ The path of a range write must name a part the version has
 namespace Vacant
 
 def layout : StateSetting := Length.layout 2
+-- Only slot 1 belongs to this capture. Slot 0 holds the length.
+def target : RefTarget := { Length.target with capture := .interval .contiguous "one" "two" none }
 def st : State layout :=
-  let st := ((Length.st 2 (.measure "len")).addNode "p1" (.ver .base) (T.arr u64)).setRoot "p^" "p1"
+  let st := ((Length.st 2 (.measure "len") target).addNode "p1" (.ver .base) (T.arr u64)).setRoot "p^" "p1"
   let rows : List RowRegion := [{ path := [], selection := .all }]
   { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
-def captured : Held := .range (pl "xs").run [(pl "xs").below [1]]
+def captured : Held := .range ((pl "xs").run.advance 1) [(pl "xs").below [1]]
 def vacant : Owned := .agg false 0 (.full (u 1) (.vacant .nil))
 def a : ArrivalAt layout :=
   { Length.a 2 7 with store := storeOf [("xs", .owned vacant), ("p", .ref (pl "xs")), ("r", captured)] }
@@ -10240,7 +10242,7 @@ def v (version : Owned) : SValuation :=
     base := fun x => some (if x == "p1" then version else projV [1, 3, 7])
     own := fun x => if x == "r" then some captured else none }
 def place (version : Owned) : Option Place :=
-  throughPlace layout st (v version) a.store "r" Length.target [.index "zero"]
+  throughPlace layout st (v version) a.store "r" target [.index "zero"]
 def after : ArrivalAt layout :=
   { a with store := a.store.setRoot (rootOf "xs") (some (.owned (projV [1, 2]))) }
 

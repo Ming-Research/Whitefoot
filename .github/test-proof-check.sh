@@ -2049,7 +2049,7 @@ expect_sweep() {
         if $key == "" or any(.[]; .key == $key) or env.UNLISTED then .
         else . + [{key:$key,ref:$ref,id:100}] end' "$work/entries" > "$work/listed"
     : > "$work/deleted"
-    GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/listed FAKE_GH_DELETED=$work/deleted \
+    CONFIG=${MAIN_CONFIG:-Linux-cfg} GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/listed FAKE_GH_DELETED=$work/deleted \
         perl "$sources" sweep ${kept[@]+"${kept[@]}"} > "$work/sweep.txt" 2>&1 \
         || fail "$1: it failed: $(cat "$work/sweep.txt")"
     got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
@@ -2124,7 +2124,12 @@ start_case expect_sweep 'the older of them just kept' a3 a3 'fast:a2'
 entries fast:a1 fast:a2
 jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
 mv "$work/other-config" "$work/entries"
-start_case expect_sweep 'a build of another configuration' '' '' ''
+held w1=tree/a2
+MAIN_CONFIG=Linux-other start_case expect_sweep 'a work that tries a configuration main does not have' '' '' ''
+start_case expect_sweep "a work's build of a configuration main has left" '' '' 'fast-proof-v3-Linux-other-a1'
+jq '.[0].key |= sub("-[0-9a-f]+$"; "-'"$(tree_of a2)"'")' "$work/entries" > "$work/other-config"
+mv "$work/other-config" "$work/entries"
+start_case expect_sweep 'another configuration of the same sources' '' '' ''
 FAKE_GH_STATUS=1 start_case expect_sweep 'a list that cannot be read' '' '' ''
 grep -q 'No kept build is deleted: they could not be listed' "$work/sweep.txt" || start_case fail "a failed listing was not said: $(cat "$work/sweep.txt")"
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the deletion of kept builds failed"

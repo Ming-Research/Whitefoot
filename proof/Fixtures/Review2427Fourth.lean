@@ -207,7 +207,10 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
   (prefixProbe p).isSome && (suffixes p).any fun l => !l.isEmpty && l.all id
 #guard [Review2427Third.direct,throughRef,runParam].all fun p =>
   suffixes p == some [true,true,true]
-#guard matrices.map check == [[],[],["flow"],["flow"]]
+-- A range of an element that a range selects is a range of that element [OP-4]: the
+-- third program reads a[3][2], and the last one's offset is past its range's length.
+#guard matrices.map check == [[],[],[],["state"]]
+#guard (matrices[2]?).any fun p => Review2427Third.runSource p == some 17
 #guard (matrices.take 2).all fun p => clean p && (prefixProbe p).isSome && Review2427Third.runSource p == some 17
 #guard (matrices.drop 1).all fun p => (prefixProbe p).isSome && positional p != prefixProbe p
 #guard structs.all fun p => clean p && (prefixProbe p).isSome && Review2427Third.runSource p == some 23
