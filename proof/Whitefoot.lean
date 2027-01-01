@@ -2211,6 +2211,7 @@ public import Whitefoot.SafetyProof.MemberOccurrence
 public import Whitefoot.SafetyProof.FirstControl
 public import Whitefoot.SafetyProof.FirstHost
 public import Whitefoot.SafetyProof.HostWriteReading
+public import Whitefoot.SafetyProof.HostOperands
 public import Whitefoot.SafetyProof.FirstLaunch
 public import Whitefoot.SafetyProof.LaunchBindings
 public import Whitefoot.SafetyProof.LaunchPositions
