@@ -920,6 +920,31 @@ structure Fits (V : Root → Bool) (m : Machine P) (s : StrandId) : Prop where
 abbrev rowEnd (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) : Machine P :=
   (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)
 
+/-- A step at a row that is defined is that row's control, where no window
+record is held or made. -/
+theorem rowStep_ok [Code C P] [RecordFree C P] {c : C} {env : Env} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fs : List (Frame P)} {s₁ : Store} {evs : List RowEvent} {ctl : Control P} (none_ : m.memberWindows = [])
+    (bare : st.windows = []) (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl) :
+    rowStep c env m st = applyControl env
+      ((({ m with store := s₁ } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))
+      st f fs ctl (RowEvent.accesses evs)
+      (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) :=
+  rowStep_bare c env none_ bare frames row
+
+/-- A step at a row that is stuck is stuck for the row's reason. -/
+theorem rowStep_stuck [Code C P] {c : C} {env : Env} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fs : List (Frame P)} {why : String} (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) :
+    rowStep c env m st = .stop (.stuck why) := by
+  unfold rowStep
+  split
+  · rename_i none_
+    cases none_.symm.trans frames
+  · rename_i g gs some_
+    cases some_.symm.trans frames
+    rw [row]
+
 /-- The row of a step that touches none of `V` accesses none of it. `next` is the
 strand with the step counted. -/
 theorem rowFree [Code C P] {c : C} {env : Env} {m₁ : Machine P} {st next : Strand P} {f : Frame P}
@@ -968,8 +993,9 @@ theorem rowFree [Code C P] {c : C} {env : Env} {m₁ : Machine P} {st next : Str
 differs at `V` alone, with the same effects, and leaves the machines so. `loose`
 is of a strand's first activation, whose return asks that it holds nothing to
 release. -/
-theorem stepAlikeLoose [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary mask V ks ls m n)
-    (raw : stepStrand c env m s = .next m₁ es) (inv : Inv m) (binds : ∀ r, V r = true → ∃ act x, r = .binding act x)
+theorem stepAlikeLoose [Code C P] [RecordFree C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary mask V ks ls m n)
+    (raw : stepStrand c env m s = .next m₁ es) (bare : m.unrecorded = m) (inv : Inv m)
+    (binds : ∀ r, V r = true → ∃ act x, r = .binding act x)
     (began : ∀ act x, V (.binding act x) = true → act ∈ m.store.acts)
     (guards : ∀ st o hd seen next, m.strand? s = some st → st.mode = .atomic o hd seen next → hd.words = [])
     (loose : ∀ st f, m.strand? s = some st → st.frames = [f] → Loose (ks ++ ls) st f.act)
@@ -993,38 +1019,55 @@ theorem stepAlikeLoose [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : L
     rw [stepStrand_pending running' found' active room' owed]
     exact owedAlike h raw opened quiet binds live
   | nil =>
+    by_cases run : st.mode = .run
+    · have noneM := Machine.bare_members bare
+      have noneN : n.memberWindows = [] := by
+        obtain ⟨_, rfl, _⟩ := h.out
+        exact noneM
+      have windows := Machine.bare_strand bare found
+      have here : stepStrand c env m s = rowStep c env m { st with steps := st.steps + 1 } := by
+        simp only [stepStrand, running, found, active, room, owed, run, Bool.false_eq_true, ↓reduceIte]
+      have next : stepStrand c env n s = rowStep c env n { st with steps := st.steps + 1 } := by
+        simp only [stepStrand, running', found', active, room', owed, run, Bool.false_eq_true, ↓reduceIte]
+      rw [here] at raw
+      rw [next]
+      cases frames : st.frames with
+      | nil =>
+        unfold rowStep at raw
+        split at raw
+        · cases raw
+        · rename_i eq
+          cases frames.symm.trans eq
+      | cons f fs =>
+        cases row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+        | stuck why =>
+          rw [rowStep_stuck (st := { st with steps := st.steps + 1 }) frames row] at raw
+          cases raw
+        | ok t evs ctl =>
+          rw [rowStep_ok noneM (st := { st with steps := st.steps + 1 }) windows frames row] at raw
+          obtain ⟨opened', free⟩ := rowFree found active run owed frames row rfl raw opened quiet
+          obtain ⟨u, row', al⟩ := h.store.row _ row free
+          rw [← frames, rowStep_ok noneN (st := { st with steps := st.steps + 1 }) windows frames row']
+          have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
+          refine controlAlike base raw opened' quiet binds ?_ live ?_ inOrder
+          · have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+                (RowEvent.accesses evs)).counts f.origin = m.counts f.origin := by
+              rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl
+            constructor
+            · intro j le
+              rw [counts] at le
+              refine away_of_ended began fun mem => ?_
+              exact absurd (inv.acts _ mem).1 (Nat.not_lt.mpr le)
+            · intro j le
+              rw [counts] at le
+              refine away_of_ended began fun mem => ?_
+              exact absurd ((inv.acts _ mem).2 f.origin j (List.prefix_refl _)) (Nat.not_lt.mpr le)
+          · rintro rfl
+            exact loose st f found frames
     simp only [stepStrand, running, found, active, room, Bool.false_eq_true, ↓reduceIte] at raw
     simp only [stepStrand, running', found', active, room', Bool.false_eq_true, ↓reduceIte]
     cases mode : st.mode <;> simp only [owed, mode] at raw ⊢
-    case run =>
-      unfold rowStep at raw ⊢
-      dsimp only at raw ⊢
-      split at raw <;> try contradiction
-      rename_i f fs frames
-      simp only [frames]
-      split at raw <;> try contradiction
-      rename_i t evs ctl row
-      obtain ⟨opened', free⟩ := rowFree found active mode owed frames row
-        (by simp only [owed, mode, active]) raw opened quiet
-      obtain ⟨u, row', al⟩ := h.store.row _ row free
-      simp only [frames] at raw row'
-      rw [row']
-      have base := ((h.withStore al).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)
-      refine controlAlike base raw opened' quiet binds ?_ live ?_ inOrder
-      · have counts : ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
-            (RowEvent.accesses evs)).counts f.origin = m.counts f.origin := by
-          rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl
-        constructor
-        · intro j le
-          rw [counts] at le
-          refine away_of_ended began fun mem => ?_
-          exact absurd (inv.acts _ mem).1 (Nat.not_lt.mpr le)
-        · intro j le
-          rw [counts] at le
-          refine away_of_ended began fun mem => ?_
-          exact absurd ((inv.acts _ mem).2 f.origin j (List.prefix_refl _)) (Nat.not_lt.mpr le)
-      · rintro rfl
-        exact loose st f found frames
+    case run => exact absurd mode run
     case joining ids cells next =>
       have waits : waitingAtJoin n ids = waitingAtJoin m ids := by
         unfold waitingAtJoin
@@ -1100,12 +1143,13 @@ theorem stepAlikeLoose [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : L
 
 /-- `stepAlikeLoose` where the bindings of `V` in a strand's first activation are
 copies it accumulates into. -/
-theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary mask V ks ls m n)
-    (raw : stepStrand c env m s = .next m₁ es) (inv : Inv m) (fits : Fits V m s) (quiet : Quiet V m.trace.size m₁)
+theorem stepAlike [Code C P] [RecordFree C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary mask V ks ls m n)
+    (raw : stepStrand c env m s = .next m₁ es) (bare : m.unrecorded = m) (inv : Inv m) (fits : Fits V m s)
+    (quiet : Quiet V m.trace.size m₁)
     (live : ∀ act x, V (.binding act x) = true → act ∈ m₁.store.acts)
     (inOrder : ∀ o k, env.overlap o k = false) :
     ∃ n₁, stepStrand c env n s = .next n₁ es ∧ Vary mask V ks ls m₁ n₁ :=
-  stepAlikeLoose h raw inv fits.binds fits.begun fits.guards
+  stepAlikeLoose h raw bare inv fits.binds fits.begun fits.guards
     (fun st f found frames => (fits.copies st f found frames).loose h.store) quiet live inOrder
 
 end Varied

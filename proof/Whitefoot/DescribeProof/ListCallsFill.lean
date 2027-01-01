@@ -409,7 +409,8 @@ theorem operation_item {R : Reader} {src : SourceProgram} {env : Env} {start : E
     {ty : Option (R.setting src).Ty} (types : ∀ t, ty = some t → t = info.resultTy) :
     Filled (R.setting src) f.readAct i made.store m.store ty := by
   obtain ⟨_, v, _, called, _, _, _, _, _, _, value, good⟩ :=
-    InPlaceCalls.returned (h.lands free so.execution) covered so row (by intro _ _ _ _; nofun) (by intro _ _; nofun)
+    InPlaceCalls.returned (h.lands free so.execution) covered so ready arrives row (by intro _ _ _ _; nofun)
+      (by intro _ _; nofun)
       (by intro _ _ _ _ _ _; nofun) (by intro _ _ _ _; nofun) at_ given
   obtain ⟨_, _, _, held, typed⟩ := good.typed
   cases value.symm.trans held
@@ -530,7 +531,7 @@ theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have own := (Others.read_ready (h.runsAt free reach).toLandsAt row.ready).symm.trans row.own
   obtain ⟨_, _, found, mode, frames, _⟩ :=
-    exit_step (ExitHistory.recording (h.runsAt free reach).source) row.ready row.running row.row step
+    exit_step (ExitHistory.recording (h.runsAt free reach).source) (reached_bare reach) row.ready row.running row.row step
   obtain ⟨_, last, _, top, _⟩ :=
     runs_since (R := w.realized src env start received) (act := f.readAct) found mode frames own prior m ex (h.lands free ex).landed sub ready.1
       fun n rest suffix size frame act there => row.last n rest suffix (by simp only [List.length_cons] at size; omega)

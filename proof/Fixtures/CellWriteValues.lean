@@ -62,7 +62,7 @@ theorem secondEdit : Kernel.CellWriteValues.At {} twice initial (after 2) [recor
 def issued : Event := { strand := [], origin := [], kind := .access access }
 
 theorem repeated : Kernel.CellWriteValues.Logged [record, record] [issued, issued] :=
-  ⟨[], rfl⟩
+  ⟨⟨none, [], none⟩, [], rfl⟩
 
 theorem missingSecond : ¬ Kernel.CellWriteValues.Logged [record, record] [issued] := by
   intro log

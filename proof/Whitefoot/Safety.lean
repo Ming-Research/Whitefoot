@@ -265,7 +265,7 @@ theorem startWith_empty (c : C) (none : Code.entryStart c = {}) :
 /-- What an entry receives changes no step: each reads the code's rows. -/
 theorem stepStrand_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
     stepStrand c env m s = stepStrand c.code env m s :=
-  stepStrand_of_rows (fun _ _ => rfl) env m s
+  stepStrand_of_rows (fun _ _ => rfl) rfl env m s
 
 theorem stepBy_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
     stepBy c env m s = stepBy c.code env m s := by
@@ -456,7 +456,7 @@ def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → �
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
       (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
         ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
-          ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
+          ∃ p ∈ parts, p.permitsAccess a.writes a.place = true) ∧
       ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
         ResultMeets σ sig ty params (.binding f.act sig.contract.result) m₀.store store (hist m.trace) (.owned v)
 

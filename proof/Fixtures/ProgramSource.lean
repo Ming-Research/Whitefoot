@@ -148,6 +148,41 @@ def pick : String := nominalName (.program (bundleModuleOf generic) "Pick")
   ["fn", instanceName (zeroAt ty), "(", ")", "->", "result", ":", pick, "<", ty, ">", "pure", "{", "let", "z", "=",
     "0_" ++ ty, ";", "return", pick, "<", ty, ">", "::", "First", "(", "value", ":", "z", ")", ";", "}"]
 
+-- a `move` of a place whose type at the instance has copy is a read of it [FN-2]
+def moved : SourceProgram := bundle
+  "struct Both<T: drop> {\n  left: T;\n  right: T;\n}\n\nfn first<T: drop>(p: Both<T>, q: Both<T>) -> result: T pure {\n  let l = move p.left;\n  let Both(left: a, ..) = move q;\n  let k = move l;\n  return move a;\n}\n\nfn main() -> result: unit pure {\n  let p = Both<u8>(left: 1_u8, right: 2_u8);\n  let q = Both<u8>(left: 1_u8, right: 2_u8);\n  let a = first::<u8>(p: p, q: q);\n  let b = box_new::<u8>(value: 1_u8);\n  let c = box_new::<u8>(value: 1_u8);\n  let d = box_new::<u8>(value: 1_u8);\n  let e = box_new::<u8>(value: 1_u8);\n  let r = Both<Box<u8>>(left: move b, right: move c);\n  let s = Both<Box<u8>>(left: move d, right: move e);\n  let g = first::<Box<u8>>(p: move r, q: move s);\n  return unit;\n}\n"
+
+/-- The operands of each instance in statement order, including the
+destructuring and the use of its binder. -/
+private def firstBody (ty : Modules.TyRef) : Option (List String) := do
+  let name := instanceName ⟨.decl (bundleModuleOf moved) "first", [ty], []⟩
+  return (← functionText moved name).dropWhile (· != "{")
+
+private def bothName := nominalName (.program (bundleModuleOf moved) "Both")
+
+#guard formsOf moved == []
+#guard firstBody [.head "u8" 0] == some
+  ["{", "let", "l", "=", "p", ".", "left", ";", "let", bothName, "(", "left", ":", "a", ",", "..", ")", "=", "q", ";",
+   "let", "k", "=", "l", ";", "return", "a", ";", "}"]
+#guard firstBody [.head "Box" 1, .head "u8" 0] == some
+  ["{", "let", "l", "=", "move", "p", ".", "left", ";", "let", bothName, "(", "left", ":", "a", ",", "..", ")", "=", "move",
+   "q", ";", "let", "k", "=", "move", "l", ";", "return", "move", "a", ";", "}"]
+
+-- [OWN-16, FN-2] The same two sites exchange copy and consumption
+-- between instances, including the use nested in a conditional.
+private def swappedMoves := bundle
+  "fn keep<A: drop, B: drop>(x: A, y: B, flag: Bool) -> result: unit pure {\n  if flag {\n    let a = move x;\n  }\n  let b = move y;\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let p = box_new::<u8>(value: 1_u8);\n  let q = box_new::<u8>(value: 2_u8);\n  keep::<u8, Box<u8>>(x: 3_u8, y: move p, flag: true);\n  keep::<Box<u8>, u8>(x: move q, y: 4_u8, flag: false);\n  return unit;\n}\n"
+
+private def swappedBody (args : List Modules.TyRef) : Option (List String) := do
+  let name := instanceName ⟨.decl (bundleModuleOf swappedMoves) "keep", args, []⟩
+  return (← functionText swappedMoves name).dropWhile (· != "{")
+
+#guard formsOf swappedMoves == []
+#guard swappedBody [[.head "u8" 0], [.head "Box" 1, .head "u8" 0]] == some
+  ["{", "if", "flag", "{", "let", "a", "=", "x", ";", "}", "let", "b", "=", "move", "y", ";", "return", "unit", ";", "}"]
+#guard swappedBody [[.head "Box" 1, .head "u8" 0], [.head "u8" 0]] == some
+  ["{", "if", "flag", "{", "let", "a", "=", "move", "x", ";", "}", "let", "b", "=", "y", ";", "return", "unit", ";", "}"]
+
 -- a prelude variant is written alone
 def optional : SourceProgram := bundle
   "fn some_of<T: copy>(x: T) -> result: Option<T> pure {\n  return Some<T>(value: x);\n}\n\nfn main() -> result: unit pure {\n  let a = some_of::<u8>(1_u8);\n  return unit;\n}\n"

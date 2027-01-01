@@ -3,7 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.OwedEdges
 public import Whitefoot.DescribeProof.MemberRunScope
 public import Whitefoot.DescribeProof.ScopeRoots
-public import Whitefoot.StatementNodes
+public import Whitefoot.SourceStarts
 
 /-!
 # A run prepares each older reference it may assign (part L8, #2350)
@@ -19,9 +19,6 @@ member may hand back, is among those read (`rebound_used`).
 
 
 namespace Kernel.DescribeProof.MemberStacks
-
-open RootTypes (stmt_same stmt_bare_at stmt_derived root_of)
-open DeliveryProof (Desc)
 
 private abbrev Env := List (String × String)
 
@@ -165,52 +162,10 @@ private theorem scope_split {i j : Nat} (le : i ≤ j) (rest : SPos) : ∀ (c : 
         obtain ⟨j', l, low, is⟩ := all e he
         exact ⟨j', l, low, by rw [is, List.append_assoc]; rfl⟩
 
-/-! ## The place an assignment writes is in the statement's text -/
+/-! ## A reference a statement binds is read before the run -/
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {bound : List (String × Owned)} {fn : SourceFn} {n : String}
-
-private theorem desc_down (T : Tree) : StatementNodes.Down (fun m => Desc m T) := by
-  intro m k h hk
-  cases m with
-  | leaf _ => cases hk
-  | node p ks => exact (Desc.kid hk (.refl k)).trans h
-
-private theorem inner_text (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) {p r : SPos} {t t' : Tree}
-    (outer : stmtAt fn.body p = some t) (inner : stmtAt fn.body (p ++ r) = some t') : Desc t'.stmt t.stmt := by
-  cases r with
-  | nil =>
-    rw [List.append_nil] at inner
-    cases outer.symm.trans inner
-    exact .refl _
-  | cons k r =>
-    have odd := Formed.stmtAt_length _ _ _ outer
-    have long := Formed.stmtAt_length _ _ _ inner
-    have ne : r ≠ [] := by
-      intro empty
-      subst empty
-      rw [List.length_append, List.length_singleton] at long
-      omega
-    have even : (p ++ [k]).length % 2 = 0 := by
-      rw [List.length_append, List.length_singleton]
-      omega
-    rw [show p ++ k :: r = (p ++ [k]) ++ r by simp, OwedJoins.stmtAt_append (p ++ [k]) fn.body r even ne] at inner
-    obtain ⟨ss, block, inner⟩ := Option.bind_eq_some_iff.mp inner
-    simp only [blockAt, List.getLast?_concat, List.dropLast_concat, outer, Option.bind_some] at block
-    have same : blocksOf t.stmt = blocksOf t := by
-      unfold blocksOf
-      rw [stmt_same (stmt_bare_at reads hf outer)]
-    rw [← same] at block
-    have down := desc_down t.stmt
-    exact StatementNodes.down_stmt down (StatementNodes.down_stmtAt down
-      (StatementNodes.down_blocks down (.refl t.stmt) ss (List.mem_of_getElem? block)) inner)
-
-private theorem child {t : Tree} {q : String → Bool} {x : Tree} (h : t.kids.find? (fun k => q k.prod) = some x) :
-    Desc x t := by
-  have mem := List.mem_of_find?_eq_some h
-  cases t with
-  | leaf _ => cases mem
-  | node p ks => exact .kid mem (.refl x)
 
 /-- A reference older than a run, that one of the run's statements may bind, is
 one its preparation reads. -/
@@ -267,6 +222,7 @@ theorem rebound_used (reads : StateReading src prm sp bound) (hf : fn ∈ src.fn
       have named : n' = n := named
       subst named
       have shift : b ++ [i + k] ++ r = b ++ (i + k) :: r := by simp
+      have seen := look
       rw [shift] at look
       obtain ⟨adds, split_, all⟩ := scope_split (Nat.le_add_right i k) r b fn.body []
         (fn.params.reverse.map fun p => (p, p)) even
@@ -284,38 +240,24 @@ theorem rebound_used (reads : StateReading src prm sp bound) (hf : fn ∈ src.fn
           obtain ⟨j', l, low, is⟩ := all _ (StateProof.mem_of_lookup _ hit)
           have is : z = binderName x.text (b ++ j' :: l) := is
           exact (FormsProof.roots_short reads hf even low z old _ _ is).elim
-      obtain ⟨t, outer⟩ : ∃ t, stmtAt fn.body (b ++ [i + k]) = some t := by
-        cases r with
-        | nil =>
-          rw [List.append_nil] at inner
-          exact ⟨t', inner⟩
-        | cons e r =>
-          have long := Formed.stmtAt_length _ _ _ inner
-          have ne : r ≠ [] := by
-            intro empty
-            subst empty
-            simp only [List.length_append, List.length_cons, List.length_nil] at long
-            omega
-          have even : (b ++ [i + k] ++ [e]).length % 2 = 0 := by
-            simp only [List.length_append, List.length_cons, List.length_nil]
-            omega
-          rw [show b ++ [i + k] ++ e :: r = (b ++ [i + k] ++ [e]) ++ r by simp,
-            OwedJoins.stmtAt_append (b ++ [i + k] ++ [e]) fn.body r even ne] at inner
-          obtain ⟨ss, block, _⟩ := Option.bind_eq_some_iff.mp inner
-          simp only [blockAt, List.getLast?_concat, List.dropLast_concat] at block
-          obtain ⟨t, there, _⟩ := Option.bind_eq_some_iff.mp block
-          exact ⟨t, there⟩
-      have word : Desc (.node "pbase" [.leaf x]) t.stmt :=
-        ((Desc.kid List.mem_cons_self (.refl _)).trans (child (q := (· == "place")) place)).trans
-          (inner_text reads hf outer inner)
-      have among : Tree.node "pbase" [.leaf x] ∈
-          site.positions.flatMap fun q => (stmtAt fn.body q).toList.flatMap fun s => s.stmt.subtrees := by
-        refine List.mem_flatMap.mpr ⟨_, hp, ?_⟩
-        rw [outer]
-        refine List.mem_flatMap.mpr ⟨t, List.mem_singleton.mpr rfl, ?_⟩
-        exact (DeliveryProof.all_mem _ _ _ (root_of (stmt_derived reads hf outer)).small).mpr word
+      have kind := List.find?_some place
+      simp only [beq_iff_eq] at kind
+      have own : Tree.node "pbase" [.leaf x] ∈ t'.stmt.own := by
+        refine SourceStarts.own_le (n := 3) (by omega) ?_
+        refine SourceStarts.own_kid (List.mem_of_find?_eq_some place) (by rw [kind]; simp)
+          (.inr (by rw [kind]; simp)) ?_
+        exact SourceStarts.own_kid List.mem_cons_self (by simp [Tree.prod]) (.inr (by simp [Tree.prod]))
+          (SourceStarts.own_self _)
+      have among : (b ++ [i + k] ++ r, Tree.node "pbase" [.leaf x]) ∈
+          site.positions.flatMap fun q => (SoloMember.statement (b ++ [i]) q).statementNodes fn := by
+        refine List.mem_flatMap.mpr ⟨_, hp, List.mem_flatMap.mpr ⟨b ++ [i + k] ++ r,
+          List.mem_filter.mpr ⟨mem_bodyPositions inner, under⟩, ?_⟩⟩
+        simp only [inner, Option.map_some]
+        exact List.mem_map.mpr ⟨_, own, rfl⟩
       rw [head] at among ⊢
-      exact List.mem_filter.mpr ⟨List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨_, among, first⟩), is⟩
+      exact List.mem_filter.mpr ⟨List.mem_eraseDups.mpr (List.mem_filterMap.mpr ⟨_, among, seen⟩),
+        Bool.and_eq_true_iff.mpr ⟨List.any_eq_true.mpr
+          ⟨_, StateProof.mem_of_lookup _ first, beq_self_eq_true _⟩, is⟩⟩
     · cases at_
   split at at_
   · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp at_

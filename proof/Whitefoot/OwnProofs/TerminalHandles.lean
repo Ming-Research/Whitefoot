@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.Owed
 public import Whitefoot.OwnProofs.ExitStoreSame
 public import Whitefoot.OwnProofs.CountHost
 public import Whitefoot.OwnProofs.WordsKept
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -731,6 +732,7 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
   | ok store evs ctl =>
     rw [hx] at hrz
     simp only [hf, hx] at he
+    replace he := reach.plain run hf he
     have perm := (hr m s st f store evs ctl run hx).1
     have hb : Below (m.counts []).creations (storeHandles store ++ ctl.carriedHandles) :=
       fun o ho => h.below o (perm.mem_iff.mp ho)

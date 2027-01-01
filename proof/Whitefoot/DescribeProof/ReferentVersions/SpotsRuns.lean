@@ -38,7 +38,6 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {ms : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: ms))
-    (direct : ∀ k l, (k :: l) <:+ ms → CallWrites.Direct (R.started src start received) env k)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
     {inputs args : SValuation → Prop} (ended : R.CallEnded src s act (m :: ms) p q a a1 args a2)
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
@@ -87,11 +86,7 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
       row, rfl, rfl, ends, leaves, actual, kept⟩ := body
     obtain ⟨placeTy, places⟩ := h.places
     have ex' := execution_suffix (m :: ms) now prior ex within
-    have under : prior <:+ ms := List.suffix_of_suffix_length_le ((List.suffix_cons now prior).trans within)
-      (List.suffix_cons m ms) (Nat.le_of_succ_le_succ within.length_le)
-    have direct' : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k :=
-      fun k l sub => direct k l (sub.trans under)
-    obtain ⟨y, tp, U, c, d, over, at_⟩ := WaysKept.argument_place h know free ex' direct' row ends actual kept into state
+    obtain ⟨y, tp, U, c, d, over, at_⟩ := WaysKept.argument_place h know free ex' row ends actual kept into state
       admits covers places (A := fun y tp => ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧
         OnlyAt (R.setting src) a2.store A u tu x) hx
       (fun arg t rty refers writes p tp listed over => led' arg t rty p tp writes refers listed over)
@@ -117,7 +112,8 @@ theorem called_spots (h : DescribePremises w permits src env start received) (co
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some st)
     (initial : RowStart (knownOf R src g) body act st a) (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
     (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
-    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    {view : (R.setting src).History}
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result)
     (spots : SpotsTyped R src g body act a) : SpotsTyped R src g body act a2 := by
   have know := runsKnown covered acceptedCodeFormed h.static
   obtain ⟨n, later, rfl⟩ := traced_some earlier
@@ -132,14 +128,15 @@ theorem called_spots (h : DescribePremises w permits src env start received) (co
   have parented := parented_acts h.laws (Extend.wellFormed_iff.1 (know.states _ _ state)) valid
     (states_parented h.accepts h.reads h.laws state)
   obtain ⟨_, places⟩ := h.places
-  have each := return_spots h covered free so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
+  have each := return_spots h covered free so.execution
     (callEnded_later within ended) into state taken given cover old.2
     fun arg t rty x y tp writes refers named over => call_led S h.laws places.apart parented call
       (row.selected h hg first name) cover returned
       (fun _ _ formal => transfer_versions h.accepts h.reads h.laws first formal)
       (referent_of h hg first name S) old.1 writes refers named over
   unfold SpotsTyped
-  rw [returned.1.1]
+  have eq : a2.entry = a1.entry := returned.1.1
+  rw [eq]
   exact spots_returned h.laws returned old.1 old.2 each
 
 /-- **What the parameters a row writes refer to is typed at every arrival** of the
@@ -206,7 +203,7 @@ theorem traced_spots (h : DescribePremises w permits src env start received) (co
     subst eq
     have spots := ih sub before
     cases back with
-    | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
+    | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret entry posts invs rest =>
       rw [into] at made formed
       simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
       simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
@@ -220,7 +217,7 @@ theorem traced_spots (h : DescribePremises w permits src env start received) (co
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have done := (ret v hv cov).1
       obtain ⟨kept, place, _⟩ := done.1
-      have next := S.called h.laws call kept place
+      have next := S.called (b := a2) h.laws call kept place
       have passed := called_spots h covered free so row hg before sub filled earlier ended into at_ initial taken hv cov
         done spots
       obtain ⟨n, later, rfl⟩ := traced_some earlier
@@ -342,8 +339,9 @@ theorem called_there (h : DescribePremises w permits src env start received) (co
     (ended : R.CallEnded src s act (m :: prior) p q a a1 args a2)
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
+    {view : (R.setting src).History}
     (returned : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+      CallReturned (R.setting src) (st.applyAll pre) info v a1 { a2 with history := view } params result ∧
         ReturnArgs (R.setting src) (st.applyAll pre) info v params)
     (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v) (used : UsedIn R src g.name r)
     (before : Unended a1 d) (after : Unended a2 d) (formal : (st.applyAll pre).formal? r = some d)
@@ -365,7 +363,7 @@ theorem called_there (h : DescribePremises w permits src env start received) (co
   unfold Unended at before after
   rw [binding] at before
   rw [next] at after
-  exact (ways.returns s act p q a a1 a2 inputs args trace ended pre info post st into state taken params result returned
+  exact (ways.returns s act p q a a1 a2 inputs args trace ended pre info post st into state taken params result view returned
     v given cover d.parameter _ c kept binding stored before after holds).2.1 places t ty declared referent there
 
 /-- **At each edge into a loop header the store holds values of their types** at what the

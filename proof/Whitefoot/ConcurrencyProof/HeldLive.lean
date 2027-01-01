@@ -579,16 +579,16 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
           have origin : x.origin = f'.origin := by
             have here : x.frames = f' :: fs' := frames
             simp only [Strand.origin, here]
-          obtain ⟨M1, accs, eff, hM1s, hM1t, hM1o, raw⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect), M1.strands = u.strands ∧
+          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hM1t, hM1o, raw⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = u.strands ∧
               (u.record = true → M1.record = true ∧
                 ∃ before, M1.trace.toList = u.trace.toList ++ before) ∧
               (∀ o, (M1.obj? o).map Obj.handles = (u.obj? o).map Obj.handles) ∧
-              applyControl env M1 { x with steps := x.steps + 1 } f' fs' ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              applyControl env M1 { x with steps := x.steps + 1, windows := pendingWindows } f' fs' ctl accs eff = .next m₂ e :=
+            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun rec => by
                 rw [(claims_log _ _).1, (claims_log _ _).2]
-                have log := emit_log (m := { u with store := store }) rec x.id (evs.map RowEvent.toEvKind)
+                have log := emit_log (m := { u with store := store }) rec x.id ((rowStamp c u store x f' fs' ctl).kinds evs)
                 exact ⟨log.1, _, log.2⟩,
               fun o => by simp only [handles_noteClaims, obj?_emit] <;> rfl, raw⟩
           cases ctl with
@@ -622,7 +622,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                 resultRelease := walk }
             refine Records.grown look active (L := M1.strands ++ [S])
               (X := { x with
-                steps := x.steps + 1
+                steps := x.steps + 1, windows := pendingWindows
                 frames := { f' with point := next, children := f'.children ++ [S.id] } :: fs' })
               (by (rw [Strands.setStrand_strands, Machine.emit_strands,
                     Strands.setCounts_strands]) <;> rfl)
@@ -883,4 +883,50 @@ theorem All.alone [Code C P] {c : C} {env : Env} {y : StrandId} {inside : Machin
       (fun w p => counted w (.step _ _ _ here first p)) (h.step inv (counted a (.refl _)) first')
 
 end HeldLive
+
+/-! ## The strands that exist along an execution -/
+
+namespace HandleOrder
+
+/-- A step keeps each strand a member or a context. -/
+theorem member_step {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
+    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
+  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
+  intro t y look
+  rcases HeldLive.stepRecords step with ⟨x, X, here, _, next, follows, _⟩ | same
+  · by_cases eq : t = src.concerns
+    · subst eq
+      cases Option.some.inj (look.symm.trans here)
+      exact ⟨X, next, follows.same.member⟩
+    · refine ⟨y, Classical.byContradiction fun changed => ?_, rfl⟩
+      have none := (rel.strands t eq fun same => changed (same.trans look)).1
+      rw [look] at none
+      cases none
+  · refine ⟨y, ?_, rfl⟩
+    unfold Machine.strand? at look ⊢
+    rw [same]
+    exact look
+
+/-- Each strand stays a member or a context along an execution. -/
+theorem member_kept {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) :
+    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
+  induction path with
+  | refl => exact fun _ y look => ⟨y, look, rfl⟩
+  | step a b d src first _ ih =>
+    intro t y look
+    obtain ⟨z, hz, one⟩ := member_step reach first t y look
+    obtain ⟨w, hw, two⟩ := ih (reach.tail first) t z hz
+    exact ⟨w, hw, two.trans one⟩
+
+/-- A context stays one. -/
+theorem context_kept {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) {x : StrandId}
+    (h : IsContext u x) : IsContext n x := by
+  obtain ⟨y, look, plain⟩ := h
+  obtain ⟨z, there, same⟩ := member_kept reach path x y look
+  exact ⟨z, there, same.trans plain⟩
+
+end HandleOrder
 end Kernel

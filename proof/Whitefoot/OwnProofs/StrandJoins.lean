@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ExitHolding
 public import Whitefoot.OwnStatements
 
@@ -462,6 +463,7 @@ theorem step_joins (starts : R.StartsWalkTheirTypeAt m) (reach : R.Reached m) (o
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
+          replace hss := reach.plain running hfr hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f

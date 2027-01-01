@@ -4,6 +4,41 @@
 use super::RepairPair;
 
 pub(super) const BINDINGS: &[RepairPair] = &[
+    RepairPair {
+        name: "binding-invariant.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/rel6-neg-binding-invariant-over-ceiling.wf"
+        ),
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  instance: s.x == s.y\n",
+            "\n  atom: s.x == s.y\n",
+            "\n  disposition: OverAtoms\n",
+            "\n  mechanical_fix: restate `invariant same(s): s.x == s.y;` (line 16) over a smaller representation of the type so it can be proved when binding `take_back` to `take`\n",
+        ],
+        repaired: &[br#"struct Span {
+  x: u64;
+  y: u64;
+  invariant same(s): s.x == s.y;
+}
+
+interface Take {
+  fn take(window: &Slots<Span, 4>) -> value: Span writes(window) contract {
+    requires window^.len > 0_u64;
+  };
+}
+
+binding Bound : Take {
+  take = take_back::<Slots<Span, 4>, Span>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // A requirement of the supplied function the formal does not give.
     RepairPair {
         name: "binding-requirement.wf",

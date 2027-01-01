@@ -685,6 +685,16 @@ def landings(base):
     the merge of a work."""
     works, previous = [], base
     listed = git("rev-list", "--first-parent", "--reverse", "--parents", base + "..HEAD").splitlines()
+    # A focused check can name the main merged into the batch, a second
+    # parent. Recover the original first parent only for that recorded merge.
+    if listed and listed[0].split()[1] != base:
+        original = listed[0].split()[1]
+        for line in listed:
+            commit, _, *merged = line.split()
+            if merged == [base] and git("show", "-s", "--format=%s", commit) == f"Merge main at {base}":
+                if git("merge-base", original, base) == original:
+                    base = previous = original
+                break
     for number, line in enumerate(listed, 1):
         commit, parent, *merged = line.split()
         if parent != previous or not (works or merged):

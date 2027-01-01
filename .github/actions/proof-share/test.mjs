@@ -52,7 +52,8 @@ class Run {
   }
 
   // One attempt on the machines of `speeds`, null for one that did not time the
-  // sample. `starts` delays a machine, and `without` is one that never starts.
+  // sample. `starts` delays a machine, by milliseconds or until what it gives
+  // ends, and `without` is one that never starts.
   // Gives what each machine that ran has to build by, '' for nothing.
   async attempt(number, speeds, { upload = () => '', download = () => {}, list = () => {}, starts = {}, without = -1, decideAfter = 20000, until = Infinity } = {}) {
     process.env.GITHUB_RUN_ATTEMPT = String(number);
@@ -65,7 +66,7 @@ class Run {
       fs.writeFileSync(path.join(own, 'machine'), String(one));
       fs.copyFileSync(sources, path.join(own, 'proof-sources.pl'));
       if (speeds[one] !== null) fs.writeFileSync(path.join(own, 'speed'), `${speeds[one]}\n`);
-      await new Promise((done) => setTimeout(done, starts[one] ?? 0));
+      await (typeof starts[one] === 'function' ? starts[one]() : new Promise((done) => setTimeout(done, starts[one] ?? 0)));
       await exchange(own, this.client((name) => upload(one, name), download, () => list(one)), 95, { pieceEvery: 100, decideAfter, callLimit: 500, lookEvery: 50 });
     });
     const divided = () => machines.every((one) => fs.existsSync(path.join(place(one), 'plan')));
@@ -115,7 +116,10 @@ await Promise.all([
     assert.ok(made[1] < made[0], `the speed of a machine after the one that never came was not read: ${made}`);
   }),
   (async () => {
-    const made = alike('a machine tells its speed late', await new Run().attempt(1, [2, 4, 2], { starts: { 2: 1500 }, decideAfter: 500 }));
+    // The third machine starts once the others have divided, however long that took.
+    const run = new Run();
+    const late = async () => { while (!plans(run)) await new Promise((done) => setTimeout(done, 50)); };
+    const made = alike('a machine tells its speed late', await run.attempt(1, [2, 4, 2], { starts: { 2: late }, decideAfter: 500 }));
     assert.ok(made[2] < made[0], `a speed told after the division changed it: ${made}`);
   })(),
   ...['answer', 'lost', 'stuck'].map(async (fate) => {

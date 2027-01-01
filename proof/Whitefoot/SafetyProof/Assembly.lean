@@ -6,8 +6,6 @@ public import Whitefoot.ChapterSettingProof.OwnTypes
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.HandBackPrivate
-public import Whitefoot.CallProof.HandBackNone
-public import Whitefoot.CallProof.PermittedHandBack
 public import Whitefoot.CallProof.HandBackListing
 public import Whitefoot.OwnProofs.ReadsTyped
 public import Whitefoot.SafetyProof.PrefixFrames
@@ -119,7 +117,6 @@ structure Static : Prop where
   creations : WordOrigins.WordInputs i.code i.env (R.judges i.src) (R.views i.src) (R.cells i.src)
   permitted : SitesPermitted (R.code i.src)
   sites : SitesFormed (R.code i.src)
-  variables : CallProof.PermittedHandBack.ReferenceTypes (R.code i.src).base.params (R.code i.src).base.source
   whole : CallProof.NamesWhole (R.code i.src) (i.calls d)
   membersAt : ViewsHaveTheirMembers (R.code i.src) (R.judges i.src) (R.views i.src)
   launchCells : CellsStandForThemselves i.code i.env (R.views i.src) (launchDenotes (i.view d))
@@ -318,6 +315,12 @@ structure Members : Prop where
     CallProof.MemberLaunch i.code i.env ms p j st g xs cs next y k →
     ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes (i.view d) (ms j) g) k.index
   reduces : ReductionsAreDefined (P := SourcePt) i.code i.env
+  /-- The layers of the routes read by the cells of the launches, where a
+  machine before the step's end took permission. -/
+  layered : ∀ m n src, Reaches i.code i.env (Machine.start i.code) m → ¬ Race m.trace →
+    stepAt i.code i.env m src = some n → ¬ Before i.code i.env NoneTaken n →
+    ∀ D, ReadAtLaunches i.code i.env (CallProof.physical i.code (R.views i.src) (launchDenotes (i.view d))) n D →
+      RowsKeptBy (FrozenBorrow.Order.Supported i.code i.env (viewsAt i.code (R.views i.src) n) D n) i.code i.env n
   taken : TakenRules i.code i.env (R.judges i.src) (i.view d) (i.Done d i.sourceStore)
 
 /-- The checked source row belongs to the very pair used for progress.
@@ -410,19 +413,6 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
     ⟨i.accepts.contexts, s.sites, h.texts, h.once⟩
   have tokens : ∀ f ∈ i.code.code.base.source.fns, FnNamesOf CallProof.InputOperands.Unplaced f :=
     fun f own => CallProof.InputOperands.reads_unplaced h.reads own
-  have handed : i.code.code.handsNothing = true :=
-    CallProof.PermittedHandBack.handsNothing h.reads s.variables s.sites s.permitted
-  have redirects : CallProof.RedirectInputs i.code i.env (R.judges i.src) (i.view d) := by
-    have facts : LaunchFactsHold i.code i.env (R.judges i.src) (i.view d) :=
-      fun m frame launch => (all m launch.reached).facts frame launch
-    have positions := launchWordsApart (c := i.code) (r := i.view d)
-      s.grounds.own facts s.grounds.apart s.grounds.words
-    have fits := siteCode_launchesFit (c := i.code) s.sites s.membersAt
-      (launchDenotes (i.view d)) s.launchCells positions
-    have waits : WaitsAreInTheView i.code i.env (R.judges i.src) (R.views i.src) :=
-      fun u m src reach free step => sites.waits u m src reach free step fun a _ _ before _ _ => (all a before).count
-    exact ⟨fits, waits, siteCode_copiesUnnamed (c := i.code) s.names sites.plain s.places,
-      sites.choice, b.cells⟩
   have unmapped (never : LaunchesNone i.code i.env) (m : Event)
       (reach : Reaches i.code i.env (Machine.start i.code) m) :
       ∀ st ∈ m.strands, ∀ frame ∈ st.frames, frame.point.inside = none := by
@@ -515,11 +505,6 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
         let inputs := b.row ms p run endpoint before last cut
         have owners (t : Nat) (lt : t < p) : CallProof.ReturnOwners i.code (i.calls d) i.env ms t :=
           CallProof.HandBackPrivate.owners callee run lt (s.endsAt ms t)
-        have separate (t : Nat) (lt : t < p) : CallProof.ReturnSeparation i.code (i.calls d) i.env ms p t :=
-          CallProof.HandBackPrivate.separation callee s.places redirects run inputs.refs lt
-            (fun k kt => (all (ms k) (run.started (by omega))).order.1) (s.endsAt ms t)
-            fun n u x a _ back => (CallProof.HandBackNone.noHandBack callee handed
-              (run.before (Nat.le_of_lt lt)) (s.endsAt ms t) back).elim
         have laid : CallProof.Laid (R.functions i.src) i.code (i.calls d) :=
           ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
         have causes : CallProof.CausePremises (R.functions i.src) i.code (i.calls d) i.env ms p :=
@@ -537,14 +522,18 @@ theorem chapters (s : i.Static d) (h : i.Local d i.sourceStore)
                 (s.stays (fun m reach => (all m reach).order.1) run) fun pos =>
                   siteCode_copiesUnnamedIn (c := i.code) s.names sites.plain
                     (s.stays (fun m reach => (all m reach).order.1) run pos)),
-            fun t lt => CallProof.HandBackSource.of_separation
-              (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
+            fun t lt => CallProof.HandBackPrivate.source callee run inputs.refs lt (s.endsAt ms t)⟩,
           b.states ms p run endpoint before last cut,
           b.other ms p run endpoint before last cut, b.calls ms p run endpoint before last cut,
           b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
           b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut,
           CallProof.callReturnsInside callee run laid s.paths fun t _ => s.endsAt ms t⟩
       places := s.places
+      layered := by
+        intro m n src reach free step D read
+        by_cases none : Before i.code i.env NoneTaken n
+        · exact layeredOfNone none (s.places m n src reach free step) _ _
+        exact b.layered m n src reach free step none D read
       tellsWaits := s.tellsWaits
       callsWait := s.callsWait
       creations := s.creations

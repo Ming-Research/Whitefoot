@@ -182,6 +182,10 @@ In the Lean model an instance's name in the source the machine runs is computed 
 In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete instances alone, and a program that has one not judged as written still gets a verdict.
 - rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
 
+### decision lean-instance-sources-write-a-copying-move-as-a-read
+When generating an instance, the Lean model removes `move` where the concrete type has copy and leaves the original generic body unchanged.
+- rejected: an agent proposed keeping the `move` and having the rows, states and ownership bodies each ask whether it copies; the architect rejected it for the owner, because one judgment when the instance is generated leaves no place where they could disagree.
+
 ### decision lean-group-arguments-beside-names-are-kept-apart
 The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
 - rejected: an agent proposed replacing the binder names with the full written arguments; the architect rejected it for the owner, because the merged proofs that read the names would have to be proved again.
@@ -438,9 +442,10 @@ L12's statements that overlap keeps the in-order result take the members' facts 
 - rejected: an agent proposed asking the facts of the execution at hand alone and proving that they survive reordering; the architect rejected it for the owner, because moving a member's whole run alone to another start would take thousands more lines, by a guess, and delay the reordering proof.
 
 ### decision lean-machines-are-compared-by-one-relation-without-scope-end-order
-Parts L1 and L12 compare two machines by one relation, `Machine.Alike`, under which the roots a scope's end names may come in any order; L1 adds an equal external history.
+Parts L1 and L12 compare two machines by one relation, `Machine.Alike`, which leaves window records out and takes the roots a scope's end names in any order; L1 adds an equal external history.
 - replaced: events compared exactly in part L1, with a relation of its own, was on main; the architect changed it for the owner, because the order of a scope's ended bindings has no meaning in the specification and no program sees it.
 - rejected: an agent proposed that the machine sort the roots before it records a scope's end; the architect rejected it for the owner, because the machine would record an order the specification does not have.
+- rejected: an agent proposed counting what a window record reads among what decides whether two steps are independent; the architect rejected it for the owner, because the record would add a scheduling edge and fewer steps could be exchanged.
 - rejected: an agent proposed that the machine keep all its lists in one fixed order; the architect rejected it for the owner, because about 48,000 lines of proofs built on the machine would be redone.
 
 ### decision determinism-takes-what-strands-may-touch-as-premises
@@ -584,6 +589,14 @@ The coverage list counts the lines under a heading before its first rule as a bl
 ### decision machine-records-what-ownership-reads
 The model's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
+
+### decision lean-window-changes-return-one-caller-at-a-time
+Lean records actual accesses and the direct window caller, carries pending window changes with each call and checks the waiting caller's selections against the final changes on return.
+- rejected: an agent proposed tracking pending removals and replacements on each waiting reference; the architect rejected it for the owner, because copies, nested calls and replay would all have to preserve that intermediate state.
+
+### decision lean-positional-runs-keep-their-start
+A positional run in Lean keeps its start in the original storage, adding the lower offset on each slice, so even an empty run has an end to check after a split or return.
+- rejected: an agent proposed checking empty bounds only in the static judgment; the architect rejected it for the owner, because the trace could not distinguish empty runs on opposite sides of a split (data: `research/investigations/spec-redesign/S5-PREMISES/2094.md`).
 
 ### decision lean-map-entries-have-stable-sparse-places
 Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
@@ -914,6 +927,10 @@ In Lean, overlapped or in order, a member's last step writes back each reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
 
+### decision lean-headers-keep-a-parameters-number-beside-the-cover
+At a loop header the Lean model keeps the number of a parameter's entries as a location of its own, beside the one that covers the parameter's other places.
+- rejected: an agent proposed letting the one cover of the parameter's places also stand for the number; the architect rejected it for the owner, because the parameter's content has no such number, so each lookup by place would need a special case for it.
+
 ### decision lean-state-writes-of-a-variant-keep-the-others
 In the Lean state model, a loop's write through one variant of an enum leaves what is read through another variant unchanged.
 - rejected: an agent proposed taking the other variant's whole payload as unknown; the owner rejected it, because correct programs would stay refused and need a second run-time check after the loop.
@@ -1143,6 +1160,10 @@ That a library definition does what its row of the operation table says is a con
 The third Lean case uses the unchanged heap_run program for its boxed window, library calls, move and derived release.
 - rejected: an agent proposed the IPv4 checksum program for constants and ranges; the architect rejected it for the owner, because it lacks release and needed constant, range and length support (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
 - rejected: an agent proposed a new example combining all four features; the architect rejected it for the owner, because it would need the same three additions and give up an existing program (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+
+### decision self-tail-contract-reads-use-the-activation-entry
+Lean reads a replaced activation's contract through the ordinary references it was entered with, and proves apart that what they select lasts to the return.
+- rejected: an agent proposed a separate kind of reference for contract reads; the architect rejected it for the owner, because two invalidation rules would need maintenance and a proof that they agree.
 
 ### decision heap-case-separates-acceptance-and-execution
 The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.

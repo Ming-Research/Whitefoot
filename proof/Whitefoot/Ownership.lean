@@ -557,11 +557,19 @@ def leftBehind (tc : TypeCells Ty) : Ty → List (StepR Ty) → List Ty
 copy, and a consumption written on a value of a copy type, are each the
 rejection. A type's class is read from its two capabilities, copy and drop;
 the spelling is judged once per written body, against the cells of the type
-as written there, a type parameter's being its bound's. -/
+as written there, a type parameter's being its bound's. Taking back a
+whole temporary created by the construct table has no source spelling
+(`#` begins no identifier [FORM-3]). The operand that filled it has its
+own spelling check. -/
 def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnRejection :=
   match c.body.placeTy c.tc p, sp with
   | some t, .bare => if c.tc.copy t then none else some (c.reject "OWN-16" "a bare use of a place whose type lacks copy")
-  | some t, .move => if c.tc.copy t then some (c.reject "OWN-16" "a consumption written on a value of a copy type") else none
+  | some t, .move =>
+    let temporary := match p.root, p.steps with
+      | .binding x, [] => x.startsWith "#"
+      | _, _ => false
+    if c.tc.copy t && !temporary then some (c.reject "OWN-16" "a consumption written on a value of a copy type")
+    else none
   | none, _ => none
 
 -- spec OWN-1 0d78b1052b89a31f

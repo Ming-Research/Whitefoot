@@ -35,7 +35,7 @@ theorem Agree.view {α : Type} (h : Agree T U a b) (f : Machine P → α) :
     f a.forget = f b.forget := congrArg f h.1
 
 theorem Agree.lookup (h : Agree T U a b) (s : StrandId) :
-    Lookup (fun _ _ => True) (a.strand? s) (b.strand? s) := by
+    Lookup (fun _ _ => True) (fun ws vs => ws = vs) (a.strand? s) (b.strand? s) := by
   have he := h.view (fun m : Machine P => m.strand? s)
   rw [Machine.forget_strand?, Machine.forget_strand?] at he
   cases ha : a.strand? s with
@@ -51,11 +51,11 @@ theorem Agree.lookup (h : Agree T U a b) (s : StrandId) :
       have hx : x = { y with steps := x.steps } :=
         congrArg (fun z : Strand P => { z with steps := x.steps }) he
       rw [hx]
-      exact .found y x.steps trivial
+      exact .found y x.steps y.windows trivial rfl
 
 theorem Agree.origin (h : Agree T U a b) (s : StrandId) : a.originOf s = b.originOf s := by
   unfold Machine.originOf
-  rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
+  rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨_, _, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
 theorem Agree.noteLaunch (h : Agree T U a b) (o : StrandId) (site : Nat) (pt : P) :
     Agree T U (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
@@ -122,7 +122,8 @@ theorem Agree.busy (h : Agree T U a b) (s : StrandId) (o : ObjId) :
 
 /-- Machines equal after forgetting agree on all a step reads. -/
 private theorem forgetCongr (T U : Array Event) (s : StrandId) :
-    Congr (P := P) s (Agree T U) (fun s t => s = t) (fun _ _ => True) where
+    Congr (P := P) s (Agree T U) (fun s t => s = t) (fun _ _ => True)
+      (fun ws vs => ws = vs) where
   stores := equalStores
   next _ := trivial
   store h := h.view Machine.store
@@ -144,13 +145,18 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
                                                 walks := m.walks ++ [(o, w)] } : Machine P)), h.2⟩
   setCounts h x c := ⟨h.view (fun m : Machine P => m.setCounts x c), h.2⟩
   note h o site pt := ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
-  push h := h.push
+  push h st _ := h.push st
   key h x := ⟨h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P)), h.2⟩
-  set {_ _} h {_ _} hs _ := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)
-  emit h := h.emit s
+  set {_ _} h {_ _} hs _ := h.set (by obtain ⟨_, _, rfl, _, rfl⟩ := hs; rfl)
+  emit h ks _ := h.emit s ks
   emitEnds h := h.emitEnds s
   drops h acts := ⟨h.view (·.dropActivations acts), h.2⟩
   commits h es := ⟨h.view (fun m : Machine P => commit m es), h.2⟩
+
+private theorem forgetRows [Code C P] (T U : Array Event) (s : StrandId) (c : C) :
+    Rows (P := P) s (Agree T U) (fun s t => s = t) (fun _ _ => True) (fun ws vs => ws = vs) c c :=
+  exactRows (forgetCongr T U s) (fun h => h.emit s) (fun h => h.view Machine.windowMember)
+    (fun h => h.view Machine.memberWindows) c
 
 private theorem noExhaustion {env : Env} (hx : ∀ s n, env.exhaust s n = false) (m : Machine P) :
     m.exhausted env = false := by
@@ -159,7 +165,7 @@ private theorem noExhaustion {env : Env} (hx : ∀ s n, env.exhaust s n = false)
 theorem Agree.step [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandId)
     (hx : ∀ s n, env.exhaust s n = false) :
     (stepStrand c env a s).map Machine.forget = (stepStrand c env b s).map Machine.forget := by
-  have step := (forgetCongr T U s).step h c env ((noExhaustion hx a).trans (noExhaustion hx b).symm)
+  have step := (forgetCongr T U s).step (forgetRows T U s c) h env ((noExhaustion hx a).trans (noExhaustion hx b).symm)
   generalize stepStrand c env a s = x at step ⊢
   generalize stepStrand c env b s = y at step ⊢
   cases step with
@@ -170,7 +176,7 @@ theorem Agree.by [Code C P] (h : Agree T U a b) (c : C) (env : Env) (s : StrandI
     (hx : ∀ s n, env.exhaust s n = false) :
     (stepBy c env a s = none ∧ stepBy c env b s = none) ∨
       ∃ m n, Agree T U m n ∧ stepBy c env a s = some m ∧ stepBy c env b s = some n :=
-  (forgetCongr T U s).by h c env ((noExhaustion hx a).trans (noExhaustion hx b).symm)
+  (forgetCongr T U s).by (forgetRows T U s c) h env ((noExhaustion hx a).trans (noExhaustion hx b).symm)
 
 /-- A machine and its projection agree, each trace its own base. -/
 private theorem agree_forget (m : Machine P) : Agree m.forget.trace m.trace m.forget m :=

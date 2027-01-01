@@ -1,0 +1,596 @@
+struct Logged {
+  cells: Array<u64, 16>;
+  log: Slots<u64, 64>;
+}
+
+struct Rec {
+  flags: u64;
+  gate: Slots<u64, 64>;
+}
+
+struct Owned {
+  tag: u64;
+  cells: Box<Array<u64>>;
+}
+
+struct Held {
+  flags: u64;
+  cells: Box<Array<u64>>;
+}
+
+struct Own {
+  list: Slots<u64, 64>;
+}
+
+fn add_cell(cells: &Array<u64, 16>, i: u64, x: u64) -> result: unit writes(cells[i]) contract {
+  requires i < 16_u64;
+} {
+  set cells^[i] = cells^[i] +wrap x;
+  return unit;
+}
+
+fn add_flags(t: &Slots<Rec, 16>, i: u64, x: u64) -> result: unit writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  set t^[i].flags = t^[i].flags +wrap x;
+  return unit;
+}
+
+fn add_owned(p: &Owned, i: u64, x: u64) -> result: unit writes(p.cells.inner[i]) contract {
+  requires i < p^.cells.inner.len;
+} {
+  set p^.cells.inner[i] = p^.cells.inner[i] +wrap x;
+  return unit;
+}
+
+fn add_logged(s: &Logged, x: u64) -> result: unit reads(s.log.len), writes(s.cells) {
+  if 0_u64 < s^.log.len {
+    set s^.cells[3_u64] = s^.cells[3_u64] +wrap x;
+  }
+  return unit;
+}
+
+fn window_row(w: &Slots<u64, 1024>, i: u64) -> result: unit writes(w[i]) contract {
+  requires i < w^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set w^[i] = w^[i] +wrap x;
+  }
+  return unit;
+}
+
+fn field_row(cells: &Array<u64, 16>, i: u64) -> result: unit writes(cells[i]) contract {
+  requires i < 16_u64;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add_cell(cells: cells, i: i, x: x);
+  }
+  return unit;
+}
+
+fn append_beside_split() -> wrong: Bool pure {
+  doc "A statement appends to the window an accumulating loop of its neighbours updates.";
+  let w = slots_new::<u64, 1024>();
+  place_back(window: &w, value: 0_u64);
+  place_back(window: &w, value: 0_u64);
+  for (
+    i in 0_u64..4_u64,
+    invariant low: 2_u64 + i == w.len,
+    invariant cap: w.cap == 1024_u64
+  ) {
+    window_row(w: &w, i: 0_u64);
+    place_back(window: &w, value: 0_u64);
+    window_row(w: &w, i: 1_u64);
+  }
+  let first = w[0_u64] != 7306532016860132224_u64;
+  let second = w[1_u64] != 7306532016860132224_u64;
+  return bor(first, second);
+}
+
+fn sibling_window() -> wrong: Bool pure {
+  doc "A statement appends to the window beside the array its neighbours update.";
+  let cells = array_filled::<u64, 16>(value: 0_u64);
+  let log = slots_new::<u64, 64>();
+  let s = Logged(cells: cells, log: move log);
+  for (
+    k in 0_u64..4_u64,
+    invariant low: s.log.len == k,
+    invariant cap: s.log.cap == 64_u64
+  ) {
+    field_row(cells: &s.cells, i: 0_u64);
+    place_back(window: &s.log, value: 0_u64);
+    field_row(cells: &s.cells, i: 1_u64);
+  }
+  let first = s.cells[0_u64] != 7306532016860132224_u64;
+  let second = s.cells[1_u64] != 7306532016860132224_u64;
+  return bor(first, second);
+}
+
+fn records_made() -> t: Slots<Rec, 16> pure contract {
+  ensures t.len == 16_u64;
+} {
+  let t = slots_new::<Rec, 16>();
+  for (
+    k in 0_u64..16_u64,
+    invariant len: t.len == k,
+    invariant cap: t.cap == 16_u64
+  ) {
+    let gate = slots_new::<u64, 64>();
+    let made = Rec(flags: 0_u64, gate: move gate);
+    place_back(window: &t, value: move made);
+  }
+  return move t;
+}
+
+fn records_wrong(t: &Slots<Rec, 16>) -> wrong: Bool reads(t) {
+  let wrong = False();
+  for (i in 0_u64..t^.len) {
+    if t^[i].flags != 11050005041069808864_u64 {
+      set wrong = True();
+    }
+    if t^[i].gate.len != 2_u64 {
+      set wrong = True();
+    }
+  }
+  return wrong;
+}
+
+fn records() -> wrong: Bool pure {
+  doc "Each iteration appends to a window of its own record, whose number a loop accumulates.";
+  let t = records_made();
+  for (i in 0_u64..16_u64) {
+    if t[i].gate.len < t[i].gate.cap {
+      place_back(window: &t[i].gate, value: 0_u64);
+    }
+    for (j in 0_u64..200000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      add_flags(t: &t, i: i, x: x);
+    }
+    if t[i].gate.len < t[i].gate.cap {
+      place_back(window: &t[i].gate, value: 0_u64);
+    }
+  }
+  return records_wrong(t: &t);
+}
+
+fn records_certified() -> wrong: Bool pure {
+  let t = records_made();
+  for (
+    i in 0_u64..16_u64,
+    apart(a, b) {
+    }
+  ) {
+    if t[i].gate.len < t[i].gate.cap {
+      place_back(window: &t[i].gate, value: 0_u64);
+    }
+    for (j in 0_u64..200000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      add_flags(t: &t, i: i, x: x);
+    }
+    if t[i].gate.len < t[i].gate.cap {
+      place_back(window: &t[i].gate, value: 0_u64);
+    }
+  }
+  return records_wrong(t: &t);
+}
+
+fn box_wrong(cells: &Box<Array<u64>>) -> wrong: Bool reads(cells) {
+  if 0_u64 < cells^.inner.len {
+    let first = cells^.inner.len != 512_u64;
+    let second = cells^.inner[0_u64] != 11050005041069808864_u64;
+    return bor(first, second);
+  }
+  return True();
+}
+
+fn replaced_box(cells: &Box<Array<u64>>) -> result: unit writes(cells) {
+  doc "One iteration replaces the box whose element its own inner loop accumulates.";
+  for (i in 0_u64..16_u64) {
+    if i == 0_u64 {
+      let fresh = box_array_filled::<u64>(count: 512_u64, value: 0_u64);
+      set cells^ = move fresh;
+    }
+    for (j in 0_u64..200000_u64) {
+      if i == 0_u64 {
+        if 0_u64 < cells^.inner.len {
+          let x = j *wrap 11400714819323198485_u64;
+          set cells^.inner[0_u64] = cells^.inner[0_u64] +wrap x;
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn replaced_box_wrong() -> wrong: Bool pure {
+  let cells = box_array_filled::<u64>(count: 1024_u64, value: 1_u64);
+  replaced_box(cells: &cells);
+  return box_wrong(cells: &cells);
+}
+
+fn replaced_box_certified(cells: &Box<Array<u64>>) -> result: unit writes(cells) {
+  for (
+    i in 0_u64..16_u64,
+    apart(a, b) {
+    }
+  ) {
+    if i == 0_u64 {
+      let fresh = box_array_filled::<u64>(count: 512_u64, value: 0_u64);
+      set cells^ = move fresh;
+    }
+    for (j in 0_u64..200000_u64) {
+      if i == 0_u64 {
+        if 0_u64 < cells^.inner.len {
+          let x = j *wrap 11400714819323198485_u64;
+          set cells^.inner[0_u64] = cells^.inner[0_u64] +wrap x;
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn replaced_box_certified_wrong() -> wrong: Bool pure {
+  let cells = box_array_filled::<u64>(count: 1024_u64, value: 1_u64);
+  replaced_box_certified(cells: &cells);
+  return box_wrong(cells: &cells);
+}
+
+fn renew(b: &Box<Array<u64>>, value: u64) -> result: unit writes(b) {
+  let fresh = box_array_filled::<u64>(count: 512_u64, value: value);
+  set b^ = move fresh;
+  return unit;
+}
+
+fn replaced_owner() -> wrong: Bool pure {
+  doc "One iteration replaces the box its inner loop reads; the others never use it.";
+  let b = box_array_filled::<u64>(count: 1024_u64, value: 1_u64);
+  let out = array_filled::<u64, 16>(value: 0_u64);
+  for (i in 0_u64..16_u64) {
+    if i == 0_u64 {
+      renew(b: &b, value: 7_u64);
+    }
+    let sum = 0_u64;
+    for (j in 0_u64..200000_u64) {
+      if i == 0_u64 {
+        if 0_u64 < b.inner.len {
+          let x = b.inner[0_u64];
+          let y = x *wrap j;
+          set sum = sum +wrap y;
+        }
+      }
+    }
+    set out[i] = sum;
+  }
+  let first = out[0_u64] != 139999300000_u64;
+  let second = out[1_u64] != 0_u64;
+  return bor(first, second);
+}
+
+fn early_reference() -> wrong: Bool pure {
+  doc "Every iteration forms the reference; only the one that replaced the box uses it.";
+  let b = box_array_filled::<u64>(count: 1024_u64, value: 1_u64);
+  let out = array_filled::<u64, 16>(value: 0_u64);
+  for (i in 0_u64..16_u64) {
+    if i == 0_u64 {
+      renew(b: &b, value: 7_u64);
+    }
+    let r = &b.inner;
+    let sum = 0_u64;
+    for (j in 0_u64..200000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set sum = sum +wrap x;
+    }
+    if i == 0_u64 {
+      if 0_u64 < r^.len {
+        set sum = r^[0_u64];
+      }
+    }
+    set out[i] = sum;
+  }
+  let first = out[0_u64] != 7_u64;
+  let second = out[1_u64] != 11050005041069808864_u64;
+  return bor(first, second);
+}
+
+fn conditional_helper() -> wrong: Bool pure {
+  doc "The iteration that appends to the log is the only one whose helper reads its length.";
+  let cells = array_filled::<u64, 16>(value: 0_u64);
+  let log = slots_new::<u64, 64>();
+  let s = Logged(cells: cells, log: move log);
+  for (i in 0_u64..16_u64) {
+    if i == 8_u64 {
+      if s.log.len < s.log.cap {
+        place_back(window: &s.log, value: 0_u64);
+      }
+    }
+    for (j in 0_u64..200000_u64) {
+      if i == 8_u64 {
+        let x = j *wrap 11400714819323198485_u64;
+        add_logged(s: &s, x: x);
+      }
+    }
+  }
+  let first = s.log.len != 1_u64;
+  let second = s.cells[3_u64] != 11050005041069808864_u64;
+  return bor(first, second);
+}
+
+fn ancestor_scalar(p: &Owned) -> result: unit writes(p.cells.inner), writes(p.tag) contract {
+  requires 16_u64 <= p^.cells.inner.len;
+} {
+  doc "One iteration sets a number beside the box whose elements every iteration accumulates.";
+  for (i in 0_u64..16_u64) {
+    if i == 0_u64 {
+      set p^.tag = 9_u64;
+    }
+    for (j in 0_u64..200000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      add_owned(p: p, i: i, x: x);
+    }
+  }
+  return unit;
+}
+
+fn ancestor_scalar_wrong() -> wrong: Bool pure {
+  let cells = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+  let p = Owned(tag: 0_u64, cells: move cells);
+  ancestor_scalar(p: &p);
+  let first = p.tag != 9_u64;
+  if 15_u64 < p.cells.inner.len {
+    let second = p.cells.inner[15_u64] != 11050005041069808864_u64;
+    return bor(first, second);
+  }
+  return True();
+}
+
+fn own_row(w: &Slots<u64, 64>, k: u64) -> result: unit writes(w[k]) contract {
+  requires k < w^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set w^[k] = w^[k] +wrap x;
+  }
+  return unit;
+}
+
+fn own_wrong(t: &Slots<Own, 16>) -> wrong: Bool reads(t) {
+  let wrong = False();
+  for (i in 0_u64..t^.len) {
+    if 0_u64 < t^[i].list.len {
+      if t^[i].list[0_u64] != 11050005041069808864_u64 {
+        set wrong = True();
+      }
+    } else {
+      set wrong = True();
+    }
+  }
+  return wrong;
+}
+
+fn own_windows() -> wrong: Bool pure {
+  doc "Each iteration appends to its own window and accumulates in it through a call.";
+  let t = slots_new::<Own, 16>();
+  for (
+    k in 0_u64..16_u64,
+    invariant len: t.len == k,
+    invariant cap: t.cap == 16_u64
+  ) {
+    let list = slots_new::<u64, 64>();
+    let made = Own(list: move list);
+    place_back(window: &t, value: move made);
+  }
+  for (i in 0_u64..16_u64) {
+    if t[i].list.len < t[i].list.cap {
+      place_back(window: &t[i].list, value: 0_u64);
+      own_row(w: &t[i].list, k: 0_u64);
+    }
+  }
+  return own_wrong(t: &t);
+}
+
+fn append_gate(t: &Slots<Rec, 16>, i: u64) -> result: unit writes(t[i].gate) contract {
+  requires i < t^.len;
+} {
+  if t^[i].gate.len < t^[i].gate.cap {
+    place_back(window: &t^[i].gate, value: 0_u64);
+  }
+  return unit;
+}
+
+fn add_gated(t: &Slots<Rec, 16>, i: u64, x: u64) -> result: unit reads(t[i].gate.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  if 0_u64 < t^[i].gate.len {
+    set t^[i].flags = t^[i].flags +wrap x;
+  }
+  return unit;
+}
+
+fn gated_row(t: &Slots<Rec, 16>, i: u64) -> result: unit reads(t[i].gate.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add_gated(t: t, i: i, x: x);
+  }
+  return unit;
+}
+
+fn callee_records() -> wrong: Bool pure {
+  doc "The accumulating loop is in a callee, whose row names the length of its own record's window alone.";
+  let t = records_made();
+  for (i in 0_u64..16_u64) {
+    append_gate(t: &t, i: i);
+    gated_row(t: &t, i: i);
+    append_gate(t: &t, i: i);
+  }
+  return records_wrong(t: &t);
+}
+
+fn callee_guarded() -> wrong: Bool pure {
+  doc "The call whose callee splits stands under a condition, beside another call.";
+  let t = records_made();
+  let cells = array_filled::<u64, 16>(value: 0_u64);
+  for (i in 0_u64..16_u64) {
+    append_gate(t: &t, i: i);
+    if t[i].flags == 0_u64 {
+      gated_row(t: &t, i: i);
+    }
+    field_row(cells: &cells, i: i);
+    append_gate(t: &t, i: i);
+  }
+  let first = records_wrong(t: &t);
+  let second = cells[15_u64] != 11050005041069808864_u64;
+  return bor(first, second);
+}
+
+fn callee_nested() -> wrong: Bool pure {
+  doc "The call whose callee splits stands in a loop that splits inside the one that appends.";
+  let t = records_made();
+  for (a in 0_u64..4_u64) {
+    let base = a * 4_u64;
+    append_gate(t: &t, i: base);
+    for (b in 0_u64..4_u64) {
+      let i = base + b;
+      gated_row(t: &t, i: i);
+    }
+  }
+  let wrong = False();
+  for (i in 0_u64..t.len) {
+    let b = i % 4_u64;
+    let flags = t[i].flags;
+    if b == 0_u64 {
+      if flags != 11050005041069808864_u64 {
+        set wrong = True();
+      }
+    } else if flags != 0_u64 {
+      set wrong = True();
+    }
+  }
+  return wrong;
+}
+
+fn add_held(t: &Slots<Held, 16>, i: u64, x: u64) -> result: unit reads(t[i].cells.inner.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  if 1_u64 < t^[i].cells.inner.len {
+    set t^[i].flags = t^[i].flags +wrap x;
+  }
+  return unit;
+}
+
+fn held_row(t: &Slots<Held, 16>, i: u64) -> result: unit reads(t[i].cells.inner.len), writes(t[i].flags) contract {
+  requires i < t^.len;
+} {
+  for (j in 0_u64..200000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add_held(t: t, i: i, x: x);
+  }
+  return unit;
+}
+
+fn renew_held(t: &Slots<Held, 16>, i: u64) -> result: unit writes(t[i].cells) contract {
+  requires i < t^.len;
+} {
+  let fresh = box_array_filled::<u64>(count: 2_u64, value: 0_u64);
+  set t^[i].cells = move fresh;
+  return unit;
+}
+
+fn callee_boxes() -> wrong: Bool pure {
+  doc "Each iteration replaces its own record's box, and a callee's loop reads its length.";
+  let t = slots_new::<Held, 16>();
+  for (
+    k in 0_u64..16_u64,
+    invariant len: t.len == k,
+    invariant cap: t.cap == 16_u64
+  ) {
+    let cells = box_array_filled::<u64>(count: 1_u64, value: 0_u64);
+    let made = Held(flags: 0_u64, cells: move cells);
+    place_back(window: &t, value: move made);
+  }
+  for (i in 0_u64..16_u64) {
+    renew_held(t: &t, i: i);
+    held_row(t: &t, i: i);
+    renew_held(t: &t, i: i);
+  }
+  let wrong = False();
+  for (i in 0_u64..t.len) {
+    if t[i].flags != 11050005041069808864_u64 {
+      set wrong = True();
+    }
+  }
+  return wrong;
+}
+
+fn beside_records() -> wrong: Bool pure {
+  doc "A statement appends to the window of a record its neighbours' rows do not name.";
+  let t = records_made();
+  append_gate(t: &t, i: 0_u64);
+  append_gate(t: &t, i: 2_u64);
+  for (k in 0_u64..4_u64) {
+    gated_row(t: &t, i: 0_u64);
+    append_gate(t: &t, i: 1_u64);
+    gated_row(t: &t, i: 2_u64);
+  }
+  let first = t[0_u64].flags != 7306532016860132224_u64;
+  let second = t[2_u64].flags != 7306532016860132224_u64;
+  let third = t[1_u64].gate.len != 4_u64;
+  let sums = bor(first, second);
+  return bor(sums, third);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  if append_beside_split() {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if sibling_window() {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if records() {
+    return std::process::exit_status(code: 3_u8);
+  }
+  if records_certified() {
+    return std::process::exit_status(code: 4_u8);
+  }
+  if replaced_box_wrong() {
+    return std::process::exit_status(code: 5_u8);
+  }
+  if replaced_box_certified_wrong() {
+    return std::process::exit_status(code: 6_u8);
+  }
+  if replaced_owner() {
+    return std::process::exit_status(code: 7_u8);
+  }
+  if early_reference() {
+    return std::process::exit_status(code: 8_u8);
+  }
+  if conditional_helper() {
+    return std::process::exit_status(code: 9_u8);
+  }
+  if ancestor_scalar_wrong() {
+    return std::process::exit_status(code: 10_u8);
+  }
+  if own_windows() {
+    return std::process::exit_status(code: 11_u8);
+  }
+  if callee_records() {
+    return std::process::exit_status(code: 12_u8);
+  }
+  if callee_boxes() {
+    return std::process::exit_status(code: 13_u8);
+  }
+  if beside_records() {
+    return std::process::exit_status(code: 14_u8);
+  }
+  if callee_guarded() {
+    return std::process::exit_status(code: 15_u8);
+  }
+  if callee_nested() {
+    return std::process::exit_status(code: 16_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

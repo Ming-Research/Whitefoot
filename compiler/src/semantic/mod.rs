@@ -63,8 +63,9 @@ pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definit
 
 /// The table the overlap lowering reads.
 pub(crate) use overlap::{
-    ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind, IndexedReduction,
-    LoopActualization, LoopCombine, LoopOverlap, ProgramOverlap, Site, Split, conditional_call,
+    AddedRead, AddedRefusal, ConditionalCall, FunctionOverlap, IndexedCall, IndexedFamilyKind,
+    IndexedReduction, KeptEnd, KeptPath, KeptStep, LoopActualization, LoopCombine, LoopOverlap,
+    ProgramOverlap, Site, Split, conditional_call,
 };
 
 pub(crate) use model::{

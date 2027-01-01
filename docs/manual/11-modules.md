@@ -1,6 +1,6 @@
 # 11. 模块和包
 
-单文件程序只有一个模块 `pkg`。包的根目录有一份模块图 `modules.wfg`，列出模块和依赖。每个模块占一个目录，`module.wfm` 写接口，`.wf` 写实现，同模块共用声明表。
+单文件模块叫 `pkg`。多模块程序用 `modules.wfg` 列模块和依赖。每个模块一个目录，`module.wfm` 写接口，同目录的 `.wf` 共用声明表。包是带图的目录。
 
 声明和字段默认私有。跨模块用完整路径或文件内的别名。标准库随编译器提供，接口见 `lib/std/**/module.wfm`。单文件可直接用 `std::process`，模块程序还要把它列入依赖。
 
@@ -158,7 +158,7 @@ fn width() -> result: u8 pure {
 
 ## 模块图里的依赖只能指向更早的行
 
-每一行登记一个模块，方括号里列它用的模块，写的是 `pkg::` 开头的路径，每个都要是前面已经登记的行。这样图不会成环。下面是后几条共用的能过的程序：`pkg::app` 用 `pkg::data`，入口 `run` 是 `pkg::app` 里公开的 `report`。
+每行登记一个模块，方括号列依赖。本包的依赖须先登记，以免成环。下面几例共用这个程序，入口是公开函数 `pkg::app::report`。
 
 能过：
 
@@ -337,6 +337,28 @@ fn answer() -> result: u8 pure {
 package lib = "./lib";
 
 pkg::client: [lib];
+```
+
+被拒：库又绑定回来，包之间成环。
+
+```whitefoot part=lib/modules.wfg over=previous reject MOD-11
+package app = "../app";
+
+pkg: [];
+```
+
+被拒：绑定名只在声明它的图里可见，库不能沿用调用者的绑定，依赖也不传递。
+
+```whitefoot part=lib/modules.wfg over=previous reject MOD-16
+pkg: [lib];
+```
+
+被拒：实现文件里写了 `public`。
+
+```whitefoot part=lib/answer.wf over=previous reject MOD-6
+public fn answer() -> result: u8 pure {
+  return 3_u8;
+}
 ```
 
 ## 依赖的标准库模块要存在
@@ -585,15 +607,37 @@ public struct Link<T: drop> {
 }
 ```
 
+## 接口的成员也能要求整段满足条件
+
+函数参数同样可写区间契约。
+
+能过：
+
+```whitefoot
+interface Read {
+  fn get(a: &[u8]) -> r: u8 pure contract {
+    requires forall low(k in 0_u64..a^.len): a^[k] < 3_u8;
+  };
+}
+```
+
+被拒：结论只写了值。
+
+```whitefoot reject REL-5
+interface Read {
+  fn get(a: &[u8]) -> r: u8 pure contract {
+    requires forall low(k in 0_u64..a^.len): a^[k];
+  };
+}
+```
+
 ## 接受了也要看
 
-- 静默（单独能过）：接口里声明了、还没写实现的函数，不影响这个模块单独检查，也不影响别的模块用它；报错要等到拼成程序时才来，所以只检查模块的时候看不出这个缺口。
-- 静默（检查范围大）：绑定了的包，它图里登记的每个模块都跟着你的程序一起检查；包里有错，错在你这边显出来，哪怕入口没用到那个模块。
-- 静默（检查了没人用的）：没人用的别名和没人调的函数照样检查，写错了就被拒。
+- 缺实现到拼程序才报。绑定的包检查图中所有模块，没用的别名和函数也要过。
 
 ## 怎样选
 
-- 拆模块只在要一份独立的、完整的接口时才拆（新开一个带 `module.wfm` 的目录）；只是文件太长，就在同一个目录里多放 `.wf`，它们共用一份声明表。
+- 需要独立接口才拆模块，文件长可在同目录另写 `.wf`。
 - 图里的依赖只列真用到的。每一条都是一份权限，也是改动时会牵动的范围。
 - 要复用的库做成包，用相对路径绑定；标准库只放随编译器带的东西，不放第三方库。
 - 跨模块要用的常量先在文件开头起别名，再用别名。

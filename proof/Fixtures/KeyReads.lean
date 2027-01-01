@@ -330,7 +330,7 @@ private def segmentFormed (reads : Place → Place → (Nat → Row Pt) → Row 
     facts := [(0, .ltLen 5 (at_ "run" [.field 0]))],
     patch := [((0, 2), fun _ =>
       let run := (Place.binding main "run").below [0]
-      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run.run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
+      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range (run.run.advance n) [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
 
 /-- The index, then the run's boundaries. -/
 private def segmentReads : Place → Place → (Nat → Row Pt) → Row Pt :=

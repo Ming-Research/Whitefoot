@@ -790,18 +790,17 @@ private theorem own {env : Env} {last : Machine SourcePt} (known : Keeps K c env
         split at h
         · cases h
         · rename_i store evs ctl row
-          have members : ((({ a with store } : Machine SourcePt).emit st.id
-              (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).members = a.members :=
-            Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))
-          have strands : ((({ a with store } : Machine SourcePt).emit st.id
-              (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).strands = a.strands := by
-            rw [Machine.noteClaims_strands, Machine.emit_strands]
-          have hst' : Stands K a.originsRun { st with steps := st.steps + 1, completed := false } :=
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
+          have members : (a.afterStampedRow st.id store evs stamp).members = a.members := by
+            rw [Machine.afterStampedRow_eq]
+            exact Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))
+          have strands : (a.afterStampedRow st.id store evs stamp).strands = a.strands :=
+            Machine.afterStampedRow_strands _ _ _ _ _
+          have hst' : Stands K a.originsRun { st with steps := st.steps + 1, completed := false, windows } :=
             hst.fewer rfl same (old_drops rfl) hst.mode
           have quiet : ∀ {k : Control SourcePt}, (¬∃ ms cells next, k = .overlap ms cells next) →
-              applyControl env ((({ a with store } : Machine SourcePt).emit st.id
-                (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs))
-                { st with steps := st.steps + 1, completed := false } f callers k (RowEvent.accesses evs)
+              applyControl env (a.afterStampedRow st.id store evs stamp)
+                { st with steps := st.steps + 1, completed := false, windows } f callers k (RowEvent.accesses evs)
                 (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next n e →
               n.members = a.members := fun no step =>
             (congrArg (·.2.1) (applyControl_sites step no)).trans members

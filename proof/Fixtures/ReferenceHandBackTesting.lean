@@ -9,9 +9,8 @@ kept (`LastBound.whole`) must select the slots stored there. [PAR-1] gives the
 end: that of the source run in order (`MemberProbe.wrongWithSkipped`), with the
 slots written here.
 
-No rule of the source checks is taken for granted. The programs with loops,
-aliases and calls lie outside what `CheckedRoots` accepts, and the ledger must
-follow them all the same. -/
+No rule of the source checks is taken for granted. The ledger must follow
+the programs that the checks refuse as well. -/
 
 namespace ReferenceHandBackTesting
 
@@ -191,18 +190,18 @@ def called : Program :=
     sites := some [run [1] 2, { fn := "f", first := [2], count := 2 }, { fn := "f", first := [5], count := 2 }]
     watch := [("a", [0], cells [0, 0, 7, 0])], refers := true }
 
-def outside : List Case := [
+/-! ## Groups beside loops and calls -/
+
+def beside : List Case := [
   { program := looped "0_u64..3_u64" 2, returns := 1, launches := 1 },
   { program := looped "2_u64..2_u64" 0, returns := 1, launches := 1 },
   { program := aliased, returns := 3, launches := 2 },
   { program := privateHolder, returns := 1, launches := 1 },
   { program := relaunched, returns := 6, launches := 5 },
-  { program := headerLaunch, returns := 5, launches := 2 },
   { program := laterSkip, returns := 2, launches := 3 },
-  { program := exchange, returns := 2, launches := 2 },
   { program := called, returns := 1, launches := 1 }]
 
-/-! ## Groups that the source checks accept -/
+/-! ## Nested groups and several writers -/
 
 /-- Three layers, each handing the binding to the one that launched it. -/
 def threeLayers : Program :=
@@ -241,7 +240,8 @@ def twoWriters : Program :=
     watch := [("r", [2], refToElement [0] 1), ("q", [3], refToElement [0] 2)] }
 
 /-- No binding ends with the block, so the inner group resumes behind it,
-outside the member that launched it. -/
+outside the member that launched it. That member then returns with what its
+own group handed back. -/
 def endingBare : Program :=
   { name := "the last statement of a member's block hands back and no binding ends"
     source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let u = 0_u64;", "  let z = 3_u64;",
@@ -256,23 +256,11 @@ def endingAlone : Program :=
     name := "the last statement of a block in no group hands back"
     sites := some [run [5, 0, 0] 2, run [7] 2] }
 
-def within : List Case := [
-  { program := threeLayers, returns := 3, launches := 1 },
-  { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
-  { program := lastWriter, returns := 2, launches := 1 },
-  { program := twoWriters, returns := 2, launches := 2 },
-  { program := endingAlone, returns := 1, launches := 1 }]
-
-/-! ## Groups that end their block with the writer
-
-The ledger follows them. The source checks refuse those whose block ends a
-binding, and those that stand in a member. -/
+/-! ## Groups that end their block with the writer and end a binding -/
 
 /-- The inner group ends its block with the statement that binds `r`, and
 the block's end ends `k`. Control then resumes at that statement, to take its
-edge (`runLeavePhase`), a node the table reaches only from a statement that
-binds no reference declared outside it (`FnReads.keepsReferences`). The table
-has no target of `r` there, so `transfers` refuses the group. -/
+edge (`runLeavePhase`, `FnReads.completion`). -/
 def endingWriter : Program :=
   { name := "the last statement of a member's block hands back"
     source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
@@ -287,13 +275,33 @@ def endingWriterAlone : Program :=
     name := "the last statement of a block in no group hands back and a binding ends"
     sites := some [run [4, 0, 0] 2, run [6] 2] }
 
-def ending : List Case := [
+def within : List Case := [
+  { program := exchange, returns := 2, launches := 2 },
+  { program := threeLayers, returns := 3, launches := 1 },
+  { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
+  { program := lastWriter, returns := 2, launches := 1 },
+  { program := twoWriters, returns := 2, launches := 2 },
+  { program := endingBare, returns := 2, launches := 1 },
+  { program := endingAlone, returns := 1, launches := 1 },
+  { program := headerLaunch, returns := 5, launches := 2 },
   { program := endingWriter, returns := 2, launches := 1 },
-  { program := endingWriterAlone, returns := 1, launches := 1 },
-  { program := endingBare, returns := 2, launches := 1 }]
+  { program := endingWriterAlone, returns := 1, launches := 1 }]
+
+/-- The same with the assignment in a conditional that ends the block. Where
+the group resumes the table has no target of `r` (`FnReads.completion`), so
+`transfers` refuses the group. -/
+def endingBranch : Program :=
+  { name := "a conditional that hands back ends a member's block"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    if i == 1_u64 {", "      set r = &a[i];", "    }", "  }",
+      "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+def ending : List Case := [{ program := endingBranch, returns := 2, launches := 1 }]
 
 #eval show IO Unit from do
-  let problems := (outside ++ within ++ ending).flatMap Case.wrong
+  let problems := (beside ++ within ++ ending).flatMap Case.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- Whether a launch notices that the starter lacks the header records named
@@ -321,73 +329,132 @@ def needsHeader (p : Program) (holder : String) : Bool :=
 #guard needsHeader privateHolder "p"
 #guard !needsHeader threeLayers "r"
 
-/-- Every source condition of `CheckedRoots` that is computed. -/
-def accepted (c : SiteCode) (roots : List String) : Bool :=
-  c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies && (c.hasRunRows &&
-    (c.nestedOutputs && (c.localEntries && (c.noAccumulations && (ReferenceControls.checked c &&
-      (c.visibleResume && (ReferenceRoots.sourceNames c && (ReferenceRoots.sharedNames c roots &&
-        (ReferenceRoots.memberWrites c roots && ReferenceRoots.outerChecked c roots))))))))))))
+/-- Every source condition of `ReferenceRun.listings` that is computed. -/
+def accepted (c : SiteCode) : Bool :=
+  c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies &&
+    (OuterReferencesRunTesting.sourceOk c && (c.nestedOutputs && (c.localEntries && c.nestedResume))))))
 
 /-- What `accepted` admits is what the listing theorem takes, with nothing
 left for the caller to supply. -/
-theorem listings {p : Program} {roots : List String} (ok : accepted p.code roots = true) :
-    ReferenceRoots.Listings p.code := by
+theorem listings {p : Program} (ok : accepted p.code = true) : ReferenceRun.Listings p.code := by
   simp only [accepted, Bool.and_eq_true] at ok
-  obtain ⟨sep, copies, pass, entry, rows, nested, near, direct, ctl, vis, names, shared, writes, outer⟩ := ok
-  exact ReferenceRoots.CheckedRoots.listings
-    ⟨⟨⟨sep, copies, pass, entry⟩, rows, nested, near, direct, OuterReferencesRunTesting.entries p⟩,
-      ctl, vis, names, shared, writes, outer⟩
+  obtain ⟨sep, copies, pass, entry, source, nested, near, vis⟩ := ok
+  exact ReferenceRun.listings
+    ⟨⟨sep, copies, pass, entry⟩, OuterReferencesRunTesting.source source, nested, near⟩ vis
 
 #print axioms listings
 
-def roots : List String := [binderName "a" [0], binderName "i" [1]]
-
 /-- The conditions that fail, by name. -/
-def refusals (c : SiteCode) (roots : List String) : List String :=
+def refusals (c : SiteCode) : List String :=
   [("separateOutputs", c.separateOutputs), ("siblingCopies", c.siblingCopies), ("transfers", c.transfers),
-    ("entryCopies", c.entryCopies), ("hasRunRows", c.hasRunRows), ("nestedOutputs", c.nestedOutputs),
-    ("localEntries", c.localEntries), ("noAccumulations", c.noAccumulations),
-    ("controls", ReferenceControls.checked c), ("visibleResume", c.visibleResume),
-    ("sourceNames", ReferenceRoots.sourceNames c), ("sharedNames", ReferenceRoots.sharedNames c roots),
-    ("memberWrites", ReferenceRoots.memberWrites c roots),
-    ("outerChecked", ReferenceRoots.outerChecked c roots)].filterMap fun (name, ok) =>
-      if ok then none else some name
+    ("entryCopies", c.entryCopies), ("source", OuterReferencesRunTesting.sourceOk c),
+    ("nestedOutputs", c.nestedOutputs), ("localEntries", c.localEntries),
+    ("nestedResume", c.nestedResume)].filterMap fun (name, ok) => if ok then none else some name
 
-#guard within.all fun x => accepted x.program.code roots
-#guard ending.all fun x => !accepted x.program.code roots
+#guard (beside ++ within).all fun x => accepted x.program.code
+#guard ending.all fun x => !accepted x.program.code
 
--- Each group of `ending` fails one condition and meets all the others.
+-- Each refused group fails the conditions named here and meets all the others.
 #eval show IO Unit from do
-  let whole : List (Program × List String) := within.map fun x => (x.program, [])
+  let whole : List (Program × List String) := (beside ++ within).map fun x => (x.program, [])
   let one : List (Program × List String) :=
-    [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]
+    [(endingBranch, ["transfers"])]
   let problems := (whole ++ one).filterMap fun (p, expected) =>
-    let got := refusals p.code roots
+    let got := refusals p.code
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
--- The proof does not follow loops, copies of a reference or calls, so the
--- source checks must refuse the programs above that have them.
-#guard outside.all fun x => !accepted x.program.code roots &&
-  !accepted x.program.code [binderName "a" [0]] && !accepted x.program.code []
-
 /-- One line of a group changed at a time. Each breaks a condition that
 [REF-1] or [PAR-2] gives the group, so the checks must refuse it. -/
-def changed (writer sibling : String) : SiteCode :=
-  ({ twoWriters with
-      source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
-        writer, sibling, "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;", "  let w = q^;"] } : Program).code
+def changedSource (writer sibling : String) : Source :=
+  mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
+    writer, sibling, "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;", "  let w = q^;"]
 
-#guard accepted (changed "  set r = &a[i];" "  set q = &a[2_u64];") roots
+def changed (writer sibling : String) : SiteCode :=
+  ({ twoWriters with source := changedSource writer sibling } : Program).code
+
+#guard accepted (changed "  set r = &a[i];" "  set q = &a[2_u64];")
 -- Two writers of one name, in either order.
-#guard !accepted (changed "  set r = &a[i];" "  set r = &a[2_u64];") roots
+#guard !accepted (changed "  set r = &a[i];" "  set r = &a[2_u64];")
 -- The second member reads, or forms from, what the first hands back.
-#guard !accepted (changed "  set r = &a[i];" "  set q = r;") roots
-#guard !accepted (changed "  set r = &a[i];" "  set q = &r^;") roots
-#guard !accepted (changed "  set r = &a[i];" "  let u = r^;") roots
+#guard !accepted (changed "  set r = &a[i];" "  set q = r;")
+#guard !accepted (changed "  set r = &a[i];" "  set q = &r^;")
+#guard !accepted (changed "  set r = &a[i];" "  let u = r^;")
 -- The first reads what the second hands back.
-#guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];") roots
--- The new binding names what the sibling declares.
-#guard !accepted (changed "  let u = 7_u64;" "  set q = &u;") roots
+#guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];")
+-- The new binding names what the sibling declares. The ledger follows it, so
+-- the checks of the references accept it. The judgment of the group refuses
+-- it [PAR-2].
+#guard accepted (changed "  let u = 7_u64;" "  set q = &u;")
+#guard !(derived (changedSource "  let u = 7_u64;" "  set q = &u;")).contains ([4], 3, .run)
+
+/-- Both arms of a conditional deliver a reference, one through a local copy,
+and a later group rebinds it. -/
+def delivering : SiteCode :=
+  ({ twoWriters with
+      source := mainOf ["  let x = 0_u64;", "  let y = 0_u64;", "  let r = if x == 0_u64 {", "    let t = &x;",
+        "    give t;", "  } else {", "    give &y;", "  }", "  let k = 1_u64;", "  let v = r^;", "  set r = &y;",
+        "  let j = 2_u64;", "  let w = r^;"]
+      sites := some [run [2] 2, run [5] 2] } : Program).code
+
+#guard accepted delivering
+
+/-! ## One target outside the member and one inside
+
+The record of a variable is its last binding alone, so the ledger and the
+machine still agree on each run. The checks see both targets and refuse. -/
+
+/-- One arm binds `r` to an element of `a`. The other binds it to `inner`,
+which may be the arm's own `t`. -/
+def mixedSource (i : Nat) (inner : String) : Source :=
+  mainOf [array "a" 4, s!"  let i = {i}_u64;", "  let r = &a[0_u64];", "  if i == 1_u64 {", "    set r = &a[i];",
+    "  } else {", "    let t = 3_u64;", s!"    set r = &{inner};", "  }", "  let z = 3_u64;", "  let j = 5_u64;"]
+
+def mixed (i : Nat) (inner : String) : Program :=
+  { twoWriters with source := mixedSource i inner, sites := some [run [3] 2] }
+
+/-- For each target of `r` at the exits of the conditional, whether it lies
+outside (`RefFlow.outsideRoot`). -/
+def exitRoots (src : Source) : List Bool :=
+  ((src.fn? "main").map fun f =>
+    let w := RefFlow.of (.of DerivedSites.params src f)
+    let m : SoloMember := .statement [3] [3]
+    w.table.flatMap fun (n, _) =>
+      if w.leavesRegion m n then
+        (w.reads.allAfter n.1 (w.reads.stepAt w.names n) false (w.at_ n) (w.at_ n) (binderName "r" [2])).map
+          (w.outsideRoot m)
+      else []).getD []
+
+/-- At each return, what the stored places decide and what the record does. -/
+def decisions (p : Program) : List (Bool × Bool) :=
+  let c := p.code
+  let w := flowOf c.base.params p.source p.source.entryPt
+  let rec go : Nat → Ledger → Machine SourcePt → List (Bool × Bool)
+    | 0, _, _ => []
+    | n + 1, L, m =>
+      match (stepSources m).findSome? fun s => (stepAt c taking.unordered m s).map (s, ·) with
+      | none => []
+      | some (s, after) =>
+        let here := match rowFrame? m s with
+          | some f => match f.point.caller with
+            | some (.member v) => if f.point.phase == memberReturnPhase then
+                v.bound.map fun r => (v.delivers f.act m.store r, L.sends v f.act r) else []
+            | _ => []
+          | none => []
+        here ++ go n (L.stepIn c (fun _ => w) m s after) after
+  go fuel {} (Machine.start c)
+
+def covers (x : Listed) (i : Nat) : Bool := x.1.length == 1 && x.1.all (· ≤ i) && x.1.all (i < · + x.2.1)
+
+-- Both targets outside: the group is admitted and selected.
+#guard !(exitRoots (mixedSource 1 "a[2_u64]")).isEmpty && (exitRoots (mixedSource 1 "a[2_u64]")).all id
+#guard accepted (mixed 1 "a[2_u64]").code && (derived (mixedSource 1 "a[2_u64]")).any (covers · 3)
+-- One inside: the exit check refuses the group, whichever arm runs.
+#guard (exitRoots (mixedSource 1 "t")).contains true && (exitRoots (mixedSource 1 "t")).contains false
+#guard [0, 1].all fun i => !(mixed i "t").code.transfers && !(derived (mixedSource i "t")).any (covers · 3)
+-- What would happen at the return of the refused group.
+#guard decisions (mixed 1 "t") == [(true, true)]
+#guard decisions (mixed 0 "t") == [(false, false)]
+#guard decisions (mixed 0 "a[2_u64]") == [(true, true)]
 
 end ReferenceHandBackTesting

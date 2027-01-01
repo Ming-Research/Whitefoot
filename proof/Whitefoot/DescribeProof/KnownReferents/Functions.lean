@@ -61,7 +61,11 @@ theorem sym_walks (fn : pt.fn = f.name) :
             have w := rows { pt with phase := 0 } fn hs source _ edge member
             have done := held_leaves reads hf formal m pt.pos
             cases called : edge.call with
-            | none => exact ⟨w.acts.append done, (fun _ h => nomatch h), w.start⟩
+            | none =>
+              refine ⟨w.acts.append ?_, (fun _ h => nomatch h), w.start⟩
+              split
+              · exact walks_all fun _ h => absurd h List.not_mem_nil
+              · exact done
             | some c =>
               refine ⟨w.acts, fun call h => ?_, w.start⟩
               cases h

@@ -1,8 +1,8 @@
 #!/usr/bin/perl
 # The language manual under docs/manual/ keeps three size limits, so that it
 # stays a book an agent reads whole: a `whitefoot` example holds at most
-# 20 lines, a file at most 16 KiB and the whole manual at most 224 KiB. Raising
-# a limit is the owner's decision; this file is the one place that states them.
+# 20 lines, a file at most 16 KiB and the whole manual at most 224 KiB. At a
+# limit, shorten existing material before adding more.
 #
 # A file is every path `git ls-files docs/manual` lists, of any extension, and
 # its size is its bytes. The example limit reads Markdown files: a fence is a
@@ -171,7 +171,7 @@ my @tracked = manual_paths();
 die "check-manual-size: git lists no file under docs/manual\n" unless @tracked;
 my @findings = scan();
 if (@findings) {
-    print STDERR "manual size: the manual is over a limit; raising a limit is the owner's decision:\n";
+    print STDERR "manual size: limit exceeded. Shorten existing material before adding more:\n";
     print STDERR "$_\n" for @findings;
     exit 1;
 }

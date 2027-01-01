@@ -34,6 +34,8 @@ structure RowEvidence (c : C) (env : Env) (tc : TypeCells T) (pr : Nat → Nat �
     (prog : OwnProgram T) (nodes : NodeMap P T) (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop where
   points : ∀ s st f, RunningFrame c env m s st f →
     PointsStay f (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
+  /-- The row belongs to no call of a supplied window operation. -/
+  ordinary : ∀ s st f rest, RunningFrame c env m s st f → st.frames = f :: rest → appliesNoWindow c f rest = true
   control : ∀ s st f rest, RunningFrame c env m s st f → st.frames = f :: rest →
     (∃ fn j, nodes f.point = some (fn, j) ∧
       frameRealizes tc (val m f) prog nodes pr fn j m.store (rowStoreBefore c m st f) f rest
@@ -45,12 +47,13 @@ theorem rowEvidence_iff {c : C} {env : Env} {tc : TypeCells T} {pr : Nat → Nat
     {prog : OwnProgram T} {nodes : NodeMap P T} {val : Machine P → Frame P → Valuation} {m : Machine P} :
     RowEvidence c env tc pr prog nodes val m ↔ RowsRealize c env tc pr prog nodes val m := by
   constructor
-  · exact fun h s st f rest run stack => ⟨h.points s st f run, h.control s st f rest run stack⟩
+  · exact fun h s st f rest run stack => ⟨⟨h.points s st f run, h.ordinary s st f rest run stack⟩, h.control s st f rest run stack⟩
   · intro rows
-    refine ⟨?_, fun s st f rest run stack => (rows s st f rest run stack).2⟩
+    refine ⟨?_, fun s st f rest run stack => (rows s st f rest run stack).1.2,
+      fun s st f rest run stack => (rows s st f rest run stack).2⟩
     intro s st f run
     obtain ⟨rest, stack⟩ := run.2.2.2.2.2
-    exact (rows s st f rest run stack).1
+    exact (rows s st f rest run stack).1.1
 end Rows
 
 /-- Choices shared by the chapters at one accepted input. The code layout,

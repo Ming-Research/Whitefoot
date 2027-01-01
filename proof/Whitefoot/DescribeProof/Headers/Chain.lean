@@ -138,11 +138,12 @@ theorem runs_from_first {P C : Type} [BEq P] [LawfulBEq P] [SymCode C P σ] {c :
     intro same
     rw [same, into] at at_
     cases at_
-  | continuation q' p before after info st a a1 a2 a' prior args out params result at_ state run acts returned entry
-      post inv rest ih =>
-    intro same
-    rw [same, into] at at_
-    cases at_
+  | continuation q' p a a1 a2 a' prior args out run back ih =>
+    cases back with
+    | mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ at_ =>
+      intro same
+      rw [same, into] at at_
+      cases at_
   | invariant q' p acts inv site st a a' prior out at_ state run taken apart avail held _ ih =>
     intro same
     rw [same, into] at at_

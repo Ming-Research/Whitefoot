@@ -61,6 +61,9 @@ rule EXEC-1
 rule EXEC-2
 rule EXEC-3
 rule EXEC-4
+# Cell.joined selects stored keys. reduceCell folds even absent contributions
+# as identities for selected keys and always joins single-place cells.
+outside WAIT-2 abf5bf6a49402a83 Exact selection of contributing copies is outside the model.
 rule WAIT-2
 rule EXEC-5
 rule EXEC-6
@@ -449,6 +452,7 @@ outside DER-3 53e87809fe712882 Rejection: none. states no behavior of the machin
 
 # Chapter 12, concurrency and overlap permission: part L12.
 rule LEAD.overlap-permission
+outside PAR-1 cdf465f69cb0590b The model charges nested targets at launch and can deny overlap allowed under a contributing write's guard (#2212).
 rule PAR-1
 rule PAR-2
 rule PAR-3

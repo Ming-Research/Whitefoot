@@ -462,6 +462,20 @@ theorem continuation_quiet {fn : SourceFn} {pos : SPos} (target : Arrival) :
   · next empty => exact List.isEmpty_iff.1 empty
   · exact first_quiet
 
+/-- The statement after another is not at the row that waits for its join. -/
+theorem following_unjoined {body : List Tree} {pos : SPos} {q : Arrival} (on : followingWith body pos = some q) :
+    q.1.2 ≠ 16 := by
+  have low := (RootTypes.resume_between _ _ _ _ _ _ on).1.1
+  omega
+
+/-- Nor is the continuation of a statement that goes on to such a point. -/
+theorem continuation_unjoined {fn : SourceFn} {pos : SPos} {target : Arrival} (off : target.1.2 ≠ 16) :
+    (stmtContinuation posInfo fn pos target).1.2 ≠ 16 := by
+  unfold stmtContinuation
+  split
+  · exact off
+  · exact (by decide : (1 : Nat) ≠ 16)
+
 /-- The point a statement is read at, written out. -/
 theorem opening_at (H : Here R src m prior s f strand fn s0 st0 inputs) :
     opening f.point = { fn := f.point.fn, pos := f.point.pos, phase := 0 } := by
@@ -488,7 +502,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt)
     (object : objectOf (R.params src) (R.source src) e' = some (op, as)) (plain : Plain after)
     (goes : ∀ q, target = some q → throughCompletion fn.body f.point.pos 0 q = q ∧
-      leavingRootsBy posInfo fn f.point.pos 0 q.1.1 q.1.2 [] = []) :
+      leavingRootsBy posInfo fn f.point.pos 0 q.1.1 q.1.2 [] = [] ∧ q.1.2 ≠ 16) :
     ∃ ak acts x ty q, target = some q ∧
       Making R src f strand fn pi rd fuel written ak op s!"{f.point.pos}.{0} {"argument"}" x name acts ty
         (Place.binding f.readAct root) q after [(name, root)] gone := by
@@ -496,7 +510,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   rw [makes.edges] at some_
   obtain ⟨a, acts, x, ty, q, rfl, gives, typed, there, edges⟩ := objectEdges_some object some_
   obtain ⟨⟨ak, rfl⟩, argued, origin, handles, held⟩ := (object_restated h H open_ kids mem object).2 a rfl
-  obtain ⟨stays, quiet⟩ := goes q there
+  obtain ⟨stays, quiet, off⟩ := goes q there
   have steps := makes.row f.readAct _ q object there
   rw [open_.scope, open_.fuels] at steps
   refine ⟨ak, acts, x, ty, q, there, ordinary, open_.reads, ?_, argued, origin, gives, handle_typed h.laws (handles ty typed), ?_,
@@ -506,7 +520,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   · refine open_.edges _ (makes.edges.trans (edges.trans (handle_edges (pt := opening f.point) stays quiet)))
       fun e mem => ?_
     rw [List.mem_singleton.1 mem]
-    rfl
+    exact ⟨rfl, fun _ => off⟩
   · obtain ⟨z, rfl, _⟩ := held y mem
     exact binder_own _ _
   · obtain ⟨z, _, found, moves⟩ := held y mem
@@ -608,7 +622,7 @@ theorem binding_goes (h : DescribePremises w permits src env entryStart received
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H ordinary source open_ makes kids mem object
     (plain_cons rfl plain_nil) fun q there => by
       obtain ⟨t, on, rfl⟩ := Option.map_eq_some_iff.1 there
-      exact ⟨stays t on, continuation_quiet t⟩
+      exact ⟨stays t on, continuation_quiet t, continuation_unjoined (following_unjoined on)⟩
   obtain ⟨t, on', rfl⟩ := Option.map_eq_some_iff.1 there
   refine making.sharing h H expressions ?_
   intro t events c m1 st1 g ran step found on
@@ -639,7 +653,7 @@ theorem keeping_goes (h : DescribePremises w permits src env entryStart received
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H ordinary source open_ makes kids mem object plain_nil
     fun q there => by
       obtain rfl := Option.some.inj there
-      exact ⟨Formed.stays_here H.stands, quiet⟩
+      exact ⟨Formed.stays_here H.stands, quiet, show phase ≠ 16 by omega⟩
   obtain rfl := Option.some.inj there
   refine making.sharing h H expressions ?_
   intro t events c m1 st1 g ran step found on

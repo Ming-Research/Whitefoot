@@ -34,11 +34,11 @@ A handed-out call claims its lane before it builds the lane-owned frame, so a re
 - rejected: an agent proposed placing task frames in the caller's activation; the owner rejected it, because allocating at caller entry charges every recursive activation for an offer it may not make, and can exhaust the caller's stack.
 
 ### decision range-split-snapshots-box-pointers
-A range split copies a promoted `Box` owner's pointer into its frames, or its slot's address where the loop may replace the owner; inline aggregates stay addressed, and the source scope is the owner.
+A range split's frames hold a promoted `Box` owner's pointer, or its slot's address where the loop or one around it may replace it; inline aggregates stay addressed; the source scope is the owner.
 - replaced: Carrying the parent owner-slot address through every task was on main; the owner changed it, because every worker then reloaded live caller-stack storage, and the records kernel regressed at both measured parallel widths.
 
 ### decision box-array-captures-carry-element-base
-For a promoted `Box<Array<T>>` whose owner the loop keeps, a split frame carries the element-base pointer and rebuilds the allocation-base pointer at chunk entry from the target's header offset.
+When decision range-split-snapshots-box-pointers allows a `Box<Array<T>>` snapshot, the frame carries the element base and chunk entry recovers the allocation base using the target's header offset.
 - rejected: an agent proposed changing the Box representation for every use; the owner rejected it, because the experiment supports only this bounded capture family and claims no general storage-layout result (data: `research/investigations/access-effects/parallel-array-captures.md`).
 - rejected: an agent proposed carrying an additional pointer in the frame; the owner rejected it, because the element base fits the existing one-word frame entry.
 

@@ -81,6 +81,12 @@ theorem destination_at {ds : List Place} {vs : List Held} {st : Strand P}
 def pairAccess (pair : Place × Held) : Access :=
   { kind := .write, place := pair.1 }
 
+private theorem written_accesses (p : Place) (v : Held) :
+    (EvKind.ofWrite { kind := .write, place := p } p v).filterMap access? =
+      [{ kind := .write, place := p }] := by
+  unfold EvKind.ofWrite RowEvent.ofWrite
+  split <;> rfl
+
 /-- Reference binding records following a write do not use a result slot. -/
 private theorem pairs_list {m n : Machine P} {s : StrandId} {hs : List ObjId}
     {ps : List (Place × Held)} (record : m.record = true)
@@ -107,9 +113,8 @@ private theorem pairs_list {m n : Machine P} {s : StrandId} {hs : List ObjId}
             (EvKind.ofWrite { kind := .write, place := p } p v) := by
           exact StepUses.Lists.emit ({ m with store } : Machine P) s _ record
         refine ⟨_, first.trans more, ?_⟩
-        rw [List.filterMap_append, accesses, EvKind.ofWrite, accesses_row]
-        unfold RowEvent.ofWrite
-        split <;> rfl
+        rw [List.filterMap_append, accesses, written_accesses]
+        rfl
       · cases written
     · cases ok
 
@@ -153,7 +158,7 @@ selects both the saved destination and the result supplied to it. -/
 theorem return_destination_at {m u n : Machine P} {env : Env} {st : Strand P}
     {f g : Frame P} {gs : List (Frame P)} {vs : List Owned} {row : List RowEvent}
     {eff es : List Effect} {k : Nat} {s : StrandId}
-    (prefixEvents : StepUses.Lists m u (row.map RowEvent.toEvKind))
+    {stamp : WindowStamp} (prefixEvents : StepUses.Lists m u (stamp.kinds row))
     (record : u.record = true)
     (step : applyControl env u st f (g :: gs) (.ret vs) (RowEvent.accesses row) eff = .next n es)
     (after : (RowEvent.accesses row).length ≤ k)
@@ -164,11 +169,14 @@ theorem return_destination_at {m u n : Machine P} {env : Env} {st : Strand P}
   obtain ⟨ks, more, events⟩ := return_list record step
   obtain ⟨trace, tr, kinds⟩ := prefixEvents.trans more
   have at_ := (access_at tr hit).1
+  have past : ((RowEvent.accesses row).map stamp.access).length ≤ k := by
+    rw [List.length_map]
+    exact after
   have splitEvents : accessesOf trace = (trace.map Event.kind).filterMap access? := by
     rw [List.filterMap_map]
     rfl
   rw [splitEvents, kinds, List.filterMap_append, accesses_row, events,
-    List.getElem?_append_right after, List.getElem?_map] at at_
+    List.getElem?_append_right past, List.length_map, List.getElem?_map] at at_
   obtain ⟨⟨d, w⟩, pair, eq⟩ := Option.map_eq_some_iff.mp at_
   obtain ⟨q, dest, val, reach⟩ := destination_at pair
   rw [List.getElem?_map] at val

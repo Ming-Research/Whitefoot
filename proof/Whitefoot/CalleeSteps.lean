@@ -70,10 +70,11 @@ theorem Aligned.strand (ok : Aligned ms c m) (i : Inputs c ty)
         · cases h
         · rename_i store events ctl row
           obtain ⟨settled, roles⟩ := i.rows (f := f) stack.1 row
+          obtain ⟨stamp, windows, h⟩ := Machine.stamped h
           refine (move (free_run m run)).control ?_ run owes frames h known future grow
-            (FrameSample.afterRow_counts m st.id store events f.origin)
-            (FrameSample.afterRow_members m st.id store events) settled roles
-          rw [Machine.noteClaims_strands, Machine.emit_strands]
+            (Machine.afterStampedRow_counts m st.id store events stamp f.origin)
+            (FrameSample.afterStampedRow_members m st.id store events stamp) settled roles
+          exact Machine.afterStampedRow_strands _ _ _ _ _
     · rename_i ids cells next eq
       have mode : st.mode = .joining ids cells next := eq
       rw [mode] at onward

@@ -455,16 +455,15 @@ example {tys : List Ty} {vs : List Owned} {out : WinResult}
   clear_result admits ev
 
 -- The redirected window, rather than a possibly shadowed caller
--- binding, must contain the evaluator's output when staging finishes.
+-- binding, must contain the edit's one write when staging finishes.
 example {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
-    {q : Place} {old v : Owned} {out : WinResult} {next : SourcePt}
+    {q : Place} {v result : Owned} {next : SourcePt}
     {r : StrandReach} {s t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
-    (one : out.windows = [v])
-    (apart : ∀ x ∈ clearedOwners out.released,
+    (apart : ∀ x ∈ clearedOwners (vs.filter Owned.releaseWork),
       ((Place.binding a x.1).redirectBy r.redirect).overlaps (q.redirectBy r.redirect) = false)
-    (ran : execRow r (windowEdits tc winClear tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
+    (ran : execRow r (windowWrites tc winClear tys a vs [(q, v)] result next) s acc = .ok t events ctl) :
     ownedAt t (q.redirectBy r.redirect) = some v :=
-  whole_window_written (by rfl) one (fun _ => apart) ran
+  single_edit_written (fun _ => apart) ran
 
 example {a : ActId} {vs : List Owned} {walk : Owned → List ObjId} {next : SourcePt}
     {r : StrandReach} {s t : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
@@ -478,16 +477,16 @@ example {a : ActId} {vs : List Owned} {walk : Owned → List ObjId} {next : Sour
 example {σ : StateSetting} {params : List (RootEntry σ.toRelSetting)}
     {result : RootEntry σ.toRelSetting} {callee : String} {before s t : Store}
     {tc : TypeCells Ty} {tys : List Ty} {a : ActId} {vs : List Owned}
-    {q : Place} {old : Owned} {out : WinResult} {next : SourcePt}
+    {q : Place} {v : Owned} {made : Owned} {next : SourcePt}
     {r : StrandReach} {acc events : List RowEvent} {ctl : Control SourcePt}
-    (op : σ.rowOp callee = some "take_back")
-    (gives : storeGives σ "take_back" before params = some (out.windows, out.result))
+    (op : σ.rowOp callee = some "take_front")
+    (gives : storeGives σ "take_front" before params = some ([v], made))
     (places : windowPlaces (σ := σ) params = [q])
     (target : q.redirectBy r.redirect = q)
-    (held : ownedOf (some result.held) = some out.result)
-    (ran : execRow r (windowEdits tc winTakeBack tys a vs [(q, old)] out next) s acc = .ok t events ctl) :
-    out.windows.length = 1 ∧ rowExecuted σ callee params result before t = true :=
-  whole_window_executed (row := winTakeBack) op gives places target held (by rfl)
+    (held : ownedOf (some result.held) = some made)
+    (ran : execRow r (windowWrites tc winTakeFront tys a vs [(q, v)] made next) s acc = .ok t events ctl) :
+    rowExecuted σ callee params result before t = true :=
+  whole_window_executed (row := winTakeFront) op gives places target held
     (by intro impossible; cases impossible) ran
 
 private def freeAtSource : Bool := Id.run do
@@ -519,16 +518,10 @@ example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelu
     (kept : row.consumes = false)
     {a : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow reach (Code.rowAt c (suppliedPt i) a) s [] = .ok t events ctl) :
-    ∃ hs es u vs ws reads out,
-      ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
-      OperandReads reach u hs vs ws reads ∧
-      row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) vs = some out ∧
-      out.windows.length = ws.length ∧
-      execRow reach (windowEdits (executionCells inv inputs) row
-        (sel.fn.boundary.params.map (·.type)) a vs ws out (resumePt i)) u (([] ++ es) ++ reads) =
-          .ok t events ctl ∧
-      WindowExit (executionCells inv inputs) a
-        (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl :=
+    ∃ hs es u, ArgumentSteps (executionCells inv inputs) a reach s sel.fn.boundary.params hs es u ∧
+      ∃ words edit vs writes result v fs gs,
+      WindowRun (executionCells inv inputs) row (sel.fn.boundary.params.map (·.type)) a hs (resumePt i)
+        reach u ([] ++ es) t events ctl words edit vs writes result v fs gs :=
   (LinkedSites.window_entry linked index chosen lookup kept ran).2
 
 #print axioms LinkedSites.rowsFromSupplyFor

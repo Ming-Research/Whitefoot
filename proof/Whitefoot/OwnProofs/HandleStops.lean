@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.Stops
 public import Whitefoot.OwnProofs.CountSteps
 public import Whitefoot.OwnProofs.ReturnStep
@@ -300,6 +301,7 @@ theorem SeqRun.handleStopsExcluded : SeqRun.HandleStopsExcluded := by
           unfold rowStep at step
           rw [reach_] at step
           simp only [frames, ran] at step
+          replace step := reach.plain running frames step
           exact control_excluded T step hsite group
     · simp only [due, mode, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite

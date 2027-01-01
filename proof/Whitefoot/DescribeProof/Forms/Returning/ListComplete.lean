@@ -105,7 +105,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
         have standsF := now_.stands
         rw [place] at standsF
         exact Option.some.inj (standsF.symm.trans stands)
-      exact predecessor_after_call h free covered so ready arrives here.named rfl here.caller index item phase row
+      exact predecessor_after_call h free so ready arrives here.named rfl here.caller index item phase row
         returned older now_ placed ret exprs (by simp [← same, declared]) form declared
     | host calls =>
       obtain ⟨dc, declared⟩ := called_declared here h.accepts h.reads stageAt item form (.inr calls)

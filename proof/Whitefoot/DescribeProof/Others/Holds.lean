@@ -483,19 +483,19 @@ theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? 
         simp only [frames] at ok
         cases ok
       | cons f fs =>
-        obtain ⟨store, evs, ctl, row, ctl_⟩ := ReplaySteps.rowRaw ok here owes mode frames
+        obtain ⟨store, evs, ctl, stamp, windows, row, ctl_⟩ := ReplaySteps.rowRawWith ok here owes mode frames
         have ready : Ready m s f := ⟨running, x, here, live_, owes, mode, fs, frames⟩
         have tops := old.tops
         rw [mode, frames, targets_run] at tops
-        have all := control_keeps (st := { x with steps := x.steps + 1 }) frames mode owes live_ alive tops
+        have all := control_keeps (st := { x with steps := x.steps + 1, windows }) frames mode owes live_ alive tops
           (fun b => linked f fs b frames) (turns f ready ctl ⟨_, _, _, _, row⟩) (fun o hd q eq zero => by
             rw [eq] at row
             exact began f store evs o hd q ready row zero) ctl_
         intro t ht
         rcases all t ht with same | keeps
         · refine .inl ?_
-          have strands : (ReplaySteps.rowMachine m x.id store evs).strands = m.strands :=
-            ReplaySteps.rowMachine_strands _ _ _ _
+          have strands : (m.afterStampedRow x.id store evs stamp).strands = m.strands :=
+            ReplaySteps.stamped_strands _ _ _ _ _
           rw [strands] at same
           exact same
         · exact .inr keeps
@@ -555,11 +555,11 @@ theorem ending_strands {source : StepSource} (step : stepAt c env m source = som
   rcases endsOnlyByItsSource C SourcePt c env m u source step running ended with
     rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
   · exact HeldLive.terminateStrands step
-  · obtain ⟨m₂, e, control, eq⟩ :=
-      ReplaySteps.rowNextOf (show stepBy c env m s = some u from step) look pending mode frames exec
+  · obtain ⟨stamp, windows, m₂, e, control, eq⟩ :=
+      ReplaySteps.rowNextOfWith (show stepBy c env m s = some u from step) look pending mode frames exec
     rw [eq]
     show m₂.strands = m.strands
-    refine Eq.trans ?_ (ReplaySteps.rowMachine_strands m st.id store evs)
+    refine Eq.trans ?_ (ReplaySteps.stamped_strands m st.id store evs stamp)
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := (ReplaySteps.foundId look).trans root
       rw [empty]

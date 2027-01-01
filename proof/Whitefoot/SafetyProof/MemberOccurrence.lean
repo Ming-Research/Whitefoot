@@ -31,7 +31,8 @@ private theorem silentControl (first : f.act = (st.id, 0))
     simp [applyControl, children, dest, held, free, Machine.lastReturn_first first] at ok
     split at ok
     · cases ok
-      exact Adds.emit (h.finish _) fun k hk => still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+      exact Adds.emit (h.finish _) fun k hk => still_one hk
+        ⟨fun _ e => (nomatch e), fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · cases ok
       exact h.set _
   case overlap =>
@@ -222,6 +223,7 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
   have rawStep : rowStep c env.solo m (tick st) = .next raw effects := by
     rw [rowStep, show (tick st).frames = [f] from h.frames]
     simp only [show (tick st).reach = st.reach from rfl, row]
+    rw [rowStamp_sole, windowStrand_sole, WindowStamp.kinds_none]
     exact control
   have next : stepStrand c env.solo m y = .next raw effects := by
     simpa only [stepStrand, h.running, h.lookup, h.active, ReplayControl.soloRoom, h.free,
@@ -252,7 +254,7 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
       unfold stepEvents
       rw [tr, List.drop_left' (by simp)]
     have accesses : accessesOf (stepEvents m n) = RowEvent.accesses evs ++ ks.filterMap access? := by
-      rw [eq, ← accesses_row, ← List.filterMap_append, ← kinds, List.filterMap_map]
+      rw [eq, ← accesses_plain, ← List.filterMap_append, ← kinds, List.filterMap_map]
       rfl
     rw [← accesses]
     exact atOrdinal at_i kind

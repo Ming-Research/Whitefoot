@@ -53,23 +53,24 @@ theorem CodeRules.seen (rules : CodeRules c derive)
   | headerNext q p e acts eacts h st est prev a b last prior out _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ has =>
     exact kept _ _ _ has
   | invariant q p acts inv site st a b prior out _ _ _ _ _ _ _ has => exact kept _ _ _ has
-  | continuation q p before after info s a a1 a2 b prior args out params result edge atP _ first call res posts invs
-      last ih =>
-    obtain ⟨t, atQ⟩ := here
-    obtain ⟨s', v, lookup, m⟩ := ih ⟨_, atP⟩
-    obtain rfl := Option.some.inj (lookup.symm.trans atP)
-    have ok := rules.intoFormed atQ
-    have shape := rules.shape q
-    rw [edge] at ok shape
-    simp only [Into.formedIn, atP, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
-    obtain ⟨u, arg, _⟩ := m.afterActs rules.laws rules.cells first ok.1.1
-      (fun act mem => shape act (List.mem_append_left _ mem))
-    obtain ⟨done, passed⟩ := call u arg.input arg.covered
-    obtain ⟨z, _, ret, _⟩ := arg.returned rules.laws ok.1.2 done passed res posts invs
-    obtain ⟨w, raw, _⟩ := ret.afterActs rules.laws rules.cells last ok.2
-      (fun act mem => shape act (List.mem_append_right _ mem))
-    obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
-    exact ⟨_, w, lookup, point⟩
+  | continuation q p a a1 a2 b prior args out _ back ih =>
+    cases back with
+    | mk _ _ before after info s _ _ _ _ _ _ _ params result view edge atP first call res posts invs last =>
+      obtain ⟨t, atQ⟩ := here
+      obtain ⟨s', v, lookup, m⟩ := ih ⟨_, atP⟩
+      obtain rfl := Option.some.inj (lookup.symm.trans atP)
+      have ok := rules.intoFormed atQ
+      have shape := rules.shape q
+      rw [edge] at ok shape
+      simp only [Into.formedIn, atP, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
+      obtain ⟨u, arg, _⟩ := m.afterActs rules.laws rules.cells first ok.1.1
+        (fun act mem => shape act (List.mem_append_left _ mem))
+      obtain ⟨done, passed⟩ := call u arg.input arg.covered
+      obtain ⟨z, _, ret, _⟩ := arg.returned_to rules.laws ok.1.2 a2 view done passed res posts invs
+      obtain ⟨w, raw, _⟩ := ret.afterActs rules.laws rules.cells last ok.2
+        (fun act mem => shape act (List.mem_append_right _ mem))
+      obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atP, Option.map_some]) raw
+      exact ⟨_, w, lookup, point⟩
   | others p a b inputs _ start place took away ih =>
     obtain ⟨s, v, lookup, m⟩ := ih here
     exact ⟨s, v, lookup, m.others rules.laws start place took (away s lookup v m.input m.covered)⟩

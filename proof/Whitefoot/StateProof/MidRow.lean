@@ -60,7 +60,7 @@ theorem SameHead.trans {tc : TypeCells T} {s s' s'' : Store} {q : Place} (h : Sa
 theorem segment_step (tc : TypeCells T) (val : Valuation) (st : Store) (q : Place) (t : T) (i : Sym) :
     selStep tc val st (.one q) (.segment t i) = (descriptor st q).bind fun (_, h, c) =>
       (extentAt tc st q t (val i)).map fun (a, b) =>
-        .elems q.run (slotPlaces (tc.subscript t) q h c (offsets a b)) := by
+        .elems (q.run.advance a) (slotPlaces (tc.subscript t) q h c (offsets a b)) := by
   simp only [selStep, extentAt]
   generalize st.get? q = g
   generalize descriptor st q = d
@@ -260,7 +260,7 @@ theorem below_under {st : Store} {x y : Sel} {t : T} {lo hi : Nat} (h : x.rangeB
   | one c =>
     obtain ⟨⟨n, h', c'⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
     have h : (if !tc.segmented t && decide (n ≤ c') then
-        some (Sel.elems c.run (slotPlaces (tc.subscript t) c h' c' (offsets lo (min hi n)))) else none) = some y := h
+        some (Sel.elems (c.run.advance lo) (slotPlaces (tc.subscript t) c h' c' (offsets lo (min hi n)))) else none) = some y := h
     by_cases ok : (!tc.segmented t && decide (n ≤ c')) = true
     · rw [ite_eq_left ok] at h
       cases h

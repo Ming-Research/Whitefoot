@@ -282,7 +282,7 @@ theorem step {a : StepR Ty} {x z : Sel}
           right
           split at fresh
           · cases fresh
-          have eq : Sel.elems b ((es.drop (val lo)).take (val hi - val lo)) = z := Option.some.inj fresh
+          have eq : Sel.elems (b.advance (val lo)) ((es.drop (val lo)).take (val hi - val lo)) = z := Option.some.inj fresh
           subst z
           obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) d member
           exact List.mem_of_getElem? get

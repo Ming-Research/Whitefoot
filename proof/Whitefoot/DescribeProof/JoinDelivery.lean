@@ -90,11 +90,11 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
     called, target, after, at_, follows, caller, rd, fuel, expr, launch, name, site, args, read⟩ :=
     JoinEdges.join_arguments (f := f) h covered free so row
   subst store events dest
-  obtain ⟨moment, nextEq, t, under, n, later, k, rs, atEnd, child, ends, alone, to_, z, waiting, y, step,
+  obtain ⟨moment, nextEq, t, under, n, later, k, rs, atEnd, child, ends, followed, alone, to_, z, waiting, y, step,
     pend, mode, frames, holds, found, place, value, same, waited⟩ := joined_at h free so.execution ready arrives row
   subst nextEq
   obtain ⟨_, refs, _⟩ := JoinStore.declared read
-  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ entries read child ends alone to_
+  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ entries read child ends followed alone to_
   let a := R.reading src made earlier s g
   let result : RootEntry (R.setting src).toRelSetting :=
     ⟨c.info.contract.result, .binding g.readAct c.info.contract.result, .owned (packResults rs), c.info.resultTy⟩

@@ -3,7 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.CleanupMachines
 public import Whitefoot.ConcurrencyProof.FrameReads
 public import Whitefoot.Reachability
-public import Whitefoot.StepCongr
+public import Whitefoot.Unrecorded
 
 /-!
 # A step from two alike machines
@@ -20,7 +20,8 @@ some of them and since none then lists a name twice where the other lists none
 (`Like.distinct`); and each trace is the one the step started from followed by
 alike events, since the host's production marks the events added since then.
 `Machine.Alike.like` gives both from the distinct names of a reached machine,
-and `Like.out` goes back.
+and `Like.out` goes back. The window records are left out, so rows may record
+different things in the two (`StepCongr.looseRows`).
 
 How the two counts of a strand's steps are related is a parameter `ok` of
 `Like`: `Eq` between alike machines, and nothing between machines that differ
@@ -146,18 +147,6 @@ theorem likeStores : StoreCongr SameLists where
     show x ∈ act :: _ ↔ x ∈ act :: _
     rw [List.mem_cons, List.mem_cons, h.acts]
 
-/-! ## Events that end scopes with their roots in another order -/
-
-theorem shapes_alike {ks ks' : List EvKind} (h : KindsAlike ks ks') (x o : StrandId) :
-    (ks.map fun k => ({ strand := x, kind := k, origin := o } : Event)).map Event.shape =
-      (ks'.map fun k => ({ strand := x, kind := k, origin := o } : Event)).map Event.shape := by
-  induction h with
-  | nil => rfl
-  | same k _ ih => simp only [List.map_cons, ih]
-  | scope p _ ih =>
-    simp only [List.map_cons, ih]
-    exact congrArg (· :: _) (Prod.ext rfl (funext fun r => p.count_eq r))
-
 /-! ## Machines -/
 
 /-- What `ok` relates two counts of steps for a step to keep it. -/
@@ -171,7 +160,8 @@ theorem counting_any : Counting (fun _ _ => True) := ⟨fun _ => trivial, fun _ 
 
 /-- Two machines a step has built so far from two whose traces were `ta` and
 `tb`: they hold the same state whatever the order of their lists, but for the
-strands' counts of steps, which `ok` relates, and have added alike events. -/
+strands' counts of steps, which `ok` relates, and the window records, and have
+added alike events. -/
 structure Like (ok : Nat → Nat → Prop) (ta tb : List Event) (a b : Machine P) : Prop where
   store : SameLists a.store b.store
   bindingEnds : ∀ r, r ∈ a.endedBindings ↔ r ∈ b.endedBindings
@@ -180,15 +170,14 @@ structure Like (ok : Nat → Nat → Prop) (ta tb : List Event) (a b : Machine P
   walks : ∀ o, a.walk? o = b.walk? o
   counts : ∀ o, a.counts o = b.counts o
   order : (a.strands.map Strand.untimed).Perm (b.strands.map Strand.untimed)
-  strands : ∀ x, StepCongr.Lookup ok (a.strand? x) (b.strand? x)
+  strands : ∀ x, StepCongr.Lookup ok (fun _ _ => True) (a.strand? x) (b.strand? x)
   members : ∀ x, x ∈ a.members ↔ x ∈ b.members
   record : a.record = b.record
   ended : a.ended = b.ended
   shared : a.shared = b.shared
   hostDone : a.hostDone = b.hostDone
   ends : a.ends = b.ends
-  trace : ∃ ea eb, a.trace.toList = ta ++ ea ∧ b.trace.toList = tb ++ eb ∧
-    ea.map Event.shape = eb.map Event.shape
+  trace : ∃ ea eb, a.trace.toList = ta ++ ea ∧ b.trace.toList = tb ++ eb ∧ shapes ea = shapes eb
 
 theorem strand?_set (m : Machine P) (st : Strand P) (x : StrandId) :
     (m.setStrand st).strand? x = (m.strand? x).map fun y => if y.id == st.id then st else y := by
@@ -221,8 +210,8 @@ theorem obj?_set (m : Machine P) (o i : ObjId) (v : Obj) :
     subst hp
     by_cases e : p.1 = o <;> simp [update, e]
 
-/-- Setting records alike but for their counts of steps keeps the lists alike
-but for those. -/
+/-- Setting records alike but for their counts of steps and the window changes
+they carry keeps the lists alike but for those. -/
 theorem untimed_set (m : Machine P) {x y : Strand P} (same : x.untimed = y.untimed) :
     (m.setStrand x).strands.map Strand.untimed =
       (m.strands.map Strand.untimed).map fun u => if u.id == y.id then y.untimed else u := by
@@ -238,13 +227,13 @@ theorem untimed_set (m : Machine P) {x y : Strand P} (same : x.untimed = y.untim
   | true => exact same
   | false => rfl
 
-theorem steps_untimed {x y : Strand P} (h : Steps ok x y) : x.untimed = y.untimed := by
-  obtain ⟨_, rfl, _⟩ := h
+theorem steps_untimed {x y : Strand P} (h : Steps ok (fun _ _ => True) x y) : x.untimed = y.untimed := by
+  obtain ⟨_, _, rfl, _⟩ := h
   rfl
 
 theorem Like.origin (h : Like ok ta tb a b) (x : StrandId) : a.originOf x = b.originOf x := by
   unfold Machine.originOf
-  rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
+  rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨_, _, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
 theorem Like.emits (h : Like ok ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g : KindsAlike ks ks') :
     Like ok ta tb (a.emit x ks) (b.emit x ks') := by
@@ -260,7 +249,7 @@ theorem Like.emits (h : Like ok ta tb a b) (x : StrandId) {ks ks' : List EvKind}
     · show (b.trace ++ (emitted b x ks').toArray).toList = _
       rw [trace_toList_append, hu, List.append_assoc]
     · unfold emitted
-      rw [List.map_append, List.map_append, he, h.origin, shapes_alike g]
+      rw [shapes_append, shapes_append, he, h.origin, g.shapes]
   · have hb : ¬ b.record = true := fun e => ha (h.record.trans e)
     have ea : a.emit x ks = a.noteBindings ks := ite_eq_right ha
     have eb : b.emit x ks' = b.noteBindings ks' := ite_eq_right hb
@@ -304,25 +293,26 @@ theorem Like.drops (h : Like ok ta tb a b) (acts : List ActId) :
   | nil => exact h
   | cons act rest ih => exact ih (h.drop act)
 
-theorem Like.set (h : Like ok ta tb a b) {x y : Strand P} (hs : Steps ok x y) :
+theorem Like.set (h : Like ok ta tb a b) {x y : Strand P} (hs : Steps ok (fun _ _ => True) x y) :
     Like ok ta tb (a.setStrand x) (b.setStrand y) :=
   { h with
     order := by
       rw [untimed_set a (steps_untimed hs), untimed_set b (x := y) (y := y) rfl]
       exact h.order.map _
     strands := fun z => by
-      obtain ⟨k, rfl, hk⟩ := hs
+      obtain ⟨k, ws, rfl, hk, _⟩ := hs
       rw [strand?_set, strand?_set]
-      rcases (h.strands z).out with ⟨ha, hb⟩ | ⟨st, j, hj, ha, hb⟩
+      rcases (h.strands z).out with ⟨ha, hb⟩ | ⟨st, j, vs, ⟨hj, _⟩, ha, hb⟩
       · rw [ha, hb]
         exact .absent
       · rw [ha, hb]
-        show StepCongr.Lookup ok
-          (some (if st.id == y.id then ({ y with steps := k } : Strand P) else { st with steps := j }))
+        show StepCongr.Lookup ok (fun _ _ => True)
+          (some (if st.id == y.id then ({ y with steps := k, windows := ws } : Strand P)
+            else { st with steps := j, windows := vs }))
           (some (if st.id == y.id then y else st))
         cases st.id == y.id with
-        | true => exact .found y k hk
-        | false => exact .found st j hj }
+        | true => exact .found y k ws hk trivial
+        | false => exact .found st j vs hj trivial }
 
 theorem Like.commits (h : Like ok ta tb a b) (es : List Effect) :
     Like ok ta tb (commit a es) (commit b es) :=
@@ -333,7 +323,8 @@ theorem Like.commits (h : Like ok ta tb a b) (es : List Effect) :
 
 /-- Every read a step makes agrees in two such machines, and every operation
 a step is made of keeps them so. -/
-theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok ta tb) SameLists ok where
+theorem likeCongr (w : Counting ok) (s : StrandId) :
+    Congr (P := P) s (Like ok ta tb) SameLists ok (fun _ _ => True) where
   stores := likeStores
   next := w.next
   store h := h.store
@@ -367,30 +358,30 @@ theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok t
         · rw [e, StepWalk.counts_setCounts, StepWalk.counts_setCounts]
         · rw [StepWalk.counts_setCounts_other _ _ e, StepWalk.counts_setCounts_other _ _ e, h.counts] }
   note h _ _ _ := { h with }
-  push {a b} h st :=
+  push {a b} h st _ :=
     { h with
       order := by
         show ((a.strands ++ [st]).map _).Perm ((b.strands ++ [st]).map _)
         rw [List.map_append, List.map_append]
         exact h.order.append_right _
       strands := fun x => by
-        show StepCongr.Lookup ok ((a.strands ++ [st]).find? _) ((b.strands ++ [st]).find? _)
+        show StepCongr.Lookup ok (fun _ _ => True) ((a.strands ++ [st]).find? _) ((b.strands ++ [st]).find? _)
         rw [List.find?_append, List.find?_append]
-        rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨y, k, hk, ha, hb⟩
+        rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨y, k, ws, ⟨hk, _⟩, ha, hb⟩
         · rw [show a.strands.find? (·.id == x) = none from ha, show b.strands.find? (·.id == x) = none from hb]
           rw [Option.none_or]
           cases [st].find? fun y => y.id == x with
           | none => exact .absent
-          | some u => exact .found u u.steps (w.refl _)
+          | some u => exact .found u u.steps u.windows (w.refl _) trivial
         · rw [show a.strands.find? (·.id == x) = _ from ha, show b.strands.find? (·.id == x) = _ from hb]
-          exact .found y k hk }
+          exact .found y k ws hk trivial }
   key h x :=
     { h with
       members := fun y => by
         show y ∈ _ ++ [x] ↔ y ∈ _ ++ [x]
         rw [List.mem_append, List.mem_append, h.members] }
   set {_ _} h {_ _} hs _ := h.set hs
-  emit h ks := h.emits s (.refl ks)
+  emit h ks _ := h.emits s (.refl ks)
   emitEnds h acts := by
     apply h.emits s
     induction acts with
@@ -401,6 +392,10 @@ theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok t
   drops h := h.drops
   commits h := h.commits
 
+theorem likeRows [Code C P] (w : Counting ok) (s : StrandId) (c : C) :
+    Rows (P := P) s (Like ok ta tb) SameLists ok (fun _ _ => True) c c :=
+  looseRows (likeCongr w s) (fun _ _ => trivial) (fun h u v evs => h.emits s (.stamps u v evs)) rfl
+
 /-! ## The host's steps -/
 
 theorem shape_mark (e : Event) : Event.shape { e with byHost := true } =
@@ -408,9 +403,10 @@ theorem shape_mark (e : Event) : Event.shape { e with byHost := true } =
   obtain ⟨_, k, _, _⟩ := e
   cases k <;> rfl
 
-theorem shapes_mark (l : List Event) : (l.map fun e => { e with byHost := true }).map Event.shape =
-    (l.map Event.shape).map fun x => ({ x.1 with byHost := true }, x.2) := by
-  rw [List.map_map, List.map_map]
+theorem shapes_mark (l : List Event) : shapes (l.map fun e => { e with byHost := true }) =
+    (shapes l).map fun x => ({ x.1 with byHost := true }, x.2) := by
+  unfold shapes
+  rw [unrecorded_mark, List.map_map, List.map_map]
   exact List.map_congr_left fun e _ => shape_mark e
 
 theorem Like.mark (h : Like ok a.trace.toList b.trace.toList m n) :
@@ -433,13 +429,13 @@ theorem Like.terminate (h : Like ok ta tb a b) (env : Env) :
       let e : Event := { strand := [], kind := .hostTermination status, origin := [], byHost := true }
       have trace : ∃ ea eb, (if a.record then a.trace.push e else a.trace).toList = ta ++ ea ∧
           (if b.record then b.trace.push e else b.trace).toList = tb ++ eb ∧
-          ea.map Event.shape = eb.map Event.shape := by
+          shapes ea = shapes eb := by
         obtain ⟨ea, eb, ht, hu, he⟩ := h.trace
         rw [← h.record]
         cases a.record with
         | false => exact ⟨ea, eb, ht, hu, he⟩
         | true =>
-          refine ⟨ea ++ [e], eb ++ [e], ?_, ?_, by rw [List.map_append, List.map_append, he]⟩
+          refine ⟨ea ++ [e], eb ++ [e], ?_, ?_, by rw [shapes_append, shapes_append, he]⟩
           · rw [ite_eq_left rfl, Array.toList_push, ht, List.append_assoc]
           · rw [ite_eq_left rfl, Array.toList_push, hu, List.append_assoc]
       exact { h with ended := rfl, hostDone := rfl, trace := trace }
@@ -455,13 +451,13 @@ theorem Like.step [Code C P] (w : Counting ok) (h : Like ok a.trace.toList b.tra
         stepAt c env b src = some n := by
   have hm : a.hostMay env = b.hostMay env := by simp only [Machine.hostMay, h.ended, hx]
   cases src with
-  | strand s => exact (likeCongr w s).by h c env hx
+  | strand s => exact (likeCongr w s).by (likeRows w s c) h env hx
   | host s =>
     simp only [stepAt, hm]
     split
-    · rcases (likeCongr w s).production h env with none | ⟨m, n, st, k, md, g, hk, _, pa, pb⟩
+    · rcases (likeCongr w s).production h env with none | ⟨m, n, st, k, ws, md, g, ⟨hk, _⟩, _, pa, pb⟩
       · exact .inl none
-      · exact .inr ⟨_, _, (g.mark.set (y := { st with mode := md }) ⟨k, rfl, hk⟩).commits _, pa, pb⟩
+      · exact .inr ⟨_, _, (g.mark.set (y := { st with mode := md }) ⟨k, ws, rfl, hk, trivial⟩).commits _, pa, pb⟩
     · exact .inl ⟨rfl, rfl⟩
   | terminate =>
     simp only [stepAt, hm]
@@ -513,14 +509,29 @@ theorem perm_strands {l l' : List (Strand P)} (hl : (l.map (·.id)).Nodup) (hl' 
     ⟨fun hx => List.mem_of_find?_eq_some ((same x.id).symm.trans (OwnStep.find?_of_nodup hl hx)),
       fun hx => List.mem_of_find?_eq_some ((same x.id).trans (OwnStep.find?_of_nodup hl' hx))⟩
 
-theorem lookup_same {x y : Option (Strand P)} (h : x = y) : StepCongr.Lookup (fun j k => j = k) x y := by
-  subst h
-  cases x with
-  | none => exact .absent
-  | some st => exact .found st st.steps rfl
+theorem lookup_same {x y : Option (Strand P)} (h : SameStrand x y) :
+    StepCongr.Lookup (fun j k => j = k) (fun _ _ => True) x y := by
+  rcases h.out with ⟨rfl, rfl⟩ | ⟨st, ws, rfl, rfl⟩
+  · exact .absent
+  · exact .found st st.steps ws rfl trivial
 
-theorem lookup_eq {x y : Option (Strand P)} (h : StepCongr.Lookup (fun j k => j = k) x y) : x = y := by
-  rcases h.out with ⟨rfl, rfl⟩ | ⟨st, _, rfl, rfl, rfl⟩ <;> rfl
+theorem lookup_eq {x y : Option (Strand P)} (h : StepCongr.Lookup (fun j k => j = k) (fun _ _ => True) x y) :
+    SameStrand x y := by
+  rcases h.out with ⟨rfl, rfl⟩ | ⟨st, _, _, ⟨rfl, _⟩, rfl, rfl⟩
+  · exact .refl _
+  · exact rfl
+
+/-- The strands of two machines no lookup tells apart but for the window
+changes they carry are the same in some order but for those. -/
+theorem perm_unrecorded (hm : m.Distinct) (hn : n.Distinct) (same : ∀ x, SameStrand (m.strand? x) (n.strand? x)) :
+    (m.strands.map Strand.unrecorded).Perm (n.strands.map Strand.unrecorded) := by
+  refine perm_strands ?_ ?_ fun x => ?_
+  · rw [List.map_map]
+    exact hm.strands
+  · rw [List.map_map]
+    exact hn.strands
+  · rw [List.find?_map, List.find?_map]
+    exact same x
 
 theorem _root_.Kernel.Machine.Alike.like (h : Machine.Alike m n) (hm : m.Distinct) (hn : n.Distinct) :
     Like (fun j k => j = k) m.trace.toList n.trace.toList m n where
@@ -530,7 +541,10 @@ theorem _root_.Kernel.Machine.Alike.like (h : Machine.Alike m n) (hm : m.Distinc
   listed := (like_of hm hn h.store h.acts h.objects).2
   walks := h.walks
   counts := h.counts
-  order := (perm_strands hm.strands hn.strands h.strands).map _
+  order := by
+    have p := (perm_unrecorded hm hn h.strands).map Strand.untimed
+    rw [List.map_map, List.map_map] at p
+    exact p
   strands := fun x => lookup_same (h.strands x)
   members := h.members
   record := h.record
@@ -546,17 +560,13 @@ theorem Like.out (h : Machine.Alike a b) (k : Like (fun j k => j = k) a.trace.to
     Machine.Alike m n ∧ EventsAlike (stepEvents a m) (stepEvents b n) ∧
       (history a.trace = history b.trace → history m.trace = history n.trace) := by
   obtain ⟨ea, eb, ht, hu, he⟩ := k.trace
-  refine ⟨⟨k.store.root?, k.store.acts, k.bindingEnds, k.objects, k.walks, fun x => lookup_eq (k.strands x),
-    k.counts, k.members,
-    k.record, k.ended, k.shared, k.hostDone, k.ends, fun s => eventsAlike_iff.mpr ?_⟩,
+  refine ⟨⟨k.store.root?, k.store.acts, k.bindingEnds, k.objects, k.walks,
+    fun x => lookup_eq (k.strands x), k.counts, k.members, k.record, k.ended, k.shared, k.hostDone, k.ends, fun s => eventsAlike_iff.mpr ?_⟩,
     eventsAlike_iff.mpr ?_, fun same => ?_⟩
   · have old := eventsAlike_iff.mp (h.events s)
-    have hk : ∀ e : Event, (e.key.source == StepSource.strand s) = (e.source == .strand s) := fun e => by
-      rw [Event.source_key]
     unfold strandEvents at old ⊢
-    rw [ht, hu, List.filter_append, List.filter_append, List.map_append, List.map_append, old,
-      shapes_filter (fun e => e.source == .strand s) hk ea,
-      shapes_filter (fun e => e.source == .strand s) hk eb, he]
+    rw [ht, hu, List.filter_append, List.filter_append, shapes_append, shapes_append, old]
+    exact congrArg _ (eventsAlike_iff.mp ((eventsAlike_iff.mpr he).source (.strand s)))
   · unfold stepEvents
     rw [ht, hu, ← Array.length_toList, ← Array.length_toList, List.drop_left, List.drop_left]
     exact he
@@ -572,7 +582,9 @@ theorem steps [Code C P] {c : C} {env env' : Env}
       (history a.trace = history b.trace → history m.trace = history n.trace) := by
   have da := distinct_of_reaches ra
   have db := distinct_of_reaches rb
-  have same : a.exhausted env' = b.exhausted env' := any_of_perm (perm_strands da.strands db.strands h.strands) _
+  have same : a.exhausted env' = b.exhausted env' := by
+    rw [← Unrecorded.exhausted a, ← Unrecorded.exhausted b]
+    exact any_of_perm (perm_unrecorded da db h.strands) _
   rcases (h.like da db).step counting_eq c env' same src with ⟨none, _⟩ | ⟨m', n, k, ha, hb⟩
   · rw [none] at step
     cases step
@@ -591,7 +603,7 @@ theorem sameRespectsSteps : SameRespectsSteps := by
 theorem AlikeProof.Like.guardReads {P : Type} {ok : Nat → Nat → Prop} {ta tb : List Event} {m n : Machine P}
     (h : AlikeProof.Like ok ta tb m n) (s : StrandId) : m.guardReads s = n.guardReads s := by
   unfold Machine.guardReads
-  rcases (h.strands s).out with ⟨hm, hn⟩ | ⟨st, _, _, hm, hn⟩
+  rcases (h.strands s).out with ⟨hm, hn⟩ | ⟨st, _, _, _, hm, hn⟩
   · rw [hm, hn]
   · rw [hm, hn]
     simp only [h.store.test]
@@ -611,10 +623,10 @@ theorem AlikeProof.Like.stepActs {P : Type} {ok : Nat → Nat → Prop} {ta tb t
   rw [List.mem_append, List.mem_append]
   refine or_congr ?_ ?_
   · rw [List.mem_filter, List.mem_filter, List.mem_append, List.mem_append, before, since, h.store.acts, k.store.acts]
-  · rcases (h.strands s).out with ⟨hm, hm'⟩ | ⟨st, _, _, hm, hm'⟩
+  · rcases (h.strands s).out with ⟨hm, hm'⟩ | ⟨st, _, _, _, hm, hm'⟩
     · rw [hm, hm']
     · rw [hm, hm']
-      rcases (k.strands s).out with ⟨hn, hn'⟩ | ⟨_, _, _, hn, hn'⟩ <;> simp only [k.ended, since, hn, hn']
+      rcases (k.strands s).out with ⟨hn, hn'⟩ | ⟨_, _, _, _, hn, hn'⟩ <;> simp only [k.ended, since, hn, hn']
 
 theorem alikeRespectsSteps : AlikeRespectsSteps := by
   intro C P _ c env m m' n src g g' h step

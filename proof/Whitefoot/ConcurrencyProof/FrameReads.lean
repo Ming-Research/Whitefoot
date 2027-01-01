@@ -303,32 +303,50 @@ theorem writesAlike {s : StrandId} {hs : List ObjId} : ∀ (ps : List (Place × 
 
 /-! ## Alike events -/
 
+theorem shape_clear {e e' : Event} (h : e.shape = e'.shape) : e.clear.shape = e'.clear.shape := by
+  rcases Event.key_cases (congrArg Prod.fst h) with rfl | ⟨rs, rs', k, k'⟩
+  · rfl
+  · have plain : ∀ {x : Event} {ts : List Root}, x.kind = .scopeEnd ts → x.clear = x := by
+      intro x ts k
+      obtain ⟨_, _, _, _⟩ := x
+      subst k
+      rfl
+    rw [plain k, plain k', h]
+
 theorem alike_cons {e e' : Event} {l l' : List Event} (key : e.key = e'.key)
     (roots : ∀ r, e.scopeRoots.count r = e'.scopeRoots.count r) (h : EventsAlike l l') :
     EventsAlike (e :: l) (e' :: l') := by
-  refine ⟨by rw [List.map_cons, List.map_cons, key, h.1], fun i r => ?_⟩
-  cases i with
-  | zero => simpa using roots r
-  | succ i => simpa using h.2 i r
+  have shape : e.shape = e'.shape := Prod.ext key (funext roots)
+  have same := eventsAlike_iff.mp h
+  have clear := shape_clear shape
+  have kinds : e.kind.records = e'.kind.records := by
+    rcases Event.key_cases key with rfl | ⟨rs, rs', k, k'⟩
+    · rfl
+    · rw [k, k']
+      rfl
+  refine eventsAlike_iff.mpr ?_
+  cases some_ : e.kind.records with
+  | true => rw [shapes_window some_, shapes_window (kinds.symm.trans some_), same]
+  | false => rw [shapes_cons some_, shapes_cons (kinds.symm.trans some_), same, clear]
 
-theorem alike_append : ∀ {l l' k k' : List Event}, EventsAlike l l' → EventsAlike k k' →
-    EventsAlike (l ++ k) (l' ++ k')
-  | [], [], _, _, _, h => h
-  | [], _ :: _, _, _, h, _ => by have := h.1; simp at this
-  | _ :: _, [], _, _, h, _ => by have := h.1; simp at this
-  | e :: l, e' :: l', _, _, h, h' => by
-    have keys := h.1
-    rw [List.map_cons, List.map_cons, List.cons.injEq] at keys
-    exact alike_cons keys.1 (fun r => by simpa using h.2 0 r)
-      (alike_append ⟨keys.2, fun i r => by simpa using h.2 (i + 1) r⟩ h')
+theorem alike_append {l l' k k' : List Event} (h : EventsAlike l l') (h' : EventsAlike k k') :
+    EventsAlike (l ++ k) (l' ++ k') := by
+  rw [eventsAlike_iff, shapes_append, shapes_append, eventsAlike_iff.mp h, eventsAlike_iff.mp h']
 
-/-- Two lists of events to emit alike: one by one the same, or the ends of one
+/-- Two lists of events to emit alike, their window records left out: one by
+one the same but for what a window record gives an access, or the ends of one
 scope with its roots in another order. -/
 inductive KindsAlike : List EvKind → List EvKind → Prop
   | nil : KindsAlike [] []
-  | same (k : EvKind) {l l' : List EvKind} : KindsAlike l l' → KindsAlike (k :: l) (k :: l')
+  | clear {k k' : EvKind} {l l' : List EvKind} : k.clear = k'.clear → KindsAlike l l' →
+      KindsAlike (k :: l) (k' :: l')
   | scope {rs rs' : List Root} {l l' : List EvKind} : rs.Perm rs' → KindsAlike l l' →
       KindsAlike (.scopeEnd rs :: l) (.scopeEnd rs' :: l')
+  | left (b : WindowBoundary) {l l' : List EvKind} : KindsAlike l l' → KindsAlike (.window b :: l) l'
+  | right (b : WindowBoundary) {l l' : List EvKind} : KindsAlike l l' → KindsAlike l (.window b :: l')
+
+theorem KindsAlike.same (k : EvKind) {l l' : List EvKind} (h : KindsAlike l l') : KindsAlike (k :: l) (k :: l') :=
+  .clear rfl h
 
 theorem KindsAlike.refl : ∀ ks : List EvKind, KindsAlike ks ks
   | [] => .nil
@@ -338,21 +356,52 @@ theorem KindsAlike.append {l l' k k' : List EvKind} (h : KindsAlike l l') (h' : 
     KindsAlike (l ++ k) (l' ++ k') := by
   induction h with
   | nil => exact h'
-  | same x _ ih => exact .same x ih
+  | clear same _ ih => exact .clear same ih
   | scope p _ ih => exact .scope p ih
+  | left b _ ih => exact .left b ih
+  | right b _ ih => exact .right b ih
+
+/-- One row's events alike whatever window records it makes. -/
+theorem KindsAlike.stamps (w v : WindowStamp) (evs : List RowEvent) : KindsAlike (w.kinds evs) (v.kinds evs) := by
+  unfold WindowStamp.kinds
+  refine .append ?_ ?_
+  · induction evs with
+    | nil => exact .nil
+    | cons e evs ih => cases e <;> exact .clear rfl ih
+  · cases w.boundary <;> cases v.boundary
+    · exact .nil
+    · exact .right _ .nil
+    · exact .left _ .nil
+    · exact .left _ (.right _ .nil)
 
 variable {m n : Machine P}
 
+/-- Events of one strand of alike kinds have the same shapes. -/
+theorem KindsAlike.shapes {ks ks' : List EvKind} (h : KindsAlike ks ks') (x o : StrandId) :
+    Kernel.shapes (ks.map fun k => ({ strand := x, kind := k, origin := o } : Event)) =
+      Kernel.shapes (ks'.map fun k => ({ strand := x, kind := k, origin := o } : Event)) := by
+  induction h with
+  | nil => rfl
+  | @clear k k' l l' same _ ih =>
+    have kinds : k.records = k'.records := by rw [← k.records_clear, same, k'.records_clear]
+    have events : ({ strand := x, kind := k, origin := o } : Event).clear =
+        ({ strand := x, kind := k', origin := o } : Event).clear :=
+      congrArg (fun k => ({ strand := x, kind := k, origin := o } : Event)) same
+    rw [List.map_cons, List.map_cons]
+    cases some_ : k.records with
+    | true => rw [shapes_window some_, shapes_window (kinds.symm.trans some_), ih]
+    | false => rw [shapes_cons some_, shapes_cons (kinds.symm.trans some_), ih, events]
+  | @scope rs rs' l l' p _ ih =>
+    rw [List.map_cons, List.map_cons, shapes_cons rfl, shapes_cons rfl, ih]
+    exact congrArg (· :: _) (Prod.ext rfl (funext fun r => p.count_eq r))
+  | left b _ ih => rw [List.map_cons, shapes_window rfl, ih]
+  | right b _ ih => rw [List.map_cons, shapes_window rfl, ih]
+
 theorem emitted_alike {y : StrandId} {ks ks' : List EvKind} (h : KindsAlike ks ks')
     (origin : m.originOf y = n.originOf y) : EventsAlike (emitted m y ks) (emitted n y ks') := by
-  induction h with
-  | nil => exact .refl _
-  | same k _ ih =>
-    simp only [emitted, List.map_cons, origin] at ih ⊢
-    exact alike_cons rfl (fun _ => rfl) ih
-  | scope p _ ih =>
-    simp only [emitted, List.map_cons, origin] at ih ⊢
-    exact alike_cons rfl (fun r => p.count_eq r) ih
+  unfold emitted
+  rw [origin]
+  exact eventsAlike_iff.mpr (h.shapes y _)
 
 /-- The events of a step grow by those it appends. -/
 theorem stepEvents_emit {s : Machine P} (pre : s.trace.toList <+: m.trace.toList) (hr : m.record = true)
@@ -443,8 +492,16 @@ theorem mem_notes {r : Root} {ks ks' : List EvKind} (same : KindsAlike ks ks') :
       (r ∈ ks.foldl Machine.noteBindingEvent l ↔ r ∈ ks'.foldl Machine.noteBindingEvent l') := by
   induction same with
   | nil => exact fun h => h
-  | same k _ ih => exact fun h => ih (mem_note h k)
+  | @clear k k' _ _ same _ ih =>
+    have clear : ∀ (l : List Root) (k : EvKind), Machine.noteBindingEvent l k.clear = Machine.noteBindingEvent l k :=
+      fun _ k => by cases k <;> rfl
+    intro l l' h
+    refine ih ?_
+    rw [← clear l k, same, clear]
+    exact mem_note h k'
   | scope p _ ih => exact fun h => ih (by rw [mem_scopeEnd, mem_scopeEnd, h, p.mem_iff])
+  | left _ _ ih => exact fun h => ih h
+  | right _ _ ih => exact fun h => ih h
 
 theorem emit_ended (m : Machine P) (y : StrandId) (ks : List EvKind) :
     (m.emit y ks).endedBindings = ks.foldl Machine.noteBindingEvent m.endedBindings := by
@@ -836,16 +893,18 @@ theorem noteOne_after {o : ObjId} {ob : Obj} {x : Access} {e : Event} (h : m.obj
         · exact h
     | _ => simpa using h
 
-theorem claims_after (m₀ : Machine P) (y : StrandId) {o : ObjId} : ∀ (evs : List RowEvent) {m : Machine P} {ob : Obj},
+theorem claims_after (stamp : WindowStamp) (m₀ : Machine P) (y : StrandId) {o : ObjId} : ∀ (evs : List RowEvent) {m : Machine P} {ob : Obj},
     m.obj? o = some ob → (m.noteClaims (RowEvent.accesses evs)).obj? o =
-      some ((emitted m₀ y (evs.map RowEvent.toEvKind)).foldl (Obj.after o) ob)
-  | [], _, _, h => h
-  | .refBind _ _ _ :: evs, _, _, h => claims_after m₀ y evs h
+      some ((emitted m₀ y (stamp.kinds evs)).foldl (Obj.after o) ob)
+  | [], _, _, h => by
+    cases hb : stamp.boundary <;>
+      simpa [WindowStamp.kinds, hb, emitted, Obj.after, RowEvent.accesses, Machine.noteClaims] using h
+  | .refBind _ _ _ :: evs, _, _, h => claims_after stamp m₀ y evs h
   | .access x v :: evs, m, ob, h => by
     show ((m.noteClaims [x]).noteClaims (RowEvent.accesses evs)).obj? o =
-      some ((emitted m₀ y (evs.map RowEvent.toEvKind)).foldl (Obj.after o)
+      some ((emitted m₀ y (stamp.kinds evs)).foldl (Obj.after o)
         (Obj.after o ob { strand := y, kind := .access x, origin := m₀.originOf y }))
-    exact claims_after m₀ y evs (noteOne_after h rfl)
+    exact claims_after stamp m₀ y evs (noteOne_after h rfl)
 
 theorem grow_set (m : Machine P) {o : StrandId} {k : Counts} (h : (m.counts o).creations ≤ k.creations) :
     ∀ y, (m.counts y).creations ≤ ((m.setCounts o k).counts y).creations := by
@@ -1182,23 +1241,23 @@ theorem results {r : StrandReach} :
       | (rename_i _ hw; exact results (h.write hw) ok)
 
 /-- A row's events, and the claims it counts. -/
-theorem row (h : Told s a a) (rel : FrameStep.Rel s a a) {r : StrandReach}
+theorem row {stamp : WindowStamp} (h : Told s a a) (rel : FrameStep.Rel s a a) {r : StrandReach}
     {code : Row P} {t : Store} {evs : List RowEvent}
     {ctl : Control P} (ok : execRow r code a.store [] = .ok t evs ctl) :
-    Told s a ((({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+    Told s a ((({ a with store := t } : Machine P).emit y (stamp.kinds evs)).noteClaims
       (RowEvent.accesses evs)) := by
   have acts : t.acts = a.store.acts := (execRow_frame code a.store [] t evs ctl ok rel.now.bound).2.1
   have hr : ({ a with store := t } : Machine P).record = true := h.record
   rw [emit_eq _ y _ hr]
   obtain ⟨os, eq⟩ := noteClaims_objects (RowEvent.accesses evs)
-    { ({ a with store := t } : Machine P).noteBindings (evs.map RowEvent.toEvKind) with
-      trace := a.trace ++ (emitted { a with store := t } y (evs.map RowEvent.toEvKind)).toArray }
+    { ({ a with store := t } : Machine P).noteBindings (stamp.kinds evs) with
+      trace := a.trace ++ (emitted { a with store := t } y (stamp.kinds evs)).toArray }
   have claims : ∀ o ob, a.obj? o = some ob → _ := fun o ob ho =>
-    claims_after ({ a with store := t } : Machine P) y evs
-      (m := { ({ a with store := t } : Machine P).noteBindings (evs.map RowEvent.toEvKind) with
-        trace := a.trace ++ (emitted { a with store := t } y (evs.map RowEvent.toEvKind)).toArray })
+    claims_after stamp ({ a with store := t } : Machine P) y evs
+      (m := { ({ a with store := t } : Machine P).noteBindings (stamp.kinds evs) with
+        trace := a.trace ++ (emitted { a with store := t } y (stamp.kinds evs)).toArray })
       (o := o) (ob := ob) ho
-  refine h.extend (emitted { a with store := t } y (evs.map RowEvent.toEvKind)) ?_ ?_ ?_
+  refine h.extend (emitted { a with store := t } y (stamp.kinds evs)) ?_ ?_ ?_
     (fun o ob _ ho => ⟨claims o ob ho, ?_⟩) ?_ ?_
   · rw [eq]; exact fun _ => Nat.le_refl _
   · rw [eq]; exact h.record

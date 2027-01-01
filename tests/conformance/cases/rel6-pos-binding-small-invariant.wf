@@ -1,0 +1,31 @@
+struct Part {
+  p0: Array<u64, 500>;
+  p1: Array<u64, 500>;
+  p2: Array<u64, 500>;
+  p3: Array<u64, 500>;
+  p4: Array<u64, 500>;
+  p5: Array<u64, 500>;
+  p6: Array<u64, 500>;
+  p7: Array<u64, 500>;
+  p8: Array<u64, 500>;
+}
+
+struct Span {
+  x: Part;
+  y: Part;
+  invariant same(s): s.x.p0[0_u64] <= s.y.p0[0_u64];
+}
+
+interface Take {
+  fn take(window: &Slots<Span, 4>) -> value: Span writes(window) contract {
+    requires window^.len > 0_u64;
+  };
+}
+
+binding Bound : Take {
+  take = take_back::<Slots<Span, 4>, Span>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

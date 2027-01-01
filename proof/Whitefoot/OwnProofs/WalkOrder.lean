@@ -401,8 +401,7 @@ theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
           by_cases creates : ∃ k w v d n, ctl = .create k w v d n
           · obtain ⟨k, w, v, d, n, rfl⟩ := creates
             refine .inr ⟨st, f, store, evs, k, w, v, d, n, hrun, hex, walks.trans ?_⟩
-            show _ ++ [((f.origin, ((m.afterRow st.id store evs).counts f.origin).creations), w)] = _
-            rw [Machine.afterRow_counts]
+            simp only [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl
           · refine .inl ⟨?_, fun st' f' _ _ _ _ _ _ _ run other => creates ?_⟩
             · split at walks
               · exact (creates ⟨_, _, _, _, _, rfl⟩).elim
