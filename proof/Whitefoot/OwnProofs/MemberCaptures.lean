@@ -256,7 +256,8 @@ theorem captures_of_turn {goes : Machine (Point P) → StepSource → Machine (P
   obtain ⟨y, fy, ry⟩ := Shows.reads (last := last) (.inr ⟨t₀, mid⟩) found'
   have memX := List.mem_of_find?_eq_some fx
   -- both frames show the one frame of their activation
-  have one : g' ∈ st'.frames → t = t' ∧ (S).val b g' = (S).val a g := by
+  have one : g' ∈ st'.frames → t = t' ∧
+      (run R (ofExtra sizes) (order last) goes).val b g' = (run R (ofExtra sizes) (order last) goes).val a g := by
     intro mem'
     obtain ⟨k, hk, same, val⟩ := pick rx mem
     obtain ⟨k', hk', same', val'⟩ := pick ry mem'

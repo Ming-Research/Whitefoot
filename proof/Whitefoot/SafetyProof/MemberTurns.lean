@@ -172,11 +172,49 @@ theorem history_carries
 
 #print axioms history_carries
 
-/-- Checks still needed on the projected path. There is no choice
-of an unrelated transition relation in these obligations. -/
-structure HistoryChecks : Prop where
-  rows : ∀ y, (Q).StrictlyBefore (view last) y → (Q).RealizesAt y
-  current : (Q).RealizesAt (view last)
+/-- The running frame must be at an actual boundary, since a machine
+in the middle of a turn still has a moving frame. -/
+theorem history_source (ex : Execution A.code A.env (last :: xs))
+    (checked : ∀ y zs, y :: zs <:+ last :: xs → MemberBoundary A sizes y)
+    {v s t g} (running : (Q).Running v s t g) :
+    ∃ u ys st f rest gs, v = view u ∧ u :: ys <:+ last :: xs ∧
+      Faces A sizes u s t g gs st f rest := by
+  obtain ⟨u, ys, sub, eq | inside⟩ := history_position A sizes last xs ex running.1.1.2
+  · subst v
+    have here := checked u ys sub
+    obtain ⟨st, f, rest, gs, k⟩ := faces_at_view (R := A) (sizes := sizes) (last := last)
+      (goes := edges) (originalPath A sizes here.path) here.stacks running
+    exact ⟨u, ys, st, f, rest, gs, rfl, sub, k⟩
+  obtain ⟨⟨_, _, st, f, rest, _, _, found, _, top, moves, _⟩, _⟩ := inside
+  exact False.elim (Bool.false_ne_true
+    ((running.1.2.2 st (List.mem_of_find?_eq_some found) f rest top).symm.trans moves))
+
+structure HistoryChecks (A : Realized (Started SiteCode) SourcePt Ty) (u : Machine SourcePt) : Prop where
+  grounds : AnswersGroundedAt A.code A.env A.tc A.pr A.prog A.nodeOf A.val u
+  walks : CreationsWalkAt A.code A.env A.tc A.prog A.nodeOf u
+  host : HostValuesFitAt A.code A.env A.tc A.pr A.prog A.nodeOf A.val u
+
+theorem history_realizes (ex : Execution A.code A.env (last :: xs))
+    (checked : ∀ y zs, y :: zs <:+ last :: xs → MemberBoundary A sizes y)
+    (rows : ∀ y zs, y :: zs <:+ last :: xs →
+      RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val y ∧ HistoryChecks A y)
+    (v : Machine (Point SourcePt)) : (Q).RealizesAt v := by
+  constructor
+  · intro s t g running
+    obtain ⟨u, ys, st, f, rest, gs, rfl, sub, k⟩ := history_source A sizes last xs ex checked running
+    obtain ⟨row, more⟩ := rows u ys sub
+    exact k.realizes (last := last) (checked u ys sub).limit ⟨fun _ => row, more.grounds⟩
+  · apply projected_creations (R := A) (sizes := sizes) (last := last) (goes := edges)
+    intro s t g running
+    obtain ⟨u, ys, st, f, rest, gs, eq, sub, k⟩ := history_source A sizes last xs ex checked running
+    exact ⟨u, st, f, rest, gs, eq, (checked u ys sub).limit, k, (rows u ys sub).2.walks⟩
+  · apply projected_hosts (R := A) (sizes := sizes) (last := last) (goes := edges)
+    intro s t g running
+    obtain ⟨u, ys, st, f, rest, gs, eq, sub, k⟩ := history_source A sizes last xs ex checked running
+    exact ⟨u, st, f, rest, gs, eq, (checked u ys sub).limit, k, (rows u ys sub).2.host⟩
+
+#print axioms history_source
+#print axioms history_realizes
 
 theorem history_reached (ex : Execution A.code A.env (last :: xs))
     (timed : TimedHistory A.code A.env sizes (last :: xs))
@@ -185,14 +223,16 @@ theorem history_reached (ex : Execution A.code A.env (last :: xs))
     (constants : constantsHeld A.tc A.prog (Machine.start A.code).store = true)
     (kept : ∀ u v ys src, v :: u :: ys <:+ last :: xs → stepAt A.code A.env u src = some v →
       CapturesKeptOn A.code A.env A.tc A.pr A.prog A.nodeOf A.val u v src)
-    (h : HistoryChecks A sizes last xs) :
+    (rows : ∀ y zs, y :: zs <:+ last :: xs →
+      RowsRealize A.code A.env A.tc A.pr A.prog A.nodeOf A.val y ∧ HistoryChecks A y) :
     (Q).ReachedWith (fun _ => True) (view last) := by
   have path := history_passes A sizes last xs ex timed checked (List.suffix_refl _)
   have sound := history_sound A sizes last xs ex timed checked
   have static := history_static A sizes last xs checks
-  have arrived := SeqRun.Arrived.of_past static ⟨sound, path⟩ constants h.rows
+  have real := history_realizes A sizes last xs ex checked rows
+  have arrived := SeqRun.Arrived.of_past static ⟨sound, path⟩ constants (fun y _ => real y)
     (fun a src b _ => history_carries A sizes last xs checked kept a src b)
-  exact arrived.source h.current trivial (fun _ _ _ _ _ _ => trivial)
+  exact arrived.source (real _) trivial (fun _ _ _ _ _ _ => trivial)
 
 #print axioms history_reached
 

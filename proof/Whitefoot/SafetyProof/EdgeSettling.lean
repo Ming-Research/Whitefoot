@@ -313,15 +313,12 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
     (members : ∀ u ys, u :: ys <:+ xs →
       (∃ y st g act, RunningFrame i.code i.env u y st g ∧ g.point.caller = some (.call act)) →
       RowEvidence i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal u)
+    (localChecks : letI := R.bodyTypes i.src; ∀ y zs, y :: zs <:+ xs → InOrder.HistoryChecks (i.real d) y)
     (earlier :
       letI := R.bodyTypes i.src
-      let A := i.real d
-      ∀ sizes, TimedHistory A.code A.env sizes (m :: xs) →
-      (∀ y zs, y :: zs <:+ xs → MemberBoundary A sizes y) →
       ∀ u n later, u :: n :: later <:+ xs → u.strand? s = n.strand? s →
         ∀ under k rs atEnd, FrameReturns R i.src (n :: later) s under n later k rs atEnd →
-        DecisionEndsAt A.run n k ∧
-        InOrder.HistoryChecks A sizes n later) :
+          DecisionEndsAt (i.real d).run n k) :
     MemberReturns R i.src m xs s f := by
   letI := R.bodyTypes i.src
   let A := i.real d
@@ -342,13 +339,13 @@ theorem MemberReturns.of_projected {i : Input R} {d : Reading R} {read : Event �
   intro u prior _ _ _ _ _ _ _ _ _ atEnd _ _ _ _ _ _ _ _ _ _ _ prev n later eq same
     under k rs ret t evs ran _ v w ys _ _ _
   subst prior
-  obtain ⟨tail, localChecks⟩ :=
-    earlier sizes timed boundaries u n later prev same under k rs atEnd ret
+  have tail := earlier u n later prev same under k rs atEnd ret
   have before := (List.suffix_cons u (n :: later)).trans prev
   have sub := before.trans (List.suffix_cons m xs)
   have reach := InOrder.history_reached A sizes n later (execution_suffix _ n later ex sub)
     (timed.suffix sub) (fun y zs part => boundaries y zs (part.trans before))
-    checks constants (fun y z zs source part => kept y z zs source (part.trans before)) localChecks
+    checks constants (fun y z zs source part => kept y z zs source (part.trans before))
+    (fun y zs part => ⟨atRow y zs (part.trans before), localChecks y zs (part.trans before)⟩)
   have boundary := boundaries n later before
   have startAt := InOrder.originalPath A sizes boundary.path
   have rows := atRow n later before
