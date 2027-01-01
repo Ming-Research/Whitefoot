@@ -155,7 +155,7 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
 /-- Restrict the actual history twice, first to the earlier return
 and then to the machine that made its call. No valuation is changed. -/
 theorem origin_at_call {m now made : Machine SourcePt} {ms prior earlier : List (Machine SourcePt)}
-    (lands : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (lands : LandsAt w permits src env start received m) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) src env start received m ms)
     (sub : (now :: prior) <:+ (m :: ms))
     {s : StrandId} {act : ActId} {f : Frame SourcePt} {strand : Strand SourcePt}
@@ -192,7 +192,7 @@ entry node. Only its function is used, never its choice of inputs. -/
 theorem body_eq_of_entry {m made first : Machine SourcePt} {prior earlier before : List (Machine SourcePt)}
     {W : Ongoing (w.realized src env start received).run}
     (during : W.At first)
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (sub : (made :: earlier) <:+ prior)
@@ -234,7 +234,7 @@ theorem body_eq_of_entry {m made first : Machine SourcePt} {prior earlier before
 theorem ObservationOrigin.body_eq {m made first : Machine SourcePt} {prior earlier before : List (Machine SourcePt)}
     {W : Ongoing (w.realized src env start received).run} {base : Place}
     (origin : ObservationOrigin W first made base)
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (sub : (made :: earlier) <:+ prior)

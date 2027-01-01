@@ -98,7 +98,7 @@ can therefore be read directly, without the later machine required by
 ReturnReadsOf. The current row is last in the history through itself. -/
 theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)
@@ -219,7 +219,7 @@ witness of PassesCall is used only for the arguments. The chosen edge
 will supply its own continuation to operation_goes_on. -/
 theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (expressions : EveryDescribed ExpressionsTake)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -241,7 +241,7 @@ theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
   have landed := pr.lands free so.execution
   obtain ⟨five, evaluates, _⟩ := row_in_place landed covered so ready arrives row noJoin call
   obtain ⟨q, before, info, after, into⟩ := call
-  obtain ⟨_, _, _, _, _, take⟩ := ListCalls.call_inputs pr free covered formed expressions so row
+  obtain ⟨_, _, _, _, _, take⟩ := ListCalls.call_inputs pr free covered expressions so row
   obtain ⟨_, _, at_, given⟩ := take q before info after into evaluates
   have noEnd := ListCalls.not_ended pr free so.execution ready arrives row
   obtain ⟨_, _, _, op, _, _, _, _, _, _, held, post⟩ :=
@@ -256,7 +256,7 @@ theorem continuing_operation {w : Witness R} {permits : HostPermits} {env : Env}
 In particular a propagation can use this value to determine its tag. -/
 theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)
@@ -280,7 +280,7 @@ including every element of a range. The history is the actual row's. -/
 theorem failure_end_reads {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed}
     (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) {last : ArrivalAt (R.setting src)} {store : Store}
     {events : List RowEvent} {tmp : String} {r : Owned}
@@ -484,7 +484,7 @@ theorem exit_spent_history {w : Witness R} {permits : HostPermits} {env : Env}
 Their reference exclusions are checked against the actual row events. -/
 theorem single_ends_with_leaves {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)
@@ -542,7 +542,7 @@ continuation preserves the result node, and the last arrival reads the
 same entry and parameter places as the row that called the operation. -/
 theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
     (ex : Execution (R.started src start received) env (m :: prior))
     (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
     (h : Here R src m prior s f strand fn s0 st inputs)

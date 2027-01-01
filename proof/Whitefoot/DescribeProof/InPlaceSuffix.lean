@@ -567,7 +567,7 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
 of the resumed edge to determine its slots before appending held leaves. -/
 theorem second_following {dest : SPos} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -630,7 +630,7 @@ successor of the statement. Only the lifted call appears in the program. -/
 theorem second_discard_returns {child : Tree} {rest : List Tree} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -684,7 +684,7 @@ by the statement before following its destination. -/
 theorem second_binding_returns {expr : Tree} {x : String} {dest : SPos} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -955,7 +955,7 @@ expression and the target. The lifted edge supplies the argument history. -/
 theorem second_assignment_returns {expr p original : Tree} {dc : DeclaredCall (R.setting src)}
     {pi : PosInfo} {fuel : Nat}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -1012,7 +1012,7 @@ theorem second_assignment_returns {expr p original : Tree} {dc : DeclaredCall (R
 recovered from the statement. -/
 theorem second_set_returns {expr p original : Tree} {dc : DeclaredCall (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (so : DescribedSoFar (R := R) src env start received m prior)

@@ -84,7 +84,7 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     rw [atPath] at physical
     obtain ⟨slot, found, _⟩ := Option.map_eq_some_iff.mp physical
     have cut : CutPath e (.range base es ks) [i] slot := ⟨empty, i, rfl, found⟩
-    have value := (agree (tracked_row member cat param) e (fun _ _ _ _ => member) param).1
+    have value := (agree ⟨e, member, cat, param⟩ e (fun _ _ _ _ => member) param).1
     refine value.alike cut ?_ (by rw [atPath]; exact ⟨tail, rfl⟩)
     intro u pre ne
     have zero : u = [] := by
@@ -107,7 +107,7 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (b : ObservationCall R src m prior)
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
@@ -118,7 +118,7 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     {a2 : ArrivalAt (R.setting src)}
     (ordinary : ∀ r ver, (r, ver) ∈ b.state.roots → ∀ d, b.state.formal? r = some d →
       (∃ z, (r, z) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store) →
-      Tracked body.row (fun _ => False) r d →
+      WrittenByRow body.row d →
       (∃ f ∈ body.row, f.cat = .writes ∧ f.path.param ≠ d.parameter) →
       ∀ p base ks ty, FormalParts b.state d (evalAll (R.setting src) v b.state) b.a1.entry b.a1.store
         r ver p (.ref base ks) ty →
@@ -144,7 +144,7 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     have saved := (S.saved _ _ (S.formal formal)).trans (formal_frame cover rooted mem formal parts).1
     exact projected_alike agree member cat param saved under path version stored taken physical
   | ref base ks =>
-    have tracked : Tracked body.row (fun _ => False) r d := tracked_row member cat param
+    have tracked : WrittenByRow body.row d := ⟨e, member, cat, param⟩
     refine ordinary r ver mem d formal ⟨z, listed⟩ tracked ?_ p base ks ty parts agree part seen loc physical missed
     apply Classical.byContradiction
     intro absent

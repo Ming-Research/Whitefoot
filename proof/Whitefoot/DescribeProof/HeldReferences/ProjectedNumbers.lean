@@ -21,7 +21,7 @@ variable {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store}
   {tg : RefTarget} {u : σ.Ty} {m : Place} {es ks : List Place} {w : EntriesWord}
 
 theorem view_count {g : Held} {path : SPath} (view : EntriesWord.ofView σ u g path = some w) :
-    ∃ xs, g = .range ⟨w.map, true⟩ xs w.keys ∧ w.count = xs.length ∧ w.count < 2 ^ 64 ∧
+    ∃ xs, g = .range ⟨w.map, none⟩ xs w.keys ∧ w.count = xs.length ∧ w.count < 2 ^ 64 ∧
       σ.entriesLength u path = true := by
   unfold EntriesWord.ofView at view
   obtain ⟨_, declared, view⟩ := Option.bind_eq_some_iff.mp view
@@ -133,9 +133,9 @@ theorem selected_part (laws : StateLaws σ) (wf : st.WellFormed = true) {name re
 
 theorem run_view_at {ref : String}
     (at_ : NumberAt st v s ref tg [.field "len"] ver w) (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks)) :
     ∃ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty ∧
-      EntriesWord.ofView σ ty (.range ⟨m, true⟩ es ks) [.field "len"] = some w := by
+      EntriesWord.ofView σ ty (.range ⟨m, none⟩ es ks) [.field "len"] = some w := by
   have src : tg.capture.source (st.canon ref) = st.canon ref ∧ tg.capture.below = [] := by
     cases cap : tg.capture <;> try exact ⟨rfl, rfl⟩
     rw [cap] at run
@@ -147,9 +147,9 @@ theorem run_view_at {ref : String}
 
 theorem run_view {ref : String} {a : ArrivalAt σ}
     (found : NumberFound st a v ref [.field "len"] tg ver w) (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks)) :
     ∃ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty ∧
-      EntriesWord.ofView σ ty (.range ⟨m, true⟩ es ks) [.field "len"] = some w := by
+      EntriesWord.ofView σ ty (.range ⟨m, none⟩ es ks) [.field "len"] = some w := by
   exact run_view_at found.number run held
 
 theorem projected_borrow_at (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -159,10 +159,10 @@ theorem projected_borrow_at (laws : StateLaws σ) (wf : st.WellFormed = true)
     (valid : referenceValid st a v ref = true)
     (at_ : NumberAt st v a.store ref tg [.field "len"] ver w)
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : v.place tg.root = some w.map) (base : st.tyOf ver = (st.tyOf (st.canon ref)).bind σ.referent)
-    (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds w.place = false) :
+    (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks))
+    (path : tg.path = []) (apart : (Held.range ⟨m, none⟩ es ks).holds w.place = false) :
     let act := Act.refPart (σ := σ) name ref [.field "len"] ty
     let next := st.perform act
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
@@ -207,10 +207,10 @@ theorem projected_borrow (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
     (found : NumberFound st a v ref [.field "len"] tg ver w)
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : v.place tg.root = some w.map) (base : st.tyOf ver = (st.tyOf (st.canon ref)).bind σ.referent)
-    (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds w.place = false) :
+    (proj : st.projectionOf tg.root = some c) (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks))
+    (path : tg.path = []) (apart : (Held.range ⟨m, none⟩ es ks).holds w.place = false) :
     let act := Act.refPart (σ := σ) name ref [.field "len"] ty
     let next := st.perform act
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧

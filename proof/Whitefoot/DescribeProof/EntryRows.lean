@@ -341,22 +341,21 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
 /-- At a described machine, a strand that executes a row next has a traced
 arrival and a state of the symbolic code at its point. -/
 theorem ready_state {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
-    (covered : StepStaysCovered) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready made s f) (source : R.InSource src f.point) : ∃ inputs st,
       R.Walked src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
         R.stateAt src (SPt.of f.point) = some st := by
   obtain ⟨inputs, walked, _⟩ := described.1 s f ready source
   have traced := walked.traced
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
+  obtain ⟨st, _, state, _⟩ := covered R src h.accepts h.reads h.laws h.sound _ _ inputs (traced_run traced)
   exact ⟨inputs, st, walked, state⟩
 
 /-- No row of the source at a described machine ends in a self-tail transfer:
 the arrival has a state, and acceptance leaves no such call at a point with one
 (`EntryCalls.no_transfer`). -/
 theorem source_never_tails {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
     {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
@@ -369,7 +368,7 @@ theorem source_never_tails {w : Witness R} {permits : HostPermits} {made : Machi
 
 /-- So no row does, as only points of the source have one (`SiteCode.has_of_ran`). -/
 theorem never_tails {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
     {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} :
@@ -378,7 +377,7 @@ theorem never_tails {w : Witness R} {permits : HostPermits} {made : Machine Sour
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h row.ready) row.ran)
 
 theorem noTransfer_before {w : Witness R} {permits : HostPermits}
-    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
+    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
     {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     EntryRecords.NoTransfer R src entryStart received prior :=
@@ -452,7 +451,7 @@ theorem supplied_distinct (accepts : R.Accepts src) (reads : R.Reads src) (decla
 passes it. -/
 theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
     (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier))
     (calls : CallsTake R src env entryStart made earlier) {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
@@ -515,7 +514,7 @@ theorem PassedTo.source {made : Machine SourcePt} {earlier : List (Machine Sourc
 and a library definition's by its declaration. -/
 theorem row_distinct {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
     (h : RunsAt w permits src env entryStart received made)
-    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (described : R.Described src env entryStart (made :: earlier)) {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {c : Control SourcePt}
@@ -533,7 +532,7 @@ theorem row_distinct {w : Witness R} {permits : HostPermits} {made : Machine Sou
 `PassedTo` says, and binds its arguments over the row's store (`Bound`).
 `stands` says that a row which calls or starts is one of the source. -/
 theorem began_with {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered) {earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
     (calls : CallsTake R src env entryStart made earlier)
     (stands : ∀ {s st g callers store events c entry args},
@@ -564,7 +563,7 @@ theorem began_with {w : Witness R} {permits : HostPermits} {m made : Machine Sou
 /-- What an activation of a source function that arrives for the first time
 after the program's start was started with. -/
 theorem entered {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env entryStart received m) (covered : RunsCovered)
     {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
     (calls : CallsTake R src env entryStart made earlier) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (source : R.InSource src f.point) (first : R.lastPoint src (made :: earlier) s f = none) :

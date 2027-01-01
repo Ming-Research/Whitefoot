@@ -274,7 +274,7 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
 and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
 /-- Each element of the run a reference holds lies in a slot of the storage that
 the path of a target the reference selects names below its root, where that
@@ -389,20 +389,20 @@ def KeepsTargets (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (
 of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.lean`
 (#2196). -/
 def SelectedTargetsKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
 table preservation during calls, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
 
 /-- What the pieces take of a reference. `referencesSelect_of_halves`
 (`DescribeProof/ReferencesSelect/Halves.lean`) proves it from `SelectedTargetsKept` and
 `ReferencesSelectSources`. A clause added to `SelectsAs` is a clause of both this
 statement and the second. -/
 def ReferencesSelect : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
+  RunsCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsReferences
 
 /-- At each arrival the second clause of `SelectsReferences` speaks of, the
 store has values of the referent's type where a root's valid reference refers
@@ -427,7 +427,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 table preservation during calls, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
 the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents
 
 end Kernel

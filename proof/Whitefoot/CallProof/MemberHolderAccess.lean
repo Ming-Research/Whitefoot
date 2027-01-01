@@ -44,8 +44,8 @@ theorem MemberLaunch.frozen_write (V : MemberLaunch c env ms p j st g members ce
   rw [kind] at from_ uses
   cases from_ with
   | idle h => rw [h o] at uses; cases uses
-  | row ran split _ =>
-    have adm := ReplayMatch.rowAdmittedFrom z.reach _ ran.row (by simp [RowEvent.accesses]) a
+  | row late ran split _ =>
+    have adm := ReplayMatch.rowAdmittedFrom z.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred := late }
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
     have ok : Allowed a := .inr ⟨_, adm⟩
     cases write.symm.trans (ok.reads (.inr ⟨o, root⟩))

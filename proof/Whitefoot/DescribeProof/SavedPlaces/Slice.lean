@@ -167,7 +167,7 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
     obtain rfl := given_run rfl own given
     obtain ⟨_, _, _, l, h, eq, _, _, _, _, from_⟩ := runPartOf_parts laws cells run
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eq
-    rcases from_ with ⟨prev, old, _, part⟩ | ⟨old, _⟩
+    rcases from_ with ⟨_, prev, old, _, _, part⟩ | ⟨old, _⟩
     · have content := old
       rw [part]
       have checked := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each u hu)).1

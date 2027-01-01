@@ -53,9 +53,11 @@ theorem selected (r : Rules tc act R) {A B : Type} {rel : A → B → Prop}
       | owned | ref => cases fit
       | range b es deps =>
         obtain ⟨m,flag⟩ := b
-        obtain ⟨rfl, _⟩ := fit
-        rw [pure_bind]
-        exact give _ (m.below [Layout.lengths, es.length]) deps
+        cases flag with
+        | some => cases fit.1
+        | none =>
+          rw [pure_bind]
+          exact give _ (m.below [Layout.lengths, es.length]) deps
     · exact Gives.wrongFirst (by decide +kernel)
   · intro a
     exact Grows.bind (by split <;> first | exact Grows.pure _ | exact Grows.out _) fun _ => grows

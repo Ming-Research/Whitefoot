@@ -103,7 +103,7 @@ open ReadyArrivalsProof AtomicPoints in
 /-- Recover the ordinary source point and its phase before inverting any
 particular transfer. The readiness witness belongs to the earlier row. -/
 theorem waiting_origin {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
-    {received : start.Formed} (h : LandsAt w permits prog env start received m) (covered : StepStaysCovered)
+    {received : start.Formed} (h : LandsAt w permits prog env start received m) (covered : RunsCovered)
     (so : DescribedSoFar (R := R) prog env start received m prior)
     {st : Strand SourcePt} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)}
@@ -163,7 +163,7 @@ theorem handle_scope_at (accepts : R.Accepts prog) (reads : R.Reads prog) (calle
 
 theorem covered_cut {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
     {received : start.Formed} (h : StaticPremises w permits prog env start received)
-    (covered : StepStaysCovered) (caller : f.point.caller = none)
+    (covered : RunsCovered) (caller : f.point.caller = none)
     (found : (R.source prog).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body f.point.pos = some stmt) (phase : f.point.phase = 0)
     (kind : stmt.stmt.prod = "atomic_stmt")

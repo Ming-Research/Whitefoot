@@ -64,7 +64,7 @@ open DescribeProof DescribeProof.HeldReferences
 
 /-- A live reference whose places the state knows selects one target, which resolves to
 the place it holds: `ReferencesSelectSources`, given the comparisons of the fixed tables at active calls. -/
-theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
+theorem selectsSources_of (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior => ActiveCallTables R src (m :: prior) → SelectsSources R src env start m prior := by
   intro R w permits src env start received h free m prior so waits
   have know := FormalsApart.runsKnown covered formed h.static
@@ -92,7 +92,7 @@ theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFor
     exact Option.isSome_iff_exists.1 (al.filled root ver mem t typed refers known)
 
 /-- `ReferencesSelect`, given the same comparisons. -/
-theorem selectsReferences_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem selectsReferences_of (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior =>
       ActiveCallTables R src (m :: prior) → SelectsReferences R src env start m prior := by
@@ -104,7 +104,7 @@ theorem selectsReferences_of (covered : StepStaysCovered) (formed : AcceptedCode
 `ReferentsTyped`, given the same comparisons.
 The run that gives the targets gives the types, so it takes neither `ReferencesSelect`
 nor `SourceRootsTyped`. -/
-theorem typesReferents_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
+theorem typesReferents_of (covered : RunsCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior => ActiveCallTables R src (m :: prior) → TypesReferents R src env start m prior := by
   intro R w permits src env start received h free m prior so waits
   have know := FormalsApart.runsKnown covered formed h.static

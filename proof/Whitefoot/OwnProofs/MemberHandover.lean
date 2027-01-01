@@ -41,7 +41,7 @@ def betweenReturn (m : Machine P) (t : Strand P) (f : Frame P) (g : Frame (Point
 
 theorem handover_steps
     (running : Launch.Running R.code R.env m t f (below :: tail) m.store [] (.ret []))
-    (exposed : Exposes R.nodeOf f below tail)
+    (plain : RowUnapplied R.code m t f (below :: tail)) (exposed : Exposes R.nodeOf f below tail)
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
     (timed : Timed R.code R.env sizes m (.strand t.id) w)
     (node : hasNode R (.own below.point) = true)
@@ -91,7 +91,7 @@ theorem handover_steps
     simp [show st.id = t.id from rfl]
   refine .shift ⟨st, movingFrame R m f g below.point, gs, g.point, g.origin, mid,
     live, after, running.active, rfl, md, rfl, node, pointEq, turn, ?_⟩
-  have final := projected_return running exposed ends timed
+  have final := projected_return running plain exposed ends timed
   dsimp only at final
   rw [final, frames]
   unfold mid betweenReturn

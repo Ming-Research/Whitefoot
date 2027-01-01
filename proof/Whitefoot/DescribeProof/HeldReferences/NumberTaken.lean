@@ -25,7 +25,7 @@ theorem taken_run_at (wf : st.WellFormed = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks)) :
     ∃ ver, NumberAt st v a.store ref tg [.field "len"] ver ⟨m, es.length, ks⟩ := by
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨_, read⟩, _⟩, _⟩, _⟩, _⟩ := formed
@@ -74,7 +74,7 @@ theorem taken_run_number (wf : st.WellFormed = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true) (resolves : TemporarySelects σ st v a.store ref)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) :
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks)) :
     ∃ ver, NumberFound st a v ref [.field "len"] tg ver ⟨m, es.length, ks⟩ := by
   obtain ⟨ver, at_⟩ := taken_run_at wf formed taken one run held
   exact ⟨ver, one, taken.2.2.1, resolves, (by intro plain; rw [plain] at run; cases run),
@@ -85,7 +85,7 @@ theorem run_length_type (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true)
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks)) {ver : String}
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks)) {ver : String}
     (found : NumberAt st v a.store ref tg [.field "len"] ver ⟨m, es.length, ks⟩) :
     let next := st.perform (.refPart name ref [.field "len"] ty)
     ∀ t u, next.tyOf (next.canon name) = some t → σ.referent t = some u → σ.int 64 false = u := by
@@ -126,12 +126,12 @@ theorem taken_projected_data (laws : StateLaws σ) (wf : st.WellFormed = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : v.place tg.root = some m) (base : (st.rootVer tg.root).bind st.tyOf =
       (st.tyOf (st.canon ref)).bind σ.referent)
     {c : String} (proj : st.projectionOf tg.root = some c)
-    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false) :
+    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks))
+    (path : tg.path = []) (apart : (Held.range ⟨m, none⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false) :
     let next := st.perform (.refPart name ref [.field "len"] ty)
     let word : EntriesWord := ⟨m, es.length, ks⟩
     contentIn (evalAll σ v next) (next.canon name) = some word.held ∧
@@ -157,11 +157,11 @@ theorem taken_projected_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : v.place tg.root = some m) (base : (st.rootVer tg.root).bind st.tyOf =
       (st.tyOf (st.canon ref)).bind σ.referent)
     {c : String} (proj : st.projectionOf tg.root = some c)
-    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
+    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks))
     (path : tg.path = []) {A : Place → σ.Ty → Prop}
     (separate : ∀ y ∈ es, y.overlaps (m.below [Layout.lengths, es.length]) = false)
     (beside : Wordlike σ b.store A (m.below [Layout.lengths])) :
@@ -171,7 +171,7 @@ theorem taken_projected_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
       SelectsLength next v b.store (next.canon name) word.place ks (σ.int 64 false) ∧
       TypedName next v b.store (next.canon name) ∧
       TracksNumber next v b.store A (next.canon name) := by
-  have apart : (Held.range ⟨m, true⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false := by
+  have apart : (Held.range ⟨m, none⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false := by
     refine List.any_eq_false.mpr fun y hy over => ?_
     exact absurd (Bool.or_eq_true_iff.mpr (.inl over)) (Bool.eq_false_iff.mp (separate y hy))
   obtain ⟨value, sel, typed, type, empty⟩ :=
@@ -198,12 +198,12 @@ theorem taken_projected (laws : StateLaws σ) (wf : st.WellFormed = true)
     (taken : ActTaken σ st v a b (.refPart name ref [.field "len"] ty))
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [tg])
     (run : tg.capture.isRun = true) (_resolves : TemporarySelects σ st v a.store ref)
-    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks))
+    (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, none⟩ es ks))
     (place : v.place tg.root = some m) (base : (st.rootVer tg.root).bind st.tyOf =
       (st.tyOf (st.canon ref)).bind σ.referent)
     {c : String} (proj : st.projectionOf tg.root = some c)
-    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, true⟩ es ks))
-    (path : tg.path = []) (apart : (Held.range ⟨m, true⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false) :
+    (parent : contentIn (evalAll σ v st) c = some (.range ⟨m, none⟩ es ks))
+    (path : tg.path = []) (apart : (Held.range ⟨m, none⟩ es ks).holds (m.below [Layout.lengths, es.length]) = false) :
     let next := st.perform (.refPart name ref [.field "len"] ty)
     let word : EntriesWord := ⟨m, es.length, ks⟩
     contentIn (evalAll σ v next) (next.canon name) = some word.held ∧

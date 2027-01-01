@@ -23,7 +23,7 @@ resumed by this very call to compare references at the end of the wait. -/
 theorem host_finish {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt}
@@ -112,7 +112,7 @@ and uses separation from the arguments at the original call. -/
 theorem host_direct {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -245,7 +245,7 @@ The edge determines which scope ends remain for the walk. -/
 theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -484,7 +484,7 @@ the result write. The replay ends immediately before result delivery. -/
 theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (covered : RunsCovered) (free : RaceFreeRuns (R.started src start received) env)
     {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior)
     {s : StrandId} {f g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}

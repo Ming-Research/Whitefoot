@@ -261,6 +261,29 @@ private def nestedWrites := program
       ["slot", "saved", "p", "q"].all fun r => !(scope ++ possible ++ holders).contains r) do
     throw (IO.userError s!"nested writes include fixed aliases: {repr headers}")
 
+/-- REF-1 and STATE-5: the loop writes through `w`, which it rebinds. The row writes
+`dest` alone, and `source` is only read. -/
+private def writesOne := program
+  ("fn edit(dest: &u64, source: &u64) -> made: u64 reads(source), writes(dest) {\n" ++
+   "  let w = dest;\n  let n = 0_u64;\n" ++
+   "  for (i in 0_u64..2_u64) {\n    set w^ = i;\n    set w = &n;\n  }\n  return source^;\n}\n\n")
+  ["  let x = 1_u64;", "  let z = 2_u64;", "  let y = edit(dest: &x, source: &z);"]
+
+/- The list of such a loop before its places are resolved: every place is unknown, as
+where nothing resolves one, so the list has all that the scope admits. This is the list
+the source alone gives, and no accepted run. Where the scope has the referent of a
+parameter the row does not write, `source^` is in it. -/
+#eval show IO Unit from do
+  let some tree := treeOf writesOne | throw (IO.userError "the write of one parameter did not parse")
+  let src := readSource tree
+  let listed : List (List String × List String) := src.fns.flatMap fun f =>
+    (buildFn DeclaredPlaces.params (declaredParams tree none) src f).headers.map fun (_, h) =>
+      (h.anywhere.map (fun x : String × ChangedPlace => x.1),
+        ((h.header fun _ _ _ => none).writes.map (fun x : String × ChangedPlace => x.1)).eraseDups)
+  unless listed.length == 1 && listed.all (fun (possible, writes) =>
+      ["dest^", "source^"].all (fun r => possible.contains r) && writes.contains "dest^" && !writes.contains "source^") do
+    throw (IO.userError s!"the unresolved list of the loop: {repr listed}")
+
 /-- Inspect candidates before the scope filter can mask a wrong one.
 Each program has one loop and keeps ordinary writable roots in scope. -/
 private def candidates {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) : List (List String) :=

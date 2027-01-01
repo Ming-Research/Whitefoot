@@ -437,7 +437,7 @@ theorem Gives.between (r : Rules tc act R) (sound : x.Sound tc prm src)
                 | _ => .outside "a capacity that is no u64"
               | _ => .outside "a head that is no u64"
             else k (0, 0))
-          (j := fun c _ k => k (Held.range (Place.run q) (slotPlaces sub q c.1 c.2 (offsets i.toNat j.toNat)) deps))
+          (j := fun c _ k => k (Held.range (q.run.advance i.toNat) (slotPlaces sub q c.1 c.2 (offsets i.toNat j.toNat)) deps))
           (Gives.heads r sound sub _ _ (j := fun a b _ k => k (a, b)) fun _ _ _ => Gives.pure trivial) ?_
         intro _ c _
         refine Gives.pure (a := Kind.run false) ⟨rfl, fits _ ?_⟩
@@ -447,7 +447,7 @@ theorem Gives.between (r : Rules tc act R) (sound : x.Sound tc prm src)
       · simp only [past, ↓reduceIte]
         exact Gives.halt r (by decide +kernel)
       simp only [past, ↓reduceIte]
-      refine Gives.pure ⟨hb, fits _ ?_⟩
+      refine Gives.pure ⟨(RunBase.advance_keyed _ _).trans hb, fits _ ?_⟩
       simp only [List.length_take]
       omega
     · exact Gives.fault

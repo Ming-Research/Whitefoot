@@ -317,20 +317,17 @@ def quotientIndices (first second : List Nat) : Option (List Nat) := do
 open ObligationProblem in
 def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g : Stated)
     (families : List (Fact × RangeClause × String × Term)) : Option (State σ) := do
-  let us := (ps ++ [g]).flatMap Stated.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  let ps' ← ps.mapM (Stated.checkedValues σ m · [])
-  let g' ← g.checkedValues σ m []
-  let fs := t.facts ++ ps'.map premise
-  let env := fun shown => envOf t (mappedTyped st t m us) (mappedMade m us) fs [] shown g'
+  let c ← prepareClauses st [] ps g
+  let fs := c.state.facts ++ c.prems.map premise
+  let env := fun shown => envOf c.state c.typed c.made fs [] shown c.goal
   -- As `derivesValues` asks it: a clause one of whose ranges need not have a
   -- value is read with that known. That each has one is its own question there.
-  let shown := match g' with
+  let shown := match c.goal with
     | .rel _ => false
-    | .range _ => (goalTr (env false) false g').toOption.isNone
+    | .range _ => (goalTr (env false) false c.goal).toOption.isNone
   let E := env shown
-  let (goal, more) ← (goalTr E shown g').toOption
-  let p := E.problem fs [] g' goal more
+  let (goal, more) ← (goalTr E shown c.goal).toOption
+  let p := E.problem fs [] c.goal goal more
   let (base, schemas) := Der.St.init p .negated
   let opened := Der.openAll p base
   let first := opened.allLits
@@ -499,14 +496,9 @@ def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
 `ObligationProblem.derivesStated` reads it. -/
 def basisDecides {σ : StateSetting} (st : State σ) (g : Stated) : Bool :=
   open ObligationProblem in
-  let us := g.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
-  st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    statedShapedB g &&
-    match g.checkedValues σ m [] with
-    | some g' => (problemOf t (mappedTyped st t m us) [] false g' (made := mappedMade m us)).any fun p =>
-        decide p.WellFormed && Der.basis Der.TheoryChoice.first p
-    | none => false
+  readable st [g] && (prepareClauses st [] [] g).any fun c =>
+    (problemOf c.state c.typed [] false c.goal (made := c.made)).any fun p =>
+      decide p.WellFormed && Der.basis Der.TheoryChoice.first p
 
 /-- The value a term names in a state, where it is a name. -/
 def valueNamed {σ : StateSetting} (st : State σ) : Term → Option String

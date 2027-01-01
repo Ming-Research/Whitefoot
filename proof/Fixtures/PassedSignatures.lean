@@ -185,7 +185,7 @@ def OldRowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start 
       OldArgumentsPassed R src st before info (R.reading src m prior s f) inputs store args a1 values
 
 def OldRowsPassArguments : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed OldRowPassesArguments
 
 /-- At an ordinary place argument the second signature makes the conclusion
@@ -355,7 +355,7 @@ theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped)
     (others : OthersAndAtomic) (acts : RowTakesActs) : ¬ OldRowsPassArguments := by
   intro rows
   have all := rows covered formed roots others acts (shadow R info.callee x) (copied w info.callee x)

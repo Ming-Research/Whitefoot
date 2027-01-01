@@ -25,7 +25,7 @@ namespace Kernel.DescribeProof.ClosedStates
 /-- At the return the payload still satisfies the invariants of its type.
 The state need no longer be in the store. Only the constants are read there. -/
 theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (objects : ObjectStatesKept)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (others : OthersAndAtomic) (rows : RowTakesActs) (ways : EveryDescribed KeepsWays)
     (references : ReferencesSelect) {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}

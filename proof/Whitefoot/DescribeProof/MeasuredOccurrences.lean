@@ -21,20 +21,6 @@ def MeasuredAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior 
     stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some st ∧
     Measured st (R.reading src m prior s f) inputs v
 
-/-- On a calls-only prefix the measured history already has the right machines. -/
-theorem measuredAt_calls {x : MeasureHistory R src} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    {f : Frame SourcePt} {row alive inputs st v}
-    (turns : x.turns = m :: prior) (act : x.act = f.readAct)
-    (calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src))
-    (run : MeasuredRun x row alive (SPt.of f.point) (R.reading src m prior x.strand f) inputs st v) :
-    MeasuredAt R src (Machine.asStatements (R.code src) m)
-      (prior.map (Machine.asStatements (R.code src))) x.strand f := by
-  rw [Machine.asStatements_callsOnly (calls m List.mem_cons_self),
-    asStatements_calls (fun n hn => calls n (List.mem_cons_of_mem _ hn))]
-  have trace := run.point.trace
-  rw [turns, act] at trace
-  exact ⟨inputs, st, v, trace, run.point.lookup, run.point.measured⟩
-
 def MeasuredOccurrences (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
     (view : Machine SourcePt → Machine SourcePt) : Prop :=
   ∀ i m (prior : List (Machine SourcePt)), prior.length = i → m :: prior <:+ ms →

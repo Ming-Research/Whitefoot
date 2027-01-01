@@ -135,7 +135,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
         S state v hv cv⟩
 
 theorem standing_points {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received) (covered : RunsCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (waits : ActiveCallTables R src (m :: prior))

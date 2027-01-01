@@ -140,7 +140,7 @@ theorem ends_apart {P : Type} {M : Machine P} {o : StrandId} :
   intro e he
   obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
   obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
-  refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, fun _ eq => by cases eq⟩
+  refine ⟨(fun _ _ _ eq => by cases eq), (fun _ eq => by cases eq), ?_, (fun _ eq => by cases eq), fun _ eq => by cases eq⟩
   intro rs eq r hr kept
   cases eq
   obtain ⟨x, at_⟩ := own r hr

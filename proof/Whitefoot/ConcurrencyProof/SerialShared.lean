@@ -423,7 +423,18 @@ def MemberRunsExtend : Prop :=
           (∀ r, o.reduced n' = some r → ∀ X ∈ o.parts,
             (r.store.put (o.site.starter.reached X.cell)
               (varied.store.get? (X.copy (x.id, 0)))).isSome = true) →
-          ({ o with actual, varied } : LevelSite P).OpenAt c env T L n')
+          ({ o with actual, varied, lowerWindows := none } : LevelSite P).OpenAt c env T L n')
+
+/-- A continuing member leaves the starter with exactly the new stack and
+queue. The window list is the lower execution's own list, with the original
+entries preserved and the local entries justified by waiting frames. -/
+structure LevelAdvance (o : LevelSite P) (later : List (Strand P)) (x x' y y' : Strand P) : Prop where
+  shape : y'.bare = ({ y with
+    frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
+    pending := x'.pending.map (Pending.onStack o.site x.id)
+    windows := y'.windows } : Strand P).bare
+  carry : ∀ current, ReplayPlaces.WindowStack x.id current y x →
+    ReplayPlaces.WindowStack x.id current y' x'
 
 /-- After a whole step of the running member that leaves it not completed, any
 row, release, drop or cleanup of an object, the sites with the runs' new
@@ -448,14 +459,12 @@ def MemberLevelRebuilt : Prop :=
       m'.store varied₁.store →
     (∀ r, n.Frees x r → m'.store.root? r = n'.store.root? r ∧ ∀ q ∈ os, ¬ q.region r) →
     m'.strand? o.site.starter.id = some y' →
-    y'.bare = ({ y with
-      frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-      pending := x'.pending.map (Pending.onStack o.site x.id) } : Strand P).bare →
+    LevelAdvance o later x x' y y' →
     (∀ s, s ≠ o.site.starter.id → m'.strand? s = m.strand? s) →
     (∀ z, z ∈ m'.members ↔
       z ∈ n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })) →
       let os' := os.map fun q =>
-        if q.site.starter.id = o.site.starter.id then { o with actual, varied } else q
+        if q.site.starter.id = o.site.starter.id then { o with actual, varied, lowerWindows := some y'.windows } else q
       n'.LevelSites c env T L os' ∧ m'.LevelAt L n' os'
 
 /-- The second clause of `SerialStepsMatch`, at every kind of step: a member of

@@ -21,7 +21,7 @@ open StateProof HeldReferences
 
 /-- Along every run of an activation the references are tracked and typed, and
 the places its bindings hold are named in the state's versions. -/
-theorem runs_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem runs_saved (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src _ _ m prior =>
       ActiveCallTables R src (m :: prior) → R.NoEntrySelections src →
@@ -44,7 +44,7 @@ theorem runs_saved (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
 /-- What `SavedPlacesNamed` says for references including selected counts.
 The run that gives the names gives what each reference selects, so it takes
 neither `ReferencesSelect` nor `SourceRootsTyped`. -/
-theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem savedPlaces_of (covered : RunsCovered) (formed : AcceptedCodeFormed)
     (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src _ _ m prior =>
       ActiveCallTables R src (m :: prior) → R.NoEntrySelections src →

@@ -248,7 +248,7 @@ theorem LocalLength.off (was : LocalLength σ st v s A tg h ty) (laws : StateLaw
 /-- Where a run of entries is taken through a formal's own run, its map lies in one of
 that run's elements. -/
 theorem run_within {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {m : Place} {es ks : List Place}
-    (settled : Settled σ st v s A tg (.range ⟨m, true⟩ es ks) ty) (outside : Outside st v tg m) :
+    (settled : Settled σ st v s A tg (.range ⟨m, none⟩ es ks) ty) (outside : Outside st v tg m) :
     ∀ c, st.projectionOf tg.root = some c → ∃ g, contentIn (evalAll σ v st) c = some g ∧ g.holds m = true := by
   intro c proj
   by_cases nil : tg.path = []
@@ -302,12 +302,12 @@ def lengthPart (st : State σ) (par ver : String) (tg : RefTarget) : RefTarget :
 
 /-- The length of a run of entries whose map the function itself reaches. -/
 theorem LocalLength.ofRun (laws : StateLaws σ) {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {word : EntriesWord}
-    {es : List Place} (settled : Settled σ st v s A tg (.range ⟨word.map, true⟩ es word.keys) ty)
+    {es : List Place} (settled : Settled σ st v s A tg (.range ⟨word.map, none⟩ es word.keys) ty)
     (root : LocalRoot σ st v tg word.map) (safe : MapSafe σ s A word.map)
     (table : (ownedAt s word.map).any word.inMap = true) {par : String}
-    (content : contentIn (evalAll σ v st) par = some (.range ⟨word.map, true⟩ es word.keys))
+    (content : contentIn (evalAll σ v st) par = some (.range ⟨word.map, none⟩ es word.keys))
     (typed : (st.tyOf par).bind σ.referent = some ty)
-    (view : EntriesWord.ofView σ ty (.range ⟨word.map, true⟩ es word.keys) [.field "len"] = some word) (ver : String) :
+    (view : EntriesWord.ofView σ ty (.range ⟨word.map, none⟩ es word.keys) [.field "len"] = some word) (ver : String) :
     LocalLength σ st v s A (lengthPart st par ver tg) word.held (σ.int 64 false) := by
   obtain ⟨p, k, b, parent, hp, hr, hv, ht, hb, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
   have stand := stand_of cover hp hr ht hb

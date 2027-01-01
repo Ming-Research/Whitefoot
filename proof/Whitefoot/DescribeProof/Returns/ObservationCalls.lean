@@ -88,7 +88,7 @@ theorem observations_match {row : List RowEntry} {cuts : CutFamily}
     (includes : ∀ h e, e ∈ row → cuts h e) :
     MatchesWindows row a.store (Observing cuts row a) := by
   intro r d ty c x value e mem cat name
-  exact (value (tracked_row mem cat name) e (includes c e mem) name).1
+  exact (value ⟨e, mem, cat, name⟩ e (includes c e mem) name).1
 
 /-- Use the valuation chosen by a previous continuation. The entry
 comparison is needed only at the selected table operands. -/

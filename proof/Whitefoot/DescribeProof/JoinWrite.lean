@@ -150,14 +150,14 @@ theorem JoinWrite.valid (write : JoinWrite Z t t' p) (reads : Z r)
     refValid t' r = (refValid t r && !h.endedBy (.write p)) := by
   obtain ⟨before, after, e, rfl, kind, prior, later⟩ := write
   have quiet : Unbinding e := fun _ _ _ eq => by rw [kind] at eq; cases eq
-  have event : invEvOf (fun _ => none) e = some (.write p) := by simp [invEvOf, kind]
+  have event : ∀ binding, invEvOf (fun _ => none) e binding = some (.write p) := fun _ => by simp [invEvOf, kind]
   by_cases old : refValid t r = true
   · obtain ⟨i, bound⟩ := last old
     have targets := fun q (hq : q ∈ h.targets.getD []) => within old q (List.mem_append.mpr (.inl hq))
     have support := fun q (hq : q ∈ h.support.places) => within old q (List.mem_append.mpr (.inr hq))
     obtain ⟨bound', valid⟩ := valid_extend targets support reads before bound old prior
     have change := valid_after_change (t := t ++ before.toArray) (r := r) (held := h)
-      (fun _ => ⟨i, bound'⟩) event quiet rfl
+      (fun _ => ⟨i, bound'⟩) (event _) quiet rfl
     rw [← (valid.trans old.symm), ← change, Bool.eq_iff_iff]
     exact ⟨valid_back later reads, fun ok =>
       (valid_extend targets support reads after ((last_unbinding quiet).trans bound') ok later).2⟩

@@ -285,7 +285,7 @@ structure EdgeArrival (R : Reader) (src : SourceProgram) (st : State (R.setting 
   kept : ConstantsKept (R.setting src).toRelSetting a.entry a.store
   selecting : ∀ v, out v → CoversUnder (R.setting src) st a v → Selecting st a v
 
-theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem edge_arrival (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (select : SelectsReferences R src env start m prior) {s : StrandId} {act : ActId} {p : SPt}
@@ -329,7 +329,7 @@ theorem counter_held {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {r k
 /-! ## The three places -/
 
 /-- What the invariants of a loop read is there on entering it. -/
-theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem reads_entering (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (joins : JoinsTake R src m prior) (select : SelectsReferences R src env start m prior)
@@ -408,7 +408,7 @@ theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : H
       (batch_ready wf formal (selecting v hv hc) knownE uses usesB counter)).1
 
 /-- What the invariants of a loop read is there for a further iteration. -/
-theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem reads_again (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (joins : JoinsTake R src m prior) (select : SelectsReferences R src env start m prior)
@@ -504,7 +504,7 @@ theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : Host
       (batch_ready wf formal (selecting v hv hc) knownI uses usesB counter)).1
 
 /-- What an invariant statement reads is there. -/
-theorem reads_stated (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
+theorem reads_stated (covered : RunsCovered) {w : Witness R} {permits : HostPermits}
     (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (select : SelectsReferences R src env start m prior) (live : InvariantRoots R src m prior) {s : StrandId}

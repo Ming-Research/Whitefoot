@@ -37,10 +37,11 @@ def SourceSite.Derived (prm : RowParams) (src : Source) (s : SourceSite) : Prop 
         pi.stmt.prod = "for_stmt" ∧ (enterWith f.body s.first 0).isSome = true)
 
 /-- A site that another is granted inside stays a derived one where it stays
-permitted: the judgment reads the other's members, and nothing else of the site
+permitted: the judgment reads the other's record, and nothing else of the site
 changes. -/
 private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSite} (d : g.Derived prm src)
-    (kept : (!g.around s || sitePermitted prm src (g.holding s)) = true) : (g.holding s).Derived prm src := by
+    (kept : (!g.around s || sitePermitted prm src (g.holding prm src s)) = true) :
+    (g.holding prm src s).Derived prm src := by
   unfold SourceSite.holding at kept ⊢
   split
   · rename_i around
@@ -51,7 +52,7 @@ private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSi
 /-- Granting a derived site that fits leaves all of them derived. -/
 private theorem grant_derived {prm : RowParams} {src : Source} {granted : List SourceSite} {s : SourceSite}
     (all : ∀ g ∈ granted, g.Derived prm src) (fit : fits prm src granted s = true) (d : s.Derived prm src) :
-    ∀ g ∈ grant granted s, g.Derived prm src := by
+    ∀ g ∈ grant prm src granted s, g.Derived prm src := by
   intro g hg
   unfold grant at hg
   rcases List.mem_append.mp hg with hg | hg
@@ -304,7 +305,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
 
 /-- A member's view preserves its waiting and control checks. -/
 theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
     (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
   unfold memberOf at h
@@ -356,7 +357,7 @@ private theorem permitted_still {prm : RowParams} {src : Source} {s : SourceSite
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
-    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String} {within : List (List SoloMember)}
+    {outer : List SoloMember} {m : Member SitePlace × Bool} {cells : List String} {within : List InnerSite}
     (h : memberOf prm src f outer (.statement first p) cells within = some m) (leads : s.leadsOn f p = true)
     (inside : Option MemberAt)
     (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by

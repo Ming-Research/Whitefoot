@@ -221,7 +221,7 @@ theorem number_range (laws : StateLaws σ) {name len root : String} {path : SPat
     rw [known_canon S _ same]
     exact known
   obtain ⟨_, _, _, _, _, _, _, cells, _, _, _, _, _, selection, _, _, _, refers, _⟩ := rangeAt_parts taken.2.2.1
-  obtain ⟨_, _, _, _, _, _, _, _, content, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, _, content, _⟩ :=
     selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
   rcases numbers_divided laws wf kept cover al tracked (ref := ref) List.mem_cons_self
     (rangeAt_parent taken.2.2.1 rfl same) with ⟨ordinary, _⟩ | ⟨q, ks, value, _⟩ | here

@@ -60,7 +60,7 @@ at a primitive type, which moves no referent. So a proof needs of the callee's
 run that the writes under such an entry are at places of the type it names, and
 not only that they are at or below it. -/
 def CallsKeepReads : Prop :=
-  StepStaysCovered →
+  RunsCovered →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed),
     DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →

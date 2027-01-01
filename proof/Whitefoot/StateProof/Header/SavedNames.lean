@@ -309,7 +309,7 @@ theorem one_location {h : HeaderInfo} {st : State σ} {nexts : List (State σ)} 
   exact map_inj_mem h2 l hl l' hl' (by rw [he])
 
 /-- A header summarizes a root once. -/
-theorem one_summary {h : HeaderInfo} (ap : Apart h) {r : String} {ls ls' : List HeaderLoc}
+theorem one_summary {h : HeaderInfo} (ap : HeaderSummary.Apart h) {r : String} {ls ls' : List HeaderLoc}
     (hr : (r, ls) ∈ h.summaries) (hr' : (r, ls') ∈ h.summaries) : ls = ls' :=
   congrArg Prod.snd (map_inj_mem ap.roots (r, ls) hr (r, ls') hr' rfl)
 

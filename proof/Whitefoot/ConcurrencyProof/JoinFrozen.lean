@@ -277,7 +277,7 @@ theorem release_false {v : Machine P} {i : Nat} {e : Event} {acc : Access}
   obtain ⟨s, kind, origin, host⟩ := e
   simp only at hk
   subst hk
-  obtain ⟨ak, pl, cl, ut⟩ := acc
+  obtain ⟨ak, pl, cl, ut, deferred⟩ := acc
   simp only at hw
   subst hw
   cases host <;> first | rfl | simp

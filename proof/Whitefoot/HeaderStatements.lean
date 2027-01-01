@@ -110,7 +110,7 @@ not either: it is of what the contract names of a referent (`formalAgreement`),
 and a contract that bounds a subscript only by a requirement can leave the length
 out. -/
 def HeadersLedAlike : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed fun R src _ _ m prior => AtHeaders R src (HeaderLed (R.setting src)) m prior
 
 /-- #2195. A header's formation asks that its locations take in those of each incoming
@@ -121,7 +121,7 @@ including below a parameter where that version may differ from the store.
 `DescribeProof/SavedPlaces/Whole.lean` proves it of a program with
 `Reader.NoEntrySelections` and preservation of the fixed table during active calls. -/
 def SavedPlacesNamed : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed fun R src _ _ m prior => HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior
 
 /-- What the joins and the entered headers on a way take. `took`, `enters` and
@@ -169,7 +169,7 @@ structure JoinsEnter (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 the reference holds is `ReferencesSelect`'s, which takes `KeepsWays` of the
 runs (#2136), and that a value is there is `ReferentsTyped`'s. -/
 def JoinsAndEntries : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed KeepsWays → ReferencesSelect → ReferentsTyped → HeadersLedAlike → SavedPlacesNamed →
       EveryDescribed fun R src _ _ m prior => JoinsEnter R src m prior
 
@@ -202,7 +202,7 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
 `DescribeProof/Headers/Iterations.lean` (#2183, #2265). The header's list of
 writes accounts for the contents in `StateProof/Header/Kept.lean`. -/
 def LoopsGoOn : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
+  RunsCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
     EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior
 
 end Kernel

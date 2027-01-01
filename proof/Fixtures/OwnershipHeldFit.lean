@@ -359,7 +359,7 @@ private def holderOrigins : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
-  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, false⟩ []))
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, some 0⟩ []))
   let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
@@ -540,7 +540,7 @@ variables `bound`. -/
 private def formedFound (before : Store) (target : Place) (bound : List String := ["r"])
     (keys : List Place := []) : List Finding :=
   formedPlacesFindings cells formedBody formedAct bound (fun _ => []) "run"
-    [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false⟩,
+    [{ before, prior := [], access := ⟨.write, Place.binding formedAct "r", false, false, []⟩,
        added := [.refBind (.binding formedAct "r") [target] ⟨none, keys⟩], after := before }]
 
 private def secondSlot : Place := ⟨.binding formedAct "v", [Layout.slots, 1]⟩

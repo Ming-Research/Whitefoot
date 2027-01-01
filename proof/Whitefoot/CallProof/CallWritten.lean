@@ -85,7 +85,7 @@ theorem left_gone {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {
   obtain ⟨reach, _, look, owes, mode, fs, frames⟩ := id run
   have W := FrameReach.struct_reaches reach
   have mem := List.mem_of_find?_eq_some look
-  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look owes mode frames ran
+  obtain ⟨stamp, windows, m₂, es, control, done⟩ := ReplaySteps.rowNextOfWith step look owes mode frames ran
   have going : m₂.ended = none := by
     rw [done] at going
     exact going
@@ -113,16 +113,13 @@ theorem left_gone {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {
     · exact others y was (same ▸ ne)
   rcases ends with ⟨vs, rfl⟩ | ⟨entry, args, rel, rfl⟩
   · obtain ⟨X, same, now, strands⟩ := return_frames control going
-    rw [ReplaySteps.rowMachine_strands] at strands
+    rw [ReplaySteps.stamped_strands] at strands
     refine gone X same (fun here => below ?_) strands
     obtain ⟨h, hh, act⟩ := mem_framed.mp here
     exact List.mem_map.mpr ⟨h, now ▸ hh, act⟩
   · have strands := Strands.tail_strands control
-    rw [ReplaySteps.rowMachine_strands] at strands
-    have counts : ∀ o, (ReplaySteps.rowMachine m st.id store evs).counts o = m.counts o := fun o => by
-      unfold ReplaySteps.rowMachine
-      rw [Strands.noteClaims_counts, StepWalk.counts_emit]
-      rfl
+    rw [ReplaySteps.stamped_strands] at strands
+    have counts := ReplaySteps.stamped_counts m st.id store evs stamp
     refine gone _ ?_ (fun here => ?_) strands
     · rfl
     obtain ⟨h, hh, act⟩ := mem_framed.mp here
@@ -506,7 +503,8 @@ theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
   obtain ⟨d, hd, over, _⟩ := ((F.under e F.after (Nat.le_refl e)).row here run (Realized.run_running.mpr running) ran mem
     (e := ⟨w.call.strand, ev.toEvKind, w.call.strand, false⟩) rfl).changes a kind
       (fun read => by simp [Access.writes, read] at writes) old.1
-  refine F.write_covered F.after (Nat.le_refl e) ⟨listed, st, look, actor⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
+  refine F.write_covered (a := (rowStamp R.code (ms e) store st f fs ctl).access a) F.after (Nat.le_refl e)
+    ⟨listed, st, look, actor⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
     fun _ st' f' store' evs' ctl' running' _ ran' => ?_
   obtain rfl := Option.some.inj (look.symm.trans running'.2.2.1)
   obtain ⟨_, _, _, _, _, fs', frames'⟩ := running'

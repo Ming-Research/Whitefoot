@@ -625,7 +625,7 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   obtain ⟨b1, es1, ks1, l, h1, eqRun, _, _, _, _, from_⟩ := runPartOf_parts laws cells run
   obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eqRun
   obtain ⟨g, content⟩ : ∃ g, contentIn (evalAll σ u S) (S.canon ref) = some g := by
-    rcases from_ with ⟨_, content, _⟩ | ⟨content, _⟩ <;> exact ⟨_, content⟩
+    rcases from_ with ⟨_, _, content, _⟩ | ⟨content, _⟩ <;> exact ⟨_, content⟩
   obtain ⟨tg, mem, one, settled⟩ := tracked_target wS isRef known made content typed0 refers0
   have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
       S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi) x = some y →
@@ -652,12 +652,12 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     rfl
   · obtain rfl := given_run rfl own given
     obtain rfl := Option.some.inj (refers.symm.trans ref')
-    rcases from_ with ⟨es', content', _, some'⟩ | ⟨content', _⟩
+    rcases from_ with ⟨_, es', content', baseEq, _, some'⟩ | ⟨content', _⟩
     · obtain rfl := Option.some.inj (content.symm.trans content')
       have same := typedRun tg mem (run_place settled.at_)
       obtain rfl := Option.some.inj (typed0.symm.trans same)
       obtain rfl := Option.some.inj (refers0.symm.trans refers)
-      exact shorter_settled ks settled (by rw [some']; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart rfl rfl
+      exact shorter_settled ks baseEq settled (by rw [some']; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart rfl rfl
         rfl rfl settled.fixed.noLength
     · obtain rfl := Option.some.inj (content.symm.trans content')
       obtain ⟨⟨ty1, el, b2, es2, ks2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun _ _ _ eq => by
@@ -861,7 +861,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     simp only [Bool.and_eq_true] at selOk
     obtain ⟨⟨⟨_, known⟩, same⟩, each⟩ := selOk
     have typed0 := sameTy_some laws same
-    obtain ⟨b2, es2, ks2, eq, es', ks', l, h1, content, _, _, _, _, _, some_⟩ :=
+    obtain ⟨b2, es2, ks2, eq, _, es', ks', l, h1, content, baseEq, _, _, _, _, _, some_⟩ :=
       selectionAt_run (memo := evalAll σ u S) laws cells (fun none_ => by cases none_) selection
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eq
     have isRef : S.readsVal ref = true := by
@@ -871,7 +871,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     have one := List.all_eq_true.1 each tg mem
     simp only [Bool.and_eq_true, beq_iff_eq] at one
     obtain ⟨⟨⟨⟨sameRoot, samePath⟩, _⟩, _⟩, _⟩ := one
-    exact shorter_settled ks settled (by rw [some_]; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart
+    exact shorter_settled ks baseEq settled (by rw [some_]; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart
       sameRoot.symm samePath.symm rfl (by rw [sameRoot]) rfl
   · have noParent : (sel.canonical S.canon).parent? = none := by
       cases sel with
