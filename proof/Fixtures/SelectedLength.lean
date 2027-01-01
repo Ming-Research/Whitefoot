@@ -449,20 +449,39 @@ example : ¬ SelectsLength afterPause pauseValues miscounted savedName zero.plac
   obtain rfl := List.singleton_inj.mp (one.symm.trans eq)
   cases hit
 
+/-- No row operation or return clause observes the result of pause. -/
+private theorem pauseReturned (value : Owned) :
+    CallReturned (ctx true) beforePause pause pauseValues atPause atPause []
+      { answer with held := .owned value } := by
+  refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, rfl, fun _ _ => rfl, ?_, rfl, rfl, ?_,
+    ?_, fun _ _ _ _ => rfl, rfl, rfl⟩
+  · intro w h
+    exact nomatch (show w ∈ ([] : List (String × RowRegion)) from h)
+  · intro s tag h
+    exact nomatch (show (s, tag) ∈ [] from h)
+  · change storeTyped _ _ _ = true
+    rfl
+
 example : CallReturned (ctx true) beforePause pause pauseValues atPause atPause [] answer ∧
     WaysKept.TablesKept atPause.store atPause.store zero.held := by
   constructor
-  · refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, rfl, fun _ _ => rfl, ?_, rfl, rfl, ?_,
-      ?_, fun _ _ _ _ => rfl, rfl, rfl⟩
-    · intro w h
-      exact nomatch (show w ∈ ([] : List (String × RowRegion)) from h)
-    · intro s tag h
-      exact nomatch (show (s, tag) ∈ [] from h)
-    · change storeTyped _ _ _ = true
-      rfl
+  · exact pauseReturned (u64V 0)
   · intro w eq _ _ _
     obtain rfl := WaysKept.MapPaths.held_inj eq
     rfl
+
+/-- The same call admits two distinct answers. One continuation
+valuation cannot witness both result equations. -/
+example : CallReturned (ctx true) beforePause pause pauseValues atPause atPause [] answer ∧
+    CallReturned (ctx true) beforePause pause pauseValues atPause atPause []
+      { answer with held := .owned (u64V 1) } ∧
+    ∀ args v, FromCall beforePause pause atPause atPause answer.held args v →
+      ¬ FromCall beforePause pause atPause atPause (.owned (u64V 1)) args v := by
+  refine ⟨pauseReturned (u64V 0), pauseReturned (u64V 1), ?_⟩
+  intro args v first second
+  have conflict : Held.owned (u64V 0) = .owned (u64V 1) :=
+    Option.some.inj (first.2.1.symm.trans second.2.1)
+  cases conflict
 
 private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String := do
   let code := loopCode observes
