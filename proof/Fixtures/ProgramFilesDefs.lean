@@ -4,7 +4,9 @@ namespace ProgramReader
 open Kernel Kernel.ReadProgram
 open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
 
-def files (source : String) : SourceProgram :=
+def fsText := include_str "../../lib/std/fs/module.wfm"
+
+def filesWith (fs source : String) : SourceProgram :=
   inputOf (.bundle [mainFile])
     ([[],Modules.Reader.stdDir] ++ ["time","io","text","fs"].map (fun n => Modules.Reader.stdDir ++ [n]))
     [(mainFile,source),((Modules.Reader.stdDir,"modules.wfg"),
@@ -12,13 +14,17 @@ def files (source : String) : SourceProgram :=
      (libFile "time" "module.wfm",include_str "../../lib/std/time/module.wfm"),
      (libFile "io" "module.wfm",include_str "../../lib/std/io/module.wfm"),
      (libFile "text" "module.wfm",include_str "../../lib/std/text/module.wfm"),
-     (libFile "fs" "module.wfm",include_str "../../lib/std/fs/module.wfm")]
+     (libFile "fs" "module.wfm",fs)]
 
-def readBytes := files "fn main(factory: &std::io::HandleFactory, file: &std::fs::ReadFile, destination: &[u8]) -> result: Result<u64, std::io::ReadStop> writes(factory), writes(file), writes(destination) waits {
+def files := filesWith fsText
+
+def readSource := "fn main(factory: &std::io::HandleFactory, file: &std::fs::ReadFile, destination: &[u8]) -> result: Result<u64, std::io::ReadStop> writes(factory), writes(file), writes(destination) waits {
   let x = std::fs::read_at(factory: factory, file: file, destination: destination, file_offset: 0_u64, start: 0_u64, end: 0_u64);
   return x;
 }
 "
+
+def readBytes := files readSource
 
 def closeFile := files "fn main(factory: &std::io::HandleFactory, file: std::fs::ReadFile) -> result: Result<unit, std::io::IoError> writes(factory) waits {
   let x = std::fs::close_read(factory: factory, file: move file);

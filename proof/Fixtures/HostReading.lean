@@ -1,3 +1,5 @@
+import Fixtures.ProgramFilesDefs
+import Whitefoot.ReadProgram.HostDeclared
 import Fixtures.SuppliedCallConditions
 import Whitefoot.CallProof.Walks
 
@@ -16,8 +18,7 @@ is refused where the boundary writes through the other parameter.
 
 The clauses of `HostDeclared` compare the same declaration with itself here
 (`clauses_agree`). Its condition on the body chapter 7 gives the function
-(`HostReferenceParameters`) needs a reader of the program, and no fixture has
-one for a linked program.
+(`HostReferenceParameters`) is checked below on the actual read_at declaration and ownership body.
 -/
 
 namespace HostCallReading
@@ -401,5 +402,45 @@ private def readAt (p : Prog) (alter : Boundary Ty RelClause → Boundary Ty Rel
 -- A boundary that writes through the parameter the declaration only reads.
 #guard readAt stirred (fun b => { b with row := b.row.map fun e =>
   { e with root := if e.root == "left" then "into" else "left" } }) == some (false, true)
+
+end HostCallReading
+
+namespace HostCallReading
+open Kernel Kernel.ReadProgram ProgramReader
+local instance hostBodyEq : DecidableEq Ty := Ty.decEq
+
+/-- Only the static projection is consulted. An ordinary reference and
+a contiguous range have distinct run entries, even with an empty destination. -/
+private def declaredSlot (ordinal : Nat) (wrongType : Bool) (run : Option Bool)
+    (writes : List String) : Option Bool := do
+  let p := readBytes
+  let r := project (inputs p none 64) p
+  let [call] := r.outer.calls | none
+  let t ← r.code.base.params.target call.caller call.offset
+  let .host name names false := t.kind | none
+  guard (t.name == name)
+  let (sig, _, _) ← declarationOf? r.built r.outer r.input.chapterSetting some name
+  let i ← r.calls.points.bodies.parts.findIdx? (·.1 == name)
+  let b ← r.calls.points.bodies.prog[i]?
+  guard (r.mapping.name i == name)
+  let some ("destination", ty, true) := sig.params[2]? | none
+  let v ← r.input.chapterSetting.referent ty
+  let a ← MT.ownedTy? v
+  let slot ← b.params[ordinal]?
+  let observed := parameterTable r (fun _ _ => some true) i
+  let expected := (sig.ranges.lookup "destination").map fun _ =>
+    (r.input.chapterSetting.entryElement v).isSome
+  return names == writes && slot.1 == "destination" && slot.2.2 == .ref &&
+    decide (slot.2.1 = if wrongType then Ty.u64 else a) &&
+    observed "factory" == none && observed "destination" == expected && expected == run
+
+private def orderedWrites := ["factory", "file", "destination"]
+
+#guard declaredSlot 2 false (some false) orderedWrites == some true
+#guard declaredSlot 1 false (some false) orderedWrites == some false
+#guard declaredSlot 2 true (some false) orderedWrites == some false
+#guard declaredSlot 2 false none orderedWrites == some false
+#guard declaredSlot 2 false (some true) orderedWrites == some false
+#guard declaredSlot 2 false (some false) ["file", "factory", "destination"] == some false
 
 end HostCallReading
