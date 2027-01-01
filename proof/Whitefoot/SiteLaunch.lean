@@ -1097,3 +1097,50 @@ theorem readHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {rece
 #print axioms readHeader
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open SiteSteps StateProof DescribeProof.RootTypes
+
+/-- The two versions refer to the same value node. Only names, roots and
+nodes are transported from ordinary actions. Coverage stays at the site. -/
+theorem binderRead {src : Source} {prm : RowParams} {bound : List (String × Owned)} {fn : SourceFn}
+    (reads : SiteReads src prm bound) (member : fn ∈ src.fns)
+    {y e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {n : Counted}
+    (lookup : (siteSym prm src fn).table.lookup y = some (.header e acts h))
+    (counter : h.counted = some n) {s : SiteState src}
+    (edge : EdgeFormed s acts) (named : StateProof.SourceEdges.Batch acts)
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {prior : SValuation → Prop}
+    {row : List RowEntry} {alive : String → Prop}
+    (point : SitePoint row alive (siteActs s acts) a prior v) :
+    ((siteActs s acts).names.lookup n.lower).bind (fun r => (a.place r).bind a.store.get?) =
+      (a.place n.root).bind a.store.get? ∧
+    (siteActs s acts).names.lookup "#upper" = some (hiddenName "upper" y.pos) := by
+  obtain ⟨actual, _, rfl, binds⟩ := siteBinds reads member lookup counter
+  obtain ⟨s0, x, atLoop, _, one, root, lower, name⟩ := siteCounts lookup n counter
+  have word : Word x := by
+    refine in_word (k := 0) reads member atLoop x ?_
+    have bare := stmt_same (stmt_bare_at reads member atLoop)
+    have same : bindsIn s0 0 = bindsIn s0.stmt 0 := by
+      unfold bindsIn
+      rw [bare]
+    rw [same, one]
+    exact List.mem_cons_self
+  rw [root, name] at binds
+  obtain ⟨formed, differ⟩ := SiteEdges.edge_differ edge named (.refl _)
+  obtain ⟨l, v1, v3, t1, t3, nameL, rootL, nameX, rootX, nodeL, nodeX, nameU, _⟩ :=
+    DescribeProof.Headers.Binds.together word binds formed
+  rw [← differ.names] at nameL nameX nameU
+  rw [← differ.rootVer] at rootL rootX
+  rw [← differ.nodes] at nodeL nodeX
+  have covers := point.measured.covered
+  obtain ⟨pl, placeL, storeL, _⟩ := HeaderBinder.plain_agrees covers (formal?_of_name nameL) rootL
+  obtain ⟨px, placeX, storeX, _⟩ := HeaderBinder.plain_agrees covers (formal?_of_name nameX) rootX
+  refine ⟨?_, nameU⟩
+  simp only [lower, nameL, Option.bind_some, root, placeL, placeX]
+  have wf := point.measured.wf.wellFormed
+  exact storeL.trans ((Growing.node_content wf v nodeL).trans
+    ((Growing.node_content wf v nodeX).symm.trans storeX.symm))
+
+#print axioms binderRead
+
+end Kernel.MemberEntry
