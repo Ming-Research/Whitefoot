@@ -85,6 +85,15 @@ structure OtherTypes : Prop where
       borrowedOutright x.2 = some p → entriesBorrow? ((prm).key src) p = some (m,set) →
       (sp).exprTy f x.1 x.2 = some ty → EntriesTyped sp f x.1 m set ty
 
+/-- Release information changes the walk of places. Formal lookup reads
+only the token, the formal table and the declarations. -/
+private theorem releasedFormal (b : Built) (o : Outer) (base : RowParams)
+    (bs : ReadBodies.ReadBodies Ty) (tc : TypeCells Ty) (caller : String) (e : Tree) :
+    (stateParams b o (bs.params tc base) (chapterInput b o (bs.params tc base))).formalOf caller e =
+      (stateParams b o base (chapterInput b o base)).formalOf caller e := by
+  unfold SourceStateParams.formalOf
+  split <;> rfl
+
 /-- Installing the ownership release functions preserves call resolution
 and the declarations selected by the state reader. -/
 theorem operationsDirect (read : readParallel g program = .ok r) :
@@ -93,8 +102,8 @@ theorem operationsDirect (read : readParallel g program = .ok r) :
   unfold Parallel.params Parallel.input
   rw [params, (parallelSource read).2.1, (parallelSource read).1]
   intro e ck row d kids op declared caller
-  have direct := Declarations.operationsDirect (g := g) (p := program) e ck row d kids op declared caller
-  exact direct
+  rw [releasedFormal]
+  exact Declarations.operationsDirect (g := g) (p := program) e ck row d kids op declared caller
 
 /-- Completeness gives a listed chain at each formal token. In particular
 the formal denotes a callable rather than a supplied operation. -/
@@ -108,6 +117,7 @@ theorem formalRows (read : readParallel g program = .ok r) (complete : r.unread 
   unfold Parallel.params Parallel.input
   rw [params, outer, built]
   intro caller e name d found
+  rw [releasedFormal] at found
   exact Declarations.formalRows (g := g) (p := program) linked caller e name d found
 
 theorem stateReading (read : readParallel g program = .ok r) (complete : r.unread = [])
