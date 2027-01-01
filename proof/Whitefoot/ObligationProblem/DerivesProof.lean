@@ -625,7 +625,7 @@ private theorem one_witness (xs : List (ReadUse × Rel)) {r : Rel} (made : onePa
 
 private theorem choice_info {u w : ReadUse} {q : Rel} (mem : (w, q) ∈ pathChoices st u) :
     u.scope = [] ∧ u.selection = some false ∧ w.root = u.root ∧ w.selection = some false ∧
-    w.scope = [] ∧ w.term.belowSlot = true ∧ pathCondition u.term w.term = some q := by
+    w.scope = [] ∧ w.term.belowSlot = true ∧ u.term.belowSlot = true ∧ pathCondition u.term w.term = some q := by
   unfold pathChoices at mem
   split at mem
   · rename_i source
@@ -637,28 +637,31 @@ private theorem choice_info {u w : ReadUse} {q : Rel} (mem : (w, q) ∈ pathChoi
         Prod.mk.injEq] at built
       obtain ⟨_, condition, rfl, rfl⟩ := built
       simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at source check
-      exact ⟨source.1.1, source.1.2, check.1.1.1, check.1.1.2, check.1.2, check.2, condition⟩
+      exact ⟨source.1.1, source.1.2, check.1.1.1, check.1.1.2, check.1.2, check.2, source.2, condition⟩
     · cases built
   · cases mem
 
 /-- Replacing a read never changes the root, store, or need for a slot. -/
 private theorem request_shape {u w : ReadUse} (mem : w ∈ pathRequests st us u) :
     w.root = u.root ∧ w.selection = u.selection ∧
-      ((∃ t, w.term = .measure (.deref t) "len") → ∃ t, u.term = .measure (.deref t) "len") := by
+      ((∃ t, w.term = .measure (.deref t) "len") ↔ ∃ t, u.term = .measure (.deref t) "len") := by
   unfold pathRequests at mem
   dsimp only at mem
   split at mem
   · split at mem
     · obtain ⟨⟨a, q⟩, inside, rfl⟩ := List.mem_map.1 mem
-      obtain ⟨_, sel, root, other, _, slot, _⟩ := choice_info inside
-      refine ⟨root, other.trans sel.symm, ?_⟩
-      rintro ⟨t, eq⟩
-      rw [eq] at slot
-      cases slot
+      obtain ⟨_, sel, root, other, _, slot, slot', _⟩ := choice_info inside
+      refine ⟨root, other.trans sel.symm, ?_, ?_⟩
+      · rintro ⟨t, eq⟩
+        rw [eq] at slot
+        cases slot
+      · rintro ⟨t, eq⟩
+        rw [eq] at slot'
+        cases slot'
     · rw [List.mem_singleton.1 mem]
-      exact ⟨rfl, rfl, id⟩
+      exact ⟨rfl, rfl, Iff.rfl⟩
   · rw [List.mem_singleton.1 mem]
-    exact ⟨rfl, rfl, id⟩
+    exact ⟨rfl, rfl, Iff.rfl⟩
 
 private theorem request_witness (laws : StateLaws σ) (hw : st.WellFormed = true)
     (hm : ModelsUnder σ st f v) (src : CountedSources σ st v f us) (fold : ConstantsInStore σ.toRelSetting f)
@@ -679,7 +682,7 @@ private theorem request_witness (laws : StateLaws σ) (hw : st.WellFormed = true
         obtain ⟨sel, avail⟩ := position_available hw hm src (List.all_eq_true.1 ready a mem)
         exact ⟨.inl avail, fun _ h => by rw [sel] at h; cases h⟩
       obtain ⟨w, q, mem, holds⟩ := one_witness _ made yes
-      obtain ⟨scope, _, _, _, other, _, condition⟩ := choice_info mem
+      obtain ⟨scope, _, _, _, other, _, _, condition⟩ := choice_info mem
       exact ⟨w, List.mem_map.2 ⟨(w, q), mem, rfl⟩, .inr ⟨scope, other, same_path _ _ condition holds⟩⟩
     · exact ⟨u, List.mem_cons_self, .inl rfl⟩
   · exact ⟨u, List.mem_cons_self, .inl rfl⟩
@@ -714,7 +717,12 @@ private theorem selection_cover (laws : StateLaws σ) (hw : st.WellFormed = true
       cases h
   · intro x b all u hu
     obtain ⟨w, mem, _⟩ := request_witness laws hw hm src fold u
-    exact (request_shape mem).2.2 (all w (forward x b u hu w mem))
+    exact (request_shape mem).2.2.mp (all w (forward x b u hu w mem))
+  · intro x b all w hw
+    obtain ⟨mem, root, sel⟩ := mem_reqs.1 hw
+    obtain ⟨u, hu, made⟩ := List.mem_flatMap.1 mem
+    obtain ⟨r, a, len⟩ := request_shape made
+    exact len.mpr (all u (mem_reqs.2 ⟨hu, r.symm.trans root, a.symm.trans sel⟩))
   · intro x u hu
     obtain ⟨w, mem, same⟩ := request_witness laws hw hm src fold u
     exact ⟨w, forward x false u hu w mem, same⟩

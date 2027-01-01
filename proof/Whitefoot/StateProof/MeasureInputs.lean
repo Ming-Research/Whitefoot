@@ -254,6 +254,17 @@ theorem back_uses (d : BackExit) (p : String) :
   unfold BackExit.writtenLength BackExit.lengthEquation
   cases d.placed <;> rfl
 
+/-- A selection the map names without a length is no run's: a run's would
+have a length name too. -/
+theorem Mapped.not_run {s : State σ} {w : SValuation} {S : Bool → Store} {m : ReadMap} {p y : String}
+    {h : Held} {ty : σ.Ty} {P : Bool → Owned → Prop} (mapped : Mapped s w S m p h ty P)
+    (current : m.deref p = some y) (ordinary : m.length p = none) : ∀ b es ks, h ≠ .range b es ks := by
+  rintro b es ks rfl
+  obtain ⟨_, _, _, _, length⟩ := mapped
+  obtain ⟨x, found, _⟩ := length (.inl (by rw [current]; rfl))
+  rw [ordinary] at found
+  cases found
+
 /-- Use availability at each occurrence before eliminating the read
 map's default. A captured run would require a shared length name. -/
 theorem Mapped.return_windows {s : State σ} {w : SValuation} {m : ReadMap}
@@ -280,12 +291,7 @@ theorem Mapped.return_windows {s : State σ} {w : SValuation} {m : ReadMap}
   subst t t'
   cases kind : ref.held with
   | owned _ => rw [kind] at oldOk; cases oldOk
-  | range base es deps =>
-    obtain ⟨_, _, _, _, length⟩ := mapped
-    rw [kind] at length
-    obtain ⟨x, found, _⟩ := length (.inl (by rw [current]; rfl))
-    rw [ordinary] at found
-    cases found
+  | range base es deps => exact absurd kind (mapped.not_run current ordinary _ _ _)
   | ref z ks =>
     rw [kind] at mapped old now oldOk newOk
     obtain ⟨_, before, after⟩ := mapped.plain_windows entry current old now
@@ -579,8 +585,19 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
   let u : ReadUse := ⟨[], ref.name, .measure (.deref (.name ref.name)) "len", some false⟩
   have use : u ∈ (d.writtenLength ref.name).readUses := by rw [back_uses]; exact List.mem_cons_self
   have mapped := selected u (List.mem_flatMap.mpr ⟨_, written, use⟩) false rfl ref ty lookup referent notOwned
-  have available := fun (x : ReadUse) (hx : x ∈ (d.writtenLength ref.name).readUses) =>
-    (returned.2.2.2.2.2.2.1 _ _ written x hx).1
+  have available : ∀ x ∈ (d.writtenLength ref.name).readUses,
+      x.available σ (returnFrame σ (ref :: rest) result a.store a'.store a'.history) := by
+    intro x hx
+    have root : x.root = ref.name := by
+      rw [back_uses] at hx
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl <;> rfl
+    rcases returned.2.2.2.2.2.2.1 _ _ written x hx with
+      ⟨physical, _⟩ | ⟨_, _, _, ⟨_, e, _, b, es, ks, _, _, found, _, _, _, held, _⟩, _⟩
+    · exact physical
+    · rw [root, lookup] at found
+      rw [← Option.some.inj found] at held
+      exact absurd held (mapped.not_run current ordinary _ _ _)
   obtain ⟨p, ks, initial, exit, held, before, after, old, new, oldOk, newOk⟩ :=
     Mapped.return_windows (d := d) (p := ref.name)
       (f := returnFrame σ (ref :: rest) result a.store a'.store a'.history)

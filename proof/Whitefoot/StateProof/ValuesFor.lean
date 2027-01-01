@@ -844,19 +844,21 @@ def OwnTyped (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (SelectedBases st v x → (∀ p es ks, h ≠ .range p es ks) → typedHeld σ (.owned w) target = true)
 
 /-- The requests used to choose versions may name several observations for
-one actual read. They ask for the same legs and may not turn an element
-read into a length-only leg. At this arrival one complete path must agree.
+one actual read. They ask for the same legs, and a leg asks only for lengths
+in one exactly where it does in the other. At this arrival one complete path must agree.
 Only unbound paths are replaced. -/
 structure RequestCover (f : RelFrame σ.toRelSetting) (actual asked : List ReadUse) : Prop where
   legs : ∀ x b, reqs actual x b = [] ↔ reqs asked x b = []
   lengths : ∀ x b, (∀ u ∈ reqs asked x b, ∃ t, u.term = .measure (.deref t) "len") →
     ∀ u ∈ reqs actual x b, ∃ t, u.term = .measure (.deref t) "len"
+  counts : ∀ x b, (∀ u ∈ reqs actual x b, ∃ t, u.term = .measure (.deref t) "len") →
+    ∀ u ∈ reqs asked x b, ∃ t, u.term = .measure (.deref t) "len"
   paths : ∀ x u, u ∈ reqs actual x false → ∃ w ∈ reqs asked x false, u = w ∨
     (u.scope = [] ∧ w.scope = [] ∧ u.term.observation (posE (σ := σ) f) = w.term.observation (posE (σ := σ) f))
 
 theorem RequestCover.refl (f : RelFrame σ.toRelSetting) (us : List ReadUse) :
     RequestCover (σ := σ) f us us :=
-  ⟨fun _ _ => Iff.rfl, fun _ _ h => h, fun _ u h => ⟨u, h, .inl rfl⟩⟩
+  ⟨fun _ _ => Iff.rfl, fun _ _ h => h, fun _ _ h => h, fun _ u h => ⟨u, h, .inl rfl⟩⟩
 
 /-- Changing the paths asked for does not add a leg to the frame. -/
 theorem RequestCover.sel {f : RelFrame σ.toRelSetting} {us asked : List ReadUse}
@@ -864,7 +866,8 @@ theorem RequestCover.sel {f : RelFrame σ.toRelSetting} {us asked : List ReadUse
     {x ver : String} {h : Held} {ty : σ.Ty} (facts : SelFacts st v f S us x ver h ty) :
     SelFacts st v f S asked x ver h ty := by
   obtain ⟨b, nonempty⟩ := facts.some
-  exact ⟨facts.shape, facts.range, fun a => (facts.leg a).imp (cover.legs x a).mp id,
+  exact ⟨facts.shape, facts.range, facts.source,
+    fun a => (facts.leg a).imp (cover.legs x a).mp (.imp (.imp id (cover.counts x a)) id),
     b, fun empty => nonempty ((cover.legs x b).mpr empty)⟩
 
 /-- Only the length-only exception in a leg depends on its requests. -/
