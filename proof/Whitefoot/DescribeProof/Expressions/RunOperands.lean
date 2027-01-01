@@ -385,6 +385,28 @@ private theorem slice_through (laws : StateLaws σ) (wf : st.WellFormed = true)
   rw [typed, Option.bind_some, ite_eq_left entries] at result
   exact notCount (Option.some.inj result.symm)
 
+/-- A resolved single-place target supplies the prefix type independently
+of the path about to be appended. -/
+theorem PartSourceTyped.of_target (laws : StateLaws σ) {s : Store}
+    (src : (st.tyOf (st.canon ref)).bind σ.referent = some ty)
+    (at_ : targetAt σ st v s t h ty = true) (ordinary : t.entriesLength = false) :
+    PartSourceTyped st ref t := by
+  intro base eq
+  cases Option.some.inj (src.symm.trans eq)
+  obtain ⟨_, ver, rootTy, _, _, current, _, typed, _, way⟩ := targetAt_open at_ ordinary
+  cases h with
+  | owned => exact False.elim way
+  | range =>
+    have run := way.1
+    cases cap : t.capture <;> first | trivial | (rw [cap] at run; cases run)
+  | ref =>
+    rcases way with ⟨plain, prefixTy, _⟩ | ⟨saved, _⟩ | ⟨par, below, parentTy, _, elem, source, _, prefixTy, _⟩
+    · rw [plain]
+      exact ⟨ver, rootTy, current, typed, sameTy_some laws prefixTy⟩
+    · cases cap : t.capture <;> first | trivial | (rw [cap] at saved; cases saved)
+    · rw [elem]
+      exact ⟨parentTy, source, sameTy_some laws prefixTy⟩
+
 open StateProof.ValueActs in
 theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = true)
     {name : String} {path : SPath}
@@ -393,7 +415,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     (projects : ∀ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = false →
       t.projection = st.projectionOf t.root)
     {c : ArrivalAt σ} {inputs : SValuation → Prop} {w : SValuation}
-    (fits : SelectedAt (st.perform (.refPart name ref path tr)) w ref (PartSourceFits st ref path tr))
+    (fits : SelectedAt (st.perform (.refPart name ref path tr)) w ref (PartSourceTyped st ref))
     (made : FromAct st (.refPart name ref path tr) a c inputs w)
     (covered : CoversUnder σ (st.perform (.refPart name ref path tr)) c w)
     (content : let T := st.perform (.refPart name ref path tr)
@@ -464,8 +486,7 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
     rw [filter_changed same, eq, List.filterMap_cons_some isPart]
     rfl
   have kept := filter_later after k (has_of_isVal read)
-  have fit := fits parent (kept.trans selected)
-  unfold PartSourceFits at fit
+  have fit := fits parent (kept.trans selected) base src
   rw [targets_later after k (has_of_isVal read), selected] at kept
   change (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] at one
   rw [produced_targets after.after source.node, filtered w _ kept] at one
@@ -484,10 +505,9 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
   cases cap : parent.capture with
   | plain =>
     have own := projects parent mem (by rw [cap]; rfl)
-    have suffix := fit.resolve_left (by rw [cap]; intro bad; cases bad)
-    rw [cap] at eq
-    dsimp only at eq
-    subst eq
+    rw [cap] at fit eq eqRaw
+    dsimp only at eq eqRaw
+    subst eq eqRaw
     have addr : placeAtPath σ st z parent.root (parent.path ++ path.canonical st.canon) = some p := by
       rcases at_ with ⟨_, addr⟩ | ⟨bad, _⟩
       · exact addr
@@ -498,14 +518,21 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       wf rfl own current addr given
     have pathType : pathTy σ base (path.canonical st.canon) = some ty := by
       rw [pathTy_canonical]
-      exact suffix base ty src refers
+      obtain ⟨v0, rootTy, root, rootType, prefixTy⟩ := fit
+      have ok : st.referencePath parent.root (parent.path ++ path) tr = true := placed
+      obtain ⟨_, v1, _, _, _, _, _, root1, node, full, target, same⟩ := referencePath_spec ok
+      obtain rfl := Option.some.inj (root.symm.trans root1)
+      obtain rfl := Option.some.inj (rootType.symm.trans (tyOf_of_node? node))
+      obtain rfl := laws.same_ty _ _ same
+      obtain rfl := Option.some.inj (target.symm.trans refers)
+      rw [RootTypes.pathTy_append, prefixTy] at full
+      exact full
     exact (RunOrigins.select laws origin sel pathType).later after
   | element par below =>
     have own := projects parent mem (by rw [cap]; rfl)
-    have suffix := fit.resolve_left (by rw [cap]; intro bad; cases bad)
-    rw [cap] at eq
-    dsimp only at eq
-    subst eq
+    rw [cap] at fit eq eqRaw
+    dsimp only at eq eqRaw
+    subst eq eqRaw
     obtain ⟨r, addr⟩ : ∃ r, rangeAddress σ st z (st.rangeSource parent.root par)
         (below ++ path.canonical st.canon) = some (p, r) := by
       rcases at_ with ⟨bad, _⟩ | ⟨_, _, r, addr⟩
@@ -523,7 +550,17 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       rfl own current (canon_of_has wf hasPar) addr given
     have pathType : pathTy σ base (path.canonical st.canon) = some ty := by
       rw [pathTy_canonical]
-      exact suffix base ty src refers
+      obtain ⟨parentTy, sourceTy, prefixTy⟩ := fit
+      unfold State.placeFormed at placed
+      dsimp only at placed
+      have full := any_typed laws (Bool.and_eq_true_iff.mp placed).2 refers
+      unfold State.placeTy at full
+      dsimp only at full
+      rw [sourceTy, Option.bind_some] at full
+      split at full
+      · exact False.elim (notCount (Option.some.inj full.symm))
+      · rw [RootTypes.pathTy_append, prefixTy] at full
+        exact full
     exact (RunOrigins.select laws origin sel pathType).later after
   | _ =>
     rw [cap] at eq eqRaw

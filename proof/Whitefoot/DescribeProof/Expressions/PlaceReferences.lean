@@ -311,7 +311,7 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
           full prefixTaken evals available List.mem_cons_self prem.laws wf ready.plain valid
           places current admitted before value parentType parentRef selected
     · by_cases fits : SelectedAt ((st0.applyAll (pre ++ [.refPart parent source path partTy])).perform
-            (.slice ref len parent mode lo hi tr e)) v source (PartSourceFits (st0.applyAll pre) source path partTy)
+            (.slice ref len parent mode lo hi tr e)) v source (PartSourceTyped (st0.applyAll pre) source)
       case neg =>
         apply fallback
         intro result len' parent' mode' lo' hi' resultTy extent same

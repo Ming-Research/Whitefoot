@@ -325,14 +325,16 @@ def SelectedAt {σ : StateSetting} (T : State σ) (w : SValuation) (source : Str
     (P : RefTarget → Prop) : Prop :=
   ∀ t, (T.targetsOf T.nodes.length source).filter (RefTarget.selected w (evalAll σ w T)) = [t] → P t
 
-/-- For a run the part check types the offset and suffix directly.
-A plain or element target extends an existing path. The suffix
-must start at the source type. -/
-def PartSourceFits {σ : StateSetting} (S : State σ) (source : String) (path : SPath)
-    (result : σ.Ty) (t : RefTarget) : Prop :=
-  t.capture.isRun = true ∨
-    ∀ base ty, (S.tyOf (S.canon source)).bind σ.referent = some base →
-      σ.referent result = some ty → pathTy σ base path = some ty
+/-- The prefix before a projection has the type of the binding's referent.
+A projection from a run starts its own path in the formation check. -/
+def PartSourceTyped {σ : StateSetting} (S : State σ) (source : String) (t : RefTarget) : Prop :=
+  ∀ base, (S.tyOf (S.canon source)).bind σ.referent = some base →
+    match t.capture with
+    | .plain => ∃ ver rootTy, S.rootVer t.root = some ver ∧ S.tyOf ver = some rootTy ∧
+        pathTy σ rootTy t.path = some base
+    | .element par below => ∃ parentTy, (S.tyOf par).bind σ.referent = some parentTy ∧
+        pathTy σ parentTy below = some base
+    | _ => True
 
 def IntervalSourceAct {σ : StateSetting} (act : Act σ) (name : String) : Prop :=
   ∃ len root path result mode lo hi parent e,
@@ -360,7 +362,7 @@ def SliceProjectionGap {σ : StateSetting} (S : State σ) (init : List (Act σ))
   ∀ result len parent mode lo hi resultTy e, act = .slice result len parent mode lo hi resultTy e →
     ∃ pre source path partTy, init = pre ++ [Act.refPart parent source path partTy] ∧
       FirstRead S pre source ∧
-      ¬ SelectedAt ((S.applyAll init).perform act) w source (PartSourceFits (S.applyAll pre) source path partTy)
+      ¬ SelectedAt ((S.applyAll init).perform act) w source (PartSourceTyped (S.applyAll pre) source)
 
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
