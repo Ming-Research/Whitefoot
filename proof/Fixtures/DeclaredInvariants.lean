@@ -338,8 +338,8 @@ def lifted (t : Term) : List Stated :=
 
 -- A guarded payload fact has no index to instantiate. The same shape
 -- as a written forall still lacks its required bound variable [REL-5].
-#guard match (lifted (n "s"))[3]? with
-  | some (.range c) =>
+#guard match ((lifted (n "s"))[3]? : Option Stated) with
+  | some (Stated.range c) =>
     let inv := TypeInvariant.range "s" c
     (typeInvariantFailure program8.toRelSetting { binder := some ("s", shelf) } [inv] inv).any
       (·.condition == 5)
