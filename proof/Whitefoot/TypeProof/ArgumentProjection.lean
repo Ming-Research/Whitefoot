@@ -89,7 +89,7 @@ private theorem binding (loc : scopeOf sc r b = some src)
   cases d with
   | zero => exact (Nat.lt_irrefl _ path.positive).elim
   | succ d =>
-    rw [bindingArgsAt]
+    rw [bindingArgsAt_succ]
     cases prev : m.lookup (BindingKey.mk r b) with
     | some result =>
       cases result with
@@ -134,7 +134,7 @@ private theorem raw {n : Nat} {rest : TyW} {target : FnArgTarget}
   · cases target with
     | formal => cases ref
     | member => cases ref
-    | _ => simp [expandItemAt, parts, found] <;> rfl
+    | _ => simp [expandItemAt, expandItemWith, parts, found] <;> rfl
   · intro f fuel tail ys next memo good
     rw [raw_bound take] at fuel
     cases f with
@@ -144,7 +144,7 @@ private theorem raw {n : Nat} {rest : TyW} {target : FnArgTarget}
       obtain ⟨bs, last, resolve, current, inner⟩ := resume.finish (Nat.lt_of_succ_lt_succ fuel) mid inv
       obtain ⟨cs, final, more, ready, done⟩ := next last current
       refine ⟨.entry r bs none :: cs, final, ?_, ready, (Done.entry r inner).append done⟩
-      rw [List.singleton_append, resolveFnsAt]
+      rw [List.singleton_append, resolveFnsAt_cons]
       cases target with
       | formal => cases ref
       | member => cases ref
@@ -178,7 +178,7 @@ private theorem member {j : Nat} {selected : Argument}
   apply Reads.one
   intro m valid
   refine ⟨[.raw q []], m, ?_, valid, fn_projects rfl fn, ?_⟩
-  · simp [expandItemAt, fnArgumentItems, takeItems, found] <;> rfl
+  · simp [expandItemAt, expandItemWith, fnArgumentItems, takeItems, found] <;> rfl
   · intro f fuel tail ys next memo good
     have one : tokensOf [[.fnArg q 0]] = 1 := rfl
     rw [one] at fuel
@@ -189,7 +189,7 @@ private theorem member {j : Nat} {selected : Argument}
       obtain ⟨x, pickX, doneX⟩ := done.pick pick
       obtain ⟨cs, final, more, ready, rest⟩ := next mid inv
       refine ⟨x :: cs, final, ?_, ready, doneX.append rest⟩
-      rw [List.singleton_append, resolveFnsAt]
+      rw [List.singleton_append, resolveFnsAt_cons]
       simp only [found, FnArgTarget.takesArguments, List.isEmpty_nil, Bool.not_false, Bool.not_true,
         Bool.and_false, Bool.false_eq_true, ↓reduceIte, pure_bind, run_bind run, pickX,
         run_bind more]
@@ -206,9 +206,9 @@ private theorem atom {t : Ty} (plain : ∀ q n rest, w = .name q n :: rest →
     | const c =>
       cases rest with
       | nil => exact (elabTy_const_ne_ok _ _ _ _ _ ok).elim
-      | cons => simp [expandItemAt, ok] <;> rfl
-    | name q n => simp [expandItemAt, plain q n rest rfl, ok] <;> rfl
-    | _ => simp [expandItemAt, ok] <;> rfl
+      | cons => simp [expandItemAt, expandItemWith, ok] <;> rfl
+    | name q n => simp [expandItemAt, expandItemWith, plain q n rest rfl, ok] <;> rfl
+    | _ => simp [expandItemAt, expandItemWith, ok] <;> rfl
 
 private theorem complete (marks : Marks O H) (h : Avoids stack sc pt s items xs) :
     H sc items → Complete O stack sc pt s items xs := by
@@ -224,7 +224,7 @@ private theorem complete (marks : Marks O H) (h : Avoids stack sc pt s items xs)
     simpa only [List.append_nil] using (ihl first d path).2 q r b rfl group m valid
   | const S sc pt s c a read =>
     intro _ d _
-    refine ⟨Reads.pure (by simp [expandItemAt, read] <;> rfl) (Done.const a), ?_⟩
+    refine ⟨Reads.pure (by simp [expandItemAt, expandItemWith, read] <;> rfl) (Done.const a), ?_⟩
     intro q r b eq
     cases eq
   | atom S sc pt s w t a plain read named part =>
@@ -238,7 +238,7 @@ private theorem complete (marks : Marks O H) (h : Avoids stack sc pt s items xs)
     intro _ depth _
     have isType : typePart (.nominal d xs) = some (.named d (typeParts xs) (constants xs) (fnParts xs)) := rfl
     have full := elab_nominal plain take read sub
-    refine ⟨Reads.pure (by simp [expandItemAt, plain, full] <;> rfl) (Done.ty isType), ?_⟩
+    refine ⟨Reads.pure (by simp [expandItemAt, expandItemWith, plain, full] <;> rfl) (Done.ty isType), ?_⟩
     intro q' r b eq group
     cases eq
     rw [plain] at group
@@ -248,7 +248,7 @@ private theorem complete (marks : Marks O H) (h : Avoids stack sc pt s items xs)
     have parts : fnArgumentItems 0 a rest = some (qualifier, [], []) := by
       obtain rfl := taken_count take
       simp [fnArgumentItems, take]
-    refine ⟨Reads.pure (by simp [expandItemAt, parts, target]) (Done.formal j), ?_⟩
+    refine ⟨Reads.pure (by simp [expandItemAt, expandItemWith, parts, target]) (Done.formal j), ?_⟩
     intro q' r b eq
     cases eq
   | function S sc pt s q n rest items target r args found ref takes take _ ih =>
@@ -275,12 +275,12 @@ private theorem complete (marks : Marks O H) (h : Avoids stack sc pt s items xs)
     refine ⟨Reads.one fun m valid => ?_, binds⟩
     obtain ⟨as, m', run, next, done⟩ := binds q r b rfl group m valid
     refine ⟨as, m', ?_, next, done.toProjects, done.resumes⟩
-    simp only [expandItemAt, group, show (0 != 0) = false from rfl, Bool.false_eq_true,
+    simp only [expandItemAt, expandItemWith, group, show (0 != 0) = false from rfl, Bool.false_eq_true,
       ↓reduceIte, run_bind run]
     rfl
   | group S sc pt s q n rest items r decl gi g group take use =>
     intro _ d _
-    refine ⟨Reads.pure (by simp [expandItemAt, group, take, use]) (Done.forwarded sc gi g), ?_⟩
+    refine ⟨Reads.pure (by simp [expandItemAt, expandItemWith, group, take, use]) (Done.forwarded sc gi g), ?_⟩
     intro q' r' b eq group'
     cases eq
     rw [group] at group'

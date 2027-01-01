@@ -270,7 +270,7 @@ structure Built where
   constants : List ConstEntry
   callables : List Callable
 
-def builtOf (g : Given) (src : SourceProgram) : Built :=
+def assembledOf (g : Given) (src : SourceProgram) : Built :=
   let parts := partsOf g src
   let spread := spreadOf src (unitsOf parts)
   let units := builtUnits spread (unitsOf parts)
@@ -280,7 +280,7 @@ def builtOf (g : Given) (src : SourceProgram) : Built :=
     callableAt parts i m f d bodied tree
   { parts, spread, units, source := assemble (units.filterMap (·.2)), constants := constantsOf parts, callables }
 
-theorem builtOf_source (g : Given) (src : SourceProgram) : (builtOf g src).source = sourceOf g src := rfl
+theorem assembled_source (g : Given) (src : SourceProgram) : (assembledOf g src).source = sourceOf g src := rfl
 
 /-- The declarations a type may name, with the lists of results. -/
 def Built.inv (b : Built) : Inventory := ⟨b.parts.inv.decls ++ listDecls b.parts b.callables⟩

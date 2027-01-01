@@ -1136,3 +1136,27 @@ only main can show is the first push to main after the merge, which should save 
 `proof-times-` entry (`gh cache list`), and the first build from nothing after it,
 whose log should have `estimated rebuild Y s of Y s ... every module to build`
 and a normalized time under its class's cell.
+
+## Parts of a build from nothing
+
+A build that is divided over eight machines gives each part an estimate, and
+the part's limit was its budget plus 300 s. The parts of a build from nothing
+do not fit that on the two fastest classes, whose cells are the smallest. Work
+2173 changes `proof/lakefile.lean`, which is in the name of every kept build, so
+its checks start from nothing.
+
+| Run | Commit | Estimate of a part | Parts that ended by themselves | Parts that were stopped |
+| --- | --- | --- | --- | --- |
+| [53057069513](https://github.com/Ming-Research/Whitefoot/actions/runs/53057069513) | 1059c47349 | 1137 s | six, 2063 to 2192 s | 9V45 at 1995 s, and one at 2287 s |
+| [53063495713](https://github.com/Ming-Research/Whitefoot/actions/runs/53063495713) | 2e73d966bc | 1043 to 1055 s | five, 2130 to 2186 s | 9V45 at 1858 s, two 9V74 at 2126 and 2127 s |
+
+In the second run no fixture of the change was built, since a module they all
+import did not compile. So the time is that of the model as a whole. Why a part
+takes about twice its estimate was not measured.
+
+An undivided build from nothing without an estimate already has at least
+2400 s. A part that restored nothing now has at least 3600 s, which is 1.6 times
+the longest of these parts, and the job's own deadline still ends it. The limit
+of a part that starts from a kept build, and every budget, are as they were, so
+a slow part is still reported as over its budget. `test-proof-check.sh` checks
+both limits and that both parts keep the same budget.

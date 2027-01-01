@@ -216,6 +216,7 @@ def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (i : Nat) :
   let .decl owner _ := id.toRef b.parts.raw.stdRoot | none
   return (writer, owner)
 
+
 /-- The rows' parameters that no body decides. -/
 def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
   let tc := b.relationInput.cells

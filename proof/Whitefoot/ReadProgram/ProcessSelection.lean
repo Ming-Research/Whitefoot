@@ -73,7 +73,7 @@ theorem processCallable {g : Given} {src : SourceProgram} {f : SourceFn}
   obtain ⟨c, hc, name, _, body, m, file, d, _, defn, _⟩ := callable (g := g) (p := src) ht fn
   have named := name.trans main
   have mem := List.mem_of_find?_eq_some hc
-  unfold builtOf at mem
+  unfold builtOf assembledOf at mem
   obtain ⟨i, _, made⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨_,_,_⟩, _, built⟩ := Option.bind_eq_some_iff.mp made
   have key := keyOf built
@@ -91,7 +91,7 @@ theorem processCallable {g : Given} {src : SourceProgram} {f : SourceFn}
     have actual := key.2.2.2.1.trans eq
     rw [actual] at defn
     have first : ∃ rest, (builtOf g src).callables = c :: rest := by
-      unfold builtOf
+      unfold builtOf assembledOf
       refine firstMapped ?_ made
       rw [eq]
       exact selectedFirst selected
@@ -158,20 +158,22 @@ theorem signatureBodyModes {b : Built} {o : Outer} {J : ChapterInput} {c : Calla
   obtain ⟨_, mode, _⟩ := p
   cases mode <;> rfl
 
-private theorem readBoundary {b : Built} {o : Outer} {ps : Points} {I inputs prog}
-    {f : SourceFn} {c : Callable} {v : FunctionReading}
+private theorem readBoundary {b : Built} {o : Outer} {ps : Points} {I : ChapterInput} {inputs : InputAt} {prog : Prog Ty RelClause}
+    {f : SourceFn} {c : Callable} {v : CheckedBody I.cells b ps inputs f.name}
     (found : b.callable? f.name = some c)
     (read : readFunction ps b o I inputs prog f = some v) :
     ∃ bd, b.boundary? c = some bd := by
   obtain ⟨r, record, more⟩ := Option.bind_eq_some_iff.mp read
   obtain ⟨bd, boundary, _⟩ := Option.bind_eq_some_iff.mp more
+  have record := r.property
+  have boundary := bd.property
   unfold recordBody at record
   obtain ⟨caller, lookup, record⟩ := Option.bind_eq_some_iff.mp record
   obtain rfl := Option.some.inj (lookup.symm.trans found)
   obtain ⟨⟨_,_,_⟩, _, record⟩ := Option.bind_eq_some_iff.mp record
   obtain ⟨_, _, record⟩ := Option.bind_eq_some_iff.mp record
   cases record
-  exact ⟨bd, boundary⟩
+  exact ⟨bd.val, boundary⟩
 
 private theorem noFailures {A : Type} {xs : List A} (ok : ¬ (!xs.isEmpty) = true) : xs = [] := by
   cases xs with
@@ -196,17 +198,20 @@ private theorem checkedFunction {b : Built} {o : Outer} {sites : List SourceSite
     have clear := noFailures good
     let I := chapterInput b o ps.code.base.params
     let get := readFunction ps b o I (ps.inputs b o I) (functionsOf b o fun _ => none)
-    have inside : (f.name, get f) ∈ b.source.fns.map (fun a => (a.name, get a)) :=
+    let results : List (ResultAt I.cells b ps (ps.inputs b o I)) :=
+      b.source.fns.map fun a => ⟨a.name, get a⟩
+    have inside : (⟨f.name, get f⟩ : ResultAt I.cells b ps (ps.inputs b o I)) ∈ results :=
       List.mem_map.mpr ⟨f, mem, rfl⟩
     have ok := List.filterMap_eq_nil_iff.mp clear _ inside
     cases result : get f with
     | none => rw [result] at ok; contradiction
     | some v =>
       refine ⟨readBoundary found result, ?_⟩
-      let rows := (b.source.fns.map (fun a => (a.name, get a))).filterMap
-        fun (name, body) => body.map (name, ·)
-      have listed : (f.name, v) ∈ rows :=
-        List.mem_filterMap.mpr ⟨(f.name, get f), inside, by rw [result]; rfl⟩
+      let rows := readingsOf results
+      have listed : (f.name, v.val) ∈ rows :=
+        List.mem_filterMap.mpr ⟨_, inside, by
+          change (get f).map (fun x => (f.name, x.val)) = _
+          rw [result]; rfl⟩
       change ∃ x, rows.lookup f.name = some x
       cases lookup : rows.lookup f.name with
       | some x => exact ⟨x, rfl⟩

@@ -164,7 +164,7 @@ theorem inventoryNames
   rcases List.mem_append.mp mem with source | packed
   · exact programDeclarationNames clean source
   · obtain ⟨c, hc, shape⟩ := List.mem_filterMap.mp packed
-    unfold builtOf at hc
+    unfold builtOf assembledOf at hc
     obtain ⟨i, inside, read⟩ := List.mem_filterMap.mp hc
     obtain ⟨⟨m,f,decl⟩, get, made⟩ := Option.bind_eq_some_iff.mp read
     have names := result_names (headers i inside m f decl get)
