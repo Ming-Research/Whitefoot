@@ -395,7 +395,10 @@ private theorem entryPart_congr {idx idx' : String → Option Int} (src : RangeS
         cases step with
         | index x =>
           have eq := same x (show x ∈ x :: SPath.subscripts rest from List.mem_cons_self)
-          simp only [RangeSource.entryPart, eq]
+          unfold RangeSource.entryPart
+          cases ty.bind σ.referent with
+          | none => rfl
+          | some view => dsimp only; rw [eq]
         | _ => rfl
 
 private theorem Carried.version_value (h : Carried S T v w) {root : String}

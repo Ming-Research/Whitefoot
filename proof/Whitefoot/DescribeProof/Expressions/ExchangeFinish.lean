@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ActsRead
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
+public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Forms.Evaluating
@@ -93,30 +94,36 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (writes : WritesTake R src env start m prior) (ready : Ready m s f) (found : m.strand? s = some strand)
-    (e : ExchangeOrigin.Site (R.setting src)) {input left right : SValuation → Prop}
+    (e : ExchangeOrigin.Site (R.setting src)) {input : SValuation → Prop}
     (strandReach : e.reach = strand.reach)
     (sourceRow : e.row = Code.rowAt (R.code src) f.point f.act) (initial : e.initial = m.store)
-    (valid : ValidWith m s f.readAct e.records e.start e.atReads)
     (ordinary : (R.code src).preparationNames f.point = none)
-    (i : ActsTaken (R.setting src) e.start [e.i] e.atReads e.atReads input left)
-    (j : ActsTaken (R.setting src) (e.start.perform e.i) [e.j] e.atReads e.atReads left right)
-    (sx : Saved e.read e.atReads right (e.name ++ " operand 0") (.owned e.x))
-    (sy : Saved e.read e.atReads right (e.name ++ " operand 1") (.owned e.y))
-    (named : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v →
-      e.left.Is e.read e.atReads v e.p ∧ e.right.Is e.read e.atReads v e.q)
+    (startRow : InRow R src m prior s f e.records
+      [e.i, e.j, e.put, e.last, .lit e.name .unit e.unitTy] e.start e.atReads input)
+    (well : e.start.WellFormed = true)
+    (allFormed : e.start.actsFormed [e.i, e.j, e.put, e.last, .lit e.name .unit e.unitTy] = true)
+    (runs : FormsProof.RunsListed (R.setting src) e.start)
+    (readLeft : ∀ v, input v → CoversUnder (R.setting src) e.start e.atReads v →
+      e.left.Is e.start e.atReads v e.p ∧ e.right.Is e.start e.atReads v e.q ∧
+        FormsProof.ReadsAt e.start e.atReads v e.left e.p e.x)
+    (readRight : ∀ out, InRow R src m prior s f (e.records ++ [.access { kind := .read, place := e.p } none])
+        [e.j, e.put, e.last, .lit e.name .unit e.unitTy] (e.start.perform e.i) e.atReads out →
+      ∀ z, out z → CoversUnder (R.setting src) (e.start.perform e.i) e.atReads z →
+        e.right.Is (e.start.perform e.i) e.atReads z e.q →
+        FormsProof.ReadsAt (e.start.perform e.i) e.atReads z e.right e.q e.y)
     (leftType : e.read.tyOf (e.read.canon (e.name ++ " operand 0")) = some e.ty)
     (rightType : e.read.tyOf (e.read.canon (e.name ++ " operand 1")) = some e.ty)
-    (wf : e.read.WellFormed = true)
-    (formed : e.read.actsFormed [e.put, e.last, .lit e.name .unit e.unitTy] = true)
     (unit : typedHeld (R.setting src) (.owned .unit) e.unitTy = true)
-    (readHistory : ValidOn m s f.readAct e.records e.readEvents e.start e.atReads e.read e.atReads)
-    (edge : InRow R src m prior s f (e.records ++ e.readEvents)
-      [e.put, e.last, .lit e.name .unit e.unitTy] e.read e.atReads right)
     (firstTyped : e.put.WritesTyped e.read)
     {middle store : Store}
     (one : e.atReads.store.put e.p (some (.owned e.y)) = some middle)
     (known : e.last.WritesTyped (e.read.perform e.put))
-    (resolve : ∀ mid out, ActsTaken (R.setting src) e.read [e.put] e.atReads mid right out →
+    (resolve : ∀ right, ActsTaken (R.setting src) e.start [e.i, e.j] e.atReads e.atReads input right →
+      Saved e.read e.atReads right (e.name ++ " operand 0") (.owned e.x) →
+      Saved e.read e.atReads right (e.name ++ " operand 1") (.owned e.y) →
+      (∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v →
+        e.left.Is e.read e.atReads v e.p ∧ e.right.Is e.read e.atReads v e.q) →
+      ∀ mid out, ActsTaken (R.setting src) e.read [e.put] e.atReads mid right out →
       mid.store = middle → mid.place = e.atReads.place →
       InRow R src m prior s f (e.records ++ e.readEvents ++ changeRecords e.p (some (.owned e.y)))
         [e.last, .lit e.name .unit e.unitTy] (e.read.perform e.put) mid out →
@@ -138,10 +145,17 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
         ((e.start.applyAll acts).canon e.name) = some (.owned .unit) ∧
         TypeHolds (e.start.applyAll acts) e.name (.owned .unit) := by
   have laws := h.laws
+  change e.start.actsFormed ([e.i, e.j] ++ [e.put, e.last, .lit e.name .unit e.unitTy]) = true at allFormed
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at allFormed
+  have wf : e.read.WellFormed = true := FormsProof.acts_wellFormed laws well allFormed.1
+  have formed : e.read.actsFormed [e.put, e.last, .lit e.name .unit e.unitTy] = true := allFormed.2
+  obtain ⟨left, right, i, j, sx, sy, readHistory, edge, named⟩ :=
+    exchange_saved laws well allFormed.1 startRow e.readLeft e.readRight e.oldLeft e.oldRight runs readLeft readRight
+  have second := resolve right (i.append j) sx sy named
   have path := e.stands
   rw [strandReach, sourceRow, initial] at path
   have actual : RowAt R src m s f strand False (.exchange e.p e.q e.next) e.records e.start e.atReads :=
-    ⟨⟨e.machine, path, e.agrees, False.elim⟩, valid, ordinary⟩
+    ⟨⟨e.machine, path, e.agrees, False.elim⟩, startRow.2.1, ordinary⟩
   obtain ⟨_, t, firstMade, firstKept, made, kept, done⟩ :=
     exchange_records h free reach ready found (by rw [← strandReach]; exact e.plain) actual e.oldLeft e.oldRight one put
   have both : ∀ v, right v → CoversUnder (R.setting src) e.read e.atReads v → ExchangeOrigin.Captured e v :=
@@ -165,7 +179,7 @@ theorem exchange_finish {R : Reader} {src : SourceProgram} {env : Env} {start : 
     intro z hz cv
     obtain ⟨v, hv, before, memo, place, took, root, _, old, ty, base, path, change⟩ :=
       exchange_wrote laws wf e.writeLeft formed.1 first placed edit (fun w hw cw => (writtenLeft w hw cw).1) hz cv
-    exact resolve mid out first same placed next z hz cv v hv before memo place took root old ty base path change
+    exact second mid out first same placed next z hz cv v hv before memo place took root old ty base path change
   have single : e.read.actsFormed [e.put] = true := Bool.and_eq_true_iff.mpr ⟨formed.1, rfl⟩
   have saved := FormsProof.valued_kept laws first wf single
     (rootless_one (writing_rootless _ _ _ _ e.writeLeft))
