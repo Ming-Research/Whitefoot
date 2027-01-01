@@ -156,6 +156,68 @@ theorem producing_phase (live : edge ∈ Formed.liveEdges prm sp src fn)
       rw [moved] at moves
       cases moves
 
+/-- The original move behind a binding in the statement's scope. The
+binding can outlive the value it held. A query uses just its own item,
+including at packing, where every successful save has taken place. -/
+def Retained (scope : List (String × String)) (xs : List Tree) (phase j : Nat) (m : PartMove) : Prop :=
+  (phase = 17 ∨ 20 + 2 * j + 1 ≤ phase) ∧
+    ∃ x, xs[j]? = some x ∧ (listedItem scope j x).move? = some m
+
+theorem retained_save {scope : List (String × String)} {phase j : Nat} {m move : PartMove}
+    (start : phase = 0 ∧ i = 0 ∨ phase = 20 + 2 * i)
+    (item : es[i]? = some e) (saved : (listedItem scope i e).move? = some move) :
+    Retained scope es (listedItem scope i e).resume j m ↔
+      Retained scope es phase j m ∨ (j = i ∧ m = move) := by
+  have resume : (listedItem scope i e).resume = 20 + 2 * i + 1 := rfl
+  rw [resume]
+  constructor
+  · rintro ⟨time, x, atX, made⟩
+    by_cases same : j = i
+    · subst j
+      have eq := Option.some.inj (atX.symm.trans item)
+      subst x
+      exact .inr ⟨rfl, Option.some.inj (made.symm.trans saved)⟩
+    · exact .inl ⟨by omega, x, atX, made⟩
+  · rintro (⟨time, found⟩ | ⟨rfl, rfl⟩)
+    · exact ⟨by omega, found⟩
+    · exact ⟨.inr (by omega), e, item, saved⟩
+
+/-- Finishing an item, including a call returning to its continuation,
+changes the result count but adds or removes no operand binding. -/
+theorem retained_completed (live : edge ∈ Formed.liveEdges prm sp src fn)
+    (stands : stmtAt fn.body edge.dst.pos = some s0) (ret : s0.stmt.prod = "return_stmt")
+    (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (item : es[i]? = some e) (phase : edge.dst.phase = afterListed es.length i)
+    (j : Nat) (m : PartMove) :
+    Retained (scopeAt fn edge.dst.pos) es edge.dst.phase j m ↔
+      Retained (scopeAt fn edge.src.pos) es edge.src.phase j m := by
+  obtain ⟨pos, produced⟩ := producing_phase live stands ret exprs item phase
+  rw [pos, produced, phase]
+  unfold Retained
+  have bounds : 20 + 2 * i + 1 ≥ (listedItem (scopeAt fn edge.dst.pos) i e).produces ∧
+      (listedItem (scopeAt fn edge.dst.pos) i e).produces ≠ 17 := by
+    dsimp only [ListedItem.produces, ListedItem.resume, listedItem]
+    split <;> first | omega | (split <;> omega)
+  constructor
+  · rintro ⟨time, x, atX, made⟩
+    have valid := (List.getElem?_eq_some_iff.mp atX).1
+    have le : j ≤ i := by
+      unfold afterListed at time
+      split at time <;> omega
+    refine ⟨.inr ?_, x, atX, made⟩
+    by_cases same : j = i
+    · subst j
+      have eq := Option.some.inj (atX.symm.trans item)
+      subst x
+      simp only [ListedItem.produces, made, Option.isSome_some, ↓reduceIte]
+      exact Nat.le_refl _
+    · dsimp only [ListedItem.produces, ListedItem.resume, listedItem]
+      split <;> first | omega | (split <;> omega)
+  · rintro ⟨time, found⟩
+    refine ⟨?_, found⟩
+    unfold afterListed
+    split <;> omega
+
 open DescribeProof.RootTypes in
 private theorem declared_item {bound : List (String × Owned)} (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     (hf : fn ∈ src.fns) {pt : SourcePt} {second : Bool}
