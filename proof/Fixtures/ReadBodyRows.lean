@@ -341,6 +341,19 @@ def programs : List (String × String) := [
   ("a self-tail call", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return a; } " ++
       "let b = a -wrap 1_u64; return musttail f(a: b); }")
     "let x = f(a: 2_u64);"),
+  ("a part moved by a self-tail call", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+     "fn f(n: u64, h: Shared<u64>) -> result: Shared<u64> pure { if n < 1_u64 { return move h; } " ++
+     "let b = shared_new::<u8>(value: 2_u8); let p = Two(left: move h, right: move b); " ++
+     "let m = n -wrap 1_u64; return musttail f(n: m, h: move p.left); }")
+    "let a = shared_new::<u64>(value: 1_u64); let x = f(n: 2_u64, h: move a);"),
+  ("a part returned beside a handle operation", withMain
+    ("struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+     "fn f(c: &Shared<u64>, p: Two) -> (x: Shared<u64>, y: Shared<u64>) reads(c) " ++
+     "{ return move p.left, shared_share::<u64>(shared: c); }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
+     "let c = shared_new::<u64>(value: 3_u64); let p = Two(left: move a, right: move b); " ++
+     "let (x, y) = f(c: &c, p: move p);")),
   ("a rebound reference", withMain ("fn f(a: u64) -> result: u64 pure { let b = a; let c = a; let r = &b; " ++
       "if a < 1_u64 { set r = &c; } return r^; }")
     "let x = f(a: 0_u64); let y = f(a: 1_u64);"),
@@ -386,10 +399,32 @@ private def certifiedScopes (inp : Inputs Ty) : Option Bool := do
 #eval expectEq "saved operand joins certified from events"
   ((inputsOf heldInBranch).bind certifiedScopes) (some true)
 
-#eval expectEq "loop and tail exits certified from events"
-  (["a fresh partial move at each loop iteration", "a self-tail call"].map fun label =>
+#eval expectEq "loop, tail and list exits certified from events"
+  (["a fresh partial move at each loop iteration", "a self-tail call", "a part moved by a self-tail call",
+    "a part returned beside a handle operation"].map fun label =>
     (programs.lookup label).bind fun text => (inputsFrom (headText ++ text)).bind certifiedScopes)
-  [some true, some true]
+  [some true, some true, some true, some true]
+
+/-- A part moved in the block of an atomic statement. The statement ends the
+block's bindings, the saved operand among them, and then completes. -/
+private def partInAtomic : Option (Inputs Ty) := do
+  let inp ← inputsFrom (headText ++
+    "struct Two { left: Shared<u64>; right: Shared<u8>; } " ++
+    "fn f(c: Shared<u64>, p: Two) -> result: unit pure waits { " ++
+    "atomic v = &c { let l = move p.left; set v^ = 1_u64; } return unit; } " ++
+    "fn main() -> status: ExitStatus pure waits { " ++
+    "let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u8>(value: 2_u8); " ++
+    "let c = shared_new::<u64>(value: 3_u64); let p = Two(left: move a, right: move b); " ++
+    "f(c: move c, p: move p); return exit_status(code: 0_u8); }")
+  -- The one handle is a `Shared`, so the statement may write its state.
+  return { inp with prm := { inp.prm with
+    readOnlyTarget := fun _ _ i => if i == 0 then some false else none
+    settles := fun _ _ i => if i == 0 then some false else none } }
+
+#eval expectNone "a part moved in an atomic statement that completes"
+  (partInAtomic.elim ["no program"] (comparedAt (.int 64 false) ·))
+
+#eval expectEq "atomic exits certified from events" (partInAtomic.bind certifiedScopes) (some true)
 
 /-- Inspect the ownership pass at entry to each row. A spent operand
 stays in scope while the corresponding result becomes live. -/
