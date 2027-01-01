@@ -659,7 +659,7 @@ theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : s
   split at hm
   · next es i _ stage =>
     obtain ⟨e, he, moves⟩ := Option.bind_eq_some_iff.1 (Option.mem_toList.1 hm)
-    unfold listStage? at stage
+    rw [listStage_eq] at stage
     split at stage
     · next is =>
       have is := eq_of_beq is
@@ -683,7 +683,7 @@ theorem held_reads (body : ∀ s ∈ f.body, Each Derived s) {s0 : Tree} (hs : s
       obtain ⟨own, atom⟩ := operands_own R (sourced_own R own) a ha
       exact own_operand R own atom
     · cases stage
-  · have moves := Option.mem_toList.1 hm
+  · have moves := statementMove_some (Option.mem_toList.1 hm)
     rw [partMove_whole R moves]
     refine partMove_reads moves fun e he a ha => ?_
     rcases row_sourced R he with S | ⟨w, k, is, own, place, rfl⟩

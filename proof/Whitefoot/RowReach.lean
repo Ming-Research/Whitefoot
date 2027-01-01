@@ -1492,7 +1492,8 @@ private theorem listRow_reach (S : Names T act N) (rd : ReleasesNamed prm) {pt :
         · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
           exact at_.here _ (binder_open (named a ha) [i])
         · exact hs entry mem
-      dsimp only
+      simp only [listedItem, moves] at inner
+      dsimp only [ListedItem.evaluated]
       repeat' first
         | exact .outside _
         | with_reducible exact reach_callRow S inner (oneDest slot)

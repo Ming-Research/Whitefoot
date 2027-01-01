@@ -33,7 +33,7 @@ theorem stage (at_ : listStage? prm src pt.fn s0.stmt pt.phase = some (es, i, se
     s0.stmt.prod = "return_stmt" ∧ s0.stmt.kids.filter (·.prod == "expr") = es ∧
     count es.length pt.phase = i ∧
     (pt.phase = 0 ∧ i = 0 ∧ second = false ∨ pt.phase = 20 + 2 * i + (if second then 1 else 0)) := by
-  unfold listStage? at at_
+  rw [listStage_eq] at at_
   split at at_
   · next ret =>
     refine ⟨beq_iff_eq.1 ret, ?_⟩
@@ -70,8 +70,7 @@ For the first expression without a move the point has phase 0. -/
 theorem listed_name (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (pos : SPos) (scope : List (String × String))
     {e : Tree} (at_ : es[i]? = some e) :
     (listedValues prm sp src caller pos scope es)[i]? =
-      some (let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1
-        else if i = 0 then 0 else 20 + 2 * i;
+      some (let phase := (listedItem scope i e).produces;
         s!"{pos}.{phase} {if (declaredCall? prm sp src caller e).isSome then "result" else if (objectOf prm src e).isSome then "object" else "value"}") := by
   simp [listedValues, List.getElem?_zipIdx, at_]
 

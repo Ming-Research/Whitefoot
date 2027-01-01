@@ -1248,7 +1248,8 @@ theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool}
     have clean : ∀ x ∈ xs, x.Clean := by
       unfold stagedList? at found
       split at found
-      · split at found
+      · dsimp only at found
+        split at found
         · cases found
           exact fun _ hx => kid h (List.mem_filter.mp hx).1
         · cases found
@@ -1292,7 +1293,8 @@ private theorem listRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
     | some m =>
       obtain ⟨moved, held, ended⟩ := partMove_plain hs (single (clean e (List.mem_of_getElem? found))) moves
       have inner := (listedNames (listedItem pi.scope i e) held pt.pos).append hs
-      dsimp only
+      simp only [listedItem, moves] at inner
+      dsimp only [ListedItem.evaluated]
       repeat' first
         | exact .outside _
         | (with_reducible refine plain_callRow inner ?_ (oneDest listSlot_plain)

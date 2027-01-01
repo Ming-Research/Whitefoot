@@ -344,7 +344,7 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
         simp only [sourceRowWith, plain, hf, hi, stage]
         exact listRow_ends texts good plain pi es i second
       | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src pt.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
         exact stmtRow_ends texts good info plain f pi (stands hf hi (.inl rfl))
@@ -352,7 +352,7 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
         by_cases start : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left start]
           exact holdRow_ends good plain pi m _
-        · have here := stands hf hi (.inr ⟨m, moves, rfl⟩)
+        · have here := stands hf hi (.inr ⟨m, statementMove_some moves, rfl⟩)
           have stand : RowStands prm src f { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }
               m.stmt := by
             by_cases second : pt.phase = afterPartMove
