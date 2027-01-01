@@ -65,6 +65,7 @@ private theorem ref_eq (place : v.place = w.place) (took : v.took = w.took)
               cases ht : tyOf t.ver with
               | none => rfl
               | some ty =>
+                dsimp only
                 cases path : walkPath σ (contentIndex memo) y ty t.path with
                 | none => rfl
                 | some pair =>
@@ -165,10 +166,10 @@ theorem part_determined (laws : StateLaws σ) (wf : st.WellFormed = true)
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp part
     cases u.capture <;> exact ⟨rfl, rfl⟩
 
-private theorem source_eq (eq : Agree st a a' v w) {r : String} {h k : Held}
+private theorem source_eq (place : a.place = a'.place) (entry : a.entry = a'.entry) {r : String} {h k : Held}
     (left : rootSource st a r = some h) (right : rootSource st a' r = some k) : h = k := by
   unfold rootSource at left right
-  rw [eq.place] at left
+  rw [place] at left
   cases d : st.formal? r with
   | none =>
     rw [d] at left right
@@ -183,11 +184,36 @@ private theorem source_eq (eq : Agree st a a' v w) {r : String} {h k : Held}
     change a.capture f = some h at cap
     change a'.capture f = some k at cap'
     unfold ArrivalAt.capture at cap cap'
-    rw [eq.place, eq.entry] at cap
+    rw [place, entry] at cap
     exact Option.some.inj (cap.symm.trans cap')
 
-theorem Agree.range (eq : Agree st a a' v w) {x r : String} {p : SPath} {ty : σ.Ty}
+private theorem selection_eq {α : Type} (tc : TypeCells α) (s : Store) (base : Place) (ty : α)
+    {get get' : String → Option Held} (sel : Capture) (keys : List Place)
+    (same : ∀ x ∈ sel.operands, get x = get' x) :
+    selectionAt tc s base ty get sel keys = selectionAt tc s base ty get' sel keys := by
+  cases sel with
+  | interval mode lo hi parent =>
+    have l := same lo (by simp [Capture.operands, Capture.positions])
+    have h := same hi (by simp [Capture.operands, Capture.positions])
+    cases parent with
+    | none => simp only [selectionAt, selectorPlaces, offsetIn, intervalSource, l, h]
+    | some x =>
+      have p := same x (by simp [Capture.operands, Capture.positions, Capture.parent?])
+      simp only [selectionAt, selectorPlaces, offsetIn, intervalSource, l, h, p]
+  | page i | segment i =>
+    have atI := same i (by simp [Capture.operands, Capture.positions])
+    simp only [selectionAt, selectorPlaces, offsetIn, atI]
+  | _ => rfl
+
+/-- The newly introduced extent need not agree yet. Only the base path
+and the operands of the selector contribute to the ordered capture. -/
+theorem range_of_positions (place : a.place = a'.place) (entry : a.entry = a'.entry)
+    (store : a.store = a'.store) {x r : String} {p : SPath} {ty : σ.Ty}
     {sel : Capture} {e : Term}
+    (indices : ∀ i ∈ (p.canonical st.canon).subscripts,
+      contentIndex (evalAll σ v st) i = contentIndex (evalAll σ w st) i)
+    (inputs : ∀ i ∈ (sel.canonical st.canon).operands,
+      contentIn (evalAll σ v st) i = contentIn (evalAll σ w st) i)
     (left : rangeAt σ st v a x r p ty sel e = true)
     (right : rangeAt σ st w a' x r p ty sel e = true) : v.own x = w.own x := by
   obtain ⟨tc, ver, base, q, src, b, g, c, y, ty', pos, source, atB, selected, own, _⟩ := rangeAt_parts left
@@ -196,15 +222,33 @@ theorem Agree.range (eq : Agree st a a' v w) {x r : String} {p : SPath} {ty : σ
   obtain rfl := Option.some.inj (c.symm.trans c')
   obtain rfl := Option.some.inj (y.symm.trans y')
   obtain rfl := Option.some.inj (ty'.symm.trans ty'')
-  rw [eq.place] at pos
+  rw [place] at pos
   obtain rfl := Option.some.inj (pos.symm.trans pos')
-  obtain rfl := source_eq eq source source'
+  obtain rfl := source_eq place entry source source'
   unfold runBase at atB atB'
-  rw [eq.store, eq.memo] at atB
+  simp only [store, selectedPlace_congr (σ := σ) indices] at atB
   obtain rfl := Option.some.inj (atB.symm.trans atB')
-  rw [eq.store, eq.memo] at selected
+  rw [store, selection_eq _ _ _ _ _ _ inputs] at selected
   obtain rfl := Option.some.inj (selected.symm.trans selected')
   exact own.trans own'.symm
+
+theorem Agree.range (eq : Agree st a a' v w) {x r : String} {p : SPath} {ty : σ.Ty}
+    {sel : Capture} {e : Term}
+    (left : rangeAt σ st v a x r p ty sel e = true)
+    (right : rangeAt σ st w a' x r p ty sel e = true) : v.own x = w.own x := by
+  exact range_of_positions eq.place eq.entry eq.store (fun _ _ => by rw [eq.memo])
+    (fun _ _ => by rw [eq.memo]) left right
+
+theorem range_extent {x r : String} {p : SPath} {ty : σ.Ty} {sel : Capture} {e : Term}
+    (left : rangeAt σ st v a x r p ty sel e = true)
+    (right : rangeAt σ st w a' x r p ty sel e = true) (same : v.own x = w.own x) :
+    evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) e =
+    evalInt σ.toRelSetting (frameOf σ st (evalAll σ w st) a'.entry a'.store a'.history) e := by
+  obtain ⟨_, _, own, len, count⟩ := ValueActs.rangeAt_spec left
+  obtain ⟨_, _, own', len', count'⟩ := ValueActs.rangeAt_spec right
+  obtain rfl := Option.some.inj (own.symm.trans (same.trans own'))
+  cases Option.some.inj (len.symm.trans len')
+  exact count.trans count'.symm
 
 theorem Agree.slice (eq : Agree st a a' v w) {x r lo hi : String} {ty : σ.Ty}
     {mode : RangeMode} {e : Term}
