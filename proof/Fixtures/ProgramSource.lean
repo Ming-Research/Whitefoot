@@ -21,6 +21,30 @@ open Kernel.ReadRecords (instanceName)
 module program's build selects. -/
 def given : Given := { modules := fixtureParams, types := l3Fixture, fuel := 64, entry := some (.decl ⟨[], []⟩ "run") }
 
+open Kernel.Modules Kernel.Modules.Fixtures in
+/-- Local reader probes use the machine to exercise arbitrary function
+signatures. Check their process rejection separately so it cannot mask
+a failure in module checking or in a concrete instance of the body. -/
+def localComposition (src : SourceProgram) : Verdict :=
+  let raw := ReadRecords.readProgram src
+  let p := typedProgram given src
+  match boundUnit p with
+  | .input why => .input why
+  | .reject r => .reject r
+  | .ok u =>
+    match (namedEntries p).findSome? (entryFunctionFailure p) with
+    | some r => .reject r
+    | none =>
+      composeEntries fixtureParams given.fuel (selectFor raw)
+        (chapter6Judgments fixtureParams l3Fixture)
+        (perFunction (chapter6InstanceCheck fixtureParams l3Fixture))
+        fixtureSupplied p u (namedEntries p)
+
+def refusedProcess (src : SourceProgram) : Bool :=
+  match Modules.Fixtures.runProbe (ReadRecords.readProgram src) with
+  | .reject r => r.rule == "PROG-3"
+  | _ => false
+
 /-- A bundle of one record. -/
 def bundle (text : String) : SourceProgram := inputOf (.bundle [mainFile]) [[]] [(mainFile, text)]
 
@@ -275,7 +299,7 @@ open Kernel.Modules.Reader (stdDir)
 
 /-- Two named entries, a private alternative and an unselected generic.
 The process function has an interface and no source body. -/
-def entryGraph (secondResult : String) : SourceProgram :=
+def entryGraph (secondResult : String) (extra : String := "") : SourceProgram :=
   inputOf (.graph []) [[], stdDir, stdDir ++ ["process"]]
     [(([], "modules.wfg"), "pkg: [std::process];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
      ((stdDir, "modules.wfg"), "pkg::process: [];\n"),
@@ -288,7 +312,7 @@ def entryGraph (secondResult : String) : SourceProgram :=
       "fn first() -> result: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n\n" ++
       "fn second() -> result: std::process::ExitStatus pure {\n  let x = 2_u8;\n  return std::process::exit_status(code: x);\n}\n\n" ++
       "fn third() -> result: std::process::ExitStatus pure {\n  let x = 3_u8;\n  return std::process::exit_status(code: x);\n}\n\n" ++
-      "fn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n")]
+      "fn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n" ++ extra)]
 
 def entries := entryGraph "std::process::ExitStatus"
 
@@ -305,6 +329,21 @@ def privateReports (params : String) :=
 #guard privateReports "a: std::process::Inputs, b: std::process::Inputs" == ["PROG-3"]
 
 def selecting (name : String) : Given := { given with entry := some (.decl ⟨[], []⟩ name) }
+
+-- The same typed records are judged with and without the private selection.
+open Kernel.Modules Kernel.Modules.Fixtures in
+def privateVerdict (selected : Option DeclRef) : Verdict :=
+  let src := entryGraph "std::process::ExitStatus"
+    "\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+  let p := typedProgram given src
+  check fixtureParams given.fuel (selectFor p) (chapter6Judgments fixtureParams l3Fixture)
+    (perFunction (chapter6InstanceCheck fixtureParams l3Fixture)) fixtureSupplied p selected
+
+#guard privateVerdict none == .accept
+#guard privateVerdict (selecting "first").entry == .accept
+#guard match privateVerdict (selecting "main").entry with
+  | .reject r => r.rule == "PROG-3" && r.site.file == mainFile && r.site.stop == r.site.start + 4
+  | _ => false
 
 def mainText (g : Given) (src : SourceProgram) : Option (List String) :=
   ((sourceOf g src).decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == "main").map texts

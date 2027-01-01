@@ -13,7 +13,7 @@ namespace Kernel.ReadProgram.Fixtures.Review2428
 open _root_.Kernel.ReadProgram.Fixtures.Declarations
 
 def modVerdict (p : SourceProgram) : String :=
-  match Modules.Fixtures.runProbe (ReadRecords.readProgram p) with
+  match localComposition p with
   | .accept => "ok"
   | .reject r => r.rule
   | _ => "other"
@@ -106,6 +106,7 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
 #guard [variants, splitFields].map probe == [["variantNames"], ["fieldNames"]]
 
 def clear (p : SourceProgram) := recordsOK p && modVerdict p == "ok" && (faults p).isEmpty
+#guard [runTy, rangeTy, validIndex, scalar, slicing, pathName, validWrite].all refusedProcess
 #guard [runTy, rangeTy, validIndex, scalar, slicing, pathName].all clear
 #guard [runTy, rangeTy, validIndex, scalar].all (probe · == [])
 #guard probe slicing == ["placed"]
@@ -182,6 +183,7 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
 def reuse := bundle "fn main(b: Bool) -> result: u64 pure {\n  if b {\n    let result = 1_u8;\n  }\n  let result = 2_u64;\n  return result;\n}\n"
 def shadow := bundle "fn main(b: Bool) -> result: u64 pure {\n  let x = 2_u64;\n  if b {\n    let x = 1_u8;\n  }\n  return x;\n}\n"
 def multi := bundle "fn ident<T: copy>(x: T) -> y: T pure {\n  return x;\n}\n\nfn main() -> result: u64 pure {\n  let a = ident::<u8>(1_u8);\n  let b = ident::<u64>(2_u64);\n  return b;\n}\n"
+#guard [reuse, multi].all refusedProcess
 #guard [reuse, multi].all fun p => clear p && probe p == []
 #guard recordsOK shadow && modVerdict shadow == "TYPE-6"
 #guard complete supplies && probe supplies == []
