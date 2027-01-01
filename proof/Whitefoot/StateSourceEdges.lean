@@ -834,8 +834,6 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     (pt : SourcePt) (rd : ActReads σ) (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) : List (SymEdge σ) :=
   let nm := fun (tag : String) => s!"{pt.pos}.{pt.phase} {tag}"
   let value := fun (rd : ActReads σ) (e : Tree) =>
-    let edge := fun (acts : List (Act σ)) (owns : List (String × String)) =>
-      mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns
     match declaredCall? prm sp src f.name e, objectOf prm src e with
     | some dc, _ =>
       match callInfoOf rd fuel dc nm (nm "result") (nm "call") with
@@ -846,12 +844,13 @@ def listEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | none, some (_, [a]) =>
       match atomActs rd (nm "argument") fuel a, rd.exprTy e with
       | some (acts, v), some ty =>
-        (edge (acts ++ [.own (nm "object") ty]) [(nm "object", s!"#list{i}")]).map ({ · with object := some (acts, v) })
+        (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ [.own (nm "object") ty])
+          none [(nm "object", s!"#list{i}")]).map ({ · with object := some (acts, v) })
       | _, _ => []
     | none, some _ => []
     | none, none =>
       match exprActs prm sp src rd σ.truth fuel (nm "value") e with
-      | some (acts, _) => edge acts []
+      | some (acts, _) => mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none []
       | none => []
   match es[i]? with
   | none => []
