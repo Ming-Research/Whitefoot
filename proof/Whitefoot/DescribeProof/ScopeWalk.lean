@@ -263,7 +263,7 @@ theorem list_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.prod
   extract_lets nm value
   have hValue : ∀ rd e, AllBring f pt (value rd e) := by
     intro rd e
-    have made : ∀ acts owns, Named f pt [] acts → AllBring f pt
+    have made : ∀ (acts : List (Act σ)) owns, Named f pt [] acts → AllBring f pt
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
       fun acts owns h => mk_brings reads hf stands dest no_est h fun _ e => by cases e
     simp only [value]

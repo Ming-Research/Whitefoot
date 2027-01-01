@@ -336,7 +336,7 @@ theorem listEdges_row (reads : StateReading src prm sp bound) (laws : StateLaws 
   extract_lets nm value
   have hValue : ∀ rd e, ∀ x ∈ value rd e, RowGood (Want prm sp src f pt.pos pt.phase) [] st x := by
     intro rd e
-    have quiet : ∀ acts owns, Rootless acts → ∀ x ∈ mkEdge f pt [] 0
+    have quiet : ∀ (acts : List (Act σ)) owns, Rootless acts → ∀ x ∈ mkEdge f pt [] 0
         (some ((pt.pos, afterListed es.length i), [])) acts none owns,
         RowGood (Want prm sp src f pt.pos pt.phase) [] st x := fun acts owns h =>
       made_row ((good_rootless (C := Want prm sp src f pt.pos pt.phase) h).leavingNone fun _ _ h => h) no_passes

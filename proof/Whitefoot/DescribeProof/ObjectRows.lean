@@ -478,6 +478,16 @@ theorem made_edge {est : List String} {k : Nat} {q : Option Arrival} {acts after
   show acts ++ [Act.own name ty] ++ after ++ leaves = acts ++ Act.own name ty :: (after ++ leaves)
   simp only [List.append_assoc, List.cons_append, List.nil_append]
 
+/-- So it is where nothing follows the object's own act. -/
+theorem made_last {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {name v nm : String}
+    {ty : σ.Ty} {owns : List (String × String)} {rd : ActReads σ} {fuel : Nat} {a : Tree}
+    (value : atomActs rd nm fuel a = some (acts, v)) :
+    ∀ ed ∈ (mkEdge f pt est k q (acts ++ [Act.own name ty]) none owns).map
+      (fun x : SymEdge σ => { x with object := some (acts, v) }), Made rd fuel a ed := by
+  have all := made_edge (f := f) (pt := pt) (est := est) (k := k) (q := q) (after := []) (name := name) (ty := ty)
+    (owns := owns) value
+  rwa [List.append_nil] at all
+
 /-- Close `RowCall` from the facts the edges' dispatch leaves. -/
 local macro "edge_evaluates" : tactic => `(tactic| first
   | exact call_passed (by assumption) (by assumption)
@@ -655,7 +665,7 @@ theorem listEdges_whole (whole : partMove? rd.names (.node "return_stmt" [e]) = 
   unfold listEdges
   simp only [there, listedItem, whole, (makes_of object).undeclared, object]
   split
-  · next value _ => exact made_edge value
+  · next value _ => exact made_last value
   · intro _ h
     cases h
 
@@ -667,7 +677,7 @@ theorem listEdges_second {m : PartMove} (moved : partMove? rd.names (.node "retu
   unfold listEdges
   simp only [there, listedItem, moved, ListedItem.evaluated, (makes_of object).undeclared, object, ↓reduceIte]
   split
-  · next value _ => exact made_edge value
+  · next value _ => exact made_last value
   · intro _ h
     cases h
 

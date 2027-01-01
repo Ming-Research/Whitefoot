@@ -708,7 +708,7 @@ theorem listEdges_tidy {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
   extract_lets nm value
   have hValue : ∀ rd e, AllTidy pt.pos (value rd e) := by
     intro rd e
-    have made : ∀ acts owns, Tidy pt.pos acts → AllTidy pt.pos
+    have made : ∀ (acts : List (Act σ)) owns, Tidy pt.pos acts → AllTidy pt.pos
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
       fun acts owns h => edges_made h fun _ e => by cases e
     simp only [value]

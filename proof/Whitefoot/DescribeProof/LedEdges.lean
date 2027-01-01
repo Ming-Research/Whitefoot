@@ -92,7 +92,7 @@ theorem list_sources {s : Tree} {es : List Tree} {i : Nat} {second : Bool}
   extract_lets nm value
   have hValue : ∀ {rd e}, EvaluationSources f rd → EdgesSources f (value rd e) := by
     intro rd e source
-    have quiet : ∀ {acts owns}, PathSources f acts → EdgesSources f
+    have quiet : ∀ {acts : List (Act σ)} {owns}, PathSources f acts → EdgesSources f
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
       fun w => edge_sources w
     simp only [value]

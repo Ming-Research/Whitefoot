@@ -76,7 +76,7 @@ theorem list_walks (hs : stmtAt f.body pt.pos = some s)
       Args (Operand f pt.pos m) e → EdgeList (sourceFixes sp f) (value rd e) := by
     intro m rd e names args
     have I := source_inputs reads hf names
-    have quiet : ∀ {acts owns}, Walks (sourceFixes sp f) acts → EdgeList (sourceFixes sp f)
+    have quiet : ∀ {acts : List (Act σ)} {owns}, Walks (sourceFixes sp f) acts → EdgeList (sourceFixes sp f)
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
       fun w => edge_walk reads hf formal (fun _ h => by cases h)
         (literal_site _ (by unfold afterListed; split <;> omega)) w

@@ -466,7 +466,7 @@ theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       split
       · simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega
       · rfl)
-    have made : ∀ acts owns, Inner f pt
+    have made : ∀ (acts : List (Act σ)) owns, Inner f pt
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) acts none owns) :=
       fun acts owns => mkEdge_inner flat dest fun _ => no_call
     simp only [value]
