@@ -114,6 +114,16 @@ private def attempt (c : Script) (env : Env) (taken : Bool) (m : Machine Pt) :
   let caller ← resumed.strand? []
   guard (caller.windows == prior)
   let result ← stepBy c env returning []
+  -- Seed both kinds of private recipient at the last return. Reusing
+  -- the caller's next ordinal or a member id must not reuse its changes.
+  if result.shared == returning.shared then
+    let stale : List (ActId × List WindowExtent) :=
+      [(([], 6), [⟨v ([], 6) "inner", 3, 1, 5⟩]),
+       (([3], 0), [⟨v ([3], 0) "member", 1, 0, 2⟩])]
+    let marked := returning.setStrand { st with windows := stale ++ prior }
+    let retried ← stepBy c env marked []
+    let again ← retried.strand? []
+    guard (again.windows == prior)
   -- A missing join, a pending drop or an independent context in
   -- place of a completed member must prevent number reuse.
   if taken && result.shared == returning.shared then
