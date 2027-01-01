@@ -27,8 +27,8 @@ open StateProof.Growing StateProof.ValueActs
 variable {σ : StateSetting}
 
 /-- A reference one of the acts of an evaluation gives is live after them, where
-the bindings they move end nothing it selects or depends on (`spare`), and none of
-them is the binding that held it (`own`) or lies where another does (`apart`). -/
+the bindings they move end nothing of what its name holds there (`every`), and none of
+them is the binding that held it (`own`). -/
 theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : List (Act σ)} {a0 a : ArrivalAt σ}
     {inputs out : SValuation → Prop} {r : String} {v : SValuation} {h : Held} {ty rty : σ.Ty}
     (formed : st.actsFormed acts = true) (evals : ArgumentActs acts) (kept : st.temporariesKept [] acts = true)
@@ -37,13 +37,13 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     (content : contentIn (evalAll σ v (st.applyAll acts)) ((st.applyAll acts).canon r) = some h)
     (refers : h.targets.isSome = true) (type : (st.applyAll acts).tyOf ((st.applyAll acts).canon r) = some ty)
     (isRef : σ.referent ty = some rty) (plain : ∀ s, Act.read r s [] ∈ acts → st.formal? s = none)
-    (spare : Spared h a0 acts)
+    (every : ∀ z, out z → CoversUnder σ (st.applyAll acts) a z → ∀ g,
+      contentIn (evalAll σ z (st.applyAll acts)) ((st.applyAll acts).canon r) = some g → Spared g a0 acts)
     (whole : ∀ root ver p, Act.write root [] .consumed ver ∈ acts → a0.place root = some p → p.path = [])
     (own : ∀ root ver p s q, Act.write root [] .consumed ver ∈ acts → a0.place root = some p →
-      Act.read r s [] ∈ acts → a0.place s = some q → a0.store.get? q = some h → p.root ≠ q.root)
-    (apart : ∀ root ver r p q, Act.write root [] .consumed ver ∈ acts → referentBinding r = none →
-      root ≠ r → a0.place root = some p → a0.place r = some q → p.root ≠ q.root) :
+      Act.read r s [] ∈ acts → a0.place s = some q → a0.store.get? q = some h → p.root ≠ q.root) :
     LiveReference st a0 inputs acts a out v r := by
+  have spare := every v holds covers h content
   obtain ⟨before, act, since, rfl, named⟩ := gives
   obtain ⟨b, there, first, tail⟩ := FormsProof.taken_split before taken
   obtain ⟨c, after, step, rest⟩ := FormsProof.taken_split [act] (ys := since) tail
@@ -73,17 +73,22 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     rw [← same, isRef] at none_
     cases none_
   -- one the act formed
-  have made : act.givesReference = true → (st.applyAll before).has r = false →
-      ((st.applyAll before).perform act).has r = true →
-        LiveReference st a0 inputs (before ++ act :: since) a out v r := by
-    intro givesRef new now
+  have made : act.forms? = some r → LiveReference st a0 inputs (before ++ act :: since) a out v r := by
+    intro forms
+    obtain ⟨givesRef, new, now⟩ := forms_has one evalsAct forms
     have known : (st.applyAll (before ++ act :: since)).has r = true := by
       obtain ⟨n, mem, called⟩ := has_iff.1 now
       rw [split_, ← called]
       exact has_of_mem (stay n mem)
+    have spareBefore : PartSpared st a0 before act c after := by
+      intro other forms' z admitted cover g held
+      obtain rfl : r = other := Option.some.inj (forms.symm.trans forms')
+      obtain ⟨z', last, final, same⟩ := acts_forward laws ws later rest admitted cover
+      exact (every z' last (by rw [split_]; exact final) g
+        (by rw [wf.canon known, split_, same r now]; exact held)).within fun _ mem => List.mem_append_left _ mem
     refine live_made laws w formed first step rest givesRef new now
-      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept apart first step
-        isParent) (by rw [wf.canon known] at content; exact content) evals2 fun _ _ _ => ?_
+      (fun ref isParent => parent_live laws w (before.length + 1) (Nat.lt_succ_self _) ranges formed evals kept whole first step
+        isParent spareBefore) (by rw [wf.canon known] at content; exact content) evals2 fun _ _ _ => ?_
     exact fun root ver p mem at_ => spare root ver p (by simp [mem]) (by rw [← place2]; exact at_)
   cases act with
   | lit name x u =>
@@ -140,33 +145,20 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     subst eq
     exact absurd (laws.int_no_referent 64 false) (reference _ (value_lengthOf laws wb one))
   | form name root path u extent =>
-    have eq : r = name := (Option.some.inj named).symm
-    subst eq
-    cases extent with
-    | some _ => simp [argumentAct] at evalsAct
-    | none =>
-      obtain ⟨one_, two, three⟩ := form_names one (.inl ⟨root, path, u, rfl⟩)
-      exact made one_ two three
+    obtain rfl : r = name := (Option.some.inj named).symm
+    exact made rfl
   | formRange name len root path u sel e =>
-    have eq : r = name := (Option.some.inj named).symm
-    subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inl ⟨len, root, path, u, sel, e, rfl⟩))
-    exact made one_ two three
+    obtain rfl : r = name := (Option.some.inj named).symm
+    exact made rfl
   | refPart name ref path u =>
-    have eq : r = name := (Option.some.inj named).symm
-    subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inl ⟨ref, path, u, rfl⟩)))
-    exact made one_ two three
+    obtain rfl : r = name := (Option.some.inj named).symm
+    exact made rfl
   | slice name len ref mode lo hi u e =>
-    have eq : r = name := (Option.some.inj named).symm
-    subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, u, e, rfl⟩))))
-    exact made one_ two three
+    obtain rfl : r = name := (Option.some.inj named).symm
+    exact made rfl
   | entries name len map set u e =>
-    have eq : r = name := (Option.some.inj named).symm
-    subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inr ⟨len, map, set, u, e, rfl⟩))))
-    exact made one_ two three
+    obtain rfl : r = name := (Option.some.inj named).symm
+    exact made rfl
   | _ => cases named
 
 /-- In an accepted program, the acts that evaluate a call's arguments use no

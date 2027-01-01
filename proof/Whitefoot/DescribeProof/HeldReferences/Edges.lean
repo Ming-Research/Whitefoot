@@ -50,11 +50,11 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
   | _ => trivial
 
-theorem actsKept_with : ∀ {acts : List (Act σ)} {S : State σ} {made all : List String} {runs : List (String × String)},
-    S.actsFormed acts = true → S.temporariesKept made acts runs = true → (∀ x ∈ made, x ∈ all) → (∀ x ∈ runs, x.1 ∈ all) →
+theorem actsKept_with : ∀ {acts : List (Act σ)} {S : State σ} {made all parts : List String},
+    S.actsFormed acts = true → S.temporariesKept made acts parts = true → (∀ x ∈ made, x ∈ all) → (∀ x ∈ parts, x ∈ all) →
     (∀ act ∈ acts, act.selectsEntries = false) → ActsKeptWith (fun _ _ _ => True) S all acts
   | [], _, _, _, _, _, _, _, _, _ => trivial
-  | act :: acts, S, made, all, runs, formed, kept, bound, listed, entries => by
+  | act :: acts, S, made, all, parts, formed, kept, bound, listed, entries => by
     have formed := Bool.and_eq_true_iff.1 formed
     obtain ⟨first, edge, rest⟩ := kept_first kept bound listed
     obtain ⟨bound, listed⟩ := listed_next (S := S) (act := act) bound listed

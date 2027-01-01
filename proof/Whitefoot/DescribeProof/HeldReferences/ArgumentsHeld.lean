@@ -208,7 +208,7 @@ theorem moved_empty (h : DescribePremises w permits src env start received)
     there rfl rfl, _, List.mem_filterMap.2 ⟨_, there, rfl⟩, rfl, rfl⟩
 
 /-- A reference passed by a row that enters a body or calls the host is a source
-of an argument, where no binding the row left empty ends it. -/
+of an argument, where no binding the row left empty ends what its name holds. -/
 theorem row_argument (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -227,7 +227,9 @@ theorem row_argument (h : DescribePremises w permits src env start received)
     (content : contentIn (evalAll (R.setting src) v (S.applyAll before)) ((S.applyAll before).canon r) = some u)
     (isRef : u.targets.isSome = true) (type : (S.applyAll before).tyOf ((S.applyAll before).canon r) = some ty)
     (referent : (R.setting src).referent ty = some rty)
-    (clear : ∀ y, store.root? (.binding g.act y) = none → u.endedBy (.consume (Place.binding g.act y)) = false) :
+    (clear : ∀ z, args z → CoversUnder (R.setting src) (S.applyAll before) a1 z → ∀ k,
+      contentIn (evalAll (R.setting src) z (S.applyAll before)) ((S.applyAll before).canon r) = some k →
+        ∀ y, store.root? (.binding g.act y) = none → k.endedBy (.consume (Place.binding g.act y)) = false) :
     ArgumentSource S before a1 v ((S.applyAll before).canon r) u := by
   have reach := newest_reached ex
   have plain := Others.ready_plain (h.runsAt free reach) ready
@@ -246,7 +248,7 @@ theorem row_argument (h : DescribePremises w permits src env start received)
     (fun y p none_ at_ => by
       rw [← read]
       exact Option.some.inj (at_.symm.trans (FormsProof.reading_place none_)))
-    hv cover ref content isRef type referent (fun y moved => clear y (empty y moved).1)
+    hv cover ref content isRef type referent (fun z admitted covers k held y moved => clear z admitted covers k held y (empty y moved).1)
     fun y moved held stored => EntryRows.consumed_owned h free reach ready running row (empty y moved).2 stored
   obtain ⟨_, acts, wf, _⟩ := call_continues know h.accepts into state
   exact source_of_live live evals spare (PassedLive.operands_place evals acts taken ⟨v, hv⟩)
@@ -282,11 +284,15 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
     rw [InPlaceCalls.refs_none (Bool.and_eq_true_iff.1 call).1 sent owned] at listed
     cases listed
   | host =>
-    obtain ⟨_, passed, passes, clear⟩ := (hostArgs _ _ _ _ _ _ rfl).2 _ _ _ _ into state v hv cover
-    obtain ⟨e, he, _, there, type, isRef, rty, referent⟩ := sent_reference named passes listed
+    obtain ⟨_, _, passes, _⟩ := (hostArgs _ _ _ _ _ _ rfl).2 _ _ _ _ into state v hv cover
+    obtain ⟨e, _, _, there, type, isRef, rty, referent⟩ := sent_reference named passes listed
     obtain rfl := Option.some.inj (content.symm.trans there)
     exact row_argument h covered formed free exMade row.ready row.running row.row trivial into state taken hv cover
-      listed there isRef type referent (clear e he)
+      listed there isRef type referent fun z admitted covers k held => by
+        obtain ⟨_, _, passes, clear⟩ := (hostArgs _ _ _ _ _ _ rfl).2 _ _ _ _ into state z admitted covers
+        obtain ⟨e, he, _, there, _⟩ := sent_reference named passes listed
+        obtain rfl := Option.some.inj (held.symm.trans there)
+        exact clear e he
   | body entry passed dests resume top rs _ _ =>
     obtain ⟨apart, passes⟩ := (body _ _ _ _ rfl).1
     obtain ⟨e, _, _, there, type, isRef, rty, referent⟩ := sent_reference named sent listed
@@ -306,11 +312,12 @@ theorem arguments_held (h : DescribePremises w permits src env start received)
     have arguments : ArgumentsGiven R src made s g S pre info (R.reading src made earlier s g) inputs store events
         (.call entry passed dests resume) a1 args :=
       ⟨taken, back.2.1, places, back.2.2.1, apart, passes _ _ _ _ into state⟩
+    refine row_argument h covered formed free exMade row.ready row.running row.row trivial into state taken hv cover
+      listed there isRef type referent fun z admitted covers k held _ none_ => ?_
     obtain ⟨targets, selectors, _, _, based, _, _, _, _, _, ⟨_, fit⟩, _⟩ :=
       EntryRows.passed_store (h.runsAt free (newest_reached exMade)) row.ready row.running state owed row.row (.inl ⟨dests, resume, rfl⟩)
-        arguments hv cover (CallReads.lookup_of_mem (CallReads.nodup_right named.keys) listed) there type referent
-    exact row_argument h covered formed free exMade row.ready row.running row.row trivial into state taken hv cover
-      listed there isRef type referent fun _ none_ => empty_spares fit targets selectors based none_
+        arguments admitted covers (CallReads.lookup_of_mem (CallReads.nodup_right named.keys) listed) held type referent
+    exact empty_spares fit targets selectors based none_
 
 end Machines
 

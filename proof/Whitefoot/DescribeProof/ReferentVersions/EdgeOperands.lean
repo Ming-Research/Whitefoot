@@ -82,8 +82,8 @@ theorem ReadyOperands.advance (laws : StateLaws σ) (wf : WF S)
   · exact move x (was.temps x old)
 
 private theorem edge_operands_with (laws : StateLaws σ) (taken : ActsTaken σ S acts a b prior out)
-    (wf : WF S) (formed : S.actsFormed acts = true) {listed : List String} {runs : List (String × String)}
-    (kept : S.temporariesKept listed acts runs = true) (bound : ∀ x ∈ listed, x ∈ made) (parted : ∀ x ∈ runs, x.1 ∈ made)
+    (wf : WF S) (formed : S.actsFormed acts = true) {listed parts : List String}
+    (kept : S.temporariesKept listed acts parts = true) (bound : ∀ x ∈ listed, x ∈ made) (parted : ∀ x ∈ parts, x ∈ made)
     (known : ∀ pre post, acts = pre ++ post → (S.applyAll pre).known = S.known)
     (admits : out w) (took : w.took = b.took) (place : w.place = b.place) :
     ∃ v, prior v ∧ (CoversUnder σ S a v ∨ (acts = [] ∧ a = b ∧ v = w)) ∧
@@ -91,7 +91,7 @@ private theorem edge_operands_with (laws : StateLaws σ) (taken : ActsTaken σ S
       (ReadyOperands S v made → ReadyOperands (S.applyAll acts) w (madeAfter S made acts) ∧
         ∀ pre one post name, acts = pre ++ one :: post → one.makesReference? = some name →
           OperandName (S.applyAll acts) w (((S.applyAll pre).perform one).canon name)) := by
-  induction acts generalizing S a prior made listed runs with
+  induction acts generalizing S a prior made listed parts with
   | nil =>
     cases taken
     refine ⟨w, admits, .inr ⟨rfl, rfl, rfl⟩, fun _ h => h, fun was => ⟨was, ?_⟩⟩

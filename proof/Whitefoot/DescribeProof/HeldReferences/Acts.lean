@@ -43,8 +43,8 @@ def CodedWith (part : State σ → String → SPath → Prop) (S : State σ) : A
 abbrev Coded (S : State σ) := CodedWith PartOrdinary S
 
 /-- What `State.temporariesKept` asks of an act, where `made` are the references the acts
-before it made. Acceptance keeps apart the runs that an act may take a part of and no act
-may bind; here one list has both (`madeNext`). -/
+before it made. Acceptance lists apart the references that an act may take a part of and no
+act may bind; here one list has both (`madeNext`). -/
 structure ActKept (S : State σ) (made : List String) (act : Act σ) : Prop where
   binds : ∀ x, act.binds? = some x → ((S.tyOf (S.canon x)).bind σ.referent).isSome = true → S.canon x ∈ made
   divides : ∀ x, x ∈ act.divides → ((S.tyOf (S.canon x)).bind σ.referent).isSome = true →
@@ -165,8 +165,8 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
 
 /-! ## The acts of an edge -/
 
-/-- The references made that the next act of an edge finds: what it may bind and the runs
-it may take a part of (`State.nextMade`, `State.nextRuns`), in one list. One that a
+/-- The references made that the next act of an edge finds: what it may bind and what it
+may take a part of (`State.nextMade`, `State.nextFormed`), in one list. One that a
 consumption leaves beside it keeps its target, whichever of the two lists it. -/
 def madeNext (S : State σ) (made : List String) (act : Act σ) : List String :=
   match act.consumes? with
@@ -193,34 +193,34 @@ theorem mem_madeNext {S : State σ} {made : List String} {act : Act σ} {x : Str
       · exact .inr old
 
 /-- What acceptance lists after an act is among what is followed, where that was so before it. -/
-theorem listed_next {S : State σ} {act : Act σ} {made all : List String} {runs : List (String × String)}
-    (bound : ∀ x ∈ made, x ∈ all) (formed : ∀ x ∈ runs, x.1 ∈ all) :
-    (∀ x ∈ S.nextMade made act, x ∈ madeNext S all act) ∧ ∀ x ∈ S.nextRuns runs act, x.1 ∈ madeNext S all act := by
+theorem listed_next {S : State σ} {act : Act σ} {made all parts : List String}
+    (bound : ∀ x ∈ made, x ∈ all) (formed : ∀ x ∈ parts, x ∈ all) :
+    (∀ x ∈ S.nextMade made act, x ∈ madeNext S all act) ∧ ∀ x ∈ S.nextFormed parts act, x ∈ madeNext S all act := by
   cases is : act.consumes? with
   | some root =>
     obtain ⟨ver, rfl⟩ := Act.consumes_write is
     refine ⟨fun x mem => (List.not_mem_nil (show x ∈ ([] : List String) from mem)).elim, fun x mem => ?_⟩
-    have mem : x ∈ runs.filter fun x => x.2 != root && S.beside root x.1 := mem
+    have mem : x ∈ parts.filter (S.beside root) := mem
     obtain ⟨old, keep⟩ := List.mem_filter.1 mem
-    exact List.mem_filter.2 ⟨formed x old, (Bool.and_eq_true_iff.1 keep).2⟩
+    exact List.mem_filter.2 ⟨formed x old, keep⟩
   | none =>
-    unfold madeNext State.nextRuns State.nextMade
+    unfold madeNext State.nextFormed State.nextMade
     rw [is]
     dsimp only
     split
     · exact ⟨fun _ mem => (List.not_mem_nil mem).elim, fun _ mem => (List.not_mem_nil mem).elim⟩
     · refine ⟨fun x mem => List.mem_append.2 ((List.mem_append.1 mem).imp_right (bound x)), fun x mem => ?_⟩
       rcases List.mem_append.1 mem with new | old
-      · obtain ⟨y, own, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 new)
-        obtain ⟨_, _, _, _, _, rfl, _⟩ := State.ownRun_formed own
-        exact List.mem_append.2 (.inl List.mem_cons_self)
+      · obtain ⟨name, forms, same⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 new)
+        exact List.mem_append.2 (.inl (Option.mem_toList.2
+          (Option.map_eq_some_iff.2 ⟨name, Act.forms_makes forms, same⟩)))
       · exact List.mem_append.2 (.inr (formed x old))
 
 /-- What acceptance asks of the first of some acts, with what it lists taken together. -/
-theorem kept_first {S : State σ} {act : Act σ} {acts : List (Act σ)} {made all : List String}
-    {runs : List (String × String)} (kept : S.temporariesKept made (act :: acts) runs = true)
-    (bound : ∀ x ∈ made, x ∈ all) (formed : ∀ x ∈ runs, x.1 ∈ all) : ActKept S all act ∧ S.edgeAct act = true ∧
-      (S.perform act).temporariesKept (S.nextMade made act) acts (S.nextRuns runs act) = true := by
+theorem kept_first {S : State σ} {act : Act σ} {acts : List (Act σ)} {made all parts : List String}
+    (kept : S.temporariesKept made (act :: acts) parts = true)
+    (bound : ∀ x ∈ made, x ∈ all) (formed : ∀ x ∈ parts, x ∈ all) : ActKept S all act ∧ S.edgeAct act = true ∧
+      (S.perform act).temporariesKept (S.nextMade made act) acts (S.nextFormed parts act) = true := by
   simp only [State.temporariesKept, Bool.and_eq_true] at kept
   obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
   refine ⟨⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩, edge, rest⟩
@@ -230,19 +230,16 @@ theorem kept_first {S : State σ} {act : Act σ} {acts : List (Act σ)} {made al
     exact bound _ (List.contains_iff_mem.1 one)
   · have parent := List.all_eq_true.1 divides x eq
     have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || !(S.holdersOf x).isEmpty ||
-        made.contains (S.canon x) || runs.any (·.1 == S.canon x)) = true := parent
+        made.contains (S.canon x) || parts.contains (S.canon x)) = true := parent
     rw [refers] at one
-    have one : (!(S.holdersOf x).isEmpty || made.contains (S.canon x) || runs.any (·.1 == S.canon x)) = true := one
-    rcases Bool.or_eq_true_iff.1 one with one | run
+    have one : (!(S.holdersOf x).isEmpty || made.contains (S.canon x) || parts.contains (S.canon x)) = true := one
+    rcases Bool.or_eq_true_iff.1 one with one | part
     · rcases Bool.or_eq_true_iff.1 one with one | one
       · refine .inl fun nil => ?_
         rw [nil] at one
         exact Bool.false_ne_true one
       · exact .inr (bound _ (List.contains_iff_mem.1 one))
-    · obtain ⟨y, mem, same⟩ := List.any_eq_true.1 run
-      have same : y.1 = S.canon x := beq_iff_eq.1 same
-      rw [← same]
-      exact .inr (formed y mem)
+    · exact .inr (formed _ (List.contains_iff_mem.1 part))
 
 def madeAfter : State σ → List String → List (Act σ) → List String
   | _, made, [] => made

@@ -668,8 +668,8 @@ def firstStop (text : String) : String := Id.run do
 
 Replay what State.temporariesKept lets a later act bind (State.nextMade)
 without depending on the tracking proof. It forgets even a temporary
-spared by a move. The runs that a later act may still take a part of
-are listed apart (State.nextRuns), and no place formed here is one. -/
+spared by a move. The references that a later act may still take a part
+of are listed apart (State.nextFormed), and no act binds one of those. -/
 
 private def madeAfter {σ : StateSetting} : State σ → List String → List (Act σ) → List String
   | _, made, [] => made

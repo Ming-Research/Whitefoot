@@ -148,7 +148,7 @@ theorem PutsWith.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuati
       rw [formal] at one
       exact apart_roots empty (by simpa [ne, at'] using one)
     | some d =>
-      exact (al.apart r old ty tg.root ver' p p' memOld asks.binding ht ref (mem_of_lookup _ hv')
+      exact (al.apart r old ty tg.root ver' p p' memOld asks.binding ht (mem_of_lookup _ hv')
         (by rw [formal]; rfl) atRoot at').symm
   intro z mem
   rw [inside z mem]
@@ -165,8 +165,9 @@ theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} 
     ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
   exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one settled.at_
 
-/-- A reference to places of the function's own bindings, none of them in the one a
-consumption takes, refers to nothing in that binding's store root. -/
+/-- A reference to places outside the binding a consumption takes refers to nothing in
+that binding's store root. Another binding lies apart from it (`PlaceApart`), and so does a
+parameter's referent (`AliveWith.apart`). -/
 theorem beside_outside {S : State σ} {u : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ S a u)
     {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S u a A track) {r old x : String} {ty : σ.Ty}
     (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty) (own : S.formal? r = none) {p : Place}
@@ -184,8 +185,7 @@ theorem beside_outside {S : State σ} {u : SValuation} {a : ArrivalAt σ} (cover
   have among : tg ∈ S.targetsOf S.nodes.length x := (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self :
     tg ∈ (S.targetsOf S.nodes.length x).filter (RefTarget.selected u (evalAll σ u S)))).1
   have off := List.all_eq_true.1 others tg among
-  rw [Bool.and_eq_true] at off
-  have ne : tg.root ≠ r := bne_iff_ne.1 off.1
+  have ne : tg.root ≠ r := bne_iff_ne.1 off
   obtain ⟨p', ver', at', hv', inside⟩ := target_root cover hit
   have atRoot : a.place r = some p := by
     obtain ⟨p0, at0, _⟩ := cover.2.2.2.1 (r, old) memOld
@@ -201,10 +201,16 @@ theorem beside_outside {S : State σ} {u : SValuation} {a : ArrivalAt σ} (cover
     rw [at0]
     exact under
   have empty := (al.root r old p ty memOld own atRoot ht).1
-  have between := List.all_eq_true.1 apart (tg.root, ver') (mem_of_lookup _ hv')
-  dsimp only at between
-  rw [Option.isNone_iff_eq_none.1 off.2] at between
-  have rootsApart : p'.root ≠ p.root := apart_roots empty (by simpa [ne, at'] using between)
+  have rootsApart : p'.root ≠ p.root := by
+    cases formal : S.formal? tg.root with
+    | none =>
+      have between := List.all_eq_true.1 apart (tg.root, ver') (mem_of_lookup _ hv')
+      dsimp only at between
+      rw [formal] at between
+      exact apart_roots empty (by simpa [ne, at'] using between)
+    | some d =>
+      exact (al.apart r old ty tg.root ver' p p' memOld own ht (mem_of_lookup _ hv')
+        (by rw [formal]; rfl) atRoot at').symm
   intro z mem
   rw [inside z mem]
   exact rootsApart

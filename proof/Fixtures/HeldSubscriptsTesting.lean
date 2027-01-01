@@ -14,8 +14,9 @@ before a start (`State.temporariesKept`) refuses none of these programs.
 
 An ordinary call that borrows an element or a run of a run is one of them too, though the
 move of a held subscript comes between the run and the act that divides it
-(`Act.divides`): the run is of another binding (`State.nextRuns`). With the run's own
-binding moved there instead, the act that divides it is refused.
+(`Act.divides`): the run is of another binding (`State.nextFormed`). With the run's own
+binding moved there instead, the act that divides it is refused. The run can also be of
+what a parameter refers to, or of a run a variable holds.
 -/
 
 namespace HeldSubscriptsTesting
@@ -34,11 +35,25 @@ def text (call : String) : String :=
     "  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, top: 2_u64, token: move t);", s!"  let x = {call};",
     "  let y = x;"]).replace "ExitStatus pure {" "ExitStatus pure waits {"
 
+/-- The same call of the elements of a run that a variable holds. -/
+def heldText (call : String) : String :=
+  (text call).replace "  let x = " "  let r = &v[0_u64..3_u64];\n  let x = "
+
+/-- The call in a function whose parameter `v` is a reference to the array, or to a run of it. -/
+def parameterText (run : Bool) (call : String) : String :=
+  let (type, given) := if run then ("&[u64]", "&v[0_u64..3_u64]") else ("&Array<u64, 3>", "&v")
+  let bound := if run then " contract {\n  requires v^.len == 3_u64;\n}" else ""
+  program (decls ++ "fn pick(v: " ++ type ++ ") -> made: u64 reads(v)" ++ bound ++ " {\n" ++
+    "  let t = Token(number: 6_u64, mark: 4_u64);\n" ++
+    "  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, top: 2_u64, token: move t);\n" ++
+    "  let x = " ++ call ++ ";\n  return x;\n}\n\n")
+    ["  let v = array_filled::<u64, 3>(value: 3_u64);", "  let y = pick(v: " ++ given ++ ");"]
+
 /-- Whether each edge's acts are formed, whether each uses no reference it could have ended,
 whether the same holds before each start, how many starts there are, how many calls are not
 formed, and where the code does not go on. -/
-def judged (call : String) : Option (Bool × Bool × Bool × Nat × Nat × Nat) :=
-  (treeOf (text call)).map fun tree =>
+def judged (source : String) : Option (Bool × Bool × Bool × Nat × Nat × Nat) :=
+  (treeOf source).map fun tree =>
     let c := symOf tree
     let states := Kernel.statesOf c srcDerives
     let edges := c.table.flatMap (·.2.edges)
@@ -147,37 +162,66 @@ def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
   ("peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)", (true, true, true, 0, 0, 0))]
 
 #eval show IO Unit from do
-  let wrong := cases.filter fun (call, want) => judged call != some want
+  let wrong := cases.filter fun (call, want) => judged (text call) != some want
   unless wrong.isEmpty do
-    throw (IO.userError ("\n".intercalate (wrong.map fun (call, want) => s!"{call}: found {repr (judged call)}, not {repr want}")))
+    throw (IO.userError ("\n".intercalate (wrong.map fun (call, want) => s!"{call}: found {repr (judged (text call))}, not {repr want}")))
+
+/-- An element and a run of a run of what `v` refers to, and of what the variable `r` holds. -/
+def elsewhere : List String :=
+  [heldText "look(at: &r^[s.lo..s.hi][s.k], token: move s.token)",
+    heldText "peek(run: &r^[s.lo..s.hi][s.k..s.top], token: move s.token)",
+    heldText "peek(run: &r^[s.lo..s.lo][s.lo..s.lo], token: move s.token)",
+    parameterText false "look(at: &v^[s.lo..s.hi][s.k], token: move s.token)",
+    parameterText false "peek(run: &v^[s.lo..s.hi][s.k..s.top], token: move s.token)",
+    parameterText true "look(at: &v^[s.lo..s.hi][s.k], token: move s.token)",
+    parameterText true "peek(run: &v^[s.lo..s.hi][s.k..s.top], token: move s.token)"]
+
+#eval show IO Unit from do
+  for source in elsewhere do
+    unless judged source == some (true, true, true, 0, 0, 0) do
+      throw (IO.userError s!"{source}\nfound {repr (judged source)}")
 
 /-! ## The binding moved between a run and its part [REF-2] -/
 
-/-- On the edge that moves a binding before it divides a run: whether each use there is of a
-reference that has not ended, the same with the run's binding in place of each binding moved, and that
-again without the acts that divide a run. The last tells a refusal of the division from one
-of the move. -/
-def movedBetween (call : String) : Option (Bool × Bool × Bool) := do
-  let tree ← treeOf (text call)
+/-- What an edge that moves a binding before it divides a run says: whether each use there is
+of a reference that has not ended, the same with the binding of the run's storage in place of
+each binding moved, and that again without the acts that divide a run. The last tells a
+refusal of the division from one of the move. Then whether the run outlives the consumption of
+the binding the edge moves, and that of the root its storage is in (`State.beside`). -/
+def movedBetween (source : String) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let tree ← treeOf source
   let c := symOf tree
   let states := Kernel.statesOf c srcDerives
   let (p, acts) ← (c.table.flatMap (·.2.edges)).find? fun (_, acts) =>
     ((acts.dropWhile (·.makesReference?.isNone)).dropWhile (·.consumes?.isNone)).any fun act => !act.divides.isEmpty
   let st ← states.lookup p
-  let root ← acts.findSome? fun act => match act with
-    | .formRange _ _ root .. => some root
-    | _ => none
+  let before := acts.takeWhile (·.consumes?.isNone)
+  let here := st.applyAll before
+  let run ← (before.filterMap Act.forms?).getLast?
+  let own ← acts.findSome? Act.consumes?
+  let root := (← (here.targetsOf here.nodes.length run).head?).root
   let moved := acts.map fun act => match act with
     | .write _ [] .consumed ver => .write root [] .consumed ver
     | act => act
   return (st.temporariesKept [] acts, st.temporariesKept [] moved,
-    st.temporariesKept [] (moved.filter (·.divides.isEmpty)))
+    st.temporariesKept [] (moved.filter (·.divides.isEmpty)), here.beside own run, here.beside root run)
 
 #eval show IO Unit from do
-  for call in ["look(at: &v[0_u64..3_u64][s.k], token: move s.token)",
-      "peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)",
-      "peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)"] do
-    unless movedBetween call == some (true, false, true) do
-      throw (IO.userError s!"{call}: found {repr (movedBetween call)}")
+  for source in [text "look(at: &v[0_u64..3_u64][s.k], token: move s.token)",
+      text "peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)",
+      text "peek(run: &v[s.lo..s.lo][s.lo..s.lo], token: move s.token)",
+      heldText "look(at: &r^[s.lo..s.hi][s.k], token: move s.token)",
+      heldText "peek(run: &r^[s.lo..s.lo][s.lo..s.lo], token: move s.token)"] do
+    unless movedBetween source == some (true, false, true, true, false) do
+      throw (IO.userError s!"{source}\nfound {repr (movedBetween source)}")
+
+-- No act consumes what a parameter refers to (`State.edgeAct`), so there the move alone is
+-- refused too, and the last two parts tell the two roots apart.
+#eval show IO Unit from do
+  for source in [parameterText false "look(at: &v^[s.lo..s.hi][s.k], token: move s.token)",
+      parameterText false "peek(run: &v^[s.lo..s.lo][s.lo..s.lo], token: move s.token)",
+      parameterText true "look(at: &v^[s.lo..s.hi][s.k], token: move s.token)"] do
+    unless movedBetween source == some (true, false, false, true, false) do
+      throw (IO.userError s!"{source}\nfound {repr (movedBetween source)}")
 
 end HeldSubscriptsTesting

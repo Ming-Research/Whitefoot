@@ -10,9 +10,11 @@ A reference to a part, to a run or to selected entries of what another reference
 names, or selected by it, is live only where that other one was live when it was taken (`LiveReference.made`). The other is
 one a variable holds, whose validity taking it asks (`holder_valid_of`), or one the
 same statement formed. Of the second, `State.temporariesKept` says that no act
-between can have ended it, or that it is a run of an own binding and only other bindings
-were moved between, which end nothing of it (`kept_split`, `runs_split`). So it is live by
-the act that formed it (`parent_live`).
+between can have ended it, or that only bindings it names no place of were moved between
+(`kept_split`, `formed_split`). Those moves can still end a key set it depends on. But what
+was taken of it depends on that too, and what a call is passed is asked of each moved
+binding. So where the moves spare what was taken, they spare what it was taken of
+(`part_inherits`), which is live by the act that formed it (`parent_live`).
 -/
 
 @[expose] public section
@@ -34,14 +36,14 @@ def Unended (st : State σ) (acts : List (Act σ)) (x : String) : Prop :=
     (∀ s ∈ since, s.mayEnd = false) ∧ ((st.applyAll before).perform act).canon name = x
 
 /-- The references `State.temporariesKept` takes as made after some acts are ones
-it began with, where none of the acts can end one, or made by the acts. The runs it
-lists beside them are `runsAfter`. -/
+it began with, where none of the acts can end one, or made by the acts. The
+references it lists beside them are `formedAfter`. -/
 theorem kept_split : ∀ (first : List (Act σ)) {rest : List (Act σ)} {st : State σ} {made : List String}
-    {runs : List (String × String)}, st.temporariesKept made (first ++ rest) runs = true →
-      ∃ now, (st.applyAll first).temporariesKept now rest (runsAfter st runs first) = true ∧
+    {formed : List String}, st.temporariesKept made (first ++ rest) formed = true →
+      ∃ now, (st.applyAll first).temporariesKept now rest (formedAfter st formed first) = true ∧
         ∀ x ∈ now, (x ∈ made ∧ ∀ s ∈ first, s.mayEnd = false) ∨ Unended st first x
   | [], _, _, made, _, h => ⟨made, h, fun _ mem => .inl ⟨mem, fun _ h => by cases h⟩⟩
-  | act :: first, rest, st, made, runs, h => by
+  | act :: first, rest, st, made, formed, h => by
     simp only [List.cons_append, State.temporariesKept, Bool.and_eq_true] at h
     obtain ⟨now, kept, each⟩ := kept_split first h.2
     refine ⟨now, kept, fun x mem => ?_⟩
@@ -370,60 +372,78 @@ theorem parent_type (laws : StateLaws σ) {st : State σ} {first rest : List (Ac
       exact Option.isSome_iff_exists.2 ⟨u, found⟩
   | _ => exact absurd parent (by first | exact List.not_mem_nil | simp [Act.divides])
 
-/-- An act that makes a reference, but a read, gives it a new name. -/
-theorem makes_new {st : State σ} {act : Act σ} {name : String} (formed : act.formedIn st = true)
-    (is : argumentAct act = true) (makes : act.makesReference? = some name)
-    (whole : ∀ root path, act = .read name root path → path = []) :
-    act.givesReference = true ∧ st.has name = false ∧
-      ((∃ root, act = .read name root []) ∨ (st.perform act).has name = true) := by
-  cases act with
-  | read n root path =>
-    cases makes
-    obtain rfl := whole root path rfl
-    simp only [Act.formedIn, Bool.and_eq_true] at formed
-    exact ⟨rfl, (fresh_parts formed.1.1).1, .inl ⟨root, rfl⟩⟩
-  | form n root path ty extent =>
-    cases makes
-    cases extent with
-    | some _ => simp [argumentAct] at is
-    | none =>
-      obtain ⟨one, two, three⟩ := form_names formed (.inl ⟨root, path, ty, rfl⟩)
-      exact ⟨one, two, .inr three⟩
-  | formRange n len root path ty sel e =>
-    cases makes
-    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inl ⟨len, root, path, ty, sel, e, rfl⟩))
-    exact ⟨one, two, .inr three⟩
-  | refPart n ref path ty =>
-    cases makes
-    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inr (.inl ⟨ref, path, ty, rfl⟩)))
-    exact ⟨one, two, .inr three⟩
-  | slice n len ref mode lo hi ty e =>
-    cases makes
-    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, ty, e, rfl⟩))))
-    exact ⟨one, two, .inr three⟩
-  | entries n len map set ty e =>
-    cases makes
-    obtain ⟨one, two, three⟩ := form_names formed (.inr (.inr (.inr (.inr ⟨len, map, set, ty, e, rfl⟩))))
-    exact ⟨one, two, .inr three⟩
-  | _ => cases makes
+/-- What the act after `first` forms is ended by none of the bindings `first` moves. -/
+def PartSpared (st : State σ) (a0 : ArrivalAt σ) (first : List (Act σ)) (act : Act σ) (c : ArrivalAt σ)
+    (after : SValuation → Prop) : Prop :=
+  ∀ name, act.forms? = some name → ∀ z, after z → CoversUnder σ ((st.applyAll first).perform act) c z →
+    ∀ h, contentIn (evalAll σ z ((st.applyAll first).perform act)) name = some h → Spared h a0 first
 
-/-- What an act takes a part or a run of is live where it is taken. -/
+/-- A reference the acts of `first` formed is ended by none of the bindings they move,
+where what the act after them takes of it is not. -/
+theorem formed_spared (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 b b' c c' : ArrivalAt σ}
+    {inputs mid mid' there after : SValuation → Prop} {before since : List (Act σ)} {act act' : Act σ}
+    {name ref : String} (formed : st.actsFormed (before ++ act' :: since) = true)
+    (one : act.formedIn (st.applyAll (before ++ act' :: since)) = true) (evals : ArgumentActs (before ++ act' :: since))
+    (is : argumentAct act = true)
+    (whole : ∀ root ver p, Act.write root [] .consumed ver ∈ before ++ act' :: since → a0.place root = some p →
+      p.path = [])
+    (made : ActsTaken σ (st.applyAll before) [act'] b' c' mid mid')
+    (rest : ActsTaken σ ((st.applyAll before).perform act') since c' b mid' there)
+    (step : ActsTaken σ (st.applyAll (before ++ act' :: since)) [act] b c there after) (forms : act'.forms? = some name)
+    (named : (st.applyAll (before ++ act' :: since)).canon ref = name) (parent : ref ∈ act.divides)
+    (spare : PartSpared st a0 (before ++ act' :: since) act c after) {u : SValuation} (holds : there u)
+    (covers : CoversUnder σ (st.applyAll (before ++ act' :: since)) b u) {g : Held}
+    (content : contentIn (evalAll σ u (st.applyAll (before ++ act' :: since))) name = some g) :
+    Spared g a0 (before ++ act' :: since) := by
+  obtain ⟨formed1, tail⟩ := formed_append formed
+  obtain ⟨one', formed2⟩ := formed_cons tail
+  have w1 := applyAll_wf laws w formed1
+  have w2 := RootTypes.perform_wf laws w1 one'
+  have wS := applyAll_wf laws w formed
+  have later : st.applyAll (before ++ act' :: since) = ((st.applyAll before).perform act').applyAll since :=
+    RootTypes.applyAll_append st before (act' :: since)
+  have evalsAct : argumentAct act' = true := evals act' (by simp)
+  have evalsSince : ArgumentActs since := fun x mem => evals x (by simp [mem])
+  have has := (forms_has one' evalsAct forms).2.2
+  -- what the act that formed it gave
+  obtain ⟨z', from_, _, same⟩ := acts_backward laws w2 formed2 rest holds (by rw [← later]; exact covers)
+  obtain ⟨_, _, _, _, _, took', output'⟩ := FormsProof.from_one made z' from_
+  obtain ⟨⟨ts, ty, node⟩, uniform⟩ := formed_value laws w1 evalsAct forms one' took' output'
+  have madeThere : MadeOf (st.applyAll (before ++ act' :: since)) name ts :=
+    ⟨ty, by rw [later]; exact (operands_keep laws w2 formed2 evalsSince).2.2.1 _ node⟩
+  have inBase : Uniform g := uniform g (by rw [← same name has, ← later]; exact content)
+  -- what is taken of it
+  obtain ⟨batch, z, fresh, took, output, last, final⟩ := forward_one laws wS one step holds covers
+  obtain ⟨child, formsChild⟩ := divides_forms parent
+  obtain ⟨⟨_, madeChild⟩, _⟩ := formed_value laws wS is formsChild one took output
+  have taken : NewNodesTaken σ (st.applyAll (before ++ act' :: since)) (u.supply batch) act := by
+    cases act <;> first | exact took.2.1 | cases formsChild
+  obtain ⟨h, held⟩ := formed_content laws wS (forms_has one is formsChild).2.1 one taken output madeChild
+  refine (part_inherits laws wS formsChild parent one took output (g := g) ?_ inBase
+    (by rw [named]; exact madeThere) held).spared whole (spare child formsChild z last final h held)
+  rw [evalAll_supply u _ batch fresh, named]
+  exact content
+
+/-- What an act takes a part or a run of is live where it is taken, where the bindings
+moved before end nothing of what it takes. -/
 theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : ArrivalAt σ} {inputs : SValuation → Prop} :
     ∀ (n : Nat) {first rest : List (Act σ)} {act : Act σ} {b c : ArrivalAt σ} {there after : SValuation → Prop}
       {ref : String}, first.length < n → RangeParents st (first ++ act :: rest) →
       st.actsFormed (first ++ act :: rest) = true →
       ArgumentActs (first ++ act :: rest) →
       st.temporariesKept [] (first ++ act :: rest) = true →
-      (∀ root ver r p q, Act.write root [] .consumed ver ∈ first ++ act :: rest → referentBinding r = none →
-        root ≠ r → a0.place root = some p → a0.place r = some q → p.root ≠ q.root) →
+      (∀ root ver p, Act.write root [] .consumed ver ∈ first ++ act :: rest → a0.place root = some p → p.path = []) →
       ActsTaken σ st first a0 b inputs there →
       ActsTaken σ (st.applyAll first) [act] b c there after → ref ∈ act.divides →
+      PartSpared st a0 first act c after →
       ∀ u, there u → CoversUnder σ (st.applyAll first) b u → LiveReference st a0 inputs first b there u ref
-  | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
-  | n + 1, first, rest, act, b, c, there, after, ref, short, ranges, formed, evals, kept, apart, taken, step, parent => by
+  | 0, _, _, _, _, _, _, _, _, short, _, _, _, _, _, _, _, _, _ => absurd short (Nat.not_lt_zero _)
+  | n + 1, first, rest, act, b, c, there, after, ref, short, ranges, formed, evals, kept, whole, taken, step, parent,
+      spare => by
     intro u holds covers
     obtain ⟨formedFirst, tail⟩ := formed_append formed
     have wf := applyAll_wf laws w formedFirst
+    have evalsFirst : ArgumentActs first := fun x mem => evals x (List.mem_append_left _ mem)
     obtain ⟨batch, fresh, took⟩ : ∃ batch : List (String × Option Held),
         (∀ n ∈ (st.applyAll first).nodes, batch.lookup n.name = none) ∧
           ActTaken σ (st.applyAll first) (u.supply batch) b c act := FormsProof.prepare_one step u holds covers
@@ -432,77 +452,96 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       wf.canon (parent_known (formed_cons tail).1 parent)
     have byHolder : (st.applyAll first).holdersOf ref ≠ [] → LiveReference st a0 inputs first b there u ref :=
       fun holders => .held _ _ _ _ _ (holder_valid_of valid idem holders) holders
+    -- one an act of the statement formed
+    have byForm : ∀ before act' since name, first = before ++ act' :: since → act'.forms? = some name →
+        ((st.applyAll before).perform act').canon name = (st.applyAll first).canon ref →
+          LiveReference st a0 inputs first b there u ref := by
+      intro before act' since name eq forms is
+      subst eq
+      obtain ⟨b', mid, taken1, taken2⟩ := FormsProof.taken_split before taken
+      obtain ⟨c', mid', step', taken3⟩ := FormsProof.taken_split [act'] (ys := since) taken2
+      obtain ⟨formed1, tail1⟩ := formed_append formedFirst
+      obtain ⟨one, formed3⟩ := formed_cons tail1
+      have w2 := RootTypes.perform_wf laws (applyAll_wf laws w formed1) one
+      have evalsSince : ArgumentActs since := fun x mem => evalsFirst x (by simp [mem])
+      have later : st.applyAll (before ++ act' :: since) = ((st.applyAll before).perform act').applyAll since :=
+        RootTypes.applyAll_append st before (act' :: since)
+      obtain ⟨gives, new, has⟩ := forms_has one (evalsFirst act' (by simp)) forms
+      have named : (st.applyAll (before ++ act' :: since)).canon ref = name := by
+        rw [← is]
+        exact w2.canon has
+      have spareAt : ∀ u, there u → CoversUnder σ (st.applyAll (before ++ act' :: since)) b u → ∀ g,
+          contentIn (evalAll σ u (st.applyAll (before ++ act' :: since))) name = some g →
+            Spared g a0 (before ++ act' :: since) := fun _ holds covers _ content =>
+        formed_spared laws w formedFirst (formed_cons tail).1 evalsFirst (evals act (by simp))
+          (fun root ver p mem => whole root ver p (List.mem_append_left _ mem)) step' taken3 step forms named parent
+          spare holds covers content
+      obtain ⟨h, content⟩ := valid.content idem
+      have placesThere : c'.place = a0.place :=
+        (operands_place evalsSince formed3 taken3 ⟨u, holds⟩).symm.trans
+          (operands_place evalsFirst formedFirst taken ⟨u, holds⟩)
+      have spareSince : Spared h c' since := fun root ver p mem at_ =>
+        spareAt u holds covers h (by rw [← named]; exact content) root ver p (by simp [mem])
+          (by rw [← placesThere]; exact at_)
+      have spareBefore : PartSpared st a0 before act' c' mid' := by
+        intro other forms' z from_ coverZ g held
+        obtain rfl : name = other := Option.some.inj (forms.symm.trans forms')
+        obtain ⟨v, last, final, same⟩ := acts_forward laws w2 formed3 taken3 from_ coverZ
+        exact (spareAt v last (by rw [later]; exact final) g (by rw [later, same name has]; exact held)).within
+          fun _ mem => List.mem_append_left _ mem
+      refine .made before since act' b' c' b mid mid' there u ref h taken1 step' gives (by rw [named]; exact new)
+        (by rw [named]; exact has) (fun ref' isParent u' holds' covers' => ?_) content
+        (taken_sparing evalsSince formed3 (fun _ _ _ => spareSince) taken3)
+      have shape : (before ++ act' :: since) ++ act :: rest = before ++ act' :: (since ++ act :: rest) := by simp
+      rw [shape] at formed evals kept ranges whole
+      refine parent_live laws w n ?_ ranges formed evals kept whole taken1 step' isParent spareBefore u' holds' covers'
+      simp only [List.length_append, List.length_cons] at short
+      omega
     obtain ⟨now, keptThere, each⟩ := kept_split first kept
     by_cases empty : (st.applyAll first).holdersOf ref = []
     case neg => exact byHolder empty
     have typed := parent_type laws ranges (formed_cons tail).1 took parent empty
     have asked : (st.applyAll first).holdersOf ref ≠ [] ∨ (st.applyAll first).canon ref ∈ now ∨
-        ∃ x ∈ runsAfter st [] first, x.1 = (st.applyAll first).canon ref := by
+        (st.applyAll first).canon ref ∈ formedAfter st [] first := by
       simp only [State.temporariesKept, Bool.and_eq_true] at keptThere
       have divided := List.all_eq_true.1 keptThere.1.1.2 ref parent
       simp only [Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at divided
       unfold valueTy at typed
       rw [typed] at divided
       simp only [Bool.true_eq_false, false_or] at divided
-      rcases divided with (some_ | made) | run
+      rcases divided with (some_ | made) | formed
       · refine .inl fun none_ => ?_
         rw [none_] at some_
         cases some_
       · exact .inr (.inl made)
-      · obtain ⟨x, mem, same⟩ := List.any_eq_true.1 run
-        exact .inr (.inr ⟨x, mem, beq_iff_eq.1 same⟩)
-    rcases asked with holders | made | ⟨x, listed, same⟩
+      · exact .inr (.inr formed)
+    rcases asked with holders | made | listed
     · exact byHolder holders
     rotate_left
-    · -- a run of an own binding, with only other bindings moved since
-      have evalsFirst : ArgumentActs first := fun x mem => evals x (List.mem_append_left _ mem)
-      obtain ⟨_, own, q, at_, within⟩ :=
-        runs_within (runs := []) laws w formedFirst evalsFirst taken (fun _ _ _ _ h => nomatch h) u holds covers x listed
-      rcases runs_split listed with ⟨none_, _⟩ | ⟨before, name, len, root, path, ty, sel, e, since, rfl, moves, is⟩
+    · rcases formed_split listed with none_ | ⟨before, act', since, name, eq, forms, is⟩
       · cases none_
-      obtain ⟨b', mid, taken1, taken2⟩ := FormsProof.taken_split before taken
-      obtain ⟨c', mid', step', taken3⟩ := FormsProof.taken_split [.formRange name len root path ty sel e] (ys := since) taken2
-      obtain ⟨formed1, tail1⟩ := formed_append formedFirst
-      obtain ⟨one, formed3⟩ := formed_cons tail1
-      have w2 := RootTypes.perform_wf laws (applyAll_wf laws w formed1) one
-      have evalsSince : ArgumentActs since := fun x mem => evalsFirst x (by simp [mem])
-      obtain ⟨gives, new, has⟩ := form_names one (.inr (.inl ⟨len, root, path, ty, sel, e, rfl⟩))
-      have named : (st.applyAll (before ++ .formRange name len root path ty sel e :: since)).canon ref = name := by
-        rw [← same, ← is]
-        exact w2.canon has
-      obtain ⟨h, content⟩ := valid.content idem
-      have places := operands_place evalsFirst formedFirst taken ⟨u, holds⟩
-      have placesThere := (operands_place evalsSince formed3 taken3 ⟨u, holds⟩).symm.trans places
-      have spare : Spared h c' since := by
-        intro moved ver p mem there_
-        obtain ⟨_, _, eq, ne⟩ := moves _ mem rfl
-        cases eq
-        exact (within h (by rw [same]; exact content)).spared (apart moved ver x.2 p q (by simp [mem]) own ne
-          (by rw [← placesThere]; exact there_) (by rw [← places]; exact at_))
-      refine .made before since (.formRange name len root path ty sel e) b' c' b mid mid' there u ref h taken1 step' gives
-        (by rw [named]; exact new) (by rw [named]; exact has) (fun ref' isParent u' holds' covers' => ?_) content
-        (taken_sparing evalsSince formed3 (fun _ _ _ => spare) taken3)
-      have shape : (before ++ .formRange name len root path ty sel e :: since) ++ act :: rest =
-          before ++ .formRange name len root path ty sel e :: (since ++ act :: rest) := by simp
-      rw [shape] at formed evals kept ranges apart
-      refine parent_live laws w n ?_ ranges formed evals kept apart taken1 step' isParent u' holds' covers'
-      simp only [List.length_append, List.length_cons] at short
-      omega
-    rcases each _ made with ⟨none_, _⟩ | ⟨before, act', since, name, rfl, makes, still, is⟩
+      · exact byForm before act' since name eq forms is
+    rcases each _ made with ⟨none_, _⟩ | ⟨before, act', since, name, eq, makes, still, is⟩
     · cases none_
+    cases forms : act'.forms? with
+    | some other =>
+      obtain rfl : name = other := Option.some.inj (makes.symm.trans (Act.forms_makes forms))
+      exact byForm before act' since name eq forms is
+    | none => ?_
+    -- the statement read it of a variable
+    subst eq
     obtain ⟨b', mid, taken1, taken2⟩ := FormsProof.taken_split before taken
     obtain ⟨c', mid', step', taken3⟩ := FormsProof.taken_split [act'] (ys := since) taken2
     obtain ⟨formed1, tail1⟩ := formed_append formedFirst
     obtain ⟨one, formed3⟩ := formed_cons tail1
     have w1 := applyAll_wf laws w formed1
     have w2 := RootTypes.perform_wf laws w1 one
-    have evalsAct : argumentAct act' = true := evals act' (by simp)
     have evalsSince : ArgumentActs since := fun x mem => evals x (by simp [mem])
     have later : st.applyAll (before ++ act' :: since) = ((st.applyAll before).perform act').applyAll since :=
       RootTypes.applyAll_append st before (act' :: since)
-    have whole : ∀ root path, act' = .read name root path → path = [] := by
-      intro root path eq
-      subst act'
+    obtain ⟨root, path, rfl⟩ : ∃ root path, act' = .read name root path := by
+      cases act' <;> first | (cases makes; exact ⟨_, _, rfl⟩) | (cases makes; done) | (cases forms; done)
+    obtain rfl : path = [] := by
       apply Classical.byContradiction
       intro nonempty
       obtain ⟨t, u, _, reached, value⟩ := value_read laws w1 one
@@ -512,30 +551,27 @@ theorem parent_live (laws : StateLaws σ) {st : State σ} (w : WF st) {a0 : Arri
       rw [← later, is] at ty
       rw [ty, Option.bind_some, plain] at typed
       cases typed
-    obtain ⟨gives, new, how⟩ := makes_new one evalsAct makes whole
-    by_cases has : ((st.applyAll before).perform act').has name = true
-    · have named : (st.applyAll (before ++ act' :: since)).canon ref = name := by
+    simp only [Act.formedIn, Bool.and_eq_true] at one
+    have new := (fresh_parts one.1.1).1
+    by_cases has : ((st.applyAll before).perform (.read name root [])).has name = true
+    · have named : (st.applyAll (before ++ .read name root [] :: since)).canon ref = name := by
         rw [← is]
         exact w2.canon has
       obtain ⟨h, content⟩ := valid.content idem
-      refine .made before since act' b' c' b mid mid' there u ref h taken1 step' gives (by rw [named]; exact new)
-        (by rw [named]; exact has) (fun ref' isParent u' holds' covers' => ?_) content (taken_unended still taken3)
-      have shape : (before ++ act' :: since) ++ act :: rest = before ++ act' :: (since ++ act :: rest) := by simp
-      rw [shape] at formed evals kept ranges apart
-      refine parent_live laws w n ?_ ranges formed evals kept apart taken1 step' isParent u' holds' covers'
-      simp only [List.length_append, List.length_cons] at short
-      omega
+      exact .made before since (.read name root []) b' c' b mid mid' there u ref h taken1 step' rfl
+        (by rw [named]; exact new) (by rw [named]; exact has) (fun _ isParent => absurd isParent List.not_mem_nil) content
+        (taken_unended still taken3)
     · -- an older value a read names
-      obtain ⟨root, rfl⟩ := how.resolve_right has
       apply byHolder
       obtain ⟨_, _, nodes, _⟩ := operands_keep laws w2 formed3 evalsSince
-      obtain ⟨ver, isVer, held⟩ := (read_names laws w1 one).resolve_left has
+      have one' : (Act.read name root [] : Act σ).formedIn (st.applyAll before) = true := (formed_cons tail1).1
+      obtain ⟨ver, isVer, held⟩ := (read_names laws w1 one').resolve_left has
       rw [is] at held
       have held' := held.later nodes
       rw [← later] at held'
       have rootVer : (st.applyAll (before ++ .read name root [] :: since)).rootVer root = some ver := by
         rw [later, unended_rootVer laws root w2 formed3 evalsSince still,
-          (perform_quiet laws w1 _ one rfl).1.rootVer root]
+          (perform_quiet laws w1 _ one' rfl).1.rootVer root]
         exact isVer
       have holder := heldBy_holder wf.wellFormed held' (StateProof.mem_of_lookup _ rootVer)
       intro none_
