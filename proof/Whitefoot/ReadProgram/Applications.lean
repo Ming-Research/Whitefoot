@@ -1,8 +1,12 @@
 module
 
+public import Whitefoot.Arrivals
 public import Whitefoot.Delivery
+public import Whitefoot.OwnStatements
 public import Whitefoot.Prelude.LinkedSource
 public import Whitefoot.ReadProgram.Bound
+public import Whitefoot.Realizes
+public import Whitefoot.StateSources
 
 /-!
 # The functions with no source body that a program calls (FN-2, FN-6, PRE-1)
@@ -188,10 +192,19 @@ def unitFormals (b : Built) (u : Piece) (tree : Option Tree) : List FormalCall :
         return { site := c.site, caller := u.name, offset := ← places.offset? c, formal := x.name
                  target := ← boundName b.parts a }
 
+/-- Whether a name is none that the readers make themselves. -/
+def plainParam (x : String) : Bool :=
+  (referentBinding x).isNone && !declaredInBody x && !isEntryName x && !machineName x
+
+/-- Whether a signature's parameters have distinct plain names [TYPE-6]. The
+inventory of a declaration's names holds none of an interface member's. -/
+def Callable.namesFormed (c : Callable) : Bool :=
+  decide (c.params.map Prod.fst).Nodup && (c.params.map Prod.fst).all plainParam
+
 /-- Whether the listed bindings lead from the formal of a call to the function
-it runs, and the formal has a declaration of its own. -/
+it runs, and the formal has a declaration of its own with distinct names. -/
 def FormalCall.linked (b : Built) (links : List (String × String)) (c : FormalCall) : Bool :=
-  (b.callable? c.formal).isSome && c.formal != c.target && leadsTo links c.formal c.target
+  (b.callable? c.formal).any Callable.namesFormed && c.formal != c.target && leadsTo links c.formal c.target
 
 /-- The calls through a formal of the program. -/
 def formalCalls (b : Built) : List FormalCall := b.units.flatMap fun (u, tree) => unitFormals b u tree
@@ -232,6 +245,25 @@ def outerOf (b : Built) : Outer :=
 
 theorem outerOf_bound (b : Built) : (outerOf b).bound = b.supplied := rfl
 
+private theorem formal_linked {b : Built} (read : (outerOf b).unread = []) {c : FormalCall}
+    (mem : c ∈ (outerOf b).formals) : c.linked b (callLinks b (formalCalls b)) = true := by
+  have here : c ∈ formalCalls b := mem
+  have none_ := List.filter_eq_nil_iff.1
+    (List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 read).2) c here
+  simpa using none_
+
+/-- In a program with nothing unread, the formal of each call through one has a
+declaration whose parameters have distinct plain names. -/
+theorem formals_named {b : Built} (read : (outerOf b).unread = []) {c : FormalCall}
+    (mem : c ∈ (outerOf b).formals) :
+    ∃ d, b.callable? c.formal = some d ∧ d.namesFormed = true := by
+  have linked := formal_linked read mem
+  unfold FormalCall.linked at linked
+  have named := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp linked).1).1
+  cases found : b.callable? c.formal with
+  | none => rw [found] at named; simp at named
+  | some d => rw [found] at named; exact ⟨d, rfl, named⟩
+
 /-- In a program with nothing unread, a chain of listed bindings leads from the
 formal a call is judged by to the function the call runs [FN-5, REL-6]. -/
 theorem formals_chained {b : Built} (read : (outerOf b).unread = []) {c : FormalCall}
@@ -239,13 +271,12 @@ theorem formals_chained {b : Built} (read : (outerOf b).unread = []) {c : Formal
     (b.callable? c.formal).isSome = true ∧ c.formal ≠ c.target ∧
       Chain (bindingLinks b.parts (bindingsWritten b)) c.formal c.target := by
   have here : c ∈ formalCalls b := mem
-  have none_ := List.filter_eq_nil_iff.1
-    (List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 read).2) c here
-  have linked : c.linked b (callLinks b (formalCalls b)) = true := by simpa using none_
+  have linked := formal_linked read mem
   rw [callLinks_of here] at linked
   unfold FormalCall.linked at linked
   simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at linked
-  exact ⟨linked.1.1, linked.1.2, leadsTo_chain linked.2⟩
+  obtain ⟨d, found, _⟩ := formals_named read mem
+  exact ⟨by rw [found]; rfl, linked.1.2, leadsTo_chain linked.2⟩
 
 /-- A host function as chapter 9 and the rows hold one [HOST-3]. -/
 def Built.hostFn (b : Built) (c : Callable) : Option (Fn Ty RelClause) :=

@@ -9,6 +9,15 @@ public import Whitefoot.ReadProgram.Table
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
 
+private theorem callable_formal {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {f : Modules.FileId}
+    {d : Modules.DeclView} {bodied : Bool} {tree : Option Tree} {c : Callable}
+    (made : callableAt b i m f d bodied tree = some c) : c.formal = false := by
+  unfold callableAt at made
+  split at made
+  · cases made
+    rfl
+  · contradiction
+
 private theorem bound_host {b : Built} {t : FnTy} {h : Callable}
     (got : boundCallee b t = some (some (.inr h))) :
     h ∈ b.callables ∧ Modules.definitionOf b.parts.raw h.inst.fn = none := by
@@ -108,15 +117,12 @@ theorem host_lookup (ok : (reader g std).Accepts p) {caller : String} {off : Nat
       have hit := builtOf_own (listed_find (callable_unique g p) listed)
       rw [(applicationOrigin app).2] at hit
       contradiction
-
   · have plain : h.formal = false := by
       rw [src.1] at listed
       unfold builtOf assembledOf Built.binding calledOf at listed
       obtain ⟨i,_,read⟩ := List.mem_filterMap.mp listed
       obtain ⟨⟨_,_,_⟩,_,made⟩ := Option.bind_eq_some_iff.mp read
-      unfold callableAt at made
-      split at made <;> cases made
-      rfl
+      exact callable_formal made
     unfold Callable.supplied
     rw [body,plain]
     rfl

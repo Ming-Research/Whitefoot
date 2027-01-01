@@ -56,7 +56,8 @@ inductive Form where
   | unreadClause
   /-- A call through a function parameter or a bound member where no chain of
   the listed bindings leads from the formal to the function the call runs, or
-  either does not read [FN-5, REL-6]. -/
+  either does not read, or where two parameters of the formal have one name
+  [FN-5, REL-6, TYPE-6]. -/
   | unlistedBinding
   /-- A field that a clause or an effect row selects from a place with no type
   here, or a construction in a clause that names a field the writing module or

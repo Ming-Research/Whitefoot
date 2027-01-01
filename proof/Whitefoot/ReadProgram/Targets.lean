@@ -291,6 +291,77 @@ theorem applied_names {b : Built} {a : Prelude.Application} {s : Prelude.Special
   obtain ⟨raw, found, rfl⟩ := applied.2
   exact (instantiated (a := a) (s := raw) found).2.1
 
+private theorem own_supplied {b : Built} {o : Outer} {I : ChapterInput} {name : String} {c : Callable}
+    {sig : EntrySig I.chapterSetting} {ty : MT} {written : List MT} (found : b.callable? name = some c)
+    (read : declarationOf? b o I.chapterSetting some name = some (sig,ty,written)) :
+    sig.fn = name ∧ sig.ctx.supplied = true ∧ sig.ctx.results.map Prod.snd = [ty] ∧
+      sig.ctx.params = sig.params.map (fun p => (p.1,p.2.1)) := by
+  unfold declarationOf? at read
+  rw [found] at read
+  dsimp only at read
+  split at read
+  · contradiction
+  · rename_i host
+    obtain ⟨sig, hs, tail⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨_, eq, tail⟩ := Option.bind_eq_some_iff.mp tail
+    cases eq
+    obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
+    obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
+    cases tail
+    have n : c.name = name := by simpa using List.find?_some found
+    obtain ⟨d, hd, ctx, _⟩ := signature_context hs
+    obtain ⟨params, supplied, _, result, results⟩ := declared_params (I := I) hd
+    have sigparams := (signature_params (I := I) hs).1
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · unfold signatureOf at hs
+      rw [hd] at hs
+      cases hs
+      exact n
+    · rw [ctx, supplied]; simpa using host
+    · rw [ctx, results, result]; rfl
+    · rw [ctx, params, sigparams]
+      change c.params = (c.params.map marked).map (fun p => (p.1,p.2.1))
+      rw [List.map_map]
+      exact (List.map_id _).symm
+
+private theorem applied_supplied {b : Built} {o : Outer} {I : ChapterInput} {name : String}
+    {sig : EntrySig I.chapterSetting} {ty : MT} {written : List MT} (missing : b.callable? name = none)
+    (used : ∀ a s, o.app? name = some (a,s) → Applied b a s)
+    (read : declarationOf? b o I.chapterSetting some name = some (sig,ty,written)) :
+    sig.fn = name ∧ sig.ctx.supplied = true ∧ sig.ctx.results.map Prod.snd = [ty] ∧
+      sig.ctx.params = sig.params.map (fun p => (p.1,p.2.1)) := by
+  unfold declarationOf? at read
+  rw [missing] at read
+  obtain ⟨⟨a,s⟩, app, tail⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨d, hd, tail⟩ := Option.bind_eq_some_iff.mp tail
+  obtain ⟨_, hs, tail⟩ := Option.bind_eq_some_iff.mp tail
+  obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp tail
+  cases eq
+  have n : a.id = name := by simpa using List.find?_some app
+  have applied := used a s app
+  obtain ⟨_, supplied, results, _⟩ := supplied_params (I := I) hd
+  obtain ⟨fn, _, types, _⟩ := supplied_signature (I := I) hs
+  refine ⟨fn.trans n, ?_, ?_, types⟩ <;> unfold suppliedSignature at hs <;>
+    rw [hd] at hs <;> cases hs
+  · exact supplied.trans (applied_boundary applied).1
+  · exact congrArg (List.map Prod.snd) results
+
+/-- An application that a call or a binding names is one of its function. -/
+theorem accepted_application {g : Given} {std : Modules.DirId} {p : SourceProgram}
+    (ok : (reader g std).Accepts p) {name : String} {a : Prelude.Application} {s : Prelude.Specialization}
+    (app : (project g p).outer.app? name = some (a,s)) : Applied (project g p).built a s := by
+  have src := parallelSource (projected ok).1
+  have listed : (a,s) ∈ (project g p).outer.apps ++ (project g p).outer.bound := List.mem_of_find?_eq_some app
+  rw [src.2.1] at listed
+  rcases List.mem_append.mp listed with called | bound
+  · exact outer_application called
+  · rw [outerOf_bound, src.1, builtOf_supplied] at bound
+    unfold suppliedBy at bound
+    obtain ⟨⟨_,_⟩, _, got⟩ := List.mem_filterMap.mp (oneOfEach_mem bound)
+    rw [src.1]
+    exact supplied_applied got
+
 theorem declaration_supplied {g : Given} {std : Modules.DirId} {p : SourceProgram}
     (ok : (reader g std).Accepts p) {name : String} {sig : EntrySig ((reader g std).setting p)}
     {ty : ((reader g std).setting p).Ty} {written : List ((reader g std).setting p).Ty}
@@ -299,60 +370,8 @@ theorem declaration_supplied {g : Given} {std : Modules.DirId} {p : SourceProgra
       sig.ctx.params = sig.params.map (fun p => (p.1,p.2.1)) := by
   let r := project g p
   change declarationOf? r.built r.outer r.input.chapterSetting some name = _ at read
-  unfold declarationOf? at read
   cases found : r.built.callable? name with
-  | some c =>
-    rw [found] at read
-    dsimp only at read
-    split at read
-    · contradiction
-    · rename_i host
-      obtain ⟨sig, hs, tail⟩ := Option.bind_eq_some_iff.mp read
-      obtain ⟨_, eq, tail⟩ := Option.bind_eq_some_iff.mp tail
-      cases eq
-      obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
-      obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
-      cases tail
-      have n : c.name = name := by simpa using List.find?_some found
-      obtain ⟨d, hd, ctx, _⟩ := signature_context hs
-      obtain ⟨params, supplied, _, result, results⟩ := declared_params (I := r.input) hd
-      have sigparams := (signature_params (I := r.input) hs).1
-      refine ⟨?_, ?_, ?_, ?_⟩
-      · unfold signatureOf at hs
-        rw [hd] at hs
-        cases hs
-        exact n
-      · rw [ctx, supplied]; simpa using host
-      · rw [ctx, results, result]; rfl
-      · rw [ctx, params, sigparams]
-        change c.params = (c.params.map marked).map (fun p => (p.1,p.2.1))
-        rw [List.map_map]
-        exact (List.map_id _).symm
-  | none =>
-    rw [found] at read
-    obtain ⟨⟨a,s⟩, app, tail⟩ := Option.bind_eq_some_iff.mp read
-    obtain ⟨d, hd, tail⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨_, hs, tail⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨_, _, tail⟩ := Option.bind_eq_some_iff.mp tail
-    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp tail
-    cases eq
-    have n : a.id = name := by simpa using List.find?_some app
-    have used : Applied r.built a s := by
-      have listed := List.mem_of_find?_eq_some app
-      unfold r at listed ⊢
-      rw [(parallelSource (projected ok).1).2.1] at listed
-      rcases List.mem_append.mp listed with called | bound
-      · exact outer_application called
-      · rw [outerOf_bound, (parallelSource (projected ok).1).1, builtOf_supplied] at bound
-        unfold suppliedBy at bound
-        obtain ⟨⟨_,_⟩, _, got⟩ := List.mem_filterMap.mp (oneOfEach_mem bound)
-        rw [(parallelSource (projected ok).1).1]
-        exact supplied_applied got
-    obtain ⟨_, supplied, results, _⟩ := supplied_params (I := r.input) hd
-    obtain ⟨fn, _, types, _⟩ := supplied_signature (I := r.input) hs
-    refine ⟨fn.trans n, ?_, ?_, types⟩ <;> unfold suppliedSignature at hs <;>
-      rw [hd] at hs <;> cases hs
-    · exact supplied.trans (applied_boundary used).1
-    · exact congrArg (List.map Prod.snd) results
+  | some c => exact own_supplied (I := r.input) found read
+  | none => exact applied_supplied (I := r.input) found (fun _ _ app => accepted_application ok app) read
 
 end Kernel.ReadProgram

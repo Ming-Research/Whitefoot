@@ -88,6 +88,25 @@ theorem selected_modes (ok : (reader g std).Accepts p) {fn : String} {off : Nat}
     rw [(signature_params (I := r.input) hs).1, (boundary_parameters bd).1, params]
     exact host_modes d.params
 
+private theorem declared_lookup (name : String) :
+    ((reader g std).stateParams p).declared name =
+      match (project g p).built.callable? name with
+      | some c => declaredOf (project g p).built (project g p).outer (project g p).input.chapterSetting some c
+      | none => ((project g p).outer.app? name).bind fun (a,s) =>
+          suppliedOf (project g p).input.chapterSetting some a s := rfl
+
+private theorem own_contract {b : Built} {o : Outer} {I : ChapterInput} {name : String} {c : Callable}
+    {sig : EntrySig I.chapterSetting} {ty : MT} {written : List MT} (atName : b.callable? name = some c)
+    (read : declarationOf? b o I.chapterSetting some name = some (sig,ty,written))
+    {closes : Bool} (no : closes = false) (more : List Ensures) :
+    ∃ d, declaredOf b o I.chapterSetting some c = some d ∧ d.resultTy = ty ∧
+      d.contract = sig.contract.promising (if closes then more else []) := by
+  subst no
+  obtain ⟨hs,result⟩ := host_signature atName read
+  obtain ⟨d,hd,_,contract,_⟩ := signature_context hs
+  refine ⟨d,hd,(declared_params (I := I) hd).2.2.2.1.trans result.symm,?_⟩
+  simp [Contract.promising,contract]
+
 theorem selected_contract (ok : (reader g std).Accepts p) {fn : String} {off : Nat} {t : CallTarget}
     {sig : EntrySig ((reader g std).setting p)} {ty : ((reader g std).setting p).Ty}
     {written : List ((reader g std).setting p).Ty}
@@ -97,11 +116,7 @@ theorem selected_contract (ok : (reader g std).Accepts p) {fn : String} {off : N
       d.contract = sig.contract.promising
         (if t.closes then Prelude.closedInvariants ((reader g std).setting p) ty else []) := by
   let r := project g p
-  have eq : ((reader g std).stateParams p).declared t.name =
-      match r.built.callable? t.name with
-      | some c => declaredOf r.built r.outer r.input.chapterSetting some c
-      | none => (r.outer.app? t.name).bind fun (a,s) => suppliedOf r.input.chapterSetting some a s := rfl
-  rw [eq]
+  rw [declared_lookup]
   cases kind : t.kind with
   | supplied e =>
     obtain ⟨a,s,app,miss,closes,_⟩ := supplied_lookup ok found kind
@@ -109,11 +124,8 @@ theorem selected_contract (ok : (reader g std).Accepts p) {fn : String} {off : N
     rw [miss,app,closes]
     exact ⟨d,hd,result,contract⟩
   | host name writes ends =>
-    obtain ⟨c,atName,_,_,_,_,closes,_,_,_⟩ := host_lookup ok found kind
-    obtain ⟨hs,result⟩ := host_signature (o := r.outer) (I := r.input) atName read
-    obtain ⟨d,hd,_,contract,_⟩ := signature_context hs
-    rw [atName,closes]
-    refine ⟨d,hd,(declared_params (I := r.input) hd).2.2.2.1.trans result.symm,?_⟩
-    simp [Contract.promising,contract]
+    obtain ⟨c,atName,rest⟩ := host_lookup ok found kind
+    rw [atName]
+    exact own_contract (I := r.input) atName read rest.2.2.2.2.1 _
 
 end Kernel.ReadProgram

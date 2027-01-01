@@ -38,6 +38,21 @@ def caller (formal actual : List String) (body : String) : SourceProgram :=
 
 def relies : String := "  let x = op(n: n);\n  let y = need(n: x);\n"
 
+/-! ## The names of the parameters -/
+
+/-- A call of an interface member whose second parameter has the name `second`. -/
+private def memberNamed (second : String) : SourceProgram :=
+  beside ("interface Step {\n  fn move_by(at: u64, " ++ second ++ ": u64) -> r: u64 pure;\n}\n\n" ++
+      "fn first(a: u64, b: u64) -> r: u64 pure {\n  return a;\n}\n\n" ++
+      "binding Moving : Step {\n  move_by = first;\n}\n\n" ++
+      "fn apply<interface Step>(n: u64) -> r: u64 pure {\n  let x = Step::move_by(at: n, " ++ second ++ ": n);\n" ++
+      "  return x;\n}\n")
+    "  let x = apply::<Moving>(n: 9_u64);\n"
+
+-- Two parameters of one signature with one name are a redeclaration [TYPE-6].
+#guard (unreadData given (memberNamed "by")).isEmpty
+#guard ((unreadData given (memberNamed "at")).map (·.form)).contains .unlistedBinding
+
 /-! ## The contract -/
 
 #eval through "a postcondition of the formal" (caller ["ensures r < 5_u64"] ["ensures r < 3_u64"] relies) []

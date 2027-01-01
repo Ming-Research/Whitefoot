@@ -14,9 +14,6 @@ import all Init.Data.String.TakeDrop
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
 
-def plainParam (x : String) : Bool :=
-  (referentBinding x).isNone && !declaredInBody x && !isEntryName x && !machineName x
-
 /-- A finite check of the literal PRE-1 headers, independent of any
 program, specialization or inventory of types. -/
 private theorem literal_headers : (Prelude.functions.all fun f =>

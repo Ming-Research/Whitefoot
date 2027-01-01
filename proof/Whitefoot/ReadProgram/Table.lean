@@ -75,6 +75,7 @@ theorem applied_key {b : Built} {a : Prelude.Application} {s : Prelude.Specializ
 private theorem formal_origin {b : Built} {c : FormalCall} (mem : c ∈ (outerOf b).formals) :
     ∃ x : FormalAt, c.formal = x.name := by
   obtain ⟨⟨u,t⟩, _, got⟩ := List.mem_flatMap.mp (show c ∈ formalCalls b from mem)
+  change c ∈ unitFormals b u t at got
   unfold unitFormals at got
   split at got
   · contradiction
