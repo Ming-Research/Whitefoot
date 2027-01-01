@@ -657,6 +657,15 @@ def GuardAttempt.retire (a : GuardAttempt P) (m : Machine P) : Machine P :=
 def guardStates (m : Machine P) (objects : List ObjId) : List (Option Held) :=
   objects.map fun o => m.store.root? (.state o)
 
+/-- A retry cannot reuse a number while storage or a surviving
+strand still uses it. This also applies to arbitrary script rows. -/
+def GuardAttempt.usesPrivate (g : GuardAttempt P) (st : Strand P) : Bool :=
+  !g.child st.id && st.frames.any (fun f => g.child f.origin)
+
+def GuardAttempt.canRetire (g : GuardAttempt P) (m : Machine P) (s : StrandId) : Bool :=
+  decide (0 < g.base.acts) && !g.child s && !g.frames.any (fun f => g.child f.origin) &&
+    !m.store.acts.any g.localAct && !m.strands.any g.usesPrivate
+
 /-- Publish the reservation or restore the waiting caller after the
 result binding has been removed. -/
 def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
@@ -665,7 +674,7 @@ def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
   if answer && (order[m.shared + eff.count .shared]?).all (· == a.origin) then
     .next ((m.emit st.id (a.header.effects a.target)).setStrand
       { st with readOnly := a.header.readOnly }) (eff ++ [.shared])
-  else
+  else if a.canRetire m st.id then
     let retry := { st with
       frames := a.frames
       mode := .atomic a.target a.header [] a.entry
@@ -674,6 +683,7 @@ def settleGuard (order : List StrandId) (eff : List Effect) (m : Machine P)
       waitStates := if answer then none else some (guardStates m st.holding)
       waitTurn := if answer then some m.shared else none }
     .next ((a.retire m).setStrand retry) eff
+  else .stop (.stuck "a guard retry before private cleanup")
 
 /-- The result is a temporary in the surviving caller. Clearing it is
 a consumption of that binding, even when the guard fails. -/
@@ -696,7 +706,9 @@ def resumeCaller (order : List StrandId) (eff : List Effect) (m : Machine P)
     (st : Strand P) (dests : List Place) : StrandStep P :=
   match st.attempt with
   | some a =>
-    if !st.member && dests.any (fun d => d.root == a.result) then finishGuard order eff m st a
+    if !st.member && (st.frames.map Frame.act == a.frames.map Frame.act &&
+        st.frames.map Frame.origin == a.frames.map Frame.origin) &&
+        dests.any (fun d => d.root == a.result) then finishGuard order eff m st a
     else .next (m.setStrand st) eff
   | none => .next (m.setStrand st) eff
 

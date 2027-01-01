@@ -263,20 +263,38 @@ def FrameWrites : Prop :=
     Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
     m'.store.get? q ≠ m.store.get? q → InFootprint m m' q
 
-/-- What a step changes of the records it does not own: from a machine an
-execution reaches, a source's step changes no record of a strand other than
-the one it concerns (`StepSource.concerns`) but those it starts, which did
-not exist; no object's record but those its events name (`Event.objects`);
-no origin's counts but that strand's origin's; and it removes no member of an
-overlap site. -/
-def FrameRecords : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
-    Reaches c env (Machine.start c) m → stepAt c env m s = some m' →
-    (∀ t, t ≠ s.concerns → m'.strand? t ≠ m.strand? t →
+/-- The frame law on records in the history of a step, including all
+members of the current attempt through their last cleanup. -/
+def RecordChanges {P : Type} (m m' : Machine P) (s : StrandId) : Prop :=
+    (∀ t, t ≠ s → m'.strand? t ≠ m.strand? t →
       m.strand? t = none ∧ ∃ e ∈ stepEvents m m', e.kind = .start t) ∧
     (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
-    (∀ x, x ≠ m.originOf s.concerns → m'.counts x = m.counts x) ∧
+    (∀ x, x ≠ m.originOf s → m'.counts x = m.counts x) ∧
     ∀ y ∈ m.members, y ∈ m'.members
+
+/-- A step keeps the ordinary record law through its last event.
+The only further operation is removal of the exact private subtree of
+the stepping strand's reservation. Keep the machine before that removal
+so the entire historical record remains available. -/
+def StepRecords {P : Type} (m n : Machine P) (s : StrandId) : Prop :=
+  RecordChanges m n s ∨
+    ∃ (u : Machine P) (x st : Strand P) (g : GuardAttempt P),
+      RecordChanges m u s ∧ m.strand? s = some x ∧ x.attempt = some g ∧
+      g.canRetire u s = true ∧ st.id = s ∧ st.frames = g.frames ∧ st.attempt = none ∧
+      st.mode = .atomic g.target g.header [] g.entry ∧ st.holding = [] ∧
+      n = (g.retire u).setStrand st
+
+theorem StepRecords.noAttempt {P : Type} {m n : Machine P} {s : StrandId}
+    (h : StepRecords m n s) (absent : ∀ x, m.strand? s = some x → x.attempt = none) :
+    RecordChanges m n s := by
+  rcases h with ok | ⟨_, x, _, _, _, found, attempt, _⟩
+  · exact ok
+  · rw [absent x found] at attempt
+    contradiction
+
+def FrameRecords : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m s = some m' → StepRecords m m' s.concerns
 
 /-- At every machine an execution reaches, the activation of each frame of
 each strand exists. -/

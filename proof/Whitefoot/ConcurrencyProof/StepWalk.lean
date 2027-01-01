@@ -319,6 +319,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
     st.attempt = x.attempt → x.frames = f :: st.frames → st.pending = [] →
     st.steps = x.steps + 1 → st.mode = .run → st.resultRelease = x.resultRelease →
     st.holding = x.holding → st.member = false →
+    st.frames.map Frame.origin = g.frames.map Frame.origin →
     f.dests.any (fun d => d.root == g.result) = true →
     finishGuard env.inputs.sharedOrder eff m st g = .next n es → Q a n
   /-- The activation a call begins, its events and its counts. -/
@@ -630,7 +631,7 @@ theorem settle_counts {m n : Machine P} {order : List StrandId} {eff es : List E
     change (m.emit st.id (g.header.effects g.target)).hostDone = m.hostDone
     unfold Machine.emit
     split <;> rfl
-  · cases ok
+  · split at ok <;> cases ok
     refine ⟨rfl, rfl, .inr ⟨rfl, rfl, ?_, counts_retire g m⟩⟩
     intro x
     change x ∈ m.members.filter (fun y => !g.child y.1) ↔ _
@@ -855,9 +856,11 @@ theorem resume (w : ControlWalk c env s R Q) (h : R a m)
   · rename_i g current
     split at ok
     · rename_i deciding
-      obtain ⟨owner, dest⟩ := Bool.and_eq_true_iff.mp deciding
+      obtain ⟨both, dest⟩ := Bool.and_eq_true_iff.mp deciding
+      obtain ⟨owner, pair⟩ := Bool.and_eq_true_iff.mp both
+      have origins := beq_iff_eq.mp (Bool.and_eq_true_iff.mp pair).2
       exact w.guardReturn h hs hid current attempt e hp steps mode release held
-        (by simpa using owner) dest ok
+        (by simpa using owner) origins dest ok
     · cases ok; exact ordinary
   · cases ok; exact ordinary
 

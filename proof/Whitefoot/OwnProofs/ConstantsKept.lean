@@ -653,14 +653,14 @@ theorem Kept.guardReturn {a m n : Machine P} {g : GuardAttempt P} {st : Strand P
         obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
         trivial
       · simp [hp]
-    · cases ok
+    · split at ok <;> cases ok
       exact (cleared.retire g).install (by simp [hp])
 
 /-- Every kind of step keeps every constant and records no write of one, and
 the steps owed touch no constant. -/
 theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P)) where
-  guardReturn := fun h _ _ _ _ _ hp _ _ _ _ _ _ ok => h.guardReturn hp ok
+  guardReturn := fun h _ _ _ _ _ hp _ _ _ _ _ _ _ ok => h.guardReturn hp ok
   pending := by
     intro a n x st p es h hs ok _ hp _ _ _ _
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs

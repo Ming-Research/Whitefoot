@@ -332,6 +332,10 @@ theorem likeCongr (w : Counting ok) (s : StrandId) :
   walk h := h.walks
   counts h := h.counts
   lookup h := h.strands
+  privateUses h g := by
+    have all := any_of_perm h.order g.usesPrivate
+    rw [List.any_map, List.any_map] at all
+    exact all
   busy h x o := by
     have all := any_of_perm h.order fun y => y.id != x && y.holding.contains o
     rw [List.any_map, List.any_map] at all

@@ -131,6 +131,10 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   walk h o := h.view (fun m : Machine P => m.walk? o)
   counts h x := h.view (fun m : Machine P => m.counts x)
   lookup h := h.lookup
+  privateUses h g := by
+    have he := h.view (fun m : Machine P => m.strands.any g.usesPrivate)
+    simp only [Machine.forget, List.any_map] at he
+    exact he
   busy h := h.busy
   ended h := h.view Machine.ended
   shared h := h.view Machine.shared

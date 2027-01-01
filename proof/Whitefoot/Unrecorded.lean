@@ -386,6 +386,10 @@ theorem leftCongr (t : List Event) (s : StrandId) :
     cases b.strand? x with
     | none => exact .absent
     | some st => exact .found st st.steps [] rfl rfl
+  privateUses h g := by
+    have he := h.view (fun m : Machine P => m.strands.any g.usesPrivate)
+    simp only [Machine.unrecorded, List.any_map] at he
+    exact he
   busy h x o := by
     have he := h.view fun m : Machine P => m.strands.any fun y => y.id != x && y.holding.contains o
     simp only [Machine.unrecorded, List.any_map] at he

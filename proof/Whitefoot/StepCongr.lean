@@ -401,6 +401,8 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   walk : ∀ {a b : Machine P}, R a b → ∀ o, a.walk? o = b.walk? o
   counts : ∀ {a b : Machine P}, R a b → ∀ x, a.counts x = b.counts x
   lookup : ∀ {a b : Machine P}, R a b → ∀ x, Lookup ok wk (a.strand? x) (b.strand? x)
+  privateUses : ∀ {a b : Machine P}, R a b → ∀ g : GuardAttempt P,
+    a.strands.any g.usesPrivate = b.strands.any g.usesPrivate
   busy : ∀ {a b : Machine P}, R a b → ∀ (x : StrandId) (o : ObjId),
     (a.strands.any fun y => y.id != x && y.holding.contains o) =
       (b.strands.any fun y => y.id != x && y.holding.contains o)
@@ -848,7 +850,10 @@ theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
     StepLike R (settleGuard order es a { st with steps := k, windows := ws } g answer)
       (settleGuard order es b st g answer) := by
   subst hid
-  simp only [settleGuard, c.states h, c.shared h]
+  have acts : a.store.acts.any g.localAct = b.store.acts.any g.localAct := by
+    rw [Bool.eq_iff_iff]
+    simp only [List.any_eq_true, (c.like h).acts]
+  simp only [settleGuard, GuardAttempt.canRetire, c.states h, c.shared h, acts, c.privateUses h]
   split
   · have point : Plain (g.header.effects g.target) := by
       intro e mem
@@ -857,9 +862,11 @@ theorem Congr.settle (h : R a b) (order : List StrandId) (es : List Effect)
     refine c.install (c.emit h _ point) ?_ ?_
     · exact ⟨k, ws, rfl, hk, hw⟩
     · rfl
-  · refine c.install (c.retire h g) ?_ ?_
-    · exact ⟨k, ws, rfl, hk, hw⟩
-    · rfl
+  · split
+    · refine c.install (c.retire h g) ?_ ?_
+      · exact ⟨k, ws, rfl, hk, hw⟩
+      · rfl
+    · exact .stop _
 
 theorem Congr.finishTest (h : R a b) (order : List StrandId) (es : List Effect)
     (st : Strand P) (hid : st.id = s) (k : Nat) (ws : Carried)
