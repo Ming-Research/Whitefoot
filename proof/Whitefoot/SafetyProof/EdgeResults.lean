@@ -21,8 +21,7 @@ namespace Kernel.SiteEdges
 
 open StateProof StateProof.SourceEdges StateProof.Extend DescribeProof.Formed SiteSteps
 open DescribeProof (RowFree)
-open DescribeProof.RootTypes (Want Typed MovesParts heldMoves leavingSlots settledFn_counts solo_entered map_read
-  formed_append)
+open DescribeProof.RootTypes (Want Typed MovesParts leavingSlots settledFn_counts solo_entered)
 open DescribeProof.RowBlocks (Whole part_lists point_typed)
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {ms : List SoloMember} {D : SPt → Prop} {p : SPt}
@@ -40,12 +39,12 @@ theorem whole_results
       Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre)) : ResultsTyped st acts := by
   rcases whole.plain with free | plain
   · exact .ofRowFree free
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
+  obtain ⟨rootTy, pageTy, map⟩ := DescribeProof.RootTypes.map_read reads hf
   refine .laid whole.laid fun pre xs post eq block => ?_
   have eq : acts = pre ++ xs ++ post := eq
   obtain ⟨wf, types⟩ := typed pre (xs ++ post) (by rw [eq, List.append_assoc])
   rw [eq] at formed
-  have formed := (formed_append (formed_append formed).1).2
+  have formed := (DescribeProof.RootTypes.formed_append (DescribeProof.RootTypes.formed_append formed).1).2
   rcases block with ⟨rd, e, fuel, name, x, read, made⟩ | counted
   · obtain ⟨q, m, B, mem, walk, rooted⟩ := point_typed reads hf map (parts plain) read
     exact SiteResults.expr_results undeclared reads laws hf map walk mem made wf.wellFormed formed
