@@ -178,17 +178,18 @@ inductive OwnReading (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g :
 member, whose context is `ctx`.
 
 * `own`: the syntax of a statement whose own row, control or return writes
-  outside the member (#2173, and #2448 for the turn that ends the member).
+  outside the member (#2477).
 * `calls`: the write of a callee passes a parameter the call's row names,
   through the reference the call passed, or an effect the row leaves
-  unresolved (#2173 for the syntax, #2448 for the execution).
+  unresolved (#2477).
 * `hosts`: the declared writing part of a library operation (#2379).
 * `accumulations`: each cell of a nested site has an accumulating statement
-  in a member of that site (#2173).
+  in a member of that site (#2477).
 * `definitions`: a binding a member declares outside itself is empty at the
-  launch and named there with its declared type (#2173, #2118).
+  launch and named there with its declared type (#2477, and #2118 after a
+  taken launch).
 * `selects`: the place the operand selects at the launch, for a write that
-  the walk of a type can start from (#2173, and #2410 for the offsets of a
+  the walk of a type can start from (#2477, and #2410 for the offsets of a
   visit that arrives at the statement). -/
 structure StatementReadings (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt SitePlace T)
     (typeOf : SitePlace → Option T) (rootTy : Machine SourcePt → Root → Option T)
@@ -302,11 +303,12 @@ theorem StatementReadings.source {J : Judges SitePlace} {t n : Nat} {s : StrandI
 execution.
 
 * `roots`: the root is one the declaration reader calls external at the
-  write, and the activation of a binding stood at the launch (#2448, and
+  write, and the activation of a binding stood at the launch (#2477, and
   #2118 after a taken launch).
 * `statements`: the frames of each launched member (`MemberFrames`) and the
   source of its statements (`StatementReadings`).
-* `copies`: the declarations read where copies are created (#2173, #2118). -/
+* `copies`: the declarations read where copies are created (#2477, and
+  #2118 after a taken launch). -/
 structure WriteSources (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt SitePlace T)
     (typeOf : SitePlace → Option T) (rootTy : Machine SourcePt → Root → Option T)
     (declared : Machine SourcePt → Root → T → Prop) (external : Machine SourcePt → Root → Prop)

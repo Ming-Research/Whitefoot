@@ -98,6 +98,19 @@ def slots := over ("struct Fits {
 const it: Fits = Fits(items: [9_u64, 1_u64], size: 6_u64);
 ")
 
+/-- The invariant is false and reads only integers. The value holds an array
+beside them, which is enough for the reading to have no answer. -/
+def beside := over ("struct Split {
+  whole: u64;
+  left: u64;
+  right: u64;
+  items: Array<u64, 2>;
+  invariant adds(s): s.left + s.right == s.whole;
+}
+
+const it: Split = Split(whole: 5_u64, left: 2_u64, right: 2_u64, items: [0_u64, 0_u64]);
+")
+
 def failures (p : SourceProgram) : Option (List String) :=
   (project (inputs p none 64) p).constantFailures.map (·.map fun f => ((f.form.splitOn " ").headD ""))
 
@@ -122,5 +135,8 @@ def meets (p : SourceProgram) : Bool := failures p == some [] && checksPass (R p
 #guard meets unused
 #guard failures reads == some ["REL-5"] && !checksPass (R reads) reads
 #guard failures slots == none && !(R slots).readable slots
+#guard failures beside == none && !(R beside).readable beside
+-- The constant itself is read.
+#guard (project (inputs beside none 64) beside).built.constants.length == 1
 
 end Kernel.ReadProgram.Fixtures.ConstantInvariants

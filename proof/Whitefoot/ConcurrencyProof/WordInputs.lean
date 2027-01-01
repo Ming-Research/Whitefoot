@@ -126,14 +126,14 @@ a word access is told or that a cell is private.
 
 - `handles`: the rows' handle accounting (#1225).
 - `nodes`: the boundary graph follows the parts and the object states of the
-  types it numbers (#2448).
+  types it numbers (#2475).
 - `registry`: the creation history and the types of the occupied roots at each
   cut (#1976, #2017, and #2118 after a taken launch).
-- `regions`: where the member's calls find their operands (#2448, and
+- `regions`: where the member's calls find their operands (#2477, and
   #2118 after a taken launch).
 - `exports`: each first departure of a handle from a member goes through a
   declared boundary of its calls, and a permitted member does not wait
-  (#2448, #762, and #2118 after a taken launch). -/
+  (#2477, #762, and #2118 after a taken launch). -/
 structure WordInputs {T Q : Type} (code : Started SiteCode) (env : Env) (J : Judges Q)
     (views : SourcePt → SiteView Q) (tc : TypeCells T) : Prop where
   handles : AfterRaceFree code env (ActualRowHandleFacts code env)
