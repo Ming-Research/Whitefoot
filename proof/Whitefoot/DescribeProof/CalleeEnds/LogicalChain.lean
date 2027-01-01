@@ -100,7 +100,8 @@ private theorem logical_chain_aux (pr : DescribePremises w permits src env start
       have plain := Others.ready_plain lands P.row.ready
       obtain ⟨name, inFn, initial⟩ := source_entry pr free covered soM P.row.ready pre.starts
         (ready_of_running S.first) (S.act.trans P.outgoing.symm) unready mem point
-      obtain ⟨inputs, traced, _, _, started⟩ := (so.before _ subM).1 W.call.strand old P.row.ready inFn
+      obtain ⟨inputs, walked, _, _, started⟩ := (so.before _ subM).1 W.call.strand old P.row.ready inFn
+      have traced := walked.traced
       obtain ⟨σ, _, state, _⟩ := covered _ _ _ _ _ _ pr.laws pr.sound pr.accepts.headers
         (acceptedCodeFormed R src pr.accepts pr.reads) (traced_run traced)
       obtain ⟨f, hf, named, q, before', info, post', x, hx, here, into, leads, leaves, rootless, forwards⟩ :=
@@ -108,10 +109,10 @@ private theorem logical_chain_aux (pr : DescribePremises w permits src env start
       obtain rfl : f = fn := Formed.same_of_nodup_map pr.reads.functionKeys f hf fn mem (named.symm.trans name.symm)
       obtain ⟨_, a1, values, given⟩ :=
         (rowsTake covered codeFormed rootsTyped others R w permits src env start received pr free m earlier soM).calls.calls
-          (so.before _ subM) W.call.strand old st P.row.ready P.row.found q before' info [] σ inputs into state traced
+          (so.before _ subM) W.call.strand old st P.row.ready P.row.found q before' info [] σ inputs into state walked
           store events _ P.row.ran rfl
       have at_ : ArgumentsAt R src m earlier W.call.strand old q before' info [] σ inputs a1 values :=
-        ⟨into, state, traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩
+        ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩
       obtain ⟨fn', mem', point', _, handed, _, a2, kept⟩ := transfer_kept pr rowsPass covered codeFormed rootsTyped
         others rowsTake ways references frames reach led argsApart entered writes resolve lengths apartAfter free so ret
         within step level P post rest atM S.ready.first at_ given
