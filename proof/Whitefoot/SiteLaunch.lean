@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Headers.Binder
 public import Whitefoot.HeaderBatches
 public import Whitefoot.SiteRuns
 public import Whitefoot.SafetyProof.MemberBinder
@@ -745,18 +746,79 @@ theorem indexedHeader {R : Reader} {src : SourceProgram} {start : EntryStart} {r
 
 #print axioms indexedHeader
 
+private theorem declarationFormed {src : Source} {s : SiteState src}
+    {a b : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop}
+    {pre rest : List (Act (siteStateSetting src))} {x root value ver : String}
+    (run : Performs s (pre ++ .declare x root value ver :: rest) a b prior out) :
+    (Act.declare x root value ver).formedIn (siteActs s pre) = true := by
+  induction pre generalizing s a prior with
+  | nil =>
+    cases run with
+    | cons _ _ _ _ _ _ _ _ formed => exact formed
+    | known _ _ _ _ _ _ _ _ _ _ formed => exact formed
+  | cons act pre ih =>
+    cases run with
+    | cons _ _ _ _ _ _ _ _ _ _ _ _ tail => exact ih tail
+    | known _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ tail => exact ih tail
+
+private theorem siteLeaving {src : Source} (gone : List String) (st : SiteState src) :
+    siteActs st (gone.map Act.leave) = st.applyAll (DescribeProof.RootTypes.leaving gone) := by
+  induction gone generalizing st with
+  | nil => rfl
+  | cons g gone ih => exact ih (st.leave g)
+
+/-- The last declaration on the entering edge installs the binder. Its
+version is fresh and the scope exits leave that version in place. -/
+theorem declaredCounter {src : Source} {s : SiteState src} {a b : ArrivalAt (siteStateSetting src)}
+    {prior out : SValuation → Prop} {pre : List (Act (siteStateSetting src))}
+    {x root value ver : String} {gone : List String} (kept : root ∉ gone)
+    (run : Performs s (pre ++ .declare x root value ver :: gone.map Act.leave) a b prior out) :
+    let enter := siteActs s (pre ++ .declare x root value ver :: gone.map Act.leave)
+    enter.rootVer root = some ver ∧ enter.has (entryVerName root) = false ∧
+      ∀ node ∈ enter.nodes, root ∉ node.placeRoots := by
+  intro enter
+  let t := siteActs s pre
+  have formed := declarationFormed run
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨fresh, placed⟩, val⟩ := formed
+  obtain ⟨_, absent, off⟩ := placementFresh_parts placed
+  obtain ⟨ty, _, _, roots, nodes⟩ := DescribeProof.Headers.declare_leaves
+    (x := x) (root := root) (v := value) (Extend.fresh_name fresh).new val
+  let d := t.declare x root value ver
+  have eq : enter = d.applyAll (DescribeProof.RootTypes.leaving gone) := by
+    unfold enter siteActs
+    rw [List.foldl_append]
+    exact siteLeaving gone d
+  obtain ⟨same, stays⟩ := DescribeProof.Headers.leaving_keeps gone d
+  rw [eq, (stays root kept).1]
+  have more : (d.applyAll (DescribeProof.RootTypes.leaving gone)).nodes =
+      ⟨ver, .ver (.value (t.canon value)), ty⟩ :: t.nodes := same.trans nodes
+  refine ⟨?_, ?_, ?_⟩
+  · unfold State.rootVer d t
+    rw [roots, List.lookup_cons, beq_self_eq_true]
+  · unfold State.has State.node?
+    rw [more, List.find?_cons]
+    simp only [beq_eq_false_iff_ne.mpr (ValueActs.fresh_ne_entry fresh root)]
+    exact absent
+  · intro node mem
+    rw [more] at mem
+    rcases List.mem_cons.mp mem with rfl | old
+    · exact nofun
+    · exact off node old
+
+#print axioms declaredCounter
+
 /-- The two saved words must be read through the preheader names.
 Coverage types the lower ordinary root, and formation gives both endpoints
-the same type and excludes an entry version for an absent counter. -/
+the same type. The binder can already hold the lower endpoint. -/
 theorem rangeFromReads {src : Source} (rules : SiteRules src) {row : List RowEntry} {alive : String → Prop}
     {s : SiteState src} {a : ArrivalAt (siteStateSetting src)} {prior : SValuation → Prop} {v : SValuation}
     (point : SitePoint row alive s a prior v) (derive : SiteState src → Obligation → Bool)
     {h : HeaderInfo} {n : Counted} (formed : (alone h).formedIn s [] = true)
     (counter : h.counted = some n) {lo hi : Int}
-    (localLower : ∀ r, s.names.lookup n.lower = some r → s.formal? r = none)
     (lower : ((s.names.lookup n.lower).bind a.place).bind a.store.get? = some (.owned (.int 64 false lo)))
     (upper : ((s.names.lookup n.upper).bind a.place).bind a.store.get? = some (.owned (.int 64 false hi)))
-    (unused : s.rootVer n.root = none)
+    (noEntry : s.has (entryVerName n.root) = false)
     (free : ∀ node ∈ (header _ derive s (alone h)).nodes, n.root ∉ node.placeRoots) :
     CountedRange derive s a h n lo hi := by
   obtain ⟨rl, ru, vl, vu, ty, ends⟩ :=
@@ -769,7 +831,7 @@ theorem rangeFromReads {src : Source} (rules : SiteRules src) {row : List RowEnt
   have same : p = pl := Option.some.inj (atRoot.symm.trans placedL)
   subst p
   change RootAgreement s _ _ _ rl vl pl at agrees
-  rw [RootAgreement, localLower rl ends.nameLower] at agrees
+  rw [RootAgreement, formal?_of_name ends.nameLower] at agrees
   have held := agrees.2.1 _ _ getL ends.tyLower
   have word : ty = (siteStateSetting src).int 64 false :=
     ChapterInput.int_type (I := siteInput src) (ty := ty) (b := 64) (s := false) (z := lo)
@@ -778,12 +840,7 @@ theorem rangeFromReads {src : Source} (rules : SiteRules src) {row : List RowEnt
     apply DescribeProof.RootTypes.rootTyOf_versionType point.measured.wf
     rw [State.rootTyOf, ends.verLower, Option.bind_some, ends.tyLower, word]
   refine ⟨formed, counter, ⟨rl, ru, pl, pu, ends.nameLower, ends.nameUpper, typed,
-    placedL, placedU, getL, getU⟩, ?_, free⟩
-  apply Bool.eq_false_iff.mpr
-  intro existsEntry
-  have present := ends.entry existsEntry
-  rw [unused] at present
-  cases present
+    placedL, placedU, getL, getU⟩, noEntry, free⟩
 
 #print axioms rangeFromReads
 
