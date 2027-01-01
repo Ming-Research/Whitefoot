@@ -70,7 +70,7 @@ private theorem through_root {ref : String} {t : RefTarget} {base p : Place} {pa
 typed observations even when the continuation has no actual result. -/
 private theorem ordinary_spared (laws : StateLaws σ) (cov : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {r : String} {base : Place}
-    (ordinary : st.formal? r = none) (here : a.place r = some base)
+    (ordinary : st.formal? r = none)
     (off : ∀ other, r ≠ other → ∀ q, a.place other = some q → base.root ≠ q.root)
     {p : Place} (root : p.root = base.root) :
     attributedWrite st a r p true = true ∧ PlaceApart st a r p := by
@@ -120,7 +120,7 @@ private theorem binding_spared {R : Reader} {w : Witness R} {src : SourceProgram
     {p : Place} (root : p.root = (Place.binding f.readAct r).root) :
     attributedWrite state atCut r p true = true ∧ PlaceApart state atCut r p := by
   have here := value_place placed binding
-  refine ordinary_spared laws cov rooted ordinary here ?_ root
+  refine ordinary_spared laws cov rooted ordinary ?_ root
   intro other ne q found
   cases ref : referentBinding other with
   | none =>

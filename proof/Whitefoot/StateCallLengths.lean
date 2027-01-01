@@ -275,7 +275,8 @@ private theorem write_entry (agrees : CallViewsAgree name sig tyOf b) {x : Strin
   obtain ⟨e, he, kind, root, steps⟩ := of_entriesOf hp
   exact ⟨e, he, kind, root, by rw [steps]; exact hw⟩
 
-private theorem region_entry (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
+/-- Each region of an accepted row is the region of one of its entries. -/
+theorem region_entry (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
     {x : String} {r : RowRegion} (h : r ∈ rowRegions σ name x) :
     ∃ e ∈ b.row, e.root = x ∧ writtenAs r e.steps = true := by
   rcases mem_rowRegions.mp h with h | h
