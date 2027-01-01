@@ -44,6 +44,8 @@ inductive LaunchInput (prm : RowParams) (src : Source) (f : SourceFn) (p : SiteP
           ⟨{ fn := f.name, pos := site.first, tag := "header" }, launchedAt b y n.root (lower + k),
             FromLaunch (siteActs st acts) b out, []⟩⟩
 
+variable {src : Source}
+
 /-- Whenever the member's statement is visible, use the activation
 of that frame, even if it runs on its parent's strand. -/
 def CurrentFrame (y : StrandId) (fn : String) (u : Machine SourcePt) (x : ActiveCut src) : Prop :=
@@ -122,10 +124,43 @@ theorem Transitions.visible
     reached_stack G (localAt := localAt) (fun a b t h ha => (advance a b t h ha).2) birth path
   have run := all x List.mem_cons_self
   obtain ⟨pos, reads⟩ := aligned here visible
-  obtain ⟨v, point, kept⟩ := run.point (pos.symm ▸ look)
+  obtain ⟨v, point, kept⟩ := run.point (s := st) (by rw [pos]; exact look)
   refine ⟨x, v, run, pos, (advance _ _ rest active aligned).1, point, kept, ?_⟩
   intro r name i n hit own named now
   exact read_under G.rules.laws point look own (reads r i n hit now) named now
 
 #print axioms Transitions.visible
+
+/-- The last successful direct observation can belong to an activation
+that has since returned. Retain its frame and ledger, independently
+of which activation now makes the access. -/
+theorem Transitions.last_read {m : Machine SourcePt} {g : Frame SourcePt} {k : Nat}
+    {p : SitePlace} {history launch : Ledger} (a : SoloOffset.Visit c env m g k p history)
+    (steps : Transitions c env a.strand p prm f D row alive a.first
+      ⟨(a.strand,0), root.region, EnteredCut root⟩)
+    (G : RunGround prm src f p.path (siteJudge prm src f p.path) D row alive (some root) bound)
+    {r name : String} {here : SPos} {st : SiteState src} {i n : Nat}
+    (hit : p.offsets[i]? = some (.value r here))
+    (value : a.observed launch i (.value r here) = some n)
+    (look : codeAt prm src f p.path (siteJudge prm src f p.path) { fn := p.fn, pos := here } = some st)
+    (own : st.formal? r = none)
+    (named : (SiteOffset.value r here).value? p.fn
+      (siteStatesOf (soloCode prm src f p.path) (siteJudge prm src f p.path)) = some name) :
+    ∃ u seen L (x : ActiveCut src) v z s frame rest,
+      OffsetsSeen c env a.strand p.fn p.offsets a.first (history.handoff c.code m g a.first) u seen L ∧
+      OffsetsSeen.Unchanged c env a.strand p.fn (.value r here) u L a.last a.ledger ∧
+      u.strand? a.strand = some s ∧ s.frames = frame :: rest ∧ x.id = frame.act ∧
+      x.cut.point = { fn := p.fn, pos := here } ∧
+      x.Reached prm f p.path (siteJudge prm src f p.path) D row alive bound root ∧
+      SitePoint row alive st x.cut.arrival x.cut.prior v ∧ SiteSteps.Begun (some root) st v ∧
+      contentIn (evalAll _ v st) name = some (.owned (.int 64 false z)) ∧ z.toNat = n := by
+  obtain ⟨u, seen, L, path, found, suffix⟩ := a.origin hit rfl value
+  have vis := visible_read found
+  obtain ⟨x, v, run, pos, current, point, kept, reads⟩ := steps.visible G path vis look
+  obtain ⟨z, content, number⟩ := reads r name i n hit own named found
+  obtain ⟨s, frame, rest, strand, stack, _⟩ := vis
+  exact ⟨u, seen, L, x, v, z, s, frame, rest, path, suffix, strand, stack,
+    current here (visible_read found) s frame rest strand stack, pos, run, point, kept, content, number⟩
+
+#print axioms Transitions.last_read
 end Kernel.SiteEdges
