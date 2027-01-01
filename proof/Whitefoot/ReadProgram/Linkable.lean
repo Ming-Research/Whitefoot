@@ -195,7 +195,7 @@ private theorem storage {inv : Inventory} {app : Application} {sel : Specializat
   have hit := List.find?_some found
   have name : f.name = app.name := eq_of_beq hit
   have kinds := List.all_eq_true.mp inventory f (List.mem_of_find?_eq_some found)
-  simp [name, List.contains_iff_mem, other, noneFound] at kinds
+  simp [name, other, noneFound] at kinds
   rcases kinds with (fixed | boxed) | page
   · obtain ⟨n, cs, small⟩ := args.fixed fixed
     simp only [fixedStorage, List.mem_cons, List.not_mem_nil, or_false] at fixed
