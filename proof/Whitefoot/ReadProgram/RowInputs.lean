@@ -51,6 +51,7 @@ structure StepRead where
   step : Option Nat := none
   subscript : Option Subscript := none
   measure : Option MeasureRead := none
+  key : Option KeyOffset := none
 
 /-- Whether a step is the page selector of a type [TYPE-10]: a field of the
 word comes before it. -/
@@ -75,6 +76,21 @@ def stepRead (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s : Tree) : StepR
       else { subscript := if (tc.elem t).isSome || tc.segmented t then some (tc.subscript t) else none }
   | _ => {}
 
+/-- A map has an entry type but no integer slot. Read the offset at its
+original occurrence, before a row can replace it by a saved operand. -/
+def typedStep (tc : TypeCells Ty) (bt : BodyTypes Ty) (pos : SPos) (t : Ty) (s : Tree) :
+    Option StepRead :=
+  match s.kids with
+  | .leaf _ :: .node n ks :: more =>
+    if tc.keyed t then
+      if hasNode more "range_tail" then none else
+      match bt.atom pos (.node n ks) with
+      | some (k, .own) => if tc.keySet k then some { key := some .set } else none
+      | some (.run false (.int 8 false), .ref) => some { key := some .bytes }
+      | _ => none
+    else some (stepRead tc bt t s)
+  | _ => some (stepRead tc bt t s)
+
 /-- The steps of a place, each with what it selects, and none where the place
 before it has no type. The step after the page selector takes the cell of the
 paged type; the page count is no word the rows read. -/
@@ -88,7 +104,7 @@ def placeReads (tc : TypeCells Ty) (bt : BodyTypes Ty) (pos : SPos) (p : Tree) :
     | some t => (s, some (match s.kids with
         | [.leaf _, .leaf _] => {}
         | _ => stepRead tc bt t s))
-    | none => (s, (base n).map (stepRead tc bt · s))
+    | none => (s, (base n).bind (typedStep tc bt pos · s))
 
 /-- The type a statement's `match` dispatches on [GRAM-12, OWN-13]. -/
 def matchedType (bt : BodyTypes Ty) (pos : SPos) (s : Tree) : Option Ty :=
@@ -205,6 +221,7 @@ def rowInputs (b : Built) (o : Outer) (sel : Selected) : RowParams :=
       arm := fun _ a => (startOf a).bind (sel.arms.lookup ·)
       storage := fun _ p => (sel.storageType p).map tc.selectorCells
       subscript := fun _ s => (at_ s).bind (·.subscript)
+      key := fun _ s => (at_ s).bind (·.key)
       measure := fun _ s => (at_ s).bind (·.measure)
       outcome := fun _ => forwardOutcome Prelude.okTag Prelude.errTag
       constant := fun _ x => (constantNamed b.constants x).map (·.value) }

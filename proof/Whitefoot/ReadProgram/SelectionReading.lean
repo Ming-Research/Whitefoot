@@ -52,9 +52,17 @@ private theorem placeApart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.
   · split at eq <;> cases eq
     · rfl
     · exact stepApart h _ _ _ hm
-  · obtain ⟨t, _, e⟩ := Option.map_eq_some_iff.mp (Prod.mk.inj eq).2
-    cases e
-    exact stepApart h _ _ _ hm
+  · obtain ⟨t, _, e⟩ := Option.bind_eq_some_iff.mp (Prod.mk.inj eq).2
+    unfold typedStep at e
+    split at e
+    · split at e
+      · split at e <;> try contradiction
+        split at e
+        · split at e <;> cases e <;> contradiction
+        · cases e; contradiction
+        · contradiction
+      · cases e; exact stepApart h _ _ _ hm
+    · cases e; exact stepApart h _ _ _ hm
 
 private theorem selectedApart {b : Built} {k : Nat} {r : StepRead}
     (mem : (k,r) ∈ (selectedOf b).steps) {how : MeasureRead}

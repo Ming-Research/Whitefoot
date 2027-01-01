@@ -52,7 +52,8 @@ def lostSlot (bt : BodyTypes Ty) (a s : Tree) (t : Ty) : Bool :=
   | .leaf _ :: .node .. :: _ =>
     hasNode a.kids "range_tail" && !pageStep σ (.owned t) a && !pageStep σ (.owned t) s &&
     ((indexedStep r s).bind StepRead.subscript).isNone &&
-    (stepRead r.input.cells bt t s).subscript.isSome
+    (stepRead r.input.cells bt t s).subscript.isSome &&
+    ((indexedStep r s).bind StepRead.key).isNone
   | _ => false
 
 -- Preserve the old two-step requirement as a negative control. The
@@ -78,12 +79,13 @@ theorem lostSlot_impossible {bt : BodyTypes Ty} {a s : Tree} {t : Ty}
   split at h <;> try contradiction
   rename_i shape
   simp only [Bool.and_eq_true,Bool.not_eq_true',Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨tail,pa⟩,ps⟩,miss⟩,present⟩ := h
+  obtain ⟨⟨⟨⟨⟨tail,pa⟩,ps⟩,miss⟩,present⟩,unkeyed⟩ := h
   have no : ¬ PrefixCell r t s := by
     intro cell
     cases cell with
     | field _ _ eq => rw [shape] at eq; cases eq
     | payload _ _ _ _ eq => rw [shape] at eq; cases eq
+    | map _ _ got => rw [got] at unkeyed; cases unkeyed
     | slot bt' _ got =>
       rw [got,Option.bind_some] at miss
       have eq : stepRead r.input.cells bt t s = stepRead r.input.cells bt' t s := by simp [stepRead,shape]
@@ -109,8 +111,8 @@ theorem lostSlot_recovered {bt : BodyTypes Ty} {a s : Tree} {t : Ty} {u : MT} {r
   split at h <;> try contradiction
   rename_i shape
   simp only [Bool.and_eq_true,Bool.not_eq_true',Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨tail,plain⟩,_⟩,empty⟩,_⟩ := h
-  exact .range plain first tail (.element shape empty single element next)
+  obtain ⟨⟨⟨⟨⟨tail,plain⟩,_⟩,empty⟩,_⟩,unkeyed⟩ := h
+  exact .range plain first tail (.element shape empty unkeyed single element next)
 
 def badPath (f : SourceFn) (bt : BodyTypes Ty) (x : SPos × Tree) : Bool :=
   match x.2 with
@@ -199,9 +201,10 @@ def advanced := [small "let z = if True() {\n    give 2_u8;\n  } else {\n    giv
 -- StepSelects requirement, including when the range keeps its base type.
 theorem emptyStep {g : ReadProgram.Given} {program : SourceProgram} (read : readParallel g program = .ok r)
     {s : Tree} {a : Tok} {n : String} {ks more : List Tree} (shape : s.kids = .leaf a :: .node n ks :: more)
-    (miss : ((indexedStep r s).bind StepRead.subscript) = none) (t : MT) :
+    (miss : ((indexedStep r s).bind StepRead.subscript) = none)
+    (unkeyed : (indexedStep r s).bind StepRead.key = none) (t : MT) :
     StepSelects prm src σ t true s := by
-  exact (sliceBracket read shape miss t true).2
+  exact (sliceBracket read shape miss unkeyed t true).2
 
 -- Generalize the negative unit checks to the new operations.
 theorem noMoreUnitResult {I : ChapterInput} {ws : List Owned} {t : MT}
