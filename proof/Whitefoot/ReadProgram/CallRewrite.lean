@@ -285,7 +285,7 @@ private theorem body_expression {root x : Tree} (sub : Desc x root) (kind : x.pr
   | refl =>
     rw [kind] at member
     exact absurd member (by decide)
-  | @kid m k p ks mem inside ih =>
+  | @kid k p ks mem inside ih =>
     obtain ⟨rule, found, shape⟩ := good.derived
     rcases ReadRecords.kid_of shape k mem with ⟨t, _, rfl, _⟩ | ⟨q, ls, rfl, hq, _⟩
     · rw [inside.leaf_inv] at kind
@@ -296,7 +296,7 @@ private theorem body_expression {root x : Tree} (sub : Desc x root) (kind : x.pr
       intro eq
       subst q
       exact absurd edge (by decide)
-    exact ih kind (good.kid mem nonempty) edge
+    exact ih (good.kid mem nonempty) edge
 
 private theorem fn_prefix {ks : List Tree} (good : ReadRecords.Good (.node "fn_decl" ks)) :
     ∃ a b rest, ks = .leaf a :: .leaf b :: rest ∧ satisfies a .ident = false ∧
