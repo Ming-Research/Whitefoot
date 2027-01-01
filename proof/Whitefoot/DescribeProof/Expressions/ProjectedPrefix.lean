@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.ProjectedSlots
+public import Whitefoot.DescribeProof.Expressions.ProjectedPlaces
 public import Whitefoot.DescribeProof.Walks
 
 /-! # Local installations before a projected slice (#2272)
@@ -18,16 +18,13 @@ open FormsProof _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 
-/-- Steps that need no information about placements of opened states
-or incoming referents. A consumption never fills a vacant root. -/
+/-- Steps that install no new object state. A consumption never fills a vacant root. -/
 inductive LocalInstallation : Act σ → Prop
   | operand {act} (op : outsideOperand act = false) : LocalInstallation act
   | quiet {act} (store : leavesStore act = true) (inside : crosses act = false) : LocalInstallation act
   | leave (root) : LocalInstallation (.leave root)
   | bind {x root y ver} (own : referentBinding root = none) : LocalInstallation (.declare x root y ver)
-  | write {act : Act σ} (writes : act.writes = true)
-      (own : ∀ (S : State σ) v root, OwnWriteApart.WritesInto S v root act → referentBinding root = none) :
-      LocalInstallation act
+  | write {act : Act σ} (writes : act.writes = true) : LocalInstallation act
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {past : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
@@ -46,6 +43,7 @@ private theorem advanced {act : Act (R.setting src)}
 private theorem local_step {act : Act (R.setting src)}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (mem : fn ∈ (R.source src).fns) (here : f.point.fn = fn.name)
+    (apart : ProjectedApart R src m past s f)
     (edge : Kernel.OnEdge R src m past s f (act :: acts) S a inputs)
     (taken : ActsTaken (R.setting src) S [act] a b inputs out)
     (admitted : ∃ v, inputs v ∧ CoversUnder (R.setting src) S a v)
@@ -79,13 +77,14 @@ private theorem local_step {act : Act (R.setting src)}
     | bind own =>
       exact declaration_keeps_projected reads mem placed own first one
         (projected_root_names accepts reads laws mem here (advanced edge taken)) empty
-    | write writes own =>
+    | write writes =>
       obtain ⟨r, p, h, into, at_, put, _⟩ := OwnWriteApart.taken_write fresh writes one
-      exact write_keeps_projected reads mem laws wf covers placed (own S v r into) first at_ into put
+      exact apart.write reads mem laws wf covers placed first at_ into put
         (projected_root_names accepts reads laws mem here edge) empty
 
 theorem local_prefix_empty (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (mem : fn ∈ (R.source src).fns) (here : f.point.fn = fn.name)
+    (apart : ProjectedApart R src m past s f)
     {later : List (Act (R.setting src))}
     (edge : Kernel.OnEdge R src m past s f (acts ++ later) S a inputs)
     (taken : ActsTaken (R.setting src) S acts a b inputs out)
@@ -98,7 +97,7 @@ theorem local_prefix_empty (accepts : R.Accepts src) (reads : R.Reads src)
   | nil => cases taken; exact ⟨placed, empty⟩
   | cons act acts ih =>
     obtain ⟨mid, vals, head, tail⟩ := taken_split [act] taken
-    obtain ⟨next, vacant⟩ := local_step accepts reads laws mem here
+    obtain ⟨next, vacant⟩ := local_step accepts reads laws mem here apart
       (acts := acts ++ later) edge head (acts_back taken admitted).1 (steps act List.mem_cons_self) placed empty
     exact ih (advanced (acts := acts ++ later) edge head) tail
       (fun x hx => steps x (List.mem_cons_of_mem _ hx)) admitted next vacant
@@ -137,7 +136,7 @@ theorem OperandPremises.projected_after_local {env : Env} {start : EntryStart}
   have matchesName := List.find?_some found
   have here : fn.name = f.point.fn := eq_of_beq matchesName
   exact local_prefix_empty prem.accepts prem.reads prem.laws (List.mem_of_find?_eq_some found)
-    here.symm begin_ taken steps admitted (entry_placements prem.reads origin ⟨v, hv⟩)
+    here.symm given.projectedApart begin_ taken steps admitted (entry_placements prem.reads origin ⟨v, hv⟩)
     (edge_keep_empty prem.reads origin ⟨v, hv⟩ (given.projectedEmpty name))
 
 end Kernel.DescribeProof

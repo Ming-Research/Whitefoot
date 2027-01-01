@@ -196,8 +196,10 @@ theorem handles {inner : List (String × String)} {tag : Nat → String → Stri
   operands (handle_lengths made).1 (handle_lengths made).2
 
 theorem bindings {tag : Nat → String → String} {items : List ((Tree × String × String) × Nat)}
-    (made : stateBinds sp rd tag items = some xs) : Sequence xs := by
+    (made : stateBinds sp rd tag items = some xs)
+    (own : ∀ item ∈ items, referentBinding item.1.2.2 = none) : Sequence xs := by
   have shape : ∀ a ∈ xs, checksRun a = false ∧ ∀ r, a ≠ .leave r := by
+    clear own
     induction items generalizing xs with
     | nil => rw [stateBinds] at made; cases made; exact fun _ mem => nomatch mem
     | cons item rest ih =>
@@ -225,9 +227,19 @@ theorem bindings {tag : Nat → String → String} {items : List ((Tree × Strin
       obtain ⟨r, eq⟩ := drops a h
       exact False.elim ((shape a mem).2 r eq)
   rw [same]
-  refine ⟨.openings made, ?_⟩
+  refine ⟨.openings made own, ?_⟩
   intro st laws entry formed
   exact (state_binds_counted laws made entry.1 formed).1
+
+theorem atomic_bindings (s : Tree) (pos : SPos) {tag : Nat → String → String}
+    (made : stateBinds sp rd tag (((atomicTargets s).map (·.2)).zip (atomicBindings s pos)).zipIdx = some xs) :
+    Sequence xs := by
+  apply bindings made
+  rintro ⟨⟨t, pair⟩, i⟩ mem
+  have there : (t, pair) ∈ ((atomicTargets s).map (·.2)).zip (atomicBindings s pos) :=
+    List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp mem)
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp (List.of_mem_zip there).2
+  exact FormsProof.binder_own _ _
 
 theorem parts {α : Type} {l : List α} {g : α → Option (List (Act σ) × String)}
     {results : List (List (Act σ) × String)} (made : l.mapM g = some results)

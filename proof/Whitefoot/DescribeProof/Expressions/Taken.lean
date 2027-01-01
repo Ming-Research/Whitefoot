@@ -45,6 +45,7 @@ theorem at_reading (covered : RunsCovered) (formed : AcceptedCodeFormed) (typed 
   so := so
   storeCounts := (h.lands free so.execution).countedAt
   projectedEmpty := projected_at_machine (h.runsAt free (newest_reached so.execution)) active
+  projectedApart := projected_apart (h.runsAt free (newest_reached so.execution)) covered so active
   covered := covered
   formed := formed
   typed := typed

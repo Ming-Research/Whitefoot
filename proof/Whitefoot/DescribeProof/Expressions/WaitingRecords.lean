@@ -1,7 +1,6 @@
 module
 
 public import Whitefoot.DescribeProof.Forms.Inside
-public import Whitefoot.DescribeProof.Expressions.WaitingEdge
 
 /-!
 # Previous openings in a waiting activation

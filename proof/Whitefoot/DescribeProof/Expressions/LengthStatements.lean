@@ -353,7 +353,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | with_reducible exact batch_nil
       | exact trivial
       | with_reducible exact handles (by assumption)
-      | with_reducible exact bindings (by assumption)
+      | with_reducible exact atomic_bindings s pt.pos (by assumption)
       | with_reducible exact guardFree _ rfl
       | with_reducible exact afterPut (put_shape (by assumption))
       | exact afterPut rfl

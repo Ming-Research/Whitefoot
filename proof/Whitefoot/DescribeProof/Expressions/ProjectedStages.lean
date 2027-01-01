@@ -5,9 +5,8 @@ public import Whitefoot.DescribeProof.Forms.Holding
 
 /-! # Which installations precede a slice (#2272)
 
-A slice inside an exchange precedes both writes. A later operand can
-instead follow a complete exchange. Retain the source of the latter,
-as well as the source of each block of atomic bindings.
+For an exchange, check each write at its own cut. Retain the source
+of each block of atomic bindings for the placement proof.
 -/
 
 @[expose] public section
@@ -25,10 +24,9 @@ def isSlice : Act σ → Bool
 
 inductive Blocks : List (Act σ) → Prop
   | ordinary {as : List (Act σ)} (steps : ∀ a ∈ as, LocalInstallation a) : Blocks as
-  | exchange {as : List (Act σ)} {rd fuel name left right x}
-      (made : exchangeActs rd fuel name left right = some (as, x)) : Blocks as
   | openings {as : List (Act σ)} {sp rd tag items}
-      (made : stateBinds sp rd tag items = some as) : Blocks as
+      (made : stateBinds sp rd tag items = some as)
+      (own : ∀ item ∈ items, referentBinding item.1.2.2 = none) : Blocks as
   | append {as bs} (front : Blocks as) (back : Blocks bs) : Blocks (as ++ bs)
 
 def Before (as : List (Act σ)) : Prop :=
@@ -104,8 +102,9 @@ theorem target {p : Tree} (made : targetActs rd fuel name x p = some xs) : Befor
   rw [List.mem_singleton.1 mem]
   exact writing q x name put written
 
-theorem exchange {left right : Tree}
-    (made : exchangeActs rd fuel name left right = some (xs, x)) : Before xs := by
+private theorem exchange_local {rd : ActReads σ} {fuel name left right x}
+    (made : exchangeActs rd fuel name left right = some (xs, x)) :
+    ∀ a ∈ xs, LocalInstallation a := by
   unfold exchangeActs at made
   obtain ⟨⟨as, p⟩, first, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨⟨bs, q⟩, second, made⟩ := Option.bind_eq_some_iff.1 made
@@ -115,16 +114,28 @@ theorem exchange {left right : Tree}
   obtain ⟨_, write1, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨_, write2, made⟩ := Option.bind_eq_some_iff.1 made
   cases made
-  have ops := operand_walks rd fuel
-  apply (Before.operands (operand_append (ops.place _ _ _ first) (ops.place _ _ _ second))).ending
-  intro act mem
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl
-  · exact reading p _ _ read1
-  · exact reading q _ _ read2
-  · exact writing p _ _ _ write1
-  · exact writing q _ _ _ write2
-  · rfl
+  have write {z : PlaceAt} {v ver : String} {a : Act σ} (eq : z.writing v ver = some a) :
+      a.writes = true := by
+    unfold PlaceAt.writing at eq
+    split at eq
+    · cases eq; rfl
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
+      rfl
+  intro a mem
+  rcases List.mem_append.mp mem with front | tail
+  · have ops := operand_walks rd fuel
+    exact .operand (operand_append (ops.place _ _ _ first) (ops.place _ _ _ second) a front)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at tail
+  rcases tail with rfl | rfl | rfl | rfl | rfl
+  · exact .operand (reading_operand p _ _ read1)
+  · exact .operand (reading_operand q _ _ read2)
+  · exact .write (write write1)
+  · exact .write (write write2)
+  · exact .operand rfl
+
+theorem exchange {left right : Tree}
+    (made : exchangeActs rd fuel name left right = some (xs, x)) : Before xs := by
+  exact Before.local_steps (exchange_local made)
 
 theorem expr {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {truth : σ.Ty} {e : Tree}
     (made : exprActs prm sp src rd truth fuel name e = some (xs, x)) : Before xs ∧ Blocks xs := by
@@ -132,7 +143,7 @@ theorem expr {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {truth
   · obtain ⟨ck, kids, exchanged⟩ := ex
     simp only [exprActs, kids, exchanged] at made
     obtain ⟨⟨_, _⟩, _, found⟩ := Option.bind_eq_some_iff.1 made
-    exact ⟨exchange found, .exchange found⟩
+    exact ⟨exchange found, .ordinary (exchange_local found)⟩
   · have ops := expr_operands (fun ck kids h => ex ⟨ck, kids, h⟩) made
     exact ⟨Before.operands ops, .ordinary fun a mem => .operand (ops a mem)⟩
 

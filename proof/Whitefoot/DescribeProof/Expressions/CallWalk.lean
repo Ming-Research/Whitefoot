@@ -124,6 +124,7 @@ theorem for_reading (H : Known w permits src env start received m prior)
   so := H.so
   storeCounts := H.runs.toLandsAt.countedAt
   projectedEmpty := projected_at_machine H.runs (.inl ready)
+  projectedApart := projected_apart H.runs H.covered H.so (.inl ready)
   covered := H.covered
   formed := H.formed
   typed := H.typed
