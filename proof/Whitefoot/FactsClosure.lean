@@ -234,6 +234,11 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   ended := fun h => h.keep rfl
   drop := fun h _ _ => h.keep rfl
   write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
+  guardReturn := by
+    intro a m n x st g f eff es h hs hid _ _ _ _ _ _ _ _ _ _ _ ok
+    obtain ⟨u, y, rfl, id, _, _, _, old⟩ := StepWalk.finish_records ok
+    have kept : FreshSteps a u := fun t z missing found => h t z missing (old t z found)
+    exact kept.set hs (id.trans hid)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by

@@ -641,6 +641,66 @@ theorem settle_counts {m n : Machine P} {order : List StrandId} {eff es : List E
     · rw [ite_eq_right ready] at ok
       cases ok
 
+/-- The caller is the only record installed at the decision. The
+remaining records form a subset with the same successful lookups, even
+on a machine with duplicate ids. No release is added to the caller. -/
+theorem finish_records {m n : Machine P} {order : List StrandId} {eff es : List Effect}
+    {st : Strand P} {g : GuardAttempt P}
+    (ok : finishGuard order eff m st g = .next n es) :
+    ∃ (u : Machine P) (y : Strand P), n = u.setStrand y ∧
+      y.id = st.id ∧ y.pending = st.pending ∧ (y.holding = st.holding ∨ y.holding = []) ∧
+      (∀ z ∈ u.strands, z ∈ m.strands) ∧
+      ∀ t z, u.strand? t = some z → m.strand? t = some z := by
+  unfold finishGuard at ok
+  split at ok
+  · cases ok
+  · rename_i answer reads test
+    let v := ({ m with store := m.store.setRoot g.result none } : Machine P).emit st.id
+      (g.resultEvents reads)
+    have same : v.strands = m.strands := Machine.emit_strands _ _ _
+    simp only [settleGuard] at ok
+    split at ok
+    · cases ok
+      have keep : (v.emit st.id (g.header.effects g.target)).strands = m.strands :=
+        (Machine.emit_strands v st.id (g.header.effects g.target)).trans same
+      refine ⟨_, _, rfl, rfl, rfl, .inl rfl, ?_, ?_⟩
+      · intro z hz
+        rw [← keep]
+        exact hz
+      · intro t z hz
+        unfold Machine.strand?
+        rw [← keep]
+        exact hz
+    · by_cases ready : g.canRetire v st.id = true
+      · rw [ite_eq_left ready] at ok
+        cases ok
+        refine ⟨g.retire v, _, rfl, rfl, rfl, .inr rfl, ?_, ?_⟩
+        · intro z hz
+          rw [← same]
+          change z ∈ v.strands.filter (fun x => !g.child x.id) at hz
+          exact (List.mem_filter.mp hz).1
+        · intro t z hz
+          rw [strand_retire] at hz
+          split at hz
+          · cases hz
+          · unfold Machine.strand?
+            rw [← same]
+            exact hz
+      · rw [ite_eq_right ready] at ok
+        cases ok
+
+/-- Pending work can only survive on a record left unchanged. -/
+theorem finish_pending {m n : Machine P} {order : List StrandId} {eff es : List Effect}
+    {st : Strand P} {g : GuardAttempt P} (empty : st.pending = [])
+    (ok : finishGuard order eff m st g = .next n es) :
+    ∀ z ∈ n.strands, z ∈ m.strands ∨ z.pending = [] := by
+  obtain ⟨u, y, rfl, _, pending, _, kept, _⟩ := finish_records ok
+  intro z hz
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hz
+  split
+  · exact .inr (pending.trans empty)
+  · exact .inl (kept w hw)
+
 theorem lifecycleWrite_counts {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) (o : StrandId) : n.counts o = m.counts o := by
   simp only [lifecycleWrite] at ok
