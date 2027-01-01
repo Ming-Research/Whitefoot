@@ -351,6 +351,7 @@ import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.TerminalCaptures
 import Fixtures.CaptureWaits
+import Fixtures.CapturePrefixes
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
@@ -477,6 +478,8 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.CaptureJoins
+import Fixtures.UnselectedRoots
 import Fixtures.QueryAnswers
 import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
