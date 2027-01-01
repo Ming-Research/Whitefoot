@@ -936,6 +936,20 @@ theorem omittedMiddle :
   change [RowEvent.access first none] = [RowEvent.access first none] ++ [RowEvent.access middle none] ++ tail at eq
   cases eq
 
+/-- The ownership comparison sees the handle read at h. No ordinary
+field number at h describes the next read, even for the same spelling. -/
+theorem handleMatches (v : Valuation) :
+    accessMatches actual v twiceStore twiceStore actorFrame.act [] first
+      ⟨.read, [bindingLoc "h"], false, none, none⟩ = true := by
+  kernel_rfl
+
+theorem fieldMissesContainer (v : Valuation) (i : Nat) :
+    accessMatches actual v twiceStore twiceStore actorFrame.act [] middle
+      ⟨.read, [.path ⟨.binding "h", [.field i]⟩], false, none, none⟩ = false := by
+  kernel_rfl
+
+#print axioms handleMatches
+#print axioms fieldMissesContainer
 #print axioms skippedContainer
 #print axioms omittedMiddle
 #print axioms twiceResult
