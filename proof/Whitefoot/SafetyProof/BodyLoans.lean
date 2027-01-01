@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.Unreferred
 public import Whitefoot.SafetyProof.EntryRetained
+public import Whitefoot.RowReachRun
 
 /-! # References into frozen objects that a body forms [REF-1, SHARE-1, EXEC-4]
 
@@ -42,33 +43,30 @@ structure RowTaken (c : C) (env : Env) (z u : Machine P) (st : Strand P) (f : Fr
   ran : ∃ store, execRow st.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl
 
 /-- Strand `st` evaluates a guard's test at `u`, a step of an execution to `z`,
-and the test reads `reads`. The row that began the statement read the
-reference in `r` at an earlier machine. -/
-structure TestTaken (c : C) (env : Env) (z u : Machine P) (st : Strand P) (f : Frame P) (r : Root)
-    (reads : List Access) : Prop where
+and the test reads `reads`. -/
+structure TestTaken (c : C) (env : Env) (z u : Machine P) (st : Strand P) (f : Frame P) (reads : List Access) :
+    Prop where
   taken : StepTaken c env z u st.id
   mem : st ∈ u.strands
-  idle : st.pending = []
   frames : ∃ callers, st.frames = f :: callers
   evaluates : ∃ (x : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (yes : Bool),
     st.mode = .atomic x h seen next ∧ seen.length = h.words.length ∧
-    evalTest (h.held x) (h.test (seen.map (·.1))) u.store [] = .ok (yes, reads) ∧
-    ∃ (v : Machine P) (y : Strand P) (evs : List RowEvent), y.id = st.id ∧
-      RowTaken c env u v y f evs (.atomicBegin x h next) ∧ ReadIn (RowEvent.accesses evs) ⟨r, []⟩
+    evalTest (h.held x) (h.test (seen.map (·.1))) u.store [] = .ok (yes, reads)
 
 /-- Each reference a step of an execution to `z` binds rests on frozen objects
 that a route keeps for the strand which binds it. The same route keeps them at
-each later step that reads a place under them through the reference, while the
-root still holds what that step bound. -/
+each later step that takes the reference from its root, by a read or a
+consumption, and reads a place under them, while the root still holds what that
+step bound. -/
 def BodyLoans (c : C) (env : Env) (z : Machine P) : Prop :=
   ∀ (m n : Machine P) (src : StepSource) (i : Nat) (e : Event) (r : Root) (ts : List Place) (b : RefSupport),
     StepOn c env z m n src → m.trace.size ≤ i → n.trace[i]? = some e → e.kind = .refBind r ts b →
     ∀ p, p ∈ ts ∨ p ∈ b.places → ∀ o, p.root = .frozen o →
     ∃ ls, Order.Retaining m src.concerns ls o ∧
       ∀ (u : Machine P) (st : Strand P) (f : Frame P), Reaches c env n u → lastBind u.trace r = some (i, ts, b) →
-        (∀ evs ctl, RowTaken c env z u st f evs ctl → ReadIn (RowEvent.accesses evs) ⟨r, []⟩ →
+        (∀ evs ctl, RowTaken c env z u st f evs ctl → RowReaches.Took evs ⟨r, []⟩ →
           (∃ a ∈ RowEvent.accesses evs, p.covers a.place = true) → Order.Retaining u st.id ls o) ∧
-        ∀ reads, TestTaken c env z u st f r reads →
+        ∀ reads, TestTaken c env z u st f reads → ReadIn reads ⟨r, []⟩ →
           (∃ a ∈ reads, p.covers a.place = true) → Order.Retaining u st.id ls o
 
 /-- The reference in `r` is one the entry received, and each frozen object it
@@ -84,9 +82,9 @@ theorem BodyLoans.keeps {y : StrandId} (loans : BodyLoans c env z) (entry : Entr
     (last : lastBind u.trace r = some (i, ts, b)) (at_ : p ∈ ts ∨ p ∈ b.places) (root : p.root = .frozen o)
     (use : ∀ ls, (∃ n : Machine P, Reaches c env n u ∧
         ∀ (st : Strand P) (f : Frame P),
-          (∀ evs ctl, RowTaken c env z u st f evs ctl → ReadIn (RowEvent.accesses evs) ⟨r, []⟩ →
+          (∀ evs ctl, RowTaken c env z u st f evs ctl → RowReaches.Took evs ⟨r, []⟩ →
             (∃ a ∈ RowEvent.accesses evs, p.covers a.place = true) → Order.Retaining u st.id ls o) ∧
-          ∀ reads, TestTaken c env z u st f r reads →
+          ∀ reads, TestTaken c env z u st f reads → ReadIn reads ⟨r, []⟩ →
             (∃ a ∈ reads, p.covers a.place = true) → Order.Retaining u st.id ls o) →
       Order.Retaining u y ls o) : Order.Keeps u y o := by
   obtain ⟨e, seen, kind⟩ := FormsProof.last_event last
@@ -108,10 +106,10 @@ theorem BodyLoans.keeps {y : StrandId} (loans : BodyLoans c env z) (entry : Entr
     exact ⟨ls, use ls ⟨n, step.after, fun st f => later u st f step.after last⟩⟩
 
 /-- The borrowed case of `HandleSource` for a row: a read under a place that a
-reference read in the row rests on. -/
+reference the row takes rests on. -/
 theorem BodyLoans.row {prior rest : List Access} {a : Access} (loans : BodyLoans c env z)
     (entry : EntryKeeps c u st.id r) (row : RowTaken c env z u st f evs ctl)
-    (last : lastBind u.trace r = some (i, ts, b)) (reads : ReadIn (RowEvent.accesses evs) ⟨r, []⟩)
+    (last : lastBind u.trace r = some (i, ts, b)) (reads : RowReaches.Took evs ⟨r, []⟩)
     (split : RowEvent.accesses evs = prior ++ a :: rest) (at_ : p ∈ ts ∨ p ∈ b.places)
     (under : p.covers a.place = true) (root : a.place.root = .frozen o) (live : u.liveRoot o a.place.root = true) :
     HandleSource (Order.Keeps u st.id) u st f prior a.place := by
@@ -125,14 +123,15 @@ theorem BodyLoans.row {prior rest : List Access} {a : Access} (loans : BodyLoans
 /-- The borrowed case for the reads of a guard's test, whose strand already
 counts as holding the statement's objects. -/
 theorem BodyLoans.guard {reads prior : List Access} {a : Access} {held : List ObjId}
-    (loans : BodyLoans c env z) (entry : EntryKeeps c u st.id r) (test : TestTaken c env z u st f r reads)
+    (loans : BodyLoans c env z) (entry : EntryKeeps c u st.id r) (test : TestTaken c env z u st f reads)
+    (taken : ReadIn reads ⟨r, []⟩)
     (last : lastBind u.trace r = some (i, ts, b)) (mem : a ∈ reads) (at_ : p ∈ ts ∨ p ∈ b.places)
     (under : p.covers a.place = true) (root : a.place.root = .frozen o) (live : u.liveRoot o a.place.root = true) :
     HandleSource (Order.Keeps u st.id) u { st with holding := held } f prior a.place := by
   obtain ⟨reach, v, step, on⟩ := test.taken
   have kept : Order.Keeps u st.id o :=
     loans.keeps entry reach (.step _ _ _ (.strand st.id) step on) last at_ ((ov_covers_iff.mp under).1.symm.trans root)
-      fun _ ⟨_, _, uses⟩ => (uses st f).2 reads test ⟨a, mem, under⟩
+      fun _ ⟨_, _, uses⟩ => (uses st f).2 reads test taken ⟨a, mem, under⟩
   simp only [HandleSource, root] at live ⊢
   exact ⟨.inr kept, live⟩
 

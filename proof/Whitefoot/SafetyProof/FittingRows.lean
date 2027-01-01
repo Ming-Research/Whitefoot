@@ -300,7 +300,8 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
           exact names.scope pi info e (by rw [scope]; exact he)
     saved := by
       intro e he
-      exact holds.grounds.values (p := Place.binding (homeIn f.point.inside f.act e.1) e.1) rfl (holds.taken e he) (holds.saved e he)
+      exact holds.grounds.values (p := Place.binding (homeIn f.point.inside f.act e.1) e.1) rfl (holds.taken e he)
+        (holds.saved e he)
     moved := by
       intro w role h within_ p hp
       have inside : f.point.inside = some w := by simp only [SourcePt.inside, role]
@@ -331,9 +332,30 @@ theorem supplied (reads : StateReading c.base.source c.base.params sp bound) (fo
       rw [none_]
       rfl }
 
+/-- **The guard of an atomic statement outside any member reads at places that
+fit its frame.** -/
+theorem header_fits (fns : SourceNames.Fns c.base.source) (plain : f.point.caller = none) (vs : List Held) :
+    TestReach (Fit u f (Home f) from_) ((c.headerAt f.point f.act).test vs) := by
+  have home : ∀ n, Home f n := fun n => by
+    unfold Home
+    rw [show f.point.inside = none by simp only [SourcePt.inside, plain]]
+    rfl
+  refine headerAt_reach (N := fun _ => True) fns
+    { under := fun {p} s fit => fit.less (q := ⟨p.root, p.path ++ s⟩) (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
+      own := ?_
+      state := fun o => ⟨fun _ _ eq => (by cases eq), fun _ eq => (by cases eq), fun _ eq => (by cases eq),
+        fun _ eq => (by cases eq)⟩
+      hidden := fun _ _ => trivial
+      slot := fun _ => trivial
+      displaced := trivial }
+    (fun g _ _ _ => every_name (fun _ => trivial) g _) (fun w is => by rw [plain] at is; cases is) vs
+  intro n _
+  exact fit_binding (.inl rfl) fun _ => home n
+
 end Points
 
 #print axioms placed
 #print axioms supplied
+#print axioms header_fits
 
 end Kernel.FittingRows

@@ -36,10 +36,11 @@ structure Supplied (c : SiteCode) (T : Place → Prop) (N : String → Prop) (pt
   point : (∀ w, pt.caller = some (.member w) → pt.phase ≠ memberReturnPhase) → ∀ f pi,
     c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos
   /-- The names at the statements of a site launched here. -/
-  members : ∀ s, c.siteAt pt = some s → ∀ f p pi, c.base.source.fn? s.fn = some f → s.form = .run ∧ p ∈ s.positions ∨ p = s.first →
-    posInfo f p = some pi → PointNames N f p
+  members : ∀ s, c.siteAt pt = some s → ∀ f p pi, c.base.source.fn? s.fn = some f →
+    s.form = .run ∧ p ∈ s.positions ∨ p = s.first → posInfo f p = some pi → PointNames N f p
   /-- The reference variables declared outside a site launched here. -/
-  used : ∀ s, c.siteAt pt = some s → s.form = .run → ∀ f, c.base.source.fn? s.fn = some f → ∀ n ∈ usedRefs f s.positions, N n
+  used : ∀ s, c.siteAt pt = some s → s.form = .run → ∀ f, c.base.source.fn? s.fn = some f →
+    ∀ n ∈ usedRefs f s.positions, N n
   cells : ∀ s, c.siteAt pt = some s → ∀ x ∈ s.cells c.base.params c.base.source, N x.root
   saved : ∀ e ∈ pt.refs, Within T e.2
   /-- What a member reads is already moved. -/
@@ -168,23 +169,14 @@ private theorem header_at {prm : RowParams} {src : Source} (S : Names T act N) (
     · exact .result _
   · exact .result _
 
-/-- **The guard of the atomic statement at a point reads only at places that lead
-from the names in scope there.** -/
-theorem headerAt_reach (fns : SourceNames.Fns c.base.source) (G : Supplied c T N pt act)
-    (out : pt.inside = none ∨ ∃ w, pt.caller = some (.member w))
-    (phase : ∀ w, pt.caller = some (.member w) → pt.phase ≠ memberReturnPhase) (vs : List Held) :
+/-- **The guard of the atomic statement at a point outside any member reads only
+at places that lead from the names in scope there.** -/
+theorem headerAt_reach (fns : SourceNames.Fns c.base.source) (S : Names T act N)
+    (point : ∀ f pi, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi → PointNames N f pt.pos)
+    (other : ∀ w, pt.caller ≠ some (.member w)) (vs : List Held) :
     TestReach T ((c.headerAt pt act).test vs) := by
-  unfold SiteCode.headerAt
-  split
-  · rename_i w role
-    exact (header_at (T := fun p => T (w.place act p)) (pt := { pt with caller := none }) (G.member role) fns
-      (G.point phase) vs).member w act (fun _ h => h) (G.moved w role)
-  · rename_i other
-    have off : pt.inside = none := by
-      rcases out with out | ⟨w, role⟩
-      · exact out
-      · exact absurd role (other w)
-    exact header_at (G.own off) fns (G.point phase) vs
+  rw [c.headerAt_source other]
+  exact header_at S fns point vs
 
 #print axioms rowAt_reach
 #print axioms headerAt_reach

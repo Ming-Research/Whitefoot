@@ -93,7 +93,8 @@ private theorem notInRun (formed : SitesFormed c) {name : String} (run : c.inRun
   simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
   exact apartFromRun formed hs at_.1.2 at_.2 (by rw [at_.1.1]; exact found) under stands
 
-private theorem notInMember (formed : SitesFormed c) {w : MemberAt} (has : c.hasMember w = true)
+/-- No atomic statement stands in the region of a member. -/
+theorem notInMember (formed : SitesFormed c) {w : MemberAt} (has : c.hasMember w = true)
     (found : c.base.source.fn? w.fn = some fn) (under : w.region <+: p) (stands : stmtAt fn.body p = some t) :
     t.stmt.prod ≠ "atomic_stmt" := by
   rcases Bool.or_eq_true_iff.mp has with run | loop
