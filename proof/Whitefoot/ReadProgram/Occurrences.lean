@@ -33,6 +33,18 @@ def externalRow (I : ChapterInput) (f : Fn Ty RelClause) (e : Entry) :
     t ← l3Step I.inv t s
   return ⟨if e.cat == .writes then .writes else .reads, ⟨e.root, steps⟩⟩
 
+/-- A settling state's authority belongs to the module declaring its
+type. Resolve both modules before comparing them, including for PRE-2
+bodies whose declarations live under the standard library root. -/
+def Built.atomicModules (b : Built) (fn : String) (pos : SPos) (k : Nat) :
+    Option (Modules.ModId × Modules.ModId) := do
+  let c ← b.callable? fn
+  let .decl writer _ := c.inst.fn | none
+  let handle ← b.handleAt fn pos k
+  let .named id _ _ _ ← b.relationInput.cells.state handle | none
+  let .decl owner _ := id.toRef b.parts.raw.stdRoot | none
+  return (writer, owner)
+
 def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
     Option (ReadBodies.Inputs Ty) := do
   let parts := b.parts
@@ -46,7 +58,7 @@ def bodyInputs (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) :
       { params := f.boundary.bodyParams, results := f.boundary.results, row
         host := if f.host then some ⟨f.name, f.boundary.waits⟩ else none }
     return (f.name, sig)
-  return { prm, src := b.source, tc := I.cells, types := b.types, sigs
+  return { prm, src := b.source, tc := I.cells, types := b.types, sigs, atomicModules := b.atomicModules
            concrete := fun n => (b.callable? n).any fun c => concreteInstance c.inst
            windowRow := fun n => (o.app? n).any fun (a, s) => (windowRow? a s).isSome }
 

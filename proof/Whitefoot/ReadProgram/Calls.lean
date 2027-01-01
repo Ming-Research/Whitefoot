@@ -677,6 +677,14 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
       sc.access p (← if moved then sc.consumes tc concrete p else some false)
     | _ => some []
   if !operands then return out
+  -- Form each borrow and read the selected handle in written order.
+  -- StmtW.exprs lists these same borrows [SHARE-2].
+  if let .atomicS handles _ := s.kind then
+    for handle in handles do
+      let formationReads ← sc.borrowReads handle.source
+      let selected ← sc.read handle.source
+      out := out ++ formationReads ++ readsOf selected.paths
+    return out
   for e in s.exprs do
     let kind ← match e with
       | .call c => r.callKind i c
@@ -774,9 +782,14 @@ def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
   | .cont l =>
     let (j, t) ← loopOf ss s l
     return [← nextIteration j t]
-  -- The accesses of the handles and of the guard are not read here, so a body
-  -- with an atomic statement gives no control and stays unread [SHARE-2].
-  | .atomicS .. | .guardS _ => none
+  | .atomicS _ k =>
+    -- The guard is a separate record in the inner scope. Its calls and
+    -- accesses need their own reading before this edge can be used.
+    if ss.any (fun t => t.scope == s.scope ++ [k] && match t.kind with
+      | .guardS _ => true
+      | _ => false) then none
+    else return [child k]
+  | .guardS _ => none
   | _ => return [next]
 
 /-- Empty blocks keep their exit, including the self-edge of an empty
@@ -792,7 +805,7 @@ def recordEdges (ss : List StmtW) : RecordTarget → Option (List RecordTarget)
     let (j, s) ← (indexed ss).find? fun (_, t) =>
       let owns := fun k => scope == t.scope ++ [k]
       match t.kind with
-      | .loop _ k | .forLoop _ _ _ _ k | .letValue _ k => owns k
+      | .loop _ k | .forLoop _ _ _ _ k | .letValue _ k | .atomicS _ k => owns k
       | .ifS _ a b => owns a || owns b
       | .matchS _ arms => arms.any fun a => owns a.inner
       | _ => false

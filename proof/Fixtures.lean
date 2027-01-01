@@ -714,6 +714,7 @@ import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
+import Fixtures.ConstantInvariants
 import Fixtures.DeclarationReading
 import Fixtures.ProgramSource
 import Fixtures.HostRunSource

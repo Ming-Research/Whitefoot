@@ -5,6 +5,8 @@ public import Whitefoot.ChapterSetting
 public import Whitefoot.Ownership
 public import Whitefoot.ReadRecords.Bodies
 public import Whitefoot.Rows
+public import Whitefoot.Prelude.Cancellation
+public import Whitefoot.ReadRecords.Graphs
 
 /-!
 # The types a reader of bodies asks for (TYPE-5, FN-2)
@@ -132,15 +134,32 @@ def BodyTypes.of (I : ChapterInput) (cx : TCtx) (at_ : MT → MT) (f : FileId) (
       (vs[k]?).map fun v => (k, v.fields.map (·.name))
     measure := measureOf I }
 
+/-- TYPE-2 reserves construction of the cancellation structs for the
+build-supplied PRE-2 definitions. Only infer locals with these constructors
+when the whole implementation record matches, including token positions.
+The program's inventory still supplies all field, layout and release answers. -/
+def localInventory (inv : Inventory) (root : Modules.DirId) (file : FileId)
+    (trees : List (FileId × Tree)) : Inventory :=
+  let impl := Prelude.timeImplementation root
+  if file == impl.1 && (trees.lookup file).any (fun t =>
+      (ReadRecords.treeOf .source (bytesOf impl.2)).any (Tree.same t)) then
+    ⟨inv.decls.map fun (id, d) =>
+      match id with
+      | .host "std::time::CancelState" | .host "std::time::CancelSource" | .host "std::time::CancelWatch" =>
+        (id, { d with isOpaque := false })
+      | _ => (id, d)⟩
+  else inv
+
 /-- The types of an instance's body, or `none` where the program defines no
 such function or an actual does not read back. `I.inv` is the program's
 inventory. -/
 def BodyTypes.ofRecords (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (I : ChapterInput) (i : Inst)
-    (body : List Tree) : Option (BodyTypes Ty) :=
+    (body : List Tree) (trees : List (FileId × Tree) := []) : Option (BodyTypes Ty) :=
   (Modules.definitionOf p i.fn).bind fun (m, f, d) =>
     let sc := NameScope.of pr l3 p m f d
     match instanceArgs I.inv (typeBinders d.header.generics).length i.tys, instanceFns I.inv i.fns with
-    | some (σ, ρ), some φ => some (.of I (typeDecl sc I.inv).2 (MT.subst σ ρ φ) f d body)
+    | some (σ, ρ), some φ => some (.of I (typeDecl sc (localInventory I.inv p.stdRoot f trees)).2
+        (MT.subst σ ρ φ) f d body)
     | _, _ => none
 
 /-- The same answers for the nodes of a source whose trees were moved and

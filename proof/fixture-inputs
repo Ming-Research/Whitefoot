@@ -53,11 +53,18 @@ tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
 tests/conformance/cases/eff5-pos-one-argument-bystander-values.wf DeclaredHeaderWrites
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
+tests/conformance/cases/inv1-neg-len-field-factor.wf ConstantInvariants
+tests/conformance/cases/inv2-neg-a-constant-of-a-generic-struct-owes-its-invariant.wf ConstantInvariants
+tests/conformance/cases/inv2-neg-a-constant-owes-an-invariant-over-a-sum.wf ConstantInvariants
+tests/conformance/cases/inv2-neg-a-constant-owes-an-invariant-over-another-constant-s-element.wf ConstantInvariants
+tests/conformance/cases/inv2-pos-a-constant-owes-an-invariant-over-another-constant-s-element.wf ConstantInvariants
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls
 tests/conformance/cases/msr3-neg-an-element-whose-field-is-written-and-given-back.wf WholeValues
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref2-pos-bystander-preservation.wf DeclaredHeaderWrites
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
+tests/conformance/cases/rel4-neg-a-type-invariant-reads-an-element-by-a-field.wf ConstantInvariants
+tests/conformance/cases/rel4-pos-a-type-invariant-reads-an-element-by-a-field.wf ConstantInvariants
 tests/conformance/cases/run-sysarg-count-and-get.wf HostArguments
 tests/conformance/cases/run-sysout-redirect-same-sink-order.wf HostRunSource
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
