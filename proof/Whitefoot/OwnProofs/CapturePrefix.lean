@@ -73,6 +73,78 @@ section Projected
 
 variable {Ty : Type} {S : SeqRun C P Ty} {ms : Nat → Machine P} {n : Nat}
 
+/-- The source and both machines belong to one occurrence of the edge. -/
+def traceEdges (qs : Nat → Machine P) (src : Nat → StepSource) (limit : Nat)
+    (a : Machine P) (t : StepSource) (b : Machine P) : Prop :=
+  ∃ i < limit, a = qs i ∧ t = src i ∧ b = qs (i + 1)
+
+variable {src : Nat → StepSource}
+
+omit [Code C P] in
+theorem tracePath (edges : S.Goes = traceEdges ms src n) {i j : Nat} (le : i ≤ j) (bound : j ≤ n) :
+    S.Passes (ms i) (ms j) := by
+  induction j with
+  | zero =>
+    have eq : i = 0 := by omega
+    subst i
+    exact .refl _
+  | succ j ih =>
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · have path : StepPath S.Goes (ms i) (ms j) := ih (Nat.le_of_lt_succ lt) (Nat.le_of_succ_le bound)
+      apply path.tail (src := src j)
+      rw [edges]
+      exact ⟨j, bound, rfl, rfl, rfl⟩
+    · exact .refl _
+
+omit [Code C P] in
+private theorem traceEnd (edges : S.Goes = traceEdges ms src n) {a b : Machine P}
+    (first : ∃ i ≤ n, a = ms i) (path : S.Passes a b) : ∃ j ≤ n, b = ms j := by
+  change StepPath S.Goes a b at path
+  induction path with
+  | refl => exact first
+  | step _ _ _ _ step _ ih =>
+    rw [edges] at step
+    obtain ⟨i, lt, _, _, eq⟩ := step
+    exact ih ⟨i + 1, lt, eq⟩
+
+/-- Check the run on the finite history. A nonmoving strand in the
+middle of a split step is witnessed on this same history. -/
+theorem traceSound (edges : S.Goes = traceEdges ms src n)
+    (first : ms 0 = Machine.start S.code) (order : S.order.Lawful) (idle : S.Idles)
+    (homes : ∀ i ≤ n, ∀ x ∈ (ms i).strands, S.order.home x.id = x.id)
+    (tails : ∀ i ≤ n, S.Calm (ms i) → (ms i).ended = none →
+      ∀ s st, (ms i).strand? s = some st → st.pending = [] → st.mode = .run →
+        ∀ f rest, st.frames = f :: rest → S.order.home f.origin = S.order.home f.act.1 →
+          ∀ u es entry args rel, S.result (ms i) st f = .ok u es (.tail entry args rel) → f.origin = f.act.1)
+    (split : ∀ i ≤ n, S.Calm (ms i) ∨
+      ((ms i).exhausted S.env = true ∧
+       ∀ s st, (ms i).strand? s = some st → ∀ f rest, st.frames = f :: rest → S.idle f.point = false →
+         ∃ j ≤ i, S.Calm (ms j) ∧ (ms j).ended = none ∧ (ms j).strand? s = some st))
+    (steps : ∀ i < n, S.Steps (ms i) (src i) (ms (i + 1))) : S.Sound := by
+  have initial : ∃ i ≤ n, Machine.start S.code = ms i := ⟨0, Nat.zero_le _, first.symm⟩
+  refine ⟨⟨order, idle, ?_⟩, ?_⟩
+  · intro m path
+    obtain ⟨i, hi, rfl⟩ := traceEnd edges initial path
+    exact tails i hi
+  intro m path
+  refine ⟨?_, ?_⟩
+  · obtain ⟨i, hi, rfl⟩ := traceEnd edges initial path
+    refine ⟨homes i hi, ?_⟩
+    rcases split i hi with calm | ⟨spent, earlier⟩
+    · exact .inl calm
+    refine .inr ⟨spent, ?_⟩
+    intro s st found f rest stack active
+    obtain ⟨j, le, saved⟩ := earlier s st found f rest stack active
+    refine ⟨ms j, ?_, tracePath edges le hi, saved⟩
+    rw [← first]
+    exact tracePath edges (Nat.zero_le _) (Nat.le_trans le hi)
+  · intro t b step
+    rw [edges] at step
+    obtain ⟨i, hi, rfl, rfl, rfl⟩ := step
+    exact steps i hi
+
+#print axioms traceSound
+
 theorem projected_growth (start : S.At (ms 0))
     (goes : ∀ i < n, ∃ src, S.Goes (ms i) src (ms (i + 1))) :
     ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by

@@ -363,9 +363,9 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
     (formed : referencesFormed S.prog x.runs (Code.entryStart (P := P) S.code).args = true)
     {ms : Nat → Machine SourcePt} {turn : Nat} (here : m = ms turn)
     {qs : Nat → Machine P} {limit cut : Nat}
-    (start : S.At (qs 0)) (atCut : q = qs cut) (upto : cut ≤ limit)
-    (goes : ∀ i < limit, ∃ src, S.Goes (qs i) src (qs (i + 1)))
-    (indexed : ∀ a src b, S.Goes a src b → ∃ i < limit, a = qs i ∧ b = qs (i + 1))
+    {sources : Nat → StepSource}
+    (first : qs 0 = Machine.start S.code) (atCut : q = qs cut) (upto : cut ≤ limit)
+    (edges : S.Goes = CapturePrefix.traceEdges qs sources limit)
     (history : ∀ i < limit, i < cut → HeaderStore ms turn (qs i).store)
     (physicalBounds : ∀ i ≤ turn, ∀ loc h, (ms i).store.get? loc = some h → h.counted)
     (retained : RetainedAt ms turn k)
@@ -384,6 +384,16 @@ theorem savedHeaderTurn {S : SeqRun C P T} {K : Type} {x : SourceTypes T} {start
   have prior : ∀ u, S.StrictlyBefore q u → ∀ loc h, u.store.get? loc = some h → h.counted := by
     intro u earlier
     rw [atCut] at earlier
+    have start : S.At (qs 0) := by
+      rw [first]
+      exact ⟨reached.1.1, .refl _⟩
+    have goes : ∀ i < limit, ∃ src, S.Goes (qs i) src (qs (i + 1)) := by
+      rw [edges]
+      exact fun i hi => ⟨sources i, i, hi, rfl, rfl, rfl⟩
+    have indexed : ∀ a src b, S.Goes a src b → ∃ i < limit, a = qs i ∧ b = qs (i + 1) := by
+      rw [edges]
+      rintro a src b ⟨i, hi, left, _, right⟩
+      exact ⟨i, hi, left, right⟩
     obtain ⟨i, lt, rfl⟩ := CapturePrefix.projected_before start goes indexed earlier
     exact (history i (Nat.lt_of_lt_of_le lt upto) lt).counts physicalBounds
   have physicalCounts : ∀ loc h, m.store.get? loc = some h → h.counted := by
