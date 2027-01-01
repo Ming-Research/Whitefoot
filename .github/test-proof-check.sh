@@ -181,11 +181,9 @@ before = ['Take the scripts of the exchange', "Measure this machine's speed",
           'Divide the build and exchange products with the other machines', "Take the workflow's restore action",
           'Restore the kept Lake build directory', 'Send the starting difference to the join',
           'Wait for the division', "Put the exchange in Lean's place", "Build this machine's modules"]
-# The time a part may take, `minutes`, differs too: each workflow's is compared
-# with its own stage below.
 def told(step):
     lines = [line for line in step if line.strip() and not line.strip().startswith('#')]
-    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division|env:$|minutes: [0-9]+$)', line)]
+    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division|env:$)', line)]
 for name, steps in (('proof', proof_part), ('fast', fast_part)):
     if [step for step in sorted(steps, key=lambda one: steps[one][0]) if step in before] != before:
         raise SystemExit(f'{name}: a machine of a divided build does not run {before} in this order')
@@ -244,7 +242,7 @@ proof = Path('.github/workflows/proof.yml').read_text()
 if not limits(script, fast, proof):
     raise SystemExit('proof-sources.pl: %limits differs from what fast.yml or proof.yml gives')
 for changed in ((script.replace('seconds => 600', 'seconds => 601'), fast, proof), (script, fast.replace('-lt 600 ]', '-lt 601 ]'), proof),
-                (script, fast.replace(' 300 300 8 6 3;', ' 300 300 8 5 3;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
+                (script, fast.replace(' 300 300 16 8 6 3;', ' 300 300 16 8 5 3;'), proof), (script, fast, proof.replace('"$KEY" 8 300 ', '"$KEY" 9 300 '))):
     if limits(*changed):
         raise SystemExit('a number changed alone was not told from the others')
 # .github/proof-room.sh reads that a run was given its parts by this step's name.
@@ -1845,12 +1843,15 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     cp "$work/wide-times" proof/whitefoot-times
     GITHUB_OUTPUT=$work/wide-output perl "$sources" share '' 8 300 "$work/wide-base" > "$work/share.txt" || fail 'share failed'
     read -r _ made < "$work/wide-base"
+    GITHUB_OUTPUT=$work/wide-output perl "$sources" share '' 16 300 "$work/wide-base" > "$work/share.txt" || fail 'share failed'
+    read -r _ wide < "$work/wide-base"
     rm proof/whitefoot-times
-    for check in fast formal; do
+    for one in "fast 16 $wide" "formal 8 $made"; do
+        read -r check most used <<< "$one"
         request "$check" "$work/request.json" --arg path "$work/wide-times" '.timings.path = $path'
         estimated
-        expect_answer "a wide $check check" '.state == "cold" and .one_machine_seconds > 1000 and .division.by_machines[0].machines == 8
-            and .division.by_machines[0].seconds < .one_machine_seconds and .division.by_machines[0].used == '"$made"
+        expect_answer "a wide $check check" '.state == "cold" and .one_machine_seconds > 1000 and .division.by_machines[0].machines == '"$most"'
+            and .division.by_machines[0].seconds < .one_machine_seconds and .division.by_machines[0].used == '"$used"
     done
     expect_answer 'the machines of a formal check' '[.division.by_machines[].machines] == [8]'
 }
@@ -2670,24 +2671,24 @@ fast_room() {
         bash -e "$work/fast-room.sh" > "$runner/log" 2>&1 || fail "$1: $(cat "$runner/log")"
     [ "$(cat "$runner/output")" = "$5" ] || fail "$1: said '$(cat "$runner/output")': $(cat "$runner/log")"
     [ "$(sed -n '/^parts<</{n;p;}' "$runner/split")" = "$6" ] || fail "$1: left the parts $(cat "$runner/split"): $(cat "$runner/log")"
-    if [ -n "$7" ]; then want="asked $7 300 8 6 3"; fi
+    if [ -n "$7" ]; then want="asked $7 300 16 8 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-# More modules than eight machines compile at once.
-for extra in {10..50}; do
+# More modules than sixteen machines compile at once.
+for extra in {10..90}; do
     echo 'def x := 1' > "proof/Extra$extra.lean"
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
 FILES='Sub/Left.lean' fast_room 'a small target of a large build' 0 8 '' '' '[]' ''
 FILES='Extra10.lean Extra11.lean Extra12.lean Extra13.lean Extra14.lean' \
-    fast_room 'only the five named leaves' 0 8 '' room=true '[0,1]' 300
+    fast_room 'only the five named leaves' 0 16 '' room=true '[0,1]' 300
 [ "$(awk '/^[0-9]/ {print $2}' "$work/fast-room/base" | paste -sd' ' -)" = "$(echo Extra{10..14}.lean)" ] || fail "wrong modules divided: $(cat "$work/fast-room/base")"
-FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+FILES=Whitefoot.lean fast_room 'a named root has no later job to build it' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
 grep -q ' Whitefoot.lean$' "$work/fast-room/base" || fail 'left the named root to another job'
-fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+fast_room 'a large build with room for sixteen' 0 16 '' room=true '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
 fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 300
-fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 300
+fast_room 'a large build without room' 1 16 '' '' '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' 300
 rm proof/Extra??.lean
 git checkout -q -- proof/Whitefoot.lean
 fast_room 'nothing to divide' 0 8 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
@@ -2794,7 +2795,9 @@ expect_machines 'one job too many for three' "$fourteen 94:several 95:alone" 18 
 expect_machines 'older runs that are not divided' '90:several 91:several 92:several 93:several 94:several' 15 3
 expect_machines 'a full workflow' '90:six 91:six 92:six 93:six 94:six' 18 1
 [ ! -e "$FAKE_ROOM/asked" ] || ! grep -q '/runs/93/jobs' "$FAKE_ROOM/asked" || fail 'listed jobs after no size fitted'
-# fast.yml tries eight first.
+# fast.yml tries sixteen first, and then eight.
+room_sizes='16 8 6 3' expect_machines 'room for exactly sixteen' '90:three 91:tests' 4 16
+room_sizes='16 8 6 3' expect_machines 'one job too many for sixteen' '90:three 91:tests 92:alone' 5 8
 room_sizes='8 6 3' expect_machines 'room for exactly eight' '90:six 91:six' 12 8
 room_sizes='8 6 3' expect_machines 'one job too many for eight' '90:six 91:six 92:alone' 13 6
 room_sizes='8 6 3' expect_machines 'three where eight was asked' "$fourteen 94:alone" 15 3
@@ -3449,17 +3452,6 @@ workflow=$(dirname "$script")/workflows/fast.yml
 serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes proof) + $(job_minutes results) ))
 [ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 240 ] \
     || fail "fast workflow has the wrong wait or serial path ($serial minutes)"
-# The exchange spreads a machine's artifacts over the stage of a part.
-part_step() {
-    sed -n '/^  \(proof-\)\{0,1\}part:$/,/^  [a-z]/p' "$(dirname "$script")/workflows/$1"
-}
-stage=$(part_step fast.yml | sed -n 's/.*WHITEFOOT_PROOF_DEADLINE=.* + \([0-9]*\) \* 60.*/\1/p')
-[ "$stage" = 155 ] && [ "$(part_step fast.yml | sed -n 's/^          minutes: //p')" = "$stage" ] \
-    || fail "the exchange of fast.yml does not last the $stage minutes of its part's stage"
-stage=$(part_step proof.yml | sed -n 's/.*WHITEFOOT_PROOF_DEADLINE=.* + \([0-9]*\) \* 60.*/\1/p')
-[ "$stage" = 95 ] && ! part_step proof.yml | grep -q '^          minutes:' \
-    && [ "$(sed -n "s/^    default: '\([0-9]*\)'$/\1/p" "$(dirname "$script")/actions/proof-share/action.yml")" = "$stage" ] \
-    || fail "the exchange of proof.yml does not last the $stage minutes of its part's stage"
 fast_deadline() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^        run: \(echo .*WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p" "$workflow" > "$work/set-fast.sh"
     GITHUB_ENV=$work/fast-env bash -e "$work/set-fast.sh"
@@ -3776,10 +3768,8 @@ for job in $pending; do
 done
 [ -z "$failed" ] || fail "failed groups:$failed"
 # The exchange between the machines of a divided build where the artifact service
-# holds up a call or keeps what cannot be read, and where the build's work is
-# uneven. "A fault of the exchange costs time and no result" (exchange.mjs), so
-# every machine still gets the one division, and no machine gives more artifacts
-# than its room. The other cases are in actions/proof-share/test.mjs.
+# holds up a call or keeps what cannot be read. "A fault of the exchange costs time and no result" (exchange.mjs), so
+# every machine still gets the one division. The other cases are in actions/proof-share/test.mjs.
 if command -v node > /dev/null; then
     mkdir -p "$work/faults/tree/proof"
     cat > "$work/faults/faults.mjs" <<'JS'
@@ -3789,7 +3779,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 
 const [github, work] = process.argv.slice(2);
-const { exchange, openings, pause } = await import(pathToFileURL(path.join(github, 'actions/proof-share/exchange.mjs')).href);
+const { exchange, openings } = await import(pathToFileURL(path.join(github, 'actions/proof-share/exchange.mjs')).href);
 // What the cases find is told together, so that one does not hide another.
 const wrong = [];
 const noting = (check) => { try { check(); } catch (error) { wrong.push(error.message); } };
@@ -3834,7 +3824,7 @@ async function divided(what, upload) {
         if (fate === 'unread') throw new Error('no answer');
         return { size: 1 };
       },
-    }, 95, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
+    }, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
   });
   const late = Date.now() + 6000;
   while (![0, 1, 2].every(plan) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
@@ -3858,28 +3848,6 @@ await Promise.all([
     (one, name) => (isPlan(name) && !failed++ ? 'unread' : '')),
 ]);
 
-// A machine that makes three fifths of its 470 modules for others in the first
-// tenth of the build and the rest at even steps, as where a long chain comes last.
-for (const room of [79, 118, 158]) {
-  for (const estimate of [300, 1000, 3000]) {
-    for (const slowness of [1, 2, 3]) {
-      const build = estimate * slowness;
-      let count = 0;
-      let last = 0;
-      let given = 0;
-      for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
-        const gone = time / build;
-        const made = Math.floor(470 * (gone < 0.1 ? 6 * gone : 0.6 + (0.4 * (gone - 0.1)) / 0.9));
-        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count, lasts: 5700000 }, 5000);
-        if (made === given || 1000 * (time - last) < wait) continue;
-        given = made;
-        last = time;
-        count++;
-      }
-      noting(() => assert.ok(count < room, `a machine with room for ${room} and an estimate of ${estimate} s that makes most modules early in ${build} s gave ${count} pieces`));
-    }
-  }
-}
 // The exchange keeps most lines from the standard output.
 for (const one of wrong) console.error(`wrong: ${one}`);
 process.exit(wrong.length ? 1 : 0);

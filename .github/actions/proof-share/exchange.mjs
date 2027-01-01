@@ -24,18 +24,19 @@
 //
 // **The products.** A product is known only by its line in the plan,
 // and a run started again may divide its build anew, so a machine takes only what
-// was made by its own plan. What an earlier attempt made by the same plan is
+// was made by its own plan. What an earlier attempt left of the same plan is
 // taken too, as the sources of a run stay the same.
 //
-// The package lists at most 1000 artifacts of a run. An attempt that runs only the
-// failed jobs again lists those of the attempts before it too, and one that runs
-// all jobs again starts with none. So each machine counts what the run has when it
-// has the plan, and an equal share of what is left is its room, about 118 for each
-// of eight machines in a first attempt. It spreads that room over the time it
-// still expects to build (`pause`), since modules of other machines wait for each
-// piece, and keeps enough of it for as long as a part may take (the input `minutes`
-// of action.yml). An artifact past the
-// 1000 may not be listed: its machine is then given up, as below.
+// The package lists at most 1000 artifacts of a run, and modules of other machines
+// wait for each piece. So a machine deletes what it gave KEEP ago, once it has
+// heard of every other machine. They look every two seconds, so all have taken it
+// by then. One that could not look for so long takes nothing more and compiles
+// everything itself, and one that could not fetch a piece before it was deleted
+// compiles that machine's modules. What is there stays below the 1000 with a
+// piece of each machine every few seconds (`pieceEvery`). Where nothing can be deleted, a machine that has used
+// most of its equal share of the 1000 gives a piece every 200 s (`pause`). An
+// artifact past the 1000 may not be listed: its machine is then given up, as
+// below. A later attempt of the run compiles what was deleted again.
 //
 // An upload that fails leaves its products in `out/`, and they go out with the
 // next piece. A machine not heard of for 300 s is given up: `gone/M` holds why,
@@ -48,17 +49,17 @@ import { spawnSync } from 'child_process';
 
 const PAUSE = 2000;
 const SIGN_EVERY = 120000;
-const LONGEST = 60000;
 const AFTER = 200000;
 const GIVE_UP = 300000;
+const KEEP = 180000;
 const DECIDE = 60000;
 const CALL = 30000;
 const PLAN_DAYS = 30;
-// What the package lists, what the other jobs of the run upload at most, and what
-// a machine keeps of its room for its end and for uploads that fail.
+// What the package lists, what the other jobs of the run upload at most, and how
+// much of its room a machine keeps for pieces every 200 s: 66 minutes of them.
 const LISTED = 1000;
 const OTHERS = 50;
-const KEPT = 8;
+const KEPT = 20;
 
 function sleep(milliseconds) { return new Promise((done) => setTimeout(done, milliseconds)); }
 
@@ -100,32 +101,18 @@ export function openings(base) {
   };
 }
 
-// The milliseconds to leave before the next piece. `done` is the part of its
-// modules for others, by their last times, that the machine has made in `elapsed`,
-// `remaining` how many it has still to make and `left` the room for more
-// artifacts. An estimate cannot show that all machines are slow, so the machine's
-// own pace says when it will end, with a tenth of the estimate added to both sides
-// for the start, where little is done. What is left of the room is spread over a
-// quarter more than that. Where every module can have a piece of its own there is
-// nothing to save. A machine whose work is uneven can be far from its end when it
-// looks near, so the pause is the longest as soon as what is left, but for a few
-// uploads that fail, would only just last with such pauses until `lasts`, the
-// longest a part may take. Replays: research/investigations/test-economy/lean-machine-speeds.md.
-export function pause({ elapsed, estimate, done, remaining, left, lasts }, least) {
-  const free = left - KEPT;
-  if (free <= 0) return Math.max(AFTER, least);
-  if (remaining <= free) return least;
-  if (left - KEPT / 2 <= (lasts - elapsed) / AFTER) return Math.max(AFTER, least);
-  const expected = (elapsed + estimate / 10) / (done + 0.1);
-  // A machine is given up after 300 s with nothing from it.
-  const most = free <= 4 ? AFTER : LONGEST;
-  return Math.max(least, Math.min(most, (1.25 * expected - elapsed) / Math.max(1, free - 5)));
+// How many artifacts one of `all` machines may have there at once, where the run
+// lists `artifacts`. What the machines of this attempt have given by now is part
+// of their own room and is deleted again.
+export function roomFor(artifacts, { read }, attempt, all) {
+  const others = artifacts.filter((one) => read(one.name)?.attempt !== attempt).length;
+  return Math.floor((LISTED - OTHERS - others) / all);
 }
 
-// The minutes a part may take, from the action's input.
-export function minutesOf(text) {
-  if (!/^[1-9]\d*$/.test(text ?? '')) throw new Error(`the input minutes is '${text ?? ''}', not a positive whole number`);
-  return Number(text);
+// The milliseconds to leave before the next piece, where `there` of this machine's
+// artifacts have not been deleted and it has room for `room`.
+export function pause(there, room, least) {
+  return there < room - KEPT ? least : Math.max(AFTER, least);
 }
 
 // Tells this machine's speed, and as machine 0 divides the build, until the plan
@@ -219,7 +206,7 @@ async function divide({ at, say, client, machine, attempt, decideAfter, callLimi
   return false;
 }
 
-export async function exchange(directory, client, minutes, { pieceEvery = 5000, decideAfter = DECIDE, callLimit = CALL, lookEvery = PAUSE } = {}) {
+export async function exchange(directory, client, { pieceEvery, decideAfter = DECIDE, callLimit = CALL, lookEvery = PAUSE, keepFor = KEEP } = {}) {
   const start = Date.now();
   const at = (name) => path.join(directory, name);
   const say = (text) => console.log(`${((Date.now() - start) / 1000).toFixed(1)} s: ${text}`);
@@ -230,34 +217,27 @@ export async function exchange(directory, client, minutes, { pieceEvery = 5000, 
   const write = process.stdout.write.bind(process.stdout);
   process.stdout.write = (text, ...rest) => (/^\d+\.\d s: |::(warning|error)/.test(text) ? write(text, ...rest) : true);
 
-  say(`a part may take ${minutes} minutes`);
   // The build's step may not have made them yet.
   for (const one of ['in', 'out', 'gone']) fs.mkdirSync(at(one), { recursive: true });
   if (!await divide({ at, say, client, machine, attempt, decideAfter, callLimit, every: lookEvery })) {
     fs.writeFileSync(at('ended'), '');
     return;
   }
-  // The time of the build counts from here.
-  const began = Date.now();
   const plan = fs.readFileSync(at('plan'), 'utf8');
-  const estimate = 1000 * Number(fs.readFileSync(at('estimate'), 'utf8'));
   const name = names(plan);
   const lines = plan.split('\n').filter(Boolean).map((line) => line.split(' '));
   const machines = new Set(lines.map(([, one]) => one));
   const all = machines.size;
   machines.delete(machine);
-  // What this machine makes for others, with the milliseconds of the last time.
-  const times = new Map(fs.readFileSync(at('base'), 'utf8').split('\n').map((line) => /^(\d+) (.+)$/.exec(line)).filter(Boolean)
-    .map(([, time, module]) => [module, Number(time)]));
-  const awaited = new Map(lines.filter(([, one, kind]) => one === machine && kind === 'shared')
-    .map(([id, , , ...module]) => [id, times.get(module.join(' ')) ?? 1000]));
-  const whole = [...awaited.values()].reduce((sum, time) => sum + time, 0) || 1;
-  let ready = 0;
+  // Sixteen machines give as many pieces together as eight.
+  const every = pieceEvery ?? Math.max(5000, 625 * all);
+  // The other machines heard of in this attempt, and when the last of them was.
+  const met = new Set();
+  let metAll = all === 1 ? 0 : Infinity;
 
-  let before = attempt > 1 ? LISTED : 0;
-  try { before = (await within(callLimit, client.listArtifacts())).artifacts.length; } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
-  const room = Math.floor((LISTED - OTHERS - before) / all);
-  say(`the run has ${before} artifacts, which leaves this machine room for ${room}`);
+  let room = attempt > 1 ? 0 : roomFor([], name, attempt, all);
+  try { room = roomFor((await within(callLimit, client.listArtifacts())).artifacts, name, attempt, all); } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
+  say(`this machine has room for ${room} artifacts at once`);
 
   const giving = async () => {
     let count = 0;
@@ -265,10 +245,35 @@ export async function exchange(directory, client, minutes, { pieceEvery = 5000, 
     let given = 0;
     let last = 0;
     let failed = false;
+    // What this machine gave or tried to give and has not deleted, the oldest first.
+    const there = [];
+    let deleting = false;
+    const clear = async () => {
+      deleting = true;
+      try {
+        while (there.length && Date.now() - Math.max(there[0].time, metAll) >= keepFor) {
+          // One that is not there was never stored, or a call before this one
+          // deleted it and its answer was lost.
+          await within(callLimit, client.deleteArtifact(there[0].name))
+            .catch((error) => { if (error.name !== 'ArtifactNotFoundError') throw error; });
+          there.shift();
+        }
+      } catch (error) {
+        const { name: left } = there.shift();
+        there.push({ name: left, time: Date.now() });
+        say(`${left} was not deleted, and a later turn tries again: ${error.message}`);
+      } finally { deleting = false; }
+    };
     const give = async (kind, file) => {
       last = Date.now();
       const to = name.write(kind, attempt, machine, ++count);
-      const { size } = await client.uploadArtifact(to, [file], directory, { retentionDays: 1, compressionLevel: 0 });
+      // A failed upload may still have stored it.
+      const one = { name: to, time: Infinity };
+      if (kind !== 'end') there.push(one);
+      let size;
+      try {
+        ({ size } = await client.uploadArtifact(to, [file], directory, { retentionDays: 1, compressionLevel: 0 }));
+      } finally { one.time = Date.now(); }
       return `gave ${to}, ${size} bytes, in ${((Date.now() - last) / 1000).toFixed(1)} s`;
     };
     for (;;) {
@@ -276,13 +281,11 @@ export async function exchange(directory, client, minutes, { pieceEvery = 5000, 
       const ended = fs.existsSync(at('end'));
       const made = fs.readdirSync(at('out')).sort();
       const now = Date.now();
-      for (const one of made) {
-        ready += awaited.get(one) ?? 0;
-        awaited.delete(one);
-      }
-      const wait = pause({ elapsed: now - began, estimate, done: ready / whole, remaining: awaited.size, left: room - count, lasts: minutes * 60000 }, pieceEvery);
+      // Not waited for, since a deletion holds up nothing.
+      if (!deleting) clear();
+      const wait = pause(there.length, room, every);
       try {
-        if (failed && now - last < pieceEvery) {
+        if (failed && now - last < every) {
           // What failed is tried again a turn later, also once the build ended.
         } else if (made.length && (ended || now - given >= wait)) {
           given = last = now;
@@ -312,11 +315,26 @@ export async function exchange(directory, client, minutes, { pieceEvery = 5000, 
   const taking = async () => {
     const heard = new Map([...machines].map((one) => [one, Date.now()]));
     const taken = new Set();
+    // The pieces that could not be fetched, each with its machine, and the
+    // machines that deleted one of them.
+    const failing = new Map();
+    const lost = new Set();
     let answered = Date.now();
     while (!fs.existsSync(at('end'))) {
       try {
         const listed = (await client.listArtifacts()).artifacts;
+        if (Date.now() - answered >= keepFor) {
+          say(`no look at the others' products for ${keepFor / 1000} s: what they deleted is missing, and all is compiled here`);
+          return;
+        }
         answered = Date.now();
+        for (const [piece, from] of failing) {
+          if (listed.some((one) => one.name === piece)) continue;
+          failing.delete(piece);
+          lost.add(from);
+          say(`${piece} was deleted before it could be fetched`);
+          fs.writeFileSync(at(`gone/${from}`), 'deleted a piece that could not be fetched');
+        }
         const fresh = listed.filter((one) => !taken.has(one.name))
           .map((one) => ({ one, ...name.read(one.name) }))
           .filter(({ from }) => machines.has(from));
@@ -338,6 +356,7 @@ export async function exchange(directory, client, minutes, { pieceEvery = 5000, 
           }
           fs.rmSync(into, { recursive: true });
           taken.add(one.name);
+          failing.delete(one.name);
           say(`took ${one.name} of machine ${from}: ${modules.length} modules, ${one.size} bytes, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
         };
         // The list may name an artifact before it can be fetched. The next look
@@ -349,15 +368,17 @@ export async function exchange(directory, client, minutes, { pieceEvery = 5000, 
         while (pieces.length) {
           await Promise.all(pieces.splice(0, 16).map((piece) => take(piece).catch((error) => {
             missing.add(piece.from);
+            failing.set(piece.one.name, piece.from);
             say(`${piece.one.name} is not here yet: ${error.message}`);
           })));
         }
-        for (const { one, kind, from } of fresh) {
+        for (const { one, kind, from, attempt: made } of fresh) {
           if (missing.has(from)) continue;
           taken.add(one.name);
+          if (made === attempt && met.size < machines.size && met.add(from).size === machines.size) metAll = Date.now();
           // A machine that ended an earlier attempt may be at it again.
           heard.set(from, Date.now());
-          if (kind !== 'end') fs.rmSync(at(`gone/${from}`), { force: true });
+          if (kind !== 'end' && !lost.has(from)) fs.rmSync(at(`gone/${from}`), { force: true });
         }
         // Everything a machine that ended gave was listed with its end.
         for (const { from } of fresh.filter(({ kind, from }) => kind === 'end' && !missing.has(from))) {
