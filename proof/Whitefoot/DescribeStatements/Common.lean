@@ -518,7 +518,7 @@ def RunsCovered : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src → StateLaws (R.setting src) →
     DerivesSound (R.setting src) (R.derives src) →
       ∀ (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop), R.Run src p a inputs →
-        ∃ st v, R.stateAt src p = some st ∧ inputs v ∧ CoversUnder (R.setting src) st a v ∧
+        ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ inputs v ∧ CoversUnder (R.setting src) st a v ∧
           CarriedHold (R.setting src) st v a.entry a.store a.history
 
 /-! ### What a strand owes after its row -/
