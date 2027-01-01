@@ -112,6 +112,34 @@ private def inFields : Claimed where
     tys := owned ["a", "b"] (slots u8 1) ++ owned ["h"] (ownTy "Pair") ++ owned ["x", "y"] u8 }
   values := [("x", [7]), ("y", [9])]
 
+/-- The reference to one field was formed before the other field's window was filled. -/
+private def heldField : Claimed where
+  prog := { inFields.prog with
+    what := "a reference held past a row at the other field"
+    text := FirstCaseCorners.textOf (pairDecl ++ mainOf ["  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+      "  let h = Pair(p: move a, q: move b);", "  let r = &h.q;", "  place_back(window: &h.p, value: 7_u8);",
+      "  place_back(window: r, value: 9_u8);", "  let x = take_back(window: &h.p);", "  let y = take_back(window: &h.q);",
+      exits "y"])
+    tys := inFields.prog.tys ++ [("r", .ref (.one (slots u8 1)))] }
+  values := [("x", [7]), ("y", [9])]
+
+/-- The places differ by a literal subscript alone. What the rows require of the inner
+lengths is not asked here. -/
+private def nested : Claimed where
+  prog := {
+    what := "windows that are two elements of one window"
+    picks := [("slots_new", [u8], [.lit 1]), ("slots_new", [u8], [.lit 1]), ("slots_new", [slots u8 1], [.lit 2])] ++
+      ["place_back", "place_back"].map ((·, [slots (slots u8 1) 2, slots u8 1], [])) ++
+      ["place_back", "place_back", "take_back", "take_back"].map ((·, [slots u8 1, u8], []))
+    text := FirstCaseCorners.textOf (mainOf ["  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
+      "  let o = slots_new::<Slots<u8, 1>, 2>();", "  place_back(window: &o, value: move a);",
+      "  place_back(window: &o, value: move b);", "  place_back(window: &o[0_u64], value: 7_u8);",
+      "  place_back(window: &o[1_u64], value: 9_u8);", "  let x = take_back(window: &o[0_u64]);",
+      "  let y = take_back(window: &o[1_u64]);", exits "y"])
+    tys := owned ["a", "b"] (slots u8 1) ++ owned ["o"] (slots (slots u8 1) 2) ++ owned ["x", "y"] u8 }
+  ran := false
+  values := [("x", [7]), ("y", [9])]
+
 private def moved : Claimed where
   prog := {
     what := "a filled window moved to another binding", env := ends 0 7
@@ -157,7 +185,7 @@ private def oneArm : Claimed where
     tys := owned ["w"] (slots u8 1) ++ owned ["c", "x"] u8 }
   values := [("x", [])]
 
-private def claimed : List Claimed := [inFields, moved, namedOffset, withField, oneArm]
+private def claimed : List Claimed := [inFields, heldField, nested, moved, namedOffset, withField, oneArm]
 
 #eval report "windows elsewhere" ((claimed.filter (·.ran)).map (·.prog))
 
