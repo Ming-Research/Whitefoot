@@ -504,4 +504,52 @@ private def aliasChecks (text : String) : List String := Id.run do
 #eval report (judged "saved alias" savedAlias {} ++ problems "saved alias" savedAlias ++
   aliasChecks savedAlias ++ if endHolds savedAlias "answer" [1] 5 then [] else ["saved did not return five"])
 
+/-- The reassigned parameter ends with the block of its new referent. The
+invariant still reads the original referent through saved. -/
+private def endedParameter := "fn probe(p: &u64, a: u64) -> result: u64 reads(p) {
+  let saved = &p^;
+  if a == 1_u64 {
+    let one = 1_u64;
+    set p = &one;
+  }
+  invariant kept: saved^ == saved^;
+  return saved^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let five = 5_u64;
+  let answer = probe(p: &five, a: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+/-- At the statement after the invariant the parameter names no valid
+referent, and saved does. -/
+private def endedChecks (text : String) : List String := Id.run do
+  let some tree := treeOf text | return ["no tree"]
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let mut found := false
+  let mut bad := []
+  for q in SymCode.order c do
+    if q.fn != "probe" then continue
+    match SymCode.into c q with
+    | .invariant p acts inv _ =>
+      let some st := states.lookup p | return ["no invariant predecessor"]
+      found := true
+      bad := bad ++ aliasRead (st.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+    | _ => pure ()
+  unless found do return ["no invariant"]
+  let after := (machines { source := readSource tree, params := DeclaredPlaces.params }).filterMap fun m =>
+    m.strands.findSome? fun strand => strand.frames.head?.bind fun frame =>
+      if frame.point.fn == "probe" && frame.point.pos == [3] then
+        some (refValid m.trace (.binding frame.act "p"), refValid m.trace (.binding frame.act (binderName "saved" [0])))
+      else none
+  unless after.head? == some (false, true) do return [s!"validity after the block: {repr after}"]
+  return bad
+
+#eval report (judged "ended parameter" endedParameter {} ++ problems "ended parameter" endedParameter ++
+  endedChecks endedParameter ++
+  if endHolds endedParameter "answer" [1] 5 then [] else ["saved did not return five after p ended"])
+
 end JoinReadsTesting
