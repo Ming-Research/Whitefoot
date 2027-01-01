@@ -183,7 +183,7 @@ variable {Q T : Type} [DecidableEq T] {J : Judges Q} {view : LaunchReading Sourc
 execution.
 
 * `roles`, `joins`: the statement a frame runs for, with the installed
-  bindings and the saved call of a wrapper (#2345).
+  bindings and the saved call of a wrapper (#2410).
 * `releases`: a release a strand owes is of a binding of its own or of an
   object that has ended (#762, L4). -/
 structure MemberFrames (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)

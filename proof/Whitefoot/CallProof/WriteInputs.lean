@@ -181,7 +181,7 @@ member, whose context is `ctx`.
   outside the member (#2173, and #2410 for the turn that ends the member).
 * `calls`: the write of a callee passes a parameter the call's row names,
   through the reference the call passed, or an effect the row leaves
-  unresolved (#2173, #2345).
+  unresolved (#2173, #2410).
 * `hosts`: the declared writing part of a library operation (#2379).
 * `accumulations`: each cell of a nested site has an accumulating statement
   in a member of that site (#2173).
