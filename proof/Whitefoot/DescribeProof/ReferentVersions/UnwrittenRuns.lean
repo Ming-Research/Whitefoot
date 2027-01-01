@@ -188,13 +188,13 @@ theorem unwritten_over_on
     have some_ := arriving_given goes ⟨z, given⟩
     obtain ⟨formed, support, _⟩ := steps.acts _ _ _ _ sub trace before st state acts mid out taken some_ q b after goes
     have acted := support.unwritten know.laws (know.states _ _ state) formed taken (here.values st state)
-    have entries : b.entry = entry := by
+    have arrived : b.entry = entry := by
       have moved : b.entry = mid.entry := by cases goes <;> rfl
       exact moved.trans ((unplaced_kept taken some_).2.1.trans here.entry)
     refine ⟨entry, fun x mem => ?_⟩
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
-    refine ⟨entries, fun T dest => ?_⟩
+    refine ⟨arrived, fun T dest => ?_⟩
     have shapes := (steps.over know (.along L ms p q a b first after earlier step run) sub name _
       List.mem_cons_self).values _ none_last T dest
     refine formals_step (EntryContent (R.setting src) body.row entry) know.laws know.formed know.states state goes acted
@@ -225,9 +225,9 @@ theorem unwritten_over_on
     | mk _ _ pre post info st _ _ _ _ _ _ _ params result view into at_ taken ret arrives posts invs rest =>
       obtain ⟨given, moved, _⟩ := unplaced_kept rest ⟨z, some_⟩
       obtain ⟨_, ⟨v0, held, cov, _⟩, _⟩ := given
-      have entries : b.entry = entry :=
+      have arrived : b.entry = entry :=
         moved.trans ((ret v0 held cov).1.1.1.trans ((unplaced_kept taken ⟨v0, held⟩).2.1.trans here.entry))
-      refine ⟨entries, fun T state v given cover => ?_⟩
+      refine ⟨arrived, fun T state v given cover => ?_⟩
       dsimp only at state given cover
       obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made know.formed.1 state)
       obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state

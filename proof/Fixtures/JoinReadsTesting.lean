@@ -552,4 +552,125 @@ private def endedChecks (text : String) : List String := Id.run do
   endedChecks endedParameter ++
   if endHolds endedParameter "answer" [1] 5 then [] else ["saved did not return five after p ended"])
 
+/-! ## The type of a version a selection reuses
+
+`SelectionTyped` and `HeaderSelection` ask of each selected parameter that its
+contents are followed (`Tracked`), or that its version has the entry contents.
+The checks below evaluate both at the arrivals of the runs above. -/
+
+/-- A parameter that the row does not write is followed only while it is valid
+and not rebound, as `FormalTracking.live` says. -/
+example {row : List RowEntry} {alive : String → Prop} {r : String} {d : FormalReads}
+    (dead : ¬ alive r) (unwritten : ¬ ReferentVersions.WrittenByRow row d) : ¬ ReferentVersions.Tracked row alive r d :=
+  fun tracked => tracked.elim dead unwritten
+
+/-- At each arrival of `probe` at a statement, whether the binding of `p` is
+still valid, and the valuation that covers the arrival. -/
+private def visitsAt (tree : Tree) (pos : SPos) : List (Bool × SValuation) :=
+  let src := readSource tree
+  let code : SourceCode := { source := src, params := DeclaredPlaces.params }
+  let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+    { src, sym := symOf tree, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
+  match machines code with
+  | [] => []
+  | m :: rest =>
+    (rest.foldl (init := (factsStart F m, ([] : List (Bool × SValuation)))) fun (k, found) next =>
+      let arrivals := stepArrivals k.prev next
+      let after := factsFrom F k.records (withReturns code F.sym k arrivals) k.problems arrivals next
+      (after, found ++ arrivals.filterMap fun sa => do
+        guard (sa.frame.point.fn == "probe" && sa.frame.point.pos == pos && sa.frame.point.phase == 0)
+        let wit ← after.wits.lookup sa.frame.act
+        let a := arrivalRead (sourceStateSettingOf (typeDeclsOf tree)) F.hist F.referent (some after.records)
+          sa.strand sa.frame next
+        return (refValid next.trace (.binding sa.frame.act "p"),
+          witnessValuation src a sa.frame.act sa.frame.point wit))).2
+
+/-- The parameter root whose version the selection `saved^` reuses. -/
+private def savedRoot {σ : StateSetting} (s : State σ) : Option String := do
+  let holder ← s.names.lookup "saved"
+  let ver ← s.rootVer holder
+  let [t] := s.targetsOf s.nodes.length ver | none
+  return t.root
+
+/-- `EntryVersion`, where the version has contents. -/
+private def entryVersion {σ : StateSetting} (s : State σ) (v : SValuation) (r : String) : Bool :=
+  (s.rootVer r).any fun ver =>
+    let now := contentValue (evalAll σ v s) ver
+    now.isSome && decide (now = contentValue (evalAll σ v s) (entryVerName r))
+
+/-- Of each arrival: whether `Tracked` holds of the selected parameter, and
+whether the version has its entry contents, which a header that overlays the
+version refuses. `after` is the statement the clause stands before. -/
+private def alternatives (text : String) (after : SPos) (header : Bool) : Option (List (Bool × Bool)) := do
+  let tree ← treeOf text
+  let f ← (readSource tree).fns.find? (·.name == "probe")
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let (s, r, overlaid) ← (SymCode.order c).findSome? fun q => do
+    guard (q.fn == "probe")
+    match SymCode.into c q, header with
+    | .invariant p acts _ _, false =>
+      let s := (← states.lookup p).applyAll acts
+      return (s, ← savedRoot s, false)
+    | .header p acts h, true =>
+      let s := (← states.lookup p).applyAll acts
+      let r ← savedRoot (headerValues _ srcDerives s h)
+      return (s, r, h.overlayRoots.contains r)
+    | _, _ => none
+  let d ← s.formal? r
+  guard (d.parameter == "p" && d.mode.isNone)
+  return (visitsAt tree after).map fun (valid, v) =>
+    ((valid && !rebindsRoot f (fnPositions f) "p") || !d.writes.isEmpty, !overlaid && entryVersion s v r)
+
+-- The invariant after the parameter ended: no evidence of `Tracked` exists, and
+-- the entry contents give the type.
+#guard alternatives endedParameter [3] false == some [(false, true)]
+-- The header on entering the loop and on the edge back, and the invariant before it.
+#guard alternatives savedAlias [4, 0, 0] true == some [(false, true), (false, true)]
+#guard alternatives savedAlias [4] false == some [(false, true)]
+
+/-- The loop writes through the saved reference, so its header gives the
+parameter's referent a version of its own. -/
+private def overlaidAlias := "fn probe(p: &u64) -> result: u64 reads(p), writes(p) {
+  let saved = &p^;
+  let one = 1_u64;
+  set p = &one;
+  for (
+    i in 0_u64..2_u64,
+    invariant again: saved^ == saved^
+  ) {
+    set saved^ = 7_u64;
+  }
+  return saved^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let five = 5_u64;
+  let answer = probe(p: &five);
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+/-- At the header of `overlaidAlias`, whether the header's own version has the
+entry contents on each visit. -/
+private def overlaidVersions : Option (List Bool) := do
+  let tree ← treeOf overlaidAlias
+  let c := symOf tree
+  let states := Kernel.statesOf c srcDerives
+  let (s, r) ← (SymCode.order c).findSome? fun q => do
+    guard (q.fn == "probe")
+    let .header p acts h := SymCode.into c q | none
+    let s := headerValues _ srcDerives ((← states.lookup p).applyAll acts) h
+    return (s, ← savedRoot s)
+  return (visitsAt tree [3, 0, 0]).map fun (_, v) => entryVersion s v r
+
+#eval report (judged "overlaid alias" overlaidAlias {} ++ problems "overlaid alias" overlaidAlias ++
+  if endHolds overlaidAlias "answer" [1] 7 then [] else ["the loop did not write through saved"])
+
+-- The contents alternative is refused, and on the second visit the header's
+-- version indeed no longer has the entry contents. The row's write entry is the
+-- evidence that remains.
+#guard alternatives overlaidAlias [3, 0, 0] true == some [(true, false), (true, false)]
+#guard overlaidVersions == some [true, false]
+
 end JoinReadsTesting
