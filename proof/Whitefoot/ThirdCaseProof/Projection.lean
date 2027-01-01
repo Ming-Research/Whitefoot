@@ -32,18 +32,27 @@ theorem sourceTrees : ReadRecords.treesOf bundle .source = [(file, thirdCaseTree
   obtain ⟨tokens, derived⟩ := parses
   exact singletonTree thirdCaseBytes thirdCaseTree tokens derived
 
-def projectHeapRecords (trees : List (FileId × Tree)) : Program :=
-  let frame := ReadRecords.frameOf bundle
+def projectHeapRecords (src : SourceProgram) (trees : List (FileId × Tree)) : Program :=
+  let frame := ReadRecords.frameOf src
   let own := L3.SourceRecord.projectRecords ReadRecords.readItem
-    (trees.filter fun a => ReadRecords.belongs bundle frame a.1)
-  { frame with graphs := [(std, { rows := [{ path := ⟨.pkg, ["process"]⟩, deps := [], site := default }] })],
-               records := own ++ [(process, processRecord)] }
+    (trees.filter fun a => ReadRecords.belongs src frame a.1)
+  { frame with records := own }
 
-def projected := projectHeapRecords [(file, thirdCaseTree)]
+private theorem readFromTrees (src : SourceProgram) (trees : List (FileId × Tree))
+    (h : ReadRecords.treesOf src .source = trees) :
+    ReadRecords.readProgram src = projectHeapRecords src trees := by
+  subst trees
+  rfl
+
+def projected : Program :=
+  let p := projectHeapRecords bundle [(file, thirdCaseTree)]
+  { p with graphs := [(std, { rows := [{ path := ⟨.pkg, ["process"]⟩, deps := [], site := default }] })],
+           records := p.records ++ [(process, processRecord)] }
 
 theorem projected_eq : program = projected := by
-  change projectHeapRecords (ReadRecords.treesOf bundle .source) = projected
-  exact congrArg projectHeapRecords sourceTrees
+  unfold program
+  rewrite [readFromTrees bundle _ sourceTrees]
+  rfl
 
 def typedProgram := projected.typed moduleParams types
 

@@ -12,8 +12,8 @@ open Modules
 set_option maxHeartbeats 4000000
 
 private theorem concrete : verdict 64 firstReport = .accept := by
-  refine (congrArg (fun p : Program => check moduleParams 64 firstReport (chapter6Judgments moduleParams types)
-    instances supplied (p.typed moduleParams types)) projected_eq).trans ?_
+  unfold verdict
+  rewrite [projected_eq]
   change check moduleParams 64 firstReport (chapter6Judgments moduleParams types) instances supplied typedProgram = _
   unfold check
   rw [boundUnit_eq]
