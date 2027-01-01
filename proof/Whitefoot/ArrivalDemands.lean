@@ -60,6 +60,7 @@ theorem solve {link : Links P} {need : Demand P} (unique : Compatible link need)
   · intro m f u g i edge
     have eq : ∀ n, Closed link need u g i n ↔ Closed link need m f i n :=
       fun _ => ⟨.backward edge, .forward edge⟩
+    change pick (Closed link need u g i) (w u g i) = pick (Closed link need m f i) (w m f i)
     rw [same u g i m f i eq, show Closed link need u g i = Closed link need m f i from
       funext fun n => propext (eq n)]
   · intro m f i empty
