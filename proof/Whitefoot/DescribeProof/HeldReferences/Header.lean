@@ -51,7 +51,7 @@ theorem unchanged_version (laws : StateLaws σ) (A : Arrived E I h) (formed : h.
       cases hit
     have noOverlay : h.overlayRoots.contains r = false := by simpa using absent
     unfold HeaderInfo.keptBy at kept
-    have one := List.all_eq_true.1 kept (r, x) old
+    have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).1 (r, x) old
     dsimp only at one
     simp only [typed, Option.bind_some, ref, Option.isNone_some, hs, noOverlay, Bool.false_or,
       Bool.and_eq_true] at one

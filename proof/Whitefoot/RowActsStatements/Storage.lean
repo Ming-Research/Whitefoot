@@ -73,6 +73,10 @@ answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the sto
   other: two names of one object are of a state that settles once, which changes by a
   function of the host module alone [SHARE-2, TYPE-12].
 - `calledOnce`: so has one that a call of the row writes in.
+- `writtenPlain`: an act writes in no constant's storage: no step of a run does [CONST-2],
+  and the place may be one a parameter's reference leads to, which the state does not
+  say.
+- `calledPlain`: nor does a call of the row.
 
 `placed` and `reached` speak of acts, where chapter 9's `RowCovers` speaks of the
 accesses of a row: that lists the write, but not the parameter it is made through.
@@ -134,6 +138,13 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     held v → CoversUnder (R.setting src) (st0.applyAll before) a v →
       ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store,
         OpenedOnce (st0.applyAll before) a z.2.root
+  writtenPlain : ∀ act st a held, OnEdge R src m prior s f [act] st a held → ∀ v, held v →
+    CoversUnder (R.setting src) st a v → ∀ p h, WrittenAt st v a p h act → ∀ c, p.root ≠ .constant c
+  calledPlain : ∀ start before info after st0 a held,
+    SymCode.into (R.symbolic src) start = .continuation (SPt.of f.point) before info after →
+    R.stateAt src (SPt.of f.point) = some st0 → OnEdge R src m prior s f [] (st0.applyAll before) a held → ∀ v,
+    held v → CoversUnder (R.setting src) (st0.applyAll before) a v →
+      ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store, ∀ c, z.2.root ≠ .constant c
 
 /-- `ParametersReach` holds at each running frame of an execution whose machines so
 far are described, under one typing of the store's roots. The frames agree with

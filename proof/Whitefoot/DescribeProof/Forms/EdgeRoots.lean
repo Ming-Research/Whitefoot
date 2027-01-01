@@ -69,11 +69,11 @@ theorem leaves_present : ∀ {gone : List (Act σ)}, AllLeave gone → ∀ {S : 
   | [], _, _, _, _, mem => by cases mem
   | x :: gone, all, S, formed, root, mem => by
     obtain ⟨r, rfl⟩ := all x List.mem_cons_self
-    have formed : ((S.rootVer r).isSome && (S.leave r).actsFormed gone) = true := formed
+    have formed : (((S.rootVer r).isSome && writableRoot r) && (S.leave r).actsFormed gone) = true := formed
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 formed
     rcases List.mem_cons.1 mem with eq | mem
     · cases eq
-      obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 one
+      obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 one).1
       exact ⟨ver, StateProof.mem_of_lookup _ found⟩
     · obtain ⟨ver, there⟩ := leaves_present all.tail rest root mem
       exact ⟨ver, (List.mem_filter.1 (show (root, ver) ∈ S.roots.filter (·.1 != r) from there)).1⟩

@@ -76,7 +76,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     cases eq
     refine ⟨literal_site p (by have := Formed.leavesVia_cases (Option.mem_toList.1 mem); omega), ?_⟩
     split
-    · exact released_walk reads hf fn _ (return_apart reads hf _ _ _) (fun r => nm s!"{r} released")
+    · exact released_walk reads hf fn _ (return_plain reads hf _ _ _) (fun r => nm s!"{r} released")
     · exact .nil
   have hReturning : ∀ (k : Nat) acts, Walks (sourceFixes sp f) acts →
       EdgeList (sourceFixes sp f) (returning k acts) := by
@@ -560,7 +560,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     · next one _ =>
       exact hEdge _ _ _ _ (literal_site 2 (by decide))
         (.calm trivial (.calm trivial (.calm trivial (walks_one ⟨counted_clear reads hf hs back is one,
-          fun y => RootTypes.binder_no_referent _ y _, fun e => nomatch e⟩))))
+          .inl (FormsProof.binder_own _ _), fun e => nomatch e⟩))))
     · exact edges_nil
   -- Handles use the outer scope. The guard sees the freshly bound states.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)

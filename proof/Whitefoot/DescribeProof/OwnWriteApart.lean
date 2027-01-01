@@ -317,6 +317,26 @@ def WritesInto (S : State σ) (v : SValuation) (r : String) : Act σ → Prop
     ∃ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧ r = t.root
   | _ => False
 
+/-- The root a formed write goes into is no constant's. -/
+theorem into_plain {S : State σ} {v : SValuation} {r : String} {act : Act σ} (formed : act.formedIn S = true)
+    (into : WritesInto S v r act) : constantOfRoot r = none := by
+  cases act with
+  | write root path wk ver =>
+    have into : r = root := into
+    subst into
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨_, _, kept⟩, _⟩ := formed
+    exact State.writtenKept_plain kept
+  | through ref path wk ver =>
+    obtain ⟨t, only, rfl⟩ := into
+    have among : t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) := by
+      rw [only]
+      exact List.mem_singleton.2 rfl
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩ := formed
+    exact Writes.written_target each (List.mem_filter.1 among).1
+  | _ => cases into
+
 /-- A write lands under the root of the place its root has. -/
 theorem wrote_root (laws : StateLaws σ) {T : State σ} {u : SValuation} {root old : String}
     {ty : σ.Ty} {p0 p : Place} {q : Path} {c : Option Held} (W : Writes.Wrote S T a u root old ty p0 p q c)
@@ -639,7 +659,7 @@ theorem trail_act (K : RowFacts R w permits src env start received m prior s f i
         rw [eq, Store.root?_setRoot_other _ _ ne]
       · show q.root ≠ p.root
         rw [root]
-        exact (sep.roots r ⟨ver, mem⟩ unknown p0 hp0 x has (by rw [← Iterations.formal?_known wf, hd']; rfl) q hq).symm
+        exact (sep.roots r ⟨ver, mem⟩ unknown (into_plain formed into) p0 hp0 x has (by rw [← Iterations.formal?_known wf, hd']; rfl) q hq).symm
     | some d =>
       obtain ⟨typed, under⟩ := written_placed K on hv cover rooted T at_ mem hver hp0 root hd attributed
       obtain ⟨g, eq, put'⟩ := SerialJoins.put_like (b := t) (by rw [root]; exact T.at_ mem hd p0 hp0) put
@@ -746,6 +766,15 @@ theorem value_place (placed : RootsPlaced R src m prior s f a) {r : String} (non
   · exact eq.trans (FormsProof.reading_place none_)
   · exact absurd none_ some_
 
+/-- A constant's root is at the constant's own storage. -/
+theorem constant_place (placed : RootsPlaced R src m prior s f a) {r c : String} (constant : constantOfRoot r = some c) :
+    a.place r = some ⟨.constant c, []⟩ := by
+  cases constantOfRoot_some constant
+  rcases placed (State.constRootName c) with eq | ⟨_, plain, _⟩
+  · exact eq.trans (FormsProof.reading_constant c)
+  · rw [constantOfRoot_name] at plain
+    cases plain
+
 /-- A root that stands for a referent is at an object's state, at the activation's
 binding of its own name, or outside the activation, as a constant's is. -/
 theorem state_place (reach : ParametersReach R w src m prior s f body fn b n o rt)
@@ -753,7 +782,7 @@ theorem state_place (reach : ParametersReach R w src m prior s f body fn b n o r
     (placed : RootsPlaced R src m prior s f a) {r x : String} (some_ : referentBinding r = some x) {q : Place}
     (hq : a.place r = some q) :
     (∃ o, q.root = .state o) ∨ q = Place.binding f.readAct r ∨ outsideAct f.readAct q = true := by
-  rcases placed r with eq | ⟨_, o, eq⟩
+  rcases placed r with eq | ⟨_, _, o, eq⟩
   · rw [eq] at hq
     have hq : placesAt (R.reading src m prior s f).entry
         ((((R.recordsOf src (m :: prior)).bind fun w => w.get (recordKey s f)).map (·.opened)).getD []) f.readAct
@@ -882,8 +911,15 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
           rw [root] at once
           exact ordinary_apart K.reach outside placed ⟨ver, mem⟩ ⟨ver0, mem0⟩ hd hd0 same once hq hp0
         | some d0 =>
-          exact sep.roots r ⟨ver, mem⟩ unknown q hq r0 ⟨ver0, mem0⟩
-            (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0
+          cases constant : constantOfRoot r with
+          | none =>
+            exact sep.roots r ⟨ver, mem⟩ unknown constant q hq r0 ⟨ver0, mem0⟩
+              (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0
+          | some name =>
+            rw [constant_place placed constant] at hq
+            cases hq
+            rw [← root]
+            exact (K.reach.writtenPlain act st a held on v hv cover p c at_ name).symm
       show (!q.overlaps p) = true
       rw [FormalsApart.apart_of_root ne]
       rfl
@@ -894,7 +930,8 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
       obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
       obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
       have hq : a.place r = some q := hq
-      have ne : p0.root ≠ q.root := sep.roots r0 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf r0).symm.trans hd0) p0 hp0 r
+      have ne : p0.root ≠ q.root := sep.roots r0 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf r0).symm.trans hd0)
+        (into_plain formed into) p0 hp0 r
         ⟨ver, mem⟩ (by rw [← Iterations.formal?_known wf, hd]; rfl) q hq
       refine protectedApart_of F.held hty F.typed fun y _ _ z hz => .of_apart (FormalsApart.apart_of_root ?_)
       obtain ⟨e, he, eq⟩ := physical_root hz

@@ -197,7 +197,7 @@ theorem consumes_place {st : State σ} {root ver : String} (formed : (Act.write 
     {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {p : Place} (place : a.place root = some p) :
     WrittenAt st v a p none (.write root [] .consumed ver) := by
   have formed : (st.fresh ver && st.capturePath root [] && st.writeReads .consumed && true &&
-      (((st.projectionOf root).isNone || false) && st.passedKept root) && st.formalsRooted) = true := formed
+      (((st.projectionOf root).isNone || false) && st.writtenKept root) && st.formalsRooted) = true := formed
   simp only [Bool.and_true, Bool.or_false, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨_, captured⟩, _⟩, proj, _⟩, _⟩ := formed
   refine ⟨?_, rfl⟩
@@ -428,7 +428,7 @@ theorem consumed_rooted (ver : String → String) : ∀ (rs : List String) (st :
     rcases List.mem_cons.1 mem with is | mem
     · rw [is]
       have one : (st.fresh (ver r) && st.capturePath r [] && st.writeReads .consumed && true &&
-          (((st.projectionOf r).isNone || false) && st.passedKept r) && st.formalsRooted) = true := formed.1
+          (((st.projectionOf r).isNone || false) && st.writtenKept r) && st.formalsRooted) = true := formed.1
       simp only [Bool.and_true, Bool.or_false, Bool.and_eq_true] at one
       obtain ⟨⟨⟨⟨_, captured⟩, _⟩, _⟩, _⟩ := one
       cases there : st.rootVer r with

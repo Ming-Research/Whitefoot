@@ -214,8 +214,15 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
           rw [root] at once
           exact ordinary_apart K.reach outside placed ⟨ver, mem⟩ ⟨ver0, mem0⟩ hd hd0 same once hq hp0
         | some d0 =>
-          exact sep.roots r ⟨ver, mem⟩ unknown q hq z.1 ⟨ver0, mem0⟩
-            (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0
+          cases constant : constantOfRoot r with
+          | none =>
+            exact sep.roots r ⟨ver, mem⟩ unknown constant q hq z.1 ⟨ver0, mem0⟩
+              (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0
+          | some name =>
+            rw [constant_place placed constant] at hq
+            cases hq
+            rw [← root]
+            exact (K.reach.calledPlain start before info after st0 a held into state on v hv cover z hz name).symm
       show (!q.overlaps z.2) = true
       rw [FormalsApart.apart_of_root ne]
       rfl
@@ -226,8 +233,8 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
     cases hd0 : (st0.applyAll before).formal? z.1 with
     | none =>
       obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
-      have ne : p0.root ≠ q.root := sep.roots z.1 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf z.1).symm.trans hd0) p0
-        hp0 r ⟨ver, mem⟩ (by rw [← Iterations.formal?_known wf, hd]; rfl) q hq
+      have ne : p0.root ≠ q.root := sep.roots z.1 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf z.1).symm.trans hd0)
+        (CallWrites.written_plain (call_formed K.premises.accepts K.premises.reads into state).1 hz) p0 hp0 r ⟨ver, mem⟩ (by rw [← Iterations.formal?_known wf, hd]; rfl) q hq
       refine protectedApart_call F.held hty F.typed fun y _ _ z' hz' => .inr (.of_apart (FormalsApart.apart_of_root ?_))
       obtain ⟨e, he, eq⟩ := physical_root hz'
       rw [root, eq, under e he q hq]

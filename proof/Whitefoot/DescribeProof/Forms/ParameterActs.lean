@@ -44,7 +44,7 @@ private theorem present_after (laws : StateLaws σ) (well : WF st) {a : Act σ}
   | true => rw [(perform_quiet laws well a formed q).1.rootVer]; exact h
   | false =>
     cases a with
-    | constant name k => exact absurd calm id
+    | constant name k => exact RootTypes.constant_present st name k h
     | leave root => cases plain
     | declare x root v ver => exact declared st x root v ver h
     | write root place wk ver =>

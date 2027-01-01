@@ -185,6 +185,7 @@ theorem call_attributed (S : RowStart known body act st a) (laws : StateLaws σ)
             part ∈ observePath σ idx o [] ty (ownedAt a.store q) false ∧ part.support = false := by
   have well := S.wf.wellFormed
   have rooted := call_rooted formed
+  have away := written_plain formed written
   obtain ⟨⟨ref, row⟩, _, tg, _, eq, found⟩ := mem_callPlaces.mp written
   subst eq
   have found : x ∈ (rowPlaces σ st v a.store ref tg row).getD [] := found
@@ -213,7 +214,7 @@ theorem call_attributed (S : RowStart known body act st a) (laws : StateLaws σ)
       simp [State.rangeSource, State.projectionOf, dest]
     have eq := path_plain (ks := []) plain land
     simp only [placeOf, Option.some.injEq] at eq
-    have off := S.separate.beside laws well cover rooted tg.root old inRoots dest base placed
+    have off := S.separate.beside laws well cover rooted tg.root old inRoots dest away base placed
       (r, own) (mem_of_lookup _ version) d formal c cap z (typed_held hz)
     refine ov_apart_of_covers off ?_ (ov_covers_refl z)
     rw [← eq]

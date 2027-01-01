@@ -527,7 +527,7 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
     obtain ⟨y, mem, el, led⟩ := source_led sel
     have kept : st.passedKept root = true := by
       simp only [Act.formedIn, Bool.and_eq_true] at formed
-      exact formed.1.2.2
+      exact State.writtenKept_kept formed.1.2.2
     have entered : st.rootVer d.parameter = some (entryVerName d.parameter) := by
       unfold State.passedKept at kept
       rw [formal] at kept

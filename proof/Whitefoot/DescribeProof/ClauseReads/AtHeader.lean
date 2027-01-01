@@ -275,6 +275,7 @@ theorem Arrived.next (laws : StateLaws σ) {entering input : State σ} {h : Head
     (mem : input ∈ nexts) (kept : h.keptBy entering input = true) (stay : h.keptByNexts entering nexts = true) :
     Arrived entering input h := by
   unfold HeaderInfo.keptBy at kept
+  have kept := (Bool.and_eq_true_iff.1 kept).1
   refine ⟨wE, wI, fun n hn => ?_, (Iterations.headerParts_of laws formed).known input mem,
     ((formed_names formed).2 input mem).2, fun r ev ty h1 h2 => ?_, fun r ev ty h1 h2 href hs ho => ?_⟩
   · unfold HeaderInfo.keptByNexts at stay

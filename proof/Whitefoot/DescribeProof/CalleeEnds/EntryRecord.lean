@@ -52,20 +52,18 @@ theorem Recorded.measured (hl : StateLaws σ) {E a b : State σ} (m : Measured a
 
 /-! ## The acts -/
 
-/-- An act that reads no constant and lets no lasting root leave. -/
+/-- An act that lets no lasting root leave. -/
 def Spares (F : Fixes) (act : Act σ) : Prop :=
-  (∀ name k, act ≠ .constant name k) ∧ ∀ r, F.Lasting r → act ≠ .leave r
+  ∀ r, F.Lasting r → act ≠ .leave r
 
 theorem calm_spares {act : Act σ} (calm : Calm F act) : Spares F act := by
-  refine ⟨fun name k eq => ?_, fun r lasting eq => ?_⟩
-  · subst eq
-    exact calm
-  · subst eq
-    obtain ⟨_, away, _, stays⟩ : ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧
-      (∀ e ∈ F.known, e.2.parameter ≠ r) ∧ ¬ F.stays r := calm
-    rcases lasting with stay | ⟨e, he, eq⟩
-    · exact stays stay
-    · exact away e he eq
+  intro r lasting eq
+  subst eq
+  obtain ⟨_, away, _, stays⟩ : ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧
+    (∀ e ∈ F.known, e.2.parameter ≠ r) ∧ ¬ F.stays r := calm
+  rcases lasting with stay | ⟨e, he, eq⟩
+  · exact stays stay
+  · exact away e he eq
 
 theorem Walks.spares {as : List (Act σ)} (h : Walks F as) : ∀ act ∈ as, Spares F act := by
   induction h with
@@ -81,7 +79,7 @@ theorem Walks.spares {as : List (Act σ)} (h : Walks F as) : ∀ act ∈ as, Spa
     · exact calm_spares c
     · rcases List.mem_cons.1 mem with rfl | mem
       · obtain ⟨_, _, _, _, rfl, _⟩ := p
-        exact ⟨(fun _ _ eq => nomatch eq), fun _ _ eq => nomatch eq⟩
+        exact fun _ _ eq => nomatch eq
       · exact ih act mem
 
 theorem versioned {st : State σ} {r : String} {ty : σ.Ty} (h : st.rootTyOf r = some ty) :
@@ -89,10 +87,9 @@ theorem versioned {st : State σ} {r : String} {ty : σ.Ty} (h : st.rootTyOf r =
   obtain ⟨ver, found, _⟩ := RootTypes.rootTyOf_ver h
   exact Option.isSome_iff_exists.2 ⟨ver, found⟩
 
-/-- A root has a version after an act that reads no constant and does not let it
-leave. -/
+/-- A root has a version after an act that does not let it leave. -/
 theorem versioned_act (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (hf : act.formedIn st = true)
-    {r : String} (some_ : (st.rootVer r).isSome = true) (named : ∀ name k, act ≠ .constant name k)
+    {r : String} (some_ : (st.rootVer r).isSome = true)
     (here : act ≠ .leave r) : ((st.perform act).rootVer r).isSome = true := by
   cases hq : act.quiet with
   | true =>
@@ -103,7 +100,7 @@ theorem versioned_act (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act
     obtain ⟨ty, ht⟩ := Writes.version_typed w hv
     have typed := RootTypes.rootTyOf_some hv ht
     cases act with
-    | constant name k => exact absurd rfl (named name k)
+    | constant name k => exact RootTypes.constant_present st name k some_
     | declare x root v ver =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
       have h := RootTypes.rootTyOf_declare w (x := x) (root := root) (fresh_name hf.1.1).new hf.2 r
@@ -142,7 +139,7 @@ theorem Recorded.acts (hl : StateLaws σ) {E : State σ} : ∀ {as : List (Act �
     have mine := spares act List.mem_cons_self
     refine Recorded.acts hl (as := as) (st := st.perform act) ?_ (fun b hb => spares b (List.mem_cons_of_mem _ hb)) h2
     exact h.next (RootTypes.perform_wf hl h.wf h1) (RootTypes.keeps_act hl h.wf h1).nodes fun r lasting some_ =>
-      versioned_act hl h.wf h1 some_ mine.1 (mine.2 r lasting)
+      versioned_act hl h.wf h1 some_ (mine r lasting)
 
 /-! ## The other transfers -/
 

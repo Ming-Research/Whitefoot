@@ -145,19 +145,22 @@ theorem FixedUse.local_edits (use : FixedUse (R := R) (src := src) st pre r d)
   have now := initial.acts prem.laws formed.1 (known_along prem member listed name).2 taken ⟨u, given⟩
   rw [KnownReferents.formal_known now.wf] at formal
   have away : ∀ x old, (x, old) ∈ (st.applyAll before).roots →
-      (st.applyAll before).known.lookup x = none →
+      (st.applyAll before).known.lookup x = none → constantOfRoot x = none →
       ∀ q, c.place x = some q → q.root ≠ base.root := by
-    intro x old root plain q atQ
-    exact now.separate.roots x ⟨old, root⟩ plain q atQ r ⟨ver, mem⟩ (by rw [formal]; rfl) base loc
-  have localOff : ∀ x path p, (st.applyAll before).formal? x = none →
+    intro x old root plain own q atQ
+    exact now.separate.roots x ⟨old, root⟩ plain own q atQ r ⟨ver, mem⟩ (by rw [formal]; rfl) base loc
+  have localOff : ∀ x path p, (st.applyAll before).formal? x = none → constantOfRoot x = none →
       placeAtPath (R.setting src) (st.applyAll before) (u.supply batch) x path = some p →
       p.root ≠ base.root := by
-    intro x path p plain under
+    intro x path p plain own under
     obtain ⟨old, q, rootMem, atQ, same⟩ := local_place plain
       (show (u.supply batch).place = c.place from cover.2.1) under
     rw [KnownReferents.formal_known now.wf] at plain
     rw [same]
-    exact away x old rootMem plain q atQ
+    exact away x old rootMem plain own q atQ
+  have acts : (st.applyAll before).actsFormed (act :: (after ++ post)) = true := formed.2
+  rw [State.actsFormed, Bool.and_eq_true] at acts
+  have one_ := acts.1
   have walk := KnownReferents.transfer_walks (G := KnownReferents.sourceFixes (R.stateParams src))
     prem.reads (KnownReferents.source_walks R src prem.accepts prem.reads prem.laws) member listed name
   have inside : act ∈ before ++ ((act :: after) ++ post) :=
@@ -167,13 +170,18 @@ theorem FixedUse.local_edits (use : FixedUse (R := R) (src := src) st pre r d)
     have plain := write_beside prem.accepts prem.reads prem.laws member name listed
       (root := root) (show _ ∧ _ from walks_names walk _ inside).1
     intro p under
-    exact capture_local_edit (wk := wk) held (localOff root (path.canonical (st.applyAll before).canon) p plain under)
+    exact capture_local_edit (wk := wk) held (localOff root (path.canonical (st.applyAll before).canon) p plain
+      (OwnWriteApart.into_plain (v := u) (r := root) one_ rfl) under)
       (spare p under)
   | through refName path wk new =>
     intro t ht sel p under
+    have own : constantOfRoot t.root = none := by
+      simp only [Act.formedIn, Bool.and_eq_true] at one_
+      obtain ⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩ := one_
+      exact Writes.written_target each ht
     rcases spare t ht sel p under with ⟨plain, direct, keys⟩ | kept
     · rcases Writes.throughPlace_at under with ⟨_, found⟩ | ⟨other, _⟩
-      · exact capture_local_edit (wk := wk) held (localOff t.root _ p plain found) keys
+      · exact capture_local_edit (wk := wk) held (localOff t.root _ p plain own found) keys
       · cases direct.symm.trans other
     exact kept
   | leave root =>
@@ -182,11 +190,9 @@ theorem FixedUse.local_edits (use : FixedUse (R := R) (src := src) st pre r d)
       cases found : (knownOf R src fn).lookup root with
       | none => rfl
       | some desc =>
-        exact False.elim ((walk.spares _ inside).2 root
+        exact False.elim (walk.spares _ inside root
           (.inr ⟨(root, desc), mem_of_lookup _ found, rfl⟩) rfl)
-    have rest : (st.applyAll before).actsFormed (.leave root :: (after ++ post)) = true := formed.2
-    rw [State.actsFormed, Bool.and_eq_true] at rest
-    have has : ((st.applyAll before).rootVer root).isSome = true := rest.1
+    obtain ⟨has, own_⟩ := Bool.and_eq_true_iff.1 one_
     obtain ⟨old, hv⟩ := Option.isSome_iff_exists.mp has
     intro z hz
     rcases capture_root held hz with same | key
@@ -199,7 +205,7 @@ theorem FixedUse.local_edits (use : FixedUse (R := R) (src := src) st pre r d)
         | cons => simp
         | nil =>
           intro gone
-          exact away root old (mem_of_lookup _ hv) own _ atRoot
+          exact away root old (mem_of_lookup _ hv) own (writableRoot_iff.1 own_) _ atRoot
             ((List.mem_singleton.mp gone).symm.trans same)
     exact spare z key
   | _ => exact spare

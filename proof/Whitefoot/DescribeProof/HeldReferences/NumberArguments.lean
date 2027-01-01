@@ -26,7 +26,7 @@ theorem call_writable (formed : info.formedIn S = true) (mem : (ref, row) ∈ ca
   simp only [Option.any_some, Bool.and_eq_true] at ok
   obtain ⟨_, _, valid⟩ := (Option.any_eq_true _ _).mp ok.2
   have write := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp valid).2 tg listed)).1
-  exact writable_ordinary write
+  exact writable_ordinary (RefTarget.written_writable write)
 
 theorem number_written_argument {v : SValuation} {a b : ArrivalAt σ}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}

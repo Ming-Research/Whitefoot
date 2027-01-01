@@ -478,7 +478,7 @@ theorem through_ordinary {S : State σ} {v : SValuation} {ref ver : String} {pat
   obtain ⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩ := formed
   have both := List.all_eq_true.1 each t mem
   simp only [Bool.and_eq_true] at both
-  exact writable_ordinary both.2.2
+  exact writable_ordinary (RefTarget.written_writable both.2.2)
 
 /-- The path clause of WritesLed for an ordinary target, from either
 edge origin. Only the prefix before the write has to have run. -/

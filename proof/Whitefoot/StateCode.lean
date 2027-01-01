@@ -2934,12 +2934,14 @@ type that the header neither summarizes nor overlays, with no root such a
 version's targets name that the entering state does not have. So a reference the
 loop does not bind again has in each iteration the targets it entered with
 [STATE-5], and a target among the bindings of the body has left scope with
-them, which ends the reference [REF-2]. -/
+them, which ends the reference [REF-2]. Each constant of the input is one of the
+entering state, since a constant leaves no scope. -/
 def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
-  entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
+  (entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
     h.summaries.any (·.1 == r) || h.overlayRoots.contains r ||
     (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
-      (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
+      (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)) &&
+    input.roots.all fun x => (constantOfRoot x.1).isNone || (entering.rootVer x.1).isSome
 
 /-- Every location of an incoming reference, including alternatives a particular
 write does not select. A saved reference carries its location. -/

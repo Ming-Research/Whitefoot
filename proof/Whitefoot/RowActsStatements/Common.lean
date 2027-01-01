@@ -379,13 +379,14 @@ def ValidOn {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act :
 
 /-- The arrival has each root where the reading of the frame has it, but for the
 states of objects that atomic statements open on the way: such a root, named for the
-binding that refers to the object (`referentBinding`), is at the object's state. An
+binding that refers to the object (`referentBinding`), is at the object's state, and no
+constant's root is one. An
 act that places a root is taken wherever the place is fresh (`FreshPlacement`), and
 the row puts a binding at the activation's own. -/
 def RootsPlaced (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (a : ArrivalAt (R.setting src)) : Prop :=
   ∀ r, a.place r = (R.reading src m prior s f).place r ∨
-    referentBinding r ≠ none ∧ ∃ o, a.place r = some { root := .state o, path := [] }
+    referentBinding r ≠ none ∧ constantOfRoot r = none ∧ ∃ o, a.place r = some { root := .state o, path := [] }
 
 /-- The strand's row, which made the records `acc` so far, stands at the
 arrival `a` on an edge from the point of its frame (`OnEdge`): each reference

@@ -138,7 +138,7 @@ theorem header_first {o : OpenHeader σ} (A : OpenAvoids F o)
 
 /-- The acts of each edge of a function are walks, its entry fixes what the
 source does, and a binding whose referent the source fixes is a known reference,
-no referent of another and no binder of a counted loop. -/
+no referent of another, no constant and no binder of a counted loop. -/
 structure FnWalks (F : Fixes) (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : Prop where
   live : ∀ e ∈ liveEdges prm sp src f, EdgeWalks F e
   exits : ∀ e ∈ exitEdges prm sp src f, EdgeWalks F e
@@ -147,10 +147,18 @@ structure FnWalks (F : Fixes) (prm : RowParams) (sp : SourceStateParams σ) (src
   statics : ∀ q, ∀ p ∈ staticRefs f q, ¬ F.Whole p.2
   counted : ∀ q s0 x, stmtAt f.body q = some s0 → s0.stmt.prod = "for_stmt" → bindsIn s0.stmt 0 = [x] →
     ¬ F.Whole (binderName x (q ++ [0]))
+  constants : ∀ k, ¬ F.Whole (State.constRootName k)
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
   {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {c : SrcCode σ}
   {derives : State σ → Obligation → Bool}
+
+/-- The reads that give a body's constants their roots bind nothing. -/
+theorem constants_walk (off : ∀ k, ¬ F.Whole (State.constRootName k)) : Walks F (bodyConstants σ prm src f) := by
+  unfold bodyConstants
+  induction usedConstantNames σ prm src f with
+  | nil => exact .nil
+  | cons x rest ih => exact .calm (off x) ih
 
 theorem headerOf_avoids (W : FnWalks F prm sp src f) {q : SPos} {head : SourcePt} {edges : List (SymEdge σ)}
     {o : OpenHeader σ} (h : Kernel.headerOf prm sp src f q head edges = some o) : OpenAvoids F o := by
@@ -257,7 +265,7 @@ theorem table_walks (W : FnWalks F prm sp src f) (entry : sp.entry f = some sig)
           exact W.entry sig entry
         · exact walked.1 _ ht
       · cases List.mem_singleton.1 ht
-        exact walked.2
+        exact ⟨walked.2.1, walked.2.2.append (constants_walk W.constants)⟩
     · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
       · exact (chain e he).1 t raw
       obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made

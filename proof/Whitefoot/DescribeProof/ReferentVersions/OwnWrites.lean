@@ -33,7 +33,9 @@ def NamesWrite : Act σ → Prop
 
 theorem calm_names {a : Act σ} (h : KnownReferents.Calm F a) : NamesWrite a := by
   cases a with
-  | write root path wk ver => exact (show _ ∧ _ ∧ _ from h).2
+  | write root path wk ver =>
+    obtain ⟨_, plain, kind⟩ : ¬ F.Whole root ∧ DescribeProof.RootsMade.PlainRoot root ∧ wk ≠ .effect := h
+    exact ⟨plain.no_referent, kind⟩
   | through ref path wk ver =>
     obtain ⟨x, rfl⟩ := (show _ ∧ ∃ x, wk = .value x from h).2
     exact fun eq => by cases eq

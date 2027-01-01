@@ -263,17 +263,13 @@ def PlaceAt.reading {σ : StateSetting} (q : PlaceAt) (name : String) : Option (
   | some root => some (.read name root q.path)
   | none => q.through.map fun ref => .readThrough name ref q.path
 
-/-- Whether an act of the body may write at the root: a constant is never
-written [CONST-2]. -/
-def writableRoot (r : String) : Bool := (constantOfRoot r).isNone
-
 /-- The act that writes the value `v` to the place, its version named `ver`:
 through the reference it is reached through, whose value gives the root, or
 of its root [STATE-3]. -/
 def PlaceAt.writing {σ : StateSetting} (q : PlaceAt) (v ver : String) : Option (Act σ) :=
   match q.through with
   | some r => some (.through r q.path (.value v) ver)
-  | none => (q.root.filter writableRoot).map fun root => .write root q.path (.value v) ver
+  | none => q.root.map fun root => .write root q.path (.value v) ver
 
 /-- A place step as a step of a symbolic path, a subscript or a range
 standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
@@ -399,7 +395,7 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       (placeActs rd name fuel p).bind fun (as, q) =>
         match q.root, q.through with
         | some root, none =>
-          if q.path.isEmpty && writableRoot root then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
+          if q.path.isEmpty then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
           else none
         | _, _ => none
     | [p] =>
@@ -778,9 +774,7 @@ def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
   let old := nm s!"argument {param}"
   let (as, q) ← placeActs rd old fuel place
   let (take, put) ← match q.root, q.through with
-    | some root, none =>
-      if writableRoot root then some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
-      else none
+    | some root, none => some (Act.read (σ := σ) old root q.path, Act.write root q.path (.value result) ver)
     | some root, some r => some (.read old root q.path, .through r q.path (.value result) ver)
     | none, some r => some (.readThrough old r q.path, .through r q.path (.value result) ver)
     | none, none => none

@@ -129,12 +129,17 @@ theorem stmt_seen (hs : stmtAt f.body q = some s) (other : s.stmt.prod ∉ RootT
   rw [Listed.no_guard node (RootTypes.no_when root.derived other)]
   exact he
 
+theorem constants_plain {x r : String} (h : constantRoots σ prm src f x = some r) :
+    RootsMade.PlainRoot r ∧ ¬(sourceFixes sp f).Whole r := by
+  cases (constantRoots_some h).1
+  exact ⟨.inr ⟨x, rfl⟩, no_constant reads hf x⟩
+
 theorem scope_names (q : SPos) : RowNames sp f q noMove (scopeReads prm sp src f q) :=
   ⟨fun _ => rfl, .nil, fun _ _ h => referent_clear reads hf h, fun _ _ h => by
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ ⟨_, point⟩ => Points.known point, fun _ _ h => constants_plain reads hf h⟩
 
 theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
     RowNames sp f q m (heldReads m q (scopeReads prm sp src f q)) :=
@@ -142,12 +147,12 @@ theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ ⟨_, point⟩ => Points.known point, fun _ _ h => constants_plain reads hf h⟩
 
 theorem guard_names (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
     (w : RowNames sp f q m rd) (empty : m.held = []) :
     RowNames sp f (q ++ [0, 0]) m (guardReadsAt sp f q s.stmt rd) := by
-  refine ⟨fun y => ?_, w.atoms, fun r R h => ?_, fun r rp h => ?_, w.measure, w.fixed⟩
+  refine ⟨fun y => ?_, w.atoms, fun r R h => ?_, fun r rp h => ?_, w.measure, w.fixed, w.constants⟩
   · unfold guardReadsAt
     dsimp only
     rw [RootTypes.guard_scope hs is, RootTypes.lookup_append, w.names]

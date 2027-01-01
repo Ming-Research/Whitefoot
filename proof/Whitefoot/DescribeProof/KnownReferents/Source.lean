@@ -441,6 +441,13 @@ theorem no_referent (x : String) : ¬ (sourceFixes sp f).Whole (referentName x) 
   exact RootTypes.binding_no_referent reads hf (Points.bound reads hf h) x rfl
 
 include reads hf in
+theorem no_constant (k : String) : ¬ (sourceFixes sp f).Whole (State.constRootName k) := by
+  rintro ⟨R, h⟩
+  have own := RootTypes.binding_own reads hf (Points.bound reads hf h)
+  rw [referentBinding_constant] at own
+  cases own
+
+include reads hf in
 theorem no_counted (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "for_stmt") {x : String}
     (binds : bindsIn s 0 = [x]) : ¬ (sourceFixes sp f).Whole (binderName x (q ++ [0])) := by
   rintro ⟨R, h⟩

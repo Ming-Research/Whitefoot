@@ -236,8 +236,9 @@ theorem write_shape {st : State σ} {root old ver : String} {ty : σ.Ty} (hr : s
 
 /-- What a write of `h` at the place `p`, a step's own, makes of the state `st`,
 under a valuation `u` of both states: the state `S`, in which the root it is
-attributed to has at each of its versions the old version with `h` at the path
-`q` that leads to `p`, and every other root a content and a type it had. -/
+attributed to, which is no constant's, has at each of its versions the old version
+with `h` at the path `q` that leads to `p`, and every other root a content and a type
+it had. -/
 structure Wrote (st S : State σ) (a : ArrivalAt σ) (u : SValuation) (root old : String) (ty : σ.Ty) (p0 p : Place)
     (q : Path) (h : Option Held) : Prop where
   rooted : Rooted st S
@@ -249,6 +250,7 @@ structure Wrote (st S : State σ) (a : ArrivalAt σ) (u : SValuation) (root old 
   rootVer : st.rootVer root = some old
   oldTy : st.tyOf old = some ty
   place : a.place root = some p0
+  plain : constantOfRoot root = none
   lands : Lands st (evalAll σ u st) p0 root p q
   mine : ∀ rv ∈ S.roots, rv.1 = root → S.tyOf rv.2 = some ty ∧
     Written q h (contentIn (evalAll σ u st) old) (contentIn (evalAll σ u S) rv.2)
@@ -288,7 +290,7 @@ theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root 
   have wf := wellFormed_iff.1 hw
   have hS := (perform_addsWF laws wf _ hf).2
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, _⟩ := hf
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _, kept⟩, _⟩ := hf
   have hn := fresh_name h1
   have hp' : placeAtPath σ st u root (place.canonical st.canon) = some p :=
     (placeAtPath_val hpl he root _).trans hp
@@ -364,7 +366,8 @@ theorem write_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {root 
     rw [content_node hS u hnode rfl]
     exact hcontent (fun hnil => placeAtPath_nil laws hw hcu hr (by rw [← hnil]; exact hp')) _ _ _
   refine ⟨old, ty, p0, q, { rooted := hroot, wf := hS, facts := hfacts, entries := hent, new := hnew, same := C
-                            rootVer := hr, oldTy := ht, place := hp0', lands := hl, keeps := hkeeps
+                            rootVer := hr, oldTy := ht, place := hp0', plain := State.writtenKept_plain kept
+                            lands := hl, keeps := hkeeps
                             mine := fun rv hrv hrr => ?_, others := fun rv hrv hne => ?_
                             current := fun r n hne h => ⟨n, (hother r hne).symm.trans h, rfl, rfl⟩ }⟩
   · have h4 : rv = (root, ver) := (hroots rv hrv).resolve_right fun h4 => h4.2 hrr
@@ -894,6 +897,14 @@ theorem through_formed {st : State σ} {ref ver : String} {place : SPath} {w : W
       · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
         exact h7.1.2.2
 
+/-- A target that the check of a write passes (`Act.formedIn`) is no constant. -/
+theorem written_target {ts : List RefTarget} {f g : RefTarget → Bool}
+    (each : ts.all (fun t => f t && (g t && t.written)) = true) {t : RefTarget} (mem : t ∈ ts) :
+    constantOfRoot t.root = none := by
+  have one := List.all_eq_true.1 each t mem
+  simp only [Bool.and_eq_true] at one
+  exact RefTarget.written_plain one.2.2
+
 /-- A write through a reference that selects one of its targets, under a
 valuation `u` with the contents and choices that `v`, by which the act is
 taken, gives the state. -/
@@ -909,7 +920,7 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
   have wf := wellFormed_iff.1 hw
   have F := through_formed wf hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, each⟩, _⟩, _⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
   have hplace := F.reads.1
   have htm : t ∈ st.targetsOf st.nodes.length ref := by
@@ -990,7 +1001,8 @@ theorem through_wrote {st : State σ} {a : ArrivalAt σ} {u v : SValuation} {ref
           · exact hplace i hi) hleaves h7 hin'⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine ⟨old, ty, p0, q, { rooted := I.inv.rooted, wf := I.inv.wf, facts := I.facts, entries := hent, new := I.inv.new
-                            same := C, rootVer := hr, oldTy := hty, place := hp0', lands := hl, keeps := I.rooted
+                            same := C, rootVer := hr, oldTy := hty, place := hp0', plain := written_target each htm, lands := hl
+                            keeps := I.rooted
                             mine := fun rv hrv hrr => ?_, others := hothers, current := hcurrent }⟩
   obtain ⟨hnty, hcon⟩ := hmine rv hrv hrr
   refine ⟨hnty, ?_⟩

@@ -1129,6 +1129,20 @@ theorem referentBinding_constant (c : String) : referentBinding (State.constRoot
     simp at ends
   · exact constantOfRoot_name c
 
+/-- A root that is no binding's is what a binding refers to, or a constant's. -/
+theorem referentBinding_some {r x : String} (h : referentBinding r = some x) :
+    r = referentName x ∨ r = State.constRootName x := by
+  unfold referentBinding at h
+  split at h
+  · rename_i rest chars
+    obtain rfl := Option.some.inj h
+    have back := congrArg List.reverse chars
+    rw [List.reverse_reverse, List.reverse_cons] at back
+    refine .inl (String.toList_injective ?_)
+    rw [referentName, String.toList_append, String.toList_ofList, show "^".toList = ['^'] by decide]
+    exact back
+  · exact .inr (constantOfRoot_some h)
+
 theorem constantOfRoot_own {r : String} (h : referentBinding r = none) : constantOfRoot r = none := by
   unfold referentBinding at h
   split at h
@@ -1893,6 +1907,36 @@ would be the other reference's, and say nothing of the root. -/
 def State.passedKept {σ : StateSetting} (st : State σ) (root : String) : Bool :=
   (st.formal? root).all fun d => st.rootVer d.parameter == some (entryVerName d.parameter)
 
+/-- Whether an act may write at the root or let it leave scope: a constant is never
+written [CONST-2], and is there as long as the program runs. -/
+def writableRoot (r : String) : Bool := (constantOfRoot r).isNone
+
+theorem writableRoot_iff {r : String} : writableRoot r = true ↔ constantOfRoot r = none :=
+  Option.isNone_iff_eq_none
+
+/-- Whether a write may be made at the root: it is no constant's storage, and the
+parameter of a referent has what it was passed (`State.passedKept`). -/
+def State.writtenKept {σ : StateSetting} (st : State σ) (root : String) : Bool :=
+  st.passedKept root && writableRoot root
+
+theorem State.writtenKept_kept {σ : StateSetting} {st : State σ} {root : String} (h : st.writtenKept root = true) :
+    st.passedKept root = true :=
+  (Bool.and_eq_true_iff.1 h).1
+
+theorem State.writtenKept_plain {σ : StateSetting} {st : State σ} {root : String} (h : st.writtenKept root = true) :
+    constantOfRoot root = none :=
+  writableRoot_iff.1 (Bool.and_eq_true_iff.1 h).2
+
+/-- Whether a write through a reference may reach the target: it is no length of
+selected entries (`RefTarget.writable`) and lies in no constant's storage. -/
+def RefTarget.written (t : RefTarget) : Bool := t.writable && writableRoot t.root
+
+theorem RefTarget.written_writable {t : RefTarget} (h : t.written = true) : t.writable = true :=
+  (Bool.and_eq_true_iff.1 h).1
+
+theorem RefTarget.written_plain {t : RefTarget} (h : t.written = true) : constantOfRoot t.root = none :=
+  writableRoot_iff.1 (Bool.and_eq_true_iff.1 h).2
+
 /-- Whether an act is formed in a state: each name it makes is new to the
 state and of no form a transfer gives what it makes by; each name it reads
 (an operand, a written value, a condition, a scrutinee, a reference, a
@@ -1906,7 +1950,7 @@ is no root of the state; a write's state, and that of a run of a referent's
 storage, still has the parameters its referents' observations read
 (`State.formalsRooted`); a write below a referent root, and a reference formed
 there, are where the parameter still has what it was passed
-(`State.passedKept`); a run of a range formal's root itself is a part of
+(`State.passedKept`); no write reaches a constant, and none leaves scope (`writableRoot`); a run of a range formal's root itself is a part of
 the run its reference names; and a part of a run is of one whose place every path
 gives, and has its type [REF-4], as a slice is. A write through a reference has no
 target that may be a length of selected entries (`RefTarget.writable`). No act reads,
@@ -1974,7 +2018,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
        | [], .value x => (st.versionType root []).any fun ty => (st.tyOf (st.canon x)).any (σ.sameTy ty)
        | _, _ => true) &&
       (((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false)) &&
-        st.passedKept root) &&
+        st.writtenKept root) &&
       st.formalsRooted
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1983,7 +2027,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         (if t.capture == .plain then st.capturePath t.root (t.path ++ place)
          else st.capturePath t.root t.path && (t.capture.below ++ place).subscripts.all st.readsVal &&
           (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)).isSome) &&
-        ((!t.capture.isRun || st.offsetHeld t place) && t.writable)) &&
+        ((!t.capture.isRun || st.offsetHeld t place) && t.written)) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
       st.formalsRooted && st.placesKnown ref
@@ -1999,7 +2043,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       !st.has read && (st.aliases.lookup read).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty read c).isSome
   | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome && st.bindingsApart [x, upper]
-  | .leave root => (st.rootVer root).isSome
+  | .leave root => (st.rootVer root).isSome && writableRoot root
 
 namespace State
 

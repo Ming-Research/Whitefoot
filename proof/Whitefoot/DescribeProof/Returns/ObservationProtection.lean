@@ -105,7 +105,7 @@ theorem Edit.off_capture (edit : Edit st next a b out wk root dest value)
     rw [lands]
     exact covers_append p path
   have off := S.separate.beside laws S.wf.wellFormed cover rooted root old (mem_of_lookup _ W.rootVer)
-    destRoot p W.place (r, ver) (mem_of_lookup _ version) d formal _ cap base List.mem_cons_self
+    destRoot W.plain p W.place (r, ver) (mem_of_lookup _ version) d formal _ cap base List.mem_cons_self
   exact ov_apart_of_covers off under (ov_covers_refl base)
 
 omit [DecidableEq T] in

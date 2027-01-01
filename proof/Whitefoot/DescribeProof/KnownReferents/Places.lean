@@ -254,16 +254,16 @@ theorem scope_from {e : String × String} : ∀ (pos : SPos) (ss : List Tree) (b
       · exact step h
     · exact lets h
 
-/-- A name in scope stands for a binding, whose name is not that of a parameter's
+/-- A name in scope stands for a binding, whose root is not that of a parameter's
 referent. -/
-theorem scope_apart {x : String} (named : (scopeAt f pos).lookup x = some r) (y : String) : r ≠ referentName y := by
+theorem scope_plain {x : String} (named : (scopeAt f pos).lookup x = some r) : RootsMade.PlainRoot r := by
   rcases scope_from pos _ _ _ (StateProof.mem_of_lookup _ named) with mem | ⟨x, p, eq⟩
   · obtain ⟨p, hp, eq⟩ := List.mem_map.1 mem
     cases eq
-    exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ (List.mem_reverse.1 hp)) y
+    exact .inl (RootTypes.binding_own reads hf (List.mem_append_left _ (List.mem_reverse.1 hp)))
   · have eq : r = binderName x p := eq
     rw [eq]
-    exact RootTypes.binder_no_referent x y p
+    exact .inl (FormsProof.binder_own x p)
 
 theorem released_clear {pt : SourcePt} {gone : List String} (fn : pt.fn = f.name)
     (mem : r ∈ releasedRoots prm pt gone) : ¬ (sourceFixes sp f).Whole r := by

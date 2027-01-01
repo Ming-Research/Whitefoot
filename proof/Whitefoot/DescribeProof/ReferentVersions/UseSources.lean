@@ -79,7 +79,7 @@ theorem spare_leave {a b : ArrivalAt (R.setting src)} {v : SValuation} {q : Plac
     SparesBinding st a b v d.parameter q h (.leave x) := by
   refine ⟨?_, safe⟩
   intro eq
-  exact (walk.spares _ (List.mem_append_left _ mem)).2 d.parameter (.inl param) (by rw [eq])
+  exact walk.spares _ (List.mem_append_left _ mem) d.parameter (.inl param) (by rw [eq])
 
 /-- At both kinds of edge origin the source alone fixes the holder of
 a direct use including a bare root. No valuation of the suffix is used. -/

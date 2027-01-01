@@ -159,7 +159,7 @@ theorem saved_operands (laws : StateLaws σ) {S : State σ} {made : List String}
     apply spare r ver p List.mem_cons_self
     have plain : S.projectionOf r = none := by
       simp only [Act.formedIn, Bool.and_eq_true] at formed
-      have both : S.projectionOf r = none ∧ S.passedKept r = true := by simpa using formed.1.2
+      have both : S.projectionOf r = none ∧ S.writtenKept r = true := by simpa using formed.1.2
       exact both.1
     rw [← places]
     change placeAtPath σ S v r [] = some p at under

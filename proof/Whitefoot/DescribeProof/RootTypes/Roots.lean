@@ -662,6 +662,20 @@ theorem binding_no_referent (reads : StateReading src prm sp bound) (hf : f ∈ 
     exact List.mem_append_right _ List.mem_cons_self
   · exact binder_no_referent x y q e
 
+/-- A binding's root is no referent's and no constant's. -/
+theorem binding_own (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {r : String}
+    (h : r ∈ bindingRoots f) : referentBinding r = none := by
+  cases some_ : referentBinding r with
+  | none => rfl
+  | some c =>
+    rcases referentBinding_some some_ with e | e
+    · exact absurd e (binding_no_referent reads hf h c)
+    · rcases binding_root reads hf h with h | ⟨x, q, rfl, _⟩
+      · refine absurd ?_ (param_char reads hf h (c := '!') (by decide))
+        rw [e, constRootName_chars]
+        simp
+      · exact absurd (FormsProof.binder_own x q) (by rw [some_]; exact Option.some_ne_none c)
+
 /-! ## The other kinds -/
 
 /-- A root an edge makes for itself. -/

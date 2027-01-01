@@ -59,7 +59,8 @@ theorem listed_origin (laws : StateLaws σ) (well : st.WellFormed = true)
     have eq := path_plain (ks := []) plain land
     simp only [placeOf, Option.some.injEq] at eq
     obtain ⟨first, _, _, root, _⟩ := before r d formal
-    have off := separate.beside laws well cover rooted t.root old entry dest base placed
+    have off := separate.beside laws well cover rooted t.root old entry dest
+      (CallWrites.chosen_plain formed listed (by rw [chosen]; exact List.mem_singleton_self t)) base placed
       (r, first) (mem_of_lookup _ root) d formal h cap slot inside
     left
     apply ov_apart_of_covers off _ (ov_covers_refl slot)

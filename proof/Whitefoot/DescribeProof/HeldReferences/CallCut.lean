@@ -53,7 +53,7 @@ private theorem consumed_typed {σ : StateSetting} {S : State σ} {v : SValuatio
   obtain ⟨p, y, _, under, _, put, _⟩ := taken
   have noProjection : S.projectionOf r = none := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    have both : S.projectionOf r = none ∧ S.passedKept r = true := by simpa using formed.1.2
+    have both : S.projectionOf r = none ∧ S.writtenKept r = true := by simpa using formed.1.2
     exact both.1
   change placeAtPath σ S u r [] = some p at under
   unfold placeAtPath at under

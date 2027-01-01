@@ -56,7 +56,7 @@ theorem through_some {ref : String} {targets : List RefTarget} {place : SPath} {
 
 /-- An act that does not let the root leave keeps it. -/
 theorem perform_some (laws : StateLaws σ) (w : WF st) {a : Act σ} (formed : a.formedIn st = true)
-    (stays : ∀ r, a = .leave r → x ≠ r) (plain : ∀ n k, a ≠ .constant n k) (h : (st.rootVer x).isSome = true) :
+    (stays : ∀ r, a = .leave r → x ≠ r) (h : (st.rootVer x).isSome = true) :
     ((st.perform a).rootVer x).isSome = true := by
   cases quiet : a.quiet with
   | true =>
@@ -64,7 +64,7 @@ theorem perform_some (laws : StateLaws σ) (w : WF st) {a : Act σ} (formed : a.
     exact h
   | false =>
     cases a with
-    | constant n k => exact absurd rfl (plain n k)
+    | constant n k => exact RootTypes.constant_present st n k h
     | declare y root v ver =>
       show ((st.declare y root v ver).rootVer x).isSome = true
       unfold State.declare
@@ -112,15 +112,13 @@ theorem HasParams.quiet {T : State σ} (h : HasParams F st) (q : Quiet st T) : H
 theorem calm_params (laws : StateLaws σ) (w : WF st) {a : Act σ} (calm : Calm F a) (formed : a.formedIn st = true)
     (h : HasParams F st) : HasParams F (st.perform a) := by
   intro e he x hx
-  refine perform_some laws w formed (fun r eq => ?_) (fun n k eq => ?_) (h e he x hx)
+  refine perform_some laws w formed (fun r eq => ?_) (h e he x hx)
   · subst eq
     have off := show ¬ F.passed r ∧ (∀ e ∈ F.known, e.1 ≠ r) ∧
       (∀ e ∈ F.known, e.2.parameter ≠ r) ∧ ¬ F.stays r from calm
     rcases hx with rfl | rfl
     · exact off.2.1 e he
     · exact off.2.2.1 e he
-  · subst eq
-    exact calm
 
 theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownReferents.Walks F as) :
     ∀ {st : State σ}, WF st → st.actsFormed as = true → HasParams F st → HasParams F (st.applyAll as) := by
@@ -139,11 +137,9 @@ theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownRe
         (show (d.formedIn (st.perform b) && ((st.perform b).perform d).actsFormed as) = true from rest)
     have first := RootTypes.perform_wf laws w one
     refine ih (RootTypes.perform_wf laws first two) rest fun e he x hx => ?_
-    refine perform_some laws first two (fun r eq => ?_) (fun n k eq => ?_) (calm_params laws w c one h e he x hx)
-    · obtain ⟨_, _, _, _, rfl, _⟩ := p
-      cases eq
-    · obtain ⟨_, _, _, _, rfl, _⟩ := p
-      cases eq
+    refine perform_some laws first two (fun r eq => ?_) (calm_params laws w c one h e he x hx)
+    obtain ⟨_, _, _, _, rfl, _⟩ := p
+    cases eq
 
 theorem join_some (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (each : ∀ s ∈ inputs, (s.rootVer x).isSome = true) :

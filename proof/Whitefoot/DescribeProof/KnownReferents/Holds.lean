@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.KnownReferents.Targets
 public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.DescribeProof.RootsFrom
 public import Whitefoot.DescribeProof.RootTypes.Headers
 public import Whitefoot.KnownReferents
 
@@ -227,14 +228,14 @@ def WrittenStem (ver : String) : Prop := ∃ pre : String, ver = pre ++ "written
 /-- An act that gives no binding whose referent the source fixes a version, forms
 no reference to one, and lets neither a kept parameter, nor a binding that stays,
 nor a parameter's referent leave.
-A write that names a root writes a binding, never what a parameter refers to, which
+A write that names a root writes no parameter's referent, which
 the source reaches through a reference alone; a write through a reference puts a
 value there. -/
 def Calm (F : Fixes) : Act σ → Prop
-  | .constant .. => False
+  | .constant _ k => ¬ F.Whole (State.constRootName k)
   | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel
   | .form _ root .. | .declare _ root .. => ¬ F.Whole root
-  | .write root _ wk _ => ¬ F.Whole root ∧ referentBinding root = none ∧ wk ≠ .effect
+  | .write root _ wk _ => ¬ F.Whole root ∧ RootsMade.PlainRoot root ∧ wk ≠ .effect
   | .through _ _ wk ver => WrittenStem ver ∧ ∃ x, wk = .value x
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧
@@ -288,7 +289,11 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
   | true => exact same_quiet (perform_quiet hl w a hf hq).1
   | false =>
     cases a with
-    | constant name k => exact absurd calm id
+    | constant name k =>
+      have off : ¬ F.Whole (State.constRootName k) := calm
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      exact ⟨nodes, (RootsMade.constRead_from w.wellFormed (name := name) hf.2).known,
+        fun r hr => RootTypes.constant_other st name k fun e => off (e ▸ hr)⟩
     | declare x root v ver =>
       have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => (show ¬ F.Whole root from calm) (e ▸ hr)
       refine ⟨nodes, ?_, fun r hr => ?_⟩
@@ -305,7 +310,7 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
         · exact (setRoot_rootVer_ne _ _ (ne r hr)).trans (addNode_rootVer _ _ _ _ _)
         · rfl
     | write root place wk ver =>
-      obtain ⟨off, _⟩ : ¬ F.Whole root ∧ referentBinding root = none ∧ wk ≠ .effect := calm
+      obtain ⟨off, _⟩ : ¬ F.Whole root ∧ RootsMade.PlainRoot root ∧ wk ≠ .effect := calm
       have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => off (e ▸ hr)
       refine ⟨nodes, ?_, fun r hr => ?_⟩
       · show (st.write root (place.canonical st.canon) (st.canonWrite wk) ver).known = st.known

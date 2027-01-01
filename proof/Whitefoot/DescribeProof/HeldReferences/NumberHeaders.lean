@@ -146,7 +146,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
   · intro x tx spot
     obtain ⟨y, mem, covers⟩ := al.inside x tx spot.1
     exact ⟨y, header_covers laws derives A formed stay keeps apart
-      (by rw [← (covers_iff.1 covers).1]; exact spot.2) shares whole mem, covers⟩
+      (by rw [← (covers_iff.1 covers).1]; exact spot.2) shares retained whole mem, covers⟩
   · intro r x p t mem ordinary place typed
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     obtain ⟨empty, one⟩ := al.root r y p t old ((formal r).symm.trans ordinary) place yt

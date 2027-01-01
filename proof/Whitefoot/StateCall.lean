@@ -337,7 +337,7 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
       !ts.isEmpty && row.positions.all st.isVal &&
         ((st.tyOf ref).bind σ.referent).any fun ty =>
           row.typedAt σ ty && ts.all fun t =>
-            t.writable && (st.versionType t.root t.path).any fun backing =>
+            t.written && (st.versionType t.root t.path).any fun backing =>
               if t.capture.isSaved then !st.fromMap t
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (st.runBackingElement t backing).any (σ.sameTy el)) &&

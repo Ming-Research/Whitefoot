@@ -112,7 +112,7 @@ private theorem below_of_place {x : Path} {z : Place} (place : placeOf c x = som
 
 /-- If another root wrote here it was a writable reference parameter.
 A local binding cannot cover any part of the captured referent. -/
-theorem other_admitted (laws : StateLaws σ) (hc : CoversUnder σ st a u)
+theorem other_admitted (laws : StateLaws σ) (formed : info.formedIn st = true) (hc : CoversUnder σ st a u)
     (hr : st.formalsRooted = true) (ret : Returned st info u a b) (beside : Beside st a)
     {r o : String} (mem : (r, o) ∈ st.roots) {d : FormalReads} (formal : st.formal? r = some d)
     (cap : a.capture d = some c) (x : Path) (z : Place) (place : placeOf c x = some z)
@@ -133,7 +133,8 @@ theorem other_admitted (laws : StateLaws σ) (hc : CoversUnder σ st a u)
     have covers := placeOf_mono (c := .ref base) (y := []) (z' := base)
       (by simp [placeOf]) under List.nil_prefix
     obtain ⟨y, hy, above⟩ := placeBelow_held (below_of_place place)
-    have apart := beside _ _ root kind base at_ _ mem d formal c cap y hy
+    have apart := beside _ _ root kind
+      (CallWrites.chosen_plain formed he (by rw [chosen]; exact List.mem_singleton_self target)) base at_ _ mem d formal c cap y hy
     rw [overlaps_of_common (covers_trans covers cov) above] at apart
     cases apart
   | some written =>
@@ -159,7 +160,7 @@ theorem other_admitted (laws : StateLaws σ) (hc : CoversUnder σ st a u)
 
 /-- Compare one formal's version, including a version left unchanged by
 the row and one whose entire value disappeared. -/
-theorem formal_written (laws : StateLaws σ) (hc : CoversUnder σ st a u)
+theorem formal_written (laws : StateLaws σ) (formed : info.formedIn st = true) (hc : CoversUnder σ st a u)
     (hr : st.formalsRooted = true) (ret : Returned st info u a b) (beside : Beside st a)
     {r o : String} (mem : (r, o) ∈ st.roots) {d : FormalReads} (formal : st.formal? r = some d)
     (cap : a.capture d = some c) {new : Option Held}
@@ -171,7 +172,7 @@ theorem formal_written (laws : StateLaws σ) (hc : CoversUnder σ st a u)
       (ownedOf new) (captureContents b.store c) = true := by
   obtain ⟨c', captured, actual⟩ := root_capture laws hc hr ret.same mem
   obtain rfl : c' = c := Option.some.inj ((actual d formal).symm.trans cap)
-  have other := other_admitted laws hc hr ret beside mem formal cap
+  have other := other_admitted laws formed hc hr ret beside mem formal cap
   have paths := ownPaths_of (info := info) captured
   rw [contentValue_eq] at before
   rcases version with ⟨none_, rfl⟩ | ⟨empty, rfl⟩ | ⟨w, p, m, old, store, rfl, parts, due⟩
@@ -206,7 +207,7 @@ private theorem formal_before (laws : StateLaws σ) (hc : CoversUnder σ st a u)
   exact ⟨h, parts.capture, (formal_frame hc hr mem formal parts).1⟩
 
 /-- The writes leave each version so. -/
-private theorem written_after (laws : StateLaws σ) (wf : st.WellFormed = true)
+private theorem written_after (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (hc : CoversUnder σ st a u) (hr : st.formalsRooted = true) (ret : Returned st info u a b)
     (beside : Beside st a) (before : versionsFollow σ st u a = true)
     {T : State σ} (reached : Reached st u (rootContent st b) (PathAt st info u a.store)
@@ -223,7 +224,7 @@ private theorem written_after (laws : StateLaws σ) (wf : st.WellFormed = true)
   have first := Same.of_kept wf inv.wf.wellFormed inv.rooted.adds.nodes u
   rw [first.content o (has_of_isVer ((wellFormed_iff.mp wf).rootsVer _ old))] at version
   rw [contentValue_eq]
-  exact formal_written laws hc hr ret beside old formal cap version was
+  exact formal_written laws formed hc hr ret beside old formal cap version was
 
 /-- A window put where the store holds it keeps the rest of the version. -/
 private theorem put_follows {free : Path → Bool} {old new w : Owned} {h : Held} {p : Place} {q : Path} {s : Store}
@@ -447,7 +448,7 @@ theorem body_follows (laws : StateLaws σ) (wf : st.WellFormed = true) (formed :
   have hc := coversUnder_same he ht hp cover
   have hr := CallWrites.call_rooted formed
   have inputs : CallInputs st info { b with history := view } u := inputs
-  have written := written_after laws wf hc hr ret beside (versionsFollow_val he (before v arg cover))
+  have written := written_after laws wf formed hc hr ret beside (versionsFollow_val he (before v arg cover))
     (reached_written laws w (callFormed_of formed) hc hr ret inputs)
   suffices now : FollowsAfter st a { b with history := view } u (callValued σ st info) from
     quiet_follows (b := b) laws wf hc hr ⟨now.inv, now.rooted, now.roots⟩ (callContinuation_quiet laws w formed) after

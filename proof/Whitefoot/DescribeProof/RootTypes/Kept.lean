@@ -119,6 +119,29 @@ theorem constant_grows (st : State σ) (name k : String) :
     · exact h0.trans ((JoinStages.addFact_grows _ _ _ _ _ _).trans (JoinStages.addFact_grows _ _ _ _ _ _))
     · exact h0
 
+theorem constant_other (st : State σ) (name k : String) {r : String} (h : r ≠ State.constRootName k) :
+    (st.constRead name k).rootVer r = st.rootVer r := by
+  rw [HeaderSummary.rootVer_of_roots (constant_grows st name k).roots]
+  unfold State.constRoot
+  dsimp only
+  split
+  · rw [setRoot_rootVer_ne _ _ h, addNode_rootVer]
+  · rfl
+
+/-- The read of a constant keeps each root there is. -/
+theorem constant_present (st : State σ) (name k : String) {r : String} (h : (st.rootVer r).isSome = true) :
+    ((st.constRead name k).rootVer r).isSome = true := by
+  rw [HeaderSummary.rootVer_of_roots (constant_grows st name k).roots]
+  unfold State.constRoot
+  dsimp only
+  split
+  · by_cases eq : r = State.constRootName k
+    · rw [eq, setRoot_rootVer_self]
+      rfl
+    · rw [setRoot_rootVer_ne _ _ eq, addNode_rootVer]
+      exact h
+  · exact h
+
 /-- The read of a constant gives a version to the constant's root alone. -/
 theorem rootTyOf_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String} (hfr : st.fresh name = true)
     (hf : st.constantFormed k = true) {r : String} (h : r ≠ State.constRootName k) :

@@ -63,17 +63,7 @@ theorem OnlyWhere.mono {on on' : SPos → Prop} {r : String} (h : OnlyWhere f on
 /-- A name that stands for a referent is that of its binding's referent, but for
 the root of a constant. -/
 theorem referent_name {r x : String} (h : referentBinding r = some x) :
-    r = referentName x ∨ r = State.constRootName x := by
-  unfold referentBinding at h
-  split at h
-  · rename_i rest chars
-    obtain rfl := Option.some.inj h
-    have back := congrArg List.reverse chars
-    rw [List.reverse_reverse, List.reverse_cons] at back
-    refine .inl (String.toList_injective ?_)
-    rw [referentName, String.toList_append, String.toList_ofList, show "^".toList = ['^'] by decide]
-    exact back
-  · exact .inr (constantOfRoot_some h)
+    r = referentName x ∨ r = State.constRootName x := referentBinding_some h
 
 /-! ## Acts -/
 

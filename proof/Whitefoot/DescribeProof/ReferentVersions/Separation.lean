@@ -95,7 +95,7 @@ theorem Edit.separated_of {wk : WriteKind} {c : Option Held}
       rw [lands]
       exact covers_append base path
     obtain ⟨slot, inside, above⟩ := cut.held
-    have off := separate.beside laws well cover rooted root o (mem_of_lookup _ W.rootVer) dest base W.place
+    have off := separate.beside laws well cover rooted root o (mem_of_lookup _ W.rootVer) dest W.plain base W.place
       (r, old) (mem_of_lookup _ ver) d formal h held slot inside
     exact ov_apart_of_covers off under above
   | some target =>

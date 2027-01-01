@@ -160,6 +160,34 @@ theorem mem_callPlaces {st : State σ} {info : CallInfo σ} {u : SValuation} {s 
   · rintro ⟨e, he, t, ht, rfl, hz⟩
     exact List.mem_flatMap.2 ⟨e, he, List.mem_flatMap.2 ⟨t, ht, List.mem_map.2 ⟨z, hz, rfl⟩⟩⟩
 
+/-- No target of a reference that the callee writes through is a constant. -/
+theorem target_plain {st : State σ} {info : CallInfo σ} (formed : info.formedIn st = true) {e : String × RowRegion}
+    (he : e ∈ callWrites σ info st.canon) {t : RefTarget} (ht : t ∈ st.targetsOf st.nodes.length e.1) :
+    constantOfRoot t.root = none := by
+  obtain ⟨ref, row⟩ := e
+  obtain ⟨w, hw, actual⟩ := List.mem_filterMap.1 he
+  unfold CallInfo.formedIn at formed
+  have h := (Bool.and_eq_true_iff.1 formed).1
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨_, each⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
+  have ok := List.all_eq_true.1 each w hw
+  rw [actual] at ok
+  simp only [Option.any_some, Bool.and_eq_true] at ok
+  obtain ⟨_, _, valid⟩ := (Option.any_eq_true _ _).1 ok.2
+  exact RefTarget.written_plain
+    (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 valid).2 t ht)).1
+
+theorem chosen_plain {st : State σ} {info : CallInfo σ} (formed : info.formedIn st = true) {u : SValuation}
+    {e : String × RowRegion} (he : e ∈ callWrites σ info st.canon) {t : RefTarget} (ht : t ∈ chosenTargets st u e) :
+    constantOfRoot t.root = none :=
+  target_plain formed he (List.mem_filter.1 ht).1
+
+/-- No place a call writes is of a constant's root. -/
+theorem written_plain {st : State σ} {info : CallInfo σ} (formed : info.formedIn st = true) {u : SValuation} {s : Store}
+    {r : String} {z : Place} (hz : (r, z) ∈ callPlaces σ st info u s) : constantOfRoot r = none := by
+  obtain ⟨e, he, t, ht, rfl, _⟩ := mem_callPlaces.1 hz
+  exact chosen_plain formed he ht
+
 /-- A place the call's row writes of a root is one of the root's paths. -/
 theorem places_path {st : State σ} {info : CallInfo σ} {u : SValuation} {s : Store}
     (hone : ∀ e ∈ callWrites σ info st.canon, ∃ t ps, chosenTargets st u e = [t] ∧

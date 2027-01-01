@@ -156,14 +156,34 @@ theorem header_covers (laws : StateLaws σ) (derives : State σ → Obligation �
     {v w : SValuation} (keeps : KeepsInputs E v w) {a : ArrivalAt σ} {y : Place}
     (apart : FormalsApart.Separate I a)
     (retained : Retains (header σ derives E h).readMeasures a y.root)
-    (shares : Iterations.SharesRoots E I)
+    (shares : Iterations.SharesRoots E I) (from_ : I = E ∨ h.keptBy E I = true)
     (whole : ∀ r x p, (r, x) ∈ I.roots → I.formal? r = none → a.place r = some p → p.path = [])
     (mem : y ∈ coverPlaces σ I v a) : y ∈ coverPlaces σ (header σ derives E h).readMeasures w a := by
   obtain ⟨r, x, root, at_⟩ := cover_mem.1 mem
   have final := FormsProof.header_made laws derives A.wE formed
   have formal := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm) r
+  have still : (E.rootVer r).isSome = true → ∃ z, (header σ derives E h).readMeasures.rootVer r = some z := by
+    intro present
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 present
+    obtain ⟨t, ht⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 A.wE) he
+    obtain ⟨s, hs, st⟩ := HeaderBinder.summaries_typed laws A.wE formed he ht
+    obtain ⟨z, hz, _⟩ := header_target_root laws derives A.wE formed hs st
+    exact ⟨z, hz⟩
   rcases at_ with ⟨none_, place⟩ | ⟨d, g, hd, content, held⟩
-  · obtain ⟨s, k, p, hk, hp, eq⟩ := retained
+  · cases constant : constantOfRoot r with
+    | some c =>
+      have present : (E.rootVer r).isSome = true := by
+        rcases from_ with rfl | kept
+        · exact Option.isSome_iff_ne_none.2 (lookup_ne_none _ root)
+        · unfold HeaderInfo.keptBy at kept
+          have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 (r, x) root
+          dsimp only at one
+          rw [constant] at one
+          exact one
+      obtain ⟨z, hz⟩ := still present
+      exact cover_mem.2 ⟨r, z, mem_of_lookup _ hz, .inl ⟨formal.trans none_, place⟩⟩
+    | none =>
+    obtain ⟨s, k, p, hk, hp, eq⟩ := retained
     obtain ⟨n, hn, name⟩ := node_of_has (has_of_isVer (wf_rootVer final.wf (s, k) hk))
     have typed := tyOf_of_mem (wf_parts final.wf).1 hn
     rw [name] at typed
@@ -171,7 +191,7 @@ theorem header_covers (laws : StateLaws σ) (derives : State σ → Obligation �
     cases hs : I.formal? s with
     | some f =>
       rw [Iterations.formal?_known A.wI] at none_ hs
-      exact absurd eq.symm (apart.roots r ⟨x, root⟩ none_ y place s ⟨z, old⟩ (by rw [hs]; rfl) p hp)
+      exact absurd eq.symm (apart.roots r ⟨x, root⟩ none_ constant y place s ⟨z, old⟩ (by rw [hs]; rfl) p hp)
     | none =>
       have same : p = y := by
         have py := whole r x y root none_ place
@@ -188,10 +208,7 @@ theorem header_covers (laws : StateLaws σ) (derives : State σ → Obligation �
     unfold HeaderInfo.keptByNexts at stay
     have rooted := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).1
     exact List.all_eq_true.1 rooted (r, d) known
-  obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 present
-  obtain ⟨t, ht⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 A.wE) he
-  obtain ⟨s, hs, st⟩ := HeaderBinder.summaries_typed laws A.wE formed he ht
-  obtain ⟨z, hz, _⟩ := header_target_root laws derives A.wE formed hs st
+  obtain ⟨z, hz⟩ := still present
   have entry := (JoinCovered.formal_same A.wE A.wI A.known r).symm.trans hd
   have has := has_of_isVal (wf_known A.wE _ (known_of_formal entry)).2
   exact cover_mem.2 ⟨r, z, mem_of_lookup _ hz, .inr ⟨d, g, formal.trans hd,
@@ -269,7 +286,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
   · intro x tx spot
     obtain ⟨y, mem, covers⟩ := al.inside x tx spot.1
     exact ⟨y, header_covers laws derives A formed stay keeps apart
-      (by rw [← (covers_iff.1 covers).1]; exact spot.2) shares whole mem, covers⟩
+      (by rw [← (covers_iff.1 covers).1]; exact spot.2) shares retained whole mem, covers⟩
   · intro r x p t mem ordinary place typed
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     obtain ⟨empty, one⟩ := al.root r y p t old ((formal r).symm.trans ordinary) place yt

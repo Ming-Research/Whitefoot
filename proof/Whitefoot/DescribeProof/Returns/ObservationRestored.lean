@@ -73,7 +73,7 @@ theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
     obtain ⟨old, q, original, _, saved, same⟩ := place_root h.laws cover listed
     have wf := S.wf.wellFormed
     have off := S.separate.roots x ⟨ver, member⟩ ((Iterations.formal?_known wf x).symm.trans dest)
-      p placed r ⟨old, original⟩ (Option.isSome_iff_exists.mpr ⟨d, (Iterations.formal?_known wf r).symm.trans formal⟩)
+      (CallWrites.written_plain (call_formed h.accepts h.reads b.at_.into b.at_.state).1 mem) p placed r ⟨old, original⟩ (Option.isSome_iff_exists.mpr ⟨d, (Iterations.formal?_known wf r).symm.trans formal⟩)
       q saved
     refine Bool.eq_false_iff.mpr fun hit => off ?_
     exact eq.symm.trans ((ov_covers_iff.mp hit).1.symm.trans

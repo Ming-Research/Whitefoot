@@ -268,7 +268,7 @@ theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S
         rw [Iterations.formal?_known well r, S.knows, found]
       obtain ⟨ver, version⟩ := Option.isSome_iff_exists.mp (versions r d formal)
       have cap := (S.saved r d found).symm.trans saved
-      have apart := S.separate.beside laws well cover rooted root old (mem_of_lookup _ W.rootVer) dest p0 W.place
+      have apart := S.separate.beside laws well cover rooted root old (mem_of_lookup _ W.rootVer) dest W.plain p0 W.place
         (r, ver) (mem_of_lookup _ version) d formal c cap x (typed_held mem)
       exact ov_apart_of_covers apart under (ov_covers_refl x)
     refine ⟨aligned_put aligned edit.put fun x tx hx cov => ?_,

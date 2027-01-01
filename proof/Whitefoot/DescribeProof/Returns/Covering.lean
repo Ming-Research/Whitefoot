@@ -51,6 +51,8 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
       trail.since hd hver hty ?_
     rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
     exact auth z hz
+  have plain : ∀ z ∈ callPlaces (R.setting src) (st0.applyAll before) info v a.store, constantOfRoot z.1 = none :=
+    fun _ hz => CallWrites.written_plain (call_formed K.premises.accepts K.premises.reads into state).1 hz
   intro x hx y hy over
   apply Classical.byContradiction
   intro ne
@@ -66,12 +68,13 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
       rw [rx] at once
       exact ordinary_apart K.reach outside placed ⟨vy, my⟩ ⟨vx, mx⟩ dy dx ne once ay ax eq.symm
     | some d =>
-      exact sep.roots x.1 ⟨vx, mx⟩ unknown px ax y.1 ⟨vy, my⟩
+      exact sep.roots x.1 ⟨vx, mx⟩ unknown (plain x hx) px ax y.1 ⟨vy, my⟩
         (by rw [← Iterations.formal?_known wf, dy]; rfl) py ay eq
   | some d =>
     cases dy : (st0.applyAll before).formal? y.1 with
     | none =>
-      exact sep.roots y.1 ⟨vy, my⟩ ((Iterations.formal?_known wf y.1).symm.trans dy) py ay x.1 ⟨vx, mx⟩
+      exact sep.roots y.1 ⟨vy, my⟩ ((Iterations.formal?_known wf y.1).symm.trans dy) (plain y hy) py ay x.1
+        ⟨vx, mx⟩
         (by rw [← Iterations.formal?_known wf, dx]; rfl) px ax eq.symm
     | some e =>
       have different : e.parameter ≠ d.parameter := by

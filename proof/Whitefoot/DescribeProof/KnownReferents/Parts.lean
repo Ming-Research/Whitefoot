@@ -116,11 +116,11 @@ theorem ended_clear (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm 
     have checked := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (reads.known.used f hf)).2 _ listed
     exact moved_clear (List.all_eq_true.1 checked _ source) rfl move name
 
-theorem ended_apart (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph) (mem : r ∈ m.ended)
-    (y : String) : r ≠ referentName y := by
+theorem ended_plain (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph) (mem : r ∈ m.ended) :
+    RootsMade.PlainRoot r := by
   obtain ⟨_, _, moves, _⟩ := moved_row hs (root_of (stmt_derived reads hf hs)) held
   obtain ⟨_, _, _, _, _, _, name⟩ := ended_from moves mem
-  exact scope_apart reads hf name y
+  exact scope_plain reads hf name
 
 theorem held_operand (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph)
     {x : String × Tree} (hx : x ∈ m.held) : Operand f q noMove (heldAtom x.2) := by
@@ -164,6 +164,6 @@ theorem partMove_walks (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves p
   refine Walks.append ?_ (walks_all fun a ha => ?_)
   · exact walks_flatten each
   · obtain ⟨_, hr, rfl⟩ := List.mem_map.1 ha
-    exact ⟨ended_clear reads hf hs held hr, ended_apart reads hf hs held hr, fun e => nomatch e⟩
+    exact ⟨ended_clear reads hf hs held hr, ended_plain reads hf hs held hr, fun e => nomatch e⟩
 
 end Kernel.DescribeProof.KnownReferents

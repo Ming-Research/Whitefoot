@@ -59,7 +59,7 @@ theorem move_taken {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {root v
   obtain rfl : h = none := gives
   have plain : st.projectionOf root = none := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    have both : st.projectionOf root = none ∧ st.passedKept root = true := by simpa using formed.1.2
+    have both : st.projectionOf root = none ∧ st.writtenKept root = true := by simpa using formed.1.2
     exact both.1
   have at_ : placeAtPath σ st v root [] = some p := at_
   unfold placeAtPath at at_
@@ -77,7 +77,7 @@ theorem move_ends {st : State σ} {v : SValuation} {a : ArrivalAt σ} {root ver 
     ∃ p, v.place root = some p ∧ ev = .consume p := by
   have plain : st.projectionOf root = none := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    have both : st.projectionOf root = none ∧ st.passedKept root = true := by simpa using formed.1.2
+    have both : st.projectionOf root = none ∧ st.writtenKept root = true := by simpa using formed.1.2
     exact both.1
   obtain ⟨p, at_, rfl⟩ := Option.map_eq_some_iff.1
     (show (placeUnder σ st v root []).map (WriteKind.consumed.event ·) = some ev from ends)

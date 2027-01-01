@@ -459,8 +459,7 @@ theorem follows_wrote (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt 
     {ty : σ.Ty} {p0 p : Place} {q : Path} {h : Option Held} (W : Wrote st S a u root old ty p0 p q h)
     (hw : st.WellFormed = true) (hc : CoversUnder σ st a u) (rooted : st.formalsRooted = true)
     (put : a.store.put p h = some a'.store) (attributed : attributedWrite st a root p true = true)
-    (beside : Beside st a) (plain : st.formal? root = none → constantOfRoot root = none)
-    (after : CoversUnder σ S a' u) (before : versionsFollow σ st u a = true) : versionsFollow σ S u a' = true := by
+    (beside : Beside st a) (after : CoversUnder σ S a' u) (before : versionsFollow σ st u a = true) : versionsFollow σ S u a' = true := by
   have under : st.formal? root = none → p0.covers p = true := by
     intro own
     have lands := W.lands
@@ -522,7 +521,7 @@ theorem follows_wrote (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt 
       | none =>
         have cap : a.capture d = some c :=
           (parameters_held hc rooted there formal' d.parameter List.mem_cons_self).2.trans F.parameter
-        have apart := beside root old (mem_of_lookup _ W.rootVer) target (plain target) p0 W.place (r, o) there d formal' c cap e' inside
+        have apart := beside root old (mem_of_lookup _ W.rootVer) target W.plain p0 W.place (r, o) there d formal' c cap e' inside
         rw [overlaps_of_common (covers_trans (under target) cov) above] at apart
         cases apart
       | some d0 =>
@@ -595,7 +594,7 @@ theorem follows_write (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : Co
     (formed : (Act.write root place w ver).formedIn st = true) (known : w ≠ .effect)
     (taken : ActTaken σ st v a a' (.write root place w ver)) (keeps : KeepsInputs st v u)
     (after : CoversUnder σ (st.perform (.write root place w ver)) a' u)
-    (beside : Beside st a) (plain : st.formal? root = none → constantOfRoot root = none)
+    (beside : Beside st a)
     (before : versionsFollow σ st v a = true) :
     versionsFollow σ (st.perform (.write root place w ver)) u a' = true := by
   obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
@@ -607,15 +606,13 @@ theorem follows_write (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : Co
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.2
   obtain ⟨_, _, _, _, W⟩ := write_wrote laws hw hcu formed he hpl hp hg (fun e => absurd e known) hput
-  exact follows_wrote laws W hw hcu rooted hput hattr beside plain after (versionsFollow_val he before)
+  exact follows_wrote laws W hw hcu rooted hput hattr beside after (versionsFollow_val he before)
 
 theorem follows_through (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnder σ st a v)
     (formed : (Act.through ref place w ver).formedIn st = true) (known : w ≠ .effect)
     (taken : ActTaken σ st v a a' (.through ref place w ver)) (keeps : KeepsInputs st v u)
     (after : CoversUnder σ (st.perform (.through ref place w ver)) a' u)
     (beside : Beside st a)
-    (plain : ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
-      st.formal? t.root = none → constantOfRoot t.root = none)
     (before : versionsFollow σ st v a = true) :
     versionsFollow σ (st.perform (.through ref place w ver)) u a' = true := by
   obtain ⟨t, p, c, _, hsel, hone, _, hp, hg, hput, hsame, hattr, _, _, _⟩ := taken
@@ -633,9 +630,7 @@ theorem follows_through (laws : StateLaws σ) (hw : st.WellFormed = true) (hc : 
     exact formed.1.2
   obtain ⟨pre, post, hts, hno⟩ := selected_split hone
   obtain ⟨_, _, _, _, W⟩ := through_wrote hw hcu formed hts hsel hno he hpl hholds hp hg (fun e => absurd e known) hput
-  exact follows_wrote laws W hw hcu rooted hput hattr beside
-    (plain _ (by rw [hsel]; exact List.mem_singleton_self _)) after
-    (versionsFollow_val he before)
+  exact follows_wrote laws W hw hcu rooted hput hattr beside after (versionsFollow_val he before)
 
 /-- A declared binding's place is under no referent, so the store holds at each
 what it held, and each version is as it was. -/

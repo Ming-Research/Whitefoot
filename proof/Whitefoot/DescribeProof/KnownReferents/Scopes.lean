@@ -246,14 +246,14 @@ theorem leaving_local {from_ : SPos} {phase : Nat} {est : List String} (local_ :
       | some i => simpa [pointScopeBy, info, leavePhase] using present
 
 /-- What a return releases is a binding, not what a parameter refers to. -/
-theorem return_apart (s : Tree) (pos : SPos) (phase : Nat) :
-    ∀ r ∈ returnScope posInfo f s pos phase [], ∀ y, r ≠ referentName y := by
-  intro r h y
+theorem return_plain (s : Tree) (pos : SPos) (phase : Nat) :
+    ∀ r ∈ returnScope posInfo f s pos phase [], RootsMade.PlainRoot r := by
+  intro r h
   have mem : r ∈ pointScopeBy posInfo f pos phase := (List.mem_filter.1 h).1
   by_cases loc : Local r
   · obtain ⟨x, p, rfl⟩ := loc
-    exact RootTypes.binder_no_referent x y p
-  · exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ (scope_only loc f pos phase mem)) y
+    exact .inl (FormsProof.binder_own x p)
+  · exact .inl (RootTypes.binding_own reads hf (List.mem_append_left _ (scope_only loc f pos phase mem)))
 
 theorem leaves_walk (formal : FormalRoots sp f) {l : List String} (h : Locals l) :
     Walks (sourceFixes sp f) (l.map (Act.leave (σ := σ))) := by

@@ -250,7 +250,8 @@ theorem write_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
       (p.path = [] ∨ (ownedAt a.store p).isSome = true) := by
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
-  obtain ⟨⟨⟨⟨⟨_, project⟩, _⟩, _⟩, _, kept⟩, _⟩ := formed'
+  obtain ⟨⟨⟨⟨⟨_, project⟩, _⟩, _⟩, _, written⟩, _⟩ := formed'
+  have kept := State.writtenKept_kept written
   obtain ⟨old, hr⟩ : ∃ old, S.rootVer root = some old := by
     cases hr : S.rootVer root with
     | some old => exact ⟨old, rfl⟩

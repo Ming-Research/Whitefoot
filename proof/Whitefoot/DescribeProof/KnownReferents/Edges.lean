@@ -107,14 +107,14 @@ theorem call_edge_walk (local_ : Locals est) (dest : DestinationOK f pt q)
 
 omit formal in
 theorem released_walk (fn : pt.fn = f.name) (gone : List String)
-    (apart : ∀ r ∈ gone, ∀ y, r ≠ referentName y) (n : String → String) :
+    (plain : ∀ r ∈ gone, RootsMade.PlainRoot r) (n : String → String) :
     Walks (sourceFixes sp f) ((releasedRoots prm pt gone).map fun r => Act.write (σ := σ) r [] .consumed (n r)) := by
   refine walks_all fun a ha => ?_
   obtain ⟨_, mem, rfl⟩ := List.mem_map.1 ha
   obtain ⟨_, each⟩ := reads.places.releases pt
   have left := mem
   rw [releasedRoots_filter each] at left
-  exact ⟨released_clear reads hf fn mem, apart _ (List.mem_filter.1 left).1, fun e => nomatch e⟩
+  exact ⟨released_clear reads hf fn mem, plain _ (List.mem_filter.1 left).1, fun e => nomatch e⟩
 
 omit reads hf formal in
 theorem object_arg {A : Tree → Prop} {e a : Tree} {op : ObjectOp} (ok : Args A e)
