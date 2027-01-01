@@ -299,7 +299,9 @@ theorem Judges.reachRounds_eq (J : Judges Q) (rounds : List Nat) (seen : List BN
       clear ih
       induction rest with
       | nil => rfl
-      | cons _ _ step => rw [List.foldl_cons, fixed, step]
+      | cons _ _ step =>
+        rw [List.foldl_cons, fixed]
+        exact step
     · exact ih _
 
 def Judges.reachFast (J : Judges Q) (start : List BNode) : List BNode :=
