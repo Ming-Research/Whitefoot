@@ -662,6 +662,79 @@ theorem liveOwn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ
   have before := all e.src (List.contains_iff_mem.mp (List.mem_filter.mp live).2)
   exact keep e live before (header_inside live ((live_arrives prm sp src fn e live).1.headed.trans loop))
 
+/-- The phase-zero counted edge is emitted only for a singleton binder. -/
+private theorem counterName {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {pt : SourcePt} {e : SymEdge σ}
+    (he : e ∈ symEdgesOf prm sp src fn pt) (zero : pt.phase = 0) {s0 : Tree}
+    (stands : stmtAt fn.body pt.pos = some s0) (prod : s0.stmt.prod = "for_stmt") :
+    ∃ x, bindsIn s0.stmt 0 = [x] := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at zero stands
+  subst ph
+  unfold symEdgesOf at he
+  dsimp only at he
+  rw [stands] at he
+  have moved : partMove? (scopeAt fn pos) s0.stmt = none := by
+    simp [partMove?, endedOwners, rowExprs, prod]
+  have test : testKind? s0.stmt = none := by
+    simp [testKind?, valueForm?, prod]
+  have listed : listStage? prm src fn.name s0.stmt 0 = none := by
+    simp [listStage?, prod]
+  simp only [listed, moved] at he
+  simp only [stmtEdges, early0, test, prod, Option.getD_none, ↓reduceIte] at he
+  split at he
+  · rename_i b x found one
+    exact ⟨x, one⟩
+  · cases he
+
+/-- Each reachable loop has a header record for every settlement. -/
+theorem liveHeader {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn)
+    {e : SymEdge σ} (live : e ∈ liveEdges prm sp src fn) {q : SPos}
+    (loop : entryLoop fn.body e.dst.pos e.dst.phase = some q) (settled : List (SPt × HeaderInfo)) :
+    ∃ part, fnHeaderPart prm sp src fn settled q = some part := by
+  obtain ⟨first, mem, own, head⟩ := liveOwn prm sp src fn live loop
+  have opens : ∀ dst, ∃ o, Kernel.headerOf prm sp src fn q dst (liveEdges prm sp src fn) = some o := by
+    intro dst
+    have kind : prodAt fn.body q = some "loop_stmt" ∨ prodAt fn.body q = some "for_stmt" := by
+      rcases entryLoop_cases loop with h | h | ⟨_, _, h, _⟩
+      · exact .inr h.1
+      · exact .inl h.1
+      · exact .inl h
+    unfold prodAt at kind
+    rcases kind with ordinary | counted
+    · obtain ⟨s0, at', prod⟩ := Option.map_eq_some_iff.mp ordinary
+      simp [Kernel.headerOf, at', prod]
+    · obtain ⟨s0, at', prod⟩ := Option.map_eq_some_iff.mp counted
+      have here := (edge_at prm sp src fn (live_edge mem).1).1
+      simp only [entersOwn, Bool.and_eq_true, beq_iff_eq] at own
+      obtain ⟨x, binds⟩ := counterName here own.2 (by rw [own.1]; exact at') prod
+      simp [Kernel.headerOf, at', prod, binds]
+  let test : EdgeChain σ → Bool := fun (a, _, _, hdr) => entersOwn a q && (hdr.map (·.1)) == some q
+  have hit : test (chainOf fn (sp.localInvariant fn) first) = true := by
+    change (entersOwn (chainOf fn (sp.localInvariant fn) first).1 q &&
+      ((chainOf fn (sp.localInvariant fn) first).2.2.2.map (·.1)) == some q) = true
+    rw [chainOf_edge, (chain_facts fn (sp.localInvariant fn) first).2.2.1, own, head]
+    simp
+  cases found : (fnChains prm sp src fn).find? test with
+  | none =>
+    have absent := List.find?_eq_none.mp found _ (List.mem_map.mpr ⟨first, mem, rfl⟩)
+    simp [hit] at absent
+  | some c =>
+    have ok := List.find?_some found
+    obtain ⟨a, vs, entering, hdr⟩ := c
+    cases hdr with
+    | none => simp [test] at ok
+    | some pair =>
+      obtain ⟨pos, rest⟩ := pair
+      obtain ⟨o, opened⟩ := opens a.dst
+      unfold fnHeaderPart headerPartOf
+      dsimp only
+      unfold test at found
+      rw [found]
+      simp [opened]
+
+#print axioms liveHeader
+
 #print axioms liveOwn
 
 #print axioms liveDestination
@@ -706,6 +779,31 @@ theorem liveOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (
     rcases List.mem_append.mp inside with head | joined
     · exact List.mem_append_left _ (List.mem_append_right _ head)
     · exact List.mem_append_right _ joined
+
+/-- Only internal dependencies are supplied. -/
+theorem internalOrder {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (read : R.Reads src)
+    {bound : List (String × Owned)} {fn : SourceFn}
+    (sites : SiteReads (R.source src) (R.params src) bound) (listed : fn ∈ (R.source src).fns) :
+    let prm := R.params src
+    let source := R.source src
+    let sp := siteStateParams source prm
+    let c := siteSym prm source fn
+    (∀ settled (core : List (SPt × Into (siteStateSetting source) SPt)),
+      c.table = (buildFn prm sp source fn settled).table →
+      c.table = core ++ ((exitEdges prm sp source fn).filterMap SymEdge.exitPoints).flatMap (·.1) →
+      ∀ x ∈ fnPointsOnEdges prm sp source fn ++
+        ((fnLoops prm sp source fn).filterMap (fnHeaderPart prm sp source fn settled)).flatMap (·.1) ++
+        (fnJoined prm sp source fn).map (·.1),
+        ∀ d ∈ x.2.deps, d ∈ core.map (·.1) ∧
+          ∃ i, (x.1, i) ∈ (R.symbolic src).table ∧ d ∈ i.deps) →
+    SymCode.Ordered c := by
+  intro prm source sp c compareRows
+  apply liveOrder accepts read sites listed
+  intro settled core built table
+  exact ⟨fun e live q loop => liveHeader prm sp source fn live loop settled,
+    compareRows settled core built table⟩
+
+#print axioms internalOrder
 
 #print axioms liveOrder
 
