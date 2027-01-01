@@ -486,7 +486,8 @@ theorem takesLength_along : ∀ (ss : List (StepR Ty)) {o o' : Option Sel},
 theorem stored_along {l : Loc Ty} (along : Along tc val act s t l.known) (q : Place) :
     l.stored tc val t act q = l.stored tc val s act q := by
   unfold Loc.stored
-  rw [along.whole, takesLength_along l.known.steps (o := rootSel s act l.known.root) along]
+  rw [along.whole, takesLength_along l.known.steps (o := rootSel s act l.known.root)
+    (o' := rootSel t act l.known.root) fun n => along n]
 
 end
 
@@ -586,9 +587,13 @@ theorem Wider.locHolds (h : Wider F s t) {l : Loc Ty} {ts : List Place} {base : 
         | some b =>
           have below := selects.2
           simp only [e', Bool.or_false] at below
-          exact covered b.toPlace below ▸ under b rfl
+          change Sure s t q.root
+          rw [← covered b.toPlace below]
+          exact under b rfl
       · obtain ⟨x, mem⟩ := List.exists_mem_of_ne_nil ts empty
-        exact covered x (selects.1 x mem) ▸ inside x mem
+        change Sure s t q.root
+        rw [← covered x (selects.1 x mem)]
+        exact inside x mem
 
 /-- An argument's location has no referent step, so that where its walk ends
 does not matter. -/

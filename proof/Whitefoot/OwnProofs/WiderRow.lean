@@ -39,9 +39,9 @@ theorem Wider.formed (e : Wider F e₀ e₁) (h : Wider F s t) (r : SRoot) :
       split
       · rename_i same
         subst same
-        exact root?_setRoot_self _ _ _
+        exact Store.root?_setRoot_self _ _ _
       · rename_i other
-        exact root?_setRoot_other _ _ other
+        exact Store.root?_setRoot_other _ _ other
     have acts : ∀ (u : Store) (w : Option Held), (u.setRoot (.binding act (entryName x)) w).acts = u.acts := by
       intro u w
       cases w <;> rfl
@@ -77,7 +77,7 @@ theorem route_eq (h : Wider F s t) : ∀ (path : Path) (q : Place) (ty : Ty),
     unfold RowEdit.route
     by_cases flat : (tc.primitive ty || tc.handle ty) = true
     · simp only [flat, ↓reduceIte]
-    · simp only [flat, ↓reduceIte]
+    · simp only [flat, Bool.false_eq_true, ↓reduceIte]
       cases el : tc.elem ty with
       | none =>
         dsimp only
@@ -103,7 +103,7 @@ theorem route_eq (h : Wider F s t) : ∀ (path : Path) (q : Place) (ty : Ty),
           by_cases slot : (i == Layout.slots) = true
           · simp only [slot, ↓reduceIte]
             exact route_eq h tail _ u
-          · simp only [slot, ↓reduceIte]
+          · simp only [slot, Bool.false_eq_true, ↓reduceIte]
 
 omit [DecidableEq Ty] in
 theorem addressTy_eq (h : Wider F s t) (q : Place) : RowEdit.addressTy tc t rt q = RowEdit.addressTy tc s rt q := by
@@ -281,7 +281,8 @@ theorem length_root (own : TypesOwners F rt) {q : Place} (len : RowEdit.lengthPl
   unfold RowEdit.lengthPlace at len
   split at len
   · simp only [Bool.and_eq_true] at len
-    exact storage_root (tc := tc) (s := s) own (q := ⟨q.root, _⟩) (any_some len.1.1.2)
+    have root := storage_root (tc := tc) (s := s) own (any_some len.1.1.2)
+    exact root
   · cases len
 
 theorem placed_root (own : TypesOwners F rt) {q : Place} {ty : Ty}
@@ -367,7 +368,8 @@ theorem edit_root (own : TypesOwners F rt) {a : Access} {sel : Sel}
       exact placed_root own placed
   · split at typed
     · simp only [Bool.and_eq_true] at typed
-      exact storage_root (tc := c.tc) (s := s) (q := ⟨a.place.root, _⟩) own typed.2
+      have root := storage_root (tc := c.tc) (s := s) own typed.2
+      exact root
     · obtain ⟨ty, _, address⟩ := any_witness typed
       refine typed_root (tc := c.tc) (s := s) own ?_
       rw [beq_iff_eq.mp address]
@@ -388,7 +390,10 @@ theorem key_root (e : Wider F e₀ e₁) (h : Wider F s t) (bound : RefsApart F 
   | false => simp [writtenSteps, holderOf, keyPlace, ref] at plain
   | true =>
     have through : holderOf c (keyPlace k) = some k := by simp [holderOf, keyPlace, ref]
-    have steps : (writtenSteps c (keyPlace k)).2 = [] := by simp [writtenSteps, through, keyPlace]
+    have steps : (writtenSteps c (keyPlace k)).2 = [] := by
+      unfold writtenSteps
+      rw [through]
+      rfl
     rw [steps] at f
     change startSel c _ act refs (keyPlace k) = some sel at f
     unfold startSel at f
