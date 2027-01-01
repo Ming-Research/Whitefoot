@@ -75,7 +75,9 @@ theorem SelectionOrigin.of_referent {σ : StateSetting} {S : State σ} {v : SVal
   rw [mode]
   have atStore : ReadBase σ ty (ownedOf (rootContent S a t.root)) d.mode.isSome := by
     unfold rootContent
-    rw [formal, actual, Option.bind_some]
+    rw [formal]
+    dsimp only
+    rw [actual, Option.bind_some]
     cases eq : captureContents a.store c <;> rw [eq] at store <;> exact store
   rcases List.mem_cons.1 hw with eq | rest
   · rw [eq]

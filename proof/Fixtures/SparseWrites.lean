@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.HeldReferences.EntryParts
 import Whitefoot.DescribeProof.SavedPlaces.Projected
-import Whitefoot.DescribeProof.SavedPlaces.SelectionCut
+import Whitefoot.DescribeProof.SavedPlaces.SelectionVisits
 import Whitefoot.DescribeProof.Returns.PassedLocations
 import Whitefoot.DescribeProof.SavedPlaces.FirstSelection
 import Fixtures.SelectedAddresses
@@ -30,6 +30,8 @@ open Addresses
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.of_referent
 #print axioms DescribeProof.SavedPlaces.SelectionOrigin.formal_from_row
 #print axioms DescribeProof.SavedPlaces.selection_entering
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.first_placed
+#print axioms DescribeProof.SavedPlaces.SelectionOrigin.next_placed
 #print axioms SavedInput.NamesSelection.backedge_placed
 #print axioms DescribeProof.Returns.passedWithin_of_locations
 #print axioms DescribeProof.Returns.ArgumentLocation.of_selection
