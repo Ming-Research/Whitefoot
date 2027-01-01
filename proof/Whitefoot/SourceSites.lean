@@ -327,8 +327,8 @@ def sitePermittedLater (prm : RowParams) (src : Source) (s : SourceSite) : Bool 
         refine List.map_congr_left fun x hx => ?_
         show (x.1, x.2.get) = (x.1, true)
         rw [List.all_eq_true.mp h x hx]
-      rw [if_pos h, same]
-    · rw [if_neg h]
+      rw [ite_eq_left h, same]
+    · rw [ite_eq_right h]
       cases hp : v.permits (judgesOf prm src (ls.map ViewLater.asked) (s.loops src)) with
       | false => simp
       | true =>

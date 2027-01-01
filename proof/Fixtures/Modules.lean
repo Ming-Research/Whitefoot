@@ -257,6 +257,9 @@ def lit (text sfx : String) (s : Site) : AtomW := .lit text (if sfx.isEmpty then
 def place (x : String) (s : Site) (steps : List PStep := []) : PlaceW := { base := x, steps, site := s }
 def rd (x : String) (s : Site) (steps : List PStep := []) : AtomW := .read (place x s steps)
 def mv (x : String) (s : Site) (steps : List PStep := []) : AtomW := .move (place x s steps)
+/-- The borrow `&x` written at `s`, whose place begins after the `&`. -/
+def amp (x : String) (s : Site) (steps : List PStep := []) : AtomW :=
+  .borrow (place x { s with start := s.start + 1 } steps)
 
 def callW (q : Path) (s : Site) (args : List (String × AtomW) := []) (targs : List TyW := [])
     (member : Option String := none) : CallW :=

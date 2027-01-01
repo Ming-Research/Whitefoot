@@ -48,8 +48,8 @@ private def op (name : String) (args : List AtomW) (targs : List TyW := []) : Ex
   .call (callW (here name) (cat 131 149) (args.map ("", ·)) targs)
 private def p1 : AtomW := rd "p" (cat 135 136)
 private def p2 : AtomW := rd "p" (cat 140 141)
-private def and1 : AtomW := .borrow (place "a" (cat 135 137))
-private def and2 : AtomW := .borrow (place "a" (cat 140 142))
+private def and1 : AtomW := amp "a" (cat 135 137)
+private def and2 : AtomW := amp "a" (cat 140 142)
 private def n1 (sfx : String) : AtomW := lit "1" sfx (cat 135 137)
 private def n2 (sfx : String) : AtomW := lit "1" sfx (cat 140 142)
 private def u32Ref : Param := { name := "p", kind := "&", ty := tyP "u32" }
@@ -396,7 +396,7 @@ private def boundTo (a : AtomW) : StmtW := stmt (.letE "y" (.atom a)) (cat 118 1
 private def ofPlace (x : String) (steps : List PStep) : AtomW := .borrow (place x (cat 120 141) (.referent :: steps))
 private def under (x : String) (i : AtomW) : String := offsetBody [boundTo (ofPlace x [.index i])]
 private def bAt (i : AtomW) (s : Site := offA) : AtomW := rd "b" s [.referent, .index i]
-private def keyRun (x : String) : AtomW := .borrow (place x offA [.referent, .range (word 0 inA) (word 2 inB)])
+private def keyRun (x : String) : AtomW := amp x offA [.referent, .range (word 0 inA) (word 2 inB)]
 
 #eval agree [
   ("a[b^.len], a measure", under "a" (rd "b" offA [.referent, .field "len"]), ""),
@@ -405,7 +405,7 @@ private def keyRun (x : String) : AtomW := .borrow (place x offA [.referent, .ra
   ("a[b^[0..2][1]]", under "a" (rd "b" offA [.referent, .range (word 0 inA) (word 2 inB), .index (word 1 deepA)]), ""),
   ("a[b^[0..2].len]", under "a" (rd "b" offA [.referent, .range (word 0 inA) (word 2 inB), .field "len"]), ""),
   ("a[b^[b^[p64^]]]", under "a" (bAt (rd "b" inA [.referent, .index (rd "p64" deepA [.referent])])), ""),
-  ("a[&n64]", under "a" (.borrow (place "n64" offA)), "OP-4 123..124"),
+  ("a[&n64]", under "a" (amp "n64" offA), "OP-4 123..124"),
   ("a[b^], the whole array", under "a" (rd "b" offA [.referent]), "OP-4 123..124"),
   ("a[key^], a complete run", under "a" (rd "key" offA [.referent]), "TYPE-7 123..124"),
   ("a[x^.absent]", under "a" (rd "x" offA [.referent, .field "absent"]), "TYPE-5 123..124"),

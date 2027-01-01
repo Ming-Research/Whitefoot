@@ -383,15 +383,14 @@ private def rRight : AtomW := rd "r" (cat 856 857)
 private def minOf (l r : AtomW) : ExprW := .call (callW (here "imin") (cat 851 861) [("", l), ("", r)])
 private def assigned (e : ExprW) : StmtW := stmt (.assign (place "a" (cat 822 823)) e true) (cat 821 828)
 private def upTo (a : AtomW) : StmtW := stmt (.forLoop none "i" (lit "0" "u64" (cat 823 824)) a 0) (cat 821 828)
-private def borrowed (x : String) (s : Site) : AtomW := .borrow (place x s)
 #eval agree ([
   ("match r", [integerMatch (rd "r" (cat 823 824))], "TYPE-7 823..824"),
-  ("match &a", [integerMatch (borrowed "a" (cat 823 824))], "TYPE-5 823..824"),
+  ("match &a", [integerMatch (amp "a" (cat 823 824))], "TYPE-5 823..824"),
   ("match r^", [integerMatch (rd "r" (cat 823 825) [.referent])], "accept"),
-  ("a = &a", [assigned (.atom (borrowed "a" (cat 826 827)))], "TYPE-5 826..827"),
+  ("a = &a", [assigned (.atom (amp "a" (cat 826 827)))], "TYPE-5 826..827"),
   ("a = r", [assigned (.atom (rd "r" (cat 826 827)))], "TYPE-7 826..827"),
   ("a = 1_u16", [assigned (.atom (lit "1" "u16" (cat 826 827)))], "TYPE-5 826..827"),
-  ("..&n", [upTo (borrowed "n" (cat 826 827))], "TYPE-5 826..827"),
+  ("..&n", [upTo (amp "n" (cat 826 827))], "TYPE-5 826..827"),
   ("..r", [upTo (rd "r" (cat 826 827))], "TYPE-5 826..827"),
   ("..n", [upTo (rd "n" (cat 826 827))], "accept"),
   ("r + 1_u8", [letZ (plus "+" rLeft (right "u8"))], "TYPE-7 852..853"),
@@ -399,10 +398,10 @@ private def borrowed (x : String) (s : Site) : AtomW := .borrow (place x s)
   ("r == 1_u8", [letZ (plus "==" rLeft (right "u8"))], "TYPE-7 852..853"),
   ("1_u8 + r", [letZ (plus "+" (left "u8") rRight)], "TYPE-7 856..857"),
   ("1_u16 + r", [letZ (plus "+" (left "u16") rRight)], "TYPE-5 856..857"),
-  ("&a + 1_u8", [letZ (plus "+" (borrowed "a" (cat 852 853)) (right "u8"))], "TYPE-5 852..853"),
+  ("&a + 1_u8", [letZ (plus "+" (amp "a" (cat 852 853)) (right "u8"))], "TYPE-5 852..853"),
   ("imin(r, 1_u8)", [letZ (minOf rLeft (right "u8"))], "TYPE-7 852..853"),
   ("imin(1_u8, r)", [letZ (minOf (left "u8") rRight)], "TYPE-7 856..857"),
-  ("imin(&a, 1_u8)", [letZ (minOf (borrowed "a" (cat 852 853)) (right "u8"))], "TYPE-5 852..853")
+  ("imin(&a, 1_u8)", [letZ (minOf (amp "a" (cat 852 853)) (right "u8"))], "TYPE-5 852..853")
   ].map fun (n, more, want) => (n, verdict (refTo more), want))
 
 -- `fn f(r: &<ty>) -> x: <result> pure { <statement> }`: OP-5, ERR-3 and FN-1
@@ -682,7 +681,7 @@ stands at the atom that has it, once. -/
 private def innerAt : Site := cat 124 125
 private def stepped (x : String) (steps : List PStep) (s : Site := offsetAt) : AtomW := rd x s (.referent :: steps)
 private def keyPart (x : String) : AtomW :=
-  .borrow (place x offsetAt [.referent, .range (number 0 "u64" innerAt) (number 2 "u64" innerAt)])
+  amp x offsetAt [.referent, .range (number 0 "u64" innerAt) (number 2 "u64" innerAt)]
 #eval agree [
   ("a[p64^]", subscript "a" (stepped "p64" []), ""),
   ("a[x^.wide]", subscript "a" (stepped "x" [.field "wide"]), ""),
@@ -711,7 +710,8 @@ private def bound (r : String) (e : AtomW) (scope : List Nat := []) : StmtW := s
 calls the callee whose parameter `n` has the type the selected place should
 have: an entry `Option<u64>`, the entries of a key set `Entries<u64>`, a segment or a page `&[u8]`, a range of paged
 storage `&Run<u8>`. A range of a ring or of segmented storage selects no place
-of a type: REF-4 refuses it where the reference forms, and typing adds nothing. -/
+of a type: REF-4 refuses it where the reference forms, and typing adds nothing.
+A refusal of the borrow is at its `&`, and one of its place after it. -/
 
 private def selectedAfter (body : List StmtW) (want : TyW) (a : AtomW) : String :=
   let g := unitDecl "g" [] 300 [] [{ name := "n", kind := "&", ty := want }]
@@ -724,7 +724,7 @@ private def selectedAfter (body : List StmtW) (want : TyW) (a : AtomW) : String 
   let f := unitDecl "f" [] 100 (body ++ [stmt (.call (callW (here "g") (cat 118 128) [("n", a)])) (cat 118 129)]) ps
   " ".intercalate ((reports (constructed [structOf "Q" [("size", tyP "u8")] 10, .decl g, .decl f, mainWith []])).map placed)
 private def selected : TyW → AtomW → String := selectedAfter []
-private def borrowOf (x : String) (steps : List PStep) : AtomW := .borrow (place x (cat 120 127) (.referent :: steps))
+private def borrowOf (x : String) (steps : List PStep) : AtomW := amp x (cat 120 127) (.referent :: steps)
 private def first64 : PStep := .index (number 0 "u64" offsetAt)
 private def sliceU8 : TyW := .run :: tyP "u8"
 private def optionU64 : TyW := tyN "Option" [tyP "u64"]
@@ -746,7 +746,7 @@ private def underKey : AtomW := borrowOf "m" [.index (named "key" offsetAt)]
   ("an element of a ring as a run", selected sliceU8 (borrowOf "w" [first64]), "TYPE-5 120..127"),
   ("a box", selected (tyP "u8") (borrowOf "b" [first64]), "OP-4 123..124"),
   ("a box's content", selected (tyP "u8") (borrowOf "b" [.field "inner", first64]), ""),
-  ("pages of a plain struct", selected sliceU8 (borrowOf "x" [.field "pages", first64]), "TYPE-5 120..127"),
+  ("pages of a plain struct", selected sliceU8 (borrowOf "x" [.field "pages", first64]), "TYPE-5 121..127"),
   ("a key set's entries", selected entriesU64 underSet, ""),
   ("a key set's entries as one entry", selected optionU64 underSet, "TYPE-5 120..127"),
   ("a key's entry as entries", selected entriesU64 underKey, "TYPE-5 120..127"),
@@ -775,7 +775,7 @@ private def pageOf : List PStep := [.field "pages", first64]
   ("a map read by a key set", subscripted [readOf "m" [.index (named "ks" offsetAt)]], "OP-4 123..124"),
   ("a segment's length", subscripted [readOf "g" [first64, .field "len"]], ""),
   ("a page's length", subscripted [readOf "s" (pageOf ++ [.field "len"])], ""),
-  ("a segment's length borrowed", subscripted [bound "y" (borrowOf "g" [first64, .field "len"])], "MSR-1 120..127"),
+  ("a segment's length borrowed", subscripted [bound "y" (borrowOf "g" [first64, .field "len"])], "MSR-1 121..127"),
   ("a segment borrowed", subscripted [bound "y" (borrowOf "g" [first64])], ""),
   ("a segment's element borrowed", subscripted [bound "y" (borrowOf "g" [first64, first64])], ""),
   ("a map borrowed by a key set", subscripted [bound "y" underSet], ""),
@@ -944,7 +944,7 @@ private def range12 : PStep := .range (number 0 "u64" offsetAt) (number 1 "u64" 
   ("a range of a named range of pages", selectedAfter [bound "q" (borrowOf "s" [range12])] runU8 (borrowOf "q" [range12]), ""),
   ("that range as contiguous", selectedAfter [bound "q" (borrowOf "s" [range12])] sliceU8 (borrowOf "q" [range12]),
     "TYPE-5 120..127"),
-  ("a page's length borrowed", subscripted [bound "y" (borrowOf "s" (pageOf ++ [.field "len"]))], "MSR-1 120..127"),
+  ("a page's length borrowed", subscripted [bound "y" (borrowOf "s" (pageOf ++ [.field "len"]))], "MSR-1 121..127"),
   ("a map selected by a key set", subscripted [stmt (.matchS (.atom (rd "m" (cat 120 127)
     [.referent, .index (named "ks" offsetAt)])) []) (cat 118 129)], "OP-4 123..124"),
   ("a segment as an argument", selected (tyP "u8") (rd "g" (cat 120 127) [.referent, first64]), "OP-4 123..124")]
@@ -953,9 +953,9 @@ private def range12 : PStep := .range (number 0 "u64" offsetAt) (number 1 "u64" 
   ("every element of segments as one element", selected (tyP "u8") (borrowOf "g" [.field "all"]), "TYPE-5 120..127"),
   ("an element of every element", selectedAfter [bound "q" (borrowOf "g" [.field "all"])] (tyP "u8") (borrowOf "q" [first64]), ""),
   ("every element read", subscripted [readOf "g" [.field "all"]], "TYPE-5 120..127"),
-  ("a step after every element", selected (tyP "u8") (borrowOf "g" [.field "all", first64]), "TYPE-5 120..127"),
-  ("every element of a plain struct", selected sliceU8 (borrowOf "x" [.field "all"]), "TYPE-5 120..127"),
-  ("every element of a ring", selected sliceU8 (borrowOf "w" [.field "all"]), "TYPE-5 120..127")]
+  ("a step after every element", selected (tyP "u8") (borrowOf "g" [.field "all", first64]), "TYPE-5 121..127"),
+  ("every element of a plain struct", selected sliceU8 (borrowOf "x" [.field "all"]), "TYPE-5 121..127"),
+  ("every element of a ring", selected sliceU8 (borrowOf "w" [.field "all"]), "TYPE-5 121..127")]
 
 /-! ## More writes through references [TYPE-2, SET-1, OWN-13, REF-1]
 

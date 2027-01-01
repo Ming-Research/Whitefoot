@@ -83,7 +83,7 @@ def loopFirst : Program :=
     [stmt (.letE "z" (.call loopCall)) (cat 800 821) [0],
      stmt (.forLoop none "x" (lit "0" "u64" (cat 832 837)) (lit "3" "u64" (cat 839 844)) 0) (cat 825 850)]]
 
-def refCall : CallW := imin (cat 818 840) (.borrow (place "a" (cat 823 824)))
+def refCall : CallW := imin (cat 818 840) (amp "a" (cat 823 824))
 
 /-- `let a = 1_u8; let z = imin(&a, 1_u8);` -/
 def refOperand : Program :=
