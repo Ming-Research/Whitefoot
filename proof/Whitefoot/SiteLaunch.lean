@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.HeaderBatches
 public import Whitefoot.SiteRuns
 public import Whitefoot.SafetyProof.MemberBinder
 public import Whitefoot.SafetyProof.MemberIteration
@@ -363,6 +364,54 @@ end Kernel.SiteSteps
 
 namespace Kernel.MemberEntry
 
+/-- A common edge without a scaled step uses no products. On a scaled
+edge the tables can use different products, but when both checks succeed
+they publish the same fact in the same state. -/
+private theorem checkedTransfer {src : Source} (a b : SrcCode (siteStateSetting src))
+    (lookup : SPt → Option (SiteState src)) (edge : Into (siteStateSetting src) SPt)
+    (checked : ∀ prev acts inv site, edge = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, lookup prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src a (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src b (siteActs st acts)) = true) :
+    siteTransfer (siteDerivationFor src a) lookup edge =
+      siteTransfer (siteDerivationFor src b) lookup edge := by
+  apply SiteWithdrawal.transfer_agrees
+  · intro st o plain
+    exact (SiteWithdrawal.site_plain a st plain).trans (SiteWithdrawal.site_plain b st plain).symm
+  · intro prev acts inv site st steps edgeEq found cert
+    cases scaled : steps.any (fun | .scaled .. => true | _ => false) with
+    | false =>
+      exact (unscaledGoal a _ inv scaled).trans (unscaledGoal b _ inv scaled).symm
+    | true =>
+      obtain ⟨left, right⟩ := checked prev acts inv site edgeEq (by rw [cert]; exact scaled) st found
+      have mem : Obligation.holds .localInvariant 0 (.rel inv.rel) (some steps) ∈ owedAtInvariant inv := by
+        simp [owedAtInvariant, cert]
+      exact (List.all_eq_true.mp left _ mem).trans (List.all_eq_true.mp right _ mem).symm
+
+/-- Agreement up to launch uses the two checkers only at scaled
+invariants in the common prefix, with the first table's input to each. -/
+theorem checkedEntry {src : Source} {a b : SrcCode (siteStateSetting src)}
+    {pre post : List SPt} {p : SPt} (oa : SymCode.Ordered a) (ob : SymCode.Ordered b)
+    (cut : a.order = pre ++ p :: post)
+    (common : ∀ q ∈ pre ++ [p], q ∈ b.order ∧ SymCode.into a q = SymCode.into b q)
+    (checked : ∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into a q = .invariant prev acts inv site →
+      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = true →
+      ∀ st, SiteSteps.siteAt a (siteDerivationFor src a) prev = some st →
+        (owedAtInvariant inv).all (siteDerivationFor src a (siteActs st acts)) = true ∧
+        (owedAtInvariant inv).all (siteDerivationFor src b (siteActs st acts)) = true) :
+    SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
+  apply SiteSteps.states_agree oa ob cut
+  intro q mem
+  obtain ⟨listed, same⟩ := common q mem
+  refine ⟨listed, ?_, ?_⟩
+  · rw [same]
+    exact fun _ h => h
+  · rw [← same]
+    exact checkedTransfer a b _ _ (checked q mem)
+
+#print axioms checkedEntry
+
 /-- At a shared prefix without scaled steps, each member computes the
 launch state by the same transfers, even when their later products differ. -/
 theorem sharedEntry {src : Source} {a b : SrcCode (siteStateSetting src)}
@@ -372,14 +421,9 @@ theorem sharedEntry {src : Source} {a b : SrcCode (siteStateSetting src)}
     (plain : ∀ q ∈ pre ++ [p], ∀ prev acts inv site, SymCode.into a q = .invariant prev acts inv site →
       (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) :
     SiteSteps.siteAt a (siteDerivationFor src a) p = SiteSteps.siteAt b (siteDerivationFor src b) p := by
-  apply SiteSteps.states_agree oa ob cut
-  intro q mem
-  obtain ⟨listed, same⟩ := common q mem
-  refine ⟨listed, ?_, ?_⟩
-  · rw [same]
-    exact fun _ h => h
-  · rw [← same]
-    exact (plainTransfer a _ _ (plain q mem)).trans (plainTransfer b _ _ (plain q mem)).symm
+  apply checkedEntry oa ob cut common
+  intro q mem prev acts inv site edge scaled
+  exact (Bool.false_ne_true ((plain q mem prev acts inv site edge).symm.trans scaled)).elim
 
 #print axioms sharedEntry
 

@@ -165,6 +165,18 @@ private theorem selectionDerivation {src : Source} (code : SrcCode (siteStateSet
   simp only [Function.comp_apply, ScopedRead.obligation]
   cases r.binders <;> rfl
 
+theorem unscaledGoal {src : Source} (code : SrcCode (siteStateSetting src)) (st : SiteState src)
+    (inv : LocalInvariant) {steps : List ProofUse}
+    (plain : steps.any (fun | .scaled .. => true | _ => false) = false) :
+    siteDerivationFor src code st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
+      siteDerives src st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) := by
+  unfold siteDerivationFor
+  dsimp only
+  split
+  · rename_i scaled
+    exact False.elim (Bool.false_ne_true (plain.symm.trans scaled))
+  · rfl
+
 /-- The selections and the clause are both judged at this cut. A certificate
 without a scaled step uses the site's step scope with no named products. -/
 theorem unscaledTransfer {src : Source} (code : SrcCode (siteStateSetting src)) (st : SiteState src)
@@ -172,71 +184,8 @@ theorem unscaledTransfer {src : Source} (code : SrcCode (siteStateSetting src)) 
     (plain : steps.any (fun | .scaled .. => true | _ => false) = false) :
     State.localInvariant (siteDerivationFor src code) st inv site =
       State.localInvariant (siteDerives src) st inv site := by
-  have goal : siteDerivationFor src code st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) =
-      siteDerives src st (.holds .localInvariant 0 (.rel inv.rel) (some steps)) := by
-    unfold siteDerivationFor
-    dsimp only
-    split
-    · rename_i scaled
-      exact False.elim (Bool.false_ne_true (plain.symm.trans scaled))
-    · rfl
   simp only [State.localInvariant, owedAtInvariant, List.all_append, List.all_map, List.all_cons,
-    List.all_nil, selectionDerivation, cert, goal]
-
-private theorem withoutCertificate {src : Source} (code : SrcCode (siteStateSetting src))
-    (st : SiteState src) (k : PlaceKind) (i : Nat) (s : Stated) :
-    siteDerivationFor src code st (.holds k i s none) = siteDerives src st (.holds k i s none) := rfl
-
-private theorem batchDerivation {src : Source} (code : SrcCode (siteStateSetting src))
-    (st : SiteState src) (i : Nat) (ss : List Stated) :
-    (owedFrom .headerInvariant i ss).all (siteDerivationFor src code st) =
-      (owedFrom .headerInvariant i ss).all (siteDerives src st) := by
-  induction ss generalizing i with
-  | nil => rfl
-  | cons s ss ih =>
-    simp only [owedFrom, List.all_append, List.all_map, List.all_cons, List.all_nil,
-      selectionDerivation, withoutCertificate, ih]
-
-/-- Neither the binder bound nor the header batch carries a local certificate. -/
-theorem headerDerivation {src : Source} (code : SrcCode (siteStateSetting src))
-    (st : SiteState src) (h : HeaderInfo) :
-    header _ (siteDerivationFor src code) st h = header _ (siteDerives src) st h := by
-  have values : headerValues _ (siteDerivationFor src code) st h =
-      headerValues _ (siteDerives src) st h := by
-    simp only [headerValues, withoutCertificate]
-    rfl
-  simp only [header, values, HeaderInfo.batch, batchDerivation]
-  rfl
-
-/-- Before the members diverge, an edge without scaled steps computes
-the same state independently of which member's products are available. -/
-theorem plainTransfer {src : Source} (code : SrcCode (siteStateSetting src))
-    (lookup : SPt → Option (SiteState src)) (edge : Into (siteStateSetting src) SPt)
-    (plain : ∀ p acts inv site, edge = .invariant p acts inv site →
-      (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false) = false) :
-    siteTransfer (siteDerivationFor src code) lookup edge =
-      siteTransfer (siteDerives src) lookup edge := by
-  cases edge with
-  | header p acts h =>
-    have same : (fun st => header _ (siteDerivationFor src code) st h) =
-        (fun st => header _ (siteDerives src) st h) := funext fun st => headerDerivation code st h
-    exact congrArg (fun f : SiteState src → SiteState src =>
-      (((lookup p).map fun st => siteActs st acts).map f).map State.readMeasures) same
-  | invariant p acts inv site =>
-    have noScale := plain p acts inv site rfl
-    have same : (fun st => State.localInvariant (siteDerivationFor src code) st inv site) =
-        (fun st => State.localInvariant (siteDerives src) st inv site) := by
-      funext st
-      cases cert : inv.certificate with
-      | none =>
-        simp only [State.localInvariant, owedAtInvariant, List.all_append, List.all_map,
-          List.all_cons, List.all_nil, selectionDerivation, cert, withoutCertificate]
-      | some steps =>
-        rw [cert] at noScale
-        exact unscaledTransfer code st inv site cert noScale
-    exact congrArg (fun f : SiteState src → SiteState src =>
-      (((lookup p).map fun st => siteActs st acts).map f).map State.readMeasures) same
-  | _ => rfl
+    List.all_nil, selectionDerivation, cert, unscaledGoal code st inv plain]
 
 /-- When a transfer admits its invariant, every matching history must
 discharge its scaled certificate, including the one of the actual run. -/
@@ -251,8 +200,7 @@ theorem scaledTransfer {src : Source} {code : SrcCode (siteStateSetting src)} {s
   exact List.all_eq_true.mp accepted _ (by simp [owedAtInvariant, cert])
 
 #print axioms unscaledTransfer
-#print axioms headerDerivation
-#print axioms plainTransfer
+#print axioms unscaledGoal
 #print axioms scaledTransfer
 #print axioms scaledHistory
 
