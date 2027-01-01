@@ -782,6 +782,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      # After a check of named files alone no job builds what a machine left.
+      JOINED: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     steps:
       # The build ends 5 minutes before the deadline, by minute 150
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
@@ -892,6 +895,7 @@ jobs:
           # builds what is missing and decides. A module stopped on another
           # machine ends with 137 here too.
           log=$RUNNER_TEMP/proof-logs/proof-build-part.log
+          [ "${JOINED:-true}" = true ] || exit "$status"
           grep -qx 'error: Lean exited with code 137' "$log" || exit "$status"
           ! grep '^error: ' "$log" | grep -vxE 'error: (Lean exited with code 137|build failed)' || exit "$status"
           echo "::warning::Memory ran out; the job proof builds what this machine did not."
