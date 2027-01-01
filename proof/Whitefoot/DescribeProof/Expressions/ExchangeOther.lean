@@ -113,7 +113,7 @@ theorem exchange_other_version_at (wf : S.WellFormed = true)
     (memo : evalAll σ w S = evalAll σ v S) (places : w.place = v.place) (took : w.took = v.took)
     (put : a.store.put p (some (.owned y)) = some b.store) (safe : p.covers q = true → p = q)
     (other : t.root ≠ root) (mem : t ∈ S.targetsOf S.nodes.length ref)
-    (place : throughPlace σ S v a.store ref t path = some q)
+    (place : throughPlace σ S v a.store ref t path = some q) :
     ExchangeVersion T w b.store ref t path q := by
   have holds : w.holds = v.holds := by funext c; unfold SValuation.holds; rw [took]
   have was := (Writes.throughPlace_val places holds memo a.store ref t path).trans place
