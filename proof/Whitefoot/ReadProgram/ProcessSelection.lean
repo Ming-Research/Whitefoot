@@ -36,7 +36,7 @@ private theorem walkFirst (pr : Modules.Params) (p : Modules.Program)
       rw [Modules.closureLoop]
       split
       · exact ih qs tail
-      · rw [List.cons_append]
+      · simp only [List.cons_append]
         exact ih _ _
 
 theorem selectedFirst {g : Given} {p : Modules.Program} {r : DeclRef}
@@ -97,6 +97,67 @@ theorem processCallable {g : Given} {src : SourceProgram} {f : SourceFn}
     obtain ⟨rest, head⟩ := first
     exact ⟨r,c,rest,rfl,head,named,actual,body,m,file,d,defn⟩
 
+private theorem zipModes (xs : List (String × MT)) :
+    ((xs.zip xs).map fun (p,x,t) => (x,t,p.2.isRef)).map (fun p => (p.1,p.2.2)) =
+      xs.map (fun p => (p.1,p.2.isRef)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [List.zip_cons_cons, List.map_cons, ih]
+
+private theorem boundaryModes {ps : List (String × MT)} {bs : List (BoundaryParam Ty)}
+    (made : (ps.mapM fun x => match x.2 with
+      | .owned t => some ({ name := x.1, mode := .owned, type := t } : BoundaryParam Ty)
+      | .ref (.one t) => some { name := x.1, mode := .ref, type := t }
+      | .ref (.run p e) => some { name := x.1, mode := .rangeRef, type := .run p e }
+      | _ => none) = some bs) :
+    ps.map (fun p => (p.1,p.2.isRef)) =
+      bs.map (fun p => (p.name, p.mode != .owned)) := by
+  induction ps generalizing bs with
+  | nil => cases made; rfl
+  | cons x ps ih =>
+    rw [List.mapM_cons] at made
+    obtain ⟨a, first, more⟩ := Option.bind_eq_some_iff.mp made
+    obtain ⟨rest, tail, eq⟩ := Option.bind_eq_some_iff.mp more
+    cases eq
+    rw [List.map_cons, List.map_cons, ih tail]
+    obtain ⟨n,t⟩ := x
+    cases t with
+    | unread => cases first
+    | owned => cases first; rfl
+    | ref k => cases k <;> cases first <;> rfl
+
+/-- The source signature and ownership boundary read the same names and
+modes. This also covers both kinds of reference in non-entry functions. -/
+theorem signatureBodyModes {b : Built} {o : Outer} {J : ChapterInput} {c : Callable}
+    {sig : EntrySig J.chapterSetting} {bd : Boundary Ty RelClause}
+    (entry : signatureOf b o J.chapterSetting some c = some sig)
+    (boundary : b.boundary? c = some bd) :
+    sig.params.map (fun p => (p.1,p.2.2)) =
+      bd.bodyParams.map (fun p => (p.1,p.2.2 == .ref)) := by
+  obtain ⟨d, decl, eq⟩ := Option.bind_eq_some_iff.mp entry
+  cases eq
+  unfold declaredOf at decl
+  erw [allParams J] at decl
+  obtain ⟨_, copy, more⟩ := Option.bind_eq_some_iff.mp decl
+  cases copy
+  obtain ⟨_, _, more⟩ := Option.bind_eq_some_iff.mp more
+  obtain ⟨_, _, more⟩ := Option.bind_eq_some_iff.mp more
+  cases more
+  unfold Built.boundary? Callable.boundary at boundary
+  obtain ⟨bs, made, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+  cases boundary
+  refine (zipModes c.params).trans ((boundaryModes made).trans ?_)
+  change _ = (bs.map fun p => (p.name,p.type,if p.mode == .owned then BindMode.own else .ref)).map
+    (fun p => (p.1,p.2.2 == .ref))
+  rw [List.map_map]
+  refine List.map_congr_left fun p _ => ?_
+  obtain ⟨_, mode, _⟩ := p
+  cases mode <;> rfl
+
 end Kernel.ReadProgram.Declarations
 
 #print axioms Kernel.ReadProgram.Declarations.processCallable
+#print axioms Kernel.ReadProgram.Declarations.signatureBodyModes
