@@ -89,7 +89,7 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨target, next⟩ := follows
   obtain ⟨c, rest, kids, calls⟩ := statement.call
   obtain ⟨⟨k, args⟩, call⟩ := Option.isSome_iff_exists.mp calls
-  have keep := kept (beq_iff_eq.mp (Bool.and_eq_true.mp member).2) c rest k args kids call
+  have keep := kept (beq_iff_eq.mp (Bool.and_eq_true_iff.mp member).2) c rest k args kids call
   have point : SPt.of f.point = { fn := h.name, pos := f.point.pos, tag := "call 0" } := by
     unfold SPt.of
     simp only [member, ite_true, named]
@@ -98,9 +98,8 @@ theorem member_empty (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨e, he, made, i, given⟩ := SiteResume.call_point reads hf statement.at_ statement.kind
     statement.whole kids call keep next state
   have route := (call_route accepts reads hf he given).1
-  have zero : s!"call {(0 : Nat)}" = "call 0" := by first | rfl | decide | exact String.toList_injective (by decide)
   unfold SymEdge.callPoint at route
-  rw [made.src, made.k, zero] at route
+  rw [made.src, made.k, SiteResume.call_zero] at route
   have eq := route.symm.trans into
   cases eq
   rfl
