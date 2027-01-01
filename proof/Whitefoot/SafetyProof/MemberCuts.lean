@@ -145,14 +145,16 @@ theorem reached_stack (G : RunGround prm src f ms derive D row alive (some root)
     (advance : ∀ u x rest, localAt u (x :: rest) → Aligned y fn os u x.cut →
       CutStepAt c env y fn os prm f ms derive D row alive localAt u (x :: rest))
     {start u : Machine SourcePt} {initial L : Ledger} {seen : List (Option Nat)}
-    (birth : localAt start [⟨(y,0), root.region, EnteredCut root⟩])
-    (aligned : Aligned y fn os start (EnteredCut root))
+    (birth : ∃ x rest, CutSteps prm src f ms derive D row alive
+      [⟨(y,0), root.region, EnteredCut root⟩] (x :: rest) ∧
+      localAt start (x :: rest) ∧ Aligned y fn os start x.cut)
     (path : OffsetsSeen c env y fn os start initial u seen L) :
     ∃ z rest, (∀ x ∈ z :: rest, ActiveCut.Reached prm f ms derive D row alive bound root x) ∧
       localAt u (z :: rest) ∧ Aligned y fn os u z.cut := by
   induction path with
   | start =>
-    refine ⟨⟨(y,0), root.region, EnteredCut root⟩, [], ?_, birth, aligned⟩
+    obtain ⟨x, rest, edges, first, aligned⟩ := birth
+    refine ⟨x, rest, edges.advance ?_, first, aligned⟩
     intro x mem
     obtain rfl := List.mem_singleton.mp mem
     exact ActiveCut.initial G _
