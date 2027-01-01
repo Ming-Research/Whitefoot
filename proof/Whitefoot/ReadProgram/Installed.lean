@@ -184,9 +184,9 @@ private theorem giveExpr {s e : Tree} (call : RowCall s e) (give : s.prod = "giv
 
 /-- A first-phase give has exactly one expression. Its saved point is
 local even when two branches have the same following statement. -/
-theorem giveToken {c : SiteCode} {p entry : SourcePt} {offset : Nat} {path : List String}
+theorem giveToken {c : SiteCode} {prm : RowParams} {p entry : SourcePt} {offset : Nat} {path : List String}
     {fn : SourceFn} {raw : Tree} {target : CallTarget}
-    (token : EntryCalls.AtToken c.base.params c.base.source p offset path)
+    (token : EntryCalls.AtToken prm c.base.source p offset path)
     (lookup : c.base.source.fn? p.fn = some fn) (placed : stmtAt fn.body p.pos = some raw)
     (give : raw.stmt.prod = "give_stmt") (phase : p.phase = 0)
     (selected : c.base.params.target p.fn offset = some target)

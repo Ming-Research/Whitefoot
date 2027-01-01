@@ -141,6 +141,7 @@ private theorem inheritedPresent {inv : Inventory} {inputs : Inputs} {apps : Lis
   have kind : (suppliedTarget tc app i fn).kind = .supplied (suppliedPt i) := rfl
   have name : (suppliedTarget cells app i defs[i].fn).name = (suppliedTarget tc app i fn).name :=
     id.trans named
+  dsimp only [cells] at refreshed name
   simp [inheritedTarget, kind, point, refreshed, name, guard]
 
 /-- Refreshing release walks preserves the domain of the target table.
@@ -205,8 +206,16 @@ theorem preparedStage {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : 
     cases Option.some.inj eq
     rfl
   have calls := sameCalls callee (targetPresent read library params prepared)
+  have resolved : resolveCall c.sites.base.params (R.source src) =
+      resolveCall (R.params src) (R.source src) := by
+    funext t
+    simp only [resolveCall, callee]
+  have objects : objectOf c.sites.base.params (R.source src) =
+      objectOf (R.params src) (R.source src) := by
+    funext e
+    simp only [objectOf, resolved]
   intro f s _ _
-  simp only [listStage?, calls, objectOf, resolveCall, callee]
+  simp only [listStage?, calls, objects]
 
 /-- Recover the static callee and its ordered arguments directly from a
 linked call or start. No second evaluation in the static machine is needed. -/
@@ -259,6 +268,37 @@ theorem issuedToken {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSi
   exact ⟨off, path, old, ⟨fn, raw, e, ks, callee, tok, hit, pos, placed, rest⟩,
     target, supplied, (same args).mp binds⟩
 
+/-- Use the very table queried by windowAt, even when the reader supplies
+different release walks for its symbolic parameters. -/
+theorem issuedGive {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    {r : Parallel} {g : Given} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (source : R.source src = r.code.base.source)
+    (params : (R.params src).target = r.code.base.params.target)
+    (prepared : R.codeFor src env.inputs = some c)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    {p entry : SourcePt} (caller : p.caller = none) (outside : ¬ R.InSource src entry)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
+    {fn : SourceFn} {raw : Tree}
+    (lookup : (R.source src).fn? p.fn = some fn) (placed : stmtAt fn.body p.pos = some raw)
+    (give : raw.stmt.prod = "give_stmt") (phase : p.phase = 0)
+    {act : ActId} {reach : StrandReach} {store out : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {args : List (String × Held)}
+    (ran : execRow reach (Code.rowAt c p act) store [] = .ok out events ctl)
+    (enters : EntryRows.Entering ctl entry args) :
+    ∃ offset path t, EntryCalls.AtToken (R.params src) (R.source src) p offset path ∧
+      (R.params src).target p.fn offset = some t ∧ t.kind = .supplied entry ∧ t.Binds args ∧
+      offset ∈ r.code.returnTokens { fn := p.fn, pos := p.pos, phase := 1 } := by
+  obtain ⟨off, path, t, token, target, kind, binds⟩ :=
+    issuedToken read library params prepared accepts reads caller outside state ran enters
+  refine ⟨off, path, t, token, target, kind, binds, ?_⟩
+  rw [source] at token lookup
+  rw [params] at target
+  exact SiteCode.giveToken (c := r.code) token lookup placed give phase target kind
+
+#print axioms preparedStage
+#print axioms issuedGive
 #print axioms issuedToken
 
 end Kernel.ReadProgram.Parallel
