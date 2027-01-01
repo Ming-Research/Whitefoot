@@ -927,7 +927,7 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 8a040f393bd3b2a1
 -- spec SHARE-3 00281fad6c0fb3d0
--- spec SHARE-3 5a52cd7654cdbef6
+-- spec SHARE-3 bb0f1dcaf25123ca
 /-- A step of a begun atomic statement whose target is object `o`, with header
 `h`, whose guard has read the one-word cells' values `seen` so far. The
 statement holds every object it names, `h.held o`: it waits while another

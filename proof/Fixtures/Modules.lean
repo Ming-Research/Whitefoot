@@ -95,7 +95,7 @@ def stdRows : List (List String × List (List String)) :=
     (["collections", "vector"], []), (["collections", "deque"], []),
     (["collections", "slab"], []), (["collections", "hash_map"], []),
     (["collections", "priority_queue"], []), (["collections", "ordered_map"], []),
-    (["float_text"], [])]
+    (["extended"], []), (["float_text"], [["extended"]])]
 
 def stdGraph : GraphRecord :=
   { rows := stdRows.map fun r =>

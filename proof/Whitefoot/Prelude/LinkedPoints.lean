@@ -18,7 +18,19 @@ def pointOf : CallPoint SourcePt → SourcePt
   | .resume i => { suppliedPt i with phase := 1 }
 
 def linkedAt (q : SourcePt) : CallPoint SourcePt :=
-  if q.fn == suppliedFn then (if q.phase == 0 then .enter (q.pos.headD 0) else .resume (q.pos.headD 0)) else .source q
+  match suppliedPoint? q with
+  | some (i, true) => .enter i
+  | some (i, false) => .resume i
+  | none => .source q
+
+theorem pointOf_linkedAt (q : SourcePt) : pointOf (linkedAt q) = q := by
+  unfold linkedAt
+  split
+  · rename_i h
+    exact (suppliedPoint?_eq.mp h).symm
+  · rename_i h
+    exact (suppliedPoint?_eq.mp h).symm
+  · rfl
 
 def frameOf (f : Frame (CallPoint SourcePt)) : Frame SourcePt :=
   { point := pointOf f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
