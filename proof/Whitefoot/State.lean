@@ -336,7 +336,7 @@ def EntriesWord.held (w : EntriesWord) := Held.ref w.place w.keys
 def EntriesWord.ofView (σ : StateSetting) (ty : σ.Ty) (h : Held) (path : SPath) :
     Option EntriesWord := do
   guard (σ.entriesLength ty path)
-  let .range ⟨m, true⟩ es ks := h | none
+  let .range ⟨m, none⟩ es ks := h | none
   guard (es.length < 2 ^ 64)
   return ⟨m, es.length, ks⟩
 
@@ -1000,10 +1000,10 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
   | .interval _ lo hi (some ref), .range b es _ =>
     match contentIn memo ref, idx lo, idx hi with
     | some (.range b' es' _), some l, some u =>
-      decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
+      decide (b = b'.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
         es = (es'.drop l.toNat).take (u.toNat - l.toNat))
     | some (.ref p _), some l, some u =>
-      decide (b.toPlace = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
+      decide (b = p.run.advance l.toNat ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
   | .interval _ lo hi none, .range _ es _ =>
     match idx lo, idx hi with

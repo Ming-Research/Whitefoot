@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.CaptureDelivery
 public import Whitefoot.OwnProofs.StepSharesWaits
-public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-! # The turn entering a wait and the turn taking its continuation -/
 
@@ -51,7 +51,7 @@ theorem enter_wait (d : RowDone C P Ty) (step : stepBy d.R.code d.R.env d.m d.st
   have empty := d.running.2.2.2.1
   have result := d.result
   rw [d.starts] at result
-  obtain ⟨u, e, control, rfl⟩ := ReplaySteps.rowNextOf step look empty d.running.2.2.2.2.1 stack result
+  obtain ⟨u, e, control, rfl⟩ := d.reached.rowNextOf step look empty d.running.2.2.2.2.1 stack result
   have strands := ReplaySteps.rowMachine_strands d.m d.st.id d.store d.events
   rcases kind with ctl | ⟨q, ctl⟩ | ⟨o, hd, ctl⟩
   · rw [ctl] at control

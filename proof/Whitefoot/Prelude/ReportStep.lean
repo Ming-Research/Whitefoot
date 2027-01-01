@@ -40,7 +40,7 @@ theorem input_dispatch (step : stepBy c env m s = some n)
     (∀ y, y ≠ f.origin → n.counts y = m.counts y) ∧
     n.strands = Strands.setL m.strands { st with
       steps := st.steps + 1, frames := { f with point := next } :: below } := by
-  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
+  obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOfPlain step found empty mode stack row rfl
   have stacks := ReplaySteps.input_strands control
   rw [ReplaySteps.rowMachine_strands] at stacks
   simp only [applyControl] at control

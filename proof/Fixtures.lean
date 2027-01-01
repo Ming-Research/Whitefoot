@@ -480,6 +480,8 @@ import Fixtures.JoinMeasures
 import Fixtures.StateComposition
 import Fixtures.StateVisits
 import Fixtures.JoinRunLengths
+import Fixtures.JoinedRanges
+import Fixtures.WholeValues
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -563,6 +565,7 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
+import Fixtures.SelfTailStates
 import Fixtures.JoinPaths
 import Fixtures.JoinReadsTesting
 import Fixtures.PayloadWritesTesting
@@ -824,6 +827,8 @@ import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
 import Fixtures.WindowInputs
+import Fixtures.WindowOrder
+import Fixtures.RecordFreeComparison
 import Fixtures.BoundaryWalk
 import Fixtures.RangeInterference
 import Fixtures.Review2391SecondSource
@@ -836,3 +841,4 @@ import Fixtures.Review2400Lookup
 import Fixtures.Review2400Trace
 import Fixtures.ForwardedPrograms
 import Fixtures.DeclarationFormsTesting
+import Fixtures.WholeValuesTesting

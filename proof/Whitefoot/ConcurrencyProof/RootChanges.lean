@@ -554,9 +554,9 @@ theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Str
     {ctl : Control P} {accs : List Access} {eff es : List Effect} (h : Follow (Made) o a a)
     (made : ∀ k w v dest next, ctl = .create k w v dest next → Made k w v)
     (look : a.strand? s = some x) (frames : x.frames = f :: callers) (owed : x.pending = [])
-    (mode : x.mode = .run) (live : x.completed = false) (eq : st = { x with steps := x.steps + 1 })
+    (mode : x.mode = .run) (live : x.completed = false) (eq : ∃ windows, st = { x with steps := x.steps + 1, windows })
     (ok : applyControl env a st f callers ctl accs eff = .next n es) : Follow Made o a n := by
-  subst eq
+  obtain ⟨windows, rfl⟩ := eq
   let c : OneRow P := ⟨f.point, .finish ctl⟩
   refine (walk (o := o) c env s ?_).controls h look frames ok (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl
     ?_ live rfl rfl (fun _ => rfl) owed mode rfl

@@ -211,7 +211,8 @@ theorem ending_step (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     cases uses
   | @complete _ f callers store evs next held ran =>
     obtain ⟨b, es, control, eq⟩ :=
-      ReplaySteps.rowNextOf (step : stepBy c env m s = some m') look ran.owes ran.mode ran.frames ran.row
+      ReplaySteps.rowNextOfPlain (step : stepBy c env m s = some m') look ran.owes ran.mode ran.frames
+        ran.row rfl
     subst eq
     obtain ⟨rows, tr₀, kinds⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
     change (ReplaySteps.rowMachine m x.id store evs).trace.toList = _ at tr₀
@@ -590,7 +591,8 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
     {evs : List RowEvent} {ctl : Control P} (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m (.strand s) = some m') (look : m.strand? s = some x)
     (ran : Ran c m x f callers store evs ctl)
-    (made : ∀ kind walk value dest next, ctl ≠ .create kind walk value dest next) :
+    (made : ∀ kind walk value dest next, ctl ≠ .create kind walk value dest next)
+    (plain : ctl.endsWindow = false) :
     ∀ a ∈ RowEvent.accesses evs, ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ m'.trace[l]? = some d ∧
       d.kind = .access a := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
@@ -609,10 +611,19 @@ theorem row_in {s : StrandId} {x : Strand P} {f : Frame P} {callers : List (Fram
   rename_i store' evs' ctl' row
   cases ran.row.symm.trans row
   dsimp only at raw
+  rw [rowStamp_plain c m store _ f callers plain, windowStrand_plain _ callers _ plain,
+    WindowStamp.kinds_none] at raw
   obtain ⟨es₀, tr₀, kinds⟩ := row_lists recs x.id store evs (RowEvent.accesses evs)
   obtain ⟨es₁, tr₁, _⟩ := controls made raw
   intro a mem
-  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds ▸ row_seen mem : EvKind.access a ∈ es₀.map (·.kind))
+  have inRow : EvKind.access a ∈ evs.map RowEvent.toEvKind := by
+    obtain ⟨ev, there, is⟩ := List.mem_filterMap.mp mem
+    cases ev with
+    | access b v =>
+      cases is
+      exact List.mem_map.mpr ⟨_, there, rfl⟩
+    | refBind => cases is
+  obtain ⟨d, hd, kind⟩ := List.mem_map.mp (kinds.symm ▸ inRow : EvKind.access a ∈ es₀.map (·.kind))
   obtain ⟨q, hq⟩ := List.getElem?_of_mem hd
   refine ⟨m.trace.size + q, d, Nat.le_add_right _ _, ?_, kind⟩
   show b.trace[m.trace.size + q]? = some d
@@ -645,7 +656,7 @@ theorem create_word (g : Premises) {s : StrandId} (t : Turn c env J V den m m' (
   have pre₀ := prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)
   obtain rfl := create_once t.reach hi (at_longer pre₀ hi₀) made made₀
   obtain ⟨l, d, low', _, hl, ul, order⟩ := select_then (N := m₁.trace.size) g T word.1 (fun q mem => by
-    obtain ⟨l, d, low, hl, kind⟩ := row_in on.before on.step look₀ ran (fun _ _ _ _ _ eq => by cases eq) _ mem
+    obtain ⟨l, d, low, hl, kind⟩ := row_in on.before on.step look₀ ran (fun _ _ _ _ _ eq => by cases eq) rfl _ mem
     exact ⟨l, d, low, inside hl, hl, kind⟩) (links_of sources) live _ _ hi₀ made₀
   have hl' := at_longer (StepOn.pre on) hl
   refine hb_trans (before_longer t.pre (before_longer (StepOn.pre on) order)) ?_
@@ -669,7 +680,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   have taken : StepTaken c env m' m x.id := by
     rw [id]
     exact ⟨t.reach, m', t.step, .refl _⟩
-  have reads {prior : List Access} (all : ∀ b ∈ prior, .access b ∈ before) (q : Place) (h : ReadIn prior q) :
+  have reads {prior : List Access} (all : StepUses.ReadsIn before prior) (q : Place) (h : ReadIn prior q) :
       ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ l < j ∧ m'.trace[l]? = some d ∧
         d.kind = .access { kind := .read, place := q } := seen _ (all _ h)
   have from' := here.src
@@ -678,7 +689,7 @@ theorem create_access (g : Premises) (t : Turn c env J V den m m' src) (hi : m.t
   | idle h =>
     rw [h o] at uses
     cases uses
-  | row ran split all =>
+  | row deferred ran split all =>
     have sources := (t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
     have here := sources.1 _ _ _ split
     have links := links_of sources
@@ -951,14 +962,14 @@ theorem classify (reach : Reaches c env (Machine.start c) m)
   | idle h =>
     rw [h o] at uses
     cases uses
-  | row ran split all =>
+  | row deferred ran split all =>
     have sources := (faith.1 m₀ x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
     have here := sources.1 _ _ _ split
     have live : m₀.liveAt o = true := by
       rcases root with r | r <;>
         · simp only [HandleSource, r] at here
           exact live_of_root here.2
-    have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) a
+    have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred }
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
     refine reading live ran.owes (fun r => ReplayMatch.word_shared adm r) fun r => ?_
     simp only [Access.admitted, r, beq_iff_eq] at adm

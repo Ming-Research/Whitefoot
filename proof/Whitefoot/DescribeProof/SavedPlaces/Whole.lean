@@ -36,7 +36,7 @@ theorem runs_saved (covered : RunsCovered) (formed : AcceptedCodeFormed) :
   have way := Kernel.WaysKept.keeps_ways h covered formed free tables waits plain so sources
   have returns := WithNumbers.return_points (P := True) h covered formed free so.execution (.of_ways way) sources plain (fun _ => types) validity
   have live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True) := fun s act =>
-    WithNumbers.run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
+    WithNumbers.run_points h free so.execution
       know waits plain (fun _ => types) returns s act
   exact ⟨live, runs_named know accepts way sources plain types (names_step know accepts) validity resume live⟩
 

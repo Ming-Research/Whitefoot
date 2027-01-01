@@ -238,7 +238,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (returning_validity h covered formed free so.execution)
   have stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs :=
     ⟨_, at_.traced, .inl rfl⟩
-  have points := WithNumbers.standing_points h covered free so know waits plain types returns stands
+  have points := WithNumbers.standing_points h free so know waits plain types returns stands
   obtain ⟨called, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   have wf := know.states _ _ at_.state
   have listed : (SPt.of f.point, some S, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by

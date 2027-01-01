@@ -132,4 +132,20 @@ example : ArgumentStoresAgree full (full.setRoot x.root none) (took x) (.goto re
   exact (StateProof.get?_put_apart put (apart { kind := .consume, place := x, updateTarget := true }
     List.mem_cons_self rfl)).symm
 
+-- [FN-10] A transfer passes the captured bindings without taking a
+-- result destination. Even a consumption cannot mask a store mismatch.
+private def transfer : Control SourcePt := .tail entry [("n", word 7)] []
+
+example : transfer.passed = some [("n", word 7)] := rfl
+
+example : transfer.passed ≠ some [("n", word 9)] := by
+  intro eq
+  have actual : transfer.passed = some [("n", word 7)] := rfl
+  cases actual.symm.trans eq
+
+example : ¬ ArgumentStoresAgree full (full.setRoot x.root none) (took x) transfer := by
+  intro eq
+  have same := congrArg (fun t : Store => t.get? x) (show full = full.setRoot x.root none from eq)
+  cases same
+
 end ArgumentStores

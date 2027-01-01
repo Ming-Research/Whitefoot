@@ -20,7 +20,7 @@ namespace Kernel.Ordinary
 
 variable {P : Type} {m u v w t : Machine P} {a : Strand P} {f : Frame P}
   {fs : List (Frame P)} {es : List RowEvent} {env : Env} {next : P}
-  {eff : List Effect}
+  {eff : List Effect} {wins : List (ActId × List WindowExtent)}
 
 structure RowStart (m u : Machine P) (a : Strand P) (f : Frame P) (fs : List (Frame P)) : Prop where
   cur : Current m u a
@@ -42,20 +42,20 @@ theorem stack (r : RowStart m u a f fs) (stage : Stage m u a v) : Stack m v a.id
 
 theorem resume (r : RowStart m u a f fs) {gs : List (Frame P)}
     (stack : Stack m v a.id gs) :
-    Resume m u a v { a with steps := a.steps + 1, frames := gs } := by
+    Resume m u a v { a with steps := a.steps + 1, windows := wins, frames := gs } := by
   simp only [r.mode, r.pending]
   exact r.cur.resumeRun stack (by simp)
 
 theorem go (r : RowStart m u a f fs) (stage : Stage m u a v)
     (same : v.strands = u.strands) (k : P) :
-    Move m u (v.setStrand { a with steps := a.steps + 1, frames := { f with point := k } :: fs }) a.id :=
+    Move m u (v.setStrand { a with steps := a.steps + 1, windows := wins, frames := { f with point := k } :: fs }) a.id :=
   r.cur.finish stage (r.resume ((r.stack stage).here k)) (.none same)
 
 theorem owed (r : RowStart m u a f fs) (stage : Stage m u a v)
     (same : v.strands = u.strands) (k : P) {ps : List Pending}
     (safe : ∀ p ∈ ps, Owed m v a p) :
     Move m u (v.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       frames := { f with point := k } :: fs
       pending := ps }) a.id := by
   simp only [r.mode]
@@ -67,7 +67,7 @@ theorem counts (r : RowStart m u a f fs) (data : Built m u a v)
     (c : Counts) (started : c.started = (v.counts f.origin).started)
     (created : c.creations = (v.counts f.origin).creations) (k : P) :
     Move m u ((v.setCounts f.origin c).setStrand
-      { a with steps := a.steps + 1, frames := { f with point := k } :: fs }) a.id :=
+      { a with steps := a.steps + 1, windows := wins, frames := { f with point := k } :: fs }) a.id :=
   r.go ((data.stage r.cur.state.index).counts f.origin c started created) data.strands k
 
 /-- Neither an emission nor a count changes whether the execution ended.
@@ -89,7 +89,7 @@ theorem bind (r : RowStart m u a f fs) (data : Built m u a v)
       (bindEvents act args)
     let result := entered.setCounts f.origin { v.counts f.origin with acts := (v.counts f.origin).acts + 1 }
     Move m u (result.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       frames := { point := entry, act, dests, origin := f.origin } :: { f with point := k } :: fs }) a.id := by
   intro act entered result
   obtain ⟨refs, acts⟩ := data.refs.bind act args (by
@@ -132,7 +132,7 @@ theorem tail (r : RowStart m u a f fs) (data : Built m u a v)
       (bindEvents act args)
     let result := entered.setCounts f.origin { v.counts f.origin with acts := (v.counts f.origin).acts + 1 }
     Move m u (result.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       frames := { point := entry, act, dests := f.dests, origin := f.origin } :: fs
       pending := ps }) a.id := by
   intro act entered result
@@ -183,7 +183,7 @@ theorem spawn (r : RowStart m u a f fs) (data : Built m u a v)
     let result := (born.setCounts f.origin { v.counts f.origin with started := (v.counts f.origin).started + 1 }).emit
       a.id (.start child :: bindEvents (child, 0) args)
     Move m u (result.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       frames := { f with point := k, children := f.children ++ [child] } :: fs }) a.id := by
   intro child started born result
   obtain ⟨stage, added⟩ := r.cur.spawn (data.stage r.cur.state.index) data.strands
@@ -207,7 +207,7 @@ theorem waiting (r : RowStart m u a f fs) {gs : List (Frame P)}
     (children : ∀ x ∈ ids, ∃ i, x = f.origin ++ [i])
     (targets : ∀ cl ∈ cells, Local m a.id cl.cell)
     (family : cells ≠ [] → ∀ x ∈ ids, Same m a.id x) :
-    Resume m u a v { a with steps := a.steps + 1, frames := gs, mode := .joining ids cells next } := by
+    Resume m u a v { a with steps := a.steps + 1, windows := wins, frames := gs, mode := .joining ids cells next } := by
   refine r.cur.noChange (fun g hg => (stack g hg).1) ?_ (by simp [r.pending])
     rfl rfl rfl rfl
   refine ⟨fun g hg => (stack g hg).2, r.cur.ok.copies, by simp, ?_, r.cur.ok.resultTo,
@@ -222,7 +222,7 @@ theorem waiting (r : RowStart m u a f fs) {gs : List (Frame P)}
 theorem join (r : RowStart m u a f fs) (data : Built m u a v) (ids keep : List StrandId)
     (joining : ∀ i ∈ ids, i ∈ f.children) (kept : ∀ i ∈ keep, i ∈ f.children) (next : P) :
     Move m u (v.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       mode := .joining ids [] next
       frames := { f with children := keep } :: fs }) a.id := by
   have stage := data.stage r.cur.state.index
@@ -240,7 +240,7 @@ theorem overlap {out : List Effect} {accs : List Access}
     (r : RowStart m u a f fs) (data : Built m u a v)
     (entries : List (P × List (String × Held))) (cells : List Cell) (next : P)
     (loc : RowLocal m a f es (.overlap entries cells next))
-    (step : applyControl env v { a with steps := a.steps + 1 } f fs
+    (step : applyControl env v { a with steps := a.steps + 1, windows := wins } f fs
       (.overlap entries cells next) accs eff = .next w out)
     (compat : Compatible m w) : Move m u w a.id := by
   let site := (v.counts f.origin).sites
@@ -254,7 +254,7 @@ theorem overlap {out : List Effect} {accs : List Access}
   · cases run : startMembers before a.id f.origin site cells a.reach 0 entries with
     | mk state ids =>
       change (let (x, ys) := startMembers before a.id f.origin site cells a.reach 0 entries;
-        StrandStep.next ((x.noteLaunch f.origin site f.point).setStrand { a with steps := a.steps + 1, mode := .joining ys cells next })
+        StrandStep.next ((x.noteLaunch f.origin site f.point).setStrand { a with steps := a.steps + 1, windows := wins, mode := .joining ys cells next })
           eff) = _ at step
       rw [run] at step
       cases step
@@ -272,7 +272,7 @@ theorem overlap {out : List Effect} {accs : List Access}
           change d ∈ v.strands at old
           rw [data.strands] at old
           exact old
-        · exact .inr (fresh _ (fun _ h => h))
+        · exact .inr (fresh _ _ (fun _ h => h))
   · cases run : inOrderMembers before f.origin site 0 entries with
     | mk state gs =>
       let bindings (frames : List (Frame P)) :=
@@ -281,7 +281,7 @@ theorem overlap {out : List Effect} {accs : List Access}
       change (let (x, ys) := inOrderMembers before f.origin site 0 entries;
         let y := x.emit a.id (bindings ys);
         StrandStep.next ((y.noteLaunch f.origin site f.point).setStrand { a with
-          steps := a.steps + 1
+          steps := a.steps + 1, windows := wins
           frames := ys ++ { f with point := next } :: fs }) eff) = _ at step
       rw [run] at step
       cases step
@@ -310,7 +310,7 @@ theorem overlap {out : List Effect} {accs : List Access}
 
 private theorem pop {g : Frame P} {gs : List (Frame P)}
     (r : RowStart m u a f (g :: gs)) (stage : Stage m u a v) (same : v.strands = u.strands) :
-    Move m u (v.setStrand { a with steps := a.steps + 1, frames := g :: gs }) a.id :=
+    Move m u (v.setStrand { a with steps := a.steps + 1, windows := wins, frames := g :: gs }) a.id :=
   r.cur.finish stage (r.resume (r.stack stage).tail) (.none same)
 
 /-- The last return of a context with no caller completes its strand,
@@ -319,7 +319,7 @@ ending its activation where a self-tail transfer began it
 theorem complete (r : RowStart m u a f []) (data : Built m u a v) (res : Option Held)
     (owned : ∀ val, res = some val → val.targets = none) :
     Move m u ((v.lastReturn a.id f.act).setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       completed := true
       frames := []
       result := res }) a.id := by
@@ -357,7 +357,7 @@ theorem discard (r : RowStart m u a f []) (data : Built m u a v) {walk : Owned �
     {val : Owned} (own : f.act.1 = a.id)
     (write : lifecycleWrite v a.id a.writes (discardedResultPlace f.act) (.owned val) = .ok w) :
     Move m u (w.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       frames := []
       resultRelease := none
       pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) a.id := by
@@ -384,7 +384,7 @@ one to each saved destination. The return of the entry ends the
 execution, which an unended endpoint excludes. -/
 theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Owned)
     {out : List Effect} {accs : List Access} (running : w.ended = none)
-    (step : applyControl env v { a with steps := a.steps + 1 } f fs (.ret results) accs eff = .next w out) :
+    (step : applyControl env v { a with steps := a.steps + 1, windows := wins } f fs (.ret results) accs eff = .next w out) :
     Move m u w a.id := by
   simp only [applyControl] at step
   cases fs with
@@ -407,7 +407,7 @@ theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Own
       all_goals cases step
     | ok w' =>
       dsimp only at step
-      have eq : w = w'.setStrand { a with steps := a.steps + 1, frames := g :: gs } := by
+      have eq : w = w'.setStrand { a with steps := a.steps + 1, windows := wins, frames := g :: gs } := by
         repeat' split at step
         all_goals first
           | (cases step; done)
@@ -430,7 +430,7 @@ theorem ret (r : RowStart m u a f fs) (data : Built m u a v) (results : List Own
 theorem scope (r : RowStart m u a f fs) (data : Built m u a v)
     (ends : List String) (rel : List (Place × (Owned → List ObjId))) (k : P)
     (loc : RowLocal m a f es (.scopeExit ends rel k))
-    {out : List Effect} {accs : List Access} (step : applyControl env v { a with steps := a.steps + 1 } f fs
+    {out : List Effect} {accs : List Access} (step : applyControl env v { a with steps := a.steps + 1, windows := wins } f fs
       (.scopeExit ends rel k) accs eff = .next w out) : Move m u w a.id := by
   let gone := ends.map (Root.binding f.act)
   let log := if gone.isEmpty then v else v.emit a.id [.scopeEnd gone]
@@ -488,7 +488,7 @@ private theorem endedOnly {s : StrandId} {os : List ObjId} {ps : List Pending}
 theorem atomicEnd (r : RowStart m u a f fs) (data : Built m u a v)
     {ps : List Pending} (ok : completeStatement v a.id a.holding = .ok (w, ps)) (k : P) :
     Move m u (w.setStrand { a with
-      steps := a.steps + 1
+      steps := a.steps + 1, windows := wins
       holding := []
       readOnly := false
       frames := { f with point := k } :: fs
@@ -507,7 +507,7 @@ theorem atomicEnd (r : RowStart m u a f fs) (data : Built m u a v)
 
 theorem atomicBegin (r : RowStart m u a f fs) (data : Built m u a v)
     (o : ObjId) (header : Atomic) (k : P) :
-    Move m u (v.setStrand { a with steps := a.steps + 1, mode := .atomic o header [] k }) a.id := by
+    Move m u (v.setStrand { a with steps := a.steps + 1, windows := wins, mode := .atomic o header [] k }) a.id := by
   have stage := data.stage r.cur.state.index
   refine r.cur.finish stage ?_ (.none data.strands)
   refine ⟨rfl, rfl, rfl, r.cur.known stage, ?_, by simp [r.pending], ?_⟩
@@ -528,7 +528,7 @@ theorem hostWait (r : RowStart m u a f fs) (data : Built m u a v) (cnt : Counts)
     (places : ∀ p ∈ dest :: writes, Local m a.id p) :
     Move m u (((v.setCounts f.origin cnt).emit a.id ks).setStrand
       { a with
-        steps := a.steps + 1
+        steps := a.steps + 1, windows := wins
         mode := .host k dest writes pt none
         frames := { f with point := pt } :: fs }) a.id := by
   have counted : Stage m u a (v.setCounts f.origin cnt) :=
@@ -550,7 +550,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
     (src : RowSources env u a f es ctl)
     (values : ∀ e args d k walk, ctl = .start e args d k walk →
       ∀ arg ∈ args, ∃ val, arg.2 = .owned val)
-    (step : applyControl env v { a with steps := a.steps + 1 } f fs ctl accs eff = .next w out)
+    (step : applyControl env v { a with steps := a.steps + 1, windows := wins } f fs ctl accs eff = .next w out)
     (compat : Compatible m w) (running : w.ended = none) : Move m u w a.id := by
   cases ctl with
   | goto k =>
@@ -731,7 +731,9 @@ private theorem rowMove (values : StartArgsAreValues c) (rows : RowsStayLocalIn 
   have src := rows.1 u a g gs store events ctl taken cur.mem mode pending frames exec
   have loc := RowLocal.ofSources src cur.state.refs (by rw [r.frame.act]; exact r.frame.same)
     cur.ok.copies
-  refine r.control (Built.row cur.state.refs loc exec) loc src ?_ step compat running
+  rw [← Machine.afterStampedRow_eq u a.id store events
+    (rowStamp c u store { a with steps := a.steps + 1 } g gs ctl)] at step
+  refine r.control (Built.stampedRow _ cur.state.refs loc exec) loc src ?_ step compat running
   intro e args d k walk eq
   subst ctl
   exact values g.point g.act a.reach _ _ _ e args d k walk exec

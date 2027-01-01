@@ -477,8 +477,7 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
     obtain ⟨u, hu, hx⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 hx)
     split at hx
     · next hc =>
-      rw [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-      obtain ⟨b, hsel⟩ := Option.isSome_iff_exists.1 hc.1
+      obtain ⟨b, hsel⟩ := Option.isSome_iff_exists.1 hc
       obtain ⟨⟨e, hl, _, hcn⟩, hag⟩ := huses u hu x hx
       unfold ReadUse.Agrees at hag
       rw [hsel, hx] at hag
@@ -491,9 +490,13 @@ theorem derivesStated_sound (laws : StateLaws σ) {st : State σ} {hs ps : List 
       · obtain ⟨_, _, _, W, _, hW, _⟩ := hs
         rw [hW] at hcn
         exact ⟨W, Growing.contentValue_of hcn⟩
-      · have h1 := hs.2.1
-        rw [hc.2] at h1
-        cases h1
+      · have hr := hs.2.2
+        split at hr
+        · rw [hr.2] at hcn
+          exact ⟨_, Growing.contentValue_of hcn⟩
+        · obtain ⟨_, _, _, _, ps, hW, _⟩ := hr
+          rw [hW] at hcn
+          exact ⟨_, Growing.contentValue_of hcn⟩
     · cases hx
   have hsub : ∀ s ∈ hs ++ ps ++ [g], s.readUses ⊆ us := by
     intro s hs u hu

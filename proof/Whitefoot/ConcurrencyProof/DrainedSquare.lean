@@ -43,28 +43,33 @@ theorem scope_next (m : Machine P) (owed : Option (ObjId × Bool)) (rs : List Ro
     obtain ⟨o, b⟩ := x
     cases b <;> rfl
 
-/-- Alike events split alike, and the cleanups among them are the same. -/
-theorem split_alike (m : Machine P) : ∀ {l l' : List Event}, EventsAlike l l' → ∀ owed : Option (ObjId × Bool),
-    EventsAlike (m.splitCleanup owed l).1 (m.splitCleanup owed l').1 ∧
-      (m.splitCleanup owed l).2 = (m.splitCleanup owed l').2
-  | [], [], _, _ => ⟨.refl _, rfl⟩
-  | [], _ :: _, h, _ => by have := h.1; simp at this
-  | _ :: _, [], h, _ => by have := h.1; simp at this
-  | e :: l, e' :: l', h, owed => by
-    obtain ⟨key, roots, rest⟩ := alike_head h
-    rw [CleanupOrder.split_cons, CleanupOrder.split_cons]
+/-- Alike events split alike, and the cleanups among them are the same, their
+window records left out. -/
+theorem split_alike (m : Machine P) {l l' : List Event} (h : EventsAlike l l') : ∀ owed : Option (ObjId × Bool),
+    EventsAlike (m.splitCleanup owed (unrecorded l)).1 (m.splitCleanup owed (unrecorded l')).1 ∧
+      (m.splitCleanup owed (unrecorded l)).2 = (m.splitCleanup owed (unrecorded l')).2 := by
+  induction h using EventsAlike.induct with
+  | empty => exact fun _ => ⟨.refl _, rfl⟩
+  | left some_ ih =>
+    intro owed
+    rw [unrecorded_window some_]
+    exact ih owed
+  | right some_ ih =>
+    intro owed
+    rw [unrecorded_window some_]
+    exact ih owed
+  | @both e e' l l' _ real real' shape _ ih =>
+    intro owed
+    have key : e.clear.key = e'.clear.key := congrArg Prod.fst shape
+    have roots := fun r => congrFun (congrArg Prod.snd shape) r
+    rw [unrecorded_cons real, unrecorded_cons real', CleanupOrder.split_cons, CleanupOrder.split_cons]
     rcases Event.key_cases key with same | ⟨rs, rs', k, k'⟩
     · rw [same]
-      cases CleanupOrder.nextOf m owed e.kind with
-      | none =>
-        have ih := split_alike m rest none
-        exact ⟨FrameReads.alike_cons rfl (fun _ => rfl) ih.1, ih.2⟩
-      | some σ =>
-        have ih := split_alike m rest σ
-        exact ⟨ih.1, congrArg (e.kind :: ·) ih.2⟩
+      cases CleanupOrder.nextOf m owed e.clear.kind with
+      | none => exact ⟨FrameReads.alike_cons rfl (fun _ => rfl) (ih none).1, (ih none).2⟩
+      | some σ => exact ⟨(ih σ).1, congrArg (e.clear.kind :: ·) (ih σ).2⟩
     · rw [k, k', scope_next, scope_next]
-      have ih := split_alike m rest none
-      exact ⟨FrameReads.alike_cons key roots ih.1, ih.2⟩
+      exact ⟨FrameReads.alike_cons key roots (ih none).1, (ih none).2⟩
 
 theorem flat_filter {f : StrandId → List EvKind} : ∀ T : List StrandId,
     (T.filter fun s => !(f s).isEmpty).flatMap f = T.flatMap f
@@ -89,18 +94,19 @@ theorem flat_support {f : StrandId → List EvKind} (k : EvKind) {T T' : List St
     exact ⟨(same s (by simpa using ne)).mpr mem, ne⟩
 
 /-- The cleanups' events are those of each strand's cleanups. -/
-theorem cleanups_same {m n : Machine P} (parts : ∀ s, (m.splitCleanup none (strandEvents m.trace s)).2 =
-    (n.splitCleanup none (strandEvents n.trace s)).2) (k : EvKind) :
+theorem cleanups_same {m n : Machine P}
+    (parts : ∀ s, (m.splitCleanup none (unrecorded (strandEvents m.trace s))).2 =
+      (n.splitCleanup none (unrecorded (strandEvents n.trace s))).2) (k : EvKind) :
     m.cleanupEvents.count k = n.cleanupEvents.count k := by
   unfold Machine.cleanupEvents
   have nodup := fun l : List StrandId => SelectProof.nodup_eraseDups l.length l (Nat.le_refl _)
-  have seen : ∀ (m : Machine P) (s : StrandId), (m.splitCleanup none (strandEvents m.trace s)).2 ≠ [] →
-      s ∈ (m.trace.toList.map (·.strand)).eraseDups := by
+  have seen : ∀ (m : Machine P) (s : StrandId),
+      (m.splitCleanup none (unrecorded (strandEvents m.trace s))).2 ≠ [] → s ∈ (m.trace.toList.map (·.strand)).eraseDups := by
     intro m s ne
     cases found : strandEvents m.trace s with
     | nil =>
       rw [found] at ne
-      exact absurd (by simp only [Machine.splitCleanup]) ne
+      exact absurd (by simp only [unrecorded_nil, Machine.splitCleanup]) ne
     | cons e es =>
       have he : e ∈ strandEvents m.trace s := by
         rw [found]
@@ -109,8 +115,8 @@ theorem cleanups_same {m n : Machine P} (parts : ∀ s, (m.splitCleanup none (st
       have source : e.source = .strand s := by simpa using source
       rw [List.mem_eraseDups]
       exact List.mem_map.mpr ⟨e, mem, CleanupReached.source_strand source⟩
-  rw [show (fun s => (m.splitCleanup none (strandEvents m.trace s)).2) =
-    fun s => (n.splitCleanup none (strandEvents n.trace s)).2 from funext parts]
+  rw [show (fun s => (m.splitCleanup none (unrecorded (strandEvents m.trace s))).2) =
+    fun s => (n.splitCleanup none (unrecorded (strandEvents n.trace s))).2 from funext parts]
   exact flat_support k (nodup _) (nodup _) fun s ne =>
     ⟨fun _ => seen n s ne, fun _ => seen m s (by rw [parts]; exact ne)⟩
 
@@ -299,21 +305,38 @@ theorem lastOf_same {m n : Machine P} {e : Event} (h : ∀ o, e.kind = .handleEn
   | handleEnd o => simp only [lastOf, k, h o k]
   | _ => simp only [lastOf, k]
 
-theorem last_lists {m n : Machine P} : ∀ {l l' : List Event}, EventsAlike l l' →
+theorem lastOf_window {m : Machine P} {e : Event} (h : e.kind.records = true) : lastOf m e = none := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> first | rfl | cases h
+
+theorem lastOf_clear (m : Machine P) (e : Event) : lastOf m e.clear = lastOf m e := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> rfl
+
+theorem last_lists {m n : Machine P} {l l' : List Event} (h : EventsAlike l l') :
     (∀ o, (∃ e ∈ l', e.kind = .handleEnd o) →
       (m.obj? o).any (fun ob => ob.kind == .shared && ob.handles == 0) =
         (n.obj? o).any fun ob => ob.kind == .shared && ob.handles == 0) →
-    l.filterMap (lastOf m) = l'.filterMap (lastOf n)
-  | [], [], _, _ => rfl
-  | [], _ :: _, h, _ => by have := h.1; simp at this
-  | _ :: _, [], h, _ => by have := h.1; simp at this
-  | e :: l, e' :: l', h, same => by
-    obtain ⟨key, _, rest⟩ := alike_head h
-    have ih := last_lists rest fun o ⟨e, he, k⟩ => same o ⟨e, List.mem_cons_of_mem _ he, k⟩
+    l.filterMap (lastOf m) = l'.filterMap (lastOf n) := by
+  induction h using EventsAlike.induct with
+  | empty => exact fun _ => rfl
+  | left some_ ih =>
+    intro same
+    rw [List.filterMap_cons, lastOf_window some_]
+    exact ih same
+  | right some_ ih =>
+    intro same
+    rw [List.filterMap_cons, lastOf_window some_]
+    exact ih fun o ⟨e, he, k⟩ => same o ⟨e, List.mem_cons_of_mem _ he, k⟩
+  | @both e e' l l' _ _ _ shape _ ih =>
+    intro same
+    have ih := ih fun o ⟨e, he, k⟩ => same o ⟨e, List.mem_cons_of_mem _ he, k⟩
+    have al : e.Alike e' := Event.alike_of_shape shape
     have head : lastOf m e = lastOf n e' := by
-      rcases Event.key_cases key with eq | ⟨rs, rs', k, k'⟩
-      · rw [eq]
-        exact lastOf_same fun o k => same o ⟨e', List.mem_cons_self, by rw [eq]; exact k⟩
+      rw [lastOf_same (m := m) (n := n) fun o k =>
+        same o ⟨e', List.mem_cons_self, al.symm.kind k (by simp)⟩]
+      rcases al with eq | ⟨rs, rs', k, k', _⟩
+      · rw [← lastOf_clear n e, ← lastOf_clear n e', eq]
       · simp only [lastOf, k, k']
     rw [List.filterMap_cons, List.filterMap_cons, head, ih]
 
@@ -377,26 +400,28 @@ theorem left_one {m n : Machine P} {o : ObjId} {ob : Obj} (no : o ∉ lastShared
 theorem use_alike {l l' : List Event} (al : EventsAlike l l') {o : ObjId}
     (h : ∃ e ∈ l, ∃ v, e.kind.objectUse = some (o, v)) : ∃ e ∈ l', ∃ v, e.kind.objectUse = some (o, v) := by
   obtain ⟨e, he, v, k⟩ := h
-  obtain ⟨e', he', al'⟩ := al.symm.mem he
-  rcases al' with same | ⟨_, _, _, k', _⟩
-  · exact ⟨e', he', v, by rw [← same]; exact k⟩
-  · rw [k'] at k
-    cases k
+  obtain ⟨e', he', al'⟩ := al.symm.mem he (EvKind.records_of_use k)
+  exact ⟨e', he', v, al'.objectUse.trans k⟩
 
 theorem lives_alike {m m' n n' : Machine P} (al : EventsAlike (stepEvents n n') (stepEvents m m')) {o : ObjId}
     (h : HandleRoom.Lives m m' o) : HandleRoom.Lives n n' o := by
   intro e he
-  obtain ⟨e', he', al'⟩ := al.symm.mem he
-  exact ⟨fun k => (h e' he').1 (al'.kind k (by simp)), fun b k => (h e' he').2 b (al'.kind k (by simp))⟩
+  constructor
+  · intro k
+    obtain ⟨e', he', al'⟩ := al.symm.mem he (congrArg EvKind.records k)
+    exact (h e' he').1 (al'.kind k (by simp))
+  · intro b k
+    obtain ⟨e', he', al'⟩ := al.symm.mem he (congrArg EvKind.records k)
+    exact (h e' he').2 b (al'.kind k (by simp))
 
 theorem ends_alike {m m' n n' : Machine P} (al : EventsAlike (stepEvents n n') (stepEvents m m')) (o : ObjId) :
     stepEnds n n' o = stepEnds m m' o :=
-  alike_count (key_same (fun e => e.kind == .handleEnd o) fun e rs k => by rw [k]; rfl) al
+  alike_count (endsCounted o) al
 
 theorem hosts_alike {l l' : List Event} (al : EventsAlike l l') :
     (l.filter Event.host).length = (l'.filter Event.host).length := by
   rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter]
-  exact alike_count (key_same Event.host fun e rs k => by simp [Event.host, k]) al
+  exact alike_count hostCounted al
 
 /-! ## Two steps beside each other -/
 
@@ -490,8 +515,8 @@ theorem square (frame : FrameRepeatsRecounted) (stay : EventsStayWithTheirStrand
     (fun _ h => shares_iff.mpr h.symm) fun i hi => by
       rw [turn i (by omega), hostDone_step reach ha, Nat.add_assoc,
         turn (((stepEvents m x).filter Event.host).length + i) (by omega)]
-  exact ⟨useA, y, y', A, B, closes stay A B (fun _ => Eq.refl _) (fun _ _ h => Eq.symm h) besideA.ne besideA.apart
-    besideA.births (fun o ob look => either_order A B useA o ob look) besideA.spares besideB.spares⟩
+  exact ⟨useA, y, y', A, B, closes stay A B (fun _ _ h => h.map (strip _) fun _ => rfl)
+    (fun _ _ h => Eq.symm h) besideA.ne besideA.apart besideA.births (fun o ob look => either_order A B useA o ob look) besideA.spares besideB.spares⟩
 
 /-- An object both of two steps use has a handle after either of them. -/
 theorem counted_after (premises : HandlePremises c env) {E : Option (Strand P) → Option (Strand P) → Prop}

@@ -792,19 +792,18 @@ theorem strand_detail {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fr
       rename_i store evs ctl row
       have ran : StepUses.Ran c m x f fs store evs ctl := ⟨owes, mode, frames, row⟩
       dsimp only at ok
-      have counts : ∀ o, ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).counts o = m.counts o := fun o => by
-        (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
-      have strands : ((({ m with store } : Machine P).emit x.id (evs.map RowEvent.toEvKind)).noteClaims
-          (RowEvent.accesses evs)).strands = m.strands := by
-        (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
-      have same : ∀ {z : StrandId}, Lineage.Reserved ((({ m with store } : Machine P).emit x.id
-          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) z ↔ Lineage.Reserved m z :=
+      obtain ⟨stamp, windows, ok⟩ := Machine.stamped ok
+      have counts : ∀ o, (m.afterStampedRow x.id store evs stamp).counts o = m.counts o := fun o => by
+        (rw [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+      have strands : (m.afterStampedRow x.id store evs stamp).strands = m.strands := by
+        (rw [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
+      have same : ∀ {z : StrandId}, Lineage.Reserved (m.afterStampedRow x.id store evs stamp) z ↔
+          Lineage.Reserved m z :=
         ⟨fun h => FrameStep.reservedGrow h fun y => Nat.le_of_eq (by rw [counts]),
           fun h => FrameStep.reservedGrow h fun y => Nat.le_of_eq (by rw [counts])⟩
       have mem := List.mem_of_find?_eq_some here
       have base := control_turn (new := fun a => ¬ FrameStep.Allocated m a)
-        (st := { x with steps := x.steps + 1 }) frames mode owes (.inr (same.mpr (inv.ids x mem)))
+        (st := { x with steps := x.steps + 1, windows }) frames mode owes (.inr (same.mpr (inv.ids x mem)))
         (fun y hy => same.mpr (inv.ids y (strands ▸ hy))) (fun act no al => no ⟨by rw [counts]; exact al.1, same.mpr al.2⟩)
         (took := Took env m f) (fun took => show env.overlap f.origin (m.counts f.origin).sites = true by rwa [counts] at took) ok
       rcases base with keep | ⟨X, i, r, t, turn, all⟩

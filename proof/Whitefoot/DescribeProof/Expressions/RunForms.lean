@@ -69,13 +69,13 @@ theorem selects_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.r
     (upper : get hi = some (.owned (.int 64 false u))) (least : 0 ≤ l) (order : l ≤ u)
     (within : ∀ n, σ.measure ty "len" w = some n → u ≤ n) (keys : List Place) :
     selectionAt tc s b ty get (.interval mode lo hi none) keys =
-      some (.range b.run ((offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) := by
+      some (.range (b.run.advance l.toNat) ((offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) := by
   have some_ : tc.rangeKind ty ≠ none := by rw [kind]; exact fun e => by cases e
   obtain ⟨_, n, h, c, len, head, cap, measure⟩ := laws.range_words tc ty el w cells some_ element typed
   have most := within _ measure
   have ordered : l.toNat ≤ u.toNat ∧ u.toNat ≤ n := by omega
   have picks : selectorPlaces tc s b ty get (.interval mode lo hi none) =
-      some (.elems b.run ((offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j])) := by
+      some (.elems (b.run.advance l.toNat) ((offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j])) := by
     have source : intervalSource tc s b ty get mode none = some (Sel.one b, n) := by
       have same : (tc.rangeKind ty == some mode) = true := by rw [kind]; exact beq_self_eq_true _
       unfold intervalSource
@@ -84,7 +84,7 @@ theorem selects_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.r
       rw [show (guard ((tc.rangeKind ty == some mode) = true) : Option Unit) = some () from ite_eq_left same]
       rfl
     have step : selStep tc (fun i => if i == 0 then l.toNat else u.toNat) s (.one b) (.range ty 0 1) =
-        some (.elems b.run (slotPlaces (tc.subscript ty) b h c (offsets l.toNat u.toNat))) := by
+        some (.elems (b.run.advance l.toNat) (slotPlaces (tc.subscript ty) b h c (offsets l.toNat u.toNat))) := by
       show (descriptor s b).map _ = _
       rw [descriptor_of stored len head cap]
       rfl
@@ -105,7 +105,7 @@ theorem selects_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.r
 theorem made_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc) {ty : σ.Ty}
     (kind : tc.rangeKind ty ≠ none) {s : Store} {z u : Int} {b : Place} {keys : List Place} {run : Held}
     (made : RunMade (some (tc.subscript ty)) s z u (.ref b keys) run) :
-    run = .range b.run ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys := by
+    run = .range (b.run.advance z.toNat) ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys := by
   obtain ⟨_, h, c, same, _, _, rfl⟩ := made
   cases same
   rw [slots_are_offsets laws cells kind]
@@ -187,7 +187,7 @@ theorem captured_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty}
     (ordinary : σ.entryElement target = none) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {l u : Nat}
     (within : ∀ n, σ.measure ty "len" w = some n → (u : Int) ≤ n) (mode : RangeMode) (keys : List Place) :
     captureTyped σ target (some mode) s b
-      (.range b.run ((offsets l u).map fun j => b.below [Layout.slots, j]) keys) = true := by
+      (.range (b.run.advance l) ((offsets l u).map fun j => b.below [Layout.slots, j]) keys) = true := by
   obtain ⟨_, n, _, _, _, _, _, measure⟩ := laws.range_words tc ty el w cells kind element typed
   have most := within _ measure
   unfold captureTyped
@@ -209,7 +209,7 @@ theorem part_of_run {tc : TypeCells σ.Ty} {s : Store} {ty : Option σ.Ty} {mode
     (held : get parent = some (.range b es keys)) (lower : get lo = some (.owned (.int 64 false l)))
     (upper : get hi = some (.owned (.int 64 false u))) (least : 0 ≤ l) (order : l ≤ u) (most : u.toNat ≤ es.length) :
     runPartOf tc s ty mode get parent lo hi =
-      some (.range b ((es.drop l.toNat).take (u.toNat - l.toNat)) keys) := by
+      some (.range (b.advance l.toNat) ((es.drop l.toNat).take (u.toNat - l.toNat)) keys) := by
   have bounds : 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es.length := by
     refine ⟨least, order, ?_⟩
     show u ≤ (es.length : Int)
@@ -217,14 +217,14 @@ theorem part_of_run {tc : TypeCells σ.Ty} {s : Store} {ty : Option σ.Ty} {mode
   unfold runPartOf
   rw [held, lower, upper]
   show (guard (0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es.length) : Option Unit).bind (fun _ =>
-    some (Held.range b ((es.drop l.toNat).take (u.toNat - l.toNat)) keys)) = _
+    some (Held.range (b.advance l.toNat) ((es.drop l.toNat).take (u.toNat - l.toNat)) keys)) = _
   rw [show (guard (0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es.length) : Option Unit) = some () from ite_eq_left bounds]
   rfl
 
 /-- The run the row takes of a run is that part. -/
 theorem made_part {sub? : Option Subscript} {s : Store} {z u : Int} {b : RunBase} {es keys : List Place} {run : Held}
     (made : RunMade sub? s z u (.range b es keys) run) :
-    u.toNat ≤ es.length ∧ run = .range b ((es.drop z.toNat).take (u.toNat - z.toNat)) keys := made
+    u.toNat ≤ es.length ∧ run = .range (b.advance z.toNat) ((es.drop z.toNat).take (u.toNat - z.toNat)) keys := made
 
 theorem apart_sublist {xs ys : List Place} (sub : xs.Sublist ys) (apart : placesApart ys = true) :
     placesApart xs = true := by
@@ -246,12 +246,12 @@ theorem captured_part {s : Store} {b : Place} {r : RunBase} {ty target el : σ.T
     {es keys : List Place} (whole : captureTyped σ ty (some m) s b (.range r es keys) = true)
     (element : σ.element ty = some el) (elements : σ.element target = some el)
     (ordinary : σ.entryElement target = none) (stored : r.keyed = false) (l n : Nat) :
-    captureTyped σ target (some mode) s b (.range r ((es.drop l).take n) keys) = true := by
+    captureTyped σ target (some mode) s b (.range (r.advance l) ((es.drop l).take n) keys) = true := by
   have sub : ((es.drop l).take n).Sublist es := (List.take_sublist _ _).trans (List.drop_sublist _ _)
   unfold captureTyped at whole ⊢
   simp only [Bool.and_eq_true, element, elements, Option.any_some, Option.isSome_some, true_and] at whole ⊢
   obtain ⟨⟨⟨base, apart⟩, _⟩, each⟩ := whole
-  exact ⟨⟨⟨base, apart_sublist sub apart⟩, by rw [ordinary, stored]; rfl⟩,
+  exact ⟨⟨⟨base, apart_sublist sub apart⟩, by rw [ordinary, RunBase.advance_keyed, stored]; rfl⟩,
     List.all_eq_true.2 fun q inside => List.all_eq_true.1 each q (sub.subset inside)⟩
 
 /-! ## The sites a row stops at -/

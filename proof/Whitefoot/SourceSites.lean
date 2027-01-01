@@ -5,6 +5,7 @@ public import Whitefoot.CopyNames
 public import Whitefoot.MemberRows
 public import Whitefoot.Concurrency
 public import Whitefoot.SiteJudges
+public import Whitefoot.Unrecorded
 
 /-!
 # Overlap sites of a source, derived by the permission judgment (PAR-1 to PAR-3)
@@ -827,6 +828,9 @@ instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
   rowAt := SiteCode.rowAt
 
+/-- A source's own rows name no window operation. -/
+instance : RecordFree SiteCode SourcePt := ⟨fun _ _ _ => rfl⟩
+
 /-- What holds of each of the rows a code with sites is made of holds of its
 row at every point. A member runs the rows of `SiteCode.marking`. -/
 theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : Row SourcePt → Prop}
@@ -925,24 +929,34 @@ section Bridge
 
 variable {C₁ C₂ P : Type} [Code C₁ P] [Code C₂ P]
 
-/-- Two codes with the same row at every point take the same step from every
+/-- Two codes with the same rows and window classifications take the same step from every
 machine. -/
 theorem rowStep_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
+    (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (st : Strand P) : rowStep c₁ env m st = rowStep c₂ env m st := by
   have hr : (Code.rowAt c₁ : P → ActId → Row P) = Code.rowAt c₂ := funext fun pt => funext (h pt)
-  unfold rowStep
-  rw [hr]
+  have app : windowApplication c₁ = windowApplication c₂ := by
+    funext before running f g
+    unfold windowApplication
+    rw [hw]
+  have boundary : windowBoundary c₁ = windowBoundary c₂ := by
+    funext before after running f callers ctl
+    cases ctl <;> simp only [windowBoundary, app]
+  unfold rowStep rowStamp
+  rw [hr, boundary]
 
 theorem stepStrand_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
+    (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (s : StrandId) : stepStrand c₁ env m s = stepStrand c₂ env m s := by
-  have hr : rowStep c₁ env = rowStep c₂ env := funext fun m => funext (rowStep_of_rows h env m)
+  have hr : rowStep c₁ env = rowStep c₂ env := funext fun m => funext (rowStep_of_rows h hw env m)
   unfold stepStrand
   rw [hr]
 
 theorem stepBy_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)
+    (hw : Code.windowEntry c₁ = Code.windowEntry c₂)
     (env : Env) (m : Machine P) (s : StrandId) : stepBy c₁ env m s = stepBy c₂ env m s := by
   unfold stepBy
-  rw [stepStrand_of_rows h]
+  rw [stepStrand_of_rows h hw]
 
 end Bridge
 
@@ -965,7 +979,7 @@ theorem SiteCode.rowAt_base {c : SiteCode} (h : c.sites = []) (pt : SourcePt) (a
 /-- A code with no site takes the steps of its source's code. -/
 theorem SiteCode.stepBy_nil {c : SiteCode} (h : c.sites = []) (env : Env) (m : Machine SourcePt) (s : StrandId) :
     stepBy c env m s = stepBy c.base env m s :=
-  stepBy_of_rows (fun pt act => SiteCode.rowAt_base h pt act) env m s
+  stepBy_of_rows (fun pt act => SiteCode.rowAt_base h pt act) rfl env m s
 
 /-- A code with sites starts where its source's code starts. -/
 theorem SiteCode.start_base (c : SiteCode) : (Machine.start c : Machine SourcePt) = Machine.start c.base :=

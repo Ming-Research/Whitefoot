@@ -233,14 +233,14 @@ theorem Chain.headLink {ls : List Link} {o : ObjId} (chain : Chain ls o) :
   | first l _ => exact ⟨l, List.mem_cons_self, rfl⟩
   | inner l _ _ => exact ⟨l, List.mem_cons_self, rfl⟩
 
-/-- Follow the chosen entry occurrences through a direct execution prefix.
+/-- Follow the chosen entry occurrences through an execution prefix.
 The caller place is protected by the used formal's writes. Each nested
 lookup uses the frozen value only after proving its parent live. -/
 theorem EntryChain.prefix {C T : Type} [Code C P] [DecidableEq T] {R : SeqRun C P T}
     {b : Body T} {ls : List Link} {o : ObjId} {rt : Root → Option T}
     (chain : EntryChain (Code.entryStart R.code) (startWrites b (Code.entryStart R.code)) ls o)
     (body : R.prog[0]? = some b) (reach : R.Reached m) (running : m.ended = none)
-    (path : CallWrites.RunDirectPath R [] 0 (Machine.start R.code) m)
+    (path : R.PassesAbove [] 0 (Machine.start R.code) m)
     (address : ∀ l ∈ ls, ∀ a x, l.place.root = .binding a x →
       ∃ e, RowEdit.addressTy R.tc (Machine.start R.code : Machine P).store rt l.place = some e)
     (resources : Resources m) (kinds : ∀ l ∈ ls, Kind m l.obj .frozen)

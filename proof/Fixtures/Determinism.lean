@@ -357,7 +357,7 @@ def strandSame (s t : Strand P) : Bool :=
     s.readOnly == t.readOnly && s.completed == t.completed && s.member == t.member &&
     s.starter == t.starter && listSame redirectSame s.redirect t.redirect && s.within == t.within &&
     s.withinReadOnly == t.withinReadOnly && s.resultTo == t.resultTo &&
-    optHeldSame s.result t.result && s.steps == t.steps
+    optHeldSame s.result t.result && s.steps == t.steps && s.windows == t.windows
 
 /-- The counts of one origin, field by field. -/
 def countsSame (a b : Counts) : Bool :=
@@ -403,6 +403,7 @@ def same (m n : Machine P) : Bool :=
   within m.store n.store && within n.store m.store &&
     m.store.acts.all (fun a => n.store.acts.contains a) &&
     n.store.acts.all (fun a => m.store.acts.contains a) &&
+    m.memberWindows == n.memberWindows &&
     m.endedBindings.all (fun r => n.endedBindings.contains r) &&
     n.endedBindings.all (fun r => m.endedBindings.contains r) &&
     m.objects.all (fun (o, ob) => n.obj? o == some ob && walkSame m n o ob) &&

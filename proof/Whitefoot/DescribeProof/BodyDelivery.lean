@@ -66,14 +66,16 @@ theorem delivered_way (h : DescribePremises w permits src env start received)
       (R.reading src made earlier s g) inputs)
     (argued : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events ctl a1 args)
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {view : (R.setting src).History}
     (kept : StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll e.acts)
-      c.info a1 args a2 params result atEnd)
-    (post : ResultGiven R src c.info a1 a2 params result)
+      c.info a1 args a2 params result atEnd view)
+    (contract : ClauseReads.ContractAt R src (m :: prior) s made earlier g atEnd ctl view)
+    (post : ResultGiven R src c.info a1 { a2 with history := view } params result)
     (windows : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll e.acts) a1 v →
       WindowsHeld (R.setting src) (st.applyAll e.acts) c.info v a1.store)
     (takes : ReceivesDelivery R src m prior s f e c st a1 args a2 result) :
     WayOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 result := by
-  have returned := (return_arguments reads row at_ (fun _ => argued) kept post).2.2
+  have returned := (return_arguments reads row at_ (fun _ => argued) kept contract post).2.2
   have follow := ReturnVersions.arguments_follow h covered formed free so row at_ acts initial kept.given
     windows (params := params) (result := result) (a2 := a2) (fun v hv cov => (returned v hv cov).1)
   obtain ⟨b, out, taken, same, landing⟩ := takes follow
@@ -100,7 +102,8 @@ def BodyTakesResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   ∀ a2 params result atEnd k rs,
     BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll e.acts)
       c.info a1 args a2 params result atEnd k rs →
-    ResultGiven R src c.info a1 a2 params result →
+    ResultGiven R src c.info a1
+      { a2 with history := ClauseReads.bodyHistory R src (m :: prior) made earlier g k atEnd } params result →
     ReceivesDelivery R src m prior s f e c st a1 args a2 result
 
 /-- Choose the caller edge before the argument valuation. Both returning
@@ -170,7 +173,7 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
   have actual := atCall st inputs a1 args at_ initial slots
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   exact delivered_way h covered formed free known parts so reads ready arrives row closed moment actual.mem
-    live source point called at_ landed.properties.1 initial argued kept.toStoreKept post
+    live source point called at_ landed.properties.1 initial argued kept.toStoreKept kept.contract post
     (windows s f ready arrives made earlier g strand store events entry given dests resume row _ _ _ _ st inputs a1 args at_)
     (takes s f ready arrives made earlier g strand store events entry given dests resume row frame fn t e live source c
       called landed st inputs a1 args at_ actual argued a2 params result atEnd k rs kept post)

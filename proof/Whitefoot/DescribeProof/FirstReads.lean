@@ -141,7 +141,7 @@ private theorem at_ref {q : Place} {ks : List Place} (h : At N (.ref q ks)) : N 
   h q (ref_places.mpr (.inl rfl))
 
 private theorem cut_at {b : RunBase} {es ks : List Place} (h : At N (.range b es ks)) (i j : Nat) :
-    At N (.range b ((es.drop i).take j) ks) := by
+    At N (.range (b.advance i) ((es.drop i).take j) ks) := by
   intro p hp
   rcases range_places.mp hp with hp | hp
   · exact h p (range_places.mpr (.inl (List.mem_of_mem_drop (List.mem_of_mem_take hp))))
@@ -162,7 +162,7 @@ private theorem keyed_at {q : Place} {ks : List Place} (h : N q.root) (hks : ∀
   · exact hks p hp
 
 private theorem slots_at {q : Place} {ks : List Place} (at_ : At N (.ref q ks)) (sub : Subscript) (hd cap : Nat)
-    (offs : List Nat) : At N (.range q.run (slotPlaces sub q hd cap offs) ks) := by
+    (offs : List Nat) (lo : Nat) : At N (.range (q.run.advance lo) (slotPlaces sub q hd cap offs) ks) := by
   have h := at_ref at_
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
@@ -217,7 +217,7 @@ private theorem begins_run {sub? : Option Subscript} {base lo hi : Held} {k : He
     simp only [withRun]
     repeat' first
       | exact begins_outside _
-      | exact hk _ (slots_at hb _ _ _ _)
+      | exact hk _ (slots_at hb _ _ _ _ _)
       | exact hq
       | split
 
@@ -581,6 +581,10 @@ private theorem begins_targetUpdate (hs : ScopeAt N act scope) {u : TargetUpdate
 private theorem begins_tail (hs : ScopeAt N act scope) {info : PosLookup} {pt : SourcePt} {f : SourceFn}
     {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) :=
   begins_atoms hs fun _ => begins_passed fun _ => begins_finish _
+
+/-- The row of a self-tail transfer begins at a binding its names give. -/
+theorem transfer_begins (hs : ScopeAt N act scope) {info : PosLookup} {pt : SourcePt} {f : SourceFn}
+    {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) := begins_tail hs
 
 private theorem begins_apply {op : ObjectOp} {h : Held} (at_ : At N h) {dest : Place} {next : P} :
     Begins N (op.apply h dest next) := by

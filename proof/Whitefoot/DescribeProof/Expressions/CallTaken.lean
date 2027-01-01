@@ -369,7 +369,8 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     (ends : Ends R src m prior s f st inputs rd before info as Q store events c)
     (enters : ∀ args, Q args c →
       ((∃ entry dests resume, c = .call entry (boundArgs g.refParams args) dests resume) ∨
-        ∃ entry dest next walk, c = .start entry args dest next walk) ∧
+        (∃ entry dest next walk, c = .start entry args dest next walk) ∨
+        ∃ entry rel extra, c = .tail entry (args ++ extra) rel) ∧
       ((∀ b ∈ args, machineName b.1 = false) →
       (∀ b ∈ args, b.2.targets.isSome = true → g.refParams.contains b.1 = true) ∧
         ∀ b ∈ args, b.2.targets.isSome = false → (b.1 ∈ info.refs.map (·.1)) → g.refParams.contains b.1 = false)) :
@@ -428,11 +429,14 @@ theorem arguments_given (H : Known w permits src env start received m prior)
     obtain ⟨params', ret, all⟩ := done.passes H.base.laws made values refs
       (EntryRows.listed_formed H.base.accepts listed state) flags kinds v holds covers
     exact ⟨params', ret, all⟩
-  rcases shape with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
+  rcases shape with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩
   · intro v holds covers
     obtain ⟨params', ret, all⟩ := pass v holds covers
     exact ⟨params', ret, fun e he => List.mem_append_left _ (all e he)⟩
   · exact pass
+  · intro v holds covers
+    obtain ⟨params', ret, all⟩ := pass v holds covers
+    exact ⟨params', ret, fun e he => List.mem_append_left _ (all e he)⟩
 
 /-! ## Calls and starts of the source's functions -/
 
@@ -540,6 +544,23 @@ private theorem fits_borrowed {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : T
   obtain ⟨u, held, _⟩ := ClauseReads.fits_value fit
   exact (PlaceFrame.borrowed_iff s q).mpr ⟨there, fun _ => by simp [Store.ownsValue, held]⟩
 
+/-- A direct borrow passed by a call or a transfer selects existing storage. -/
+theorem bound_targets {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty}
+    {cb : Body Ty} {a : ActId} {args : List (String × Held)}
+    (bind : EntryBindings cb store a args) (values : ArgumentValues tc store rt cb args) :
+    ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
+  intro x p keys mem
+  have named : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩
+  rcases bound_name_cases named with ⟨t, param⟩ | ⟨y, t, param, name⟩
+  · obtain ⟨_, owned, _⟩ := values.owned x t param
+    cases Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup owned))
+  · obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param
+    have same : (x, v) ∈ args := name.elim (fun eq => eq.symm ▸ one) (fun eq => eq.symm ▸ two)
+    obtain rfl := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup same))
+    rcases (values.reference y t param _ one).1 with part | word
+    · exact fits_borrowed part.present part.fits
+    · exact fits_borrowed word.present word.fits
+
 /-- The caller can evaluate a row even where exhaustion would prevent the
 machine from pushing the new frame. Use the completed row itself. -/
 theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P Ty}
@@ -560,17 +581,7 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P
     (dests := dests) rfl last calls body
   have values := d.callValues rowEventsAgreeShared rowBoundarySelected history.agree (entry := entry)
     (resume := resume) (args := args) (dests := dests) rfl enter body
-  intro x p keys mem
-  have named : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩
-  rcases bound_name_cases named with ⟨t, param⟩ | ⟨y, t, param, name⟩
-  · obtain ⟨_, owned, _⟩ := values.owned x t param
-    cases Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup owned))
-  · obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param
-    have same : (x, v) ∈ args := name.elim (fun eq => eq.symm ▸ one) (fun eq => eq.symm ▸ two)
-    obtain rfl := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup same))
-    rcases (values.reference y t param _ one).1 with part | word
-    · exact fits_borrowed part.present part.fits
-    · exact fits_borrowed word.present word.fits
+  exact bound_targets bind values
 
 /-- The row's actual parameters have the modes required by the function,
 whether the first argument was an update target or an ordinary atom. -/

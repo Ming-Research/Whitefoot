@@ -172,8 +172,8 @@ structure EdgeSupport (R : Reader) (src : SourceProgram) (track : ActId → Form
     (track act).before a a1 ∧ (track act).before a1 a2 ∧ (track act).before a2 b ∧
     ∀ pre info post, SymCode.into (R.symbolic src) q = .continuation p pre info post →
       ActsSupport (track act).row act st pre a before ∧
-      ∀ u params result, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
-        CallReturned (R.setting src) (st.applyAll pre) info u a1 a2 params result →
+      ∀ u params result view, args u → CoversUnder (R.setting src) (st.applyAll pre) a1 u →
+        CallReturned (R.setting src) (st.applyAll pre) info u a1 { a2 with history := view } params result →
         ReturnCuts (track act).row ((track act).live a2) (st.applyAll pre) info u a1 a2 ∧
         ActsSupport (track act).row act (callContinuation (R.setting src) (st.applyAll pre) info) post a2
           (FromCall (st.applyAll pre) info a1 a2 result.held args)

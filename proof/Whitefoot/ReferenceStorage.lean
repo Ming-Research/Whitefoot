@@ -30,7 +30,7 @@ inductive Operand (st : Store) : Held → StepR String → Held → List Place �
   | range (p : Place) (ks : List Place) (t : String) (sub : Subscript) (l u n h c : Nat)
       (kind : (siteRangeKind t).isSome = true) (read : descriptor st p = some (n, h, c))
       (order : l ≤ u) (bound : u ≤ n) (slots : ∀ i ∈ offsets l u, sub.slot h c i = i) :
-      Operand st (.ref p ks) (.range t (.at l) (.at u)) (.range p.run (slotPlaces sub p h c (offsets l u)) ks) [p]
+      Operand st (.ref p ks) (.range t (.at l) (.at u)) (.range (p.run.advance l) (slotPlaces sub p h c (offsets l u)) ks) [p]
   | element (b : RunBase) (ps ks : List Place) (t : String) (i : Nat) (p : Place)
       (kind : (siteRangeKind t).isSome = true)
       (read : derefStep (.range b ps ks) (.index i) = some (.inl p)) :
@@ -39,7 +39,7 @@ inductive Operand (st : Store) : Held → StepR String → Held → List Place �
       (kind : (siteRangeKind t).isSome = true) (run : b.keyed = false)
       (order : l ≤ u) (bound : u ≤ ps.length) :
       Operand st (.range b ps ks) (.range t (.at l) (.at u))
-        (.range b ((ps.drop l).take (u - l)) ks) []
+        (.range (b.advance l) ((ps.drop l).take (u - l)) ks) []
 
 inductive Operands (st : Store) : Held → List (StepR String) → Held → List Place → Prop
   | nil (h : Held) : Operands st h [] h []

@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.MemberFrames
+public import Whitefoot.Unrecorded
 public import Whitefoot.OwnProofs.Runs
 
 /-!
@@ -134,6 +135,9 @@ instance : Code (Program C) (Point P) where
     | .own p => row (control p none) (Code.rowAt c.code p a)
     | .member p x fs => row (control p (some (x, fs))) (Code.rowAt c.code p x)
     | .returning .. | .launching .. | .moving .. => .outside SeqRun.whyIdle
+
+/-- The points of the run name no supplied window operation. -/
+instance : RecordFree (Program C) (Point P) := ⟨fun _ _ _ => rfl⟩
 
 /-- Store agreement at each access, including the reads and consumptions
 that precede the call of a member. -/
