@@ -6,7 +6,7 @@ public import Whitefoot.DescribeProof.Forms.Routes
 public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 public import Whitefoot.ConcurrencyProof.ObjectEvents
 public import Whitefoot.SafetyProof.ReaderWindows
-public import Whitefoot.SafetyProof.ReturnPrefix
+public import Whitefoot.SafetyProof.HostPrefix
 
 /-! # Validity at the last machine or moment of a walk
 
@@ -128,8 +128,10 @@ structure MemberReturns (R : Reader) (src : SourceProgram) (m : Event) (xs : Pat
     ∀ pre info, SymCode.into (R.symbolic src) (SPt.of f.point) =
       .continuation (SPt.of g.point) pre info [] →
     (∀ ys, ¬ (ctl.goesOnFrom made atEnd :: ys) <:+ m :: xs) →
-    (∀ entry passed dests resume, ctl = .call entry passed dests resume →
-      u :: prior <:+ xs ∧ ∃ n later, prior = n :: later ∧ u.strand? s = n.strand? s) →
+    ((∃ entry passed dests resume, ctl = .call entry passed dests resume ∧
+      u :: prior <:+ xs ∧ ∃ n later, prior = n :: later ∧ u.strand? s = n.strand? s) ∨
+      ∃ callee targs called own r, CalledInPlace R src made s g callee targs called own r ∧
+        own <+: events ∧ atEnd = made.afterRow s called own) →
       (ctl.goesOnFrom made atEnd).trace.toList <+: m.trace.toList
 
 private theorem trace_before {env : Env} {start : EntryStart} {received : start.Formed}
@@ -391,15 +393,20 @@ theorem BindingHistory.of_steps {env : Env} {start : EntryStart} {received : sta
       · exact logged
       apply (returns member).finish u prior path made earlier g strand store events ctl params
         atEnd row ends pre info into (fun ys h => seen ⟨ys, h⟩)
-      intro entry passed dests resume eq
-      subst ctl
       cases ends with
-      | inPlace _ _ _ _ _ _ noCall _ _ _ _ _ => exact (noCall _ _ _ _ rfl).elim
-      | body _ _ _ _ _ _ body _ =>
+      | joined => exact (seen ⟨earlier, origin⟩).elim
+      | host _ _ _ _ _ _ st _ _ found _ wrote =>
+        have eq := Option.some.inj (found.symm.trans row.running)
+        subst st
+        have prefix_ := host_return_prefix (execution_suffix _ u prior ex path) row wrote
+        exact (logged (prefix_.trans (trace_before ex path))).elim
+      | inPlace _ callee targs called own r _ _ call part eq _ =>
+        exact .inr ⟨callee, targs, called, own, r, call, part, eq⟩
+      | body entry passed dests resume _ _ body _ =>
         obtain ⟨under, n, later, _, _, ret, _, stack, _⟩ := body.returns
         rcases return_prefix_or_pending ex path readyNow member ret stack with done | ⟨earlier_, last, same⟩
         · exact (logged done).elim
-        exact ⟨earlier_, n, later, last, same.trans ret.running.symm⟩
+        exact .inl ⟨entry, passed, dests, resume, rfl, earlier_, n, later, last, same.trans ret.running.symm⟩
     rw [same, leaves.1, (validity _ _).1]
     exact valid_between grows quiet lo hi now
   · rintro u ys sub g ready arrives same ⟨p, a, inputs, trace⟩ t ends moment st state now
