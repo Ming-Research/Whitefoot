@@ -38,39 +38,42 @@ theorem actual_named {b : Built} {o : Outer} {σ : StateSetting} {toTy : MT → 
   obtain ⟨c, found, read⟩ := Option.bind_eq_some_iff.1 read
   obtain ⟨sig, signature, read⟩ := Option.bind_eq_some_iff.1 read
   obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.1 read
-  obtain ⟨⟨actual, declared⟩, target, read⟩ := Option.bind_eq_some_iff.1 read
-  cases read
-  constructor
-  · unfold signatureOf at signature
+  have entered : sig.fn = f.name := by
+    unfold signatureOf at signature
     obtain ⟨_, _, signature⟩ := Option.bind_eq_some_iff.1 signature
     cases signature
     exact whole found
-  · show actual = g
-    cases a with
-    | formal z =>
-      obtain ⟨c, found, target⟩ := Option.bind_eq_some_iff.1 target
-      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
-      cases same
-      have named : some z.name = some g := named
-      cases named
-      exact whole found
-    | declared i =>
-      obtain ⟨c, found, target⟩ := Option.bind_eq_some_iff.1 target
-      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
-      cases same
-      have named : some (b.parts.name i) = some g := named
-      cases named
-      exact whole found
-    | supplied n args =>
-      obtain ⟨⟨app, s⟩, found, target⟩ := Option.bind_eq_some_iff.1 target
-      obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
-      cases same
-      have named : (suppliedAt b.parts n args).map (·.1.id) = some g := named
-      have found : suppliedAt b.parts n args = some (app, s) := found
-      rw [found] at named
-      have named : some app.id = some g := named
-      cases named
-      rfl
+  cases a with
+  | formal z =>
+    obtain ⟨_, target, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain ⟨c, here, target⟩ := Option.bind_eq_some_iff.1 target
+    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
+    cases same
+    cases read
+    have named : some z.name = some g := named
+    cases named
+    exact ⟨entered, whole here⟩
+  | declared i =>
+    obtain ⟨_, target, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain ⟨c, here, target⟩ := Option.bind_eq_some_iff.1 target
+    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
+    cases same
+    cases read
+    have named : some (b.parts.name i) = some g := named
+    cases named
+    exact ⟨entered, whole here⟩
+  | supplied n args =>
+    obtain ⟨_, target, read⟩ := Option.bind_eq_some_iff.1 read
+    obtain ⟨⟨app, s⟩, here, target⟩ := Option.bind_eq_some_iff.1 target
+    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.1 target
+    cases same
+    cases read
+    have here : suppliedAt b.parts n args = some (app, s) := here
+    have named : (suppliedAt b.parts n args).map (·.1.id) = some g := named
+    rw [here] at named
+    have named : some app.id = some g := named
+    cases named
+    exact ⟨entered, rfl⟩
 
 /-- In a program whose bindings have no rejection, each link stands for a binding
 that was read. -/

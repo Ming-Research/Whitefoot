@@ -82,9 +82,22 @@ def writing (actual : String) : SourceProgram :=
 #eval through "a parameter's invariant"
   (processBundle (include_str "../../tests/conformance/cases/type11-pos-generic-function-formal.wf")) []
 
-/-- The close of a state through a formal, with this value written before. A
-formal is no function of the build, so the state's invariant holds of what the
-call gives [REL-3]. The atomic statement owes it where its block ends. -/
+/-- A caller that relies on the invariant of the type its formal gives. A formal
+is no function of the build, so a call through it gives the invariants of its
+result, as a call of any function of the source does [REL-3]. -/
+def reliesOnType (bound : String) : SourceProgram :=
+  beside (small ++ "fn below(n: u64) -> r: unit pure contract {\n  requires n <= " ++ bound ++ ";\n} {\n  return unit;\n}\n\n" ++
+      "fn make(n: u64) -> r: Small pure {\n  return Small(n: 3_u64);\n}\n\n" ++
+      "fn apply<fn op(n: u64) -> r: Small pure>(n: u64) -> result: unit pure {\n  let s = op(n: n);\n" ++
+      "  let v = s.n;\n  let y = below(n: v);\n  return unit;\n}\n")
+    "  let x = apply::<fn make>(n: 9_u64);\n"
+
+#eval through "the invariant of a formal's result" (reliesOnType "15_u64") []
+#eval through "more than the invariant of a formal's result" (reliesOnType "14_u64")
+  [("requirement", "let y = below(n: v);")]
+
+/-- The close of a state through a formal, with this value written before. The
+atomic statement owes the state's invariant where its block ends. -/
 def closeWith (value : String) : SourceProgram :=
   processBundle ((include_str "../../tests/conformance/cases/type11-neg-shared-close-function-actual.wf").replace "31_u64" value ++
     "\nfn main() -> result: unit pure {\n  return unit;\n}\n")
@@ -97,10 +110,14 @@ def refusedAtomic (src : SourceProgram) : List (String × String) :=
       readOnlyTarget := fun _ _ _ => some false, settles := fun _ _ _ => some false })).map fun (why, s) =>
     (why, (s.map (lineAt src)).getD "nowhere")
 
-#eval demand (if refusedAtomic (closeWith "15_u64") == [] then []
-  else [s!"a state's invariant kept: {refusedAtomic (closeWith "15_u64")}\n"])
-#eval demand (if refusedAtomic (closeWith "31_u64") == [("state", "atomic s = &cell {")] then []
-  else [s!"a state's invariant broken: {refusedAtomic (closeWith "31_u64")}\n"])
+/-- Whether the atomic statement of that program is refused. What the caller
+takes of the state handed back is an invariant of an `Option`'s payload, which the
+derivation takes from no call, of a formal or not (`S5-PREMISES/2267.md`). -/
+def atomicRefused (value : String) : Bool :=
+  (refusedAtomic (closeWith value)).contains ("state", "atomic s = &cell {")
+
+#eval demand (if atomicRefused "15_u64" then ["a state's invariant kept: refused\n"] else [])
+#eval demand (if atomicRefused "31_u64" then [] else ["a state's invariant broken: not refused\n"])
 
 /-! ## Waiting, guards and made objects [WAIT-3, SHARE-1, SHARE-2] -/
 
