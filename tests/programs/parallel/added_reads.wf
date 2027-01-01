@@ -482,12 +482,12 @@ fn shelves_made() -> u: Slots<Shelf, 4> pure contract {
   return move u;
 }
 
-fn append_shelf(u: &Slots<Shelf, 4>, i: u64) -> result: unit writes(u[i].recs[0_u64].gate) contract {
+fn append_shelf(u: &Slots<Shelf, 4>, i: u64, k: u64) -> result: unit writes(u[i].recs[k].gate) contract {
   requires i < u^.len;
-  requires 0_u64 < u^[i].recs.len;
+  requires k < u^[i].recs.len;
 } {
-  if u^[i].recs[0_u64].gate.len < u^[i].recs[0_u64].gate.cap {
-    place_back(window: &u^[i].recs[0_u64].gate, value: 0_u64);
+  if u^[i].recs[k].gate.len < u^[i].recs[k].gate.cap {
+    place_back(window: &u^[i].recs[k].gate, value: 0_u64);
   }
   return unit;
 }
@@ -537,7 +537,7 @@ fn callee_shelves() -> wrong: Bool pure {
   let u = shelves_made();
   for (i in 0_u64..4_u64) {
     if 0_u64 < u[i].recs.len {
-      append_shelf(u: &u, i: i);
+      append_shelf(u: &u, i: i, k: 0_u64);
     }
     for (k in 0_u64..4_u64) {
       if k < u[i].recs.len {

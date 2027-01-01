@@ -381,7 +381,10 @@ fn a_mark_reaches_the_chunk_of_a_nested_loop() {
         &program,
         &["PAR split       callee_shelves  ", "runs in order: "],
     );
-    for part in ["`shelf_row(u: &u, i: i, k: k)`", "`append_shelf(u: &u, i: i)`"] {
+    for part in [
+        "`shelf_row(u: &u, i: i, k: k)`",
+        "`append_shelf(u: &u, i: i, k: 0_u64)`",
+    ] {
         assert!(line.contains(part), "{part:?}: {line}");
     }
 }
