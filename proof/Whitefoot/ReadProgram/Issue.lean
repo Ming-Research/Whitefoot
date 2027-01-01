@@ -302,3 +302,35 @@ theorem issuedGive {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSit
 #print axioms issuedToken
 
 end Kernel.ReadProgram.Parallel
+
+namespace Kernel.ReadProgram.Parallel
+open Prelude
+
+/-- A token recovered from an executing call names the same instance in
+the layout, the static table and the table prepared for this input. -/
+theorem issuedInstance {R : Reader} {src : SourceProgram} {inputs : Inputs} {c : LinkedSites}
+    {r : Parallel} {g : Given} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (params : (R.params src).target = r.code.base.params.target)
+    (prepared : R.codeFor src inputs = some c)
+    {caller : String} {off : Nat} {old : CallTarget} {entry : SourcePt}
+    (lookup : (R.params src).target caller off = some old) (kind : old.kind = .supplied entry) :
+    ∃ i app sel, entry = suppliedPt i ∧ (r.outer.apps.map Prod.fst)[i]? = some app ∧
+      old.name = app.id ∧
+      specializationOf app.name app.types app.consts r.built.parts.inv = some sel ∧
+      (c.layout (R.layout src)).entry old.name = some entry ∧
+      (c.layout (R.layout src)).supplied entry = some old.name := by
+  have present := targetPresent read library params prepared caller off
+  rw [lookup] at present
+  obtain ⟨actual, found⟩ := Option.isSome_iff_exists.mp present
+  unfold Reader.codeFor at prepared
+  rw [library] at prepared
+  change R.executionCode src r.built.parts.inv (r.outer.apps.map Prod.fst) inputs = some c at prepared
+  obtain ⟨i, app, sel, _, point, index, name, _, _, chosen, _, _, atEntry, marked, _⟩ :=
+    Reader.execution_entry prepared lookup kind found
+  exact ⟨i, app, sel, point, index, name, chosen, atEntry, marked⟩
+
+#print axioms issuedInstance
+
+end Kernel.ReadProgram.Parallel

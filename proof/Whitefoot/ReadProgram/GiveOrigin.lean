@@ -189,3 +189,65 @@ theorem giveSaved {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSite
 #print axioms giveSaved
 
 end Kernel.Reader
+
+namespace Kernel.ReadProgram.Parallel
+open Prelude DescribeProof
+
+/-- Read the operation and its direct flag at the return point stored by
+this call. Neither a candidate token nor agreement of candidates is an input. -/
+theorem giveOrigin {R : Reader} {src : SourceProgram} {env : Env} {c : LinkedSites}
+    {r : Parallel} {g : Given} {formal : String → Nat → Option String}
+    (read : readParallel g src = .ok r)
+    (library : R.library src = r.library formal)
+    (source : R.source src = r.code.base.source)
+    (params : (R.params src).target = r.code.base.params.target)
+    (prepared : R.codeFor src env.inputs = some c)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    {p entry saved : SourcePt} (caller : p.caller = none) (outside : ¬ R.InSource src entry)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
+    {fn : SourceFn} {raw : Tree}
+    (lookup : (R.source src).fn? p.fn = some fn) (placed : stmtAt fn.body p.pos = some raw)
+    (give : raw.stmt.prod = "give_stmt") (phase : p.phase = 0)
+    {act : ActId} {reach : StrandReach} {store out : Store} {events : List RowEvent}
+    {args : List (String × Held)} {dests : List Place}
+    (ran : execRow reach (Code.rowAt c p act) store [] = .ok out events (.call entry args dests saved)) :
+    saved = { fn := p.fn, pos := p.pos, phase := 1 } ∧
+    ∃ off path t i app sel, EntryCalls.AtToken (R.params src) (R.source src) p off path ∧
+      (R.params src).target p.fn off = some t ∧ t.kind = .supplied entry ∧ t.Binds args ∧
+      entry = suppliedPt i ∧ (r.outer.apps.map Prod.fst)[i]? = some app ∧ t.name = app.id ∧
+      specializationOf app.name app.types app.consts r.built.parts.inv = some sel ∧
+      (c.layout (R.layout src)).supplied entry = some t.name ∧
+      off ∈ r.code.returnTokens saved ∧ (∀ k ∈ r.code.returnTokens saved, k = off) ∧
+      ∀ row, windowRows.find? (·.op.spelling == sel.fn.name) = some row →
+        Code.windowEntry c entry saved = some (row.op,
+          sel.fn.boundary.params.filterMap (fun par =>
+            if par.mode == .ref || row.op == .freeEmpty then some par.name else none),
+          !(formal p.fn off).isSome) := by
+  have point := Reader.giveSaved prepared caller lookup placed give phase ran
+  obtain ⟨off, path, t, token, target, kind, binds, found⟩ :=
+    issuedGive read library source params prepared accepts reads caller outside state lookup placed
+      give phase ran (.inl ⟨_, _, rfl⟩)
+  obtain ⟨i, app, sel, pt, idx, name, chosen, _, marked⟩ :=
+    issuedInstance read library params prepared target kind
+  refine ⟨point, off, path, t, i, app, sel, token, target, kind, binds, pt, idx, name, chosen,
+    marked, by rw [point]; exact found, ?_, ?_⟩
+  · rw [point]
+    rw [source] at lookup
+    intro k candidate
+    exact SiteCode.giveUnique lookup placed give candidate found
+  · intro row operation
+    have linked : sourceDefinitions r.built.parts.inv env.inputs (r.outer.apps.map Prod.fst) =
+        some c.definitions := by
+      have run := prepared
+      unfold Reader.codeFor at run
+      rw [library] at run
+      change R.executionCode src r.built.parts.inv (r.outer.apps.map Prod.fst) env.inputs = some c at run
+      exact (Reader.execution_parts run).1
+    obtain ⟨orig, built, hit⟩ := linkDefinitions_selected linked idx chosen
+    rw [source] at lookup
+    rw [pt, point, Reader.giveWindow prepared library hit lookup placed give found]
+    simp [Definition.windowEntry, window_tag operation built, supply_declaration built]
+
+#print axioms giveOrigin
+
+end Kernel.ReadProgram.Parallel
