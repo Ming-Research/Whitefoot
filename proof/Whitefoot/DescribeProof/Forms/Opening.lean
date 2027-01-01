@@ -630,8 +630,8 @@ theorem atomic_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source
     ∀ e ∈ symEdgesOf prm sp src f pt,
       e.opens = ((atomicTargets s0.stmt).map fun t => openedAt pt.pos t.1) ∧ e.exit = none := by
   intro e he
-  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
-  simp only [symEdgesOf, stands, listed, whole_atomic kind] at he
+  have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
+  simp only [symEdgesOf, stands, listed, statementMove_none (whole_atomic kind)] at he
   exact stmtEdges_opens phase kind e he
 
 /-- An atomic statement has no edge at the phase after a part move, since it moves
@@ -641,12 +641,12 @@ theorem no_second {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {
     symEdgesOf prm sp src f pt = [] := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at stands phase
-  have listed : listStage? prm src f.name s0.stmt ph = none := by simp [listStage?, kind]
+  have listed : listStage? prm src f.name s0.stmt ph = none := by simp [listStage_eq, kind]
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
   have early : (leavePhase 0 ≤ ph) = False := by
     rw [phase]
     exact eq_false (by decide)
-  simp only [symEdgesOf, stands, listed, whole_atomic kind, stmtEdges, early, test, Option.getD_none, ↓reduceIte]
+  simp only [symEdgesOf, stands, listed, statementMove_none (whole_atomic kind), stmtEdges, early, test, Option.getD_none, ↓reduceIte]
   split <;> first
     | rfl
     | (exact absurd phase (by decide))

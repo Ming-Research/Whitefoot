@@ -214,14 +214,14 @@ theorem next_begins {R : Reader} {program : SourceProgram} {ph : Nat}
   simp only [sourceRowOf, sourceRowWith, plain, found, hi]
   rcases late with last | late
   · have none_ : listStage? (R.params program) (R.source program) pt.fn pi.stmt pt.phase = none := by
-      simp [listStage?, last]
+      simp [listStage_eq, last]
     have ret := (stage_return earlier).1
     have kind : pi.stmt.prod = "return_stmt" := by rw [stmt, ret]
     rw [none_]
-    cases moved : partMove? pi.scope pi.stmt with
+    cases moved : statementMove? (R.params program) (R.source program) pt.fn pi.scope pi.stmt with
     | none => exact begins_listReturn kind last (slot_ne_result act pt.pos)
     | some m =>
-      have ret' : m.stmt.prod = "return_stmt" := (Formed.partMove_prod moved).trans kind
+      have ret' : m.stmt.prod = "return_stmt" := (Formed.partMove_prod (statementMove_some moved)).trans kind
       simp only [last, afterPartMove, show ¬ (17 : Nat) = 0 by decide, show ¬ (17 : Nat) = 11 by decide, ↓reduceIte]
       exact begins_listReturn ret' rfl (slot_ne_result act pt.pos)
   · have now := (stage_next earlier).2 pt.phase late
@@ -244,8 +244,9 @@ theorem next_begins {R : Reader} {program : SourceProgram} {ph : Nat}
           exact Option.mem_toList.2 (Option.bind_eq_some_iff.2 ⟨e, item, moved⟩)
         obtain ⟨z, hz, rfl⟩ := List.mem_map.1 held
         obtain ⟨j, hj⟩ := List.getElem?_of_mem hz
-        have slot : Slot (binderName z.1 pt.pos) := ⟨j, pt.pos, by rw [held_numbered reads hf hm j z hj]⟩
-        exact (root_apart reads hf (.inl slot)).2 pt.pos same
+        have key := congrArg String.toList (binder_name same)
+        rw [listedKey, binder_chars, held_numbered reads hf hm j z hj, held_chars] at key
+        cases key
       · exact hidden_hashed "result" pt.pos (same ▸ clean b source)
 
 /-- The successor of a hold, an ordinary value or an object event has

@@ -258,7 +258,8 @@ private theorem listEdges_declared (f : SourceFn) (pt : SourcePt) (rd : ActReads
       · exact declares_nil
   split
   · exact declares_nil
-  · split
+  · dsimp only [listedItem, ListedItem.resume]
+    split
     · exact hValue _ _ _
     · split
       · exact hValue _ _ _

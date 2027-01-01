@@ -263,7 +263,7 @@ theorem taking_step (H : CallTaken.Known w permits src env entryStart received m
           simp [rowExprs, kind] at mem
         · rw [part_leads h.named h.stands listed moved first edge_]
           exact ⟨h.caller, second_slots (pt := { f.point with phase := afterPartMove }) names reads h.fn_ h.stands
-            h.caller moved rfl f.act⟩
+            h.caller (by rw [first] at listed; exact listed) moved rfl f.act⟩
       | none =>
         by_cases passes : PassesCall (R.symbolic src) (SPt.of f.point)
         · refine .inl ⟨passes, fun why ran owner => ?_⟩

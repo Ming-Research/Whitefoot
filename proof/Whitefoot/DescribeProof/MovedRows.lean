@@ -1373,9 +1373,13 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
 
 /-- The names in scope for the expression a stage of a result list evaluates. -/
 def stageNames (scope : List (String × String)) (pos : SPos) (es : List Tree) (i : Nat) : List (String × String) :=
-  match es[i]?.bind fun e => partMove? scope (.node "return_stmt" [e]) with
+  match es[i]? with
   | none => scope
-  | some m => m.names pos ++ scope
+  | some e =>
+    let item := listedItem scope i e
+    match item.move? with
+    | none => scope
+    | some m => item.names pos m ++ scope
 
 /-- So has the row of a stage of a result list. -/
 theorem listRow_taken {es : List Tree} {i : Nat} {second : Bool}
@@ -1417,12 +1421,12 @@ theorem listRow_taken {es : List Tree} {i : Nat} {second : Bool}
     split
     · rename_i whole
       exact value e _ (by simp only [listedExpr, there, Option.bind_some, whole]) _
-        (by simp only [stageNames, there, Option.bind_some, whole])
+        (by simp only [stageNames, there, whole])
     · rename_i m whole
       split
       · rename_i second_
         exact value _ _ (by simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte]) _
-          (by simp only [stageNames, there, Option.bind_some, whole])
+          (by simp only [stageNames, there, whole])
       · exact .of_quiet ((holdRow_quiet (ph := 0)).mono fun c h => by
           cases c <;> first | exact True.intro | exact h.elim)
 

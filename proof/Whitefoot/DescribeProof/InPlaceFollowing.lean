@@ -184,8 +184,8 @@ private theorem operation_list_row {σ : StateSetting} {prm : RowParams} {sp : S
       withExpr prm src act (MovedRows.stageNames pi.scope pt.pos xs i) pi.fuel e fun v =>
         .write (listSlot act i) v (.finish (.goto { pt with phase := afterListed xs.length i })) := by
   obtain ⟨body, object, target⟩ := operation_path decl inside
-  simp only [listedExpr, item, Option.bind_some] at listed
-  simp only [listRow, MovedRows.stageNames, item, Option.bind_some]
+  simp only [listedExpr, item, Option.bind_some, listedItem, ListedItem.evaluated] at listed
+  simp only [listRow, MovedRows.stageNames, item, listedItem, ListedItem.evaluated]
   cases moved : partMove? pi.scope (.node "return_stmt" [x]) with
   | none =>
     simp only [moved, Option.some.injEq] at listed

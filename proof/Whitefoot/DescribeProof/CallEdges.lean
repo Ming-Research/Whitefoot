@@ -853,12 +853,13 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
   split
   · exact fun _ mem => by cases mem
   · rename_i e there
+    dsimp only
     split
     · rename_i whole
       have listed : listedExpr rd.names es i second = some e := by
         simp only [listedExpr, there, Option.bind_some, whole]
       have scope : stageNames rd.names pt.pos es i = rd.names := by
-        simp only [stageNames, there, Option.bind_some, whole]
+        simp only [stageNames, there, whole]
       intro ed mem
       obtain ⟨start, call, has⟩ := hValue _ measure _ _ ed mem
       refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
@@ -871,8 +872,8 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
       · rename_i second_
         have listed : listedExpr rd.names es i second = some ((rowExprs m.stmt).headD e) := by
           simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte]
-        have scope : stageNames rd.names pt.pos es i = m.names pt.pos ++ rd.names := by
-          simp only [stageNames, there, Option.bind_some, whole]
+        have scope : stageNames rd.names pt.pos es i = (listedItem rd.names i e).names pt.pos m ++ rd.names := by
+          simp only [stageNames, there, whole]
         intro ed mem
         obtain ⟨start, call, has⟩ := hValue _ (by exact measure) _ _ ed mem
         refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩

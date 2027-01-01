@@ -294,7 +294,7 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
   refine ⟨same, first, ?_⟩
   rw [same] at hs update
   have stmt := (RootTypes.rowStmt_prod fn pt.pos s0).trans kind
-  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage?, kind]
+  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage_eq, kind]
   unfold evalPhase at first
   rw [hs, Option.bind_some] at first
   unfold symEdgesOf at he
@@ -302,6 +302,7 @@ theorem assigned_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) 
   dsimp only at he
   rw [stage] at he
   dsimp only at he
+  simp [statementMove?, stagedList?, kind] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first

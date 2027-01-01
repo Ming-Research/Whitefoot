@@ -295,7 +295,7 @@ theorem sourceRow_near (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
       simp only [sourceRowWith, plain, fn, hi, stage]
       exact listRow_near
     | none =>
-      cases moves : partMove? pi.scope pi.stmt with
+      cases moves : statementMove? prm src p.fn pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, fn, hi, stage, moves]
         exact stmtRow_near fn next_
@@ -411,26 +411,28 @@ theorem sourceRow_makes {e : Tree} {op : ObjectOp} {as : List Tree} (fn : src.fn
       (sourceRowWith (fun q _ => q) prm src posInfo p act) := by
   obtain ⟨pi, hi, stmt, scope, _, next_⟩ := position_info at'
   have here : prodAt f.body p.pos = some "set_stmt" := by simp [prodAt, at', kind]
-  have stage : listStage? prm src p.fn pi.stmt p.phase = none := by simp [listStage?, stmt, kind]
+  have stage : listStage? prm src p.fn pi.stmt p.phase = none := by simp [listStage_eq, stmt, kind]
   have prod := (RootTypes.rowStmt_prod f p.pos t).trans kind
+  have ordinary : statementMove? prm src p.fn pi.scope pi.stmt = partMove? pi.scope pi.stmt := by
+    simp [statementMove?, stagedList?, stmt, kind]
   cases moves : partMove? pi.scope pi.stmt with
   | none =>
     have same : RootTypes.rowStmt f p.pos t = pi.stmt :=
       (RootTypes.rowStmt_none (by rw [← scope, ← stmt]; exact moves)).trans stmt.symm
     rw [same] at update updated right prod
-    simp only [sourceRowWith, plain, fn, hi, stage, moves]
+    simp only [sourceRowWith, plain, fn, hi, stage, ordinary, moves]
     exact stmtRow_makes prod here next_ update updated right call object
   | some m =>
     have same : RootTypes.rowStmt f p.pos t = m.stmt := RootTypes.rowStmt_some (by rw [← scope, ← stmt]; exact moves)
     rw [same] at update updated right prod
     by_cases zero : p.phase = 0
-    · simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_left zero]
+    · simp only [sourceRowWith, plain, fn, hi, stage, ordinary, moves, ite_eq_left zero]
       exact of_holdRow fun _ => makes_off (all_one rfl (off_lit (by decide)))
     · have row : RowFinishes (Makes p (Place.binding act (hiddenName "result" p.pos))) _ := stmtRow_makes (prm := prm) (src := src) (info := posInfo) (act := act)
         (p := { p with phase := if p.phase = afterPartMove then 0 else p.phase })
         (pi := { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope }) prod here next_ update updated right
         call object
-      simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_right zero]
+      simp only [sourceRowWith, plain, fn, hi, stage, ordinary, moves, ite_eq_right zero]
       simpa only [plain] using row
 
 end Rows

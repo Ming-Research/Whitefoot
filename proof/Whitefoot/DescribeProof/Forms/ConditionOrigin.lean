@@ -244,7 +244,7 @@ theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt)
   refine ⟨same, first, ?_⟩
   rw [same] at hs test
   have still : prodAt fn.body pt.pos ≠ some "loop_stmt" := by simpa [prodAt, hs] using other.1
-  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage?, other.2.2]
+  have stage : listStage? prm src fn.name s0.stmt pt.phase = none := by simp [listStage_eq, other.2.2]
   unfold evalPhase at first
   rw [hs, Option.bind_some] at first
   unfold symEdgesOf at he
@@ -252,6 +252,7 @@ theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt)
   dsimp only at he
   rw [stage] at he
   dsimp only at he
+  simp [statementMove?, stagedList?, other.2.2] at he
   cases moves : partMove? (scopeAt fn pt.pos) s0.stmt with
   | none =>
     rw [moves] at he first
