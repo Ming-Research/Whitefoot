@@ -552,8 +552,16 @@ fn over(o: &Option<Mark>) -> result: unit writes(o) {{
         )
     };
     each(&[
-        ("the field a cancelled term reads", cancelled("value"), Some("EFF-5")),
-        ("a field beside the cancelled term's", cancelled("spare"), None),
+        (
+            "the field a cancelled term reads",
+            cancelled("value"),
+            Some("EFF-5"),
+        ),
+        (
+            "a field beside the cancelled term's",
+            cancelled("spare"),
+            None,
+        ),
         (
             "a payload of the value tested",
             tested("contract {\n  requires whole^ is Some;\n} "),
