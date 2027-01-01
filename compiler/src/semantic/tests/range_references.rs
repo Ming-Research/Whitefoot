@@ -1979,3 +1979,76 @@ fn main() -> status: std::process::ExitStatus pure {
 "#
     .replace("BODY", body)
 }
+
+/// [OP-17, DER-1] Both tuples are selected. Only the second tuple's
+/// divisor is nonzero, so the clause gives x <= 1 but cannot give x <= 0.
+#[test]
+fn substituted_domains_distinguish_two_offsets() {
+    let source = r#"fn need(x: u64) -> result: unit pure contract {
+  requires x <= 1_u64;
+} {
+  return unit;
+}
+
+fn probe(v: &[u64], x: u64) -> result: unit pure contract {
+  requires v^.len == 2_u64;
+  requires v^[0_u64] == 0_u64;
+  requires v^[1_u64] == 2_u64;
+  requires forall fits(k in 0_u64..v^.len) when 5_u64 %defined v^[k]: x <= k;
+} {
+  need(x: x);
+  return unit;
+}
+"#;
+    let tighter = source.replace("x <= 1_u64", "x <= 0_u64");
+    assert_call_goal(tighter.as_bytes(), DerivedDisposition::Unproved, "x <= 0_u64");
+    assert_accepts(source.as_bytes());
+}
+
+/// [CONST-2, OP-4] A direct selector cannot give a constant a writable root.
+#[test]
+fn constant_range_element_remains_immutable() {
+    let source = br#"const table: Array<u64, 3> =[1_u64, 2_u64, 3_u64];
+
+fn main() -> status: std::process::ExitStatus pure {
+  set table[1_u64..3_u64][1_u64] = 8_u64;
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    assert_rule_kind(source, SemanticRule::Const2, |kind| {
+        matches!(kind, SemanticIssueKind::ImmutableSetTarget)
+    });
+}
+
+/// [STATE-3, REF-4] The nested element reference captures both starts.
+/// Rebinding their source leaves the previous row untouched.
+#[test]
+fn nested_run_element_keeps_both_captured_starts() {
+    let source = r#"struct Row {
+  cells: Array<u64, 3>;
+}
+
+fn update(rows: &Array<Row, 3>) -> result: unit writes(rows) contract {
+  requires rows^[1_u64].cells[2_u64] == 5_u64;
+  requires rows^[2_u64].cells[2_u64] == 5_u64;
+  ensures rows^[1_u64].cells[2_u64] == 5_u64;
+} {
+  let start = 1_u64;
+  let cell = &rows^[start..3_u64][1_u64].cells[start..3_u64][1_u64];
+  set start = 0_u64;
+  set cell^ = 7_u64;
+  return unit;
+}
+"#;
+    assert_accepts(source.as_bytes());
+    let stale = source.replace("ensures rows^[1_u64]", "ensures rows^[2_u64]");
+    assert_rule_kind(stale.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: RelationPlace::Postcondition,
+                ..
+            }
+        )
+    });
+}

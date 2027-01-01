@@ -2160,3 +2160,29 @@ fn irregular_compute_matches_independent_sort_and_graph_oracles() {
         }
     }
 }
+
+/// [REF-4, OP-4] One execution distinguishes both nonzero relative offsets
+/// and a borrowed element that outlives the original endpoint values.
+#[test]
+fn nested_element_address_survives_rebinding() {
+    let source = br#"struct Row {
+  cells: Array<u64, 4>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = array_filled::<u64, 4>(value: 0_u64);
+  let row = Row(cells: cells);
+  let rows = array_filled::<Row, 3>(value: row);
+  let start = 1_u64;
+  let cell = &rows[start..3_u64][1_u64].cells[start..4_u64][2_u64];
+  set start = 0_u64;
+  set cell^ = 9_u64;
+  if rows[2_u64].cells[3_u64] != 9_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    let output = compile_and_run(&emit_with_overlap(source));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
