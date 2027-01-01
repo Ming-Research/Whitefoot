@@ -495,7 +495,7 @@ private theorem captured_projected (laws : StateLaws σ) {s : Store} {g : Held}
     (src : (st.tyOf par).bind σ.referent = some base) (value : contentIn (evalAll σ v st) par = some g)
     (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) base g path = some p)
     (typed : pathTy σ base path = some ty)
-    (proper : ∀ b es ks, g = .range b es ks → ∀ e ∈ es, b.toPlace ≠ e) :
+    (proper : ∀ i, path = [.index i] → ∀ b es ks, g = .range b es ks → p ∈ es → b.toPlace ≠ p) :
     targetAt σ st v s part (.ref p keys) ty = true := by
   obtain ⟨r, k, rootTy, parent, place, ver, version, type, from_, way⟩ := targetAt_open at_ ordinary
   have place' : v.place part.root = some r := by rw [root]; exact place
@@ -515,15 +515,38 @@ private theorem captured_projected (laws : StateLaws σ) {s : Store} {g : Held}
     · exact absurd bad (elem _ _)
   | range b es ks =>
     refine .inl ⟨b, es, ks, rfl, runThere_alike root same (fun x h => by rw [cap]; exact h) way.2, fun eq => ?_⟩
-    obtain ⟨y, mem, above⟩ := source_covers sel
-    have over := run_covers (fun x h => (way.2.each x h).1) mem
-    exact proper b es ks rfl y.1 (places_held mem) (below_self over above eq)
+    obtain ⟨i, rest, z, el, e, pathEq, _, _, _, atIndex, tail⟩ := HeldReferences.selected_run.1 sel
+    have mem := List.mem_of_getElem? atIndex
+    have sameBase := below_self (way.2.each e mem).1 (selected_covers tail) eq
+    rcases HeldReferences.selected_one.1 tail with ⟨empty, samePlace⟩ | ⟨ne, w, r, _, _, walk, endEq⟩
+    · rw [empty] at pathEq
+      exact proper i pathEq b es ks rfl (samePlace ▸ mem) eq
+    · have loop := endEq.trans (eq.symm.trans sameBase)
+      have paths : e.path ++ r = e.path := congrArg Place.path loop
+      exact Writes.walk_ne_nil ne walk (by simpa using paths)
 
-/-- An existing element capture already records strict descent. For
-a newly captured range obtain it from the parent's actual elements. -/
-def ExtendsSelection (memo : List (String × Option Held)) (parent : String) (part : RefTarget) : Prop :=
-  part.capture.source parent = parent → ∀ b es ks,
-    contentIn memo parent = some (.range b es ks) → ∀ e ∈ es, b.toPlace ≠ e
+/-- Only a single subscript can stop exactly at a range element.
+A nonempty suffix descends strictly in the physical path. -/
+def ExtendsSelection (memo : List (String × Option Held)) (parent : String) (path : SPath) (h : Held) : Prop :=
+  ∀ i, path = [.index i] → ∀ b es ks, contentIn memo parent = some (.range b es ks) →
+    ∀ p keys, h = .ref p keys → p ∈ es → b.toPlace ≠ p
+
+/-- Canonical names cannot turn a field or a longer projection into
+the single subscript for which the base still needs checking. -/
+theorem ExtendsSelection.canonical {memo : List (String × Option Held)} {parent : String}
+    {path : SPath} (f : String → String) (proper : ExtendsSelection memo parent path h) :
+    ExtendsSelection memo parent (path.canonical f) h := by
+  intro i eq
+  cases path with
+  | nil => cases eq
+  | cons step rest =>
+    unfold SPath.canonical at eq
+    rw [List.map_cons] at eq
+    obtain ⟨first, tail⟩ := List.cons.inj eq
+    obtain rfl := StateProof.canonical_nil (path := rest) (f := f) tail
+    cases step with
+    | index x => exact proper x rfl
+    | _ => cases first
 
 open StateProof.ValueActs in
 theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -549,7 +572,8 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
         (st.holdersOf ref ≠ [] ∨ SelectedSource σ st u a.store ref g base ∧ TargetKept σ st u ref)) :
     let T := st.perform (.refPart name ref path tr)
     ∃ t, (T.targetsOf T.nodes.length name).filter (RefTarget.selected w (evalAll σ w T)) = [t] ∧
-      InputsKept T t.cond ∧ (ExtendsSelection (evalAll σ w T) (st.canon ref) t → targetAt σ T w c.store t h ty = true) ∧
+      InputsKept T t.cond ∧ (ExtendsSelection (evalAll σ w T) (st.canon ref) (path.canonical st.canon) h →
+        targetAt σ T w c.store t h ty = true) ∧
       RunOrigins T w c t.root h ty := by
   let T := st.perform (.refPart name ref path tr)
   obtain ⟨u, batch, admitted, before, fresh, taken, output⟩ := made
@@ -747,8 +771,9 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       laws rfl rfl rfl ?_ (by intro bad; rw [cap] at bad; cases bad)
       (fun x y => by intro bad; rw [cap] at bad; cases bad) ordinary hit src value sel pathType ?_
     · simp [ordinary, src, selected_ordinary laws sel]
-    intro b es keys eq
-    exact proper rfl b es keys ((after.content (has_of_tyOf typed)).trans (value.trans (congrArg some eq)))
+    intro i pathEq b es keys eq
+    exact proper i pathEq b es keys ((after.content (has_of_tyOf typed)).trans
+      (value.trans (congrArg some eq))) p ks rfl
 
 /-- The selected target supplies the version. Only the type equality
 for a range may use another target from the same list. -/
