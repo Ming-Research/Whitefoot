@@ -83,6 +83,52 @@ theorem entry_integer (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt �
   obtain ⟨value, typed⟩ := entry_param_content laws arrival param placed held
   exact frozen_integer (List.mem_map.mpr ⟨_, param, rfl⟩) typed value
 
+/-- Declared bounds suffice for a by-value parameter. Preserve the
+lower bound so a row can require a natural offset. -/
+theorem entry_range (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {x : String} {ty : σ.Ty} {lo hi : Int}
+    (param : (x, ty, false) ∈ sig.params) (bounds : σ.range ty = some (lo, hi)) :
+    ∃ z, entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some z ∧ lo ≤ z ∧ z ≤ hi := by
+  obtain ⟨p, h, placed, stored, typed, own, _⟩ := arrival.2.2.2.1 x ty false param
+  obtain ⟨v, rfl⟩ := own rfl
+  have fits : σ.typed v ty = true := (Bool.and_eq_true.mp typed).2
+  obtain ⟨b, s, z, rfl, low, high⟩ := laws.ranges v ty lo hi fits bounds
+  exact ⟨z, entry_integer laws arrival known param placed stored, low, high⟩
+
+/-- A named integer constant is read from its stored value when
+present and from the declaration otherwise. Entry parameters cannot
+shadow it in the frozen frame. -/
+theorem entry_constant {sig : EntrySig σ} {a : ArrivalAt σ}
+    (arrival : EntryArrival σ sig a) {r : String} {d : FormalReads}
+    (known : (r, d) ∈ (entryRoots σ sig).known) {x : String} {ty : σ.Ty} {z : Int}
+    (decl : σ.constant x = some (ty, some z)) :
+    entryIndex σ sig a.entry (entryFrame σ sig a).roots d (.name x) = some z := by
+  obtain ⟨_, _, _, _, rfl⟩ := HeldReferences.entry_observed_of_mem arrival.1 known
+  unfold entryIndex frozenIndex
+  dsimp only
+  unfold evalInt
+  simp only [evalVal, List.lookup_nil]
+  split
+  · next e found =>
+    have name : e.name = x := by simpa using List.find?_some found
+    obtain ⟨y, mem, made⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
+    split at made
+    · cases made
+      change y = x at name
+      subst y
+      obtain ⟨p, hp, eq⟩ := List.mem_map.mp (show x ∈ sig.params.map (·.1) from mem)
+      have absent := ((params_apart arrival.1).2.2 p hp).1
+      rw [eq, decl] at absent
+      cases absent
+    · cases made
+  · have store := arrival.2.2.2.2.1 x ty (some z) decl
+    cases get : a.entry.get? ⟨.constant x, []⟩ with
+    | none => simp [constRead, decl, get, Val.asInt]
+    | some h =>
+      obtain ⟨b, s, rfl⟩ := store.2 z h rfl (store.1.symm.trans get)
+      simp [constRead, decl, get, Cursor.value?, Val.ofOwned, Val.asInt]
+
 /-- Positions along the observed path. An expression used as an
 offset may itself contain reads, which have observations of their own. -/
 def pathOffsets : Term → List Term
@@ -93,17 +139,18 @@ def pathOffsets : Term → List Term
 private theorem missing_first (pos : Term → ObservationStep) :
     ∀ t : Term, (∀ i ∈ pathOffsets t, pos i ≠ .missing) →
       .missing ∈ t.observation pos → ∃ rest, t.observation pos = .missing :: rest
-  | .deref _, _, mem => (List.not_mem_nil mem).elim
-  | .lit .. | .flt .. | .name _ | .entry _ | .row .. | .add .. | .sub .. | .mul ..,
-      _, _ => ⟨[], rfl⟩
-  | .field t _ | .payload t .. | .measure t _, ok, mem => by
+  | .deref _ => fun _ mem => (List.not_mem_nil mem).elim
+  | .lit .. | .flt .. | .name _ | .entry _ | .row .. | .add .. | .sub .. | .mul .. => fun _ _ => ⟨[], rfl⟩
+  | .field t _ | .payload t .. | .measure t _ => by
+    intro ok mem
     rw [Term.observation] at mem ⊢
     rcases List.mem_append.mp mem with earlier | last
     · obtain ⟨rest, eq⟩ := missing_first pos t ok earlier
       rw [eq]
       exact ⟨_, rfl⟩
     · cases List.mem_singleton.mp last
-  | .index t i, ok, mem => by
+  | .index t i => by
+    intro ok mem
     rw [Term.observation] at mem ⊢
     rcases List.mem_append.mp mem with earlier | last
     · obtain ⟨rest, eq⟩ := missing_first pos t (fun j hj => ok j (List.mem_cons_of_mem _ hj)) earlier
@@ -153,8 +200,7 @@ theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
           | name n =>
             obtain ⟨z, found⟩ := names req u mem n hi keep
             change eval (.name n) = none at got
-            rw [found] at got
-            contradiction
+            cases got.symm.trans found
           | lit b s z =>
             have lit : eval (Term.lit b s z).norm = some z := rfl
             rw [lit] at got
@@ -163,6 +209,7 @@ theorem entry_offsets {sig : EntrySig σ} {a : ArrivalAt σ}
       · simp
     rw [eq] at missing valid
     obtain ⟨rest, first⟩ := missing_first pos u.term ok missing
+    dsimp only at valid
     rw [first, observe_missing] at valid
     cases valid
   rcases List.mem_append.mp member with left | post
